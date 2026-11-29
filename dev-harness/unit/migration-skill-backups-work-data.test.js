@@ -38,6 +38,12 @@ test('committed source retirement verifies Windows handles, readonly files and d
   await fsp.writeFile(source+':extra','edited');
   await assert.rejects(run);assert.equal(await fsp.readFile(file,'utf8'),'old bytes');
   await fsp.writeFile(source+':extra','directory stream');
+  // Restoring the payload is not authority to retire a newly modified object.
+  await fsp.utimes(file,new Date(1700000000000),new Date(1700000000000));
+  await assert.rejects(run);
+  assert.equal(await fsp.readFile(file,'utf8'),'old bytes');
+  // A separate, freshly admitted request exercises the successful path.
+  request.snapshot=await f.api.migrationCapsuleCapturePreserved(source,revision);
   const receipt=await run();assert.equal(receipt.removed,true);assert.equal(receipt.count,2);
   assert.deepEqual(await fsp.readdir(parent),[]);
 });

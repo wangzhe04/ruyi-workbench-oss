@@ -161,3 +161,288 @@
       Console.WriteLine(Json.Serialize(new Dictionary<string,object> { { "scenario", scenario }, { "sample", sample }, { "result", result } }));
     }
   }
+  public static void StudyLiveMetadataPreflight(string root) {
+    // Invoke the new preflight by reflection so historical native fixtures can
+    // still compile this fragment when exercising unrelated inverse controls.
+    var check=typeof(RuyiSkillCapsule).GetMethod("CheckLiveSourceBeforeOpen",
+      System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    RequireStudy(check!=null,"live_preflight_missing");
+    string file=System.IO.Path.Combine(root,"live.bin");
+    File.WriteAllBytes(file,new byte[]{0,1,2,3});
+    Dictionary<string,object> entry;
+    using(var witness=OpenPreservedHandle(null,null,NativePath(file),0x00100180u,7)) {
+      PreserveHandleTimes(witness);
+      Basic b=BasicOf(witness);
+      entry=new Dictionary<string,object>{{"rel","live.bin"},{"id",Id(witness)},{"attrs",b.Attr},
+        {"times",new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)}}};
+    }
+    var proof=new Dictionary<string,object>{{"entries",new object[]{entry}}};
+    check.Invoke(null,new object[]{root,proof});
+    StudySetAccessTime(file);
+    try {check.Invoke(null,new object[]{root,proof});}
+    catch(System.Reflection.TargetInvocationException e) {
+      RequireStudy(e.InnerException.Message=="portable_metadata_changed","wrong_live_time_rejection");
+      File.Move(file,System.IO.Path.Combine(root,"old.bin"));
+      File.WriteAllBytes(file,new byte[]{0,1,2,3});
+      try {check.Invoke(null,new object[]{root,proof});Reject("live_replacement_accepted");}
+      catch(System.Reflection.TargetInvocationException replaced) {
+        RequireStudy(replaced.InnerException.Message=="portable_readback_changed","wrong_live_id_rejection");
+      }
+      Console.WriteLine("{\"result\":\"verified\"}");return;
+    }
+    // Detect API availability independently; an accidental no-op must fail on
+    // systems with the documented FileStatBasicByNameInfo implementation.
+    byte[] buffer=new byte[128];
+    try {
+      if(StudyFileStatByName(NativePath(file),3,buffer,(uint)buffer.Length))Reject("live_time_accepted");
+      int error=Marshal.GetLastWin32Error();
+      RequireStudy(error==87||error==50||error==120,"live_query_unexpected_error");
+    }catch(EntryPointNotFoundException){}catch(DllNotFoundException){}
+    Console.WriteLine("{\"result\":\"api_unavailable\"}");
+  }
+  [DllImport("api-ms-win-core-file-l2-1-4.dll",EntryPoint="GetFileInformationByName",ExactSpelling=true,CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern bool StudyFileStatByName(string path,int kind,[Out] byte[] value,uint size);
+  public static void StudyClosedOwnedReadback(string root) {
+    string source=System.IO.Path.Combine(root,"archived"),target=System.IO.Path.Combine(root,"rebuilt");
+    Directory.CreateDirectory(System.IO.Path.Combine(source,"nested"));
+    string file=System.IO.Path.Combine(source,@"nested\data.bin");
+    File.WriteAllBytes(file,new byte[]{0,127,255});
+    using(var ads=CreateFile(NativePath(System.IO.Path.GetDirectoryName(file))+":proof",0x40000000u,7,IntPtr.Zero,1,0x02200000u,IntPtr.Zero)) {
+      RequireStudy(!ads.IsInvalid,"directory_stream_fixture");Write(ads,new byte[]{8,7,6,5});
+    }
+    string revision=new string('d',64);
+    var args=new Dictionary<string,object>{{"root",source},{"revision",revision}};
+    var archive=Dict(Capture(args));Close(true);
+    var times=new string[]{"132000000000000011","132000000000000022","132000000000000033","132000000000000044"};
+    foreach(object raw in (IEnumerable)archive["entries"])Dict(raw)["times"]=times;
+    var request=new Dictionary<string,object>{{"root",target},{"revision",revision},{"snapshot",archive}};
+    var actual=Dict(CreateOwnedPortable(request));Close(true);
+    // Sample all four fields before any subsequent DATA reader can touch atime.
+    byte[] info=new byte[128];
+    foreach(object raw in (IEnumerable)actual["entries"]) {
+      var row=Dict(raw);string path=System.IO.Path.Combine(target,Str(row["rel"]).Replace('/','\\'));
+      try {
+        if(!StudyFileStatByName(NativePath(path),3,info,(uint)info.Length)) {
+          int error=Marshal.GetLastWin32Error();
+          if(error!=87 && error!=50 && error!=120)throw new Win32Exception(error);
+          Console.WriteLine("{\"result\":\"api_unavailable\"}");return;
+        }
+      }catch(EntryPointNotFoundException){Console.WriteLine("{\"result\":\"api_unavailable\"}");return;}
+      catch(DllNotFoundException){Console.WriteLine("{\"result\":\"api_unavailable\"}");return;}
+      for(int i=0;i<4;i++)RequireStudy(Str(BitConverter.ToInt64(info,8+8*i))==times[i],"post_close_time");
+    }
+    RequireStudy(Convert.ToBase64String(File.ReadAllBytes(System.IO.Path.Combine(target,@"nested\data.bin")))=="AH//","post_close_data");
+    using(var ads=CreateFile(NativePath(System.IO.Path.Combine(target,"nested"))+":proof",0x80000000u,7,IntPtr.Zero,3,0x02200000u,IntPtr.Zero)) {
+      RequireStudy(!ads.IsInvalid && Convert.ToBase64String(Read(ads))=="CAcGBQ==","post_close_directory_stream");
+    }
+    Console.WriteLine("{\"result\":\"proved\"}");
+  }
+  public static void StudyLiveSourcePins(string fixtureRoot) {
+    var bind=typeof(RuyiSkillCapsule).GetMethod("WithLiveSourcePins",
+      System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    RequireStudy(bind!=null,"live_pin_method_missing");
+    string root=System.IO.Path.Combine(fixtureRoot,"pinned");
+    string nested=System.IO.Path.Combine(root,"nested"),file=System.IO.Path.Combine(nested,"file.bin");
+    Directory.CreateDirectory(nested);File.WriteAllBytes(file,new byte[]{1,2,3});
+    using(var ads=CreateFile(NativePath(file)+":proof",0x40000000u,7,IntPtr.Zero,1,0,IntPtr.Zero)) {
+      RequireStudy(!ads.IsInvalid,"stream_setup_failed");Write(ads,new byte[]{4,5,6});
+    }
+    using(var ads=CreateFile(NativePath(root)+":root-proof",0x40000000u,7,IntPtr.Zero,1,0,IntPtr.Zero)) {
+      RequireStudy(!ads.IsInvalid,"directory_stream_setup_failed");Write(ads,new byte[]{7,8,9});
+    }
+    var options=new Dictionary<string,object>{{"root",root},{"revision",new string('a',64)}};
+    Dictionary<string,object> expected;
+    try {expected=Dict(Capture(options));}finally{Close();}
+    StudySetAccessTime(file);StudySetAccessTime(nested);StudySetAccessTime(root);
+    foreach(object raw in (IEnumerable)expected["entries"]) {
+      var entry=Dict(raw);string path=System.IO.Path.Combine(root,Str(entry["rel"]).Replace('/','\\'));
+      using(var reader=StudyDirectoryReader(path)) {
+        Basic b=BasicOf(reader);
+        entry["times"]=new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)};
+      }
+    }
+    bool reached=false;
+    Action observe=()=>{reached=true;};
+    bind.Invoke(null,new object[]{root,expected,observe});
+    RequireStudy(reached,"pin_proof_missing");
+    // This independent reader runs after the last live pin closed.
+    foreach(object raw in (IEnumerable)expected["entries"]) {
+      var entry=Dict(raw);string path=System.IO.Path.Combine(root,Str(entry["rel"]).Replace('/','\\'));
+      using(var reader=StudyDirectoryReader(path)) {
+        Basic b=BasicOf(reader);
+        var prior=(string[])entry["times"];
+        RequireStudy(Str(b.Creation)==prior[0] && Str(b.Access)==prior[1] &&
+          Str(b.Write)==prior[2] && Str(b.Change)==prior[3],"pin_changed_basic");
+      }
+    }
+    Action changed=()=>StudySetAccessTime(file);
+    try {bind.Invoke(null,new object[]{root,expected,changed});Reject("late_change_accepted");}
+    catch(System.Reflection.TargetInvocationException error) {
+      RequireStudy(error.InnerException.Message=="portable_metadata_changed","wrong_late_change_rejection");
+    }
+    Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","proved"}}));
+  }
+  public static void StudyRejectedSourceReadback(string root) {
+    string source=System.IO.Path.Combine(root,"source");
+    Directory.CreateDirectory(source);
+    string file=System.IO.Path.Combine(source,"changed.bin");File.WriteAllBytes(file,new byte[]{1,2,3,4});
+    var args=new Dictionary<string,object>{{"root",source},{"revision",new string('d',64)}};
+    Dictionary<string,object> baseline;
+    try {baseline=Dict(Capture(args));}finally{Close();}
+    var before=new List<Basic>();
+    foreach(object raw in (IEnumerable)baseline["entries"]) {
+      var e=Dict(raw);using(var h=StudyDirectoryReader(System.IO.Path.Combine(source,Str(e["rel"])))) {
+        Basic b=BasicOf(h);e["times"]=new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)};
+      }
+    }
+    var query=typeof(RuyiSkillCapsule).GetMethod("CheckLiveSourceBeforeOpen",
+      System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    if(!(bool)query.Invoke(null,new object[]{source,baseline})) {
+      Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","api_unavailable"}}));return;
+    }
+    StudySetAccessTime(file);StudySetAccessTime(source);
+    foreach(object raw in (IEnumerable)baseline["entries"]) {
+      var entry=Dict(raw);string rel=Str(entry["rel"]);
+      using(var h=StudyDirectoryReader(System.IO.Path.Combine(source,rel))) {
+        Basic b=BasicOf(h);before.Add(b);
+        // Only the child differs from the receipt. The parent must stay exact
+        // even when the verifier must visit the child to reject the operation.
+        if(rel=="")entry["times"]=new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)};
+      }
+    }
+    args["snapshot"]=baseline;
+    var verify=typeof(RuyiSkillCapsule).GetMethod("VerifyBackupSource",
+      System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    try {verify.Invoke(null,new object[]{args});Reject("changed_source_accepted");}
+    catch(System.Reflection.TargetInvocationException error) {
+      RequireStudy(error.InnerException.Message=="portable_metadata_changed","wrong_source_rejection");
+    }
+    int index=0;
+    foreach(object raw in (IEnumerable)baseline["entries"])
+      using(var h=StudyDirectoryReader(System.IO.Path.Combine(source,Str(Dict(raw)["rel"])))) {
+        Basic saved=before[index++],now=BasicOf(h);
+        RequireStudy(saved.Creation==now.Creation && saved.Access==now.Access && saved.Write==now.Write &&
+          saved.Change==now.Change && saved.Attr==now.Attr,"rejection_changed_live_basic");
+      }
+    string carrier=System.IO.Path.Combine(root,"carrier");Directory.CreateDirectory(carrier);
+    var move=new Dictionary<string,object>{{"source",carrier},{"target",source},{"id",StudyId(NativePath(carrier))},{"preserveMetadata",true}};
+    try {MoveStore(move);Reject("external_source_replaced");}
+    catch(Win32Exception error) {
+      RequireStudy(Step=="store-move" && (error.NativeErrorCode==183 || error.NativeErrorCode==5 || error.NativeErrorCode==80),"wrong_move_refusal");
+    }
+    RequireStudy(Directory.Exists(carrier) && BitConverter.ToString(File.ReadAllBytes(file))=="01-02-03-04","external_file_lost");
+    Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","proved"}}));
+  }
+  public static void StudyRetirementStreamAdmission(string workspace) {
+    foreach(bool added in new bool[]{true,false})StudyStreamAdmissionCase(workspace,added);
+  }
+  static void StudyStreamAdmissionCase(string workspace,bool added) {
+    string parent=System.IO.Path.Combine(workspace,".work-data","skill-backups","objects-v1","2026-11-30");
+    string root=System.IO.Path.Combine(parent,added?"added":"removed"),nested=System.IO.Path.Combine(root,"nested");
+    Directory.CreateDirectory(nested);
+    string file=System.IO.Path.Combine(nested,"data.bin");
+    File.WriteAllBytes(file,new byte[]{1,2});
+    string streamPath=NativePath(file)+":after";
+    Action createStream=()=>{
+      using(var h=CreateFile(streamPath,0x40000000u,7,IntPtr.Zero,1,0,IntPtr.Zero)) {
+        RequireStudy(!h.IsInvalid,"stream_setup_failed");Write(h,new byte[]{3,4,5});
+      }
+    };
+    if(!added)createStream();
+    var args=new Dictionary<string,object>{{"root",root},{"revision",new string('b',64)}};
+    Dictionary<string,object> expected;
+    try {expected=Dict(Capture(args));}finally{Close();}
+    string parentId=StudyId(NativePath(parent));
+    if(added)createStream();
+    else {
+      using(var h=CreateFile(streamPath,0x10000,7,IntPtr.Zero,3,0,IntPtr.Zero)) {
+        RequireStudy(!h.IsInvalid,"missing_setup_stream");DeleteStream(h);
+      }
+    }
+    // Isolate a stream-set mismatch: every other field in the test receipt
+    // matches the live object, including the post-edit timestamps.
+    foreach(string path in new string[]{file,nested,root,parent})StudySetAccessTime(path);
+    foreach(object raw in (IEnumerable)expected["entries"]) {
+      var entry=Dict(raw);string rel=Str(entry["rel"]);
+      using(var reader=StudyDirectoryReader(System.IO.Path.Combine(root,rel.Replace('/','\\')))) {
+        Basic b=BasicOf(reader);entry["times"]=new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)};
+        if(rel=="")args["id"]=entry["id"];
+      }
+    }
+    var query=typeof(RuyiSkillCapsule).GetMethod("CheckLiveSourceBeforeOpen",
+      System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    if(!(bool)query.Invoke(null,new object[]{root,expected})) {
+      Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","api_unavailable"}}));return;
+    }
+    Basic before;using(var h=StudyDirectoryReader(parent))before=BasicOf(h);
+    args["parentId"]=parentId;args["snapshot"]=expected;
+    foreach(string method in new string[]{"VerifyBackupSource","RetirePortableStage"}) {
+      var check=typeof(RuyiSkillCapsule).GetMethod(method,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+      object[] parameters=method=="VerifyBackupSource"?new object[]{args}:new object[]{args,true};
+      try {check.Invoke(null,parameters);Reject("stream_mismatch_accepted");}
+      catch(System.Reflection.TargetInvocationException error) {
+        RequireStudy(error.InnerException.Message=="portable_readback_changed","wrong_stream_set_refusal");
+      }
+      RequireStudy((bool)query.Invoke(null,new object[]{root,expected}),"missing_post_refusal_source");
+      using(var h=StudyDirectoryReader(parent)) {
+        Basic after=BasicOf(h);
+        RequireStudy(before.Creation==after.Creation && before.Access==after.Access &&
+          before.Write==after.Write && before.Change==after.Change,"changed_containing_directory");
+      }
+    }
+    if(added) {
+      using(var stream=StudyDirectoryReader(file+":after")) {
+        RequireStudy(BitConverter.ToString(Read(stream))=="03-04-05","external_stream_lost");
+      }
+    } else {
+      using(var absent=CreateFile(streamPath,0x80u,7,IntPtr.Zero,3,0,IntPtr.Zero)) {
+        RequireStudy(absent.IsInvalid && Marshal.GetLastWin32Error()==2,"deleted_stream_restored");
+      }
+    }
+    Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","proved"}}));
+  }
+  public static void StudyRetirementIdentityAdmission(string workspace) {
+    string outer=System.IO.Path.Combine(workspace,".work-data","skill-backups","objects-v1");
+    string parent=System.IO.Path.Combine(outer,"2026-11-30"),root=System.IO.Path.Combine(parent,"sample");
+    string child=System.IO.Path.Combine(root,"child");
+    Directory.CreateDirectory(root);
+    File.WriteAllBytes(child,new byte[]{7,8,9});
+    var args=new Dictionary<string,object>{{"root",root},{"revision",new string('a',64)}};
+    Dictionary<string,object> expected;
+    try {expected=Dict(Capture(args));}finally{Close();}
+    string actualParent=StudyId(NativePath(parent)),actualRoot=StudyId(NativePath(root));
+    var paths=new string[]{child,root,parent,outer};
+    foreach(string path in paths)StudySetAccessTime(path);
+    var baseline=new Dictionary<string,Basic>();
+    foreach(string path in paths)using(var h=StudyDirectoryReader(path))baseline.Add(path,BasicOf(h));
+    foreach(object raw in (IEnumerable)expected["entries"]) {
+      var entry=Dict(raw);Basic b=baseline[Str(entry["rel"])==""?root:child];
+      entry["times"]=new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)};
+    }
+    // Namespace discovery runs before the native retirement entry as well.
+    // An existing ordinary reader shares READ only; identity lookup needs no DELETE.
+    using(var reader=CreateFile(NativePath(root),0x80000000u,1,IntPtr.Zero,3,0x02200000u,IntPtr.Zero)) {
+      RequireStudy(!reader.IsInvalid,"identity_reader_setup_failed");
+      RequireStudy(Str(Dict(StoreInfo(args))["id"])==actualRoot,"wrong_store_identity");
+    }
+    foreach(string path in paths)using(var reader=StudyDirectoryReader(path)) {
+      RequireStudy(SamePreservedBasic(baseline[path],BasicOf(reader)),"store_info_changed_metadata");
+    }
+    args["snapshot"]=expected;
+    var retire=typeof(RuyiSkillCapsule).GetMethod("RetirePortableStage",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    // Each request carries a valid manifest and one stale namespace identity.
+    // Check all four timestamps independently after the last guard has closed.
+    foreach(bool staleParent in new bool[]{true,false}) {
+      args["id"]=staleParent?actualRoot:actualParent;
+      args["parentId"]=staleParent?actualRoot:actualParent;
+      try {retire.Invoke(null,new object[]{args,true});Reject("retired_wrong_directory");}
+      catch(System.Reflection.TargetInvocationException error) {
+        RequireStudy(error.InnerException.Message=="portable_retire_changed","wrong_retirement_identity_refusal");
+      }
+      foreach(string path in paths)using(var reader=StudyDirectoryReader(path)) {
+        RequireStudy(SamePreservedBasic(baseline[path],BasicOf(reader)),"identity_refusal_changed_metadata");
+      }
+    }
+    RequireStudy(BitConverter.ToString(File.ReadAllBytes(child))=="07-08-09","identity_refusal_lost_file");
+    Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","proved"}}));
+  }

@@ -54,15 +54,16 @@ test('portable Basic publication inverse refuses weakened deletion sharing',()=>
 test('P1 inverse recovers pre-P1 native bytes and refuses a changed guard or dispatch',()=>{
  const beforeP1=removeCommittedSourceRetirement(removeQualifiedFlushAnchors(native));
  assert.equal(sha(beforeP1),'4d5e5f4cb4be6605caace85b18d1b40ebb9507ce0469eb9d1620ac561dd06f34','complete native payload in 9a9cf068');
- const altered=native.replace('if(committedSource)Verify(false,true);','if(committedSource)Verify(false,false);');
- assert.notEqual(altered,native);
+ const qualifiedBaseline=removeQualifiedFlushAnchors(native);
+ const altered=qualifiedBaseline.replace('if(committedSource)Verify(false,true);','if(committedSource)Verify(false,false);');
+ assert.notEqual(altered,qualifiedBaseline);
  assert.throws(()=>removeCommittedSourceRetirement(altered),/reviewed committed-source retirement method/);
- const dispatch=native.replace('result=RetirePortableStage(args,true);','result=RetirePortableStage(args,false);');
- assert.notEqual(dispatch,native);
+ const dispatch=qualifiedBaseline.replace('result=RetirePortableStage(args,true);','result=RetirePortableStage(args,false);');
+ assert.notEqual(dispatch,qualifiedBaseline);
  assert.throws(()=>removeCommittedSourceRetirement(dispatch),/unique committed-source retirement change/);
 });
 test('portable stage retirement inverse refuses drift in the reviewed method and dispatch',()=>{
- const previous=removeCommittedSourceRetirement(native);
+ const previous=removeCommittedSourceRetirement(removeQualifiedFlushAnchors(native));
  const marker='  static object RetirePortableStage(Dictionary<string,object> args)';
  const retirement=bracedBlock(previous,marker);
  const changed=retirement.replace('parent==null','parent!=null');

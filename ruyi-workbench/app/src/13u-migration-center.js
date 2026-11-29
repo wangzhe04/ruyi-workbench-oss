@@ -639,9 +639,9 @@ public static class RuyiSkillCapsule {
   }
   static string PathOf(SafeFileHandle handle) {
     StringBuilder value = new StringBuilder(32768);
-    uint count = GetFinalPathNameByHandle(handle, value, (uint)value.Capacity, 0);
+    uint count = GetFinalPathNameByHandle(handle, value, (uint)value.Capacity, ShadowVolume == null ? 0u : 2u);
     if (count == 0 || count >= value.Capacity) throw new Win32Exception(Marshal.GetLastWin32Error());
-    return value.ToString();
+    return ShadowVolume == null ? value.ToString() : @"\\?\GLOBALROOT" + value;
   }
   static string VolumeOf(SafeFileHandle handle) {
     StringBuilder value = new StringBuilder(32768);
@@ -754,7 +754,7 @@ public static class RuyiSkillCapsule {
   }
   static Basic BasicOf(SafeFileHandle handle) { Basic info; Check(GetFileInformationByHandleEx(handle, 0, out info, (uint)Marshal.SizeOf(typeof(Basic)))); return info; }
   static string[] DirectoryChildren(SafeFileHandle handle,string path) {
-    if(!PreserveTimeHandles)return Directory.GetFileSystemEntries(path);
+    if(!PreserveTimeHandles && ShadowVolume==null)return Directory.GetFileSystemEntries(path);
     // FILE_NAMES_INFORMATION through the existing time-suppressed directory
     // handle. A separate FindFirstFile handle would still update LastAccess.
     const int capacity=65536, header=12;IntPtr bytes=Marshal.AllocHGlobal(capacity),iosb=Marshal.AllocHGlobal(IntPtr.Size*2);
@@ -894,6 +894,12 @@ public static class RuyiSkillCapsule {
       // directory readers can update its access time during descendant I/O.
       // Keep write/delete sharing and verify every name and Basic field again.
       uint share = RetiringCommittedSource ? (dataStream ? 5u : 1u) : RetiringPortableStage ? 0u : directory ? 6u : 5u;
+      if(ReadingNewOwnedOutput) {
+        // Fresh readback needs DATA and WRITE_ATTRIBUTES, with no delete access.
+        access=0x80000100u;
+        share=directory?0u:1u;
+        writable=false;
+      }
       actual = OpenPreservedHandle(parent, name, path, access, share);
       PreserveHandleTimes(actual);
       if (Id(actual) != expectedId || !SamePreservedBasic(before, BasicOf(actual)) || !SamePreservedBasic(before, BasicOf(metadata)))
@@ -916,15 +922,233 @@ public static class RuyiSkillCapsule {
       if (closeError != null) throw new InvalidOperationException("census_first_close_unverified", primary ?? closeError);
     }
   }
+  // This entry is for a single backup reader process. It never opens a live
+  // volume and closes all captured handles before returning the backup manifest.
+  static SafeFileHandle ShadowVolume;
+  static int ShadowRecordBytes;
+  [DllImport("kernel32.dll",SetLastError=true)]
+  static extern bool DeviceIoControl(SafeFileHandle h,uint code,byte[] input,int length,[Out] byte[] output,int capacity,out int used,IntPtr ov);
+  static SafeFileHandle OpenShadowNode(SafeFileHandle parent,string name,string path) {
+    return OpenPreservedHandle(parent,name,path,0x80000000u,7);
+  }
+  static void ReadShadowTimes(SafeFileHandle file,ref Basic basic) {
+    Info info;Check(GetFileInformationByHandle(file,out info));
+    ulong id=((ulong)info.IndexHigh<<32)|info.IndexLow;
+    byte[] request=BitConverter.GetBytes(id&0xffffffffffffUL);
+    byte[] buffer=new byte[16+ShadowRecordBytes];int used;
+    Check(DeviceIoControl(ShadowVolume,0x90068,request,request.Length,buffer,buffer.Length,out used,IntPtr.Zero));
+    string[] times=DecodeShadowRecord(buffer,used,id);
+    basic.Creation=long.Parse(times[0]);basic.Access=long.Parse(times[1]);
+    basic.Write=long.Parse(times[2]);basic.Change=long.Parse(times[3]);
+  }
+    static string[] DecodeShadowRecord(byte[] buf,int used,ulong id) {
+        const int r=12;
+        if(used>buf.Length || used<r+48 || (BitConverter.ToUInt64(buf,0)&0xffffffffffffUL)!=(id&0xffffffffffffUL))
+            throw new InvalidDataException("Wrong segment number");
+        int size=BitConverter.ToInt32(buf,8);
+        if(size<48 || size>used-r || BitConverter.ToUInt32(buf,r)!=0x454c4946 ||
+           BitConverter.ToUInt16(buf,r+16)!=(ushort)(id>>48) || (BitConverter.ToUInt16(buf,r+22)&1)==0 ||
+           BitConverter.ToUInt64(buf,r+32)!=0)throw new InvalidDataException("Wrong base record or sequence");
+        int limit=BitConverter.ToInt32(buf,r+24);
+        int pos=BitConverter.ToUInt16(buf,r+20);
+        if(pos<48 || limit>size || pos>limit-4)throw new InvalidDataException("Malformed attribute area");
+        while(pos<=limit-4) {
+            int at=r+pos;uint type=BitConverter.ToUInt32(buf,at);
+            if(type==0xffffffff)break;
+            if(limit-pos<24)throw new InvalidDataException("Truncated attribute");
+            int len=BitConverter.ToInt32(buf,at+4);
+            if(len<24 || len>limit-pos || (len&7)!=0)throw new InvalidDataException("Invalid attribute length");
+            if(type==0x10) {
+                int off=BitConverter.ToUInt16(buf,at+20), val=BitConverter.ToInt32(buf,at+16);
+                if(buf[at+8]!=0 || buf[at+9]!=0 || off<24 || val<48 || off>len-val)
+                    throw new InvalidDataException("Invalid STANDARD_INFORMATION");
+                // NTFS stores creation, modification, MFT change, access in this order.
+                int p=at+off;
+                return new string[]{BitConverter.ToInt64(buf,p).ToString(),BitConverter.ToInt64(buf,p+24).ToString(),
+                    BitConverter.ToInt64(buf,p+8).ToString(),BitConverter.ToInt64(buf,p+16).ToString()};
+            }
+            pos+=len;
+        }
+        throw new InvalidDataException("Missing STANDARD_INFORMATION");
+    }
+
+  // Windows SDK vsbackup.h, IVssBackupComponents. Unused slots retain COM order.
+  [ComImport,Guid("665c1d5f-c218-414d-a05d-7fef5f9d5c86"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShadowBackup {
+    void GetWriterComponentsCount();
+    void GetWriterComponents();
+    void InitializeForBackup(IntPtr xml);
+    void SetBackupState([MarshalAs(UnmanagedType.I1)] bool components,[MarshalAs(UnmanagedType.I1)] bool bootable,int type,[MarshalAs(UnmanagedType.I1)] bool partial);
+    void InitializeForRestore();
+    void SetRestoreState();
+    void GatherWriterMetadata();
+    void GetWriterMetadataCount();
+    void GetWriterMetadata();
+    void FreeWriterMetadata();
+    void AddComponent();
+    void PrepareForBackup();
+    void AbortBackup();
+    void GatherWriterStatus();
+    void GetWriterStatusCount();
+    void FreeWriterStatus();
+    void GetWriterStatus();
+    void SetBackupSucceeded();
+    void SetBackupOptions();
+    void SetSelectedForRestore();
+    void SetRestoreOptions();
+    void SetAdditionalRestores();
+    void SetPreviousBackupStamp();
+    void SaveAsXML();
+    void BackupComplete();
+    void AddAlternativeLocationMapping();
+    void AddRestoreSubcomponent();
+    void SetFileRestoreStatus();
+    void AddNewTarget();
+    void SetRangesFilePath();
+    void PreRestore();
+    void PostRestore();
+    void SetContext(int context);
+    void StartSnapshotSet(out Guid setId);
+    void AddToSnapshotSet([MarshalAs(UnmanagedType.LPWStr)] string volume,Guid provider,out Guid snapshotId);
+    void DoSnapshotSet(out IShadowAsync operation);
+    void DeleteSnapshots();
+    void ImportSnapshots();
+    void BreakSnapshotSet();
+    void GetSnapshotProperties(Guid snapshotId,out ShadowProperties props);
+  }
+  [ComImport,Guid("507C37B4-CF5B-4e95-B0AF-14EB9767467E"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShadowAsync {
+    void Cancel();
+    void Wait(uint milliseconds);
+    void QueryStatus(out int result,IntPtr reserved);
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct ShadowProperties {
+    public Guid SnapshotId,SetId;
+    public int Count;
+    public IntPtr Device,OriginalVolume,OriginatingMachine,ServiceMachine,ExposedName,ExposedPath;
+    public Guid Provider;
+    public int Attributes;
+    public long Created;
+    public int Status;
+  }
+  [DllImport("vssapi.dll",ExactSpelling=true,PreserveSig=false)]
+  static extern void CreateVssBackupComponentsInternal(out IShadowBackup backup);
+  [DllImport("vssapi.dll",ExactSpelling=true)]
+  static extern void VssFreeSnapshotPropertiesInternal(ref ShadowProperties props);
+  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern bool GetVolumeNameForVolumeMountPointW(string mount,StringBuilder volume,uint length);
+
+  static bool ShadowBackupAvailable() {
+    using(var token=System.Security.Principal.WindowsIdentity.GetCurrent()) {
+      var principal=new System.Security.Principal.WindowsPrincipal(token);
+      return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator) ||
+             principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.BackupOperator);
+    }
+  }
+  static object VerifyBackupSource(Dictionary<string,object> args) {
+    var expected=Dict(args["snapshot"]);
+    if(Str(expected["revision"])!=Str(args["revision"]))Reject("portable_readback_changed");
+    Action verify=()=>VerifyPortableReadback(expected,Dict(CaptureBackupSource(args)));
+    if(ShadowBackupAvailable())WithLiveSourcePins(Str(args["root"]),expected,verify);
+    else {
+      // Reject known edits before the ordinary census opens any descendants.
+      // On older systems the full handle-based verification remains mandatory.
+      WithLiveSourcePins(Str(args["root"]),expected,null);
+      verify();
+    }
+    return true;
+  }
+  static object CaptureBackupSource(Dictionary<string,object> args) {
+    string root=Str(args["root"]),revision=Str(args["revision"]);
+    if(!System.Text.RegularExpressions.Regex.IsMatch(root,@"\A[A-Za-z]:\\") ||
+       root.Length<=3 || root.Length>32700 || !System.Text.RegularExpressions.Regex.IsMatch(revision,@"\A[a-f0-9]{64}\z"))
+      Reject("shadow_scope");
+    string relative=root.Substring(3);
+    foreach(string part in relative.Split('\\'))if(!FlushPart(part))Reject("shadow_scope");
+    // An ordinary backup retains its strict live reader when VSS is unavailable
+    // to this token. Never attempt live capture after a snapshot operation fails.
+    if(!ShadowBackupAvailable())return CapturePreserved(args);
+    var volume=new StringBuilder(128);
+    Check(GetVolumeNameForVolumeMountPointW(root.Substring(0,3),volume,(uint)volume.Capacity));
+    IShadowBackup backup=null;IShadowAsync operation=null;
+    try {
+      CreateVssBackupComponentsInternal(out backup);
+      backup.InitializeForBackup(IntPtr.Zero);
+      backup.SetContext(0x10); // VSS_CTX_FILE_SHARE_BACKUP, auto-release without writers
+      backup.SetBackupState(false,false,5,false); // VSS_BT_COPY
+      Guid set,id;
+      backup.StartSnapshotSet(out set);
+      backup.AddToSnapshotSet(volume.ToString(),Guid.Empty,out id);
+      backup.DoSnapshotSet(out operation);
+      for(int elapsed=0;;elapsed++) {
+        operation.Wait(1000);
+        int status;operation.QueryStatus(out status,IntPtr.Zero);
+        if(status==0x4230a)break; // VSS_S_ASYNC_FINISHED
+        if(status!=0x42309){Marshal.ThrowExceptionForHR(status);Reject("shadow_incomplete");}
+        if(elapsed>=119){operation.Cancel();Reject("shadow_timeout");}
+        Beat();
+      }
+      ShadowProperties properties;
+      backup.GetSnapshotProperties(id,out properties);
+      try {
+        if(properties.SetId!=set || properties.SnapshotId!=id || properties.Count!=1 ||
+           (properties.Attributes&0x19)!=0x10 ||
+           !String.Equals(Marshal.PtrToStringUni(properties.OriginalVolume),volume.ToString(),StringComparison.OrdinalIgnoreCase))
+          Reject("shadow_scope");
+        return CaptureShadowTree(Marshal.PtrToStringUni(properties.Device),relative,revision,
+                                 args.ContainsKey("budget")?args["budget"]:null);
+      } finally {VssFreeSnapshotPropertiesInternal(ref properties);}
+    } finally {
+      try {if(operation!=null)Marshal.FinalReleaseComObject(operation);}
+      finally {if(backup!=null)Marshal.FinalReleaseComObject(backup);}
+    }
+  }
+  public static string ReadShadowTree(string device,string relative,string revision) {
+    return Json.Serialize(CaptureShadowTree(device,relative,revision,null));
+  }
+  static object CaptureShadowTree(string device,string relative,string revision,object budget) {
+    if(ShadowVolume!=null || Nodes.Count!=0 || Snapshot!=null || Capsule!=null ||
+       !System.Text.RegularExpressions.Regex.IsMatch(device,@"\A\\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy[0-9]+\z") ||
+       !System.Text.RegularExpressions.Regex.IsMatch(revision,@"\A[a-f0-9]{64}\z")) Reject("shadow_scope");
+    string[] parts=relative.Split('\\');
+    if(parts.Length>256 || relative.Length>32700)Reject("shadow_scope");
+    foreach(string part in parts)if(!FlushPart(part))Reject("shadow_scope");
+    using(var volume=CreateFile(device,0x80000000u,7,IntPtr.Zero,3,0,IntPtr.Zero)) {
+      if(volume.IsInvalid)throw new Win32Exception(Marshal.GetLastWin32Error());
+      byte[] geometry=new byte[128];int used;
+      Check(DeviceIoControl(volume,0x90064,null,0,geometry,geometry.Length,out used,IntPtr.Zero));
+      if(used<52)Reject("shadow_geometry");
+      int size=BitConverter.ToInt32(geometry,48);
+      if(size<512 || size>65536)Reject("shadow_geometry");
+      ShadowVolume=volume;ShadowRecordBytes=size;
+      try {
+        string path=device;
+        foreach(string part in parts) {
+          path+="\\"+part;
+          using(var h=OpenShadowNode(null,null,path)) {
+            Basic basic=BasicOf(h);
+            if((basic.Attr&0x410)!=0x10 || !String.Equals(PathOf(h),path,StringComparison.OrdinalIgnoreCase))
+              Reject("shadow_directory_changed");
+          }
+        }
+        var options=new Dictionary<string,object>{{"root",path},{"revision",revision}};
+        if(budget!=null)options.Add("budget",budget);
+        return Capture(options);
+      } finally {try {Close();} finally {ShadowVolume=null;ShadowRecordBytes=0;}}
+    }
+  }
   static void Walk(string path, string rel, List<object> entries, bool capture, bool preserved = false, SafeFileHandle parent = null, string name = null) {
     path=NativePath(path); Beat();
     if (entries.Count >= MaxEntries) { if (DataRootBudget) { AreaAdd(rel, 1, 0); BudgetReject("census_entries_limit"); } Reject("archive_limit"); }
     if (rel.Split('/').Length > 256) { if (DataRootBudget) BudgetReject("census_depth_limit"); Reject("archive_limit"); }
     Node node = new Node();
-    node.Handle = preserved ? OpenPreserved(parent, name, path, false, out node.Writable) : Open(path, out node.Writable);
+    node.Handle = ShadowVolume != null ? OpenShadowNode(parent,name,path) : preserved ? OpenPreserved(parent, name, path, false, out node.Writable) : Open(path, out node.Writable);
     try {
       string id = Id(node.Handle); BoundaryParent(rel,node.Handle); if (Nodes.ContainsKey(id)) Reject("object_duplicate");
-      Basic basic = BasicOf(node.Handle); bool directory = (basic.Attr & 0x10u) != 0;
+      Basic basic = BasicOf(node.Handle);
+      if(ShadowVolume!=null) ReadShadowTimes(node.Handle,ref basic);
+      bool directory = (basic.Attr & 0x10u) != 0;
       node.Entry = new Dictionary<string,object> { { "rel", rel }, { "opaque", RandomName() }, { "id", id }, { "dir", directory }, { "attrs", basic.Attr },
         { "shortName", ShortName(node.Handle) }, { "times", new string[] { Str(basic.Creation), Str(basic.Access), Str(basic.Write), Str(basic.Change) } } };
       LegalShortName(Str(node.Entry["shortName"]));
@@ -938,7 +1162,7 @@ public static class RuyiSkillCapsule {
         SafeFileHandle handle = node.Handle;
         if (streamName != "") {
           string streamPath = PathOf(node.Handle) + streamName;
-          handle = preserved ? OpenPreserved(parent, name + streamName, streamPath, true, out writable) : Open(streamPath, out writable, true);
+          handle = ShadowVolume != null ? OpenShadowNode(parent,name + streamName,streamPath) : preserved ? OpenPreserved(parent, name + streamName, streamPath, true, out writable) : Open(streamPath, out writable, true);
           node.Streams.Add(streamName, handle);
           if (!writable) node.ReadOnlyStreams.Add(streamName);
         }
@@ -1349,8 +1573,8 @@ public static class RuyiSkillCapsule {
     Check(GetVolumeInformationByHandleW(handle,null,0,out serial,out component,out flags,filesystem,64));
     if(filesystem.ToString()!="NTFS") Reject("filesystem_unsupported");
   }
-  static object StoreInfoCore(Dictionary<string,object> args) {
-    using(var handle=Open(Str(args["root"]))) {
+  static object StoreInfo(Dictionary<string,object> args) {
+    using(var handle=OpenPreservedHandle(null,null,NativePath(Str(args["root"])),0x001000a0u,7)) {
       StoreFileSystem(handle);
       if((BasicOf(handle).Attr&16u)==0) Reject("store_not_directory");
       if(!String.Equals(PathOf(handle),@"\\?\"+System.IO.Path.GetFullPath(Str(args["root"])),StringComparison.OrdinalIgnoreCase)) Reject("store_path_alias");
@@ -1654,10 +1878,6 @@ public static class RuyiSkillCapsule {
   [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool CreateDirectoryW(string path,IntPtr security);
   // FILE_BASIC_INFORMATION -1 suppresses automatic updates on this handle.
   // This is scoped to owned creation/preserved capture, never general writes.
-  static object StoreInfo(Dictionary<string,object> args) {
-    bool previous=PreserveTimeHandles;PreserveTimeHandles=true;
-    try {return StoreInfoCore(args);}finally {PreserveTimeHandles=previous;}
-  }
   static object MoveStore(Dictionary<string,object> args) {
     bool preserve=args.ContainsKey("preserveMetadata") && args["preserveMetadata"] is bool && (bool)args["preserveMetadata"];
     if(!preserve)return MoveStoreCore(args);
@@ -1798,6 +2018,142 @@ public static class RuyiSkillCapsule {
     if(count!=byPath.Count)Reject("portable_readback_changed");
   }
 
+  // Query the live namespace before descendant opens can change parent access
+  // times. A success is only a preflight: the handle-bound census, full stream
+  // comparison and delete checks still run before any object can be removed.
+  [StructLayout(LayoutKind.Sequential)]
+  struct LiveStat {
+    public long FileId,Creation,Access,Write,Change,Allocation,Length;
+    public uint Attributes,ReparseTag,Links,DeviceType,DeviceCharacteristics,Reserved;
+    public long Volume;
+    public Guid FileId128;
+  }
+  [DllImport("api-ms-win-core-file-l2-1-4.dll",ExactSpelling=true,CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern bool GetFileInformationByName(string path,int kind,out LiveStat value,uint size);
+  static bool CheckLiveSourceBeforeOpen(string root,Dictionary<string,object> expected) {
+    foreach(object item in (IEnumerable)expected["entries"]) {
+      Beat();
+      var entry=Dict(item);
+      string rel=Str(entry["rel"]),path=NativePath(root);
+      if(rel!="")foreach(string part in rel.Split('/')) {
+        if(!FlushPart(part))Reject("portable_retire_scope");
+        path+="\\"+part;
+      }
+      LiveStat observed;
+      try {
+        if(!GetFileInformationByName(path,3,out observed,(uint)Marshal.SizeOf(typeof(LiveStat)))) {
+          int error=Marshal.GetLastWin32Error();
+          if(error==87 || error==50 || error==120)return false; // Older OS or filesystem, use full handle checks.
+          throw new Win32Exception(error);
+        }
+      }catch(EntryPointNotFoundException){return false;}catch(DllNotFoundException){return false;}
+      string id=unchecked((uint)observed.Volume).ToString("x8")+unchecked((ulong)observed.FileId).ToString("x16");
+      if(id!=Str(entry["id"]) || observed.ReparseTag!=0 || observed.Attributes!=Convert.ToUInt32(entry["attrs"]) ||
+         (observed.Attributes&16u)==0 && observed.Links!=1)Reject("portable_readback_changed");
+      string[] times=new string[]{Str(observed.Creation),Str(observed.Access),Str(observed.Write),Str(observed.Change)};
+      int index=0;
+      foreach(object time in (IEnumerable)entry["times"]) {
+        if(index>=4 || times[index++]!=Str(time))Reject("portable_metadata_changed");
+      }
+      if(index!=4)Reject("portable_metadata_changed");
+    }
+    return true;
+  }
+  // The live handles protect the expected objects and streams while a newly
+  // created shadow supplies the directory enumeration and stream bytes. Opening
+  // descendants with WRITE_ATTRIBUTES here would itself touch the live parent.
+  // Query FileStreamInformation on the bound read-only handle. Unlike
+  // BackupRead this doesn't consume any DATA or enumerate directory children.
+  static void CheckLiveStreamSet(SafeFileHandle node,Dictionary<string,object> entry) {
+    var sizes=new Dictionary<string,long>(StringComparer.Ordinal);
+    int capacity=32;
+    foreach(object raw in (IEnumerable)entry["streams"]) {
+      var stream=Dict(raw);
+      string name=Str(stream["name"]);
+      if(name=="")name="::$DATA";
+      sizes.Add(name,Convert.ToInt64(stream["size"]));
+      capacity=checked(capacity+((24+name.Length*2+7)&~7));
+    }
+    IntPtr data=Marshal.AllocHGlobal(capacity);
+    try {
+      IntPtr iosb=Marshal.AllocHGlobal(IntPtr.Size*2);
+      try {
+        int status=NtQueryInformationFile(node,iosb,data,(uint)capacity,22);
+        if(status==unchecked((int)0x80000005) || status==unchecked((int)0xc0000023))Reject("portable_readback_changed");
+        if(status<0)throw new Win32Exception((int)RtlNtStatusToDosError(status));
+        long used=Marshal.ReadIntPtr(iosb,IntPtr.Size).ToInt64();
+        if(used<0 || used>capacity)Reject("portable_readback_changed");
+        for(int offset=0;offset<used;) {
+          if(used-offset<24)Reject("portable_readback_changed");
+          IntPtr item=IntPtr.Add(data,offset);
+          int next=Marshal.ReadInt32(item),length=Marshal.ReadInt32(item,4);
+          if(length<=0 || (length&1)!=0 || length>used-offset-24)Reject("portable_readback_changed");
+          string name=Marshal.PtrToStringUni(IntPtr.Add(item,24),length/2);
+          long size;
+          if(!sizes.TryGetValue(name,out size) || size!=Marshal.ReadInt64(item,8))Reject("portable_readback_changed");
+          sizes.Remove(name);
+          if(next==0)break;
+          if((next&7)!=0 || next<24+length || next>used-offset-24)Reject("portable_readback_changed");
+          offset+=next;
+        }
+        if(sizes.Count!=0)Reject("portable_readback_changed");
+      } finally {Marshal.FreeHGlobal(iosb);}
+    } finally {Marshal.FreeHGlobal(data);}
+  }
+  static void WithLiveSourcePins(string root,Dictionary<string,object> expected,Action verifyContent) {
+    var handles=new List<SafeFileHandle>();
+    var directories=new Dictionary<string,SafeFileHandle>(StringComparer.Ordinal);
+    var entries=new List<Dictionary<string,object>>();
+    foreach(object raw in (IEnumerable)expected["entries"])entries.Add(Dict(raw));
+    entries.Sort((a,b)=>Str(a["rel"]).Length.CompareTo(Str(b["rel"]).Length));
+    string basePath=NativePath(root);
+    try {
+      if(!CheckLiveSourceBeforeOpen(root,expected)) {
+        if(verifyContent==null)return; // The caller continues with the full legacy capture.
+        Reject("portable_readback_unavailable");
+      }
+      foreach(var entry in entries) {
+        Beat();
+        string rel=Str(entry["rel"]),path=basePath,name=null;
+        SafeFileHandle parent=null;
+        if(rel!="") {
+          int split=rel.LastIndexOf('/');
+          string parentRel=split<0?"":rel.Substring(0,split);
+          name=rel.Substring(split+1);
+          if(!FlushPart(name) || !directories.TryGetValue(parentRel,out parent))Reject("portable_readback_changed");
+          path=System.IO.Path.Combine(basePath,rel.Replace('/','\\'));
+        }
+        var node=OpenPreservedHandle(parent,name,path,0x80000000u,1u);
+        handles.Add(node);
+        if(Id(node)!=Str(entry["id"]) || !String.Equals(PathOf(node),path,StringComparison.Ordinal) ||
+           ShortName(node)!=Str(entry["shortName"]))Reject("portable_readback_changed");
+        if((bool)entry["dir"])directories.Add(rel,node);
+        CheckLiveStreamSet(node,entry);
+        foreach(object raw in (IEnumerable)entry["streams"]) {
+          var stream=Dict(raw);
+          string suffix=Str(stream["name"]);
+          SafeFileHandle data=node;
+          if(suffix!="") {
+            if(suffix.Length>1024 || !System.Text.RegularExpressions.Regex.IsMatch(suffix,@"\A:[^:\\/*?""<>|\x00-\x1f]+:\$DATA\z"))
+              Reject("stream_name");
+            data=OpenPreservedHandle(parent,name+suffix,path+suffix,0x80000000u,1u);
+            handles.Add(data);
+            if(Id(data)!=Str(entry["id"]))Reject("portable_readback_changed");
+          }
+          long length;Check(GetFileSizeEx(data,out length));
+          if(length!=Convert.ToInt64(stream["size"]))Reject("portable_readback_changed");
+        }
+      }
+      if(verifyContent!=null) {
+        if(!CheckLiveSourceBeforeOpen(root,expected))Reject("portable_readback_unavailable");
+        verifyContent();
+        if(!CheckLiveSourceBeforeOpen(root,expected))Reject("portable_readback_unavailable");
+      }
+    } finally {
+      for(int i=handles.Count-1;i>=0;i--)handles[i].Dispose();
+    }
+    if(!CheckLiveSourceBeforeOpen(root,expected))Reject("portable_readback_unavailable");
+  }
   static object RetirePortableStage(Dictionary<string,object> args, bool committedSource=false) {
     string root=Str(args["root"]), id=Str(args["id"]), ancestorId=Str(args["parentId"]);
     string parent=System.IO.Path.GetDirectoryName(root);
@@ -1807,16 +2163,27 @@ public static class RuyiSkillCapsule {
         : System.Text.RegularExpressions.Regex.IsMatch(System.IO.Path.GetFileName(root),@"^[.]ruyi-skill-portable-[a-f0-9]{48}$"))
       || !System.Text.RegularExpressions.Regex.IsMatch(id,@"^[a-f0-9]{24}$")
       || !System.Text.RegularExpressions.Regex.IsMatch(ancestorId,@"^[a-f0-9]{24}$"))Reject("portable_retire_scope");
-    using(var ancestor=OpenPreservedHandle(null,null,NativePath(parent),0x00100180u,3)) {
-      PreserveHandleTimes(ancestor);
+    // Keep the parent bound across admission, live verification and disposition.
+    // A committed-source parent is only queried for its identity and path.
+    using(var ancestor=OpenPreservedHandle(null,null,NativePath(parent),committedSource?0x001000a0u:0x00100180u,3)) {
+      if(!committedSource)PreserveHandleTimes(ancestor);
       if(CandidateDirectoryId(ancestor)!=ancestorId || !String.Equals(PathOf(ancestor),NativePath(parent),StringComparison.OrdinalIgnoreCase))Reject("portable_retire_changed");
+      if(committedSource) {
+        var sealedSource=Dict(args["snapshot"]);
+        if(Str(args["revision"])!=Str(sealedSource["revision"]))Reject("portable_retire_changed");
+        using(var source=OpenPreservedHandle(ancestor,System.IO.Path.GetFileName(root),NativePath(root),0x001000a0u,7)) {
+          if(CandidateDirectoryId(source)!=id || !String.Equals(PathOf(source),NativePath(root),StringComparison.OrdinalIgnoreCase))Reject("portable_retire_changed");
+          if(ShadowBackupAvailable())VerifyBackupSource(args);
+          else WithLiveSourcePins(root,sealedSource,null);
+        }
+      }
       bool previous=PreserveTimeHandles;
       PreserveTimeHandles=true;RetiringPortableStage=true;RetiringCommittedSource=committedSource;
       try {
         if(committedSource)Step="retire-capture";
         var captured=Dict(CapturePreserved(args));var expected=Dict(args["snapshot"]);
         if(RootNode().Entry["id"].ToString()!=id || Str(captured["revision"])!=Str(expected["revision"]))Reject("portable_retire_changed");
-        VerifyPortableReadback(expected,captured,!committedSource);
+        VerifyPortableReadback(expected,captured);
         var nodes=Expected();
         if(!committedSource && nodes.Exists(n=>(Convert.ToUInt32(n.Entry["attrs"])&1u)!=0))Reject("portable_retire_readonly");
         nodes.Sort((a,b)=>Str(b.Entry["rel"]).Length.CompareTo(Str(a.Entry["rel"]).Length));
@@ -1897,6 +2264,50 @@ public static class RuyiSkillCapsule {
       foreach(SafeFileHandle witness in witnesses)witness.Dispose();
     }
   }
+  static bool ReadingNewOwnedOutput=false;
+  static Dictionary<string,object> ReadNewOwnedOutput(string root,string parentId,
+      Dictionary<string,object> readArgs,Dictionary<string,object> wanted) {
+    string path=NativePath(root),parentPath=System.IO.Path.GetDirectoryName(path);
+    var created=Expected();
+    // Keep object identities alive across the handoff from DATA writers to
+    // independent read handles. Readers deny rename and DATA writes until close.
+    var witnesses=new List<SafeFileHandle>();
+    try {
+      foreach(var node in created) {
+        string name=PathOf(node.Handle);
+        var witness=OpenPreservedHandle(null,null,name,0x00100180u,7);
+        witnesses.Add(witness);PreserveHandleTimes(witness);
+        CheckPortableBasicGuard(witness,name,Str(node.Entry["id"]));
+      }
+      Close(true);
+      using(var parent=OpenPortableBasicGuard(null,null,parentPath,parentId)) {
+        Dictionary<string,object> observed;
+        ReadingNewOwnedOutput=true;
+        try {observed=Dict(Capture(readArgs,true));}finally{ReadingNewOwnedOutput=false;}
+        VerifyPortableReadback(wanted,observed,compareBasic:false);
+        created.Sort((a,b)=>Str(b.Entry["rel"]).Length.CompareTo(Str(a.Entry["rel"]).Length));
+        foreach(var original in created) {
+          var live=Nodes[Str(original.Entry["id"])];
+          string rel=Str(original.Entry["rel"]);
+          string name=rel==""?path:System.IO.Path.Combine(path,rel.Replace('/','\\'));
+          CheckPortableBasicGuard(parent,parentPath,parentId);
+          CheckPortableBasicGuard(live.Handle,name,Str(original.Entry["id"]));
+          RestoreNodeBasic(original,live.Handle);PreserveHandleTimes(live.Handle);
+        }
+        VerifyOriginalLayout();Verify(false,true);
+        foreach(var live in Expected()) {
+          Basic now=BasicOf(live.Handle);
+          live.Entry["attrs"]=now.Attr;
+          live.Entry["times"]=new string[]{Str(now.Creation),Str(now.Access),Str(now.Write),Str(now.Change)};
+        }
+        VerifyPortableReadback(wanted,observed);
+        Close(true);
+        foreach(var witness in witnesses)ClosePreservedTemporary(witness);
+        if(!CheckLiveSourceBeforeOpen(root,wanted))Reject("portable_readback_unavailable");
+        return observed;
+      }
+    } finally {foreach(var witness in witnesses)witness.Dispose();}
+  }
   static object CreateOwnedPortableCore(Dictionary<string,object> args) {
     // All objects are new, created without replacement. Security is inherited
     // from the destination; source IDs/opaque names never authorize a live object.
@@ -1976,6 +2387,17 @@ public static class RuyiSkillCapsule {
     foreach(Node node in Expected())if((bool)node.Entry["dir"])FlushStoreDirectory(PathOf(node.Handle));FlushStoreDirectory(parentRoot);
     Dictionary<string,object> wanted=Snapshot;
     var readArgs=new Dictionary<string,object>{{"root",root},{"revision",revision}};
+    // After all fresh DATA handles are open, publish the archived times once.
+    // The final namespace check observes the persisted values without reopening descendants.
+    LiveStat stat;bool verifiedCloseSupported=false;
+    try {
+      verifiedCloseSupported=GetFileInformationByName(NativePath(root),3,out stat,(uint)Marshal.SizeOf(typeof(LiveStat)));
+      if(!verifiedCloseSupported) {
+        int error=Marshal.GetLastWin32Error();
+        if(error!=87 && error!=50 && error!=120)throw new Win32Exception(error);
+      }
+    }catch(EntryPointNotFoundException){}catch(DllNotFoundException){}
+    if(verifiedCloseSupported)return ReadNewOwnedOutput(root,parentId,readArgs,wanted);
     PublishOwnedPortableBasic(root,parentId,readArgs,wanted);
     Dictionary<string,object> observed=Dict(CapturePreserved(readArgs));
     Step="portable-readback";VerifyPortableReadback(wanted,observed);return observed;
@@ -2006,6 +2428,19 @@ public static class RuyiSkillCapsule {
             result=RetirePortableStage(args,true);
           }
           else if (command == "capture") result = Capture(args);
+          else if (command == "capture-shadow-readonly") {
+            if(!firstCommand)Reject("shadow_scope");
+            result=CaptureShadowTree(Str(args["device"]),Str(args["relative"]),Str(args["revision"]),
+                                     args.ContainsKey("budget")?args["budget"]:null);
+          }
+          else if (command == "verify-backup-source") {
+            if(!firstCommand)Reject("shadow_scope");
+            result=VerifyBackupSource(args);
+          }
+          else if (command == "capture-backup-source") {
+            if(!firstCommand)Reject("shadow_scope");
+            result=CaptureBackupSource(args);
+          }
           else if (command == "capture-preserved") result=CapturePreserved(args);
           else if (command == "read-preserved-control") {
             if(!firstCommand)Reject("control_path");
@@ -3164,7 +3599,17 @@ async function migrationCapsuleCapturePreserved(root, revision, readback) {
   const broker = await migrationCapsuleBroker();
   if(!paired){
     // close() settles with the command's own failure: map whichever error leaves this block.
-    try{try{const snapshot=await broker.command({cmd:'capture-preserved',root,revision,budget});migrationCensusBudgetCheck(snapshot,budget);if(!migrationCapsuleShape(snapshot))migrationCapsuleFail('shape');return snapshot;}
+    try {
+      try {
+        const shadow = /^(\\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy[0-9]+)\\(.+)$/.exec(root);
+        const request = shadow
+          ? {cmd:'capture-shadow-readonly',device:shadow[1],relative:shadow[2],revision,budget}
+          : {cmd:'capture-preserved',root,revision,budget};
+        const snapshot = await broker.command(request);
+        migrationCensusBudgetCheck(snapshot,budget);
+        if (!migrationCapsuleShape(snapshot)) migrationCapsuleFail('shape');
+        return snapshot;
+      }
     finally{await broker.close();}}catch(cause){throw migrationCensusLimitError(cause);}
   }
   let primary,failed=false,final,firstCloseCause,idleClose;
@@ -4976,6 +5421,17 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
   const recordPreparedHash = record => hash(JSON.stringify({ ...record, phase: 'prepared' }));
   const transitionBinding = journal => Object.freeze({ schema: 1, operationId: journal.operationId,
     preparedSha256: hash(JSON.stringify({ storeId: journal.storeId, mode: journal.mode, prepared: journal.prepared })) });
+  async function captureBackupSource(root, revision) {
+    if (native) return portableCapture(root, revision);
+    const broker = await migrationCapsuleBroker();
+    try {
+      const budget = migrationCensusBudget(root);
+      const result = await broker.command({cmd:'capture-backup-source',root,revision,budget});
+      migrationCensusBudgetCheck(result,budget);
+      if (!migrationCapsuleShape(result) || result.revision !== revision) migrationCapsuleFail('shape');
+      return result;
+    } finally { await broker.close(); }
+  }
   async function carrierPhysicalHash(root, revision) {
     const snapshot = await portableCapture(root, revision);
     if (!migrationCapsuleShape(snapshot)) migrationCapsuleFail('representation_carrier_changed', true);
@@ -5247,13 +5703,13 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
       sourceProof: owned.expected.proof.sha256, targetId: owned.candidate.id, mode, phase: 'prepared', entries: [] };
     const records = [];
     const nativeRevision=hash('legacy-relocation-source:'+base);
-    const legacyView=owned.legacy?await portableCapture(base,nativeRevision):null;
+    const legacyView=owned.legacy?await captureBackupSource(base,nativeRevision):null;
     if(legacyView&&!migrationCapsuleShape(legacyView))migrationCapsuleFail('representation_census',true);
     if(owned.legacy&&(preservedTree||legacyWitnessSha256!==undefined)){
       const witnessed=lastLegacyRead;
       if(!witnessed||witnessed.sha256!==legacyWitnessSha256||witnessed.raw!==owned.expected.proof.raw
         ||witnessed.evidence.some(({path:name,revision,rows})=>
-          portableJSON(portableMetadataRows(portableSnapshotSlice(legacyView,name,revision),true))!==rows))
+          portableJSON(portableMetadataRows(portableSnapshotSlice(legacyView,name,revision)))!==rows))
         migrationCapsuleFail('representation_prepared_changed',true);
     }
     if (onPrepared) owned.beforeTransition = await captureTransitionRows(Boolean(owned.legacy),legacyView);
@@ -5314,7 +5770,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
             }
           }
         } else { revision = crypto.randomBytes(32).toString('hex');original=legacyView
-          ?portableSnapshotSlice(legacyView,transitionRelative(paths.backup),revision):await conversionNative.capture(paths.backup,revision);
+          ?portableSnapshotSlice(legacyView,transitionRelative(paths.backup),revision):await captureBackupSource(paths.backup,revision);
           if(legacyView&&original.entries.some(entry=>[MIGRATION_BACKUP_HISTORY_MARKER,MIGRATION_CAPSULE_MARKER].includes(entry.rel)))migrationCapsuleFail('representation_prepared');
           const priorBinding = owned.expected.id ? await bindingsStore(owned.expected.id, sourceKeys).read() : null;
           const prior = priorBinding?.entries.find(entry => entry.ref.backupId === row.backupId);
@@ -5358,7 +5814,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     if (onPrepared) {
       const createdParents=['representations-v1','plain-v1','intents'].filter(name=>!owned.beforeTransition.has(transitionRelative(path.join(control,name))));
       journal.prepared = { sourceRaw: owned.expected.proof.raw, targetRaw: owned.candidate.pointerProof.raw,
-        store: await conversionIdentity(storeRoot), records: [], createdParents, directoryAccess:'read-volatile',
+        store: await conversionIdentity(storeRoot), records: [], createdParents,
         ...(owned.legacy?{relocation:{fromParent:owned.legacy.fromParent,toParent:owned.legacy.toParent,
           preparedFile:await representationFileProof(path.join(control,'relocation-v1.sealed'))}}:{}) };
       journal.prepared.baselineSha256=retainedNativeDigest(owned.beforeTransition,journal,createdParents);
@@ -5393,7 +5849,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
         const relocation=await boundLegacyRelocation(journal);
         if(relocation.phase!=='prepared'||!eq(await location(relocation),legacyRoot))migrationCapsuleFail('representation_prepared_changed',true);
         const legacyName=transitionRelative(legacyRoot),fresh=await portableCapture(base,nativeRevision);
-        if(!migrationCapsuleShape(fresh)||!sameLegacyRead(portableSnapshotSlice(fresh,legacyName,nativeRevision),
+        if(!migrationCapsuleShape(fresh)||!portableProofExact(portableSnapshotSlice(fresh,legacyName,nativeRevision),
           portableSnapshotSlice(legacyView,legacyName,nativeRevision)))migrationCapsuleFail('representation_prepared_changed',true);
         await relocate(relocation,stableRoot,admit);
         await admit();
@@ -5445,10 +5901,19 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
   }
   // Once the target manifest is committed, cancellation can no longer require
   // the cleared source objects. Resume partial removal against the sealed receipt.
-  async function verifyDeferredSource(paths, record) {
+  async function verifyDeferredSource(paths, record, expected = record.original) {
     if (!eq(await conversionLocation(paths,record),paths.capsule)) migrationCapsuleFail('representation_location',true);
+    if (!native) {
+      const broker = await migrationCapsuleBroker();
+      try {
+        const verified = await broker.command({cmd:'verify-backup-source',root:paths.backup,
+          revision:record.revision,snapshot:expected,budget:migrationCensusBudget(paths.backup)});
+        if (verified !== true) migrationCapsuleFail('representation_source_changed',true);
+      } finally { await broker.close(); }
+      return;
+    }
     const source = await portableCapture(paths.backup, record.revision);
-    if (!sameLegacyRead(source,record.original)) migrationCapsuleFail('representation_source_changed',true);
+    if (!portableProofExact(source,expected)) migrationCapsuleFail('representation_source_changed',true);
   }
   async function publishDeferredArchive(journal,row,record,storeRoot,admit) {
     const paths = representationPaths(journal,row,storeRoot);
@@ -5456,7 +5921,8 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     const carrier=await conversionLocation(paths,record);
     if (!await migrationArchiveOnly({backup:carrier})) migrationCapsuleFail('representation_carrier_changed',true);
     if (eq(carrier,paths.capsule)) {
-      if (record.phase !== 'retiring') {
+      const resumingRetirement = record.phase === 'retiring';
+      if (!resumingRetirement) {
         await verifyDeferredSource(paths,record);
         await admit();
         record.phase = 'retiring';
@@ -5464,13 +5930,32 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
         await conversionNative.flush([paths.anchor],true);
       }
       if (await directory(paths.backup,true)) {
-        const remaining = await portableCapture(paths.backup,record.revision);
-        migrationAssertSurvivingTree(remaining,migrationCapsuleFingerprint(record.original),'representation_source_changed');
+        let original = record.original;
+        if (resumingRetirement) {
+          // A crash may have removed some sealed names. Probe existence without
+          // enumerating live directories or reading DATA before source verification.
+          const present = new Set();
+          for (const entry of [...original.entries].sort((a,b) => a.rel.length-b.rel.length)) {
+            const split = entry.rel.lastIndexOf('/');
+            const parent = split < 0 ? '' : entry.rel.slice(0,split);
+            if (entry.rel && !present.has(parent.toLowerCase())) continue;
+            const observed = await stat(path.join(paths.backup,entry.rel));
+            if (!observed) continue;
+            if (observed.isSymbolicLink() || (entry.dir ? !observed.isDirectory() : !observed.isFile()))
+              migrationCapsuleFail('representation_source_changed',true);
+            present.add(entry.rel.toLowerCase());
+          }
+          if (!present.has('')) migrationCapsuleFail('representation_source_changed',true);
+          original = {...original,entries:original.entries.filter(entry => present.has(entry.rel.toLowerCase()))};
+        }
+        // The independent full-tree comparison also rejects any unexpected name.
+        // The retirement helper verifies the same sealed rows again at deletion.
+        await verifyDeferredSource(paths,record,original);
         const id=rootId(record.original), parentId=journal.prepared.records.find(proof=>proof.backupId===row.backupId).parent.id;
         await admit();
-        const retired=await conversionNative.retireCommittedSource({root:paths.backup,id,parentId,revision:record.revision,snapshot:remaining});
+        const retired=await conversionNative.retireCommittedSource({root:paths.backup,id,parentId,revision:record.revision,snapshot:original});
         if(retired?.root!==paths.backup || retired.id!==id || retired.parentId!==parentId ||
-            retired.count!==remaining.entries.length || retired.removed!==true || await stat(paths.backup)) migrationCapsuleFail('representation_source_changed',true);
+            retired.count!==original.entries.length || retired.removed!==true || await stat(paths.backup)) migrationCapsuleFail('representation_source_changed',true);
         await conversionNative.flush([path.dirname(paths.backup)],true);
       }
       await moveConversionCapsule(paths,record,paths.backup,admit);
@@ -5630,8 +6115,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
       } else await migrationCapsuleVerifyReady({backup:paths.backup}, expected);
     } else {
       const actual=await portableCapture(paths.backup,record.revision);
-      const legacyInverse=!keep&&journal.prepared?.relocation&&eq(storeRoot,legacyRoot);
-      if(!(legacyInverse?sameLegacyRead(actual,expected):portableProofExact(actual,expected)))migrationCapsuleFail('representation_census',true);
+      if(!portableProofExact(actual,expected))migrationCapsuleFail('representation_census',true);
     }
   }
   const transitionRelative=absolute=>portableFold(path.relative(base,absolute).split(path.sep).join('/'));
@@ -5843,17 +6327,13 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
   }
   const portableDurabilityProofs=new WeakMap();
   function portableRequireDurabilityHost(){if(native&&typeof native.openPortableDurability!=='function')migrationCapsuleFail('portable_durability_required');}
-  function portableProofRows(snapshot,allowDirectoryAccess=false){
+  function portableProofRows(snapshot){
     return snapshot.entries.map(entry=>({rel:entry.rel,id:entry.id,dir:entry.dir,attrs:entry.attrs,shortName:entry.shortName,
-      times:entry.dir&&allowDirectoryAccess?[entry.times[0],entry.times[2],entry.times[3]]:entry.times,
+      times:entry.times,
       streams:entry.streams.map(stream=>({name:stream.name,size:stream.size,hash:stream.hash,data:stream.data})).sort((a,b)=>portableSort(a.name,b.name))})).sort((a,b)=>portableSort(a.rel,b.rel));
   }
-  function portableMetadataRows(snapshot,allowDirectoryAccess=false){
-    return portableProofRows(snapshot,allowDirectoryAccess).map(({streams,...row})=>({...row,streams:streams.map(({name,size,hash})=>({name,size,hash}))}));
-  }
-  function sameLegacyRead(actual,expected){
-    return migrationCapsuleShape(actual)&&migrationCapsuleShape(expected)&&actual.revision===expected.revision
-      &&portableJSON(portableProofRows(actual,true))===portableJSON(portableProofRows(expected,true));
+  function portableMetadataRows(snapshot){
+    return portableProofRows(snapshot).map(({streams,...row})=>({...row,streams:streams.map(({name,size,hash})=>({name,size,hash}))}));
   }
   function portableSnapshotSlice(snapshot,name,revision){
     const root=snapshot.entries.find(row=>row.dir&&portableFold(row.rel)===portableFold(name));
@@ -5868,12 +6348,8 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
   function portableWitnessDigest(value){
     // Newly sampled opaque names belong only to the capture transport. Archived
     // opaque names are semantic addresses and remain in value.records.
-    // A legacy directory's Access can advance between independent closed reads.
-    // The package still records that value. File Access, native IDs, all other
-    // timestamps and all streams stay part of the admission witness.
-    const allowDirectoryAccess=portableLegacySource(value);
     const stable=rows=>rows?.map(({snapshot,...row})=>({...row,snapshot:{schema:snapshot.schema,platform:snapshot.platform,
-      revision:snapshot.revision,entries:portableMetadataRows(snapshot,allowDirectoryAccess)}}));
+      revision:snapshot.revision,entries:portableMetadataRows(snapshot)}}));
     return hash(portableJSON({...value,nativeEvidence:stable(value.nativeEvidence),liveTrees:stable(value.liveTrees),rawTrees:stable(value.rawTrees)}));
   }
   function portableProofExact(actual,expected){return migrationCapsuleShape(actual)&&migrationCapsuleShape(expected)&&actual.revision===expected.revision&&migrationCapsuleSameMetadata(actual,expected)&&portableJSON(portableProofRows(actual))===portableJSON(portableProofRows(expected));}
@@ -6382,7 +6858,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
       const source=value.source.sourcePath;
       const rootProof=portableSnapshotSlice(final,source,hash('legacy-witness:'+source));
       const evidence=[{path:source,snapshot:rootProof},...value.liveTrees].map(({path,snapshot})=>({
-        path,revision:snapshot.revision,rows:portableJSON(portableMetadataRows(snapshot,true)),
+        path,revision:snapshot.revision,rows:portableJSON(portableMetadataRows(snapshot)),
       }));
       nativeWitnessSha256=hash(portableJSON([nativeWitnessSha256,evidence]));
       lastLegacyRead={sha256:nativeWitnessSha256,raw:selected.proof.raw,evidence};

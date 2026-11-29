@@ -60,7 +60,7 @@ function createMigrationSkillBackupFixture(parent, overrides = {}) {
   const names = ['migrationCopyOneSkill', 'migrationCopySkills', 'migrationUndo', 'migrationUndoSkillCopy', 'migrationSkillTree',
     'migrationTreeHash', 'migrationRecoverSkillBackups', 'migrationCapsuleDescriptor', 'migrationCapsuleArchive', 'migrationCapsuleRead',
     'migrationCapsuleDecode', 'migrationCapsuleShape', 'migrationCapsuleIntent', 'migrationCapsuleWriteIntent', 'migrationCapsulePresent',
-    'migrationCapsulePrepare', 'migrationCapsuleBroker', 'migrationCapsuleCapture', 'migrationCapsuleFingerprint',
+    'migrationCapsulePrepare', 'migrationCapsuleBroker', 'migrationCapsuleCapturePreserved', 'migrationCapsuleCapture', 'migrationCapsuleFingerprint',
     'migrationCapsuleRestore', 'migrationCapsuleAssertTree', 'migrationCapsuleVerifyReady'];
   const code = constBlock(tool, 'SKILL_IMPORT_RECORD') + '\n' + constBlock(tool, 'SKILL_IMPORT_SOURCES') + '\n'
     + helpers.map(name => functionBlock(tool, name)).join('\n') + '\n' + migration

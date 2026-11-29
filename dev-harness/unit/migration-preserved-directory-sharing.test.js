@@ -68,3 +68,47 @@ test('owned portable metadata guard rejects rename and replacement before public
 }, () => {
   assert.deepEqual(nativeStudy('StudyPortableBasicRename'), [{ result: 'proved' }]);
 });
+
+test('live-source preflight checks exact Basic time and rejects same-content replacement before descendant opens', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const [row] = nativeStudy('StudyLiveMetadataPreflight');
+  if (row?.result === 'api_unavailable') return t.skip('FileStatBasicByNameInfo unavailable on this Windows version');
+  assert.deepEqual(row, { result: 'verified' });
+});
+
+test('new owned output retains four distinct FILETIMEs after the independent readers close', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const [row] = nativeStudy('StudyClosedOwnedReadback');
+  if (row?.result === 'api_unavailable') return t.skip('FileStatBasicByNameInfo unavailable');
+  assert.deepEqual(row, { result: 'proved' });
+});
+
+test('live pins preserve all four timestamps after close and reject an edit during verification', {
+  skip: process.platform !== 'win32',
+}, () => {
+  assert.deepEqual(nativeStudy('StudyLiveSourcePins'), [{ result: 'proved' }]);
+});
+
+test('rejected deferred source verification preserves the live timestamps and publication refuses an occupied name', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const [row] = nativeStudy('StudyRejectedSourceReadback');
+  if (row.result === 'api_unavailable') return t.skip('FileStatBasicByNameInfo unavailable');
+  assert.deepEqual(row, {result: 'proved'});
+});
+
+test('live verification and retirement refuse an added or removed ADS without changing any parent FILETIME', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const rows = nativeStudy('StudyRetirementStreamAdmission');
+  if (rows.every(row => row.result === 'api_unavailable')) return t.skip('FileStatBasicByNameInfo unavailable');
+  assert.deepEqual(rows, [{result: 'proved'}, {result: 'proved'}]);
+});
+
+test('stale parent or root retirement identity preserves the source and containing directories', {
+  skip: process.platform !== 'win32',
+}, () => {
+  assert.deepEqual(nativeStudy('StudyRetirementIdentityAdmission'), [{result: 'proved'}]);
+});

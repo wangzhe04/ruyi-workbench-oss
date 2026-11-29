@@ -160,6 +160,14 @@ test('legacy nonempty owner binds relocation and conversion before the original 
   assert.ok(delta.some(row=>row.before?.path.startsWith('migrations/skill-backups/')&&row.after===null));
   if(disposition==='forward'){
    f.select(candidate);
+   const dirMetadata=f.metadata.get(f.nativeId(physical));
+   const archivedTimes=dirMetadata.times;
+   dirMetadata.times=archivedTimes.map((value,index)=>index===1?'9001':value);
+   try {
+    await assert.rejects(()=>f.owner.recoverPreparedTransition({state,disposition,assertUnchanged:async()=>true}),
+      {code:'work_data_backup.representation_source_changed'});
+    assert.ok(fs.existsSync(path.join(physical,'SKILL.md')));
+   } finally { dirMetadata.times=archivedTimes; }
    const retire=f.native.retireCommittedSource;
    f.native.retireCommittedSource=async({root})=>{
     await fsp.unlink(path.join(root,'SKILL.md'));
@@ -185,23 +193,32 @@ test('legacy nonempty owner binds relocation and conversion before the original 
  }
 });
 test('legacy cold inverse distinguishes original location before move and after lost move acknowledgment',async()=>{
- for(const fault of ['before-move','move-after','after-relocation']){
+ for(const fault of ['before-move','before-move-edited','move-after','after-relocation']){
+  const beforeMove=fault.startsWith('before-move');
   const f=fixture(),p=await f.plain(),before=identities(p.backup),candidate={...f.candidate,mode:'encrypted'};
   const raw=JSON.stringify({schema:1,id:candidate.id,generation:1,mode:'encrypted',activeRoot:'generations/'+candidate.id});
   candidate.pointerProof={raw,sha256:hash(raw)};
   const token=await f.owner.prepare({expected:f.selected,candidate,requireEstablished:true,deferLegacyRelocation:true});
   const state={expectedAuthority:{id:null,sha256:null},candidate:{id:candidate.id,mode:candidate.mode,pointerSha256:candidate.pointerProof.sha256}};
-  await assert.rejects(()=>f.owner.prepareRepresentation(token,{mode:'encrypted',assertPrepared:async()=>fault!=='before-move' && !(fault==='after-relocation' && fs.existsSync(token.root)),onPrepared:async transition=>{
+  await assert.rejects(()=>f.owner.prepareRepresentation(token,{mode:'encrypted',assertPrepared:async()=>!beforeMove && !(fault==='after-relocation' && fs.existsSync(token.root)),onPrepared:async transition=>{
    state.transition=transition;
-   if(fault==='before-move'){
+   if(fault==='before-move-edited'){
     const id=f.nativeId(p.backup),metadata=f.metadata.get(id),[creation,,write,change]=metadata.times;
     f.metadata.set(id,{...metadata,times:[creation,'17',write,change]});
    }
-   if(fault!=='before-move')f.state.cut=fault;
+   if(!beforeMove)f.state.cut=fault;
    return true;
   }}),error=>error.operationMayHaveExecuted===true&&error.retry===false);
-  assert.equal(fs.existsSync(p.backup),fault==='before-move');
-  assert.equal(fs.existsSync(token.root),fault!=='before-move');
+  assert.equal(fs.existsSync(p.backup),beforeMove);
+  assert.equal(fs.existsSync(token.root),!beforeMove);
+  if(fault==='before-move-edited'){
+   await assert.rejects(f.owner.recoverPreparedTransition({state,disposition:'inverse',assertUnchanged:async()=>true}),
+    {code:'work_data_backup.representation_census'});
+   assert.deepEqual(identities(p.backup),before);
+   assert.equal(f.metadata.get(f.nativeId(p.backup)).times[1],'17');
+   assert.equal(fs.existsSync(token.root),false);
+   continue;
+  }
   assert.equal((await f.owner.recoverPreparedTransition({state,disposition:'inverse',assertUnchanged:async()=>true})).disposition,'inverse');
   assert.deepEqual(identities(p.backup),before);
   assert.equal(fs.existsSync(token.root),false);

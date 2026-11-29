@@ -11,9 +11,54 @@ function pinnedNativeMethod(native, marker, sha256, label) {
   return block;
 }
 
+function removeReadOnlyShadowReader(native) {
+  assert.equal(createHash('sha256').update(native).digest('hex'), '2652f0849c1599c3b742382a9423db01606e0257d044581e4ce0944a9238d3c0');
+  for (const [first, next] of [
+    ['      if(ReadingNewOwnedOutput) {', '      actual = OpenPreservedHandle('],
+    ['  static bool ReadingNewOwnedOutput=', '  static object CreateOwnedPortableCore('],
+    ['    // After all fresh DATA handles are open', '    PublishOwnedPortableBasic(root,parentId,readArgs,wanted);'],
+  ]) {
+    const start = native.indexOf(first), end = native.indexOf(next, start);
+    assert.ok(start > 0 && end > start, first);
+    native = native.slice(0, start) + native.slice(end);
+  }
+  const liveCheck = native.indexOf('  // Query the live namespace before descendant opens');
+  const retire = native.indexOf('  static object RetirePortableStage(', liveCheck);
+  assert.ok(liveCheck > 0 && retire > liveCheck);
+  native = native.slice(0, liveCheck) + native.slice(retire);
+  const admission = native.indexOf('    // Keep the parent bound across admission');
+  const capture = native.indexOf('      bool previous=PreserveTimeHandles;', admission);
+  assert.ok(admission > 0 && capture > admission);
+  native = native.slice(0, admission) + "    using(var ancestor=OpenPreservedHandle(null,null,NativePath(parent),0x00100180u,3)) {\n      PreserveHandleTimes(ancestor);\n      if(CandidateDirectoryId(ancestor)!=ancestorId || !String.Equals(PathOf(ancestor),NativePath(parent),StringComparison.OrdinalIgnoreCase))Reject(\"portable_retire_changed\");\n" + native.slice(capture);
+  native = native.replace('VerifyPortableReadback(expected,captured);', 'VerifyPortableReadback(expected,captured,!committedSource);');
+  const dispatch = native.indexOf('          else if (command == "capture-shadow-readonly")');
+  const next = native.indexOf('          else if (command == "capture-preserved")', dispatch);
+  assert.ok(dispatch > 0 && next > dispatch);
+  native = native.slice(0, dispatch) + native.slice(next);
+  const start = native.indexOf('  // This entry is for a single backup reader process.');
+  const end = native.indexOf('  static void Walk(', start);
+  assert.ok(start > 0 && end > start);
+  native = native.slice(0, start) + native.slice(end);
+  for (const [current, prior] of [
+    ["  static object StoreInfo(Dictionary<string,object> args) {\n    using(var handle=OpenPreservedHandle(null,null,NativePath(Str(args[\"root\"])),0x001000a0u,7)) {","  static object StoreInfoCore(Dictionary<string,object> args) {\n    using(var handle=Open(Str(args[\"root\"]))) {"],
+    ["  static object MoveStore(Dictionary","  static object StoreInfo(Dictionary<string,object> args) {\n    bool previous=PreserveTimeHandles;PreserveTimeHandles=true;\n    try {return StoreInfoCore(args);}finally {PreserveTimeHandles=previous;}\n  }\n  static object MoveStore(Dictionary"],
+    ["value.Capacity, ShadowVolume == null ? 0u : 2u","value.Capacity, 0"],
+    ["return ShadowVolume == null ? value.ToString() : @\"\\\\?\\GLOBALROOT\" + value;","return value.ToString();"],
+    ["if(!PreserveTimeHandles && ShadowVolume==null)","if(!PreserveTimeHandles)"],
+    ["ShadowVolume != null ? OpenShadowNode(parent,name,path) : preserved ?","preserved ?"],
+    ["Basic basic = BasicOf(node.Handle);\n      if(ShadowVolume!=null) ReadShadowTimes(node.Handle,ref basic);\n      bool directory =","Basic basic = BasicOf(node.Handle); bool directory ="],
+    ["ShadowVolume != null ? OpenShadowNode(parent,name + streamName,streamPath) : preserved ?","preserved ?"],
+  ]) {
+    assert.equal(native.split(current).length, 2);
+    native = native.replace(current, prior);
+  }
+  return native;
+}
+
 // e9394327 qualified the two flush root opens and the by-id hint open.
 // The complete parent digest also fixes their locations and all surrounding checks.
 function removeQualifiedFlushAnchors(native) {
+  native = removeReadOnlyShadowReader(native);
   const qualified = 'CreateFile(NativePath(anchor),0xC0000000u,3,IntPtr.Zero,3,0x02200000u,IntPtr.Zero)';
   const original = 'CreateFile(anchor,0xC0000000u,3,IntPtr.Zero,3,0x02200000u,IntPtr.Zero)';
   assert.equal(native.split(qualified).length - 1, 3, 'three qualified flush anchor opens');

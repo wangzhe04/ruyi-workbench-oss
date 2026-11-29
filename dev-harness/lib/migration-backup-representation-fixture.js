@@ -38,7 +38,7 @@ function createRepresentationFixture(root,overrides={}){
   async retireCommittedSource({root,id:original,parentId,revision,snapshot}){
    assert.equal(id(root),original); assert.equal(id(path.dirname(root)),parentId);
    const current=await capture(root,revision);
-   assert.deepEqual(current.entries.map(row=>row.id),snapshot.entries.map(row=>row.id));
+   assert.deepEqual(current.entries.map(row=>row.id),Array.from(snapshot.entries,row=>row.id));
    for(const row of [...current.entries].sort((a,b)=>b.rel.length-a.rel.length)){
     const file=path.join(root,...row.rel.split('/'));
     if(row.dir)await fsp.rmdir(file);else await fsp.unlink(file);

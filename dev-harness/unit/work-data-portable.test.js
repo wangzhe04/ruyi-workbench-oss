@@ -167,9 +167,12 @@ for (const mode of ['legacy','archive','preview','cancel']) test(mode === 'cance
   assert.equal(reopened.specialCoverage.originalObjects,'new-owned-portable');
  }
 });
-for(const changedStream of [false,true])test(changedStream
- ?'legacy admission rejects an ADS added after portable verification and before the move'
- :'legacy generation-zero nonempty backup moves only after authenticated durable host receipt',async t=>{
+for(const [alteration,title] of [
+ ['none','legacy generation-zero nonempty backup moves only after authenticated durable host receipt'],
+ ['stream','legacy admission rejects an ADS added after portable verification and before the move'],
+ ['access-before','legacy admission rejects directory access-time edits after the backup was sealed'],
+ ['access-prepared','legacy admission rejects directory access-time edits after the prepared receipt and before relocation'],
+])test(title,async t=>{
  const f=await fixture(t),base=f.base,plain=await f.special.plain(),selected=await f.manifest.readActive();
  delete f.special.native.seal;
  delete f.special.native.materialize;
@@ -185,8 +188,10 @@ for(const changedStream of [false,true])test(changedStream
   const state=f.special.metadata.get(f.special.nativeId(dir)),[creation,,write,change]=state.times;
   f.special.metadata.set(f.special.nativeId(dir),{...state,times:[creation,access,write,change]});
  };
- updateDirectoryAccess(plain.backup,'11');
- updateDirectoryAccess(plain.live,'12');
+ if(alteration==='access-before'){
+  updateDirectoryAccess(plain.backup,'11');
+  updateDirectoryAccess(plain.live,'12');
+ }
  const ownership={roots:[base]},backupReceipt={sha256:hash(sourceProof.serialized)},intentFile=path.join(base,'.work-data','maintenance-v1.json');
  const stable=path.join(base,'.work-data','skill-backups','objects-v1'),oldId=f.special.nativeId(plain.backup),callbacks=[];
  const writeIntent=async info=>{
@@ -208,7 +213,7 @@ for(const changedStream of [false,true])test(changedStream
   assertIntent:writeIntent,onCandidate:writeIntent,onKeyReady:writeIntent,assertSpecialCoverage:()=>true,
   async onSpecialPrepared(info){
    assert.equal(f.special.nativeId(plain.backup),oldId);assert.equal(fs.existsSync(stable),false);
-   updateDirectoryAccess(plain.backup,'13');
+   if(alteration==='access-prepared')updateDirectoryAccess(plain.backup,'13');
    callbacks.push('prepared');return writeIntent(info);
   },
   async onSpecialReady(info){
@@ -217,14 +222,24 @@ for(const changedStream of [false,true])test(changedStream
   },
   specialOwnerFactory:options=>{
    const owner=f.special.api.hooks.createBackupOwner({...options,native:f.special.native});
-   if(!changedStream)return owner;
+   if(alteration!=='stream')return owner;
    return {...owner,prepareRepresentation(token,prepareOptions){
     const file=path.join(plain.backup,'SKILL.md');
     f.special.streams.set(f.special.nativeId(file),new Map([[':unexpected:$DATA',Buffer.from('SYNTHETIC')]]));
     return owner.prepareRepresentation(token,prepareOptions);
    }};
   },writeJson:f.fx.atomicWriteJson});
- if(changedStream){
+ if(alteration.startsWith('access-')){
+  const prepared=alteration==='access-prepared';
+  await assert.rejects(host.prepare({expected:selected,targetMode:'encrypted',sourceProof,backupReceipt}),
+   {code:prepared?'work_data_backup.representation_prepared_changed':'work_data_migration_host.special_owner_changed'});
+  assert.equal(fs.existsSync(stable),false);
+  assert.equal(f.special.nativeId(plain.backup),oldId);
+  assert.equal(f.special.metadata.get(oldId).times[1],prepared?'13':'11');
+  assert.deepEqual(callbacks,prepared?['prepared']:[]);
+  return;
+ }
+ if(alteration==='stream'){
   await assert.rejects(host.prepare({expected:selected,targetMode:'encrypted',sourceProof,backupReceipt}),
    {code:'work_data_backup.representation_prepared_changed'});
   assert.equal(fs.existsSync(stable),false);
