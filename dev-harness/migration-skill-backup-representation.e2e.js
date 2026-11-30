@@ -99,7 +99,22 @@ async function cold(payload){
    assert.equal((await owner.prepareBindings(token)).ready,true);
    await owner.preparedDelta(token);
    selected=active;
-   const result=await owner.recoverPreparedTransition({state,disposition:'forward',includePublishedProof:true,assertUnchanged:async()=>true});
+   const anchor=path.join(data,'.work-data','skill-backups','representations-v1',state.transition.operationId,hash(copied.id+'/'+skillId.toLowerCase()));
+   const parked=path.join(anchor,'restored',skillId);
+   const recover=assertUnchanged=>owner.recoverPreparedTransition({state,disposition:'forward',includePublishedProof:true,assertUnchanged});
+   let interrupted=false;
+   await assert.rejects(recover(async()=>{
+    if (!interrupted && fs.existsSync(parked)) {
+     interrupted=true;
+     assert.equal(fs.existsSync(stable),false);
+     assert.equal(id(parked),originalId);
+     return false;
+    }
+    return true;
+   }),error=>error.operationMayHaveExecuted===true);
+   assert.equal(interrupted,true,'the real source tree crossed the atomic rename boundary');
+   const result=await recover(async()=>true);
+   assert.equal(fs.existsSync(parked),false);
    assert.equal(result.publishedProof.entries,1);
    assert.deepEqual(fs.readdirSync(stable).sort(),['.ruyi-capsule-v1','archive','intent']);
    const restored=await api.migrationCapsuleRead(descriptor(stable,copied.id,skillId,keys));

@@ -749,7 +749,7 @@ function stewardRecordLaunchOutcome(sessionId, result) {
       errorClass: String((inner && inner.errorClass) || ''),
       at: nowIso(),
     },
-  }).catch(() => null).finally(() => {
+  }, { waitForCommit: true }).catch(() => null).finally(() => {
     if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
   });
 }
@@ -770,7 +770,7 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
-  const promise = runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
+  const drive = () => runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -779,17 +779,25 @@ function stewardLaunchTurn(input, tool) {
       } : null);
     }
   } });
+  // A delegated turn can outlive the request that launched it. Hold its own
+  // maintenance admission through both the driver and its outcome write.
+  const run = async () => {
+    let result;
+    try {
+      result = await drive();
+    } catch (error) {
+      logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
+      await stewardRecordLaunchOutcome(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
+      throw error;
+    }
+    logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
+    await stewardRecordLaunchOutcome(launchSid, result);
+    return result;
+  };
+  const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
+    ? WorkDataMaintenanceHooks.run('turn', run) : run();
   promise.registration = registration;
   promise.finally(() => { registered(null); if (launchSid) stewardLaunchingTurns.delete(launchSid); }).catch(() => {});
-  promise.then(result => {
-    logEvent({ kind: 'steward_turn_done', tool, sessionId: String(input.sessionId || ''), ok: !!(result && result.ok), stopped: !!(result && result.stopped) });
-    void stewardRecordLaunchOutcome(input.sessionId, result);
-  }).catch(error => {
-    logEvent({ kind: 'steward_turn_error', tool, sessionId: String(input.sessionId || ''), message: String((error && error.message) || error).slice(0, 400) });
-    // 回合整个抛出来(不是回合内部失败):同样要留一条落盘的账,否则第四源看见 turnSeq 没动
-    // 就什么都不报,管家永远不知道自己派出去的这一趟连回合都没起来。
-    void stewardRecordLaunchOutcome(input.sessionId, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
-  });
   return promise;
 }
 

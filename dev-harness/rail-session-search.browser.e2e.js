@@ -65,6 +65,10 @@ function seedEarlySessions(fx) {
     const head = JSON.parse(fs.readFileSync(headFile, 'utf8'));
     fs.writeFileSync(path.join(sessionsDir, `${oldId}.messages.ndjson`), rows.map(m => JSON.stringify({ ...m, createdAt: head.createdAt, turnSeq: 1 })).join('\n') + '\n');
     fs.writeFileSync(headFile, JSON.stringify({ ...head, messageCount: rows.length }, null, 2));
+    // Index the committed body while the library is small. This scenario tests the rail's
+    // page boundary and snippet rendering independently of a full background library rebuild.
+    const indexed = await fx.request('GET', '/api/sessions/search?q=' + encodeURIComponent('项目分三层'));
+    ok(indexed.json?.results?.some(row => row.id === oldId && row.snippet.includes('项目分三层')), 'S0 老会话正文已进入索引');
     const fillerIds = [];
     for (let i = 0; i < 205; i++) fillerIds.push(await create(`填充会话 ${i}`));
     const titled = await create('断点续传方案评审');   // S3:标题里就有查询词

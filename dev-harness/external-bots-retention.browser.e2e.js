@@ -54,6 +54,8 @@ function transportObserver(capture=false){const real=window.fetch.bind(window);w
   check(await ev(`!document.querySelector(${JSON.stringify(group)}).classList.contains('is-open')`),'N4 steward group initially collapsed');
   await clickVisible(group+' > .settings-nav-label');await wait(`document.querySelector(${JSON.stringify(group+' > .settings-nav-label')}).getAttribute('aria-expanded') === 'true'`,'N5 steward group expands');
   await clickVisible('#settingsTabs [data-stab="steward"]');await wait("document.querySelector('#settingsTabs [data-stab=\"steward\"]').classList.contains('active')",'N6 steward tab selected');
+  // Both panels above the disclosure change its screen position as their requests finish.
+  await wait("['cfgStewardBotConnectionsStatus','cfgStewardBotInboxStatus'].every(id => document.getElementById(id).dataset.state === 'ok')", 'N6a connection and inbox lists rendered');
   await clickVisible('#cfgStewardBotDeliverySection > summary');await wait("document.getElementById('cfgStewardBotDeliverySection').open && document.getElementById('cfgStewardBotDeliveryStatus').dataset.state === 'ok'",'N7 delivery section opens');
   if(evidence)evidence.captureBytes('natural-entry.png',await fx.screenshot());
   await clickVisible('#cfgStewardBotRetentionPreview');await wait("!document.getElementById('cfgStewardBotRetentionCommit').hidden && !document.getElementById('cfgStewardBotRetentionCommit').disabled",'N8 preview reachable');

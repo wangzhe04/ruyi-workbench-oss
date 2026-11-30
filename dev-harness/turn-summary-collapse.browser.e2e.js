@@ -9,7 +9,11 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-turn-summary-collapse-' });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-turn-summary-collapse-', config: { locale: 'auto' } });
+    // Boot persists the resolved auto locale after its last setLocale(). Wait for that
+    // writeback before switching languages on the synthetic card.
+    if (!await fx.waitForEval("['en-US','zh-CN'].includes(window.state?.config?.locale)"))
+      throw Error('Startup did not finish applying its configured locale');
     const ev = code => fx.evaluate(code);
     await ev(`(async () => {
       const { createSessionExperienceDomain } = await import('/js/session-experience.js');

@@ -203,7 +203,10 @@
   [DllImport("api-ms-win-core-file-l2-1-4.dll",EntryPoint="GetFileInformationByName",ExactSpelling=true,CharSet=CharSet.Unicode,SetLastError=true)]
   static extern bool StudyFileStatByName(string path,int kind,[Out] byte[] value,uint size);
   public static void StudyClosedOwnedReadback(string root) {
-    string source=System.IO.Path.Combine(root,"archived"),target=System.IO.Path.Combine(root,"rebuilt");
+    // Keep the original and restored short names in separate namespaces.
+    string source=System.IO.Path.Combine(root,"archived"),stage=System.IO.Path.Combine(root,"stage");
+    Directory.CreateDirectory(stage);
+    string target=System.IO.Path.Combine(stage,"archived");
     Directory.CreateDirectory(System.IO.Path.Combine(source,"nested"));
     string file=System.IO.Path.Combine(source,@"nested\data.bin");
     File.WriteAllBytes(file,new byte[]{0,127,255});
@@ -404,19 +407,20 @@
   public static void StudyRetirementIdentityAdmission(string workspace) {
     string outer=System.IO.Path.Combine(workspace,".work-data","skill-backups","objects-v1");
     string parent=System.IO.Path.Combine(outer,"2026-11-30"),root=System.IO.Path.Combine(parent,"sample");
-    string child=System.IO.Path.Combine(root,"child");
-    Directory.CreateDirectory(root);
+    string nested=System.IO.Path.Combine(root,"nested");
+    string child=System.IO.Path.Combine(nested,"child");
+    Directory.CreateDirectory(nested);
     File.WriteAllBytes(child,new byte[]{7,8,9});
     var args=new Dictionary<string,object>{{"root",root},{"revision",new string('a',64)}};
     Dictionary<string,object> expected;
     try {expected=Dict(Capture(args));}finally{Close();}
     string actualParent=StudyId(NativePath(parent)),actualRoot=StudyId(NativePath(root));
-    var paths=new string[]{child,root,parent,outer};
+    var paths=new string[]{child,nested,root,parent,outer};
     foreach(string path in paths)StudySetAccessTime(path);
     var baseline=new Dictionary<string,Basic>();
     foreach(string path in paths)using(var h=StudyDirectoryReader(path))baseline.Add(path,BasicOf(h));
     foreach(object raw in (IEnumerable)expected["entries"]) {
-      var entry=Dict(raw);Basic b=baseline[Str(entry["rel"])==""?root:child];
+      var entry=Dict(raw);Basic b=baseline[System.IO.Path.Combine(root,Str(entry["rel"]).Replace('/','\\'))];
       entry["times"]=new string[]{Str(b.Creation),Str(b.Access),Str(b.Write),Str(b.Change)};
     }
     // Namespace discovery runs before the native retirement entry as well.
@@ -443,6 +447,25 @@
         RequireStudy(SamePreservedBasic(baseline[path],BasicOf(reader)),"identity_refusal_changed_metadata");
       }
     }
+    args["id"]=actualRoot;
+    args["parentId"]=actualParent;
+    // A reader can share DELETE and still enumerate the nested directory.
+    // Acquire it only after taking the source snapshot, then retire normally.
+    using(var reader=StudyDirectoryReader(nested)) {
+      RequireStudy(!reader.IsInvalid,"retirement_reader_setup_failed");
+      string sibling=System.IO.Path.Combine(parent,"new-sibling");
+      File.WriteAllText(sibling,"external");
+      using(var containing=StudyDirectoryReader(parent))baseline[parent]=BasicOf(containing);
+      try {retire.Invoke(null,new object[]{args,true});Reject("retired_directory_with_active_reader");}
+      catch(System.Reflection.TargetInvocationException error) {
+        var win=error.InnerException as Win32Exception;
+        RequireStudy(win!=null && win.NativeErrorCode==32,"wrong_directory_reader_refusal");
+      } finally {Close();}
+    }
+    foreach(string path in paths)using(var reader=StudyDirectoryReader(path)) {
+      RequireStudy(SamePreservedBasic(baseline[path],BasicOf(reader)),"reader_refusal_changed_metadata");
+    }
+    RequireStudy(File.ReadAllText(System.IO.Path.Combine(parent,"new-sibling"))=="external","reader_refusal_lost_sibling");
     RequireStudy(BitConverter.ToString(File.ReadAllBytes(child))=="07-08-09","identity_refusal_lost_file");
     Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","proved"}}));
   }

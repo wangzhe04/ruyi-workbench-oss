@@ -390,7 +390,12 @@ test('[D2] 拼「已起来的部分」时,还在握手的条目先占住自己�
   // pfx-a 与 pfx_a 归一后同为 pfx_a;排在前面的 pfx-a 挂住。部分目录里后来者只能拿带哈希的前缀,
   // 否则下一回合原主人起来把裸前缀拿回去,历史里的 pfx_a__… 调用会被送到另一个服务器。
   writeConfig({ externalMcpServers: [{ ...MCP.hang, id: 'pfx-a' }, { ...MCP.fast, id: 'pfx_a' }] });
-  const catalog = await ev('collectBridgedToolsForTurn')(await srv.readConfig());
+  const config = await srv.readConfig();
+  // Establish the ready peer before exercising the partial catalog. Process startup
+  // under load can otherwise consume the turn budget before either peer is ready.
+  const fast = ev('resolveExternalMcpServersForTurn')(config).find(entry => entry.id === 'pfx_a');
+  await ev('getMcpClient')(fast);
+  const catalog = await ev('collectBridgedToolsForTurn')(config);
   const names = catalog.tools.map(t => t.function.name);
   assert.equal(names.length, 1, JSON.stringify(names));
   assert.notEqual(names[0], 'pfx_a__fastmcp_tool', '后来者不拿裸前缀');

@@ -360,8 +360,11 @@ try {
     await srv.saveSession(headBefore);
     const again = await call('steward_threads_search', { q: '季度报告' }, stewardCtx());
     const rowAfter = ((again && again.results) || []).find(r => r.sessionId === threadId) || null;
-    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === '按季度汇总并给三条结论',
+    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === (process.env.RUYI_DISABLE_SEMANTIC === '1' ? '按季度汇总并给三条结论' : ''),
       'C11c 派发链路把会话头的 threadBrief 投影进搜索结果(brief 标题+概括)');
+    const byGist = await call('steward_threads_search', { q: '三条结论' }, stewardCtx());
+    ok(byGist.results?.some(row => row.sessionId === threadId && row.brief?.gist === '按季度汇总并给三条结论'),
+      'C11f 直接命中概括时派发链路返回该字段');
     ok(rowAfter && rowBefore && rowAfter.displayTitle === rowBefore.displayTitle,
       `C11d 写 brief 不改已有显示名(显示优先级:已有的名字 > brief;got ${JSON.stringify(rowAfter && rowAfter.displayTitle)})`);
     ok(rowAfter && rowAfter.title === headBefore.title, 'C11e 写了 brief 之后 title 仍是原话(管家凭它认出用户当时的说法),不被显示名顶替');

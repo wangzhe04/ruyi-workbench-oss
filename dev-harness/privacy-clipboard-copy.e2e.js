@@ -134,18 +134,18 @@ while($null -ne ($command=[Console]::ReadLine())){if($command -eq 'READ'){[Conso
     ok(await cdp.evaluate('window.copyFixture.prompts===0'),value+' main message/code/saved tool copies remain one click without dialogs');
     if(value==='enhanced'){
       await cdp.send('Emulation.setDeviceMetricsOverride',{width:1200,height:1000,deviceScaleFactor:1,mobile:false});
-      const shots=path.resolve(__dirname,'../../ruyi-workbench-maintenance-20261021/checks/m2-copy-clipboard');
+
       await waitValue('document.getElementById("toastTray").children.length===0');
       await cdp.evaluate('window.scrollTo(0,0)');
-      let shot=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,'copy-controls-default.png'),Buffer.from(shot.data,'base64'));
+      let shot=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(root,'copy-controls-default.png'),Buffer.from(shot.data,'base64'));
       const codeHeight=await cdp.evaluate(`(()=>{const wrap=document.querySelector('#copy-chat code.language-js').closest('.privacy-code-copy-wrap');wrap.querySelector('.privacy-copy-options summary').id='copy-visual-summary';return wrap.getBoundingClientRect().height;})()`);
       await click('#copy-visual-summary');await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
       ok(await cdp.evaluate(`document.querySelector('#copy-chat .privacy-code-copy-wrap').getBoundingClientRect().height===${codeHeight}&&document.activeElement===document.querySelector('#copy-visual-summary').parentElement.querySelector('button')`),'opening the real code copy menu preserves text layout and keyboard focus reaches its action');
-      shot=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,'copy-controls-plain-keyboard.png'),Buffer.from(shot.data,'base64'));await click('#copy-visual-summary');
+      shot=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(root,'copy-controls-plain-keyboard.png'),Buffer.from(shot.data,'base64'));await click('#copy-visual-summary');
       await cdp.evaluate(`document.querySelector('#copy-tool-result').closest('.tc-pre-wrap').querySelector('.privacy-copy-options summary').id='copy-visual-tool-summary',true`);await click('#copy-visual-tool-summary');
       await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
       ok(await cdp.evaluate(`document.activeElement===document.querySelector('#copy-visual-tool-summary').parentElement.querySelector('button')`),'the actual saved-tool copy menu action is keyboard reachable inside the viewport');
-      shot=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,'copy-controls-tool-menu.png'),Buffer.from(shot.data,'base64'));await click('#copy-visual-tool-summary');
+      shot=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(root,'copy-controls-tool-menu.png'),Buffer.from(shot.data,'base64'));await click('#copy-visual-tool-summary');
     }
   }
   await cdp.evaluate(`window.copyFixture.setLocale('en').then(()=>true)`);await mode('enhanced');{const session=await seed();await mount(session);for(const selector of [selectors.message,selectors.code,selectors.input,selectors.result])await copyClick(selector,{contains:false});await plaintext(selectors.message,{equals:markdown});}await cdp.evaluate(`window.copyFixture.setLocale('zh-CN').then(()=>true)`);

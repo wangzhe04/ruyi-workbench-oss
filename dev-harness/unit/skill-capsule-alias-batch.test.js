@@ -29,7 +29,7 @@ function beforeDeferredRepresentation(current) {
  const {bracedBlock}=require('../lib/source-slice');
  const marker="  if(process.argv.includes('--deferred'))";
  const branch=bracedBlock(current,marker);
- assert.equal(sha(branch),'74cfc8fba39b1b3b26cd023282ea94ca7b8366306a9663554d372bfa3349d494','reviewed deferred representation path');
+ assert.equal(sha(branch),'88dd42273063268b4e91bd19b8cf7c67b37280ae2cfcec62ebdd9c4e7eab0ba3','reviewed deferred representation path');
  for(const [from,to] of [[branch+'\n',''],["'migrationCapsuleCode','WorkDataTree','WorkDataRecovery'","'migrationCapsuleCode'"],
    ["t.fail(require('node:util').inspect(error,{depth:5}))","t.fail(error?.stack||String(error))"]]){
    assert.equal(current.split(from).length,2,'one P1 representation change');

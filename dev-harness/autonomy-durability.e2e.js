@@ -99,6 +99,16 @@ function capturesContaining(dir, needle) {
       await Promise.all(Array.from({ length: 20 }, (_, i) => awj(dest, { writer: i, payload: 'x'.repeat(2048) })));
       const parsed = readJson(dest);
       ok(parsed && typeof parsed.writer === 'number' && parsed.payload.length === 2048, 'A 20 路并发写终稿是完整 JSON(无撕裂),writer=' + (parsed && parsed.writer));
+      let synced = false;
+      const failedSync = make({ ...fsp, async open(...args) {
+        const file = await fsp.open(...args);
+        file.sync = async () => { synced = true; throw Error('simulated sync failure'); };
+        return file;
+      } }, crypto);
+      const before = fs.readFileSync(dest);
+      const failure = await failedSync(dest, { writer: 'next' }, { syncBeforeRename: true }).then(() => null, error => error);
+      ok(synced && failure?.message === 'simulated sync failure' && before.equals(fs.readFileSync(dest)),
+        'A 新记录刷盘失败，原记录保留');
       const orphans = fs.readdirSync(HOME).filter(f => f.includes('.tmp'));
       ok(orphans.length === 0, 'A 无 *.tmp 孤儿(实 ' + orphans.length + ')');
     }
@@ -115,7 +125,10 @@ function capturesContaining(dir, needle) {
     // ⑥工具集优化批 F11:11b-file-text-io 的 atomicWriteFile —— 给【用户文件】(file_write/file_edit)做同目录
     // tmp+rename,tmp 名带 pid+随机后缀(非固定名),不是工作台自有的 JSON 状态,不适用 atomicWriteJson。
     // 任何人新增第 6 处手写 tmp 写点 → 此断言红,逼着走 atomicWriteJson 或登记专用协议。
-    const tmpSites = (src.match(/\+ '\.tmp'/g) || []).length;
+    // The content-addressed Gemma lock uses exclusive staging and a hard link for create-if-absent.
+    const lockPublish = /const staging = path\.join\(profile, crypto\.randomUUID\(\) \+ '\.tmp'\);\s*fs\.writeFileSync\(staging, bytes, \{flag:'wx', mode:0o600\}\);\s*try \{ fs\.linkSync\(staging, file\); \}/;
+    ok(lockPublish.test(src), 'B Gemma lock is published exclusively');
+    const tmpSites = (src.replace(lockPublish, '').match(/\+ '\.tmp'/g) || []).length;
     ok(tmpSites === 5, 'B 手写 tmp 写点=5(白名单豁免;实 ' + tmpSites + ')');
     ok(!/dest \+ '\.' \+ process\.pid \+ '\.tmp'/.test(src), 'B saveAgentRun 旧 pid-only tmp 模式已清零');
     ok(/AGENT_RUN_PERSIST_DEGRADED_AFTER = 3/.test(src) && /AGENT_RUN_PERSIST_PAUSE_AFTER = 8/.test(src), 'B 持久化退化阈值常量在(3/8)');

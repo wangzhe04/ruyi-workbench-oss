@@ -328,25 +328,57 @@ test('[G15] (e) background batches stay small; a foreground encode during a back
   await f.put('L', [{ role: 'user', id: 'l', content: Array.from({ length: 60 }, (_, n) => `第${n}句话讲到大巴的安排。`).join('') }]);
   let inFlight = false, maxBatch = 0, overloaded = 0;
   const firstDocument = Promise.withResolvers();
-  const shared = { descriptor: () => ({ ...DESCRIPTOR }), prepare: async () => ({ ...DESCRIPTOR }), estimateEncodingBudget: (_r, n) => n * 60,
-    async encode(texts, options) { if (inFlight) { overloaded++; return { ok: false, reason: 'overloaded' }; } inFlight = true;
-      try { if (options.role === 'document') { maxBatch = Math.max(maxBatch, texts.length); firstDocument.resolve(); } await sleep(options.role === 'document' ? 100 : 20); return { ok: true, modelFingerprint: MODEL, vectors: texts.map(embed) }; } finally { inFlight = false; } } };
+  // Exercise the real 25 ms retry and the inter-batch gap on one clock.
+  // Wall-clock scheduling jitter must not change this synthetic encoder's declared cost.
+  const hostTimer = setTimeout;
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  f.hookContext.Date = Date;
+  const encodeCost = (role, count) => role === 'document' ? count * 60 : 20;
+  const shared = {
+    descriptor: () => ({ ...DESCRIPTOR }), prepare: async () => ({ ...DESCRIPTOR }),
+    estimateEncodingBudget: encodeCost,
+    async encode(texts, options) {
+      if (inFlight) { overloaded++; return { ok: false, reason: 'overloaded' }; }
+      inFlight = true;
+      try {
+        if (options.role === 'document') {
+          maxBatch = Math.max(maxBatch, texts.length);
+          firstDocument.resolve();
+        }
+        await sleep(encodeCost(options.role, texts.length));
+        return { ok: true, modelFingerprint: MODEL, vectors: texts.map(embed) };
+      } finally { inFlight = false; }
+    },
+  };
   // 夹具的 vm 上下文没有计时器;生产里批间 50 ms 的空档靠它。
   f.hookContext.setTimeout = setTimeout;
   const index = create(f, { encoder: shared, extra: { timers: { setTimeout: null } } });
-  index.backgroundKick(); await index.backgroundTick();
-  // 前台的 06ha 跑在带计时器的上下文里(生产里就是主上下文)。
+  index.backgroundKick();
   const foreground = vm.runInNewContext(fs.readFileSync(path.join(SRC, '06ha-semantic-retrieval.js'), 'utf8') + '\nSemanticRetrieval;', { require, Date, setTimeout }).create(shared);
   const background = drive(index, 20000);
-  await Promise.race([firstDocument.promise, background.then(() => { throw Error('background did not submit a document'); })]);
-  const t0 = Date.now(), scored = await foreground.score('大巴', ['坐大巴'], { scopeId: 'fg', deadlineMs: 250, identities: ['x'] });
-  const spent = Date.now() - t0;
-  await background;
+  const measurement = Promise.race([
+    firstDocument.promise,
+    background.then(() => { throw Error('background did not submit a document'); }),
+  ]).then(async () => {
+    const start = Date.now();
+    const scored = await foreground.score('大巴', ['坐大巴'], { scopeId: 'fg', deadlineMs: 250, identities: ['x'] });
+    return { scored, spent: Date.now() - start };
+  });
+  // Allow real filesystem callbacks between ticks while both encoders use the same simulated time.
+  let done = false;
+  const completed = Promise.all([measurement, background]);
+  completed.then(() => { done = true; }, () => { done = true; });
+  for (let elapsed = 0; !done && elapsed <= 21000; elapsed += 5) {
+    t.mock.timers.tick(5);
+    await new Promise(resolve => hostTimer(resolve, 1));
+  }
+  a.ok(done, 'background and foreground finished');
+  const [{ scored, spent }] = await completed;
   a.ok(maxBatch <= 2, `background batch ${maxBatch} texts (≤150 ms at 60 ms/text)`);
   a.ok(overloaded >= 1, 'the foreground call did meet a busy runtime');
   a.notEqual(scored.status, 'overloaded', `foreground scored instead of overloaded (${scored.status})`);
-  a.ok(scored.scores.some(score => Number.isFinite(score)), 'foreground got a score');
-  a.ok(spent <= 300, `within its own budget (${spent} ms)`);
+  a.ok(scored.scores.some(score => Number.isFinite(score)), `foreground got a score (status=${scored.status}, elapsed=${spent} ms)`);
+  a.ok(spent <= 250, `within its own budget (${spent} ms)`);
 });
 
 test('[G15b] a slow single document can acquire a background lease and persist its vector', async t => {

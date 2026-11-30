@@ -161,6 +161,7 @@ try {
   const tokenOff = (await post(PORT_OFF, '/api/bootstrap', {}))?.token;
   ok(typeof token === 'string' && token.length > 0, 'S1 取到工作台 token');
   const auth = { 'x-wcw-token': token };
+  const sourceBound = process.env.RUYI_DISABLE_SEMANTIC !== '1';
   const gemma2 = process.env.RUYI_DISABLE_SEMANTIC !== '1' && (packaged || Boolean(process.env.RUYI_SEMANTIC_GEMMA2_ROOT) || fs.existsSync(path.join(WB, 'resources/gemma2/portable-lock.json')));
   // 用 --require-semantic 对照默认模型，确保 B4、B5 和 H2b 取得首个完整的语义响应。
   const requireCompleteSemantic = gemma2 || process.argv.includes('--require-semantic');
@@ -203,12 +204,17 @@ try {
     ok(semanticComplete(canary) && policy === 'embeddinggemma2-global-eligible-k1-cos070-window-v1',
       `解压包使用 EmbeddingGemma 2 的完整索引和检索策略（${policy}）`);
   }
-  ok((!requireCompleteSemantic || semanticComplete(canary)) && (canary.json?.results || []).some(r => r.id === 'sess-delta'),
-    `B4 多词查询命中(语义 ${canary.json?.semantic?.status}/${canary.json?.semantic?.coverage})`);
+  const offline = sourceBound && !requireCompleteSemantic;
+  const lexicalFallback = response => response.json?.ok === true && response.json.semantic?.status === 'unavailable'
+    && response.json.semantic.coverage === 'partial' && response.json.results.length === 0;
+  const strong = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('灰度发布 流量'), auth);
+  ok(strong.json?.results?.some(r => r.id === 'sess-delta'), 'B4a 同条消息内的多词证据可召回');
+  ok(offline ? lexicalFallback(canary) : (!requireCompleteSemantic || semanticComplete(canary)) && (canary.json?.results || []).some(r => r.id === 'sess-delta'),
+    `B4 跨消息多词查询${offline ? '在缺少模型时不放行' : '命中'}(语义 ${canary.json?.semantic?.status}/${canary.json?.semantic?.coverage})`);
 
   const typo = await scoredSearch('powersell here string');
-  ok((!requireCompleteSemantic || semanticComplete(typo)) && (typo.json?.results || []).some(r => r.id === 'sess-beta'),
-    `B5 拼写漂移(powersell)仍能命中(语义 ${typo.json?.semantic?.status}/${typo.json?.semantic?.coverage}，实得 ${JSON.stringify((typo.json?.results || []).map(r => r.id))})`);
+  ok(offline ? lexicalFallback(typo) : (!requireCompleteSemantic || semanticComplete(typo)) && (typo.json?.results || []).some(r => r.id === 'sess-beta'),
+    `B5 拼写漂移(powersell)${offline ? '在缺少模型时不放行' : '仍能命中'}(语义 ${typo.json?.semantic?.status}/${typo.json?.semantic?.coverage}，实得 ${JSON.stringify((typo.json?.results || []).map(r => r.id))})`);
 
   // ── C 脱敏:正文里粘过的密钥不能因为"搜了一下"就漏出去 ─────────────────────────────────
   const secret = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('provider 超时'), auth);
@@ -284,7 +290,7 @@ try {
     'F2 关闭时不建索引(零新增持久化面)');
   // ── G 116-5b 线程摘要:结果带名字与概括,且它们也进检索单元 ────────────────────────────
   const alphaRow = (bom.json?.results || []).find(r => r.id === 'sess-alpha') || {};
-  ok(alphaRow.briefTitle === 'CSV 导出乱码' && alphaRow.briefGist === (gemma2 ? '' : '给导出的表格补上字节序标记'),
+  ok(alphaRow.briefTitle === 'CSV 导出乱码' && alphaRow.briefGist === (sourceBound ? '' : '给导出的表格补上字节序标记'),
     `G1 摘要字段遵循当前模式的来源准入(实得 ${JSON.stringify({ briefTitle: alphaRow.briefTitle, briefGist: alphaRow.briefGist })})`);
   ok(alphaRow.title === '无关标题甲', 'G1b title 仍是原话(它是权威,也是 hover 全文与回退)');
   const byBrief = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('字节序标记'), auth);

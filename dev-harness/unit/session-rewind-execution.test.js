@@ -352,6 +352,36 @@ test('launch registration captures only its own event and resolves unavailable i
   assert.equal(await early.registration, null);
 });
 
+test('delegated turn and outcome keep their admission after the calling turn settles', async () => {
+  const { WorkDataMaintenance } = require('../lib/server-internals').loadServerInternals(['WorkDataMaintenance']);
+  const gate = WorkDataMaintenance.create({ owns: () => true, pause() {}, resume() {}, snapshot: () => ({ dirty: 0, busy: {} }) });
+  const done = deferred();
+  let running, recorded = false;
+  const ctx = vm.createContext({
+    WorkDataMaintenanceHooks: gate, stewardLaunchingTurns: new Set(), logEvent() {},
+    runSessionTurn: async () => {
+      await done.promise;
+      return gate.run('delegate-write', () => ({ ok: true }));
+    },
+    stewardRecordLaunchOutcome: () => gate.run('outcome-write', () => { recorded = true; }),
+  });
+  const launch = vm.runInContext(functionBlock(read('src/13k-steward-threads.js'), 'stewardLaunchTurn') + '\nstewardLaunchTurn', ctx);
+  const caller = deferred();
+  const parent = gate.fresh('turn', async () => {
+    await caller.promise;
+    running = launch({ sessionId: 's' }, 'test');
+  });
+  const lease = gate.begin();
+  caller.resolve();
+  await parent;
+  assert.equal(gate.status().owners.open.length, 1);
+  done.resolve();
+  assert.equal((await running).ok, true);
+  assert.equal(recorded, true);
+  assert.equal(gate.status().owners.open.length, 0);
+  lease.resume();
+});
+
 async function decisionFixture(response) {
   const source = read('public/js/steward-settings.js');
   const { validExecutionSnapshot } = await import('../../ruyi-workbench/app/public/js/run-health.js');

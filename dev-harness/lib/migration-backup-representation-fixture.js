@@ -35,6 +35,13 @@ function createRepresentationFixture(root,overrides={}){
   event('materialize-written');assert.equal(fs.existsSync(paths.backup),false);await fsp.rename(restored,paths.backup);event('materialize-after');
  };
  const native={info,capture,move,seal,materialize,flush:async()=>event('flush'),
+  async parkCommittedSource(request){
+   assert.equal(id(path.dirname(request.source)),request.parentId);
+   assert.equal(id(path.dirname(request.target)),request.holderId);
+   assert.equal(id(path.dirname(path.dirname(request.target))),request.anchorId);
+   await move(request);
+   return true;
+  },
   async retireCommittedSource({root,id:original,parentId,revision,snapshot}){
    assert.equal(id(root),original); assert.equal(id(path.dirname(root)),parentId);
    const current=await capture(root,revision);

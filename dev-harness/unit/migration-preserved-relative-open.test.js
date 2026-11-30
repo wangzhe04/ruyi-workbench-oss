@@ -69,7 +69,7 @@ test('directory, readonly and named DATA streams retain exact access and sharing
           const directory = !stream && Boolean(attr & 16);
           const ordinaryAccess = directory ? (directoryWrite ? 0xC0010100 : 0x80010100)
             : (attr & 1) ? 0x80010100 : 0xC0010000;
-          const expected = newOutput ? [0x80000100, directory ? 0 : 1] : committed ? (stream ? [0x80000100, 5] : [0x80010100, 1])
+          const expected = newOutput ? [0x80000100, directory ? 0 : 1] : committed ? (stream ? [0x80000100, 5] : [0x80010100, directory ? 0 : 1])
             : [ordinaryAccess, stage ? 0 : directory ? 6 : 5];
           assert.deepEqual(masks({ Attr: attr }, directoryWrite, stream, stage, committed, newOutput), expected,
             JSON.stringify({ mode, directoryWrite, stream, attr }));

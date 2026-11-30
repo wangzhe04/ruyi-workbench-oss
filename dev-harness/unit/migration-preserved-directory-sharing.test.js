@@ -107,7 +107,7 @@ test('live verification and retirement refuse an added or removed ADS without ch
   assert.deepEqual(rows, [{result: 'proved'}, {result: 'proved'}]);
 });
 
-test('stale parent or root retirement identity preserves the source and containing directories', {
+test('retirement preserves source and parent metadata on stale identity or a busy nested directory', {
   skip: process.platform !== 'win32',
 }, () => {
   assert.deepEqual(nativeStudy('StudyRetirementIdentityAdmission'), [{result: 'proved'}]);

@@ -25,7 +25,8 @@ const USER_TEXT = 'MULTISTEP_UI 先核对资料，再写比较报告，请作为
     await fx.setLens('steward');
     await fx.evaluate("(() => { const i=document.getElementById('stewardComposerInput'); i.value='MULTISTEP_UI 先核对资料，再写比较报告，请作为一件事分两步办理。'; i.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('stewardComposerSend').click(); return true; })()");
     for (let i = 0; i < 300 && (!sid || !release); i++) await new Promise(resolve => setTimeout(resolve, 40));
-    ok(!!sid && !!release, '真实管家工具循环创建单事项并启动第一步');
+    if (!sid || !release) throw Error('真实管家工具循环未创建单事项并启动第一步');
+    ok(true, '真实管家工具循环创建单事项并启动第一步');
     await fx.setLens('classic');
     await fx.waitForEval(`document.querySelector('#railList [data-session-id="${sid}"] .steward-board-thread-title')?1:null`, 240);
     await fx.evaluate(`document.querySelector('#railList [data-session-id="${sid}"] .steward-board-thread-title').click(); true`);

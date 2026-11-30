@@ -5898,9 +5898,17 @@ async function atomicWriteJson(finalPath, value, opts = {}) {
     const tmpPath = finalPath + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
     // 对抗轮修(第25波): writeFile 自身失败(ENOSPC 典型——目录项已建、写入失败)同样必须清 tmp,否则
     // 节流重试每 1.5s 造一个新孤儿(唯一名无覆写自愈路径)。不变量③对 write 与 rename 两个失败点都成立。
-    try { await fsp.writeFile(tmpPath, payload, Number.isInteger(opts.mode) ? { encoding: 'utf8', mode: opts.mode } : 'utf8'); }
+    const durableFile = opts.syncBeforeRename === true ? await fsp.open(tmpPath, 'wx', opts.mode) : null;
+    try {
+      if (durableFile) {
+        try {
+          await durableFile.writeFile(payload, 'utf8');
+          await durableFile.sync();
+        } finally { await durableFile.close(); }
+      } else await fsp.writeFile(tmpPath, payload, Number.isInteger(opts.mode) ? { encoding: 'utf8', mode: opts.mode } : 'utf8');
+    }
     catch (e) {
-      if (opts.stream === true) { try { await fsp.unlink(tmpPath); } catch { /* best effort */ } }
+      if (durableFile || opts.stream === true) { try { await fsp.unlink(tmpPath); } catch { /* best effort */ } }
       else fsp.unlink(tmpPath).catch(() => {});
       throw e;
     }
@@ -93400,7 +93408,7 @@ function stewardRecordLaunchOutcome(sessionId, result) {
       errorClass: String((inner && inner.errorClass) || ''),
       at: nowIso(),
     },
-  }).catch(() => null).finally(() => {
+  }, { waitForCommit: true }).catch(() => null).finally(() => {
     if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
   });
 }
@@ -93421,7 +93429,7 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
-  const promise = runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
+  const drive = () => runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -93430,17 +93438,25 @@ function stewardLaunchTurn(input, tool) {
       } : null);
     }
   } });
+  // A delegated turn can outlive the request that launched it. Hold its own
+  // maintenance admission through both the driver and its outcome write.
+  const run = async () => {
+    let result;
+    try {
+      result = await drive();
+    } catch (error) {
+      logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
+      await stewardRecordLaunchOutcome(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
+      throw error;
+    }
+    logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
+    await stewardRecordLaunchOutcome(launchSid, result);
+    return result;
+  };
+  const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
+    ? WorkDataMaintenanceHooks.run('turn', run) : run();
   promise.registration = registration;
   promise.finally(() => { registered(null); if (launchSid) stewardLaunchingTurns.delete(launchSid); }).catch(() => {});
-  promise.then(result => {
-    logEvent({ kind: 'steward_turn_done', tool, sessionId: String(input.sessionId || ''), ok: !!(result && result.ok), stopped: !!(result && result.stopped) });
-    void stewardRecordLaunchOutcome(input.sessionId, result);
-  }).catch(error => {
-    logEvent({ kind: 'steward_turn_error', tool, sessionId: String(input.sessionId || ''), message: String((error && error.message) || error).slice(0, 400) });
-    // 回合整个抛出来(不是回合内部失败):同样要留一条落盘的账,否则第四源看见 turnSeq 没动
-    // 就什么都不报,管家永远不知道自己派出去的这一趟连回合都没起来。
-    void stewardRecordLaunchOutcome(input.sessionId, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
-  });
   return promise;
 }
 
@@ -104526,7 +104542,7 @@ public static class RuyiSkillCapsule {
       // Only this held handle may enumerate a captured directory. Independent
       // directory readers can update its access time during descendant I/O.
       // Keep write/delete sharing and verify every name and Basic field again.
-      uint share = RetiringCommittedSource ? (dataStream ? 5u : 1u) : RetiringPortableStage ? 0u : directory ? 6u : 5u;
+      uint share = RetiringCommittedSource ? (dataStream ? 5u : directory ? 0u : 1u) : RetiringPortableStage ? 0u : directory ? 6u : 5u;
       if(ReadingNewOwnedOutput) {
         // Fresh readback needs DATA and WRITE_ATTRIBUTES, with no delete access.
         access=0x80000100u;
@@ -105787,12 +105803,39 @@ public static class RuyiSkillCapsule {
     }
     if(!CheckLiveSourceBeforeOpen(root,expected))Reject("portable_readback_unavailable");
   }
+  static bool ParkedSourcePath(string root) {
+    return System.Text.RegularExpressions.Regex.IsMatch(root.Replace('\\','/'),
+      @"/[.]work-data/skill-backups/representations-v1/[a-f0-9]{48}/[a-f0-9]{64}/restored/[A-Za-z0-9_-]{1,64}\z");
+  }
+  static object ParkCommittedSource(Dictionary<string,object> args) {
+    string source=Str(args["source"]),target=Str(args["target"]),name=System.IO.Path.GetFileName(source);
+    if(System.IO.Path.GetFullPath(source)!=source || System.IO.Path.GetFullPath(target)!=target ||
+       !System.Text.RegularExpressions.Regex.IsMatch(source.Replace('\\','/'),@"/[.]work-data/skill-backups/objects-v1/[0-9TZ-]+/[A-Za-z0-9_-]{1,64}\z") ||
+       !ParkedSourcePath(target) || System.IO.Path.GetFileName(target)!=name)Reject("portable_retire_scope");
+    string from=System.IO.Path.GetDirectoryName(source),to=System.IO.Path.GetDirectoryName(target);
+    string anchor=System.IO.Path.GetDirectoryName(to);
+    using(var parent=OpenPreservedHandle(null,null,NativePath(from),0x001000a0u,3))
+    using(var guard=OpenPreservedHandle(null,null,NativePath(anchor),0x001000a0u,3))
+    using(var holder=OpenPreservedHandle(guard,"restored",NativePath(to),0x001000a0u,3)) {
+      CheckPortableMoveParent(parent,from,Str(args["parentId"]));
+      CheckPortableMoveParent(guard,anchor,Str(args["anchorId"]));
+      CheckPortableMoveParent(holder,to,Str(args["holderId"]));
+      using(var original=OpenPreservedHandle(parent,name,NativePath(source),0x00110180u,3)) {
+        CheckPortableMoveParent(original,source,Str(args["id"]));
+        PreserveHandleTimes(original);
+        // Rename the bound directory without replacing anything. No descendant
+        // is unlinked before this single namespace operation has committed.
+        Rename(new Node {Handle=original},name,holder);
+      }
+    }
+    return true;
+  }
   static object RetirePortableStage(Dictionary<string,object> args, bool committedSource=false) {
     string root=Str(args["root"]), id=Str(args["id"]), ancestorId=Str(args["parentId"]);
     string parent=System.IO.Path.GetDirectoryName(root);
     if(parent==null || System.IO.Path.GetFullPath(root)!=root
       || !(committedSource
-        ? System.Text.RegularExpressions.Regex.IsMatch(root.Replace('\\','/'),@"/[.]work-data/skill-backups/objects-v1/[0-9TZ-]+/[A-Za-z0-9_-]{1,64}$")
+        ? ParkedSourcePath(root) || System.Text.RegularExpressions.Regex.IsMatch(root.Replace('\\','/'),@"/[.]work-data/skill-backups/objects-v1/[0-9TZ-]+/[A-Za-z0-9_-]{1,64}$")
         : System.Text.RegularExpressions.Regex.IsMatch(System.IO.Path.GetFileName(root),@"^[.]ruyi-skill-portable-[a-f0-9]{48}$"))
       || !System.Text.RegularExpressions.Regex.IsMatch(id,@"^[a-f0-9]{24}$")
       || !System.Text.RegularExpressions.Regex.IsMatch(ancestorId,@"^[a-f0-9]{24}$"))Reject("portable_retire_scope");
@@ -106056,6 +106099,7 @@ public static class RuyiSkillCapsule {
             if(!firstCommand)Reject("portable_retire_scope");
             result=RetirePortableStage(args);
           }
+          else if(command=="park-committed-source" && firstCommand) result=ParkCommittedSource(args);
           else if(command=="retire-committed-source") {
             if(!firstCommand)Reject("portable_retire_scope");
             result=RetirePortableStage(args,true);
@@ -108440,9 +108484,9 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
         && (entry.eligibility !== 'eligible' || migrationCapsuleFingerprintShape(entry.newTree)));
   }
   const ownerScope = sourceBase => 'skill-backup-owner:' + hash(samePathKey(sourceBase)).slice(0, 32);
-  function sealed(file, recordId, validate, keys = targetKeys, scopeBase = base) {
+  function sealed(file, recordId, validate, keys = targetKeys, scopeBase = base, writeJson = atomicWriteJson) {
     const store = authenticated => WorkDataStore.createText({ file: () => file, ...(capturedReads?.getStore() ? { capturedFile: capturedFile(file) } : {}), purpose: 'backup', schema: 1, scopeId: ownerScope(scopeBase), recordId,
-      keys, chunked: true, maxPlaintextBytes: 256 * 1024 * 1024, enabled: async () => true, writeJson: atomicWriteJson,
+      keys, chunked: true, maxPlaintextBytes: 256 * 1024 * 1024, enabled: async () => true, writeJson,
       validateSealedText: text => { const valid = validate(safeJsonParse(text, null)); if (valid && authenticated) authenticated(); return valid; } });
     return { write: async value => { if (!validate(value)) migrationCapsuleFail('owner_shape'); await store().write(JSON.stringify(value)); }, read: async () => {
       if (!await stat(file)) return null;
@@ -108976,7 +109020,9 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     return { anchor, backup: path.join(storeRoot, row.stamp, row.skillId), capsule: path.join(anchor, 'capsule'), history: path.join(anchor, 'history'), restored: path.join(anchor, 'restored') };
   }
   function representationRecordValid(value) {
-    if (!exact(value, 'schema,operationId,stamp,skillId,oldType,oldMode,oldPhase,eligibility,capsuleId,historyId,historyTree,revision,original,target,newTree,sourceGenerationId,archiveSha,intentSha,phase') || value.schema !== 1
+    const holding = ['parking','parked'].includes(value?.phase);
+    const fields = 'schema,operationId,stamp,skillId,oldType,oldMode,oldPhase,eligibility,capsuleId,historyId,historyTree,revision,original,target,newTree,sourceGenerationId,archiveSha,intentSha,phase';
+    if (!exact(value,holding ? fields+',holderId' : fields) || holding && !id24(value.holderId) || value.schema !== 1
       || !id48(value.operationId) || typeof value.stamp !== 'string' || !/^[0-9TZ-]+$/.test(value.stamp)
       || typeof value.skillId !== 'string' || !SKILL_ID_RE.test(value.skillId) || !['plain', 'plain-archive', 'plain-deferred', 'capsule', 'archive', 'history'].includes(value.oldType) || !['plain', 'encrypted'].includes(value.oldMode)
       || !['published', 'complete', 'aborted'].includes(value.oldPhase) || !['eligible', 'edited', 'gone', 'terminal'].includes(value.eligibility)
@@ -108985,7 +109031,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
       || !(value.sourceGenerationId === null || id48(value.sourceGenerationId)) || !hex(value.archiveSha) || !hex(value.intentSha)
       || (value.eligibility === 'terminal' ? !id24(value.historyId) || !migrationCapsuleFingerprintShape(value.historyTree) : value.historyId !== null || value.historyTree !== null)
       || value.original.revision !== value.revision || value.target.revision !== value.revision
-      || !(['prepared', 'forward', 'canceled'].includes(value.phase) || value.oldType === 'plain-deferred' && value.phase === 'retiring')
+      || !(['prepared', 'forward', 'canceled'].includes(value.phase) || value.oldType === 'plain-deferred' && ['retiring','parking','parked'].includes(value.phase))
       || (value.eligibility !== 'gone' && value.eligibility !== 'terminal' && !migrationCapsuleFingerprintShape(value.newTree))) return false;
     const left = JSON.parse(JSON.stringify(value.original)), right = JSON.parse(JSON.stringify(value.target));
     for (const snapshot of [left, right]) for (const entry of snapshot.entries) if (entry.rel === SKILL_IMPORT_RECORD)
@@ -109004,7 +109050,8 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     return JSON.stringify(left) === JSON.stringify(right);
   }
   const representationRecordStore = (journal, row) => sealed(path.join(representationPaths(journal, row).anchor, 'record-v1.sealed'),
-    'representation:' + journal.operationId + ':' + row.backupId, representationRecordValid, sourceKeys);
+    'representation:' + journal.operationId + ':' + row.backupId, representationRecordValid, sourceKeys, base,
+    (file,value,options) => atomicWriteJson(file,value,{...options,syncBeforeRename:true}));
   const rootId = snapshot => snapshot.entries.find(entry => entry.rel === '').id;
   async function conversionRoots(paths, snapshot) {
     const roots = [];
@@ -109018,6 +109065,11 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     return roots;
   }
   const conversionNative = native || {
+    parkCommittedSource: async request => {
+      const broker = await migrationCapsuleBroker();
+      try { return await broker.command({cmd:'park-committed-source',...request}); }
+      finally { await broker.close(); }
+    },
     retireCommittedSource: async request => {
       const broker = await migrationCapsuleBroker();
       try { return await broker.command({cmd:'retire-committed-source',...request}); }
@@ -109051,7 +109103,11 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     if (!nativeIdentityValid(value)) migrationCapsuleFail('representation_identity', true);
     return value;
   }
-  const recordPreparedHash = record => hash(JSON.stringify({ ...record, phase: 'prepared' }));
+  function recordPreparedHash(record) {
+    const prepared = {...record,phase:'prepared'};
+    delete prepared.holderId;
+    return hash(JSON.stringify(prepared));
+  }
   const transitionBinding = journal => Object.freeze({ schema: 1, operationId: journal.operationId,
     preparedSha256: hash(JSON.stringify({ storeId: journal.storeId, mode: journal.mode, prepared: journal.prepared })) });
   async function captureBackupSource(root, revision) {
@@ -109425,7 +109481,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
           target = await conversionNative.createOwnedPortable({ root:path.join(parent,row.skillId), snapshot:target, revision });
         }
         if (!capsule && !history) {
-          if (onPrepared && typeof conversionNative.retireCommittedSource !== 'function') migrationCapsuleFail('representation_host');
+          if (onPrepared) requireConversionNative('parkCommittedSource','retireCommittedSource');
           await fsp.mkdir(paths.capsule); await directory(paths.capsule);
         }
         const info = await conversionNative.info(capsule || history ? paths.backup : paths.capsule);
@@ -109548,42 +109604,98 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     const source = await portableCapture(paths.backup, record.revision);
     if (!portableProofExact(source,expected)) migrationCapsuleFail('representation_source_changed',true);
   }
+  async function retirementSnapshot(root,record,{allowPartial,parked}) {
+    const current = await captureBackupSource(root,record.revision);
+    const live = new Map(current.entries.map(entry => [entry.rel,entry]));
+    const entries = [], changedParents = new Set();
+    for (const entry of record.original.entries) {
+      if (live.has(entry.rel)) entries.push(entry);
+      else {
+        if (!allowPartial || !entry.rel) migrationCapsuleFail('representation_source_changed',true);
+        const slash = entry.rel.lastIndexOf('/');
+        changedParents.add(slash < 0 ? '' : entry.rel.slice(0,slash));
+      }
+    }
+    const expected = {...record.original,entries:entries.map(entry => {
+      const observed = live.get(entry.rel);
+      // NTFS allocates the root's DOS alias in its new private directory.
+      // Removing a child updates its immediate parent's three mutable times.
+      return {...entry,shortName:parked && !entry.rel ? observed.shortName : entry.shortName,
+        times:entry.dir && changedParents.has(entry.rel) ? [entry.times[0],...observed.times.slice(1)] : entry.times};
+    })};
+    if (!portableProofExact(current,expected)) migrationCapsuleFail('representation_source_changed',true);
+    return expected;
+  }
+  async function flushRetirementRecord(paths, directories) {
+    // atomicWriteJson publishes by rename. Sync the sealed bytes before their directory
+    // entry, including on a retry that loaded a phase whose first flush failed.
+    const file = path.join(paths.anchor,'record-v1.sealed');
+    const before = await fsp.lstat(file,{bigint:true});
+    if (!before.isFile() || before.nlink !== 1n) migrationCapsuleFail('representation_identity',true);
+    const handle = await fsp.open(file,'r+');
+    try {
+      const opened = await handle.stat({bigint:true});
+      if (opened.dev !== before.dev || opened.ino !== before.ino || opened.nlink !== 1n)
+        migrationCapsuleFail('representation_identity',true);
+      await handle.sync();
+    } finally { await handle.close(); }
+    await conversionNative.flush(directories,true);
+  }
   async function publishDeferredArchive(journal,row,record,storeRoot,admit) {
     const paths = representationPaths(journal,row,storeRoot);
     await verifyConversionCarrier(journal,row,record,storeRoot);
     const carrier=await conversionLocation(paths,record);
     if (!await migrationArchiveOnly({backup:carrier})) migrationCapsuleFail('representation_carrier_changed',true);
+    const parked = path.join(paths.restored,row.skillId);
+    const proof = journal.prepared.records.find(item => item.backupId === row.backupId);
     if (eq(carrier,paths.capsule)) {
-      const resumingRetirement = record.phase === 'retiring';
-      if (!resumingRetirement) {
+      if (record.phase === 'prepared' || record.phase === 'forward') {
         await verifyDeferredSource(paths,record);
         await admit();
-        record.phase = 'retiring';
+        await fsp.mkdir(paths.restored,{recursive:true});
+        await directory(paths.restored);
+        if (await stat(parked)) migrationCapsuleFail('representation_target',true);
+        record.holderId = (await conversionIdentity(paths.restored)).id;
+        record.phase = 'parking';
         await representationRecordStore(journal,row).write(record);
-        await conversionNative.flush([paths.anchor],true);
       }
-      if (await directory(paths.backup,true)) {
-        let original = record.original;
-        if (resumingRetirement) {
-          // A crash may have removed some sealed names. Probe existence without
-          // enumerating live directories or reading DATA before source verification.
-          const present = new Set();
-          for (const entry of [...original.entries].sort((a,b) => a.rel.length-b.rel.length)) {
-            const split = entry.rel.lastIndexOf('/');
-            const parent = split < 0 ? '' : entry.rel.slice(0,split);
-            if (entry.rel && !present.has(parent.toLowerCase())) continue;
-            const observed = await stat(path.join(paths.backup,entry.rel));
-            if (!observed) continue;
-            if (observed.isSymbolicLink() || (entry.dir ? !observed.isDirectory() : !observed.isFile()))
-              migrationCapsuleFail('representation_source_changed',true);
-            present.add(entry.rel.toLowerCase());
-          }
-          if (!present.has('')) migrationCapsuleFail('representation_source_changed',true);
-          original = {...original,entries:original.entries.filter(entry => present.has(entry.rel.toLowerCase()))};
+      if (['parking','parked'].includes(record.phase) && (await conversionIdentity(paths.restored)).id !== record.holderId)
+        migrationCapsuleFail('representation_identity',true);
+      if (record.phase === 'parking') {
+        await flushRetirementRecord(paths,[paths.restored,paths.anchor]);
+        if (await directory(paths.backup,true)) {
+          if (await stat(parked)) migrationCapsuleFail('representation_target',true);
+          await verifyDeferredSource(paths,record);
+          await admit();
+          await conversionNative.parkCommittedSource({source:paths.backup,target:parked,id:rootId(record.original),
+            parentId:proof.parent.id,anchorId:proof.anchor.id,holderId:record.holderId});
         }
-        // The independent full-tree comparison also rejects any unexpected name.
-        // The retirement helper verifies the same sealed rows again at deletion.
-        await verifyDeferredSource(paths,record,original);
+        if (!await directory(parked,true) || (await conversionIdentity(parked)).id !== rootId(record.original))
+          migrationCapsuleFail('representation_location',true);
+        await conversionNative.flush([path.dirname(paths.backup),paths.restored],true);
+        await retirementSnapshot(parked,record,{allowPartial:false,parked:true});
+        await admit();
+        record.phase = 'parked';
+        await representationRecordStore(journal,row).write(record);
+      }
+      if (record.phase === 'parked') {
+        await flushRetirementRecord(paths,[paths.anchor]);
+        if (await stat(paths.backup)) migrationCapsuleFail('representation_target',true);
+        if (await directory(parked,true)) {
+          const snapshot = await retirementSnapshot(parked,record,{allowPartial:true,parked:true});
+          await admit();
+          const retired = await conversionNative.retireCommittedSource({root:parked,id:rootId(record.original),
+            parentId:record.holderId,revision:record.revision,snapshot});
+          if (retired?.root !== parked || retired.id !== rootId(record.original) || retired.parentId !== record.holderId ||
+              retired.count !== snapshot.entries.length || retired.removed !== true || await stat(parked))
+            migrationCapsuleFail('representation_source_changed',true);
+        }
+        await conversionNative.flush([paths.restored],true);
+      }
+      // Existing journals may have already unlinked part of the tree in place.
+      if (record.phase === 'retiring' && await directory(paths.backup,true)) {
+        await flushRetirementRecord(paths,[paths.anchor]);
+        const original = await retirementSnapshot(paths.backup,record,{allowPartial:true,parked:false});
         const id=rootId(record.original), parentId=journal.prepared.records.find(proof=>proof.backupId===row.backupId).parent.id;
         await admit();
         const retired=await conversionNative.retireCommittedSource({root:paths.backup,id,parentId,revision:record.revision,snapshot:original});
@@ -109593,11 +109705,12 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
       }
       await moveConversionCapsule(paths,record,paths.backup,admit);
     }
-    if (record.phase === 'retiring') {
+    if (record.phase === 'parked' || record.phase === 'retiring') {
       await admit();
+      delete record.holderId;
       record.phase='forward'; await representationRecordStore(journal,row).write(record);
-      await conversionNative.flush([paths.anchor],true);
     }
+    if (record.phase === 'forward') await flushRetirementRecord(paths,[paths.anchor]);
   }
   async function retireConvertedOriginals(journal, row, record, storeRoot, admit) {
     const paths = representationPaths(journal, row, storeRoot), objects = path.join(paths.backup, 'objects');

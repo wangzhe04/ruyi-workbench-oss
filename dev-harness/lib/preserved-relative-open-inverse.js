@@ -12,6 +12,15 @@ function pinnedNativeMethod(native, marker, sha256, label) {
 }
 
 function removeReadOnlyShadowReader(native) {
+  for (const [marker, digest] of [
+    ['  static bool ParkedSourcePath(', 'e02c8d0c5516f76eb50c15133bbed1898cb8666d40d523ae9003820cf188badb'],
+    ['  static object ParkCommittedSource(', '8920bd4ea02d99423870e0839995434e0fa02079620f39ec9286d1134726880f'],
+  ]) native = native.replace(pinnedNativeMethod(native, marker, digest, marker) + '\n', '');
+  native = native.replace('          else if(command=="park-committed-source" && firstCommand) result=ParkCommittedSource(args);\n', '')
+    .replace('? ParkedSourcePath(root) || System.Text.RegularExpressions.Regex.', '? System.Text.RegularExpressions.Regex.');
+  const share = 'RetiringCommittedSource ? (dataStream ? 5u : directory ? 0u : 1u)';
+  assert.equal(native.split(share).length, 2, 'exclusive retirement directory share');
+  native = native.replace(share, 'RetiringCommittedSource ? (dataStream ? 5u : 1u)');
   assert.equal(createHash('sha256').update(native).digest('hex'), '2652f0849c1599c3b742382a9423db01606e0257d044581e4ce0944a9238d3c0');
   for (const [first, next] of [
     ['      if(ReadingNewOwnedOutput) {', '      actual = OpenPreservedHandle('],

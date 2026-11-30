@@ -14,11 +14,11 @@ const summary = (goal, historical = 'A cancelled') => '## Goal\n' + goal + '\n##
 const plan = (task, extra = {}) => ({ scope: 'main', trigger: 'auto', task, kept: [], recentFiles: [], ...extra });
 (async () => {
   try {
-    // This scenario exercises committed metadata search, without a model call.
+    // Exercise the lexical metadata-only mode that admits the most recent request.
     // A real persisted steward session supplies the production disclosure scope;
     // the loopback endpoint is unused and carries no credential.
     await s.writeConfig({ ...(await s.readConfig()), workDataEncryptionV1: false, credentialEncryptionV1: false, privacyModeV1: 'off',
-      stewardEnabledV1: true, sessionSearchIndexV1: false, engineMode: 'interactive', activeProvider: 'goal-fixture',
+      stewardEnabledV1: true, semanticRetrievalV1: false, sessionSearchIndexV1: false, engineMode: 'interactive', activeProvider: 'goal-fixture',
       providers: [{ id: 'goal-fixture', label: 'Unused local goal fixture', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: '', model: 'fixture' }],
       autoImportClaudeCodeMcp: false, autoImportKimiCodeMcp: false, includeWorkbenchMcp: false, enableMcpDropIn: false, externalMcpServers: [],
       desktopMcp: { enabled: false, autodetect: false }, schedulerEnabledV1: false, stewardThreadBriefV1: false });
@@ -86,6 +86,14 @@ const plan = (task, extra = {}) => ({ scope: 'main', trigger: 'auto', task, kept
       'real committed metadata-only configuration governs the admitted steward search');
     ok(search.results.some(row => row.sessionId === session.id && row.recentUserRequest.text.includes('B_TARGET')), 'cross-thread search finds latest request even with original title A');
     ok(!JSON.stringify(search.results.map(row => row.recentUserRequest)).includes(secret), 'search recent evidence is redacted');
+    await s.writeConfig({ ...config, semanticRetrievalV1: true });
+    const selected = await s.readConfig();
+    const bound = await s.SessionFullTextHooks.withModel(ctx, 'steward_threads_search', null,
+      () => s.stewardImplThreadsSearch({ q: 'Working on B' }, ctx, selected));
+    const current = bound.results.find(row => row.sessionId === session.id);
+    ok(bound.scope.mode === 'metadata_only' && current?.lastAssistantText === 'Working on B'
+      && !current.recentUserRequest && !JSON.stringify(current).includes('B_TARGET'),
+      'D5 metadata-only search returns the matching current summary without the unrelated request field');
     const read = await s.stewardImplThreadRead({ sessionId: session.id, tail: 2 }, ctx, config);
     ok(read.ok && read.recentUserRequest && read.recentUserRequest.text.includes('B_TARGET'), 'cross-thread deep read exposes latest request');
     ok(!JSON.stringify(read.recentUserRequest).includes(secret), 'deep read recent evidence is redacted');

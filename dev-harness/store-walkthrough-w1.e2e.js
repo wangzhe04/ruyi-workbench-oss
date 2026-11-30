@@ -9,7 +9,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   [S] #12 会话内容搜索:正文头/尾 1MB 边界上的消息补读成整行(≤2MB 整个读;更大的头尾补行),冷索引并发搜索只构建一代(双扫描及披露复验分别计数)。
 const { createRunner } = require('./lib/harness');
 const { killOwnTree } = require('./lib/kill-own-tree');
-const { constBlock, functionBlock } = require('./lib/source-slice.js');
+const { constBlock, functionBlock, bracedBlock } = require('./lib/source-slice.js');
 const cp = require('child_process');
 const http = require('http');
 const path = require('path');
@@ -41,8 +41,8 @@ function installBodyScanCounter() {
   const line = source.slice(0, at).split('\n').length;
   const frame = (entry + ':' + line + ':').toLowerCase(), original = fsp.open;
   const selectedRoles = JSON.parse(process.env.RUYI_SCAN_ROLE_LINES);
-  const expectedRoles = ['build-preview','build-proof','coverage-proof','hit-proof'];
-  if (!Array.isArray(selectedRoles) || selectedRoles.length !== 4 || selectedRoles.some((row,index)=>!row || Object.keys(row).sort().join(',') !== 'line,role' || row.role !== expectedRoles[index] || !Number.isSafeInteger(row.line) || row.line < 1 || row.line > source.split('\n').length)) throw Error('W1 diagnostic role locations invalid');
+  const expectedRoles = ['build-preview','build-proof','coverage-proof','candidate-body','hit-proof'];
+  if (!Array.isArray(selectedRoles) || selectedRoles.length !== expectedRoles.length || selectedRoles.some((row,index)=>!row || Object.keys(row).sort().join(',') !== 'line,role' || row.role !== expectedRoles[index] || !Number.isSafeInteger(row.line) || row.line < 1 || row.line > source.split('\n').length)) throw Error('W1 diagnostic role locations invalid');
   const roles = selectedRoles.map(row=>[row.role,(entry+':'+row.line+':').toLowerCase()]);
   fsp.open = function (file, ...args) {
     if (/\.messages\.ndjson$/.test(String(file))) {
@@ -146,7 +146,8 @@ const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
     const indexBlock = constBlock(actualScanSource,'SessionFullTextIndex');
     if (!indexBlock) throw Error('W1 diagnostic full-text index block unavailable');
     const roleLine = (name,marker) => {
-      const block = name === 'verifySource' ? constBlock(indexBlock,name) : functionBlock(indexBlock,name);
+      const block = name === 'readBodies' ? bracedBlock(indexBlock,'const readBodies=async(missing,remember)=>')
+        : name === 'verifySource' ? constBlock(indexBlock,name) : functionBlock(indexBlock,name);
       if (!block) throw Error('W1 diagnostic full-text function unavailable');
       const offset = actualScanSource.indexOf(block), within = block.indexOf(marker);
       if (offset < 0 || actualScanSource.indexOf(block,offset+1) !== -1 || within < 0 || block.indexOf(marker,within+1) !== -1) throw Error('W1 diagnostic role callsite unavailable');
@@ -156,6 +157,7 @@ const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
       {role:'build-preview',line:roleLine('build','const preview=await host.scan(sid,async(row,ordinal)=>{')},
       {role:'build-proof',line:roleLine('build','const proof=await host.scan(sid,async(row,ordinal)=>{')},
       {role:'coverage-proof',line:roleLine('rawCoverage','const proof=await host.scan(sid,async(row,ordinal)=>{')},
+      {role:'candidate-body',line:roleLine('readBodies','const proof=await host.scan(sid,async(row,ordinal)=>{')},
       {role:'hit-proof',line:roleLine('verifySource','const proof=await host.scan(sid,async(row,ordinal)=>{')},
     ];
     fs.writeFileSync(BODY_SCAN_PRELOAD, '(' + installBodyScanCounter.toString() + ')();\n', { flag: 'wx' });
@@ -277,7 +279,7 @@ const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
     const physical = fs.readFileSync(PHYSICAL_OPEN_LOG, 'utf8').split('\n').filter(Boolean);
     const physicalCounts = sessionFiles.map(id => physical.filter(file => file === path.join(HOME, 'sessions', id + '.messages.ndjson')).length);
     const roleRows = fs.readFileSync(ROLE_OPEN_LOG, 'utf8').split('\n').filter(Boolean).map(row=>JSON.parse(row));
-    const roleCounts = Object.fromEntries(['build-preview','build-proof','coverage-proof','hit-proof','unknown-or-ambiguous'].map(role=>[role,sessionFiles.map(id=>roleRows.filter(row=>row.role===role&&row.file===path.join(HOME,'sessions',id+'.messages.ndjson')).length)]));
+    const roleCounts = Object.fromEntries(['build-preview','build-proof','coverage-proof','candidate-body','hit-proof','unknown-or-ambiguous'].map(role=>[role,sessionFiles.map(id=>roleRows.filter(row=>row.role===role&&row.file===path.join(HOME,'sessions',id+'.messages.ndjson')).length)]));
     const generations = sessionFiles.map(id=>{
       const directory=path.join(HOME,'sessions','_fulltext-index-v1',id),value=JSON.parse(fs.readFileSync(path.join(directory,'manifest.json'),'utf8'));
       const expected=['manifest.json',...value.shards.map(ref=>value.generation+'.'+ref.ordinal+'.json')].sort(),actual=fs.readdirSync(directory).sort();
@@ -287,7 +289,7 @@ const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
     console.log('S5-OBSERVED-OPEN-COUNTS ' + JSON.stringify({bodyScanOpens:counts,allObservedMessageOpens:physicalCounts,roles:roleCounts,notAllKernelOrNativeOpens:true}));
     console.log('S5-INDEX-AFTER ' + JSON.stringify(generations));
     const expectedHits=sessionFiles.map(id=>id==='sess-seam-small'||id==='sess-sf-3'?1:id==='sess-seam-big'?2:0);
-    const allRolesKnown=roleRows.every(row=>knownMessageFiles.has(row.file)&&['build-preview','build-proof','coverage-proof','hit-proof'].includes(row.role)&&Array.isArray(row.matchedRoles)&&row.matchedRoles.length===1&&row.matchedRoles[0]===row.role);
+    const allRolesKnown=roleRows.every(row=>knownMessageFiles.has(row.file)&&['build-preview','build-proof','coverage-proof','candidate-body','hit-proof'].includes(row.role)&&Array.isArray(row.matchedRoles)&&row.matchedRoles.length===1&&row.matchedRoles[0]===row.role);
     ok(allRolesKnown && physical.every(file=>knownMessageFiles.has(file)) && roleRows.length===counts.reduce((sum,n)=>sum+n,0) && roleCounts['unknown-or-ambiguous'].every(n=>n===0), 'S5d 全部十二会话的观察记录均纳入分解，未知 scope/角色不忽略');
     ok(roleCounts['build-preview'].every(n=>n===1) && roleCounts['build-proof'].every(n=>n===1), 'S5 单飞:4 个并发冷索引搜索，每会话只构建一代，构建预检和证明各恰一次');
     // Each prepare/query may scan a source once. A matching generation, revision,
@@ -296,7 +298,10 @@ const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
     ok(coverageOpens.every(n => n <= 8) && coverageOpens.some(n => n < 8),
       'S5e coverage reuses proofs across the four concurrent prepare/query pairs');
     ok(JSON.stringify(roleCounts['hit-proof'])===JSON.stringify(expectedHits), 'S5f 四个实际命中均复验完整源，含同一大文件的两个查询');
-    ok(counts.every((n,index)=>n===2+coverageOpens[index]+expectedHits[index] && n===physicalCounts[index]), 'S5g every physical open is accounted for by both build scans, actual coverage scans and hit proofs');
+    const candidateReads = roleCounts['candidate-body'];
+    ok(candidateReads.every((n,i) => n === (sessionFiles[i] === 'sess-seam-big' && process.env.RUYI_DISABLE_SEMANTIC !== '1' ? queries.length : 0)),
+      'S5f2 每次搜索只对同一大文件做一次候选正文复核');
+    ok(counts.every((n,index)=>n===2+coverageOpens[index]+expectedHits[index]+candidateReads[index] && n===physicalCounts[index]), 'S5g every physical open is accounted for by both build scans, coverage, candidate bodies and hit proofs');
     ok(results.every(r=>r.status===200&&r.json?.ok===true&&r.json.indexed===12&&r.json.coverage?.sessions===12&&r.json.coverage.indexedSessions===12&&r.json.coverage.pendingSessions===0&&r.json.coverage.complete===true&&r.json.coverage.messages?.unverifiedText===0&&r.json.coverage.attachments?.unverifiedFullText===0&&r.json.coverage.fullTextSampling===false&&r.json.scope?.mode==='message_shards'&&r.json.scope.sampling===false&&r.json.scope.coordinate==='utf16'), 'S5h 四响应全部声明十二会话完整且无采样/未验证来源');
     ok(generations.every(row=>row.manifestSessionId===row.sessionId&&row.schema===1&&row.format===3&&/^[a-f0-9]{32}$/.test(row.generation)&&/^[a-f0-9]{64}$/.test(row.epoch)&&/^[a-f0-9]{64}$/.test(row.sourceRevision)&&row.messages===row.headMessages&&row.onePhysicalGeneration), 'S5i 十二会话 manifest 与源头绑定，物理目录恰含当前单代分片');
   } catch (e) {

@@ -137,7 +137,8 @@ test('exact prepared owner delta admits named transition changes and rejects ext
  assert.deepEqual(witnessed.publishedProof,await f.owner.verifyPublished({expected:f.selected}));
 });
 test('legacy nonempty owner binds relocation and conversion before the original directory moves',async()=>{
- for(const disposition of ['inverse','forward']){
+ for(const scenario of ['inverse','forward','retiring']){
+  const disposition=scenario==='retiring'?'forward':scenario;
   const f=fixture(),p=await f.plain(),before=identities(p.backup),candidate={...f.candidate,mode:'encrypted'};
   const raw=JSON.stringify({schema:1,id:candidate.id,generation:1,mode:'encrypted',activeRoot:'generations/'+candidate.id});
   candidate.pointerProof={raw,sha256:hash(raw)};
@@ -158,7 +159,28 @@ test('legacy nonempty owner binds relocation and conversion before the original 
   await f.owner.prepareBindings(token);
   const delta=await f.owner.preparedDelta(token);
   assert.ok(delta.some(row=>row.before?.path.startsWith('migrations/skill-backups/')&&row.after===null));
-  if(disposition==='forward'){
+  if(scenario==='retiring'){
+   f.select(candidate);
+   const op=state.transition.operationId;
+   const representations=path.join(f.dir,'.work-data','skill-backups','representations-v1',op);
+   const [backupId]=await fsp.readdir(representations);
+   const file=path.join(representations,backupId,'record-v1.sealed');
+   const sealed=f.fx.store.createText({file:()=>file,purpose:'backup',schema:1,
+    scopeId:'skill-backup-owner:'+hash(f.context.samePathKey(f.dir)).slice(0,32),recordId:'representation:'+op+':'+backupId,
+    keys:f.fx.store.Hooks.keys,chunked:true,maxPlaintextBytes:256*1024*1024,enabled:async()=>true,writeJson:f.fx.atomicWriteJson,validateSealedText:()=>true});
+   const record=JSON.parse(await sealed.read());
+   record.phase='retiring';
+   await sealed.write(JSON.stringify(record));
+   await fsp.unlink(path.join(physical,'SKILL.md'));
+   const parent=f.metadata.get(f.nativeId(physical));
+   parent.times=[parent.times[0],'21','31','41'];
+   const oldAlias=parent.shortName;
+   parent.shortName='NEWALIAS';
+   await assert.rejects(()=>f.owner.recoverPreparedTransition({state,disposition,assertUnchanged:async()=>true}),
+    {code:'work_data_backup.representation_source_changed'});
+   parent.shortName=oldAlias;
+  }
+  if(scenario==='forward'){
    f.select(candidate);
    const dirMetadata=f.metadata.get(f.nativeId(physical));
    const archivedTimes=dirMetadata.times;
@@ -168,19 +190,78 @@ test('legacy nonempty owner binds relocation and conversion before the original 
       {code:'work_data_backup.representation_source_changed'});
     assert.ok(fs.existsSync(path.join(physical,'SKILL.md')));
    } finally { dirMetadata.times=archivedTimes; }
+   const recover=()=>f.owner.recoverPreparedTransition({state,disposition,assertUnchanged:async()=>true});
+   const park=f.native.parkCommittedSource;
+   const flush=f.native.flush;
+   const failBarrier=reject=>async (dirs,...args)=>{
+    if(reject(dirs)) throw Error('simulated durability barrier failure');
+    await flush(dirs,...args);
+   };
+   f.native.flush=failBarrier(dirs=>dirs.length===2 && path.basename(dirs[0])==='restored');
+   for(let attempt=0;attempt<2;attempt++){
+    await assert.rejects(recover,error=>error.operationMayHaveExecuted===true && error.cause?.message==='simulated durability barrier failure');
+    assert.deepEqual(identities(physical),before);
+   }
+   f.native.flush=flush;
+   let parked;
+   f.native.parkCommittedSource=async request=>{
+    assert.deepEqual(identities(physical),before);
+    parked=request.target;
+    throw new Error('interrupted before rename');
+   };
+   await assert.rejects(recover,error=>error.operationMayHaveExecuted===true);
+   assert.deepEqual(identities(physical),before);
+   assert.equal(fs.existsSync(parked),false);
+   f.native.parkCommittedSource=async request=>{
+    await park(request);
+    throw new Error('lost committed rename receipt');
+   };
+   await assert.rejects(recover,error=>error.operationMayHaveExecuted===true);
+   assert.equal(fs.existsSync(physical),false);
+   assert.deepEqual(identities(parked),before);
+   f.native.parkCommittedSource=park;
+   await fsp.mkdir(physical);
+   await fsp.writeFile(path.join(physical,'other.txt'),'external replacement');
+   await assert.rejects(recover,error=>error.operationMayHaveExecuted===true);
+   assert.equal(await fsp.readFile(path.join(physical,'other.txt'),'utf8'),'external replacement');
+   assert.deepEqual(identities(parked),before);
+   await fsp.unlink(path.join(physical,'other.txt'));
+   await fsp.rmdir(physical);
+   const anchor=path.dirname(path.dirname(parked));
+   f.native.flush=failBarrier(dirs=>dirs.length===1 && dirs[0]===anchor);
+   for(let attempt=0;attempt<2;attempt++){
+    await assert.rejects(recover,error=>error.operationMayHaveExecuted===true && error.cause?.message==='simulated durability barrier failure');
+    assert.deepEqual(identities(parked),before);
+   }
+   f.native.flush=flush;
    const retire=f.native.retireCommittedSource;
    f.native.retireCommittedSource=async({root})=>{
+    assert.equal(root,parked);
     await fsp.unlink(path.join(root,'SKILL.md'));
+    const parent=f.metadata.get(f.nativeId(root));
+    parent.times=[parent.times[0],'22','32','42'];
     throw new Error('simulated interruption after one retired file');
    };
-   const recover=()=>f.owner.recoverPreparedTransition({state,disposition,assertUnchanged:async()=>true});
    await assert.rejects(recover,error=>error.operationMayHaveExecuted===true);
    f.native.retireCommittedSource=retire;
-   const extra=path.join(physical,'foreign.bin');
+   const holder=path.dirname(parked), movedHolder=holder+'-moved';
+   await fsp.rename(holder,movedHolder);
+   await fsp.mkdir(holder);
+   await assert.rejects(recover,{code:'work_data_backup.representation_identity'});
+   await fsp.rmdir(holder);
+   await fsp.rename(movedHolder,holder);
+   const extra=path.join(parked,'foreign.bin');
    await fsp.writeFile(extra,'preserve');
    await assert.rejects(recover,{code:'work_data_backup.representation_source_changed'});
    assert.equal(await fsp.readFile(extra,'utf8'),'preserve');
    await fsp.unlink(extra);
+   f.native.flush=failBarrier(dirs=>dirs.length===1 && dirs[0]===anchor && fs.existsSync(physical));
+   for(let attempt=0;attempt<2;attempt++){
+    await assert.rejects(recover,error=>error.operationMayHaveExecuted===true && error.cause?.message==='simulated durability barrier failure');
+    assert.equal(fs.existsSync(parked),false);
+    assert.equal(fs.existsSync(physical),true);
+   }
+   f.native.flush=flush;
   }
   const replay=await f.owner.recoverPreparedTransition({state,disposition,includePublishedProof:disposition==='forward',assertUnchanged:async()=>true});
   assert.equal(replay.disposition,disposition);

@@ -1718,9 +1718,17 @@ async function atomicWriteJson(finalPath, value, opts = {}) {
     const tmpPath = finalPath + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
     // 对抗轮修(第25波): writeFile 自身失败(ENOSPC 典型——目录项已建、写入失败)同样必须清 tmp,否则
     // 节流重试每 1.5s 造一个新孤儿(唯一名无覆写自愈路径)。不变量③对 write 与 rename 两个失败点都成立。
-    try { await fsp.writeFile(tmpPath, payload, Number.isInteger(opts.mode) ? { encoding: 'utf8', mode: opts.mode } : 'utf8'); }
+    const durableFile = opts.syncBeforeRename === true ? await fsp.open(tmpPath, 'wx', opts.mode) : null;
+    try {
+      if (durableFile) {
+        try {
+          await durableFile.writeFile(payload, 'utf8');
+          await durableFile.sync();
+        } finally { await durableFile.close(); }
+      } else await fsp.writeFile(tmpPath, payload, Number.isInteger(opts.mode) ? { encoding: 'utf8', mode: opts.mode } : 'utf8');
+    }
     catch (e) {
-      if (opts.stream === true) { try { await fsp.unlink(tmpPath); } catch { /* best effort */ } }
+      if (durableFile || opts.stream === true) { try { await fsp.unlink(tmpPath); } catch { /* best effort */ } }
       else fsp.unlink(tmpPath).catch(() => {});
       throw e;
     }
