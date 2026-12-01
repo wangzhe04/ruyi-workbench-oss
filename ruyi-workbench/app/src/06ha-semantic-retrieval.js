@@ -148,7 +148,11 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         // 200 ms retry window. Back off within the same absolute reservation.
         const extended=finishDeadline>deadline;
         for(let tries=0;result?.reason==='overloaded'&&(waitForSend||tries<(extended?24:8))&&typeof setTimeout==='function';tries++){
-          const delayMs=(waitForSend||extended)&&tries>=8?100:25;
+          // A paused runtime (soft-timeout breaker) says how long the pause lasts: wait it out only if it ends within
+          // this reservation, otherwise give up now instead of polling until the send deadline.
+          // A few ms of slack: a timer may fire a hair early by Date.now() and find the pause not quite over.
+          const pausedMs=Number.isFinite(result.retryAfterMs)&&result.retryAfterMs>0?Math.min(60000,result.retryAfterMs)+5:0;
+          const delayMs=Math.max(pausedMs,(waitForSend||extended)&&tries>=8?100:25);
           if(finishDeadline-Date.now()<=minimumBudgetMs+delayMs)break;
           await new Promise(resolve=>setTimeout(resolve,delayMs));
           if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;

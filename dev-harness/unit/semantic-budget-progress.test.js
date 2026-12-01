@@ -146,3 +146,31 @@ test('send preflight can join a contended query before its deadline without enco
   assert.equal(result.coverage.cached, 0);
   assert.ok(clock.now() <= deadline);
 });
+
+// 2026-12-01: a runtime paused by its soft-timeout breaker reports retryAfterMs. Before, the send preflight polled
+// 'overloaded' every 25/100 ms until its deadline (about 285 ms of every send for the whole pause).
+test('send preflight stops polling a paused runtime that cannot resume within the deadline, and waits for one that can', async () => {
+  for (const [pauseMs, expectAttempts, expectStatus] of [[5000, 1, 'overloaded'], [120, 2, 'partial']]) {
+    const clock = virtualClock();
+    const timers = (fn, ms) => clock.delay(ms).then(fn);
+    const retrieval = vm.runInNewContext(source + '\nSemanticRetrieval;', { require, Buffer, Date: clock.Date, setTimeout: timers });
+    let attempts = 0, resumeAt = 0;
+    const scorer = retrieval.create({
+      prepare: async () => prepared,
+      encode: async (texts, options) => {
+        assert.equal(options.role, 'query');
+        attempts++;
+        if (!resumeAt) resumeAt = clock.now() + pauseMs;
+        if (clock.now() < resumeAt) return { ok: false, available: false, reason: 'overloaded', state: 'overloaded', retryAfterMs: resumeAt - clock.now() };
+        await clock.delay(30);
+        return { ok: true, modelFingerprint: prepared.modelFingerprint, vectors: texts.map(() => vector(0)) };
+      },
+    });
+    const start = clock.now(), deadline = start + 400;
+    const result = await scorer.score('question', ['memory'], { scopeId: 'send', purpose: 'search', waitForCompletion: true, deadline, maxEncodeDocuments: 0 });
+    assert.equal(attempts, expectAttempts, 'pause ' + pauseMs + ' ms');
+    assert.equal(result.status, expectStatus);
+    if (pauseMs > 400) assert.ok(clock.now() - start < 20, 'gave up at once instead of polling until the deadline');
+    else assert.ok(clock.now() - start >= pauseMs && clock.now() <= deadline, 'retried once, right after the pause');
+  }
+});

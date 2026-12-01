@@ -17,6 +17,7 @@ const fingerprint = 'b'.repeat(64);
 const script = `const readline=require('node:readline');const fp='${fingerprint}';
   console.log(JSON.stringify({type:'ready',modelFingerprint:fp,dimensions:8}));
   readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.parse(line);const t=r.texts[0];
+    if(/^crash/.test(t))process.exit(3);
     const ms=/^slow/.test(t)?400:/^mid/.test(t)?200:/^mute/.test(t)?-1:5;
     console.error('order:'+t);if(ms<0)return;
     if(t==='reply during host pause'){
@@ -27,9 +28,9 @@ const script = `const readline=require('node:readline');const fp='${fingerprint}
     }
     setTimeout(()=>{if(t.startsWith('deadline')||Date.now()>r.deadlineMs)console.log(JSON.stringify({ok:false,requestId:r.requestId,error:{code:'EG2_DEADLINE'}}));
       else console.log(JSON.stringify({ok:true,requestId:r.requestId,vectors:r.texts.map(()=>[1,0,0,0,0,0,0,0]),modelFingerprint:fp}));},ms);});`;
-function fixture({ exitObservationMs = 0, softTimeoutCooldownMs, pipeReceipt } = {}) {
+function fixture({ exitObservationMs = 0, softTimeoutCooldownMs, softTimeoutProbeMs, faultRetryMs, pipeReceipt } = {}) {
   const children = [], closed = new Set(), order = [];
-  const client = context.api.create({ enabled: async () => true, startupMs: 5000, softTimeoutCooldownMs,
+  const client = context.api.create({ enabled: async () => true, startupMs: 5000, softTimeoutCooldownMs, softTimeoutProbeMs, faultRetryMs,
     observe: async pid => { if (!closed.has(pid)) return { exists: true, pid, creationFileTime: '133000000000000000' }; await sleep(exitObservationMs); return { exists: false }; },
     settings: () => ({ command: process.execPath, args: ['-e', script], env: pipeReceipt ? {RUYI_TEST_PIPE_RECEIPT: pipeReceipt} : {}, cwd: process.cwd() }),
     spawn(...args) {
@@ -118,6 +119,113 @@ test('three consecutive soft timeouts pause admission, preserve the resident wor
     assert.equal((await encode('after cooldown')).ok, true);
     assert.equal(f.client.stats().starts, 1);
     assert.equal(f.client.stats().kills, 0);
+  } finally { await f.close(); }
+});
+
+// 2026-12-01: the breaker used to pause admission for a fixed 30 s and admit nothing, so nothing could prove the
+// worker healthy. Real repro (D5 Gemma): three long messages, each ~430 ms against a 400 ms send budget, kept every
+// later short send on the keyword baseline for 30.9 s. These are request-size timeouts, not worker distress.
+test('request-size soft timeouts pause admission only for the probe delay; the first short request closes the breaker', async () => {
+  const f = fixture({softTimeoutCooldownMs: 30000});
+  try {
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
+    for (let n = 0; n < 3; n++) {
+      assert.equal((await f.client.encode(['slow long message ' + n], {role: 'query', budgetMs: 220})).reason, 'timeout');
+      // Let the worker finish the abandoned text and release the lease before the next request.
+      for (let w = 0; w < 200 && f.client.stats().pending; w++) await sleep(10);
+      assert.equal(f.client.stats().pending, 0);
+    }
+    assert.equal(f.client.stats().softTrips, 1);
+    const began = Date.now();
+    const paused = await f.client.encode(['short during pause'], {role: 'query', budgetMs: 2000});
+    assert.equal(paused.reason, 'overloaded');
+    assert.ok(paused.retryAfterMs > 0 && paused.retryAfterMs <= 1000, 'default probe delay is 1 s, not the 30 s cap: ' + paused.retryAfterMs);
+    assert.ok(Date.now() - began < 100, 'a paused runtime answers at once');
+    assert.ok(!f.order.includes('short during pause'));
+    await sleep(paused.retryAfterMs + 20);
+    assert.equal((await f.client.encode(['short probe'], {role: 'query', budgetMs: 2000})).ok, true);
+    assert.equal((await f.client.encode(['short after'], {role: 'query', budgetMs: 2000})).ok, true);
+    assert.deepEqual(f.client.stats().kills, 0);
+    assert.equal(f.client.stats().starts, 1);
+  } finally { await f.close(); }
+});
+
+test('failed probes double the pause up to the cap; a success resets both the pause and the three-strike count', async () => {
+  const f = fixture({softTimeoutProbeMs: 200, softTimeoutCooldownMs: 700});
+  const encode = text => f.client.encode([text], {role: 'query', budgetMs: 2000});
+  try {
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
+    for (let n = 0; n < 3; n++) assert.equal((await encode('deadline ' + n)).reason, 'timeout');
+    const pauses = [];
+    for (let probe = 0; probe < 4; probe++) {
+      const held = await encode('held ' + probe);
+      assert.equal(held.reason, 'overloaded');
+      pauses.push(held.retryAfterMs);
+      await sleep(held.retryAfterMs + 15);
+      assert.equal((await encode('deadline probe ' + probe)).reason, 'timeout', 'a failed probe re-trips at once');
+    }
+    // Pauses before each probe: 200, 400, then 800 capped at 700. Bands are wide for loaded CI timers.
+    assert.ok(pauses[0] <= 200 && pauses[0] > 100, String(pauses));
+    assert.ok(pauses[1] <= 400 && pauses[1] > pauses[0] * 1.5, String(pauses));
+    assert.ok(pauses.slice(2).every(ms => ms <= 700 && ms > 400), String(pauses));
+    assert.equal(f.client.stats().softTrips, 5);
+    const last = await encode('held before healthy probe');
+    await sleep(last.retryAfterMs + 15);
+    assert.equal((await encode('healthy probe')).ok, true);
+    // Closed again: two timeouts do not pause; only a third does, with the base delay.
+    assert.equal((await encode('deadline again 1')).reason, 'timeout');
+    assert.equal((await encode('deadline again 2')).reason, 'timeout');
+    assert.equal((await encode('admitted')).ok, true);
+    for (let n = 0; n < 3; n++) assert.equal((await encode('deadline third ' + n)).reason, 'timeout');
+    const reopened = await encode('held after reset');
+    assert.equal(reopened.reason, 'overloaded');
+    assert.ok(reopened.retryAfterMs <= 200, 'the pause restarts from the base delay: ' + reopened.retryAfterMs);
+    assert.equal(f.client.stats().kills, 0);
+    assert.equal(f.client.descriptor().state, 'ready');
+  } finally { await f.close(); }
+});
+
+// Review findings (2026-12-01): an unexpected worker exit and a long idle half-open spell both close the breaker.
+test('a worker that exits on its own hands its successor a closed breaker', async () => {
+  const f = fixture({softTimeoutProbeMs: 100, softTimeoutCooldownMs: 30000, faultRetryMs: 0});
+  const encode = text => f.client.encode([text], {role: 'query', budgetMs: 2000});
+  try {
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
+    for (let n = 0; n < 3; n++) assert.equal((await encode('deadline ' + n)).reason, 'timeout');
+    const held = await encode('held');
+    await sleep(held.retryAfterMs + 15);
+    assert.equal((await encode('crash probe')).ok, false);
+    for (let n = 0; n < 100 && !f.client.descriptor().available; n++) { await f.client.prepare({ budgetMs: 2000 }); await sleep(20); }
+    assert.equal(f.client.descriptor().available, true);
+    assert.equal(f.client.stats().starts, 2);
+    assert.equal((await encode('deadline on the new worker')).reason, 'timeout');
+    assert.equal((await encode('admitted on the new worker')).ok, true, 'one timeout on a fresh worker does not re-trip an old breaker');
+  } finally { await f.close(); }
+});
+
+test('a half-open breaker left idle past a full capped pause closes on its own', async () => {
+  const f = fixture({softTimeoutProbeMs: 60, softTimeoutCooldownMs: 120});
+  const encode = text => f.client.encode([text], {role: 'query', budgetMs: 2000});
+  try {
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
+    for (let n = 0; n < 3; n++) assert.equal((await encode('deadline ' + n)).reason, 'timeout');
+    await sleep(60 + 120 + 60);
+    assert.equal((await encode('deadline after idle')).reason, 'timeout');
+    assert.equal((await encode('admitted')).ok, true, 'counted as a first strike, not a failed probe');
+  } finally { await f.close(); }
+});
+
+test('a probe that runs longer than the cap and fails still re-trips (idle time is measured at admission)', async () => {
+  const f = fixture({softTimeoutProbeMs: 60, softTimeoutCooldownMs: 120});
+  try {
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
+    for (let n = 0; n < 3; n++) assert.equal((await f.client.encode(['deadline ' + n], {role: 'query', budgetMs: 2000})).reason, 'timeout');
+    const held = await f.client.encode(['held'], {role: 'query', budgetMs: 2000});
+    await sleep(held.retryAfterMs + 15);
+    // 'mid' takes 200 ms in the worker, past this 170 ms budget and past the 120 ms cap measured from the pause end.
+    assert.equal((await f.client.encode(['mid slow probe'], {role: 'query', budgetMs: 170})).reason, 'timeout');
+    const after = await f.client.encode(['held after failed probe'], {role: 'query', budgetMs: 2000});
+    assert.equal(after.reason, 'overloaded', 'a failed probe re-trips at once');
   } finally { await f.close(); }
 });
 

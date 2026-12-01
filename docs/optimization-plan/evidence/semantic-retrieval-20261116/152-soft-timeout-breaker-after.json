@@ -1,0 +1,474 @@
+{
+  "serverSha256": "3d1c26e379e1e71358321f9bc13c4632c3d47ba6d2e39731698677a886ef536a",
+  "cpu": "AMD Ryzen 5 5500                               ",
+  "logicalCpus": 12,
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "summary": {
+    "repeats": 3,
+    "longChars": 1300,
+    "statuses": {
+      "long:timeout": 3,
+      "short:overloaded": 2,
+      "short:reranked": 58
+    },
+    "longMs": [
+      418,
+      429,
+      430
+    ],
+    "overloadedShortSends": 2,
+    "overloadedMs": [
+      27,
+      14
+    ],
+    "lastOverloadedAfterFirstLongMs": 1804,
+    "firstRerankedShortAfterFirstLongMs": 2325,
+    "softTimeouts": 3,
+    "softTrips": 1,
+    "kills": 0,
+    "starts": 1
+  },
+  "rows": [
+    {
+      "kind": "long",
+      "at": 0,
+      "ms": 418,
+      "chars": 1300,
+      "status": "timeout"
+    },
+    {
+      "kind": "long",
+      "at": 418,
+      "ms": 429,
+      "chars": 1300,
+      "status": "timeout"
+    },
+    {
+      "kind": "long",
+      "at": 847,
+      "ms": 430,
+      "chars": 1300,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "at": 1277,
+      "ms": 27,
+      "chars": 12,
+      "status": "overloaded"
+    },
+    {
+      "kind": "short",
+      "at": 1804,
+      "ms": 14,
+      "chars": 13,
+      "status": "overloaded"
+    },
+    {
+      "kind": "short",
+      "at": 2325,
+      "ms": 79,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 2911,
+      "ms": 61,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 3475,
+      "ms": 67,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 4045,
+      "ms": 68,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 4626,
+      "ms": 67,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 5197,
+      "ms": 59,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 5760,
+      "ms": 55,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 6331,
+      "ms": 25,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 6866,
+      "ms": 31,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 7411,
+      "ms": 29,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 7946,
+      "ms": 26,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 8483,
+      "ms": 32,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 9018,
+      "ms": 31,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 9552,
+      "ms": 28,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 10085,
+      "ms": 27,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 10618,
+      "ms": 26,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 11152,
+      "ms": 28,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 11686,
+      "ms": 24,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 12220,
+      "ms": 28,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 12754,
+      "ms": 24,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 13288,
+      "ms": 24,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 13822,
+      "ms": 25,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 14353,
+      "ms": 22,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 14889,
+      "ms": 24,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 15422,
+      "ms": 27,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 15959,
+      "ms": 34,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 16508,
+      "ms": 21,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 17038,
+      "ms": 22,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 17559,
+      "ms": 24,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 18087,
+      "ms": 24,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 18634,
+      "ms": 358,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 19506,
+      "ms": 279,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 20309,
+      "ms": 211,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 21027,
+      "ms": 405,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 21947,
+      "ms": 157,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 22615,
+      "ms": 372,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 23504,
+      "ms": 465,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 24481,
+      "ms": 273,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 25267,
+      "ms": 159,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 25933,
+      "ms": 245,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 26693,
+      "ms": 194,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 27406,
+      "ms": 275,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 28186,
+      "ms": 216,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 28915,
+      "ms": 140,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 29567,
+      "ms": 303,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 30386,
+      "ms": 399,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 31288,
+      "ms": 225,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 32027,
+      "ms": 284,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 32832,
+      "ms": 356,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 33693,
+      "ms": 412,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 34608,
+      "ms": 105,
+      "chars": 7,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 35230,
+      "ms": 298,
+      "chars": 6,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 36063,
+      "ms": 143,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 36711,
+      "ms": 517,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 37736,
+      "ms": 286,
+      "chars": 12,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 38534,
+      "ms": 111,
+      "chars": 13,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 39149,
+      "ms": 302,
+      "chars": 4,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "at": 39964,
+      "ms": 37,
+      "chars": 7,
+      "status": "reranked"
+    }
+  ]
+}
