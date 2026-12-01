@@ -32,8 +32,25 @@ const MemorySemanticRecall = (() => {
   const automaticAdditions = config => typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config);
   const REFERENCE_SCOPE = 'memory-reference-anchors', REFERENCE_MARGIN = 0.11;
   const REFERENCE_IDENTITIES = MEMORY_SEMANTIC_REFERENCE_ANCHORS.map((_, index) => ['memory-reference-anchor-v1', index]);
-  const sendDeadline = context => Number.isFinite(context?.deadline) ? context.deadline : Date.now() + sendBudgetMs();
+  // 152 文末(2026-12-01 维护者拍板「长消息按长度另给预算」):发送预算 = 查询编码估计 + 其余步骤的固定开销,
+  // 下限是上面的短消息预算(短消息行为不变),上限 MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS。估计拿不到时按短消息预算。
+  // 记忆头准入与纯语义补入的参照打分都在同一个发送期限里(search 的 deadline),不另加时间。
+  function lengthBudgetMs(estimateMs) {
+    const floor = sendBudgetMs();
+    const cap = Math.max(floor, typeof MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS : 1200);
+    const overhead = typeof MEMORY_SEND_SEMANTIC_OVERHEAD_MS === 'number' ? MEMORY_SEND_SEMANTIC_OVERHEAD_MS : 150;
+    return Number.isFinite(estimateMs) && estimateMs > 0 ? Math.min(cap, Math.max(floor, Math.ceil(overhead + estimateMs))) : floor;
+  }
   function create(host) {
+    function queryBudgetMs(query) {
+      let estimate = NaN;
+      try { if (typeof host.estimateQueryMs === 'function' && typeof query === 'string' && query) estimate = host.estimateQueryMs(query); } catch { estimate = NaN; }
+      return lengthBudgetMs(estimate);
+    }
+    // 发送路径(06d)只给 sendStartedAt:预算在确定要跑语义层之后(开关、长度、库非空都过了)才按长度估计,
+    // 计时仍从发送开始算。语义关闭的用户因此不会为估计而拉起运行时。显式给了 deadline 的调用方照旧。
+    const sendDeadline = (context, query) => Number.isFinite(context?.deadline) ? context.deadline
+      : (Number.isFinite(context?.sendStartedAt) ? context.sendStartedAt : Date.now()) + queryBudgetMs(query);
     const searchProgress = new Map();
     let progressGeneration = 0;
     function legacyPage(registry, offset) {
@@ -177,7 +194,7 @@ const MemorySemanticRecall = (() => {
       let result;
       try {
         result = await host.score(query, texts, {
-          scopeId: context.scopeId, signal: context.signal, waitForCompletion: true, maxEncodeDocuments: 16, deadline: sendDeadline(context),
+          scopeId: context.scopeId, signal: context.signal, waitForCompletion: true, maxEncodeDocuments: 16, deadline: sendDeadline(context, query),
           // 每批编码之前的回验带上这一批待编码条目,宿主逐文件 stat 复核;批间 beforeEncode 只比令牌,末尾披露前再按披露集合 stat(150 号文 S2)。
           identities: selected.map(entry => [host.key(entry), entry.memoryVersion || '']), purpose: 'rerank', beforeEncode: () => context.check?.('finish'),
           // 复核 F2:每一批编码之前只 stat 这一批(≤4 条)的文件。
@@ -325,7 +342,7 @@ const MemorySemanticRecall = (() => {
         encodedFragments:0,admissionEvaluated:false,complete:false};
       if(!fragments.length){await context.check?.('finish');return result(baseline,'budget',{coverage});}
       {
-        const deadline=automaticBaseline ? sendDeadline(context) : Math.min(Date.now()+1000,Number.isFinite(context.deadline)?context.deadline:Infinity),scopeId=context.scopeId,{request,fields,owners,entriesByField}=headerRequest(selected,query,scopeId,fragmentLimit);
+        const deadline=automaticBaseline ? sendDeadline(context, query) : Math.min(Date.now()+1000,Number.isFinite(context.deadline)?context.deadline:Infinity),scopeId=context.scopeId,{request,fields,owners,entriesByField}=headerRequest(selected,query,scopeId,fragmentLimit);
         try{
           const input=request.inputs();let scored;
           const checkSources = () => context.check?.('finish', automaticBaseline ? undefined : selected);
@@ -431,7 +448,7 @@ const MemorySemanticRecall = (() => {
         }finally{request.dispose();}
       }
     }
-    return Object.freeze({ rank, search, prime, primeReference, clear:()=>{progressGeneration++;searchProgress.clear();} });
+    return Object.freeze({ rank, search, prime, primeReference, sendBudgetMs: queryBudgetMs, clear:()=>{progressGeneration++;searchProgress.clear();} });
   }
   return Object.freeze({ create });
 })();
@@ -447,6 +464,8 @@ const memorySemanticRecall = MemorySemanticRecall.create({
   descriptor:()=>typeof SemanticRuntimeHooks.descriptor === 'function' ? SemanticRuntimeHooks.descriptor() : null,
   // Retry a failed worker through its existing cooldown.
   warm:()=>{ if (typeof SemanticRuntimeHooks.prewarm !== 'function') return; const task = SemanticRuntimeHooks.prewarm(); if (task && typeof task.catch === 'function') task.catch(() => {}); },
+  // 152 文末:按长度给发送预算时的查询编码估计(常驻编码器按回包学到的固定 + 每 token 耗时)。
+  estimateQueryMs: query => typeof SemanticRuntimeHooks.estimateEncodingBudget === 'function' ? SemanticRuntimeHooks.estimateEncodingBudget('query', 1, [query]) : NaN,
   score: (query, texts, options) => memoryRetrievalScorer().score(query, texts, options),
   prime: (docs, options) => memoryRetrievalScorer().prime(docs, options),
   prewarm: (cwd, entries) => memoryHeaderPrewarm.schedule(cwd, entries),
@@ -521,5 +540,5 @@ const memoryHeaderPrewarm = (() => {
   }
   return Object.freeze({ schedule, pending: () => running.size });
 })();
-Object.assign(MemorySemanticHooks, { changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
+Object.assign(MemorySemanticHooks, { changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
 if(typeof SemanticPolicyConsumers!=='undefined')SemanticPolicyConsumers.add('memory');

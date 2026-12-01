@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 145,
-    "providedSymbols": 4466,
-    "requiredSymbols": 4416,
+    "providedSymbols": 4468,
+    "requiredSymbols": 4417,
     "edges": 973,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -290,7 +290,9 @@
       "note": "110-2b: 从 01-config.js 搬出运行时开关判定函数(纯搬家,零行为变更)",
       "provides": [
         "MEMORY_FIXED_SELECTION_HARD_MAX",
+        "MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS",
         "MEMORY_SEND_SEMANTIC_BUDGET_MS",
+        "MEMORY_SEND_SEMANTIC_OVERHEAD_MS",
         "appendOnlyToolSchemasEnabled",
         "budgetGuardDecision",
         "budgetGuardEnabled",
@@ -8190,13 +8192,6 @@
         },
         {
           "provider": "01c-runtime-flags.js",
-          "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
           "symbol": "memoryFixedSelectionMax",
           "kinds": [
             "call"
@@ -8374,7 +8369,21 @@
         },
         {
           "provider": "01c-runtime-flags.js",
+          "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
           "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "MEMORY_SEND_SEMANTIC_OVERHEAD_MS",
           "kinds": [
             "read"
           ]
@@ -39034,7 +39043,6 @@
       "from": "06d-memory-domain.js",
       "to": "01c-runtime-flags.js",
       "symbols": [
-        "MEMORY_SEND_SEMANTIC_BUDGET_MS",
         "coreMemoryCharBudget",
         "coreMemoryMaxItems",
         "memoryFixedSelectionMax",
@@ -39281,7 +39289,9 @@
       "from": "06hc-memory-semantic.js",
       "to": "01c-runtime-flags.js",
       "symbols": [
+        "MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS",
         "MEMORY_SEND_SEMANTIC_BUDGET_MS",
+        "MEMORY_SEND_SEMANTIC_OVERHEAD_MS",
         "memoryAutoSemanticAdditionsEnabled",
         "memoryVectorRecallEnabled"
       ],

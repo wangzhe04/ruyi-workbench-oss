@@ -272,7 +272,9 @@
       "layer": "foundation",
       "provides": [
         "MEMORY_FIXED_SELECTION_HARD_MAX",
+        "MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS",
         "MEMORY_SEND_SEMANTIC_BUDGET_MS",
+        "MEMORY_SEND_SEMANTIC_OVERHEAD_MS",
         "appendOnlyToolSchemasEnabled",
         "budgetGuardDecision",
         "budgetGuardEnabled",
@@ -8040,13 +8042,6 @@
         },
         {
           "provider": "01c-runtime-flags.js",
-          "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
           "symbol": "memoryFixedSelectionMax",
           "kinds": [
             "call"
@@ -8222,7 +8217,21 @@
         },
         {
           "provider": "01c-runtime-flags.js",
+          "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
           "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "MEMORY_SEND_SEMANTIC_OVERHEAD_MS",
           "kinds": [
             "read"
           ]

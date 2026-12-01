@@ -3076,7 +3076,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         ? await MemorySemanticHooks.rank(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig,
           { scopeId: 'memory:' + String(session?.id || '') + ':' + projectKeyForCwd(cwd), signal: options.signal, check,
             // 152 L1:修前不带期限,向量没缓存时要等全部记忆头编完(128 条实测 16.5 s)才发消息。
-            deadline: Date.now() + MEMORY_SEND_SEMANTIC_BUDGET_MS, cwd })
+            // 152 文末(2026-12-01):长消息按长度另给预算(查询编码估计 + 固定开销,下限 400 ms、上限 1.2 s)。期限由 06hc 在
+            // 确定要跑语义层之后按 sendStartedAt + 按长度的预算算出(MemorySemanticHooks.sendBudgetMs 同一公式)。
+            sendStartedAt: Date.now(), cwd })
         : rankMemoriesForRecallDetailed(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig);
     } catch (error) {
       if (error?.code !== 'memory_semantic.stale') throw error;

@@ -199,6 +199,11 @@ function memoryRelevanceMax(config) { return memoryLimit(config, 'memoryRelevanc
 // 152 L1:每条消息发送前的记忆语义层只等这么久(含查询编码与准入)。到点没齐就按关键词基线发出,
 // 尾标如实写「基础结果」;文档向量由后台预编码补齐(152 L2),下一条消息自然用上。
 const MEMORY_SEND_SEMANTIC_BUDGET_MS = 400;
+// 152 文末(2026-12-01 维护者拍板「长消息按长度另给预算」):上面的 400 ms 是短消息的预算与所有消息的下限。
+// 长消息的查询编码随 token 数增长(D5 Gemma 实测约 15 ms + 1.07 ms/token),预算改为「查询编码估计 + 其余步骤的固定开销」,
+// 估计由常驻编码器从回包学习(06hb),总上限 1200 ms。512 token 的查询在本机约 0.55 s,上限留给慢机器。
+const MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS = 1200;
+const MEMORY_SEND_SEMANTIC_OVERHEAD_MS = 150;
 // 固定选择上限的「钳位上界」:配置可调范围 [1, 1024],默认 64。会话落盘清洗(02 normalizeSession)取同一个上界,
 // 路由按 memoryFixedSelectionMax(config) 接受多少条、重载就保留多少条 —— 修前 normalizeSession 写死 12,保存成功后重载被截。
 const MEMORY_FIXED_SELECTION_HARD_MAX = 1024;

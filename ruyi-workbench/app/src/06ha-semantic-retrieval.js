@@ -52,14 +52,18 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     // Reserve measured call cost before starting another bounded batch. A native
     // deadline still kills its owner; routine tail-budget exhaustion must not.
     const callMsPerText={query:32,document:20};
-    const minimumBudget=(role,count,warmSendQuery=false)=>{
+    const minimumBudget=(role,count,warmSendQuery=false,texts)=>{
       const local=Math.max(64,Math.ceil(callMsPerText[role]*Math.max(1,count)*1.25+16));
       if(typeof runtime?.estimateEncodingBudget!=='function')return local;
-      const hint=runtime.estimateEncodingBudget(role,count);
+      // 152 end: a query estimate is sized by the query text itself (fixed + per-token cost in the resident encoder).
+      const hint=role==='query'&&Array.isArray(texts)?runtime.estimateEncodingBudget(role,count,texts):runtime.estimateEncodingBudget(role,count);
       if(typeof hint!=='number'||!Number.isFinite(hint)||hint<0||hint>60000)throw Error('semantic.invalid_budget_hint');
       // The resident encoder estimates inference from actual replies. A caller timeout
       // includes waiting and source checks, even when no query reached the worker.
       if(warmSendQuery && hint>0)return Math.max(64,Math.ceil(hint));
+      // A text-sized query hint replaces the local per-call average: averaged over long messages, that average would
+      // reserve a long query's cost for every short one (and squeeze a short send's stored-vector backfill window).
+      if(role==='query' && Array.isArray(texts) && hint>0)return Math.max(64,Math.ceil(hint));
       return Math.max(local,Math.ceil(hint));
     };
     const key=(scope,model,value)=>crypto.createHash('sha256').update(JSON.stringify([scope,vectorSpaceFor(model)?['space',gemmaVectorSpace]:model,value])).digest('hex');
@@ -107,7 +111,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         if(typeof lookup==='function'&&descriptor.modelId!=='embeddinggemma-2-text-q4'){for(let n=0;n<vectors.length;n++)if(!vectors[n]){const v=lookup(n);if(v&&v.length>0&&v.length<=8192)vectors[n]=v;}}
         else if(typeof lookup==='function'&&typeof resolveTexts==='function'){
           const pending=[];for(let n=0;n<vectors.length;n++)if(!vectors[n]){const row=lookup(n);if(row&&typeof row.digest==='string'&&row.vector&&row.vector.length===768)pending.push([n,row]);}
-          const backfillUntil=finishDeadline-(q?0:minimumBudget('query',1)+50);
+          const backfillUntil=finishDeadline-(q?0:minimumBudget('query',1,false,[query])+50);
           for(let at=0;at<pending.length&&Date.now()<backfillUntil;at+=128){
             const chunk=pending.slice(at,at+128),texts=await resolveTexts(chunk.map(([n])=>n),{signal,deadline:finishDeadline});
             if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;if(generation!==cacheGeneration)return empty('unavailable');
@@ -121,7 +125,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       // cost for this request. The source owner keeps time for final validation.
       const needsDocuments=cachedDocuments.some(row=>!row);
       if(finishDeadline>deadline && (!q||needsDocuments)){
-        const singleCost=(q?0:minimumBudget('query',1))+
+        const singleCost=(q?0:minimumBudget('query',1,false,[query]))+
           (needsDocuments?sourceReserveMs+minimumBudget('document',1):0);
         finishDeadline=Math.min(progressDeadline,deadline+Math.max(2000,singleCost));
       }
@@ -137,7 +141,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         if(role==='document')while(encodedCount>1&&minimumBudget(role,encodedCount)>deadline-Date.now())encodedCount--;
         texts=texts.slice(0,encodedCount);
         const warmSendQuery=role==='query' && waitForSend && maxEncodeDocuments===0 && !needsDocuments && !!requestCodecToken;
-        const minimumBudgetMs=minimumBudget(role,texts.length,warmSendQuery);
+        const minimumBudgetMs=minimumBudget(role,texts.length,warmSendQuery,role==='query'?texts:undefined);
         if(finishDeadline-Date.now()<minimumBudgetMs)return {ok:false,reason:'timeout'};
         const encodeOptions={role,scopeId:role==='document'?docScope:scopeId,signal,deadline:finishDeadline,minimumBudgetMs,beforeEncode,...(role==='query'?{priority:'query'}:{})};
         if(waitForSend)encodeOptions.budgetMs=8000;

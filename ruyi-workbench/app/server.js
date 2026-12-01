@@ -2191,6 +2191,11 @@ function memoryRelevanceMax(config) { return memoryLimit(config, 'memoryRelevanc
 // 152 L1:每条消息发送前的记忆语义层只等这么久(含查询编码与准入)。到点没齐就按关键词基线发出,
 // 尾标如实写「基础结果」;文档向量由后台预编码补齐(152 L2),下一条消息自然用上。
 const MEMORY_SEND_SEMANTIC_BUDGET_MS = 400;
+// 152 文末(2026-12-01 维护者拍板「长消息按长度另给预算」):上面的 400 ms 是短消息的预算与所有消息的下限。
+// 长消息的查询编码随 token 数增长(D5 Gemma 实测约 15 ms + 1.07 ms/token),预算改为「查询编码估计 + 其余步骤的固定开销」,
+// 估计由常驻编码器从回包学习(06hb),总上限 1200 ms。512 token 的查询在本机约 0.55 s,上限留给慢机器。
+const MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS = 1200;
+const MEMORY_SEND_SEMANTIC_OVERHEAD_MS = 150;
 // 固定选择上限的「钳位上界」:配置可调范围 [1, 1024],默认 64。会话落盘清洗(02 normalizeSession)取同一个上界,
 // 路由按 memoryFixedSelectionMax(config) 接受多少条、重载就保留多少条 —— 修前 normalizeSession 写死 12,保存成功后重载被截。
 const MEMORY_FIXED_SELECTION_HARD_MAX = 1024;
@@ -46567,7 +46572,7 @@ function create(host){const pending=new Map(),observe=host.observe||observeProce
   const now=Date.now();
   for(const waiter of [...waiters])if(waiter.until<=now){waiter.leave();waiter.resolve(false);}
   let best=-1;for(let n=0;n<waiters.length;n++){const w=waiters[n];if(best<0||w.rank<waiters[best].rank||w.rank===waiters[best].rank&&w.seq<waiters[best].seq)best=n;}if(best<0){busy=false;return;}const w=waiters[best];w.leave();busy=true;w.resolve(true);}
- function acquire(options,deadline,role,count){if(!busy){busy=true;return true;}const now=Date.now(),wait=Number.isFinite(options.maxWaitMs)?Math.max(0,options.maxWaitMs):Infinity,until=Math.min(deadline-estimateEncodingBudget(role,count),now+wait);if(!(until>now)||waiters.length>=16)return false;metrics.queueWaits++;
+ function acquire(options,deadline,role,texts){if(!busy){busy=true;return true;}const now=Date.now(),wait=Number.isFinite(options.maxWaitMs)?Math.max(0,options.maxWaitMs):Infinity,until=Math.min(deadline-estimateEncodingBudget(role,texts.length,role==='query'?texts:undefined),now+wait);if(!(until>now)||waiters.length>=16)return false;metrics.queueWaits++;
   const rank=Object.hasOwn(LEASE_RANK,options.priority)?LEASE_RANK[options.priority]:role==='query'?0:1;
   return new Promise((resolve,reject)=>{const w={rank,until,seq:++waitSerial,resolve};w.leave=()=>{const at=waiters.indexOf(w);if(at>=0)waiters.splice(at,1);clearTimeout(w.timer);options.signal?.removeEventListener('abort',w.abort);};w.timer=setTimeout(()=>{w.leave();resolve(false);},until-now);w.timer.unref?.();w.abort=()=>{w.leave();reject(options.signal.reason===undefined?fault('ABORT_ERR'):options.signal.reason);};options.signal?.addEventListener('abort',w.abort,{once:true});waiters.push(w);if(options.signal?.aborted)w.abort();});}
  // 152 L5b: the worker checks deadlineMs itself and answers timeout after its current text. Only a worker that stays
@@ -46587,7 +46592,80 @@ function create(host){const pending=new Map(),observe=host.observe||observeProce
  }
  function settle(id,value,error,rejected=false){const r=pending.get(id);if(!r)return;pending.delete(id);clearTimeout(r.timer);r.signal?.removeEventListener('abort',r.abort);rejected?r.reject(error):r.resolve(value);}
  function current(record,signal){aborted(signal);if(!record||owner!==record||owners.get(record.key)!==record||record.state!=='ready')throw fault('semantic.owner_changed');}
- function estimateEncodingBudget(role,count){if(!['query','document'].includes(role)||!Number.isSafeInteger(count)||count<0||count>16)throw TypeError('semantic.invalid_budget_estimate');return count?Math.min(60000,Math.ceil(recent[role]*count*1.3+20)):0;}
+ // 152 end (2026-12-01, maintainer decision "long messages get a budget by length"): a query's encode cost grows with
+ // its tokens. Measured on D5 Gemma (Ryzen 5 5500) it is about 15 ms + 1.07 ms/token for Chinese, English, code and
+ // mixed text alike. The client learns fixed + per-token cost from replies (tokenCounts, workerEncodeMs) and, given the
+ // query texts, estimates from a token count predicted before encoding (deliberately on the long side). The prediction
+ // stops at the model's 512-token limit: the worker refuses longer queries outright, so no query needs more than that.
+ // The per-text average stays for count-only callers and documents: averaged over long messages it would make every
+ // later short query look as expensive.
+ const QUERY_COST_PRIOR=Object.freeze({fixedMs:15,msPerToken:1.1}),QUERY_TOKEN_LIMIT=512,querySamples=[];let queryTokenRatio=1;
+ // Raw prediction: CJK/Hangul/full-width 0.85 token per unit, everything else 0.34, plus 10 for the task prefix. At
+ // 0.34 per unit or more, 1,500 units already pass the limit, so longer text is not scanned.
+ function rawQueryTokens(query){if(query.length>1500)return Infinity;let dense=0;for(let n=0;n<query.length;n++){const c=query.charCodeAt(n);if(c>=0x2e80&&c<=0x9fff||c>=0xac00&&c<=0xd7af||c>=0xd800&&c<=0xdfff||c>=0xf900&&c<=0xfaff||c>=0xff00&&c<=0xffef)dense++;}return 10+dense*0.85+(query.length-dense)*0.34;}
+ // Scripts the fixed rates undercount (Cyrillic, Thai, base64, ...) raise a learned ratio; the ratio never lowers the
+ // prediction, because one language's overestimate must not shorten the next message in another.
+ function predictQueryTokens(query){return Math.min(QUERY_TOKEN_LIMIT,Math.ceil(rawQueryTokens(query)*Math.max(1,queryTokenRatio)));}
+ // Samples are {tokens, ms, at} from replies, or {tokens, ms, at, censored:true} lower bounds from timeouts (below).
+ // Every sample expires: replies after querySampleTtlMs (5 min), bounds after queryCensorTtlMs (2 min). A query refused
+ // before dispatch adds no sample, so expiry is what lets an estimate set by a slow period come down again. (The learned
+ // token ratio does not expire; it moves only with replies, and the clamps below hold at its maximum.)
+ function liveQuerySamples(){const now=Date.now(),ttl=s=>s.censored?(Number.isFinite(host.queryCensorTtlMs)?Math.max(0,host.queryCensorTtlMs):120000):(Number.isFinite(host.querySampleTtlMs)?Math.max(0,host.querySampleTtlMs):300000);for(let n=querySamples.length-1;n>=0;n--){const s=querySamples[n];if(!(now-s.at>=0&&now-s.at<ttl(s)))querySamples.splice(n,1);}return querySamples;}
+ // Review rounds 3-5: a mean, and then a Theil-Sen fit, both let a few slow replies (contention during an explicit search
+ // with an 8 s budget) set the line, until short or mid-length sends were refused before dispatch. Replies are now fitted
+ // in two groups. Short replies (<128 tokens) set the fixed cost, long replies set the per-token cost, each as a median,
+ // alternated a few times so each uses the other's current value. With three or more replies in a group, one slow reply
+ // moves neither median; with one or two, the clamps are what bound it. The clamps keep short sends going whatever the
+ // samples say: fixed <= 300 ms and per-token <= 5x the reference, so a query of up to 89 predicted tokens (about 35
+ // ASCII or 14 CJK characters even at the maximum learned token ratio, far more at the usual one) is estimated at <=
+ // (300 + 5.5*89)*1.3 + 20 = 1047 ms, which fits the 1200 ms send cap with its 150 ms overhead. It is always dispatched
+ // and keeps the model fed. Timeout bounds are not fitted: they are floors applied afterwards (below).
+ const QUERY_FIXED_MAX_MS=300,QUERY_SLOPE_MAX=5,QUERY_LONG_TOKENS=128;
+ function medianOf(values){const s=values.slice().sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;}
+ function queryCostModel(){
+  const samples=liveQuerySamples(),prior=QUERY_COST_PRIOR;
+  const replies=samples.filter(s=>!s.censored),short=replies.filter(s=>s.tokens<QUERY_LONG_TOKENS),long=replies.filter(s=>s.tokens>=QUERY_LONG_TOKENS);
+  let fixed=prior.fixedMs,b=prior.msPerToken;
+  for(let round=0;round<4;round++){
+   if(short.length)fixed=Math.min(QUERY_FIXED_MAX_MS,Math.max(0,medianOf(short.map(s=>s.ms-b*s.tokens))));
+   if(long.length)b=Math.min(QUERY_SLOPE_MAX*prior.msPerToken,Math.max(0.5*prior.msPerToken,medianOf(long.map(s=>(s.ms-fixed)/s.tokens))));
+  }
+  return {fixedMs:fixed,msPerToken:b,bounds:samples.filter(s=>s.censored)};
+ }
+ // A live timeout bound for a size at or below this one is a floor, scaled by tokens (as if it had no fixed cost, so it
+ // never overstates a longer query). Bounds start at 128 predicted tokens, so short queries never see one.
+ function queryCostMs(model,tokens){let ms=model.fixedMs+model.msPerToken*tokens;for(const s of model.bounds)if(s.tokens<=tokens)ms=Math.max(ms,s.ms*tokens/s.tokens);return ms;}
+ function pushQuerySample(sample){querySamples.push(sample);if(querySamples.length>16)querySamples.shift();return sample;}
+ // elapsedMs (the client's wall time) is used only for an on-time reply from a worker that reports no workerEncodeMs;
+ // the packaged Gemma worker reports it (monotonic, immune to client stalls and clock jumps). Returns whether a sample
+ // was recorded.
+ function learnQueryCost(value,texts,elapsedMs){
+  const tokens=value?.ok===true&&Array.isArray(value.tokenCounts)&&texts.length===1?value.tokenCounts[0]:NaN,reported=value?.metrics?.workerEncodeMs;
+  const ms=Number.isFinite(reported)?reported:elapsedMs;
+  if(!Number.isSafeInteger(tokens)||tokens<1||tokens>4096||!Number.isFinite(ms)||ms<=0||ms>=60000)return false;
+  pushQuerySample({tokens,ms,at:Date.now()});
+  const raw=rawQueryTokens(texts[0]);if(raw<QUERY_TOKEN_LIMIT)queryTokenRatio=queryTokenRatio*0.7+Math.min(4,Math.max(0.25,tokens/raw))*0.3;
+  return true;
+ }
+ // A timed-out query: the live worker answers past its deadline with EG2_DEADLINE and no token count or worker time, so
+ // the only evidence is that the predicted tokens took longer than the time reserved for them. For a long prediction
+ // (>=128 tokens: the undercounted long message this exists for) record a lower bound of 1.25x the reserved estimate
+ // (never the floor-padded budget, never wall time past it: a main-thread stall, sleep or clock jump is not encode cost;
+ // at most 1.25 s). As a floor it lifts that size's estimate (and, scaled, longer ones) to about 1.6x the reserved time
+ // with the 1.3 margin, however many ordinary long replies are live. Short queries cost tens of ms, so their timeouts are
+ // stalls and teach nothing. A new bound replaces earlier, lower bounds for the same predicted size; it expires after
+ // queryCensorTtlMs (2 min) and is dropped once the same request's late reply records a real sample.
+ function learnQueryTimeout(texts,elapsedMs,budgetMs,reservedMs){
+  if(texts.length!==1)return null;const tokens=predictQueryTokens(texts[0]),spent=Math.min(elapsedMs,budgetMs,reservedMs,1000);
+  if(tokens<QUERY_LONG_TOKENS||!Number.isFinite(spent)||spent<=0)return null;
+  const ms=spent*1.25;
+  for(let n=querySamples.length-1;n>=0;n--){const s=querySamples[n];if(s.censored&&s.tokens===tokens&&s.ms<=ms)querySamples.splice(n,1);}
+  return pushQuerySample({tokens,ms,at:Date.now(),censored:true});
+ }
+ function dropQuerySample(sample){const at=querySamples.indexOf(sample);if(at>=0)querySamples.splice(at,1);}
+ function estimateEncodingBudget(role,count,texts){if(!['query','document'].includes(role)||!Number.isSafeInteger(count)||count<0||count>16)throw TypeError('semantic.invalid_budget_estimate');
+  if(role==='query'&&texts!==undefined){if(!Array.isArray(texts)||texts.length!==count||texts.some(x=>typeof x!=='string'))throw TypeError('semantic.invalid_budget_estimate');const c=queryCostModel();let ms=0;for(const query of texts)ms+=queryCostMs(c,predictQueryTokens(query));return count?Math.min(60000,Math.ceil(ms*1.3+20)):0;}
+  return count?Math.min(60000,Math.ceil(recent[role]*count*1.3+20)):0;}
  async function finalize(r){if(r.finalizing)return r.finalizing;r.finalizing=(async()=>{let observation,observed=false;try{if(r.identityReady)await r.identityReady.catch(e=>{if(!r.absentAtIdentity)throw e;});if(r.closed&&r.identity){observation=await observe(r.identity.pid);const checked=checkedObservation(observation,r.identity.pid);observed=!checked.exists||checked.creationFileTime!==r.identity.creationFileTime;}else if(r.closed&&r.absentAtIdentity){/* S1: the child closed and the OS table already showed its pid absent before identity: observed exit. */observation=r.absentAtIdentity;observed=true;}}catch(e){r.cleanupFailure={value:e};}const outcome={cleanupStatus:observed?'observed':'unknown',workerExited:observed,identity:r.identity||null,postStopOs:observation||null,close:{observed:!!r.closed,code:r.code??null,signal:r.signal??null}};r.cleanup=outcome;if(!observed){r.state='unknown';metrics.unknownExits++;descriptorValue={available:false,state:'unknown',modelFingerprint:descriptorValue.modelFingerprint};return outcome;}if(r.settings.onObservedExit)try{await r.settings.onObservedExit();}catch(e){r.cleanupFailure={value:e};r.state='cleanup-failed';descriptorValue={available:false,state:r.state,modelFingerprint:descriptorValue.modelFingerprint};return {...outcome,cleanupFailed:true};}r.state='closed';if(owners.get(r.key)===r)owners.delete(r.key);if(owner===r)owner=null;return outcome;})();return r.finalizing;}
  async function stop(reason='disabled'){if(reason==='idle')throw fault('semantic.idle_unload_disabled');generation++;softReset();/* 152 L5b: any stop settles every pending request itself. Disarm their hung-worker timers first: a timer left from a
    soft-timed-out request must not fire stop('timeout') mid-way and re-mark the fault an explicit restart just cleared. */for(const p of pending.values())clearTimeout(p.timer);metrics.stops++;if(['fault','timeout'].includes(reason))markFaulted();else if(['disabled','model-change','config-change'].includes(reason))clearFault();const r=owner;if(!r){if(starting){const s=starting;s.cancelled=true;await s.staged;if(s.child)return stop(reason);}descriptorValue={available:false,state:reason,modelFingerprint:''};return {ok:true,cleanupStatus:'observed',workerExited:true,state:reason};}if(r.stopPromise)return r.stopPromise;r.state='stopping';descriptorValue={...descriptorValue,available:false,state:'stopping'};r.stopReason=reason;r.stopPromise=(async()=>{if(!r.child){r.cancelled=true;await r.staged;if(!r.child){descriptorValue={available:false,state:reason,modelFingerprint:''};return {ok:true,cleanupStatus:'observed',workerExited:true,state:reason};}}// Keep the newly spawned process available to its bounded initial identity probe.
@@ -46601,14 +46679,14 @@ try{await r.identityReady;}catch{/* Missing identity remains unproved. */}try{r.
   }catch(e){primaryFailure={value:e};if(record.child){try{await stop('fault');}catch{}}else{if(record.key&&owners.get(record.key)===record)owners.delete(record.key);if(owner===record)owner=null;}if(e?.code==='semantic.preparation_stopped')return unavailable('unavailable');if(availabilityFailure(e)){markFaulted();descriptorValue={available:false,state:'failed',modelFingerprint:'',diagnosticCode:e?.code||'unavailable'};return unavailable('unavailable');}startingFailure={value:e};descriptorValue={available:false,state:'failed',modelFingerprint:'',diagnosticCode:typeof e?.code==='string'?e.code:'semantic.startup_failed'};throw e;}finally{clearTimeout(timer);let cleanupFailure=null;if(!record.child&&settings?.onSpawnFailure)try{await settings.onSpawnFailure();}catch(e){record.cleanupFailure={value:e};cleanupFailure={value:e};metrics.cleanupFailures++;}staged();if(starting===record)starting=null;if(cleanupFailure&&!primaryFailure){startingFailure=cleanupFailure;throw cleanupFailure.value;}}})();record.promise.catch(()=>{});return record.promise;}
  async function prepare(options={}){const g=generation;aborted(options.signal);const enabled=await host.enabled();aborted(options.signal);if(enabled!==true){await stop('disabled');aborted(options.signal);return unavailable('disabled');}if(startingFailure)throw startingFailure.value;if(disposed)return unavailable('disabled');if(g!==generation)return unavailable('unavailable');const remaining=Math.min(Number.isFinite(options.deadline)?options.deadline-Date.now():20000,Number.isFinite(options.budgetMs)?Math.max(0,options.budgetMs):250);if(remaining<=0)return unavailable('timeout');if(owner&&['unknown','stopping','closing','cleanup-failed'].includes(owner.state))return unavailable('unavailable',owner.state);const task=start();if(owner?.state==='ready'&&descriptorValue.available)return {ok:true,...descriptor()};return new Promise((resolve,reject)=>{let done=false;const finish=(v,e,failed=false)=>{if(done)return;done=true;clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);if(failed)reject(e);else if(options.signal?.aborted)reject(options.signal.reason===undefined?fault('ABORT_ERR'):options.signal.reason);else resolve(v);},cancel=()=>{const e=options.signal.reason===undefined?fault('ABORT_ERR'):options.signal.reason;void stop('cancelled').then(()=>finish(null,e,true),()=>finish(null,e,true));},timer=setTimeout(()=>finish(unavailable('unavailable','loading')),Math.min(20000,remaining));options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();task.then(v=>finish(v),e=>finish(null,e,true));});}
  async function encode(texts,options={}){aborted(options.signal);if(!Array.isArray(texts)||!texts.length||texts.length>16||texts.some(x=>typeof x!=='string'||x.length>8192)||texts.reduce((n,x)=>n+x.length,0)>32768)throw TypeError('semantic.invalid_texts');if(!['query','document'].includes(options.role))throw TypeError('semantic.invalid_role');const deadline=Math.min(Number.isFinite(options.deadline)?options.deadline:Infinity,Date.now()+(Number.isFinite(options.budgetMs)?Math.max(0,Math.min(8000,options.budgetMs)):1000));let r,lease=false,wrote=false,callbackFailure=false,sentAt=0,inflight=null;const guard=async()=>{if(options.beforeEncode)try{await options.beforeEncode();}catch(e){callbackFailure=true;throw e;}};const enabled=async()=>{try{return await host.enabled();}catch(e){callbackFailure=true;throw e;}};
-  try{const d=options[WARM]?{available:true}:await prepare({...options,deadline,budgetMs:Math.max(0,deadline-Date.now())});aborted(options.signal);if(!d.available)return d;{const paused=softPaused();if(paused)return paused;}if(!await acquire(options,deadline,options.role,texts.length))return unavailable('overloaded');lease=true;aborted(options.signal);{const paused=softPaused();if(paused)return paused;}if(owner?.state!=='ready'||!options[WARM]&&descriptorValue.available!==true)return unavailable('unavailable');r=owner;const on=await enabled();aborted(options.signal);await guard();aborted(options.signal);if(on!==true){await stop('disabled');return unavailable('disabled');}current(r,options.signal);const minimum=Math.max(estimateEncodingBudget(options.role,texts.length),Number.isFinite(options.minimumBudgetMs)?Math.max(0,Math.min(60000,options.minimumBudgetMs)):0);if(deadline-Date.now()<minimum)return unavailable('timeout');const id=String(++serial),reply=new Promise((resolve,reject)=>{const abort=()=>{const e=options.signal.reason===undefined?fault('ABORT_ERR'):options.signal.reason;void stop('cancelled').then(()=>settle(id,null,e,true),()=>settle(id,null,e,true));},timer=setTimeout(()=>checkHungWorker(r,id),Math.max(1,deadline-Date.now())+grace());pending.set(id,{resolve,reject,timer,signal:options.signal,abort});options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted){abort();return;}try{current(r,options.signal);wrote=true;metrics.requests++;metrics[options[WARM]?'warmupTexts':options.role==='query'?'queryTexts':'documentTexts']+=texts.length;sentAt=Date.now();r.child.stdin.write(JSON.stringify({requestId:id,op:'encode',role:options.role,texts,deadlineMs:deadline})+'\n');}catch(e){settle(id,null,e,true);}});
+  try{const d=options[WARM]?{available:true}:await prepare({...options,deadline,budgetMs:Math.max(0,deadline-Date.now())});aborted(options.signal);if(!d.available)return d;{const paused=softPaused();if(paused)return paused;}if(!await acquire(options,deadline,options.role,texts))return unavailable('overloaded');lease=true;aborted(options.signal);{const paused=softPaused();if(paused)return paused;}if(owner?.state!=='ready'||!options[WARM]&&descriptorValue.available!==true)return unavailable('unavailable');r=owner;const on=await enabled();aborted(options.signal);await guard();aborted(options.signal);if(on!==true){await stop('disabled');return unavailable('disabled');}current(r,options.signal);const queryTexts=options.role==='query'&&!options[WARM]?texts:undefined,minimum=Math.max(estimateEncodingBudget(options.role,texts.length,queryTexts),Number.isFinite(options.minimumBudgetMs)?Math.max(0,Math.min(60000,options.minimumBudgetMs)):0);if(deadline-Date.now()<minimum)return unavailable('timeout');const id=String(++serial),reply=new Promise((resolve,reject)=>{const abort=()=>{const e=options.signal.reason===undefined?fault('ABORT_ERR'):options.signal.reason;void stop('cancelled').then(()=>settle(id,null,e,true),()=>settle(id,null,e,true));},timer=setTimeout(()=>checkHungWorker(r,id),Math.max(1,deadline-Date.now())+grace());pending.set(id,{resolve,reject,timer,signal:options.signal,abort});options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted){abort();return;}try{current(r,options.signal);wrote=true;metrics.requests++;metrics[options[WARM]?'warmupTexts':options.role==='query'?'queryTexts':'documentTexts']+=texts.length;sentAt=Date.now();r.child.stdin.write(JSON.stringify({requestId:id,op:'encode',role:options.role,texts,deadlineMs:deadline})+'\n');}catch(e){settle(id,null,e,true);}});
    // 152 L5b: answer the caller at its own deadline; the lease stays held until the worker replies or is reaped.
    let softTimer;const soft=new Promise(resolve=>{softTimer=setTimeout(()=>resolve(SOFT_TIMEOUT),Math.max(1,deadline-Date.now()));});let value;try{value=await Promise.race([reply,soft]);}finally{clearTimeout(softTimer);}
-   if(value===SOFT_TIMEOUT){const p=pending.get(id);p?.signal?.removeEventListener('abort',p.abort);inflight=reply.then(()=>{},()=>{});aborted(options.signal);return softTimeout(sentAt);}
+   if(value===SOFT_TIMEOUT){const p=pending.get(id);p?.signal?.removeEventListener('abort',p.abort);const censored=queryTexts?learnQueryTimeout(texts,Date.now()-sentAt,deadline-sentAt,minimum):null;/* A late successful reply (a worker that does not stop at its deadline) replaces that bound with a real sample. */inflight=reply.then(late=>{if(queryTexts&&late?.ok===true&&learnQueryCost(late,texts,NaN))dropQuerySample(censored);},()=>{});aborted(options.signal);return softTimeout(sentAt);}
    const repliedAt=Date.now();
-   aborted(options.signal);const onAfter=await enabled();aborted(options.signal);await guard();aborted(options.signal);if(onAfter!==true){await stop('disabled');return unavailable('disabled');}if(value.ok!==true){if(!r.stopReason&&(value.reason==='timeout'||/deadline|timeout/i.test(value.error?.code||'')))return softTimeout(sentAt);return unavailable(value.reason==='timeout'?'timeout':'unavailable');}current(r,options.signal);const dimension=descriptorValue.dimensions;if(value.modelFingerprint!==descriptorValue.modelFingerprint||!Array.isArray(value.vectors)||value.vectors.length!==texts.length||value.vectors.some(v=>!Array.isArray(v)||v.length!==dimension||!v.every(Number.isFinite)||Math.abs(Math.hypot(...v)-1)>1e-4))throw fault('semantic.vector_contract');if(value.truncated!==undefined&&(!Array.isArray(value.truncated)||value.truncated.length!==texts.length||value.truncated.some(x=>typeof x!=='boolean')))throw fault('semantic.token_contract');if(host.validateReply)host.validateReply(value,texts,r.settings);if(!options[WARM])softReset();/* 150 S9: worker 从不回 metrics.workerEncodeMs(加字段会改模型指纹),修前估计永远停在初值(文档 110 ms/条,4 条要留 592 ms)。没有就用写入到回包的往返计时。 */const reported=value.metrics?.workerEncodeMs,cost=(Number.isFinite(reported)?reported:repliedAt-sentAt)/texts.length;if(!options[WARM]&&Number.isFinite(cost)&&cost>0&&cost<60000)recent[options.role]=Math.min(5000,Math.max(1,recent[options.role]*.6+cost*.4));metrics.peakRssBytes=Math.max(metrics.peakRssBytes,Number.isFinite(value.metrics?.peakRssBytes)?value.metrics.peakRssBytes:0);/* 150 S10: passing warmup is not stability. A worker that warms up then dies on its first real encode must keep doubling its cooldown, so the streak is forgiven only after a real encode on a worker alive for the stable window. */if(!options[WARM]&&faultStreak>0&&stableFor(r))faultStreak=0;return value;
+   aborted(options.signal);const onAfter=await enabled();aborted(options.signal);await guard();aborted(options.signal);if(onAfter!==true){await stop('disabled');return unavailable('disabled');}if(value.ok!==true){if(!r.stopReason&&(value.reason==='timeout'||/deadline|timeout/i.test(value.error?.code||''))){if(queryTexts)learnQueryTimeout(texts,repliedAt-sentAt,deadline-sentAt,minimum);return softTimeout(sentAt);}return unavailable(value.reason==='timeout'?'timeout':'unavailable');}current(r,options.signal);const dimension=descriptorValue.dimensions;if(value.modelFingerprint!==descriptorValue.modelFingerprint||!Array.isArray(value.vectors)||value.vectors.length!==texts.length||value.vectors.some(v=>!Array.isArray(v)||v.length!==dimension||!v.every(Number.isFinite)||Math.abs(Math.hypot(...v)-1)>1e-4))throw fault('semantic.vector_contract');if(value.truncated!==undefined&&(!Array.isArray(value.truncated)||value.truncated.length!==texts.length||value.truncated.some(x=>typeof x!=='boolean')))throw fault('semantic.token_contract');if(host.validateReply)host.validateReply(value,texts,r.settings);if(!options[WARM])softReset();/* 150 S9: 修时的 worker 不回 metrics.workerEncodeMs,修前估计永远停在初值(文档 110 ms/条,4 条要留 592 ms)。没有就用写入到回包的往返计时。(152 文末复核:现行打包的 Gemma worker 已回报该字段。) */const reported=value.metrics?.workerEncodeMs,cost=(Number.isFinite(reported)?reported:repliedAt-sentAt)/texts.length;if(queryTexts)learnQueryCost(value,texts,repliedAt-sentAt);if(!options[WARM]&&Number.isFinite(cost)&&cost>0&&cost<60000)recent[options.role]=Math.min(5000,Math.max(1,recent[options.role]*.6+cost*.4));metrics.peakRssBytes=Math.max(metrics.peakRssBytes,Number.isFinite(value.metrics?.peakRssBytes)?value.metrics.peakRssBytes:0);/* 150 S10: passing warmup is not stability. A worker that warms up then dies on its first real encode must keep doubling its cooldown, so the streak is forgiven only after a real encode on a worker alive for the stable window. */if(!options[WARM]&&faultStreak>0&&stableFor(r))faultStreak=0;return value;
   }catch(e){if(wrote&&!callbackFailure){try{await stop(options.signal?.aborted?'cancelled':'fault');}catch{}}throw e;}finally{if(lease){if(inflight)void inflight.then(release);else release();}}}
- return Object.freeze({descriptor,prepare,encode,stop,estimateEncodingBudget,identity:()=>owner?.identity?{...owner.identity,state:owner.state}:null,stats:()=>({...metrics,ownership:owner?.state||(starting?'loading':'observed-none'),pending:pending.size,resident:true}),prewarm:()=>{const task=prepare({budgetMs:20000,deadline:Date.now()+20000});task.catch(()=>{});return task;},restart:async()=>{const result=await stop('model-change');if(!result.workerExited||result.cleanupStatus!=='observed')return unavailable('unavailable','unknown');startingFailure=null;return prepare({budgetMs:20000,deadline:Date.now()+20000});},shutdown:async()=>{disposed=true;return stop('shutdown');}});}
+ return Object.freeze({descriptor,prepare,encode,stop,estimateEncodingBudget,identity:()=>owner?.identity?{...owner.identity,state:owner.state}:null,stats:()=>({...metrics,queryTokenRatio:queryTokenRatio,querySamples:querySamples.length,queryCensoredSamples:querySamples.filter(x=>x.censored).length,ownership:owner?.state||(starting?'loading':'observed-none'),pending:pending.size,resident:true}),prewarm:()=>{const task=prepare({budgetMs:20000,deadline:Date.now()+20000});task.catch(()=>{});return task;},restart:async()=>{const result=await stop('model-change');if(!result.workerExited||result.cleanupStatus!=='observed')return unavailable('unavailable','unknown');startingFailure=null;return prepare({budgetMs:20000,deadline:Date.now()+20000});},shutdown:async()=>{disposed=true;return stop('shutdown');}});}
 return Object.freeze({create,observeProcess});
 })();
 const SemanticRuntimeProviders = (() => {
@@ -46621,7 +46699,7 @@ function create({factories,selection,invalidate=()=>{}}){const registered=new Ma
   const transition=changing.catch(()=>{}).then(async()=>{abort(options.signal);if(g!==epoch||disposed)return unavailable('disabled');if(keep())return active;if(active){let failed=null;try{await invalidate();}catch(e){failed={value:e};}const result=await active.stop('model-change');if(result?.cleanupStatus!=='observed'||result.workerExited!==true){fenced=true;state='unknown';if(failed)throw failed.value;return unavailable('unavailable','unknown');}active=null;if(failed)throw failed.value;}const factory=registered.get(choice.id);if(typeof factory!=='function'){state='failed';return unavailable('unavailable','unsupported-provider');}active=factory();if(!active||['prepare','encode','stop','descriptor','prewarm','estimateEncodingBudget'].some(k=>typeof active[k]!=='function'))throw Error('semantic.provider_contract');selected=desired;state='loading';return active;});changing=transition.then(()=>{},()=>{});return transition;}
  async function stop(reason='disabled'){epoch++;let failed=null;try{await invalidate();}catch(e){failed={value:e};}const wait=changing;await wait.catch(()=>{});if(!active){state=reason;if(failed)throw failed.value;return {ok:true,cleanupStatus:'observed',workerExited:true,state:reason};}const result=await active.stop(reason);if(result?.cleanupStatus!=='observed'||result.workerExited!==true){fenced=true;state='unknown';if(failed)throw failed.value;return {...result,ok:false};}fenced=false;active=null;selected=null;state=reason;if(failed)throw failed.value;return result;}
  async function invoke(name,args,options={}){const g=epoch,provider=await ensure(options);abort(options.signal);if(!provider||typeof provider[name]!=='function')return provider;const result=await provider[name](...args);abort(options.signal);if(g!==epoch&&name==='encode')throw Object.assign(Error('semantic.provider_changed'),{code:'semantic.provider_changed'});return result;}
- return Object.freeze({descriptor:()=>active?{...active.descriptor(),providerId:selected?.split('\0')[0]||'',resident:true}:{available:false,state,modelFingerprint:'',resident:true},prepare:options=>invoke('prepare',[options||{}],options),encode:(texts,options={})=>invoke('encode',[texts,options],options),prewarm:()=>{const task=invoke('prewarm',[]);task.catch(()=>{});return task;},estimateEncodingBudget:(role,count)=>active?.estimateEncodingBudget(role,count)??Math.min(60000,Math.max(64,count*160)),stop,reconfigure:async()=>{const result=await stop('config-change');return result.workerExited===true&&result.cleanupStatus==='observed'?invoke('prewarm',[]):unavailable('unavailable','unknown');},shutdown:async()=>{disposed=true;return stop('shutdown');},register:(id,factory)=>{if(active||selected)throw Error('semantic.provider_already_started');if(typeof id!=='string'||typeof factory!=='function')throw TypeError('semantic.provider_invalid');registered.set(id,factory);},identity:()=>active?.identity?.()||null,stats:()=>({state:active?.descriptor?.().state||state,fenced,provider:selected?.split('\0')[0]||null,backend:active?.stats?.()||null})});}
+ return Object.freeze({descriptor:()=>active?{...active.descriptor(),providerId:selected?.split('\0')[0]||'',resident:true}:{available:false,state,modelFingerprint:'',resident:true},prepare:options=>invoke('prepare',[options||{}],options),encode:(texts,options={})=>invoke('encode',[texts,options],options),prewarm:()=>{const task=invoke('prewarm',[]);task.catch(()=>{});return task;},estimateEncodingBudget:(role,count,texts)=>active?.estimateEncodingBudget(role,count,texts)??Math.min(60000,Math.max(64,count*160)),stop,reconfigure:async()=>{const result=await stop('config-change');return result.workerExited===true&&result.cleanupStatus==='observed'?invoke('prewarm',[]):unavailable('unavailable','unknown');},shutdown:async()=>{disposed=true;return stop('shutdown');},register:(id,factory)=>{if(active||selected)throw Error('semantic.provider_already_started');if(typeof id!=='string'||typeof factory!=='function')throw TypeError('semantic.provider_invalid');registered.set(id,factory);},identity:()=>active?.identity?.()||null,stats:()=>({state:active?.descriptor?.().state||state,fenced,provider:selected?.split('\0')[0]||null,backend:active?.stats?.()||null})});}
 return Object.freeze({create});
 })();
 
@@ -46650,7 +46728,7 @@ function installHost(ports){if(host)throw Error('semantic.host_already_installed
 
   descriptor:()=>semanticRuntimeClient?semanticRuntimePolicyDescriptor(semanticRuntimeClient.descriptor()):{available:false,state:'cold',modelFingerprint:'',resident:true},
   prepare:async options=>semanticRuntimePolicyDescriptor(await getSemanticRuntimeClient().prepare(options)),encode:(texts,options)=>getSemanticRuntimeClient().encode(texts,options),
-  estimateEncodingBudget:(role,count)=>getSemanticRuntimeClient().estimateEncodingBudget(role,count),
+  estimateEncodingBudget:(role,count,texts)=>getSemanticRuntimeClient().estimateEncodingBudget(role,count,texts),
   prewarm:()=>getSemanticRuntimeClient().prewarm(),stop:(reason='disabled')=>semanticRuntimeClient?semanticRuntimeClient.stop(reason):Promise.resolve({ok:true,cleanupStatus:'observed',workerExited:true}),
   shutdown:()=>semanticRuntimeClient?semanticRuntimeClient.shutdown():Promise.resolve({ok:true,cleanupStatus:'observed',workerExited:true}),
   registerCache:clear=>{if(typeof clear!=='function')throw TypeError('semantic.invalid_cache_callback');semanticRuntimeCacheClearers.add(new WeakRef(clear));},
@@ -46718,14 +46796,18 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     // Reserve measured call cost before starting another bounded batch. A native
     // deadline still kills its owner; routine tail-budget exhaustion must not.
     const callMsPerText={query:32,document:20};
-    const minimumBudget=(role,count,warmSendQuery=false)=>{
+    const minimumBudget=(role,count,warmSendQuery=false,texts)=>{
       const local=Math.max(64,Math.ceil(callMsPerText[role]*Math.max(1,count)*1.25+16));
       if(typeof runtime?.estimateEncodingBudget!=='function')return local;
-      const hint=runtime.estimateEncodingBudget(role,count);
+      // 152 end: a query estimate is sized by the query text itself (fixed + per-token cost in the resident encoder).
+      const hint=role==='query'&&Array.isArray(texts)?runtime.estimateEncodingBudget(role,count,texts):runtime.estimateEncodingBudget(role,count);
       if(typeof hint!=='number'||!Number.isFinite(hint)||hint<0||hint>60000)throw Error('semantic.invalid_budget_hint');
       // The resident encoder estimates inference from actual replies. A caller timeout
       // includes waiting and source checks, even when no query reached the worker.
       if(warmSendQuery && hint>0)return Math.max(64,Math.ceil(hint));
+      // A text-sized query hint replaces the local per-call average: averaged over long messages, that average would
+      // reserve a long query's cost for every short one (and squeeze a short send's stored-vector backfill window).
+      if(role==='query' && Array.isArray(texts) && hint>0)return Math.max(64,Math.ceil(hint));
       return Math.max(local,Math.ceil(hint));
     };
     const key=(scope,model,value)=>crypto.createHash('sha256').update(JSON.stringify([scope,vectorSpaceFor(model)?['space',gemmaVectorSpace]:model,value])).digest('hex');
@@ -46773,7 +46855,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         if(typeof lookup==='function'&&descriptor.modelId!=='embeddinggemma-2-text-q4'){for(let n=0;n<vectors.length;n++)if(!vectors[n]){const v=lookup(n);if(v&&v.length>0&&v.length<=8192)vectors[n]=v;}}
         else if(typeof lookup==='function'&&typeof resolveTexts==='function'){
           const pending=[];for(let n=0;n<vectors.length;n++)if(!vectors[n]){const row=lookup(n);if(row&&typeof row.digest==='string'&&row.vector&&row.vector.length===768)pending.push([n,row]);}
-          const backfillUntil=finishDeadline-(q?0:minimumBudget('query',1)+50);
+          const backfillUntil=finishDeadline-(q?0:minimumBudget('query',1,false,[query])+50);
           for(let at=0;at<pending.length&&Date.now()<backfillUntil;at+=128){
             const chunk=pending.slice(at,at+128),texts=await resolveTexts(chunk.map(([n])=>n),{signal,deadline:finishDeadline});
             if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;if(generation!==cacheGeneration)return empty('unavailable');
@@ -46787,7 +46869,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       // cost for this request. The source owner keeps time for final validation.
       const needsDocuments=cachedDocuments.some(row=>!row);
       if(finishDeadline>deadline && (!q||needsDocuments)){
-        const singleCost=(q?0:minimumBudget('query',1))+
+        const singleCost=(q?0:minimumBudget('query',1,false,[query]))+
           (needsDocuments?sourceReserveMs+minimumBudget('document',1):0);
         finishDeadline=Math.min(progressDeadline,deadline+Math.max(2000,singleCost));
       }
@@ -46803,7 +46885,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         if(role==='document')while(encodedCount>1&&minimumBudget(role,encodedCount)>deadline-Date.now())encodedCount--;
         texts=texts.slice(0,encodedCount);
         const warmSendQuery=role==='query' && waitForSend && maxEncodeDocuments===0 && !needsDocuments && !!requestCodecToken;
-        const minimumBudgetMs=minimumBudget(role,texts.length,warmSendQuery);
+        const minimumBudgetMs=minimumBudget(role,texts.length,warmSendQuery,role==='query'?texts:undefined);
         if(finishDeadline-Date.now()<minimumBudgetMs)return {ok:false,reason:'timeout'};
         const encodeOptions={role,scopeId:role==='document'?docScope:scopeId,signal,deadline:finishDeadline,minimumBudgetMs,beforeEncode,...(role==='query'?{priority:'query'}:{})};
         if(waitForSend)encodeOptions.budgetMs=8000;
@@ -52635,7 +52717,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         ? await MemorySemanticHooks.rank(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig,
           { scopeId: 'memory:' + String(session?.id || '') + ':' + projectKeyForCwd(cwd), signal: options.signal, check,
             // 152 L1:修前不带期限,向量没缓存时要等全部记忆头编完(128 条实测 16.5 s)才发消息。
-            deadline: Date.now() + MEMORY_SEND_SEMANTIC_BUDGET_MS, cwd })
+            // 152 文末(2026-12-01):长消息按长度另给预算(查询编码估计 + 固定开销,下限 400 ms、上限 1.2 s)。期限由 06hc 在
+            // 确定要跑语义层之后按 sendStartedAt + 按长度的预算算出(MemorySemanticHooks.sendBudgetMs 同一公式)。
+            sendStartedAt: Date.now(), cwd })
         : rankMemoriesForRecallDetailed(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig);
     } catch (error) {
       if (error?.code !== 'memory_semantic.stale') throw error;
@@ -52738,8 +52822,25 @@ const MemorySemanticRecall = (() => {
   const automaticAdditions = config => typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config);
   const REFERENCE_SCOPE = 'memory-reference-anchors', REFERENCE_MARGIN = 0.11;
   const REFERENCE_IDENTITIES = MEMORY_SEMANTIC_REFERENCE_ANCHORS.map((_, index) => ['memory-reference-anchor-v1', index]);
-  const sendDeadline = context => Number.isFinite(context?.deadline) ? context.deadline : Date.now() + sendBudgetMs();
+  // 152 文末(2026-12-01 维护者拍板「长消息按长度另给预算」):发送预算 = 查询编码估计 + 其余步骤的固定开销,
+  // 下限是上面的短消息预算(短消息行为不变),上限 MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS。估计拿不到时按短消息预算。
+  // 记忆头准入与纯语义补入的参照打分都在同一个发送期限里(search 的 deadline),不另加时间。
+  function lengthBudgetMs(estimateMs) {
+    const floor = sendBudgetMs();
+    const cap = Math.max(floor, typeof MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS : 1200);
+    const overhead = typeof MEMORY_SEND_SEMANTIC_OVERHEAD_MS === 'number' ? MEMORY_SEND_SEMANTIC_OVERHEAD_MS : 150;
+    return Number.isFinite(estimateMs) && estimateMs > 0 ? Math.min(cap, Math.max(floor, Math.ceil(overhead + estimateMs))) : floor;
+  }
   function create(host) {
+    function queryBudgetMs(query) {
+      let estimate = NaN;
+      try { if (typeof host.estimateQueryMs === 'function' && typeof query === 'string' && query) estimate = host.estimateQueryMs(query); } catch { estimate = NaN; }
+      return lengthBudgetMs(estimate);
+    }
+    // 发送路径(06d)只给 sendStartedAt:预算在确定要跑语义层之后(开关、长度、库非空都过了)才按长度估计,
+    // 计时仍从发送开始算。语义关闭的用户因此不会为估计而拉起运行时。显式给了 deadline 的调用方照旧。
+    const sendDeadline = (context, query) => Number.isFinite(context?.deadline) ? context.deadline
+      : (Number.isFinite(context?.sendStartedAt) ? context.sendStartedAt : Date.now()) + queryBudgetMs(query);
     const searchProgress = new Map();
     let progressGeneration = 0;
     function legacyPage(registry, offset) {
@@ -52883,7 +52984,7 @@ const MemorySemanticRecall = (() => {
       let result;
       try {
         result = await host.score(query, texts, {
-          scopeId: context.scopeId, signal: context.signal, waitForCompletion: true, maxEncodeDocuments: 16, deadline: sendDeadline(context),
+          scopeId: context.scopeId, signal: context.signal, waitForCompletion: true, maxEncodeDocuments: 16, deadline: sendDeadline(context, query),
           // 每批编码之前的回验带上这一批待编码条目,宿主逐文件 stat 复核;批间 beforeEncode 只比令牌,末尾披露前再按披露集合 stat(150 号文 S2)。
           identities: selected.map(entry => [host.key(entry), entry.memoryVersion || '']), purpose: 'rerank', beforeEncode: () => context.check?.('finish'),
           // 复核 F2:每一批编码之前只 stat 这一批(≤4 条)的文件。
@@ -53031,7 +53132,7 @@ const MemorySemanticRecall = (() => {
         encodedFragments:0,admissionEvaluated:false,complete:false};
       if(!fragments.length){await context.check?.('finish');return result(baseline,'budget',{coverage});}
       {
-        const deadline=automaticBaseline ? sendDeadline(context) : Math.min(Date.now()+1000,Number.isFinite(context.deadline)?context.deadline:Infinity),scopeId=context.scopeId,{request,fields,owners,entriesByField}=headerRequest(selected,query,scopeId,fragmentLimit);
+        const deadline=automaticBaseline ? sendDeadline(context, query) : Math.min(Date.now()+1000,Number.isFinite(context.deadline)?context.deadline:Infinity),scopeId=context.scopeId,{request,fields,owners,entriesByField}=headerRequest(selected,query,scopeId,fragmentLimit);
         try{
           const input=request.inputs();let scored;
           const checkSources = () => context.check?.('finish', automaticBaseline ? undefined : selected);
@@ -53137,7 +53238,7 @@ const MemorySemanticRecall = (() => {
         }finally{request.dispose();}
       }
     }
-    return Object.freeze({ rank, search, prime, primeReference, clear:()=>{progressGeneration++;searchProgress.clear();} });
+    return Object.freeze({ rank, search, prime, primeReference, sendBudgetMs: queryBudgetMs, clear:()=>{progressGeneration++;searchProgress.clear();} });
   }
   return Object.freeze({ create });
 })();
@@ -53153,6 +53254,8 @@ const memorySemanticRecall = MemorySemanticRecall.create({
   descriptor:()=>typeof SemanticRuntimeHooks.descriptor === 'function' ? SemanticRuntimeHooks.descriptor() : null,
   // Retry a failed worker through its existing cooldown.
   warm:()=>{ if (typeof SemanticRuntimeHooks.prewarm !== 'function') return; const task = SemanticRuntimeHooks.prewarm(); if (task && typeof task.catch === 'function') task.catch(() => {}); },
+  // 152 文末:按长度给发送预算时的查询编码估计(常驻编码器按回包学到的固定 + 每 token 耗时)。
+  estimateQueryMs: query => typeof SemanticRuntimeHooks.estimateEncodingBudget === 'function' ? SemanticRuntimeHooks.estimateEncodingBudget('query', 1, [query]) : NaN,
   score: (query, texts, options) => memoryRetrievalScorer().score(query, texts, options),
   prime: (docs, options) => memoryRetrievalScorer().prime(docs, options),
   prewarm: (cwd, entries) => memoryHeaderPrewarm.schedule(cwd, entries),
@@ -53227,7 +53330,7 @@ const memoryHeaderPrewarm = (() => {
   }
   return Object.freeze({ schedule, pending: () => running.size });
 })();
-Object.assign(MemorySemanticHooks, { changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
+Object.assign(MemorySemanticHooks, { changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
 if(typeof SemanticPolicyConsumers!=='undefined')SemanticPolicyConsumers.add('memory');
 
 // 第26波b: buildMissionPromptSection(mission, engine) —— <mission-ledger> 围栏,注入目标/里程碑进度/约束,

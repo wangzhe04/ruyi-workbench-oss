@@ -130,7 +130,9 @@ test('request-size soft timeouts pause admission only for the probe delay; the f
   try {
     assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
     for (let n = 0; n < 3; n++) {
-      assert.equal((await f.client.encode(['slow long message ' + n], {role: 'query', budgetMs: 220})).reason, 'timeout');
+      // Documents: since the length budget (152 end), a query that soft-times out raises its own estimate, so the same
+      // query on the same 220 ms budget is refused before dispatch and never reaches the breaker again.
+      assert.equal((await f.client.encode(['slow long message ' + n], {role: 'document', budgetMs: 220})).reason, 'timeout');
       // Let the worker finish the abandoned text and release the lease before the next request.
       for (let w = 0; w < 200 && f.client.stats().pending; w++) await sleep(10);
       assert.equal(f.client.stats().pending, 0);

@@ -28,12 +28,12 @@ function setup({ msPerText = 30 } = {}) {
   const api = vm.runInContext('const scorer=SemanticRetrieval.create(testRuntime);({MemorySemanticRecall,score:scorer.score,prime:scorer.prime});', c);
   return { c, api, calls, model };
 }
-function recall(f, entries) {
+function recall(f, entries, estimateQueryMs) {
   return f.api.MemorySemanticRecall.create({
     fallback: () => ({ entries: entries.slice(0, 3), fillKeys: new Set() }), enabled: () => true, budgetSafe: () => true,
     lexical: () => entries.slice(0, 3).map(entry => ({ entry, shared: 1, score: 1 })),
     key: entry => entry.id, text: entry => entry.text, searchText: entry => entry.text,
-    descriptor: f.c.testRuntime.descriptor, score: f.api.score, prime: f.api.prime,
+    descriptor: f.c.testRuntime.descriptor, score: f.api.score, prime: f.api.prime, ...(estimateQueryMs ? { estimateQueryMs } : {}),
   });
 }
 test('L3 a memory header without coresummary carries its description once', () => {
@@ -67,9 +67,83 @@ test('L1 the send preflight hands the scorer a bounded deadline (structural: the
   // Pre-fix the rank() context carried no deadline at all (F3 in 152), so the 06hc default below was the only bound.
   const body = functionBlock(source('06d-memory-domain.js'), 'resolveMemoryPreflight');
   const call = body.slice(body.indexOf('MemorySemanticHooks.rank('), body.indexOf('rankMemoriesForRecallDetailed(nonCore'));
-  a.match(call, /deadline:\s*Date\.now\(\)\s*\+\s*MEMORY_SEND_SEMANTIC_BUDGET_MS/);
-  const flags = vm.runInNewContext(constBlock(source('01c-runtime-flags.js'), 'MEMORY_SEND_SEMANTIC_BUDGET_MS') + ';MEMORY_SEND_SEMANTIC_BUDGET_MS');
-  a.ok(flags > 0 && flags <= 1000, `send budget ${flags} ms`);
+  // 152 end (2026-12-01): 06d hands over when the send started; 06hc sizes the deadline by the message once it knows the
+  // semantic layer will run (the runtime test below pins that). A fixed deadline here would cut long messages to 400 ms.
+  a.match(call, /sendStartedAt:\s*Date\.now\(\)/);
+  a.doesNotMatch(call, /\bdeadline\s*:/);
+  const flags = source('01c-runtime-flags.js');
+  const [floor, cap, overhead] = vm.runInNewContext(['MEMORY_SEND_SEMANTIC_BUDGET_MS', 'MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS', 'MEMORY_SEND_SEMANTIC_OVERHEAD_MS']
+    .map(name => constBlock(flags, name)).join(';') + ';[MEMORY_SEND_SEMANTIC_BUDGET_MS,MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS,MEMORY_SEND_SEMANTIC_OVERHEAD_MS]');
+  a.equal(floor, 400, 'short messages keep the 400 ms send budget');
+  a.equal(cap, 1200, 'no message waits more than 1.2 s for the semantic layer');
+  a.ok(overhead > 0 && overhead < floor, `overhead ${overhead} ms`);
+});
+
+// 152 end (2026-12-01, maintainer decision "long messages get a send budget by length").
+test('the send budget is the query estimate plus a fixed overhead, at least 400 ms and at most 1.2 s', () => {
+  const f = setup(), entries = headers(4);
+  const budget = estimate => recall(f, entries, () => estimate).sendBudgetMs('question');
+  a.equal(budget(60), 400, 'a short query keeps the 400 ms budget');
+  a.equal(budget(250), 400, 'the 400 ms floor covers a 250 ms estimate');
+  a.equal(budget(500), 650);
+  a.equal(budget(1049.2), 1200);
+  a.equal(budget(5000), 1200, 'capped');
+  for (const broken of [NaN, -1, 0, Infinity, undefined]) a.equal(budget(broken), 400, String(broken));
+  a.equal(recall(f, entries, () => { throw Error('runtime not installed'); }).sendBudgetMs('question'), 400);
+  a.equal(recall(f, entries).sendBudgetMs('question'), 400, 'no estimator: the short-message budget');
+  // The cap never undercuts a raised floor (the additions e2e raises the floor to 2000 ms).
+  f.c.MEMORY_SEND_SEMANTIC_BUDGET_MS = 2000;
+  try { a.equal(budget(60), 2000); a.equal(budget(5000), 2000); } finally { delete f.c.MEMORY_SEND_SEMANTIC_BUDGET_MS; }
+});
+
+test('a long query whose encode outlasts 400 ms is reranked within its length budget; a short one keeps 400 ms', async () => {
+  // The fake codec costs 0.5 ms per query character. The estimate carries a 1.6 margin (wider than the runtime's 1.3)
+  // so a loaded test machine still has about 450 ms of slack.
+  const f = setup({ msPerText: 1 }), entries = headers(4);
+  const runtime = f.c.testRuntime, encode = runtime.encode, cost = text => Math.ceil(text.length * 0.5);
+  runtime.estimateEncodingBudget = (role, count, texts) => role === 'query' && texts ? Math.ceil(cost(texts[0]) * 1.6 + 20) : 30;
+  runtime.encode = async (texts, options) => {
+    if (options.role === 'query') await new Promise(resolve => setTimeout(resolve, cost(texts[0])));
+    return encode(texts, options);
+  };
+  const memory = recall(f, entries, query => runtime.estimateEncodingBudget('query', 1, [query]));
+  await memory.prime(entries);
+  const long = 'question about the deployment freeze '.repeat(30).slice(0, 1000), short = 'question';
+  const send = async (query, budgetMs) => {
+    const began = Date.now();
+    const result = await memory.rank(entries, query, 8, {}, { scopeId: 'memory:length', check: async () => {}, deadline: began + budgetMs });
+    return { status: result.semantic.status, ms: Date.now() - began };
+  };
+  const budget = memory.sendBudgetMs(long);
+  a.ok(budget > 900 && budget <= 1200, `long budget ${budget} ms`);
+  // Pre-decision: every message had 400 ms, so a 500 ms query encode never finished in time.
+  a.notEqual((await send(long + ' a', 400)).status, 'reranked');
+  const sent = await send(long + ' b', budget);
+  a.equal(sent.status, 'reranked');
+  a.ok(sent.ms < budget, `long send took ${sent.ms} ms of ${budget}`);
+  a.equal(memory.sendBudgetMs(short), 400);
+  a.equal((await send(short, memory.sendBudgetMs(short))).status, 'reranked');
+  // Without an explicit deadline the automatic path sizes its own deadline the same way.
+  const began = Date.now();
+  a.equal((await memory.rank(entries, long + ' c', 8, {}, { scopeId: 'memory:length', check: async () => {} })).semantic.status, 'reranked');
+  a.ok(Date.now() - began < budget);
+  // The send path (06d) passes sendStartedAt: the budget counts from then, not from when 06hc gets to the encode.
+  const late = await memory.rank(entries, long + ' d', 8, {}, { scopeId: 'memory:length', check: async () => {}, sendStartedAt: Date.now() - budget });
+  a.notEqual(late.semantic.status, 'reranked', 'a send that already used its budget is not given a fresh one');
+  a.equal((await memory.rank(entries, long + ' e', 8, {}, { scopeId: 'memory:length', check: async () => {}, sendStartedAt: Date.now() })).semantic.status, 'reranked');
+});
+
+test('the length estimate is only asked for when the semantic layer will run', async () => {
+  const f = setup({ msPerText: 1 }), entries = headers(4);
+  let asked = 0;
+  const memory = recall(f, entries, () => { asked++; return 100; });
+  await memory.prime(entries);
+  const send = (query, config) => memory.rank(entries, query, 8, config, { scopeId: 'memory:ask', check: async () => {}, sendStartedAt: Date.now() });
+  // Semantic recall off: no estimate, so a user with semantics off never starts the runtime client just to size a budget.
+  a.equal((await send('question', { semanticRetrievalV1: false })).semantic.status, 'disabled');
+  a.equal(asked, 0);
+  a.equal((await send('question', {})).semantic.status, 'reranked');
+  a.equal(asked, 1);
 });
 
 test('L1 without an explicit deadline the automatic path still uses the default send budget', async () => {
