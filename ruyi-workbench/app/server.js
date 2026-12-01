@@ -2163,8 +2163,8 @@ function execResultCacheEnabled(config) {
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }
-// 152 文末：无人值守发送时补入纯语义记忆（至多一条、过中性参照核验）。默认关，只认 JSON 布尔 true；
-// 记忆形态的独立验收集通过后再改默认（判据见 152 号文「拍板后的评估」一节）。
+// 152 文末：无人值守发送时补入纯语义记忆（至多一条、过中性参照核验）。2026-12-01 起默认开（01-config 默认值 true），
+// 这里只认 JSON 布尔 true：读到的配置里显式 false 或被归一成 false 时关闭；没经过 readConfig 的裸对象缺这个键时也按关处理。
 function memoryAutoSemanticAdditionsEnabled(config) {
   return !!(config && config.memoryAutoSemanticAdditionsV1 === true);
 }
@@ -4458,8 +4458,9 @@ function defaultConfig() {
     // 所以 memory-recall-quality 里融合与词法同为 19/20;向量层在这批夹具上不再多拿召回,它的价值是并列时重排与偶发的高分补漏。
     // 是否继续默认开交给用户裁决(这里只给诚实的数字;关掉也不会丢掉任何召回)。
     runtimeMemoryVectorRecallV1: true,
-    // 152 文末：无人值守发送时补入至多一条纯语义记忆（过中性参照核验）。默认关，独立验收集通过后再议默认。
-    memoryAutoSemanticAdditionsV1: false,
+    // 152 文末：无人值守发送时补入至多一条纯语义记忆（过中性参照核验）。2026-12-01 维护者拍板默认开（先于独立验收集）；
+    // 显式 false 关闭。只认 JSON 布尔：手改成 "false"/"true" 之类的串一律归一（见下方布尔归一表）。
+    memoryAutoSemanticAdditionsV1: true,
     // 以下四条是记忆容量的真正治理旋钮（2026-09-04 用户：「记忆数量上限才 24…拓展到尽可能大」）。
     // 原本全是模块常量，现在可配且默认大幅抬高。成本实话：核心胶囊走【易变层】，不进前缀缓存，
     // 每一回合都按实际字数付输入 token——但它只装用户【主动标为 core】的条目，没标就不花钱，
@@ -52705,8 +52706,8 @@ const MemorySemanticRecall = (() => {
   // 152 L1:发送前的自动召回从不无限等待。调用方给了期限就用它,没给就按默认软上限。
   const sendBudgetMs = () => typeof MEMORY_SEND_SEMANTIC_BUDGET_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MS : 400;
   const HEADER_SCOPE = 'memory-headers';
-  // 152 文末（2026-12-01）：无人值守发送时的纯语义补入。默认关，由 memoryAutoSemanticAdditionsV1（JSON 布尔 true）打开；
-  // 记忆形态的独立验收集通过后再改默认。规则与开发集评估的 D-batch-ref0.11 臂相同：
+  // 152 文末（2026-12-01）：无人值守发送时的纯语义补入。开关 memoryAutoSemanticAdditionsV1，2026-12-01 维护者拍板默认开、显式 false 关闭；
+  // 记忆形态的独立验收集仍待冻结与一次性验收。规则与开发集评估的 D-batch-ref0.11 臂相同：
   //   候选 = 已准入（≥0.70、k3 不同字段、与最高分差 ≤0.035）且不在本轮名单里（命中与规则补位都算）的记忆；
   //   核验 = 余弦减去「查询对 32 条中性参照的平均余弦」≥ 0.11；每轮至多补一条（分数最高者）。
   // 参照向量与记忆头一样只在后台预编码；发送时只用缓存，缺了就不补（照旧只重排）并踢一次预编码。

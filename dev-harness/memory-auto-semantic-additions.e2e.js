@@ -2,7 +2,7 @@
 // E2E：无人值守发送时的纯语义记忆补入（152 文末，2026-12-01 维护者拍板后实现）。
 // 真 06d/06hc 源码（按 manifest 拼接）、真记忆文件、临时 HOME、合成编码器、断网可跑；只挂与 memory-preflight-snapshot 相同的观察钩子。
 //
-//   [O] 开关 memoryAutoSemanticAdditionsV1 默认关：行为与只重排相同，不补纯语义条目。
+//   [O] 开关 memoryAutoSemanticAdditionsV1：配置文件里没有这个键时读出来是开（2026-12-01 起默认开）；显式 false 时与只重排相同，不补纯语义条目。
 //   [A] 打开后：参照向量未缓存时不补并踢后台预编码；预编码完成后补入；未过参照差值不补；每轮至多一条；
 //       已在本轮名单里的规则补位不再提名；补入项让记忆段超预算时只放弃这一条、保留重排；补入项出现在发给模型的记忆段里。
 //   [V] 补入打开时自动发送走整批回验（准入首尾两次全量回验），且以下改动都不会让补入项被披露：
@@ -38,7 +38,7 @@ for (const [anchor, replacement] of [
   if (code.split(anchor).length !== 2) throw Error('fixture hook anchor changed: ' + anchor.slice(0, 60));
   code = code.replace(anchor, replacement);
 }
-mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,memorySemanticBudgetSafe,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,memorySemanticBudgetSafe,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,readConfig,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports, a = srv.__test;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
@@ -98,11 +98,21 @@ async function main() {
   const has = (result, id) => result.entries.some(entry => entry.id === id);
   const waitPrewarm = async () => { const until = Date.now() + 10000; while (a.pending() && Date.now() < until) await sleep(20); return !a.pending(); };
 
-  // [O] 默认关。
+  // [O] 默认开；显式关闭时只重排。
+  writeConfig(baseConfig); a.invalidateConfigReads();
+  const defaults = await a.readConfig();
+  ok(defaults.memoryAutoSemanticAdditionsV1 === true, '[O] a config file without the key reads the switch as on (default on)');
   await primeAll();
-  const off = await send('crimson', baseConfig);
+  const byDefault = await send('crimson', defaults);
+  ok(byDefault.status.semantic?.automaticCandidates === true && has(byDefault, 'semantic'), '[O] a send with the default config adds the pure-semantic memory');
+  writeConfig({ ...baseConfig, memoryAutoSemanticAdditionsV1: 'false' }); a.invalidateConfigReads();
+  ok((await a.readConfig()).memoryAutoSemanticAdditionsV1 === false, '[O] a non-boolean value is normalised to off');
+  const offConfig = { ...baseConfig, memoryAutoSemanticAdditionsV1: false };
+  useConfig(offConfig);
+  await primeAll();
+  const off = await send('crimson', offConfig);
   ok(off.status.semantic?.status === 'reranked' && off.status.semantic.automaticCandidates === false && off.status.semantic.mode === 'rerank-only'
-    && !has(off, 'semantic') && off.status.semantic.semanticAddition === undefined, '[O] additions are off by default: rerank only, nothing added');
+    && !has(off, 'semantic') && off.status.semantic.semanticAddition === undefined, '[O] with the switch explicitly off: rerank only, nothing added');
 
   // [A1] 打开后，参照向量不在缓存：不补、标 reference-unavailable、踢后台预编码；预编码完成后同一句补入。
   useConfig(onConfig);

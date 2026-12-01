@@ -23,8 +23,8 @@ const MemorySemanticRecall = (() => {
   // 152 L1:发送前的自动召回从不无限等待。调用方给了期限就用它,没给就按默认软上限。
   const sendBudgetMs = () => typeof MEMORY_SEND_SEMANTIC_BUDGET_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MS : 400;
   const HEADER_SCOPE = 'memory-headers';
-  // 152 文末（2026-12-01）：无人值守发送时的纯语义补入。默认关，由 memoryAutoSemanticAdditionsV1（JSON 布尔 true）打开；
-  // 记忆形态的独立验收集通过后再改默认。规则与开发集评估的 D-batch-ref0.11 臂相同：
+  // 152 文末（2026-12-01）：无人值守发送时的纯语义补入。开关 memoryAutoSemanticAdditionsV1，2026-12-01 维护者拍板默认开、显式 false 关闭；
+  // 记忆形态的独立验收集仍待冻结与一次性验收。规则与开发集评估的 D-batch-ref0.11 臂相同：
   //   候选 = 已准入（≥0.70、k3 不同字段、与最高分差 ≤0.035）且不在本轮名单里（命中与规则补位都算）的记忆；
   //   核验 = 余弦减去「查询对 32 条中性参照的平均余弦」≥ 0.11；每轮至多补一条（分数最高者）。
   // 参照向量与记忆头一样只在后台预编码；发送时只用缓存，缺了就不补（照旧只重排）并踢一次预编码。
