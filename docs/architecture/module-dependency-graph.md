@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 145 | 4464 | 4415 | 973 | 67 | 0 | 1 |
+| 145 | 4466 | 4416 | 973 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -18,7 +18,7 @@
 | 0 | `00-boot.js` | bootstrap | 188 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 5 | 0 | 0 |
 | 2 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
-| 3 | `01c-runtime-flags.js` | foundation | 38 | 0 | 0 |
+| 3 | `01c-runtime-flags.js` | foundation | 39 | 0 | 0 |
 | 4 | `01d-win-cmdline.js` | foundation | 13 | 0 | 0 |
 | 5 | `01e-permission-modes.js` | foundation | 18 | 1 | 1 |
 | 6 | `01f-agent-cli-types.js` | foundation | 4 | 1 | 1 |
@@ -85,7 +85,7 @@
 | 67 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 68 | `06i-steward-core.js` | engine | 166 | 1 | 1 |
 | 69 | `06d-memory-domain.js` | engine | 199 | 48 | 12 |
-| 70 | `06hc-memory-semantic.js` | unclassified | 5 | 25 | 7 |
+| 70 | `06hc-memory-semantic.js` | unclassified | 6 | 26 | 7 |
 | 71 | `06e-mission-domain.js` | engine | 3 | 13 | 5 |
 | 72 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
 | 73 | `06g-resource-leases.js` | engine | 21 | 5 | 3 |
@@ -396,7 +396,7 @@
 | `06ha-semantic-retrieval.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeTransportProof` |
 | `06hc-memory-semantic.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SemanticFailurePolicy`, `SemanticRuntimeHooks`, `crypto` |
 | `06hc-memory-semantic.js` | `01-config.js` | backward | `readConfig` |
-| `06hc-memory-semantic.js` | `01c-runtime-flags.js` | backward | `MEMORY_SEND_SEMANTIC_BUDGET_MS`, `memoryVectorRecallEnabled` |
+| `06hc-memory-semantic.js` | `01c-runtime-flags.js` | backward | `MEMORY_SEND_SEMANTIC_BUDGET_MS`, `memoryAutoSemanticAdditionsEnabled`, `memoryVectorRecallEnabled` |
 | `06hc-memory-semantic.js` | `06d-memory-domain.js` | backward | `loadMemoryRegistry`, `memoryBodyAuthority`, `memoryEntriesUnchanged`, `memoryExplicitRetrievalText`, `memoryIsExpired`, `memoryRetrievalKey`, `memoryRetrievalText`, `memorySemanticBudgetSafe`, `memorySnapshotToken`, `memoryStatBaseline`, `projectKeyForCwd`, `rankMemoriesForRecallDetailed`, `rankRelevantMemoriesScored` |
 | `06hc-memory-semantic.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
 | `06hc-memory-semantic.js` | `06ha-semantic-retrieval.js` | backward | `SemanticAdmissionRequest`, `SemanticPolicyConsumers`, `SemanticRetrieval` |

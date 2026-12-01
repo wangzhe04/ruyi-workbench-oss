@@ -171,6 +171,11 @@ function execResultCacheEnabled(config) {
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }
+// 152 文末：无人值守发送时补入纯语义记忆（至多一条、过中性参照核验）。默认关，只认 JSON 布尔 true；
+// 记忆形态的独立验收集通过后再改默认（判据见 152 号文「拍板后的评估」一节）。
+function memoryAutoSemanticAdditionsEnabled(config) {
+  return !!(config && config.memoryAutoSemanticAdditionsV1 === true);
+}
 
 // 113b: 会话内容搜索的唯一判定。默认开；显式 false 时端点直接给回“已关闭”，
 // 前端回退到旧的子串过滤（不报错，只是搜不到正文）。

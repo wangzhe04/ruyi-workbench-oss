@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 145,
-    "providedSymbols": 4464,
-    "requiredSymbols": 4415,
+    "providedSymbols": 4466,
+    "requiredSymbols": 4416,
     "edges": 973,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -303,6 +303,7 @@
         "execResultCacheEnabled",
         "execResultCacheMaxEntries",
         "historyReadDedupEnabled",
+        "memoryAutoSemanticAdditionsEnabled",
         "memoryFixedSelectionMax",
         "memoryIndexCharCap",
         "memoryLimit",
@@ -8328,6 +8329,7 @@
       "layer": "unclassified",
       "note": "147: 已授权记忆候选的本地语义重排",
       "provides": [
+        "MEMORY_SEMANTIC_REFERENCE_ANCHORS",
         "MemorySemanticRecall",
         "memoryHeaderPrewarm",
         "memoryRetrievalScorer",
@@ -8374,6 +8376,14 @@
           "provider": "01c-runtime-flags.js",
           "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MS",
           "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "memoryAutoSemanticAdditionsEnabled",
+          "kinds": [
+            "call",
             "read"
           ]
         },
@@ -39272,6 +39282,7 @@
       "to": "01c-runtime-flags.js",
       "symbols": [
         "MEMORY_SEND_SEMANTIC_BUDGET_MS",
+        "memoryAutoSemanticAdditionsEnabled",
         "memoryVectorRecallEnabled"
       ],
       "direction": "backward"

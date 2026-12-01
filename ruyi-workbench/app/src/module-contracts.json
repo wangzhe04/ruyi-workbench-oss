@@ -285,6 +285,7 @@
         "execResultCacheEnabled",
         "execResultCacheMaxEntries",
         "historyReadDedupEnabled",
+        "memoryAutoSemanticAdditionsEnabled",
         "memoryFixedSelectionMax",
         "memoryIndexCharCap",
         "memoryLimit",
@@ -8176,6 +8177,7 @@
       "file": "06hc-memory-semantic.js",
       "layer": "unclassified",
       "provides": [
+        "MEMORY_SEMANTIC_REFERENCE_ANCHORS",
         "MemorySemanticRecall",
         "memoryHeaderPrewarm",
         "memoryRetrievalScorer",
@@ -8222,6 +8224,14 @@
           "provider": "01c-runtime-flags.js",
           "symbol": "MEMORY_SEND_SEMANTIC_BUDGET_MS",
           "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "memoryAutoSemanticAdditionsEnabled",
+          "kinds": [
+            "call",
             "read"
           ]
         },

@@ -24,7 +24,9 @@ const ANCHORS_SHA256 = '06580af42abb07a8954097f773cc0238a63a8a688afeddeec4a79cfd
 const RELATION_LOCAL = 4; // admission-source-evidence 的 'relation-local'
 const REFERENCE_MARGIN = 0.070, FLOOR = 0.70, NOMINATIONS = 3;
 
-function patch(source) {
+function patch(source, armSet) {
+  // product：2026-12-01 起产品自带补入开关（memoryAutoSemanticAdditionsV1），不打选择补丁，只按配置比较基线与产品实现。
+  if (armSet === 'product') { assert.ok(!source.includes('AUTOMATIC_SEMANTIC_ADDITIONS'), 'product arm set needs the server with the built-in switch'); return source; }
   let code = source;
   const once = (from, to) => { assert.equal(code.split(from).length, 2, 'anchor not unique: ' + from.slice(0, 60)); code = code.replace(from, to); };
   once("const HEADER_SCOPE = 'memory-headers', AUTOMATIC_SEMANTIC_ADDITIONS = false;", "const HEADER_SCOPE = 'memory-headers';");
@@ -52,13 +54,14 @@ async function main() {
   // --arm-set margins：第三轮（2026-12-01）只比较整批回验下的参照差值档位；不带此参数时与第二轮的 11 个臂完全相同。
   const armSet = process.argv.includes('--arm-set') ? process.argv[process.argv.indexOf('--arm-set') + 1] : 'round2';
   const [serverArg, output, sizeArg] = process.argv.slice(2).filter((x, i, all) => x !== '--arm-set' && all[i - 1] !== '--arm-set');
-  assert.ok(serverArg && output && sizeArg && ['round2', 'margins'].includes(armSet), 'usage: auto-recall-eval.cjs <server.js> <report.json> <size> [--arm-set margins]');
+  assert.ok(serverArg && output && sizeArg && ['round2', 'margins', 'product'].includes(armSet), 'usage: auto-recall-eval.cjs <server.js> <report.json> <size> [--arm-set margins|product]');
   assert.ok(!fs.existsSync(output), 'report path must be new');
   const size = Number(sizeArg), server = path.resolve(serverArg), source = fs.readFileSync(server, 'utf8');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-recall-eval-'));
   process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = home;
   const config = { configSchema: 9, semanticRetrievalV1: true, runtimeMemoryVectorRecallV1: true, autoImportClaudeCodeMcp: false };
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
+  // product 模式把开关写进配置文件：后台预编码按文件配置决定是否顺带编参照向量；基线臂仍按调用参数关掉补入。
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(armSet === 'product' ? { ...config, memoryAutoSemanticAdditionsV1: true } : config));
   const mod = new Module(server, module);
   mod.filename = server; mod.paths = Module._nodeModulePaths(path.dirname(server));
   let observation = null;
@@ -66,7 +69,7 @@ async function main() {
   mod.evalObserve = value => { observation = value; };
   mod.evalAdded = keys => { added = keys; };
   mod.evalArm = { flag: false, select: () => [] };
-  mod._compile(patch(source) + '\nmodule.exports.evalHost = {resolveMemoryPreflight, SemanticRuntimeHooks, memoryProjectDir, memoryGlobalDir, buildMemoryTurnSection, memoryExplicitRetrievalText, rankMemoriesForRecallDetailed, loadMemoryRegistry, pending:()=>memoryHeaderPrewarm.pending()};', server);
+  mod._compile(patch(source, armSet) + '\nmodule.exports.evalHost = {resolveMemoryPreflight, SemanticRuntimeHooks, memoryProjectDir, memoryGlobalDir, buildMemoryTurnSection, memoryExplicitRetrievalText, rankMemoriesForRecallDetailed, loadMemoryRegistry, pending:()=>memoryHeaderPrewarm.pending()};', server);
   const srv = mod.exports, api = srv.evalHost, runtime = api.SemanticRuntimeHooks;
   try {
     const cwd = path.join(home, 'project'); fs.mkdirSync(cwd);
@@ -102,7 +105,7 @@ async function main() {
     };
     assert.equal(anchors.length, 32); assert.equal(sha(JSON.stringify(anchors)), ANCHORS_SHA256);
     const anchorVectors = await encode(anchors, 'document');
-    const preflight = query => api.resolveMemoryPreflight(session, cwd, query, null, config);
+    const preflight = (query, cfg = config) => api.resolveMemoryPreflight(session, cwd, query, null, cfg);
     // 冷启动：第一发触发记忆头后台预编码，等它跑完，再确认基线能完成重排。
     mod.evalArm = { flag: false, select: () => [] };
     const cold = await preflight(corpus.queries[0].text);
@@ -173,6 +176,10 @@ async function main() {
       ...Object.fromEntries([0.07, 0.08, 0.09, 0.10, 0.11, 0.12].map(m => ['D-batch-ref' + m.toFixed(2), { flag: true, batchVerify: true, select: top1(windowJudge(true, false, m)) }])),
     };
     if (armSet === 'margins') { for (const key of Object.keys(arms)) delete arms[key]; Object.assign(arms, marginArms); }
+    if (armSet === 'product') {
+      for (const key of Object.keys(arms)) delete arms[key];
+      Object.assign(arms, { 'A-baseline': { config }, 'P-product': { config: { ...config, memoryAutoSemanticAdditionsV1: true } } });
+    }
     const armNames = Object.keys(arms);
     const rows = [];
     for (const [qi, q] of corpus.queries.entries()) {
@@ -192,13 +199,13 @@ async function main() {
         mod.evalArm = arms[name];
         observation = null; added = null;
         const start = performance.now();
-        const result = await preflight(q.text);
+        const result = await preflight(q.text, arms[name].config || config);
         const elapsedMs = performance.now() - start;
-        const rendered = api.buildMemoryTurnSection(result.entries, 'openai', config, null, result.status);
+        const rendered = api.buildMemoryTurnSection(result.entries, 'openai', arms[name].config || config, null, result.status);
         const shown = library.map(m => m.id).filter(id => rendered.includes('[' + id + ']('));
         const semantic = result.status.semantic || {};
         row.arms[name] = {
-          elapsedMs, status: semantic.status, fallback: semantic.fallback?.reason || null, semanticOnlyMatches: semantic.semanticOnlyMatches || 0,
+          elapsedMs, status: semantic.status, fallback: semantic.fallback?.reason || null, semanticOnlyMatches: semantic.semanticOnlyMatches || 0, addition: semantic.semanticAddition?.status || null,
           entries: result.entries.map(e => e.id), shown, matchCount: result.status.matchCount, ruleFillCount: result.status.ruleFillCount,
           added: semantic.status === 'reranked' ? (added || []) : [],
         };
