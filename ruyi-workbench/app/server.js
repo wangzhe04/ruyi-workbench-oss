@@ -2163,6 +2163,11 @@ function execResultCacheEnabled(config) {
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }
+// 152 文末：无人值守发送时补入纯语义记忆（至多一条、过中性参照核验）。2026-12-01 起默认开（01-config 默认值 true），
+// 这里只认 JSON 布尔 true：读到的配置里显式 false 或被归一成 false 时关闭；没经过 readConfig 的裸对象缺这个键时也按关处理。
+function memoryAutoSemanticAdditionsEnabled(config) {
+  return !!(config && config.memoryAutoSemanticAdditionsV1 === true);
+}
 
 // 113b: 会话内容搜索的唯一判定。默认开；显式 false 时端点直接给回“已关闭”，
 // 前端回退到旧的子串过滤（不报错，只是搜不到正文）。
@@ -4453,6 +4458,9 @@ function defaultConfig() {
     // 所以 memory-recall-quality 里融合与词法同为 19/20;向量层在这批夹具上不再多拿召回,它的价值是并列时重排与偶发的高分补漏。
     // 是否继续默认开交给用户裁决(这里只给诚实的数字;关掉也不会丢掉任何召回)。
     runtimeMemoryVectorRecallV1: true,
+    // 152 文末：无人值守发送时补入至多一条纯语义记忆（过中性参照核验）。2026-12-01 维护者拍板默认开（先于独立验收集）；
+    // 显式 false 关闭。只认 JSON 布尔：手改成 "false"/"true" 之类的串一律归一（见下方布尔归一表）。
+    memoryAutoSemanticAdditionsV1: true,
     // 以下四条是记忆容量的真正治理旋钮（2026-09-04 用户：「记忆数量上限才 24…拓展到尽可能大」）。
     // 原本全是模块常量，现在可配且默认大幅抬高。成本实话：核心胶囊走【易变层】，不进前缀缓存，
     // 每一回合都按实际字数付输入 token——但它只装用户【主动标为 core】的条目，没标就不花钱，
@@ -5255,7 +5263,7 @@ function normalizeConfig(raw, opts = {}) {
   if (!['auto', 'full'].includes(config.toolLoadingMode)) { config.toolLoadingMode = 'auto'; changed = true; }
   // Runtime-optimization flags accept only JSON booleans. A truthy string such as "true" must not silently
   // enable either shadow telemetry or active behavior in a hand-edited config file.
-  for (const key of ['runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1', 'runtimeReseedReattachFilesV1', 'runtimeObservationRecallV1', 'runtimeSessionNotesV1', 'runtimeSummaryEntityCheckV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'runtimeSummaryFactTableV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'runtimeFailureTelemetryV1', 'runtimeMemoryVectorRecallV1', 'semanticRetrievalV1', 'sessionSearchIndexV1', 'boundedReadSchedulerV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'workDataEncryptionV1']) {
+  for (const key of ['runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1', 'runtimeReseedReattachFilesV1', 'runtimeObservationRecallV1', 'runtimeSessionNotesV1', 'runtimeSummaryEntityCheckV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'runtimeSummaryFactTableV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'runtimeFailureTelemetryV1', 'runtimeMemoryVectorRecallV1', 'memoryAutoSemanticAdditionsV1', 'semanticRetrievalV1', 'sessionSearchIndexV1', 'boundedReadSchedulerV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'workDataEncryptionV1']) {
     const b = config[key] === true;
     if (b !== config[key]) { config[key] = b; changed = true; }
   }
@@ -48856,7 +48864,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   'runtimeSummaryFactTableV1', 'summaryFactTableMaxSamplesV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'budgetGuardWarnRatioV1',
   'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'toolTimeBudgetWarnMsV1', 'toolTimeBudgetHardMsV1', 'toolByteBudgetShadowBytesV1',
   'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'execResultCacheMaxEntriesV1',
-  'runtimeMemoryVectorRecallV1', 'semanticRetrievalV1', 'coreMemoryMaxItemsV1', 'coreMemoryCharBudgetV1', 'memoryRelevanceMaxV1', 'memoryFixedSelectionMaxV1', 'memoryIndexCharCapV1',
+  'runtimeMemoryVectorRecallV1', 'memoryAutoSemanticAdditionsV1', 'semanticRetrievalV1', 'coreMemoryMaxItemsV1', 'coreMemoryCharBudgetV1', 'memoryRelevanceMaxV1', 'memoryFixedSelectionMaxV1', 'memoryIndexCharCapV1',
   'toolEconomicsShadowV1', 'boundedReadSchedulerV1', 'boundedReadConcurrencyV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'toolLoadingMode',
   'autoCompactThreshold', 'contextWindowOverrides', 'thinkingBudget', 'claudeThinkingEffort', 'betaInterleavedThinking', 'maxTurns', 'openaiMaxToolIterations',
   // 136:管家压缩触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」那一类;管家只能递按钮。
@@ -48990,6 +48998,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['runtimeExecResultCacheV1', '命令结果缓存', 'Cache exec results'],
   ['execResultCacheMaxEntriesV1', '命令结果缓存最多多少条', 'Max exec cache entries'],
   ['runtimeMemoryVectorRecallV1', '记忆向量召回', 'Vector recall for memory'],
+  ['memoryAutoSemanticAdditionsV1', '发送时补入纯语义记忆', 'Add pure-semantic memories on send'],
   ['semanticRetrievalV1', '本地语义检索与记忆重排', 'Local semantic retrieval and memory reranking'],
   ['coreMemoryMaxItemsV1', '核心记忆最多多少条', 'Max core memory items'],
   ['coreMemoryCharBudgetV1', '核心记忆总字数预算', 'Core memory character budget'],
@@ -52696,6 +52705,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
 
 
 // Both automatic and explicit recall use authenticated memory headers for Gemma admission.
+// 152 Q1 的 32 条中性参照（与 dev-harness/semantic/admission-dev-corpus.cjs 的 anchors 逐字相同，独立准入协议登记过其摘要）。
+// 自动纯语义补入用「查询对它们的平均余弦」作基准，补入项的余弦须高出这个基准 0.11 以上。
+const MEMORY_SEMANTIC_REFERENCE_ANCHORS = Object.freeze(["A bookmark rests between two pages.","Clouds move slowly above the fields.","A small stone lies beside the path.","The wall clock faces the hallway.","Several chairs stand by the window.","The napkin is folded into a square.","A pencil leaves a mark on paper.","The curtains move in the breeze.","A spoon rests beside a bowl.","An envelope arrived this morning.","The floor tiles form a pattern.","The road crosses a narrow stream.","The shelf has three compartments.","The lake reflects the afternoon light.","A light coat hangs on the hook.","The handle is made of wood.","墙上的挂历翻到了新的一页。","桌上的玻璃瓶是透明的。","傍晚的天空渐渐变暗。","地上铺着一层落叶。","屋角摆着一盏台灯。","纸盒用棉线扎紧。","墙边有一把旧雨伞。","蓝色方块旁边有一个圆圈。","窗外能看到几棵树。","钟声响了两次。","水面倒映着白云。","小路通往远处的山坡。","柜门上有一只黄铜把手。","一排白色盘子整齐摆放。","瓷杯的边缘很光滑。","一块布盖在木箱上。"]);
 const MemorySemanticRecall = (() => {
   function deferredRecall(status, method) {
     return ['loading','overloaded','timeout','partial','unavailable','truncated'].includes(status)
@@ -52716,7 +52728,16 @@ const MemorySemanticRecall = (() => {
   const failures = typeof SemanticFailurePolicy !== 'undefined' ? SemanticFailurePolicy : { guard: fn => fn, degradable: () => false };
   // 152 L1:发送前的自动召回从不无限等待。调用方给了期限就用它,没给就按默认软上限。
   const sendBudgetMs = () => typeof MEMORY_SEND_SEMANTIC_BUDGET_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MS : 400;
-  const HEADER_SCOPE = 'memory-headers', AUTOMATIC_SEMANTIC_ADDITIONS = false;
+  const HEADER_SCOPE = 'memory-headers';
+  // 152 文末（2026-12-01）：无人值守发送时的纯语义补入。开关 memoryAutoSemanticAdditionsV1，2026-12-01 维护者拍板默认开、显式 false 关闭；
+  // 记忆形态的独立验收集仍待冻结与一次性验收。规则与开发集评估的 D-batch-ref0.11 臂相同：
+  //   候选 = 已准入（≥0.70、k3 不同字段、与最高分差 ≤0.035）且不在本轮名单里（命中与规则补位都算）的记忆；
+  //   核验 = 余弦减去「查询对 32 条中性参照的平均余弦」≥ 0.11；每轮至多补一条（分数最高者）。
+  // 参照向量与记忆头一样只在后台预编码；发送时只用缓存，缺了就不补（照旧只重排）并踢一次预编码。
+  // 判据只住 01c；单文件 vm 夹具里没有 01c 时按关处理（与修前行为相同）。
+  const automaticAdditions = config => typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config);
+  const REFERENCE_SCOPE = 'memory-reference-anchors', REFERENCE_MARGIN = 0.11;
+  const REFERENCE_IDENTITIES = MEMORY_SEMANTIC_REFERENCE_ANCHORS.map((_, index) => ['memory-reference-anchor-v1', index]);
   const sendDeadline = context => Number.isFinite(context?.deadline) ? context.deadline : Date.now() + sendBudgetMs();
   function create(host) {
     const searchProgress = new Map();
@@ -52936,17 +52957,39 @@ const MemorySemanticRecall = (() => {
           beforeEncode: () => options.check?.(sources) });
       } finally { request.dispose(); }
     }
-    function mergeAutomatic(baseline, admitted, scoreOf, limit) {
-      const matches = baseline.entries.filter(entry => !baseline.fillKeys.has(host.key(entry)));
-      const keys = new Set(matches.map(host.key));
+    // 无人值守发送可补入的候选（尚未做参照核验）：已准入、与最高准入分相差不超过 0.035、不在本轮名单里（命中或规则补位）。
+    function additionCandidates(baseline, admitted) {
+      const listed = new Set(baseline.entries.map(host.key));
       const best = Math.max(-Infinity, ...Array.from(admitted.values(), row => row.semanticScore));
-      // Admission verifies the original header. On unattended sends also omit
-      // marginal alternatives that trail the strongest admitted hit.
-      // 152 D1:SR2 未过、相对准入判据(152 Q1–Q3)过门之前,无人值守的发送只给已有关键词候选重排,不补纯语义命中。
-      // 显式检索不受影响。打开它只需改 AUTOMATIC_SEMANTIC_ADDITIONS,不改下面的判定。
-      const additions = !AUTOMATIC_SEMANTIC_ADDITIONS ? [] : Array.from(admitted.values())
-        .filter(row => row.semanticScore >= best - 0.035 && !keys.has(host.key(row.entry)))
-        .map(row => row.entry);
+      return Array.from(admitted.values())
+        .filter(row => row.semanticScore >= best - 0.035 && !listed.has(host.key(row.entry)))
+        .sort((a, b) => b.semanticScore - a.semanticScore || host.key(a.entry).localeCompare(host.key(b.entry)));
+    }
+    // 查询对 32 条中性参照的平均余弦。参照向量只取缓存（maxEncodeDocuments:0），查询向量本轮刚编过、按 scopeId 命中缓存。
+    // 返回 {reference} 或 {status}：partial = 参照向量不在缓存（调用方踢预编码）；timeout/loading/unavailable 等照实上报，不补。
+    // 回验类失败照常上抛。
+    async function referenceScore(query, scopeId, deadline, context) {
+      let scored;
+      try {
+        scored = await host.score(query, MEMORY_SEMANTIC_REFERENCE_ANCHORS, { scopeId, documentScopeId: REFERENCE_SCOPE, identities: REFERENCE_IDENTITIES,
+          signal: context.signal, deadline, maxEncodeDocuments: 0, purpose: 'rerank', waitForCompletion: true,
+          beforeEncode: () => context.check?.('finish') });
+      } catch (error) { if (!failures.degradable(error, context.signal)) throw error; return { status: 'unavailable' }; }
+      if (scored?.status !== 'ready' || !Array.isArray(scored.scores) || scored.scores.length !== MEMORY_SEMANTIC_REFERENCE_ANCHORS.length
+        || !scored.scores.every(Number.isFinite)) return { status: scored?.status === 'ready' ? 'partial' : String(scored?.status || 'unavailable') };
+      return { reference: scored.scores.reduce((sum, value) => sum + value, 0) / scored.scores.length };
+    }
+    // 参照文本是固定常量，不涉及任何用户来源，预编码不需要来源回验。
+    async function primeReference(options = {}) {
+      const useGemma = typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined' && SemanticRuntimeTransportProof.method() !== null;
+      if (typeof host.prime !== 'function' || !useGemma) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
+      return host.prime(MEMORY_SEMANTIC_REFERENCE_ANCHORS, { documentScopeId: REFERENCE_SCOPE, identities: REFERENCE_IDENTITIES,
+        signal: options.signal, deadline: options.deadline, maxEncodeDocuments: MEMORY_SEMANTIC_REFERENCE_ANCHORS.length, gapMs: options.gapMs });
+    }
+    // addition：本轮通过参照核验的那一条（至多一条），没有则为 null —— 此时结果与只重排完全相同。
+    function mergeAutomatic(baseline, addition, scoreOf, limit) {
+      const matches = baseline.entries.filter(entry => !baseline.fillKeys.has(host.key(entry)));
+      const additions = addition ? [addition] : [];
       const addedKeys = new Set(additions.map(host.key));
       const fills = baseline.entries.filter(entry => baseline.fillKeys.has(host.key(entry)) && !addedKeys.has(host.key(entry)));
       const candidates = [...matches,...additions];
@@ -52959,10 +53002,11 @@ const MemorySemanticRecall = (() => {
     async function search(registry, query, limit, config, context = {}, automaticBaseline = null) {
       context = { ...context, check: failures.guard(context.check) };
       const lexical=host.lexical(registry,query),baseline=lexical.slice(0,limit);
+      const additionsOn = !!automaticBaseline && automaticAdditions(config);
       const result=(rows,status,extra={})=>{
         if (automaticBaseline) {
           const fallback = deferredRecall(status, 'existing-recall');
-          return { ...automaticBaseline, semantic: {status, mode:AUTOMATIC_SEMANTIC_ADDITIONS?'hybrid-header-search':'rerank-only', automaticCandidates:AUTOMATIC_SEMANTIC_ADDITIONS,
+          return { ...automaticBaseline, semantic: {status, mode:additionsOn?'hybrid-header-search':'rerank-only', automaticCandidates:additionsOn,
             semanticOnlyMatches:0, ...extra, ...(fallback ? {fallback} : {})} };
         }
         const deferred = deferredRecall(status, rows.some(row=>row.semanticOnly) ? 'keywords-and-admitted-semantic' : 'keywords');
@@ -53023,7 +53067,10 @@ const MemorySemanticRecall = (() => {
             poolComplete:(!!automaticBaseline || coverage.headerComplete) && !input.truncated,
             lexicalFields:lexical.filter(row=>row.shared>0 && fields.has(host.key(row.entry))).map(row=>fields.get(host.key(row.entry))),
             deadline, signal:context.signal, beforeVerify:checkSources,
-            ...(automaticBaseline && !AUTOMATIC_SEMANTIC_ADDITIONS && typeof context.check === 'function' ? {
+            // 自动发送一律整批回验（开不开纯语义补入都一样）：准入首尾两个边界各对全部候选记忆头做一次完整回验，
+            // 中间的字段选择是同步的；补入项与其它待披露条目一起，在披露前还会再逐文件复核一次（06d revalidateMemorySemantic）。
+            // 152 文末竞态组（dev-harness/memory-auto-semantic-additions.e2e.js）在补入打开时对逐字段与整批两种回验给出相同结论。
+            ...(automaticBaseline && typeof context.check === 'function' ? {
               verifyBatch: async snapshots => {
                 await context.check('finish', selected);
                 return snapshots.map(readHeader);
@@ -53053,12 +53100,36 @@ const MemorySemanticRecall = (() => {
               const field=request.fieldAt(n), score=scored.scores[n];
               if (Number.isFinite(score)) scores.set(field,Math.max(scores.get(field) ?? -Infinity,score));
             }
+            // 纯语义补入（开关打开时）：先挑候选，有候选才去量参照分数，量不到就不补。
+            let addition = null, additionStatus = additionsOn ? 'none' : undefined;
+            const candidates = additionsOn ? additionCandidates(automaticBaseline, bestByKey) : [];
+            if (candidates.length) {
+              const { reference, status: referenceStatus } = await referenceScore(query, scopeId, deadline, context);
+              if (!Number.isFinite(reference)) {
+                // partial = 参照向量不在缓存。超时与加载中时 06ha 在看缓存之前就返回了，分不清缓存在不在，也踢一次：
+                // 否则运行中途才打开开关、而每次发送都在参照这一步用完预算时，参照向量会一直编不上。已缓存时预编码不做任何编码。
+                additionStatus = referenceStatus === 'partial' ? 'reference-unavailable' : 'reference-' + referenceStatus;
+                if (['partial', 'timeout', 'loading'].includes(referenceStatus)) kickPrewarm(context, selected);
+              } else {
+                const passed = candidates.find(row => row.semanticScore - reference >= REFERENCE_MARGIN);
+                if (passed) { addition = passed.entry; additionStatus = 'added'; } else additionStatus = 'below-reference-margin';
+              }
+            }
             await context.check?.('finish'); request.read();
-            const merged = mergeAutomatic(automaticBaseline, bestByKey, entry=>scores.get(fields.get(host.key(entry))) ?? -2, limit);
-            if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) return fallback('budget');
-            return { ...merged, semantic:{status:'reranked',mode:AUTOMATIC_SEMANTIC_ADDITIONS?'hybrid-header-search':'rerank-only',automaticCandidates:AUTOMATIC_SEMANTIC_ADDITIONS,
+            const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
+            let merged = mergeAutomatic(automaticBaseline, addition, scoreOf, limit);
+            if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) {
+              // 补入项让记忆段超出预算时只放弃这一条，保留重排；不补也超预算才整轮退回基线。
+              if (!addition) return fallback('budget');
+              merged = mergeAutomatic(automaticBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
+              if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) return fallback('budget');
+            }
+            return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
-              semanticOnlyMatches:merged.semanticOnlyMatches,coverage:{...coverage,encodedFragments:scored.coverage.cached,
+              // 补入项与本轮命中按 Gemma 分数同排后再按条数上限截断（与开发集评估相同）：分数高于最弱命中时会顶掉它，
+              // 分数最低且名额已满时自己被截掉 —— 后者如实报 cut-by-limit，不报 added。
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-v1'}} : {}),
+              coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
           const added=[...bestByKey.values()].sort((a,b)=>b.semanticScore-a.semanticScore||host.key(a.entry).localeCompare(host.key(b.entry)));const addedKeys=new Set(added.map(row=>host.key(row.entry))),rows=[...kept,...added,...lexical.filter(row=>!row.shared&&!addedKeys.has(host.key(row.entry)))].slice(0,limit);
@@ -53066,7 +53137,7 @@ const MemorySemanticRecall = (() => {
         }finally{request.dispose();}
       }
     }
-    return Object.freeze({ rank, search, prime, clear:()=>{progressGeneration++;searchProgress.clear();} });
+    return Object.freeze({ rank, search, prime, primeReference, clear:()=>{progressGeneration++;searchProgress.clear();} });
   }
   return Object.freeze({ create });
 })();
@@ -53125,6 +53196,8 @@ const memoryHeaderPrewarm = (() => {
     let result;
     try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 50, deadline: Date.now() + 120000 }); }
     catch (error) { if (error === stale) return 0; throw error; }
+    // 打开纯语义补入时，记忆头编完再顺带编 32 条参照（常量文本，只编一次，之后命中缓存）。
+    if (result.status === 'ready' && typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config)) result = await memorySemanticRecall.primeReference({ gapMs: 50, deadline: Date.now() + 120000 });
     return result.status === 'ready' ? null : Object.hasOwn(RETRY_MS, result.status) ? RETRY_MS[result.status] : null;
   }
   function schedule(cwd, entries, debounce = false) {

@@ -16,8 +16,9 @@ test('152 D1: send preflight reranks keyword hits by Gemma score but does not pr
   });
   a.equal((await recall.prime(entries)).status,'ready');
   const r=await recall.rank(entries,'needle fact',3,{},context());
-  // 9c0e1d8f promoted the admitted rule fill m2 to a match (['m1','m2','m0'], semanticOnlyMatches 1). Until a relative
-  // admission rule passes a frozen set (152 Q1–Q3), unattended sends keep m2 as a fill and only reorder m0/m1.
+  // 9c0e1d8f promoted the admitted rule fill m2 to a match (['m1','m2','m0'], semanticOnlyMatches 1). Pure-semantic additions
+  // (memoryAutoSemanticAdditionsV1, default on since 2026-12-01) never nominate a listed rule fill, so m2 stays a fill either way;
+  // this standalone vm has no 01c, so the switch reads off here (the on path is pinned by memory-auto-semantic-additions.e2e.js).
   a.deepEqual(Array.from(r.entries,e=>e.id),['m1','m0','m2']);
   a.equal(r.fillKeys.has('m2'),true);a.equal(r.semantic.semanticOnlyMatches,0);
   a.equal(r.semantic.automaticCandidates,false);

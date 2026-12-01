@@ -171,6 +171,11 @@ function execResultCacheEnabled(config) {
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }
+// 152 文末：无人值守发送时补入纯语义记忆（至多一条、过中性参照核验）。2026-12-01 起默认开（01-config 默认值 true），
+// 这里只认 JSON 布尔 true：读到的配置里显式 false 或被归一成 false 时关闭；没经过 readConfig 的裸对象缺这个键时也按关处理。
+function memoryAutoSemanticAdditionsEnabled(config) {
+  return !!(config && config.memoryAutoSemanticAdditionsV1 === true);
+}
 
 // 113b: 会话内容搜索的唯一判定。默认开；显式 false 时端点直接给回“已关闭”，
 // 前端回退到旧的子串过滤（不报错，只是搜不到正文）。

@@ -46,7 +46,8 @@ const KEPT_CONFIG = new Map([
   // Maintained evaluation entry points added after the historical archive was frozen.
   ...['gemma-session-timeout.cjs', 'sr2-encoder-comparison.cjs', 'sr2-product-evaluation.cjs', 'sr2-product-summary.cjs',
     'admission-dev-corpus.cjs', 'admission-replay.cjs', 'admission-source-evidence.cjs', 'gemma-library-counts.cjs', 'gemma-memory-latency.cjs', 'gemma-worker-qualification.cjs',
-    'gemma-stored-restart.cjs', 'independent-admission-once.cjs', 'gemma-soft-timeout-breaker.cjs'].map(file => ['dev-harness/semantic/' + file, 'Current offline evaluation harness']),
+    'gemma-stored-restart.cjs', 'independent-admission-once.cjs', 'gemma-soft-timeout-breaker.cjs',
+    'auto-recall-dev-corpus.cjs', 'auto-recall-eval.cjs', 'auto-recall-summary.cjs', 'auto-recall-pairwise.cjs', 'auto-recall-pairwise-replay.cjs', 'auto-recall-verify-races.cjs', 'auto-recall-local-replay.cjs'].map(file => ['dev-harness/semantic/' + file, 'Current offline evaluation harness']),
 ]);
 
 function parseArgs(argv) {

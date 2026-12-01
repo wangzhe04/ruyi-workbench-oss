@@ -1,0 +1,254 @@
+'use strict';
+// E2E：无人值守发送时的纯语义记忆补入（152 文末，2026-12-01 维护者拍板后实现）。
+// 真 06d/06hc 源码（按 manifest 拼接）、真记忆文件、临时 HOME、合成编码器、断网可跑；只挂与 memory-preflight-snapshot 相同的观察钩子。
+//
+//   [O] 开关 memoryAutoSemanticAdditionsV1：配置文件里没有这个键时读出来是开（2026-12-01 起默认开）；显式 false 时与只重排相同，不补纯语义条目。
+//   [A] 打开后：参照向量未缓存时不补并踢后台预编码；预编码完成后补入；未过参照差值不补；每轮至多一条；
+//       已在本轮名单里的规则补位不再提名；补入项让记忆段超预算时只放弃这一条、保留重排；补入项出现在发给模型的记忆段里。
+//   [V] 补入打开时自动发送走整批回验（准入首尾两次全量回验），且以下改动都不会让补入项被披露：
+//       查询编码期间改写、首次读到后同尺寸改写、排名后披露前改写、删除、会话排除、加密换钥匙。
+//
+// 反向验证（2026-12-01 已做）：把 01c 的 memoryAutoSemanticAdditionsEnabled 恒返回 false，[A] 全红，需要先有补入项的 [V0]/[V3] 也红；
+// [O] 与 [V1]/[V2] 仍绿（它们的「不披露」不依赖补入是否发生）。
+require('./lib/self-isolate-home');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), Module = require('node:module');
+const { createRunner } = require('./lib/harness');
+const t = createRunner('MEMORY AUTO SEMANTIC ADDITIONS'), { ok } = t;
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-memory-auto-additions-'));
+process.env.RUYI_HOME = home; process.env.WIN_CLAUDE_WORKBENCH_HOME = home; process.env.RUYI_DISABLE_SEMANTIC = '1';
+const baseConfig = { configSchema: 9, permissionMode: 'bypass', semanticRetrievalV1: true, runtimeMemoryVectorRecallV1: true, memoryRelevanceMaxV1: 3, autoImportClaudeCodeMcp: false };
+const configFile = path.join(home, 'config.json');
+const writeConfig = cfg => fs.writeFileSync(configFile, JSON.stringify(cfg));
+writeConfig(baseConfig);
+const app = path.resolve(__dirname, '../ruyi-workbench/app');
+const manifest = JSON.parse(fs.readFileSync(path.join(app, 'src/manifest.json'), 'utf8'));
+const source = manifest.modules.map(m => fs.readFileSync(path.join(app, 'src', typeof m === 'string' ? m : m.file), 'utf8')).join('\n');
+const mod = new Module(path.join(app, 'server.js'), module); mod.filename = path.join(app, 'server.js'); mod.paths = Module._nodeModulePaths(app);
+let code = source;
+for (const [anchor, replacement] of [
+  ["const codecProof=typeof SemanticRuntimeTransportProof!=='undefined'?SemanticRuntimeTransportProof:null;",
+   "const codecProof=module.snapshotCodec || (typeof SemanticRuntimeTransportProof!=='undefined'?SemanticRuntimeTransportProof:null);"],
+  ['const check = async (phase, watch) => {', 'const check = async (phase, watch) => { module.beforeWatch?.(phase,watch);'],
+  ['return files.every((file, index) => afterVerify', 'module.afterFileReads?.(files); return files.every((file, index) => afterVerify'],
+  ['try { await revalidateMemorySemantic([', 'try { module.beforeDisclosure?.(entries,semanticStatus); await revalidateMemorySemantic(['],
+  // 只放宽本夹具的发送预算：这里的断言都不依赖 400 ms 这个值，而并行回归的负载下真预算会让发送退回基线（2026-12-01 注入慢编码复现过）。
+  // 记忆头这一步的预算超时由 memory-send-budget 单测与 memory-preflight-snapshot 覆盖；参照这一步的超时由下面的 [A8] 覆盖。
+  ['const MEMORY_SEND_SEMANTIC_BUDGET_MS = 400;', 'const MEMORY_SEND_SEMANTIC_BUDGET_MS = 2000;'],
+]) {
+  if (code.split(anchor).length !== 2) throw Error('fixture hook anchor changed: ' + anchor.slice(0, 60));
+  code = code.replace(anchor, replacement);
+}
+mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,memorySemanticBudgetSafe,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,readConfig,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+const srv = mod.exports, a = srv.__test;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const ids = entries => entries.map(entry => entry.id).sort().join(',');
+function pinMtime(file) { const st = fs.statSync(file), whole = new Date(Math.floor(st.mtimeMs / 1000) * 1000); fs.utimesSync(file, whole, whole); }
+function rewriteSameSize(file, from, to) {
+  const st = fs.statSync(file), text = fs.readFileSync(file, 'utf8');
+  if (from.length !== to.length || !text.includes(from)) throw Error('fixture rewrite');
+  fs.writeFileSync(file, text.replace(from, to)); fs.utimesSync(file, st.atime, st.mtime);
+  const after = fs.statSync(file);
+  return after.size === st.size && after.mtimeMs === st.mtimeMs;
+}
+// 合成向量：查询恒为 e0；文档的余弦由文本决定。参照文本的余弦由 anchorCosine 控制，借此设定「参照差值」。
+const unit = cosine => { const v = Array(768).fill(0); v[0] = cosine; v[1] = Math.sqrt(Math.max(0, 1 - cosine * cosine)); return v; };
+let slowSecondPrepareMs = 0, prepareCalls = 0, anchorCosine = 0.70, keywordCosine = 0.10, onQueryEncode = null, foregroundDocuments = 0, queryEncodes = 0;
+const anchorSet = new Set(a.anchors);
+function cosineFor(text) {
+  if (anchorSet.has(text)) return anchorCosine;
+  if (/amber archive/i.test(text)) return keywordCosine;
+  if (/violet ledger/i.test(text)) return 0.85;
+  if (/violet ink/i.test(text)) return 0.84;
+  if (/violet rule/i.test(text)) return 0.86;
+  return 0.10;
+}
+
+async function main() {
+  const project = path.join(home, 'project'), dir = a.memoryProjectDir(project);
+  fs.mkdirSync(project); fs.mkdirSync(dir, { recursive: true });
+  const session = await srv.createSession({ title: 'auto additions', cwd: project }); session.turnSeq = 1;
+  const files = {};
+  const writeMemory = (id, name, type = 'reference') => {
+    files[id] = path.join(dir, id + '.md');
+    fs.writeFileSync(files[id], ['---', 'name: ' + name, 'description: ' + name, 'type: ' + type, '---', name].join('\n'));
+    pinMtime(files[id]);
+  };
+  // keyword：与查询「amber」有共同词；semantic：只靠向量；other：无关。
+  writeMemory('keyword', 'amber archive'); writeMemory('semantic', 'violet ledger'); writeMemory('other', 'indigo shelf');
+  await sleep(2700); // 时间戳粒度窗口过后再当快照基线（同 memory-preflight-snapshot）
+  const epoch = Object.freeze({}), issued = new WeakSet();
+  mod.snapshotCodec = { snapshot: () => epoch, verify: value => { if (!issued.has(value)) throw Error('unknown reply'); return value; } };
+  const { modelId, modelFingerprint } = a.gemmaContract;
+  const descriptor = () => ({ available: true, state: 'ready', policyReady: true, modelId, modelFingerprint, retrievalThresholds: { search: .70, automatic: null } });
+  a.resetScorer();
+  a.setRuntime({ descriptor, estimateEncodingBudget: () => 125, prepare: async () => { if (slowSecondPrepareMs && ++prepareCalls === 2) await sleep(slowSecondPrepareMs); return descriptor(); }, prewarm: async () => descriptor(), encode: async (texts, options) => {
+    if (options.role === 'document' && options.priority !== 'background') foregroundDocuments += texts.length;
+    if (options.role === 'query') queryEncodes++;
+    if (options.role === 'query' && onQueryEncode) { const action = onQueryEncode; onQueryEncode = null; await action(); }
+    const vectors = texts.map(text => options.role === 'query' ? unit(1) : unit(cosineFor(text)));
+    const value = { ok: true, modelFingerprint, vectors, truncated: texts.map(() => false) };
+    issued.add(value); return value;
+  } });
+  delete process.env.RUYI_DISABLE_SEMANTIC;
+  const onConfig = { ...baseConfig, memoryAutoSemanticAdditionsV1: true };
+  const useConfig = cfg => { writeConfig(cfg); a.invalidateConfigReads(); };
+  const primeHeaders = async () => { a.clearSemantic(); const r = await a.prime(await a.loadMemoryRegistry(project)); if (r.status !== 'ready') throw Error('prime ' + JSON.stringify(r)); };
+  const primeAll = async () => { await primeHeaders(); const r = await a.primeReference(); if (r.status !== 'ready') throw Error('prime reference ' + JSON.stringify(r)); };
+  const send = (q, cfg) => a.resolveMemoryPreflight(session, project, q, null, cfg);
+  const has = (result, id) => result.entries.some(entry => entry.id === id);
+  const waitPrewarm = async () => { const until = Date.now() + 10000; while (a.pending() && Date.now() < until) await sleep(20); return !a.pending(); };
+
+  // [O] 默认开；显式关闭时只重排。
+  writeConfig(baseConfig); a.invalidateConfigReads();
+  const defaults = await a.readConfig();
+  ok(defaults.memoryAutoSemanticAdditionsV1 === true, '[O] a config file without the key reads the switch as on (default on)');
+  await primeAll();
+  const byDefault = await send('crimson', defaults);
+  ok(byDefault.status.semantic?.automaticCandidates === true && has(byDefault, 'semantic'), '[O] a send with the default config adds the pure-semantic memory');
+  writeConfig({ ...baseConfig, memoryAutoSemanticAdditionsV1: 'false' }); a.invalidateConfigReads();
+  ok((await a.readConfig()).memoryAutoSemanticAdditionsV1 === false, '[O] a non-boolean value is normalised to off');
+  const offConfig = { ...baseConfig, memoryAutoSemanticAdditionsV1: false };
+  useConfig(offConfig);
+  await primeAll();
+  const off = await send('crimson', offConfig);
+  ok(off.status.semantic?.status === 'reranked' && off.status.semantic.automaticCandidates === false && off.status.semantic.mode === 'rerank-only'
+    && !has(off, 'semantic') && off.status.semantic.semanticAddition === undefined, '[O] with the switch explicitly off: rerank only, nothing added');
+
+  // [A1] 打开后，参照向量不在缓存：不补、标 reference-unavailable、踢后台预编码；预编码完成后同一句补入。
+  useConfig(onConfig);
+  await primeHeaders(); // 只编记忆头，不编参照
+  const documentsBefore = foregroundDocuments;
+  const cold = await send('crimson', onConfig);
+  ok(cold.status.semantic?.status === 'reranked' && cold.status.semantic.semanticAddition?.status === 'reference-unavailable' && !has(cold, 'semantic')
+    && foregroundDocuments === documentsBefore, `[A1] without cached reference vectors nothing is added and the send encodes no document (${JSON.stringify(cold.status.semantic)})`);
+  const settled = await waitPrewarm();
+  const warmed = await send('crimson', onConfig);
+  ok(settled && warmed.status.semantic?.semanticAddition?.status === 'added' && has(warmed, 'semantic') && warmed.status.semantic.semanticOnlyMatches === 1
+    && warmed.status.semantic.automaticCandidates === true, `[A1] background prewarm primes the reference anchors and the next send adds the memory (${JSON.stringify(warmed.status.semantic?.semanticAddition)})`);
+  const rendered = a.buildMemoryTurnSection(warmed.entries, 'openai', onConfig, null, warmed.status);
+  ok(rendered.includes('[semantic]('), '[A2] the added memory appears in the memory section sent to the model');
+
+  // [A3] 参照差值不够（0.85 − 0.78 = 0.07 < 0.11）：不补。
+  anchorCosine = 0.78; await primeAll();
+  const queriesBefore = queryEncodes;
+  const below = await send('crimson', onConfig);
+  ok(below.status.semantic?.semanticAddition?.status === 'below-reference-margin' && !has(below, 'semantic'), '[A3] a candidate below the reference margin is not added');
+  ok(queryEncodes - queriesBefore === 1, `[A3] the reference check reuses the query vector: one query encode per send (${queryEncodes - queriesBefore})`);
+  anchorCosine = 0.70;
+
+  // [A4] 两条候选都过线时只补分数最高的一条。
+  writeMemory('semantic2', 'violet ink'); await sleep(2700); await primeAll();
+  const two = await send('crimson', onConfig);
+  ok(two.status.semantic?.semanticOnlyMatches === 1 && has(two, 'semantic') && !has(two, 'semantic2'), `[A4] at most one memory is added per send (${ids(two.entries)})`);
+
+  // [A5] 已在本轮名单里的规则补位（零命中的 convention）不再被提名，名额给下一条候选。
+  writeMemory('rule', 'violet rule', 'convention'); await sleep(2700); await primeAll();
+  const fills = await send('crimson', onConfig);
+  ok(has(fills, 'rule') && has(fills, 'semantic') && fills.status.semantic?.semanticOnlyMatches === 1,
+    `[A5] a listed rule fill is not nominated; the best unlisted candidate is added instead (${ids(fills.entries)})`);
+  for (const id of ['semantic2', 'rule']) fs.rmSync(files[id]);
+  await sleep(2700); await primeAll();
+
+  // [A6] 补入项让记忆段超出预算：只放弃补入，仍完成重排。上限取「只有命中」可容纳、「命中＋补入」放不下的值。
+  const registry = await a.loadMemoryRegistry(project);
+  const keyword = registry.find(e => e.id === 'keyword'), semantic = registry.find(e => e.id === 'semantic');
+  let cap = 500;
+  while (cap < 6000 && !a.memorySemanticBudgetSafe([keyword], { ...onConfig, memoryIndexCharCapV1: cap })) cap += 10;
+  const tight = { ...onConfig, memoryIndexCharCapV1: cap };
+  const fitsBoth = a.memorySemanticBudgetSafe([keyword, semantic], tight);
+  useConfig(tight);
+  const budget = await send('amber', tight);
+  ok(!fitsBoth && budget.status.semantic?.status === 'reranked' && budget.status.semantic.semanticAddition?.status === 'budget' && has(budget, 'keyword') && !has(budget, 'semantic'),
+    `[A6] an addition that would overflow the index is dropped while the rerank is kept (cap=${cap}, ${JSON.stringify(budget.status.semantic?.semanticAddition)})`);
+  useConfig(onConfig);
+
+  // [A7] 补入项与命中按 Gemma 分数同排后按条数上限截断（与开发集评估相同）。上限 1 条时：
+  //      补入项分数更高 → 顶掉关键词命中，报 added；关键词命中分数更高 → 补入项被截掉，如实报 cut-by-limit。
+  const one = { ...onConfig, memoryRelevanceMaxV1: 1 };
+  await primeAll();
+  // 查询「amber crimson」只部分命中 keyword（不是强词法），这样语义候选才不会被强词法挡掉。
+  const swap = await send('amber crimson', one);
+  ok(swap.status.semantic?.semanticAddition?.status === 'added' && ids(swap.entries) === 'semantic',
+    `[A7] with one slot a higher-scoring addition replaces the weaker keyword hit (${ids(swap.entries)}, ${JSON.stringify(swap.status.semantic?.semanticAddition)})`);
+  keywordCosine = 0.87; await primeAll(); // 仍在「最高分减 0.035」窗口内，补入项是候选但排在命中之后
+  const cut = await send('amber crimson', one);
+  ok(cut.status.semantic?.semanticAddition?.status === 'cut-by-limit' && ids(cut.entries) === 'keyword' && cut.status.semantic.semanticOnlyMatches === 0,
+    `[A7] an addition ranked below a full list is cut and reported as cut-by-limit, not added (${ids(cut.entries)}, ${JSON.stringify(cut.status.semantic?.semanticAddition)})`);
+  keywordCosine = 0.10;
+
+  // [A8] 参照这一步开始时预算已用完：如实报 reference-timeout、不补，并照样踢预编码（参照向量随后被编好，下一句补入）。
+  await primeHeaders(); prepareCalls = 0; slowSecondPrepareMs = 2100; // 第二次 prepare 即参照打分那一次；夹具预算 2000 ms
+  const late = await send('crimson', onConfig);
+  slowSecondPrepareMs = 0;
+  const lateSettled = await waitPrewarm();
+  const afterLate = await send('crimson', onConfig);
+  ok(late.status.semantic?.semanticAddition?.status === 'reference-timeout' && !has(late, 'semantic') && lateSettled && afterLate.status.semantic?.semanticAddition?.status === 'added',
+    `[A8] a reference step past the deadline reports reference-timeout, adds nothing, and still primes the anchors (${JSON.stringify(late.status.semantic?.semanticAddition)} → ${JSON.stringify(afterLate.status.semantic?.semanticAddition)})`);
+
+  // [V0] 补入打开时，自动发送仍是整批回验：准入首尾两次对全部候选回验。
+  let batchChecks = 0;
+  mod.beforeWatch = (phase, watch) => { if (phase === 'finish' && Array.isArray(watch) && ids(watch) === 'keyword,other,semantic') batchChecks++; };
+  await primeAll();
+  const batched = await send('crimson', onConfig);
+  ok(has(batched, 'semantic') && batchChecks === 2, `[V0] with additions on the automatic send verifies the whole candidate batch at both boundaries (batches=${batchChecks})`);
+  delete mod.beforeWatch;
+
+  const stale = (result, label) => ok(result.status.recovered === 'stale' && !has(result, 'semantic'), label + ` (${JSON.stringify({ recovered: result.status.recovered || null, entries: ids(result.entries) })})`);
+  // [V1] 查询编码期间改写补入项。
+  await primeAll(); let editedDuring = false;
+  onQueryEncode = async () => { editedDuring = rewriteSameSize(files.semantic, 'violet', 'VIOLET'); };
+  const during = await send('crimson', onConfig);
+  ok(editedDuring, '[V1] fixture rewrote the memory while the query was encoding');
+  stale(during, '[V1] a rewrite during query encoding is caught and the memory is not disclosed');
+  rewriteSameSize(files.semantic, 'VIOLET', 'violet');
+
+  // [V2] 首次读到补入项之后、选择之前改写。
+  await primeAll(); let edited = false;
+  mod.afterFileReads = list => { if (!edited && list.includes(files.semantic)) edited = rewriteSameSize(files.semantic, 'violet', 'VIOLET'); };
+  stale(await send('crimson', onConfig), '[V2] same-size rewrite after the first verification is caught before disclosure');
+  delete mod.afterFileReads; rewriteSameSize(files.semantic, 'VIOLET', 'violet');
+
+  // [V3] 排名完成、披露复核之前改写。
+  await primeAll(); let edited3 = false;
+  mod.beforeDisclosure = entries => { if (!edited3 && entries.some(e => e.id === 'semantic')) edited3 = rewriteSameSize(files.semantic, 'violet', 'VIOLEt'); };
+  stale(await send('crimson', onConfig), '[V3] rewrite between ranking and disclosure is caught by the disclosure check');
+  delete mod.beforeDisclosure; rewriteSameSize(files.semantic, 'VIOLEt', 'violet');
+
+  // [V4] 首次读到之后删除。
+  await primeAll();
+  ok(has(await send('crimson', onConfig), 'semantic'), '[V4] control: without the deletion the memory is added');
+  let removed = false; const backup = fs.readFileSync(files.semantic), st = fs.statSync(files.semantic);
+  mod.afterFileReads = list => { if (!removed && list.includes(files.semantic)) { fs.rmSync(files.semantic); removed = true; } };
+  const gone = await send('crimson', onConfig);
+  ok(removed && !has(gone, 'semantic'), '[V4] deleting the memory after verification prevents its disclosure');
+  delete mod.afterFileReads; fs.writeFileSync(files.semantic, backup); fs.utimesSync(files.semantic, st.atime, st.mtime);
+
+  // [V5] 披露前会话排除补入项。
+  await sleep(2700); await primeAll();
+  mod.beforeDisclosure = entries => { if (entries.some(e => e.id === 'semantic')) session.memoryExclusions = [{ scope: 'project', id: 'semantic' }]; };
+  const excluded = await send('crimson', onConfig);
+  ok(excluded.status.mode === 'stale' && !excluded.entries.length, '[V5] excluding the added memory before disclosure invalidates the session result');
+  delete mod.beforeDisclosure; session.memoryExclusions = [];
+
+  // [V6] 加密存储：补入项第一次读完后换钥匙，认证读错误原样上抛。
+  const keyA = Buffer.alloc(32, 0x21), keyB = Buffer.alloc(32, 0x42), originalKeys = a.keyHooks.keys;
+  let activeKey = keyA;
+  try {
+    a.keyHooks.keys = { snapshot: async () => ({ key: Buffer.from(activeKey), instanceId: 'auto-additions', release: async () => {} }) };
+    useConfig({ ...onConfig, workDataEncryptionV1: true });
+    await a.bodyStore(dir, 'semantic').write(fs.readFileSync(files.semantic, 'utf8'));
+    await primeAll();
+    mod.afterFileReads = list => { if (activeKey === keyA && list.includes(files.semantic)) activeKey = keyB; };
+    let keyError = null;
+    try { await send('crimson', { ...onConfig, workDataEncryptionV1: true }); } catch (e) { keyError = e.code || String(e); }
+    ok(activeKey === keyB && /^work_data/.test(String(keyError)), `[V6] key rotation after the added memory was read propagates the authenticated read error (${keyError})`);
+  } finally {
+    delete mod.afterFileReads; a.keyHooks.keys = originalKeys; keyA.fill(0); keyB.fill(0); useConfig(onConfig);
+  }
+}
+
+main().catch(error => t.fail(error.stack)).finally(() => {
+  delete mod.beforeWatch; delete mod.afterFileReads; delete mod.beforeDisclosure; delete mod.snapshotCodec;
+  process.env.RUYI_DISABLE_SEMANTIC = '1';
+  t.done();
+});
