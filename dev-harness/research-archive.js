@@ -48,6 +48,17 @@ const KEPT_CONFIG = new Map([
     'admission-dev-corpus.cjs', 'admission-replay.cjs', 'admission-source-evidence.cjs', 'gemma-library-counts.cjs', 'gemma-memory-latency.cjs', 'gemma-worker-qualification.cjs',
     'gemma-stored-restart.cjs', 'independent-admission-once.cjs', 'gemma-soft-timeout-breaker.cjs', 'gemma-send-length-budget.cjs',
     'auto-recall-dev-corpus.cjs', 'auto-recall-eval.cjs', 'auto-recall-summary.cjs', 'auto-recall-pairwise.cjs', 'auto-recall-pairwise-replay.cjs', 'auto-recall-verify-races.cjs', 'auto-recall-local-replay.cjs'].map(file => ['dev-harness/semantic/' + file, 'Current offline evaluation harness']),
+  // Keep the paths used by the December 2 development receipts and their replay commands.
+  ...[
+    ['answer-support-ledger.cjs', 'Reconstructs the two hash-locked development fixtures and their source support'],
+    ['build-session-reference.cjs', 'Regenerates the candidate model’s 768-coordinate public-anchor reference'],
+    ['confirmation-anchor-replay.cjs', 'Replays the predeclared confirmation-anchor contrast on consumed pairs'],
+    ['hybrid-field-replay.cjs', 'Replays field-selection ablations with archived Gemma scores'],
+    ['mixed-attribute-citation-dev.cjs', 'Checks source citations for paired questions about the same conversation'],
+    ['paired-reference-replay.cjs', 'Compares two selectors on identical development pairs and encoder scores'],
+    ['scope-answer-support.cjs', 'Replays answer-support ablations before the ten-field selector takes its top five'],
+    ['session-evidence-layout-dev.cjs', 'Checks citation and abstention on synthetic conversation layouts'],
+  ].map(([file, reason]) => ['dev-harness/semantic/' + file, reason]),
 ]);
 
 function parseArgs(argv) {
