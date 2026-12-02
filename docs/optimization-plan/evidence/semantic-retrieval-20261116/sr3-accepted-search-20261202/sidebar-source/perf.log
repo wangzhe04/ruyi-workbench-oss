@@ -1,0 +1,21 @@
+PASS fixture built with 400 messages (got 400)
+PASS workbench up on :51890
+PASS ② cold start /health ready < 7500ms (got 2789ms)
+[wb!] work_data_journal.switch_unavailable
+PASS ① session-load API 200/ok
+PASS ④ API returns FULL 400 messages — windowing never truncates the API (got 400)
+PASS ① session-load server latency < 2000ms (got 32.3ms)
+PASS ③a renderCurrentSession exists
+PASS ③b tail-window logic is bounded by row count + content weight
+PASS ③c count threshold remains 150 alongside the new weight budget
+PASS ③d light sessions stay full; heavy sessions window below the row threshold
+PASS ③e「加载更早」control build code present
+PASS ③f shared visible-message iterator starts at the bounded window cursor
+PASS ③g real render estimator caps giant/cyclic/nested payloads without invoking serialization
+(node:17448) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/r31-unified-20261126/ruyi-workbench/app/public/js/turn-narrative.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\r31-unified-20261126\ruyi-workbench\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[wb!] work_data_journal.switch_unavailable
+
+PERF E2E: ALL PASS

@@ -1,0 +1,180 @@
+TAP version 13
+# Subtest: opening another session invalidates the real in-flight image preparation
+ok 1 - opening another session invalidates the real in-flight image preparation
+  ---
+  duration_ms: 14.039
+  type: 'test'
+  ...
+# Subtest: an open read started before epoch change cannot refill identity, body or render
+ok 2 - an open read started before epoch change cannot refill identity, body or render
+  ---
+  duration_ms: 5.8201
+  type: 'test'
+  ...
+# Subtest: refreshLiveTurn defers old-session pushes until the user selection settles
+ok 3 - refreshLiveTurn defers old-session pushes until the user selection settles
+  ---
+  duration_ms: 4.954
+  type: 'test'
+  ...
+# Subtest: reloadCurrentSessionAfterAway defers old-session pushes until the user selection settles
+ok 4 - reloadCurrentSessionAfterAway defers old-session pushes until the user selection settles
+  ---
+  duration_ms: 5.1237
+  type: 'test'
+  ...
+# Subtest: failed selection releases its pending guard and drains a skipped refresh
+ok 5 - failed selection releases its pending guard and drains a skipped refresh
+  ---
+  duration_ms: 4.5762
+  type: 'test'
+  ...
+# Subtest: reloadCurrentSessionAfterAway rejects a late epoch or superseded same-session read before all presentation updates
+ok 6 - reloadCurrentSessionAfterAway rejects a late epoch or superseded same-session read before all presentation updates
+  ---
+  duration_ms: 3.3958
+  type: 'test'
+  ...
+# Subtest: refreshLiveTurn rejects a late epoch or superseded same-session read before all presentation updates
+ok 7 - refreshLiveTurn rejects a late epoch or superseded same-session read before all presentation updates
+  ---
+  duration_ms: 3.2811
+  type: 'test'
+  ...
+# Subtest: epoch invalidation uses the next presence ack to refresh once without a timer
+ok 8 - epoch invalidation uses the next presence ack to refresh once without a timer
+  ---
+  duration_ms: 1.652
+  type: 'test'
+  ...
+# Subtest: late success stop receipt cannot change B after background A
+ok 9 - late success stop receipt cannot change B after background A
+  ---
+  duration_ms: 1.9197
+  type: 'test'
+  ...
+# Subtest: late success stop receipt cannot change B after owned A
+ok 10 - late success stop receipt cannot change B after owned A
+  ---
+  duration_ms: 1.3788
+  type: 'test'
+  ...
+# Subtest: late failure stop receipt cannot change B after background A
+ok 11 - late failure stop receipt cannot change B after background A
+  ---
+  duration_ms: 1.2518
+  type: 'test'
+  ...
+# Subtest: late failure stop receipt cannot change B after owned A
+ok 12 - late failure stop receipt cannot change B after owned A
+  ---
+  duration_ms: 1.2825
+  type: 'test'
+  ...
+# Subtest: same driver phase changes preserve receipt ownership; epoch invalidation removes it
+ok 13 - same driver phase changes preserve receipt ownership; epoch invalidation removes it
+  ---
+  duration_ms: 2.5318
+  type: 'test'
+  ...
+# (node:4136) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/r31-unified-20261126/ruyi-workbench/app/public/js/session-search-state.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to C:\\r31-unified-20261126\\ruyi-workbench\\package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: search UI continues a productive bounded timeout until complete
+ok 14 - search UI continues a productive bounded timeout until complete
+  ---
+  duration_ms: 2.7354
+  type: 'test'
+  ...
+# Subtest: search UI does not retry unavailable, zero-progress or truncated timeouts
+ok 15 - search UI does not retry unavailable, zero-progress or truncated timeouts
+  ---
+  duration_ms: 2.5375
+  type: 'test'
+  ...
+# Subtest: search UI stops without progress and abandons changed queries
+ok 16 - search UI stops without progress and abandons changed queries
+  ---
+  duration_ms: 1.3852
+  type: 'test'
+  ...
+# Subtest: clearing the query invalidates an in-flight semantic response
+ok 17 - clearing the query invalidates an in-flight semantic response
+  ---
+  duration_ms: 0.7927
+  type: 'test'
+  ...
+# Subtest: cold source indexing continues without vectors but paused and disabled sources do not
+ok 18 - cold source indexing continues without vectors but paused and disabled sources do not
+  ---
+  duration_ms: 5.5325
+  type: 'test'
+  ...
+# Subtest: one search reaches a match in the last slice of a 400-thread catalog
+ok 19 - one search reaches a match in the last slice of a 400-thread catalog
+  ---
+  duration_ms: 3.356
+  type: 'test'
+  ...
+# (node:18360) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/r31-unified-20261126/ruyi-workbench/app/public/js/session-search-state.js is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to C:\\r31-unified-20261126\\ruyi-workbench\\package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a search hit follows its stable message ID and verifies the current field before navigating
+ok 20 - a search hit follows its stable message ID and verifies the current field before navigating
+  ---
+  duration_ms: 8.0621
+  type: 'test'
+  ...
+# Subtest: an ordinal-only citation requires the original position and an unambiguous matching excerpt
+ok 21 - an ordinal-only citation requires the original position and an unambiguous matching excerpt
+  ---
+  duration_ms: 0.5772
+  type: 'test'
+  ...
+# Subtest: [P] 并状态:超时空回包保留上一次的结果与覆盖率;换查询词重置;5xx 保留并记错误类别
+ok 22 - [P] 并状态:超时空回包保留上一次的结果与覆盖率;换查询词重置;5xx 保留并记错误类别
+  ---
+  duration_ms: 1.1814
+  type: 'test'
+  ...
+# Subtest: [P] 续搜:超时退避 0.5/1/2/4 s,第 5 次停下并要求露出「继续搜索」;零进展超时直接停
+ok 23 - [P] 续搜:超时退避 0.5/1/2/4 s,第 5 次停下并要求露出「继续搜索」;零进展超时直接停
+  ---
+  duration_ms: 0.78
+  type: 'test'
+  ...
+# Subtest: [P] 只语义超时:覆盖完成的结果照收(含完整零命中),说明走语义回退而非「已暂停」
+ok 24 - [P] 只语义超时:覆盖完成的结果照收(含完整零命中),说明走语义回退而非「已暂停」
+  ---
+  duration_ms: 0.5896
+  type: 'test'
+  ...
+# Subtest: [P] 说明:按状态互斥,只出一条主说明
+ok 25 - [P] 说明:按状态互斥,只出一条主说明
+  ---
+  duration_ms: 0.5938
+  type: 'test'
+  ...
+# Subtest: [L] 新键中英齐全;英文说明不超过两行
+ok 26 - [L] 新键中英齐全;英文说明不超过两行
+  ---
+  duration_ms: 0.5776
+  type: 'test'
+  ...
+# Subtest: [S] 真状态机:超时不清空、退避后停在「继续搜索」、说明单一;续搜与 5xx 不清空;换词重置
+ok 27 - [S] 真状态机:超时不清空、退避后停在「继续搜索」、说明单一;续搜与 5xx 不清空;换词重置
+  ---
+  duration_ms: 18.7292
+  type: 'test'
+  ...
+1..27
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 371.5707

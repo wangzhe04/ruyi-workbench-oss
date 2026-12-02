@@ -1,0 +1,32 @@
+PASS F0 工作台起来了
+PASS F0b runtime token 可读
+PASS F0c 找到 Edge/Chrome
+PASS F0d 浏览器 target 可连
+PASS F0e 首屏就绪
+PASS S0 建出那条老会话
+PASS S0 改盘前先读一次老会话
+PASS S0 老会话正文已进入索引
+PASS S0 206 条填充/标题会话都建出来了(建失败 0 条)
+PASS S0 前提:GET /api/sessions 里老会话排在前 200 之外(第 206 位,共 222 条)
+PASS S1 前提:老会话不在左栏已取到的那一页里(当前 200 行)
+RAIL-DIAG 最近搜索回包 [{"status":200,"partial":true,"coverage":{"phase":"idle","sessions":222,"indexedSessions":16,"pendingSessions":206,"complete":false,"messages":{"unverifiedText":0},"attachments":{"unverifiedFullText":0},"coverageUnit":"committed-display-message-sources","fullTextSampling":false,"background":{"state":"idle","complete":false,"skippedSessions":0,"encodedFragments":0}},"semantic":{"status":"deferred","coverage":"partial","candidateFragments":0,"cachedFragments":0,"truncated":false,"minScore":0.85},"count":2}]
+PASS S1 老会话中间那句搜得到,并且画进了左栏(按 id 补取了它的行)
+PASS S2 命中行下挂着摘录(关键词下载器要支持断点续传,中断后从已下载的字节接着拉)
+PASS S3 标题含查询词的会话留在左栏
+PASS S4 搜索时只剩命中的两条会话(2 条)
+PASS S5 页面无未捕获异常([])
+PASS S6 左栏显示可访问的索引覆盖率(实 {"shown":true,"text":"正在准备搜索索引（已索引 16 / 222 个线程），先显示目前的关键词结果。","hidden":false},索引已建完 false,语义 deferred)
+PASS S6b 键盘打开万条记录的旧命中，原文滚进视口且挂载有界 {"mounted":123,"total":10000}
+PASS S6c 命中后逐页读较新消息，回到最新恢复原窗口 {"afterPage":243,"latest":120,"atBottom":true}
+PASS S7 清空搜索同步隐藏旧覆盖率
+PASS S8 前提:窗口外的较早线程不在 /api/missions 主列表里(5 条:sess_early_000,sess_early_001,sess_early_002,sess_early_003,sess_early_004)
+PASS S9 后端命中 15 条 → 左栏画 15 行(含窗口外 5 条;实画 15:缺 无)
+PASS S10 连着两发超时空回包之后左栏仍是 15 行(修前被空结果覆盖成「没有匹配」;实 15 行,3 发)
+PASS S11 连续超时退避后停下、露出「继续搜索」:1 发命中 + 5 发超时后不再请求(实 6 → 6 发;修前每 0.5 s 一发,上限 127)
+PASS S12 停下时说明只有一句「超时已暂停」且结果仍在(实「搜索超时，已暂停（已索引 10 / 300 个线程）。可点「继续搜索」接着找。」,15 行)
+PASS S13 点窗口外那一行能打开对应线程(sess_early_000 成为选中行)
+PASS S14 页面无未捕获异常([])
+PASS S15 模型加载提示在索引完成后的续查期间依然显示（实 {"shown":true,"text":"正在加载本地语义模型，关键词结果已可用。"}）
+PASS S16 语义覆盖进度提示在索引完成后的续查期间依然显示（实 {"shown":true,"text":"语义检索已准备 1 / 3 个候选片段，结果可能不全。"}）
+
+RAIL SESSION SEARCH BROWSER E2E: ALL PASS

@@ -1,0 +1,164 @@
+{
+  "packageCommit": "b4d3e8319e5ea89b39173e536e1398783862a140",
+  "packageZipSha256": "0b74b01c498cff694ca007e96091debf2c6c27c0a18e00190e3cdacb7c10a2e4",
+  "schemaVersion": 1,
+  "started": "2026-12-02T10:11:40.417Z",
+  "ended": "2026-12-02T10:12:07.400Z",
+  "entry": "bundled Node / app/server.js / same-origin Edge or Chrome sidebar",
+  "bindings": {
+    "app/server.js": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "app/public/app.js": "d282e91c2df2b4f425b1eef4d11438b0a94f4e718aedf7b79c380cbfbad46044",
+    "app/public/js/session-experience.js": "52456d001258a8a55e37c11a9c565886de82d8ba917e192b7457d1399973774b",
+    "app/public/js/session-search-state.js": "6dd979de828b27535be7cf5afe0a34de57d838f38e80c0eed1cb37745dd710b3",
+    "app/public/js/steward-board.js": "b5dc943f519d14e66c2ccb815f87dba9f0cf2f3745e8464d69a5fdbbd3a294b2",
+    "app/public/js/turn-narrative.js": "80aa0c63596e57eedd229151bed897edae1ab4b1f37d4343de0fe12dcd83b9dd",
+    "app/public/locales/zh-CN.json": "e2162145c96f781072666960eb8fa501c7966825b6498565be0ebd111933ab09",
+    "app/public/locales/en-US.json": "49540137459e684fed34d3a7381e2f44b9e2eeb989207e9294e246b5737822e1",
+    "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+  },
+  "query": "powersell here string",
+  "checks": {
+    "F0 工作台起来了": true,
+    "F0b runtime token 可读": true,
+    "no-token-403": true,
+    "F0c 找到 Edge/Chrome": true,
+    "F0d 浏览器 target 可连": true,
+    "F0e 首屏就绪": true,
+    "browser-authorized-search": true,
+    "partial-receipt": true,
+    "partial-ui": true,
+    "complete-model-response": true,
+    "correct-hit-with-original-snippet": true,
+    "rendered-original": true,
+    "opened-correct-session": true,
+    "read-correct-message": true,
+    "reference-matches-authorized-source": true,
+    "message-in-viewport-after-result-click": true,
+    "browser-and-network-capture-clean": true
+  },
+  "observedNotices": [
+    "正在准备搜索索引，先显示目前可用的关键词结果。",
+    "目前可用范围内暂无关键词命中，正在准备搜索索引。",
+    "正在加载本地语义模型，关键词结果已可用。",
+    "语义检索已准备 8 / 18 个候选片段，结果可能不全。",
+    "语义检索已准备 17 / 18 个候选片段，结果可能不全。",
+    "已索引 2 / 2 个线程。"
+  ],
+  "clickedContinue": true,
+  "finalModel": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "finalPolicy": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+  "finalRow": {
+    "id": "sess_sr3_target",
+    "snippet": "把 powershell 脚本里的多行字符串改成 here-string",
+    "matchMode": "both",
+    "reference": {
+      "sessionId": "sess_sr3_target",
+      "turnSeq": 1,
+      "turnSeqBasis": "explicit",
+      "messageId": "legacy-ordinal:0",
+      "messageIdBasis": "physical-ordinal",
+      "chunkOrdinal": 0,
+      "messageOrdinal": 0,
+      "source": "content",
+      "coordinate": "utf16",
+      "start": 0,
+      "end": 36,
+      "matchStart": 0,
+      "matchEnd": 36,
+      "matchKind": "verified-window",
+      "snippetStart": 0,
+      "snippetEnd": 36,
+      "session": {
+        "id": "sess_sr3_target"
+      }
+    }
+  },
+  "authorizedSourceRead": {
+    "path": "/api/sessions/sess_sr3_target",
+    "tokenPresent": true,
+    "method": "GET",
+    "status": 200,
+    "id": "sess_sr3_target",
+    "sourceIndex": 0,
+    "source": {
+      "role": "user",
+      "content": "把 powershell 脚本里的多行字符串改成 here-string",
+      "messageId": "sess_sr3_target-m0",
+      "createdAt": "2026-12-02T10:07:40.536Z",
+      "turnSeq": 1
+    }
+  },
+  "afterResultClick": {
+    "sourceTop": 203,
+    "sourceBottom": 277.75,
+    "chatTop": 179,
+    "chatBottom": 815,
+    "scrollTop": 0,
+    "scrollHeight": 2337,
+    "clientHeight": 636,
+    "sourceInChatViewport": true,
+    "messageCount": 17,
+    "rowKey": "sess_sr3_target:1:user:2026-12-02T10:07:40.536Z:0"
+  },
+  "browserExceptions": [],
+  "rawReceiptSha256": "17d3fd208a857c280ab248c866fda449ddffb490ffe6e522e24bc866b9d29761",
+  "resultScreenshotSha256": "4a1e78df843800d5fb96b9921a8cc2df362032c587bbebe38c6b947ed53dae92",
+  "openedScreenshotSha256": "d3e4482f5b9edb373115c46842ba1f7d492292d51336a4116c780c60f42ca2ff",
+  "lifecycle": [
+    {
+      "status": "deferred",
+      "coverage": "partial",
+      "cachedFragments": 0,
+      "candidateFragments": 0
+    },
+    {
+      "status": "loading",
+      "coverage": "partial",
+      "cachedFragments": 0,
+      "candidateFragments": 18
+    },
+    {
+      "status": "loading",
+      "coverage": "partial",
+      "cachedFragments": 0,
+      "candidateFragments": 18
+    },
+    {
+      "status": "loading",
+      "coverage": "partial",
+      "cachedFragments": 0,
+      "candidateFragments": 18
+    },
+    {
+      "status": "loading",
+      "coverage": "partial",
+      "cachedFragments": 0,
+      "candidateFragments": 18
+    },
+    {
+      "status": "loading",
+      "coverage": "partial",
+      "cachedFragments": 0,
+      "candidateFragments": 18
+    },
+    {
+      "status": "timeout",
+      "coverage": "partial",
+      "cachedFragments": 8,
+      "candidateFragments": 18
+    },
+    {
+      "status": "timeout",
+      "coverage": "partial",
+      "cachedFragments": 17,
+      "candidateFragments": 18
+    },
+    {
+      "status": "ready",
+      "coverage": "complete",
+      "cachedFragments": 18,
+      "candidateFragments": 18
+    }
+  ]
+}

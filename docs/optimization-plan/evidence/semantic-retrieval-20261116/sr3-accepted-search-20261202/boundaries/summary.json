@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "scope": "SR3 candidate targeted source, reference, privacy, and coverage boundary checks",
+  "sourceCommit": "6f8d22f30882f1224e10d76247825ec5734421d7",
+  "generatedServer": {
+    "path": "ruyi-workbench/app/server.js",
+    "sha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889"
+  },
+  "trackedWorktreeClean": true,
+  "nodeVersion": "v24.14.0",
+  "platform": "win32",
+  "data": "Synthetic fixture sessions and isolated test data only. Raw logs are unmodified combined stdout/stderr.",
+  "execution": "Candidate source checkout. These runs did not invoke a real semantic encoder, an installed package, or a browser.",
+  "coverage": {
+    "unitCasesPassed": 34,
+    "e2eProgramPassed": 1,
+    "e2eAssertionsPassed": 44
+  },
+  "runs": [
+    {
+      "name": "source-and-citations",
+      "startedUtc": "2026-12-02T09:38:54.643720+00:00",
+      "endedUtc": "2026-12-02T09:38:57.571735+00:00",
+      "argv": [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=tap",
+        "dev-harness/unit/semantic-source-integrity.test.js",
+        "dev-harness/unit/fulltext-canonical-protocol.test.js",
+        "dev-harness/unit/semantic-stored-backfill.test.js"
+      ],
+      "fixtureEnv": {
+        "TEMP": "new isolated directory",
+        "TMP": "new isolated directory"
+      },
+      "sources": {
+        "dev-harness/unit/semantic-source-integrity.test.js": "d52d5e2ac0a737a318d44bea2abd0fd4b35dd2e48df54ceba6b7b91db90abf4e",
+        "dev-harness/unit/fulltext-canonical-protocol.test.js": "8f985cbf5bd5e64f7bb245abd8a3a3d1b8fd3c01f6c5f00fe69e95482f65f16b",
+        "dev-harness/unit/semantic-stored-backfill.test.js": "a7eb8f6b6d4c7836274c9a6f070bc4c06e89b35d5b0411a80ae6b313eff08b92"
+      },
+      "exitCode": 0,
+      "log": "source-and-citations.log",
+      "logBytes": 3090,
+      "logSha256": "06fac043f21d4555e11f2a92db02befa2504e4638d0247b34885a2a7ee8b7573",
+      "checks": {
+        "tests": 11,
+        "pass": 11,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "executionBoundary": "Production source, index, normalizer and cache routines in temporary stores; in-process fixture host and synthetic encoders.",
+      "verified": "Revoking a source before or between encoding batches blocks disclosure; forged coordinates, changed text digests, legacy index format and stale normalizer signatures cannot authenticate a citation or stored vector."
+    },
+    {
+      "name": "model-space",
+      "startedUtc": "2026-12-02T09:39:00.017898+00:00",
+      "endedUtc": "2026-12-02T09:39:00.559876+00:00",
+      "argv": [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=tap",
+        "--test-name-pattern=qualified vector space survives|space identity follows",
+        "dev-harness/unit/fulltext-background-index.test.js",
+        "dev-harness/unit/semantic-gemma2-d5.test.js"
+      ],
+      "fixtureEnv": {
+        "TEMP": "new isolated directory",
+        "TMP": "new isolated directory"
+      },
+      "sources": {
+        "dev-harness/unit/fulltext-background-index.test.js": "35c4d1ce05ff64452a6096d34ec81fccf70b8bc4ed450352176152c83e08a089",
+        "dev-harness/unit/semantic-gemma2-d5.test.js": "c2f06651e81cbf90aed812e668f11de4c67ec017b637073c5c6efc157aebbef1"
+      },
+      "exitCode": 0,
+      "log": "model-space.log",
+      "logBytes": 596,
+      "logSha256": "28318fe9955cde067aa720ebf478af2775df17bcb65941c150ab67390621b5e6",
+      "checks": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "executionBoundary": "Production vector-space identity and index persistence with a synthetic counting encoder and temporary vectors.json.",
+      "verified": "The same qualified vector space reuses persisted vectors; a changed space digest or a mismatched legacy worker forces re-encoding."
+    },
+    {
+      "name": "privacy-and-scope",
+      "startedUtc": "2026-12-02T09:38:57.680568+00:00",
+      "endedUtc": "2026-12-02T09:38:59.967773+00:00",
+      "argv": [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=tap",
+        "--test-name-pattern=authenticated UI|JSON/model claims|UI token/request|model cancellation|source edit after|source encrypted under previous|persisted attachment preview|full source is protected|actual projectSource|index retirement after epoch|unknown array and block",
+        "dev-harness/unit/fulltext-consumer-security.test.js"
+      ],
+      "fixtureEnv": {
+        "TEMP": "new isolated directory",
+        "TMP": "new isolated directory"
+      },
+      "sources": {
+        "dev-harness/unit/fulltext-consumer-security.test.js": "0864caaf8a9e42c78c22f05fb65b50e6fd8f7fdc62773d38d44ef983268d7c01"
+      },
+      "exitCode": 0,
+      "log": "privacy-and-scope.log",
+      "logBytes": 2902,
+      "logSha256": "0c772176cc5abebedd5df53f680fec8d4a25daa2254ddfdb5315709d77e66f75",
+      "checks": {
+        "tests": 11,
+        "pass": 11,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "executionBoundary": "Production consumer and privacy functions loaded in a fixture VM; synthetic owner/request credentials and isolated on-disk sources.",
+      "verified": "Missing private scope, revoked token, closed request, changed config or model owner, and replacement source prevent publication. Project filtering narrows coverage. Enhanced projection protects source text before snippet slicing; missing attachment/index coverage is reported."
+    },
+    {
+      "name": "admission-boundaries",
+      "startedUtc": "2026-12-02T09:39:00.634722+00:00",
+      "endedUtc": "2026-12-02T09:39:03.793519+00:00",
+      "argv": [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=tap",
+        "--test-name-pattern=actual source rewrite during vector|private source capability|strong title does not promote|selected Gemma2 loading|final Gemma2 source deadline|outer request deadline|rewrite between window admission|final epoch checks",
+        "dev-harness/unit/semantic-gemma2-consumers.test.js"
+      ],
+      "fixtureEnv": {
+        "TEMP": "new isolated directory",
+        "TMP": "new isolated directory"
+      },
+      "sources": {
+        "dev-harness/unit/semantic-gemma2-consumers.test.js": "1cab37760417f2c969920abb27fc67c0a894c5c84a6ab4d3710efec2516886dd"
+      },
+      "exitCode": 0,
+      "log": "admission-boundaries.log",
+      "logBytes": 2450,
+      "logSha256": "b1a16dc06bed994a108795c5602e1103697cc19c6d9a0b4722c2fe1880570fa2",
+      "checks": {
+        "tests": 10,
+        "pass": 10,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "executionBoundary": "Production search/admission/DTO code and encrypted store; synthetic 768-dimensional encoder, test transport proof, deterministic time and injected races.",
+      "verified": "Superseded source revisions or revoked destinations suppress stale output up to emission; on partial admission only qualified lexical results survive and unrelated fields stay out."
+    },
+    {
+      "name": "cross-thread-read",
+      "startedUtc": "2026-12-02T09:38:54.640718+00:00",
+      "endedUtc": "2026-12-02T09:39:10.041870+00:00",
+      "argv": [
+        "node",
+        "dev-harness/cross-thread-history.e2e.js"
+      ],
+      "fixtureEnv": {
+        "TEMP": "new isolated directory",
+        "TMP": "new isolated directory",
+        "RUYI_DISABLE_SEMANTIC": "1"
+      },
+      "sources": {
+        "dev-harness/cross-thread-history.e2e.js": "ac85b859993099cf50b414a7627011ab5655d790edd728eae56ee5c9a1ef911a"
+      },
+      "exitCode": 0,
+      "log": "cross-thread-read.log",
+      "logBytes": 2682,
+      "logSha256": "03ff6bff63f78ee5d978419ad8c3b688eebc7897455d4523f6f493b5bd76e727",
+      "checks": {
+        "passedAssertions": 44,
+        "failedAssertions": 0
+      },
+      "executionBoundary": "Actual generated source server, HTTP provider tool loop, and registered MCP child over stdio; isolated synthetic sessions and loopback fake provider; semantic engine explicitly disabled.",
+      "verified": "Ordinary direct and MCP calls cannot read private steward history, nor discover it through search. Body and tool fields are redacted. A far-body citation has the expected source message and UTF-16 offsets."
+    }
+  ]
+}

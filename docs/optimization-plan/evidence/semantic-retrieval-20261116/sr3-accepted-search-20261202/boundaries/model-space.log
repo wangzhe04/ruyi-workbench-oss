@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: a qualified vector space survives restart and a mismatched space forces re-encoding
+ok 1 - a qualified vector space survives restart and a mismatched space forces re-encoding
+  ---
+  duration_ms: 237.4999
+  type: 'test'
+  ...
+# Subtest: space identity follows the model, tokenizer and graph while allowing runtime rebinding
+ok 2 - space identity follows the model, tokenizer and graph while allowing runtime rebinding
+  ---
+  duration_ms: 57.0248
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 482.5432

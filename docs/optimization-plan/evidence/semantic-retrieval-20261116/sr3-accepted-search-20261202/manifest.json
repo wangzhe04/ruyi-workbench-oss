@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "gate": "SR3",
+  "status": "pass",
+  "date": "2026-12-02",
+  "productCommit": "b4d3e8319e5ea89b39173e536e1398783862a140",
+  "slimZipSha256": "0b74b01c498cff694ca007e96091debf2c6c27c0a18e00190e3cdacb7c10a2e4",
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "transport": {
+    "sidebar": "Local browser with packaged Node server and real Gemma",
+    "http": "Authenticated loopback HTTP using the packaged router",
+    "agent": "Normal provider tool cycle using threads_search",
+    "steward": "Steward provider tool cycle using steward_threads_search",
+    "chatProvider": "Scripted loopback provider selecting the tools; packaged Gemma performs retrieval"
+  },
+  "checks": {
+    "consumerAssertions": 14,
+    "sidebarAssertions": 17,
+    "searchWithoutModel": 42,
+    "boundaryUnits": 34,
+    "crossThreadAssertions": 44,
+    "packagedRegression": {
+      "packaged-search-node": 43,
+      "packaged-search-exe": 43,
+      "upgrade": 25
+    }
+  },
+  "coverageLimitations": [
+    "The accepted development retrieval quality and historical SR2 assessment are recorded separately.",
+    "A citation that cannot be verified from the opened message uses the ordinary open-session behavior. The classic sidebar was tested in a real browser. Model-space, source races, and index-version negatives use controlled fixtures.",
+    "The package under test is Slim. Its upgrade exercise does not qualify the full SR7 release gate."
+  ],
+  "evidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/boundaries/admission-boundaries.log",
+      "sha256": "b1a16dc06bed994a108795c5602e1103697cc19c6d9a0b4722c2fe1880570fa2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/boundaries/cross-thread-read.log",
+      "sha256": "03ff6bff63f78ee5d978419ad8c3b688eebc7897455d4523f6f493b5bd76e727"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/boundaries/model-space.log",
+      "sha256": "28318fe9955cde067aa720ebf478af2775df17bcb65941c150ab67390621b5e6"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/boundaries/privacy-and-scope.log",
+      "sha256": "0c772176cc5abebedd5df53f680fec8d4a25daa2254ddfdb5315709d77e66f75"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/boundaries/source-and-citations.log",
+      "sha256": "06fac043f21d4555e11f2a92db02befa2504e4638d0247b34885a2a7ee8b7573"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/boundaries/summary.json",
+      "sha256": "c3426813aa6a34cf9b907a3ce39ce85b677b76991827aaf4c792ec53cba63196"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/consumer-probe.cjs",
+      "sha256": "9bae8c49725b319046a9d4c979ff08f0e4d60a5354a696c7f1ec6edde2d0c5c2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/consumers.json",
+      "sha256": "4cfabece379d4caa770200bbd4852ade1544b05fd5cbb5b83bfca6abef90fb64"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/lexical-fallback.log",
+      "sha256": "61c30c5e35d8b46d5e7014f7354e6ad32ed3a2eeb58d7b978c894c64106e3162"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/package.json",
+      "sha256": "5811e77eb9b001510672d1933cf4dc42f6c5f32767688e7cb3e3503cb453a701"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/packaged-search-exe.log",
+      "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/packaged-search-node.log",
+      "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-after/opened.png",
+      "sha256": "d3e4482f5b9edb373115c46842ba1f7d492292d51336a4116c780c60f42ca2ff"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-after/receipt.json",
+      "sha256": "17d3fd208a857c280ab248c866fda449ddffb490ffe6e522e24bc866b9d29761"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-after/result.png",
+      "sha256": "4a1e78df843800d5fb96b9921a8cc2df362032c587bbebe38c6b947ed53dae92"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-before/opened.png",
+      "sha256": "36f0ee2631c8e3cd3389c92d4972df1419349dc80a8e5cfc126923fe55b86fb4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-before/receipt.json",
+      "sha256": "3f38bab80907e63982d50929e3a376da54ce970cc5fb4e84ade755957ef52454"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-before/result.png",
+      "sha256": "6173c77bca097a3bae6dcfff7d37a98310e38100fc19bb66c67a6b93a8ee2976"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-integrated.json",
+      "sha256": "474f6fed159cef2767a0c125a621874a2167873bafd7c852796c1ab0d8a42bbe"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-original.json",
+      "sha256": "920ea9c800c914a6e03d2f563b44381876f4a1b06ef54c431fe93ffd9f137002"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-probe.cjs",
+      "sha256": "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-source/browser.log",
+      "sha256": "95081b1a9ee52e16c6e81ba1ffd97c0c9053b0d5092d6775ba6ad5ba81cac409"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-source/i18n.log",
+      "sha256": "09443d467ad12df656047e11d7ecc9b307b6b0639dca2276c1e6d0eeb3cbc6ee"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-source/perf.log",
+      "sha256": "d14f944cfb579f0fcdab03074bb4e5950230bd8f8281083607c30f16763b3416"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-source/summary.json",
+      "sha256": "0b40ec1c5df45641ce349a83237998b4b52d60efc9a01f6954ee5ca14924844f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-source/unit.log",
+      "sha256": "4c4b9f8126ae2b1f5eb64b78a94873f96c5dacd0b1bda3ad7a90db21e34d8498"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/upgrade.log",
+      "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+    }
+  ]
+}

@@ -93,7 +93,7 @@
     {
       "id": "SR3",
       "name": "search-consumers-and-source-integrity",
-      "status": "pending",
+      "status": "pass",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-integration-final-guards.json",
@@ -114,9 +114,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-crop-cap-review-r1/manifest.json",
           "sha256": "25853453d170cb932fff76f3966925e2c3565058fe4ef85f96420bb7ad8dbd09"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/manifest.json",
+          "sha256": "1cd9104be96e933e7d4a0164eda56e91872df7c087a8290bf3b226d6b8f76f14"
         }
       ],
-      "notes": "Root accepted acyclic core113 units+48 policy+6 existing E2E and genuine transport/scorer component cases on their own inputs. Final actual HTTP/UI/Agent consumers and complete source/privacy integration remain pending."
+      "notes": "Verified all four explicit search consumers on Slim 0b74b01c with real packaged EmbeddingGemma. Checked authorized source references, private-session exclusions, redaction and partial coverage. Sidebar reopens and locates verified historic messages. Targeted negative tests cover stale sources, versions and missing models."
     },
     {
       "id": "SR4",
@@ -268,7 +272,7 @@
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-11-18T02:47:33.116983+00:00",
+  "updatedAt": "2026-12-02T10:20:16.391386+00:00",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
@@ -3396,5 +3400,5 @@
       "currentSourceFinalBindingsUnchanged": true
     }
   },
-  "currentStatus": "PRE_RC_CHECKPOINT_M3_EXPORT_M5_HELPER_AND_OBSERVER_BLOCKERS"
+  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_VERIFIED"
 }

@@ -1,0 +1,76 @@
+TAP version 13
+# Subtest: authenticated UI and normal model retain existing cross-project search, filter only shrinks results and coverage
+ok 1 - authenticated UI and normal model retain existing cross-project search, filter only shrinks results and coverage
+  ---
+  duration_ms: 266.4193
+  type: 'test'
+  ...
+# Subtest: JSON/model claims cannot forge the missing private search scope
+ok 2 - JSON/model claims cannot forge the missing private search scope
+  ---
+  duration_ms: 52.3894
+  type: 'test'
+  ...
+# Subtest: UI token/request liveness and config generation are rechecked after await and immediately before emit
+ok 3 - UI token/request liveness and config generation are rechecked after await and immediately before emit
+  ---
+  duration_ms: 305.1009
+  type: 'test'
+  ...
+# Subtest: model cancellation and execution owner replacement revoke the issued destination
+ok 4 - model cancellation and execution owner replacement revoke the issued destination
+  ---
+  duration_ms: 211.3197
+  type: 'test'
+  ...
+# Subtest: source edit after a computed hit refuses instead of publishing a stale body or metadata
+ok 5 - source edit after a computed hit refuses instead of publishing a stale body or metadata
+  ---
+  duration_ms: 173.3064
+  type: 'test'
+  ...
+# Subtest: source encrypted under previous ON cannot derive plaintext fulltext shards after OFF
+ok 6 - source encrypted under previous ON cannot derive plaintext fulltext shards after OFF
+  ---
+  duration_ms: 78.1891
+  type: 'test'
+  ...
+# Subtest: persisted attachment preview is searchable but never counted as complete attachment extraction
+ok 7 - persisted attachment preview is searchable but never counted as complete attachment extraction
+  ---
+  duration_ms: 159.5802
+  type: 'test'
+  ...
+# Subtest: full source is protected before snippet boundary slicing in enhanced UI and model destinations
+ok 8 - full source is protected before snippet boundary slicing in enhanced UI and model destinations
+  ---
+  duration_ms: 403.1429
+  type: 'test'
+  ...
+# Subtest: actual projectSource receives complete original field, including secret outside the bounded snippet
+ok 9 - actual projectSource receives complete original field, including secret outside the bounded snippet
+  ---
+  duration_ms: 174.5173
+  type: 'test'
+  ...
+# Subtest: consumer search tolerates actual index retirement after epoch observation and exposes pending coverage
+ok 10 - consumer search tolerates actual index retirement after epoch observation and exposes pending coverage
+  ---
+  duration_ms: 113.3728
+  type: 'test'
+  ...
+# Subtest: legal text alongside unknown array and block payloads never claims complete coverage
+ok 11 - legal text alongside unknown array and block payloads never claims complete coverage
+  ---
+  duration_ms: 164.3171
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2226.1993

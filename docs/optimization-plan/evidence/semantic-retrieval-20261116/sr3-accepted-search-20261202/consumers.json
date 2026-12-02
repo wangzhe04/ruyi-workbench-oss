@@ -1,0 +1,854 @@
+{
+  "time": "2026-12-02T10:12:39.287Z",
+  "pkg": "C:\\r31-tenfield-1202\\accepted-integration\\extracted-sr3",
+  "run": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr",
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "node": "C:\\r31-tenfield-1202\\accepted-integration\\extracted-sr3\\runtime\\node\\node.exe",
+  "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "checks": [
+    {
+      "name": "HTTP missing token is rejected",
+      "pass": true,
+      "detail": 403
+    },
+    {
+      "name": "HTTP preview reports its pending or lexical-only coverage",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "partial": true,
+        "coverage": {
+          "phase": "idle",
+          "sessions": 3,
+          "indexedSessions": 0,
+          "pendingSessions": 3,
+          "complete": false,
+          "messages": {
+            "unverifiedText": 0
+          },
+          "attachments": {
+            "unverifiedFullText": 0
+          },
+          "coverageUnit": "committed-display-message-sources",
+          "fullTextSampling": false
+        },
+        "semantic": {
+          "status": "deferred",
+          "coverage": "partial",
+          "candidateFragments": 0,
+          "cachedFragments": 0,
+          "truncated": false,
+          "minScore": 0.85
+        }
+      }
+    },
+    {
+      "name": "real packaged Gemma ready",
+      "pass": true,
+      "detail": {
+        "available": true,
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "policyReady": true,
+        "state": "ready",
+        "retrievalThresholds": {
+          "search": 0.7,
+          "automatic": null
+        }
+      }
+    },
+    {
+      "name": "HTTP ready exact match re-reads original UTF16 range; private thread excluded and key redacted",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "ref": {
+          "sessionId": "sess_66c519bdd209bcad",
+          "turnSeq": 1,
+          "turnSeqBasis": "explicit",
+          "messageId": "public-m1",
+          "messageIdBasis": "intrinsic",
+          "chunkOrdinal": 0,
+          "messageOrdinal": 0,
+          "source": "content",
+          "coordinate": "utf16",
+          "start": 0,
+          "end": 123,
+          "matchStart": 36,
+          "matchEnd": 46,
+          "snippetCoordinate": "credential-redacted-text",
+          "session": {
+            "id": "sess_66c519bdd209bcad",
+            "missionId": "sess_66c519bdd209bcad",
+            "title": "Field notes",
+            "summary": "",
+            "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+            "pinned": false,
+            "createdAt": "2026-12-02T10:12:40.683Z",
+            "updatedAt": "2026-12-02T10:12:40.817Z",
+            "messageCount": 1,
+            "promptPack": "2026-w138-3",
+            "kind": "quick_ask",
+            "permissionMode": null,
+            "titleSource": "user"
+          }
+        },
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 3,
+          "cachedFragments": 3,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        }
+      }
+    },
+    {
+      "name": "agent provider tool loop returned checked source and excluded private thread/key",
+      "pass": true,
+      "detail": {
+        "turnOk": true,
+        "toolOffered": true,
+        "toolReplies": 1,
+        "privateIdInReply": false,
+        "rawKeyInReply": false,
+        "rawKeyOnWire": false,
+        "reference": {
+          "sessionId": "sess_66c519bdd209bcad",
+          "turnSeq": 1,
+          "turnSeqBasis": "explicit",
+          "messageId": "public-m1",
+          "messageIdBasis": "intrinsic",
+          "chunkOrdinal": 0,
+          "messageOrdinal": 0,
+          "source": "content",
+          "coordinate": "utf16",
+          "start": 0,
+          "end": 123,
+          "matchStart": 36,
+          "matchEnd": 46,
+          "snippetCoordinate": "credential-redacted-text",
+          "session": {
+            "id": "sess_66c519bdd209bcad",
+            "missionId": "sess_66c519bdd209bcad",
+            "title": "Field notes",
+            "summary": "",
+            "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+            "pinned": false,
+            "createdAt": "2026-12-02T10:12:40.683Z",
+            "updatedAt": "2026-12-02T10:12:40.817Z",
+            "messageCount": 1,
+            "promptPack": "2026-w138-3",
+            "kind": "quick_ask",
+            "permissionMode": null,
+            "titleSource": "user"
+          }
+        },
+        "coverage": {
+          "phase": "idle",
+          "sessions": 3,
+          "indexedSessions": 3,
+          "pendingSessions": 0,
+          "complete": true,
+          "messages": {
+            "unverifiedText": 0
+          },
+          "attachments": {
+            "unverifiedFullText": 0
+          },
+          "coverageUnit": "committed-display-message-sources",
+          "fullTextSampling": false,
+          "background": {
+            "state": "idle",
+            "complete": true,
+            "skippedSessions": 0,
+            "encodedFragments": 4
+          }
+        },
+        "semantic": [
+          {
+            "status": "ready",
+            "coverage": "complete",
+            "candidateFragments": 4,
+            "cachedFragments": 4,
+            "truncated": false,
+            "minScore": 0.7,
+            "admission": {
+              "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+              "status": "evaluated",
+              "purpose": "search-relevance",
+              "answerability": "not-assessed"
+            },
+            "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+          }
+        ],
+        "events": [
+          "session",
+          "meta",
+          "process",
+          "context_estimate",
+          "raw_line",
+          "tool_use",
+          "tool_result",
+          "assistant_delta",
+          "usage",
+          "turn_summary",
+          "result"
+        ]
+      }
+    },
+    {
+      "name": "steward provider tool loop returned checked source and excluded private thread/key",
+      "pass": true,
+      "detail": {
+        "turnOk": true,
+        "toolOffered": true,
+        "toolReplies": 1,
+        "privateIdInReply": false,
+        "rawKeyInReply": false,
+        "rawKeyOnWire": false,
+        "reference": {
+          "sessionId": "sess_66c519bdd209bcad",
+          "turnSeq": 1,
+          "turnSeqBasis": "explicit",
+          "messageId": "public-m1",
+          "messageIdBasis": "intrinsic",
+          "chunkOrdinal": 0,
+          "messageOrdinal": 0,
+          "source": "content",
+          "coordinate": "utf16",
+          "start": 0,
+          "end": 123,
+          "matchStart": 36,
+          "matchEnd": 46,
+          "snippetCoordinate": "credential-redacted-text",
+          "session": {
+            "id": "sess_66c519bdd209bcad",
+            "missionId": "sess_66c519bdd209bcad",
+            "title": "Field notes",
+            "summary": "",
+            "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+            "pinned": false,
+            "createdAt": "2026-12-02T10:12:40.683Z",
+            "updatedAt": "2026-12-02T10:12:40.817Z",
+            "messageCount": 1,
+            "promptPack": "2026-w138-3",
+            "kind": "quick_ask",
+            "permissionMode": null,
+            "titleSource": "user"
+          }
+        },
+        "coverage": {
+          "phase": "idle",
+          "sessions": 3,
+          "indexedSessions": 3,
+          "pendingSessions": 0,
+          "complete": true,
+          "messages": {
+            "unverifiedText": 0
+          },
+          "attachments": {
+            "unverifiedFullText": 0
+          },
+          "coverageUnit": "committed-display-message-sources",
+          "fullTextSampling": false,
+          "background": {
+            "state": "idle",
+            "complete": false,
+            "skippedSessions": 0,
+            "encodedFragments": 4
+          }
+        },
+        "semantic": [
+          {
+            "status": "ready",
+            "coverage": "complete",
+            "candidateFragments": 6,
+            "cachedFragments": 6,
+            "truncated": false,
+            "minScore": 0.7,
+            "admission": {
+              "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+              "status": "evaluated",
+              "purpose": "search-relevance",
+              "answerability": "not-assessed"
+            },
+            "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+          }
+        ],
+        "events": [
+          "session",
+          "meta",
+          "process",
+          "context_estimate",
+          "raw_line",
+          "tool_use",
+          "tool_result",
+          "assistant_delta",
+          "usage",
+          "turn_summary",
+          "result"
+        ]
+      }
+    },
+    {
+      "name": "ordinary session cannot invoke steward search",
+      "pass": true,
+      "detail": "steward.forbidden"
+    },
+    {
+      "name": "ordinary agent cannot read private source",
+      "pass": true,
+      "detail": "not_found"
+    },
+    {
+      "name": "threads_search paraphrase returned source-backed snippet",
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "failClosed": [],
+        "ref": {
+          "sessionId": "sess_fef5b1a2729431b2",
+          "turnSeq": 1,
+          "turnSeqBasis": "explicit",
+          "messageId": "public-m2",
+          "messageIdBasis": "intrinsic",
+          "chunkOrdinal": 0,
+          "messageOrdinal": 0,
+          "source": "content",
+          "coordinate": "utf16",
+          "start": 0,
+          "end": 87,
+          "matchStart": 0,
+          "matchEnd": 87,
+          "matchKind": "verified-window",
+          "snippetStart": 0,
+          "snippetEnd": 87,
+          "session": {
+            "id": "sess_fef5b1a2729431b2",
+            "missionId": "sess_fef5b1a2729431b2",
+            "title": "Network notes",
+            "summary": "",
+            "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+            "pinned": false,
+            "createdAt": "2026-12-02T10:12:40.828Z",
+            "updatedAt": "2026-12-02T10:12:40.946Z",
+            "messageCount": 1,
+            "promptPack": "2026-w138-3",
+            "kind": "quick_ask",
+            "permissionMode": null,
+            "titleSource": "user"
+          }
+        },
+        "mode": "both",
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 6,
+          "cachedFragments": 6,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-session-question-k10-dev-v3",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        },
+        "sourceLength": 87
+      }
+    },
+    {
+      "name": "steward_threads_search paraphrase returned source-backed snippet",
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "failClosed": [
+          {
+            "error": "steward.failed",
+            "message": "steward_threads_search failed: session_search.index_changed"
+          }
+        ],
+        "ref": {
+          "sessionId": "sess_fef5b1a2729431b2",
+          "turnSeq": 1,
+          "turnSeqBasis": "explicit",
+          "messageId": "public-m2",
+          "messageIdBasis": "intrinsic",
+          "chunkOrdinal": 0,
+          "messageOrdinal": 0,
+          "source": "content",
+          "coordinate": "utf16",
+          "start": 0,
+          "end": 87,
+          "matchStart": 0,
+          "matchEnd": 87,
+          "matchKind": "verified-window",
+          "snippetStart": 0,
+          "snippetEnd": 87,
+          "session": {
+            "id": "sess_fef5b1a2729431b2",
+            "missionId": "sess_fef5b1a2729431b2",
+            "title": "Network notes",
+            "summary": "",
+            "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+            "pinned": false,
+            "createdAt": "2026-12-02T10:12:40.828Z",
+            "updatedAt": "2026-12-02T10:12:40.946Z",
+            "messageCount": 1,
+            "promptPack": "2026-w138-3",
+            "kind": "quick_ask",
+            "permissionMode": null,
+            "titleSource": "user"
+          }
+        },
+        "mode": "both",
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 6,
+          "cachedFragments": 6,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-session-question-k10-dev-v3",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        },
+        "sourceLength": 87
+      }
+    },
+    {
+      "name": "HTTP after committed rewrite excludes stale excerpt and private duplicate",
+      "pass": true,
+      "detail": {
+        "coverage": "complete",
+        "old": false
+      }
+    },
+    {
+      "name": "HTTP marks missing attachment incomplete",
+      "pass": true,
+      "detail": {
+        "coverage": {
+          "phase": "idle",
+          "sessions": 3,
+          "indexedSessions": 3,
+          "pendingSessions": 0,
+          "complete": false,
+          "messages": {
+            "unverifiedText": 0
+          },
+          "attachments": {
+            "unverifiedFullText": 1
+          },
+          "coverageUnit": "committed-display-message-sources",
+          "fullTextSampling": false,
+          "background": {
+            "state": "idle",
+            "complete": true,
+            "skippedSessions": 0,
+            "encodedFragments": 8
+          }
+        },
+        "fullText": false
+      }
+    },
+    {
+      "name": "threads_search marks missing attachment incomplete",
+      "pass": true,
+      "detail": {
+        "coverage": {
+          "phase": "idle",
+          "sessions": 3,
+          "indexedSessions": 3,
+          "pendingSessions": 0,
+          "complete": false,
+          "messages": {
+            "unverifiedText": 0
+          },
+          "attachments": {
+            "unverifiedFullText": 1
+          },
+          "coverageUnit": "committed-display-message-sources",
+          "fullTextSampling": false,
+          "background": {
+            "state": "idle",
+            "complete": true,
+            "skippedSessions": 0,
+            "encodedFragments": 8
+          }
+        },
+        "fullText": false
+      }
+    },
+    {
+      "name": "steward_threads_search marks missing attachment incomplete",
+      "pass": true,
+      "detail": {
+        "coverage": {
+          "phase": "idle",
+          "sessions": 3,
+          "indexedSessions": 3,
+          "pendingSessions": 0,
+          "complete": false,
+          "messages": {
+            "unverifiedText": 0
+          },
+          "attachments": {
+            "unverifiedFullText": 1
+          },
+          "coverageUnit": "committed-display-message-sources",
+          "fullTextSampling": false,
+          "background": {
+            "state": "idle",
+            "complete": true,
+            "skippedSessions": 0,
+            "encodedFragments": 8
+          }
+        },
+        "fullText": false
+      }
+    }
+  ],
+  "observations": {
+    "syntheticSourceIds": {
+      "target": "sess_66c519bdd209bcad",
+      "meaning": "sess_fef5b1a2729431b2",
+      "hidden": "sess_a1c19d3a3c330ca2"
+    },
+    "coldPreview": {
+      "status": 200,
+      "partial": true,
+      "coverage": {
+        "phase": "idle",
+        "sessions": 3,
+        "indexedSessions": 0,
+        "pendingSessions": 3,
+        "complete": false,
+        "messages": {
+          "unverifiedText": 0
+        },
+        "attachments": {
+          "unverifiedFullText": 0
+        },
+        "coverageUnit": "committed-display-message-sources",
+        "fullTextSampling": false
+      },
+      "semantic": {
+        "status": "deferred",
+        "coverage": "partial",
+        "candidateFragments": 0,
+        "cachedFragments": 0,
+        "truncated": false,
+        "minScore": 0.85
+      }
+    },
+    "descriptor": {
+      "available": true,
+      "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "policyReady": true,
+      "state": "ready",
+      "retrievalThresholds": {
+        "search": 0.7,
+        "automatic": null
+      }
+    },
+    "httpParaphrase": {
+      "semantic": {
+        "status": "ready",
+        "coverage": "complete",
+        "candidateFragments": 3,
+        "cachedFragments": 3,
+        "truncated": false,
+        "minScore": 0.7,
+        "admission": {
+          "policyId": "embeddinggemma2-session-question-k10-dev-v3-reference-v1",
+          "status": "evaluated",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        },
+        "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+      },
+      "rows": [
+        {
+          "id": "sess_fef5b1a2729431b2",
+          "mode": "both",
+          "ref": {
+            "sessionId": "sess_fef5b1a2729431b2",
+            "turnSeq": 1,
+            "turnSeqBasis": "explicit",
+            "messageId": "public-m2",
+            "messageIdBasis": "intrinsic",
+            "chunkOrdinal": 0,
+            "messageOrdinal": 0,
+            "source": "content",
+            "coordinate": "utf16",
+            "start": 0,
+            "end": 87,
+            "matchStart": 0,
+            "matchEnd": 87,
+            "matchKind": "verified-window",
+            "snippetStart": 0,
+            "snippetEnd": 87,
+            "session": {
+              "id": "sess_fef5b1a2729431b2",
+              "missionId": "sess_fef5b1a2729431b2",
+              "title": "Network notes",
+              "summary": "",
+              "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+              "pinned": false,
+              "createdAt": "2026-12-02T10:12:40.828Z",
+              "updatedAt": "2026-12-02T10:12:40.946Z",
+              "messageCount": 1,
+              "promptPack": "2026-w138-3",
+              "kind": "quick_ask",
+              "permissionMode": null,
+              "titleSource": "user"
+            }
+          }
+        }
+      ]
+    },
+    "agent": {
+      "turnOk": true,
+      "toolOffered": true,
+      "toolReplies": 1,
+      "privateIdInReply": false,
+      "rawKeyInReply": false,
+      "rawKeyOnWire": false,
+      "reference": {
+        "sessionId": "sess_66c519bdd209bcad",
+        "turnSeq": 1,
+        "turnSeqBasis": "explicit",
+        "messageId": "public-m1",
+        "messageIdBasis": "intrinsic",
+        "chunkOrdinal": 0,
+        "messageOrdinal": 0,
+        "source": "content",
+        "coordinate": "utf16",
+        "start": 0,
+        "end": 123,
+        "matchStart": 36,
+        "matchEnd": 46,
+        "snippetCoordinate": "credential-redacted-text",
+        "session": {
+          "id": "sess_66c519bdd209bcad",
+          "missionId": "sess_66c519bdd209bcad",
+          "title": "Field notes",
+          "summary": "",
+          "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+          "pinned": false,
+          "createdAt": "2026-12-02T10:12:40.683Z",
+          "updatedAt": "2026-12-02T10:12:40.817Z",
+          "messageCount": 1,
+          "promptPack": "2026-w138-3",
+          "kind": "quick_ask",
+          "permissionMode": null,
+          "titleSource": "user"
+        }
+      },
+      "coverage": {
+        "phase": "idle",
+        "sessions": 3,
+        "indexedSessions": 3,
+        "pendingSessions": 0,
+        "complete": true,
+        "messages": {
+          "unverifiedText": 0
+        },
+        "attachments": {
+          "unverifiedFullText": 0
+        },
+        "coverageUnit": "committed-display-message-sources",
+        "fullTextSampling": false,
+        "background": {
+          "state": "idle",
+          "complete": true,
+          "skippedSessions": 0,
+          "encodedFragments": 4
+        }
+      },
+      "semantic": [
+        {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 4,
+          "cachedFragments": 4,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        }
+      ],
+      "events": [
+        "session",
+        "meta",
+        "process",
+        "context_estimate",
+        "raw_line",
+        "tool_use",
+        "tool_result",
+        "assistant_delta",
+        "usage",
+        "turn_summary",
+        "result"
+      ]
+    },
+    "steward": {
+      "turnOk": true,
+      "toolOffered": true,
+      "toolReplies": 1,
+      "privateIdInReply": false,
+      "rawKeyInReply": false,
+      "rawKeyOnWire": false,
+      "reference": {
+        "sessionId": "sess_66c519bdd209bcad",
+        "turnSeq": 1,
+        "turnSeqBasis": "explicit",
+        "messageId": "public-m1",
+        "messageIdBasis": "intrinsic",
+        "chunkOrdinal": 0,
+        "messageOrdinal": 0,
+        "source": "content",
+        "coordinate": "utf16",
+        "start": 0,
+        "end": 123,
+        "matchStart": 36,
+        "matchEnd": 46,
+        "snippetCoordinate": "credential-redacted-text",
+        "session": {
+          "id": "sess_66c519bdd209bcad",
+          "missionId": "sess_66c519bdd209bcad",
+          "title": "Field notes",
+          "summary": "",
+          "cwd": "C:\\r31-tenfield-1202\\accepted-integration\\final-consumers\\run-husUNr\\workspace",
+          "pinned": false,
+          "createdAt": "2026-12-02T10:12:40.683Z",
+          "updatedAt": "2026-12-02T10:12:40.817Z",
+          "messageCount": 1,
+          "promptPack": "2026-w138-3",
+          "kind": "quick_ask",
+          "permissionMode": null,
+          "titleSource": "user"
+        }
+      },
+      "coverage": {
+        "phase": "idle",
+        "sessions": 3,
+        "indexedSessions": 3,
+        "pendingSessions": 0,
+        "complete": true,
+        "messages": {
+          "unverifiedText": 0
+        },
+        "attachments": {
+          "unverifiedFullText": 0
+        },
+        "coverageUnit": "committed-display-message-sources",
+        "fullTextSampling": false,
+        "background": {
+          "state": "idle",
+          "complete": false,
+          "skippedSessions": 0,
+          "encodedFragments": 4
+        }
+      },
+      "semantic": [
+        {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 6,
+          "cachedFragments": 6,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        }
+      ],
+      "events": [
+        "session",
+        "meta",
+        "process",
+        "context_estimate",
+        "raw_line",
+        "tool_use",
+        "tool_result",
+        "assistant_delta",
+        "usage",
+        "turn_summary",
+        "result"
+      ]
+    },
+    "runtimeStats": {
+      "state": "ready",
+      "fenced": false,
+      "provider": "gemma2",
+      "backend": {
+        "starts": 1,
+        "requests": 19,
+        "kills": 0,
+        "stops": 0,
+        "cleanupFailures": 0,
+        "queryTexts": 9,
+        "documentTexts": 12,
+        "warmupTexts": 1,
+        "unknownExits": 0,
+        "peakRssBytes": 567058432,
+        "faultRetries": 0,
+        "softTimeouts": 0,
+        "softTrips": 0,
+        "queueWaits": 0,
+        "queryTokenRatio": 0.8132845999253432,
+        "querySamples": 9,
+        "queryCensoredSamples": 0,
+        "ownership": "ready",
+        "pending": 0,
+        "resident": true
+      }
+    },
+    "shutdown": {
+      "ok": true,
+      "cleanupStatus": "observed",
+      "workerExited": true,
+      "identity": {
+        "exists": true,
+        "pid": 22932,
+        "creationFileTime": "134406799624580766"
+      },
+      "postStopOs": {
+        "exists": false
+      },
+      "close": {
+        "observed": true,
+        "code": 0,
+        "signal": null
+      },
+      "state": "shutdown"
+    }
+  },
+  "limitations": [
+    "A scripted loopback chat provider emits tool calls. Retrieval uses packaged EmbeddingGemma 2.",
+    "No formal SR2 questions, remote LLM or browser used by this probe."
+  ]
+}
