@@ -1,0 +1,30 @@
+PASS real history snapshot and compaction completed
+PASS real compaction emits only sealed snapshot references
+PASS query locates original tool observation
+PASS coverage reports correct owner persistence and partial bound
+PASS rawRef re-reads exact original value
+PASS new snapshot references hide legacy content hashes
+PASS snapshot owner anchor change during sealing is rejected
+PASS external recall policy change during reference open refuses old content
+PASS deleted snapshot during reference open does not disclose stale content
+PASS existing legacy rawRef remains readable without repeating its digest
+PASS model projection seals old system marker without changing stored history or user prose and reuses turn cache
+PASS historical recall arguments and response references are sealed without rewriting source content
+PASS no lexical match does not force an answer
+PASS multiple snapshots preserve old and revised evidence
+PASS user role text is not treated as tool evidence
+PASS child cannot use main owner
+PASS query and rawRef are mutually exclusive
+PASS modified snapshot cannot be laundered through its old hash
+PASS deleted snapshot cannot be recalled
+PASS other session cannot claim owner proof
+PASS reloaded session respects authenticated persistence boundary
+PASS fresh process recovers committed snapshot with the same authenticated key
+PASS fake encoder connects semantic candidates to snapshot evidence
+PASS semantic snapshot lookup rejects absent structured identifiers without claiming answerability
+PASS cancellation during encoding blocks disclosure
+PASS policy change during encoding blocks disclosure
+PASS rewind generation mismatch refuses historical authority even in the same turn
+PASS query shares per-turn read quota
+
+OBSERVATION QUERY E2E: ALL PASS

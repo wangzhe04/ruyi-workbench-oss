@@ -1,0 +1,64 @@
+TAP version 13
+# Subtest: committed observation windows reuse embeddings across appends, with fresh score proofs and references
+ok 1 - committed observation windows reuse embeddings across appends, with fresh score proofs and references
+  ---
+  duration_ms: 2781.3485
+  type: 'test'
+  ...
+# Subtest: cached observation vectors remain scoped to the session, current privacy projection and live authority
+ok 2 - cached observation vectors remain scoped to the session, current privacy projection and live authority
+  ---
+  duration_ms: 2334.083
+  type: 'test'
+  ...
+# Subtest: cancellation at the final prepublication guard writes no owner proof
+ok 3 - cancellation at the final prepublication guard writes no owner proof
+  ---
+  duration_ms: 7.8505
+  type: 'test'
+  ...
+# Subtest: postpublication cancellation leaves only an authenticated historical fact, never a successful turn receipt
+ok 4 - postpublication cancellation leaves only an authenticated historical fact, never a successful turn receipt
+  ---
+  duration_ms: 4.3862
+  type: 'test'
+  ...
+# Subtest: a write that publishes then reports failure is not blindly undone or reported successful
+ok 5 - a write that publishes then reports failure is not blindly undone or reported successful
+  ---
+  duration_ms: 3.4032
+  type: 'test'
+  ...
+# Subtest: precompact writes only uncommitted exact history and returns current authority guard
+ok 6 - precompact writes only uncommitted exact history and returns current authority guard
+  ---
+  duration_ms: 4.9513
+  type: 'test'
+  ...
+# Subtest: identity, anchor, execution owner and cancellation are rechecked after permission await
+ok 7 - identity, anchor, execution owner and cancellation are rechecked after permission await
+  ---
+  duration_ms: 6.7588
+  type: 'test'
+  ...
+# Subtest: storage errors may be unavailable but security and key failures propagate
+ok 8 - storage errors may be unavailable but security and key failures propagate
+  ---
+  duration_ms: 2.5777
+  type: 'test'
+  ...
+# Subtest: disabled encryption, missing owner and oversized history never publish
+ok 9 - disabled encryption, missing owner and oversized history never publish
+  ---
+  duration_ms: 25.3595
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5462.3793
