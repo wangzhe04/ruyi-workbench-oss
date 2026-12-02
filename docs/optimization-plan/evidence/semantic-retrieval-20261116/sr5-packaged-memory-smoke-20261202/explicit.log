@@ -1,0 +1,7 @@
+model embeddinggemma-2-text-q4 prepareMs 3971
+{"query":"新版本如何分批投产？","expected":["release-a","release-b"],"ids":["release-b","release-a"],"ms":590}
+{"query":"出差回来核销开支，有哪些材料要交？","expected":["finance-a","finance-b"],"ids":["finance-a","finance-b"],"ms":104}
+{"query":"影像素材应该怎样分类保管？","expected":["photo-a","photo-b"],"ids":["photo-b","photo-a"],"ms":111}
+{"query":"后院盆栽的浇水周期是多久？","expected":[],"ids":[],"ms":128}
+{"query":"天文望远镜如何校准赤道仪？","expected":[],"ids":[],"ms":136}
+{"correct":6,"possible":6,"wrong":0,"empty":2,"noAnswer":2}
