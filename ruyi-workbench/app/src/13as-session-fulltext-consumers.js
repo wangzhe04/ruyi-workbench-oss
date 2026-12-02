@@ -154,6 +154,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
 
       const verifyMetadata=async item=>{check();if(await authorize(item.sid,token,cap.access)!==true)throw fail('source_denied');check();const selected=cap.sources.get(item.sid),field=fieldsOf(selected.metadata).find(([name])=>name===item.field);if(selected.epoch!==item.epoch||selected.sequence!==item.sequence||field?.[1]!==item.text||await source.epoch(item.sid)!==item.epoch)throw fail('source_changed');check();return true;};
       let found={results:[],coverage:{phase:'disabled',sessions:metas.length,indexedSessions:0,pendingSessions:metas.length,complete:false,attachments:{unverifiedFullText:0},fullTextSampling:false}};
+      const sessionPolicy=cap.method && !lexicalPreview && typeof SemanticWindowPolicy!=='undefined' ? SemanticWindowPolicy.sessionSearch : null;
+      const poolLimit=sessionPolicy?Math.max(sessionPolicy.limit,limit||20):limit;
       let proofResult=null;
       if(enabled){
         cap.assert();
@@ -162,7 +164,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         const incremental=early||!cap.exactSid&&metas.length>64&&resumable;if(!early&&incremental&&!paused&&!lexicalPreview)progress=await prepare();
         // 界面线程搜索(后台模式)请求内不编文档片段(deferDocumentEncoding):语义只用后台落盘的向量,外加编一次查询。
         const searchOptions=extra=>({check,deadline,timeout,metadataEntries,metadataEntriesTruncated:metadataEntryTruncated,method:cap.method,semanticDisabled:cap.config.semanticRetrievalV1===false,verifyMetadata,...(background&&cap.kind==='ui'?{deferDocumentEncoding:true}:{}),...extra});
-        await acquire();found=await index.search(q,token,limit,searchOptions({semanticDeferred:!background&&progress?.done===false,lexicalOnly:lexicalPreview}));
+        await acquire();found=await index.search(q,token,poolLimit,searchOptions({semanticDeferred:!background&&progress?.done===false,lexicalOnly:lexicalPreview}));
         if(!lexicalPreview&&!paused&&found.coverage.pendingSessions&&found.coverage.phase!=='paused'){
           if(background){
             // 待建的那几条点名交给后台(外部改盘、刚写过的会话都在其中)。只剩 ≤16 条时等后台把它们建完再搜一次(修前每发至少
@@ -172,15 +174,16 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
             index.backgroundKick({result:found});
             const few=found.coverage.pendingSessions<=16;if(cap.kind!=='ui'||few){const before=index.mutationState(),until=few?deadline-1000:Math.min(Date.now()+1500,deadline-1000);drop();
               if(until>Date.now())await index.backgroundDrain({result:found,until,check});check();await acquire();
-              const after=index.mutationState();if(after.serial!==before.serial||after.active)found=await index.search(q,token,limit,searchOptions({}));}
+              const after=index.mutationState();if(after.serial!==before.serial||after.active)found=await index.search(q,token,poolLimit,searchOptions({}));}
           }
-          else if(!incremental){drop();await index.prepare(token,{check,timeout,...(cap.exactSid?{single:true}:{})});check();await acquire();found=await index.search(q,token,limit,searchOptions({}));}
-          else if(progress?.done){index.resetPreparation(preparationKey);if(!cap.threadSearch||metas.length<=16){await prepare();check();await acquire();found=await index.search(q,token,limit,searchOptions({}));}}
+          else if(!incremental){drop();await index.prepare(token,{check,timeout,...(cap.exactSid?{single:true}:{})});check();await acquire();found=await index.search(q,token,poolLimit,searchOptions({}));}
+          else if(progress?.done){index.resetPreparation(preparationKey);if(!cap.threadSearch||metas.length<=16){await prepare();check();await acquire();found=await index.search(q,token,poolLimit,searchOptions({}));}}
         }
         proofResult=found;if(paused)found={...found,coverage:{...found.coverage,phase:'paused'}};
       }
       const windowPolicy=!!cap.method,identifyPolicy=typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:()=>[],requiredPolicyIds=identifyPolicy(q);if(windowPolicy){cap.relatedMetadata=new Map();for(const meta of metas){const approved=new Set(fieldsOf(meta).filter(([field,value])=>{const ids=identifyPolicy(value),norm=value.normalize('NFKC').toLowerCase();return !requiredPolicyIds.some(id=>!ids.includes(id))&&(requiredPolicyIds.length>0||norm.includes(metadataPhrase)||(terms.length>0&&terms.every(term=>norm.includes(term)))||index.metadataAdmission(proofResult,meta.id,field,token)===true);}).map(([field])=>field));cap.relatedMetadata.set(meta.id,approved);}}const results=new Map();let lexicalPartial=!!found.lexicalAdmission?.partial||metadataEntryTruncated;
-      for(const hit of found.results){const meta=relatedMetadata(cap,hit.reference.session?.id,hit.reference.session);if(!meta||typeof meta.id!=='string')throw fail('projection_invalid');if(!results.has(meta.id))results.set(meta.id,{...meta,...(meta.brief?{briefTitle:meta.brief.title,briefGist:meta.brief.gist}:{}),snippet:hit.snippet,reference:windowPolicy?{...hit.reference,session:meta}:hit.reference,score:hit.score,rankScore:hit.rankScore,...(hit.matchMode?{matchMode:hit.matchMode}:{}),...(hit.semanticScore===undefined?{}:{semanticScore:hit.semanticScore})});}
+      const fieldRanks=new Map();
+      for(const hit of found.results){const meta=relatedMetadata(cap,hit.reference.session?.id,hit.reference.session);if(!meta||typeof meta.id!=='string')throw fail('projection_invalid');if(sessionPolicy && !results.has(meta.id))fieldRanks.set(meta.id,index.sessionFieldRank?.(proofResult,hit)??-Infinity);if(!results.has(meta.id))results.set(meta.id,{...meta,...(meta.brief?{briefTitle:meta.brief.title,briefGist:meta.brief.gist}:{}),snippet:hit.snippet,reference:windowPolicy?{...hit.reference,session:meta}:hit.reference,score:hit.score,rankScore:hit.rankScore,...(hit.matchMode?{matchMode:hit.matchMode}:{}),...(hit.semanticScore===undefined?{}:{semanticScore:hit.semanticScore})});}
       const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20)));
       const identify=typeof SemanticRetrieval!=='undefined'&&typeof SemanticRetrieval.structuredIds==='function'?SemanticRetrieval.structuredIds:()=>[],requiredIds=identify(q);
       for(const meta of metas.slice().sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))){check();const fields=[meta.title,meta.summary,meta.brief?.title,meta.brief?.gist,meta.cwd].filter(Boolean),text=fields.join('\n'),hay=text.normalize('NFKC').toLowerCase(),phrase=q.normalize('NFKC').toLowerCase(),entityField=requiredIds.length&&fields.some(field=>{const ids=identify(field);return requiredIds.every(id=>ids.includes(id));});if(requiredIds.length?!entityField:!hay.includes(phrase)&&terms.filter(term=>hay.includes(term)).length<Math.max(1,Math.ceil(terms.length/2)))continue;
@@ -192,7 +195,13 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       if(indexState){const current=index.mutationState();if(indexState.active||current.active||current.serial!==indexState.serial)verified={...verified,changed:Math.max(1,verified.changed||0)};}
       if(verified?.changed){const coverage={...found.coverage,phase:'pending',pendingSessions:Math.max(found.coverage.pendingSessions||0,verified.changed),complete:false};return{ok:true,query:q,results:[],indexed:Math.max(0,(found.coverage.indexedSessions||0)-verified.changed),coverage,partial:true,reason:'index_changed',...(found.semantic?{semantic:{...found.semantic,coverage:'partial'}}:{}),scope:{...scope(enabled),fullText:false}};}
       if(indexState&&!cap.indexState)cap.indexState=indexState;
-      return{ok:true,query:q,results:[...results.values()].sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,ceiling),indexed:found.coverage.indexedSessions,coverage:found.coverage,lexicalAdmission:{partial:lexicalPartial,truncated:!!found.lexicalAdmission?.truncated},...(lexicalPreview?{lexicalPreview:true,partial:!found.coverage.complete||found.previewIncomplete===true}:{}),...(found.entity?{entity:found.entity}:{}),...(found.semantic?{semantic:found.semantic}:{}),scope:{...scope(enabled),fullText:enabled&&found.coverage.complete}};
+      let ordered=[...results.values()].sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+      if(sessionPolicy && found.semantic?.admission?.policyId?.startsWith(sessionPolicy.id) && found.semantic.coverage==='complete'){
+        const accepts=sessionPolicy.accepts(q);
+        ordered=ordered.slice(0,Math.max(ceiling,sessionPolicy.limit)).filter(hit=>accepts(hit.snippet||''))
+          .sort((a,b)=>(fieldRanks.get(b.id)??-Infinity)-(fieldRanks.get(a.id)??-Infinity));
+      }
+      return{ok:true,query:q,results:ordered.slice(0,ceiling),indexed:found.coverage.indexedSessions,coverage:found.coverage,lexicalAdmission:{partial:lexicalPartial,truncated:!!found.lexicalAdmission?.truncated},...(lexicalPreview?{lexicalPreview:true,partial:!found.coverage.complete||found.previewIncomplete===true}:{}),...(found.entity?{entity:found.entity}:{}),...(found.semantic?{semantic:found.semantic}:{}),scope:{...scope(enabled),fullText:enabled&&found.coverage.complete}};
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;

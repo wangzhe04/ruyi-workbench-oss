@@ -295,7 +295,101 @@ const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).
 const CONTRACT = Object.freeze({ id: 'embeddinggemma2-global-eligible-k1-cos070-window-v1',modelId:'embeddinggemma-2-text-q4',modelFingerprint:'sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73', topK: 1, threshold: .70, scoreKind:'cosine-not-probability', verifier:null,
   weakWindow: 'fixed-best-eligible-original96-overlap16-before-cosine-admission; no-result-driven-window-switch', metadataDisplay: 'same-field-complete-projected-context-not-raw-window-quote', coarseThreshold: null, strong: 'same-original-field-only', unknown: 'not-promoted-and-partial', pools:Object.freeze({session:'complete eligible committed-body pool plus same-field lexically related metadata including strong fields; no unrelated metadata discovery',memory:'complete bounded eligible memory-header fields',observation:'complete bounded registered-tool or authorized-projected-message fields'}),geometry:Object.freeze({message:'canonical-message-v3 original96/16',memory:'raw-original-v1 original96/16',metadata:'raw-metadata-v1 original96/16',committedMessage:'privacy-projected-v1 placeholder-safe96/16'}),metadataContext:'identity title/brief.title/cwd are labels; summary/gist need their own admitted field; recent request omitted without a field proof',automatic: null });
 
-function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false, partialLexicalFields = false }) {
+const sessionSearch = (() => {
+const normalize = text => text.normalize('NFKC').toLowerCase();
+function codes(text) {
+  return (text.match(/[a-z0-9]+(?:[-_][a-z0-9]+)+/g) || []).filter(token => /[a-z]/.test(token) && /\d/.test(token));
+}
+const value = '(?<![a-z0-9_-])(?:\\d+(?:[.,]\\d+)?|[零〇一二两三四五六七八九十百千万]+|\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|hundred)\\b)';
+const numberTypes = [
+  [/小时|hours?\b/, /小时|hours?\b/], [/分钟|minutes?\b/, /分钟|minutes?\b/],
+  [/毫秒|milliseconds?\b/, /毫秒|milliseconds?\b/], [/秒钟|几秒|多少秒|\bseconds?\b/, /秒钟?|\bseconds?\b/],
+  [/几天|多少天|\bdays?\b/, /天|日|days?\b/], [/多少行|几行|\brows?\b|\blines?\b/, /行|rows?\b|lines?\b/],
+  [/多少钱|价格|费用|how much.*cost|\b(?:price|cost)\b/, /元|美元|英镑|欧元|dollars?|euros?|pounds?/],
+  [/字数|字符|长度|\blength\b|\bcharacters?\b/, /字节|字符|个字|bytes?|characters?|cm\b|mm\b|厘米|毫米/],
+];
+const count = new RegExp(value + '\\s*(?:个|位|张|份|件|人|名|台|条|把|本|组|次|项|种|套|只|(?!is\\b|are\\b|was\\b|were\\b|of\\b|the\\b|and\\b)[a-z]{2,}\\b)', 'i');
+const attrs = [
+  [/品牌|牌子|\bbrand\b/, /(?:品牌|牌子|\bbrand)\s*(?:名|为|是|叫|is|name|[:=])?\s*[^\s:：=。，,;；]{2,}/],
+  [/厂家|制造商|生产商|\bmanufactur(?:er|ed)\b/, /(?:制造商|生产商|厂家)\s*(?:是|为|[:=])\s*\S+|由.{2,24}(?:制造|生产)|(?:made|manufactured|produced) by\s+[\w\p{L}]+|manufacturer\s*[:=]\s*\S+/u],
+  [/作者|编写者|\bauthor\b|\bwho (?:wrote|drew|composed)/, /(?:作者|编写者)\s*(?:是|为|[:=])\s*\S+|(?:written|drawn|composed) by\s+\w+|author\s*[:=]\s*\S+/],
+  [/叫什么名字|姓名|\bwhat is the name\b/, /(?:姓名|名字)\s*(?:叫|是|为|[:=])\s*\S+|名叫\S+|\b(?:named|called)\s+\w+|\bname\s*[:=]\s*\S+/],
+];
+// Compare a literal local relation against a multilingual fallback. These features
+// only see original query/source text. Neither language labels nor gold field IDs enter.
+const segment = new Intl.Segmenter('zh', {granularity:'word'});
+const stop = new Set(('which what when where who how many much long is are was were did does do the this that these those of a an by in for to and or with can could would should will after before its at on has have from named name number price cost brand manufacturer author minutes hours days seconds length maximum minimum '+
+  '哪些 哪个 什么 多少 几个 怎么 如何 是否 谁 有的 是 的 有 在 从 对 与 和 后 前 需要 应该 可以 使用 规定 名字 姓名 品牌 价格 费用 几分钟 多少天 分钟 小时 时间 长度 数量 最多 最少').split(/\s+/));
+const negative = /(?:并非|不是|并不|不能|未曾|未被|不含|不得|不再|没有|未获|禁止|除外|\b(?:no|not|never|neither|without|except|prohibited)\b|n['’]t\b)/i;
+function words(text) {
+  return [...segment.segment(normalize(text))].filter(part=>part.isWordLike).map(part=>part.segment)
+    .filter(word=>!stop.has(word) && !/^\d+$/.test(word) && (word.length>1 || /[\p{Script=Han}]/u.test(word)));
+}
+function relation(question) {
+  const q = normalize(question);
+  const phrase = q.match(/\bhow many (.+?)(?=\s+(?:are|were|is|was|do|does|did|can|could|will|may|have|has)\b|[?？]|$)/)?.[1]
+    || q.match(/(?:多少|几)(?:个|张|位|名|条|台|组|份|件)([^，。！？?]{1,14})/)?.[1];
+  // An explicit quoted name or a capitalized name inside a sentence anchors the subject.
+  const quoted = [...question.matchAll(/[“「《"]([^”」》"]{2,48})[”」》"]/g)].map(m=>normalize(m[1]));
+  const names = [...question.matchAll(/\b[A-Z][a-z]{2,}(?:[ -][A-Z][a-z]{2,})*\b/g)]
+    .filter(m=>m.index>0).map(m=>normalize(m[0]));
+  return {han:/\p{Script=Han}/u.test(q), negative:negative.test(q), topic:words(q),
+    target: phrase ? words(phrase) : [], names:[...new Set([...quoted,...names])]};
+}
+function requirements(query) {
+  const q = normalize(query);
+  const wantsNumber = /多少|几[个位张名人天小分秒行]|(?:最多|最少).*(?:几|多少)|\bhow (?:many|much|long)\b|\b(?:maximum|minimum) (?:length|number|size)\b/.test(q);
+  const asksMeasurement = /(?:什么|是多少|几何|\bwhat(?:'s| is| are)\b).*(?:价格|费用|时长|长度|\b(?:price|cost|length|duration)\b)|(?:价格|费用|时长|长度).*(?:多少|几何)/.test(q);
+  const numeric = wantsNumber || asksMeasurement;
+  const unit = numeric && numberTypes.find(([ask]) => ask.test(q));
+  const number = !numeric ? null : unit ? new RegExp(value + '\\s*(?:' + unit[1].source.replace(/\\b/g, '') + ')(?![a-z])', 'i') : count;
+  const currency = /价格|费用|多少钱|\b(?:price|cost)\b/.test(q) && numeric;
+  const numberPattern = currency ? new RegExp('(?:' + number.source + '|[$€£￥¥]\\s*' + value + ')', 'i') : number;
+  return {relation:relation(query), ids:codes(q), number:numberPattern, attrs:attrs.filter(([ask]) => ask.test(q)).map(([, evidence]) => evidence)};
+}
+function supported(need, clause) {
+  const text = normalize(clause);
+  const hasEvidence = part => {
+    const present = need.ids.length ? codes(part) : [];
+    return need.ids.every(id => present.includes(id)) && (!need.number || need.number.test(part))
+      && need.attrs.every(pattern => pattern.test(part));
+  };
+  const r = need.relation;
+  if (!(need.number || need.attrs.length || r.names.length || r.negative)) return hasEvidence(text);
+  const parts = text.split(/[,，、]|(?:然而|而是|但(?:是)?|而非)|\b(?:but|whereas|rather than|instead of)\b/);
+  return parts.some(part => hasEvidence(part) && negative.test(part) === r.negative
+    && r.names.every(name => part.includes(name)) && r.target.every(term => part.includes(term))
+    && (need.ids.length || r.names.length || r.target.length || r.topic.some(term => part.includes(term))));
+}
+function supportsSnippet(need, text) {
+  const clauses = [...text.matchAll(/[^。！？!?;；\n.]+(?:\.(?=\d)[^。！？!?;；\n.]*)*/gu)].map(m => ({start:m.index,end:m.index+m[0].length,text:m[0]}));
+
+  for (let start = 0; start < text.length; start += 80) {
+    const end = start + 96;
+
+    for (const clause of clauses) {
+      let left = Math.max(start, clause.start);
+      let right = Math.min(end, clause.end);
+      if (left >= right) continue;
+      // A clipped Latin identifier or numeral cannot prove a shorter, different one.
+      const token = /[a-z0-9_-]/i;
+      if (left > 0 && token.test(text.charAt(left-1))) while (left < right && token.test(text.charAt(left))) left++;
+      if (right < text.length && token.test(text.charAt(right))) while (right > left && token.test(text.charAt(right-1))) right--;
+      if (left < right && supported(need,text.slice(left,right))) return true;
+    }
+
+    if (end >= text.length) break;
+  }
+  return false;
+}
+  return Object.freeze({
+    id:'embeddinggemma2-session-distinct-k10-source-v1', limit:10,
+    rank:(score,count)=>score - .02 * Math.log(Math.max(1,count)),
+    accepts:query=>{ const need=requirements(query); return snippet=>supportsSnippet(need,snippet); }
+  });
+})();
+
+function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false, sessionFields = false, partialLexicalFields = false }) {
   if(typeof readScoreEvidence!=='function')throw TypeError('semantic.scorer_reader_required');
   const issuedDecisions = new WeakMap();
   if ([identify, normalize, terms].some(value => typeof value !== 'function')) throw TypeError('composite.host_invalid');
@@ -382,7 +476,15 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
       const field = rows[item.index].fieldKey;
       if (!bestByField.has(field)) bestByField.set(field, item);
     }
-    const selected = globalComplete ? order.slice(0, CONTRACT.topK).map(item => item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
+    let nominees = order.slice(0, CONTRACT.topK);
+    if (globalComplete && sessionFields) {
+      const counts = new Map();
+      for (const row of rows) counts.set(row.fieldKey, (counts.get(row.fieldKey) || 0) + 1);
+      const rank = item => sessionSearch.rank(item.score, counts.get(rows[item.index].fieldKey));
+      nominees = [...bestByField.values()].filter(item => item.score >= CONTRACT.threshold)
+        .sort((a,b)=>rank(b)-rank(a)).slice(0,sessionSearch.limit);
+    }
+    const selected = globalComplete ? nominees.map(item=>item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
     function* evidence(index, wholeField, role, lexicalKey = null) {
       let source = yield* resolved(index, wholeField);
       if (!source) { sourceUnknown = true;if(role==='semantic')accepted[index]=null; if (lexicalKey !== null) lexicalDecisions.set(lexicalKey, null); if(rows[index].metadata)metadataDecisions.set(rows[index].fieldKey,null); return; }
@@ -458,7 +560,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     }
     yield verify({ phase: 'finish', index: null, source: null });
     const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
-    const policyId=explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
+    const policyId=sessionFields?sessionSearch.id:explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
     const decision=Object.freeze({policyId:literalCodes.length?policyId+'-literal-v1':policyId,purpose:'search-relevance',answerability:'not-assessed',complete:finished,status:finished?'evaluated':'partial',
       counts:Object.freeze({candidates:rows.length,eligible:eligible.filter(x=>x===true).length,excludedIdentifiers:eligible.filter(x=>x===false).length,selected:selected.length,weakWindows:lexicalWindowIndices.size,metadataWindows:metadataWindowIndices.size})});
     issuedDecisions.set(decision,{context,validatePool:()=>{windowContext.assertPool(rows);for(const result of evidenceReads.keys())readScoreEvidence(result,{query,scopeId,modelFingerprint});},semanticAccepted:accepted.slice(),weakAccepted:new Map(lexicalDecisions),metadataAccepted:new Map(metadataDecisions),
@@ -468,7 +570,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
   const lookup=(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');stored.validatePool();return stored;};
   return Object.freeze({ evaluate,contract:CONTRACT,dispose:(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');issuedDecisions.delete(decision);},decisions:(decision,context)=>{const stored=lookup(decision,context);return {semanticAccepted:stored.semanticAccepted.slice(),weakAccepted:new Map(stored.weakAccepted),metadataAccepted:new Map(stored.metadataAccepted),weakWindowIndices:new Map(stored.weakWindowIndices),metadataWindowIndices:new Map(stored.metadataWindowIndices),globalSelectedIndices:stored.globalSelectedIndices.slice(),globalCoarseComplete:stored.globalCoarseComplete};} });
 }
-return {CONTRACT,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
+return {CONTRACT,sessionSearch,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
 
 })();
 const SemanticAdmissionRequest = (() => {

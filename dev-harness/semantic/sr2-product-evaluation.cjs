@@ -143,7 +143,11 @@ async function main() {
         continue;
       }
       const {top,sourceContrast,...counts}=r; report.prewarm.push(counts); if(longWarm)save();
-      assert.equal(r.policy,'embeddinggemma2-global-eligible-k1-cos070-window-v1');
+      // Prewarming can return a lexical-only or timed-out partial reply before
+      // the scorer has a policy verdict. Keep that observation in the receipt.
+      if (r.coverage==='complete' || (r.policy && r.status==='ready')) {
+        assert.equal(r.policy,ports.SemanticWindowPolicy.sessionSearch.id);
+      }
       if(r.coverage==='complete'||((mode==='quality-warm'||mode==='hot') && r.cached===r.fragments && r.cached>0))break;
     } while(performance.now()-warm<((mode==='hot'||fullQuality)?600000:mode==='sustained'?300000:mode==='quality-warm'?180000:30000));
     if(mode==='hot')assert.equal(report.prewarm.at(-1)?.cached,1000,'complete the document cache before timing fresh queries');

@@ -47,7 +47,7 @@ test('production search contract matches the offline model and keeps automatic a
   const policy=require('../../ruyi-workbench/semantic-runtime/search-admission-policy.json');
   const contract=pure.windowPolicy.CONTRACT;
   assert.equal(policy.model,contract.modelId);
-  assert.equal(policy.sessionSemanticResults,contract.topK);
+  assert.equal(policy.sessionSemanticResults,pure.windowPolicy.sessionSearch.limit);
   assert.equal(policy.minimumCosine,contract.threshold);
   assert.equal(policy.automatic,contract.automatic);
   assert.equal(policy.explicitMemoryDistinctResults,3);
