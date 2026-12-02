@@ -169,7 +169,7 @@
     {
       "id": "SR5",
       "name": "memory-recall-semantics",
-      "status": "pending",
+      "status": "failed",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/scoped-acceptance.json",
@@ -182,9 +182,29 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-packaged-memory-smoke-20261202/summary.json",
           "sha256": "6babd77dfb3f3285a1be6a2e0f8bc7d51d6ddbf58f20cea1593ab7f230a89fff"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/freeze.json",
+          "sha256": "780b121a8f4d55bc8c5df35922bcadb7ea1490e9be98fef905525f1b2f9560ab"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/summary.json",
+          "sha256": "0188f91488e2cea4c680fe829d92be497dd62d4ecd2a5edc453179e9343805a3"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/verification.json",
+          "sha256": "ccfb021a5e731cd0a595860a8b34563c4c26c56bfe2619ffedd2dcfbe4d7bf48"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/requests.zip",
+          "sha256": "abceda81ce37aa255a89032d56a4d62100745e85deebf430d53a937309e3ce8d"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/crosscheck.json",
+          "sha256": "1c908b1272c5bb517a85387cd95a0c98018f1ca6c189cf7f361b02da5dbb8748"
         }
       ],
-      "notes": "Explicit memory retrieval passed the packaged two-answer and empty-result development cases. The 2026-12-01 maintainer decision enables at most one purely semantic memory on send by default, with explicit false disabling this addition. The final loopback provider request included an irrelevant commuting-time memory for a cost question in the default arm. Independent memory-specific evaluation remains pending."
+      "notes": "Packaged Slim 476dcbb3. The independent bilingual memory holdout was consumed once across four library conditions: 1,216 first sends, 608 paired observations on 152 unique questions. Default semantic additions caused 20/288 no-answer false injections, all cross-language near misses. Sparse 36 and 128 near rates were 12/48 and 8/48, both above 15%; dense conditions had zero hit gain. No baseline hit was displaced. Both 128-header preflight p95 gates passed. SR5 automatic-send qualification failed."
     },
     {
       "id": "SR6",
@@ -3440,5 +3460,5 @@
       "currentSourceFinalBindingsUnchanged": true
     }
   },
-  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_SR4_VERIFIED_SR5_PENDING"
+  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_SR4_VERIFIED_SR5_FAILED"
 }
