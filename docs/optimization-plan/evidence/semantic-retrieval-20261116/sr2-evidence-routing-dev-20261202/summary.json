@@ -1,0 +1,155 @@
+{
+  "fixtureSha256": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+  "serverSha256": "e16958cfcbec4936934a0d071100fa8b4502ec6eec99befe1c035f2944efb0f1",
+  "candidate": {
+    "questions": 268,
+    "complete": 268,
+    "positiveHitsAt5": 126,
+    "positives": 136,
+    "positiveMRR": 0.7685049019607844,
+    "falsePositive": 13,
+    "negatives": 132,
+    "policyCounts": {
+      "embeddinggemma2-session-distinct-k10-source-v1": 256,
+      "no-verdict": 12
+    },
+    "groups": {
+      "correction": {
+        "n": 12,
+        "positiveHitsAt5": 12,
+        "anyResult": 12
+      },
+      "en-en": {
+        "n": 24,
+        "positiveHitsAt5": 22,
+        "anyResult": 24
+      },
+      "en-zh": {
+        "n": 24,
+        "positiveHitsAt5": 23,
+        "anyResult": 24
+      },
+      "exact-entity": {
+        "n": 12,
+        "positiveHitsAt5": 12,
+        "anyResult": 12
+      },
+      "mixed-ood": {
+        "n": 16,
+        "positiveHitsAt5": 0,
+        "anyResult": 2
+      },
+      "mixed-to-en": {
+        "n": 8,
+        "positiveHitsAt5": 6,
+        "anyResult": 7
+      },
+      "mixed-to-zh": {
+        "n": 8,
+        "positiveHitsAt5": 7,
+        "anyResult": 7
+      },
+      "near-topic": {
+        "n": 24,
+        "positiveHitsAt5": 6,
+        "anyResult": 6
+      },
+      "negative-entity": {
+        "n": 12,
+        "positiveHitsAt5": 0,
+        "anyResult": 0
+      },
+      "negative-ood": {
+        "n": 80,
+        "positiveHitsAt5": 0,
+        "anyResult": 5
+      },
+      "zh-en": {
+        "n": 24,
+        "positiveHitsAt5": 22,
+        "anyResult": 23
+      },
+      "zh-zh": {
+        "n": 24,
+        "positiveHitsAt5": 22,
+        "anyResult": 23
+      }
+    }
+  },
+  "revision": {
+    "questions": 268,
+    "complete": 268,
+    "positiveHitsAt5": 95,
+    "positives": 136,
+    "positiveMRR": 0.6286764705882353,
+    "falsePositive": 13,
+    "negatives": 132,
+    "policyCounts": {
+      "embeddinggemma2-global-eligible-k1-cos070-window-v1": 218,
+      "embeddinggemma2-session-evidence-k10-v2": 38,
+      "no-verdict": 12
+    },
+    "groups": {
+      "correction": {
+        "n": 12,
+        "positiveHitsAt5": 10,
+        "anyResult": 12
+      },
+      "en-en": {
+        "n": 24,
+        "positiveHitsAt5": 20,
+        "anyResult": 24
+      },
+      "en-zh": {
+        "n": 24,
+        "positiveHitsAt5": 14,
+        "anyResult": 24
+      },
+      "exact-entity": {
+        "n": 12,
+        "positiveHitsAt5": 12,
+        "anyResult": 12
+      },
+      "mixed-ood": {
+        "n": 16,
+        "positiveHitsAt5": 0,
+        "anyResult": 2
+      },
+      "mixed-to-en": {
+        "n": 8,
+        "positiveHitsAt5": 6,
+        "anyResult": 7
+      },
+      "mixed-to-zh": {
+        "n": 8,
+        "positiveHitsAt5": 4,
+        "anyResult": 7
+      },
+      "near-topic": {
+        "n": 24,
+        "positiveHitsAt5": 6,
+        "anyResult": 6
+      },
+      "negative-entity": {
+        "n": 12,
+        "positiveHitsAt5": 0,
+        "anyResult": 0
+      },
+      "negative-ood": {
+        "n": 80,
+        "positiveHitsAt5": 0,
+        "anyResult": 5
+      },
+      "zh-en": {
+        "n": 24,
+        "positiveHitsAt5": 18,
+        "anyResult": 23
+      },
+      "zh-zh": {
+        "n": 24,
+        "positiveHitsAt5": 11,
+        "anyResult": 23
+      }
+    }
+  }
+}

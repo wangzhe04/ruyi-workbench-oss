@@ -1,0 +1,62 @@
+{
+  "mode": "smoke",
+  "serverSha256": "e16958cfcbec4936934a0d071100fa8b4502ec6eec99befe1c035f2944efb0f1",
+  "samples": [
+    {
+      "ms": 78.72969999999987,
+      "resultDigest": "fdb65d0282d89c5c5afd29061bb2bb33b6266740485342ee5ca30b0e8e430672",
+      "encodeMs": [
+        47.58090000000084
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 4,
+      "cached": 4,
+      "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+      "group": "performance",
+      "hits": 1
+    },
+    {
+      "ms": 93.78319999999985,
+      "resultDigest": "eb5a9694ef813a663c6fc6e2fb35d14f75dbc5c35688d5a4d0e43421d19d701f",
+      "encodeMs": [
+        54.101700000000164
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 4,
+      "cached": 4,
+      "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+      "group": "performance",
+      "hits": 2
+    }
+  ],
+  "encryptedSource": true,
+  "privacy": "enhanced",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "coldReadyMs": 6220.916200000001,
+  "indexBuildMs": 76.98300000000017,
+  "prewarm": [
+    {
+      "ms": 371.14750000000004,
+      "resultDigest": "e2154241fe9a7ea215e3e866b374b07c62c2922e505012ee1722dc907cb29fff",
+      "encodeMs": [
+        48.05329999999958
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 4,
+      "cached": 4,
+      "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1"
+    }
+  ],
+  "prewarmMs": 371.39230000000043,
+  "runtime": {
+    "starts": 1,
+    "stops": 0,
+    "faultRetries": 0,
+    "queryTexts": 3,
+    "documentTexts": 4
+  },
+  "completed": true
+}

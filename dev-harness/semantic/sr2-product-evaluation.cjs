@@ -131,11 +131,17 @@ async function main() {
       const resultDigest=sha(JSON.stringify(r.results.map(v=>[v.id,v.reference?.messageId,v.snippet,v.matchMode])));
       return {ms,resultDigest,sourceContrast,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.map(v=>fullQuality?full.resolveHit(map,v):map.get(v.reference?.sessionId??v.id))};
     }
+    const warmQuery = 'inspection notes for maintenance';
+    const {sessionSearch, CONTRACT} = ports.SemanticWindowPolicy;
+    // A uniform ten-field policy has no routing predicate. Older single-field
+    // packages have no session policy. Query-routed packages expose both.
+    const warmPolicyId = sessionSearch && (!sessionSearch.hasSnippetConstraint || sessionSearch.hasSnippetConstraint(warmQuery))
+      ? sessionSearch.id : CONTRACT.id;
     const warm=performance.now();
     report.prewarm=[];
     do {
       let r;
-      try { r=await search('inspection notes for maintenance'); }
+      try { r=await search(warmQuery); }
       catch(error){
         report.prewarm.push({error:error.message});
         if(!longWarm && mode!=='quality-warm')break;
@@ -146,7 +152,7 @@ async function main() {
       // Prewarming can return a lexical-only or timed-out partial reply before
       // the scorer has a policy verdict. Keep that observation in the receipt.
       if (r.coverage==='complete' || (r.policy && r.status==='ready')) {
-        assert.equal(r.policy,ports.SemanticWindowPolicy.sessionSearch.id);
+        assert.equal(r.policy,warmPolicyId);
       }
       if(r.coverage==='complete'||((mode==='quality-warm'||mode==='hot') && r.cached===r.fragments && r.cached>0))break;
     } while(performance.now()-warm<((mode==='hot'||fullQuality)?600000:mode==='sustained'?300000:mode==='quality-warm'?180000:30000));

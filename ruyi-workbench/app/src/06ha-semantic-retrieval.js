@@ -383,7 +383,11 @@ function supportsSnippet(need, text) {
   return false;
 }
   return Object.freeze({
-    id:'embeddinggemma2-session-distinct-k10-source-v1', limit:10,
+    id:'embeddinggemma2-session-evidence-k10-v2', limit:10,
+    hasSnippetConstraint(query) {
+      const need = requirements(query);
+      return Boolean(need.ids.length || need.number || need.attrs.length || need.relation.names.length || need.relation.negative);
+    },
     rank:(score,count)=>score - .02 * Math.log(Math.max(1,count)),
     accepts:query=>{ const need=requirements(query); return snippet=>supportsSnippet(need,snippet); }
   });
@@ -477,7 +481,9 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
       if (!bestByField.has(field)) bestByField.set(field, item);
     }
     let nominees = order.slice(0, CONTRACT.topK);
-    if (globalComplete && sessionFields) {
+    // Additional fields only help when the projected snippet can disqualify an unrelated field.
+    const expandSession = sessionFields && sessionSearch.hasSnippetConstraint(query);
+    if (globalComplete && expandSession) {
       const counts = new Map();
       for (const row of rows) counts.set(row.fieldKey, (counts.get(row.fieldKey) || 0) + 1);
       const rank = item => sessionSearch.rank(item.score, counts.get(rows[item.index].fieldKey));
@@ -560,7 +566,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     }
     yield verify({ phase: 'finish', index: null, source: null });
     const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
-    const policyId=sessionFields?sessionSearch.id:explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
+    const policyId=expandSession?sessionSearch.id:explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
     const decision=Object.freeze({policyId:literalCodes.length?policyId+'-literal-v1':policyId,purpose:'search-relevance',answerability:'not-assessed',complete:finished,status:finished?'evaluated':'partial',
       counts:Object.freeze({candidates:rows.length,eligible:eligible.filter(x=>x===true).length,excludedIdentifiers:eligible.filter(x=>x===false).length,selected:selected.length,weakWindows:lexicalWindowIndices.size,metadataWindows:metadataWindowIndices.size})});
     issuedDecisions.set(decision,{context,validatePool:()=>{windowContext.assertPool(rows);for(const result of evidenceReads.keys())readScoreEvidence(result,{query,scopeId,modelFingerprint});},semanticAccepted:accepted.slice(),weakAccepted:new Map(lexicalDecisions),metadataAccepted:new Map(metadataDecisions),
