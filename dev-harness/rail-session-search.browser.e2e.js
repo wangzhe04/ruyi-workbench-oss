@@ -47,13 +47,13 @@ function seedEarlySessions(fx) {
     };
     const oldId = await create('很早以前的一条');
     ok(Boolean(oldId), 'S0 建出那条老会话');
-    // 老会话的正文:关键词在第 3 条,后面还有 10 条闲聊(v1 索引只收首条 user 与末尾 6 条)
+    // 关键词在第 3 条，后面的闲聊超过 150 条，默认消息窗口不渲染命中行。
     const rows = [
       { role: 'user', content: '先帮我看看项目结构' },
       { role: 'assistant', content: '项目分三层。' },
       { role: 'user', content: '下载器要支持断点续传,中断后从已下载的字节接着拉' },
       { role: 'assistant', content: '用 Range 请求头实现了。' },
-      ...Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `后续闲聊第 ${i} 条` })),
+      ...Array.from({ length: 151 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `后续闲聊第 ${i} 条` })),
     ];
     // 先完整读一次老会话:修前新会话的第一次装载会补默认字段并回写(还把 updatedAt 推到现在)。那一次回写要是落在
     // 下面改盘【之后】,老会话就被顶回列表最上面,S1 的前提不成立(Windows CI 上偶发红)。现在装载不再回写,
@@ -83,6 +83,7 @@ function seedEarlySessions(fx) {
 
     await fx.evaluate('location.reload(), true');
     await sleep(800);
+    await fx.setLens('classic');
     await fx.waitForEval(`(() => document.querySelectorAll('#railList [data-session-id]').length >= 150 ? 1 : null)()`, 1500);
     const before = await fx.evaluate(`(() => ({
       count: new Set([...document.querySelectorAll('#railList [data-session-id]')].map(n => n.dataset.sessionId)).size,
@@ -141,6 +142,34 @@ function seedEarlySessions(fx) {
       : ['unavailable', 'timeout', 'overloaded'].includes(lastSemantic.status) && !lastSemantic.cachedFragments ? zhCopy['session.semanticFallback']
       : null;
     ok(coverage && (semanticCopy ? coverage === semanticCopy : /\d+\D+\d+/.test(coverage)), `S6 左栏显示可访问的索引覆盖率(实 ${JSON.stringify(coverageProbe)},索引已建完 ${indexComplete},语义 ${lastReceipt && lastReceipt.semantic && lastReceipt.semantic.status})`);
+    // Append real committed rows after the reference was issued. The old text remains at its original coordinates.
+    const extra = Array.from({ length: 10000 - rows.length }, (_, i) =>
+      JSON.stringify({ id: 'tail_' + i, role: 'user', content: '跟进 ' + i, createdAt: head.createdAt, turnSeq: i + 2 }));
+    fs.appendFileSync(path.join(sessionsDir, oldId + '.messages.ndjson'), extra.join('\n') + '\n');
+    fs.writeFileSync(headFile, JSON.stringify({ ...head, messageCount: 10000 }));
+    await fx.evaluate(`document.querySelector('#railList [data-session-id="${oldId}"] .steward-board-thread-title').focus()`);
+    await fx.enter();
+    const located = await fx.waitForEval(`(() => {
+      const box = document.getElementById('messages');
+      const row = [...box.querySelectorAll('[data-message-key]')].find(node =>
+        node.dataset.messageKey.startsWith(${JSON.stringify(oldId + ':')}) && node.textContent.includes('下载器要支持断点续传'));
+      if (!row) return false;
+      const bounds = row.getBoundingClientRect(), viewport = box.getBoundingClientRect();
+      if (!(bounds.height > 0 && bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1)) return null;
+      return { mounted: box.querySelectorAll('[data-message-key]').length, total: window.state.currentSession.messages.length };
+    })()`, 100);
+    ok(located?.total === 10000 && located.mounted <= 123,
+      'S6b 键盘打开万条记录的旧命中，原文滚进视口且挂载有界 ' + JSON.stringify(located));
+    const paging = await fx.evaluate(`(() => {
+      const box = document.getElementById('messages'), gap = () => [...box.querySelectorAll('.load-earlier-wrap')].find(wrap => wrap.textContent.includes('回到最新'));
+      if (!gap()) return null;
+      gap().querySelector('button').click();
+      const afterPage = box.querySelectorAll('[data-message-key]').length;
+      gap()?.lastElementChild.click();
+      return { afterPage, latest: box.querySelectorAll('[data-message-key]').length, atBottom: box.scrollHeight - box.scrollTop - box.clientHeight < 2 };
+    })()`);
+    ok(paging?.afterPage === located?.mounted + 120 && paging.latest <= 120 && paging.atBottom,
+      'S6c 命中后逐页读较新消息，回到最新恢复原窗口 ' + JSON.stringify(paging));
     await fx.evaluate(`(() => { const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     ok(await fx.evaluate(`document.getElementById('sessionSearchCoverage').hidden`), 'S7 清空搜索同步隐藏旧覆盖率');
 

@@ -33,7 +33,7 @@ import { confirmDanger } from './confirm-panel.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
-import { nextSessionSearchState, failedSessionSearchState, sessionSearchFollowUp, sessionSearchNotices } from './session-search-state.js';
+import { nextSessionSearchState, failedSessionSearchState, searchMessageIndex, sessionSearchFollowUp, sessionSearchNotices } from './session-search-state.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -82,6 +82,7 @@ export function createSessionExperienceDomain({
   steerPendingList = [],
   steeredSeen = [],
   resetStickyScroll = () => {},
+  releaseSticky = () => {},
   scrollMessagesToBottom = () => {},
   mountActiveTurn = () => false,
   renderWorkspacePicker = () => {},
@@ -341,7 +342,10 @@ async function openSession(id, opts = {}) {
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
     captureLiveTurn(id, res, executionRead); // 117m-A5: 在途回合的活文本跟着同一发 GET 回来，零新请求
-    state.msgWindowStart = null; // v1.0-S7 (perf): each session opens windowed to its tail (recompute per open)
+    const hitIndex = opts?.searchHit ? searchMessageIndex(res.session, opts.searchHit) : -1;
+    state.msgWindowStart = null;
+    state.searchMessageWindow = hitIndex >= 0 && hitIndex < windowStartFor(res.session.messages)
+      ? { sessionId: id, start: Math.max(0, hitIndex - 1), end: hitIndex + 2 } : null;
     try { localStorage.setItem('wcw.lastSession', id); } catch { /* ignore */ }
     // v1.9.1: 会话切换清空 steer 状态(模块级单例不按会话隔离,否则 A 的插话卡片/steeredSeen 残留到 B;
     //   切到流式会话 setStreaming(true) 不清空 -> B 看到 A 的插话 + ×按钮报错 + steeredSeen 孤儿吞事件)。对抗验证发现。
@@ -352,10 +356,18 @@ async function openSession(id, opts = {}) {
     updateEngineDependentUI();
     renderSessions();
     renderCurrentSession();
-    if (switchedSession) scrollMessagesToBottom(); // 旧会话的阅读锚点不能泄漏到新会话
     renderResumeBanner();
     syncStreamingUi();
     mountActiveTurn(id);
+    const hitKey = hitIndex >= 0 && messageDomKey(res.session.messages[hitIndex], hitIndex, id);
+    const box = hitKey && $('messages');
+    const row = box && Array.from(box.children).find(child => child.dataset.messageKey === hitKey);
+    if (row) {
+      releaseSticky();
+      const bounds = row.getBoundingClientRect();
+      // Scroll the transcript only. Long messages start at the top of its viewport.
+      box.scrollTop += bounds.top - box.getBoundingClientRect().top - Math.max(0, (box.clientHeight - bounds.height) / 2);
+    } else if (switchedSession) scrollMessagesToBottom();
     syncOwnTurnLiveIndicator(); // 137x：切回一条仍在跑的会话——这条路径不经过 sendPrompt，补一次同步
     syncLivePolling(); // 117m-A5: 唯一的开表入口 —— 该不该开由 liveTurnPollable() 一处判
     if (switchedSession) syncEventStreamPresence(); // 121-K2b: 在场信号改了(§4.3) —— 服务端只在连接时读它,所以换会话就是重连(去抖 300ms)
@@ -1394,13 +1406,17 @@ function renderCurrentSession() {
   // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
   // conversation does not build an unbounded DOM. `start` = index of the first message we render.
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const start = windowStartFor(msgs);
+  const tailStart = windowStartFor(msgs);
+  const history = state.searchMessageWindow?.sessionId === session.id && state.searchMessageWindow.start < tailStart
+    ? state.searchMessageWindow : null;
+  const start = history ? history.start : tailStart;
+  const gap = history && history.end < tailStart ? { start: history.end, end: tailStart } : null;
   // When windowed (start > 0), prepend a「加载更早的 N 条」button that reveals MSG_WINDOW_STEP more per click
   // (repeatable to full). It sits above the first rendered message so earlier turns become reachable — this
   // is what keeps rewind/checkpoint targets on off-screen messages recoverable (click up until they render).
   const existing = new Map(Array.from(box.querySelectorAll('[data-message-key]')).map(row => [row.dataset.messageKey, row]));
   const nodes = [];
-  if (start > 0) nodes.push(buildLoadEarlierButton(start));
+  if (start > 0) nodes.push(buildLoadEarlierButton(start, history));
   // EC-D 56/56b: 插话已作为 segment 内嵌在助手回合 narrative 内时,跳过其独立 user 行防重复。
   //   ① 活动 live turn(已内嵌 live;turn 结束 activeTurns.delete 后 liveForSession 空 -> 此条失效);
   //   ② 助手回合 segments 已含 steer 段(刷新后静态内嵌,56b)-> 跳过独立行。
@@ -1409,8 +1425,11 @@ function renderCurrentSession() {
   const visibleEntries = visibleSessionMessageEntries(msgs, start, {
     activeTurnSeq: session.turnSeq,
     hasLiveTurn: Boolean(liveForSession),
+    gap,
   });
+  let gapButton = gap && buildSearchHistoryGap(history, gap.end - gap.start);
   for (const { message: m, index: i } of visibleEntries) {
+    if (gapButton && i >= gap.end) { nodes.push(gapButton); gapButton = null; }
     const key = messageDomKey(m, i, session.id);
     const signature = messageRenderSignature(m, getLocale());
     let row = existing.get(key);
@@ -1420,6 +1439,7 @@ function renderCurrentSession() {
     decorateCommissionedFirstMessage(row, m, i, session);
     nodes.push(row);
   }
+  if (gapButton) nodes.push(gapButton);
   const optimisticPersisted = activeTurnUserIsPersisted(msgs, liveForSession);
   if (liveForSession?.optimisticUserRow && !optimisticPersisted) nodes.push(liveForSession.optimisticUserRow);
   // Locale/config refreshes may legitimately call this while the current turn is streaming. Keep its live
@@ -1460,7 +1480,7 @@ function windowStartFor(msgs) {
 // v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals
 // MSG_WINDOW_STEP more (or all remaining, whichever is smaller) by moving the window cursor up and
 // re-rendering. Preserves the reading position by anchoring scroll to the previously-first row.
-function buildLoadEarlierButton(start) {
+function buildLoadEarlierButton(start, history) {
   const wrap = el('div', 'load-earlier-wrap');
   const step = Math.min(MSG_WINDOW_STEP, start);
   const btn = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
@@ -1470,7 +1490,8 @@ function buildLoadEarlierButton(start) {
   // 与 rewind/compact 同款守卫:流式中提示稍候,不重绘。
   btn.onclick = () => {
     if (state.streaming) { toast(t('chat.waitCurrentTurn'), ''); return; }
-    state.msgWindowStart = Math.max(0, start - MSG_WINDOW_STEP);
+    if (history) history.start = start - step;
+    else state.msgWindowStart = start - step;
     renderCurrentSession();
     // Anchor to the top so the newly-revealed batch reads from its start (don't jump to bottom).
     const box = $('messages');
@@ -1485,10 +1506,35 @@ function buildLoadEarlierButton(start) {
   wrap.appendChild(all);
   return wrap;
 }
+// Keep the live tail mounted alongside an old search hit. Open the intervening history a page at a time.
+function buildSearchHistoryGap(history, remaining) {
+  const wrap = el('div', 'load-earlier-wrap'), step = Math.min(MSG_WINDOW_STEP, remaining);
+  const more = el('button', 'load-earlier', t('chat.loadNewer', { count: step, remaining }));
+  more.type = 'button';
+  more.onclick = () => {
+    if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
+    const preceding = wrap.previousElementSibling;
+    const bottom = preceding?.getBoundingClientRect().bottom;
+    history.end += step;
+    renderCurrentSession();
+    if (preceding?.isConnected) $('messages').scrollTop += preceding.getBoundingClientRect().bottom - bottom;
+  };
+  const latest = el('button', 'load-earlier', t('chat.jumpLatest'));
+  latest.type = 'button';
+  latest.onclick = () => {
+    if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
+    state.searchMessageWindow = null;
+    renderCurrentSession();
+    scrollMessagesToBottom();
+  };
+  wrap.append(more, latest);
+  return wrap;
+}
 // v1.0-S7 (perf): fully expand the window (render every message). Used as the fallback for jump-to-message /
 // search flows so a target on an off-screen message is guaranteed reachable. Idempotent; re-renders once.
 function expandMessageWindowFully() {
   state.msgWindowStart = 0;
+  state.searchMessageWindow = null;
   renderCurrentSession();
 }
 // 132a（53 号文 §1；用户 2026-09-21 反馈后重设计）：委托书线程的【第一条】消息 ——

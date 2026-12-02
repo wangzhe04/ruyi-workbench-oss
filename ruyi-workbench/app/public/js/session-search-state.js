@@ -14,6 +14,44 @@ export const SESSION_SEARCH_MAX_REFRESH = 127;
 // 连续超时的退避：第 1、2、3、4 次超时之后分别等 0.5／1／2／4 s 再接着搜；第 5 次超时就停下，交给「继续搜索」。
 export const SESSION_SEARCH_TIMEOUT_BACKOFF_MS = Object.freeze([500, 1000, 2000, 4000]);
 
+// Resolve only against the authorized session just opened. Search snippets can be projected or
+// redacted, so never use a fuzzy text match to substitute another message or attachment.
+export function searchMessageIndex(session, hit) {
+  const ref = hit?.reference;
+  if (!ref || !session?.id || hit.id !== session.id || ref.sessionId !== session.id ||
+      (ref.session && ref.session.id !== session.id) ||
+      ref.coordinate !== 'utf16' || !Array.isArray(session.messages) ||
+      typeof hit.snippet !== 'string' || !hit.snippet) return -1;
+  const { snippetStart, snippetEnd, matchStart, matchEnd } = ref;
+  if (![snippetStart, snippetEnd, matchStart, matchEnd].every(Number.isSafeInteger) ||
+      snippetStart < 0 || matchStart < snippetStart || matchEnd <= matchStart ||
+      matchEnd > snippetEnd || snippetEnd - snippetStart !== hit.snippet.length) return -1;
+  if (typeof ref.source !== 'string' ||
+      !/^(?:content(?:\.\d+(?:\.text)?)?|blocks\.\d+(?:\.text)?|segments\.\d+\.text|attachments\.\d+\.(?:textPreview|transcript|ocrText))$/.test(ref.source)) return -1;
+
+  const path = ref.source.split('.');
+  const matchesExcerpt = message => {
+    let field = message;
+    for (const key of path) field = field?.[key];
+    return typeof field === 'string' && snippetEnd <= field.length && field.startsWith(hit.snippet, snippetStart);
+  };
+  const messages = session.messages;
+  let index;
+  if (ref.messageIdBasis === 'intrinsic' && typeof ref.messageId === 'string' && ref.messageId) {
+    index = messages.findIndex(message => message?.id === ref.messageId);
+    if (index < 0 || messages.some((message, i) => i !== index && message?.id === ref.messageId)) return -1;
+  } else if (ref.messageIdBasis === 'physical-ordinal') {
+    index = ref.messageOrdinal;
+    if (!Number.isSafeInteger(index) || index < 0 || index >= messages.length ||
+        ref.messageId !== 'legacy-ordinal:' + index || /^[A-Za-z0-9_.:-]{1,256}$/.test(messages[index]?.id || '') ||
+        messages.some((message, i) => i !== index && matchesExcerpt(message))) return -1;
+  } else return -1;
+  const message = messages[index];
+  const turn = message?.turnSeq ?? message?.turnSummary?.turnSeq;
+  if (Number.isSafeInteger(turn) && turn !== ref.turnSeq) return -1;
+  return matchesExcerpt(message) ? index : -1;
+}
+
 // 这一发是不是「超时」：只认源级截止（reason:'deadline'／coverage.phase==='timeout'）。只有语义编码超时、关键词
 // 检索已完整时（13ap 照样回 semantic.status:'timeout'），这一发的结果与覆盖率是权威的 —— 不保留旧结果、不说「已暂停」，
 // 说明走语义回退那一档（1C 审查：否则「已索引 100/100」与「超时已暂停」并列，完整零命中还会被旧结果顶替）。

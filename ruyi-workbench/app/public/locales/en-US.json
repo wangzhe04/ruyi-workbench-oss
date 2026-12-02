@@ -204,6 +204,7 @@
   "chat.editResendKeepDraft": "The composer already has an unsent draft — send or clear it first, then edit & resend",
   "chat.expandAll": "Expand all",
   "chat.loadEarlier": "Load {{count}} earlier messages ({{remaining}} remaining)",
+  "chat.loadNewer": "Load {{count}} newer messages ({{remaining}} remaining)",
   "chat.placeholder": "Say what you want done",
   "chat.result.collapse": "Collapse",
   "chat.result.imageMissing": "(screenshot no longer available)",

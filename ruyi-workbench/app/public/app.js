@@ -868,6 +868,7 @@ const {
   steerPendingList,
   steeredSeen,
   resetStickyScroll: () => resetStickyScroll(),
+  releaseSticky: () => chatScrollController.releaseSticky(),
   scrollMessagesToBottom: () => scrollMessagesToBottom(),
   mountActiveTurn: sessionId => mountActiveTurn(sessionId),
   renderWorkspacePicker: () => renderWorkspacePicker(),

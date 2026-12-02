@@ -26,6 +26,7 @@ export const state = {
   // the FIRST rendered message (0 = fully expanded). Reset to null on session open so each session starts
   // windowed. Small sessions keep it null → zero behavior change.
   msgWindowStart: null,
+  searchMessageWindow: null, // An old search hit and its neighbors can be shown alongside the live tail.
   // 117s-G(27 号文 §11.13.1 ②):服务端对「这条会话此刻该走哪条递话通道」的判定，随
   // GET /api/sessions/:id 的 relay 键回来（单点在 13h stewardRelayChannelFor：answer > permission >
   // queued > steer > turn）。经典壳的发送门与发送键三态都读它 —— activeTurns 只认【本页自己起的流】，

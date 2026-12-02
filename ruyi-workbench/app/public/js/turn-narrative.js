@@ -119,6 +119,10 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
   }
   const visible = [];
   for (let index = Math.max(0, Number(start) || 0); index < rows.length; index++) {
+    if (index === options.gap?.start && index < options.gap.end) {
+      index = options.gap.end - 1;
+      continue;
+    }
     const message = rows[index];
     // 2026-09-24(用户:「后台任务完成后，会话中会多出显示很多内容，不用让用户看到」):后台任务完成回执
     // (backgroundJobId 那条 system 行,带最多 6000 字输出)只留在数据里 —— 模型下一回合照样读得到

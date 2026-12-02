@@ -24,6 +24,39 @@ const experiencePath = process.env.RUYI_TEST_SESSION_EXPERIENCE_JS
 const locales = Object.fromEntries(['zh-CN', 'en-US'].map(name => [name, JSON.parse(fs.readFileSync(path.join(publicRoot, 'locales', name + '.json'), 'utf8'))]));
 const loadState = () => import(pathToFileURL(statePath).href);
 
+test('a search hit follows its stable message ID and verifies the current field before navigating', async () => {
+  const { searchMessageIndex } = await loadState();
+  const message = { id: 'target', turnSeq: 4, segments: [{ text: '😀needle!' }] };
+  const session = { id: 'A', messages: [{ id: 'other' }, message] };
+  const reference = { sessionId: 'A', coordinate: 'utf16', source: 'segments.0.text',
+    messageId: 'target', messageIdBasis: 'intrinsic', messageOrdinal: 0, turnSeq: 4,
+    matchStart: 2, matchEnd: 8, snippetStart: 2, snippetEnd: 9 };
+  const hit = { id: 'A', snippet: 'needle!', reference };
+  assert.equal(searchMessageIndex(session, hit), 1);
+  for (const patch of [{ sessionId: 'B' }, { turnSeq: 7 }, { source: 'attachments.0.extractedText' },
+    { coordinate: 'bytes' }, { snippetStart: null }, { matchEnd: 100 }]) {
+    assert.equal(searchMessageIndex(session, { ...hit, reference: { ...reference, ...patch } }), -1);
+  }
+  assert.equal(searchMessageIndex(session, { ...hit, snippet: 'changed' }), -1);
+  assert.equal(searchMessageIndex(session, { ...hit, reference: null }), -1);
+  assert.equal(searchMessageIndex({ ...session, messages: [message, message] }, hit), -1);
+  assert.equal(searchMessageIndex({ ...session, messages: [] }, hit), -1);
+});
+
+test('an ordinal-only citation requires the original position and an unambiguous matching excerpt', async () => {
+  const { searchMessageIndex } = await loadState();
+  const message = { messageId: 'old-format', content: 'needle' };
+  const other = { content: 'unrelated' };
+  const hit = { id: 'A', snippet: 'needle', reference: { sessionId: 'A', source: 'content', coordinate: 'utf16',
+    messageId: 'legacy-ordinal:0', messageIdBasis: 'physical-ordinal', messageOrdinal: 0, turnSeq: 1,
+    matchStart: 0, matchEnd: 6, snippetStart: 0, snippetEnd: 6 } };
+  const resolve = messages => searchMessageIndex({ id: 'A', messages }, hit);
+  assert.equal(resolve([message, other]), 0);
+  assert.equal(resolve([other, message]), -1);
+  assert.equal(resolve([message, { ...message }]), -1);
+  assert.equal(resolve([{ ...message, id: 'replacement' }]), -1);
+});
+
 const hits = ids => ids.map(id => ({ id, title: 'T ' + id, snippet: 's ' + id }));
 const pendingCoverage = (indexed, total = 100) => ({ phase: 'idle', complete: false, sessions: total, indexedSessions: indexed, pendingSessions: total - indexed });
 const timeoutResponse = (prepared = 1) => ({ ok: true, query: 'ab', results: [], indexed: null, partial: true, reason: 'deadline',

@@ -204,6 +204,7 @@
   "chat.editResendKeepDraft": "输入框里已有一段没发出去的内容，先发送或清空它，再编辑重发",
   "chat.expandAll": "展开全部",
   "chat.loadEarlier": "加载更早的 {{count}} 条（还有 {{remaining}} 条）",
+  "chat.loadNewer": "加载更新的 {{count}} 条（还有 {{remaining}} 条）",
   "chat.placeholder": "说你想做什么",
   "chat.result.collapse": "收起",
   "chat.result.imageMissing": "(截图已不可用)",

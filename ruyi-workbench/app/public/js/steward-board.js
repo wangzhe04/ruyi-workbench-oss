@@ -712,7 +712,7 @@ export function createStewardBoard({
     for (const item of results || []) if (item && item.id && item.snippet) snippets.set(String(item.id), String(item.snippet));
     // 151 阶段 4A(150 U5):每条命中标命中方式(关键词 / 按意思 / 两者),挂在摘录前面。
     for (const item of results || []) if (item && item.id && RAIL_MATCH_KEYS[item.matchMode]) modes.set(String(item.id), item.matchMode);
-    return { query, ids: hit, snippets, modes };
+    return { query, ids: hit, snippets, modes, results };
   }
   function railRowMatches(row, filter) {
     if (!filter) return true;
@@ -1637,7 +1637,8 @@ export function createStewardBoard({
     const id = String(sessionId || '');
     if (!id) return '';
     if (isStewardMode()) return openThread(id);
-    Promise.resolve(openSession(id)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
+    const hit = railFilter()?.results?.find(item => item?.id === id && item.reference);
+    Promise.resolve(openSession(id, hit ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
     renderRail();
     return id;
   }
