@@ -1,0 +1,624 @@
+{
+  "scope": "32 consumed, paired, separate positive and near-topic negative field pools",
+  "protocolSha256": "ad50d4adeff95c1fb77612ff211c9c72b9f47d2561244036760b48224b81e028",
+  "fixtureSha256": "22c72de33d79c26d8121df5ed64288ae48e7b12e37db4f4a99ed60a092e7d1a2",
+  "serverSha256": "e16958cfcbec4936934a0d071100fa8b4502ec6eec99befe1c035f2944efb0f1",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "targetWindowClassification": {
+    "positives": 32,
+    "positiveRejected": 1,
+    "negatives": 32,
+    "negativeAccepted": 27
+  },
+  "methods": {
+    "base": {
+      "all": {
+        "n": 32,
+        "positiveHits5": 24,
+        "falsePositives": 27,
+        "pairedCorrect": 0,
+        "mrr5": 0.75
+      },
+      "rows": [
+        {
+          "index": 0,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 1,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 2,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 3,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 4,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 5,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 6,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 7,
+          "direction": "zh-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 8,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 9,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 10,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 11,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 12,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 13,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 14,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 15,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 16,
+          "direction": "zh-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 17,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 18,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 19,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 20,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 21,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 22,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 23,
+          "direction": "zh-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 24,
+          "direction": "en-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 25,
+          "direction": "en-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 26,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 27,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 28,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 29,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 30,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 31,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        }
+      ]
+    },
+    "soft": {
+      "all": {
+        "n": 32,
+        "positiveHits5": 24,
+        "falsePositives": 27,
+        "pairedCorrect": 0,
+        "mrr5": 0.75
+      },
+      "rows": [
+        {
+          "index": 0,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 1,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 2,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 3,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 4,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 5,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 6,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 7,
+          "direction": "zh-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 8,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 9,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 10,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 11,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 12,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 13,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 14,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 15,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 16,
+          "direction": "zh-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 17,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 18,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 19,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 20,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 21,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 22,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 23,
+          "direction": "zh-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 24,
+          "direction": "en-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 25,
+          "direction": "en-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 26,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 27,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 28,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 29,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 30,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 31,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        }
+      ]
+    },
+    "hard": {
+      "all": {
+        "n": 32,
+        "positiveHits5": 24,
+        "falsePositives": 26,
+        "pairedCorrect": 0,
+        "mrr5": 0.75
+      },
+      "rows": [
+        {
+          "index": 0,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 1,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 2,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 3,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 4,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 5,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 6,
+          "direction": "zh-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 7,
+          "direction": "zh-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 8,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 9,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 10,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 11,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 12,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 13,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 14,
+          "direction": "en-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 15,
+          "direction": "en-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 16,
+          "direction": "zh-en",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 17,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 18,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 19,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 20,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 21,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 22,
+          "direction": "zh-en",
+          "positiveRank": 1,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 23,
+          "direction": "zh-en",
+          "positiveRank": 0,
+          "negativeHitCount": 1
+        },
+        {
+          "index": 24,
+          "direction": "en-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 25,
+          "direction": "en-zh",
+          "positiveRank": 0,
+          "negativeHitCount": 0
+        },
+        {
+          "index": 26,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 27,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 5
+        },
+        {
+          "index": 28,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 3
+        },
+        {
+          "index": 29,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 4
+        },
+        {
+          "index": 30,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        },
+        {
+          "index": 31,
+          "direction": "en-zh",
+          "positiveRank": 1,
+          "negativeHitCount": 2
+        }
+      ]
+    }
+  }
+}

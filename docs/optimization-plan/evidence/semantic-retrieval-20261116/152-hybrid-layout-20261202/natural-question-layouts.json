@@ -1,0 +1,1535 @@
+{
+  "serverSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "fixtureSha256": "22c72de33d79c26d8121df5ed64288ae48e7b12e37db4f4a99ed60a092e7d1a2",
+  "summary": {
+    "unchanged": {
+      "splitCitationHits": 23,
+      "groupedCitationHits": 13,
+      "falseAnswers": 27,
+      "groupedCorrectAndAbsentEmpty": 0
+    },
+    "unknownVeto": {
+      "splitCitationHits": 23,
+      "groupedCitationHits": 13,
+      "falseAnswers": 24,
+      "groupedCorrectAndAbsentEmpty": 0
+    },
+    "regroupedAfterProjection": {
+      "lateGrouped": 14,
+      "vetoThenGroup": 17
+    }
+  },
+  "layouts": {
+    "split": [
+      {
+        "i": 0,
+        "category": "zh-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 3,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 2,
+          "rank": 1
+        }
+      },
+      {
+        "i": 1,
+        "category": "zh-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 1,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 2,
+        "category": "zh-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 3,
+        "category": "zh-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 4,
+        "category": "zh-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 2,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 1,
+          "rank": 1
+        }
+      },
+      {
+        "i": 5,
+        "category": "zh-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 2,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 2,
+          "rank": 1
+        }
+      },
+      {
+        "i": 6,
+        "category": "zh-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 4,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 3,
+          "rank": 1
+        }
+      },
+      {
+        "i": 7,
+        "category": "zh-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 0,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 8,
+        "category": "en-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 0,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 9,
+        "category": "en-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 1,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 10,
+        "category": "en-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 2
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 11,
+        "category": "en-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 12,
+        "category": "en-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 1,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 1,
+          "rank": 1
+        }
+      },
+      {
+        "i": 13,
+        "category": "en-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 3,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 3,
+          "rank": 1
+        }
+      },
+      {
+        "i": 14,
+        "category": "en-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 2
+        },
+        "lateGrouped": {
+          "hits": 4,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 4,
+          "rank": 0
+        }
+      },
+      {
+        "i": 15,
+        "category": "en-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 1,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 16,
+        "category": "zh-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 0,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 17,
+        "category": "zh-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 18,
+        "category": "zh-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 3,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 3,
+          "rank": 1
+        }
+      },
+      {
+        "i": 19,
+        "category": "zh-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 20,
+        "category": "zh-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 2
+        },
+        "lateGrouped": {
+          "hits": 2,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 2,
+          "rank": 0
+        }
+      },
+      {
+        "i": 21,
+        "category": "zh-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 2,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 2,
+          "rank": 1
+        }
+      },
+      {
+        "i": 22,
+        "category": "zh-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 1,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 1,
+          "rank": 1
+        }
+      },
+      {
+        "i": 23,
+        "category": "zh-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 1,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 24,
+        "category": "en-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 0,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 25,
+        "category": "en-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        },
+        "lateGrouped": {
+          "hits": 0,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 26,
+        "category": "en-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 2
+        },
+        "lateGrouped": {
+          "hits": 3,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 27,
+        "category": "en-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 2
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 28,
+        "category": "en-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 4,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 4,
+          "rank": 1
+        }
+      },
+      {
+        "i": 29,
+        "category": "en-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 30,
+        "category": "en-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 2
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 2
+        },
+        "lateGrouped": {
+          "hits": 3,
+          "rank": 0
+        },
+        "vetoThenGroup": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 31,
+        "category": "en-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        },
+        "lateGrouped": {
+          "hits": 5,
+          "rank": 1
+        },
+        "vetoThenGroup": {
+          "hits": 5,
+          "rank": 1
+        }
+      }
+    ],
+    "grouped": [
+      {
+        "i": 0,
+        "category": "zh-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 1,
+        "category": "zh-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 2,
+        "category": "zh-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 3,
+        "category": "zh-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 4,
+        "category": "zh-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 5,
+        "category": "zh-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 1
+        }
+      },
+      {
+        "i": 6,
+        "category": "zh-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 1
+        }
+      },
+      {
+        "i": 7,
+        "category": "zh-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 8,
+        "category": "en-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 9,
+        "category": "en-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 10,
+        "category": "en-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 11,
+        "category": "en-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 12,
+        "category": "en-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 1
+        }
+      },
+      {
+        "i": 13,
+        "category": "en-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 14,
+        "category": "en-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 1
+        }
+      },
+      {
+        "i": 15,
+        "category": "en-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 16,
+        "category": "zh-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 17,
+        "category": "zh-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        }
+      },
+      {
+        "i": 18,
+        "category": "zh-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 1
+        }
+      },
+      {
+        "i": 19,
+        "category": "zh-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 20,
+        "category": "zh-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 21,
+        "category": "zh-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 1
+        }
+      },
+      {
+        "i": 22,
+        "category": "zh-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 1
+        }
+      },
+      {
+        "i": 23,
+        "category": "zh-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 24,
+        "category": "en-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 25,
+        "category": "en-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 26,
+        "category": "en-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 27,
+        "category": "en-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 28,
+        "category": "en-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 1
+        }
+      },
+      {
+        "i": 29,
+        "category": "en-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 1
+        }
+      },
+      {
+        "i": 30,
+        "category": "en-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 31,
+        "category": "en-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 1
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 1
+        }
+      }
+    ],
+    "absent": [
+      {
+        "i": 0,
+        "category": "zh-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 1,
+        "category": "zh-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 2,
+        "category": "zh-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 3,
+        "category": "zh-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 4,
+        "category": "zh-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 5,
+        "category": "zh-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 6,
+        "category": "zh-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 7,
+        "category": "zh-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 8,
+        "category": "en-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 9,
+        "category": "en-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 10,
+        "category": "en-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 11,
+        "category": "en-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 12,
+        "category": "en-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 13,
+        "category": "en-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 0
+        }
+      },
+      {
+        "i": 14,
+        "category": "en-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 0
+        }
+      },
+      {
+        "i": 15,
+        "category": "en-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 16,
+        "category": "zh-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 17,
+        "category": "zh-en/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 18,
+        "category": "zh-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 2,
+          "rank": 0
+        }
+      },
+      {
+        "i": 19,
+        "category": "zh-en/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 4,
+          "rank": 0
+        }
+      },
+      {
+        "i": 20,
+        "category": "zh-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 21,
+        "category": "zh-en/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 2,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 22,
+        "category": "zh-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 23,
+        "category": "zh-en/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 1,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 1,
+          "rank": 0
+        }
+      },
+      {
+        "i": 24,
+        "category": "en-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 25,
+        "category": "en-zh/number",
+        "complete": true,
+        "unchanged": {
+          "hits": 0,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 0,
+          "rank": 0
+        }
+      },
+      {
+        "i": 26,
+        "category": "en-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 27,
+        "category": "en-zh/entity",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      },
+      {
+        "i": 28,
+        "category": "en-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 29,
+        "category": "en-zh/attribute",
+        "complete": true,
+        "unchanged": {
+          "hits": 4,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 30,
+        "category": "en-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 3,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 3,
+          "rank": 0
+        }
+      },
+      {
+        "i": 31,
+        "category": "en-zh/negation",
+        "complete": true,
+        "unchanged": {
+          "hits": 5,
+          "rank": 0
+        },
+        "unknownVeto": {
+          "hits": 5,
+          "rank": 0
+        }
+      }
+    ]
+  }
+}

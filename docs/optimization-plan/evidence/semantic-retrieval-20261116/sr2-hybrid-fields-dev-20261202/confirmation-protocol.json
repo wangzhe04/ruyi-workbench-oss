@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "scope": "32 previously consumed paired development questions, separate complete positive and negative field pools",
+  "base": "semantic-local",
+  "selection": "highest query cosine window per field, 96 UTF-16 units, stride 80",
+  "anchorRole": "query",
+  "confirmed": [
+    "哪条记录写明了已经确认的答案？",
+    "请查找有最终决定或实测结果的段落。",
+    "Which record gives the confirmed answer?",
+    "Find the passage that states a final decision or observed result."
+  ],
+  "unconfirmed": [
+    "哪条记录说明答案还没有确认？",
+    "请查找最终决定或实测结果仍然缺失的段落。",
+    "Which record says the answer has not yet been confirmed?",
+    "Find the passage where a final decision or observed result is still missing."
+  ],
+  "margin": "mean cosine to confirmed anchors minus mean cosine to unconfirmed anchors",
+  "soft": "add the margin to adjusted semantic score after nomination",
+  "hard": "same ranking, excluding candidates with nonpositive margin",
+  "metrics": [
+    "positive correct field in first five",
+    "any result from negative-only pool",
+    "both conditions correct",
+    "MRR@5",
+    "matched positive and negative target-window margin sign"
+  ]
+}
