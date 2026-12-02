@@ -1,0 +1,219 @@
+{
+  "baselineCommit": "a8306ff06ff12add168e0ded0770b3fa5750630b",
+  "baselineServerSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+  "candidateServerSha256": "430fe7b1c9298af4e3421a2151b2deb33a0c719b9ae40557dfb35391852650fd",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "baselineLayoutReproductionSha256": "998d76fdad5757a29dc2d4ad97f420db4cc7772f0e6835184abb7f6096bd02fd",
+  "bindings": {
+    "ruyi-workbench/app/server.js": "430fe7b1c9298af4e3421a2151b2deb33a0c719b9ae40557dfb35391852650fd",
+    "ruyi-workbench/app/src/13ap-session-fulltext-index.js": "74651bf28ec5b981cf50adecea7926cf3c6fc650af4d1ca1b91687599a7df8f6",
+    "ruyi-workbench/app/src/13as-session-fulltext-consumers.js": "f030bfb4f24021dc584524ee7ef4fd825ad04f3a7ab8331aba1c80e47a0e502c",
+    "dev-harness/lib/fulltext-consumer-fixture.js": "58811da559cd0fb5fced0d37bafc4c5361fdf29e546b760838780b493b6eafad",
+    "dev-harness/lib/work-data-session-fulltext-fixture.js": "55bc93e4cb744af0e617373c0908090dbf105d9330b52e5c63980b671e190c44",
+    "dev-harness/semantic/sr2-product-evaluation.cjs": "92347c0b2de850ce746e80c18129186e8725a6686ad8b178f5d32d38bf72d4c5",
+    "packageServer": "430fe7b1c9298af4e3421a2151b2deb33a0c719b9ae40557dfb35391852650fd",
+    "packageLock": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "packageNode": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "layoutRunner": "0c1a58e03215e531b9ec072a76c84708a147d47fe1d233b7571d370a212eb135"
+  },
+  "layout": {
+    "baseline": {
+      "splitCitationHits": 23,
+      "groupedCitationHits": 13,
+      "falseAnswers": 27,
+      "groupedCorrectAndAbsentEmpty": 0
+    },
+    "candidate": {
+      "splitCitationHits": 23,
+      "groupedCitationHits": 13,
+      "falseAnswers": 27,
+      "groupedCorrectAndAbsentEmpty": 0
+    },
+    "byLayout": {
+      "split": {
+        "complete": 32,
+        "changes": [],
+        "gains": 0,
+        "losses": 0
+      },
+      "grouped": {
+        "complete": 32,
+        "changes": [
+          {
+            "i": 0,
+            "group": "zh-zh/number",
+            "baseline": {
+              "hits": 2,
+              "rank": 0
+            },
+            "candidate": {
+              "hits": 3,
+              "rank": 0
+            }
+          },
+          {
+            "i": 9,
+            "group": "en-en/number",
+            "baseline": {
+              "hits": 0,
+              "rank": 0
+            },
+            "candidate": {
+              "hits": 1,
+              "rank": 0
+            }
+          }
+        ],
+        "gains": 0,
+        "losses": 0
+      },
+      "absent": {
+        "complete": 32,
+        "changes": [],
+        "gains": 0,
+        "losses": 0
+      }
+    }
+  },
+  "development": {
+    "baseline": {
+      "questions": 268,
+      "complete": 268,
+      "positive": 136,
+      "hits5": 126,
+      "positivesMRR5": 0.7685049019607844,
+      "negative": 132,
+      "falsePositives": 13
+    },
+    "candidate": {
+      "questions": 268,
+      "complete": 268,
+      "positive": 136,
+      "hits5": 126,
+      "positivesMRR5": 0.7685049019607844,
+      "negative": 132,
+      "falsePositives": 13
+    },
+    "differingResultDigestIndices": [],
+    "byGroup": {
+      "correction": {
+        "questions": 12,
+        "complete": 12,
+        "positive": 12,
+        "hits5": 12,
+        "positivesMRR5": 0.9166666666666666,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "en-en": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 22,
+        "positivesMRR5": 0.8125,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "en-zh": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 23,
+        "positivesMRR5": 0.7444444444444445,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "exact-entity": {
+        "questions": 12,
+        "complete": 12,
+        "positive": 12,
+        "hits5": 12,
+        "positivesMRR5": 1.0,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "mixed-ood": {
+        "questions": 16,
+        "complete": 16,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 16,
+        "falsePositives": 2
+      },
+      "mixed-to-en": {
+        "questions": 8,
+        "complete": 8,
+        "positive": 8,
+        "hits5": 6,
+        "positivesMRR5": 0.6041666666666666,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "mixed-to-zh": {
+        "questions": 8,
+        "complete": 8,
+        "positive": 8,
+        "hits5": 7,
+        "positivesMRR5": 0.6875,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "near-topic": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 24,
+        "falsePositives": 6
+      },
+      "negative-entity": {
+        "questions": 12,
+        "complete": 12,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 12,
+        "falsePositives": 0
+      },
+      "negative-ood": {
+        "questions": 80,
+        "complete": 80,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 80,
+        "falsePositives": 5
+      },
+      "zh-en": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 22,
+        "positivesMRR5": 0.7708333333333334,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "zh-zh": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 22,
+        "positivesMRR5": 0.6381944444444444,
+        "negative": 0,
+        "falsePositives": 0
+      }
+    }
+  },
+  "raw": {
+    "layouts": {
+      "rawSha256": "e395a812d446e0868c2acda4f49abfbceda830c1762490b449b3c0a391f469d9",
+      "gzipSha256": "0af9e4bf885cafdba7c5bab2b7fc123c3b53f0000472a518602100a5976d388c"
+    },
+    "development": {
+      "rawSha256": "961618bf1b5d060485d66c536fda76bee637bdfea7b3fa575342854039b31880",
+      "gzipSha256": "49a5fb86849582d277f8043991bcb80720c3c6478dc59fe61e93a54a956b338f"
+    }
+  }
+}

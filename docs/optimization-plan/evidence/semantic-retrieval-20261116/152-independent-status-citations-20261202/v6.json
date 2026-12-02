@@ -1,0 +1,396 @@
+{
+  "mode": "node",
+  "serverSha256": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+  "binarySha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "casesSha256": "93785dff377005a03adf2cfebcdb27c0898c9f0e292eaa49fc02fc212b9b7ca9",
+  "fixtureSha256": "6e0eeeac7fec3be6fedac2704bf63cd1c38f39acc281865a29801088e93d8a15",
+  "summary": {
+    "complete": 32,
+    "sessions": 30,
+    "correctCitations": 29,
+    "bothAttributes": 5,
+    "byStatus": {
+      "pending": {
+        "total": 16,
+        "correct": 15
+      },
+      "known": {
+        "total": 16,
+        "correct": 14
+      }
+    },
+    "byDirection": {
+      "zh-zh": {
+        "total": 8,
+        "correct": 8
+      },
+      "en-zh": {
+        "total": 8,
+        "correct": 6
+      },
+      "en-en": {
+        "total": 8,
+        "correct": 8
+      },
+      "zh-en": {
+        "total": 8,
+        "correct": 7
+      }
+    },
+    "bothLanguagesOfIntent": 13
+  },
+  "rows": [
+    {
+      "case": 0,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 157.94989999999962,
+      "status": "pending",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 0,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 154.83970000000045,
+      "status": "pending",
+      "direction": "en-zh"
+    },
+    {
+      "case": 0,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 139.61390000000029,
+      "status": "known",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 0,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 137.2534999999989,
+      "status": "known",
+      "direction": "en-zh"
+    },
+    {
+      "case": 1,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 143.70360000000073,
+      "status": "known",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 1,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 120.73469999999907,
+      "status": "known",
+      "direction": "en-zh"
+    },
+    {
+      "case": 1,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 108.36599999999999,
+      "status": "pending",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 1,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": false,
+      "messageId": null,
+      "valueFound": false,
+      "ms": 112.26600000000144,
+      "status": "pending",
+      "direction": "en-zh"
+    },
+    {
+      "case": 2,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 169.76600000000144,
+      "status": "pending",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 2,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 134.95420000000013,
+      "status": "pending",
+      "direction": "en-zh"
+    },
+    {
+      "case": 2,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 178.54089999999997,
+      "status": "known",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 2,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 226.72539999999935,
+      "status": "known",
+      "direction": "en-zh"
+    },
+    {
+      "case": 3,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 156.5036,
+      "status": "known",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 3,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": false,
+      "ms": 107.33899999999994,
+      "status": "known",
+      "direction": "en-zh"
+    },
+    {
+      "case": 3,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 154.9357,
+      "status": "pending",
+      "direction": "zh-zh"
+    },
+    {
+      "case": 3,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 121.23449999999866,
+      "status": "pending",
+      "direction": "en-zh"
+    },
+    {
+      "case": 4,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 126.8026000000009,
+      "status": "pending",
+      "direction": "en-en"
+    },
+    {
+      "case": 4,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 132.29420000000027,
+      "status": "pending",
+      "direction": "zh-en"
+    },
+    {
+      "case": 4,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 160.90099999999984,
+      "status": "known",
+      "direction": "en-en"
+    },
+    {
+      "case": 4,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 112.32079999999951,
+      "status": "known",
+      "direction": "zh-en"
+    },
+    {
+      "case": 5,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 115.69080000000031,
+      "status": "known",
+      "direction": "en-en"
+    },
+    {
+      "case": 5,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": false,
+      "messageId": null,
+      "valueFound": false,
+      "ms": 143.41909999999916,
+      "status": "known",
+      "direction": "zh-en"
+    },
+    {
+      "case": 5,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 151.8197999999993,
+      "status": "pending",
+      "direction": "en-en"
+    },
+    {
+      "case": 5,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 115.28770000000077,
+      "status": "pending",
+      "direction": "zh-en"
+    },
+    {
+      "case": 6,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 109.90499999999884,
+      "status": "pending",
+      "direction": "en-en"
+    },
+    {
+      "case": 6,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 129.7561999999998,
+      "status": "pending",
+      "direction": "zh-en"
+    },
+    {
+      "case": 6,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 109.2612999999983,
+      "status": "known",
+      "direction": "en-en"
+    },
+    {
+      "case": 6,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 128.48509999999987,
+      "status": "known",
+      "direction": "zh-en"
+    },
+    {
+      "case": 7,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 157.40070000000014,
+      "status": "known",
+      "direction": "en-en"
+    },
+    {
+      "case": 7,
+      "expectedMessage": 0,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m0",
+      "valueFound": true,
+      "ms": 115.51220000000103,
+      "status": "known",
+      "direction": "zh-en"
+    },
+    {
+      "case": 7,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 130.66239999999925,
+      "status": "pending",
+      "direction": "en-en"
+    },
+    {
+      "case": 7,
+      "expectedMessage": 1,
+      "complete": true,
+      "sessionFound": true,
+      "messageId": "m1",
+      "valueFound": true,
+      "ms": 163.2512999999999,
+      "status": "pending",
+      "direction": "zh-en"
+    }
+  ]
+}

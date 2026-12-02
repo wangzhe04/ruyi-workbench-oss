@@ -1,0 +1,32 @@
+{
+  "method": "Twenty distinct warm queries, 1000 cached fragments, nearest-rank P95, Windows affinity mask 3 inherited by bundled Node and checked with os.availableParallelism() == 2 before each launch.",
+  "runs": {
+    "control": {
+      "serverSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+      "receiptSha256": "8da43b878a950a516f189a01f2117907ca8c28d66e75637870e46497806c25be",
+      "samples": 20,
+      "complete": 20,
+      "p95Ms": 928.1297999999952,
+      "queryEncodeP95Ms": 193.03260000003502,
+      "prewarmMs": 304430.92069999996
+    },
+    "clause": {
+      "serverSha256": "430fe7b1c9298af4e3421a2151b2deb33a0c719b9ae40557dfb35391852650fd",
+      "receiptSha256": "ffcd4c72e5ce3a916a26de2888eae710cbfc97c5c93c3f903f0071a923b680c7",
+      "samples": 20,
+      "complete": 20,
+      "p95Ms": 906.4480999999796,
+      "queryEncodeP95Ms": 262.33010000002105,
+      "prewarmMs": 314910.2319
+    },
+    "intent": {
+      "serverSha256": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+      "receiptSha256": "5f5f82c06a836690ea23154bb5131026a606c09a9a85f2a1961c6dfc072dfbf9",
+      "samples": 20,
+      "complete": 20,
+      "p95Ms": 957.2967000000062,
+      "queryEncodeP95Ms": 199.74150000000373,
+      "prewarmMs": 302228.8001
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "v4": {
+    "commit": "4390ead2",
+    "tests": {
+      "unit": {
+        "passCount": 86,
+        "sha256": "88f9b4e1e252463290ebb6699777364ea2cf324a4a9dc809d8d606b8de3d07b8"
+      },
+      "search-node": {
+        "passCount": 43,
+        "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      "search-exe": {
+        "passCount": 43,
+        "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      "upgrade": {
+        "passCount": 25,
+        "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+      }
+    }
+  },
+  "v5": {
+    "commit": "0bfdd522",
+    "tests": {
+      "unit": {
+        "passCount": 87,
+        "sha256": "a4977fb71006130054102d7c9eae5183e37c47f6a07efe3fbd624a3e8dabc3f8"
+      },
+      "search-node": {
+        "passCount": 43,
+        "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      "search-exe": {
+        "passCount": 43,
+        "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      "upgrade": {
+        "passCount": 25,
+        "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+      }
+    }
+  },
+  "v6": {
+    "commit": "bb1e7af6",
+    "tests": {
+      "unit": {
+        "passCount": 88,
+        "sha256": "7ca3e00a417834b360350eae0e51756c418480842d06473f2c50e554665c7aa4"
+      },
+      "search-node": {
+        "passCount": 43,
+        "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      "search-exe": {
+        "passCount": 43,
+        "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      "upgrade": {
+        "passCount": 25,
+        "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+      }
+    }
+  }
+}

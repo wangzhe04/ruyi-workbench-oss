@@ -1,0 +1,313 @@
+{
+  "serverSha256": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "fixtureSha256": "22c72de33d79c26d8121df5ed64288ae48e7b12e37db4f4a99ed60a092e7d1a2",
+  "counts": {
+    "pairedOnly": 4,
+    "otherOnly": 2,
+    "both": 21,
+    "empty": 5
+  },
+  "rows": [
+    {
+      "i": 0,
+      "category": "zh-zh/number",
+      "complete": true,
+      "top5": [
+        0,
+        3
+      ]
+    },
+    {
+      "i": 1,
+      "category": "zh-zh/number",
+      "complete": true,
+      "top5": [
+        1
+      ]
+    },
+    {
+      "i": 2,
+      "category": "zh-zh/entity",
+      "complete": true,
+      "top5": [
+        2,
+        27,
+        3,
+        0,
+        26
+      ]
+    },
+    {
+      "i": 3,
+      "category": "zh-zh/entity",
+      "complete": true,
+      "top5": [
+        3,
+        2,
+        26,
+        27,
+        28
+      ]
+    },
+    {
+      "i": 4,
+      "category": "zh-zh/attribute",
+      "complete": true,
+      "top5": [
+        4,
+        3
+      ]
+    },
+    {
+      "i": 5,
+      "category": "zh-zh/attribute",
+      "complete": true,
+      "top5": [
+        5,
+        27
+      ]
+    },
+    {
+      "i": 6,
+      "category": "zh-zh/negation",
+      "complete": true,
+      "top5": [
+        6,
+        29,
+        9,
+        4
+      ]
+    },
+    {
+      "i": 7,
+      "category": "zh-zh/negation",
+      "complete": true,
+      "top5": []
+    },
+    {
+      "i": 8,
+      "category": "en-en/number",
+      "complete": true,
+      "top5": []
+    },
+    {
+      "i": 9,
+      "category": "en-en/number",
+      "complete": true,
+      "top5": [
+        17
+      ]
+    },
+    {
+      "i": 10,
+      "category": "en-en/entity",
+      "complete": true,
+      "top5": [
+        10,
+        15,
+        11,
+        18,
+        22
+      ]
+    },
+    {
+      "i": 11,
+      "category": "en-en/entity",
+      "complete": true,
+      "top5": [
+        11,
+        20,
+        17,
+        10,
+        19
+      ]
+    },
+    {
+      "i": 12,
+      "category": "en-en/attribute",
+      "complete": true,
+      "top5": [
+        12
+      ]
+    },
+    {
+      "i": 13,
+      "category": "en-en/attribute",
+      "complete": true,
+      "top5": [
+        13,
+        19
+      ]
+    },
+    {
+      "i": 14,
+      "category": "en-en/negation",
+      "complete": true,
+      "top5": [
+        14,
+        10,
+        18,
+        19
+      ]
+    },
+    {
+      "i": 15,
+      "category": "en-en/negation",
+      "complete": true,
+      "top5": [
+        15
+      ]
+    },
+    {
+      "i": 16,
+      "category": "zh-en/number",
+      "complete": true,
+      "top5": []
+    },
+    {
+      "i": 17,
+      "category": "zh-en/number",
+      "complete": true,
+      "top5": [
+        17,
+        2,
+        0,
+        3,
+        24
+      ]
+    },
+    {
+      "i": 18,
+      "category": "zh-en/entity",
+      "complete": true,
+      "top5": [
+        18,
+        6
+      ]
+    },
+    {
+      "i": 19,
+      "category": "zh-en/entity",
+      "complete": true,
+      "top5": [
+        19,
+        3,
+        25,
+        2,
+        26
+      ]
+    },
+    {
+      "i": 20,
+      "category": "zh-en/attribute",
+      "complete": true,
+      "top5": [
+        20,
+        0
+      ]
+    },
+    {
+      "i": 21,
+      "category": "zh-en/attribute",
+      "complete": true,
+      "top5": [
+        21,
+        3
+      ]
+    },
+    {
+      "i": 22,
+      "category": "zh-en/negation",
+      "complete": true,
+      "top5": [
+        22
+      ]
+    },
+    {
+      "i": 23,
+      "category": "zh-en/negation",
+      "complete": true,
+      "top5": [
+        6
+      ]
+    },
+    {
+      "i": 24,
+      "category": "en-zh/number",
+      "complete": true,
+      "top5": []
+    },
+    {
+      "i": 25,
+      "category": "en-zh/number",
+      "complete": true,
+      "top5": []
+    },
+    {
+      "i": 26,
+      "category": "en-zh/entity",
+      "complete": true,
+      "top5": [
+        26,
+        18,
+        19
+      ]
+    },
+    {
+      "i": 27,
+      "category": "en-zh/entity",
+      "complete": true,
+      "top5": [
+        27,
+        2,
+        20,
+        19,
+        10
+      ]
+    },
+    {
+      "i": 28,
+      "category": "en-zh/attribute",
+      "complete": true,
+      "top5": [
+        28,
+        2,
+        17
+      ]
+    },
+    {
+      "i": 29,
+      "category": "en-zh/attribute",
+      "complete": true,
+      "top5": [
+        29,
+        0,
+        20,
+        18
+      ]
+    },
+    {
+      "i": 30,
+      "category": "en-zh/negation",
+      "complete": true,
+      "top5": [
+        30,
+        11,
+        20
+      ]
+    },
+    {
+      "i": 31,
+      "category": "en-zh/negation",
+      "complete": true,
+      "top5": [
+        31,
+        10,
+        9,
+        15,
+        7
+      ]
+    }
+  ]
+}
