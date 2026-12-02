@@ -48,6 +48,26 @@ function fixture({ exitObservationMs = 0, softTimeoutCooldownMs, softTimeoutProb
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+test('insufficient remaining batch budget preserves a ready worker and still validates its source', async () => {
+  const f = fixture();
+  let guarded = false;
+  try {
+    const ready = await f.client.prepare({ budgetMs: 5000 });
+    assert.equal(ready.available, true);
+    // The required minimum exceeds the entire deadline window even on an idle machine.
+    const result = await f.client.encode(['private fragment'], {
+      role: 'document', deadline: Date.now() + 5000, minimumBudgetMs: 10000,
+      beforeEncode: async () => { guarded = true; },
+    });
+    assert.equal(result.reason, 'timeout');
+    assert.equal(guarded, true);
+    assert.equal(f.client.descriptor().available, true);
+    assert.equal((await f.client.encode(['next query'], { role: 'query', budgetMs: 5000 })).ok, true);
+    assert.equal(f.client.stats().starts, 1);
+  } finally { await f.close(); }
+  assert.deepEqual(f.order, ['next query'], 'the worker never received the rejected document');
+});
+
 // Hold the lease after the response arrives, until all competing callers have entered acquire().
 function holdLease(client) {
   const holding = Promise.withResolvers(), released = Promise.withResolvers();

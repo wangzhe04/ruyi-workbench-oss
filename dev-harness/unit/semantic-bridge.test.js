@@ -105,16 +105,6 @@ test('source revoked during async preparation never reaches worker stdin', async
   } finally { await f.close(); }
 });
 
-test('insufficient remaining batch budget preserves a ready worker and still validates its source', async () => {
-  const f=fixture();let guarded=false;
-  try {
-    await f.client.prepare({budgetMs:1500});
-    const result=await f.client.encode(['private fragment'],{role:'document',deadline:Date.now()+100,minimumBudgetMs:200,beforeEncode:async()=>{guarded=true;}});
-    assert.equal(result.reason,'timeout');assert.equal(guarded,true);assert.equal(f.writes(),0);assert.equal(f.client.descriptor().available,true);
-    assert.equal((await f.client.encode(['next query'],{role:'query'})).ok,true);assert.equal(f.launches(),1);
-  } finally {await f.close();}
-});
-
 test('expired cold requests do not launch and clean timeout can explicitly restart', async () => {
   const cold=fixture();
   try {assert.equal((await cold.client.prepare({deadline:Date.now()-1})).reason,'timeout');assert.equal(cold.launches(),0);} finally {await cold.close();}
