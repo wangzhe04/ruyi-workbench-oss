@@ -383,8 +383,14 @@ function supportsSnippet(need, text) {
   return false;
 }
   return Object.freeze({
-    id:'embeddinggemma2-session-evidence-k10-v2', limit:10,
+    id:'embeddinggemma2-session-question-k10-dev-v3', limit:10,
     hasSnippetConstraint(query) {
+      // Broaden recall for explicit questions, while keeping keyword searches on the original path.
+      const text = query.trim();
+      if (/[?？][”’」』"']?$/.test(text) ||
+          /(?:为什么|为何|怎么|如何|什么|谁|哪里|哪儿|哪些|哪个|哪种|何时|几时|多久|多少|是否|能否)|[吗么呢]$/.test(text) ||
+          /^(?:who|whom|whose|what|which|where|when|why|how)\b/i.test(text) ||
+          /^(?:can|could|would|should|do|does|did|is|are|was|were|will|has|have)\s+(?:i|we|you|they|he|she|it|the|my|our|your|this|that|these|those)\b/i.test(text)) return true;
       const need = requirements(query);
       return Boolean(need.ids.length || need.number || need.attrs.length || need.relation.names.length || need.relation.negative);
     },
