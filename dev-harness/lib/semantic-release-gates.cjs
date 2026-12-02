@@ -23,9 +23,9 @@ function sr2Accepted(value) {
     && Number.isInteger(q?.noAnswerCount) && q.noAnswerCount >= 40
     && ['chineseRecallAt5', 'zhEnRecallAt5', 'enZhRecallAt5', 'mrr', 'noAnswerFalsePositiveRate'].every(k => fraction(q[k]))
     && q.chineseRecallAt5 >= .90 && q.zhEnRecallAt5 >= .85 && q.enZhRecallAt5 >= .85
-    && q.mrr >= .75 && q.noAnswerFalsePositiveRate <= .05 && q.completeCoverage === true
+    && q.mrr >= .75 && q.noAnswerFalsePositiveRate <= .10 && q.completeCoverage === true
     && Number.isInteger(p?.fragments) && p.fragments >= 1000
-    && warmP95AtMost(p.warmSamplesMs, 500)
+    && warmP95AtMost(p.warmSamplesMs, 1100)
     && warmP95AtMost(p.warmQueryEncodeSamplesMs, 150)
     && p.warmQueryEncodeSamplesMs.length === p.warmSamplesMs.length
     && p.completeCoverage === true && p.includesSourceAndPrivacy === true

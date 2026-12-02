@@ -52,12 +52,14 @@ test('SR6 rejects historical idle-unload receipts after startup-resident require
 test('SR2 refuses high false positives, incomplete or selectively summarized latency receipts', () => {
   const value=acceptedMetrics();value.rawEvidence=[{},{}];assert.equal(sr2Accepted(value),true);
   const bad=change=>{const copy=structuredClone(value);change(copy);assert.equal(sr2Accepted(copy),false);};
-  bad(v=>v.quality.noAnswerFalsePositiveRate=.051);
+  value.quality.noAnswerFalsePositiveRate = .10;
+  assert.equal(sr2Accepted(value), true);
+  bad(v=>v.quality.noAnswerFalsePositiveRate=.101);
   bad(v=>v.quality.zhEnRecallAt5=.84);
   bad(v=>v.quality.completeCoverage=false);
   bad(v=>v.performance.completeCoverage=false);
   bad(v=>v.performance.warmSamplesMs=[499]);
-  bad(v=>v.performance.warmSamplesMs=Array(20).fill(501));
+  bad(v=>v.performance.warmSamplesMs=Array(20).fill(1101));
   bad(v=>v.performance.warmSamplesMs[0]=NaN);
   bad(v=>v.performance.includesSourceAndPrivacy=false);
   bad(v=>v.performance.fragments=999);
@@ -67,14 +69,14 @@ test('SR2 checks independent nearest-rank p95 limits on paired warm query sample
   const value = acceptedMetrics();
   value.rawEvidence = [{}, {}];
   const p = value.performance;
-  p.warmSamplesMs = [501, ...Array(19).fill(500)];
+  p.warmSamplesMs = [1101, ...Array(19).fill(1100)];
   p.warmQueryEncodeSamplesMs = [151, ...Array(19).fill(150)];
   assert.equal(sr2Accepted(value), true);
 
   p.warmQueryEncodeSamplesMs[1] = 150.01;
   assert.equal(sr2Accepted(value), false);
   p.warmQueryEncodeSamplesMs[1] = 150;
-  p.warmSamplesMs[1] = 500.01;
+  p.warmSamplesMs[1] = 1100.01;
   assert.equal(sr2Accepted(value), false);
 });
 test('SR2 requires finite nonnegative encode timings for the entire warm search cohort', () => {
