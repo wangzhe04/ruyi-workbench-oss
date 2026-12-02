@@ -134,9 +134,17 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-focused-final.log.gz",
           "sha256": "1f17a12a2cad3a8076ee7c4b1a03652fecb74ef95eec66f615de41b7e2f841d1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/summary.json",
+          "sha256": "bc91e63b90cea1abac77367f0b60f76b7c059825846f5105acc753bb6aa9a9c4"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/profile/summary.json",
+          "sha256": "0f4cb2d9d023a7fd6099164b027a10a7802fc20ef3ffa3be1c65b7b3d0e0a182"
         }
       ],
-      "notes": "Current committed user/assistant messageRef plus exact-session older-history indexing implemented; enhanced privacy tests pass scoped. Precompaction commit integration and final cross-engine boundaries still under acceptance."
+      "notes": "Same Slim as SR3. Two shrinking L2 compactions preserve exact tool and display-message reads; cross-session and tested managed MCP revocation boundaries passed. On three fixed natural paraphrases the first complete batch had 0/3 hits and nine within-turn retries timed out with partial display coverage. Semantic recovery remains pending."
     },
     {
       "id": "SR5",
@@ -272,7 +280,7 @@
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-12-02T10:20:16.391386+00:00",
+  "updatedAt": "2026-12-02T10:37:51.284839+00:00",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
@@ -3400,5 +3408,5 @@
       "currentSourceFinalBindingsUnchanged": true
     }
   },
-  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_VERIFIED"
+  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_VERIFIED_SR4_PARTIAL"
 }
