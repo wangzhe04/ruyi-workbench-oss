@@ -1,0 +1,20 @@
+{
+  "control": {
+    "queries": 20,
+    "complete": 20,
+    "hotP95Ms": 1141.4715000000142,
+    "queryEncodeP95Ms": 277.53839999999036,
+    "prewarmMs": 236708.9583,
+    "serverSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+    "sha256": "edec5b71e23d0691efa47d8c9b5d94d2cd821ed25423f812bca0364858fd9041"
+  },
+  "final": {
+    "queries": 20,
+    "complete": 20,
+    "hotP95Ms": 793.5595999999787,
+    "queryEncodeP95Ms": 191.6374000000069,
+    "prewarmMs": 212525.14320000002,
+    "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+    "sha256": "3fe99110c0d2abec07d3ff220f529513b8a884e6c789ef775e39cfdae7bded81"
+  }
+}

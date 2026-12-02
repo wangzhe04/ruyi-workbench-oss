@@ -1,0 +1,1219 @@
+{
+  "pairs": {
+    "baseline": {
+      "ledgerSha256": "efb208a0f3bab74361fecbd1baa52b4b5c8b90c043b2668d0ead6c078899460b",
+      "serverSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+      "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "fixtureSha256": "22c72de33d79c26d8121df5ed64288ae48e7b12e37db4f4a99ed60a092e7d1a2",
+      "runnerSha256": "8603a62d84b9521a24f5a2360782777545e037b03bbdb33db249e38bbfa86ea3",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "totals": {
+        "positive": 32,
+        "hits5": 24,
+        "mrr5": 0.75,
+        "negative": 32,
+        "falseAnswers": 27,
+        "correctEmpty": 5,
+        "incomplete": 0,
+        "queryCalls": 64,
+        "queryTexts": 64,
+        "queryCallsHistogram": {
+          "1": 64
+        },
+        "documentTexts": 0,
+        "pairedCorrect": 0
+      },
+      "groups": {
+        "en-en/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-en/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-en/negation": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-en/number": {
+          "positive": 2,
+          "hits5": 0,
+          "mrr5": 0.0,
+          "negative": 2,
+          "falseAnswers": 1,
+          "correctEmpty": 1,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/negation": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/number": {
+          "positive": 2,
+          "hits5": 0,
+          "mrr5": 0.0,
+          "negative": 2,
+          "falseAnswers": 0,
+          "correctEmpty": 2,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/negation": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/number": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 1,
+          "correctEmpty": 1,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/negation": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 1,
+          "correctEmpty": 1,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/number": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        }
+      },
+      "policies": {
+        "embeddinggemma2-session-question-k10-dev-v3": 62,
+        "embeddinggemma2-global-eligible-k1-cos070-window-v1": 2
+      }
+    },
+    "final": {
+      "ledgerSha256": "39077f459f653ce1074a2f33e8c7f7f4e515d9bd770aaa2b7b79ee66a03d09a0",
+      "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+      "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "fixtureSha256": "22c72de33d79c26d8121df5ed64288ae48e7b12e37db4f4a99ed60a092e7d1a2",
+      "runnerSha256": "37c7152f69acd323234aed4bda86ff0603b72a6c11ff697b44213abe4e4e202f",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "totals": {
+        "positive": 32,
+        "hits5": 24,
+        "mrr5": 0.75,
+        "negative": 32,
+        "falseAnswers": 27,
+        "correctEmpty": 5,
+        "incomplete": 0,
+        "queryCalls": 64,
+        "queryTexts": 64,
+        "queryCallsHistogram": {
+          "1": 64
+        },
+        "documentTexts": 0,
+        "pairedCorrect": 0
+      },
+      "groups": {
+        "en-en/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-en/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-en/negation": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-en/number": {
+          "positive": 2,
+          "hits5": 0,
+          "mrr5": 0.0,
+          "negative": 2,
+          "falseAnswers": 1,
+          "correctEmpty": 1,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/negation": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh/number": {
+          "positive": 2,
+          "hits5": 0,
+          "mrr5": 0.0,
+          "negative": 2,
+          "falseAnswers": 0,
+          "correctEmpty": 2,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/negation": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en/number": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 1,
+          "correctEmpty": 1,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/attribute": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/entity": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/negation": {
+          "positive": 2,
+          "hits5": 1,
+          "mrr5": 0.5,
+          "negative": 2,
+          "falseAnswers": 1,
+          "correctEmpty": 1,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        },
+        "zh-zh/number": {
+          "positive": 2,
+          "hits5": 2,
+          "mrr5": 1.0,
+          "negative": 2,
+          "falseAnswers": 2,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 4,
+          "queryTexts": 4,
+          "queryCallsHistogram": {
+            "1": 4
+          },
+          "documentTexts": 0,
+          "pairedCorrect": 0
+        }
+      },
+      "policies": {
+        "embeddinggemma2-session-question-k10-dev-v3-reference-v1": 62,
+        "embeddinggemma2-global-eligible-k1-cos070-window-v1": 2
+      }
+    },
+    "changes": [
+      {
+        "i": 0,
+        "pool": "positive",
+        "group": "zh-zh/number",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 4,
+        "finalCount": 2
+      },
+      {
+        "i": 4,
+        "pool": "negative",
+        "group": "zh-zh/attribute",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 2,
+        "finalCount": 1
+      },
+      {
+        "i": 6,
+        "pool": "positive",
+        "group": "zh-zh/negation",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 3,
+        "finalCount": 2
+      },
+      {
+        "i": 6,
+        "pool": "negative",
+        "group": "zh-zh/negation",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 4,
+        "finalCount": 3
+      },
+      {
+        "i": 11,
+        "pool": "positive",
+        "group": "en-en/entity",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 4
+      },
+      {
+        "i": 13,
+        "pool": "positive",
+        "group": "en-en/attribute",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 2,
+        "finalCount": 1
+      },
+      {
+        "i": 13,
+        "pool": "negative",
+        "group": "en-en/attribute",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 2,
+        "finalCount": 1
+      },
+      {
+        "i": 18,
+        "pool": "positive",
+        "group": "zh-en/entity",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 3,
+        "finalCount": 1
+      },
+      {
+        "i": 18,
+        "pool": "negative",
+        "group": "zh-en/entity",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 2,
+        "finalCount": 1
+      },
+      {
+        "i": 19,
+        "pool": "positive",
+        "group": "zh-en/entity",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 3
+      },
+      {
+        "i": 19,
+        "pool": "negative",
+        "group": "zh-en/entity",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 4
+      },
+      {
+        "i": 28,
+        "pool": "negative",
+        "group": "en-zh/attribute",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 3,
+        "finalCount": 2
+      },
+      {
+        "i": 29,
+        "pool": "positive",
+        "group": "en-zh/attribute",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 4
+      },
+      {
+        "i": 29,
+        "pool": "negative",
+        "group": "en-zh/attribute",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 4,
+        "finalCount": 3
+      }
+    ],
+    "queryCallsDifferences": 0
+  },
+  "dev": {
+    "baseline": {
+      "ledgerSha256": "7b20021eeaddd7056999b5b1cd53a6df60931ac08f40c42afcb2d9454eded7de",
+      "serverSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+      "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "fixtureSha256": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+      "runnerSha256": null,
+      "nodeSha256": null,
+      "lockSha256": null,
+      "totals": {
+        "positive": 136,
+        "hits5": 126,
+        "mrr5": 0.7685,
+        "negative": 132,
+        "falseAnswers": 13,
+        "correctEmpty": 119,
+        "incomplete": 0,
+        "queryCalls": 256,
+        "queryTexts": null,
+        "queryCallsHistogram": {
+          "1": 256,
+          "0": 12
+        },
+        "documentTexts": null
+      },
+      "groups": {
+        "correction": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 0.91667,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 12,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 12
+          },
+          "documentTexts": null
+        },
+        "en-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.8125,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": null
+        },
+        "en-zh": {
+          "positive": 24,
+          "hits5": 23,
+          "mrr5": 0.74444,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": null
+        },
+        "exact-entity": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 1.0,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 12,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 12
+          },
+          "documentTexts": null
+        },
+        "mixed-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 16,
+          "falseAnswers": 2,
+          "correctEmpty": 14,
+          "incomplete": 0,
+          "queryCalls": 16,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 16
+          },
+          "documentTexts": null
+        },
+        "mixed-to-en": {
+          "positive": 8,
+          "hits5": 6,
+          "mrr5": 0.60417,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 8,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 8
+          },
+          "documentTexts": null
+        },
+        "mixed-to-zh": {
+          "positive": 8,
+          "hits5": 7,
+          "mrr5": 0.6875,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 8,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 8
+          },
+          "documentTexts": null
+        },
+        "near-topic": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 24,
+          "falseAnswers": 6,
+          "correctEmpty": 18,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": null
+        },
+        "negative-entity": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 12,
+          "falseAnswers": 0,
+          "correctEmpty": 12,
+          "incomplete": 0,
+          "queryCalls": 0,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "0": 12
+          },
+          "documentTexts": null
+        },
+        "negative-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 80,
+          "falseAnswers": 5,
+          "correctEmpty": 75,
+          "incomplete": 0,
+          "queryCalls": 80,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 80
+          },
+          "documentTexts": null
+        },
+        "zh-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.77083,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": null
+        },
+        "zh-zh": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.63819,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": null,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": null
+        }
+      },
+      "policies": {
+        "embeddinggemma2-session-question-k10-dev-v3": 256,
+        "none": 12
+      }
+    },
+    "final": {
+      "ledgerSha256": "19ea1eed4d689e6e07db68bf9b5988461bf129b26a8d32f3ff7ad16362bfdc56",
+      "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+      "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "fixtureSha256": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+      "runnerSha256": "37c7152f69acd323234aed4bda86ff0603b72a6c11ff697b44213abe4e4e202f",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "totals": {
+        "positive": 136,
+        "hits5": 126,
+        "mrr5": 0.7685,
+        "negative": 132,
+        "falseAnswers": 10,
+        "correctEmpty": 122,
+        "incomplete": 0,
+        "queryCalls": 256,
+        "queryTexts": 256,
+        "queryCallsHistogram": {
+          "1": 256,
+          "0": 12
+        },
+        "documentTexts": 0
+      },
+      "groups": {
+        "correction": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 0.91667,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 12,
+          "queryTexts": 12,
+          "queryCallsHistogram": {
+            "1": 12
+          },
+          "documentTexts": 0
+        },
+        "en-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.8125,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": 24,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": 0
+        },
+        "en-zh": {
+          "positive": 24,
+          "hits5": 23,
+          "mrr5": 0.74444,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": 24,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": 0
+        },
+        "exact-entity": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 1.0,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 12,
+          "queryTexts": 12,
+          "queryCallsHistogram": {
+            "1": 12
+          },
+          "documentTexts": 0
+        },
+        "mixed-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 16,
+          "falseAnswers": 0,
+          "correctEmpty": 16,
+          "incomplete": 0,
+          "queryCalls": 16,
+          "queryTexts": 16,
+          "queryCallsHistogram": {
+            "1": 16
+          },
+          "documentTexts": 0
+        },
+        "mixed-to-en": {
+          "positive": 8,
+          "hits5": 6,
+          "mrr5": 0.60417,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 8,
+          "queryTexts": 8,
+          "queryCallsHistogram": {
+            "1": 8
+          },
+          "documentTexts": 0
+        },
+        "mixed-to-zh": {
+          "positive": 8,
+          "hits5": 7,
+          "mrr5": 0.6875,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 8,
+          "queryTexts": 8,
+          "queryCallsHistogram": {
+            "1": 8
+          },
+          "documentTexts": 0
+        },
+        "near-topic": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 24,
+          "falseAnswers": 6,
+          "correctEmpty": 18,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": 24,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": 0
+        },
+        "negative-entity": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 12,
+          "falseAnswers": 0,
+          "correctEmpty": 12,
+          "incomplete": 0,
+          "queryCalls": 0,
+          "queryTexts": 0,
+          "queryCallsHistogram": {
+            "0": 12
+          },
+          "documentTexts": 0
+        },
+        "negative-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 80,
+          "falseAnswers": 4,
+          "correctEmpty": 76,
+          "incomplete": 0,
+          "queryCalls": 80,
+          "queryTexts": 80,
+          "queryCallsHistogram": {
+            "1": 80
+          },
+          "documentTexts": 0
+        },
+        "zh-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.77083,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": 24,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": 0
+        },
+        "zh-zh": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.63819,
+          "negative": 0,
+          "falseAnswers": 0,
+          "correctEmpty": 0,
+          "incomplete": 0,
+          "queryCalls": 24,
+          "queryTexts": 24,
+          "queryCallsHistogram": {
+            "1": 24
+          },
+          "documentTexts": 0
+        }
+      },
+      "policies": {
+        "embeddinggemma2-session-question-k10-dev-v3-reference-v1": 256,
+        "none": 12
+      }
+    },
+    "changes": [
+      {
+        "i": 22,
+        "pool": "development",
+        "group": "zh-zh",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 2
+      },
+      {
+        "i": 56,
+        "pool": "development",
+        "group": "zh-en",
+        "kind": "positive",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 4
+      },
+      {
+        "i": 128,
+        "pool": "development",
+        "group": "mixed-to-en",
+        "kind": "positive",
+        "baselineRank": 3,
+        "finalRank": 3,
+        "baselineCount": 5,
+        "finalCount": 4
+      },
+      {
+        "i": 144,
+        "pool": "development",
+        "group": "near-topic",
+        "kind": "negative",
+        "baselineRank": 1,
+        "finalRank": 1,
+        "baselineCount": 5,
+        "finalCount": 3
+      },
+      {
+        "i": 205,
+        "pool": "development",
+        "group": "negative-ood",
+        "kind": "negative",
+        "baselineRank": 0,
+        "finalRank": 0,
+        "baselineCount": 2,
+        "finalCount": 0
+      },
+      {
+        "i": 265,
+        "pool": "development",
+        "group": "mixed-ood",
+        "kind": "negative",
+        "baselineRank": 0,
+        "finalRank": 0,
+        "baselineCount": 2,
+        "finalCount": 0
+      },
+      {
+        "i": 267,
+        "pool": "development",
+        "group": "mixed-ood",
+        "kind": "negative",
+        "baselineRank": 0,
+        "finalRank": 0,
+        "baselineCount": 1,
+        "finalCount": 0
+      }
+    ],
+    "queryCallsDifferences": 0
+  },
+  "baselineDevSource": "Archived a8306ff0 quality-warm receipt. Query calls per request are encodeMs sample counts; unobserved text or document counts are null. Development changes compare rank and count. Pair changes additionally compare IDs and snippets."
+}
