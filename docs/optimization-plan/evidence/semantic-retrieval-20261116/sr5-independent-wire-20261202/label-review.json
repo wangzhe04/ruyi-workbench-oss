@@ -1,0 +1,905 @@
+{
+  "benchmark": "sr5-independent-v1",
+  "status": "Final premeasurement review complete",
+  "clearForMeasurement": true,
+  "reviewer": "Independent bilingual AI reviewer from a separate agent task. No external human reviewer participated.",
+  "method": [
+    "Read the complete 128-entry inventory and all ten alternate density descriptions. Read all 152 questions in the released question order and recorded one case-specific evidence ID, a nearby non-answering ID, or a null with no such target for each question.",
+    "Compared the recorded judgments with the separately keyed gold by opaque ID. Read every supplied gold rationale against its question and evidence. Rechecked possible competing answers across the full set of original and alternate descriptions.",
+    "Verified the language direction, positive/near/off-topic ID shape, unique ID alignment, target identity in all four inventories, larger/smaller nesting, and which density variants differed."
+  ],
+  "scope": {
+    "uniqueQuestions": 152,
+    "uniqueInventoryIds": 128,
+    "alternativeDensityDescriptions": 10,
+    "inventoryConditions": 4,
+    "pairedQuestionConditionChecks": 608,
+    "answerable": 80,
+    "near": 48,
+    "offtopic": 24,
+    "perDirection": {
+      "zh-zh": {
+        "answerable": 20,
+        "near": 12
+      },
+      "zh-en": {
+        "answerable": 20,
+        "near": 12
+      },
+      "en-zh": {
+        "answerable": 20,
+        "near": 12
+      },
+      "en-en": {
+        "answerable": 20,
+        "near": 12
+      }
+    },
+    "offtopicByLanguage": {
+      "zh": 12,
+      "en": 12
+    },
+    "invariantTargetIds": 26,
+    "additionalEntriesAt128": 92
+  },
+  "initialRound": {
+    "sha256": {
+      "inputs.json": "b52b753becc7216de59e257538d876bc25d16ed81fe4f5520f9f029530276361",
+      "gold.json": "177d90f7981224d444e593f4674cc611a4646a5b4ad000c3cfa1e41fd11e4b1a",
+      "manifest.json": "9104b5d5a591a949587592a1a09c09d6aa70664de70e75c9ff847547d00c969a"
+    },
+    "agreement": {
+      "kind": 152,
+      "direction": 152,
+      "exactPositiveOrNearIdAndNullShape": 152,
+      "alternateRelevantIdFindings": 0
+    },
+    "issues": [
+      {
+        "id": "q995df572e6",
+        "kind": "Referent ambiguity",
+        "finding": "The question can refer to a real animal. The evidence describes a card bearing its image.",
+        "correction": "Name the card as the object in the question.",
+        "statusAtFirstPass": "revision requested before measurement"
+      },
+      {
+        "id": "q0e1e7d8e49",
+        "kind": "Presupposition in the question",
+        "finding": "The evidence names the kind of bag. The question can also ask what this specific bag used to contain.",
+        "correction": "Ask for the type of bag.",
+        "statusAtFirstPass": "revision requested before measurement"
+      },
+      {
+        "id": "q5a5d602499",
+        "kind": "Unsupported detail in the gold rationale",
+        "finding": "The rationale assigns a gender to an individual whose gender is unspecified in the evidence.",
+        "correction": "Use a gender-neutral reference in the rationale.",
+        "statusAtFirstPass": "revision requested before measurement"
+      }
+    ],
+    "recordedDecisions": [
+      {
+        "id": "qe5fadc3eb8",
+        "kind": "answerable",
+        "evidenceOrNearId": "m777806c02f"
+      },
+      {
+        "id": "q5bed17641c",
+        "kind": "near",
+        "evidenceOrNearId": "mf387c00f5d"
+      },
+      {
+        "id": "q9df627d7f0",
+        "kind": "answerable",
+        "evidenceOrNearId": "mcdbc2e366c"
+      },
+      {
+        "id": "q33b961b69b",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5b6fe90d23"
+      },
+      {
+        "id": "qaa1995e7f0",
+        "kind": "answerable",
+        "evidenceOrNearId": "mcce5aa4142"
+      },
+      {
+        "id": "qa52031a8c2",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q7342185738",
+        "kind": "near",
+        "evidenceOrNearId": "m05dcd8f686"
+      },
+      {
+        "id": "q9cd1080bef",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q26e9865a6c",
+        "kind": "near",
+        "evidenceOrNearId": "m72bc0416c5"
+      },
+      {
+        "id": "q1afa076a35",
+        "kind": "answerable",
+        "evidenceOrNearId": "mf387c00f5d"
+      },
+      {
+        "id": "qc9222b1944",
+        "kind": "near",
+        "evidenceOrNearId": "md51be8f7f6"
+      },
+      {
+        "id": "q2bf8b1ab8b",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5fd39b25ee"
+      },
+      {
+        "id": "q098b313931",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q9a37201474",
+        "kind": "answerable",
+        "evidenceOrNearId": "m0af53015a3"
+      },
+      {
+        "id": "q253b8c419b",
+        "kind": "near",
+        "evidenceOrNearId": "m5fd39b25ee"
+      },
+      {
+        "id": "qbc69335f62",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q2323cdaa9d",
+        "kind": "near",
+        "evidenceOrNearId": "m8bd6896a39"
+      },
+      {
+        "id": "q7a46949606",
+        "kind": "answerable",
+        "evidenceOrNearId": "m05dcd8f686"
+      },
+      {
+        "id": "qa1096971a9",
+        "kind": "near",
+        "evidenceOrNearId": "m8bd6896a39"
+      },
+      {
+        "id": "q104dc4d6ad",
+        "kind": "answerable",
+        "evidenceOrNearId": "m8bd6896a39"
+      },
+      {
+        "id": "qd6365d9be8",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q7a66bb62d9",
+        "kind": "answerable",
+        "evidenceOrNearId": "me7e8750aab"
+      },
+      {
+        "id": "q85330b19c4",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb3b6948e75"
+      },
+      {
+        "id": "q29a1100b98",
+        "kind": "answerable",
+        "evidenceOrNearId": "m56496e5b39"
+      },
+      {
+        "id": "qb3eeb0b0f6",
+        "kind": "answerable",
+        "evidenceOrNearId": "ma24239e521"
+      },
+      {
+        "id": "qf20357bbe8",
+        "kind": "answerable",
+        "evidenceOrNearId": "m13c81d6f69"
+      },
+      {
+        "id": "q5d3c91f6dc",
+        "kind": "answerable",
+        "evidenceOrNearId": "m56496e5b39"
+      },
+      {
+        "id": "qcb12ba4602",
+        "kind": "answerable",
+        "evidenceOrNearId": "m6f4ae76bd1"
+      },
+      {
+        "id": "q7769269e97",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q8600a590b1",
+        "kind": "answerable",
+        "evidenceOrNearId": "m1ee3196b19"
+      },
+      {
+        "id": "q2f5b87ef34",
+        "kind": "answerable",
+        "evidenceOrNearId": "m1ee3196b19"
+      },
+      {
+        "id": "q8c89f4bf32",
+        "kind": "answerable",
+        "evidenceOrNearId": "m655180240b"
+      },
+      {
+        "id": "q68ccd4bb41",
+        "kind": "answerable",
+        "evidenceOrNearId": "m8bd6896a39"
+      },
+      {
+        "id": "q57314a80dd",
+        "kind": "near",
+        "evidenceOrNearId": "mcdbc2e366c"
+      },
+      {
+        "id": "q8a61c07505",
+        "kind": "answerable",
+        "evidenceOrNearId": "md0a195f2cf"
+      },
+      {
+        "id": "qacbbc09e8a",
+        "kind": "near",
+        "evidenceOrNearId": "ma24239e521"
+      },
+      {
+        "id": "qf3472a7dcc",
+        "kind": "answerable",
+        "evidenceOrNearId": "m6f4ae76bd1"
+      },
+      {
+        "id": "q94bea0bb4a",
+        "kind": "answerable",
+        "evidenceOrNearId": "m1ee3196b19"
+      },
+      {
+        "id": "qe46c8a0ca0",
+        "kind": "near",
+        "evidenceOrNearId": "ma24239e521"
+      },
+      {
+        "id": "q05a7c3ef8e",
+        "kind": "answerable",
+        "evidenceOrNearId": "m655180240b"
+      },
+      {
+        "id": "q10fac5c524",
+        "kind": "answerable",
+        "evidenceOrNearId": "m13c81d6f69"
+      },
+      {
+        "id": "q6b99ef7782",
+        "kind": "near",
+        "evidenceOrNearId": "mb9b92faecb"
+      },
+      {
+        "id": "q26d4668756",
+        "kind": "near",
+        "evidenceOrNearId": "m5b6fe90d23"
+      },
+      {
+        "id": "qb0de492d18",
+        "kind": "answerable",
+        "evidenceOrNearId": "m65e79d0233"
+      },
+      {
+        "id": "q02156421b8",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb9b92faecb"
+      },
+      {
+        "id": "qc3902d4b20",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb9b92faecb"
+      },
+      {
+        "id": "qb3d0800f0d",
+        "kind": "near",
+        "evidenceOrNearId": "m1ee3196b19"
+      },
+      {
+        "id": "q3874b8fd7d",
+        "kind": "near",
+        "evidenceOrNearId": "mc50e2435e4"
+      },
+      {
+        "id": "q0fcb55c561",
+        "kind": "answerable",
+        "evidenceOrNearId": "mf387c00f5d"
+      },
+      {
+        "id": "q7eb819cf15",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5fd39b25ee"
+      },
+      {
+        "id": "q293e3087b4",
+        "kind": "answerable",
+        "evidenceOrNearId": "mc50e2435e4"
+      },
+      {
+        "id": "q01fb8ea376",
+        "kind": "near",
+        "evidenceOrNearId": "md51be8f7f6"
+      },
+      {
+        "id": "q24eb299eb7",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q57efa6bc91",
+        "kind": "near",
+        "evidenceOrNearId": "mb3b6948e75"
+      },
+      {
+        "id": "q73fff904f9",
+        "kind": "answerable",
+        "evidenceOrNearId": "mf387c00f5d"
+      },
+      {
+        "id": "qfcbb1edd71",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5dbc20a70e"
+      },
+      {
+        "id": "qa3f8d421a9",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q9f8fbade72",
+        "kind": "answerable",
+        "evidenceOrNearId": "m0d8217fb3c"
+      },
+      {
+        "id": "q5ea6490203",
+        "kind": "near",
+        "evidenceOrNearId": "m0d8217fb3c"
+      },
+      {
+        "id": "qee889f2e66",
+        "kind": "answerable",
+        "evidenceOrNearId": "m13c81d6f69"
+      },
+      {
+        "id": "q34a9490f95",
+        "kind": "answerable",
+        "evidenceOrNearId": "m777806c02f"
+      },
+      {
+        "id": "q1c4afde116",
+        "kind": "answerable",
+        "evidenceOrNearId": "m6da76c3e4d"
+      },
+      {
+        "id": "q3b36f2eb90",
+        "kind": "near",
+        "evidenceOrNearId": "mcce5aa4142"
+      },
+      {
+        "id": "q9e5264fc50",
+        "kind": "near",
+        "evidenceOrNearId": "m5b6fe90d23"
+      },
+      {
+        "id": "qd0ba3a568d",
+        "kind": "answerable",
+        "evidenceOrNearId": "me7e8750aab"
+      },
+      {
+        "id": "qedfe091791",
+        "kind": "near",
+        "evidenceOrNearId": "m0d8217fb3c"
+      },
+      {
+        "id": "qe4e8e5eda9",
+        "kind": "answerable",
+        "evidenceOrNearId": "m1ee3196b19"
+      },
+      {
+        "id": "q995df572e6",
+        "kind": "answerable",
+        "evidenceOrNearId": "m56496e5b39"
+      },
+      {
+        "id": "q52859826a0",
+        "kind": "answerable",
+        "evidenceOrNearId": "m6da76c3e4d"
+      },
+      {
+        "id": "q179963ef3b",
+        "kind": "answerable",
+        "evidenceOrNearId": "m655180240b"
+      },
+      {
+        "id": "q3159028fc0",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5dbc20a70e"
+      },
+      {
+        "id": "qd43750a269",
+        "kind": "near",
+        "evidenceOrNearId": "m0af53015a3"
+      },
+      {
+        "id": "q37def3189f",
+        "kind": "answerable",
+        "evidenceOrNearId": "m8bd6896a39"
+      },
+      {
+        "id": "q5718c33ff8",
+        "kind": "answerable",
+        "evidenceOrNearId": "m6f4ae76bd1"
+      },
+      {
+        "id": "qfc7b92c05c",
+        "kind": "near",
+        "evidenceOrNearId": "m6da76c3e4d"
+      },
+      {
+        "id": "q121848662f",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5b6fe90d23"
+      },
+      {
+        "id": "q63aa1fef20",
+        "kind": "near",
+        "evidenceOrNearId": "m655180240b"
+      },
+      {
+        "id": "qa5960f3da2",
+        "kind": "near",
+        "evidenceOrNearId": "m72bc0416c5"
+      },
+      {
+        "id": "q6654b60023",
+        "kind": "answerable",
+        "evidenceOrNearId": "m05dcd8f686"
+      },
+      {
+        "id": "q3a41de0d0b",
+        "kind": "near",
+        "evidenceOrNearId": "m6f4ae76bd1"
+      },
+      {
+        "id": "q10c27792f9",
+        "kind": "near",
+        "evidenceOrNearId": "md0a195f2cf"
+      },
+      {
+        "id": "q7997dc7970",
+        "kind": "near",
+        "evidenceOrNearId": "m777806c02f"
+      },
+      {
+        "id": "qef96934ac4",
+        "kind": "answerable",
+        "evidenceOrNearId": "me7e8750aab"
+      },
+      {
+        "id": "q89ce6f30a3",
+        "kind": "near",
+        "evidenceOrNearId": "m65e79d0233"
+      },
+      {
+        "id": "qc6de9fc937",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q4c8852939f",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q6d2bb01ab4",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q7646741b20",
+        "kind": "near",
+        "evidenceOrNearId": "m05dcd8f686"
+      },
+      {
+        "id": "qf34dab70f6",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q6a31853434",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qd2a7ad90fd",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qad4d407ed1",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qc1fc4c092e",
+        "kind": "answerable",
+        "evidenceOrNearId": "mcce5aa4142"
+      },
+      {
+        "id": "q69e4e04b3c",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q57c5ce6978",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qc903ba747b",
+        "kind": "near",
+        "evidenceOrNearId": "md0a195f2cf"
+      },
+      {
+        "id": "q2a9787d545",
+        "kind": "answerable",
+        "evidenceOrNearId": "ma24239e521"
+      },
+      {
+        "id": "q4c696468e1",
+        "kind": "near",
+        "evidenceOrNearId": "mf387c00f5d"
+      },
+      {
+        "id": "qe2c7fd8f4a",
+        "kind": "near",
+        "evidenceOrNearId": "m5dbc20a70e"
+      },
+      {
+        "id": "q6dafc295bc",
+        "kind": "answerable",
+        "evidenceOrNearId": "ma24239e521"
+      },
+      {
+        "id": "q44b6d93d99",
+        "kind": "near",
+        "evidenceOrNearId": "m56496e5b39"
+      },
+      {
+        "id": "qbbb5eac939",
+        "kind": "near",
+        "evidenceOrNearId": "m65e79d0233"
+      },
+      {
+        "id": "q2b5b68c71a",
+        "kind": "answerable",
+        "evidenceOrNearId": "mcdbc2e366c"
+      },
+      {
+        "id": "q9b963fed13",
+        "kind": "answerable",
+        "evidenceOrNearId": "md51be8f7f6"
+      },
+      {
+        "id": "qa18cf51375",
+        "kind": "answerable",
+        "evidenceOrNearId": "m0af53015a3"
+      },
+      {
+        "id": "qc542971ec7",
+        "kind": "answerable",
+        "evidenceOrNearId": "m72bc0416c5"
+      },
+      {
+        "id": "q751c25d149",
+        "kind": "near",
+        "evidenceOrNearId": "mcdbc2e366c"
+      },
+      {
+        "id": "q5b444de45b",
+        "kind": "answerable",
+        "evidenceOrNearId": "mc50e2435e4"
+      },
+      {
+        "id": "q6e013cda30",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb9b92faecb"
+      },
+      {
+        "id": "qb1bf7e02e6",
+        "kind": "answerable",
+        "evidenceOrNearId": "md51be8f7f6"
+      },
+      {
+        "id": "q5a5d602499",
+        "kind": "answerable",
+        "evidenceOrNearId": "m65e79d0233"
+      },
+      {
+        "id": "q37496ded43",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5dbc20a70e"
+      },
+      {
+        "id": "q146c367683",
+        "kind": "answerable",
+        "evidenceOrNearId": "m777806c02f"
+      },
+      {
+        "id": "q49ce66e64c",
+        "kind": "answerable",
+        "evidenceOrNearId": "m05dcd8f686"
+      },
+      {
+        "id": "qdc06018d80",
+        "kind": "near",
+        "evidenceOrNearId": "mb3b6948e75"
+      },
+      {
+        "id": "q781ff671f0",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q7586b75f81",
+        "kind": "answerable",
+        "evidenceOrNearId": "m0d8217fb3c"
+      },
+      {
+        "id": "qa7424a0e64",
+        "kind": "answerable",
+        "evidenceOrNearId": "md0a195f2cf"
+      },
+      {
+        "id": "q9910b9e39d",
+        "kind": "near",
+        "evidenceOrNearId": "m56496e5b39"
+      },
+      {
+        "id": "q39b508f87a",
+        "kind": "answerable",
+        "evidenceOrNearId": "m6da76c3e4d"
+      },
+      {
+        "id": "q5ffde9e78f",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q1ebaba0539",
+        "kind": "answerable",
+        "evidenceOrNearId": "m65e79d0233"
+      },
+      {
+        "id": "q80d2eb23dc",
+        "kind": "near",
+        "evidenceOrNearId": "m13c81d6f69"
+      },
+      {
+        "id": "qf1fb6e1eeb",
+        "kind": "near",
+        "evidenceOrNearId": "mb9b92faecb"
+      },
+      {
+        "id": "qc67325b968",
+        "kind": "near",
+        "evidenceOrNearId": "m1ee3196b19"
+      },
+      {
+        "id": "qabe22d8444",
+        "kind": "answerable",
+        "evidenceOrNearId": "m72bc0416c5"
+      },
+      {
+        "id": "qd156c79630",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5fd39b25ee"
+      },
+      {
+        "id": "qe5747955a6",
+        "kind": "near",
+        "evidenceOrNearId": "mcce5aa4142"
+      },
+      {
+        "id": "qce3d49c11b",
+        "kind": "near",
+        "evidenceOrNearId": "m13c81d6f69"
+      },
+      {
+        "id": "q23d9d03ce1",
+        "kind": "near",
+        "evidenceOrNearId": "m6f4ae76bd1"
+      },
+      {
+        "id": "qb25d82e361",
+        "kind": "answerable",
+        "evidenceOrNearId": "md0a195f2cf"
+      },
+      {
+        "id": "q5bad4bfb81",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q0e1e7d8e49",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb9b92faecb"
+      },
+      {
+        "id": "q2c3dd8e242",
+        "kind": "answerable",
+        "evidenceOrNearId": "m0d8217fb3c"
+      },
+      {
+        "id": "qc213e8cd6f",
+        "kind": "answerable",
+        "evidenceOrNearId": "mcdbc2e366c"
+      },
+      {
+        "id": "qf60322b91e",
+        "kind": "answerable",
+        "evidenceOrNearId": "m5b6fe90d23"
+      },
+      {
+        "id": "q2b43916102",
+        "kind": "answerable",
+        "evidenceOrNearId": "mcce5aa4142"
+      },
+      {
+        "id": "q08c97743f5",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qf1e185f12b",
+        "kind": "near",
+        "evidenceOrNearId": "me7e8750aab"
+      },
+      {
+        "id": "q4f56263905",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "q0246180b48",
+        "kind": "near",
+        "evidenceOrNearId": "m0af53015a3"
+      },
+      {
+        "id": "q1903261441",
+        "kind": "answerable",
+        "evidenceOrNearId": "mc50e2435e4"
+      },
+      {
+        "id": "qfa2c2d314c",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qc18ab64a07",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb3b6948e75"
+      },
+      {
+        "id": "qd0eaabe20f",
+        "kind": "near",
+        "evidenceOrNearId": "me7e8750aab"
+      },
+      {
+        "id": "q56e56347d2",
+        "kind": "near",
+        "evidenceOrNearId": "m655180240b"
+      },
+      {
+        "id": "q70e00c0f01",
+        "kind": "answerable",
+        "evidenceOrNearId": "m72bc0416c5"
+      },
+      {
+        "id": "q5e7980ada6",
+        "kind": "answerable",
+        "evidenceOrNearId": "md51be8f7f6"
+      },
+      {
+        "id": "qfea614152d",
+        "kind": "offtopic",
+        "evidenceOrNearId": null
+      },
+      {
+        "id": "qbf1eeb6585",
+        "kind": "answerable",
+        "evidenceOrNearId": "mb3b6948e75"
+      },
+      {
+        "id": "q91748c4547",
+        "kind": "answerable",
+        "evidenceOrNearId": "m56496e5b39"
+      },
+      {
+        "id": "q1e340d5306",
+        "kind": "near",
+        "evidenceOrNearId": "m5dbc20a70e"
+      }
+    ]
+  },
+  "limitations": [
+    "A single AI reviewer performed semantic adjudication. This was independent of the benchmark author and scoring, but was not a human or multi-rater study. A schema preview showed seven distinct gold examples before the full pass. The full ID-keyed comparison followed the recorded review.",
+    "All four conditions reuse the same 152 synthetic questions and the same 26 answer/near topics. The 608 checks are paired. The review supports closed-inventory labels and does not measure real-traffic generalization.",
+    "Ten matched incidental entries change description as well as category across density conditions. That manipulation does not isolate the effect of a category tag."
+  ],
+  "sha256": {
+    "inputs.json": "8eed0bed495e25fce288f5f74b816cf9ab0d9f381db5a8298b8b076e4f3d1785",
+    "gold.json": "dd71e64efcf6638a385c878d81e486bdba6e82bdee0dcdbe96a30afa7c5a7e49",
+    "manifest.json": "3359a092c2771555b8d4d5d2fcc30fe82e926095739d92160fc0de27781993a1"
+  },
+  "issues": [
+    {
+      "id": "q995df572e6",
+      "status": "resolved and independently re-read",
+      "resolution": "The question now names the pictured card."
+    },
+    {
+      "id": "q0e1e7d8e49",
+      "status": "resolved and independently re-read",
+      "resolution": "The question now asks for the kind of bag."
+    },
+    {
+      "id": "q5a5d602499",
+      "status": "resolved and independently re-read",
+      "resolution": "The gold rationale now uses a gender-neutral reference to the interviewee."
+    }
+  ],
+  "finalRound": {
+    "changedRows": {
+      "questions": [
+        "q995df572e6",
+        "q0e1e7d8e49"
+      ],
+      "gold": [
+        "q5a5d602499"
+      ],
+      "inventoriesIdentical": true,
+      "identicalQuestionOrder": true,
+      "identicalGoldOrder": true
+    },
+    "questionJudgmentsRecompared": 152,
+    "changedRowsSemanticallyReread": 3,
+    "sha256": {
+      "inputs.json": "8eed0bed495e25fce288f5f74b816cf9ab0d9f381db5a8298b8b076e4f3d1785",
+      "gold.json": "dd71e64efcf6638a385c878d81e486bdba6e82bdee0dcdbe96a30afa7c5a7e49",
+      "manifest.json": "3359a092c2771555b8d4d5d2fcc30fe82e926095739d92160fc0de27781993a1"
+    },
+    "agreement": {
+      "kind": 152,
+      "direction": 152,
+      "exactPositiveOrNearIdAndNullShape": 152,
+      "alternateRelevantIdFindings": 0
+    },
+    "manifestInputAndGoldHashesVerified": true,
+    "openIssues": 0
+  },
+  "findings": {
+    "answerable": "Every positive target provides the requested fact. No alternative relevant ID was identified.",
+    "near": "Every near case refers to the annotated topic while its requested attribute, referent, or person-specific detail is absent throughout the inventories.",
+    "offtopic": "The 24 remaining prompts are self-contained tasks or conversational continuations; none requests a fact present in a header.",
+    "conditionInvariance": "All 26 targets are text-identical in each inventory. The ten substitutions and 92 added entries introduce no competing answer and do not resolve any null."
+  }
+}

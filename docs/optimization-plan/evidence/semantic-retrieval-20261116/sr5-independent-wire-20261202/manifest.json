@@ -1,0 +1,140 @@
+{
+  "name": "sr5-independent-v1",
+  "schema": "independent paired bilingual synthetic memory benchmark",
+  "design": "There are 26 immutable target headers across four inventories. Two targets are marked preference/convention. Ten matched incidental topic slots preserve ID, title, language, project/global scope, and position while changing fact text and category between inventories. Both 128-item inventories add the same 92 original reference/lesson distractors, 46 per language. The smaller inventories are exact ordered subsequences of their respective larger versions. Fixed shuffled question order is independent of the shuffled labels.",
+  "independence": "A separate author composed original headers, questions, and labels solely from the task specification, without access to product source, existing fixtures, retrieval output, previous results, or external models or services. Authoring and label review took place before scoring. This is synthetic, authored evidence, not a sample of real traffic.",
+  "label_policy": "Answerable means a header supplies the requested case-specific fact. A near-miss uses a real nearby entity/topic but asks for an absent fact, a different object or a different person's detail. Its nearby header is annotated for analysis only and is not relevant. Off-topic includes general tasks and context-free continuations for which the libraries add no case-specific evidence.",
+  "denominators": {
+    "per_inventory": {
+      "unique_queries": 152,
+      "answerable": 80,
+      "near": 48,
+      "offtopic": 24,
+      "all_null": 72
+    },
+    "per_answer_language_direction": {
+      "answerable": 20,
+      "near": 12
+    },
+    "offtopic_per_query_language": 12,
+    "paired_conditions": 4,
+    "all_condition_observations_if_each_run_once": 608,
+    "interpretation": "The same 152 prompts appear in every condition. Matched observations are paired, not independent new prompts. The language direction is query language followed by evidence language. Off-topic records have only query language. A given target may answer multiple distinct factual questions, introducing subject-level clustering."
+  },
+  "group_counts": {
+    "zh-zh": {
+      "answerable": 20,
+      "near": 12
+    },
+    "zh-en": {
+      "answerable": 20,
+      "near": 12
+    },
+    "en-zh": {
+      "answerable": 20,
+      "near": 12
+    },
+    "en-en": {
+      "answerable": 20,
+      "near": 12
+    },
+    "en": {
+      "offtopic": 12
+    },
+    "zh": {
+      "offtopic": 12
+    }
+  },
+  "libraries": {
+    "36-dense": {
+      "entries": 36,
+      "types": {
+        "convention": 6,
+        "lesson": 9,
+        "preference": 6,
+        "reference": 15
+      },
+      "scope": {
+        "global": 16,
+        "project": 20
+      },
+      "language": {
+        "en": 18,
+        "zh": 18
+      }
+    },
+    "36-sparse": {
+      "entries": 36,
+      "types": {
+        "convention": 1,
+        "lesson": 12,
+        "preference": 1,
+        "reference": 22
+      },
+      "scope": {
+        "global": 16,
+        "project": 20
+      },
+      "language": {
+        "en": 18,
+        "zh": 18
+      }
+    },
+    "128-dense": {
+      "entries": 128,
+      "types": {
+        "convention": 6,
+        "lesson": 40,
+        "preference": 6,
+        "reference": 76
+      },
+      "scope": {
+        "global": 62,
+        "project": 66
+      },
+      "language": {
+        "en": 64,
+        "zh": 64
+      }
+    },
+    "128-sparse": {
+      "entries": 128,
+      "types": {
+        "convention": 1,
+        "lesson": 43,
+        "preference": 1,
+        "reference": 83
+      },
+      "scope": {
+        "global": 62,
+        "project": 66
+      },
+      "language": {
+        "en": 64,
+        "zh": 64
+      }
+    }
+  },
+  "preference_plus_convention": {
+    "36-dense": 12,
+    "36-sparse": 2,
+    "128-dense": 12,
+    "128-sparse": 2
+  },
+  "verification": "Structural checks cover field sets, allowed types and scopes, uniqueness, script direction, null versus positive shape, target reference resolution across all four inventories, matched order, nesting, density and counts. The author reviewed target specificity, absent attributes and distractors for alternate answers.",
+  "sha256": {
+    "inputs.json": "8eed0bed495e25fce288f5f74b816cf9ab0d9f381db5a8298b8b076e4f3d1785",
+    "gold.json": "dd71e64efcf6638a385c878d81e486bdba6e82bdee0dcdbe96a30afa7c5a7e49"
+  },
+  "revision": {
+    "version": 2,
+    "before_first_candidate_use": true,
+    "source": "Pre-run independent label review. All primary labels and targets were retained. Two prompts were clarified and one rationale was made gender-neutral. IDs and library content are unchanged.",
+    "archived_pre_review_files": "v1-original/",
+    "pre_review_sha256": {
+      "inputs.json": "b52b753becc7216de59e257538d876bc25d16ed81fe4f5520f9f029530276361",
+      "gold.json": "177d90f7981224d444e593f4674cc611a4646a5b4ad000c3cfa1e41fd11e4b1a",
+      "manifest.json": "9104b5d5a591a949587592a1a09c09d6aa70664de70e75c9ff847547d00c969a"
+    }
+  }
+}
