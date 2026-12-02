@@ -1,0 +1,74 @@
+{
+  "scope": "3.1 integration fast gate (not the complete release gate)",
+  "codeAndHarnessCommit": "c56da954f1ff90a072ebcb536ccac85a41ec7068",
+  "command": "node dev-harness/run-all.js --fast --parallel 3",
+  "platform": "win32",
+  "nodeVersion": "v24.14.0",
+  "units": {
+    "tests": 6262,
+    "passed": 6226,
+    "failed": 0,
+    "skipped": 36
+  },
+  "static": {
+    "passed": 100,
+    "failed": 0,
+    "knownFailures": 0,
+    "unexpectedPasses": 0,
+    "passedOnRetry": 0,
+    "ran": 100,
+    "liveSkipped": 7
+  },
+  "priorRuns": [
+    {
+      "run": "first-run",
+      "finding": "Eight existing development probes lacked entries in the repository research inventory.",
+      "fixCommit": "b194d47e"
+    },
+    {
+      "run": "second-run",
+      "finding": "The VM browser fixture omitted the empty rail filter; the ready-worker budget test relied on OS process inspection finishing in the startup window.",
+      "fixCommits": [
+        "0aeb93be",
+        "7f6df688"
+      ]
+    },
+    {
+      "run": "third-run",
+      "finding": "The unit suite passed. Two static checks found stale generated module contracts and mixed local line endings in plan 152.",
+      "fix": "Regenerated the module contracts in c56da954 and verified the physical checkout uses the indexed LF bytes."
+    }
+  ],
+  "logs": {
+    "first-run": {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/first-run.log.gz",
+      "sha256": "dfd0f3a6cc24dd5a5b9dfc4480ea2e59e059fc8f84217d2d6612cea71629a995",
+      "rawSha256": "9225851352ae51c9a6231f320ef8fd5541ae9fe23c4b1ed3c9b1db8651d82ca2"
+    },
+    "second-run": {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/second-run.log.gz",
+      "sha256": "7593ae86e3e4920314383497406c9a3cd9d0e795b79924ddc35291fc5435e639",
+      "rawSha256": "d6d1765aba1570f4759670d20d15fa9dffa0d8caba7dfb7e9e997d6c55d3da39"
+    },
+    "third-run": {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/third-run.log.gz",
+      "sha256": "fc683ab3a89604119513c1e040503934127579c6156cb6a077c89751b99e634f",
+      "rawSha256": "f54669fdf9be45e51ca982c4540a4c4601ea0cb588faddb5b2f2725be112bae9"
+    },
+    "final-run": {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/final-run.log.gz",
+      "sha256": "618ae027374c5a43d4b04af628878ee3e0f3b05d6b6a2c08e4bedbe48fa35560",
+      "rawSha256": "6fb64155f191c42c827cf102c776e11f09e5b01b05250bdb6915dd91ce2731d4"
+    },
+    "final-units": {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/final-units.log.gz",
+      "sha256": "cd8648614c2353130d5dcce1b55659b329701470c7413ca64e941cad0d108773",
+      "rawSha256": "11d9d84732833433a12768f81ec207cbb2ad2d1e8af40411732cc54dd19dc511"
+    },
+    "final-static": {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/final-static.log.gz",
+      "sha256": "abaf7c6d9ccac5933efe95a65b9b6f551b595fd37cbe945643727e3ac3a3979f",
+      "rawSha256": "80f5c442dd00417c0a614a3367c53ec27706d961a1ac3f2840da1bebc2171229"
+    }
+  }
+}

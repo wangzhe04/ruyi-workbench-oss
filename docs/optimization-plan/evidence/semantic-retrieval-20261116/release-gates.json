@@ -118,9 +118,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/manifest.json",
           "sha256": "1cd9104be96e933e7d4a0164eda56e91872df7c087a8290bf3b226d6b8f76f14"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/final-package/manifest.json",
+          "sha256": "3ce4bc985dbe8f76186654200619af868c9d3b88346590869e02ea8d456286dc"
         }
       ],
-      "notes": "Verified all four explicit search consumers on Slim 0b74b01c with real packaged EmbeddingGemma. Checked authorized source references, private-session exclusions, redaction and partial coverage. Sidebar reopens and locates verified historic messages. Targeted negative tests cover stale sources, versions and missing models."
+      "notes": "Verified all four explicit search consumers on the final Slim 1aabe5d0, produced from c56da954. The 14 consumer, 17 sidebar, 43 packaged Node search, 43 packaged EXE search and 25 upgrade checks passed. Targeted negative tests cover access, revocation, source revisions, partial coverage, and unavailable models."
     },
     {
       "id": "SR4",
@@ -142,9 +146,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/profile/summary.json",
           "sha256": "0f4cb2d9d023a7fd6099164b027a10a7802fc20ef3ffa3be1c65b7b3d0e0a182"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/final-package/summary.json",
+          "sha256": "e223d06ed7aceab813fe112d04554304c98ed910cb9ba0c180bc07d1c79b8ce6"
         }
       ],
-      "notes": "Same Slim as SR3. Two shrinking L2 compactions preserve exact tool and display-message reads; cross-session and tested managed MCP revocation boundaries passed. On three fixed natural paraphrases the first complete batch had 0/3 hits and nine within-turn retries timed out with partial display coverage. Semantic recovery remains pending."
+      "notes": "Two L2 compactions on the final Slim preserve exact tool and display-message reads. Cross-session references were rejected. On the three fixed natural paraphrases the final package returned timeout, timeout and overloaded with incomplete coverage, 0/3 hits. Earlier diagnostics recorded repeated document encoding; SR4 remains pending."
     },
     {
       "id": "SR5",
@@ -274,13 +282,17 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-target-capture-diagnostic-reviewed-r1/manifest.json",
           "sha256": "1fa415cb7e70c03387af3d37acd79d34290af00ce64dd591045c32c244f28e4b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/summary.json",
+          "sha256": "d89559572bf75a6e450c9fcb471da133aa0cf80795a4d04dcda48de0ebeb27db"
         }
       ],
       "notes": "Historical full-unit/static/package results do not qualify newer candidate source. Final frozen-tree authorized regression, independent quality, package bindings and review remain pending."
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-12-02T10:37:51.284839+00:00",
+  "updatedAt": "2026-12-02T11:07:04.345073+00:00",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
