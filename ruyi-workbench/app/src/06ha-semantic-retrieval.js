@@ -2,16 +2,31 @@
 const SemanticRetrieval = ((crypto) => {
 const scoreEvidenceRecords=new WeakMap(),scoreEvidenceModel='sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73';
 const gemmaVectorSpace='sha256:e761ff886bb020cf113fd75b6ce37d0a9f3ec1bd9824db788597d6d8830e8f64';
+// Mean of 32 unit document vectors in the locked D5 space. The mean is not normalized.
+const sessionReferenceBase64 = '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';
+let sessionReferenceVector;
+const sessionReferenceScores = new WeakMap();
+function sessionReferenceMean(queryVector, norm) {
+  const cached = sessionReferenceScores.get(queryVector);
+  if (cached !== undefined) return cached;
+  if (!sessionReferenceVector) {
+    const bytes = Buffer.from(sessionReferenceBase64, 'base64');
+    sessionReferenceVector = Array.from({length: 768}, (_, i) => bytes.readFloatLE(i * 4));
+  }
+  const value = queryVector.reduce((sum, v, i) => sum + v * sessionReferenceVector[i], 0) / norm;
+  sessionReferenceScores.set(queryVector, value);
+  return value;
+}
 const vectorSpaceFor=model=>model===scoreEvidenceModel?gemmaVectorSpace:null;
 const scoreEvidenceInvalid=()=>Error('semantic.score_evidence_invalid');
 function scoreEvidenceIdentity(value){if(value===null||['string','boolean'].includes(typeof value)||typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value);if(Array.isArray(value)&&value.length<=64&&value.every(v=>v===null||['string','boolean'].includes(typeof v)||typeof v==='number'&&Number.isFinite(v)))return JSON.stringify(value);throw scoreEvidenceInvalid();}
 function scoreEvidenceVector(v){return Array.isArray(v)&&v.length===768&&v.every(Number.isFinite)&&v.some(n=>n!==0);}
 function scoreEvidenceCosine(a,b){let dot=0,an=0,bn=0;for(let n=0;n<a.length;n++){dot+=a[n]*b[n];an+=a[n]*a[n];bn+=b[n]*b[n];}return dot/Math.sqrt(an*bn);}
-function sealScoreEvidence(result,{query,scopeId,modelFingerprint,docs,identities,queryVector,vectors,encodedTexts,stillCurrent}){ if(!result||typeof result!=='object'||scoreEvidenceRecords.has(result)||typeof query!=='string'||!query.trim()||typeof scopeId!=='string'||!scopeId||modelFingerprint!==scoreEvidenceModel||result.modelFingerprint!==scoreEvidenceModel||!Array.isArray(docs)||!Array.isArray(identities)||identities.length!==docs.length||!docs.every(t=>typeof t==='string')||!Array.isArray(vectors)||vectors.length!==docs.length||!Array.isArray(encodedTexts)||encodedTexts.length!==docs.length||encodedTexts.some((t,n)=>vectors[n]===null?t!==null:typeof t!=='string')||!Array.isArray(result.scores)||result.scores.length!==docs.length||!scoreEvidenceVector(queryVector))throw scoreEvidenceInvalid();
+function sealScoreEvidence(result,{query,scopeId,modelFingerprint,docs,identities,queryVector,vectors,encodedTexts,referenceMean,stillCurrent}){ if(!result||typeof result!=='object'||scoreEvidenceRecords.has(result)||typeof query!=='string'||!query.trim()||typeof scopeId!=='string'||!scopeId||modelFingerprint!==scoreEvidenceModel||result.modelFingerprint!==scoreEvidenceModel||!Array.isArray(docs)||!Array.isArray(identities)||identities.length!==docs.length||!docs.every(t=>typeof t==='string')||!Array.isArray(vectors)||vectors.length!==docs.length||!Array.isArray(encodedTexts)||encodedTexts.length!==docs.length||encodedTexts.some((t,n)=>vectors[n]===null?t!==null:typeof t!=='string')||!Array.isArray(result.scores)||result.scores.length!==docs.length||!scoreEvidenceVector(queryVector))throw scoreEvidenceInvalid();
  const scores=vectors.map((v,n)=>{if(v===null){if(result.scores[n]!==null)throw scoreEvidenceInvalid();return null;}if(!scoreEvidenceVector(v))throw scoreEvidenceInvalid();const value=scoreEvidenceCosine(queryVector,v);if(!Number.isFinite(value)||!Number.isFinite(result.scores[n])||Math.abs(value-result.scores[n])>1e-12)throw scoreEvidenceInvalid();return result.scores[n];});
- scoreEvidenceRecords.set(result,Object.freeze({query,scopeId,modelFingerprint,docs:docs.slice(),identities:identities.map(scoreEvidenceIdentity),scores,encodedTexts:encodedTexts.slice(),stillCurrent}));return result;
+ scoreEvidenceRecords.set(result,Object.freeze({query,scopeId,modelFingerprint,docs:docs.slice(),identities:identities.map(scoreEvidenceIdentity),scores,encodedTexts:encodedTexts.slice(),referenceMean,stillCurrent}));return result;
 }
-function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scoreEvidenceRecords.get(result);if(!p||!p.stillCurrent()||p.query!==query||p.scopeId!==scopeId||p.modelFingerprint!==modelFingerprint||result.modelFingerprint!==p.modelFingerprint||!Array.isArray(result.scores)||result.scores.length!==p.scores.length||p.scores.some((v,n)=>result.scores[n]!==v))throw scoreEvidenceInvalid();return {docs:p.docs.slice(),identities:p.identities.slice(),scores:p.scores.slice(),encodedTexts:p.encodedTexts.slice()};}
+function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scoreEvidenceRecords.get(result);if(!p||!p.stillCurrent()||p.query!==query||p.scopeId!==scopeId||p.modelFingerprint!==modelFingerprint||result.modelFingerprint!==p.modelFingerprint||!Array.isArray(result.scores)||result.scores.length!==p.scores.length||p.scores.some((v,n)=>result.scores[n]!==v))throw scoreEvidenceInvalid();return {docs:p.docs.slice(),identities:p.identities.slice(),scores:p.scores.slice(),encodedTexts:p.encodedTexts.slice(),...(p.referenceMean===undefined?{}:{referenceMean:p.referenceMean})};}
   const searchPolicy=Object.freeze({id:'explicit-scalar-search-v1',modelId:'synthetic-scalar-model',minScore:0.85,structuredIdentifiers:true,purpose:'search-relevance',automatic:null});
   function structuredIdMatches(identifierText) {
     const normalized=String(identifierText).normalize('NFKC').toLowerCase(),matches=[];
@@ -69,8 +84,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     const key=(scope,model,value)=>crypto.createHash('sha256').update(JSON.stringify([scope,vectorSpaceFor(model)?['space',gemmaVectorSpace]:model,value])).digest('hex');
     const vector=value=>Array.isArray(value)&&value.length>0&&value.length<=8192&&value.every(Number.isFinite)&&value.some(n=>n!==0);
     const get=(map,k)=>{const v=map.get(k);if(v){map.delete(k);map.set(k,v);}return v;};
-    function put(map,k,v,limit){map.delete(k);map.set(k,v.slice());while(map.size>limit)map.delete(map.keys().next().value);}
-    async function score(query,docs,{scopeId,signal,deadlineMs=1000,waitForCompletion=false,deadline:outerDeadline=Infinity,progressDeadline,identities=[],owners=[],maxEncodeDocuments=128,purpose='search',resolveTexts,beforeEncode,prepareCachedSources,policyContext,stored,documentScopeId}={}) {
+    function put(map,k,v,limit){const owned=v.slice();map.delete(k);map.set(k,owned);while(map.size>limit)map.delete(map.keys().next().value);return owned;}
+    async function score(query,docs,{scopeId,signal,deadlineMs=1000,waitForCompletion=false,deadline:outerDeadline=Infinity,progressDeadline,identities=[],owners=[],maxEncodeDocuments=128,purpose='search',resolveTexts,beforeEncode,prepareCachedSources,policyContext,stored,documentScopeId,sessionReference=false}={}) {
       // 152 L2: document vectors may live in a shared scope (memory headers are the same text in every session).
       // The cache key still contains the exact identity and text, so only a caller holding that text can hit it.
       // Query vectors, score evidence and the admission request stay bound to the per-request scopeId.
@@ -190,7 +205,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
           if(generation!==cacheGeneration)return empty('unavailable');
           result=encoded.value;
         }else result=await encoding;
-        if(!result.ok)return {...empty(result.reason),modelFingerprint:model};if(result.truncated?.[0])return {...empty('truncated'),modelFingerprint:model};q=result.vectors[0];put(queries,qkey,q,queryLimit);}
+        if(!result.ok)return {...empty(result.reason),modelFingerprint:model};if(result.truncated?.[0])return {...empty('truncated'),modelFingerprint:model};q=put(queries,qkey,result.vectors[0],queryLimit);}
       // 维度与查询不符的持久向量(同指纹却换了维度只可能是坏件)当作没有,不进打分。
       for(let n=0;n<vectors.length;n++)if(vectors[n]&&!cachedDocuments[n]&&vectors[n].length!==q.length)vectors[n]=null;
       const missing=[];for(let n=0;n<vectors.length;n++)if(!vectors[n])missing.push(n);
@@ -237,7 +252,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       const effectiveMinimum=typeof minScore==='number'&&Number.isFinite(minScore)?minScore:0.85;
       const admission=purpose==='search'&&descriptor.modelId===searchPolicy.modelId && Number.isFinite(descriptor.retrievalThresholds?.search)?assessAdmission(query,docs,scores,{complete,minScore:effectiveMinimum}):null;
       const scored={status,scores,modelFingerprint:model,minScore:admission?admission.features.minimumCosine:effectiveMinimum,coverage:{cached,total:docs.length,complete,encoded:cached-(docs.length-missing.length)},...(admission?{admission}:{})};
-      if(descriptor.modelId==='embeddinggemma-2-text-q4')sealScoreEvidence(scored,{query,scopeId,modelFingerprint:model,docs,identities,queryVector:q,vectors,encodedTexts,stillCurrent:()=>generation===cacheGeneration&&codecProof.snapshot(model)===requestCodecToken});
+      if(descriptor.modelId==='embeddinggemma-2-text-q4')sealScoreEvidence(scored,{query,scopeId,modelFingerprint:model,docs,identities,queryVector:q,vectors,encodedTexts,referenceMean:sessionReference?sessionReferenceMean(q,qn):undefined,stillCurrent:()=>generation===cacheGeneration&&codecProof.snapshot(model)===requestCodecToken});
       return scored;
     }
     // 152 L2: encode documents ahead of any query, into the same cache rows score() reads. Nothing is scored or
@@ -399,7 +414,7 @@ function supportsSnippet(need, text) {
   });
 })();
 
-function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false, sessionFields = false, partialLexicalFields = false }) {
+function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false, sessionFields = false, sessionReference = false, partialLexicalFields = false }) {
   if(typeof readScoreEvidence!=='function')throw TypeError('semantic.scorer_reader_required');
   const issuedDecisions = new WeakMap();
   if ([identify, normalize, terms].some(value => typeof value !== 'function')) throw TypeError('composite.host_invalid');
@@ -489,6 +504,14 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     let nominees = order.slice(0, CONTRACT.topK);
     // Additional fields only help when the projected snippet can disqualify an unrelated field.
     const expandSession = sessionFields && sessionSearch.hasSnippetConstraint(query);
+    const useReference = globalComplete && expandSession && sessionReference;
+    let minimumWindowScore = CONTRACT.threshold;
+    if (useReference && evidenceReads.size) {
+      const reference = evidenceReads.values().next().value.referenceMean;
+      if (!Number.isFinite(reference) || [...evidenceReads.values()].some(proof => proof.referenceMean !== reference))
+        throw Error('semantic.reference_evidence_invalid');
+      minimumWindowScore = Math.max(CONTRACT.threshold, reference + .07);
+    }
     if (globalComplete && expandSession) {
       const counts = new Map();
       for (const row of rows) counts.set(row.fieldKey, (counts.get(row.fieldKey) || 0) + 1);
@@ -555,7 +578,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     const results=items.map(item=>{const values=item.uses.map(use=>scores[use.index]);
       if(values.some(value=>!Number.isFinite(value)))return {accepted:null,score:null,cached:false};
       if(values.some(value=>value < -1.00001||value > 1.00001||Math.abs(value-values[0])>1e-12))throw Error('bge.window_score_mismatch');
-      return {accepted:values[0]>=CONTRACT.threshold,score:values[0],cached:false};});
+      return {accepted:values[0]>=minimumWindowScore,score:values[0],cached:false};});
     const verified={status:results.every(result=>result.accepted!==null)?'complete':'partial',results,
       coverage:{complete:results.every(result=>result.accepted!==null),total:items.length,completed:results.filter(result=>result.accepted!==null).length}};
     if (!Array.isArray(verified.results) || verified.results.length !== items.length) throw Error('composite.verifier_shape');
@@ -563,7 +586,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
       const result = verified.results[n];
       if (![true, false, null].includes(result.accepted)) throw Error('composite.verdict_invalid');
       // The host's accepted value must implement this precise frozen policy.
-      if (result.accepted !== null && (typeof result.score !== 'number' || !Number.isFinite(result.score) || result.accepted !== (result.score >= CONTRACT.threshold))) throw Error('composite.policy_mismatch');
+      if (result.accepted !== null && (typeof result.score !== 'number' || !Number.isFinite(result.score) || result.accepted !== (result.score >= minimumWindowScore))) throw Error('composite.policy_mismatch');
       for (const use of items[n].uses) {
         if (use.role === 'semantic') accepted[use.index] = result.accepted;
         if (use.lexicalKey !== null) { lexicalDecisions.set(use.lexicalKey, result.accepted); if (result.accepted === true) lexicalWindowIndices.set(use.lexicalKey, use.index); }
@@ -572,7 +595,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     }
     yield verify({ phase: 'finish', index: null, source: null });
     const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
-    const policyId=expandSession?sessionSearch.id:explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
+    const policyId=expandSession?sessionSearch.id+(useReference?'-reference-v1':''):explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
     const decision=Object.freeze({policyId:literalCodes.length?policyId+'-literal-v1':policyId,purpose:'search-relevance',answerability:'not-assessed',complete:finished,status:finished?'evaluated':'partial',
       counts:Object.freeze({candidates:rows.length,eligible:eligible.filter(x=>x===true).length,excludedIdentifiers:eligible.filter(x=>x===false).length,selected:selected.length,weakWindows:lexicalWindowIndices.size,metadataWindows:metadataWindowIndices.size})});
     issuedDecisions.set(decision,{context,validatePool:()=>{windowContext.assertPool(rows);for(const result of evidenceReads.keys())readScoreEvidence(result,{query,scopeId,modelFingerprint});},semanticAccepted:accepted.slice(),weakAccepted:new Map(lexicalDecisions),metadataAccepted:new Map(metadataDecisions),

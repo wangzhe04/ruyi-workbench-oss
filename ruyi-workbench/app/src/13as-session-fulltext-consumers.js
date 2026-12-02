@@ -163,7 +163,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         // deferred,预算全留给建索引;索引建完的下一发起才做语义打分。修前建索引期间每一发都再花约 1 s 编码。
         const incremental=early||!cap.exactSid&&metas.length>64&&resumable;if(!early&&incremental&&!paused&&!lexicalPreview)progress=await prepare();
         // 界面线程搜索(后台模式)请求内不编文档片段(deferDocumentEncoding):语义只用后台落盘的向量,外加编一次查询。
-        const searchOptions=extra=>({check,deadline,timeout,metadataEntries,metadataEntriesTruncated:metadataEntryTruncated,method:cap.method,semanticDisabled:cap.config.semanticRetrievalV1===false,verifyMetadata,...(background&&cap.kind==='ui'?{deferDocumentEncoding:true}:{}),...extra});
+        const sessionReference=cap.kind==='ui' && !paused && !!sessionPolicy && sessionPolicy.hasSnippetConstraint(q);
+        const searchOptions=extra=>({check,deadline,timeout,sessionReference,metadataEntries,metadataEntriesTruncated:metadataEntryTruncated,method:cap.method,semanticDisabled:cap.config.semanticRetrievalV1===false,verifyMetadata,...(background&&cap.kind==='ui'?{deferDocumentEncoding:true}:{}),...extra});
         await acquire();found=await index.search(q,token,poolLimit,searchOptions({semanticDeferred:!background&&progress?.done===false,lexicalOnly:lexicalPreview}));
         if(!lexicalPreview&&!paused&&found.coverage.pendingSessions&&found.coverage.phase!=='paused'){
           if(background){

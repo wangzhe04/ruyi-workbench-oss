@@ -204,8 +204,8 @@ try {
     const constrained = await scoredSearch('等待多少分钟');
     const natural = await scoredSearch('我之前聊过哪个话题？');
     ok(semanticComplete(canary) && policy === 'embeddinggemma2-global-eligible-k1-cos070-window-v1'
-        && semanticComplete(constrained) && constrained.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v3'
-        && semanticComplete(natural) && natural.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v3',
+        && semanticComplete(constrained) && constrained.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v3-reference-v1'
+        && semanticComplete(natural) && natural.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v3-reference-v1',
       `解压包使用 EmbeddingGemma 2 的完整索引和检索策略（${policy}）`);
   }
   const offline = sourceBound && !requireCompleteSemantic;
