@@ -47,3 +47,37 @@ test('strong-term cross-window fallback does not duplicate phrase yet preserves 
  const f=await fixture();t.after(()=>f.close());await f.put('Repeat',[{role:'user',id:'m',content:'cedar violet'+ ' filler'.repeat(900)+' cedar violet'}]);
  const index=vm.runInNewContext('SessionFullTextIndex',f.hookContext).create({...f.host,resultUnit:'references'});await index.step(16);const value=await index.search('cedar violet',null,20),starts=value.results.map(row=>row.reference.matchStart);assert.equal(starts.length,2);assert.equal(new Set(starts).size,2);
 });
+
+test('a fully scanned identifier miss has zero eligible windows; deferred scans stay partial',async t=>{
+  const {actual}=require('../lib/fulltext-consumer-fixture');
+  const f=await fixture({enabled:true});
+  t.after(()=>f.close());
+  f.hookContext.SemanticRetrieval=vm.runInNewContext(actual('06ha-semantic-retrieval.js')+'\nSemanticRetrieval;',f.hookContext);
+  await f.put('Source',[{role:'user',id:'m',content:'RK-410-Q inspection rules'}]);
+  const semantic={score:async()=>assert.fail('no eligible window to score')};
+  let hideNewSessionOnce=false;
+  const catalog=async()=>{
+    const ids=await f.host.catalog();
+    if (!hideNewSessionOnce) return ids;
+    hideNewSessionOnce=false;
+    return ids.filter(id=>id!=='New');
+  };
+  const index=vm.runInNewContext('SessionFullTextIndex',f.hookContext).create({...f.host,semantic,catalog});
+  const search=options=>index.search('RK-410-QQ',null,20,options);
+  assert.equal((await search({})).semantic.coverage,'partial');
+  await index.step(16);
+  const result=await search({});
+  assert.equal(result.results.length,0);
+  assert.equal(result.coverage.complete,true);
+  assert.equal(result.entity.partial,false);
+  assert.equal(result.semantic.candidateFragments,0);
+  assert.equal(result.semantic.status,'empty');
+  assert.equal(result.semantic.coverage,'complete');
+  for(const options of [{lexicalOnly:true},{semanticDeferred:true},{semanticDisabled:true},{metadataEntriesTruncated:true}]) {
+    assert.equal((await search(options)).semantic.coverage,'partial');
+  }
+  await f.put('New',[{role:'user',id:'m',content:'RK-410-QQ inspection rules'}]);
+  await index.step(16);
+  hideNewSessionOnce=true;
+  assert.equal((await search({})).semantic.coverage,'partial');
+});
