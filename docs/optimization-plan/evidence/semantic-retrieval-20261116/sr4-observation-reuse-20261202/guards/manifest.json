@@ -1,0 +1,266 @@
+{
+  "kind": "sr4-observation-reuse-search-and-source-guards",
+  "recordedUtc": "2026-12-02T11:27:12.391645+00:00",
+  "state": "pass",
+  "candidateProductCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "platform": "Windows",
+  "package": "Slim",
+  "zipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "exeSha256": "f0c93df7a2f4387aaac654b0adff2757b580f4d403a0033b9492d665db685b1e",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "runner": {
+    "path": "qualify.py",
+    "sha256": "f74672a398717c0d42426818cc81b98da04b7a59ada0c20c6a48ddea9e6e8423"
+  },
+  "coverage": {
+    "sr3ConsumerSidebarNodeExe": 117,
+    "offlineUpgrade": 25,
+    "sourceChecks": 63,
+    "managedMcpProtocols": [
+      "Claude stream-json",
+      "Kimi ACP"
+    ]
+  },
+  "executionBoundaries": {
+    "source": "Committed display messages, rewind and source replacement, privacy projection, revoked links, observation snapshot capacity. The original repository fixture and candidate checkout were used with semantics disabled; synthetic/in-process roles are documented by their original fixtures.",
+    "managed": "Packaged Node/service with real stdio MCP, script-controlled Claude stream-json and Kimi ACP clients, synthetic data and the semantic encoder disabled. Each completed origin turn was followed by a denied reference replay.",
+    "model": "Same package, serial execution. Normal Agent and steward turns used scripted local provider replies; the actual packaged Gemma performed retrieval. A real Edge/Chrome sidebar reopened the matched source. Node and EXE emitted their own regression receipts.",
+    "upgrade": "Candidate packaged Node and service, synthetic prior-version data, semantic encoder disabled; source-runner offline upgrade drill."
+  },
+  "runs": [
+    {
+      "name": "scope",
+      "started": "2026-12-02T11:23:38.010144+00:00",
+      "inputs": [
+        [
+          "observation-index-scope.test.js",
+          "487cf948ec849c57c47f2580d280a5bfbeae5fce73c3729c5087df32271f55ca"
+        ],
+        [
+          "observation-owner-proof.test.js",
+          "af36fb80ee8bdff7ebe9d55cfde7d3ab8a2da4f681ba51c8ed21186808728770"
+        ]
+      ],
+      "ended": "2026-12-02T11:23:40.961936+00:00",
+      "exitCode": 0,
+      "passCount": 9,
+      "log": {
+        "path": "raw/scope.log.gz",
+        "sha256": "71ed2ab45d31626468d0df44a6decf964749ceebb041629c8e9f03a0ebad4b9b"
+      },
+      "logSha256": "6d3fee78a55162fc24d0ad0520852066d635900c59b8a6b143f9d38824ec482d",
+      "mode": "source"
+    },
+    {
+      "name": "messages",
+      "started": "2026-12-02T11:23:40.963937+00:00",
+      "inputs": [
+        [
+          "observation-messages.e2e.js",
+          "7a5fc75417d6f9c3a4de27af86e604119eb0048b63f1954404c00dd0fc1b0cf1"
+        ]
+      ],
+      "ended": "2026-12-02T11:23:46.864480+00:00",
+      "exitCode": 0,
+      "passCount": 38,
+      "log": {
+        "path": "raw/messages.log.gz",
+        "sha256": "cf1214caea6114b15925b4ba8e4593eabed1a07eccd6db10ac6b07a88eca7b2a"
+      },
+      "logSha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac",
+      "mode": "source"
+    },
+    {
+      "name": "precompact",
+      "started": "2026-12-02T11:23:46.864480+00:00",
+      "inputs": [
+        [
+          "observation-precompact.e2e.js",
+          "024a8188036503156f17144124015082fa786628556ccc97135ddd7778d67b05"
+        ]
+      ],
+      "ended": "2026-12-02T11:23:51.322105+00:00",
+      "exitCode": 0,
+      "passCount": 5,
+      "log": {
+        "path": "raw/precompact.log.gz",
+        "sha256": "d2e2563b594bafd2683d0b030d3366c4702affaeaef28415bce35463959ffb29"
+      },
+      "logSha256": "f0d81d21ea25578dd744211e2c02505007ea95284004cb9e211417189eb76380",
+      "mode": "source"
+    },
+    {
+      "name": "snapshot-cap",
+      "started": "2026-12-02T11:23:51.324106+00:00",
+      "inputs": [
+        [
+          "observation-recall-snapshot-cap.e2e.js",
+          "acb79764f9d9e00bec45fcebd708d2845ffe7f8e75c0271ea8313166c04da9ed"
+        ]
+      ],
+      "ended": "2026-12-02T11:23:57.414320+00:00",
+      "exitCode": 0,
+      "passCount": 11,
+      "log": {
+        "path": "raw/snapshot-cap.log.gz",
+        "sha256": "c89bc890144e3f24368f766caddc17c217edb2cca82b5852ec8e40b3b4880e05"
+      },
+      "logSha256": "3873b15ea7f292dc68c7eed108eed059305f880dc4e0000066949f8c754321d9",
+      "mode": "source"
+    },
+    {
+      "name": "managed-cli",
+      "started": "2026-12-02T11:25:53.567761+00:00",
+      "inputs": [
+        [
+          "managed-cli-probe.cjs",
+          "6526d3eab17a2b98dfc5857dc2c99d376e3fd4d6fe5c01c6814b74d28f1b769a"
+        ],
+        [
+          "internal-mcp-cli-lifecycle.e2e.js",
+          "880af1decac61e00326adb8c95d59100d071c03e56e5206b1bfbb41d663c8e20"
+        ]
+      ],
+      "ended": "2026-12-02T11:26:04.269256+00:00",
+      "exitCode": 0,
+      "passCount": 2,
+      "log": {
+        "path": "raw/managed-cli.log.gz",
+        "sha256": "e00ff923df5ccde83bd28e5efb2986a05914654f0828cd862ef90816d3929287"
+      },
+      "logSha256": "b22ae189bb6cb78133cb084e9b9abf9fdaa7834aefb03c5f3eb4ce4c6cfef286",
+      "mode": "managed"
+    },
+    {
+      "name": "consumers",
+      "started": "2026-12-02T11:24:25.338656+00:00",
+      "inputs": [
+        [
+          "consumer-probe.cjs",
+          "9bae8c49725b319046a9d4c979ff08f0e4d60a5354a696c7f1ec6edde2d0c5c2"
+        ],
+        [
+          "consumer-candidate.cjs",
+          "434976760885f7ae392dae6f678cef8566ec4d1fe5b08d52f71f6e486845e422"
+        ]
+      ],
+      "ended": "2026-12-02T11:24:34.406226+00:00",
+      "exitCode": 0,
+      "passCount": 14,
+      "log": {
+        "path": "raw/consumers.log.gz",
+        "sha256": "7956bbd6378cc48b8c9d723b6168e68ee41151915f5def451881b200668565a2"
+      },
+      "logSha256": "77313d017dd95bbe211f349192a034b2e82571510c3791c67739479b60304fea",
+      "mode": "model"
+    },
+    {
+      "name": "sidebar",
+      "started": "2026-12-02T11:24:34.408226+00:00",
+      "inputs": [
+        [
+          "sidebar-probe.cjs",
+          "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c"
+        ]
+      ],
+      "ended": "2026-12-02T11:24:51.472516+00:00",
+      "exitCode": 0,
+      "passCount": 17,
+      "log": {
+        "path": "raw/sidebar.log.gz",
+        "sha256": "fc36b404ebaede93fcc04118df19f340f4b545bb3943161a543d8575d160e1ff"
+      },
+      "logSha256": "c242e1a8d57f966c2eb80e4b8b5e3148b07c6fc00d63f046746a0985245a8123",
+      "mode": "model"
+    },
+    {
+      "name": "packaged-search-node",
+      "started": "2026-12-02T11:24:51.474516+00:00",
+      "inputs": [
+        [
+          "session-search.e2e.js",
+          "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10"
+        ]
+      ],
+      "ended": "2026-12-02T11:25:16.323574+00:00",
+      "exitCode": 0,
+      "passCount": 43,
+      "log": {
+        "path": "raw/packaged-search-node.log.gz",
+        "sha256": "a1ecb119de4683b516f54704e8f76a460b0b035e7e3ae1ab9ee8bba7d5baad99"
+      },
+      "logSha256": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747",
+      "mode": "model"
+    },
+    {
+      "name": "packaged-search-exe",
+      "started": "2026-12-02T11:25:16.325574+00:00",
+      "inputs": [
+        [
+          "session-search.e2e.js",
+          "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10"
+        ]
+      ],
+      "ended": "2026-12-02T11:25:46.643658+00:00",
+      "exitCode": 0,
+      "passCount": 43,
+      "log": {
+        "path": "raw/packaged-search-exe.log.gz",
+        "sha256": "a1ecb119de4683b516f54704e8f76a460b0b035e7e3ae1ab9ee8bba7d5baad99"
+      },
+      "logSha256": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747",
+      "mode": "model"
+    },
+    {
+      "name": "upgrade",
+      "started": "2026-12-02T11:25:53.567761+00:00",
+      "inputs": [
+        [
+          "offline-upgrade-drill.e2e.js",
+          "883af5518fd837a187259173e25931f46bf23719a83d5160ae0c7b02eb0f54ad"
+        ]
+      ],
+      "ended": "2026-12-02T11:25:56.478331+00:00",
+      "exitCode": 0,
+      "passCount": 25,
+      "log": {
+        "path": "raw/upgrade.log.gz",
+        "sha256": "f8895ba47e5ee80ad8331ca5174530b2055fd43851e3ff090e00d5c9220d154c"
+      },
+      "logSha256": "a0c70a12d6e83e7bccf2c29f1b7262dd4b033e0324e7aea528cf44a3289c275b",
+      "mode": "upgrade"
+    }
+  ],
+  "rawEvidence": [
+    {
+      "path": "raw/managed-claude.json",
+      "sha256": "f5fd6379692bfd3c3ae19104cd47e96a82a470d6689a12a988f6e282fff27461"
+    },
+    {
+      "path": "raw/managed-kimi.json",
+      "sha256": "4f4aea077fbfa92dce0b12ea25ff9abd97559c90145e67b3dc444b8c56447f34"
+    },
+    {
+      "path": "raw/managed-bindings.json",
+      "sha256": "1f342a9d97b7e674114f4aecabb7ee4b645804b5c8d23d14aa212c9b2cc474c3"
+    },
+    {
+      "path": "raw/consumers.json",
+      "sha256": "377eaf7720fcfddca22a542a1f65642aeb1371065cd625965ab6278bd63f5e8d"
+    },
+    {
+      "path": "raw/sidebar-receipt.json",
+      "sha256": "f4594f0c18d093130e83889acf39b26853a47e9eaf90e22cdc3c56f001dd8fb8"
+    },
+    {
+      "path": "raw/sidebar-opened.png",
+      "sha256": "f9c696e2e85cddca9de3992bff22d299b8b8b0ed25870d9d13c16965d88e4248"
+    },
+    {
+      "path": "raw/sidebar-result.png",
+      "sha256": "dc182910002b2e917b96b7c4707d66bd067213f411642a5b6f7c575806ae9790"
+    }
+  ]
+}
