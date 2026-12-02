@@ -5,7 +5,7 @@
   "summary": {
     "modules": 145,
     "providedSymbols": 4468,
-    "requiredSymbols": 4417,
+    "requiredSymbols": 4418,
     "edges": 973,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -31627,6 +31627,13 @@
           ]
         },
         {
+          "provider": "06ha-semantic-retrieval.js",
+          "symbol": "SemanticWindowPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06hb-semantic-runtime.js",
           "symbol": "SemanticRuntimeTransportProof",
           "kinds": [
@@ -43605,7 +43612,8 @@
       "from": "13as-session-fulltext-consumers.js",
       "to": "06ha-semantic-retrieval.js",
       "symbols": [
-        "SemanticRetrieval"
+        "SemanticRetrieval",
+        "SemanticWindowPolicy"
       ],
       "direction": "backward"
     },

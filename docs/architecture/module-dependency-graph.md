@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 145 | 4468 | 4417 | 973 | 67 | 0 | 1 |
+| 145 | 4468 | 4418 | 973 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -147,7 +147,7 @@
 | 129 | `13ak-work-data-cold-operations.js` | unclassified | 1 | 10 | 9 |
 | 130 | `13am-work-data-maintenance-runtime.js` | unclassified | 1 | 11 | 9 |
 | 131 | `13ap-session-fulltext-index.js` | unclassified | 1 | 31 | 13 |
-| 132 | `13as-session-fulltext-consumers.js` | unclassified | 3 | 28 | 13 |
+| 132 | `13as-session-fulltext-consumers.js` | unclassified | 3 | 29 | 13 |
 | 133 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
 | 134 | `13bb-media-derived-store.js` | unclassified | 1 | 2 | 2 |
 | 135 | `13bc-media-image-processor.js` | unclassified | 1 | 0 | 0 |
@@ -770,7 +770,7 @@
 | `13as-session-fulltext-consumers.js` | `04-permission-runtime.js` | backward | `redact`, `turnSettlers` |
 | `13as-session-fulltext-consumers.js` | `06d-memory-domain.js` | backward | `projectKeyForCwd` |
 | `13as-session-fulltext-consumers.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
-| `13as-session-fulltext-consumers.js` | `06ha-semantic-retrieval.js` | backward | `SemanticRetrieval` |
+| `13as-session-fulltext-consumers.js` | `06ha-semantic-retrieval.js` | backward | `SemanticRetrieval`, `SemanticWindowPolicy` |
 | `13as-session-fulltext-consumers.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeTransportProof` |
 | `13as-session-fulltext-consumers.js` | `07-autonomy.js` | backward | `nativeToolDisabledByPolicy`, `nativeToolGate`, `nativeToolTier` |
 | `13as-session-fulltext-consumers.js` | `10-context-governance.js` | backward | `observationMainReadAllowed` |

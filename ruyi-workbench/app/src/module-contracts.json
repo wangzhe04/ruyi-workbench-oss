@@ -31351,6 +31351,13 @@
           ]
         },
         {
+          "provider": "06ha-semantic-retrieval.js",
+          "symbol": "SemanticWindowPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06hb-semantic-runtime.js",
           "symbol": "SemanticRuntimeTransportProof",
           "kinds": [
