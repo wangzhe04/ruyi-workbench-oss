@@ -44,7 +44,7 @@ const KEPT_CONFIG = new Map([
   ['dev-harness/semantic/refresh-license-lock.cjs', '产品维护脚本:刷新 semantic-runtime/licenses 的许可证锁;只依赖产品的 models.lock.json 与 licenses/,licenses/NOTICE.md 按原路径指向它'],
   ['dev-harness/semantic/download-candidates.cjs', '产品维护脚本:按 models.lock.json 下载模型资产并用产品 verify.cjs 校验;只依赖产品文件,semantic-runtime/README.md 按原路径指向它'],
   // Maintained evaluation entry points added after the historical archive was frozen.
-  ...['gemma-session-timeout.cjs', 'sr2-encoder-comparison.cjs', 'sr2-product-evaluation.cjs', 'sr2-product-summary.cjs',
+  ...['gemma-session-timeout.cjs', 'sr2-encoder-comparison.cjs', 'sr2-product-evaluation.cjs', 'sr2-product-summary.cjs', 'sr2-full-corpus.cjs', 'sr2-full-corpus.test.cjs',
     'admission-dev-corpus.cjs', 'admission-replay.cjs', 'admission-source-evidence.cjs', 'gemma-library-counts.cjs', 'gemma-memory-latency.cjs', 'gemma-worker-qualification.cjs',
     'gemma-stored-restart.cjs', 'independent-admission-once.cjs', 'gemma-soft-timeout-breaker.cjs', 'gemma-send-length-budget.cjs',
     'auto-recall-dev-corpus.cjs', 'auto-recall-eval.cjs', 'auto-recall-summary.cjs', 'auto-recall-pairwise.cjs', 'auto-recall-pairwise-replay.cjs', 'auto-recall-verify-races.cjs', 'auto-recall-local-replay.cjs'].map(file => ['dev-harness/semantic/' + file, 'Current offline evaluation harness']),

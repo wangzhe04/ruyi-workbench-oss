@@ -10,7 +10,7 @@ const {memoryCorpus} = require('./admission-dev-corpus.cjs');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const devHash = '63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3';
 const matrixHash = '002b825765a69708234ec680d02d1c8619cfab386feb2c864de68843dbae740b';
-const modes = ['reference', 'identifier', 'typed-number', 'typed-attribute', 'relation-local', 'relation-cross-abstain-to-score'];
+const modes = ['reference', 'identifier', 'typed-number', 'typed-attribute', 'relation-local', 'relation-cross-abstain-to-score', 'relation-reference-margin', 'relation-window-count'];
 const normalize = text => text.normalize('NFKC').toLowerCase();
 function codes(text) {
   return (text.match(/[a-z0-9]+(?:[-_][a-z0-9]+)+/g) || []).filter(token => /[a-z]/.test(token) && /\d/.test(token));
@@ -116,6 +116,8 @@ function evaluate(pool, corpus) {
   const ids = new Set(pool.windows);
   const rows = corpus.documents.filter(doc => ids.has(doc.id)).flatMap(windows);
   assert.deepEqual(rows.map(w => w.id), pool.windows);
+  const windowCounts = new Map();
+  for (const row of rows) windowCounts.set(row.id, (windowCounts.get(row.id) || 0) + 1);
   const queries = corpus.queries.filter(q => q.kind !== 'positive' || q.relevant.some(id => ids.has(id)));
   assert.equal(queries.length, pool.queries.length);
   return Object.fromEntries(modes.map((name, level) => {
@@ -125,14 +127,20 @@ function evaluate(pool, corpus) {
       assert.deepEqual([q.group,q.kind,q.relevant], [recorded.group,recorded.kind,recorded.relevant]);
       const need = requirements(q.text), best = new Map();
       const reference = recorded.referenceScores.reduce((a,b) => a+b,0)/recorded.referenceScores.length;
+      // Try a lower floor only for windows that clearly exceed the neutral references.
+      const admitted = score => (score >= .70 && score-reference >= .070)
+        || (level === 6 && score >= .65 && score-reference >= .12);
       rows.forEach((row, n) => {
         const score = recorded.scores[n];
-        if (score < .70 || score-reference < .070 || !row.clauses.some(clause => supported(need, clause, level))) return;
-        best.set(row.id, Math.max(score, best.get(row.id) ?? -Infinity));
+        if (!admitted(score) || !row.clauses.some(clause => supported(need, clause, level))) return;
+        // A long field has more chances to produce one high score. Compare ranking
+        // with a length penalty only after the same window has passed admission.
+        const rankScore = name === 'relation-window-count' ? score - .02 * Math.log(windowCounts.get(row.id)) : score;
+        best.set(row.id, Math.max(rankScore, best.get(row.id) ?? -Infinity));
       });
       const winner = recorded.scores.indexOf(Math.max(...recorded.scores));
       const winnerScore = recorded.scores[winner], first = rows[winner];
-      const keepWinner = winnerScore >= .70 && winnerScore-reference >= .070 && first.clauses.some(clause => supported(need, clause, level));
+      const keepWinner = admitted(winnerScore) && first.clauses.some(clause => supported(need, clause, level));
       update(fixedWinner, q, keepWinner ? [first.id] : []);
       const top = [...ids].filter(id => best.has(id)).sort((a,b) => best.get(b)-best.get(a)).slice(0,5);
       update(all, q, top);

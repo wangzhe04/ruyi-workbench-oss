@@ -8,13 +8,17 @@ const crypto = require('node:crypto');
 const Module = require('node:module');
 const assert = require('node:assert/strict');
 const {fixture} = require('../lib/fulltext-consumer-fixture');
-const [mode, packageRoot, output, holdout] = process.argv.slice(2);
+const full = require('./sr2-full-corpus.cjs');
+const [mode, packageRoot, output, holdout, auditFile] = process.argv.slice(2);
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fixtureHash = '63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3';
 const topics = ['delivery schedule','garden watering','inventory records','camera lenses','building insulation','railway routes','book lending','weather station','office supplies','bicycle repair'];
 async function main() {
-  assert.ok(['smoke','performance','sustained','hot','quality','quality-warm'].includes(mode));
-  const longWarm=mode==='sustained'||mode==='hot';
+  assert.ok(['smoke','performance','sustained','hot','quality','quality-warm','quality-full','freeze'].includes(mode));
+  const fullQuality = mode === 'quality-full';
+  const contrast = auditFile === '--dev-source-contrast';
+  if (contrast) assert.equal(mode, 'quality-warm', 'source contrast only supports the consumed development corpus');
+  const longWarm=mode==='sustained'||mode==='hot'||fullQuality;
   const server = path.resolve(packageRoot,'app/server.js');
   const bytes = fs.readFileSync(server);
   assert.equal(sha(bytes),sha(fs.readFileSync(path.resolve(__dirname,'../../ruyi-workbench/app/server.js'))));
@@ -45,6 +49,38 @@ async function main() {
     assert.equal(ready.available,true,JSON.stringify(ready));
     assert.equal(ready.modelId,'embeddinggemma-2-text-q4');
     report.coldReadyMs=performance.now()-cold; report.model=ready.modelFingerprint;
+    const freezeFile = path.join(path.dirname(output),'freeze.json');
+    if (mode === 'freeze' || fullQuality || (mode === 'hot' && fs.existsSync(freezeFile))) {
+      const tools = {};
+      for (const file of [__filename, require.resolve('./sr2-full-corpus.cjs'), require.resolve('./sr2-product-summary.cjs'), require.resolve('../lib/semantic-release-gates.cjs')]) {
+        tools[path.basename(file)] = sha(fs.readFileSync(file));
+      }
+      const binding = {
+        fixtureSha256:full.corpusHash, auditSha256:full.auditHash, serverSha256:report.serverSha256,
+        sourceTree:full.sourceDigest(path.resolve(__dirname,'../../ruyi-workbench/app/src')),
+        fixtureLibrary:full.sourceDigest(path.resolve(__dirname,'../lib')),
+        model:report.model, nodeSha256:sha(fs.readFileSync(process.execPath)), tools,
+        runtimeLockSha256:sha(fs.readFileSync(path.join(packageRoot,'resources/gemma2/portable-lock.json'))),
+        qualityMode:'quality-full', performanceMode:'hot', queries:224, documents:1000,
+        performanceQueries:20, performanceLogicalCpus:2, maxPrewarmMs:600000
+      };
+      if (mode === 'freeze') {
+        assert.equal(path.basename(output),'freeze.json');
+        Object.assign(report,binding,{frozenAt:new Date().toISOString(),completed:true});
+        return;
+      }
+      const freezeBytes = fs.readFileSync(freezeFile);
+      const freeze = JSON.parse(freezeBytes);
+      assert.equal(freeze.mode, 'freeze');
+      assert.equal(freeze.completed, true);
+      for (const [key,value] of Object.entries(binding)) assert.deepEqual(freeze[key],value,key);
+      assert.equal(path.basename(output), fullQuality ? 'quality-once.json' : 'hot.json');
+      if (mode === 'hot') {
+        report.availableCpus = os.availableParallelism();
+        assert.equal(report.availableCpus, binding.performanceLogicalCpus, 'frozen two-CPU performance workload');
+      }
+      report.freezeSha256 = sha(freezeBytes);
+    }
     let timings=[];
     f=await fixture({enabled:true,privacy:'enhanced'});
     Object.assign(f.context,ports,{SemanticRuntimeHooks:{...runtime,encode:async(texts,options)=>{
@@ -53,19 +89,29 @@ async function main() {
       finally{if(options.role==='query')timings.push(performance.now()-start);}
     }}});
     let corpus;
-    if(mode.startsWith('quality')){
+    if (fullQuality) {
+      report.fixtureSha256 = full.corpusHash;
+      corpus = full.prepare(full.readFrozen(holdout, full.corpusHash), full.readFrozen(auditFile, full.auditHash));
+    } else if(mode.startsWith('quality')){
       assert.equal(sha(fs.readFileSync(holdout)),fixtureHash);
       report.fixtureSha256=fixtureHash;
       corpus=require(path.resolve(holdout));
       assert.equal(corpus.documents.length,96); assert.equal(corpus.queries.length,268);
     }
     const map=new Map();
-    const n=mode.startsWith('quality')?96:mode==='smoke'?2:25;
-    for(let i=0;i<n;i++){
-      const sid='S'+String(i).padStart(3,'0');
-      const texts=corpus?[corpus.documents[i].text]:Array.from({length:mode==='smoke'?2:40},(_,j)=>topics[(i+j)%topics.length]+' notes for inspection batch '+i+' section '+j);
-      map.set(sid,corpus?corpus.documents[i].id:sid);
-      await f.put(sid,texts.map((content,j)=>({role:'user',id:'m'+j,turnSeq:1,content})),{head:{title:'',summary:'',cwd:''}});
+    if (fullQuality) {
+      for (const {sid, messages, ids} of full.sessions(corpus.documents)) {
+        map.set(sid, ids);
+        await f.put(sid, messages, {head:{title:'',summary:'',cwd:''}});
+      }
+    } else {
+      const n=corpus?corpus.documents.length:mode==='smoke'?2:25;
+      for(let i=0;i<n;i++){
+        const sid='S'+String(i).padStart(3,'0');
+        const texts=corpus?[corpus.documents[i].text]:Array.from({length:mode==='smoke'?2:40},(_,j)=>topics[(i+j)%topics.length]+' notes for inspection batch '+i+' section '+j);
+        map.set(sid,corpus?corpus.documents[i].id:sid);
+        await f.put(sid,texts.map((content,j)=>({role:'user',id:'m'+j,turnSeq:1,content})),{head:{title:'',summary:'',cwd:''}});
+      }
     }
     const build=performance.now();
     await f.index.prepare(null);
@@ -74,8 +120,16 @@ async function main() {
       timings=[];const start=performance.now();
       const r=await f.ui(q,null,()=>f.hooks.search(q,5));
       const ms=performance.now()-start;
+      let sourceContrast;
+      if (contrast) {
+        const {requirements, supported, windows} = require('./admission-source-evidence.cjs');
+        const need = requirements(q);
+        sourceContrast = r.results.filter(hit => windows({id:'snippet',text:hit.snippet || ''})
+          .some(window => window.clauses.some(clause => supported(need, clause, 4))))
+          .map(hit => map.get(hit.reference?.sessionId ?? hit.id));
+      }
       const resultDigest=sha(JSON.stringify(r.results.map(v=>[v.id,v.reference?.messageId,v.snippet,v.matchMode])));
-      return {ms,resultDigest,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.map(v=>map.get(v.reference?.sessionId??v.id))};
+      return {ms,resultDigest,sourceContrast,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.map(v=>fullQuality?full.resolveHit(map,v):map.get(v.reference?.sessionId??v.id))};
     }
     const warm=performance.now();
     report.prewarm=[];
@@ -88,26 +142,31 @@ async function main() {
         await new Promise(resolve=>setTimeout(resolve,500));
         continue;
       }
-      const {top,...counts}=r; report.prewarm.push(counts); if(longWarm)save();
+      const {top,sourceContrast,...counts}=r; report.prewarm.push(counts); if(longWarm)save();
       assert.equal(r.policy,'embeddinggemma2-global-eligible-k1-cos070-window-v1');
       if(r.coverage==='complete'||((mode==='quality-warm'||mode==='hot') && r.cached===r.fragments && r.cached>0))break;
-    } while(performance.now()-warm<(mode==='hot'?600000:mode==='sustained'?300000:mode==='quality-warm'?180000:30000));
+    } while(performance.now()-warm<((mode==='hot'||fullQuality)?600000:mode==='sustained'?300000:mode==='quality-warm'?180000:30000));
     if(mode==='hot')assert.equal(report.prewarm.at(-1)?.cached,1000,'complete the document cache before timing fresh queries');
     report.prewarmMs=performance.now()-warm;
     const queries=corpus?corpus.queries:Array.from({length:mode==='smoke'?2:20},(_,i)=>({text:'Which '+topics[i%10]+' tasks need '+(i<10?'inspection':'additional review')+'?',group:'performance'}));
     for(const q of queries){
+      const label = fullQuality ? {querySha256:q.querySha256, category:q.category} : {};
       let r;
       try { r=await search(q.text); }
-      catch(error){report.samples.push({group:q.group,kind:q.kind,error:error.message});save();continue;}
+      catch(error){report.samples.push({...label,group:q.group,kind:q.kind,error:error.message});save();continue;}
       assert.ok(r.top.every(Boolean));
       const rank=corpus?r.top.findIndex(id=>q.relevant?.includes(id))+1:undefined;
-      const {top,...metrics}=r;
-      report.samples.push({...metrics,group:q.group,kind:q.kind,hits:top.length,rank});
+      const {top,sourceContrast,...metrics}=r;
+      if (sourceContrast) {
+        metrics.sourceContrast = {hits:sourceContrast.length,rank:sourceContrast.findIndex(id=>q.relevant?.includes(id))+1};
+      }
+      report.samples.push({...label,...metrics,group:q.group,kind:q.kind,hits:top.length,rank});
       save();
     }
     const counters=runtime.stats().backend;
     if(counters)report.runtime={starts:counters.starts,stops:counters.stops,faultRetries:counters.faultRetries,
       queryTexts:counters.queryTexts,documentTexts:counters.documentTexts};
+    if (report.availableCpus) assert.equal(os.availableParallelism(), report.availableCpus);
     report.completed=true;
   } catch(e){report.error=e.message;throw e;}
   finally{save();if(runtime)await runtime.shutdown();if(f)await f.close();fs.rmSync(home,{recursive:true,force:true});}
