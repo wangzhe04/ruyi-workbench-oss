@@ -1,0 +1,19 @@
+PASS F0 工作台起来了
+PASS F0b runtime token 可读
+PASS no-token-403
+PASS F0c 找到 Edge/Chrome
+PASS F0d 浏览器 target 可连
+PASS F0e 首屏就绪
+PASS browser-authorized-search
+PASS partial-receipt
+PASS partial-ui
+PASS complete-model-response
+PASS correct-hit-with-original-snippet
+PASS rendered-original
+PASS opened-correct-session
+PASS read-correct-message
+PASS reference-matches-authorized-source
+PASS message-in-viewport-after-result-click
+PASS browser-and-network-capture-clean
+
+SR3 PACKAGED SIDEBAR E2E: ALL PASS

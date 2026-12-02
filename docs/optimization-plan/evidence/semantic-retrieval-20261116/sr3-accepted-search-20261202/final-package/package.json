@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "c56da954f1ff90a072ebcb536ccac85a41ec7068",
+  "variant": "Slim",
+  "previousZipSha256": "0b74b01c498cff694ca007e96091debf2c6c27c0a18e00190e3cdacb7c10a2e4",
+  "zipSha256": "1aabe5d0f808ff2c5e3de509c38587aac63239fde0e4b5b3eb4b7d9d249478af",
+  "zipBytes": 254718352,
+  "zipFilesCompared": 981,
+  "identicalFiles": 978,
+  "addedFiles": [],
+  "removedFiles": [],
+  "changedFiles": [
+    {
+      "path": "Ruyi.exe",
+      "old": "cc5720f29db6ac69e7bd18df6bb142240c40bd7962b0379316c13c6759766df0",
+      "new": "e2a570db81298c055bd090e3c3ac93e01a38d1b38aa71cd40d84667f7d0b8cdb"
+    },
+    {
+      "path": "RuyiDesktop.exe",
+      "old": "7b15abbb102fcab93a5ddc194e5a7fa41ea394677ed2b97bf5e58c393867a54a",
+      "new": "f1f8ec0f3c7ed9a25365e74102ae0218c58711abc15a883fffec542cc1b13cb0"
+    },
+    {
+      "path": "app/src/module-contracts.json",
+      "old": "dab9db19e37f6103a3e14e9f0327d3433f43d67a3d9394abca090da070ce40f1",
+      "new": "67122e63cc3d88896dff99691fd5030086035b9c370e5b9f2a1709182aaaed21"
+    }
+  ],
+  "extractionVerifiedBySha256": 981,
+  "inventoryEncoding": "UTF-8, sorted relative names, lowercase SHA-256, two spaces, path, LF",
+  "baselineInventorySha256": "e14467157fdf37f2d676d559eb6b00c0705036d8225de63fbf0c8251a19dc6fa",
+  "finalInventorySha256": "90c3188ffe9fdb9bc91be14ff33daf5b50cf5b12811abc704c95cc20fbee7141",
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "exeSha256": "e2a570db81298c055bd090e3c3ac93e01a38d1b38aa71cd40d84667f7d0b8cdb",
+  "generatedContractsSha256": "67122e63cc3d88896dff99691fd5030086035b9c370e5b9f2a1709182aaaed21",
+  "gemma": {
+    "filesIdenticalToPrevious": 605,
+    "bytes": 237932875,
+    "inventorySha256": "234d86faf4b3e599b7d245471eb954ea02b85b6f43b3cfc7cdc482e810cee4b1",
+    "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+  },
+  "webUI": {
+    "filesIdenticalToPreviousAndCurrentWorkspace": 126,
+    "inventorySha256": "276010687d11e2e23b3caf5d1b5ed5ce4badc1480af474f2bba768d6b73fb1ea"
+  },
+  "serverIdenticalToPreviousAndCurrentWorkspace": true
+}
