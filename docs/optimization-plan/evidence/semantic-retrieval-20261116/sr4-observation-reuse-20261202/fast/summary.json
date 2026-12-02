@@ -1,0 +1,41 @@
+{
+  "sourceCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "packageZipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "command": "node dev-harness/run-all.js --fast --parallel 4",
+  "inventoryFix": "The initial full run passed all units and 99/100 static cases. facts.unitSuites still listed 574; the generated inventory and README counts now list all 575 suites.",
+  "unit": {
+    "total": 6264,
+    "passed": 6228,
+    "failed": 0,
+    "skipped": 36
+  },
+  "static": {
+    "passed": 100,
+    "failed": 0,
+    "ran": 100,
+    "passedOnRetry": 0,
+    "excludedLive": 7
+  },
+  "logs": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/initial-runner.log.gz",
+      "sha256": "c1efb77f287fcb2de0342d5701b94fd48fd41c1ad8b0edb03e28d41cd6f425bb",
+      "uncompressedSha256": "75ae5373c9bd44e7f92c2bbc9f4266016a0b511e443147360652f6346c7cc05d"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/runner.log.gz",
+      "sha256": "0256b3b5ee065ebd7e1fc149f4657183d37c96f2b833415a84341a2bb74b076a",
+      "uncompressedSha256": "fd86328ea8ce53491f2d469ec36f3b59a3dd68ad3ad90e4d361ccb02b427dd76"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/units.log.gz",
+      "sha256": "12650268c3cdabb9818b6886fc67311bbdbdd96675018d65dfe4676a52a96629",
+      "uncompressedSha256": "56feb6b3ab10c66fd5dcb56eabb0410a651afbc0d9ab14fb7774fcf1364fefcc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/static.log.gz",
+      "sha256": "4ebf37bb117c7198d3eb7ce932534201508295885409b8cb038a149c684a4cbb",
+      "uncompressedSha256": "79e9eb9599aa740af31cd744689c83ba8a9f34ccdfb3d1ba11a5ff122f3b8257"
+    }
+  ]
+}

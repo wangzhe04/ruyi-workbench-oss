@@ -122,14 +122,18 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/final-package/manifest.json",
           "sha256": "3ce4bc985dbe8f76186654200619af868c9d3b88346590869e02ea8d456286dc"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/guards/manifest.json",
+          "sha256": "02359802e81fd50571c09bdc3a3c786eb5f73dede748cf2926913fb604bead63"
         }
       ],
-      "notes": "Verified all four explicit search consumers on the final Slim 1aabe5d0, produced from c56da954. The 14 consumer, 17 sidebar, 43 packaged Node search, 43 packaged EXE search and 25 upgrade checks passed. Targeted negative tests cover access, revocation, source revisions, partial coverage, and unavailable models."
+      "notes": "Four search consumers requalified on Slim 70e7b1ee (476dcbb3). HTTP, Agent, steward and browser sidebar, Node and EXE search, and offline upgrade passed 142/142."
     },
     {
       "id": "SR4",
       "name": "same-session-compaction-recovery",
-      "status": "pending",
+      "status": "pass",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-s3-final.log.gz",
@@ -150,9 +154,17 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/final-package/summary.json",
           "sha256": "e223d06ed7aceab813fe112d04554304c98ed910cb9ba0c180bc07d1c79b8ce6"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/summary.json",
+          "sha256": "ab7e043232c5e503a19c29ecc83103798d32e89312129099b5ee6b091bf560bd"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/gate-review/summary.json",
+          "sha256": "32e3f17b6d824094887ddcdbda7017c512964cb0ec7db98ee911318cd01d789a"
         }
       ],
-      "notes": "Two L2 compactions on the final Slim preserve exact tool and display-message reads. Cross-session references were rejected. On the three fixed natural paraphrases the final package returned timeout, timeout and overloaded with incomplete coverage, 0/3 hits. Earlier diagnostics recorded repeated document encoding; SR4 remains pending."
+      "notes": "Slim 70e7b1ee (476dcbb3): two shrinking L2 compactions; 3/3 fixed paraphrases located and reread the exact original on the first Gemma-backed EXE response. The same-turn instrumented run recovered 9/9, with six document submissions. Scope review covers source rewrites, revoked/cancelled access, missing snapshots, the read quota, superseded goals and managed-engine boundaries."
     },
     {
       "id": "SR5",
@@ -166,9 +178,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-focused-final.log.gz",
           "sha256": "1f17a12a2cad3a8076ee7c4b1a03652fecb74ef95eec66f615de41b7e2f841d1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-packaged-memory-smoke-20261202/summary.json",
+          "sha256": "6babd77dfb3f3285a1be6a2e0f8bc7d51d6ddbf58f20cea1593ab7f230a89fff"
         }
       ],
-      "notes": "Automatic memory remains lexical-candidate rerank only. Explicit memory_list(query) metadata semantic additions implemented with bounded partial coverage and admission; final independent regression and quality still pending."
+      "notes": "Explicit memory retrieval passed the packaged two-answer and empty-result development cases. The 2026-12-01 maintainer decision enables at most one purely semantic memory on send by default, with explicit false disabling this addition. The final loopback provider request included an irrelevant commuting-time memory for a cost question in the default arm. Independent memory-specific evaluation remains pending."
     },
     {
       "id": "SR6",
@@ -286,13 +302,17 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/summary.json",
           "sha256": "d89559572bf75a6e450c9fcb471da133aa0cf80795a4d04dcda48de0ebeb27db"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/summary.json",
+          "sha256": "992c1fd396559435353c2d30b465b74047383432fe413ad7460ca24b5191b8ce"
         }
       ],
       "notes": "Historical full-unit/static/package results do not qualify newer candidate source. Final frozen-tree authorized regression, independent quality, package bindings and review remain pending."
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-12-02T11:07:04.345073+00:00",
+  "updatedAt": "2026-12-02T11:51:26.951818+00:00",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
@@ -3420,5 +3440,5 @@
       "currentSourceFinalBindingsUnchanged": true
     }
   },
-  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_VERIFIED_SR4_PARTIAL"
+  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_SR4_VERIFIED_SR5_PENDING"
 }
