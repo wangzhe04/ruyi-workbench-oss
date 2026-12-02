@@ -63,6 +63,31 @@
       "acceptance": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/acceptance.json",
         "sha256": "ca15d848cbd584a2fce829f455b30bb625c4f6db30e1a737c0b81e90e3c7fe66"
+      },
+      "productDecision": {
+        "date": "2026-12-02",
+        "scope": "explicit-session-search",
+        "decision": "maintainer-accepted-current-performance-for-3.1-integration",
+        "sourceCommit": "6f8d22f30882f1224e10d76247825ec5734421d7",
+        "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+        "slimZipSha256": "e16953188cc95e63fe4ef00b6598798d3c5ca9f7b71232392df2b929582d2243",
+        "method": "Bundled EmbeddingGemma with lexical rules and a fixed reference vector; one encoder and the existing results UI.",
+        "basis": "Development replay: 126/136 positive hits at 5, 10/132 no-answer false positives. Separate same-topic missing-fact cases: 27/32 false positives. Two-core warm p95 794 ms end to end, 192 ms for query encoding.",
+        "formalEvaluation": "The one-shot 224-question result above belongs to 1b000f05. No new independent evaluation was run on this accepted source.",
+        "evidence": [
+          {
+            "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-answer-support-20261202/centroid-product-summary.json",
+            "sha256": "d0540d40d145e657d0435c7eb55a638c58e459084465fb295d80671d3315f7b5"
+          },
+          {
+            "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-answer-support-20261202/centroid-warm-summary.json",
+            "sha256": "09ca1f1b919bf9b8751b246b43b07fd616b177611c5a2e7bdda83247a7942667"
+          },
+          {
+            "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-answer-support-20261202/centroid-package.json",
+            "sha256": "4f83921a392f3aa2b1765fb1e5ffbaab2e55d1045d355a6948d34639ae1a414a"
+          }
+        ]
       }
     },
     {
