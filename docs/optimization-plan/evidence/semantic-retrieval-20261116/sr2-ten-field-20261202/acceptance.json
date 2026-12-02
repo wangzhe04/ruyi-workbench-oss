@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr2-acceptance",
+  "realModel": true,
+  "encryptedSource": true,
+  "frozenBeforeEvaluation": true,
+  "fixtureSha256": "d9a7f65997772cc247edcbc5e43538282b3ceace044dca289c2cbce2f7e175c4",
+  "quality": {
+    "noAnswerCount": 96,
+    "chineseRecallAt5": 0.9375,
+    "zhEnRecallAt5": 0.90625,
+    "enZhRecallAt5": 0.0625,
+    "mrr": 0.6701822916666667,
+    "noAnswerFalsePositiveRate": 0.6979166666666666,
+    "completeCoverage": true
+  },
+  "performance": {
+    "fragments": 1000,
+    "warmSamplesMs": [
+      791.0483999999997,
+      777.3291000000027,
+      806.4339000000036,
+      795.5125000000116,
+      798.8066000000108,
+      844.3130999999994,
+      769.1240000000107,
+      820.3902999999991,
+      827.3058000000019,
+      775.4439999999886,
+      710.7284999999974,
+      702.9224000000104,
+      741.4977000000072,
+      737.6067999999796,
+      737.3128000000142,
+      716.3428999999887,
+      718.9158999999927,
+      724.0052999999898,
+      716.9752000000153,
+      766.7887000000046
+    ],
+    "warmQueryEncodeSamplesMs": [
+      175.81380000000354,
+      174.96400000000722,
+      203.42829999999958,
+      166.53700000001118,
+      175.2443000000203,
+      171.40600000001723,
+      182.2547000000195,
+      177.05689999999595,
+      170.3623999999836,
+      170.33150000000023,
+      184.6587999999756,
+      151.53239999999641,
+      200.34419999999227,
+      175.37330000000657,
+      182.71020000000135,
+      178.24129999999423,
+      175.7618000000075,
+      174.69959999999264,
+      176.0402999999933,
+      187.10540000000037
+    ],
+    "completeCoverage": true,
+    "includesSourceAndPrivacy": true,
+    "coldReadyMs": 5654.8715999999995,
+    "indexBuildMs": 685.5572999999995,
+    "prewarmMs": 215826.7469
+  },
+  "rawEvidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/freeze.json",
+      "sha256": "a5fc4f55914dce8fc60b3ccb7b1485e1352c039ad7875aa11f983129a61d07c1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/quality-once.json",
+      "sha256": "9acbe0907a7cd0af19bae63765d9f8fc231061cc33498f2cc93efbf4c124b542"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/hot.json",
+      "sha256": "d0ba6aa680527e054426b5680fb050d7e1bd2b73f4a1acd165f784b67e6ee20e"
+    }
+  ]
+}

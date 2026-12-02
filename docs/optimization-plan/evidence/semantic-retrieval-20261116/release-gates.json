@@ -49,12 +49,20 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-3a47b2a3/summary.json",
           "sha256": "d102a0861aba42ef226b5067ad02363c3b172dd9e375fd4acb9c4d3604239307"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-3a47b2a3/acceptance.json",
+          "sha256": "16a7adff823ad758df87b64bd3f8479db4ab2365211ca4faa97464ddc4ba83c5"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/summary.json",
+          "sha256": "9f4e784a709557eff631e3971551ecb98a5252b37f0e4bc7bffa9504e08ad613"
         }
       ],
-      "notes": "Frozen 3a47b2a3 V7 R3 evaluation: 268 questions attempted once, 89 complete. Recall@5 zh-zh 4/24, zh-en 15/24, en-zh 5/24. 30s prewarm 1000-fragment end-to-end p95 1346ms, 0/20 complete; separate 301s prewarm attained 20/20 complete, p95 1124ms. Holdout consumed. See linked receipts.",
+      "notes": "Selected product candidate 1b000f05, independent fixture run once by local operator. 224/224 complete. en-zh 2/32, no-answer false positives 67/96, MRR 0.6702. Two-core warm p95 827.3 ms, encode p95 200.3 ms. SR2 failed.",
       "acceptance": {
-        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-3a47b2a3/acceptance.json",
-        "sha256": "16a7adff823ad758df87b64bd3f8479db4ab2365211ca4faa97464ddc4ba83c5"
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/acceptance.json",
+        "sha256": "ca15d848cbd584a2fce829f455b30bb625c4f6db30e1a737c0b81e90e3c7fe66"
       }
     },
     {

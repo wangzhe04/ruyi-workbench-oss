@@ -1,0 +1,5688 @@
+{
+  "mode": "quality-full",
+  "serverSha256": "3d545cd8460095b0cf467dd3beab1640185886f1cfb4b34ea83c591f25459dd9",
+  "samples": [
+    {
+      "querySha256": "62a6ea1acd1d1376862e05da78aef914885f368b30b67c2675588af82e846c97",
+      "category": "workbench-note",
+      "ms": 687.7965000000258,
+      "resultDigest": "47bb9b6e0c499dd801b55318409384aeb2eb1d439d000e9b97cc6e8bf8aa6671",
+      "encodeMs": [
+        110.60289999999804
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "5f843ba5e770a94a427664a7ea14cc3bde37f062aec6e8464381e2618e619f73",
+      "category": "chitchat",
+      "ms": 653.1387000000104,
+      "resultDigest": "bcccdbdadc5451cd628fd6c81d6fa0b520cf7ff1050c295d93061c185358c278",
+      "encodeMs": [
+        114.02409999998054
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "8cdd04876be8e84efe42725cced565b9f13fc6e74d6312182cbe7e8a3f3936bf",
+      "category": "missing_attribute",
+      "ms": 667.7212000000291,
+      "resultDigest": "68559494852bd8909535cc33e41bb0b94f1c6cc11fdde7e25f20d615efdab29d",
+      "encodeMs": [
+        118.69379999994999
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "feca8e6f0f1bab0612a8e102fd69b63c56efb30c68c925795a9be41c1e2bee2c",
+      "category": "missing_number",
+      "ms": 698.7067999999854,
+      "resultDigest": "faf190fdf1507e1afb7dc6721de26604006a0aeb194e9ac4c9a703e2e8a17bcb",
+      "encodeMs": [
+        117.71830000000773
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "1802ce0ec8cce4fc64cc807f12a5179fc996113edb08111e9a8abd3114cf51f4",
+      "category": "wrong_entity",
+      "ms": 668.5630999999703,
+      "resultDigest": "b6b5d40c04f45bc9d9d55111649bfe5ab15070d9c84e3dac9b402506cf35c379",
+      "encodeMs": [
+        114.9267000000109
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 2,
+      "rank": 0
+    },
+    {
+      "querySha256": "2791d3d17fce3d2a48ed0afe707f20e50e93739b87a2081c1f6b5a398eb1666d",
+      "category": "workbench-note",
+      "ms": 682.0020000000368,
+      "resultDigest": "cf2002e083a0867b1f354db9fae9c8cf7d22f77c07f77f11659a1ea25907694c",
+      "encodeMs": [
+        128.04369999998016
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "55449e9ef283bfb00f05b5a6ef5058e11f742b8f68d0c9dc4c558e54350858e9",
+      "category": "chitchat",
+      "ms": 729.4246999999741,
+      "resultDigest": "7b611338172b60790f190aee8bf2c94334dbb780be1bebe528be98e00e0fe05e",
+      "encodeMs": [
+        122.3055999999633
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "68fb5240e132e2843aa487f4e407b1dff7b287abc678d778f1a3ba42fed9759c",
+      "category": "missing_number",
+      "ms": 682.9745000000112,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        112.8464999999851
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "756bb26dde6a40f4139c67032cb8becdf37129986693563b9c0e8b86d744d378",
+      "category": "personal-detail-absent",
+      "ms": 652.2453000000096,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        125.26219999999739
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "ba2d927f5c0e7e78e08b26a5821a60f7849b8bccedd8aba3c639d1125d92aa07",
+      "category": "workbench-note",
+      "ms": 698.1282000000356,
+      "resultDigest": "4fcedd9626f2ca94bd39aa3e4644ddcdac02f7bc5a64592e97fe7c2ba91c8fa9",
+      "encodeMs": [
+        129.38140000001295
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "5afbf610d5773bc258dff94a5b147cbe280da12e71158adac06d6e8cdbfff4e3",
+      "category": "personal-detail-absent",
+      "ms": 663.4751000000397,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        116.87109999998938
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "c68e429f0869037503136234fef3e2d5efffc3c1a443b1e44d6f208f50d11313",
+      "category": "workbench-note",
+      "ms": 742.1672999999719,
+      "resultDigest": "44eafd2984cf63a0d29bb6d615800baaef38e69a2ccdeb111d76a4c71d7a5ebd",
+      "encodeMs": [
+        119.72499999997672
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 2
+    },
+    {
+      "querySha256": "53dcd064348a9d81679364539607c76473f944266c4d319208394c65063ecced",
+      "category": "reading-note",
+      "ms": 656.8582999999635,
+      "resultDigest": "e3931a87cdb0a3dc543b699f17b3067e75260f4a759bba2c66d2dde57cf10520",
+      "encodeMs": [
+        121.02610000001732
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "da72f2689df6b6b34815cd8407be0c97785db7c89984cf5afa0fae32ffd976f2",
+      "category": "reading-note",
+      "ms": 698.4025000000256,
+      "resultDigest": "5973f2e33819aa5857d2d351f559c9ca29befdbf1d7f81c5880aa9399eeefa47",
+      "encodeMs": [
+        129.7261999999755
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "d2d57fb4d91756b58cee00abc0823e324e4f8e1b8e4d701bb88216d601a4656d",
+      "category": "missing_attribute",
+      "ms": 660.0167000000365,
+      "resultDigest": "c467d0cd17c953a17a610bf065a199657bcfcaad07f8f2ecef40a0f21d3b8452",
+      "encodeMs": [
+        120.95910000003641
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "5c250b1bc5f7216ad7b77ca1cb35c0c5009eb7267166be42711c557aa688c2c9",
+      "category": "personal-detail-absent",
+      "ms": 660.5014000000083,
+      "resultDigest": "25c4af95753a61404eed1f334a3f9e679b0abadd1c59ece66783b53083f7c88f",
+      "encodeMs": [
+        118.18560000002617
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "987b6f3bef0bae841fba93b991ce10935abb2800153f43906c60d574006d2ef0",
+      "category": "workbench-note",
+      "ms": 672.2804999999935,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        129.6989000000176
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "5fbe81ba3b0a3ccfefa4484eb8705ef937798858fc23de326839d5fdedc10d49",
+      "category": "missing_number",
+      "ms": 688.806500000006,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        121.36699999996927
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "e12378897b598008875365d950d8a0079d1d7070e4498acea113c8408f847338",
+      "category": "workbench-note",
+      "ms": 703.2350999999908,
+      "resultDigest": "fbd7f90497a97fc0ef2845d494b726480086db0120f8c42c16cc62fd06d8f15c",
+      "encodeMs": [
+        130.45819999999367
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "f2b0bd583dd2cd4752d50b1ac2928550604346e81fd1efcb19001888929afbfa",
+      "category": "chitchat",
+      "ms": 719.5675000000047,
+      "resultDigest": "588c9c136553fb53edc379e90a08bbdcd6854d77fe1ba58ebd8c32dd2d1c9dad",
+      "encodeMs": [
+        114.31750000000466
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "901d28772b3e8070b26d5d6bf51d9ef642e804b4d3e4c34ba5211c9d5d532d4d",
+      "category": "workbench-note",
+      "ms": 659.8821000000462,
+      "resultDigest": "9dd373ac696be5d2837f6b2b3d7af5437da046212520c5f34851b29f32523cd2",
+      "encodeMs": [
+        123.21829999994952
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "39562c031c0fbe9fd886ec52366b058af919d5d0ba7feb1c962953778edefd8a",
+      "category": "workbench-note",
+      "ms": 692.7246999999625,
+      "resultDigest": "27341fcc53b8c760615cf4d27190b31b7f5cc9358ba068ec5bd7945c67cabd1d",
+      "encodeMs": [
+        122.99660000001313
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "96cf2659e23bd512b52e1e92c71965ec7c60ef60fcc9dc04499f4fae34b6ebc2",
+      "category": "workbench-note",
+      "ms": 719.4256000000169,
+      "resultDigest": "705c42792d7d4a236f8a7907110850d3b3e82b2f9a5ea8b524ec95609e4e1f78",
+      "encodeMs": [
+        123.52229999995325
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "64fde937ec114539f8952bafc5be5e7bf4e4a3fa13ea55f0dc0dc479fcb85a7c",
+      "category": "workbench-note",
+      "ms": 697.4382000000332,
+      "resultDigest": "6a67fdcfb8ae5d30401fb5919590f9e541a5c176e0a613ca2f1bdb770f8a499e",
+      "encodeMs": [
+        124.8405999999959
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "c04d94709043db925978498f4a5bf66dc15818965b6dd319272ed03c811a1d0c",
+      "category": "workbench-note",
+      "ms": 721.0864999999758,
+      "resultDigest": "a1aeac325d21568a4be8a272b2bc3bb8d429f956dbd96a0c743061ea18dfdf61",
+      "encodeMs": [
+        114.58299999998417
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "04233a775fe298d26f08cb78f9080dd4fadc7f07651f347a307026921f492346",
+      "category": "workbench-note",
+      "ms": 709.2815999999875,
+      "resultDigest": "73ceedd407d6248399ab2d33061106e1934922d3aae1e83fc2175a6e480ab9ed",
+      "encodeMs": [
+        115.12830000004033
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "ece6af16f873cfaa78ee28f7938aa610f04663123f33ea2eeff7358bd32d8eac",
+      "category": "workbench-note",
+      "ms": 738.6072999999742,
+      "resultDigest": "1c407f1d1434ecf7860d60a3c4af530397a664bd69370411b349c27c76a64458",
+      "encodeMs": [
+        123.95080000004964
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "4f6ed665c600fb9814570f945ddafa485f1d9afa711b54ba89022f5951431eb2",
+      "category": "workbench-note",
+      "ms": 703.4802999999956,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        124.15810000000056
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "d0ae4bf5e852b068e71a72344d4a35a6fac7429347b436c28663dbf6bc435483",
+      "category": "workbench-note",
+      "ms": 697.6956000000355,
+      "resultDigest": "1424e656d78008ed514134b397869216d35d289919eed57573499ac9a4831482",
+      "encodeMs": [
+        123.24720000004163
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "4dace3070116c4ca34e21ae23ee01cce0ee5a32b7bcc9e52874441e617a45516",
+      "category": "workbench-note",
+      "ms": 703.344299999997,
+      "resultDigest": "3e2b44e3351558d07809d0aece40ab4ba0c720804a4d3d95b7e60b291837966b",
+      "encodeMs": [
+        122.1465999999782
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "ba1a744c751e485d2f3c5f98a2db16195d5ff100e046cd2f9a788f8bdaa70e98",
+      "category": "workbench-note",
+      "ms": 677.1671000000206,
+      "resultDigest": "6a8d3a848c103734a7a393dca5d2cd9f514739674fc2952dd01f16c39c6ef6c1",
+      "encodeMs": [
+        126.67320000001928
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "241c899ae74f4856ee20567701ffcbf6a9e7e2a9355b4735cd4b2d4a9ea4f447",
+      "category": "personal-detail-absent",
+      "ms": 635.7651000000187,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        117.32579999999143
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "0c18c5a9786482b2c0781d7e05bbd19eb04284f4097b311ceb2c02f4882aef66",
+      "category": "workbench-note",
+      "ms": 715.2555000000284,
+      "resultDigest": "98e795cf235b19f0564bf0035ea98b4ea233fa056de3281bf424e23c7b5910e3",
+      "encodeMs": [
+        119.75880000001052
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "ea635d933be562bbcec4b86194ab02c977b77d624ce9127b16bc7fcbc123f5a5",
+      "category": "workbench-note",
+      "ms": 677.0869999999995,
+      "resultDigest": "1aab3faf42accc3995b684e80a24886ac75fdc84bc86fe48e6ea8f2a81bf9694",
+      "encodeMs": [
+        111.01409999997122
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "c2f9cebe7057134676d7bfb2d0c4d8b69826df5c951cc4d5d53b63741cbbb183",
+      "category": "workbench-note",
+      "ms": 692.8826000000117,
+      "resultDigest": "6d634b5a8f5b937758abc5e7ded6c830addffaecb137135001b3abf653a96f2b",
+      "encodeMs": [
+        119.52520000003278
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "ebf66bc98a61957d90b8633d4dab3e705ea96cd93aa0bfa03aeee07ef2253949",
+      "category": "workbench-note",
+      "ms": 697.7247000000207,
+      "resultDigest": "f5932afdb9cc1707648d2b1f3bdff6660928d05006fc8c3fe3f9d652e939ac1a",
+      "encodeMs": [
+        113.74209999997402
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "ea1945bd9ead3b3572ad1055f8c75593f0009020f522abef85ea8beb69e17efc",
+      "category": "workbench-note",
+      "ms": 733.6012999999803,
+      "resultDigest": "cfdbc6d62d6f7049e3e72d31746d0df1e67e8b649b018d2667112c7833b5f4ad",
+      "encodeMs": [
+        125.37899999995716
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "05757f6d69707bfc4beec153cdec692681e1a05bebfc03b82c22b9642da39604",
+      "category": "reading-note",
+      "ms": 649.8567000000039,
+      "resultDigest": "ae691e5fb448642778d09feb1054fa68424c030f7c1022b5a422fb3eb404523d",
+      "encodeMs": [
+        114.10249999997905
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "fea8410f9961884818e1786b4ffc29efb6cc0e4d01fd35895bccf3e71f258067",
+      "category": "chitchat",
+      "ms": 686.7189000000362,
+      "resultDigest": "028c4b385e9f029a6e1468bae2a9fe309c60d969acca048b9249505c2cdbef62",
+      "encodeMs": [
+        112.48999999999069
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "67038186317569e6f36abdcc73b8ab1a8a56884c9a8f0ffe8fa70dae91062c8f",
+      "category": "chitchat",
+      "ms": 684.0077000000165,
+      "resultDigest": "730f6c038a5811edab9ef684c1afc77ff5412473c0c1c246eb1bdaef8a9239f3",
+      "encodeMs": [
+        123.11799999995856
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "10412506f40bb09acccff2bbf28935caf33570b7188d518b90681f6ea5540952",
+      "category": "reading-note",
+      "ms": 720.1443999999901,
+      "resultDigest": "03ebb369711e0bf235defb1b78d23cd73d318f55a0274c79bb855e8284353c76",
+      "encodeMs": [
+        152.74069999996573
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "f486f79bce26fd1db8f576283d5fd08e27b067ee0bd3ce4f040ba7e957b3d928",
+      "category": "chitchat",
+      "ms": 709.5299000000232,
+      "resultDigest": "77fe6e556335d63a12a7f78b93dfd01dc291cad8a6cb48fd0699f757764833f3",
+      "encodeMs": [
+        124.15279999998165
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "8772ae461092d61e29b3ab7ced2caf4b016642a82792e450f28c415e0f3cff2c",
+      "category": "workbench-note",
+      "ms": 661.7431000000215,
+      "resultDigest": "fe7e7105cc4bf6aaab3d17abb0a119b5fc1b2736d1979c0183efcb9289828485",
+      "encodeMs": [
+        115.11259999999311
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "4b9b7e863d1feed5bc6406c46f1b85202d6eaefd5fedcec0b37c23273ea1ca79",
+      "category": "workbench-note",
+      "ms": 669.0274000000209,
+      "resultDigest": "5d5f1926c08021e22cef00598da5e201cd89cfb45b9d418af39b7205b578cc07",
+      "encodeMs": [
+        110.37750000000233
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "d0aa4d97006c43c21439bfb676b2a06d1b2362df77dfb0812c39d1d1d690a158",
+      "category": "wrong_entity",
+      "ms": 634.656799999997,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        123.76150000002235
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "14f0a2b560f11304cf9197b8a8554f3f941584dd47e2551a20a930585726af75",
+      "category": "wrong_entity",
+      "ms": 705.1399000000092,
+      "resultDigest": "58481059e9e7f8bb8268db0fccf030b871efdf617b9455e1e79f206f535c8b44",
+      "encodeMs": [
+        124.62329999997746
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "546c713c265cd121a3e8a9eb56bd352ec9e099298ae6cbc0cf88da906f1907cf",
+      "category": "workbench-note",
+      "ms": 673.6808999999776,
+      "resultDigest": "184d8fd9bfe6c3afd79a7f46ad732a99b6f1e2525e2835144b65fe7575e79410",
+      "encodeMs": [
+        119.08199999999488
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 2,
+      "rank": 1
+    },
+    {
+      "querySha256": "704449d19e26afbb728a1c8bf016f5de3c4c804140767d67c8ad2f876db79dd5",
+      "category": "workbench-note",
+      "ms": 654.3243000000366,
+      "resultDigest": "498bff9eb54669cc707e56804eb2f53c03dbecf038adb3374bed78770577d04a",
+      "encodeMs": [
+        107.31430000002729
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "6e44345917d7ba96ba5d3458fbbcf77e3f9b9952d908a3afeb47d65baf294df5",
+      "category": "wrong_entity",
+      "ms": 674.1263000000035,
+      "resultDigest": "0b1736d9fa9d211cf6734e9070c293c37fc30672a5f63d0337442475496daf25",
+      "encodeMs": [
+        122.16519999998854
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "1e0d492a27c14728b9ef8c9d08b3837d6a66a47e58bb11109d5949ceddf0266a",
+      "category": "chitchat",
+      "ms": 631.2542000000249,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        123.5054999999702
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "c828ce5dea7cd66b50f0896fcf8609f3cac13ae8d22646f96a79d0d4f706b7c2",
+      "category": "workbench-note",
+      "ms": 704.9417999999714,
+      "resultDigest": "049c4fb4440aa290b79e1553f9bf30786ca3017491d05d80abdf3bee4b9a3558",
+      "encodeMs": [
+        123.91300000000047
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "cb5e1de6ac35965965fcb2496d262f9120eb553d31f85a992ed71e3370d801a0",
+      "category": "chitchat",
+      "ms": 702.3942000000388,
+      "resultDigest": "5c65adcc1ac0acd06853f5c5fd0ac9923a41a49461d48c84e272e6a7e13e5a21",
+      "encodeMs": [
+        110.67729999998119
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "aa444816d961a46d8e56f55534d37a97ecfcfb36719d93e4a7d718a53a2792fd",
+      "category": "workbench-note",
+      "ms": 709.3381999999983,
+      "resultDigest": "6c7dbefbc78b3c194d7f0a189dd8e2de1c124efc12897083214e424e7e65ab8e",
+      "encodeMs": [
+        121.76760000002105
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "a6d0cac132687716a15444ee1b45e46e5237863e31d4502b7642126ffb973d13",
+      "category": "reading-note",
+      "ms": 633.9302000000025,
+      "resultDigest": "2661502f885aa349b12d644620572051e8efc62ea125c77b2ac86cb2dc55293f",
+      "encodeMs": [
+        115.57880000001751
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "cbba5dfe233848e39959eb6ce52733e66d2153373a39ecc303b5531aa37e2150",
+      "category": "wrong_entity",
+      "ms": 657.2241999999969,
+      "resultDigest": "b9103454e64130908d8a879e8021a4f42d8b81a2d957ed2cc60c47ae44cbd82e",
+      "encodeMs": [
+        119.2556999999797
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "ffb132485f57436ff83241a0baf90b4a2f50669673243d41a8d931a8d81f1cc3",
+      "category": "wrong_entity",
+      "ms": 665.7056999999913,
+      "resultDigest": "65c7df683387b86fd33238d03064b3662e5efd50c9f61fb4aafe23b92c496560",
+      "encodeMs": [
+        117.67200000002049
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "c723467d9e79b07cb420df357f034547c7f3c3c436c582cb5c3edae20b844b0e",
+      "category": "chitchat",
+      "ms": 737.3698999999906,
+      "resultDigest": "d54d851f475314a7141da7c44c4e9dc1fd805ce0e77a31a7b05381cf1761d05a",
+      "encodeMs": [
+        116.12849999999162
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "3c1aec2067ca68f3c8f4c7b71d9c092c7095ae271eb72295c190b18e1c7f8a8f",
+      "category": "workbench-note",
+      "ms": 713.122699999949,
+      "resultDigest": "ac5a06a4f2d7724d46e61dea80580a3e7c36a11a2568e1ca9b65ee416582caae",
+      "encodeMs": [
+        120.06110000004992
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "7634d751e8c668162861afd600f51a8d385679f07725572804a3e14043262c07",
+      "category": "workbench-note",
+      "ms": 707.5871999999508,
+      "resultDigest": "ec0db043f583e6dae5523e9cf79cd280353b5db3dbfa3488ee13d25b47675964",
+      "encodeMs": [
+        112.80420000001322
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "82842fcca640a02fd71ec9c49be047df4ca5544e91bc19e68c1cf4bcfdc2456a",
+      "category": "missing_attribute",
+      "ms": 702.2705999999889,
+      "resultDigest": "00639cfb535c08dff1737e5f5f9238e4f7a472352a3a054c5e0ca686c456393e",
+      "encodeMs": [
+        121.2902999999933
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "472f03b2f685645b22c91d281cafc098e211fbea53766fcf34bf41f07b18441f",
+      "category": "workbench-note",
+      "ms": 726.6141000000061,
+      "resultDigest": "d5038180385e83a67bee2fd9b37213fdb4bd94e5fbe9aaea5d173593b525bca8",
+      "encodeMs": [
+        123.01980000000913
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "c5fdb78deea641d315e7a720f8bfe49b29b01a7d961eda7a327cc2ceecc96d30",
+      "category": "chitchat",
+      "ms": 750.2897999999695,
+      "resultDigest": "9c6aee9b0a8cfb59892ae37e1aecb6193961c660b4c3cdccbf9069bb7d7d548b",
+      "encodeMs": [
+        124.33769999997457
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "723e722bcf0b73f0403c385f89a30ee5aa5ca0cdc4cee4b5f997e9d2ba5a9d67",
+      "category": "chitchat",
+      "ms": 699.53820000001,
+      "resultDigest": "4cff5c779d2a2619f51b2dea7e061566687125d55ab8cf032932dcaf72c6be6f",
+      "encodeMs": [
+        117.44579999998678
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "3e4595c049faea577fc9ebd62f1e417c3339595bea61448b60624f5327098226",
+      "category": "reading-note",
+      "ms": 702.9683000000077,
+      "resultDigest": "1bef7bc6472c7a0a98cde3c2ba43e6dc736b6b0e50b047a179dcfebc533996b5",
+      "encodeMs": [
+        129.72850000002654
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "2598d316d7a134199bac02ec405bf7a011c4327ae7cb8278f180eaded0fc2b1c",
+      "category": "missing_number",
+      "ms": 667.1206000000238,
+      "resultDigest": "61c6ad62a7f5b3cf0f20ee3f5ce701ad3cdba2295ecd31e8e0a29559bfef06a7",
+      "encodeMs": [
+        106.48930000001565
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "1277b187ae5486c6308e124421cc5b6e901a85b4c5c49d70ead095648857ca1a",
+      "category": "chitchat",
+      "ms": 706.915399999998,
+      "resultDigest": "91471e53ed49b9859a84a7131da22c169a64b0269f61bcf9b86500bc70a50c06",
+      "encodeMs": [
+        126.21910000004573
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "a410c3e9e9556f9732787c334abaf650f8fd8e34260528212f7eb971fbcf5342",
+      "category": "chitchat",
+      "ms": 634.1537000000244,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        117.97909999999683
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "c35b0352d5bbe8d389bf78c4525456579052c6969879f64d304158f33e0983fb",
+      "category": "reading-note",
+      "ms": 639.6388999999617,
+      "resultDigest": "a704c30dd388ea2a5606586e28850a66e5fa9b98199b0ecc3ebc0ae8b41a198d",
+      "encodeMs": [
+        110.78820000000997
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "eb7f8cfa70695f9d3d52c708540300463d3bc1fe9b945eac423a1a4e05dc50b2",
+      "category": "wrong_entity",
+      "ms": 659.5037000000011,
+      "resultDigest": "73ceedd407d6248399ab2d33061106e1934922d3aae1e83fc2175a6e480ab9ed",
+      "encodeMs": [
+        114.35680000000866
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "27ca45f439aa1e993931fb78e97c85083a060f228358bd9889a0d835b1e62b1f",
+      "category": "workbench-note",
+      "ms": 734.569599999988,
+      "resultDigest": "58719eb6da56229ddf9f8a279e0753cc6e66aea54f862f65366f8b3d3317e42c",
+      "encodeMs": [
+        115.72730000002775
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "597ab8d1db00bf690902e68c3aeaf03ac5cc1ba1ca15fce398f532a0bff7986d",
+      "category": "missing_number",
+      "ms": 682.5606999999727,
+      "resultDigest": "0f814d6b9d299f1b38cbab4fa70bb03cc6860bcfb3e39531801c5796ca0b5e56",
+      "encodeMs": [
+        125.78549999999814
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "99c503b62736f8eb2b1821abdcaead0fb44b01f6376ca9782bdda80fcc4104a6",
+      "category": "workbench-note",
+      "ms": 720.41320000001,
+      "resultDigest": "73ceedd407d6248399ab2d33061106e1934922d3aae1e83fc2175a6e480ab9ed",
+      "encodeMs": [
+        119.32690000004368
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "2d7ccf9f31df11850c9a841620439a0337afcb2b5522189f638339dbf79bc606",
+      "category": "missing_number",
+      "ms": 675.202900000033,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        114.96460000000661
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "25570784a11e2458ec396f15543e1e16ba29e6cc57081449f656a121a47eebf2",
+      "category": "workbench-note",
+      "ms": 670.3029000000097,
+      "resultDigest": "8bacfcb98742e1d8eba46957a1435c08f767e1b7bd445fb862380b3965fcccde",
+      "encodeMs": [
+        108.75469999999041
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "127f5649c92f5d7575dae9d7514804c036c1218937264b0e7f898c7eff0a1d04",
+      "category": "chitchat",
+      "ms": 636.7244000000064,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        123.99570000002859
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "0dd4c316880d802d324906e21b3d3ff56760768a1b4da645be29a684144afa33",
+      "category": "chitchat",
+      "ms": 707.5903999999864,
+      "resultDigest": "a34ecafaff4ca950d2ccd0399aabe4a24619c0bc98b1362a07af91262bd62cc1",
+      "encodeMs": [
+        120.94680000003427
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "2ed4974942b705bc16845d1c146dd05490607ba379cc2b0b80d9ff41ce8be5be",
+      "category": "chitchat",
+      "ms": 698.3493000000017,
+      "resultDigest": "564532a61d2f6e7f94982f4a7436311aa7abdf0a5727ce48312b91fec5ed742f",
+      "encodeMs": [
+        114.23910000000615
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "26c3feab0891e403a30df4ce96db91b299c57100c00075f506c9fcb0c6045614",
+      "category": "chitchat",
+      "ms": 680.6984999999986,
+      "resultDigest": "1a8887f84507f47b31aeb89bd76353dbf29e7aa8076414b093221344fb4b1022",
+      "encodeMs": [
+        118.77540000004228
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "780beeb3350a6a435d9bb591dc79e24b33ed119cedaa9efc6afcb9bebfc2062d",
+      "category": "workbench-note",
+      "ms": 673.1253999999608,
+      "resultDigest": "7c8b721e79b9e99e455d9c9c6390262ecf52d372e1e9e1299f81538f91713d70",
+      "encodeMs": [
+        126.33199999999488
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "f0d0c28fc26ce21e1627a3365ad0eb7c4c3c5d1e26f421a192b1674901cb1dcb",
+      "category": "workbench-note",
+      "ms": 658.626099999994,
+      "resultDigest": "a7c5f5f97510e7e6ec899b8ae800b49a40c7428e5d052527fb9c36ce2bc60014",
+      "encodeMs": [
+        109.02889999997569
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "33d0e18f8ce9de95fc1a358141b881401f8c24ccfede377c756c376fce071cb5",
+      "category": "reading-note",
+      "ms": 647.4554999999818,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        128.90810000000056
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "7225dba3c7f7f4413ef09218a3db217a0a3e97d77262680cf8b76432fc311809",
+      "category": "workbench-note",
+      "ms": 671.0484999999753,
+      "resultDigest": "222ba75732aa810b5b8d58548c407f2d491aa9d9f7c22cf48566adb8bf5e5e61",
+      "encodeMs": [
+        113.58640000002924
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 2
+    },
+    {
+      "querySha256": "888834caf2ae0a6d7b03fc2cee3bc395fadc12f184e09d15d6802bab9b35284c",
+      "category": "missing_attribute",
+      "ms": 618.5056999999797,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        118.25699999998324
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "89004b7f31a314bc0c0e35b1ea78f9a69d5619362f0cef1d9eb64cefb6744882",
+      "category": "workbench-note",
+      "ms": 707.9380000000237,
+      "resultDigest": "29f97bf3e93daaf99230d5eb3ebfd76d903955a8c78e5b0bb1ec7e5e391c8702",
+      "encodeMs": [
+        126.28920000005746
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "e9ea04948fa3d4cfcc1736622025d05cb2cbfaebbf928ce5bd955526807ee655",
+      "category": "workbench-note",
+      "ms": 668.826699999976,
+      "resultDigest": "cfdbc6d62d6f7049e3e72d31746d0df1e67e8b649b018d2667112c7833b5f4ad",
+      "encodeMs": [
+        128.77529999997932
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "cdbeee5a9fd301339009c2530bbacca6058d0b0957023d2d791ce468d4e0b532",
+      "category": "missing_attribute",
+      "ms": 694.006400000013,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        115.98950000002515
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "1e25d2b41c92b6f94e98d551aebfb61b4e46158caa88e9ec6f5515704300800b",
+      "category": "reading-note",
+      "ms": 737.3398999999627,
+      "resultDigest": "c3eb2802229baf437fc644d0e2c0696682529f39f40dd72eab4b49cd596e5162",
+      "encodeMs": [
+        121.3912999999593
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "dea08cb58e8d41f752261746dc1c11d80f41d699651f17fa6e3d173841ed2556",
+      "category": "chitchat",
+      "ms": 699.4378000000142,
+      "resultDigest": "8f1e6bd4677f7db110ff88497771f2c157237a7e7f2e332452f6e5469d94d627",
+      "encodeMs": [
+        117.09200000000419
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "031a7284d5fc4aadd542d78534eb3e851fc75ad45ca41d5e7a17175f4dd04292",
+      "category": "personal-detail-absent",
+      "ms": 641.3667000000132,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        128.76319999998668
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "cb04e668dfbd5b5bd5a654c2a02fa619b77ab6693162d265a27d44fb02dfc598",
+      "category": "chitchat",
+      "ms": 721.609199999948,
+      "resultDigest": "1a75d856b247f5860fb9b05492165e2e76d0c69aff507fd2856f41eaf5ffa0e5",
+      "encodeMs": [
+        120.90010000002803
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "900bab1f26f4845fe57182810a4b6acad51d2dcf1e97dcf42368bb91fdb33d86",
+      "category": "missing_number",
+      "ms": 671.5093000000343,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        129.0456000000122
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "1a7923867144964013afdf99239896f1dbfd6056e794246c42ed1520158f3971",
+      "category": "workbench-note",
+      "ms": 696.9564000000246,
+      "resultDigest": "2a57115442e4f82c3c9ff4b8cd01368c6e5593afda9befd16c1adb6473b00976",
+      "encodeMs": [
+        124.03589999995893
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "d5df315d29c7746a2fb3242728658001c915da5e98f3576bff6284eacc3cb29f",
+      "category": "workbench-note",
+      "ms": 661.7222999999649,
+      "resultDigest": "2f79485cbd9c783f874db7439419ccc6a73d7d985e98b6f2bea4bd4a4812b6be",
+      "encodeMs": [
+        120.64600000000792
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "a55259e2be6a4323e5507426bd5b574910785e6a8679fc9e34946c69113f05eb",
+      "category": "workbench-note",
+      "ms": 670.5091999999713,
+      "resultDigest": "0baee84c9a5259107f69bcada92f5d51668a2f71e1b301ecbe14f29aef9a6620",
+      "encodeMs": [
+        121.19819999998435
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "9740cbdd50def7f4f5c02d1c1c4f9bab7a65a22cbaf78f0b9aa275ac15a6ec9a",
+      "category": "workbench-note",
+      "ms": 683.205100000021,
+      "resultDigest": "a68617c943c506c8ce34f73fd7a3aa56e41626d813c97009bc69746f2cf42263",
+      "encodeMs": [
+        119.65260000003036
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "f7d7327fa14eabf34370f922faa8850195b2a302555b6f37d0765776313e00d7",
+      "category": "personal-detail-absent",
+      "ms": 635.4451999999583,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        119.64079999999376
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "bb79ef6d4d1cedd7fc61444d24040d8a5477fbc452ec7876e31657562e200a1a",
+      "category": "reading-note",
+      "ms": 676.8670000000275,
+      "resultDigest": "13fcdbb7054bc6d353fa20af9d4a5344a4e67ee3e7c159f42799147b8ffb0d2f",
+      "encodeMs": [
+        118.07400000002235
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "9bd875f9ed49ce097a4d62f9d1ea44a423ae9790dd561f88978f351869073af3",
+      "category": "workbench-note",
+      "ms": 659.1640999999945,
+      "resultDigest": "b494150e8a4f61a62f59ee40c4728828a1d9c0522346b8ae777671d1450dab78",
+      "encodeMs": [
+        115.30330000002868
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 4
+    },
+    {
+      "querySha256": "220deab1370a088d406884580c86a3e99a7f1c6b0f01bd5d27fad965d1efc9ec",
+      "category": "missing_attribute",
+      "ms": 645.7924999999814,
+      "resultDigest": "bfa07770536e32dcb917e52913984426aad94e4453ebd89c513dabeceec5b664",
+      "encodeMs": [
+        118.32020000001648
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "aae5489030441fa055a67a561627dade2954cceefdab0c2daded58c9e84fc900",
+      "category": "workbench-note",
+      "ms": 735.9698999999673,
+      "resultDigest": "10494e9dd50e7ddd3e10c06bafa2853adda5c1eb1cf68425be991694d4b620b5",
+      "encodeMs": [
+        131.0283000000054
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "ccc68661f186e250d8a8fb5e5763d9a5fb5a4ce2d6935fc4103b1bfccadf8557",
+      "category": "missing_number",
+      "ms": 677.6189000000013,
+      "resultDigest": "fb0be96fb27991be8f76807d12fea56cf398e9bdc60e22769f3cea85b055ba05",
+      "encodeMs": [
+        120.96360000001732
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "781d08a2220d08f2313c945d9c60fe841cfa463c02c58ae77e134523882286dd",
+      "category": "workbench-note",
+      "ms": 689.3132000000332,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        120.46509999997215
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "63eae92b2282cc669405f56d66b48045c660b7fbfbe48a64db385ec5febc491f",
+      "category": "workbench-note",
+      "ms": 653.9000000000233,
+      "resultDigest": "6a8d3a848c103734a7a393dca5d2cd9f514739674fc2952dd01f16c39c6ef6c1",
+      "encodeMs": [
+        126.352600000042
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "ae4a7499d76e71a6610c1e983acbdb9c80f72c78869f7e751ef5f29eb8b7024d",
+      "category": "workbench-note",
+      "ms": 728.9685000000172,
+      "resultDigest": "708e7d0b1a04b8b4fc84012cbe2cf1b02d346b4d8b586ebb0c22b405f70df7a1",
+      "encodeMs": [
+        121.55369999998948
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "99e87317c317bd2c613d5397fb1b97b3ecd7eab8ec14d4e4c4158bb5721f3001",
+      "category": "chitchat",
+      "ms": 682.4222999999765,
+      "resultDigest": "39ff77bc7aada6ef081d05c076bda060ccb7bc8aa9e8d5237fa0b867feb3b0cc",
+      "encodeMs": [
+        109.78320000000531
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "081c7177888dc430b5401712d65ced176af71f7a11119cee818dae39b104cbab",
+      "category": "chitchat",
+      "ms": 744.3535999999731,
+      "resultDigest": "f9c06c7a021aa6e11edd3d2c424142a02ab8bf68faf1e788fec4e19f6ea03426",
+      "encodeMs": [
+        123.63419999997132
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 2,
+      "rank": 0
+    },
+    {
+      "querySha256": "850a0f3d4f616d52965b6e9debfb8bb92a99b74e14816edbda9fc80cc6a6573d",
+      "category": "chitchat",
+      "ms": 683.2357000000193,
+      "resultDigest": "0c5b19ed6fc03353904d5d8f6c8e4f71342aeda1da0fdc24c4160c8793262d7f",
+      "encodeMs": [
+        117.03169999999227
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "873b3cb54e00a8d2738fdf23ad928cbec52638466bd79c23ab5ca19ba7596aa7",
+      "category": "workbench-note",
+      "ms": 700.0019999999786,
+      "resultDigest": "bd3c5f1e7ed9621e3639ecd8cb9ab75ca06fac338174cc1492efc7dadf5e2e68",
+      "encodeMs": [
+        119.31439999997383
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "4376ef0b18494b2af415684ce9375739e13ac9c5e24fe43248827e7f33587332",
+      "category": "chitchat",
+      "ms": 727.0434999999707,
+      "resultDigest": "9d462e487a8decd28888c019f7e47ad90490aea7e470790b1647cfaeafee2187",
+      "encodeMs": [
+        121.02970000001369
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "7c65e346035bbffec4175f5bb4ca5bace0008c7f010f98e7efeab841cdb19eca",
+      "category": "workbench-note",
+      "ms": 727.1454999999842,
+      "resultDigest": "7e7882e46819f0b9de5db069e24e753f9c07622e6cc738462b585defd92f83cc",
+      "encodeMs": [
+        128.44229999999516
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "332248389df2a5685b200c27091013d31780caab6c94538b02f33d8daf79ee4b",
+      "category": "reading-note",
+      "ms": 692.7981000000145,
+      "resultDigest": "83bc352b0c68cfe3f105681ec40b1836d3f5c640bdd97b06ba7eef2a040e320c",
+      "encodeMs": [
+        121.94390000001295
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "a4bc3a709c41c4032844c831856909c65038df07868d8afb712630a236c7cd3a",
+      "category": "reading-note",
+      "ms": 688.1923999999999,
+      "resultDigest": "7e1f62e9407d54b04625d631e0794852eb9568407ebc2542652c2a9e24e0a9b8",
+      "encodeMs": [
+        127.40519999997923
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 2,
+      "rank": 1
+    },
+    {
+      "querySha256": "fa4b5d67bc1f450505985f2464f4cd3b5f236e967c6f9b0795de92e23af011b3",
+      "category": "chitchat",
+      "ms": 694.2840999999898,
+      "resultDigest": "070a9d34ed5fe660c010a012ce44a1cb8ccb5a85cf65d3f3b5a04d2228480299",
+      "encodeMs": [
+        130.1753000000026
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "83850ec23f16add04f0d850d84c12dce6f5cd809bb45a4ae393982ed441e0daa",
+      "category": "reading-note",
+      "ms": 688.892200000002,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        125.63270000001648
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "798d3cab512083592a0ff49dc341eecc8d6bd0899db832919418bdff1ff5802b",
+      "category": "missing_number",
+      "ms": 694.5224999999627,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        123.39710000000196
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "12460a9201af3dcfea98787968704453233e2376c9dd75559b8e44416963c773",
+      "category": "missing_number",
+      "ms": 722.4968999999692,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        125.07240000000456
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "9185f68d053b988c310343d485216c2b5a09caa42fa338943661cf47a6bcde8f",
+      "category": "chitchat",
+      "ms": 641.922900000005,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        105.96679999999469
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "5c73c87f2ca583f170ba236572de244bdcbee852265585c7149fb3558827a83e",
+      "category": "workbench-note",
+      "ms": 687.9960999999894,
+      "resultDigest": "da618e3dd16b4200ee1f3bbad549d81addea6339a1c92a41feef85e82f3003e1",
+      "encodeMs": [
+        119.85670000000391
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "a2d725c833e646ec1623da2cedd4fccd31ca6c4f98837b9870a79d907cd1e0aa",
+      "category": "workbench-note",
+      "ms": 708.1571000000113,
+      "resultDigest": "1424e656d78008ed514134b397869216d35d289919eed57573499ac9a4831482",
+      "encodeMs": [
+        127.18110000004526
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "805972b0abedebac8b82fb62918e65081537ea966265b21fd4ad3fa6ad3b382b",
+      "category": "wrong_entity",
+      "ms": 658.4900000000489,
+      "resultDigest": "1424e656d78008ed514134b397869216d35d289919eed57573499ac9a4831482",
+      "encodeMs": [
+        118.14100000000326
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "0cafc85fe5d17cac088870504c12bc3981f6fe4dc99a95c45e134322600124df",
+      "category": "workbench-note",
+      "ms": 710.462600000028,
+      "resultDigest": "ac0adff161fe3974d0527f853a0cb0e77049580124e0d4491de670701ef0cdfa",
+      "encodeMs": [
+        105.92759999999544
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "b0997156a30de0b87a692d17b00ba1befa4810abd2f3610edbb8a00a79e8c0db",
+      "category": "chitchat",
+      "ms": 697.0576000000001,
+      "resultDigest": "689de53b9f00742e8df5a52a93bb97f3e10823c2eba1dd999f67a61a66ea5833",
+      "encodeMs": [
+        123.91960000002291
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "f58283e2bb9f5bd1f9d08bc776595f998a18b16bf1d3d12cdb743e3352153953",
+      "category": "reading-note",
+      "ms": 663.4410999999964,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        115.85910000000149
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "23af4c3c755adc9377cf9ba9a9c64d8669dbb46e5e104652424eb8b42eda1344",
+      "category": "workbench-note",
+      "ms": 701.256400000013,
+      "resultDigest": "52b946258581d45d107db993e7af3fd82fe31d83bd22f04b0d8f802acba200e2",
+      "encodeMs": [
+        122.2442999999621
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "73330d35a39dc6b3716654f0def109feb4d4c60800ea7d9b517f98df5935d2b6",
+      "category": "workbench-note",
+      "ms": 691.166600000055,
+      "resultDigest": "2e8764562674b73d9ccfd78afa219cca0e43bef646afeee0f5af86c011e7b8af",
+      "encodeMs": [
+        124.27429999999003
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "5082737206ab4b799c0289272c39c5c11fd968d80e9a2cd6a0fe2f2dc1463dcd",
+      "category": "workbench-note",
+      "ms": 666.6358999999939,
+      "resultDigest": "b9103454e64130908d8a879e8021a4f42d8b81a2d957ed2cc60c47ae44cbd82e",
+      "encodeMs": [
+        114.21380000002682
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "f86b4448bfe923dbf0f1e88fe33ca8e81d8b779e14690346d5e602a826bf529d",
+      "category": "workbench-note",
+      "ms": 734.0239999999758,
+      "resultDigest": "7ebcef6534ce189f731e9fe1360886b4ef09339fc0e9300a74dbd563e90ffeda",
+      "encodeMs": [
+        121.30330000002868
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "3e2694e2f934003f7ed69741a42ca06c4643ab761c72445cd33f778d9ac191cb",
+      "category": "missing_attribute",
+      "ms": 748.732399999979,
+      "resultDigest": "fe382d7be4ee9fb0d5efe35367dfedfc30343c55d0898d594a09e526086a47d1",
+      "encodeMs": [
+        137.21820000000298
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "ad3c157399105851ea65f4a63ce965750255e99b64b5d3b55a8e14f83305100c",
+      "category": "wrong_entity",
+      "ms": 712.6167000000132,
+      "resultDigest": "1aab3faf42accc3995b684e80a24886ac75fdc84bc86fe48e6ea8f2a81bf9694",
+      "encodeMs": [
+        124.02880000002915
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "ea68a4e5d323d9a13e5471db0c428f8a6e7debdc444029c854740e5c099b4984",
+      "category": "workbench-note",
+      "ms": 675.5415000000503,
+      "resultDigest": "65c7df683387b86fd33238d03064b3662e5efd50c9f61fb4aafe23b92c496560",
+      "encodeMs": [
+        122.86389999999665
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "56bd52454cce6fecd98b928a84587a9b55a748badd0403edecfda7c19d74a01b",
+      "category": "workbench-note",
+      "ms": 729.6982999999891,
+      "resultDigest": "e30a634149abe7d8a7415c69cc885babc5ba21e88d8bc76baa4b267c5292fb07",
+      "encodeMs": [
+        121.56729999999516
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "4938d221f6fcbbc24fb6238283e8996d23448ef0d12acb02913c10a93399d231",
+      "category": "personal-detail-absent",
+      "ms": 635.717799999984,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        112.79700000002049
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "aa67a7d0217d4d18fe3cfa0548092cb1ca1b383b949210f3e55acdf5d809b754",
+      "category": "workbench-note",
+      "ms": 704.4389000000083,
+      "resultDigest": "6232f8beac42b0fbeba2a88dda06e4dfacd7b96bf868d7daaa180447c0c10844",
+      "encodeMs": [
+        115.66399999998976
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "6c1302869773a3c102698b374f92343e691d64e7d10b64fc4d3fc5c89eb1b2ad",
+      "category": "workbench-note",
+      "ms": 703.0935999999638,
+      "resultDigest": "6a213acbcc7f5d5b982a66fa3ed5d8352b06cd6deffda1a963fa00ee5d70b617",
+      "encodeMs": [
+        130.8110999999917
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "416615369cffef6e7009ae49c244e3eaedad7966080e954ec47407181206188d",
+      "category": "reading-note",
+      "ms": 687.9155000000028,
+      "resultDigest": "56fbf73d0a295e17fab156cf26bee39cc0b7c708769a83485afba9c78db70c59",
+      "encodeMs": [
+        115.96109999995679
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "e84531254bb65dfd272ea2597bcbf2daea6d4a903384d6c747f009ab6453289a",
+      "category": "missing_number",
+      "ms": 672.7216999999946,
+      "resultDigest": "8fc5f08aa662926ac7ac4143d7d68f6197ae427cb46d294b4e7ad40f352776d6",
+      "encodeMs": [
+        121.08839999994962
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "9fdbbe8fdeb4581f14a677cd23c160f589a319121ae03689eb939ea09410d412",
+      "category": "workbench-note",
+      "ms": 689.3106999999727,
+      "resultDigest": "a803b59dea5d72a818e9bb0585f6c97630e0d6e17ede8ea42b93eb2f13ff17eb",
+      "encodeMs": [
+        107.59810000000289
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "ab303bd780aba361db72e4c21bc3adad4bd7f56d0b1ed126acc7d97c0519abda",
+      "category": "missing_number",
+      "ms": 696.5969000000041,
+      "resultDigest": "49603d9b8065b8352360bbd4372328ddf0fcfb35bf05695e889c328fd8ce8e35",
+      "encodeMs": [
+        112.33220000000438
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "251e53affb3b9f8efeb755ff9ec502718fe0a50dfdcab3e2f0f450fe57915225",
+      "category": "missing_number",
+      "ms": 674.7839999999851,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        118.40730000002077
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "9f2a6e24052c56ce49ca5c314701f6c1e1c60d4c5cb36589857523a4acf05b06",
+      "category": "chitchat",
+      "ms": 706.7391000000061,
+      "resultDigest": "ac0e603ef80d7f38ad1cb6aa4aedf82cdc15706a7fbb994f5d985e16f9cb7325",
+      "encodeMs": [
+        118.13140000001295
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "135fe432986694d31141e5dddc4ebcecf103b8401edf40cfe39a70bdd23c9fa4",
+      "category": "workbench-note",
+      "ms": 678.3535999999731,
+      "resultDigest": "a71509fda3d3470c326a4abc58c7b16c8426c3b55da3fe4b5ad2250c7d014f23",
+      "encodeMs": [
+        124.21500000002561
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "1abf46375aed8019b398562240e4a2004f9985aa2e48ee79e44d4ddb3d07734a",
+      "category": "reading-note",
+      "ms": 674.3304999999818,
+      "resultDigest": "2b5ba144bab1557b162708069d0fd0c68a73442447d58925d0822db8167e46c8",
+      "encodeMs": [
+        117.95870000001742
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 2,
+      "rank": 1
+    },
+    {
+      "querySha256": "1f8feea145c03e7e18707b9cbcb767dfc96b802db1c6a0304893436b0e6e05e6",
+      "category": "reading-note",
+      "ms": 750.1424000000115,
+      "resultDigest": "02b4be32c6c77c3801741491834cdee19c0d78f3267c79f8c5ed364cdfa1f989",
+      "encodeMs": [
+        122.5179000000353
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "5092fa88b07cc92ea2c04e27d9fe9d761dee96ee72b4ade799b9d783795d5a43",
+      "category": "workbench-note",
+      "ms": 745.9351000000024,
+      "resultDigest": "dff8d816165dc9f0d16cc3d74de37fd24f02bbca3ae65cdf0f3b550369d7f8ff",
+      "encodeMs": [
+        123.3236999999499
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "cbe01dbec7cc4188d6803bd5a09604f220a8eb532da3bf39c99a9174f4285750",
+      "category": "chitchat",
+      "ms": 649.329700000002,
+      "resultDigest": "7f1e5a5c3ade888543bdf9b0adfa88ca9af2f4b19eb17e43f0fe49365dd697ec",
+      "encodeMs": [
+        118.23440000001574
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 2,
+      "rank": 0
+    },
+    {
+      "querySha256": "275c0202fd99eb5978b44d1769db86d23286d2e777c1db990e6dd04ea86c44b3",
+      "category": "workbench-note",
+      "ms": 653.4415000000154,
+      "resultDigest": "fdf9a15a95e21263e78e8d268cdb7d0482d07141a5ef0c70e6d8a0fb6b1e484e",
+      "encodeMs": [
+        129.05629999999655
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "6dbe3b5d5a2d20f1cddfaaa7574531a8e569a4dcca6d5a842b742997a55c6154",
+      "category": "chitchat",
+      "ms": 701.1640999999945,
+      "resultDigest": "4e6f0859dbee5272e7b6ef0562876f2819433918622cbb099bad9a981cbe86e3",
+      "encodeMs": [
+        117.41769999999087
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "12fc6042cf27c039d32737171d2750681b199fd90e74f5ce33cd71075ad093d9",
+      "category": "workbench-note",
+      "ms": 656.9945999999763,
+      "resultDigest": "0b1736d9fa9d211cf6734e9070c293c37fc30672a5f63d0337442475496daf25",
+      "encodeMs": [
+        120.601399999985
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "921439b593169bc3808725494317f6aaca5a5e9b9e8d7527cdac7b8bc7c3abe2",
+      "category": "chitchat",
+      "ms": 691.3445000000065,
+      "resultDigest": "abb650c3a74471c935c868f769ddfb120fd159f45a53a5c45aba91ec149f6ef3",
+      "encodeMs": [
+        109.42699999996694
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "db348dade80f8715622291aee4555406991abba8efad4e3a383e88757d08f7e4",
+      "category": "missing_number",
+      "ms": 676.8317999999854,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        122.97830000001704
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "eec8c20324e9c76f7948e6e72360b99898436e8e2e1c981508ed34e8edfbae2f",
+      "category": "chitchat",
+      "ms": 856.084600000002,
+      "resultDigest": "e9e9a12fdd006aa081ff98e044d8ad57179a07f2cde963621759def6524861ba",
+      "encodeMs": [
+        119.7673000000068
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "4881a3ef77e40cc7b8f7997a56a34a3b93df4beca12cf8199d389627e86aaa9a",
+      "category": "workbench-note",
+      "ms": 692.8779000000213,
+      "resultDigest": "32e06d52d21abe8368d813aa2ee5679d5f139327be0cd58f7dfd162828ee5a65",
+      "encodeMs": [
+        125.64500000001863
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "72a7ec916b6d6e08aa427a38be41343b8c97ec52e3968f06f278377e6f28e17a",
+      "category": "chitchat",
+      "ms": 719.9851999999955,
+      "resultDigest": "9fc211696a0e94906dd949be94b1e75199d416430031b25ee76cecdc1150c41a",
+      "encodeMs": [
+        124.48380000004545
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "9cc5051916c9e1b08d1c2b14d6d99be067ee87a46eb3b345bbe1b4b0debdeb79",
+      "category": "reading-note",
+      "ms": 657.2224999999744,
+      "resultDigest": "67b2d9e5a32a196b9aff93be3b1cf7969397208f78e3e8431c4db2f622cecc85",
+      "encodeMs": [
+        112.98479999997653
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "27b3e37f733383bf0700fffb00b7a0371228e221d133793588e62d0c1f53b680",
+      "category": "workbench-note",
+      "ms": 675.3547999999719,
+      "resultDigest": "a92b644ee8e6508cf54668cd3fac359cb58c49b607e947fa6313f30d183e0ae8",
+      "encodeMs": [
+        117.13689999998314
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "6de9055f79beb393a817ecf109c4ead29373ccf70a490b09314feaf637c274bd",
+      "category": "workbench-note",
+      "ms": 712.662399999972,
+      "resultDigest": "23570b0972f479589b9c3ea201d4a376500619fd4dc45b1aa17b2aeb74323581",
+      "encodeMs": [
+        124.72909999999683
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 1
+    },
+    {
+      "querySha256": "9b8f61f3a9642d18de7aa34abf011085f8198cc51c6e977836bffa471f668829",
+      "category": "workbench-note",
+      "ms": 708.1481000000495,
+      "resultDigest": "fda7144c478470935e8945b6b92ea4ac9410a605d06f014861d6e104b2405cdf",
+      "encodeMs": [
+        123.65230000001611
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "14cf4133c88a0b6f220d2081be74675f4b76de1d42f359cd4b0b8916e5d7159b",
+      "category": "workbench-note",
+      "ms": 709.803899999999,
+      "resultDigest": "30f7c6e68390b42674f16305291d2e0a950706a001be90d39e6a9f45e0d5a741",
+      "encodeMs": [
+        116.9091999999946
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 5
+    },
+    {
+      "querySha256": "ce6108170285d7f6f7e5342bbb39ac3f3b9ed2577f45b547dd574b80a4c51983",
+      "category": "workbench-note",
+      "ms": 667.3249999999534,
+      "resultDigest": "228687b2653dcc3556ac2096ba36e3f36901485c82892f04386e2f274cb5886e",
+      "encodeMs": [
+        114.50770000001648
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "fe37e7836b6d4d1251d9f32563429f6e62e97e5132543ca4c2dd8f90b8d4c135",
+      "category": "reading-note",
+      "ms": 647.7592999999761,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        126.5116000000271
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "f50a9282131859f3f3a7a9dbfea0426c7872267233addb7b18ed5931f0f6b08a",
+      "category": "chitchat",
+      "ms": 649.869000000006,
+      "resultDigest": "9f882e0504243f9047d1eb4f78e7307c499a9188b10e41a7cd83e28320b32b24",
+      "encodeMs": [
+        105.71689999999944
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "eb2dbb2d54bb9f9cde805b405fe06ee6fd496b41f45cd2f62a4f9531f2439e06",
+      "category": "chitchat",
+      "ms": 694.4029000000446,
+      "resultDigest": "7e23e7ef10a5c376b0f73a613bff6b5c21d9d33716780d66b26a7ce2c54eba31",
+      "encodeMs": [
+        121.1142000000109
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "3b914298b3572f70ed6648fc2fd0daff6bfb99ae63d198022489b1375ace4471",
+      "category": "reading-note",
+      "ms": 655.00900000002,
+      "resultDigest": "e933d7f29c08a5241dd6fb5baae86c123a553c866fb8b914f675abbdc47b068b",
+      "encodeMs": [
+        113.90320000000065
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "d775895cf366f6463b667bdd7eab199408e515d853a7292568808e4022de9332",
+      "category": "chitchat",
+      "ms": 749.5050000000047,
+      "resultDigest": "aea557b9dfe7a7f8b818c952cc7e9b09d3e017e870164a98b7ca4fc9aed40408",
+      "encodeMs": [
+        131.10699999995995
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "366f6c4598fc9e8cef1aae4eef318c81f7ab51d7b2e2731350772bab4452b24f",
+      "category": "workbench-note",
+      "ms": 696.5626000000047,
+      "resultDigest": "dbb50f2226e70fd5b952d3417dd22e54db8bb575169e8da0cd82b969e9401b51",
+      "encodeMs": [
+        119.54460000002291
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "6d3c90196a0a1f01e542bab8a12d1d6809c7b9288d23bf9cfb515bda7b457ed7",
+      "category": "workbench-note",
+      "ms": 682.35970000003,
+      "resultDigest": "b4e2f8cf8c00d816e39a868fc83ef5b4fc0f950ba3d6c4691823bf37cfba5c71",
+      "encodeMs": [
+        129.7025999999605
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 2
+    },
+    {
+      "querySha256": "1f703c71f62d441ba62aacebebd2de567193df75f8860fd37802976f309d9ffa",
+      "category": "missing_number",
+      "ms": 700.8748999999953,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        112.86549999995623
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "117cf1d1788e0a1a595869dbd1e9165c8ef7c380430f13f4218c26453ad469b2",
+      "category": "workbench-note",
+      "ms": 682.4515000000247,
+      "resultDigest": "e40d34aef4cf2a936d717b0a9ca98feb5e6769bfede89bfaf1e0bebb03a159a7",
+      "encodeMs": [
+        118.66539999999804
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "d27888bdeeb20cbc33aecff07c247087e41b5534a773335a0bca4f297f1ab8e1",
+      "category": "workbench-note",
+      "ms": 688.0187000000151,
+      "resultDigest": "25ef9954e25b4165a5d16a40f026f3b237b3b894b3bef4d31972a691cf5788d3",
+      "encodeMs": [
+        113.78870000003371
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 3
+    },
+    {
+      "querySha256": "ba27062fabf85dedc19dc2ffeff2ba6a0e717765418641480a9ce39c94bf86b0",
+      "category": "missing_attribute",
+      "ms": 647.7691000000341,
+      "resultDigest": "dfb16b306c54bcdd11f3faedf140c51ffe2a31dae62194043f6dde72362db0a9",
+      "encodeMs": [
+        120.44780000002356
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 2,
+      "rank": 0
+    },
+    {
+      "querySha256": "49a5fd99124a3cc02685e8166b45cd50a9b166d7b88522c4881ec4761aa3042e",
+      "category": "missing_number",
+      "ms": 679.1121000000276,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        121.99570000002859
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "bd0a67db2d72c61cd795e18cda50321a2b291a0f7de13d390b17694720b6f2f7",
+      "category": "workbench-note",
+      "ms": 681.3550999999861,
+      "resultDigest": "c010435817c3a0ef6e2d6054c62b374eeb041a1ac927f2c599f7682c0080754d",
+      "encodeMs": [
+        120.24800000002142
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 2
+    },
+    {
+      "querySha256": "d23baa547babd003645a7394c8181160251b1a602357942d930648ed138c5268",
+      "category": "workbench-note",
+      "ms": 677.2798000000184,
+      "resultDigest": "9e728d504655bba3c89720e0aa9a678ecf572db89af9a3048d60b6970f1a6577",
+      "encodeMs": [
+        121.48950000002515
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 3,
+      "rank": 2
+    },
+    {
+      "querySha256": "08e4b301cc1154cf12e78c87e4c1fdda8f1115b2e21af35a73e41190cf88e141",
+      "category": "chitchat",
+      "ms": 665.4567999999854,
+      "resultDigest": "b4c7ff4d4ac3adb6c55d4a18154dd613e0bf68d4fee4d20f6392b0c55fb6eadc",
+      "encodeMs": [
+        124.7616000000271
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "2538eb52a55e3e3aae1d6705a322bf07ad33e29048a74217718307be839e22d5",
+      "category": "workbench-note",
+      "ms": 653.6347999999998,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        114.66090000001714
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "4b7149b7ebe7a484e6cf203ca48327e3326bf97e3de3af0a2315ca083704041b",
+      "category": "chitchat",
+      "ms": 618.5945000000065,
+      "resultDigest": "fe071a52cd43971cf678c66e2651c3e2dee9180c11ba33f18395358336bc3ca1",
+      "encodeMs": [
+        117.9944999999716
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "2eccf7278d62bf203394ece4e8b4fce26030b5c1c22be454b93068050d10c656",
+      "category": "wrong_entity",
+      "ms": 634.3472000000183,
+      "resultDigest": "0d888f5e361bcf7128f328476d89c38cce638caf986e3f5556a43ff7032a3901",
+      "encodeMs": [
+        101.336500000034
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "f30652274912ff957886d8eb0032c78e173388634a024a6de99628b4cdd5b1fd",
+      "category": "missing_number",
+      "ms": 691.889199999976,
+      "resultDigest": "d8bd82b723225c92d7374eb270a1110505c6bd9567a0f3b7cab8065892ca0d9b",
+      "encodeMs": [
+        117.29869999998482
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "af3a83aef8adf557494974804cc95fca2564848e95a99830b76c5b2629d0b4ff",
+      "category": "missing_number",
+      "ms": 683.9786000000313,
+      "resultDigest": "2be4835ad8980f86c92c10f06ce4f72b82e80a83f8e1564b589f4342c863c274",
+      "encodeMs": [
+        127.59009999997215
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "8927bd5406c4b8098613f05c3586e286c4e800456778dbc5dd047a64295b6f18",
+      "category": "workbench-note",
+      "ms": 673.108200000017,
+      "resultDigest": "b9103454e64130908d8a879e8021a4f42d8b81a2d957ed2cc60c47ae44cbd82e",
+      "encodeMs": [
+        121.35420000000158
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "530abb5ec699e033056d9630479aaec7b8057a9ce72e3203742d7f4d55d49cb0",
+      "category": "missing_attribute",
+      "ms": 649.3612999999896,
+      "resultDigest": "cfdbc6d62d6f7049e3e72d31746d0df1e67e8b649b018d2667112c7833b5f4ad",
+      "encodeMs": [
+        122.63750000001164
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "4ecac23d784d449615715dea3a697264a1a8e6eddfafc7210e01a014784d652a",
+      "category": "missing_attribute",
+      "ms": 660.0095999999903,
+      "resultDigest": "ec0db043f583e6dae5523e9cf79cd280353b5db3dbfa3488ee13d25b47675964",
+      "encodeMs": [
+        112.43410000001313
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "f065c3265d736072f55dd75455fa947e4ea3c0e2f7e22592bc336c89176416f0",
+      "category": "reading-note",
+      "ms": 674.8991999999853,
+      "resultDigest": "a0e96bcd23ba30ffee764af9598e5b4bb56ed70c400e6e87fa0f257ecc5ec95d",
+      "encodeMs": [
+        119.34179999999469
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "996258481c145749cf27f8bd43f0e1bddb7580637fea1500b9652432e98a2f19",
+      "category": "chitchat",
+      "ms": 715.046399999992,
+      "resultDigest": "1deab1c8a9c6aa2721897e5a92263c1744227f700ce6b45c069896b9f4bfc73e",
+      "encodeMs": [
+        120.77170000004116
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "6414eb1935d57f2f97e8412dc5c2704fc24914d34ccf09745173dceffbabbb2d",
+      "category": "wrong_entity",
+      "ms": 654.9557999999961,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        128.00179999996908
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "50fe7d03286d327a93eccb3537ba20655f7b717374e92f5935f882bcd6d8b7df",
+      "category": "wrong_entity",
+      "ms": 696.4633000000031,
+      "resultDigest": "47bb9b6e0c499dd801b55318409384aeb2eb1d439d000e9b97cc6e8bf8aa6671",
+      "encodeMs": [
+        125.45350000000326
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "0cffe56c23dee1acc5e13c82c31e3c12aef868e6184f658a428f67a87982171f",
+      "category": "wrong_entity",
+      "ms": 667.4530999999843,
+      "resultDigest": "479cabbe6a00b3e6d21814234fe0d9e247ef326ee53615368f0c54b1ac38dd07",
+      "encodeMs": [
+        130.32560000004014
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "328841ce66d08c5bdd0a0693b7460ac3d293565c37ab3292729144b8fff43d33",
+      "category": "workbench-note",
+      "ms": 688.7187999999733,
+      "resultDigest": "c6e48faae12166c5c0ecd930f4c5168fe97332422bc5f4d22e6e6d5616f8d00c",
+      "encodeMs": [
+        132.515699999989
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "c7f5aabaff3d64d04eb8a02c14beb176bd67aabe8fc939714342afa4624b1f12",
+      "category": "workbench-note",
+      "ms": 712.8410000000149,
+      "resultDigest": "21cc3b5cf204b3c47638006f56322176218032922126bebc51d248b35bca1046",
+      "encodeMs": [
+        121.72899999999208
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "37e6ab2d1b85afbf99829bbedfc79a655489f3f0ee65f41a4e1c3f6a06b7342b",
+      "category": "missing_number",
+      "ms": 649.4302000000025,
+      "resultDigest": "7fb0d11bfd0539951cd41e73b35dde47777cc5c4eb023238f34a7e88ff5643f2",
+      "encodeMs": [
+        122.70679999998538
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 3,
+      "rank": 0
+    },
+    {
+      "querySha256": "f3bc279d6980f6b1ce5825cd0ca3c5da0a6ea389f30859d0eae050d0c91e7b07",
+      "category": "missing_number",
+      "ms": 655.8989999999758,
+      "resultDigest": "6736e97589577831ca11c35d9bc3ee14ffee7ea717f16bab28b7a980bd29695a",
+      "encodeMs": [
+        114.76329999999143
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "226c9902942bc0e6dd908a54d878ab0753b3ce0cb12bd641fe7b671398e3eeda",
+      "category": "reading-note",
+      "ms": 647.2617999999784,
+      "resultDigest": "70ffcdec3f099f93253c2467bcaf5485e60d4de9a66627ee00c33bca3d0ba331",
+      "encodeMs": [
+        111.67489999998361
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 2,
+      "rank": 1
+    },
+    {
+      "querySha256": "b571b1717c425965e66e717f8fc5ca18b166fbcb4122236a1886ad41cb406fa5",
+      "category": "chitchat",
+      "ms": 703.1878000000142,
+      "resultDigest": "368ae1d83c2c3cbd614a36c4da554703c79340e535c4d030c914f503cf5926e8",
+      "encodeMs": [
+        127.02539999998407
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 2,
+      "rank": 0
+    },
+    {
+      "querySha256": "95b682f509ac42df87f357375b47114518164f14c40bea2ae5fc3c7e8497a4ca",
+      "category": "workbench-note",
+      "ms": 684.897799999977,
+      "resultDigest": "27bdf5583f339c3584d340d9195cdc3ec8d4be67042e29a633a1d6c8f9ac9778",
+      "encodeMs": [
+        115.43489999999292
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "be85b3562f0fc85de1ff73f70c98a1102570441a5ae887e782cc30a88f19d1ea",
+      "category": "missing_number",
+      "ms": 669.4798000000301,
+      "resultDigest": "0baee84c9a5259107f69bcada92f5d51668a2f71e1b301ecbe14f29aef9a6620",
+      "encodeMs": [
+        116.01579999999376
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 4,
+      "rank": 0
+    },
+    {
+      "querySha256": "66ed8a5ee71fa7b4324527f039e01895f50db75e5a7d9e4c9fceb40adf81ea3b",
+      "category": "workbench-note",
+      "ms": 657.8591000000015,
+      "resultDigest": "8e49d38f3cf5b7c6726ccf871f8323203c0f33bd11b58a749465b46a20eeb406",
+      "encodeMs": [
+        122.98379999998724
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "78b4907d72afec19e3e6dedb8b5123088215ea6945eaf0ec31d114600c3f1721",
+      "category": "missing_number",
+      "ms": 760.5486999999848,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        145.35249999997905
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "d3178fa7f2e2a79cd73a792227641627d20c62a403f62a837bc1895ac24a55c2",
+      "category": "missing_number",
+      "ms": 689.539300000004,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        127.86810000002151
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "6c773893e573a1f7a6f660b9a5f2f23f78147b089177618717de4d115dbf3691",
+      "category": "workbench-note",
+      "ms": 693.2217999999993,
+      "resultDigest": "750289e0096d475f17a3f0d200cbe3f29a6fac4f40c7cdc2b515125231370644",
+      "encodeMs": [
+        122.24640000000363
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 4,
+      "rank": 1
+    },
+    {
+      "querySha256": "d0a8ef21bf94b93d6d3426ed25bf464c0d7ec65a504366e67498e9e8fe53c267",
+      "category": "workbench-note",
+      "ms": 692.6651999999885,
+      "resultDigest": "0b1736d9fa9d211cf6734e9070c293c37fc30672a5f63d0337442475496daf25",
+      "encodeMs": [
+        130.69030000001658
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "798860a47795ec38ae5588eaaa3905c568bc7d8c4bcb5fb38c1d9405bf6d34d2",
+      "category": "reading-note",
+      "ms": 653.8485000000219,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        116.82570000004489
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "77aa857b95094f97d70de4be465ea395de60df2b68009e6ce04ece8f9cc148b1",
+      "category": "reading-note",
+      "ms": 692.3526999999885,
+      "resultDigest": "8f54af66b96d70f4180f5e3f58a8e7280633a109ba80676a9ae0f4a208c77635",
+      "encodeMs": [
+        130.28610000002664
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "beec53464e118db1d875dc20cab1827760e2959f24a9ad24cef9a9e86be864e3",
+      "category": "workbench-note",
+      "ms": 666.162799999991,
+      "resultDigest": "98e795cf235b19f0564bf0035ea98b4ea233fa056de3281bf424e23c7b5910e3",
+      "encodeMs": [
+        123.54739999998128
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "7fda0909260dee2f7ca98bd67a61a72a7f878d1698cacdc5e137255d8cfe80ae",
+      "category": "workbench-note",
+      "ms": 701.4616000000387,
+      "resultDigest": "479cabbe6a00b3e6d21814234fe0d9e247ef326ee53615368f0c54b1ac38dd07",
+      "encodeMs": [
+        130.2780999999959
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "51860cf62fe89d37d4636d10dd4e68a56833e062dd8446a1776a360895fbf4c4",
+      "category": "workbench-note",
+      "ms": 688.7446999999811,
+      "resultDigest": "e1804d561088151be0bc9ad9477b355d669f9f4829a19cc94a344fb77c6a7216",
+      "encodeMs": [
+        104.93680000002496
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "8fe38b5af6301c15703467fb1ece73077812a141eb5f8b43ea53e3dea769ad71",
+      "category": "reading-note",
+      "ms": 652.0703000000212,
+      "resultDigest": "4531a433628f1b11a17b5871088a662ad318b55f34419a71ac222d00e67d3430",
+      "encodeMs": [
+        108.32419999997364
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "78639e13ca0fd3018fb48b5d0a3bb3ce26372a4536fcb8d8cc19c93a35b7e241",
+      "category": "workbench-note",
+      "ms": 714.2793999999994,
+      "resultDigest": "d0e93f723df625e0d9f7ce967221f097a3c678305b9324f4b2015cfca2c3e1cb",
+      "encodeMs": [
+        131.22420000005513
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "02778b4b88d401cb5547131b47a5faeb38c6adea2d1f36ad2d3708f6b1ece8b1",
+      "category": "reading-note",
+      "ms": 694.7804999999935,
+      "resultDigest": "d0631364faf85a00ea263b62326aba91bdc2fc8917876765c54244a8ad0022e4",
+      "encodeMs": [
+        123.27739999996265
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "c830958ba0aad1ad2386496b19a01bb44734b7c883818a01e6595269d8a83536",
+      "category": "reading-note",
+      "ms": 651.5031999999774,
+      "resultDigest": "d093bf86ab4b248fcf9233649ca2bc94124dec505235e0b580ae79a387e3ee6c",
+      "encodeMs": [
+        108.68070000002626
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "b49f217c363823ea5ca1779cb42bcb467f72a8a58a261fa8448a03ffc6e40550",
+      "category": "workbench-note",
+      "ms": 667.9133000000147,
+      "resultDigest": "7e0c778f1813a21fe9b06228b62d11242800192dbee82caf8afaa0c7fcba8af4",
+      "encodeMs": [
+        115.40439999999944
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 2
+    },
+    {
+      "querySha256": "bb18966349fecc36ddb5365c187fd56da88fc135f219aaa6eea7f9a0e1e0f835",
+      "category": "workbench-note",
+      "ms": 682.2153999999864,
+      "resultDigest": "eb16312319e30ae83410b753d7a40e089e2a8ba3aa9726a8488013807a3d0d58",
+      "encodeMs": [
+        125.31590000004508
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 5,
+      "rank": 1
+    },
+    {
+      "querySha256": "2bc417e8a882176c5ddeab01d05dc820b1a9d752ee3cbeba9bc7047c56dcd26c",
+      "category": "reading-note",
+      "ms": 631.8233000000473,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        121.08859999995911
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-en",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "0cae83be3247d82fd6d43427b3277b4ca2d163471927f73155e71da03325b4aa",
+      "category": "workbench-note",
+      "ms": 672.9578999999794,
+      "resultDigest": "479cabbe6a00b3e6d21814234fe0d9e247ef326ee53615368f0c54b1ac38dd07",
+      "encodeMs": [
+        124.18979999999283
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "d1540ed6dfabb905458ab09f6efa6772991a476199b2a50541150f44c58ac5a1",
+      "category": "workbench-note",
+      "ms": 680.3744999999763,
+      "resultDigest": "e40d34aef4cf2a936d717b0a9ca98feb5e6769bfede89bfaf1e0bebb03a159a7",
+      "encodeMs": [
+        131.45879999996396
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 0
+    },
+    {
+      "querySha256": "840ba8e332a069aae54cb4456d2e4acca2cea006276aec8e55e4ea8ad35c3843",
+      "category": "workbench-note",
+      "ms": 704.85970000003,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        121.6019999999553
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "5df241fcc508c23fce9943da3fb889900c21ab9aba9bbead0a3c822c75af6069",
+      "category": "reading-note",
+      "ms": 659.9172000000253,
+      "resultDigest": "691606e180bd2a40e8e80e095267489cb785b2d51402a517409b9c5712aae3e8",
+      "encodeMs": [
+        120.79710000002524
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "33de62bd26d3240945820117b6e2f567233603c645f2bdd7aa455e2899644083",
+      "category": "missing_number",
+      "ms": 747.922900000005,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        124.12109999998938
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "1a851d2dbbb4f6606c2a267acdc678bb51f1f0ce976427ad5ae8eb060c47a4f4",
+      "category": "reading-note",
+      "ms": 671.5866999999853,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        134.8314000000246
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "en-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "30b672adf0498d0378a4901417fa001bd3b264e8d79d045608055b7eaca6248b",
+      "category": "chitchat",
+      "ms": 761.7260000000242,
+      "resultDigest": "da28507d71d430126092f87b4518cb15cdfd1b915dee86fd5694e5394a54d0f3",
+      "encodeMs": [
+        127.99160000000848
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 5,
+      "rank": 0
+    },
+    {
+      "querySha256": "29b74d24e490e3700e8e6744146af7a5e0433a23cdec44b42d0e8ab7924ff7ba",
+      "category": "missing_attribute",
+      "ms": 701.0831999999937,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        112.91680000000633
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "d113ac0b64ab2373241234eed4b072671370e1c038c0e1bb9c306a0fda7896cb",
+      "category": "reading-note",
+      "ms": 625.9576000000234,
+      "resultDigest": "3841010a2882dce81168259793373fea68d6d2220fa81b95ca1bb0799157092b",
+      "encodeMs": [
+        97.8682999999728
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 1,
+      "rank": 1
+    },
+    {
+      "querySha256": "34470f675accc1af044bec45648de6bcadc3938f5599e1f4facd8e6754c096c4",
+      "category": "personal-detail-absent",
+      "ms": 621.0764999999665,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        122.45730000000913
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "negative-ood",
+      "kind": "ood",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "194bdd9fa4530e664e44e27193459c684c4f70319003af0217fb482d0dd86051",
+      "category": "reading-note",
+      "ms": 637.9728000000468,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        108.91869999998016
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-zh",
+      "kind": "positive",
+      "hits": 0,
+      "rank": 0
+    },
+    {
+      "querySha256": "00f4482a5dca8d9565df2aa99ae28e87ddd56230ce6df8d63b5279136ecae874",
+      "category": "workbench-note",
+      "ms": 634.1931000000332,
+      "resultDigest": "8cc94eaf86f496b167ce5665a8c611f6a31ee285123fee662d5b2e337f269470",
+      "encodeMs": [
+        110.49930000002496
+      ],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1",
+      "group": "zh-en",
+      "kind": "positive",
+      "hits": 2,
+      "rank": 1
+    }
+  ],
+  "encryptedSource": true,
+  "privacy": "enhanced",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "coldReadyMs": 4156.920899999999,
+  "freezeSha256": "a5fc4f55914dce8fc60b3ccb7b1485e1352c039ad7875aa11f983129a61d07c1",
+  "fixtureSha256": "d9a7f65997772cc247edcbc5e43538282b3ceace044dca289c2cbce2f7e175c4",
+  "indexBuildMs": 793.2348000000002,
+  "prewarm": [
+    {
+      "ms": 1786.3031,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [
+        48.93069999999989
+      ],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 9,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1531.0451999999996,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 18,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1620.5009999999984,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 32,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1571.1933000000008,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 42,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1649.8787999999986,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 51,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1562.3647,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 62,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1563.5398000000005,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 73,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1528.1175000000003,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 86,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1570.6713000000018,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 97,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1584.3594000000012,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 107,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1457.4964,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 115,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1567.1970000000001,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 129,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1511.826000000001,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 141,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1544.0483999999997,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 151,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1517.9811999999984,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 163,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1528.9243000000024,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 174,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1489.2713999999978,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 186,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1523.3391000000047,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 198,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1493.2324000000008,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 209,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1541.2363999999943,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 220,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1580.4881000000023,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 233,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1540.774400000002,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 242,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1547.9767000000065,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 255,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1526.5058000000063,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 266,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1577.4573000000019,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 277,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1506.3582999999999,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 289,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1524.0446999999986,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 300,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1590.739300000001,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 311,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1551.4418000000005,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 322,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1622.7448000000004,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 334,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1581.4839000000065,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 344,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1497.7479000000021,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 356,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1602.7068999999974,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 367,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1551.1198000000004,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 380,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1473.6274000000049,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 391,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1488.2197000000015,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 403,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1535.7953000000052,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 416,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1601.0818,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 427,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1510.7546000000075,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 439,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1568.6124000000127,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 452,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1515.282899999991,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 465,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1497.7255000000005,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 477,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1549.6447999999946,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 490,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1591.8246999999974,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 503,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1549.9337000000087,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 514,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1581.9630000000034,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 522,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1801.253899999996,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 531,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1886.810799999992,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 540,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1932.9311999999918,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 553,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1799.481700000004,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 564,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1657.9426000000094,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 574,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1536.7065000000002,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 586,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1497.5746000000072,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 595,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1577.1306999999942,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 607,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1478.3491000000067,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 616,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1486.445000000007,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 624,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1590.3187999999936,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 638,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1535.1631999999954,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 649,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1484.6924,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 659,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1529.7435000000114,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 670,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1484.6080000000075,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 681,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1577.1033000000025,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 693,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1544.3257000000012,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 705,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1524.7972000000009,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 714,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1452.8203000000067,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 722,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1520.1073000000033,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 733,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1563.6676000000007,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 746,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1506.7204999999958,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 758,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1505.7372999999934,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 772,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1573.4768999999942,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 782,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1537.826000000001,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 794,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1551.7517999999982,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 806,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1477.0682000000088,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 817,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1541.6742999999988,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 829,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1602.4166000000114,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 841,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1603.0913999999902,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 852,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1526.0033999999869,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 862,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1551.7629999999917,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 873,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1558.5625,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 884,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1540.6074999999983,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 898,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1625.6095999999961,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 910,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1475.8433999999834,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 920,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1581.66280000002,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 932,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1541.2562000000034,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 944,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1505.6879999999946,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 956,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1652.0310999999929,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 969,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1539.2685000000056,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 980,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1581.8943999999901,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 991,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1524.0983000000124,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1002,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1629.5895000000019,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1013,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1565.2421999999788,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1024,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1572.3361999999906,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1035,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1508.126900000003,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1047,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1508.6340999999957,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1057,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1557.0546000000031,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1066,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1573.7393999999913,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1079,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1532.9967999999935,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1093,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1522.0486999999848,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1103,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1512.652299999987,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1115,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1475.0771999999997,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1125,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1546.8145999999833,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1137,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1585.6854999999923,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1149,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1543.330099999992,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1162,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1608.6332999999868,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1175,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1500.2314999999944,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1185,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1567.093200000003,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1196,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1556.5472000000009,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1207,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1568.2226000000082,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1218,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1675.110799999995,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1232,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1525.5375000000058,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1243,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1562.8540999999968,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1254,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1530.9484999999986,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1265,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1590.8918999999878,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1276,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1508.3859999999986,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1287,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1512.9635000000126,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1298,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1487.7072000000044,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1308,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1556.4005999999936,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1321,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1530.897500000021,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1335,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1578.590899999981,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1348,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1502.322599999985,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1359,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1615.8344999999972,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1373,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1549.283999999985,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1386,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1571.7220999999845,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1399,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1512.1967000000004,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1408,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1533.465200000006,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1419,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1513.6538,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1430,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1537.956200000015,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1440,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1532.0641999999934,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1451,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1542.7362999999896,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1464,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1580.6638000000094,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1474,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1532.8452000000107,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1486,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1499.5657000000065,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1496,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1536.8058999999776,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1507,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1533.0388000000094,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1518,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1555.1282000000065,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1528,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1491.39969999998,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1538,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1536.116399999999,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1550,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1478.6272999999928,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1560,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1483.0432999999903,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1570,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1503.681099999987,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1581,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1502.1347999999998,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1593,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1548.3109000000113,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1605,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1651.9500999999873,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1617,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1490.380600000004,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1628,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1496.8143999999738,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1640,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1520.4751000000106,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1652,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1590.3337000000174,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1663,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1547.1020999999892,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1675,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1518.0121999999974,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1687,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1546.592399999994,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1700,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1504.0127999999968,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1711,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1523.5838999999978,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1722,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1611.1394000000146,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1734,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1476.6742000000086,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1742,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1550.531799999997,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1755,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1639.6906000000017,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1769,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1513.1226000000024,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1782,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1665.3426000000036,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1794,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1511.5031000000017,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1806,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1538.8041999999841,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1818,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 1567.8403000000108,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1827,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 3336.8649999999907,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "timeout",
+      "coverage": "partial",
+      "fragments": 1865,
+      "cached": 1862,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    },
+    {
+      "ms": 851.2114000000001,
+      "resultDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "encodeMs": [],
+      "status": "ready",
+      "coverage": "complete",
+      "fragments": 1865,
+      "cached": 1865,
+      "policy": "embeddinggemma2-session-distinct-k10-source-v1"
+    }
+  ],
+  "prewarmMs": 256297.9294,
+  "runtime": {
+    "starts": 1,
+    "stops": 0,
+    "faultRetries": 0,
+    "queryTexts": 225,
+    "documentTexts": 1865
+  },
+  "completed": true
+}

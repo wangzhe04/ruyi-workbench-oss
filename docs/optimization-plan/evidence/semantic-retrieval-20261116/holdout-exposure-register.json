@@ -49,6 +49,15 @@
       "queryCount": 268,
       "bodyDisplayedToRoot": false,
       "evidence": "sr2-3a47b2a3/quality-once.json"
+    },
+    {
+      "date": "2026-12-02",
+      "fixtureSha256": "d9a7f65997772cc247edcbc5e43538282b3ceace044dca289c2cbce2f7e175c4",
+      "kind": "FROZEN_HOLDOUT_CONSUMED",
+      "queryCount": 224,
+      "evidence": "sr2-ten-field-20261202/quality-once.json",
+      "operator": "local candidate implementer",
+      "reuse": "development only"
     }
   ],
   "prevention": "dev-harness/semantic/.rgignore excludes acceptance sources/directories from default rg searches. Inclusive command-line -g globs override ignore files, so every broad semantic search using -g must append explicit negative acceptance*.cjs and acceptance-*/** globs. Do not archive or inspect still-blind fixture bodies during progress work.",
