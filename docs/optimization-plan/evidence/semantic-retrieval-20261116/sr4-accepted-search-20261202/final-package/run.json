@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "node",
+    "C:\\r31-unified-20261126\\docs\\optimization-plan\\evidence\\semantic-retrieval-20261116\\sr4-accepted-search-20261202\\package-probe.cjs",
+    "C:\\r31-unified-20261126",
+    "C:\\r31-tenfield-1202\\accepted-integration\\extracted-final",
+    "C:\\r31-unified-20261126\\docs\\optimization-plan\\evidence\\semantic-retrieval-20261116\\sr4-accepted-search-20261202\\final-package\\observations.json",
+    "C:\\r31-unified-20261126\\docs\\optimization-plan\\evidence\\semantic-retrieval-20261116\\sr4-accepted-search-20261202\\meaning-fixtures.json"
+  ],
+  "cwd": "C:\\r31-unified-20261126",
+  "tempScope": "unique empty directory under the extraction parent; the harness isolates profile and data",
+  "startUtc": "2026-12-02T10:56:45.111838+00:00",
+  "endUtc": "2026-12-02T10:57:08.636845+00:00",
+  "exitCode": 0,
+  "node": "v24.14.0",
+  "checkoutAtStartOfSampling": "c56da954f1ff90a072ebcb536ccac85a41ec7068",
+  "sourceHarness": "dev-harness/provider-compact-recall.e2e.js",
+  "sourceHarnessSha256": "7d918f35a4b0fbdf5510a3206496b75fb93928134f34f36cff5db2f123f05492",
+  "probeSha256": "84f3ffbbe71e0339b9481939b930e1fe5fa62dc2f2017302500bd069a66a61d3",
+  "fixtureSha256": "591b11b595a7c614ef775e0119018a3497eb9c0f6c521d90e8d9bc1c0f1ee32a",
+  "log": "probe.log",
+  "logSha256": "0fa953830ff8816b6b9d507ed0bbfb4d5ff60be33be8b6ee755699c15d90197a",
+  "observations": "observations.json",
+  "observationsSha256": "877dd958c1cfb7c2e128abc3591ab07611506753a3f7e519d90de18d4a7157f2"
+}
