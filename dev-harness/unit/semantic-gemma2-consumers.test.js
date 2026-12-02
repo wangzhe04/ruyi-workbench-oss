@@ -57,6 +57,62 @@ test('reads different original sources concurrently before submitting a Gemma2 d
   a.deepEqual(Array.from(result.results, row => row.id), ['A']);
 });
 
+test('relative UI floor filters semantic, weak body and metadata windows without an extra encoding', async t => {
+  const {f,advance} = await setup(t);
+  const literal = actual('06ha-semantic-retrieval.js').match(/const sessionReferenceBase64 = '([A-Za-z0-9+/=]+)'/)[1];
+  const bytes = Buffer.from(literal, 'base64');
+  const values = Array.from({length:768}, (_,i) => bytes.readFloatLE(i*4));
+  const norm = Math.hypot(...values);
+  a.ok(norm > .8 && norm < .9);
+  const direction = values.map(x=>x/norm);
+  // A unit vector orthogonal to the centroid gives each fixture document a known cosine.
+  const tangent = direction.map((v,i)=>(i===0?1:0)-direction[0]*v);
+  const tangentNorm=Math.hypot(...tangent);
+  const query='What is the bluebird arrangement?';
+  const queries=[];
+  const encode=f.context.SemanticRuntimeHooks.encode;
+  f.context.SemanticRuntimeHooks.encode=async (texts,opts)=>{
+    const reply=await encode(texts,opts);
+    if (!reply.ok) return reply;
+    if (opts.role==='query') queries.push(...texts);
+    return {...reply,vectors:texts.map(text=>{
+      if (opts.role==='query') return direction.slice();
+      const score=text.includes('above floor') ? .98 : text.includes('below floor') ? .85 : .1;
+      return direction.map((v,i)=>v*score+tangent[i]/tangentNorm*Math.sqrt(1-score*score));
+    })};
+  };
+  await f.put('Exact',[{id:'m',role:'user',content:query}],{head:{title:'empty label'}});
+  await f.put('High',[{id:'m',role:'user',content:'above floor'}],{head:{title:'empty label'}});
+  await f.put('Low',[{id:'m',role:'user',content:'below floor'}],{head:{title:'empty label'}});
+  await f.put('Weak',[{id:'m',role:'user',content:'bluebird below floor'}],{head:{title:'empty label'}});
+  await f.put('Meta',[{id:'m',role:'user',content:'empty label'}],{head:{title:'what arrangement bluebird below floor'}});
+  const ui=await f.ui(query);
+  a.equal(ui.semantic.coverage,'complete');
+  a.match(ui.semantic.admission.policyId,/-reference-v1$/);
+  a.deepEqual(Array.from(ui.results,row=>row.id).sort(),['Exact','High']);
+  a.deepEqual(queries,[query]);
+  await f.ui(query);
+  a.deepEqual(queries,[query]);
+  const model=await f.model(query);
+  a.doesNotMatch(model.semantic.admission.policyId,/-reference-v1/);
+  const ids=new Set(Array.from(model.results,row=>row.id));
+  for (const sid of ['Low','Weak','Meta']) a.ok(ids.has(sid),sid);
+  // Expire only the scorer's soft deadline after the last source check has succeeded.
+  const policy = vm.runInContext('SemanticWindowPolicy',f.context);
+  const create = policy.createSemanticCoarsePolicy;
+  policy.createSemanticCoarsePolicy = options => {
+    const original = create(options);
+    return {...original,evaluate: event => original.evaluate({...event,beforeVerify:async step=>{
+      await event.beforeVerify(step);
+      if (step.phase==='finish') advance(event.deadline-f.context.Date.now()+1);
+    }})};
+  };
+  const late=await f.ui(query);
+  a.equal(late.semantic.coverage,'partial');
+  a.doesNotMatch(late.semantic.admission.policyId,/-reference-v1/);
+  a.ok(late.results.some(row=>row.id==='Weak'),'a verified weak window keeps the original floor on late partial coverage');
+});
+
 test('actual metadata planner distinguishes exactly256 eligible fields from257 before producer dispatch',async t=>{for(const extra of [false,true]){const {f}=await setup(t);for(let n=0;n<64;n++)await f.put('S'+n,[],{head:{title:'cedar title',summary:'cedar summary',threadBrief:{title:'cedar name',gist:'cedar gist'}}});if(extra)await f.put('Extra',[],{head:{title:'cedar extra'}});const original=f.context.SessionFullTextHooks.bindSessions,stop=Object.freeze({plannerProbe:true});let observed=null;f.context.SessionFullTextHooks.bindSessions=(...args)=>{const index=original(...args);return {...index,search:async(_q,_ctx,_limit,options)=>{observed={fields:options.metadataEntries.length,truncated:options.metadataEntriesTruncated,method:options.method};throw stop;}};};let caught;try{await f.ui('cedar violet');}catch(error){caught=error;}a.equal(caught,stop);a.equal(observed.fields,256);a.equal(observed.truncated,extra);a.ok(observed.method,'selected opaque method reaches producer independently of runtime state');}});
 test('actual producer marks over256 metadata windows partial even when eligible field count is only4',async t=>{const {f,setMode}=await setup(t);setMode('loading');const long='cedar '+ 'x'.repeat(5990);await f.put('A',[],{head:{title:long,summary:long,threadBrief:{title:long,gist:long}}});const value=await f.ui('cedar violet');a.equal(value.semantic.candidateFragments,256);a.equal(value.semantic.truncated,true);a.equal(value.semantic.coverage,'partial');a.equal(value.results.length,0);});
 test('strong summary is the admitted context; weak title/path remain source identification without a borrowed quote',async t=>{const {f}=await setup(t);await f.put('A',[],{head:{title:'cedar identifying label',summary:'cedar violet',threadBrief:{title:'cedar alternative label',gist:'cedar REJECTED GIST'},cwd:f.directory}});const value=await f.ui('cedar violet'),row=value.results[0];a.equal(row.snippet,'cedar violet');a.equal(row.summary,'cedar violet');a.equal(row.reference,null);a.equal(row.title,'cedar identifying label');a.equal(row.briefTitle,'cedar alternative label');a.equal(row.briefGist,'');a.notEqual(row.snippet,row.title);a.notEqual(row.snippet,row.cwd);});

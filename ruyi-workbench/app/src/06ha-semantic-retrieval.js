@@ -504,14 +504,6 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     let nominees = order.slice(0, CONTRACT.topK);
     // Additional fields only help when the projected snippet can disqualify an unrelated field.
     const expandSession = sessionFields && sessionSearch.hasSnippetConstraint(query);
-    const useReference = globalComplete && expandSession && sessionReference;
-    let minimumWindowScore = CONTRACT.threshold;
-    if (useReference && evidenceReads.size) {
-      const reference = evidenceReads.values().next().value.referenceMean;
-      if (!Number.isFinite(reference) || [...evidenceReads.values()].some(proof => proof.referenceMean !== reference))
-        throw Error('semantic.reference_evidence_invalid');
-      minimumWindowScore = Math.max(CONTRACT.threshold, reference + .07);
-    }
     if (globalComplete && expandSession) {
       const counts = new Map();
       for (const row of rows) counts.set(row.fieldKey, (counts.get(row.fieldKey) || 0) + 1);
@@ -578,23 +570,32 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     const results=items.map(item=>{const values=item.uses.map(use=>scores[use.index]);
       if(values.some(value=>!Number.isFinite(value)))return {accepted:null,score:null,cached:false};
       if(values.some(value=>value < -1.00001||value > 1.00001||Math.abs(value-values[0])>1e-12))throw Error('bge.window_score_mismatch');
-      return {accepted:values[0]>=minimumWindowScore,score:values[0],cached:false};});
+      return {accepted:values[0]>=CONTRACT.threshold,score:values[0],cached:false};});
     const verified={status:results.every(result=>result.accepted!==null)?'complete':'partial',results,
       coverage:{complete:results.every(result=>result.accepted!==null),total:items.length,completed:results.filter(result=>result.accepted!==null).length}};
     if (!Array.isArray(verified.results) || verified.results.length !== items.length) throw Error('composite.verifier_shape');
+    yield verify({ phase: 'finish', index: null, source: null });
+    const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
+    const useReference = finished && expandSession && sessionReference;
+    let minimumWindowScore = CONTRACT.threshold;
+    if (useReference && evidenceReads.size) {
+      const reference = evidenceReads.values().next().value.referenceMean;
+      if (!Number.isFinite(reference) || [...evidenceReads.values()].some(proof => proof.referenceMean !== reference))
+        throw Error('semantic.reference_evidence_invalid');
+      minimumWindowScore = Math.max(CONTRACT.threshold, reference + .07);
+    }
     for (let n = 0; n < items.length; n++) {
       const result = verified.results[n];
       if (![true, false, null].includes(result.accepted)) throw Error('composite.verdict_invalid');
       // The host's accepted value must implement this precise frozen policy.
-      if (result.accepted !== null && (typeof result.score !== 'number' || !Number.isFinite(result.score) || result.accepted !== (result.score >= minimumWindowScore))) throw Error('composite.policy_mismatch');
+      if (result.accepted !== null && (typeof result.score !== 'number' || !Number.isFinite(result.score) || result.accepted !== (result.score >= CONTRACT.threshold))) throw Error('composite.policy_mismatch');
+      const admitted = result.accepted === true ? result.score >= minimumWindowScore : result.accepted;
       for (const use of items[n].uses) {
-        if (use.role === 'semantic') accepted[use.index] = result.accepted;
-        if (use.lexicalKey !== null) { lexicalDecisions.set(use.lexicalKey, result.accepted); if (result.accepted === true) lexicalWindowIndices.set(use.lexicalKey, use.index); }
-        if (use.metadataKey !== null) { metadataDecisions.set(use.metadataKey, result.accepted); if (result.accepted === true) metadataWindowIndices.set(use.metadataKey, use.index); }
+        if (use.role === 'semantic') accepted[use.index] = admitted;
+        if (use.lexicalKey !== null) { lexicalDecisions.set(use.lexicalKey, admitted); if (admitted === true) lexicalWindowIndices.set(use.lexicalKey, use.index); }
+        if (use.metadataKey !== null) { metadataDecisions.set(use.metadataKey, admitted); if (admitted === true) metadataWindowIndices.set(use.metadataKey, use.index); }
       }
     }
-    yield verify({ phase: 'finish', index: null, source: null });
-    const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
     const policyId=expandSession?sessionSearch.id+(useReference?'-reference-v1':''):explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
     const decision=Object.freeze({policyId:literalCodes.length?policyId+'-literal-v1':policyId,purpose:'search-relevance',answerability:'not-assessed',complete:finished,status:finished?'evaluated':'partial',
       counts:Object.freeze({candidates:rows.length,eligible:eligible.filter(x=>x===true).length,excludedIdentifiers:eligible.filter(x=>x===false).length,selected:selected.length,weakWindows:lexicalWindowIndices.size,metadataWindows:metadataWindowIndices.size})});
