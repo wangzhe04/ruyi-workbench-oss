@@ -1,0 +1,18 @@
+{
+  "commit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+  "argv": [
+    "node",
+    "dev-harness/observation-precompact.e2e.js"
+  ],
+  "env": {
+    "RUYI_DISABLE_SEMANTIC": "1"
+  },
+  "start": "2026-12-02T10:17:18.376823+00:00",
+  "end": "2026-12-02T10:17:27.280813+00:00",
+  "log": "precompact.log",
+  "logSha256": "f0d81d21ea25578dd744211e2c02505007ea95284004cb9e211417189eb76380",
+  "sourceHashes": {
+    "dev-harness/observation-precompact.e2e.js": "024a8188036503156f17144124015082fa786628556ccc97135ddd7778d67b05"
+  },
+  "exitCode": 0
+}

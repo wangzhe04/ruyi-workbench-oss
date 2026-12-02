@@ -1,0 +1,18 @@
+{
+  "sourceFixture": "dev-harness/provider-compact-recall.e2e.js",
+  "fixtureSha256": "7d918f35a4b0fbdf5510a3206496b75fb93928134f34f36cff5db2f123f05492",
+  "packageProbeSha256": "66ecb341750c059e5306d4a089f96d7383758efbde3e5a2b364e18f6d879593a",
+  "executable": "Ruyi.exe serve",
+  "argv": [
+    "node",
+    "C:\\r31-tenfield-1202\\accepted-sr4\\package-probe.cjs",
+    "C:\\r31-unified-20261126",
+    "C:\\r31-tenfield-1202\\accepted-integration\\extracted-sr3",
+    "C:\\r31-tenfield-1202\\accepted-sr4\\package-observations.json"
+  ],
+  "start": "2026-12-02T10:22:28.902430+00:00",
+  "end": "2026-12-02T10:22:42.522687+00:00",
+  "log": "package.log",
+  "logSha256": "023cb6d33efe52158e46d5d211fc694cf9a566e8c28bf5389d7d5c4896061ea8",
+  "exitCode": 0
+}

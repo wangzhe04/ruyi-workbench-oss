@@ -1,0 +1,152 @@
+{
+  "checks": {
+    "workbench starts": true,
+    "session created": true,
+    "turn ok: CMD_READ1": true,
+    "turn ok: CMD_READ2": true,
+    "turn ok: CMD_CHAT": true,
+    "precondition: the raw file_read result (with the needle) is in providerHistory": true,
+    "M1 manual compact stops at L1 when it is enough (got level=1, err=undefined)": true,
+    "M1 L1 really shrank the estimate": true,
+    "M1 a snapshot was written, the folded outputs are recoverable": true,
+    "M1 no summary request was sent to the provider": true,
+    "M1 old tool results became reduced views carrying a rawRef": true,
+    "M1 the needle is no longer in the model-visible history": true,
+    "M2 mode:summary runs the L2 summary (got level=2)": true,
+    "M2 the summary model was called": true,
+    "M2 manual L2 still collapses to [summary, ack]": true,
+    "M2 the summary carries the machine-built tool-call index": true,
+    "M2 both file_read calls are indexed with a rawRef": true,
+    "M2 index lines name the call arguments (path)": true,
+    "M2 index footer tells the model how to recall and to pin facts in the scratchpad": true,
+    "M4 compacting again right after a summary is a no-op (got {\"ok\":true,\"level\":0,\"nothingToCompact\":true,\"freshTokens\":0,\"beforeTokens\":435,\"afterTokens\":435,\"evaporated\":0})": true,
+    "M4 no summary request was sent": true,
+    "M4 the history is untouched": true,
+    "M4 the reply carries the numbers the toast shows (fresh / before = after)": true,
+    "M5 one more chat turn ok": true,
+    "M5 a short chat after the summary still is not worth a summary call (got level=0)": true,
+    "M5 the summary and the new turn are kept as they are": true,
+    "M3 recall turn ok": true,
+    "M3 the recovery index next to the newest user message lists a rawRef after L2": true,
+    "M3 observation_recall returned the original output with the needle": true,
+    "M6 mode:summary still re-summarizes on request (got level=2)": true,
+    "new committed tool output between the two full summaries": true,
+    "both successive full L2 compactions reduce committed history": true,
+    "neither test fact is in the model-facing summary": true,
+    "bundled model ready with complete retrieval before SR4 recall": true,
+    "SR4_RAW turn completed": true,
+    "the original tool snapshot can still be read after consecutive L2 summaries": true,
+    "SR4_MESSAGE turn completed": true,
+    "real model completed the same-session display message search": true,
+    "locate and reopen the original user message by its typed reference after consecutive L2 summaries": true,
+    "SR4_MEANING turn completed": true,
+    "a paraphrase locates the original by semantic score alone and reopens its exact value": true,
+    "SR4_DENY_MESSAGE turn completed": true,
+    "SR4_DENY_RAW turn completed": true,
+    "second real provider session is refused both authenticated reference types": true
+  },
+  "model": {
+    "snapshot": {
+      "status": "unavailable"
+    },
+    "display": {
+      "status": "ready",
+      "answerability": "not-assessed"
+    },
+    "index": "partial",
+    "coverage": {
+      "source": "committed-display-messages",
+      "complete": true,
+      "selection": "most-recent",
+      "eligibleMessages": 15,
+      "scannedMessages": 15,
+      "omittedMessages": 0,
+      "retainedMessageFragments": 15,
+      "scannedFragments": 15,
+      "truncated": false
+    },
+    "queryError": null,
+    "hit": {
+      "role": "user",
+      "kind": "message",
+      "rankScore": 103,
+      "lexicalScore": 3
+    }
+  },
+  "history": {
+    "compactions": [
+      {
+        "level": 1,
+        "ok": true,
+        "recoverable": true,
+        "beforeTokens": 6232,
+        "afterTokens": 3269
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3269,
+        "afterTokens": 435
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3786,
+        "afterTokens": 435
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3554,
+        "afterTokens": 503
+      }
+    ],
+    "summaryCalls": 6,
+    "rawPage": {
+      "ok": true,
+      "exact": true,
+      "refKind": "history:v2"
+    },
+    "messagePage": {
+      "ok": true,
+      "exact": true,
+      "coordinate": "privacy-projected-utf16"
+    },
+    "referenceDigests": {
+      "raw": "540f60ab7af7cdc379335539053f59cb8a7be42b9b390213d15dece8513fe187",
+      "message": "129441e13687e66ae2af28cd4aae782c09dbd5bfdea845555f87d67276cd9216"
+    },
+    "sr4_deny_message": {
+      "denied": true,
+      "error": "observation_recall.invalid_ref",
+      "returnedOriginal": false
+    },
+    "sr4_deny_raw": {
+      "denied": true,
+      "error": "invalid rawRef",
+      "returnedOriginal": false
+    }
+  },
+  "warm": {
+    "attempts": 3,
+    "elapsedMs": 2324,
+    "status": "ready",
+    "coverage": "complete",
+    "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1"
+  },
+  "meaningResults": [
+    {
+      "query": "Amber suitcase bookkeeping audit valuation",
+      "displayStatus": "ready",
+      "displayComplete": true,
+      "found": true,
+      "semanticScore": 0.7164330225502231,
+      "lexicalScore": null,
+      "exact": true,
+      "referenceSha256": "c205d3f1d65cc043c77acd6091a666ce567b487f57ba008c173080aec4dc78c0"
+    }
+  ],
+  "executableSha256": "cc5720f29db6ac69e7bd18df6bb142240c40bd7962b0379316c13c6759766df0",
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+}

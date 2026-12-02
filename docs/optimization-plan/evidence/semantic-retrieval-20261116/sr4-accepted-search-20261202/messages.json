@@ -1,0 +1,18 @@
+{
+  "commit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+  "argv": [
+    "node",
+    "dev-harness/observation-messages.e2e.js"
+  ],
+  "env": {
+    "RUYI_DISABLE_SEMANTIC": "1"
+  },
+  "start": "2026-12-02T10:17:18.331825+00:00",
+  "end": "2026-12-02T10:17:24.920776+00:00",
+  "log": "messages.log",
+  "logSha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac",
+  "sourceHashes": {
+    "dev-harness/observation-messages.e2e.js": "7a5fc75417d6f9c3a4de27af86e604119eb0048b63f1954404c00dd0fc1b0cf1"
+  },
+  "exitCode": 0
+}
