@@ -397,9 +397,50 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-ordinary-enable-and-build-tools-reviewed-20261118-r1/manifest.json",
           "sha256": "9b0de92e7a27d60969a53238cbb636d6743c18dda7e2b29f76eda30f7c4eb714"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/package-binding.json",
+          "sha256": "a1e0f95bf0f386b2b0692862371c1269a9f6b6cc824ff53c74f6620a9162c593"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/summary.json",
+          "sha256": "6e7a8363f6e7e2423e767f727bdd10ea6bcefbe0431e54bf4728ca58f27380d1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/audit.json",
+          "sha256": "5be4f7f1731a31eb9a794321ed0d23eb50672ee8a994f5364725377fc4a55c83"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/handoff/summary.json",
+          "sha256": "f4e13940a727e9493b795230a0571c4dde78afb6577a23043c610288438e779c"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/handoff/checkpoints.json.gz",
+          "sha256": "2e491604fa19e16157b50d56c28f6a121b12906d3421e9a0d4d4b8fb167d5ac1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/regression.json",
+          "sha256": "5eb1bcd923b95913fb8fa886df1ae38d1f9b8ab49b790b6aa9dd1a9d215b1c97"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/regression.zip",
+          "sha256": "cb856f27bed8ffe3da86ee916c3d7724449022c925ebe296ad09e275ca7a15d1"
         }
       ],
-      "notes": "Scoped resident65 and early Node-death preparation reclaim passed. Complete encrypted lifecycle fails at generation-root Access before export capture. Full Desktop-owner lifecycle, trusted home/ACL, all supported legacy/direct Node/fallback paths, privacy/keys and clean Windows remain pending."
+      "notes": "Scoped lifecycle samples passed normal shutdown and verified plaintext export handoff. The latest accepted Slim kept its original worker throughout 520 seconds of idle and load windows. One four-lane request returned timeout/partial. Two abrupt exits left two retired private homes after both instances were closed. The earlier explicit-profile startup failure remains scoped to its run. Safe retired-home recovery, extended stability, the remaining supported entry paths and final clean-Windows/privacy/encrypted-lifecycle qualification are open.",
+      "acceptedSlimCheck": {
+        "date": "2026-12-03",
+        "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
+        "integrationCommit": "ce81e38542060e661067f4b91fcfbd2f93508afc",
+        "slimZipSha256": "0bc5d72d6231a224436bb6829b20b9bc7c065f70b7bff1c01ebcd2aa73b3cf60",
+        "scope": "Windows packaged direct Node session search under serial, two- and four-lane load; normal shutdown, verified export handoff and two abrupt same-root restarts in the Windows console ServerHost.",
+        "firstSearchRequests": 4827,
+        "completeWithPhysicalQuery": 4826,
+        "partialTimeoutWithValidWorkerReply": 1,
+        "abruptRestartHomesRemaining": 2,
+        "cleanNormalShutdown": true,
+        "verifiedPlaintextExportAndDownload": true
+      }
     },
     {
       "id": "SR7",
@@ -483,7 +524,7 @@
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-12-03T06:05:53Z",
+  "updatedAt": "2026-12-03T06:57:27Z",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",

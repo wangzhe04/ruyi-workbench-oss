@@ -6,6 +6,7 @@
 // --idle omits that CLI. --window also exercises the actual ShellForm.Close path;
 // That path does not claim a mouse/titlebar or Privacy GUI journey.
 // --idle --semantic verifies an explicitly selected local EmbeddingGemma 2.
+// --gemma2-package DIR runs that scenario with the extracted package's Node, server and default portable model.
 // --owner-exit tests abrupt termination of this fixture's console owner.
 // --handoff requests a real export; add --require-export to require a verified, downloadable package.
 // --dual starts a second console owner with its own data root and the same model profile.
@@ -24,7 +25,16 @@ const {processRows,sameProcess,processIdentity}=require('./lib/windows-lifetime-
 const {requestJson}=require('./lib/lifetime-loopback-json.cjs');
 const {directoryIdentity,modelHomeIdentity,snapshotRetiredHome,assertRetainedHomes}=require('./lib/resident-restart-homes.cjs');
 const runner=createRunner('DESKTOP LIFETIME'),root=p.resolve(__dirname,'..'),wb=p.join(root,'ruyi-workbench');
-const args=process.argv.slice(2),flags=new Set(args);
+const args=process.argv.slice(2),packageAt=args.indexOf('--gemma2-package');
+let packageRoot;
+if(packageAt>=0){
+ const target=args[packageAt+1];
+ if(!target||target.startsWith('--'))throw Error('--gemma2-package requires an extracted package directory');
+ packageRoot=fs.realpathSync(target);
+ args.splice(packageAt,2);
+ if(!args.includes('--semantic')||args.includes('--desktop-app'))throw Error('--gemma2-package requires --idle --semantic');
+}
+const flags=new Set(args);
 const windowMode=flags.has('--window'),idle=flags.has('--idle'),holdUI=flags.has('--hold-ui'),semantic=flags.has('--semantic');
 const ownerExit=flags.has('--owner-exit'),handoff=flags.has('--handoff'),dual=flags.has('--dual'),restart=flags.has('--restart');
 const requireExport=flags.has('--require-export');
@@ -53,6 +63,7 @@ function prepareScene(dir){
  fs.mkdirSync(data);fs.mkdirSync(temp);
  const {env}=fixtureChildEnv({perTest:true});Object.assign(env,{RUYI_HOME:data,TEMP:temp,TMP:temp,WCW_TEST_NO_NET_ANCHORS:'1'});delete env.WIN_CLAUDE_WORKBENCH_HOME;delete env.RUYI_TEST_SERVER_JS;delete env.RUYI_DESKTOP_CONTROL_V1;
  for(const key of Object.keys(env))if(/^(?:ANTHROPIC_|OPENAI_|DEEPSEEK_|KIMI_|CLAUDE_|CODEX_|RUYI_(?:INTERNAL_|MAINTENANCE_|DESKTOP_))/.test(key.toUpperCase()))delete env[key];
+ if(packageRoot)for(const key of Object.keys(env))if(/^RUYI_SEMANTIC_GEMMA2_(ROOT|LOCK_SHA256)$/i.test(key))delete env[key];
  const actorFile=p.join(dir,'synthetic-cli.json'),fakeCLI=p.join(dir,'synthetic-cli.cjs');
  if(!idle){fs.writeFileSync(fakeCLI,["const fs=require('node:fs');",'const capEnvPresent=Object.keys(process.env).some(key=>key.toUpperCase()==="RUYI_DESKTOP_CONTROL_V1");',
   'fs.writeFileSync('+JSON.stringify(actorFile)+',JSON.stringify({pid:process.pid,parentPid:process.ppid,capEnvPresent}));',
@@ -62,7 +73,7 @@ function prepareScene(dir){
   autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:dir}));
  return {data,env,actorFile};
 }
-function startProbe(exe,scene,mode,base=wb){
+function startProbe(exe,scene,mode,base=packageRoot||wb){
  const child=cp.spawn(exe,[base,...(mode?[mode]:[])],{env:scene.env,cwd:base,windowsHide:mode!=='window',detached:true,stdio:['pipe','pipe','pipe']});
  const probe={child,data:scene.data,events:[],terminal:null,stderr:'',pending:'',stdoutEOF:false,stderrEOF:false,observationFailure:null};
  child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
@@ -160,11 +171,26 @@ async function main(){
  const dir=fs.mkdtempSync(p.join(os.tmpdir(),'ruyi-desktop-lifetime-'));
  const scene=prepareScene(dir),{data,env,actorFile}=scene;
  const exe=p.join(dir,'desktop-lifetime-probe.exe'),csc=p.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+ const startupChecks=[];
  let primary,peer,replacement,chatClosed=false;
  const checkpoint=(name,value)=>fs.writeFileSync(p.join(dir,name+'.json'),JSON.stringify(value,null,2)+'\n',{flag:'wx'});
  try{
   let model,profile,profileEnv;
-  if(semantic){
+  if(packageRoot){
+   // Both owners in a dual test share one portable profile, as they do with the
+   // explicit-profile fixture. All mutable data stays under this private scene.
+   const temp=p.join(dir,'package-temp');fs.mkdirSync(temp);
+   profileEnv={TEMP:temp,TMP:temp,RUYI_DISABLE_SEMANTIC:'0'};
+   const portable=JSON.parse(fs.readFileSync(p.join(packageRoot,'resources/gemma2/portable-lock.json'),'utf8'));
+   model={node:{file:fs.realpathSync(p.join(packageRoot,'runtime/node/node.exe'))},
+    workerFile:fs.realpathSync(p.join(packageRoot,portable.workerFile))};
+   assert.equal(portable.node.file,'runtime/node/node.exe');
+   const hash=file=>createHash('sha256').update(fs.readFileSync(p.join(packageRoot,file))).digest('hex');
+   assert.equal(hash(portable.node.file),portable.node.sha256);
+   checkpoint('package-binding',{serverSha256:hash('app/server.js'),nodeSha256:portable.node.sha256,
+    workerSha256:hash(portable.workerFile),portableLockSha256:hash('resources/gemma2/portable-lock.json')});
+   Object.assign(env,profileEnv);
+  }else if(semantic){
    const configured=process.env.RUYI_TEST_GEMMA2_ROOT;
    if(!configured||!p.isAbsolute(configured))throw Error('RUYI_TEST_GEMMA2_ROOT must name the absolute verified profile directory');
    const lock=fs.readFileSync(p.join(configured,'asset-lock.json'));
@@ -233,12 +259,15 @@ async function main(){
    assert.equal(runtime.pid,role.pid,'runtime belongs to the registered role');
    assert.equal(runtime.port,Number(new URL(url).port),'runtime uses the published port');
    const warmupMs=30000,deadline=Date.now()+warmupMs;
+   const history={role:role.role,pid:role.pid,created:role.created,startedAt:new Date().toISOString(),transitions:[]};
+   startupChecks.push(history);
    const ready=async()=>{
     const timeoutMs=waitForWarmup?deadline-Date.now():undefined;
     if(waitForWarmup&&timeoutMs<=0)return false;
     const response=await requestJson(url,runtime.token,'/api/status',undefined,timeoutMs);
     assert.equal(response.status,200,'semantic status HTTP');
     const status=response.value.semanticRuntime;
+    if(history.transitions.at(-1)?.state!==status?.state)history.transitions.push({at:new Date().toISOString(),state:status?.state,reason:status?.reason});
     if(status?.state!=='loading'&&status?.state!=='ready')throw Error('semantic runtime '+JSON.stringify(status));
     return status.state==='ready'&&(!waitForWarmup||Date.now()<=deadline);
    };
@@ -247,6 +276,15 @@ async function main(){
    const commandLine=fixedSpawnCommandLine(model.node.file,[model.workerFile]).toLowerCase();
    const rows=await processRows([role.pid],role.pid);
    const serve=rows.find(row=>row.pid===role.pid);
+   if(packageRoot){
+    assert.equal(serve?.image?.toLowerCase(),model.node.file.toLowerCase(),'desktop service runs the bundled Node');
+    const names=fs.readdirSync(profileEnv.TEMP).filter(name=>/^ruyi-gemma2-[a-f0-9]{64}$/.test(name));
+    assert.equal(names.length,1,'one materialized profile from the package');
+    profile=p.join(profileEnv.TEMP,names[0]);
+    const bytes=fs.readFileSync(p.join(profile,'asset-lock.json')),bound=JSON.parse(bytes);
+    assert.equal(names[0],'ruyi-gemma2-'+createHash('sha256').update(bytes).digest('hex'));
+    assert.equal(bound.node.file,model.node.file);assert.equal(bound.workerFile,model.workerFile);
+   }
    const workers=rows.filter(row=>row.parent===role.pid&&row.image?.toLowerCase()===model.node.file.toLowerCase()
     &&row.commandLine?.toLowerCase()===commandLine);
    if(workers.length!==1||serve?.nativeCreated!==role.created||serve.parent!==parentPid
@@ -466,5 +504,5 @@ async function main(){
   for(const probe of [primary,peer,replacement]){
    if(probe&&!probe.terminal){const {child}=probe;child.unref();for(const stream of [child.stdin,child.stdout,child.stderr])stream?.unref?.();}
   }
- }finally{console.log('Desktop lifetime evidence: '+dir);runner.done();}
+ }finally{if(semantic)checkpoint('semantic-startup',{checks:startupChecks});console.log('Desktop lifetime evidence: '+dir);runner.done();}
 }

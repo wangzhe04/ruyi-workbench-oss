@@ -1,0 +1,205 @@
+{
+  "serverSha256": "906e20b1d93d75aacc2a09f25bc1dd8c801e08c2421ca4cbeaa6dbfb2c09c53a",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "workerSha256": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+  "distinctModelFingerprints": [
+    "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+  ],
+  "originals": [
+    {
+      "pid": 24112,
+      "parent": 11148,
+      "created": "134407516208208050",
+      "image": "C:\\r31-unified-20261126\\ruyi-workbench\\dist\\sr5-attribute-20261203-r1\\Ruyi-slim\\runtime\\node\\node.exe"
+    },
+    {
+      "pid": 7052,
+      "parent": 24112,
+      "created": "134407516265982910",
+      "image": "C:\\r31-unified-20261126\\ruyi-workbench\\dist\\sr5-attribute-20261203-r1\\Ruyi-slim\\runtime\\node\\node.exe"
+    }
+  ],
+  "workerStarts": [
+    {
+      "at": "2026-12-03T06:07:06.604Z",
+      "event": "start",
+      "pid": 7052,
+      "home": "311a515f15014eeef6c85dbc"
+    }
+  ],
+  "workerCloses": [
+    {
+      "at": "2026-12-03T06:15:50.722Z",
+      "event": "close",
+      "pid": 7052,
+      "code": 0,
+      "signal": null
+    }
+  ],
+  "stats": [
+    {
+      "name": "idle-before",
+      "lanes": 0,
+      "durationMs": 65000,
+      "begin": "2026-12-03T06:07:10.340Z",
+      "end": "2026-12-03T06:08:15.359Z",
+      "samples": 11,
+      "service": {
+        "samples": 11,
+        "workingSetPeak": 102871040,
+        "workingSetFirst": 102871040,
+        "workingSetLast": 86048768,
+        "privatePeak": 111820800,
+        "cpuMs": 218.75
+      },
+      "model": {
+        "samples": 11,
+        "workingSetPeak": 476647424,
+        "workingSetFirst": 472010752,
+        "workingSetLast": 320622592,
+        "privatePeak": 481447936,
+        "cpuMs": 13218.75
+      },
+      "queryBatches": 0,
+      "documentBatches": 32,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "serial",
+      "lanes": 1,
+      "durationMs": 90000,
+      "begin": "2026-12-03T06:08:15.359Z",
+      "end": "2026-12-03T06:09:45.423Z",
+      "samples": 15,
+      "service": {
+        "samples": 15,
+        "workingSetPeak": 215351296,
+        "workingSetFirst": 90714112,
+        "workingSetLast": 215351296,
+        "privatePeak": 252178432,
+        "cpuMs": 25906.25
+      },
+      "model": {
+        "samples": 15,
+        "workingSetPeak": 328826880,
+        "workingSetFirst": 322576384,
+        "workingSetLast": 328826880,
+        "privatePeak": 315248640,
+        "cpuMs": 282328.125
+      },
+      "queryBatches": 703,
+      "documentBatches": 1,
+      "requests": 703,
+      "states": {
+        "200/ready/complete": 703
+      },
+      "completeWithPhysicalQuery": 703,
+      "latencyP95Ms": 168.4308999999921
+    },
+    {
+      "name": "parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T06:09:45.423Z",
+      "end": "2026-12-03T06:11:45.479Z",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 305721344,
+        "workingSetFirst": 215384064,
+        "workingSetLast": 168198144,
+        "privatePeak": 344051712,
+        "cpuMs": 51859.375
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 330752000,
+        "workingSetFirst": 328892416,
+        "workingSetLast": 330752000,
+        "privatePeak": 316870656,
+        "cpuMs": 418015.625
+      },
+      "queryBatches": 1570,
+      "documentBatches": 0,
+      "requests": 1570,
+      "states": {
+        "200/ready/complete": 1570
+      },
+      "completeWithPhysicalQuery": 1570,
+      "latencyP95Ms": 197.53119999999763
+    },
+    {
+      "name": "parallel-four",
+      "lanes": 4,
+      "durationMs": 180000,
+      "begin": "2026-12-03T06:11:45.479Z",
+      "end": "2026-12-03T06:14:45.665Z",
+      "samples": 32,
+      "service": {
+        "samples": 32,
+        "workingSetPeak": 249192448,
+        "workingSetFirst": 168611840,
+        "workingSetLast": 247713792,
+        "privatePeak": 286638080,
+        "cpuMs": 78343.75
+      },
+      "model": {
+        "samples": 32,
+        "workingSetPeak": 343748608,
+        "workingSetFirst": 330756096,
+        "workingSetLast": 343748608,
+        "privatePeak": 332791808,
+        "cpuMs": 667890.625
+      },
+      "queryBatches": 2554,
+      "documentBatches": 0,
+      "requests": 2554,
+      "states": {
+        "200/ready/complete": 2553,
+        "200/timeout/partial": 1
+      },
+      "completeWithPhysicalQuery": 2553,
+      "latencyP95Ms": 338.2919000000111
+    },
+    {
+      "name": "idle-after",
+      "lanes": 0,
+      "durationMs": 65000,
+      "begin": "2026-12-03T06:14:45.665Z",
+      "end": "2026-12-03T06:15:50.675Z",
+      "samples": 12,
+      "service": {
+        "samples": 12,
+        "workingSetPeak": 249237504,
+        "workingSetFirst": 249237504,
+        "workingSetLast": 249237504,
+        "privatePeak": 286638080,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 12,
+        "workingSetPeak": 343748608,
+        "workingSetFirst": 343748608,
+        "workingSetLast": 343748608,
+        "privatePeak": 332791808,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    }
+  ],
+  "serviceExit": {
+    "code": 0,
+    "signal": null
+  },
+  "remainingOriginalIdentities": [],
+  "remainingResidentHomes": []
+}

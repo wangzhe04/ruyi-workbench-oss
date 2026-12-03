@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "source": "Windows synthetic fixtures, production ServerHost and shipped Slim Node/JavaScript/real Gemma. Every package run used a different new isolated scene.",
+  "integrationAtRun": "aef829998a4e3d7d6b93394f25a6b4e77a87b75c",
+  "packageZipSha256": "0bc5d72d6231a224436bb6829b20b9bc7c065f70b7bff1c01ebcd2aa73b3cf60",
+  "package": {
+    "serverSha256": "906e20b1d93d75aacc2a09f25bc1dd8c801e08c2421ca4cbeaa6dbfb2c09c53a",
+    "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "workerSha256": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+  },
+  "harnessSourceHashes": {
+    "dev-harness/desktop-lifetime.e2e.js": "9cede31e8662d379eddd00bfb48a444a01ecb0653dc340936d2e59fc0c9cc2dc",
+    "dev-harness/lib/desktop-handoff-export.cjs": "84a7fbca5b5bdf794b5ddd9e3b951be37d93f3f7357fce4c845acf0b2d5bedf2",
+    "dev-harness/lib/resident-restart-homes.cjs": "e5ac000055d39b863909bba4301ff31a9732302ba0a002d75a75f9e46d13075f",
+    "dev-harness/lib/windows-lifetime-processes.cjs": "cb0c12da625854718164e345b6c435e58e89b633646029fc62b626ef641c7e9c",
+    "dev-harness/fixtures/desktop-lifetime-probe.cs": "6b5f3d867553d850edef51766267f524c385912dff7127bc35dae25203708bfd",
+    "ruyi-workbench/desktop/RuyiDesktop.cs": "cffe62f80a131d373abcbb8e770632ab2fa31b6f91535b62aeec08885bd95531",
+    "ruyi-workbench/desktop/DesktopLifetimeHost.cs": "f143bb7bca66192b12a1303ad45617065d8e1ab7c75dd07121314ea78455aac0"
+  },
+  "cases": {
+    "initialSourceWithExplicitProfile": {
+      "exitCode": 1,
+      "reachedExport": false,
+      "observedStartupState": "unavailable",
+      "laterSameServiceStatus": "cooldown",
+      "ownedProcessesExitedOnRetirement": true,
+      "residentHomesAfterRetirement": 0,
+      "attribution": "No worker diagnostic or host resource trace was captured during this first attempt. The package comparison used a different process, image location and model-profile path."
+    },
+    "slimStrictExport": {
+      "exitCode": 0,
+      "sameJobHandoff": true,
+      "samePortSuccessor": true,
+      "newServeAndModel": true,
+      "oldHomeRemovedBeforeSuccessorClose": true,
+      "fullyMatchedDownload": {
+        "bytes": 8561,
+        "sha256": "89b82b1e80bc32d3ce54d9a8c00f01a58ac6c7f8ebb219b27aaf9e3b65a870c8",
+        "recordSha256": "dbfee1bf8e44ccfb62c42e184417d9569af778f0f3d29d3e04f7d7ff5c9987f7"
+      },
+      "ownedServiceOrModelRemaining": 0,
+      "residentHomesAfterClose": 0
+    },
+    "slimDualOwnerRestart": {
+      "exitCode": 0,
+      "forcedOriginalOwnerExits": 2,
+      "sameDataRootRestarts": 2,
+      "peerKeptOriginalReadyWorker": true,
+      "abruptOwnerHomesRetained": 2,
+      "normalReplacementAndPeerHomesRetained": 0,
+      "finalHomeCount": 2,
+      "peerServiceOrModelRemaining": 0,
+      "retiredHomeCountsWhenReplacementReady": [
+        1,
+        2
+      ],
+      "retiredHomeCountsAfterReplacementClosed": [
+        2,
+        2
+      ],
+      "inventoryObservedInEachRetiredHome": {
+        "subdirectories": [
+          "cache",
+          "local",
+          "roaming",
+          "tmp"
+        ],
+        "regularFileBytes": {
+          "OWNER.json": 91
+        }
+      }
+    }
+  },
+  "checkpointsArchiveSha256": "2e491604fa19e16157b50d56c28f6a121b12906d3421e9a0d4d4b8fb167d5ac1",
+  "originalInputHashes": {
+    "initial-source-profile": {
+      "originalConsoleSha256": "c83536cd5acf1e300cb0a8f405c3b51dc757142566c1d3932c428cf8a21bef23",
+      "checkpoints": {
+        "failure.json": "bfd1668298c514073b9ee9ca88f47eb178df4ef59553ee3b479a7ebd5031698b"
+      },
+      "originalRetirementSha256": "9c1f11c6a1b49059cd7ce99bff4de3d24241145f823634b16d2323133266b3ac"
+    },
+    "slim-verified-export": {
+      "originalConsoleSha256": "21e435403e20db13f166f8648d566288e5fe759c5abea1601d94dd2305fba31d",
+      "checkpoints": {
+        "events.json": "aca4c91dc0ff126811ef4e18fb8665a769fe9208d640001807a1e8808d79d44b",
+        "handoff-accepted.json": "114c0f9499253cb512160e4a17f020257363c2c6927f951c56defc4e174c9346",
+        "handoff-complete.json": "d57c7872e9d3f3e83c42ceb8d17cd381f702e92e0d8a5fe9ba7f1a9e1e3589e0",
+        "handoff-retired.json": "c39396ed380f55d497190a352ed13a50cef1d0872d39181e0f55f65150e4df55",
+        "package-binding.json": "d8e45981f258f3e5d04817f3d0f9ec2e99f3e91b2d228ed18c8533f2b620ef14",
+        "semantic-after.json": "981d5988153be388913be64e723a3d7a9ec90f6c42f62118e1b68c439fa8a7a8",
+        "semantic-before.json": "1db9e9edee6d7b22309e24ae19274fe158e2269839493a441ea3bb2d76492617",
+        "semantic-startup.json": "2f14915be275e9baf265a17dce16e809d796813b3f7af0a0ca5d353781b10556",
+        "terminal.json": "15bc9623f6b223f9c9c6713313a66f9376cb0a84c047d67d14663f90aa76ebb5"
+      }
+    },
+    "slim-dual-restart": {
+      "originalConsoleSha256": "0e6caeed90752c629f678584d30467f6b1a9bc6017dec762e775035cf716f4a0",
+      "checkpoints": {
+        "dual-before.json": "0b8cc9eab364d87e75c60463c6e77bb2e36849db7d3dbfc1495d08282ff4a75a",
+        "dual-complete.json": "10d4ad7c06da1f32fcbfc9a688b7a24391b5294c66d08bd53fbfea16fd200b3e",
+        "dual-peer-survives.json": "c906d34cb11f3339bd8db656d2e279a62a816bdbb4647d4f276ddc5bf0af3a99",
+        "events.json": "d50f88917c768878d75cee6b441bcdb8cdfdcb5e41ce64d5410fc4ad9dd27d17",
+        "package-binding.json": "d8e45981f258f3e5d04817f3d0f9ec2e99f3e91b2d228ed18c8533f2b620ef14",
+        "peer-events.json": "39235bad322a79f89049bf6e93c24921c4c0898c7cbcdefdb6fbf3d91964a32d",
+        "peer-terminal.json": "bb8b0a251cd118fe3fea899b631bb865a0a1d25b694a2bb7568f88d3e136167b",
+        "restart-1-closed.json": "bff170bd60531d43075ef0ae99be24642371d182daf2c869289d353c3238f077",
+        "restart-1-ready.json": "41e3668dc0d979b123450d6f28a49e18217d29721e4149c04236cf2ffc408a3f",
+        "restart-2-closed.json": "754aea1bcf056c822d30b47a1e0a8b1f6b92aa658a599a8722767a4a0f49b365",
+        "restart-2-ready.json": "118c48a43096569b68e5a1c9cb2077ca763445dbae03279123acbc32b5bc2107",
+        "restart-baseline.json": "8279a93596289dee5c451212ed739dd61d972961e8bd4361ac5c80fe16451a7b",
+        "restart-final.json": "632098d23789cc2535bbfd5a15c85b79acac12454497d95b3e1d708052b44669",
+        "semantic-after.json": "1fc30a3a0de70cfd35c4b78dab6556445b1e21f768ab36b962aff248bb3738fc",
+        "semantic-before.json": "76e57064f9bebe042b0dc92588135f7c38a02d479995bdc03a12ca12b38901d6",
+        "semantic-startup.json": "0711ff9145089bd0fc9ee3946b338de55b729366765a3a732ec4c3573d35852c",
+        "terminal.json": "e90c132f4e9dbbef4efdb0bfd8042b963be76b81022141a776c35b2efa585975"
+      }
+    }
+  }
+}

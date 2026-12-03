@@ -1,0 +1,70 @@
+{
+  "phases": [
+    {
+      "phase": "idle-before",
+      "requests": 0,
+      "complete": 0,
+      "other": 0,
+      "rawUtcPeak": 0,
+      "overlapWith10MsExcludedAtEachEdge": 0,
+      "queryBatches": 0,
+      "documentBatches": 32,
+      "pairedCounters": 11
+    },
+    {
+      "phase": "serial",
+      "requests": 703,
+      "complete": 703,
+      "other": 0,
+      "rawUtcPeak": 1,
+      "overlapWith10MsExcludedAtEachEdge": 1,
+      "queryBatches": 703,
+      "documentBatches": 1,
+      "pairedCounters": 15
+    },
+    {
+      "phase": "parallel-two",
+      "requests": 1570,
+      "complete": 1570,
+      "other": 0,
+      "rawUtcPeak": 2,
+      "overlapWith10MsExcludedAtEachEdge": 2,
+      "queryBatches": 1570,
+      "documentBatches": 0,
+      "pairedCounters": 21
+    },
+    {
+      "phase": "parallel-four",
+      "requests": 2554,
+      "complete": 2553,
+      "other": 1,
+      "rawUtcPeak": 5,
+      "overlapWith10MsExcludedAtEachEdge": 4,
+      "queryBatches": 2554,
+      "documentBatches": 0,
+      "pairedCounters": 32
+    },
+    {
+      "phase": "idle-after",
+      "requests": 0,
+      "complete": 0,
+      "other": 0,
+      "rawUtcPeak": 0,
+      "overlapWith10MsExcludedAtEachEdge": 0,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 12
+    }
+  ],
+  "checkedRequests": 4827,
+  "checkedProcessSamples": 91,
+  "uniqueSuccessfulQueryVectorsIncludingWarmup": 4829,
+  "checkedWorkerInputs": 4865,
+  "unmatchedWorkerInputs": 0,
+  "hashes": {
+    "summary.json": "6e7a8363f6e7e2423e767f727bdd10ea6bcefbe0431e54bf4728ca58f27380d1",
+    "queries.jsonl": "bcd16bb0d9f4ed8190d438e8bb6f1ec8a5b3d5134ddf761a7ca6cddcc50c036b",
+    "samples.jsonl": "266d1c21a31c6396a5af8cff3de64a1880942e21a9e302d0790641666a7bacfc",
+    "worker.jsonl": "945279d07a5c1a23882a6dcd163b9ba4d705a1170f07ae593a0ba5e7f11a24d6"
+  }
+}
