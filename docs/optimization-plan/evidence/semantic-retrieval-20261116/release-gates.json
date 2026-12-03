@@ -329,6 +329,32 @@
           ]
         },
         "decision": "candidate-branch-only"
+      },
+      "productDecision": {
+        "date": "2026-12-03",
+        "scope": "automatic-memory-semantic-additions",
+        "decision": "maintainer-accepted-current-performance-for-3.1-integration",
+        "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
+        "integrationCommit": "ce81e38542060e661067f4b91fcfbd2f93508afc",
+        "serverSha256": "906e20b1d93d75aacc2a09f25bc1dd8c801e08c2421ca4cbeaa6dbfb2c09c53a",
+        "slimZipSha256": "0bc5d72d6231a224436bb6829b20b9bc7c065f70b7bff1c01ebcd2aa73b3cf60",
+        "method": "The existing EmbeddingGemma and rules admit at most one extra memory, checking visible evidence for the requested attribute.",
+        "basis": "The maintainer accepted the measured candidate and requested progression to the next gate. The 152-question, four-library holdout measured 32/288 incremental false sends, including 29/96 cross-language near-topic false sends, and 242/320 correct answerable sends.",
+        "formalEvaluation": "Failed the preregistered per-library criteria. On 36 sparse entries the default arm fell back 147/152 times. The original measurements and gate status are retained.",
+        "evidence": [
+          {
+            "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/package.json",
+            "sha256": "6977178ffb8d7193b8c98ea1ad9c0e3c1513cf562f462bda4f7ec28553cf653d"
+          },
+          {
+            "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/summary.json",
+            "sha256": "c39e77d5ddb04d97bd5b8222e1eb598feffc4cd208db41107c18ff0d1730ef71"
+          },
+          {
+            "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/direction-audit.json",
+            "sha256": "5f12609051e1da9ec9baaafe1b30b6530c7ebb6bbcc93bad8e7ce22c427354c0"
+          }
+        ]
       }
     },
     {
@@ -457,7 +483,7 @@
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-12-03T04:00:27.668243+00:00",
+  "updatedAt": "2026-12-03T06:05:53Z",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
@@ -3585,5 +3611,5 @@
       "currentSourceFinalBindingsUnchanged": true
     }
   },
-  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_ACCEPTED_SR3_SR4_VERIFIED_SR5_FAILED"
+  "currentStatus": "PRE_RC_EXPLICIT_SEARCH_AND_MEMORY_ACCEPTED_SR3_SR4_VERIFIED_SR6_IN_PROGRESS"
 }
