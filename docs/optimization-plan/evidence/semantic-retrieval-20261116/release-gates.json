@@ -202,9 +202,42 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/crosscheck.json",
           "sha256": "1c908b1272c5bb517a85387cd95a0c98018f1ca6c189cf7f361b02da5dbb8748"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/freeze.json",
+          "sha256": "cd90a093776cac930993bfb8d1a6cab5ef7bc377ddcc9b70bf9e6f7040914617"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/package.json",
+          "sha256": "837ec2a100133fb2367b6fef2ff489d61b822682adaf2631ba5357a46f3875da"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/summary.json",
+          "sha256": "95ddd68428f3cc6f529c1f21d38490f3a0809237ab5e7295e3ae24263374e0e4"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/requests.zip",
+          "sha256": "e9af97660a0e5e2036ec0e3814562f644494fe78c31b4f25ae4f9b31edeafd3e"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/error-analysis.json",
+          "sha256": "bc41afc0521efbaf6693a6a7f1161719749ea8cc0af8486a0c6c4d71ff0fbd2c"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/validation.zip",
+          "sha256": "67299fdfc440add128cad08b555fadab35dadfd0ecc712dcf25069250b6055bf"
         }
       ],
-      "notes": "Packaged Slim 476dcbb3. The independent bilingual memory holdout was consumed once across four library conditions: 1,216 first sends, 608 paired observations on 152 unique questions. Default semantic additions caused 20/288 no-answer false injections, all cross-language near misses. Sparse 36 and 128 near rates were 12/48 and 8/48, both above 15%; dense conditions had zero hit gain. No baseline hit was displaced. Both 128-header preflight p95 gates passed. SR5 automatic-send qualification failed."
+      "notes": "Packaged Slim 476dcbb3. The independent bilingual memory holdout was consumed once across four library conditions: 1,216 first sends, 608 paired observations on 152 unique questions. Default semantic additions caused 20/288 no-answer false injections, all cross-language near misses. Sparse 36 and 128 near rates were 12/48 and 8/48, both above 15%; dense conditions had zero hit gain. No baseline hit was displaced. Both 128-header preflight p95 gates passed. SR5 automatic-send qualification failed. On 2026-12-03 a fresh 152-question holdout compared both Slim packages with 2,432 first requests. Integrated package false additions were 31/288, revision 9cea3730 had 50/288; default correct hits were 199/320 and 251/320 respectively. Sparse conditions eliminated 5 false additions, dense conditions gained 24. The revision failed all four near-topic gates and remains separate from the integration branch.",
+      "independentRevision": {
+        "decision": "retain-on-candidate-branch",
+        "branch": "codex/3.1-sr5-fact-and-budget",
+        "productCommit": "9cea3730a03098bc897e1e04a82a54b005eb4742",
+        "fixtureFreezeCommit": "07add627c882e6ccffb611598ea1e73d01c41377",
+        "state": "failed",
+        "questions": 152,
+        "actualRequestsBothPackages": 2432
+      }
     },
     {
       "id": "SR6",
@@ -332,7 +365,7 @@
     }
   ],
   "implementationStatus": "S3C_GEMMA2_CORE_AND_NATIVE_FREE_CONSUMERS_PASS_FULL_NATIVE_QUALITY_PERFORMANCE_PACKAGES_PENDING",
-  "updatedAt": "2026-12-02T11:51:26.951818+00:00",
+  "updatedAt": "2026-12-03T04:00:27.668243+00:00",
   "bindings": [
     {
       "path": "ruyi-workbench/app/src/00-boot.js",

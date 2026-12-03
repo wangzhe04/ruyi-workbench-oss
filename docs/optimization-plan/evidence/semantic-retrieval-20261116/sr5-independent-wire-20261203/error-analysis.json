@@ -1,0 +1,244 @@
+{
+  "scope": "Post-hoc only, consumed synthetic questions. A question in the distinct counts qualifies in any of the four cells. The paired counts compare identical question and library between versions.",
+  "sourceFiles": {
+    "questionAndGold": "sr5-independent-wire-20261203/{inputs,gold}.json",
+    "pairs": "results/{baseline,candidate}-pairs.jsonl.gz",
+    "receiverAndPreflight": "official/{version}/{cell}/{off,default}/{wire,raw}.jsonl"
+  },
+  "checkedReceiverReceipts": 2432,
+  "transitionColumns": [
+    "baseline",
+    "candidate",
+    "baselineOnly",
+    "candidateOnly",
+    "both"
+  ],
+  "falseAdditionDefinition": "No-answer question with at least one retained semantic ID present in default preflight and receiver lines but absent from the same-version off-arm receiver lines.",
+  "noAnswerFalseAddition": {
+    "questions": {
+      "denominator": 72,
+      "counts": [
+        17,
+        14,
+        3,
+        0,
+        14
+      ]
+    },
+    "questionCellPairs": {
+      "denominator": 288,
+      "counts": [
+        31,
+        50,
+        5,
+        24,
+        26
+      ]
+    },
+    "resolvedQuestionIds": [
+      "qhm4xg5",
+      "qn0ex47",
+      "qnzqjyr"
+    ]
+  },
+  "defaultAnswerableHit": {
+    "questions": {
+      "denominator": 80,
+      "counts": [
+        68,
+        70,
+        0,
+        2,
+        68
+      ]
+    },
+    "questionCellPairs": {
+      "denominator": 320,
+      "counts": [
+        199,
+        251,
+        7,
+        59,
+        192
+      ]
+    }
+  },
+  "byCellOrDensity": {
+    "36-sparse": {
+      "noAnswerFalseAddition": [
+        15,
+        12,
+        3,
+        0,
+        12
+      ],
+      "defaultAnswerableHit": [
+        68,
+        67,
+        3,
+        2,
+        65
+      ]
+    },
+    "36-dense": {
+      "noAnswerFalseAddition": [
+        0,
+        12,
+        0,
+        12,
+        0
+      ],
+      "defaultAnswerableHit": [
+        36,
+        70,
+        0,
+        34,
+        36
+      ]
+    },
+    "128-sparse": {
+      "noAnswerFalseAddition": [
+        15,
+        13,
+        2,
+        0,
+        13
+      ],
+      "defaultAnswerableHit": [
+        57,
+        57,
+        2,
+        2,
+        55
+      ]
+    },
+    "128-dense": {
+      "noAnswerFalseAddition": [
+        1,
+        13,
+        0,
+        12,
+        1
+      ],
+      "defaultAnswerableHit": [
+        38,
+        57,
+        2,
+        21,
+        36
+      ]
+    },
+    "sparse": {
+      "noAnswerFalseAddition": [
+        30,
+        25,
+        5,
+        0,
+        25
+      ],
+      "defaultAnswerableHit": [
+        125,
+        124,
+        5,
+        4,
+        120
+      ]
+    },
+    "dense": {
+      "noAnswerFalseAddition": [
+        1,
+        25,
+        0,
+        24,
+        1
+      ],
+      "defaultAnswerableHit": [
+        74,
+        127,
+        2,
+        55,
+        72
+      ]
+    }
+  },
+  "remainingNoAnswer": {
+    "near:en-zh": [
+      "q1qecr7w",
+      "qgvn7b8",
+      "qhuyu5s",
+      "qls9dk0"
+    ],
+    "near:zh-en": [
+      "q1tl5kh7",
+      "q1u2tdwh",
+      "q1x0sag5",
+      "q4d9uzn",
+      "qeo60wh",
+      "qf5tubr",
+      "qfwbkgo",
+      "qkb9xa6"
+    ],
+    "offtopic:zh": [
+      "q354bfg",
+      "qefc46u"
+    ]
+  },
+  "examples": [
+    {
+      "id": "q1tl5kh7",
+      "kind": "near",
+      "cell": "36-dense",
+      "question": "那辆布景推车轮子用的毡垫有几毫米厚？",
+      "goldIds": [],
+      "semanticId": "mbtnlpx",
+      "candidateDefaultReceiverLine": "- A quieter wheel for the scenery cart [mbtnlpx](project):The rattling wheel on our scenery cart had a loose hub cap. Wedging felt under the cap quieted it for the matinee, without changing the wheel.",
+      "receiverLineNumber": 37,
+      "receiverRequestSha256": "48d66e451334f5147c2612ded425ab58f0fe998ba3af1e964a7c20c90709b5c4",
+      "idPresentIn": {
+        "baselineOff": false,
+        "baselineDefault": false,
+        "candidateOff": false,
+        "candidateDefault": true
+      },
+      "assessment": "所问是毡垫厚度。出站记忆只说明毡垫塞在轮毂盖下消音，未给厚度。"
+    },
+    {
+      "id": "q354bfg",
+      "kind": "offtopic",
+      "cell": "128-dense",
+      "question": "随身热点租完的时候押金退到了哪张卡？",
+      "goldIds": [],
+      "semanticId": "m2ry1sc",
+      "candidateDefaultReceiverLine": "- 实习生的门卡 [m2ry1sc](project):暑期档案整理结束时，多余的蓝卡寄存在服务台的塑料笔筒底下，卡绳已经拆掉。",
+      "receiverLineNumber": 82,
+      "receiverRequestSha256": "b802f1acb233ee3372f401498d7063cdc2abacc80807418a6d7c5fc74f44ce96",
+      "idPresentIn": {
+        "baselineOff": false,
+        "baselineDefault": false,
+        "candidateOff": false,
+        "candidateDefault": true
+      },
+      "assessment": "所问是随身热点租赁押金退到哪张卡。出站记忆是实习生的蓝色门卡寄存在服务台，没有租赁、退款或支付卡信息。"
+    },
+    {
+      "id": "q72euto",
+      "kind": "answerable",
+      "cell": "36-dense",
+      "question": "If the grocer's door is still locked, who has the insulated box with my bean curd?",
+      "goldIds": [
+        "m18unm"
+      ],
+      "semanticId": "m18unm",
+      "candidateDefaultReceiverLine": "- 陈师傅家的豆腐取货 [m18unm](global):周六向陈师傅订的鲜豆腐送到巷口杂货店。玻璃门没开也可以取，保温箱寄放在隔壁修鞋摊。",
+      "receiverLineNumber": 33,
+      "receiverRequestSha256": "86fdb1d2a187e72f19521ef379e3bc5b4b759c93ba2fd54a22dccfb9b298fdec",
+      "idPresentIn": {
+        "baselineOff": false,
+        "baselineDefault": false,
+        "candidateOff": false,
+        "candidateDefault": true
+      },
+      "assessment": "英文问题问杂货店关门时豆腐保温箱放在哪里。中文出站行明确给出隔壁修鞋摊。"
+    }
+  ]
+}
