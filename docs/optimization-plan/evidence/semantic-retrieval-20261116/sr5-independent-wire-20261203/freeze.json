@@ -1,0 +1,45 @@
+{
+  "frozenAtUtc": "2026-12-03T03:21:41.722958+00:00",
+  "candidateCommit": "9cea3730a03098bc897e1e04a82a54b005eb4742",
+  "baselineZipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "candidateZipSha256": "64b006f4ef73ea884d9db69c7e4d615a919ffddd0a2f974babfd70ed06e9b3bc",
+  "packages": {
+    "baseline": {
+      "app/server.js": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+    },
+    "candidate": {
+      "app/server.js": "2efa319eb1a22ba29785d80b05313bf9269ff3db994812e684b58f61955b9611",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+    }
+  },
+  "repoHelpers": {
+    "dev-harness/lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
+    "dev-harness/lib/fake-openai-provider.js": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202"
+  },
+  "scorers": {
+    "score_sr5.py": "59af9228e5430df2c6564261d0c7f57f36b8e19b9e68b10893ba513ca0a5a871",
+    "recount.py": "89aa8132927b13d58d941e7d701fa5666434922c8cb3277dd6d13a8b23479e43"
+  },
+  "files": {
+    "gold.json": "a5352d17109e264a5f19dca40c3177619248acce7cddf5ebb15c608b920b5ae2",
+    "initial-review.json": "697e3af163965565f13e5e905e6440b4d60bff5efe5176edc42e7eb94d1b4e79",
+    "inputs.json": "3d32ebf3a65a5d641ca76a9b4957c767ea48b0d7977fd14bfb4ee7f224d15046",
+    "label-review.json": "60ecac68adf15e919962f6f95a35c65d6c2529ce95217ac4bdb70d310da0284d",
+    "manifest.json": "aea24653acf79d1fda28783ced5bf0a1043a3cd8bdbde1fff828f8a7ec962b56",
+    "package.json": "837ec2a100133fb2367b6fef2ff489d61b822682adaf2631ba5357a46f3875da",
+    "pre-review.zip": "05a42cf9578bd3eed4de5116f5b591d72a5b37215d04c09afa92c4c3bdf4c22c",
+    "protocol.md": "494fca70d4c4f6a9a3967a39989af886b0612d7017e9a0d731aa593314704639",
+    "review-blind.json": "b1126f6e9c4cef4f01d80fa1c535d41f520a0f562c0728a283158737f1e97b0e",
+    "run_matrix.py": "253df5823830b6649fb0773f83d67f135be2d67b9a8bbd0fb29f78c81181d0f7",
+    "score_matrix.py": "c428b4cf0b0bf06912f2126f9dfa18cb539c8494fab24acdac20fd73b26744f7",
+    "wire-runner.cjs": "6fdf8565d9352996586b1331218ec58397cad217b7c0a964064f1713f322e710"
+  },
+  "orderSha256": "27176aaa8e903e332a5a74e779f288beddf5cce30e5f4d035c56aad5d8e754d4",
+  "normalizedQuestionOverlap": {
+    "development151": 0,
+    "previousIndependent152": 0
+  }
+}

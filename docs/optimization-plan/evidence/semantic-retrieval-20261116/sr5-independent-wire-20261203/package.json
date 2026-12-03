@@ -1,0 +1,71 @@
+{
+  "candidateCommit": "9cea3730a03098bc897e1e04a82a54b005eb4742",
+  "baselineZipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "candidateZipSha256": "64b006f4ef73ea884d9db69c7e4d615a919ffddd0a2f974babfd70ed06e9b3bc",
+  "baselineZipBytes": 254719228,
+  "candidateZipBytes": 254743690,
+  "verifiedExtractedInventory": {
+    "files": 981,
+    "bytes": 485544310,
+    "inventorySha256": "05002572d1c4136de2db46a32ffea1521473d209762a693e3f3c186cd99be02e"
+  },
+  "verifiedGitSourceInventory": {
+    "files": 276,
+    "bytes": 28838859,
+    "inventorySha256": "1896df23af184eb4d49d66f990ca7b2d06745a3adc3030330940162d8b3f8aca"
+  },
+  "sourceFiles": {
+    "app/src": 149,
+    "app/public": 126,
+    "app/server.js": "2efa319eb1a22ba29785d80b05313bf9269ff3db994812e684b58f61955b9611"
+  },
+  "unchangedBundledModelAndRuntime": {
+    "files": 605,
+    "bytes": 237932875,
+    "inventorySha256": "70ce8394602cc8b1dae3e4e63082cffafcd184d58c2b672838c9bb0bfbb70454"
+  },
+  "unchangedBundledNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "changedFromBaseline": [
+    {
+      "path": "Ruyi.exe",
+      "previous": "f0c93df7a2f4387aaac654b0adff2757b580f4d403a0033b9492d665db685b1e",
+      "candidate": "ac13f7f496a300b2096beeae3ecb7e58a5d937d206bd14fde64abca926a04ffc"
+    },
+    {
+      "path": "RuyiDesktop.exe",
+      "previous": "6496e9cb986f40b916538b8a3030590b8141bd37f7b5a05195dac24efbc9dc5b",
+      "candidate": "97d1a52b4c84eff50cdb0a5f6ae2c74855cbb4830b172199a62810cc19a122e7"
+    },
+    {
+      "path": "app/server.js",
+      "previous": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+      "candidate": "2efa319eb1a22ba29785d80b05313bf9269ff3db994812e684b58f61955b9611"
+    },
+    {
+      "path": "app/src/06d-memory-domain.js",
+      "previous": "433b600ed4ec5d6229e2bd09ec3141d221499d42dba912052afb0625f27e2c4c",
+      "candidate": "6305f3f593598752737a4e426edd8851074cb3e4050ffe1d65c789cf47887b7e"
+    },
+    {
+      "path": "app/src/06ha-semantic-retrieval.js",
+      "previous": "7453dfea04ef7a213fbe5eb4eaaa33d2241407beb23782d5b70dbca2a7b53c0e",
+      "candidate": "9b0d16f8e5f32c30e4cc852dde6839994daab184493b4bdee03a89a3d93ae9dd"
+    },
+    {
+      "path": "app/src/06hc-memory-semantic.js",
+      "previous": "df06a463d673664a36ed84153e34a94820f663d88b13caef9d36d02b2c594804",
+      "candidate": "a79d710c0ede77177c9d4151f354e0208e6350842e7b36f3d77d388e4917140c"
+    },
+    {
+      "path": "app/src/manifest.json",
+      "previous": "6cb6f4d1d2c54fe2024e2811e3f206f272e7cea8c07fe58c3d80073f64a59040",
+      "candidate": "42ea88b3e25a60242f593a7cfec28f5669df8b9c6364d28bd2dd049f4c9118ca"
+    },
+    {
+      "path": "app/src/module-contracts.json",
+      "previous": "67122e63cc3d88896dff99691fd5030086035b9c370e5b9f2a1709182aaaed21",
+      "candidate": "e38328c6eeb5d9d18378095e12c3b1dd4dbb7b4ad1376b5504d16440fab61587"
+    }
+  ]
+}
