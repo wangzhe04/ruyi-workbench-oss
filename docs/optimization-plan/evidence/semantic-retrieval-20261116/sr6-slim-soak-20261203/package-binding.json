@@ -1,0 +1,35 @@
+{
+  "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+  "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "slimZipBytes": 254770213,
+  "membersIdenticalInZipAndExtraction": 982,
+  "packagedFilesIdenticalToGitProductObjects": 281,
+  "inventorySha256": "631455194eb9cf59c028ff685319605115d730df5037a3fff15d744584cbf93f",
+  "runtimeBindings": {
+    "app/server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+    "app/src/06hb-semantic-runtime.js": "9dabd68d5cc16e9e58a30f259e6b28ac1c2c88917c165f828c2d496095ac60a8",
+    "app/src/13-http-router.js": "cf7ab2deaeb4daebccd34fa8b3ec5649904c2df32a2a5bb8b8239b478f66d208",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "resources/gemma2/embeddinggemma2-live-worker.cjs": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+    "semantic-runtime/gemma2-provider.cjs": "4cf940b0ed0fb9473a376b15411072ff8be17f990ceab71cac6a853914dcd465",
+    "semantic-runtime/gemma2-resident-homes.cjs": "b702f737f4b0590c0235a476c3cb479c55d9394c4bb44a7ed5d3ff42718e052a",
+    "RuyiDesktop.exe": "5c2f87259f10216fc2e9e3697ddfcaaff67deeeed85eabc1510ce099d40aea71",
+    "Ruyi.exe": "4d0f229b9c3c778c7b24aa32eba0ed95e640fc9dc0b0433321a5bcada49a08cd",
+    "resources/gemma2/embeddinggemma2-live-contract.cjs": "677ec5efeb2441547cdf61a22087f58fad7c2d84971c9512fa400fbdd86216a2"
+  },
+  "harnessFiles": {
+    "dev-harness/bench/sr6-packaged-load.cjs": "3367c9e1e586f614e897d41ba7ad81ad70148be3c1b6a109e1973f326424347a",
+    "dev-harness/fixtures/desktop-resource-snapshot.ps1": "61dfa804b8f482e9c74cc8634d666e1fbbd424cc123e829b4901174687337d3e",
+    "dev-harness/lib/windows-lifetime-processes.cjs": "cb0c12da625854718164e345b6c435e58e89b633646029fc62b626ef641c7e9c",
+    "dev-harness/lib/lifetime-loopback-json.cjs": "a722047f0854cf452865f6ba2fa58d733798fd142b197d4541620c30026071fd",
+    "dev-harness/lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172"
+  },
+  "protocolSha256": "2106d48abd69b00643ac1db66442eb75338ca9a00610727b9afe7a90d151f8b1",
+  "expectedModelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "ownershipWitnessSha256": "517a6f91edefda49f02fb05f84db383eab9192d0c1f3c334c774494e8ffe1725",
+  "harnessFileBytes": "harnessFiles hashes the files executed on Windows. Git checks out desktop-resource-snapshot.ps1 with CRLF per .gitattributes.",
+  "lfGitBlobSha256": {
+    "dev-harness/fixtures/desktop-resource-snapshot.ps1": "3d673ee8584fea5e6f49efb770539c4d0a9179c18a66b8cc8b47edeaed456a8e"
+  }
+}

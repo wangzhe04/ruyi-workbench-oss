@@ -1,0 +1,72 @@
+{
+  "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32"
+  },
+  "commands": [
+    {
+      "command": "node --check dev-harness/bench/sr6-packaged-load.cjs",
+      "passed": true
+    },
+    {
+      "command": "node ruyi-workbench/app/build.js --check",
+      "passed": true
+    },
+    {
+      "command": "node dev-harness/syntax-gate.js",
+      "checked": 1657,
+      "failed": 0
+    },
+    {
+      "command": "node dev-harness/run-all.js --fast --parallel 2",
+      "unit": {
+        "total": 6282,
+        "pass": 6246,
+        "fail": 0,
+        "skipped": 36
+      },
+      "fast": {
+        "pass": 100,
+        "fail": 0,
+        "knownFail": 0,
+        "unexpectedPass": 0,
+        "flaky": 0,
+        "ran": 100,
+        "skipped": 7
+      }
+    }
+  ],
+  "ordering": "Full repository regression started after the collector validated the service exit and journals.",
+  "priorAttempts": [
+    {
+      "command": "node dev-harness/run-all.js --fast --parallel 3",
+      "exitCode": 2,
+      "unit": {
+        "total": 6282,
+        "pass": 6245,
+        "fail": 1,
+        "skipped": 36
+      },
+      "failingTest": "dev-harness/unit/turn-start-latency.test.js [C3]",
+      "failedAssertion": "Date.now() - t0 < 200",
+      "e2eStarted": false
+    },
+    {
+      "command": "node --test dev-harness/unit/turn-start-latency.test.js",
+      "exitCode": 0,
+      "total": 21,
+      "pass": 21,
+      "fail": 0,
+      "skipped": 0
+    }
+  ],
+  "previousSmokeMode": {
+    "command": "node dev-harness/bench/sr6-packaged-load.cjs <package> <empty-output> --smoke",
+    "requests": 23,
+    "completeWithPhysicalQuery": 23,
+    "serviceExitCode": 0,
+    "remainingOriginalIdentities": 0,
+    "remainingResidentHomes": 0
+  }
+}

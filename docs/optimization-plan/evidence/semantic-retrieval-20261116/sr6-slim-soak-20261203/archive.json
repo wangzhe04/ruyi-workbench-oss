@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "toolSha256": {
+    "archive.py": "05dfd1e5e5dbd8aca4146994b9c652d117d8d96f6bf68d652f10afd897c19c59",
+    "audit.py": "1f3830087839cc509415c58762869087cf807e979ea534a1e2f76d35d99255de"
+  },
+  "files": {
+    "phases.jsonl.gz": {
+      "sourceSha256": "400a240edbf93689821b109d16ab3882a52d43199ae38793bf421b50f4766152",
+      "archivedSha256": "0cabca518aa93c0515cbfc5698bda48c0d2cd4d4764f43a77fd624879cb7959e",
+      "uncompressedBytes": 7482,
+      "rows": 30
+    },
+    "samples.jsonl.gz": {
+      "sourceSha256": "f9e1148bcb39e6d8227e5b83f69a2db670dba4c64a920342af485b47033c02e1",
+      "archivedSha256": "a99be8ef2ff9bb94146ff24307c85a538c84d0731ba98b8b6e10668a24262347",
+      "uncompressedBytes": 405839,
+      "rows": 630
+    },
+    "queries.jsonl.gz": {
+      "sourceSha256": "5210082642dbe4c34e40a23b606e5a5c343869f7362aade31cfcec1930b3ce8d",
+      "archivedSha256": "64863a78a55faf12ae93dfbe7799ac67c38552c76f78e31274276d17ad76a0a7",
+      "uncompressedBytes": 1920117,
+      "rows": 4896
+    },
+    "worker.jsonl.gz": {
+      "sourceSha256": "2300994e495a8aa6c1f2a8d4accdb1e606703992b2f41d26aaabf1ba1782a4ad",
+      "archivedSha256": "c447c4c842f680ecb7a89e9bc1e49f33a0bddb03658c0db9ace622f844ca44d5",
+      "uncompressedBytes": 2628695,
+      "rows": 9871
+    },
+    "summary.json": {
+      "sourceSha256": "f2c22e7a79fc0ea261216952bd24130568838568ae34bc430a3add651892e33d",
+      "archivedSha256": "ddbdafdba8349b5714e5b83d33387cc28d856d00fe0512d172d2b762b0b0505e",
+      "uncompressedBytes": 28892
+    },
+    "registration-before.json": {
+      "sourceSha256": "2f2dbd60508d8c26b94b135c5757fb8efaa184af23252923608cd4d95a6d5a93",
+      "archivedSha256": "2f2dbd60508d8c26b94b135c5757fb8efaa184af23252923608cd4d95a6d5a93",
+      "uncompressedBytes": 1429
+    },
+    "registration-after.json": {
+      "sourceSha256": "553b2a319b40aecdd7702a8c80c1ce7e1755bbe2a9e4095092a78f586830f443",
+      "archivedSha256": "553b2a319b40aecdd7702a8c80c1ce7e1755bbe2a9e4095092a78f586830f443",
+      "uncompressedBytes": 277
+    }
+  }
+}

@@ -1,0 +1,1051 @@
+{
+  "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "workerSha256": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+  "distinctModelFingerprints": [
+    "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+  ],
+  "originals": [
+    {
+      "pid": 25768,
+      "parent": 19328,
+      "created": "134407628447647540",
+      "image": "<package>/runtime/node/node.exe"
+    },
+    {
+      "pid": 1564,
+      "parent": 25768,
+      "created": "134407628551723780",
+      "image": "<package>/runtime/node/node.exe"
+    }
+  ],
+  "workerStarts": [
+    {
+      "at": "2026-12-03T09:14:15.177Z",
+      "monoNs": "130931952953100",
+      "event": "start",
+      "pid": 1564,
+      "homeSha256": "de21fac6f9aa8269cb9bd099f2adcbcf20216f431c7dc1a62b4f37d8589f6b29"
+    }
+  ],
+  "workerCloses": [
+    {
+      "at": "2026-12-03T10:14:21.765Z",
+      "monoNs": "134538611819700",
+      "event": "close",
+      "pid": 1564,
+      "code": 0,
+      "signal": null
+    }
+  ],
+  "stats": [
+    {
+      "name": "cycle-1-idle-before",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:14:19.565Z",
+      "end": "2026-12-03T09:16:19.584Z",
+      "beginMonoNs": "130936342669200",
+      "endMonoNs": "131056361651700",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 87654400,
+        "workingSetFirst": 87654400,
+        "workingSetLast": 87609344,
+        "privatePeak": 95506432,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 319184896,
+        "workingSetFirst": 318992384,
+        "workingSetLast": 319127552,
+        "privatePeak": 308899840,
+        "cpuMs": 234.375
+      },
+      "queryBatches": 0,
+      "documentBatches": 32,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-1-serial",
+      "lanes": 1,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:16:19.584Z",
+      "end": "2026-12-03T09:18:20.041Z",
+      "beginMonoNs": "131056362360100",
+      "endMonoNs": "131176820646200",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 105197568,
+        "workingSetFirst": 88023040,
+        "workingSetLast": 105197568,
+        "privatePeak": 115773440,
+        "cpuMs": 3937.5
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 324288512,
+        "workingSetFirst": 320679936,
+        "workingSetLast": 324288512,
+        "privatePeak": 311463936,
+        "cpuMs": 50203.125
+      },
+      "queryBatches": 117,
+      "documentBatches": 1,
+      "requests": 117,
+      "states": {
+        "200/ready/complete": 117
+      },
+      "completeWithPhysicalQuery": 117,
+      "latencyP95Ms": 605.0897000000114
+    },
+    {
+      "name": "cycle-1-parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:18:20.041Z",
+      "end": "2026-12-03T09:20:20.041Z",
+      "beginMonoNs": "131176821226300",
+      "endMonoNs": "131296823047400",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 154652672,
+        "workingSetFirst": 105291776,
+        "workingSetLast": 153792512,
+        "privatePeak": 176037888,
+        "cpuMs": 7250
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 325812224,
+        "workingSetFirst": 324292608,
+        "workingSetLast": 325812224,
+        "privatePeak": 311771136,
+        "cpuMs": 71578.125
+      },
+      "queryBatches": 240,
+      "documentBatches": 0,
+      "requests": 240,
+      "states": {
+        "200/ready/complete": 240
+      },
+      "completeWithPhysicalQuery": 240,
+      "latencyP95Ms": 153.22859999997308
+    },
+    {
+      "name": "cycle-1-parallel-four",
+      "lanes": 4,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:20:20.050Z",
+      "end": "2026-12-03T09:22:20.052Z",
+      "beginMonoNs": "131296832492200",
+      "endMonoNs": "131416837174700",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 218329088,
+        "workingSetFirst": 155656192,
+        "workingSetLast": 218329088,
+        "privatePeak": 255045632,
+        "cpuMs": 13296.875
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 328273920,
+        "workingSetFirst": 325840896,
+        "workingSetLast": 328273920,
+        "privatePeak": 314204160,
+        "cpuMs": 118906.25
+      },
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "latencyP95Ms": 262.81219999998575
+    },
+    {
+      "name": "cycle-1-idle-after",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:22:20.053Z",
+      "end": "2026-12-03T09:24:20.063Z",
+      "beginMonoNs": "131416837712300",
+      "endMonoNs": "131536850324200",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 218357760,
+        "workingSetFirst": 218357760,
+        "workingSetLast": 96448512,
+        "privatePeak": 255045632,
+        "cpuMs": 93.75
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 328294400,
+        "workingSetFirst": 328273920,
+        "workingSetLast": 328294400,
+        "privatePeak": 314204160,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-2-idle-before",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:24:20.064Z",
+      "end": "2026-12-03T09:26:20.071Z",
+      "beginMonoNs": "131536850819400",
+      "endMonoNs": "131656867130600",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 96448512,
+        "workingSetFirst": 96448512,
+        "workingSetLast": 93581312,
+        "privatePeak": 103006208,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 328294400,
+        "workingSetFirst": 328294400,
+        "workingSetLast": 328253440,
+        "privatePeak": 314204160,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-2-serial",
+      "lanes": 1,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:26:20.072Z",
+      "end": "2026-12-03T09:28:20.081Z",
+      "beginMonoNs": "131656867958800",
+      "endMonoNs": "131776873283200",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 113319936,
+        "workingSetFirst": 96485376,
+        "workingSetLast": 111734784,
+        "privatePeak": 123916288,
+        "cpuMs": 3546.875
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 328273920,
+        "workingSetFirst": 328273920,
+        "workingSetLast": 328273920,
+        "privatePeak": 314167296,
+        "cpuMs": 40984.375
+      },
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "latencyP95Ms": 131.87099999992643
+    },
+    {
+      "name": "cycle-2-parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:28:20.081Z",
+      "end": "2026-12-03T09:30:20.087Z",
+      "beginMonoNs": "131776873750200",
+      "endMonoNs": "131896881845100",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 159784960,
+        "workingSetFirst": 113725440,
+        "workingSetLast": 159784960,
+        "privatePeak": 181288960,
+        "cpuMs": 6265.625
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 328343552,
+        "workingSetFirst": 328273920,
+        "workingSetLast": 328343552,
+        "privatePeak": 314167296,
+        "cpuMs": 68046.875
+      },
+      "queryBatches": 240,
+      "documentBatches": 0,
+      "requests": 240,
+      "states": {
+        "200/ready/complete": 240
+      },
+      "completeWithPhysicalQuery": 240,
+      "latencyP95Ms": 164.50879999995232
+    },
+    {
+      "name": "cycle-2-parallel-four",
+      "lanes": 4,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:30:20.087Z",
+      "end": "2026-12-03T09:32:20.230Z",
+      "beginMonoNs": "131896882303500",
+      "endMonoNs": "132017027300400",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 217399296,
+        "workingSetFirst": 159805440,
+        "workingSetLast": 214511616,
+        "privatePeak": 253603840,
+        "cpuMs": 15328.125
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 329203712,
+        "workingSetFirst": 328343552,
+        "workingSetLast": 329203712,
+        "privatePeak": 314978304,
+        "cpuMs": 136046.875
+      },
+      "queryBatches": 469,
+      "documentBatches": 0,
+      "requests": 469,
+      "states": {
+        "200/ready/complete": 469
+      },
+      "completeWithPhysicalQuery": 469,
+      "latencyP95Ms": 462.66480000014417
+    },
+    {
+      "name": "cycle-2-idle-after",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:32:20.231Z",
+      "end": "2026-12-03T09:34:20.251Z",
+      "beginMonoNs": "132017027775900",
+      "endMonoNs": "132137051181100",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 214511616,
+        "workingSetFirst": 214511616,
+        "workingSetLast": 214454272,
+        "privatePeak": 250462208,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 329203712,
+        "workingSetFirst": 329203712,
+        "workingSetLast": 329117696,
+        "privatePeak": 314978304,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-3-idle-before",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:34:20.253Z",
+      "end": "2026-12-03T09:36:20.280Z",
+      "beginMonoNs": "132137052354600",
+      "endMonoNs": "132257082319700",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 214454272,
+        "workingSetFirst": 214454272,
+        "workingSetLast": 214454272,
+        "privatePeak": 250462208,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 329117696,
+        "workingSetFirst": 329117696,
+        "workingSetLast": 329097216,
+        "privatePeak": 314978304,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-3-serial",
+      "lanes": 1,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:36:20.281Z",
+      "end": "2026-12-03T09:38:20.810Z",
+      "beginMonoNs": "132257083153600",
+      "endMonoNs": "132377614747200",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 216047616,
+        "workingSetFirst": 214593536,
+        "workingSetLast": 214028288,
+        "privatePeak": 251772928,
+        "cpuMs": 4031.25
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 329117696,
+        "workingSetFirst": 329117696,
+        "workingSetLast": 329056256,
+        "privatePeak": 314978304,
+        "cpuMs": 49937.5
+      },
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "latencyP95Ms": 183.29100000020117
+    },
+    {
+      "name": "cycle-3-parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:38:20.811Z",
+      "end": "2026-12-03T09:40:20.810Z",
+      "beginMonoNs": "132377615278200",
+      "endMonoNs": "132497616491800",
+      "samples": 20,
+      "service": {
+        "samples": 20,
+        "workingSetPeak": 216076288,
+        "workingSetFirst": 214028288,
+        "workingSetLast": 216076288,
+        "privatePeak": 252497920,
+        "cpuMs": 8218.75
+      },
+      "model": {
+        "samples": 20,
+        "workingSetPeak": 329056256,
+        "workingSetFirst": 329056256,
+        "workingSetLast": 329056256,
+        "privatePeak": 314978304,
+        "cpuMs": 89515.625
+      },
+      "queryBatches": 209,
+      "documentBatches": 0,
+      "requests": 209,
+      "states": {
+        "200/ready/complete": 205,
+        "200/timeout/partial": 4
+      },
+      "completeWithPhysicalQuery": 205,
+      "latencyP95Ms": 1500.7967000000644
+    },
+    {
+      "name": "cycle-3-parallel-four",
+      "lanes": 4,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:40:20.810Z",
+      "end": "2026-12-03T09:42:20.821Z",
+      "beginMonoNs": "132497617100300",
+      "endMonoNs": "132617630575100",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 230445056,
+        "workingSetFirst": 212090880,
+        "workingSetLast": 229416960,
+        "privatePeak": 252715008,
+        "cpuMs": 16421.875
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 329265152,
+        "workingSetFirst": 329056256,
+        "workingSetLast": 329265152,
+        "privatePeak": 314978304,
+        "cpuMs": 144015.625
+      },
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "latencyP95Ms": 429.8035999999847
+    },
+    {
+      "name": "cycle-3-idle-after",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:42:20.822Z",
+      "end": "2026-12-03T09:44:20.837Z",
+      "beginMonoNs": "132617631131900",
+      "endMonoNs": "132737648910700",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 229740544,
+        "workingSetFirst": 229740544,
+        "workingSetLast": 229384192,
+        "privatePeak": 252293120,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 329265152,
+        "workingSetFirst": 329265152,
+        "workingSetLast": 327958528,
+        "privatePeak": 314978304,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-4-idle-before",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:44:20.837Z",
+      "end": "2026-12-03T09:46:20.851Z",
+      "beginMonoNs": "132737649541900",
+      "endMonoNs": "132857665138400",
+      "samples": 19,
+      "service": {
+        "samples": 19,
+        "workingSetPeak": 229384192,
+        "workingSetFirst": 229384192,
+        "workingSetLast": 229384192,
+        "privatePeak": 252293120,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 19,
+        "workingSetPeak": 327958528,
+        "workingSetFirst": 327958528,
+        "workingSetLast": 327958528,
+        "privatePeak": 314941440,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-4-serial",
+      "lanes": 1,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:46:20.852Z",
+      "end": "2026-12-03T09:48:20.853Z",
+      "beginMonoNs": "132857665712200",
+      "endMonoNs": "132977670146100",
+      "samples": 20,
+      "service": {
+        "samples": 20,
+        "workingSetPeak": 229531648,
+        "workingSetFirst": 229392384,
+        "workingSetLast": 217116672,
+        "privatePeak": 252702720,
+        "cpuMs": 4562.5
+      },
+      "model": {
+        "samples": 20,
+        "workingSetPeak": 327983104,
+        "workingSetFirst": 327979008,
+        "workingSetLast": 281964544,
+        "privatePeak": 314978304,
+        "cpuMs": 59437.5
+      },
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "latencyP95Ms": 393.5748999998905
+    },
+    {
+      "name": "cycle-4-parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:48:20.854Z",
+      "end": "2026-12-03T09:50:20.855Z",
+      "beginMonoNs": "132977671304500",
+      "endMonoNs": "133097674215700",
+      "samples": 20,
+      "service": {
+        "samples": 20,
+        "workingSetPeak": 217767936,
+        "workingSetFirst": 217206784,
+        "workingSetLast": 217767936,
+        "privatePeak": 250744832,
+        "cpuMs": 6921.875
+      },
+      "model": {
+        "samples": 20,
+        "workingSetPeak": 282075136,
+        "workingSetFirst": 281964544,
+        "workingSetLast": 282075136,
+        "privatePeak": 314978304,
+        "cpuMs": 78281.25
+      },
+      "queryBatches": 219,
+      "documentBatches": 0,
+      "requests": 219,
+      "states": {
+        "200/ready/complete": 217,
+        "200/timeout/partial": 2
+      },
+      "completeWithPhysicalQuery": 217,
+      "latencyP95Ms": 1468.7073000003584
+    },
+    {
+      "name": "cycle-4-parallel-four",
+      "lanes": 4,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:50:20.856Z",
+      "end": "2026-12-03T09:52:20.858Z",
+      "beginMonoNs": "133097674952100",
+      "endMonoNs": "133217680189500",
+      "samples": 20,
+      "service": {
+        "samples": 20,
+        "workingSetPeak": 219836416,
+        "workingSetFirst": 217767936,
+        "workingSetLast": 219832320,
+        "privatePeak": 252182528,
+        "cpuMs": 13109.375
+      },
+      "model": {
+        "samples": 20,
+        "workingSetPeak": 283123712,
+        "workingSetFirst": 282075136,
+        "workingSetLast": 283123712,
+        "privatePeak": 317136896,
+        "cpuMs": 148890.625
+      },
+      "queryBatches": 425,
+      "documentBatches": 0,
+      "requests": 425,
+      "states": {
+        "200/ready/complete": 424,
+        "200/timeout/partial": 1
+      },
+      "completeWithPhysicalQuery": 424,
+      "latencyP95Ms": 1707.4610999999568
+    },
+    {
+      "name": "cycle-4-idle-after",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:52:20.859Z",
+      "end": "2026-12-03T09:54:20.882Z",
+      "beginMonoNs": "133217680925500",
+      "endMonoNs": "133337705908300",
+      "samples": 20,
+      "service": {
+        "samples": 20,
+        "workingSetPeak": 219869184,
+        "workingSetFirst": 219869184,
+        "workingSetLast": 219021312,
+        "privatePeak": 252219392,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 20,
+        "workingSetPeak": 283123712,
+        "workingSetFirst": 283123712,
+        "workingSetLast": 273338368,
+        "privatePeak": 317136896,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-5-idle-before",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:54:20.882Z",
+      "end": "2026-12-03T09:56:20.893Z",
+      "beginMonoNs": "133337706685000",
+      "endMonoNs": "133457719587000",
+      "samples": 19,
+      "service": {
+        "samples": 19,
+        "workingSetPeak": 219021312,
+        "workingSetFirst": 219021312,
+        "workingSetLast": 219021312,
+        "privatePeak": 252182528,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 19,
+        "workingSetPeak": 273338368,
+        "workingSetFirst": 273338368,
+        "workingSetLast": 273317888,
+        "privatePeak": 317136896,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-5-serial",
+      "lanes": 1,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:56:20.894Z",
+      "end": "2026-12-03T09:58:20.902Z",
+      "beginMonoNs": "133457720195100",
+      "endMonoNs": "133577731467400",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 219652096,
+        "workingSetFirst": 219021312,
+        "workingSetLast": 219533312,
+        "privatePeak": 252715008,
+        "cpuMs": 4343.75
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 273461248,
+        "workingSetFirst": 273342464,
+        "workingSetLast": 261591040,
+        "privatePeak": 317136896,
+        "cpuMs": 53765.625
+      },
+      "queryBatches": 116,
+      "documentBatches": 0,
+      "requests": 116,
+      "states": {
+        "200/ready/complete": 116
+      },
+      "completeWithPhysicalQuery": 116,
+      "latencyP95Ms": 527.5316000003368
+    },
+    {
+      "name": "cycle-5-parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T09:58:20.903Z",
+      "end": "2026-12-03T10:00:20.911Z",
+      "beginMonoNs": "133577732161800",
+      "endMonoNs": "133697742407500",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 222556160,
+        "workingSetFirst": 219533312,
+        "workingSetLast": 222556160,
+        "privatePeak": 252985344,
+        "cpuMs": 7812.5
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 261685248,
+        "workingSetFirst": 261591040,
+        "workingSetLast": 261685248,
+        "privatePeak": 317136896,
+        "cpuMs": 85406.25
+      },
+      "queryBatches": 221,
+      "documentBatches": 0,
+      "requests": 221,
+      "states": {
+        "200/ready/complete": 219,
+        "200/timeout/partial": 2
+      },
+      "completeWithPhysicalQuery": 219,
+      "latencyP95Ms": 984.0746999997646
+    },
+    {
+      "name": "cycle-5-parallel-four",
+      "lanes": 4,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:00:20.912Z",
+      "end": "2026-12-03T10:02:20.924Z",
+      "beginMonoNs": "133697743001900",
+      "endMonoNs": "133817757428700",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 232861696,
+        "workingSetFirst": 222556160,
+        "workingSetLast": 232755200,
+        "privatePeak": 253620224,
+        "cpuMs": 15265.625
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 263237632,
+        "workingSetFirst": 261685248,
+        "workingSetLast": 263237632,
+        "privatePeak": 317681664,
+        "cpuMs": 142562.5
+      },
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "latencyP95Ms": 407.5561999999918
+    },
+    {
+      "name": "cycle-5-idle-after",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:02:20.925Z",
+      "end": "2026-12-03T10:04:20.943Z",
+      "beginMonoNs": "133817758181100",
+      "endMonoNs": "133937778549700",
+      "samples": 20,
+      "service": {
+        "samples": 20,
+        "workingSetPeak": 232767488,
+        "workingSetFirst": 232767488,
+        "workingSetLast": 221995008,
+        "privatePeak": 253603840,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 20,
+        "workingSetPeak": 263258112,
+        "workingSetFirst": 263258112,
+        "workingSetLast": 242724864,
+        "privatePeak": 317681664,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-6-idle-before",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:04:20.944Z",
+      "end": "2026-12-03T10:06:20.966Z",
+      "beginMonoNs": "133937779287600",
+      "endMonoNs": "134057803872100",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 221995008,
+        "workingSetFirst": 221995008,
+        "workingSetLast": 221995008,
+        "privatePeak": 253603840,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 242724864,
+        "workingSetFirst": 242724864,
+        "workingSetLast": 242704384,
+        "privatePeak": 317681664,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    },
+    {
+      "name": "cycle-6-serial",
+      "lanes": 1,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:06:20.967Z",
+      "end": "2026-12-03T10:08:20.979Z",
+      "beginMonoNs": "134057804690700",
+      "endMonoNs": "134177818405100",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 221995008,
+        "workingSetFirst": 221995008,
+        "workingSetLast": 211623936,
+        "privatePeak": 253603840,
+        "cpuMs": 3859.375
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 243118080,
+        "workingSetFirst": 242728960,
+        "workingSetLast": 229765120,
+        "privatePeak": 317952000,
+        "cpuMs": 48859.375
+      },
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "latencyP95Ms": 156.37689999956638
+    },
+    {
+      "name": "cycle-6-parallel-two",
+      "lanes": 2,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:08:20.980Z",
+      "end": "2026-12-03T10:10:21.633Z",
+      "beginMonoNs": "134177819120200",
+      "endMonoNs": "134298475342300",
+      "samples": 22,
+      "service": {
+        "samples": 22,
+        "workingSetPeak": 212492288,
+        "workingSetFirst": 212140032,
+        "workingSetLast": 210776064,
+        "privatePeak": 251449344,
+        "cpuMs": 7937.5
+      },
+      "model": {
+        "samples": 22,
+        "workingSetPeak": 229900288,
+        "workingSetFirst": 229773312,
+        "workingSetLast": 229900288,
+        "privatePeak": 317952000,
+        "cpuMs": 81078.125
+      },
+      "queryBatches": 240,
+      "documentBatches": 0,
+      "requests": 240,
+      "states": {
+        "200/ready/complete": 240
+      },
+      "completeWithPhysicalQuery": 240,
+      "latencyP95Ms": 241.3102000001818
+    },
+    {
+      "name": "cycle-6-parallel-four",
+      "lanes": 4,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:10:21.634Z",
+      "end": "2026-12-03T10:12:21.633Z",
+      "beginMonoNs": "134298475994100",
+      "endMonoNs": "134418477421900",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 215613440,
+        "workingSetFirst": 211300352,
+        "workingSetLast": 214269952,
+        "privatePeak": 253882368,
+        "cpuMs": 17140.625
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 231477248,
+        "workingSetFirst": 229904384,
+        "workingSetLast": 231460864,
+        "privatePeak": 319303680,
+        "cpuMs": 155468.75
+      },
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "latencyP95Ms": 564.2978000002913
+    },
+    {
+      "name": "cycle-6-idle-after",
+      "lanes": 0,
+      "durationMs": 120000,
+      "begin": "2026-12-03T10:12:21.633Z",
+      "end": "2026-12-03T10:14:21.665Z",
+      "beginMonoNs": "134418478137000",
+      "endMonoNs": "134538511812300",
+      "samples": 21,
+      "service": {
+        "samples": 21,
+        "workingSetPeak": 214343680,
+        "workingSetFirst": 214343680,
+        "workingSetLast": 211779584,
+        "privatePeak": 252989440,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 21,
+        "workingSetPeak": 231481344,
+        "workingSetFirst": 231481344,
+        "workingSetLast": 218157056,
+        "privatePeak": 319303680,
+        "cpuMs": 0
+      },
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "latencyP95Ms": null
+    }
+  ],
+  "serviceExit": {
+    "code": 0,
+    "signal": null
+  },
+  "remainingOriginalIdentities": [],
+  "remainingResidentHomes": [],
+  "remainingOwnerReceipts": []
+}

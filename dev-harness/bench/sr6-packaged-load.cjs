@@ -1,5 +1,5 @@
 'use strict';
-// Windows: node sr6-packaged-load.cjs <extracted Slim> <new output directory>.
+// Windows: node sr6-packaged-load.cjs <extracted Slim> <new output directory> [--smoke|--soak].
 // The preload observes the bundled worker pipes without changing any request or reply.
 const assert = require('node:assert/strict');
 const cp = require('node:child_process');
@@ -16,8 +16,9 @@ const { killOwnTree } = require('../lib/kill-own-tree');
 const { getFreePort } = require('../free-port');
 
 const utc = () => new Date().toISOString();
+const mono = () => process.hrtime.bigint().toString();
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-const append = (file, value) => fs.appendFileSync(file, JSON.stringify({ at: utc(), ...value }) + '\n');
+const append = (file, value) => fs.appendFileSync(file, JSON.stringify({ at: utc(), monoNs: mono(), ...value }) + '\n');
 const records = file => fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(s => JSON.parse(s));
 const percentile = (values, fraction) => values.length
   ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1] : null;
@@ -76,8 +77,8 @@ function seed(data, project) {
 
 async function main() {
   assert.equal(process.platform, 'win32');
-  const smoke = process.argv[4] === '--smoke';
-  assert.equal(process.argv.length, smoke ? 5 : 4, 'expected the extracted Slim, a new output directory and optional --smoke');
+  const mode = process.argv[4], smoke = mode === '--smoke', soak = mode === '--soak';
+  assert.equal(process.argv.length, smoke || soak ? 5 : 4, 'expected the extracted Slim, a new output directory and optional --smoke or --soak');
   const pkg = fs.realpathSync(process.argv[2]), out = path.resolve(process.argv[3]);
   fs.mkdirSync(out); // refuse reuse so every query and process identity belongs to one run
   const node = path.join(pkg, 'runtime/node/node.exe'), server = path.join(pkg, 'app/server.js');
@@ -156,7 +157,7 @@ async function main() {
     };
     let sequence = 0;
     async function phase(name, lanes, duration) {
-      const begin = utc(), until = performance.now() + duration;
+      const begin = utc(), beginMonoNs = mono(), startMs = performance.now(), until = startMs + duration;
       console.log(name + ' started ' + begin);
       let stopped = false;
       const sampler = (async () => {
@@ -165,26 +166,47 @@ async function main() {
           if (!stopped) await delay(Math.min(5000, Math.max(1, until - performance.now())));
         } while (!stopped && performance.now() < until);
       })();
-      const stream = async () => {
+      const stream = async (_, lane) => {
+        let slot = 0;
         while (performance.now() < until) {
+          if (soak) {
+            const scheduled = startMs + slot * 1000;
+            if (scheduled >= until) break;
+            const wait = scheduled - performance.now();
+            if (wait > 0) await delay(Math.ceil(wait));
+            if (performance.now() >= until) break;
+          }
           const query = 'Where at the station are the raincoats kept for reservation ' + (++sequence) + '?';
-          const start = performance.now(), at = utc();
+          const start = performance.now(), at = utc(), startMonoNs = mono();
           let status, coverage, http, error;
           try {
             const result = await search(query);
             http = result.status; status = result.value.semantic?.status; coverage = result.value.semantic?.coverage;
           } catch (e) { error = e.code || e.name; }
-          const r = { phase: name, hash: sha(query), started: at, ended: utc(), ms: performance.now() - start, http, status, coverage, error };
+          const r = { phase: name, hash: sha(query), lane, started: at, ended: utc(), startMonoNs, endMonoNs: mono(),
+            ms: performance.now() - start, http, status, coverage, error };
+          if (soak) {
+            r.slot = slot;
+            slot = Math.max(slot + 1, Math.ceil((performance.now() - startMs) / 1000));
+          }
           requests.push(r); append(queryFile, r);
         }
       };
       try {
         await Promise.all([sampler, lanes ? Promise.all(Array.from({ length: lanes }, stream)) : delay(duration)]);
       } finally { stopped = true; }
-      phases.push({ name, lanes, durationMs: duration, begin, end: utc() });
+      const record = { name, lanes, durationMs: duration, begin, end: utc(), beginMonoNs, endMonoNs: mono() };
+      phases.push(record);
+      if (soak) append(path.join(out, 'phases.jsonl'), record);
     }
     if (smoke) await phase('serial', 1, 5000);
-    else {
+    else if (soak) {
+      for (let cycle = 1; cycle <= 6; cycle++) {
+        for (const [stage, lanes] of [['idle-before', 0], ['serial', 1], ['parallel-two', 2], ['parallel-four', 4], ['idle-after', 0]]) {
+          await phase('cycle-' + cycle + '-' + stage, lanes, 120000);
+        }
+      }
+    } else {
       await phase('idle-before', 0, 65000);
       await phase('serial', 1, 90000);
       await phase('parallel-two', 2, 120000);
@@ -210,7 +232,7 @@ async function main() {
       assert.ok(event.pid === model.pid && event.fingerprint === fingerprint && event.valid && input.hashes.length === event.vectorCount);
       for (const hash of input.hashes) {
         const observations = physical.get(hash) || [];
-        observations.push({ began: input.at, ended: event.at });
+        observations.push({ began: BigInt(input.monoNs), ended: BigInt(event.monoNs) });
         physical.set(hash, observations);
       }
     }
@@ -229,11 +251,11 @@ async function main() {
           workingSetFirst: first.workingSetBytes, workingSetLast: last.workingSetBytes, privatePeak: Math.max(...observed.map(s => s.privateCommitBytes)),
           cpuMs: (last.userTime100ns + last.kernelTime100ns - first.userTime100ns - first.kernelTime100ns) / 10000 };
       }
-      const activity = wire.filter(e => e.event === 'input' && e.at >= p.begin && e.at < p.end);
+      const activity = wire.filter(e => e.event === 'input' && BigInt(e.monoNs) >= BigInt(p.beginMonoNs) && BigInt(e.monoNs) < BigInt(p.endMonoNs));
       const verified = rows.filter(r => {
         const matches = physical.get(r.hash) || [];
         return r.http === 200 && r.status === 'ready' && r.coverage === 'complete' && matches.length === 1
-          && r.started <= matches[0].began && matches[0].ended <= r.ended;
+          && BigInt(r.startMonoNs) <= matches[0].began && matches[0].ended <= BigInt(r.endMonoNs);
       }).length;
       return { ...p, samples: values.length, service: role('service'), model: role('model'),
         queryBatches: activity.filter(e => e.role === 'query').length, documentBatches: activity.filter(e => e.role === 'document').length,
@@ -244,10 +266,12 @@ async function main() {
       workerSha256: sha(fs.readFileSync(worker)), distinctModelFingerprints: [...new Set(wire.map(r => r.fingerprint).filter(Boolean))],
       originals, workerStarts: wire.filter(r => r.event === 'start'), workerCloses: wire.filter(r => r.event === 'close'), stats,
       serviceExit: exit, remainingOriginalIdentities: retained, remainingResidentHomes: fs.readdirSync(resident) };
+    if (soak) result.remainingOwnerReceipts = fs.readdirSync(path.join(data, 'gemma2-resident-owners'));
     fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
     assert.deepEqual(exit, { code: 0, signal: null });
     assert.equal(retained.length, 0);
     assert.equal(result.remainingResidentHomes.length, 0);
+    if (soak) assert.equal(result.remainingOwnerReceipts.length, 0);
     assert.ok(stats.every(s => s.samples >= (smoke ? 1 : 2) && s.model?.samples === s.samples && s.service?.samples === s.samples));
     assert.equal(result.workerStarts.length, 1);
     assert.equal(result.workerCloses.length, 1);

@@ -437,9 +437,57 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-private-home-recovery-20261203/regression.json",
           "sha256": "98e37755aa5cdf3632d1a09fbb40fed6ffbd8d59ddd18d45575f98db91069cb0"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/protocol.json",
+          "sha256": "2106d48abd69b00643ac1db66442eb75338ca9a00610727b9afe7a90d151f8b1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/package-binding.json",
+          "sha256": "8ca551184056f25a48ff1900ab4939e62ce843e4f3b9ceeddfd95f5da2a7fe6d"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/archive.json",
+          "sha256": "2e5af9b0ca329dc25b3cf460ecc66ef603ce1110a63fb361d02a5bc444287d00"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/audit.json",
+          "sha256": "6b31ee232b4ac94dada847e8e820f7525a625822456bc3cc1a407258b9a71ea9"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/regression.json",
+          "sha256": "a1fffc9d6f8ff6a041f455ea148411bda4c3bbc0f44f93a63501188f063a1923"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/summary.json",
+          "sha256": "ddbdafdba8349b5714e5b83d33387cc28d856d00fe0512d172d2b762b0b0505e"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/phases.jsonl.gz",
+          "sha256": "0cabca518aa93c0515cbfc5698bda48c0d2cd4d4764f43a77fd624879cb7959e"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/queries.jsonl.gz",
+          "sha256": "64863a78a55faf12ae93dfbe7799ac67c38552c76f78e31274276d17ad76a0a7"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/worker.jsonl.gz",
+          "sha256": "c447c4c842f680ecb7a89e9bc1e49f33a0bddb03658c0db9ace622f844ca44d5"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/samples.jsonl.gz",
+          "sha256": "a99be8ef2ff9bb94146ff24307c85a538c84d0731ba98b8b6e10668a24262347"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/registration-before.json",
+          "sha256": "2f2dbd60508d8c26b94b135c5757fb8efaa184af23252923608cd4d95a6d5a93"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/registration-after.json",
+          "sha256": "553b2a319b40aecdd7702a8c80c1ce7e1755bbe2a9e4095092a78f586830f443"
         }
       ],
-      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. Extended stability, remaining supported entry paths and final clean-Windows/privacy/encrypted-lifecycle qualification remain open.",
+      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. The corrected Slim also completed a one-hour fixed-rate explicit-search soak. See correctedSlimOneHourSearch for first-response outcomes and paired recovery medians. Remaining entry paths, whole-desktop and longer-run resource behavior, and final clean-Windows/privacy/encrypted-lifecycle qualification remain open.",
       "acceptedSlimCheck": {
         "date": "2026-12-03",
         "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
@@ -473,6 +521,36 @@
           1
         ],
         "verifiedPlaintextDownloadBytes": 8453
+      },
+      "correctedSlimOneHourSearch": {
+        "date": "2026-12-03",
+        "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+        "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+        "scope": "One Windows host and one synthetic two-message session, explicit search through packaged direct Node with resident EmbeddingGemma 2. Six cycles of 120 s idle, single, double, four concurrent lanes and recovery. At most one offered request per lane per second.",
+        "measuredSeconds": 3602.1691,
+        "pairedProcessSamples": 630,
+        "nominalSlots": 5040,
+        "unissuedSlots": 144,
+        "firstRequests": 4896,
+        "completeWithPhysicalQuery": 4887,
+        "states": {
+          "200/ready/complete": 4887,
+          "200/timeout/partial": 9
+        },
+        "cycleSixMinusOneRecoveryMedianBytes": {
+          "service": {
+            "privateCommitBytes": 150466560.0,
+            "workingSetBytes": 115331072.0
+          },
+          "model": {
+            "privateCommitBytes": 5136384.0,
+            "workingSetBytes": -110116864.0
+          }
+        },
+        "remainingOriginalProcesses": 0,
+        "remainingPrivateHomes": 0,
+        "remainingOwnerReceipts": 0,
+        "measurementLimits": "Process private commit and working-set samples cover the server and worker. Allocation attribution, whole desktop, multiday behavior and clean Windows qualification remain open."
       }
     },
     {
