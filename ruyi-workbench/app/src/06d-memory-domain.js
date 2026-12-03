@@ -332,7 +332,8 @@ async function readMemoryDir(dir, scope, shared = null) {
       // Keep explicit header fields separate from the legacy display fallback
       // that derives a description from the first body paragraph.
       const semanticHeaderText=memorySemanticHeaderText(id,fm,type);
-      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, semanticHeaderText, trusted: !racy });
+      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, semanticHeaderText,
+        hasExplicitDescription: Boolean(fm.description), trusted: !racy });
     }
   }
   return out;
@@ -2150,15 +2151,17 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   return [coreSection, relatedSection].filter(Boolean).join('\n');
 }
 
-// Until automatic semantic admission is calibrated, a reranker cannot decide
-// which entries survive the existing character cap. Admit reranking only when
-// every selected header fits even with maximum legal relation tags, in either
-// provider-by-id or native-path rendering. The original renderer is the oracle.
-function memorySemanticBudgetSafe(entries, config) {
+// Every matched or newly admitted row must fit even if relation labels grow after
+// preflight. When trailing zero-hit rule fills can be clipped, reserve the actual
+// truncation notice too. The renderer still enforces the cap on the entire list.
+function memorySemanticBudgetSafe(entries, config, requiredCount = entries.length) {
+  if (!requiredCount) return true;
+  const required = entries.slice(0, requiredCount);
   const peers = new Set(['a', 'b', 'c', 'd'].map(letter => letter.repeat(64)));
-  const marks = new Map(entries.map(entry => [entry.id, peers]));
-  marks.supersededBy = new Map(entries.map(entry => [memoryRetrievalKey(entry), peers]));
+  const marks = new Map(required.map(entry => [entry.id, peers]));
+  marks.supersededBy = new Map(required.map(entry => [memoryRetrievalKey(entry), peers]));
   const pack = getPromptPack(config && config.locale), cap = memoryIndexCharCap(config);
+  const truncationLength = requiredCount < entries.length ? 1 + pack.memoryTruncated.length : 0;
   for (const engine of ['claude', 'openai']) {
     let readTool;
     if (engine === 'claude' && config?.workDataEncryptionV1 === true) {
@@ -2166,8 +2169,8 @@ function memorySemanticBudgetSafe(entries, config) {
       readTool = MemoryCliHooks.readerTool(config);
       if (typeof readTool !== 'string' || !readTool) return false;
     }
-    const rendered = buildMemoryPromptSection(entries, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
-    if (rendered.length > cap || rendered.includes(pack.memoryTruncated)) return false;
+    const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
+    if (rendered.length + truncationLength > cap || rendered.includes(pack.memoryTruncated)) return false;
   }
   return true;
 }
@@ -2471,6 +2474,20 @@ function memoryValidSupersededBy(edges, byKey) {
   return out;
 }
 
+// Resolve in baseline order so a supersession cycle keeps the same survivor.
+function memoryApplySupersessions(entries, coreEntries, supersededBy) {
+  if (!supersededBy.size) return entries;
+  const present = new Set([...coreEntries, ...entries].map(memoryRetrievalKey));
+  const kept = [], demoted = [];
+  for (const entry of entries) {
+    const by = supersededBy.get(memoryRetrievalKey(entry));
+    if (!by) kept.push(entry);
+    else if ([...by].some(id => present.has(entry.scope + ':' + id) && id !== entry.id)) present.delete(memoryRetrievalKey(entry));
+    else demoted.push(entry);
+  }
+  return kept.concat(demoted);
+}
+
 // extractMemoryRelationProposals(structuredResult, run) -> 纯函数:从 gate 节点结构化输出提取记忆关系提议。
 // 只做提取+基础过滤(type 合法、from/to 合法 id、from!=to);不落盘、不校验记忆是否存在(由 proposeMemoryRelation 负责)。
 // 返回 [{type, from, to, evidenceRef, note, sourceRunId, scope}](scope 默认 project;sourceRunId 取 run.id)。
@@ -2761,10 +2778,11 @@ function rankRelevantMemories(registry, query, limit = MEMORY_RELEVANCE_MAX) {
 function memoryRetrievalText(entry) {
   return [entry.id, entry.name, entry.description, entry.coreSummary, entry.type].filter(Boolean).join(' ');
 }
-function memoryExplicitRetrievalText(entry) {
+function memoryExplicitRetrievalText(entry, field) {
   const cached=MEMORY_HEAD_CACHE.get(entry?.file);
-  return cached&&cached.key===entry.memoryVersion&&cached.entry.id===entry.id&&cached.entry.scope===entry.scope
-    ?cached.semanticHeaderText:null;
+  if (!cached || cached.key !== entry.memoryVersion || cached.entry.id !== entry.id || cached.entry.scope !== entry.scope) return null;
+  if (field === 'description') return cached.hasExplicitDescription ? cached.entry.description : '';
+  return cached.semanticHeaderText;
 }
 function memoryRetrievalKey(entry) {
   return `${entry.scope}:${entry.id}`;
@@ -2995,7 +3013,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     const coreRevision = active => JSON.stringify(active.map(entry => [memoryRetrievalKey(entry), memoryCoreLine(entry)]).sort((a, b) => a[0].localeCompare(b[0])));
     const initialCore = coreRevision(coreEntries);
     const initialRevision = revision(registry), initialEligible = revision(eligible);
-    let edgeVersion, configVersion;
+    let edgeVersion, snapshotSupersededBy, configVersion;
     const configRevision = value => JSON.stringify(Object.fromEntries(Object.entries(value || {}).filter(([key]) => /memory|privacy|permission|workDataEncryption|semanticRetrieval/i.test(key))));
     // 150 号文 S2:回验 = 廉价令牌比对 + 只在令牌变了时的权威重读。基线令牌在函数头、读注册表【之前】取(snapshotBase),
     // 所以「首读之后的任何写」都会让令牌变。各分量分开复核,哪一块变了只重读哪一块:
@@ -3030,7 +3048,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         snapshot.configBytes = await memoryConfigBytes(); assertCurrent();
         configVersion = configRevision(await readConfig()); assertCurrent();
         snapshot.config = token.config;
-        edgeVersion = JSON.stringify(await readConfirmedSupersedeEdges(cwd)); assertCurrent();
+        const edges = await readConfirmedSupersedeEdges(cwd); assertCurrent();
+        edgeVersion = JSON.stringify(edges);
+        snapshotSupersededBy = memoryValidSupersededBy(edges, byKey);
         revalidateMemorySemantic = disclosed => check('finish', disclosed);
       } else if (token.config !== snapshot.config || !token.configTrusted) {
         const bytes = await memoryConfigBytes(); assertCurrent();
@@ -3078,6 +3098,16 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
             // 152 L1:修前不带期限,向量没缓存时要等全部记忆头编完(128 条实测 16.5 s)才发消息。
             // 152 文末(2026-12-01):长消息按长度另给预算(查询编码估计 + 固定开销,下限 400 ms、上限 1.2 s)。期限由 06hc 在
             // 确定要跑语义层之后按 sendStartedAt + 按长度的预算算出(MemorySemanticHooks.sendBudgetMs 同一公式)。
+            // A superseded match may be demoted behind rule fills. In that case
+            // guard the full list. The relation snapshot is revalidated below.
+            ruleFillsStayLast: keys => !!snapshotSupersededBy && !keys.some(key => snapshotSupersededBy.has(key)),
+            additionRelationStatus: (baseline, selection, addition) => {
+              if (!snapshotSupersededBy?.size) return null;
+              const after = new Set(memoryApplySupersessions(selection.baselineEntries, coreEntries, snapshotSupersededBy).map(memoryRetrievalKey));
+              if (!after.has(memoryRetrievalKey(addition))) return 'superseded';
+              const before = memoryApplySupersessions(baseline.entries, coreEntries, snapshotSupersededBy);
+              return before.some(entry => !baseline.fillKeys.has(memoryRetrievalKey(entry)) && !after.has(memoryRetrievalKey(entry))) ? 'would-supersede-match' : null;
+            },
             sendStartedAt: Date.now(), cwd })
         : rankMemoriesForRecallDetailed(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig);
     } catch (error) {
@@ -3092,23 +3122,12 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     // #16 supersedes 的运行时效果:被 confirmed supersedes 指向的条目 —— 取代者已在本轮注入(核心或相关)就不再重复注入旧版本;
     // 取代者没进本轮则旧版本排到末尾(降权)并在索引行上标「[已被 X 取代]」。固定选择(explicit)是用户的明确选择,只标注、不增删。
     if (entries.length) {
-      const supersededBy = memoryValidSupersededBy(await readConfirmedSupersedeEdges(cwd).catch(error => {
+      const supersededBy = snapshotSupersededBy || memoryValidSupersededBy(await readConfirmedSupersedeEdges(cwd).catch(error => {
         if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error;
         return [];
       }), byKey);
       supersededKeys = new Set(supersededBy.keys());
-      if (supersededBy.size) {
-        const present = new Set([...coreEntries, ...entries].map(memoryRetrievalKey));
-        const kept = [], demoted = [];
-        for (const e of entries) {
-          const by = supersededBy.get(memoryRetrievalKey(e));
-          if (!by) { kept.push(e); continue; }
-          // 互相取代(环)时不能两条都丢:取代者只有「仍在本轮名单里」才算数,按序判定。
-          if ([...by].some(id => present.has(e.scope + ':' + id) && id !== e.id)) present.delete(memoryRetrievalKey(e));
-          else demoted.push(e);
-        }
-        entries = kept.concat(demoted);
-      }
+      entries = memoryApplySupersessions(entries, coreEntries, supersededBy);
     }
     if (recalled.baselineEntries) {
       const admitted = new Set(recalled.rankingKeys), order = new Map(recalled.entries.map((entry, index) => [memoryRetrievalKey(entry), index]));

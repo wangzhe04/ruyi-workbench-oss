@@ -1,0 +1,1380 @@
+{
+  "rows": [
+    {
+      "id": "q160w7z3",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0cost50",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1lvgy2h"
+      ],
+      "nearMemoryId": null,
+      "reason": "自留作品盖月牙印。"
+    },
+    {
+      "id": "q1d4z7o5",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m03gtlaa",
+      "reason": "只记了第一份工作和迁居两段的录音地点。"
+    },
+    {
+      "id": "q026t8qb",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m1bpxj3s",
+      "reason": "没记饮用水浮筒容量。"
+    },
+    {
+      "id": "q06t2l1n",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1bpxj3s"
+      ],
+      "nearMemoryId": null,
+      "reason": "洗刷水浮筒套蓝橡皮圈。"
+    },
+    {
+      "id": "q1p5sx20",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0r4zgrx",
+      "reason": "没记香气得票数。"
+    },
+    {
+      "id": "q0ibmvtn",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0cdkpdn",
+      "reason": "没记纸板月亮直径。"
+    },
+    {
+      "id": "q13ee99z",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0tt02o0",
+      "reason": "没记学校组终点，家庭组终点不能代答。"
+    },
+    {
+      "id": "q18oo55z",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m03u4n73",
+      "reason": "记了每人或每厨房分到的数量，没记单罐容量。"
+    },
+    {
+      "id": "q0sktaql",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0k5qe7h",
+      "reason": "有反复信号的分工，没记开头起拍人。"
+    },
+    {
+      "id": "q0zmrq75",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m1lvgy2h",
+      "reason": "只记了自留和赠给摊邻的批次。"
+    },
+    {
+      "id": "q1jqo9hw",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0qz6xda",
+      "reason": "没记收费。"
+    },
+    {
+      "id": "q1lk5lfr",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0t33lio",
+      "reason": "记录对象是号码布，没记奖杯保管方。"
+    },
+    {
+      "id": "q0rcymrm",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1nstgtj"
+      ],
+      "nearMemoryId": null,
+      "reason": "外壁选择灰蓝色的潮影釉。"
+    },
+    {
+      "id": "q1l8n1qs",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0nr776g",
+      "reason": "没记收音话筒。"
+    },
+    {
+      "id": "q18bkqgm",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0qvrc40",
+      "reason": "有抄写人和绘图人，没记授方者。"
+    },
+    {
+      "id": "q0j9ey6b",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0g7ratp",
+      "reason": "没记裁幅。"
+    },
+    {
+      "id": "q1imkh1q",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0g7ratp"
+      ],
+      "nearMemoryId": null,
+      "reason": "系带拆自旧围裙。"
+    },
+    {
+      "id": "q1odfxzl",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1lvgy2h"
+      ],
+      "nearMemoryId": null,
+      "reason": "自留作品盖月牙印。"
+    },
+    {
+      "id": "q18hujq6",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0u1rans",
+      "reason": "没记黎明播放时间。"
+    },
+    {
+      "id": "q150skcc",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0iw4ek5"
+      ],
+      "nearMemoryId": null,
+      "reason": "搪瓷盘还到切配台下层。"
+    },
+    {
+      "id": "q0p81oj8",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0k5qe7h"
+      ],
+      "nearMemoryId": null,
+      "reason": "高声部演奏者给反复信号。"
+    },
+    {
+      "id": "q1809rrp",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0u1rans",
+      "reason": "没记黎明播放时间。"
+    },
+    {
+      "id": "q141axas",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1yejpw5"
+      ],
+      "nearMemoryId": null,
+      "reason": "小满管针织衫。"
+    },
+    {
+      "id": "q0z37pg4",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m12y0l5n"
+      ],
+      "nearMemoryId": null,
+      "reason": "鼹鼠从窗台下方操纵。"
+    },
+    {
+      "id": "q1m65ahh",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0dh5l4q",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0cdkpdn"
+      ],
+      "nearMemoryId": null,
+      "reason": "用 split pin 即两脚钉固定。"
+    },
+    {
+      "id": "q1u0iku9",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m1yejpw5",
+      "reason": "有针织衫和牛仔裤的负责人，没记雨衣的负责人。"
+    },
+    {
+      "id": "q1edpy9i",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0qz6xda"
+      ],
+      "nearMemoryId": null,
+      "reason": "初学组坐靠窗长凳。"
+    },
+    {
+      "id": "q1ez2ccj",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m1qdpwbk"
+      ],
+      "nearMemoryId": null,
+      "reason": "摄影师听一声长铃入场。"
+    },
+    {
+      "id": "q05vv65h",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1lvgy2h"
+      ],
+      "nearMemoryId": null,
+      "reason": "送摊邻的作品盖朝左的小鱼。"
+    },
+    {
+      "id": "q1i2sdxi",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0cdkpdn",
+      "reason": "没记纸板月亮直径。"
+    },
+    {
+      "id": "q1xcqeiv",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0k5qe7h",
+      "reason": "有反复信号的分工，没记开头起拍人。"
+    },
+    {
+      "id": "q19v74xd",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0cdkpdn"
+      ],
+      "nearMemoryId": null,
+      "reason": "轨道臂预留三拃线。"
+    },
+    {
+      "id": "q0sao1qo",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0bbx07o"
+      ],
+      "nearMemoryId": null,
+      "reason": "亲自来的底单夹进黑皮册。"
+    },
+    {
+      "id": "q1iak207",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m1qdpwbk"
+      ],
+      "nearMemoryId": null,
+      "reason": "摄影师听一声长铃入场。"
+    },
+    {
+      "id": "q1c2rvwh",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0t33lio",
+      "reason": "记录对象是号码布，没记奖杯保管方。"
+    },
+    {
+      "id": "q0dsg7xl",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m1adjd58",
+      "reason": "没记北风天关窗方位。"
+    },
+    {
+      "id": "q1tbhsto",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q16fyr8y",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m1adjd58",
+      "reason": "没记北风天关窗方位。"
+    },
+    {
+      "id": "q0li4tvh",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0hq58b9",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m12y0l5n",
+      "reason": "有操作者姓名，没记制作者。"
+    },
+    {
+      "id": "q1tel3ii",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0tt02o0"
+      ],
+      "nearMemoryId": null,
+      "reason": "学校组从滴水的蓄水池旁出发。"
+    },
+    {
+      "id": "q04acfs2",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m1lvgy2h",
+      "reason": "只记了自留和赠给摊邻的批次。"
+    },
+    {
+      "id": "q0v6muu7",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0bbx07o",
+      "reason": "记有月底归档，没记保存年限。"
+    },
+    {
+      "id": "q1xhh7lv",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q07vbizw",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0hrghyp"
+      ],
+      "nearMemoryId": null,
+      "reason": "空心椭圆代表撑鞋块已被拿走。"
+    },
+    {
+      "id": "q1qlrpup",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0cdkpdn"
+      ],
+      "nearMemoryId": null,
+      "reason": "用 split pin 即两脚钉固定。"
+    },
+    {
+      "id": "q1jx4hmz",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0r4zgrx"
+      ],
+      "nearMemoryId": null,
+      "reason": "黑麦辫子面包在外皮评比中第一。"
+    },
+    {
+      "id": "q1sgcr69",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0t33lio"
+      ],
+      "nearMemoryId": null,
+      "reason": "冠军队号码布送村史室。"
+    },
+    {
+      "id": "q1wk60qm",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0t33lio"
+      ],
+      "nearMemoryId": null,
+      "reason": "冠军队号码布送村史室。"
+    },
+    {
+      "id": "q0cqy1xn",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0mdc78n",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0iw4ek5",
+      "reason": "没记押金数额。"
+    },
+    {
+      "id": "q1ucanur",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m03u4n73",
+      "reason": "记了每人或每厨房分到的数量，没记单罐容量。"
+    },
+    {
+      "id": "q11ki08g",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0r4zgrx"
+      ],
+      "nearMemoryId": null,
+      "reason": "核桃面包在香气评比中第一。"
+    },
+    {
+      "id": "q13bug8s",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0hrghyp",
+      "reason": "没有记录长钳的黑板标记。"
+    },
+    {
+      "id": "q0w43z28",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0kizu33",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0nr776g"
+      ],
+      "nearMemoryId": null,
+      "reason": "下楼声来自干豌豆滚过木板。"
+    },
+    {
+      "id": "q1uttfth",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q059bx9s",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0ewqo5h"
+      ],
+      "nearMemoryId": null,
+      "reason": "返程邮费由记录者本人承担。"
+    },
+    {
+      "id": "q1rak8tk",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q19qwi3w",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0hrghyp"
+      ],
+      "nearMemoryId": null,
+      "reason": "砂轮使用中画锯齿线。"
+    },
+    {
+      "id": "q0nx84lp",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m03gtlaa"
+      ],
+      "nearMemoryId": null,
+      "reason": "迁居经历在屋内饭桌旁补录。"
+    },
+    {
+      "id": "q0xs7byr",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0qvrc40"
+      ],
+      "nearMemoryId": null,
+      "reason": "示意图由父亲的表亲 Eve 绘制。"
+    },
+    {
+      "id": "q0lwkxev",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q19kclf3",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1bpxj3s"
+      ],
+      "nearMemoryId": null,
+      "reason": "洗刷水浮筒套蓝橡皮圈。"
+    },
+    {
+      "id": "q1n72ynv",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0r4zgrx",
+      "reason": "没记香气得票数。"
+    },
+    {
+      "id": "q04edbrj",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0g7ratp"
+      ],
+      "nearMemoryId": null,
+      "reason": "系带拆自旧围裙。"
+    },
+    {
+      "id": "q1mhjezk",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0bbx07o"
+      ],
+      "nearMemoryId": null,
+      "reason": "亲自来的底单夹进黑皮册。"
+    },
+    {
+      "id": "q1egio2v",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0ww2do9",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0kp1h9w",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1yejpw5"
+      ],
+      "nearMemoryId": null,
+      "reason": "隔夜寄放在摊主家楼下干洗店。"
+    },
+    {
+      "id": "q1bgpukn",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q1exc5h5",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0dbmgci",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0k5qe7h"
+      ],
+      "nearMemoryId": null,
+      "reason": "高声部演奏者给反复信号。"
+    },
+    {
+      "id": "q1b2oqe5",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0bbx07o"
+      ],
+      "nearMemoryId": null,
+      "reason": "代点的底单在玻璃镇纸下。"
+    },
+    {
+      "id": "q0u8lrdv",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0fdcmf0",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0wanabq",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0hrghyp"
+      ],
+      "nearMemoryId": null,
+      "reason": "砂轮使用中画锯齿线。"
+    },
+    {
+      "id": "q025gby5",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0tt02o0"
+      ],
+      "nearMemoryId": null,
+      "reason": "学校组从滴水的蓄水池旁出发。"
+    },
+    {
+      "id": "q0gagbbe",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m1focn05",
+      "reason": "记了标记材料，没记标桩编号。"
+    },
+    {
+      "id": "q16gm62v",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m03u4n73"
+      ],
+      "nearMemoryId": null,
+      "reason": "每个熬酱的厨房六罐。"
+    },
+    {
+      "id": "q0b72bjx",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m1focn05"
+      ],
+      "nearMemoryId": null,
+      "reason": "Nico 系红毛线作标记。"
+    },
+    {
+      "id": "q0nucbj7",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m03u4n73"
+      ],
+      "nearMemoryId": null,
+      "reason": "只送果子的人每人两罐。"
+    },
+    {
+      "id": "q0nv4ds8",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0k5qe7h"
+      ],
+      "nearMemoryId": null,
+      "reason": "低声部演奏者翻谱。"
+    },
+    {
+      "id": "q0qelg4g",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m1nstgtj",
+      "reason": "外壁与杯底的釉有记载，没记内壁。"
+    },
+    {
+      "id": "q1x9dex9",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0u1rans"
+      ],
+      "nearMemoryId": null,
+      "reason": "持续按住播放雾景。"
+    },
+    {
+      "id": "q06enkkk",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m12y0l5n"
+      ],
+      "nearMemoryId": null,
+      "reason": "苍鹭由 Mara 操纵。"
+    },
+    {
+      "id": "q096bs2a",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0tt02o0",
+      "reason": "没记学校组终点，家庭组终点不能代答。"
+    },
+    {
+      "id": "q1kp2x73",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q1u9on13",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1lvgy2h"
+      ],
+      "nearMemoryId": null,
+      "reason": "送摊邻的作品盖朝左的小鱼。"
+    },
+    {
+      "id": "q0x3vq0q",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1adjd58"
+      ],
+      "nearMemoryId": null,
+      "reason": "日出时拉下面河的帘子。"
+    },
+    {
+      "id": "q17zufxz",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0bbx07o",
+      "reason": "记有月底归档，没记保存年限。"
+    },
+    {
+      "id": "q09wjgwu",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0vcp4ud",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0qz6xda"
+      ],
+      "nearMemoryId": null,
+      "reason": "初学组坐靠窗长凳。"
+    },
+    {
+      "id": "q10p2xw7",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0qvrc40",
+      "reason": "有抄写人和绘图人，没记授方者。"
+    },
+    {
+      "id": "q0jugy52",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m12y0l5n"
+      ],
+      "nearMemoryId": null,
+      "reason": "鼹鼠从窗台下方操纵。"
+    },
+    {
+      "id": "q1mh70no",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0yvte2h",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0tt02o0"
+      ],
+      "nearMemoryId": null,
+      "reason": "家庭短线在铜风铃下结束。"
+    },
+    {
+      "id": "q1o28ptc",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1yejpw5"
+      ],
+      "nearMemoryId": null,
+      "reason": "小满管针织衫。"
+    },
+    {
+      "id": "q1hmg09p",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1adjd58"
+      ],
+      "nearMemoryId": null,
+      "reason": "正午拉下靠小路的帘子。"
+    },
+    {
+      "id": "q1h3qzdg",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1adjd58"
+      ],
+      "nearMemoryId": null,
+      "reason": "日出时拉下面河的帘子。"
+    },
+    {
+      "id": "q1fmgnqg",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0hrghyp",
+      "reason": "没有记录长钳的黑板标记。"
+    },
+    {
+      "id": "q1r5ncb5",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0g7ratp"
+      ],
+      "nearMemoryId": null,
+      "reason": "底边配重是一排铜垫圈。"
+    },
+    {
+      "id": "q0n8a6yf",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0ewqo5h"
+      ],
+      "nearMemoryId": null,
+      "reason": "返程邮费由记录者本人承担。"
+    },
+    {
+      "id": "q1d08gdc",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m1yejpw5",
+      "reason": "有针织衫和牛仔裤的负责人，没记雨衣的负责人。"
+    },
+    {
+      "id": "q0g83zt4",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m03gtlaa",
+      "reason": "只记了第一份工作和迁居两段的录音地点。"
+    },
+    {
+      "id": "q0w5chmt",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0u1rans"
+      ],
+      "nearMemoryId": null,
+      "reason": "按一次启动黎明场景。"
+    },
+    {
+      "id": "q0bylkyc",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0hrghyp"
+      ],
+      "nearMemoryId": null,
+      "reason": "空心椭圆代表撑鞋块已被拿走。"
+    },
+    {
+      "id": "q0m3qzlk",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m1qdpwbk",
+      "reason": "有入场铃声，没记通行证颜色。"
+    },
+    {
+      "id": "q0qa1nf1",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0cdkpdn"
+      ],
+      "nearMemoryId": null,
+      "reason": "轨道臂预留三拃线。"
+    },
+    {
+      "id": "q1x2gy58",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0ulzr6u",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0tt02o0"
+      ],
+      "nearMemoryId": null,
+      "reason": "家庭短线在铜风铃下结束。"
+    },
+    {
+      "id": "q1skzf9i",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m03u4n73"
+      ],
+      "nearMemoryId": null,
+      "reason": "每个熬酱的厨房六罐。"
+    },
+    {
+      "id": "q0gfiod5",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0nr776g"
+      ],
+      "nearMemoryId": null,
+      "reason": "下楼声来自干豌豆滚过木板。"
+    },
+    {
+      "id": "q0np4xlx",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m1bpxj3s",
+      "reason": "没记饮用水浮筒容量。"
+    },
+    {
+      "id": "q1u5usgo",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0r4zgrx"
+      ],
+      "nearMemoryId": null,
+      "reason": "核桃面包在香气评比中第一。"
+    },
+    {
+      "id": "q1xt43qu",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q18ocdg3",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1nstgtj"
+      ],
+      "nearMemoryId": null,
+      "reason": "外壁选择灰蓝色的潮影釉。"
+    },
+    {
+      "id": "q0dndslr",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0iw4ek5"
+      ],
+      "nearMemoryId": null,
+      "reason": "纸托还到冷藏柜顶上的竹篮。"
+    },
+    {
+      "id": "q0ts4idb",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m1focn05",
+      "reason": "记了标记材料，没记标桩编号。"
+    },
+    {
+      "id": "q01u89tn",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m1nstgtj",
+      "reason": "外壁与杯底的釉有记载，没记内壁。"
+    },
+    {
+      "id": "q0es2wtx",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0iw4ek5"
+      ],
+      "nearMemoryId": null,
+      "reason": "搪瓷盘还到切配台下层。"
+    },
+    {
+      "id": "q1q6wx73",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1adjd58"
+      ],
+      "nearMemoryId": null,
+      "reason": "正午拉下靠小路的帘子。"
+    },
+    {
+      "id": "q0aa6nlo",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q17dubq7",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0u1rans"
+      ],
+      "nearMemoryId": null,
+      "reason": "按一次启动黎明场景。"
+    },
+    {
+      "id": "q17aq35b",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0iw4ek5"
+      ],
+      "nearMemoryId": null,
+      "reason": "纸托还到冷藏柜顶上的竹篮。"
+    },
+    {
+      "id": "q0af1vru",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0bbx07o"
+      ],
+      "nearMemoryId": null,
+      "reason": "代点的底单在玻璃镇纸下。"
+    },
+    {
+      "id": "q1fp3aph",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0k5qe7h"
+      ],
+      "nearMemoryId": null,
+      "reason": "低声部演奏者翻谱。"
+    },
+    {
+      "id": "q1pll0m2",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q00030oq",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0r4zgrx"
+      ],
+      "nearMemoryId": null,
+      "reason": "黑麦辫子面包在外皮评比中第一。"
+    },
+    {
+      "id": "q0g5o6gm",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m1qdpwbk",
+      "reason": "有入场铃声，没记通行证颜色。"
+    },
+    {
+      "id": "q0hxm1bq",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1yejpw5"
+      ],
+      "nearMemoryId": null,
+      "reason": "隔夜寄放在摊主家楼下干洗店。"
+    },
+    {
+      "id": "q19q8k8e",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "库中没有该问题的主题。"
+    },
+    {
+      "id": "q0hnvgp3",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0qz6xda",
+      "reason": "没记收费。"
+    },
+    {
+      "id": "q1ctf6ix",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0ewqo5h",
+      "reason": "去程付款方有记载，没记金额。"
+    },
+    {
+      "id": "q0ssbcq5",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0ewqo5h",
+      "reason": "去程付款方有记载，没记金额。"
+    },
+    {
+      "id": "q1oicaw3",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1bpxj3s"
+      ],
+      "nearMemoryId": null,
+      "reason": "饮用水浮筒绕白棉绳。"
+    },
+    {
+      "id": "q0266z73",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m1focn05"
+      ],
+      "nearMemoryId": null,
+      "reason": "Nico 系红毛线作标记。"
+    },
+    {
+      "id": "q18rf8ng",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0u1rans"
+      ],
+      "nearMemoryId": null,
+      "reason": "持续按住播放雾景。"
+    },
+    {
+      "id": "q0zqe9w5",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m03gtlaa"
+      ],
+      "nearMemoryId": null,
+      "reason": "迁居经历在屋内饭桌旁补录。"
+    },
+    {
+      "id": "q15mz8iq",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0nr776g",
+      "reason": "没记收音话筒。"
+    },
+    {
+      "id": "q0q5x9nm",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m03u4n73"
+      ],
+      "nearMemoryId": null,
+      "reason": "只送果子的人每人两罐。"
+    },
+    {
+      "id": "q0hlizzs",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m12y0l5n",
+      "reason": "有操作者姓名，没记制作者。"
+    },
+    {
+      "id": "q006ns5j",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0nr776g"
+      ],
+      "nearMemoryId": null,
+      "reason": "上楼声用两半椰壳敲成。"
+    },
+    {
+      "id": "q1csihsh",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m12y0l5n"
+      ],
+      "nearMemoryId": null,
+      "reason": "苍鹭由 Mara 操纵。"
+    },
+    {
+      "id": "q0yxa99m",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0g7ratp",
+      "reason": "没记裁幅。"
+    },
+    {
+      "id": "q0pc3iy8",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0qvrc40"
+      ],
+      "nearMemoryId": null,
+      "reason": "示意图由父亲的表亲 Eve 绘制。"
+    },
+    {
+      "id": "q0uwmaqq",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0iw4ek5",
+      "reason": "没记押金数额。"
+    },
+    {
+      "id": "q13e0cnt",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1bpxj3s"
+      ],
+      "nearMemoryId": null,
+      "reason": "饮用水浮筒绕白棉绳。"
+    },
+    {
+      "id": "q03j1f25",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0g7ratp"
+      ],
+      "nearMemoryId": null,
+      "reason": "底边配重是一排铜垫圈。"
+    },
+    {
+      "id": "q14mmnbq",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0nr776g"
+      ],
+      "nearMemoryId": null,
+      "reason": "上楼声用两半椰壳敲成。"
+    }
+  ]
+}

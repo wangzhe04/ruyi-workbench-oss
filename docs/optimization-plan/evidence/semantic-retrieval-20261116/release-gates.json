@@ -226,6 +226,42 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/validation.zip",
           "sha256": "67299fdfc440add128cad08b555fadab35dadfd0ecc712dcf25069250b6055bf"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/freeze.json",
+          "sha256": "144a11236de489c18984cc73dfe706b93ff2eaf0ce714a8b5f38e1c5821aee1e"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/package.json",
+          "sha256": "6977178ffb8d7193b8c98ea1ad9c0e3c1513cf562f462bda4f7ec28553cf653d"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/summary.json",
+          "sha256": "c39e77d5ddb04d97bd5b8222e1eb598feffc4cd208db41107c18ff0d1730ef71"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/requests.zip",
+          "sha256": "41a2d290749c5e9b0a78bec55f13a471970c78589fe18a2b333e74eaf963260b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/paired-analysis.json",
+          "sha256": "5b0adb31a00e43939fc30cbb329accbd8d44e9a51d416208a99d7b089b1ebd96"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/direction-audit.json",
+          "sha256": "5f12609051e1da9ec9baaafe1b30b6530c7ebb6bbcc93bad8e7ce22c427354c0"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/chronology.json",
+          "sha256": "d7e280d5070088049a697f3fae2e753dbc91d0d2cbe6d6fd7b6bab5cb8c320de"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/validation.json",
+          "sha256": "6139194711aee482cc8444e53b751eb4e4c92c5c704f2e55d0e6efbd025dd4d8"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/validation.zip",
+          "sha256": "0a719ff1d57d60a0a92317010b273c8b6245809aeff4a77f0cabfd133f5a6d9b"
         }
       ],
       "notes": "Packaged Slim 476dcbb3. The independent bilingual memory holdout was consumed once across four library conditions: 1,216 first sends, 608 paired observations on 152 unique questions. Default semantic additions caused 20/288 no-answer false injections, all cross-language near misses. Sparse 36 and 128 near rates were 12/48 and 8/48, both above 15%; dense conditions had zero hit gain. No baseline hit was displaced. Both 128-header preflight p95 gates passed. SR5 automatic-send qualification failed. On 2026-12-03 a fresh 152-question holdout compared both Slim packages with 2,432 first requests. Integrated package false additions were 31/288, revision 9cea3730 had 50/288; default correct hits were 199/320 and 251/320 respectively. Sparse conditions eliminated 5 false additions, dense conditions gained 24. The revision failed all four near-topic gates and remains separate from the integration branch.",
@@ -237,6 +273,62 @@
         "state": "failed",
         "questions": 152,
         "actualRequestsBothPackages": 2432
+      },
+      "attributeRevision": {
+        "state": "failed",
+        "branch": "codex/3.1-sr5-fact-and-budget",
+        "baselineCommit": "9cea3730a03098bc897e1e04a82a54b005eb4742",
+        "candidateCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
+        "fixtureFreezeCommit": "cc2e7551f95ce4a54a62a2ac402d6748ab1cb19e",
+        "uniqueQuestions": 152,
+        "actualRequestsBothPackages": 2432,
+        "baseline": {
+          "incrementalFalseOnNoAnswer": [
+            58,
+            288
+          ],
+          "crossLanguageNearFalse": [
+            54,
+            96
+          ],
+          "defaultAnswerableHit": [
+            274,
+            320
+          ]
+        },
+        "candidate": {
+          "incrementalFalseOnNoAnswer": [
+            32,
+            288
+          ],
+          "crossLanguageNearFalse": [
+            29,
+            96
+          ],
+          "defaultAnswerableHit": [
+            242,
+            320
+          ]
+        },
+        "failedChecks": {
+          "36-sparse": [
+            "hitGain",
+            "fallback"
+          ],
+          "36-dense": [
+            "nearTotal",
+            "nearCross"
+          ],
+          "128-sparse": [
+            "nearTotal",
+            "nearCross"
+          ],
+          "128-dense": [
+            "nearTotal",
+            "nearCross"
+          ]
+        },
+        "decision": "candidate-branch-only"
       }
     },
     {

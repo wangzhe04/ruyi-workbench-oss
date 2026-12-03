@@ -1,0 +1,51 @@
+{
+  "frozenAtUtc": "2026-12-03T05:18:02.435173+00:00",
+  "baselineCommit": "9cea3730a03098bc897e1e04a82a54b005eb4742",
+  "candidateCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
+  "baselineZipSha256": "64b006f4ef73ea884d9db69c7e4d615a919ffddd0a2f974babfd70ed06e9b3bc",
+  "candidateZipSha256": "0bc5d72d6231a224436bb6829b20b9bc7c065f70b7bff1c01ebcd2aa73b3cf60",
+  "packages": {
+    "baseline": {
+      "app/server.js": "2efa319eb1a22ba29785d80b05313bf9269ff3db994812e684b58f61955b9611",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+    },
+    "candidate": {
+      "app/server.js": "906e20b1d93d75aacc2a09f25bc1dd8c801e08c2421ca4cbeaa6dbfb2c09c53a",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+    }
+  },
+  "repoHelpers": {
+    "dev-harness/lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
+    "dev-harness/lib/fake-openai-provider.js": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202"
+  },
+  "scorers": {
+    "score_sr5.py": "59af9228e5430df2c6564261d0c7f57f36b8e19b9e68b10893ba513ca0a5a871",
+    "recount.py": "89aa8132927b13d58d941e7d701fa5666434922c8cb3277dd6d13a8b23479e43"
+  },
+  "files": {
+    "gold.json": "61f092e943ea04cad9c8468ae299fb672c97820eabc5ab9681f1440a5277dc01",
+    "inputs.json": "2f5284fa53351b8ea792baa80bb364eaf679fb14ee039cb4c37b98df24b7996c",
+    "label-review.json": "db20018f4c8114d142c0c9313054c3890d9df1bc846678ef2ed4574a13f35fe4",
+    "launch_once.py": "42e10b9e2e3d8e708f2630b27f7037002e23f730f85676be2838c18a329f01d2",
+    "manifest.json": "4a7b189d45bb99741fe0678184bf1195d9386c2148fb7302f0dc40f9ca55673b",
+    "package.json": "6977178ffb8d7193b8c98ea1ad9c0e3c1513cf562f462bda4f7ec28553cf653d",
+    "pre-review.zip": "d5777ac1566bea817eee4e25ecc11eb31248eb4e55ffd02f387e20eb6b709f78",
+    "protocol.md": "987bfca478add5dc37da3f6d6e69e9f06484af7b9638364744cc43adca851137",
+    "run_matrix.py": "253df5823830b6649fb0773f83d67f135be2d67b9a8bbd0fb29f78c81181d0f7",
+    "score_matrix.py": "c428b4cf0b0bf06912f2126f9dfa18cb539c8494fab24acdac20fd73b26744f7",
+    "verify_chronology.py": "e4b1ba8c85f36f7d094530164337541bd5ea60ad35ad25257185568991d57da5",
+    "wire-runner.cjs": "6fdf8565d9352996586b1331218ec58397cad217b7c0a964064f1713f322e710"
+  },
+  "orderSha256": "1b0427a8e6daa12ee911e420d948b3d69d02c835e0a75105ccca9b484854d8ac",
+  "preMeasurementReview": {
+    "path": "label-review.json",
+    "sha256": "db20018f4c8114d142c0c9313054c3890d9df1bc846678ef2ed4574a13f35fe4"
+  },
+  "normalizedQuestionOverlap": {
+    "development": 0,
+    "sr5-independent-wire-20261202": 0,
+    "sr5-independent-wire-20261203": 0
+  }
+}

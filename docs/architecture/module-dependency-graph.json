@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 145,
-    "providedSymbols": 4468,
+    "providedSymbols": 4469,
     "requiredSymbols": 4418,
     "edges": 973,
     "forwardEdges": 67,
@@ -7864,6 +7864,7 @@
         "listMemoryRelations",
         "listWorkbenchMemories",
         "loadMemoryRegistry",
+        "memoryApplySupersessions",
         "memoryAutoGlobalAllowed",
         "memoryBodyAuthority",
         "memoryBodyIsWorkDataError",

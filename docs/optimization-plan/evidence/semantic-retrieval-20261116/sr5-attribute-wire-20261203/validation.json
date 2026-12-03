@@ -1,0 +1,42 @@
+{
+  "unit": {
+    "tests": 6266,
+    "pass": 6230,
+    "fail": 0,
+    "skipped": 36
+  },
+  "fast": {
+    "pass": 100,
+    "fail": 0,
+    "knownFail": 0,
+    "unexpectedPass": 0,
+    "flaky": 0,
+    "ran": 100,
+    "skipped": 7
+  },
+  "focusedTests": 31,
+  "explicitMemory": {
+    "correct": 6,
+    "possible": 6,
+    "wrong": 0,
+    "empty": 2,
+    "noAnswer": 2
+  },
+  "explicitSearch": {
+    "search-node": 43,
+    "search-exe": 43
+  },
+  "logsSha256": {
+    "package.log": "380f10a962295221bf6772ff2cca4772b35059e73525622a39144b020e6c25dc",
+    "before-fix-e2e.log": "536fdffb743db92a83976c56e7a56ebf0ee228b3deaa097e257aabc03909881d",
+    "focused-e2e.log": "e7812065da28b9343a3d9c1b65bf0481c411821372e74446249fe88ef93707a9",
+    "focused-units.log": "fb2c4af0d9686e2ea4e89a9a3e93d4aa4f0163b6dbab633f03b1a8b23fe7d4dc",
+    "syntax.log": "f7f036b3acd90ba4aa036f18ed7e6fa90a024d05ac8138bed0b6ca7a0d52fd21",
+    "fast.log": "18c9954b40200a1cc782f013a11f448fb7928682fcb0fe35c9dadc45735a716c",
+    "search-node.log": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747",
+    "search-exe.log": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747",
+    "explicit-memory.log": "8995bb4b276774cade85b35451bc7c464b316a8aff005e791582e1ab15f8133c",
+    "unit-suite.log": "4a16caf6c8041c9b843e06cdac59dbadf86a0b7f2a215963aedb2baefb03df2e"
+  },
+  "archiveSha256": "0a719ff1d57d60a0a92317010b273c8b6245809aeff4a77f0cabfd133f5a6d9b"
+}
