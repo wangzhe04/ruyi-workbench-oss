@@ -146,7 +146,7 @@ const brokenWorker = `console.log(JSON.stringify({type:'ready',ok:false,error:{c
 const crashAfterWarmupWorker = `const readline=require('node:readline');console.log(JSON.stringify({type:'ready',modelFingerprint:'${fingerprint}',dimensions:8}));let n=0;
 readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.parse(line);if(++n>1)process.exit(3);console.log(JSON.stringify({ok:true,requestId:r.requestId,modelFingerprint:'${fingerprint}',vectors:r.texts.map(()=>[1,0,0,0,0,0,0,0])}));});`;
 
-function runtimeFixture({ retryMs = 60, worker = null, stableMs } = {}) {
+function runtimeFixture({ retryMs = 60, worker = null, stableMs, onWorkerIdentity, onObservedExit } = {}) {
   let now = Date.now();
   class RuntimeClock extends Date { static now() { return now; } }
   // Drive the cooldown explicitly. Child I/O and its safety timers still run in real time.
@@ -157,7 +157,8 @@ function runtimeFixture({ retryMs = 60, worker = null, stableMs } = {}) {
   const exited = child => child.exitCode !== null || child.signalCode !== null;
   const client = api.create({
     enabled: async () => true, startupMs: 5000, faultRetryMs: retryMs, faultRetryMaxMs: retryMs * 4, ...(stableMs === undefined ? {} : { faultStableMs: stableMs }),
-    settings: () => ({ command: process.execPath, args: ['-e', worker || (assetsFixed ? goodWorker : brokenWorker)], env: {}, cwd: process.cwd() }),
+    settings: () => ({ command: process.execPath, args: ['-e', worker || (assetsFixed ? goodWorker : brokenWorker)],
+      env: {}, cwd: process.cwd(), onWorkerIdentity, onObservedExit }),
     spawn: (...args) => { const child = cp.spawn(...args); children.push(child); return child; },
     // Deterministic stand-in for Get-Process: a broken worker is observed only after it has exited (the S1 race);
     // live children report a stable identity, exited ones are absent.
@@ -201,6 +202,22 @@ test('S1 worker that exits before identity is an availability failure, retried a
     const result = await f.client.encode(['中文'], { role: 'query', budgetMs: 1000 });
     assert.equal(result.ok, true); assert.equal(result.modelFingerprint, fingerprint);
     assert.equal(f.client.stats().faultRetries, 2);
+  } finally { await f.close(); }
+});
+
+test('failure to persist a known worker identity still reaps its home and allows a retry', async () => {
+  let writes = 0, cleanups = 0;
+  const f = runtimeFixture({ worker: goodWorker, retryMs: 60,
+    onWorkerIdentity() { if (++writes === 1) throw fault('EACCES'); },
+    onObservedExit() { cleanups++; }
+  });
+  try {
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, false);
+    assert.equal(cleanups, 1, 'process exit was verified independently of writing the receipt');
+    f.advance(60);
+    assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
+    assert.equal(writes, 2);
+    assert.equal(f.launches(), 2);
   } finally { await f.close(); }
 });
 

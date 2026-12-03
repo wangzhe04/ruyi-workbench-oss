@@ -30,6 +30,9 @@ test('rootScope classifies only product shapes, never inside skills/, uploads/, 
  for(const name of ['webcache/x.json','agent-worktrees/r/.git','storage-trend.json','last-start-error.json','proxy-models-cache.json','quarantine-v1/s/data/x'])
   assert.equal(c(name).class,'excluded',name);
  assert.equal(c('webcache/x.json').regenerable,true);assert.equal(c('agent-worktrees/r/f').regenerable,false);
+ const owners=c('gemma2-resident-owners/resident-owner-example.json');
+ assert.equal(owners.class,'excluded');assert.equal(owners.regenerable,false);
+ assert.equal(c('uploads/gemma2-resident-owners/resident-owner-example.json'),null);
  assert.equal(c('.work-data/generations/'+ID+'/webcache/x.json',{base:true}).scope,'.work-data/generations/'+ID+'/webcache');
  // The deleting cleanup is gone: its stage area is not a product name any more.
  assert.equal(c('cleanup-trash-v1/r/data/0'),null);assert.ok(!rootScope.EXCLUDED_NAMES.includes('cleanup-trash-v1'));

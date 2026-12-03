@@ -563,6 +563,7 @@ const WorkDataTree = ((fsApi, pathApi, cryptoApi) => {
       ['storage-trend.json', rule('regenerable-telemetry', 'storage-trend', true)],
       ['last-start-error.json', rule('regenerable-telemetry', 'last-start-error', true)],
       ['agent-worktrees', rule('external-vcs-worktree', null, false)],
+      ['gemma2-resident-owners', rule('runtime-ownership', null, false)],
       ['quarantine-v1', rule('product-quarantine', null, false)],
     ]);
     const CORRUPT = /\.corrupt(?:-\d{1,20})?$/, STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;

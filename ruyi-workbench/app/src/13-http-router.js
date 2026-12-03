@@ -5,7 +5,8 @@ const semanticRuntimeHostPorts = (() => {
 function gemmaSettings() {
   const base = externalRoot();
   const directory = process.env.RUYI_SEMANTIC_GEMMA2_ROOT, pin = process.env.RUYI_SEMANTIC_GEMMA2_LOCK_SHA256;
-  if (directory || pin) return {base, directory, pin};
+  const getOwnerRoot = () => paths.data;
+  if (directory || pin) return {base, directory, pin, getOwnerRoot};
   const portable = path.join(base, 'resources', 'gemma2', 'portable-lock.json');
   let lock;
   try { lock = JSON.parse(fs.readFileSync(portable, 'utf8')); }
@@ -30,7 +31,7 @@ function gemmaSettings() {
     finally { fs.unlinkSync(staging); }
   }
   if (fs.realpathSync(file) !== file || !fs.readFileSync(file).equals(bytes)) throw Error('semantic.invalid_profile_lock');
-  return {base, directory:profile, pin:digest};
+  return {base, directory:profile, pin:digest, getOwnerRoot};
 }
 
 return SemanticRuntimeCore.installHost({

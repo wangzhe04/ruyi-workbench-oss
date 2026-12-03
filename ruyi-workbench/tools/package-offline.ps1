@@ -302,7 +302,7 @@ if (-not $Gemma2Profile -and $SemanticRuntimeSource -and (Test-Path -LiteralPath
 if (-not $Gemma2Profile) { throw 'Supply -Gemma2Profile with the verified EmbeddingGemma offline profile.' }
 $semanticTarget = Join-Path $stage "semantic-runtime"
 New-Item -ItemType Directory -Force -Path $semanticTarget | Out-Null
-foreach ($file in @('gemma2-provider.cjs','gemma2-profile-validation.cjs')) {
+foreach ($file in @('gemma2-provider.cjs','gemma2-profile-validation.cjs','gemma2-resident-homes.cjs')) {
   Copy-Item -LiteralPath (Join-Path $root "semantic-runtime/$file") -Destination $semanticTarget
 }
 

@@ -23,7 +23,7 @@ const {fixtureChildEnv}=require('./lib/fixture-home.js');
 const {fixedSpawnCommandLine}=require('./lib/work-data-production-upload-process.js');
 const {processRows,sameProcess,processIdentity}=require('./lib/windows-lifetime-processes.cjs');
 const {requestJson}=require('./lib/lifetime-loopback-json.cjs');
-const {directoryIdentity,modelHomeIdentity,snapshotRetiredHome,assertRetainedHomes}=require('./lib/resident-restart-homes.cjs');
+const {directoryIdentity,modelHomeIdentity,privateDirectories,snapshotRetiredHome,assertRetainedHomes,createLegacyControl}=require('./lib/resident-restart-homes.cjs');
 const runner=createRunner('DESKTOP LIFETIME'),root=p.resolve(__dirname,'..'),wb=p.join(root,'ruyi-workbench');
 const args=process.argv.slice(2),packageAt=args.indexOf('--gemma2-package');
 let packageRoot;
@@ -299,6 +299,7 @@ async function main(){
    checkpoint('semantic-before',{state:'ready',ownerPid:child.pid,serve:originals[0],serveNativeCreated:registered.created,worker:originals[1],homeCount:1});
    runner.ok(true,'startup warms one real Gemma 2 worker bound to the actual serve process');
    if(dual){
+    const initialHome=restart&&modelHomeIdentity(p.join(profile,'resident-homes'),initial.home);
     const peerDir=p.join(dir,'peer');
     fs.mkdirSync(peerDir);
     const peerScene=prepareScene(peerDir);
@@ -319,14 +320,15 @@ async function main(){
     assert.equal(firstStatus.value.semanticRuntime?.state,'ready','first model is still ready');
     if(restart){
      const root=p.join(profile,'resident-homes');
-     restartBaseline={data:directoryIdentity(scene.data),first:modelHomeIdentity(root,initial.home),
-      peer:modelHomeIdentity(root,second.home)};
+     assert.deepEqual(modelHomeIdentity(root,initial.home),initialHome,'peer startup preserves the live first owner’s directory and marker');
+     restartBaseline={data:directoryIdentity(scene.data),first:initialHome,
+      peer:modelHomeIdentity(root,second.home),peerDirectories:privateDirectories(root,second.home),legacy:createLegacyControl(root)};
      checkpoint('restart-baseline',restartBaseline);
     }
     checkpoint('dual-before',{
      first:{ownerPid:child.pid,port:initial.runtime.port,identities:originals},
      second:{ownerPid:peer.child.pid,port:second.runtime.port,identities:second.identities},
-     homeCount:2
+     homeCount:residentHomes().length,legacyControlCount:restart?1:0
     });
     runner.ok(true,'two ServerHost owners have registered separate Jobs, listeners and ready Gemma 2 workers on the same profile');
    }
@@ -431,7 +433,8 @@ async function main(){
    const firstHomePresent=residentHomes().includes(initial.home);
    if(!ownerExit)assert.ok(!firstHomePresent,'normal close removes only the first model home');
    const residue=firstHomePresent?[initial.home]:[];
-   const after=await observeModel(peer,second.url,second.role,peer.child.pid,{otherHomes:residue,waitForWarmup:false});
+   const controls=restart?[restartBaseline.legacy.identity.home]:[];
+   const after=await observeModel(peer,second.url,second.role,peer.child.pid,{otherHomes:[...residue,...controls],waitForWarmup:false});
    assert.deepEqual(after.identities,second.identities,'peer keeps both original process identities');
    assert.ok(after.runtime.token===second.runtime.token,'peer keeps the original listener token');
    assert.equal(after.home,second.home,'peer keeps its original resident home');
@@ -439,57 +442,62 @@ async function main(){
     firstHomePresent,peerHomeUnchanged:true,firstExit:ownerExit?'owner-exit':'normal'});
    runner.ok(true,'closing the first owner leaves the second listener, original worker and resident home ready');
 
-   const retired=new Map();
+   const reclaimed=[];
    if(restart){
     const root=p.join(profile,'resident-homes'),priorIdentities=[...initial.identities];
-    const retain=identity=>retired.set(identity.home,snapshotRetiredHome(root,identity));
+    let retired=snapshotRetiredHome(root,restartBaseline.first);
     const checkPeer=async otherHomes=>{
      assertRunning(peer);
-     const live=await observeModel(peer,second.url,second.role,peer.child.pid,{otherHomes,waitForWarmup:false});
+     const live=await observeModel(peer,second.url,second.role,peer.child.pid,{otherHomes:[...controls,...otherHomes],waitForWarmup:false});
      assert.deepEqual(live.identities,second.identities);
      assert.ok(live.runtime.token===second.runtime.token);
      assert.equal(live.home,second.home);
      assert.deepEqual(modelHomeIdentity(root,second.home),restartBaseline.peer);
+     assert.deepEqual(privateDirectories(root,second.home),restartBaseline.peerDirectories);
+     assertRetainedHomes(root,[restartBaseline.legacy]);
     };
-    retain(restartBaseline.first);
     for(const attempt of [1,2]){
      const abrupt=attempt===1;
      // Start the same ServerHost with the original scene; never regenerate config or remove the stale runtime record.
      assert.deepEqual(directoryIdentity(scene.data),restartBaseline.data);
      replacement=startProbe(exe,scene);
      const ready=await readyProbe(replacement);
-     const current=await observeModel(replacement,ready.url,ready.registered,replacement.child.pid,{otherHomes:[...retired.keys(),second.home]});
+     const current=await observeModel(replacement,ready.url,ready.registered,replacement.child.pid,{otherHomes:[...controls,second.home]});
      assert.ok(current.identities.every(row=>!priorIdentities.some(old=>sameProcess(old,row))),'replacement has new process identities');
      priorIdentities.push(...current.identities);
      const identity=modelHomeIdentity(root,current.home);
-     assert.deepEqual(residentHomes().sort(),[...retired.keys(),second.home,current.home].sort());
-     assertRetainedHomes(root,retired.values());
-     await checkPeer([...retired.keys(),current.home]);
+     assert.ok(!residentHomes().includes(retired.identity.home),'same-root startup reclaimed the proven retired model home');
+     reclaimed.push(retired);
+     assert.deepEqual(residentHomes().sort(),[...controls,second.home,current.home].sort());
+     await checkPeer([current.home]);
+     assert.deepEqual(modelHomeIdentity(root,current.home),identity,'the replacement keeps its own resident home');
      checkpoint('restart-'+attempt+'-ready',{data:directoryIdentity(replacement.data),ownerPid:replacement.child.pid,
       role:ready.registered,port:current.runtime.port,identities:current.identities,modelHome:identity,
-      retired:[...retired.values()],peer:{port:second.runtime.port,identities:second.identities,home:restartBaseline.peer}});
+      reclaimed:retired,homes:residentHomes().sort(),legacy:restartBaseline.legacy,
+      peer:{port:second.runtime.port,identities:second.identities,home:restartBaseline.peer,directories:privateDirectories(root,second.home)}});
      await closeProbe(replacement,abrupt);
      assertClosed(replacement,ready.registered,abrupt);
      const remaining=await exitedProcesses(replacement,current.identities);
-     if(abrupt){retain(identity);residue.push(current.home);}
-     assertRetainedHomes(root,retired.values());
-     assert.deepEqual(residentHomes().sort(),[...retired.keys(),second.home].sort());
-     await checkPeer([...retired.keys()]);
+     if(abrupt)retired=snapshotRetiredHome(root,identity);
+     const pending=abrupt?[current.home]:[];
+     assert.deepEqual(residentHomes().sort(),[...controls,...pending,second.home].sort());
+     await checkPeer(pending);
      checkpoint('restart-'+attempt+'-closed',{abrupt,events:replacement.events,terminal:receipt(replacement),
-      remaining,retired:[...retired.values()],peerHome:second.home});
+      remaining,pending:abrupt?retired:null,homes:residentHomes().sort(),peerHome:second.home});
     }
-    runner.ok(true,'two same-root restarts keep both retired homes intact and the original peer ready; normal close removes the new home');
+    runner.ok(true,'each same-root restart reclaims its retired home and preserves the ready peer and the legacy control');
    }
    await closeProbe(peer,false);
    checkpoint('peer-events',peer.events);checkpoint('peer-terminal',receipt(peer));
    assertClosed(peer,second.role,false);
    const remaining=await exitedProcesses(peer,second.identities);
-   assert.deepEqual(residentHomes().sort(),residue.sort(),'peer close removes only its own model home');
+   const expected=restart?controls:residue;
+   assert.deepEqual(residentHomes().sort(),expected.sort(),'peer close removes only its own model home');
    if(restart){
-    assertRetainedHomes(p.join(profile,'resident-homes'),retired.values());
-    checkpoint('restart-final',{retired:[...retired.values()],peerRemaining:remaining,homes:residentHomes().sort()});
+    assertRetainedHomes(p.join(profile,'resident-homes'),[restartBaseline.legacy]);
+    checkpoint('restart-final',{reclaimed,legacy:restartBaseline.legacy,peerRemaining:remaining,homes:residentHomes().sort()});
    }
-   checkpoint('dual-complete',{remaining,homeCount:residue.length});
+   checkpoint('dual-complete',{remaining,homeCount:residentHomes().length});
    runner.ok(true,'the second owner independently drains its Job and removes its own model home');
   }
   if(requireExport){

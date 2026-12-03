@@ -87,7 +87,7 @@ function prepareEntry(dir, packaged) {
   // The package resolves its fixed providers beside the executable.
   const sidecar = path.join(cwd, 'semantic-runtime');
   fs.mkdirSync(sidecar);
-  for (const file of ['gemma2-provider.cjs', 'gemma2-profile-validation.cjs']) {
+  for (const file of ['gemma2-provider.cjs', 'gemma2-profile-validation.cjs', 'gemma2-resident-homes.cjs']) {
     fs.copyFileSync(path.join(workbench, 'semantic-runtime', file), path.join(sidecar, file));
   }
   return {

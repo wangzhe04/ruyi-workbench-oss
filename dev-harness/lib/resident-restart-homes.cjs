@@ -27,7 +27,26 @@ function modelHomeIdentity(root, home) {
   return { home, ...identity, ownerId: String(markerStat.ino), ownerSha256: crypto.createHash('sha256').update(bytes).digest('hex') };
 }
 
-// Only called for the private home after the original worker's exit has been proved.
+function createLegacyControl(root) {
+  const home = crypto.randomBytes(12).toString('hex');
+  const directory = path.join(root, home);
+  fs.mkdirSync(directory);
+  for (const name of ['cache', 'local', 'roaming', 'tmp']) fs.mkdirSync(path.join(directory, name));
+  fs.writeFileSync(path.join(directory, 'OWNER.json'), JSON.stringify({
+    owner: 'embeddinggemma2-live-host', synthetic: false, token: home
+  }) + '\n', { flag: 'wx' });
+  return snapshotRetiredHome(root, modelHomeIdentity(root, home));
+}
+
+function privateDirectories(root, home) {
+  assert.match(home, /^[a-f0-9]{24}$/);
+  return Object.fromEntries(['cache', 'local', 'roaming', 'tmp'].map(name => {
+    const { volume, id } = directoryIdentity(path.join(root, home, name));
+    return [name, { volume, id }];
+  }));
+}
+
+// Walk only retired homes and the inert legacy fixture.
 function snapshotRetiredHome(root, identity) {
   assert.deepEqual(modelHomeIdentity(root, identity.home), identity, 'retired directory and owner marker must match the original');
   const rows = [];
@@ -55,4 +74,4 @@ function assertRetainedHomes(root, snapshots) {
   }
 }
 
-module.exports = { directoryIdentity, modelHomeIdentity, snapshotRetiredHome, assertRetainedHomes };
+module.exports = { directoryIdentity, modelHomeIdentity, privateDirectories, snapshotRetiredHome, assertRetainedHomes, createLegacyControl };

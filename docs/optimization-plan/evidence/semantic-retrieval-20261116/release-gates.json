@@ -425,9 +425,21 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-accepted-slim-load-20261203/regression.zip",
           "sha256": "cb856f27bed8ffe3da86ee916c3d7724449022c925ebe296ad09e275ca7a15d1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-private-home-recovery-20261203/summary.json",
+          "sha256": "73fedfefc6d1f94c20675d9ac5a2acf49a00e5166b2120f91ab593df57406151"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-private-home-recovery-20261203/checkpoints.json.gz",
+          "sha256": "add94cca212e9a00426507705c7bff86c97d6a42e39f7dab5ff8dc40cd25c6cc"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-private-home-recovery-20261203/regression.json",
+          "sha256": "98e37755aa5cdf3632d1a09fbb40fed6ffbd8d59ddd18d45575f98db91069cb0"
         }
       ],
-      "notes": "Scoped lifecycle samples passed normal shutdown and verified plaintext export handoff. The latest accepted Slim kept its original worker throughout 520 seconds of idle and load windows. One four-lane request returned timeout/partial. Two abrupt exits left two retired private homes after both instances were closed. The earlier explicit-profile startup failure remains scoped to its run. Safe retired-home recovery, extended stability, the remaining supported entry paths and final clean-Windows/privacy/encrypted-lifecycle qualification are open.",
+      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. Extended stability, remaining supported entry paths and final clean-Windows/privacy/encrypted-lifecycle qualification remain open.",
       "acceptedSlimCheck": {
         "date": "2026-12-03",
         "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
@@ -440,6 +452,27 @@
         "abruptRestartHomesRemaining": 2,
         "cleanNormalShutdown": true,
         "verifiedPlaintextExportAndDownload": true
+      },
+      "privateHomeRecovery": {
+        "date": "2026-12-03",
+        "scenario": "Windows console ServerHost, real packaged EmbeddingGemma 2, same-profile independent data roots, same-root restart after forced exit",
+        "zipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+        "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+        "runs": 2,
+        "retiredHomesReclaimed": 4,
+        "ownedHomesRemainingByRun": [
+          0,
+          0
+        ],
+        "peerRetainedOriginalIdentityByRun": [
+          true,
+          true
+        ],
+        "legacyControlsPreservedByRun": [
+          1,
+          1
+        ],
+        "verifiedPlaintextDownloadBytes": 8453
       }
     },
     {

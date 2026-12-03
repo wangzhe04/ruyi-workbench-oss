@@ -121,7 +121,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       }
       const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'steward',
         'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json',
-        'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'work-data-key-v1.json'];
+        'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json'];
       const base = selected?.canonicalBase || await host.canonical(host.base());
       for (const root of [base, ...reserved.generations.values()]) {
         for (const name of names) await scan(p.join(root, name));

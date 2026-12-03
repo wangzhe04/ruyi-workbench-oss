@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "nodeVersion": "v24.14.0",
+  "platform": "win32",
+  "packagedServerSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "commands": [
+    {
+      "command": "node ruyi-workbench/app/build.js --check",
+      "passed": true
+    },
+    {
+      "command": "node dev-harness/syntax-gate.js",
+      "filesChecked": 1657,
+      "failed": 0
+    },
+    {
+      "command": "node dev-harness/module-dependency-graph.static.e2e.js",
+      "passed": true
+    },
+    {
+      "command": "node --test --test-concurrency=2 dev-harness/unit/semantic-gemma2-home-recovery.test.js dev-harness/unit/semantic-failure-degrade.test.js dev-harness/unit/resident-restart-homes.test.js dev-harness/unit/work-data-root-scope.test.js dev-harness/unit/work-data-root-authority.test.js dev-harness/unit/semantic-codec-authority.test.js",
+      "result": {
+        "tests": 84,
+        "pass": 84,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "command": "node --test dev-harness/unit/unc-and-traversal-gates.test.js",
+      "result": {
+        "tests": 24,
+        "pass": 24,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "command": "node dev-harness/run-all.js --fast --parallel 3",
+      "unit": {
+        "tests": 6282,
+        "pass": 6246,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 36
+      },
+      "staticE2E": {
+        "pass": 100,
+        "fail": 0,
+        "knownFail": 0,
+        "unexpectedPass": 0,
+        "flaky": 0,
+        "ran": 100,
+        "skipped": 7
+      }
+    }
+  ],
+  "packagedProductGitObjectsMatched": 281,
+  "packageMembersChecked": 982,
+  "harnessFilesMatched": 8,
+  "initialFastRun": {
+    "unit": {
+      "pass": 6246,
+      "fail": 0,
+      "skipped": 36
+    },
+    "staticE2E": {
+      "pass": 99,
+      "fail": 1,
+      "skipped": 7
+    },
+    "failedCase": "facts.static.e2e.js",
+    "resolution": "Updated the two README unit suite counts from 575 to 576 and reran the factual check and the full fast gate."
+  }
+}

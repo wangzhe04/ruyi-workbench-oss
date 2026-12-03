@@ -100,7 +100,7 @@ test('all asynchronous alias validation completes before namespace publication',
 });
 test('active and retained generation sensitive subpaths remain protected while ordinary uploads/skills can be read', async () => {
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f);
-  for (const root of [f.real, f.active, f.retained]) for (const name of ['config.json', 'config.json.prev', 'runtime.json', 'sessions/a.json', 'memory/global/a.md', 'logs/a.ndjson', 'privacy-scopes/a.json', 'work-data-key-v1.json', 'work-data-key-v1.json.prev']) {
+  for (const root of [f.real, f.active, f.retained]) for (const name of ['config.json', 'config.json.prev', 'runtime.json', 'sessions/a.json', 'memory/global/a.md', 'logs/a.ndjson', 'privacy-scopes/a.json', 'gemma2-resident-owners/a.json', 'work-data-key-v1.json', 'work-data-key-v1.json.prev']) {
     assert.equal(g.isSensitiveDataPath(path.join(root, name)), true, name);
   }
   assert.equal(g.isSensitiveDataPath(path.join(f.real, '.work-data', 'active-v1.json')), true);
@@ -122,7 +122,7 @@ test('generation guards normalize Windows ADS/trailing aliases and remain self-c
 });
 test('hardlink identities cover base, retained/active private trees, key envelopes and manifest/control stages', async () => {
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f);
-  const files = [path.join(f.real, 'config.json.prev'), path.join(f.active, 'work-data-key-v1.json'), path.join(f.retained, 'sessions', 'private.json'), path.join(f.real, '.work-data', '.active-v1.stage-test.json')];
+  const files = [path.join(f.real, 'config.json.prev'), path.join(f.real, 'gemma2-resident-owners', 'receipt.json'), path.join(f.active, 'work-data-key-v1.json'), path.join(f.retained, 'sessions', 'private.json'), path.join(f.real, '.work-data', '.active-v1.stage-test.json')];
   for (let i = 0; i < files.length; i++) {
     await fsp.mkdir(path.dirname(files[i]), { recursive: true }); await fsp.writeFile(files[i], 'PRIVATE_SYNTHETIC');
     await fsp.link(files[i], path.join(f.root, 'alias-' + i));
@@ -312,7 +312,15 @@ test('no-control legacy retains the original hardlink fast path without invoking
   await m.factory.bind(owner); assert.equal(m.factory.hasReserved(), false); assert.equal(m.factory.hardlinkGuarded(), false);
   const config = path.join(base, 'config.json'), alias = path.join(parent, 'old-config-alias'); await fsp.writeFile(config, '{}'); await fsp.link(config, alias);
   const hooks = { ...m.context.WorkDataRootHooks, hardlinkIdentities: async () => { assert.fail('legacy must keep the old census'); } };
-  assert.equal(await guards({ ...m, base, real: base }, hooks).isSensitiveHardlinkAlias(alias), true);
+  const g = guards({ ...m, base, real: base }, hooks);
+  assert.equal(await g.isSensitiveHardlinkAlias(alias), true);
+  const ledger = path.join(base, 'gemma2-resident-owners');
+  await fsp.mkdir(ledger);
+  const receipt = path.join(ledger, 'receipt.json'), receiptAlias = path.join(parent, 'receipt-alias');
+  await fsp.writeFile(receipt, '{}');
+  await fsp.link(receipt, receiptAlias);
+  assert.equal(g.isWriteProtectedDataPath(receipt), true);
+  assert.equal(await g.isSensitiveHardlinkAlias(receiptAlias), true);
 });
 test('late reserved paths require an explicit owner-checked refresh and never rebind namespace or mode', async () => {
   const parent = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-root-authority-unit-')); directories.push(parent);
