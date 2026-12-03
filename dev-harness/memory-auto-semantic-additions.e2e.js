@@ -38,7 +38,7 @@ for (const [anchor, replacement] of [
   if (code.split(anchor).length !== 2) throw Error('fixture hook anchor changed: ' + anchor.slice(0, 60));
   code = code.replace(anchor, replacement);
 }
-mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,memorySemanticBudgetSafe,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,readConfig,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,deleteMemoryRelation,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,readConfig,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports, a = srv.__test;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
@@ -127,6 +127,18 @@ async function main() {
     && warmed.status.semantic.automaticCandidates === true, `[A1] background prewarm primes the reference anchors and the next send adds the memory (${JSON.stringify(warmed.status.semantic?.semanticAddition)})`);
   const rendered = a.buildMemoryTurnSection(warmed.entries, 'openai', onConfig, null, warmed.status);
   ok(rendered.includes('[semantic]('), '[A2] the added memory appears in the memory section sent to the model');
+  const legacy = path.join(dir, 'legacy.md');
+  fs.writeFileSync(legacy, '---\nname: violet ledger from the shop\ntype: reference\n---\nThe ledger cost $80.');
+  await primeAll();
+  const price = await send('这份账本的报价是多少？', onConfig);
+  ok(price.status.semantic?.semanticAddition?.status === 'missing-fact-evidence' && !has(price, 'semantic') && !has(price, 'legacy'),
+    '[A2] a high cosine cannot use the legacy first-paragraph display fallback to establish a missing price');
+  fs.writeFileSync(legacy, '---\nname: violet ledger from the shop\ndescription: The ledger cost $80.\ntype: reference\n---\nThe ledger cost $80.');
+  await primeAll();
+  const statedPrice = await send('这份账本的报价是多少？', onConfig);
+  ok(statedPrice.status.semantic?.semanticAddition?.status === 'added' && has(statedPrice, 'legacy'),
+    '[A2] the same price explicitly recorded in the header qualifies the cross-language addition');
+  fs.unlinkSync(legacy);
 
   // [A3] 参照差值不够（0.85 − 0.78 = 0.07 < 0.11）：不补。
   anchorCosine = 0.78; await primeAll();
@@ -162,19 +174,85 @@ async function main() {
     `[A6] an addition that would overflow the index is dropped while the rerank is kept (cap=${cap}, ${JSON.stringify(budget.status.semantic?.semanticAddition)})`);
   useConfig(onConfig);
 
-  // [A7] 补入项与命中按 Gemma 分数同排后按条数上限截断（与开发集评估相同）。上限 1 条时：
-  //      补入项分数更高 → 顶掉关键词命中，报 added；关键词命中分数更高 → 补入项被截掉，如实报 cut-by-limit。
+  // [A7] 名额已被真实命中占满时，无论补入项分数高低，都保留基线命中。
   const one = { ...onConfig, memoryRelevanceMaxV1: 1 };
   await primeAll();
   // 查询「amber crimson」只部分命中 keyword（不是强词法），这样语义候选才不会被强词法挡掉。
   const swap = await send('amber crimson', one);
-  ok(swap.status.semantic?.semanticAddition?.status === 'added' && ids(swap.entries) === 'semantic',
-    `[A7] with one slot a higher-scoring addition replaces the weaker keyword hit (${ids(swap.entries)}, ${JSON.stringify(swap.status.semantic?.semanticAddition)})`);
+  ok(swap.status.semantic?.semanticAddition?.status === 'cut-by-limit' && ids(swap.entries) === 'keyword' && swap.status.semantic.semanticOnlyMatches === 0,
+    `[A7] with one slot a higher-scoring addition also preserves the baseline hit (${ids(swap.entries)}, ${JSON.stringify(swap.status.semantic?.semanticAddition)})`);
   keywordCosine = 0.87; await primeAll(); // 仍在「最高分减 0.035」窗口内，补入项是候选但排在命中之后
   const cut = await send('amber crimson', one);
   ok(cut.status.semantic?.semanticAddition?.status === 'cut-by-limit' && ids(cut.entries) === 'keyword' && cut.status.semantic.semanticOnlyMatches === 0,
     `[A7] an addition ranked below a full list is cut and reported as cut-by-limit, not added (${ids(cut.entries)}, ${JSON.stringify(cut.status.semantic?.semanticAddition)})`);
   keywordCosine = 0.10;
+
+  // An addition must survive confirmed supersession without removing a surviving baseline match.
+  for (const [from, to, expected] of [
+    ['keyword', 'semantic', 'superseded'],
+    ['semantic', 'keyword', 'would-supersede-match'],
+  ]) {
+    useConfig(onConfig);
+    const proposal = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from, to }, project);
+    if (!proposal.ok || !(await a.confirmMemoryRelation(proposal.relation.id, project)).ok) throw Error('could not confirm supersession');
+    await primeAll();
+    const previous = await send('amber crimson', offConfig);
+    const current = await send('amber crimson', onConfig);
+    const wire = a.buildMemoryTurnSection(current.entries, 'openai', onConfig, null, current.status);
+    ok(ids(previous.entries) === 'keyword' && ids(current.entries) === 'keyword'
+      && current.status.semantic?.semanticAddition?.status === expected && current.status.semantic.semanticOnlyMatches === 0
+      && wire.includes('[keyword](') && !wire.includes('[semantic]('), `[A10] ${from} supersedes ${to}: report ${expected} and send the original match`);
+    if (expected === 'superseded') {
+      writeMemory('semantic2', 'violet ink'); await primeAll();
+      const next = await send('amber crimson', onConfig);
+      ok(ids(next.entries) === 'keyword,semantic2' && next.status.semantic?.semanticAddition?.status === 'added'
+        && next.status.semantic.semanticOnlyMatches === 1, '[A10] a suppressed candidate leaves room for the next eligible header');
+      fs.rmSync(files.semantic2);
+    }
+    await a.deleteMemoryRelation(proposal.relation.id, project);
+  }
+  const pendingEdge = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from: 'semantic', to: 'keyword' }, project);
+  if (!pendingEdge.ok) throw Error('could not propose supersession');
+  await primeAll();
+  onQueryEncode = async () => { if (!(await a.confirmMemoryRelation(pendingEdge.relation.id, project)).ok) throw Error('could not confirm during encoding'); };
+  const changedEdges = await send('amber crimson', onConfig);
+  ok(changedEdges.status.recovered === 'stale' && ids(changedEdges.entries) === 'keyword',
+    '[A10] confirming a new supersession during encoding invalidates the snapshots and recomputes the baseline');
+  await a.deleteMemoryRelation(pendingEdge.relation.id, project);
+
+  // Eight rule fills fit in the actual prompt, but their combined worst-case labels exceed the cap.
+  const fillers = Array.from({ length: 8 }, (_, index) => 'rule-' + index);
+  for (const id of fillers) writeMemory(id, 'linen storage ' + id, 'convention');
+  const denseConfig = { ...onConfig, memoryRelevanceMaxV1: 8, memoryIndexCharCapV1: 2600 };
+  useConfig(denseConfig); await primeAll();
+  const dense = await send('crimson', denseConfig);
+  ok(dense.entries.length === 8 && dense.entries[0].id === 'semantic'
+    && dense.status.semantic?.semanticAddition?.status === 'added' && !a.memorySemanticBudgetSafe(dense.entries, denseConfig),
+    '[A9] a full list of zero-hit rules admits one semantic row even when hypothetical labels on all eight would overflow');
+  const peers = new Set(['a', 'b', 'c', 'd'].map(letter => letter.repeat(64)));
+  const labels = new Map(dense.entries.map(entry => [entry.id, peers]));
+  labels.supersededBy = new Map(dense.entries.map(entry => [entry.scope + ':' + entry.id, peers]));
+  for (const engine of ['claude', 'openai']) {
+    const line = a.buildMemoryPromptSection([semantic], engine, denseConfig, labels).split('\n').find(text => text.includes('[semantic]('));
+    const rendered = a.buildMemoryPromptSection(dense.entries, engine, denseConfig, labels);
+    ok(line && rendered.split('\n').includes(line) && rendered.length <= denseConfig.memoryIndexCharCapV1,
+      `[A9] the complete semantic row survives maximum legal conflict/supersession labels and suffix truncation in ${engine}`);
+  }
+  const unrelatedEdge = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from: 'keyword', to: 'other' }, project);
+  if (!unrelatedEdge.ok || !(await a.confirmMemoryRelation(unrelatedEdge.relation.id, project)).ok) throw Error('could not confirm unrelated supersession');
+  const unrelated = await send('crimson', denseConfig);
+  ok(unrelated.status.semantic?.semanticAddition?.status === 'added' && has(unrelated, 'semantic'),
+    '[A9] an unrelated confirmed supersession allows the complete added row in the same character budget');
+  await a.deleteMemoryRelation(unrelatedEdge.relation.id, project);
+  const relation = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from: fillers[0], to: 'keyword' }, project);
+  if (!relation.ok) throw Error('could not prepare a superseded baseline hit');
+  await a.confirmMemoryRelation(relation.relation.id, project);
+  const demoted = await send('amber crimson', denseConfig);
+  ok(demoted.status.semantic?.status === 'budget' && !has(demoted, 'semantic'),
+    '[A9] a confirmed supersession which can move a match after fills retains whole-list budget protection');
+  await a.deleteMemoryRelation(relation.relation.id, project);
+  for (const id of fillers) fs.rmSync(files[id]);
+  useConfig(onConfig); await primeAll();
 
   // [A8] 参照这一步开始时预算已用完：如实报 reference-timeout、不补，并照样踢预编码（参照向量随后被编好，下一句补入）。
   await primeHeaders(); prepareCalls = 0; slowSecondPrepareMs = 2100; // 第二次 prepare 即参照打分那一次；夹具预算 2000 ms

@@ -47060,7 +47060,6 @@ const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).
 const CONTRACT = Object.freeze({ id: 'embeddinggemma2-global-eligible-k1-cos070-window-v1',modelId:'embeddinggemma-2-text-q4',modelFingerprint:'sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73', topK: 1, threshold: .70, scoreKind:'cosine-not-probability', verifier:null,
   weakWindow: 'fixed-best-eligible-original96-overlap16-before-cosine-admission; no-result-driven-window-switch', metadataDisplay: 'same-field-complete-projected-context-not-raw-window-quote', coarseThreshold: null, strong: 'same-original-field-only', unknown: 'not-promoted-and-partial', pools:Object.freeze({session:'complete eligible committed-body pool plus same-field lexically related metadata including strong fields; no unrelated metadata discovery',memory:'complete bounded eligible memory-header fields',observation:'complete bounded registered-tool or authorized-projected-message fields'}),geometry:Object.freeze({message:'canonical-message-v3 original96/16',memory:'raw-original-v1 original96/16',metadata:'raw-metadata-v1 original96/16',committedMessage:'privacy-projected-v1 placeholder-safe96/16'}),metadataContext:'identity title/brief.title/cwd are labels; summary/gist need their own admitted field; recent request omitted without a field proof',automatic: null });
 
-const sessionSearch = (() => {
 const normalize = text => text.normalize('NFKC').toLowerCase();
 function codes(text) {
   return (text.match(/[a-z0-9]+(?:[-_][a-z0-9]+)+/g) || []).filter(token => /[a-z]/.test(token) && /\d/.test(token));
@@ -47080,6 +47079,141 @@ const attrs = [
   [/作者|编写者|\bauthor\b|\bwho (?:wrote|drew|composed)/, /(?:作者|编写者)\s*(?:是|为|[:=])\s*\S+|(?:written|drawn|composed) by\s+\w+|author\s*[:=]\s*\S+/],
   [/叫什么名字|姓名|\bwhat is the name\b/, /(?:姓名|名字)\s*(?:叫|是|为|[:=])\s*\S+|名叫\S+|\b(?:named|called)\s+\w+|\bname\s*[:=]\s*\S+/],
 ];
+
+// A semantic neighbor may describe the right subject but omit the requested
+// fact. For automatic additions require an observable value for explicit,
+// recognizable questions. Use only fields that can be seen in the outgoing
+// index. Ordinary requests and unrecognized questions keep their vector policy.
+const automaticMemoryEvidence = (() => {
+  const scalar = '(?:' + value + '|\\b(?:eleven|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|thirty|forty|fifty|sixty|seventy|eighty|ninety|half|quarter)\\b|半)';
+  const quantity = units => new RegExp(scalar + '\\s*(?:' + units + ')(?![a-z])', 'iu');
+  const currency = new RegExp('[$€£¥￥]\\s*' + scalar, 'iu');
+  const money = quantity('元|块(?:钱)?|美元|美金|人民币|英镑|欧元|日元|[美欧]分|dollars?|cents?|euros?|pounds?|yuan|yen|rmb|usd|eur|gbp');
+  const duration = quantity('天|周|星期|个月|年|小时|钟头|分钟?|秒钟?|days?|weeks?|months?|years?|hours?|minutes?|seconds?|milliseconds?');
+  const distance = quantity('毫米|厘米|公分|公里|千米|米|英寸|英尺|mm|cm|km|m|met(?:er|re)s?|inches|feet|foot|miles?');
+  const clock = /(?:\b\d{1,2}[:：]\d{2}\b|\b\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?|o'clock)\b|[零一二两三四五六七八九十\d]+[点時时](?!间)|清晨|黎明|中午|午夜|\b(?:noon|midnight|dawn|dusk)\b)/iu;
+  const date = /(?:星期|周|礼拜)[一二三四五六日天]|[一二三四五六七八九十\d]+月|[零一二三四五六七八九十\d]+[日号年]|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|june|july|august|september|october|november|december)\b|\b(?:in may|may \d{1,2}|\d{1,2} may)\b|\b(?:19|20)\d\d\b|\b\d{1,2}[-/]\d{1,2}\b/iu;
+  const period = '(?:hours?|days?|nights?|weeks?|months?|years?|miles?|kilomet(?:er|re)s?|cycles?|uses?)';
+  const frequency = new RegExp('\\b(?:daily|weekly|monthly|yearly|annually|nightly|hourly)\\b|\\b(?:every|each) (?:other |' + scalar + ' )?' + period +
+    '\\b|\\b(?:once|twice|' + scalar + ' times?) (?:a|per|each) ' + period + '\\b|每[天日周月年晚夜旬季]|每(?:隔|跑|运行|行驶)?' + scalar +
+    '\\s*(?:天|周|月|年|分钟|小时|公里|里程|次)|隔(?:天|日|周|月|年)|[一二两三四五六七八九十\\d]+(?:天|周|月|年)[一二两三四五六七八九十\\d]+次', 'iu');
+  const askFrequency = /(?:多(?:长时间|久).{0,8}一(?:次|回)|多频繁|\bhow often\b)/iu;
+  const colors = /[红橙黄绿青蓝紫粉黑白灰褐棕银金]色|深[红绿蓝紫]|浅[红绿蓝紫]|朱红|藏青|米白|象牙白|\b(?:red|orange|yellow|green|blue|purple|pink|black|white|gr[ae]y|brown|beige|silver|gold|amber|teal|violet|crimson|navy|ivory|indigo|maroon|turquoise)\b/iu;
+  const concreteModel = /(?<![a-z0-9])(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9]+(?:[-_][a-z0-9]+)*(?![a-z0-9])/iu;
+  const missing = /未知|不详|不明|(?:未|没有)(?:记录|确定|提供|注明|填写)|尚无|待定|待确认|\b(?:unknown|unspecified|unrecorded|undetermined|undecided|(?:not|never) (?:yet )?(?:known|recorded|specified|available|confirmed|named|identified))\b/iu;
+  // A role label on an empty form is not an identified actor. In English
+  // accept a named/first-person subject, a passive by-phrase or an assignment.
+  function actor(role, active, passive, zhRole, zhAction) {
+    const subject = "(?:\\b(?:I|We|we|i)|\\b(?!(?:Who|Whom|Whose|What|Which|When|Where|Why|How|Someone|Somebody)\\b)\\p{Lu}[\\p{L}'’-]+)";
+    const name = "(?:\\p{Lu}[\\p{L}'’-]+|me\\b|us\\b)";
+    const assigned = new RegExp(subject + '\\s+(?:personally\\s+)?(?:' + active + ')\\b|\\b(?:' + passive + ')\\s+by\\s+' + name +
+      '|\\b(?:' + role + ')\\s*(?:is|was|[:=])\\s*' + name +
+      '|(?:由|请)[\\p{Script=Han}]{1,12}(?:负责)?(?:' + zhAction + ')|(?:' + zhRole + ')(?:是|为|叫|[:：])\\s*[\\p{L}]+', 'u');
+    const unassigned = /\b(?:no|none|nobody|no-one|not|never|unassigned|anonymous|blank|empty)\b|n['’]t\b|无人|没有|未填|留白|空白|不是|并非/iu;
+    return {test: clause => !unassigned.test(clause) && assigned.test(clause)};
+  }
+  const countedWord = new Intl.Segmenter('zh', {granularity:'word'});
+  const chineseNumerals = '零〇一二两三四五六七八九十百千万';
+  function countEvidence(question) {
+    const en = /\bhow many\s+([a-z][a-z -]{0,64})/u.exec(question);
+    const zh = /(?:多少|几)([个张份本件只台条组名位人杯把]\p{Script=Han}{0,16})/u.exec(question);
+    if (!en && !zh) return null;
+    // "How many people review the form?" has no auxiliary before the verb.
+    // Prefer the first plural head in that case over a later object.
+    const englishWords = en?.[1].split(/\s+(?:and|or|of|in|on|for|with|did|do|does|is|are|were|was|can|could|have|has|had|must|should|will|would)\b/u)[0].trim().split(/\s+/u);
+    const phrase = englishWords ? englishWords.find(word => /^(?:people|children|men|women)$|[^su]s$/u.test(word)) || englishWords.at(-1) : zh[1];
+    if (/^(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|watts?)$/u.test(phrase)) return null;
+    // These two classifier families have useful cross-script forms even where
+    // a noun is omitted ("it requires two people" / "需要两位").
+    if (/^(?:(?:个)?(?:人|空格)|名|位)|^(?:people|persons?|reviewers?|spaces?)$/u.test(phrase)) {
+      return /空格|spaces?/u.test(phrase) ? quantity('[- ]?spaces?|空格') : quantity('人|位|名|people|persons?|reviewers?');
+    }
+    const head = en ? phrase.split(/\s+/u).at(-1).replace(/s$/u, '') :
+      Array.from(countedWord.segment(phrase.replace(/^[个张份本件只台条组杯把]/u, '')))[0]?.segment;
+    // Bind the number to the noun phrase. A number attached to another noun
+    // in the same clause cannot establish the requested count.
+    if (!head || !/^[a-z-]+$|^\p{Script=Han}+$/u.test(head)) return zh ? quantity(phrase.charAt(0)) : null;
+    const noun = en ? '\\b' + head + 's?\\b' : head;
+    const classifier = en ? '[-\\s]*' : '\\s*[个张份本件只台条组杯把]?';
+    return new RegExp(scalar + classifier + noun + '|' + noun +
+      '\\s*(?:(?:count|total|quantity)\\s*(?:is|was|[:=])|(?:数量|总数|共有|共计)\\s*[为是:：]?)\\s*(?:' + scalar + '|[' + chineseNumerals + ']+)', 'iu');
+  }
+  const attributes = [
+    [/(?:多少钱|几[块元]|(?:价[格钱]|费用|报价|票价|租金|押金|运费)(?:是?多少|几何)|\bhow much\b.*\b(?:cost|pay|paid|charge|spend|spent|sell|buy|deposit|rent|fee)\b|\b(?:what|which)\b.*\b(?:price|cost|fare|fee)\b)/iu, [currency, money, /免费|免收费用|\b(?:free of charge|free admission|costs? nothing)\b/iu]],
+    [/(?<![提列举说给讲写])几点|什么时刻|\bwhat time\b|\bat what hour\b/iu, [clock]],
+    [/(?:哪[天年月]|几月|几号|星期几|周几|什么日期|\b(?:what|which) (?:day|date|month|year)\b)/iu, [date]],
+    [/(?:多重|多少(?:克|公斤|千克|斤)|什么克重|\bhow heavy\b|\b(?:what|how much)\b.*\bweigh(?:s|ed|t)?\b)/iu, [quantity('公斤|千克|毫克|克|斤|吨|mg|g|kg|grams?|kilograms?|pounds?|lbs?|ounces?|oz|tons?')]],
+    [/(?:多少瓦|几瓦|\b(?:what wattage|how many watts)\b)/iu, [quantity('瓦(?:特)?|千瓦|w|kw|watts?|kilowatts?')]],
+    [/(?:多少(?:米|厘米|毫米|公里)|多[宽高远深]|\bhow (?:far|wide|tall|deep)\b)/iu, [distance]],
+    [/(?:什么颜色|哪(?:个|种)?颜色|颜色(?:是|为)?(?:什么|哪)|是什么色|\b(?:what|which)(?:['’]s| (?:is|was))?(?: the| its)? colou?r\b)/iu, [colors]],
+    [/(?:什么型号|哪(?:个|一)?(?:型号|款)|型号(?:是什么|是哪个)|\b(?:what|which)(?:['’]s| (?:is|was))?(?: the| its)? model\b)/iu, [concreteModel, /(?:型号(?:为|是|[:：])|model\s*[:=])\s*[\p{L}\p{N}]+/iu]],
+    [/(?:什么牌子|哪(?:个|一)?(?:品牌|牌子)|品牌(?:是|叫)|\b(?:what|which|whose)(?:['’]s| (?:is|was))?(?: the| its)? brand\b(?!-))/iu, [/(?:品牌|牌子)(?:名)?(?:为|是|叫|[:：])\s*\S+|\bbrand(?: name)?\s*(?:is|was|[:=])\s*\w+/iu]],
+    [/(?:哪(?:家|个)(?:厂家|制造商)|谁(?:生产|制造)|\b(?:who (?:made|manufactured)|(?:which|what) manufacturer)\b)/iu, [actor('[Mm]aker|[Mm]anufacturer','made|manufactured|built','made|manufactured|built','制造商|厂家','制作|制造|生产')]],
+    [/(?:作者是(?:谁|哪)|谁(?:写|编写|画|作曲)|\bwho (?:wrote|drew|composed)\b)/iu, [actor('[Aa]uthor|[Ww]riter|[Cc]omposer|[Ii]llustrator','wrote|drew|composed','written|drawn|composed','作者|作曲者|编写者','编写|执笔|作曲|绘制')]],
+    [/(?:谁.{0,6}(?:捐|赠)|捐赠者是(?:谁|哪)|\b(?:who (?:donated|contributed)|who was the donor)\b)/iu, [actor('[Dd]onor','donated|contributed','donated|contributed','捐赠者|捐赠人','捐赠|捐献')]],
+    [/(?:谁.{0,4}(?:编辑|主编)|主编是(?:谁|哪)|\b(?:who edited|who was the editor)\b)/iu, [actor('[Ee]ditor','edited','edited','编辑|主编','编审|编辑|主编')]],
+    [/(?:什么邮箱|邮箱(?:地址)?是(?:什么|多少)|\b(?:what|which)\b.*\be-?mail address\b)/iu, [/[^\s@]+@[^\s@]+\.[a-z]{2,}/iu]],
+    [/(?:电话号码|联系电话|手机号)(?:码)?(?:是|为)?(?:多少|什么)|\b(?:what(?:['’]s| is| was)|which)\s+[^.?!]{0,48}\b(?:phone|telephone|mobile) number\b/iu, [/(?:\d[\s().+-]*){7,15}/u]],
+    [/(?:管理地址|ip\s*地址)(?:是|为)?(?:多少|什么|哪个)|\b(?:what(?:['’]s| is| was)|which)\s+[^.?!]{0,48}\b(?:ip|network) address\b/iu, [/\b(?:\d{1,3}\.){3}\d{1,3}\b|https?:\/\/[^\s]+|(?:[\da-f]{1,4}:){2,}[\da-f:]+/iu]],
+  ];
+  const asks = /[?？]|谁|什[么麼]|几|哪|多少|多久|多重|多宽|多远|多高|多深|\b(?:who|what|which|how|when|where)\b/iu;
+  const asksCount = /多少|几(?:[个位名本件份台组把张条只次人天周瓦]|小时|分钟)|\bhow (?:many|much)\b/iu;
+  function visibleField(source, cap, alreadyClipped) {
+    const shown = source.slice(0, cap).normalize('NFKC');
+    const rest = source.slice(cap).normalize('NFKC');
+    if (!rest) {
+      // The registry may have clipped the raw title at exactly 120. When
+      // the following character is unavailable, use only terminated tokens.
+      if (!alreadyClipped || source.length < cap) return shown;
+      return shown.replace(/(?:[$€£¥]\s*)?[+-]?\d+(?:[.,]\d+| \d{1,3})*[\s.,]*$/u, '')
+        .replace(/[\p{L}\p{N}$€£¥.,+-]+$/u, '');
+    }
+    const full = shown + rest;
+    let end = shown.length;
+    // If the display cap splits an amount or multiplier, discard the whole
+    // token. Seeing "$12" of "$12.75" does not establish a price.
+    const numeric = /(?:[$€£¥]\s*)?[+-]?\d+(?:[.,]\d+| \d{3}(?!\d))*(?:e[+-]?\d+)?(?:\s*(?:hundred|thousand|million|billion|trillion|[kmb](?![a-z])|[百千万亿]+))?/giu;
+    for (const m of full.matchAll(numeric)) {
+      if (m.index < end && m.index + m[0].length > end) { end = m.index; break; }
+    }
+    let visible = full.slice(0, end);
+    if (/[a-z0-9_-]/iu.test(full.charAt(end))) visible = visible.replace(/[a-z0-9_-]+$/iu, '');
+    return visible;
+  }
+  function questionChecks(question) {
+    if (!question.trim()) return [];
+    const checks = asks.test(question) ? attributes.filter(([ask]) => ask.test(question)).map(([, tests]) => tests) : [];
+    if (askFrequency.test(question)) checks.push([frequency]);
+    else if (/多久|多长时间|多少(?:天|周|小时|分钟|秒)|\bhow many (?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b/iu.test(question)) checks.push([duration]);
+    else if (/\bhow long\b/iu.test(question)) checks.push([duration, distance]);
+    const counted = countEvidence(question);
+    if (counted) checks.push([counted]);
+    else if (!checks.length && asksCount.test(question)) checks.push([count]);
+    return checks;
+  }
+  function compile(query) {
+    const question = normalize(query);
+    const identifiers = codes(question);
+    // Compile coordinated factual requests independently. Each one keeps its
+    // own count noun, role or dimension, including repeated "how many" asks.
+    const parts = question.split(/[?？;；]|(?:\s+(?:and|also|then)\s+|[,，、]\s*|以及|并且|和)(?=how\b|what\b|which\b|who\b|when\b|where\b|几|多[少久长]|什[么麼]|谁|哪)/u);
+    // In 这几天 / 那几个人, 几 is an indefinite determiner ("these few"),
+    // not a request for a count. Keep the original text for score/ID checks.
+    const checks = parts.flatMap(part => questionChecks(part.replace(/([这那近])几(?=[天日周年月个人位张份件次])/gu, '$1些')));
+    if (!checks.length && !identifiers.length) return () => true;
+    return entry => {
+      const name = entry.name && entry.name !== entry.id ? entry.name : '';
+      const description = String(entry.description || '').replace(/\s+/g, ' ').trim();
+      const fields = [visibleField(name, 120, true), visibleField(description, 160, false)];
+      if (identifiers.some(id => !fields.some(field => codes(normalize(field)).includes(id)))) return false;
+      const clauses = fields.flatMap(field => field.split(/[。！？!?;；]+|\.(?:\s+|$)/u)).filter(clause => !missing.test(clause));
+      return checks.every(tests => clauses.some(clause => tests.some(test => test.test(clause))));
+    };
+  }
+  return compile;
+})();
+
+const sessionSearch = (() => {
 // Compare a literal local relation against a multilingual fallback. These features
 // only see original query/source text. Neither language labels nor gold field IDs enter.
 const segment = new Intl.Segmenter('zh', {granularity:'word'});
@@ -47356,7 +47490,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
   const lookup=(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');stored.validatePool();return stored;};
   return Object.freeze({ evaluate,contract:CONTRACT,dispose:(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');issuedDecisions.delete(decision);},decisions:(decision,context)=>{const stored=lookup(decision,context);return {semanticAccepted:stored.semanticAccepted.slice(),weakAccepted:new Map(stored.weakAccepted),metadataAccepted:new Map(stored.metadataAccepted),weakWindowIndices:new Map(stored.weakWindowIndices),metadataWindowIndices:new Map(stored.metadataWindowIndices),globalSelectedIndices:stored.globalSelectedIndices.slice(),globalCoarseComplete:stored.globalCoarseComplete};} });
 }
-return {CONTRACT,sessionSearch,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
+return {CONTRACT,sessionSearch,automaticMemoryEvidence,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
 
 })();
 const SemanticAdmissionRequest = (() => {
@@ -50117,7 +50251,8 @@ async function readMemoryDir(dir, scope, shared = null) {
       // Keep explicit header fields separate from the legacy display fallback
       // that derives a description from the first body paragraph.
       const semanticHeaderText=memorySemanticHeaderText(id,fm,type);
-      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, semanticHeaderText, trusted: !racy });
+      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, semanticHeaderText,
+        hasExplicitDescription: Boolean(fm.description), trusted: !racy });
     }
   }
   return out;
@@ -51935,15 +52070,17 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   return [coreSection, relatedSection].filter(Boolean).join('\n');
 }
 
-// Until automatic semantic admission is calibrated, a reranker cannot decide
-// which entries survive the existing character cap. Admit reranking only when
-// every selected header fits even with maximum legal relation tags, in either
-// provider-by-id or native-path rendering. The original renderer is the oracle.
-function memorySemanticBudgetSafe(entries, config) {
+// Every matched or newly admitted row must fit even if relation labels grow after
+// preflight. When trailing zero-hit rule fills can be clipped, reserve the actual
+// truncation notice too. The renderer still enforces the cap on the entire list.
+function memorySemanticBudgetSafe(entries, config, requiredCount = entries.length) {
+  if (!requiredCount) return true;
+  const required = entries.slice(0, requiredCount);
   const peers = new Set(['a', 'b', 'c', 'd'].map(letter => letter.repeat(64)));
-  const marks = new Map(entries.map(entry => [entry.id, peers]));
-  marks.supersededBy = new Map(entries.map(entry => [memoryRetrievalKey(entry), peers]));
+  const marks = new Map(required.map(entry => [entry.id, peers]));
+  marks.supersededBy = new Map(required.map(entry => [memoryRetrievalKey(entry), peers]));
   const pack = getPromptPack(config && config.locale), cap = memoryIndexCharCap(config);
+  const truncationLength = requiredCount < entries.length ? 1 + pack.memoryTruncated.length : 0;
   for (const engine of ['claude', 'openai']) {
     let readTool;
     if (engine === 'claude' && config?.workDataEncryptionV1 === true) {
@@ -51951,8 +52088,8 @@ function memorySemanticBudgetSafe(entries, config) {
       readTool = MemoryCliHooks.readerTool(config);
       if (typeof readTool !== 'string' || !readTool) return false;
     }
-    const rendered = buildMemoryPromptSection(entries, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
-    if (rendered.length > cap || rendered.includes(pack.memoryTruncated)) return false;
+    const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
+    if (rendered.length + truncationLength > cap || rendered.includes(pack.memoryTruncated)) return false;
   }
   return true;
 }
@@ -52256,6 +52393,20 @@ function memoryValidSupersededBy(edges, byKey) {
   return out;
 }
 
+// Resolve in baseline order so a supersession cycle keeps the same survivor.
+function memoryApplySupersessions(entries, coreEntries, supersededBy) {
+  if (!supersededBy.size) return entries;
+  const present = new Set([...coreEntries, ...entries].map(memoryRetrievalKey));
+  const kept = [], demoted = [];
+  for (const entry of entries) {
+    const by = supersededBy.get(memoryRetrievalKey(entry));
+    if (!by) kept.push(entry);
+    else if ([...by].some(id => present.has(entry.scope + ':' + id) && id !== entry.id)) present.delete(memoryRetrievalKey(entry));
+    else demoted.push(entry);
+  }
+  return kept.concat(demoted);
+}
+
 // extractMemoryRelationProposals(structuredResult, run) -> 纯函数:从 gate 节点结构化输出提取记忆关系提议。
 // 只做提取+基础过滤(type 合法、from/to 合法 id、from!=to);不落盘、不校验记忆是否存在(由 proposeMemoryRelation 负责)。
 // 返回 [{type, from, to, evidenceRef, note, sourceRunId, scope}](scope 默认 project;sourceRunId 取 run.id)。
@@ -52546,10 +52697,11 @@ function rankRelevantMemories(registry, query, limit = MEMORY_RELEVANCE_MAX) {
 function memoryRetrievalText(entry) {
   return [entry.id, entry.name, entry.description, entry.coreSummary, entry.type].filter(Boolean).join(' ');
 }
-function memoryExplicitRetrievalText(entry) {
+function memoryExplicitRetrievalText(entry, field) {
   const cached=MEMORY_HEAD_CACHE.get(entry?.file);
-  return cached&&cached.key===entry.memoryVersion&&cached.entry.id===entry.id&&cached.entry.scope===entry.scope
-    ?cached.semanticHeaderText:null;
+  if (!cached || cached.key !== entry.memoryVersion || cached.entry.id !== entry.id || cached.entry.scope !== entry.scope) return null;
+  if (field === 'description') return cached.hasExplicitDescription ? cached.entry.description : '';
+  return cached.semanticHeaderText;
 }
 function memoryRetrievalKey(entry) {
   return `${entry.scope}:${entry.id}`;
@@ -52780,7 +52932,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     const coreRevision = active => JSON.stringify(active.map(entry => [memoryRetrievalKey(entry), memoryCoreLine(entry)]).sort((a, b) => a[0].localeCompare(b[0])));
     const initialCore = coreRevision(coreEntries);
     const initialRevision = revision(registry), initialEligible = revision(eligible);
-    let edgeVersion, configVersion;
+    let edgeVersion, snapshotSupersededBy, configVersion;
     const configRevision = value => JSON.stringify(Object.fromEntries(Object.entries(value || {}).filter(([key]) => /memory|privacy|permission|workDataEncryption|semanticRetrieval/i.test(key))));
     // 150 号文 S2:回验 = 廉价令牌比对 + 只在令牌变了时的权威重读。基线令牌在函数头、读注册表【之前】取(snapshotBase),
     // 所以「首读之后的任何写」都会让令牌变。各分量分开复核,哪一块变了只重读哪一块:
@@ -52815,7 +52967,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         snapshot.configBytes = await memoryConfigBytes(); assertCurrent();
         configVersion = configRevision(await readConfig()); assertCurrent();
         snapshot.config = token.config;
-        edgeVersion = JSON.stringify(await readConfirmedSupersedeEdges(cwd)); assertCurrent();
+        const edges = await readConfirmedSupersedeEdges(cwd); assertCurrent();
+        edgeVersion = JSON.stringify(edges);
+        snapshotSupersededBy = memoryValidSupersededBy(edges, byKey);
         revalidateMemorySemantic = disclosed => check('finish', disclosed);
       } else if (token.config !== snapshot.config || !token.configTrusted) {
         const bytes = await memoryConfigBytes(); assertCurrent();
@@ -52863,6 +53017,16 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
             // 152 L1:修前不带期限,向量没缓存时要等全部记忆头编完(128 条实测 16.5 s)才发消息。
             // 152 文末(2026-12-01):长消息按长度另给预算(查询编码估计 + 固定开销,下限 400 ms、上限 1.2 s)。期限由 06hc 在
             // 确定要跑语义层之后按 sendStartedAt + 按长度的预算算出(MemorySemanticHooks.sendBudgetMs 同一公式)。
+            // A superseded match may be demoted behind rule fills. In that case
+            // guard the full list. The relation snapshot is revalidated below.
+            ruleFillsStayLast: keys => !!snapshotSupersededBy && !keys.some(key => snapshotSupersededBy.has(key)),
+            additionRelationStatus: (baseline, selection, addition) => {
+              if (!snapshotSupersededBy?.size) return null;
+              const after = new Set(memoryApplySupersessions(selection.baselineEntries, coreEntries, snapshotSupersededBy).map(memoryRetrievalKey));
+              if (!after.has(memoryRetrievalKey(addition))) return 'superseded';
+              const before = memoryApplySupersessions(baseline.entries, coreEntries, snapshotSupersededBy);
+              return before.some(entry => !baseline.fillKeys.has(memoryRetrievalKey(entry)) && !after.has(memoryRetrievalKey(entry))) ? 'would-supersede-match' : null;
+            },
             sendStartedAt: Date.now(), cwd })
         : rankMemoriesForRecallDetailed(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig);
     } catch (error) {
@@ -52877,23 +53041,12 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     // #16 supersedes 的运行时效果:被 confirmed supersedes 指向的条目 —— 取代者已在本轮注入(核心或相关)就不再重复注入旧版本;
     // 取代者没进本轮则旧版本排到末尾(降权)并在索引行上标「[已被 X 取代]」。固定选择(explicit)是用户的明确选择,只标注、不增删。
     if (entries.length) {
-      const supersededBy = memoryValidSupersededBy(await readConfirmedSupersedeEdges(cwd).catch(error => {
+      const supersededBy = snapshotSupersededBy || memoryValidSupersededBy(await readConfirmedSupersedeEdges(cwd).catch(error => {
         if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error;
         return [];
       }), byKey);
       supersededKeys = new Set(supersededBy.keys());
-      if (supersededBy.size) {
-        const present = new Set([...coreEntries, ...entries].map(memoryRetrievalKey));
-        const kept = [], demoted = [];
-        for (const e of entries) {
-          const by = supersededBy.get(memoryRetrievalKey(e));
-          if (!by) { kept.push(e); continue; }
-          // 互相取代(环)时不能两条都丢:取代者只有「仍在本轮名单里」才算数,按序判定。
-          if ([...by].some(id => present.has(e.scope + ':' + id) && id !== e.id)) present.delete(memoryRetrievalKey(e));
-          else demoted.push(e);
-        }
-        entries = kept.concat(demoted);
-      }
+      entries = memoryApplySupersessions(entries, coreEntries, supersededBy);
     }
     if (recalled.baselineEntries) {
       const admitted = new Set(recalled.rankingKeys), order = new Map(recalled.entries.map((entry, index) => [memoryRetrievalKey(entry), index]));
@@ -53234,7 +53387,9 @@ const MemorySemanticRecall = (() => {
     // addition：本轮通过参照核验的那一条（至多一条），没有则为 null —— 此时结果与只重排完全相同。
     function mergeAutomatic(baseline, addition, scoreOf, limit) {
       const matches = baseline.entries.filter(entry => !baseline.fillKeys.has(host.key(entry)));
-      const additions = addition ? [addition] : [];
+      // A new semantic row may occupy an empty slot or replace a zero-hit fill.
+      // Genuine baseline matches retain their slots regardless of cosine score.
+      const additions = addition && matches.length < limit ? [addition] : [];
       const addedKeys = new Set(additions.map(host.key));
       const fills = baseline.entries.filter(entry => baseline.fillKeys.has(host.key(entry)) && !addedKeys.has(host.key(entry)));
       const candidates = [...matches,...additions];
@@ -53347,6 +53502,8 @@ const MemorySemanticRecall = (() => {
             }
             // 纯语义补入（开关打开时）：先挑候选，有候选才去量参照分数，量不到就不补。
             let addition = null, additionStatus = additionsOn ? 'none' : undefined;
+            const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
+            let merged;
             const candidates = additionsOn ? additionCandidates(automaticBaseline, bestByKey) : [];
             if (candidates.length) {
               const { reference, status: referenceStatus } = await referenceScore(query, scopeId, deadline, context);
@@ -53356,24 +53513,33 @@ const MemorySemanticRecall = (() => {
                 additionStatus = referenceStatus === 'partial' ? 'reference-unavailable' : 'reference-' + referenceStatus;
                 if (['partial', 'timeout', 'loading'].includes(referenceStatus)) kickPrewarm(context, selected);
               } else {
-                const passed = candidates.find(row => row.semanticScore - reference >= REFERENCE_MARGIN);
-                if (passed) { addition = passed.entry; additionStatus = 'added'; } else additionStatus = 'below-reference-margin';
+                const aboveMargin = candidates.filter(row => row.semanticScore - reference >= REFERENCE_MARGIN);
+                const supports = SemanticRetrieval.windowPolicy.automaticMemoryEvidence(query);
+                additionStatus = aboveMargin.length ? 'missing-fact-evidence' : 'below-reference-margin';
+                for (const row of aboveMargin) {
+                  const description = host.searchText?.(row.entry, 'description');
+                  if (typeof description !== 'string' || !supports({id:row.entry.id, name:row.entry.name, description})) continue;
+                  const proposed = mergeAutomatic(automaticBaseline, row.entry, scoreOf, limit);
+                  const relation = proposed.semanticOnlyMatches && context.additionRelationStatus?.(automaticBaseline, proposed, row.entry);
+                  if (relation) { additionStatus = relation; continue; }
+                  addition = row.entry; additionStatus = 'added'; merged = proposed; break;
+                }
               }
             }
             await context.check?.('finish'); request.read();
-            const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
-            let merged = mergeAutomatic(automaticBaseline, addition, scoreOf, limit);
-            if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) {
+            merged ??= mergeAutomatic(automaticBaseline, null, scoreOf, limit);
+            const fits = selection => !host.budgetSafe || host.budgetSafe(selection.entries, config,
+              context.ruleFillsStayLast?.(selection.rankingKeys) ? selection.rankingKeys.length : selection.entries.length);
+            if (!fits(merged)) {
               // 补入项让记忆段超出预算时只放弃这一条，保留重排；不补也超预算才整轮退回基线。
               if (!addition) return fallback('budget');
               merged = mergeAutomatic(automaticBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
-              if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) return fallback('budget');
+              if (!fits(merged)) return fallback('budget');
             }
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
-              // 补入项与本轮命中按 Gemma 分数同排后再按条数上限截断（与开发集评估相同）：分数高于最弱命中时会顶掉它，
-              // 分数最低且名额已满时自己被截掉 —— 后者如实报 cut-by-limit，不报 added。
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-v1'}} : {}),
+              // A full list of genuine baseline matches has no room for the addition.
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v2'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
@@ -53392,9 +53558,9 @@ const memorySemanticRecall = MemorySemanticRecall.create({
   fallback: (registry, query, limit, config) => rankMemoriesForRecallDetailed(registry, query, limit, config),
   lexical: (registry, query) => rankRelevantMemoriesScored(registry, query),
   enabled: config => memoryVectorRecallEnabled(config),
-  budgetSafe: (entries, config) => memorySemanticBudgetSafe(entries, config),
+  budgetSafe: (entries, config, requiredCount) => memorySemanticBudgetSafe(entries, config, requiredCount),
   key: entry => memoryRetrievalKey(entry), text: entry => memoryRetrievalText(entry),
-  searchText: entry => memoryExplicitRetrievalText(entry),
+  searchText: (entry, field) => memoryExplicitRetrievalText(entry, field),
   descriptor:()=>typeof SemanticRuntimeHooks.descriptor === 'function' ? SemanticRuntimeHooks.descriptor() : null,
   // Retry a failed worker through its existing cooldown.
   warm:()=>{ if (typeof SemanticRuntimeHooks.prewarm !== 'function') return; const task = SemanticRuntimeHooks.prewarm(); if (task && typeof task.catch === 'function') task.catch(() => {}); },

@@ -300,7 +300,9 @@ const MemorySemanticRecall = (() => {
     // addition：本轮通过参照核验的那一条（至多一条），没有则为 null —— 此时结果与只重排完全相同。
     function mergeAutomatic(baseline, addition, scoreOf, limit) {
       const matches = baseline.entries.filter(entry => !baseline.fillKeys.has(host.key(entry)));
-      const additions = addition ? [addition] : [];
+      // A new semantic row may occupy an empty slot or replace a zero-hit fill.
+      // Genuine baseline matches retain their slots regardless of cosine score.
+      const additions = addition && matches.length < limit ? [addition] : [];
       const addedKeys = new Set(additions.map(host.key));
       const fills = baseline.entries.filter(entry => baseline.fillKeys.has(host.key(entry)) && !addedKeys.has(host.key(entry)));
       const candidates = [...matches,...additions];
@@ -413,6 +415,8 @@ const MemorySemanticRecall = (() => {
             }
             // 纯语义补入（开关打开时）：先挑候选，有候选才去量参照分数，量不到就不补。
             let addition = null, additionStatus = additionsOn ? 'none' : undefined;
+            const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
+            let merged;
             const candidates = additionsOn ? additionCandidates(automaticBaseline, bestByKey) : [];
             if (candidates.length) {
               const { reference, status: referenceStatus } = await referenceScore(query, scopeId, deadline, context);
@@ -422,24 +426,33 @@ const MemorySemanticRecall = (() => {
                 additionStatus = referenceStatus === 'partial' ? 'reference-unavailable' : 'reference-' + referenceStatus;
                 if (['partial', 'timeout', 'loading'].includes(referenceStatus)) kickPrewarm(context, selected);
               } else {
-                const passed = candidates.find(row => row.semanticScore - reference >= REFERENCE_MARGIN);
-                if (passed) { addition = passed.entry; additionStatus = 'added'; } else additionStatus = 'below-reference-margin';
+                const aboveMargin = candidates.filter(row => row.semanticScore - reference >= REFERENCE_MARGIN);
+                const supports = SemanticRetrieval.windowPolicy.automaticMemoryEvidence(query);
+                additionStatus = aboveMargin.length ? 'missing-fact-evidence' : 'below-reference-margin';
+                for (const row of aboveMargin) {
+                  const description = host.searchText?.(row.entry, 'description');
+                  if (typeof description !== 'string' || !supports({id:row.entry.id, name:row.entry.name, description})) continue;
+                  const proposed = mergeAutomatic(automaticBaseline, row.entry, scoreOf, limit);
+                  const relation = proposed.semanticOnlyMatches && context.additionRelationStatus?.(automaticBaseline, proposed, row.entry);
+                  if (relation) { additionStatus = relation; continue; }
+                  addition = row.entry; additionStatus = 'added'; merged = proposed; break;
+                }
               }
             }
             await context.check?.('finish'); request.read();
-            const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
-            let merged = mergeAutomatic(automaticBaseline, addition, scoreOf, limit);
-            if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) {
+            merged ??= mergeAutomatic(automaticBaseline, null, scoreOf, limit);
+            const fits = selection => !host.budgetSafe || host.budgetSafe(selection.entries, config,
+              context.ruleFillsStayLast?.(selection.rankingKeys) ? selection.rankingKeys.length : selection.entries.length);
+            if (!fits(merged)) {
               // 补入项让记忆段超出预算时只放弃这一条，保留重排；不补也超预算才整轮退回基线。
               if (!addition) return fallback('budget');
               merged = mergeAutomatic(automaticBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
-              if (host.budgetSafe && !host.budgetSafe(merged.entries, config)) return fallback('budget');
+              if (!fits(merged)) return fallback('budget');
             }
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
-              // 补入项与本轮命中按 Gemma 分数同排后再按条数上限截断（与开发集评估相同）：分数高于最弱命中时会顶掉它，
-              // 分数最低且名额已满时自己被截掉 —— 后者如实报 cut-by-limit，不报 added。
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-v1'}} : {}),
+              // A full list of genuine baseline matches has no room for the addition.
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v2'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
@@ -458,9 +471,9 @@ const memorySemanticRecall = MemorySemanticRecall.create({
   fallback: (registry, query, limit, config) => rankMemoriesForRecallDetailed(registry, query, limit, config),
   lexical: (registry, query) => rankRelevantMemoriesScored(registry, query),
   enabled: config => memoryVectorRecallEnabled(config),
-  budgetSafe: (entries, config) => memorySemanticBudgetSafe(entries, config),
+  budgetSafe: (entries, config, requiredCount) => memorySemanticBudgetSafe(entries, config, requiredCount),
   key: entry => memoryRetrievalKey(entry), text: entry => memoryRetrievalText(entry),
-  searchText: entry => memoryExplicitRetrievalText(entry),
+  searchText: (entry, field) => memoryExplicitRetrievalText(entry, field),
   descriptor:()=>typeof SemanticRuntimeHooks.descriptor === 'function' ? SemanticRuntimeHooks.descriptor() : null,
   // Retry a failed worker through its existing cooldown.
   warm:()=>{ if (typeof SemanticRuntimeHooks.prewarm !== 'function') return; const task = SemanticRuntimeHooks.prewarm(); if (task && typeof task.catch === 'function') task.catch(() => {}); },
