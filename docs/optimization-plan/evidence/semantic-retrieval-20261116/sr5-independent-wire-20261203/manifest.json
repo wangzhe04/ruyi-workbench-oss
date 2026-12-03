@@ -1,0 +1,108 @@
+{
+  "version": "sr5-v2-review-revision-1",
+  "status": "frozen_revision_pending_independent_signoff",
+  "encoding": "UTF-8",
+  "artifacts": {
+    "inputs.json": {
+      "sha256": "3d32ebf3a65a5d641ca76a9b4957c767ea48b0d7977fd14bfb4ee7f224d15046",
+      "bytes": 93095
+    },
+    "gold.json": {
+      "sha256": "a5352d17109e264a5f19dca40c3177619248acce7cddf5ebb15c608b920b5ae2",
+      "bytes": 24043
+    }
+  },
+  "libraries": {
+    "36-sparse": {
+      "total": 36,
+      "preferenceOrConvention": 2
+    },
+    "36-dense": {
+      "total": 36,
+      "preferenceOrConvention": 12
+    },
+    "128-sparse": {
+      "total": 128,
+      "preferenceOrConvention": 2
+    },
+    "128-dense": {
+      "total": 128,
+      "preferenceOrConvention": 12
+    }
+  },
+  "questions": {
+    "total": 152,
+    "answerable": 80,
+    "near": 48,
+    "offtopic": 24,
+    "byKindAndDirection": {
+      "near/zh-zh": 12,
+      "offtopic/zh": 12,
+      "near/en-en": 12,
+      "near/zh-en": 12,
+      "answerable/en-zh": 20,
+      "answerable/zh-en": 20,
+      "offtopic/en": 12,
+      "answerable/en-en": 20,
+      "answerable/zh-zh": 20,
+      "near/en-zh": 12
+    },
+    "directionOrder": "question language → target memory language. Off-topic labels contain the question language only."
+  },
+  "design": {
+    "commonCore": 36,
+    "largerLibraryOnly": 92,
+    "distinctTargetMemories": 24,
+    "targetLanguages": {
+      "zh": 12,
+      "en": 12
+    },
+    "densityDefinition": "Absolute count of entries whose type is preference or convention.",
+    "pairedLibraries": "The two density variants at each size share IDs, order, names, descriptions and scopes. Ten side-entry type labels vary. The 36-entry order is a subsequence of its 128-entry counterpart. The added 92 entries are evenly divided between Chinese and English.",
+    "queryDesign": "Within each memory language, eight targets support two distinct answerable questions in each question language and four support one. Each target also anchors one missing-fact question in each question language. Off-topic questions have no intended memory subject. The gold reasons sometimes describe multiple known facts from the same target.",
+    "questionAndRecordOrdering": "Fixed shuffled record and question order, with opaque IDs. Both density variants have the same ordering."
+  },
+  "provenance": "Synthetic, independently authored from the commissioning brief. No product repository, prior question set, product measurement, external corpus, or secondary model was consulted by the author.",
+  "checks": [
+    "All four library counts, ID uniqueness, shared payload identity, ordering and type counts checked.",
+    "Question IDs and texts are unique; gold is aligned with question order and IDs. Direction and class counts checked.",
+    "Positive records have one relevant target in every library. Missing-fact rows identify one topical neighbour and have no relevant targets. Off-topic rows have no assigned neighbour or relevant target.",
+    "Author checked questions, their target texts and the expansion entries for unintended answers. Disk files were parsed from UTF-8; SHA-256 is over the exact file bytes."
+  ],
+  "limitations": [
+    "Questions share targets and are reused across library variants. They are paired synthetic cases, not independent samples of users.",
+    "The density manipulation changes type labels on intentionally dual-purpose side entries rather than introducing different preference text. Preference/convention counts are absolute, so the proportion also changes with library size.",
+    "Language directions retain ordinary proper names and ordinary domain terms. No lexical-overlap cutoff or difficulty quota was imposed.",
+    "Self-review is an editorial check. Multilingual ambiguity, other plausible neighbours, and representativeness still require independent assessment."
+  ],
+  "revision": {
+    "parentVersion": "sr5-v2-initial",
+    "parentSha256": {
+      "inputs.json": "007430c1b5aa24255e8d517360ef7481dba3c5905c0e472c1d050a44c3212eb3",
+      "gold.json": "891e5742cb5ec37d363aa1e47dc4eaa3a1bafaa0c94312670c33cb4dde651fa4",
+      "manifest.json": "5166a7e4d32e850e06c0d7800255ff34f9f03ae122af26676599a217f85e7e53"
+    },
+    "independentReviewSha256": "697e3af163965565f13e5e905e6440b4d60bff5efe5176edc42e7eb94d1b4e79",
+    "editedQuestionIds": [
+      "qfzblf",
+      "qqxpgif",
+      "q5clhu7",
+      "qhdb0qi",
+      "q1qn6nxj",
+      "qksxqpg",
+      "qfwbkgo",
+      "q1tcbnrk",
+      "q1y8xu0c"
+    ],
+    "editedReasonIds": [
+      "qfzblf",
+      "q5clhu7",
+      "qhdb0qi",
+      "q1qn6nxj",
+      "qksxqpg",
+      "q1tcbnrk",
+      "q1y8xu0c"
+    ],
+    "verification": "Reversing the specified edits in memory recreated the original input and gold byte hashes. The four memory libraries, question order and IDs, classes, language directions and target IDs are identical across the two versions."
+  }
+}
