@@ -1,0 +1,2386 @@
+{
+  "control": {
+    "elapsedPhaseSeconds": 11.552,
+    "phases": {
+      "control-baseline": {
+        "200/ready/complete": 1
+      },
+      "control-delayed": {
+        "200/timeout/partial": 1
+      }
+    },
+    "requests": 2,
+    "nominalSlots": 2,
+    "unissuedSlots": 0,
+    "states": {
+      "200/ready/complete": 1,
+      "200/timeout/partial": 1
+    },
+    "timelyValidVectors": 2,
+    "timingMs": {
+      "client HTTP": {
+        "n": 2,
+        "medianMs": 609.006,
+        "p95Ms": 1124.074
+      },
+      "client start to query input": {
+        "n": 2,
+        "medianMs": 10.708,
+        "p95Ms": 11.044
+      },
+      "query input to valid vector": {
+        "n": 2,
+        "medianMs": 56.581,
+        "p95Ms": 58.369
+      },
+      "valid vector to client end": {
+        "n": 2,
+        "medianMs": 541.717,
+        "p95Ms": 1058.237
+      },
+      "http.begin to score.begin": {
+        "n": 2,
+        "medianMs": 6.464,
+        "p95Ms": 6.775
+      },
+      "verify.sources to verify.coverage": {
+        "n": 1,
+        "medianMs": 7.252,
+        "p95Ms": 7.252
+      },
+      "verify.coverage to verify.policy": {
+        "n": 1,
+        "medianMs": 0.521,
+        "p95Ms": 0.521
+      },
+      "verify.policy to result.index": {
+        "n": 1,
+        "medianMs": 10.932,
+        "p95Ms": 10.932
+      },
+      "result.index to result.http": {
+        "n": 2,
+        "medianMs": 2.001,
+        "p95Ms": 3.059
+      }
+    },
+    "injectedRequests": 1,
+    "partialBranches": {
+      "decision.verify-timeout/verify": 1
+    },
+    "validVectorTimeouts": {
+      "branches": {
+        "decision.verify-timeout/verify": 1
+      },
+      "lastScoreStatus": {
+        "ready": 1
+      },
+      "stages": {
+        "verificationStartToDecisionMs": {
+          "n": 1,
+          "min": 1049.522,
+          "median": 1049.522,
+          "max": 1049.522
+        },
+        "remainingOuterBudgetAtDecisionMs": {
+          "n": 1,
+          "min": 13884,
+          "median": 13884,
+          "max": 13884
+        },
+        "validVectorToHttpEndMs": {
+          "n": 1,
+          "min": 1058.238,
+          "median": 1058.238,
+          "max": 1058.238
+        }
+      }
+    },
+    "partialWithValidVector": 1,
+    "partials": [
+      {
+        "hash": "5e06f5759f50c05b49a9f89f5161043e97f0410a2188ce67260f76eb3f463ec7",
+        "phase": "control-delayed",
+        "lane": 0,
+        "slot": 0,
+        "state": "200/timeout/partial",
+        "httpMs": 1124.074,
+        "workerId": "39",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 2942
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 11.044,
+        "workerReplyAfterStartMs": 65.836,
+        "branch": "decision.verify-timeout/verify",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 3.124
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 14935,
+            "sinceClientStartMs": 67.374
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 14934,
+            "status": "ready",
+            "sinceClientStartMs": 68.385
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 14934,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 68.503
+          },
+          {
+            "stage": "control.verify-wait.begin",
+            "outerRemainingMs": 14934,
+            "waitMs": 1025,
+            "sinceClientStartMs": 68.665
+          },
+          {
+            "stage": "control.verify-wait.end",
+            "outerRemainingMs": 13894,
+            "sinceClientStartMs": 1108.187
+          },
+          {
+            "stage": "deadline.verify",
+            "outerRemainingMs": 13884,
+            "remainingMs": -40,
+            "serverLines": [
+              121572,
+              121574,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 1117.991
+          },
+          {
+            "stage": "decision.verify-timeout",
+            "outerRemainingMs": 13884,
+            "guard": "verify",
+            "sinceClientStartMs": 1118.025
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 13880,
+            "status": "timeout",
+            "sinceClientStartMs": 1122.034
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 13879,
+            "status": "timeout",
+            "sinceClientStartMs": 1122.978
+          }
+        ]
+      }
+    ]
+  },
+  "natural-a": {
+    "elapsedPhaseSeconds": 420.319,
+    "phases": {
+      "serial": {
+        "200/ready/complete": 60
+      },
+      "parallel-two": {
+        "200/ready/complete": 480
+      },
+      "parallel-four": {
+        "200/ready/complete": 480
+      }
+    },
+    "requests": 1020,
+    "nominalSlots": 1020,
+    "unissuedSlots": 0,
+    "states": {
+      "200/ready/complete": 1020
+    },
+    "timelyValidVectors": 1020,
+    "timingMs": {
+      "client HTTP": {
+        "n": 1020,
+        "medianMs": 146.254,
+        "p95Ms": 283.272
+      },
+      "client start to query input": {
+        "n": 1020,
+        "medianMs": 67.495,
+        "p95Ms": 200.112
+      },
+      "query input to valid vector": {
+        "n": 1020,
+        "medianMs": 58.95,
+        "p95Ms": 68.615
+      },
+      "valid vector to client end": {
+        "n": 1020,
+        "medianMs": 22.692,
+        "p95Ms": 37.193
+      },
+      "http.begin to score.begin": {
+        "n": 1020,
+        "medianMs": 6.308,
+        "p95Ms": 8.959
+      },
+      "verify.sources to verify.coverage": {
+        "n": 1020,
+        "medianMs": 7.448,
+        "p95Ms": 13.088
+      },
+      "verify.coverage to verify.policy": {
+        "n": 1020,
+        "medianMs": 0.283,
+        "p95Ms": 0.403
+      },
+      "verify.policy to result.index": {
+        "n": 1020,
+        "medianMs": 10.675,
+        "p95Ms": 15.115
+      },
+      "result.index to result.http": {
+        "n": 1020,
+        "medianMs": 2.111,
+        "p95Ms": 2.943
+      }
+    },
+    "injectedRequests": 0,
+    "partialBranches": {},
+    "validVectorTimeouts": {
+      "branches": {},
+      "lastScoreStatus": {},
+      "stages": {}
+    },
+    "partialWithValidVector": 0,
+    "partials": []
+  },
+  "natural-b": {
+    "elapsedPhaseSeconds": 420.038,
+    "phases": {
+      "serial": {
+        "200/ready/complete": 60
+      },
+      "parallel-two": {
+        "200/ready/complete": 480
+      },
+      "parallel-four": {
+        "200/ready/complete": 480
+      }
+    },
+    "requests": 1020,
+    "nominalSlots": 1020,
+    "unissuedSlots": 0,
+    "states": {
+      "200/ready/complete": 1020
+    },
+    "timelyValidVectors": 1020,
+    "timingMs": {
+      "client HTTP": {
+        "n": 1020,
+        "medianMs": 148.003,
+        "p95Ms": 280.728
+      },
+      "client start to query input": {
+        "n": 1020,
+        "medianMs": 68.474,
+        "p95Ms": 199.816
+      },
+      "query input to valid vector": {
+        "n": 1020,
+        "medianMs": 59.341,
+        "p95Ms": 64.986
+      },
+      "valid vector to client end": {
+        "n": 1020,
+        "medianMs": 22.72,
+        "p95Ms": 31.019
+      },
+      "http.begin to score.begin": {
+        "n": 1020,
+        "medianMs": 6.494,
+        "p95Ms": 8.482
+      },
+      "verify.sources to verify.coverage": {
+        "n": 1020,
+        "medianMs": 7.448,
+        "p95Ms": 10.786
+      },
+      "verify.coverage to verify.policy": {
+        "n": 1020,
+        "medianMs": 0.283,
+        "p95Ms": 0.406
+      },
+      "verify.policy to result.index": {
+        "n": 1020,
+        "medianMs": 10.63,
+        "p95Ms": 14.36
+      },
+      "result.index to result.http": {
+        "n": 1020,
+        "medianMs": 2.112,
+        "p95Ms": 2.96
+      }
+    },
+    "injectedRequests": 0,
+    "partialBranches": {},
+    "validVectorTimeouts": {
+      "branches": {},
+      "lastScoreStatus": {},
+      "stages": {}
+    },
+    "partialWithValidVector": 0,
+    "partials": []
+  },
+  "long": {
+    "elapsedPhaseSeconds": 3619.729,
+    "phases": {
+      "cycle-1-idle-before": {},
+      "cycle-1-serial": {
+        "200/ready/complete": 111,
+        "200/timeout/partial": 3
+      },
+      "cycle-1-parallel-two": {
+        "200/overloaded/partial": 1,
+        "200/timeout/partial": 5,
+        "200/ready/complete": 197
+      },
+      "cycle-1-parallel-four": {
+        "200/ready/complete": 435,
+        "200/overloaded/partial": 2,
+        "200/timeout/partial": 3
+      },
+      "cycle-1-idle-after": {},
+      "cycle-2-idle-before": {},
+      "cycle-2-serial": {
+        "200/ready/complete": 120
+      },
+      "cycle-2-parallel-two": {
+        "200/ready/complete": 236
+      },
+      "cycle-2-parallel-four": {
+        "200/ready/complete": 474
+      },
+      "cycle-2-idle-after": {},
+      "cycle-3-idle-before": {},
+      "cycle-3-serial": {
+        "200/ready/complete": 77,
+        "200/timeout/partial": 7
+      },
+      "cycle-3-parallel-two": {
+        "200/ready/complete": 240
+      },
+      "cycle-3-parallel-four": {
+        "200/ready/complete": 480
+      },
+      "cycle-3-idle-after": {},
+      "cycle-4-idle-before": {},
+      "cycle-4-serial": {
+        "200/ready/complete": 119
+      },
+      "cycle-4-parallel-two": {
+        "200/ready/complete": 240
+      },
+      "cycle-4-parallel-four": {
+        "200/ready/complete": 480
+      },
+      "cycle-4-idle-after": {},
+      "cycle-5-idle-before": {},
+      "cycle-5-serial": {
+        "200/timeout/partial": 2,
+        "200/ready/complete": 104
+      },
+      "cycle-5-parallel-two": {
+        "200/ready/complete": 240
+      },
+      "cycle-5-parallel-four": {
+        "200/ready/complete": 480
+      },
+      "cycle-5-idle-after": {},
+      "cycle-6-idle-before": {},
+      "cycle-6-serial": {
+        "200/ready/complete": 120
+      },
+      "cycle-6-parallel-two": {
+        "200/ready/complete": 240
+      },
+      "cycle-6-parallel-four": {
+        "200/ready/complete": 480
+      },
+      "cycle-6-idle-after": {}
+    },
+    "requests": 4896,
+    "nominalSlots": 5040,
+    "unissuedSlots": 144,
+    "states": {
+      "200/ready/complete": 4873,
+      "200/timeout/partial": 20,
+      "200/overloaded/partial": 3
+    },
+    "timelyValidVectors": 4888,
+    "timingMs": {
+      "client HTTP": {
+        "n": 4896,
+        "medianMs": 151.086,
+        "p95Ms": 350.317
+      },
+      "client start to query input": {
+        "n": 4888,
+        "medianMs": 68.758,
+        "p95Ms": 218.373
+      },
+      "query input to valid vector": {
+        "n": 4888,
+        "medianMs": 60.835,
+        "p95Ms": 138.06
+      },
+      "valid vector to client end": {
+        "n": 4888,
+        "medianMs": 19.056,
+        "p95Ms": 48.12
+      },
+      "http.begin to score.begin": {
+        "n": 4896,
+        "medianMs": 7.131,
+        "p95Ms": 10.931
+      },
+      "verify.sources to verify.coverage": {
+        "n": 4895,
+        "medianMs": 6.184,
+        "p95Ms": 21.791
+      },
+      "verify.coverage to verify.policy": {
+        "n": 4895,
+        "medianMs": 0.303,
+        "p95Ms": 0.564
+      },
+      "verify.policy to result.index": {
+        "n": 4895,
+        "medianMs": 8.013,
+        "p95Ms": 17.881
+      },
+      "result.index to result.http": {
+        "n": 4896,
+        "medianMs": 2.241,
+        "p95Ms": 3.937
+      }
+    },
+    "injectedRequests": 0,
+    "partialBranches": {
+      "decision.verify-incomplete": 16,
+      "non-timeout/overloaded": 3,
+      "runtime.reply/soft-timeout": 3,
+      "decision.verify-timeout/verify": 1
+    },
+    "validVectorTimeouts": {
+      "branches": {
+        "decision.verify-incomplete": 15
+      },
+      "lastScoreStatus": {
+        "ready": 15
+      },
+      "stages": {
+        "verificationStartToDecisionMs": {
+          "n": 15,
+          "min": 1014.36,
+          "median": 1592.845,
+          "max": 2642.587
+        },
+        "remainingOuterBudgetAtDecisionMs": {
+          "n": 15,
+          "min": 9384,
+          "median": 11128,
+          "max": 13317
+        },
+        "validVectorToHttpEndMs": {
+          "n": 15,
+          "min": 1240.17,
+          "median": 2047.68,
+          "max": 3288.592
+        },
+        "verificationStartToPolicyMs": {
+          "n": 15,
+          "min": 280.171,
+          "median": 536.002,
+          "max": 853.677
+        },
+        "policyToDecisionMs": {
+          "n": 15,
+          "min": 421.488,
+          "median": 1099.406,
+          "max": 1854.59
+        }
+      }
+    },
+    "partialWithValidVector": 15,
+    "partials": [
+      {
+        "hash": "8307db0648109c326f4866692871485f28a31dec3c0ec8c57927c5e423c9f670",
+        "phase": "cycle-1-serial",
+        "lane": 0,
+        "slot": 111,
+        "state": "200/timeout/partial",
+        "httpMs": 3614.025,
+        "workerId": "150",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 1361
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 231.151,
+        "workerReplyAfterStartMs": 1646.03,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 15000,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.838
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 13356,
+            "sinceClientStartMs": 1647.604
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 13356,
+            "status": "ready",
+            "sinceClientStartMs": 1647.825
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 13356,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 1647.87
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 12873,
+            "sinceClientStartMs": 2130.941
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 12839,
+            "sinceClientStartMs": 2164.878
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 11803,
+            "remainingMs": -457,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 3200.923
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 11803,
+            "sinceClientStartMs": 3200.937
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11627,
+            "status": "timeout",
+            "sinceClientStartMs": 3376.512
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11390,
+            "status": "timeout",
+            "sinceClientStartMs": 3613.415
+          }
+        ]
+      },
+      {
+        "hash": "8ff39889331e2d6f5ee88c22b980a9f48f98cbfc5a01b0a5eaf250e0414302ad",
+        "phase": "cycle-1-serial",
+        "lane": 0,
+        "slot": 115,
+        "state": "200/timeout/partial",
+        "httpMs": 3647.436,
+        "workerId": "151",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 988
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 487.2,
+        "workerReplyAfterStartMs": 2057.523,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.921
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12943,
+            "sinceClientStartMs": 2059.05
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12943,
+            "status": "ready",
+            "sinceClientStartMs": 2059.246
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12943,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2059.287
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 12604,
+            "sinceClientStartMs": 2398.05
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 12588,
+            "sinceClientStartMs": 2413.933
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 11768,
+            "remainingMs": -175,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 3233.948
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 11768,
+            "sinceClientStartMs": 3233.954
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11608,
+            "status": "timeout",
+            "sinceClientStartMs": 3394.052
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11355,
+            "status": "timeout",
+            "sinceClientStartMs": 3646.851
+          }
+        ]
+      },
+      {
+        "hash": "63b8c5c70874f84c542e7e30bcefdb91e7b8e834410a610518b59e1776e3f9c1",
+        "phase": "cycle-1-serial",
+        "lane": 0,
+        "slot": 119,
+        "state": "200/timeout/partial",
+        "httpMs": 4425.422,
+        "workerId": "152",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 629
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 258.405,
+        "workerReplyAfterStartMs": 2377.742,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 3.144
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12623,
+            "sinceClientStartMs": 2379.206
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12623,
+            "status": "ready",
+            "sinceClientStartMs": 2379.401
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12623,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2379.443
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 12259,
+            "sinceClientStartMs": 2742.742
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 12244,
+            "sinceClientStartMs": 2758.01
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 11030,
+            "remainingMs": -593,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 3972.281
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 11030,
+            "sinceClientStartMs": 3972.288
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 10763,
+            "status": "timeout",
+            "sinceClientStartMs": 4238.998
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 10577,
+            "status": "timeout",
+            "sinceClientStartMs": 4424.861
+          }
+        ]
+      },
+      {
+        "hash": "1048538ef5803fde554bd83b4a945fd53f99ed18c4549066af58c8f2ddf3541f",
+        "phase": "cycle-1-parallel-two",
+        "lane": 1,
+        "slot": 0,
+        "state": "200/overloaded/partial",
+        "httpMs": 3976.588,
+        "workerId": null,
+        "wireReply": null,
+        "runtimeReplies": [],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": null,
+        "workerReplyAfterStartMs": null,
+        "branch": "non-timeout/overloaded",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14998,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 153.798
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12047,
+            "status": "overloaded",
+            "sinceClientStartMs": 3105.409
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12047,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3105.47
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11194,
+            "sinceClientStartMs": 3957.832
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11194,
+            "sinceClientStartMs": 3958.148
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11178,
+            "status": "overloaded",
+            "sinceClientStartMs": 3973.653
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11176,
+            "status": "overloaded",
+            "sinceClientStartMs": 3975.989
+          }
+        ]
+      },
+      {
+        "hash": "ab0dd8e3665cc82d3155931de4297438d4a04c7437ab64100d838ba3eceed7cc",
+        "phase": "cycle-1-parallel-two",
+        "lane": 0,
+        "slot": 0,
+        "state": "200/timeout/partial",
+        "httpMs": 3978.771,
+        "workerId": "153",
+        "wireReply": "timeout",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "soft-timeout",
+            "remainingMs": -10
+          }
+        ],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": 338.1,
+        "workerReplyAfterStartMs": 3313.094,
+        "branch": "runtime.reply/soft-timeout",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 154.553
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11984,
+            "status": "timeout",
+            "sinceClientStartMs": 3169.268
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11984,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3169.325
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11195,
+            "sinceClientStartMs": 3958.842
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11194,
+            "sinceClientStartMs": 3959.165
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11177,
+            "status": "timeout",
+            "sinceClientStartMs": 3976.868
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11175,
+            "status": "timeout",
+            "sinceClientStartMs": 3978.432
+          }
+        ]
+      },
+      {
+        "hash": "8730adde9b7cd122ba22236df1985d8ad88e4f56b692339d4aac5160f25f203b",
+        "phase": "cycle-1-parallel-two",
+        "lane": 0,
+        "slot": 5,
+        "state": "200/timeout/partial",
+        "httpMs": 5674.099,
+        "workerId": "154",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 65
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 759.588,
+        "workerReplyAfterStartMs": 3343.288,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.476
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 11597,
+            "sinceClientStartMs": 3405.364
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11596,
+            "status": "ready",
+            "sinceClientStartMs": 3405.64
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11596,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3405.707
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 10772,
+            "sinceClientStartMs": 4230.2
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 10743,
+            "sinceClientStartMs": 4259.384
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 9643,
+            "remainingMs": -953,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 5358.783
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 9643,
+            "sinceClientStartMs": 5358.79
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 9454,
+            "status": "timeout",
+            "sinceClientStartMs": 5547.493
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 9328,
+            "status": "timeout",
+            "sinceClientStartMs": 5673.475
+          }
+        ]
+      },
+      {
+        "hash": "b00be89e5c3a48bdeb0c090b66a0ebbdbb68cce194f4b21ca9d8fb01c9ca7f3f",
+        "phase": "cycle-1-parallel-two",
+        "lane": 1,
+        "slot": 5,
+        "state": "200/timeout/partial",
+        "httpMs": 5684.176,
+        "workerId": null,
+        "wireReply": null,
+        "runtimeReplies": [],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": null,
+        "workerReplyAfterStartMs": null,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 3.807
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11596,
+            "status": "overloaded",
+            "sinceClientStartMs": 3406.681
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11596,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3406.757
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 10742,
+            "sinceClientStartMs": 4260.823
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 10741,
+            "sinceClientStartMs": 4262.047
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 9593,
+            "remainingMs": -1003,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 5409.933
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 9593,
+            "sinceClientStartMs": 5409.941
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 9408,
+            "status": "timeout",
+            "sinceClientStartMs": 5594.49
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 9319,
+            "status": "timeout",
+            "sinceClientStartMs": 5683.757
+          }
+        ]
+      },
+      {
+        "hash": "9bd91dc113eabaaed98fbc53af179c2e1ee368fc0ab281ffc064c30d0386e744",
+        "phase": "cycle-1-parallel-two",
+        "lane": 0,
+        "slot": 14,
+        "state": "200/timeout/partial",
+        "httpMs": 2410.124,
+        "workerId": "157",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 2069
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 37.737,
+        "workerReplyAfterStartMs": 964.418,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 3.92
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 14037,
+            "sinceClientStartMs": 966.051
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 14037,
+            "status": "ready",
+            "sinceClientStartMs": 966.27
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 14037,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 966.313
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 13763,
+            "sinceClientStartMs": 1239.839
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 13739,
+            "sinceClientStartMs": 1263.729
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 12943,
+            "remainingMs": -94,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 2060.405
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 12943,
+            "sinceClientStartMs": 2060.411
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 12763,
+            "status": "timeout",
+            "sinceClientStartMs": 2239.59
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 12593,
+            "status": "timeout",
+            "sinceClientStartMs": 2409.5
+          }
+        ]
+      },
+      {
+        "hash": "ebd2099467d66317101761e203fb56ccacce767ed8c8e39347a15817070e15dd",
+        "phase": "cycle-1-parallel-two",
+        "lane": 1,
+        "slot": 18,
+        "state": "200/timeout/partial",
+        "httpMs": 3469.056,
+        "workerId": "160",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 957
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 1021.429,
+        "workerReplyAfterStartMs": 2124.706,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.874
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12847,
+            "sinceClientStartMs": 2155.503
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12847,
+            "status": "ready",
+            "sinceClientStartMs": 2155.706
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12846,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2155.759
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 12293,
+            "sinceClientStartMs": 2709.698
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 12272,
+            "sinceClientStartMs": 2730.31
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 11711,
+            "remainingMs": -135,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 3291.694
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 11711,
+            "sinceClientStartMs": 3291.701
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11641,
+            "status": "timeout",
+            "sinceClientStartMs": 3361.625
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11534,
+            "status": "timeout",
+            "sinceClientStartMs": 3468.463
+          }
+        ]
+      },
+      {
+        "hash": "7ee1d6208ee9dc14b64b53859e5cf9b4517c04fcdf231af9720a0280e9b07bb0",
+        "phase": "cycle-1-parallel-four",
+        "lane": 0,
+        "slot": 53,
+        "state": "200/overloaded/partial",
+        "httpMs": 3583.264,
+        "workerId": null,
+        "wireReply": null,
+        "runtimeReplies": [],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": null,
+        "workerReplyAfterStartMs": null,
+        "branch": "non-timeout/overloaded",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14973,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 55.45
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11905,
+            "status": "overloaded",
+            "sinceClientStartMs": 3123.615
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11905,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3123.669
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11666,
+            "sinceClientStartMs": 3362.736
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11665,
+            "sinceClientStartMs": 3363.382
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11453,
+            "status": "overloaded",
+            "sinceClientStartMs": 3575.196
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11446,
+            "status": "overloaded",
+            "sinceClientStartMs": 3582.793
+          }
+        ]
+      },
+      {
+        "hash": "461c9944b96f3619c8fcd98dde9c220a07685e0df3f975125b4083d804499358",
+        "phase": "cycle-1-parallel-four",
+        "lane": 1,
+        "slot": 53,
+        "state": "200/timeout/partial",
+        "httpMs": 3584.671,
+        "workerId": "567",
+        "wireReply": "timeout",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "soft-timeout",
+            "remainingMs": -9
+          }
+        ],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": 2531.182,
+        "workerReplyAfterStartMs": 3245.762,
+        "branch": "runtime.reply/soft-timeout",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 15000,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 19.13
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11879,
+            "status": "timeout",
+            "sinceClientStartMs": 3140.285
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11879,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3140.333
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11655,
+            "sinceClientStartMs": 3363.506
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11655,
+            "sinceClientStartMs": 3364.134
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11443,
+            "status": "timeout",
+            "sinceClientStartMs": 3576.015
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11435,
+            "status": "timeout",
+            "sinceClientStartMs": 3583.951
+          }
+        ]
+      },
+      {
+        "hash": "24136f99ea4e60fe486f18a4f4a2baf3c4b4b2cd9c2ab368c5dadbb2dac0818e",
+        "phase": "cycle-1-parallel-four",
+        "lane": 2,
+        "slot": 53,
+        "state": "200/overloaded/partial",
+        "httpMs": 3584.255,
+        "workerId": null,
+        "wireReply": null,
+        "runtimeReplies": [],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": null,
+        "workerReplyAfterStartMs": null,
+        "branch": "non-timeout/overloaded",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14973,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 55.354
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11888,
+            "status": "overloaded",
+            "sinceClientStartMs": 3139.481
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11888,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3139.515
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11665,
+            "sinceClientStartMs": 3362.706
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11654,
+            "sinceClientStartMs": 3374.382
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11453,
+            "status": "overloaded",
+            "sinceClientStartMs": 3575.237
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11445,
+            "status": "overloaded",
+            "sinceClientStartMs": 3583.349
+          }
+        ]
+      },
+      {
+        "hash": "3f9c347982eb87b72de2164b04850f50c361b7e96aa2625eb2ce4d23a7b52b58",
+        "phase": "cycle-1-parallel-four",
+        "lane": 1,
+        "slot": 84,
+        "state": "200/timeout/partial",
+        "httpMs": 3284.005,
+        "workerId": "671",
+        "wireReply": "timeout",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "soft-timeout",
+            "remainingMs": -4
+          }
+        ],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": 2907.361,
+        "workerReplyAfterStartMs": 3226.766,
+        "branch": "runtime.reply/soft-timeout",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 3.477
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11956,
+            "status": "timeout",
+            "sinceClientStartMs": 3046.542
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11956,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3046.586
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11857,
+            "sinceClientStartMs": 3144.689
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11857,
+            "sinceClientStartMs": 3145.292
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11738,
+            "status": "timeout",
+            "sinceClientStartMs": 3264.209
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11719,
+            "status": "timeout",
+            "sinceClientStartMs": 3283.551
+          }
+        ]
+      },
+      {
+        "hash": "d46fa405f3b4e0e7e012ee8df430708681d6bd1947af6cf9a346b37ea5e6d3ea",
+        "phase": "cycle-1-parallel-four",
+        "lane": 3,
+        "slot": 93,
+        "state": "200/timeout/partial",
+        "httpMs": 1879.777,
+        "workerId": "694",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 2369
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 112.094,
+        "workerReplyAfterStartMs": 639.607,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.823
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 14332,
+            "sinceClientStartMs": 669.979
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 14332,
+            "status": "ready",
+            "sinceClientStartMs": 670.17
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 14331,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 670.216
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 13769,
+            "sinceClientStartMs": 1233.046
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 13739,
+            "sinceClientStartMs": 1263.088
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 13317,
+            "remainingMs": -13,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 1684.565
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 13317,
+            "sinceClientStartMs": 1684.576
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 13179,
+            "status": "timeout",
+            "sinceClientStartMs": 1822.595
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 13122,
+            "status": "timeout",
+            "sinceClientStartMs": 1879.287
+          }
+        ]
+      },
+      {
+        "hash": "a3c81ecf8c8b3d5104b20f8f6fb98857b2e8eafc301d31268664e90bba859030",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 9,
+        "state": "200/timeout/partial",
+        "httpMs": 3084.643,
+        "workerId": "1631",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 2430
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 8.543,
+        "workerReplyAfterStartMs": 574.96,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 15000,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.487
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 14426,
+            "sinceClientStartMs": 576.702
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 14425,
+            "status": "ready",
+            "sinceClientStartMs": 576.933
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 14425,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 576.982
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 13932,
+            "sinceClientStartMs": 1069.859
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 13900,
+            "sinceClientStartMs": 1101.85
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 12499,
+            "remainingMs": -925,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 2502.937
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 12499,
+            "sinceClientStartMs": 2502.95
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 12207,
+            "status": "timeout",
+            "sinceClientStartMs": 2794.746
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11918,
+            "status": "timeout",
+            "sinceClientStartMs": 3084.176
+          }
+        ]
+      },
+      {
+        "hash": "7a09b5887c25f0f9dbd44ebb9194653019b3b0e0d20104f39d16f280bbc784c2",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 13,
+        "state": "200/timeout/partial",
+        "httpMs": 5433.428,
+        "workerId": "1632",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 165
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 717.407,
+        "workerReplyAfterStartMs": 3049.571,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.858
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 11951,
+            "sinceClientStartMs": 3051.063
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11951,
+            "status": "ready",
+            "sinceClientStartMs": 3051.282
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11951,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3051.397
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11376,
+            "sinceClientStartMs": 3626.507
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11342,
+            "sinceClientStartMs": 3660.643
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 9997,
+            "remainingMs": -953,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 5004.914
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 9997,
+            "sinceClientStartMs": 5004.92
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 9763,
+            "status": "timeout",
+            "sinceClientStartMs": 5239.357
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 9569,
+            "status": "timeout",
+            "sinceClientStartMs": 5432.947
+          }
+        ]
+      },
+      {
+        "hash": "d7896a655ee2513d0d04d7323b462ff3e17eded0482ae33510a3573c7e3cf72b",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 19,
+        "state": "200/timeout/partial",
+        "httpMs": 5484.851,
+        "workerId": "1633",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 283
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 589.522,
+        "workerReplyAfterStartMs": 2881.894,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.714
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12118,
+            "sinceClientStartMs": 2883.462
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12118,
+            "status": "ready",
+            "sinceClientStartMs": 2883.674
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12118,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2883.716
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11429,
+            "sinceClientStartMs": 3572.731
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11394,
+            "sinceClientStartMs": 3608.362
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 10166,
+            "remainingMs": -952,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 4835.873
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 10166,
+            "sinceClientStartMs": 4835.879
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 9877,
+            "status": "timeout",
+            "sinceClientStartMs": 5125.335
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 9625,
+            "status": "timeout",
+            "sinceClientStartMs": 5376.875
+          }
+        ]
+      },
+      {
+        "hash": "7bd1621804ae43af92342290709f12f0d308a2598105d0b713f801b753e481ed",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 25,
+        "state": "200/timeout/partial",
+        "httpMs": 6262.6,
+        "workerId": "1634",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 33
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 526.174,
+        "workerReplyAfterStartMs": 2974.008,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 15000,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 3.14
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12027,
+            "sinceClientStartMs": 2975.812
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12027,
+            "status": "ready",
+            "sinceClientStartMs": 2976.03
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12027,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2976.08
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11276,
+            "sinceClientStartMs": 3727.062
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11239,
+            "sinceClientStartMs": 3764.077
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 9384,
+            "remainingMs": -1643,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 5618.66
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 9384,
+            "sinceClientStartMs": 5618.667
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 9084,
+            "status": "timeout",
+            "sinceClientStartMs": 5919.252
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 8741,
+            "status": "timeout",
+            "sinceClientStartMs": 6262.138
+          }
+        ]
+      },
+      {
+        "hash": "ebd1a3bd4036957416ae719f00cd24e3fca8e4fa652e77e375070cbb42234514",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 37,
+        "state": "200/timeout/partial",
+        "httpMs": 3649.478,
+        "workerId": "1636",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 1404
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 348.893,
+        "workerReplyAfterStartMs": 1702.112,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.777
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 13298,
+            "sinceClientStartMs": 1703.536
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 13298,
+            "status": "ready",
+            "sinceClientStartMs": 1703.746
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 13298,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 1703.788
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 13040,
+            "sinceClientStartMs": 1961.734
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 13018,
+            "sinceClientStartMs": 1983.959
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 11943,
+            "remainingMs": -354,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 3058.302
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 11943,
+            "sinceClientStartMs": 3058.31
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11688,
+            "status": "timeout",
+            "sinceClientStartMs": 3313.592
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11353,
+            "status": "timeout",
+            "sinceClientStartMs": 3648.968
+          }
+        ]
+      },
+      {
+        "hash": "50bdad3475d5134b9fce24dda36e45c4ca30380235c359334a31186151e66727",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 41,
+        "state": "200/timeout/partial",
+        "httpMs": 5124.891,
+        "workerId": "1637",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 219
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 365.096,
+        "workerReplyAfterStartMs": 2786.935,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.683
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12213,
+            "sinceClientStartMs": 2788.626
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12213,
+            "status": "ready",
+            "sinceClientStartMs": 2788.831
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12213,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2788.904
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11450,
+            "sinceClientStartMs": 3551.825
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11412,
+            "sinceClientStartMs": 3589.568
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 10268,
+            "remainingMs": -944,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 4733.667
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 10268,
+            "sinceClientStartMs": 4733.674
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 10076,
+            "status": "timeout",
+            "sinceClientStartMs": 4925.76
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 9878,
+            "status": "timeout",
+            "sinceClientStartMs": 5124.394
+          }
+        ]
+      },
+      {
+        "hash": "a874efb90262c48568d61a25bbfc929ec059dca7d1ecbf7c3c35c2bceb61ebbd",
+        "phase": "cycle-3-serial",
+        "lane": 0,
+        "slot": 47,
+        "state": "200/timeout/partial",
+        "httpMs": 4278.762,
+        "workerId": "1638",
+        "wireReply": "timeout",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "soft-timeout",
+            "remainingMs": -38
+          }
+        ],
+        "validVectorBeforeEnd": false,
+        "inputAfterStartMs": 541.36,
+        "workerReplyAfterStartMs": 3120.477,
+        "branch": "decision.verify-timeout/verify",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 15000,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 2.913
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 11884,
+            "status": "timeout",
+            "sinceClientStartMs": 3120.221
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 11884,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 3120.284
+          },
+          {
+            "stage": "deadline.verify",
+            "outerRemainingMs": 10859,
+            "remainingMs": -24,
+            "serverLines": [
+              121572,
+              121574,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "lastPass": {
+              "remainingMs": 1000,
+              "monoNs": "143362889595300"
+            },
+            "sinceClientStartMs": 4145.185
+          },
+          {
+            "stage": "decision.verify-timeout",
+            "outerRemainingMs": 10859,
+            "guard": "verify",
+            "sinceClientStartMs": 4145.235
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 10775,
+            "status": "timeout",
+            "sinceClientStartMs": 4229.182
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 10726,
+            "status": "timeout",
+            "sinceClientStartMs": 4278.244
+          }
+        ]
+      },
+      {
+        "hash": "72477cc4ab86b37b2da39abb1137eeb2b392e5375b26963445203c6eff801c3a",
+        "phase": "cycle-5-serial",
+        "lane": 0,
+        "slot": 0,
+        "state": "200/timeout/partial",
+        "httpMs": 4867.973,
+        "workerId": "3265",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 265
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 23.795,
+        "workerReplyAfterStartMs": 2756.151,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14999,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 17.192
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12259,
+            "sinceClientStartMs": 2757.845
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12259,
+            "status": "ready",
+            "sinceClientStartMs": 2758.071
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12258,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2758.118
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 11857,
+            "sinceClientStartMs": 3159.375
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 11825,
+            "sinceClientStartMs": 3191.228
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 10351,
+            "remainingMs": -906,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 4665.143
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 10351,
+            "sinceClientStartMs": 4665.155
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 10224,
+            "status": "timeout",
+            "sinceClientStartMs": 4792.768
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 10149,
+            "status": "timeout",
+            "sinceClientStartMs": 4867.282
+          }
+        ]
+      },
+      {
+        "hash": "44089cb49dfead0c19b229a9078561080bc16e8dbf067338f70e2c23674e1dba",
+        "phase": "cycle-5-serial",
+        "lane": 0,
+        "slot": 5,
+        "state": "200/timeout/partial",
+        "httpMs": 3928.784,
+        "workerId": "3266",
+        "wireReply": "valid",
+        "runtimeReplies": [
+          {
+            "role": "query",
+            "status": "ready",
+            "remainingMs": 898
+          }
+        ],
+        "validVectorBeforeEnd": true,
+        "inputAfterStartMs": 460.017,
+        "workerReplyAfterStartMs": 2406.69,
+        "branch": "decision.verify-incomplete",
+        "events": [
+          {
+            "stage": "request.budget",
+            "outerRemainingMs": 14973,
+            "budgetMs": 15000,
+            "sinceClientStartMs": 37.545
+          },
+          {
+            "stage": "query.accepted",
+            "outerRemainingMs": 12602,
+            "sinceClientStartMs": 2408.204
+          },
+          {
+            "stage": "score.end",
+            "outerRemainingMs": 12602,
+            "status": "ready",
+            "sinceClientStartMs": 2408.432
+          },
+          {
+            "stage": "verify.sources",
+            "outerRemainingMs": 12602,
+            "remainingMs": 1000,
+            "sinceClientStartMs": 2408.481
+          },
+          {
+            "stage": "verify.coverage",
+            "outerRemainingMs": 12088,
+            "sinceClientStartMs": 2922.327
+          },
+          {
+            "stage": "verify.policy",
+            "outerRemainingMs": 12066,
+            "sinceClientStartMs": 2944.483
+          },
+          {
+            "stage": "deadline.policy",
+            "outerRemainingMs": 11128,
+            "remainingMs": -474,
+            "serverLines": [
+              121600,
+              122299,
+              122352,
+              87838,
+              122172,
+              84448,
+              116930,
+              85817
+            ],
+            "sinceClientStartMs": 3882.38
+          },
+          {
+            "stage": "decision.verify-incomplete",
+            "outerRemainingMs": 11128,
+            "sinceClientStartMs": 3882.385
+          },
+          {
+            "stage": "result.index",
+            "outerRemainingMs": 11103,
+            "status": "timeout",
+            "sinceClientStartMs": 3907.716
+          },
+          {
+            "stage": "result.http",
+            "outerRemainingMs": 11082,
+            "status": "timeout",
+            "sinceClientStartMs": 3928.282
+          }
+        ]
+      }
+    ]
+  }
+}

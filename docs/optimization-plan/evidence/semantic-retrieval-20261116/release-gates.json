@@ -485,9 +485,53 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/registration-after.json",
           "sha256": "553b2a319b40aecdd7702a8c80c1ce7e1755bbe2a9e4095092a78f586830f443"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/audit.json",
+          "sha256": "5fe66a7f79a371abe4545b76de3bf8f6096a75dcf7da61924a698ef5871456f5"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/audit.py",
+          "sha256": "e2d84473ff180b9d3503315c22e2925a4340f4b1304c98a85e3e605443e7ba19"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/binding.json",
+          "sha256": "4c4863c1394677710030a06f9c98ecec6a7cc59ab34dec1754fe82054b6eb45e"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/control.json.gz",
+          "sha256": "e40dec06d95e65029ba2c4e2c2d67029bb547ce23fbbec73b953ca8891c1879b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/historical.json",
+          "sha256": "cbddbc6916e76620231d78e90544c3348f3fd204761a0b780affded7b9c5de47"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/historical.py",
+          "sha256": "4382bba68f1e8b8e86fad47ac170e19277439d745a5b08d5027a345feb1555c7"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/long.json.gz",
+          "sha256": "5a9ccfa65c22f0e9d91bf9f64146af6571a0e8368bfb30fbe7526872d5021016"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/natural-a.json.gz",
+          "sha256": "471c1b8be004956f54a4982d4e27b1c4f7aa18f000179037e0d298cdae714cd8"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/natural-b.json.gz",
+          "sha256": "fa86457521a8b7c041bd75e3c981698ba472c1d81200b2e79a08218869469fcf"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/protocol.json",
+          "sha256": "d6474b61dd360cd8f78d26726deadaba1a4274a7a3792a2d13efefe5fac4c66a"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/regression.json",
+          "sha256": "9c7e322ad95bf620e4392d60b2761a1c1e359456a0e6fd6e1c410bba68feaf1f"
         }
       ],
-      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. The corrected Slim also completed a one-hour fixed-rate explicit-search soak. See correctedSlimOneHourSearch for first-response outcomes and paired recovery medians. Remaining entry paths, whole-desktop and longer-run resource behavior, and final clean-Windows/privacy/encrypted-lifecycle qualification remain open.",
+      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. The corrected Slim also completed a one-hour fixed-rate explicit-search soak. See correctedSlimOneHourSearch for first-response outcomes and paired recovery medians. Remaining entry paths, whole-desktop and longer-run resource behavior, and final clean-Windows/privacy/encrypted-lifecycle qualification remain open. SR6 search stage attribution and its controlled comparison are recorded in correctedSlimSearchStages.",
       "acceptedSlimCheck": {
         "date": "2026-12-03",
         "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
@@ -551,6 +595,71 @@
         "remainingPrivateHomes": 0,
         "remainingOwnerReceipts": 0,
         "measurementLimits": "Process private commit and working-set samples cover the server and worker. Allocation attribution, whole desktop, multiday behavior and clean Windows qualification remain open."
+      },
+      "correctedSlimSearchStages": {
+        "date": "2026-12-03",
+        "scope": "Original packaged Windows Node entry, synthetic session, SHA-pinned in-memory stage timing, no added wait in natural trials. Positive control separate.",
+        "shortNaturalTrials": {
+          "requests": 2040,
+          "completeFirstResponse": 2040,
+          "partialWithTimelyQueryVector": 0,
+          "missedSlots": 0,
+          "positiveControlRequests": 0
+        },
+        "positiveControl": "After the real query vector and ready score, a deliberately delayed request crossed the verification deadline while the outer request still had time.",
+        "attributionLimits": "The nine historical partial HTTP results have no stage events. Eight had a valid query vector before response, and one model explicitly timed out.",
+        "oneHourNaturalTrial": {
+          "requests": 4896,
+          "completeFirstResponse": 4873,
+          "partialWithTimelyQueryVector": 15,
+          "missedSlots": 144,
+          "positiveControlRequests": 0,
+          "states": {
+            "200/ready/complete": 4873,
+            "200/timeout/partial": 20,
+            "200/overloaded/partial": 3
+          },
+          "validVectorTimeouts": {
+            "branches": {
+              "decision.verify-incomplete": 15
+            },
+            "lastScoreStatus": {
+              "ready": 15
+            },
+            "stages": {
+              "verificationStartToDecisionMs": {
+                "n": 15,
+                "min": 1014.36,
+                "median": 1592.845,
+                "max": 2642.587
+              },
+              "remainingOuterBudgetAtDecisionMs": {
+                "n": 15,
+                "min": 9384,
+                "median": 11128,
+                "max": 13317
+              },
+              "validVectorToHttpEndMs": {
+                "n": 15,
+                "min": 1240.17,
+                "median": 2047.68,
+                "max": 3288.592
+              },
+              "verificationStartToPolicyMs": {
+                "n": 15,
+                "min": 280.171,
+                "median": 536.002,
+                "max": 853.677
+              },
+              "policyToDecisionMs": {
+                "n": 15,
+                "min": 421.488,
+                "median": 1099.406,
+                "max": 1854.59
+              }
+            }
+          }
+        }
       }
     },
     {
