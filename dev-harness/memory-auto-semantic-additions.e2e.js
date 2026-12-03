@@ -133,11 +133,23 @@ async function main() {
   const price = await send('这份账本的报价是多少？', onConfig);
   ok(price.status.semantic?.semanticAddition?.status === 'missing-fact-evidence' && !has(price, 'semantic') && !has(price, 'legacy'),
     '[A2] a high cosine cannot use the legacy first-paragraph display fallback to establish a missing price');
-  fs.writeFileSync(legacy, '---\nname: violet ledger from the shop\ndescription: The ledger cost $80.\ntype: reference\n---\nThe ledger cost $80.');
+  fs.writeFileSync(legacy, '---\nname: violet ledger from the shop\ndescription: The ledger cost $80. A 6 mm screw holds the cover in place.\ntype: reference\n---\nThe ledger cost $80.');
   await primeAll();
   const statedPrice = await send('这份账本的报价是多少？', onConfig);
   ok(statedPrice.status.semantic?.semanticAddition?.status === 'added' && has(statedPrice, 'legacy'),
     '[A2] the same price explicitly recorded in the header qualifies the cross-language addition');
+  const thicknessQuestion = '这份账本的封面有多厚？';
+  const missingThickness = await send(thicknessQuestion, onConfig);
+  const absentSection = a.buildMemoryTurnSection(missingThickness.entries, 'openai', onConfig, null, missingThickness.status);
+  ok(missingThickness.status.semantic?.semanticAddition?.status === 'missing-fact-evidence'
+    && !absentSection.includes('[legacy](') && !absentSection.includes('[semantic]('),
+    '[A2] asking for cover thickness cannot send the price and the size of a screw as evidence');
+  fs.writeFileSync(legacy, '---\nname: violet ledger from the shop\ndescription: The ledger cover is 3 mm thick.\ntype: reference\n---\nThe ledger cover is 3 mm thick.');
+  await primeAll();
+  const statedThickness = await send(thicknessQuestion, onConfig);
+  const presentSection = a.buildMemoryTurnSection(statedThickness.entries, 'openai', onConfig, null, statedThickness.status);
+  ok(statedThickness.status.semantic?.semanticAddition?.status === 'added' && presentSection.includes('[legacy]('),
+    '[A2] the same question sends the header once the cover thickness is visible in English');
   fs.unlinkSync(legacy);
 
   // [A3] 参照差值不够（0.85 − 0.78 = 0.07 < 0.11）：不补。

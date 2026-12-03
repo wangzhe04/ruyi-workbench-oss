@@ -51,6 +51,60 @@ test('automatic additions require the requested value in the visible bilingual h
   assert.equal(supports('How much did it cost?')({ id: 'x', name: 'Fare: $20', description: '' }), true);
   assert.equal(supports('How much did it cost?')({ id: 'x', name: '', coreSummary: '$20', description: '' }), false);
 });
+test('automatic additions bind the requested cross-language attribute to an asserted value', () => {
+  const scorer = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06ha-semantic-retrieval.js'), 'utf8');
+  const supports = vm.runInNewContext(scorer + '\nSemanticRetrieval.windowPolicy.automaticMemoryEvidence;', { require });
+  const check = (q, description, name = 'Log') => supports(q)({id:'m2', name, description});
+  for (const [question, positive, negative] of [
+    ['封面板有多厚？', 'The cover is 3 mm thick.', 'A 6 mm screw holds the cover in place.'],
+    ["What's its thickness?", '面板厚度约为三毫米。', '面板宽3毫米，旁边放了一块厚木板。'],
+    ["What's the panel's thickness?", '面板厚三毫米。', '面板深三毫米。'],
+    ['What thickness is the cover?', '盖子是三毫米厚。', '一副厚手套能盖住六厘米的裂缝。'],
+    ['What is the width of the stand?', '宽度为5厘米。', '厚度为5厘米。'],
+    ['通行证押金一共多少钱？', 'They took a $15 refundable deposit.', 'The pass price is $15. A deposit is required.'],
+    ['What deposit do I need to leave?', '押金是六十元。', '门票60元，押金另付。'],
+    ['What do they collect as a deposit?', 'The badge is returned after checkout.', 'Badges are worn on Thursdays.'],
+    ['租工具是哪一年开始的？', 'We started last year.', 'We started in March.'],
+    ['Which month did we move?', '我们八月搬家。', '我们周五搬家。'],
+    ['哪一天开始放映？', 'The first screening is on May 3.', 'The archive opened in 2018.'],
+    ['谁送的砂锅？', 'Mara gave us the pot.', 'Mara repaired the pot.'],
+    ['Who stitched the seat cover?', '座套是邻居亲手缝的。', '邻居把缝好的座套挂在墙上。'],
+    ['Who established the limit?', '要求是设备组定的。', '设备组把现有限值抄在门上。'],
+    ['从哪家店买的？', 'We bought the shade from Bell Hardware.', 'The stand was left beside Bell Hardware.'],
+    ['标签用哪种字体？', 'The typeface is Futura.', 'The cultivar is Futura.'],
+    ['Which variety did we select?', '记录里品种名为安平。', '样签的字体名为安平。'],
+    ['How late can we enter?', '最晚十二点。', '周一走北门。'],
+    ['标签板是什么材料做的？', 'The plate is made of polycarbonate.', 'A steel shelf holds the plate.'],
+    ['What is the temperature?', '温度为六十度。', '记录上只写容量60毫升。'],
+    ['How many screws of what size are required?', 'Two screws. Size M.', 'Size M.'],
+    ['What is the length of the concert?', '整场演出持续九十分钟。', '演出的舞台宽二十米。'],
+    ['密码长度是多少？', 'Use a minimum of 12 characters.', 'The service costs $12.'],
+    ['What is the capacity of the auditorium?', '礼堂可容纳八十人。', '话筒电池容量为3000 mAh。'],
+    ['What is the capacity of the battery?', '额定容量是6800 mAh。', '可容纳十人。'],
+    ['Which day did the group meet?', 'It was on Mar. 3rd.', 'Marching 10 miles was exhausting.'],
+    ['How thick is the lid?', 'It is one inch thick.', 'They bought a one inch screw.'],
+    ['Who repaired the spade?', 'My sister repaired the spade.', 'Someone repaired the spade.'],
+  ]) {
+    assert.equal(check(question, positive), true, question + ' should accept ' + positive);
+    assert.equal(check(question, negative), false, question + ' should reject ' + negative);
+  }
+  assert.equal(check('How thick is it?', '3 mm', 'Cover thickness'), true);
+  assert.equal(check('How thick is it?', '3 mm', 'Cover width'), false);
+  assert.equal(check('How thick is it?', 'Is it 3 mm thick?'), false);
+  assert.equal(check('How thick is it?', 'It is 3 mm thick. Any questions?'), true);
+  assert.equal(check('What is the viscosity of the mixture?', '混合液放在三号桶里。'), false);
+  assert.equal(check('What is the viscosity of the mixture?', '混合液放在三号桶里。', 'Viscosity'), false);
+  assert.equal(check('What is the viscosity of the mixture?', 'Viscosity is measured daily.'), false);
+  assert.equal(check('What is the viscosity of the mixture?', 'Viscosity: 1300 cP.'), true);
+  assert.equal(check('What is the viscosity of the mixture?', '1300 cP.', 'Viscosity'), true);
+  assert.equal(check('What is the reason for the change?', '原来的皮带太松。'), true);
+  assert.equal(check('How late did we arrive?', '比约定晚十分钟。'), true);
+  assert.equal(check('What is the location of the workshop?', '工作坊位于人民路三十号。'), true);
+  assert.equal(check('How much is the deposit?', 'No deposit is required.'), true);
+  assert.equal(check('How much does the permit cost?', 'No deposit is required.'), false);
+  assert.equal(check('What is the species of the sample?', 'The species is Salvia officinalis.'), true);
+  assert.equal(check('I met the engineer who repaired the winch.', '那位机械师有十年工作经验。'), true);
+});
 function fixture(score) {
   const entries = [{ id: 'a' }, { id: 'rule-fill' }, { id: 'b' }, { id: 'legacy-vector' }], fillKeys = new Set(['rule-fill']);
   const calls = [];

@@ -47090,9 +47090,16 @@ const automaticMemoryEvidence = (() => {
   const currency = new RegExp('[$€£¥￥]\\s*' + scalar, 'iu');
   const money = quantity('元|块(?:钱)?|美元|美金|人民币|英镑|欧元|日元|[美欧]分|dollars?|cents?|euros?|pounds?|yuan|yen|rmb|usd|eur|gbp');
   const duration = quantity('天|周|星期|个月|年|小时|钟头|分钟?|秒钟?|days?|weeks?|months?|years?|hours?|minutes?|seconds?|milliseconds?');
-  const distance = quantity('毫米|厘米|公分|公里|千米|米|英寸|英尺|mm|cm|km|m|met(?:er|re)s?|inches|feet|foot|miles?');
+  const distance = quantity('毫米|厘米|公分|公里|千米|米|英寸|英尺|mm|cm|km|m|met(?:er|re)s?|inch(?:es)?|feet|foot|miles?');
+  const year = /(?:\b(?:1\d{3}|2\d{3})\b|[一二〇零][〇零一二三四五六七八九]{3}年|去年|前年|今年|明年|\b(?:last|this|next) year\b)/iu;
+  const month = /(?:[一二三四五六七八九十\d]{1,3}月|上个?月|下个?月|本月|\b(?:january|february|march|april|june|july|august|september|october|november|december|(?:in|last|this|next) may|may \d{1,2}|(?:last|this|next) month)\b)/iu;
   const clock = /(?:\b\d{1,2}[:：]\d{2}\b|\b\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?|o'clock)\b|[零一二两三四五六七八九十\d]+[点時时](?!间)|清晨|黎明|中午|午夜|\b(?:noon|midnight|dawn|dusk)\b)/iu;
-  const date = /(?:星期|周|礼拜)[一二三四五六日天]|[一二三四五六七八九十\d]+月|[零一二三四五六七八九十\d]+[日号年]|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|june|july|august|september|october|november|december)\b|\b(?:in may|may \d{1,2}|\d{1,2} may)\b|\b(?:19|20)\d\d\b|\b\d{1,2}[-/]\d{1,2}\b/iu;
+  const weekday = /(?:星期|周|礼拜)[一二三四五六日天]|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/iu;
+  const monthNames = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  const dayNumber = '(?:[12]\\d|3[01]|0?[1-9])(?:st|nd|rd|th)?';
+  const day = new RegExp('[一二三四五六七八九十\\d]{1,3}(?:日|号)|昨天|今天|明天|\\b(?:yesterday|today|tomorrow)\\b|\\b\\d{1,2}[-/]\\d{1,2}\\b|\\b' +
+    monthNames + '\\s+' + dayNumber + '\\b|\\b' + dayNumber + '\\s+(?:of )?' + monthNames + '\\b', 'iu');
+  const abbreviatedDate = new RegExp('\\b(' + monthNames + ')\\.(?=\\s+' + dayNumber + '\\b)', 'giu');
   const period = '(?:hours?|days?|nights?|weeks?|months?|years?|miles?|kilomet(?:er|re)s?|cycles?|uses?)';
   const frequency = new RegExp('\\b(?:daily|weekly|monthly|yearly|annually|nightly|hourly)\\b|\\b(?:every|each) (?:other |' + scalar + ' )?' + period +
     '\\b|\\b(?:once|twice|' + scalar + ' times?) (?:a|per|each) ' + period + '\\b|每[天日周月年晚夜旬季]|每(?:隔|跑|运行|行驶)?' + scalar +
@@ -47100,7 +47107,7 @@ const automaticMemoryEvidence = (() => {
   const askFrequency = /(?:多(?:长时间|久).{0,8}一(?:次|回)|多频繁|\bhow often\b)/iu;
   const colors = /[红橙黄绿青蓝紫粉黑白灰褐棕银金]色|深[红绿蓝紫]|浅[红绿蓝紫]|朱红|藏青|米白|象牙白|\b(?:red|orange|yellow|green|blue|purple|pink|black|white|gr[ae]y|brown|beige|silver|gold|amber|teal|violet|crimson|navy|ivory|indigo|maroon|turquoise)\b/iu;
   const concreteModel = /(?<![a-z0-9])(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9]+(?:[-_][a-z0-9]+)*(?![a-z0-9])/iu;
-  const missing = /未知|不详|不明|(?:未|没有)(?:记录|确定|提供|注明|填写)|尚无|待定|待确认|\b(?:unknown|unspecified|unrecorded|undetermined|undecided|(?:not|never) (?:yet )?(?:known|recorded|specified|available|confirmed|named|identified))\b/iu;
+  const missing = /未知|不详|不明|(?:未|没有)(?:记录|确定|提供|注明|填写|标明|写明)|尚无|待定|待确认|\b(?:unknown|unspecified|unrecorded|undetermined|undecided|(?:not|never) (?:yet )?(?:known|recorded|specified|available|confirmed|named|identified|listed|given|written|documented))\b/iu;
   // A role label on an empty form is not an identified actor. In English
   // accept a named/first-person subject, a passive by-phrase or an assignment.
   function actor(role, active, passive, zhRole, zhAction) {
@@ -47112,6 +47119,54 @@ const automaticMemoryEvidence = (() => {
     const unassigned = /\b(?:no|none|nobody|no-one|not|never|unassigned|anonymous|blank|empty)\b|n['’]t\b|无人|没有|未填|留白|空白|不是|并非/iu;
     return {test: clause => !unassigned.test(clause) && assigned.test(clause)};
   }
+  // A dimension needs a value bound to its label. A nearby 6 mm screw
+  // cannot establish a cover's thickness. A dimension-labelled title can
+  // also bind a description consisting of just the value.
+  function askedDimension(zhAsk, englishNoun, englishHow) {
+    const nounQuestion = "\\b(?:what|which)(?:['’]s| is| was)? (?:the |its |our |my )?(?:[a-z][a-z0-9 -]{0,40}['’]s )?" + englishNoun + '\\b';
+    return new RegExp(zhAsk + '|' + nounQuestion + (englishHow ? '|\\bhow ' + englishHow + '\\b' : ''), 'iu');
+  }
+  const dimensions = [
+    [askedDimension('多厚|(?:厚度|厚薄).{0,5}(?:多少|几何)|(?:几|多少).{0,4}厚', 'thickness', 'thick'), /厚度?|\b(?:thick|thickness)\b/iu],
+    [askedDimension('多宽|宽度.{0,5}(?:多少|几何)', 'width', 'wide'), /宽度?|\b(?:wide|width)\b/iu],
+    [askedDimension('多高|高度.{0,5}(?:多少|几何)', 'height', 'tall'), /高度?|\b(?:tall|high|height|altitude)\b/iu],
+    [askedDimension('多深|深度.{0,5}(?:多少|几何)', 'depth', 'deep'), /深度?|\b(?:deep|depth)\b/iu],
+    [askedDimension('直径.{0,5}(?:多少|几何|几)', 'diameter'), /直径|\bdiameter\b/iu],
+    [askedDimension('半径.{0,5}(?:多少|几何|几)', 'radius'), /半径|\bradius\b/iu],
+  ];
+  const bareDistance = new RegExp('^\\s*(?:about|approximately|约|大约)?\\s*' + distance.source + '[.。;；\\s]*$', 'iu');
+  function dimensionEvidence(label) {
+    const named = '(?:' + label.source + ')';
+    const bound = new RegExp(named + '\\s*(?:(?:约?为|是|约|达|有|[:=]|was|is|of|measures?|measured)\\s*)?(?:(?:about|approximately|大约)\\s*)?' + distance.source +
+      '|' + distance.source + '\\s*(?:(?:in|of)\\s+)?' + named, 'iu');
+    return {test: (clause, title) => bound.test(clause) || (label.test(title) && bareDistance.test(clause))};
+  }
+  const asksLength = askedDimension('长度.{0,5}(?:多少|几)|多长(?!时间)', 'length');
+  const physicalLength = dimensionEvidence(/长度?|\b(?:long|length)\b/iu);
+  const textLength = quantity('个?字符|个字|位|字节|characters?|letters?|digits?|bytes?');
+  const asksCapacity = askedDimension('容量(?:为|是)?多少', 'capacity');
+  const volume = quantity('毫升|公升|升|ml|l|lit(?:er|re)s?|millilit(?:er|re)s?|gallons?|fl\\.? oz');
+  const chargeCapacity = quantity('毫安时|安时|mah|ah');
+  const storageCapacity = quantity('吉字节|字节|tb|gb|mb|bytes?|megabytes?|gigabytes?|terabytes?');
+  const seats = new RegExp('(?:容纳|可坐|能坐)' + scalar + '[位人名]|\\b(?:seats?|holds?)\\s+' + scalar + '\\s+(?:people|guests|persons?)\\b|' + scalar + ' seats?\\b', 'iu');
+  // Require an attribution of the requested action. Seeing a person in a
+  // semantically close note does not establish that they gave or repaired it.
+  const familyOrRole = '(?:[爸妈叔伯舅姨姑哥姐弟妹爷奶]|父亲|母亲|师傅|同事|邻居|店主|店员|管理员|志愿者|技师|工匠|裁缝|锁匠|承包商|供应商|公司|小组|团队)';
+  function attributedAction(english, chinese) {
+    const named = "(?:(?!(?:Who|What|Someone|Somebody|Nobody|Anyone|Everybody|Nothing|Something)\\b)[A-Z][\\p{L}'’-]*|[Ww]e|[Mm]y (?:friend|sister|brother|mother|father|colleague)|[Tt]he (?:technician|engineer|mechanic|electrician|carpenter|owner|tailor|supplier|driver|team))";
+    const assignment = new RegExp('\\b' + named + '\\s+(?:personally )?(?:' + english + ')\\b|\\b(?:' + english + ')\\s+by\\s+' + named +
+      '|(?:由|找|请|是)(?:(?![谁给被把在从])[\\p{Script=Han}]){1,10}(?:' + chinese + ')|' + familyOrRole + '(?:亲自|亲手|来|曾|帮忙)?(?:' + chinese + ')|[\\p{Script=Han}]{2,4}(?:亲手|亲自)(?:' + chinese + ')', 'u');
+    return {test: clause => !/(?:不是|并非|没人|无人|未曾|不知)|\b(?:not|nobody|never|who|no one)\b|n['’]t\b/iu.test(clause) && assignment.test(clause)};
+  }
+  const purchaseSource = /(?:买自|购自|订自|采购自|从.{1,18}(?:买|购|订)|在.{1,18}(?:买|购|订)|.{1,16}(?:店|铺|厂|行|市场)(?:买|购|订)|\b(?:bought|ordered|purchased|sourced|got)\b[^.;!?]{0,40}?\b(?:at|from)\s+(?:the\s+|a\s+)?[\p{L}\d]+|\b(?:supplier|vendor|retailer)\s*(?:is|was|[:=])\s*\w+)/iu;
+  const namedVariety = /(?:品种|种类)(?:名)?\s*(?:为|是|叫|[:：])\s*\S+|\b(?:[Cc]ultivar|[Vv]ariety|[Bb]reed)(?: name)?\s*(?:is|was|[:=]|called|named)\s*[\p{L}\d]+|\b(?:cv\.\s*|[Cc]ultivar\s+)[“"'‘]?[A-Z][\p{L}'’-]+/u;
+  const namedTypeface = /(?:字体|字型)(?:名)?\s*(?:为|是|叫|[:：])\s*\S+|(?:用|采用|选用).{1,12}(?:体|字体)|\b(?:[Ff]ont|[Tt]ypeface)(?: name)?\s*(?:is|was|[:=]|called|named)\s*\w+|\b(?:[Ss]et|[Tt]ypeset|[Pp]rinted) in [\p{Lu}][\p{L}-]+/u;
+  const material = '(?:wood(?:en)?|cork|felt|steel|copper|brass|iron|alumin(?:u|iu)m|cotton|nylon|wool(?:len)?|linen|silk|polyester|leather|glass|porcelain|ceramic|plastic|rubber|silicone|cardboard|paper|bamboo|木材|木头|软木|毛毡|钢材|不锈钢|黄铜|铝合金|棉布|羊毛|亚麻|丝绸|尼龙|涤纶|皮革|玻璃|陶瓷|塑料|橡胶|硅胶|纸板|竹子)';
+  const materialEvidence = new RegExp('\\b(?:is|was|(?:sheet|piece|strip|square|layer) of|material\\s*[:=])\\s+' + material + '\\b|(?:由|用)?' + material + '(?:制成|制作|打造)|(?:材质|材料)(?:为|是|[:：])\\s*\\S+|\\bmade (?:of|from) (?!an?\\b|the\\b|several\\b|something\\b|unknown\\b)[a-z]{2,}', 'iu');
+  const collateral = /(?:抵押物|担保物)(?:是|为|[:：])\s*\S+|(?:押|暂扣|暂收|寄存).{0,12}(?:证件|身份证|学生证|代币|凭证)|\b(?:token|voucher|badge|card|passport|key)\b.{0,34}\b(?:returned|refunded|comes back|as (?:security|collateral))\b/iu;
+  const moneyValue = '(?:' + currency.source + '|' + money.source + ')';
+  const depositAmount = new RegExp('(?:押金|定金|保证金|\\bdeposit\\b)\\s*(?:(?:is|was|of|amounts? to|costs?|为|是|约|[:=])\\s*)?' + moneyValue + '|' + moneyValue +
+    '\\s*(?:的|refundable )?(?:押金|定金|保证金|deposit\\b)|不(?:收|用交)押金|免押金|\\bno deposit\\b', 'iu');
   const countedWord = new Intl.Segmenter('zh', {granularity:'word'});
   const chineseNumerals = '零〇一二两三四五六七八九十百千万';
   function countEvidence(question) {
@@ -47122,7 +47177,7 @@ const automaticMemoryEvidence = (() => {
     // Prefer the first plural head in that case over a later object.
     const englishWords = en?.[1].split(/\s+(?:and|or|of|in|on|for|with|did|do|does|is|are|were|was|can|could|have|has|had|must|should|will|would)\b/u)[0].trim().split(/\s+/u);
     const phrase = englishWords ? englishWords.find(word => /^(?:people|children|men|women)$|[^su]s$/u.test(word)) || englishWords.at(-1) : zh[1];
-    if (/^(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|watts?)$/u.test(phrase)) return null;
+    if (/^(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|watts?|degrees?|hertz|khz|gallons?|(?:milli)?lit(?:er|re)s?)$/u.test(phrase)) return null;
     // These two classifier families have useful cross-script forms even where
     // a noun is omitted ("it requires two people" / "需要两位").
     if (/^(?:(?:个)?(?:人|空格)|名|位)|^(?:people|persons?|reviewers?|spaces?)$/u.test(phrase)) {
@@ -47139,12 +47194,21 @@ const automaticMemoryEvidence = (() => {
       '\\s*(?:(?:count|total|quantity)\\s*(?:is|was|[:=])|(?:数量|总数|共有|共计)\\s*[为是:：]?)\\s*(?:' + scalar + '|[' + chineseNumerals + ']+)', 'iu');
   }
   const attributes = [
-    [/(?:多少钱|几[块元]|(?:价[格钱]|费用|报价|票价|租金|押金|运费)(?:是?多少|几何)|\bhow much\b.*\b(?:cost|pay|paid|charge|spend|spent|sell|buy|deposit|rent|fee)\b|\b(?:what|which)\b.*\b(?:price|cost|fare|fee)\b)/iu, [currency, money, /免费|免收费用|\b(?:free of charge|free admission|costs? nothing)\b/iu]],
+    ...dimensions.map(([ask, label]) => [ask, [dimensionEvidence(label)]]),
+    [/\b(?:which|what)\b[^?!.]{0,64}\bdeposit\b|用什么(?:作|做|当)押金/iu, [depositAmount, collateral]],
     [/(?<![提列举说给讲写])几点|什么时刻|\bwhat time\b|\bat what hour\b/iu, [clock]],
-    [/(?:哪[天年月]|几月|几号|星期几|周几|什么日期|\b(?:what|which) (?:day|date|month|year)\b)/iu, [date]],
+    [/\bhow (?:early|late)\b/iu, [clock, duration]],
+    [/(?:哪一?年|几几年|\b(?:what|which) year\b)/iu, [year]],
+    [/(?:哪一?个?月|几月份?|\b(?:what|which) month\b)/iu, [month]],
+    [/(?:哪一?天|几号|什么日期|\b(?:what|which) (?:day|date)\b)/iu, [weekday, day]],
+    [/星期几|周几|\bday of the week\b/iu, [weekday]],
     [/(?:多重|多少(?:克|公斤|千克|斤)|什么克重|\bhow heavy\b|\b(?:what|how much)\b.*\bweigh(?:s|ed|t)?\b)/iu, [quantity('公斤|千克|毫克|克|斤|吨|mg|g|kg|grams?|kilograms?|pounds?|lbs?|ounces?|oz|tons?')]],
     [/(?:多少瓦|几瓦|\b(?:what wattage|how many watts)\b)/iu, [quantity('瓦(?:特)?|千瓦|w|kw|watts?|kilowatts?')]],
-    [/(?:多少(?:米|厘米|毫米|公里)|多[宽高远深]|\bhow (?:far|wide|tall|deep)\b)/iu, [distance]],
+    [/(?:多少|几)(?:毫米|厘米|公分|公里|千米|英寸|英尺|米)|多远|\bhow far\b/iu, [distance]],
+    [askedDimension('(?:多少|几)(?:升|毫升)|\\bhow many (?:litres?|liters?|millilitres?|milliliters?|gallons?)\\b', 'volume'), [volume]],
+    [askedDimension('多少(?:摄氏|华氏)?度|温度.{0,3}多少|\\bhow many degrees\\b', 'temperature', '(?:hot|cold)'), [quantity('°\\s*[cf]?|摄氏度|华氏度|度|degrees?(?: celsius| fahrenheit)?|celsius|fahrenheit')]],
+    [/(?:多少码|几码|尺码.{0,4}(?:多少|什么)|\b(?:what|which)(?: shoe| clothing)? size\b)/iu, [distance, quantity('码|号'), /(?:\bsize\s*[:=]?\s*(?:\d+(?:\.\d+)?\b|[xsml]{1,4}\b|small\b|medium\b|large\b)|[大中小]号|[XSML]{1,4}码)/iu]],
+    [/(?:多少赫兹|采样率.{0,6}(?:多少|什么)|什么采样率|\b(?:what (?:sampling|sample) rate|how many (?:hertz|khz))\b)/iu, [quantity('赫兹|千赫(?:兹)?|hz|khz|hertz|kilohertz')]],
     [/(?:什么颜色|哪(?:个|种)?颜色|颜色(?:是|为)?(?:什么|哪)|是什么色|\b(?:what|which)(?:['’]s| (?:is|was))?(?: the| its)? colou?r\b)/iu, [colors]],
     [/(?:什么型号|哪(?:个|一)?(?:型号|款)|型号(?:是什么|是哪个)|\b(?:what|which)(?:['’]s| (?:is|was))?(?: the| its)? model\b)/iu, [concreteModel, /(?:型号(?:为|是|[:：])|model\s*[:=])\s*[\p{L}\p{N}]+/iu]],
     [/(?:什么牌子|哪(?:个|一)?(?:品牌|牌子)|品牌(?:是|叫)|\b(?:what|which|whose)(?:['’]s| (?:is|was))?(?: the| its)? brand\b(?!-))/iu, [/(?:品牌|牌子)(?:名)?(?:为|是|叫|[:：])\s*\S+|\bbrand(?: name)?\s*(?:is|was|[:=])\s*\w+/iu]],
@@ -47152,12 +47216,25 @@ const automaticMemoryEvidence = (() => {
     [/(?:作者是(?:谁|哪)|谁(?:写|编写|画|作曲)|\bwho (?:wrote|drew|composed)\b)/iu, [actor('[Aa]uthor|[Ww]riter|[Cc]omposer|[Ii]llustrator','wrote|drew|composed','written|drawn|composed','作者|作曲者|编写者','编写|执笔|作曲|绘制')]],
     [/(?:谁.{0,6}(?:捐|赠)|捐赠者是(?:谁|哪)|\b(?:who (?:donated|contributed)|who was the donor)\b)/iu, [actor('[Dd]onor','donated|contributed','donated|contributed','捐赠者|捐赠人','捐赠|捐献')]],
     [/(?:谁.{0,4}(?:编辑|主编)|主编是(?:谁|哪)|\b(?:who edited|who was the editor)\b)/iu, [actor('[Ee]ditor','edited','edited','编辑|主编','编审|编辑|主编')]],
+    [/(?:谁.{0,6}(?:送给|赠予|送的)|\bwho (?:gave|gifted)\b)/iu, [attributedAction('gave|gifted|given','送|赠')]],
+    [/(?:谁.{0,6}(?:缝|织)|哪(?:一)?位.{0,5}(?:缝|织)|\bwho (?:sewed|stitched|knitted|wove)\b)/iu, [attributedAction('sewed|sewn|stitched|knitted|wove|woven','缝|织')]],
+    [/(?:谁.{0,6}(?:雕|刻)|\bwho (?:carved|engraved)\b)/iu, [attributedAction('carved|engraved','雕|刻')]],
+    [/(?:谁.{0,6}(?:修|保养)|哪(?:一)?位.{0,8}(?:修|保养)|\bwho (?:repaired|fixed|serviced|restored)\b)/iu, [attributedAction('repaired|fixed|serviced|restored','修|保养')]],
+    [/(?:谁.{0,8}配.{0,5}钥匙|哪(?:一)?位.{0,8}锁匠.{0,5}配|\bwho (?:cut|copied) (?:the|our|my) key\b)/iu, [attributedAction('cut|copied|duplicated','配(?:的|钥匙|制)|复制')]],
+    [/(?:谁.{0,5}(?:设定|确立|制定)|\bwho (?:established|defined|specified|set)\b)/iu, [attributedAction('established|defined|specified|set','设定|确立|制定|定(?:的|下)')]],
+    [/(?:哪(?:一)?(?:家|间)(?:店|商店|铺|商家|供应商|厂家).{0,10}(?:买|购|订)|从哪.{0,6}(?:买|购|订)|(?:在哪里买|在哪里买到|在哪儿买)|\b(?:where|which (?:shop|store|vendor|supplier|retailer))\b.{0,64}\b(?:buy|order|bought|purchase|purchased|source|sourced)\b)/iu, [purchaseSource]],
+    [/(?:品种.{0,8}(?:什么|叫什么|哪种)|什么品种|哪(?:种|个)品种|\b(?:which|what) (?:variety|cultivar|breed)\b)/iu, [namedVariety]],
+    [/(?:什么|哪(?:种|个))字体|\b(?:which|what) (?:typeface|font)\b/iu, [namedTypeface]],
+    [/(?:什么(?:材质|材料)(?:制|做)?|(?:材质|材料)(?:为|是)(?:哪|什么)|\b(?:what (?:material|fabric)|what (?:is|was|are|were) .{1,60} made (?:of|from))\b)/iu, [materialEvidence]],
     [/(?:什么邮箱|邮箱(?:地址)?是(?:什么|多少)|\b(?:what|which)\b.*\be-?mail address\b)/iu, [/[^\s@]+@[^\s@]+\.[a-z]{2,}/iu]],
     [/(?:电话号码|联系电话|手机号)(?:码)?(?:是|为)?(?:多少|什么)|\b(?:what(?:['’]s| is| was)|which)\s+[^.?!]{0,48}\b(?:phone|telephone|mobile) number\b/iu, [/(?:\d[\s().+-]*){7,15}/u]],
     [/(?:管理地址|ip\s*地址)(?:是|为)?(?:多少|什么|哪个)|\b(?:what(?:['’]s| is| was)|which)\s+[^.?!]{0,48}\b(?:ip|network) address\b/iu, [/\b(?:\d{1,3}\.){3}\d{1,3}\b|https?:\/\/[^\s]+|(?:[\da-f]{1,4}:){2,}[\da-f:]+/iu]],
   ];
-  const asks = /[?？]|谁|什[么麼]|几|哪|多少|多久|多重|多宽|多远|多高|多深|\b(?:who|what|which|how|when|where)\b/iu;
+  const asks = /[?？]|谁|什[么麼]|几|哪|多[少久重宽远高深厚长]|\b(?:who|what|which|how|when|where)\b/iu;
   const asksCount = /多少|几(?:[个位名本件份台组把张条只次人天周瓦]|小时|分钟)|\bhow (?:many|much)\b/iu;
+  const asksDeposit = /(?:押金|定金|保证金).{0,8}(?:多少|几[块元])|\bhow much\b.{0,64}\bdeposit\b|\bdeposit\b.{0,20}\bhow much\b/iu;
+  const asksMoney = /多少钱|几[块元]|(?:价[格钱]|费(?:用)?|报价|票价|租金|收费)(?:是?多少|几何)|\bhow much\b.*\b(?:cost|pay|paid|charge|spend|spent|sell|buy|rent|fee)\b|\b(?:what|which)\b[^?!.]{0,36}\b(?:price|cost|fare|fee|rent|toll)\b/iu;
+  const free = /免费|免收费用|\b(?:free of charge|free admission|costs? nothing)\b/iu;
   function visibleField(source, cap, alreadyClipped) {
     const shown = source.slice(0, cap).normalize('NFKC');
     const rest = source.slice(cap).normalize('NFKC');
@@ -47182,7 +47259,22 @@ const automaticMemoryEvidence = (() => {
   }
   function questionChecks(question) {
     if (!question.trim()) return [];
-    const checks = asks.test(question) ? attributes.filter(([ask]) => ask.test(question)).map(([, tests]) => tests) : [];
+    if (!asks.test(question)) return [];
+    const checks = attributes.filter(([ask]) => ask.test(question)).map(([, tests]) => tests);
+    if (asksDeposit.test(question)) checks.push([depositAmount]);
+    else if (asksMoney.test(question)) checks.push([currency, money, free]);
+    if (asksLength.test(question)) {
+      if (/字符|文本|密码|口令|字数|\b(?:text|password|passcode|string|code|paragraph)\b/u.test(question)) checks.push([textLength]);
+      else if (/演出|电影|影片|节目|课程|会议|旅程|乐曲|曲子|\b(?:concert|performance|show|movie|film|song|course|meeting|trip)\b/u.test(question)) checks.push([duration]);
+      else checks.push([physicalLength]);
+    }
+    if (asksCapacity.test(question)) {
+      if (/电池|电芯|\b(?:battery|cell)\b/u.test(question)) checks.push([chargeCapacity]);
+      else if (/硬盘|存储|内存|\b(?:drive|disk|storage|memory)\b/u.test(question)) checks.push([storageCapacity]);
+      else if (/会场|剧场|礼堂|座位|\b(?:auditorium|theat(?:er|re)|stadium|venue|hall)\b/u.test(question)) checks.push([seats]);
+      else if (/水箱|瓶|水壶|\b(?:bottle|tank|jug|jar|flask)\b/u.test(question)) checks.push([volume]);
+      else checks.push([volume, chargeCapacity, storageCapacity, seats]);
+    }
     if (askFrequency.test(question)) checks.push([frequency]);
     else if (/多久|多长时间|多少(?:天|周|小时|分钟|秒)|\bhow many (?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b/iu.test(question)) checks.push([duration]);
     else if (/\bhow long\b/iu.test(question)) checks.push([duration, distance]);
@@ -47191,23 +47283,59 @@ const automaticMemoryEvidence = (() => {
     else if (!checks.length && asksCount.test(question)) checks.push([count]);
     return checks;
   }
+  // Some direct requests name a field or an actor's action which has no
+  // bilingual value rule yet. On an opposite-script header there is then
+  // no verifiable binding for that slot. Keep open narrative, method and
+  // location requests on normal semantic admission.
+  function unmappedSlotEvidence(question) {
+    const active = question.match(/\bwho (?:first |last |originally )?([a-z]{2,}ed)\b/u);
+    if (active) return attributedAction(active[1], '(?!)');
+    const field = question.match(/\bwhat (?:is|was) the ([a-z][a-z -]{1,28}?) of (?:the|our|my|this|that)\b/u);
+    const chineseField = question.match(/的([\p{Script=Han}]{2,6})(?:为|是)(?:什么|多少|哪一种)\s*$/u);
+    const subjectRole = question.match(/哪(?:一)?位([\p{Script=Han}]{2,5}?)(?:负责|来|给|为|做|制|修|配|编|设|接)/u);
+    const term = field?.[1] || chineseField?.[1] || subjectRole?.[1];
+    if (!term || /^(?:cause|reason|purpose|point|meaning|origin|result|story|problem|outcome|location|address|place|原因|目的|区别|做法|含义|意义|结果|问题|作用|位置|地点|地址)$/u.test(term)) return null;
+    const label = field ? '\\b' + term + '\\b' : term;
+    // A title consisting solely of the field name is not a value. Accept
+    // an explicit assignment, including a labelled title plus numeric value.
+    const placeholder = '(?:measured|recorded|reported|checked|calculated|shown|listed|printed|available|missing|blank|pending|under review|to be|being|not|unclear|unsure)\\b';
+    const assigned = new RegExp(label + '\\s*(?:(?:[:=：]|为|是|叫)\\s*[\\p{L}\\p{N}"“+-]|(?:is|was)\\s+(?!' + placeholder + ')[\\p{L}\\p{N}"“+-])', 'iu');
+    const titleLabel = new RegExp(label, 'iu');
+    const scalarAnswer = /^\s*[+-]?\d+(?:[.,]\d+)?\s*(?:[%°]|[\p{L}]{1,10})?[。.;；\s]*$/u;
+    return {test: (clause, title) => assigned.test(clause) || (titleLabel.test(title) && scalarAnswer.test(clause))};
+  }
   function compile(query) {
     const question = normalize(query);
     const identifiers = codes(question);
     // Compile coordinated factual requests independently. Each one keeps its
     // own count noun, role or dimension, including repeated "how many" asks.
-    const parts = question.split(/[?？;；]|(?:\s+(?:and|also|then)\s+|[,，、]\s*|以及|并且|和)(?=how\b|what\b|which\b|who\b|when\b|where\b|几|多[少久长]|什[么麼]|谁|哪)/u);
+    // English relative clauses (e.g. "I met the engineer who repaired it")
+    // describe someone; they do not request an actor. Keep identifiers
+    // checked on those statements without applying the question policy.
+    const asksQuestion = /[?？\p{Script=Han}]/u.test(question)
+      || /(?:^|[,;:]\s*|\b(?:know|remember|wonder|tell me|remind me|find out)\s+)(?:how|what|which|who|when|where)\b/u.test(question.trim());
+    const parts = asksQuestion ? question.split(/[?？;；]|(?:\s+(?:and|also|then)\s+|[,，、]\s*|以及|并且|和)(?=how\b|what\b|which\b|who\b|when\b|where\b|几|多[少久长]|什[么麼]|谁|哪)/u) : [];
     // In 这几天 / 那几个人, 几 is an indefinite determiner ("these few"),
     // not a request for a count. Keep the original text for score/ID checks.
-    const checks = parts.flatMap(part => questionChecks(part.replace(/([这那近])几(?=[天日周年月个人位张份件次])/gu, '$1些')));
+    const checks = [];
+    for (const part of parts) {
+      const known = questionChecks(part.replace(/([这那近])几(?=[天日周年月个人位张份件次])/gu, '$1些'));
+      checks.push(...known);
+      if (!known.length) {
+        const slot = unmappedSlotEvidence(part);
+        if (slot) checks.push([slot]);
+      }
+    }
     if (!checks.length && !identifiers.length) return () => true;
     return entry => {
       const name = entry.name && entry.name !== entry.id ? entry.name : '';
       const description = String(entry.description || '').replace(/\s+/g, ' ').trim();
       const fields = [visibleField(name, 120, true), visibleField(description, 160, false)];
       if (identifiers.some(id => !fields.some(field => codes(normalize(field)).includes(id)))) return false;
-      const clauses = fields.flatMap(field => field.split(/[。！？!?;；]+|\.(?:\s+|$)/u)).filter(clause => !missing.test(clause));
-      return checks.every(tests => clauses.some(clause => tests.some(test => test.test(clause))));
+      // A question in a memory title or description does not supply an answer.
+      const clauses = fields.flatMap(field => field.replace(abbreviatedDate, '$1').split(/(?<=[。！？!?;；])|\.(?:\s+|$)/u))
+        .filter(clause => !/[?？]$/u.test(clause) && !missing.test(clause));
+      return checks.every(tests => clauses.some(clause => tests.some(test => test.test(clause, fields[0]))));
     };
   }
   return compile;
@@ -53539,7 +53667,7 @@ const MemorySemanticRecall = (() => {
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
               // A full list of genuine baseline matches has no room for the addition.
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v2'}} : {}),
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v3'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
