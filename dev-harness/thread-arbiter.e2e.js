@@ -37,6 +37,7 @@ const FP = 9186;    // fake-openai
 const WP = 9187;    // 工作台(主)
 const SP = 9188;    // 工作台(饥饿避免专用:阈值被 env 压到 700ms)
 const TURN_MS = 900;      // fake 每个回合固定睡这么久再回话
+const SHAPE_HOLDER = 'shape-A-hold-provider';
 const STARVE_MS = 600;    // 第二个进程的饥饿阈值(整个覆盖,不受平均回合时长影响)
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -163,8 +164,8 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
   fs.mkdirSync(cwd2, { recursive: true });
 
   const fake = cp.spawn(process.execPath, [path.join(__dirname, 'fake-openai.js')], {
-    env: { ...process.env, FAKE_OPENAI_PORT: String(FP), FAKE_REPLY_SEQUENCE: JSON.stringify([{ text: '好了。', delayMs: TURN_MS }]) },
-    windowsHide: true,
+    env: { ...process.env, FAKE_OPENAI_PORT: String(FP), FAKE_REPLY_SEQUENCE: JSON.stringify([{ text: '好了。', delayMs: TURN_MS, holdForUser: SHAPE_HOLDER }]) },
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], { cwd: WB, env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   const wbs = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(SP)], {
@@ -458,29 +459,41 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       const a = await mission('shape-A', cwds.a);
       const b = await mission('shape-B', cwds.b);
       const idle = await mission('shape-idle', cwds.e);
-      const pa = stream(WP, { sessionId: a, message: '占位', cwd: cwds.a }, hdr);
-      await sleep(200);
-      const pb = stream(WP, { sessionId: b, message: '排队', cwd: cwds.b }, hdr);
-      await sleep(300);
-      const arb = await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr);
-      const fromArbiter = ((arb.body.queue || []).find(q => q.sessionId === b) || {}).wait || null;
-      const missions = await req(WP, 'GET', '/api/missions', undefined, hdr);
-      const rowOf = sid => ((missions.body && missions.body.missions) || []).find(m => m.sessionId === sid) || null;
-      const rowB = rowOf(b);
-      const fromMissions = rowB ? rowB.wait : null;
-      const act = await req(WP, 'POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_prioritize', args: { sessionId: b } } }, hdr);
-      const fromTool = act.body && act.body.result ? act.body.result.wait : null;
-      ok(fromArbiter && fromArbiter.reason === 'slot', '⑪ 仲裁器快照给出 slot');
-      ok(fromMissions && fromMissions.reason === 'slot', `⑪ GET /api/missions 的线程行给出同一个 slot(实测 ${fromMissions ? fromMissions.reason : (rowB ? 'null' : '行缺失')})`);
-      ok(fromTool && fromTool.reason === 'slot', '⑪ steward_thread_prioritize 的返回给出同一个 slot');
-      ok(JSON.stringify(Object.keys(fromArbiter || {}).sort()) === JSON.stringify(Object.keys(fromMissions || {}).sort())
-        && JSON.stringify(Object.keys(fromMissions || {}).sort()) === JSON.stringify(Object.keys(fromTool || {}).sort()),
-        '⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)');
-      ok(fromArbiter && fromMissions && fromArbiter.label === fromMissions.label, '⑪ 三处的人话逐字相同(UI 与管家不会各说各的)');
-      const rowIdle = rowOf(idle);
-      ok(rowIdle && Object.prototype.hasOwnProperty.call(rowIdle, 'wait') && rowIdle.wait === null,
-        '⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)');
-      await Promise.all([pa, pb]);
+      // 只保持 shape-A 的合成回复未完成，以便三个独立 HTTP 读口观察同一段排队状态。
+      const held = new Promise(resolve => fake.once('message', resolve));
+      const pa = stream(WP, { sessionId: a, message: SHAPE_HOLDER, cwd: cwds.a }, hdr);
+      let pb;
+      try {
+        if (await Promise.race([held, pa.then(() => null)]) !== SHAPE_HOLDER) throw new Error('shape-A did not reach the provider gate');
+        pb = stream(WP, { sessionId: b, message: '排队', cwd: cwds.b }, hdr);
+        const deadline = Date.now() + 20000; // 同 req 的单次等待预算
+        let arb;
+        do {
+          arb = await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr);
+          if (arb.body?.queue?.some(q => q.sessionId === b) || Date.now() >= deadline) break;
+          await sleep(60); // 与本夹具 sampler 相同
+        } while (true);
+        const fromArbiter = ((arb.body.queue || []).find(q => q.sessionId === b) || {}).wait || null;
+        const missions = await req(WP, 'GET', '/api/missions', undefined, hdr);
+        const rowOf = sid => ((missions.body && missions.body.missions) || []).find(m => m.sessionId === sid) || null;
+        const rowB = rowOf(b);
+        const fromMissions = rowB ? rowB.wait : null;
+        const act = await req(WP, 'POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_prioritize', args: { sessionId: b } } }, hdr);
+        const fromTool = act.body && act.body.result ? act.body.result.wait : null;
+        ok(fromArbiter && fromArbiter.reason === 'slot', '⑪ 仲裁器快照给出 slot');
+        ok(fromMissions && fromMissions.reason === 'slot', `⑪ GET /api/missions 的线程行给出同一个 slot(实测 ${fromMissions ? fromMissions.reason : (rowB ? 'null' : '行缺失')})`);
+        ok(fromTool && fromTool.reason === 'slot', '⑪ steward_thread_prioritize 的返回给出同一个 slot');
+        ok(JSON.stringify(Object.keys(fromArbiter || {}).sort()) === JSON.stringify(Object.keys(fromMissions || {}).sort())
+          && JSON.stringify(Object.keys(fromMissions || {}).sort()) === JSON.stringify(Object.keys(fromTool || {}).sort()),
+          '⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)');
+        ok(fromArbiter && fromMissions && fromArbiter.label === fromMissions.label, '⑪ 三处的人话逐字相同(UI 与管家不会各说各的)');
+        const rowIdle = rowOf(idle);
+        ok(rowIdle && Object.prototype.hasOwnProperty.call(rowIdle, 'wait') && rowIdle.wait === null,
+          '⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)');
+      } finally {
+        if (fake.connected) fake.send(SHAPE_HOLDER);
+        await Promise.all([pa, pb]);
+      }
     }
 
     /* ═════════ ⑥(饥饿避免:第二个进程)═════════ */

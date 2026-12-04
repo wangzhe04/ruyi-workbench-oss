@@ -663,6 +663,18 @@ const server = http.createServer((req, res) => {
         const stepDelay = Math.max(0, Number(step && typeof step === 'object' ? step.delayMs : 0) || 0);
         (async () => {
           sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] });
+          // An IPC fixture may hold one named user's scripted reply until its observations are complete.
+          if (step?.holdForUser && process.send && msgs.some(m => m?.role === 'user' && JSON.stringify(m.content ?? '').includes(step.holdForUser))) {
+            await new Promise(resolve => {
+              const release = value => {
+                if (value !== step.holdForUser) return;
+                process.off('message', release);
+                resolve();
+              };
+              process.on('message', release);
+              process.send(step.holdForUser);
+            });
+          }
           if (stepDelay) await sleep(stepDelay);
           for (const piece of out.match(/[\s\S]{1,40}/g) || [out]) { if (STREAM_DELAY_MS) await sleep(STREAM_DELAY_MS); sse(res, { id, choices: [{ index: 0, delta: { content: piece }, finish_reason: null }] }); }
           sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
