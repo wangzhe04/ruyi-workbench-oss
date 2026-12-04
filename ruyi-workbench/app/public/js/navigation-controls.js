@@ -1,5 +1,6 @@
 'use strict';
 import { providerModels, bindModelSelect } from './model-catalog.js';
+import { providerForSelectedModel, providerModelChoices } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
 
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
@@ -148,12 +149,9 @@ function paletteActions() {
     const isCur = curPid === '' && (m.id || '') === (curModel || '');
     acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel('', m.id || '') });
   }
-  for (const p of chatProviders(state.config)) {   // 只做语音的服务商不进对话候选(state.js)
-    for (const m of providerModels(p)) {
-      if (!m.id) continue;
-      const isCur = curPid === p.id && (m.id || '') === (curModel || '');
-      acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel(p.id, m.id) });
-    }
+  for (const { provider: p, model: m } of providerModelChoices(chatProviders(state.config))) {
+    const isCur = curPid === p.id && m.id === curModel;
+    acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel(p.id, m.id) });
   }
   for (const s of state.sessions.slice(0, 12)) acts.push({ label: t('palette.session', { title: s.title }), hint: 'session', run: () => openSession(s.id) });
   return acts;
@@ -239,7 +237,12 @@ async function setProviderReasoningEffort(providerId, value) {
 // 逐字就是修前那条全局路径。
 async function setEngineModel(providerId, modelId, opts = {}) {
   const scope = opts.scope || 'global';
-  const pid = providerId || '';
+  let pid = providerId || '';
+  if (pid && pid !== 'claude-cli' && modelId) {
+    const { provider, protocol } = providerForSelectedModel(chatProviders(state.config), pid, modelId);
+    if (!provider) { toast(t('modelMenu.noProtocolEndpoint', { model: modelId, protocol }), 'err'); return; }
+    pid = provider.id;
+  }
   const previousRoute = state.currentSession?.engineRoute ? { ...state.currentSession.engineRoute } : null;
   const agentMeta = currentEngineMeta();
   // 路由上是非缺省 CLI 就用它，否则落到全局那一个（修前逐字：路由是 kimi → kimi；否则全局是 kimi → kimi；否则 claude）。

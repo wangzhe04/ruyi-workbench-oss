@@ -134,6 +134,31 @@ function withFileToolWriteLock(filePaths, work) {
   const enter = i => (i >= keys.length ? work() : runKeyedChain(fileToolWriteChains, keys[i], () => enter(i + 1)));
   return enter(0);
 }
+async function confirmFileCheckpoints(results) {
+  const pending = results.filter(r=>r?.receipt && !r.skipped);
+  if (!pending.length) return '';
+  try {
+    if ((await journalConfirmAfterImages(pending)).ok) return '';
+  } catch {}
+  return '文件已更改，但新版本未能写入检查点。恢复前请查看当前差异。';
+}
+async function withNativeFileChange(ctx, name, paths, work) {
+  const sessionId = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  if (!ctx?.workspaceFiles && !sessionId) return withFileToolWriteLock(paths, work);
+  const physical = await Promise.all(paths.map(realpathForContainment));
+  return withFileToolWriteLock([...paths, ...physical], async () => {
+    const mutations = name === 'file_copy' ? physical.slice(1) : physical;
+    const conflict = ctx.workspaceFiles?.before(name, mutations);
+    if (conflict) return conflict;
+    const release = reserveWorkspaceJournalFiles(mutations);
+    if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
+    try {
+      const result = await work();
+      ctx.workspaceFiles?.observe(result, physical, ctx.workspaceScope);
+      return result;
+    } finally { release(); }
+  });
+}
 
 // 工作区目录(相对路径的基准):ctx.workingDir > 会话 cwd > MCP 会话 > 默认工作区。
 async function fileToolWorkspaceDir(ctx) {
@@ -306,11 +331,14 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     const readRefusal = await bridgedReadPathGate(targetName, targetArgs || {}, { ...(ctx || {}), session, config: (ctx && ctx.config) || config });
     if (readRefusal) return readRefusal;
     if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
-    if (session) await journalBridgedWrite(targetName, targetArgs || {}, session, config, { sessionId: sid, turnSeq: ctx?.turnSeq ?? session.turnSeq });
-    if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
-    if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
-    const res = await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
-    return withToolArgsGuide(res, targetSchema, true);
+    const checkpoint = session ? await journalBridgedWrite(targetName, targetArgs || {}, session, config, { sessionId: sid, turnSeq: ctx?.turnSeq ?? session.turnSeq }) : undefined;
+    try {
+      if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
+      if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
+      const res = await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
+      await checkpoint?.complete(res);
+      return withToolArgsGuide(res, targetSchema, true);
+    } finally { checkpoint?.release(); }
   } catch (e) {
     return withToolArgsGuide({ ok: false, error: (e && e.message) || String(e) }, targetSchema, true);
   }
@@ -844,6 +872,8 @@ async function buildWorkbenchSelfStatus(args, ctx) {
 const STEWARD_GUARD_NOTE = '116c: 管家工具只操作如意自身账面(线程/待决/班组/用量/审计/管家记忆),不接受也不触碰任何文件路径;实现在 13g,开关(stewardEnabledV1)与会话身份(kind==="steward")双重 fail-closed';
 const STEWARD_TOOL_HANDLERS = {
   threads_search: { paths: null, guardNote: '只读已有会话索引与摘要;排除管家会话', handler: async (args, ctx) => StewardHooks.threadHistorySearch(args, ctx) },
+  threads_batch_propose: { paths:null,guardNote:'只准备同工作区的线程操作提案；仅用户可以确认',handler:(args,ctx)=>StewardHooks.threadBatchProposal(args,ctx) },
+  steward_threads_batch_propose: { paths:null,guardNote:STEWARD_GUARD_NOTE,handler:(args,ctx)=>StewardHooks.stewardThreadBatchProposal(args,ctx) },
   thread_read: { paths: null, guardNote: '只读已有会话;脱敏、分页及回合预算;排除管家会话', handler: async (args, ctx) => StewardHooks.threadHistoryRead(args, ctx) },
   steward_self_status: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.selfStatus(args, ctx) },
   steward_threads_search: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.threadsSearch(args, ctx) },
@@ -1676,7 +1706,7 @@ const FILE_TOOL_HANDLERS = {
         if (args.encoding && Buffer.isEncoding(String(args.encoding))) legacyEncoding = String(args.encoding);
         else return { ok: false, code: 'bad_encoding', error: `unsupported encoding: ${String(args.encoding)}`, path: p, hint: `可用: ${FileTextIo.ACCEPTED_ENCODINGS_TEXT}` };
       }
-      return withFileToolWriteLock([p], async () => {
+      return withNativeFileChange(ctx, 'file_write', [p], async () => {
         // v0.8-S4a: checkpoint BEFORE writing. op = create when the file doesn't yet exist (no before to
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
@@ -1763,7 +1793,7 @@ const FILE_TOOL_HANDLERS = {
           }
         }
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null, journalBytesImage(payload));
         // F11:原子写(同目录临时文件 + rename,瞬时锁退避重试);写失败撤掉刚记的检查点,并把 EBUSY/ENOSPC 等变成带 hint 的信封。
         try {
           if (args.createDirs !== false) await privacyLocalIo(path.dirname(p), true, () => fsp.mkdir(path.dirname(p), { recursive: true }), 'mkdir');
@@ -1775,9 +1805,10 @@ const FILE_TOOL_HANDLERS = {
           throw e;
         }
         // b2-P1: 检查点失败/超限时警告式披露(写操作可重放,不中止,但模型应向用户说明不可一键撤销)。
+        const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: existed ? 'modify' : 'create', bytes: payload.length, sourceLineEnding, writtenLineEnding,
           ...(legacyEncoding ? {} : { encoding: targetEnc }) };
-        const warn = journalCheckpointWarn(jr);
+        const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;
         return ret;
       });
@@ -1791,7 +1822,7 @@ const FILE_TOOL_HANDLERS = {
       // hunt2 #9:newText 缺省曾按 '' 处理 = 模型漏传参数就静默删掉 oldText。删除文本请显式传空串。
       if (args.newText == null) return { ok: false, error: 'newText is required', path: p, hint: '要删除 oldText 请显式传 newText:""' };
       const newText = String(args.newText);
-      return withFileToolWriteLock([p], async () => {
+      return withNativeFileChange(ctx, 'file_edit', [p], async () => {
         // v0.8-S7 error guidance: distinguish "file doesn't exist" (structured hint) from other read errors.
         // 走查 W1·F8:先 stat 再读 —— 修前整份 readFile 完才判 >50MB(先吃了内存;>2GiB 时 readFile 直接抛裸 ERR_FS_FILE_TOO_LARGE)。
         let stBefore = null;
@@ -1895,7 +1926,7 @@ const FILE_TOOL_HANDLERS = {
         // content already read above; only reached once we know the edit will apply (not the not-found path).
         // hunt2 #2:检查点存读到的原字节(Buffer),不存解码后的串 —— 撤销必须逐字节还原。
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, journalBytesImage(payload));
         try { await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup }); }
         catch (e) {
           // F11:写失败 -> 撤掉刚记的检查点(否则留一条描述「没发生的改动」的条目),并把锁/磁盘满等变成带 hint 的信封。
@@ -1904,9 +1935,10 @@ const FILE_TOOL_HANDLERS = {
           if (f) return f;
           throw e;
         }
+        const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
           sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}) };
-        const warn = journalCheckpointWarn(jr);
+        const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;
         return ret;
       });
@@ -1918,7 +1950,7 @@ const FILE_TOOL_HANDLERS = {
       // directories (only files are journaled/deletable here).
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
-      return withFileToolWriteLock([p], async () => {
+      return withNativeFileChange(ctx, 'file_delete', [p], async () => {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
@@ -1942,7 +1974,6 @@ const FILE_TOOL_HANDLERS = {
         // F10:>5MB 的文件与 file_write / file_move 同一口径 —— 照常执行,如实披露「没做检查点、不可一键撤销」。
         // (此前唯独删除硬性拒绝,导致清理大日志/大产物在原生工具里根本做不到;安全性由权限档位与用户审批把守,
         //  与同样会不可逆丢掉旧内容的 file_write 覆盖一致。)
-        const checkpointWarn = journalCheckpointWarn(jr);
         try { await privacyLocalIo(p, true, () => fsp.unlink(p)); }
         catch (e) {
           const dropped = await fileToolDropPhantom(jctx, 'file_delete', p, jr);
@@ -1950,6 +1981,7 @@ const FILE_TOOL_HANDLERS = {
           if (f) return f;
           throw e;
         }
+        const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         return { ok: true, path: p, op: 'delete', ...(checkpointWarn ? { checkpointWarn, hint: `文件 ${Math.round(st.size / 1024 / 1024 * 10) / 10}MB,超过检查点快照上限(${Math.round(JOURNAL_MAX_BEFORE_BYTES / 1024 / 1024)}MB),本次删除没有检查点、无法一键撤销;如需恢复只能从用户自己的备份找回` } : {}) };
       });
   } },
@@ -1972,7 +2004,7 @@ const FILE_TOOL_HANDLERS = {
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, error: '暂不支持移动文件夹', hint: '仅支持移动单个文件' };
-      return withFileToolWriteLock([from, to], async () => {
+      return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
@@ -1988,6 +2020,7 @@ const FILE_TOOL_HANDLERS = {
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
         const jctx = await journalSessionCtx(ctx);
         // ① from 侧：op:delete（回滚=写回 from）。
+        let jrTo;
         const jrFrom = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', from, 'delete', fromBefore);
         // hunt2 #1:from 侧快照没存下内容(>5MB 被标 skipped,或写盘失败)时,这对条目回滚起来是【丢数据】的:
         // 逆序先撤 to(create → 删掉 to,也就是删掉唯一一份内容),再撤 from 时又报 before 没存 —— 实测 A、B 两头都没了。
@@ -2008,7 +2041,7 @@ const FILE_TOOL_HANDLERS = {
           checkpointWarn = journalCheckpointWarn(jrFrom || { ok: false, reason: 'unknown' });
         } else {
           // ② to 侧：已存在=modify（回滚=写回原 to）；不存在=create（回滚=删 to）。
-          const jrTo = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', to, toExists ? 'modify' : 'create', toExists ? toBefore : null);
+          jrTo = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, journalBytesImage(fromBefore));
           if (jrTo && Number.isFinite(jrTo.entrySeq)) recordedSeqs.push(jrTo.entrySeq);
           checkpointWarn = journalCheckpointWarn(jrTo);
         }
@@ -2045,6 +2078,7 @@ const FILE_TOOL_HANDLERS = {
             return { ok: false, error: `移动失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
           }
         }
+        if (jrTo) checkpointWarn = (await confirmFileCheckpoints([jrFrom,jrTo])) || checkpointWarn;
         return { ok: true, from, to, op: 'move', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
@@ -2062,7 +2096,7 @@ const FILE_TOOL_HANDLERS = {
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, error: '暂不支持复制文件夹', hint: '仅支持复制单个文件' };
-      return withFileToolWriteLock([from, to], async () => {
+      return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
@@ -2071,7 +2105,7 @@ const FILE_TOOL_HANDLERS = {
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
           await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
@@ -2081,7 +2115,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, to);
           return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
         }
-        const checkpointWarn = journalCheckpointWarn(jr);
+        const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         return { ok: true, from, to, op: 'copy', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
@@ -2279,7 +2313,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         }
       }
       const jctx = await journalSessionCtx(ctx);
-      const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null);
+      const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null, journalBytesImage(zipBuf));
       // 2026-10 走查(R2):原子写(同目录临时文件 + rename),与 file_write / file_edit 同一条路 —— 修前 writeFile 直写,
       // 中途失败(磁盘满 / 被占用)会留下半个 zip 并把旧包写坏;失败时撤掉刚记的检查点,把错误变成带 hint 的信封。
       try {
@@ -2292,7 +2326,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         throw e;
       }
       const fileCount = entries.filter(e => !e.isDir).length;
-      const checkpointWarn = journalCheckpointWarn(jr); // hunt2 #17
+      const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]); // hunt2 #17
       return { ok: true, dest, op: destExists ? 'modify' : 'create', entries: entries.length, files: fileCount, bytes: zipBuf.length,
         // 被悄悄丢掉的东西如实报:符号链接(不入包,免得打进包外内容)、dest 自己、重复的输入、因同名而改了包内名字的输入。
         ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks, linksHint: 'symbolic links are never packed (they could point outside the packed folder)' } : {}),
@@ -2404,7 +2438,8 @@ const ARCHIVE_TOOL_HANDLERS = {
         const batch = pending;
         pending = []; pendingBytes = 0;
         const results = await journalRecordMany(jctx.sessionId, jctx.turnSeq, batch.map(b => ({
-          tool: 'archive_unzip', filePath: b.absPath, op: b.exists ? 'modify' : 'create', beforeContent: b.exists ? b.before : null })));
+          tool: 'archive_unzip', filePath: b.absPath, op: b.exists ? 'modify' : 'create', beforeContent: b.exists ? b.before : null,
+          afterImage: journalBytesImage(b.data) })));
         for (const r of results) if (!checkpointWarn) checkpointWarn = journalCheckpointWarn(r); // hunt2 #17
         for (let bi = 0; bi < batch.length; bi += 1) {
           const b = batch[bi];
@@ -2413,6 +2448,7 @@ const ARCHIVE_TOOL_HANDLERS = {
             await fsp.writeFile(b.absPath, b.data);
           } catch (e) {
             writeErr = { e, absPath: b.absPath, name: b.name };
+            checkpointWarn = (await confirmFileCheckpoints(results.slice(0,bi))) || checkpointWarn;
             const rest = batch.slice(bi);
             const seqs = rest.map((_, k) => results[bi + k] && results[bi + k].entrySeq).filter(Number.isFinite);
             if (seqs.length) await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'archive_unzip', rest.map(x => x.absPath), seqs).catch(() => ({ ok: false }));
@@ -2420,6 +2456,7 @@ const ARCHIVE_TOOL_HANDLERS = {
           }
           written.push(b.absPath);
         }
+        checkpointWarn = (await confirmFileCheckpoints(results)) || checkpointWarn;
       };
       const failWithWritten = async (msg, extra) => {
         await flush();
@@ -2902,7 +2939,7 @@ const NETWORK_TOOL_HANDLERS = {
         exists = !!st2;
         before = exists ? await fileToolBeforeForCheckpoint(dest, st2.size) : null;   // 走查 W1·F8:先 stat,超检查点上限的旧文件不整份读进内存
         const jctx = await journalSessionCtx(ctx);
-        jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null);
+        jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null, journalBytesImage(got.body));
         await fsp.mkdir(path.dirname(dest), { recursive: true });
         await fsp.writeFile(dest, got.body);
       } catch (e) {
@@ -2917,7 +2954,7 @@ const NETWORK_TOOL_HANDLERS = {
       if (/text\/html/i.test(ct) && !['.html', '.htm'].includes(destExt)) {
         ret.note = `服务器返回 text/html 且目标扩展名不是 .html —— 可能下载到了错误页/登录页/验证页,请核对内容。`;
       }
-      const warn = journalCheckpointWarn(jr); // hunt2 #17
+      const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]); // hunt2 #17
       if (warn) ret.checkpointWarn = warn;
       return ret;
   } },
@@ -3525,14 +3562,24 @@ async function toolCall(name, args = {}, ctx = null) {
   if (args !== metaOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(metaOriginal, args, name, ctx || {});   // todo_write/mission_update:content/completed 等同义词先归一,再校验
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
+  const invoke = async checked => {
+    const tracker = name === 'file_read' && ctx?.workspaceFiles;
+    if (!tracker?.readFile) return entry.handler(checked, ctx);
+    // Snapshot before I/O. A sibling write during this read requires another read.
+    const version = tracker.version(), result = await entry.handler(checked, ctx);
+    if (result?.path && (result.ok || result.code === 'not_found')) {
+      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found');
+    }
+    return result;
+  };
   try {
     if (typeof PrivacyGateway !== 'undefined') return await PrivacyGateway.withExecution(name, args, ctx || {}, async checked => {
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, name);
       if (ctx && ctx.executionOwner && ctx.executionOwner.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
-      return entry.handler(checked, ctx);
+      return invoke(checked);
     });
     if (ctx && ctx.executionOwner && ctx.executionOwner.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
-    return await entry.handler(args, ctx);
+    return await invoke(args);
   }
   catch (e) {
     // 路径里混进 NUL(\0):Node 在 stat/open 上抛 ERR_INVALID_ARG_VALUE,修前是裸 TypeError 一路抛给模型。

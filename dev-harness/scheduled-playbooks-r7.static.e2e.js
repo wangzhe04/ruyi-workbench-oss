@@ -3,7 +3,7 @@
 // real encrypted M3 writers/collector. No HTTP transport, engine or timers run.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const { createRunner } = require('./lib/harness');
-const { functionBlock, sliceBlock, bracedBlock } = require('./lib/source-slice');
+const { functionBlock, sliceBlock, bracedBlock, constBlock } = require('./lib/source-slice');
 const { fixture } = require('./scheduled-playbooks-cold-effects.static.e2e');
 const t = createRunner('SCHEDULED PLAYBOOK R7 STATIC');
 const flag = process.argv.find(value => value.startsWith('--baseline-root=')), baseline = Boolean(flag);
@@ -21,9 +21,15 @@ const flush = async () => { for (let i = 0; i < 64; i++) await Promise.resolve()
 async function runCase(state, advance, ok) {
   const f = await fixture(); try {
     const c = await f.cold(), rows = await c.api.schedulerLoad();
-    Object.assign(c.context, { source: 'http', session: await c.head(), body: {}, ownSettleEntry: null, turnStopped: false,
+    Object.assign(c.context, { source: 'http', session: await c.head(), body: {}, config:{defaultWorkspace:f.directory}, ownSettleEntry: null, turnStopped: false,
       AbortController, makeId: () => 'ordinary_registered', activeDriverRuns: new Map(), autonomyGrants: new Map(), sessionLastExecutions: new Map(), sessionExecutionEvictionGeneration: 0 });
-    const ownerHelpers = functionBlock(read('04-permission-runtime.js'), 'recordSessionExecutionOwner') + '\n' + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06f-autonomy-grants.js'), 'utf8'), 'bindDriverRun');
+    const store = read('02-session-store.js');
+    const ownerHelpers = [
+      functionBlock(read('04-permission-runtime.js'), 'recordSessionExecutionOwner'),
+      functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06f-autonomy-grants.js'), 'utf8'), 'bindDriverRun'),
+      functionBlock(read('03-bridge-guard.js'),'normalizeCwd'), constBlock(store,'workspaceAttributionOwners'),
+      functionBlock(store,'workspaceBaselinePathKey'), functionBlock(store,'registerWorkspaceAttribution'),
+    ].join('\n');
     const owner = vm.runInContext(ownerHelpers + '\n' + register + '\nsettleEntry', c.context, { timeout: 1000 });
     assert.equal(c.context.turnSettlers.get('sess_cold'), owner); assert.equal(owner.turnSeqAtStart, 2);
     await c.api.schedulerRecover(rows); const pending = (await c.head()).stewardLastTurn;

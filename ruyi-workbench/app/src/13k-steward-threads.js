@@ -1370,6 +1370,38 @@ async function stewardImplThreadContinue(args, ctx, config) {
   return { ok: true, sessionId, ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
 }
 
+async function stewardImplThreadBatchProposal(args, ctx) {
+  return prepareModelThreadBatch(args, ctx, true);
+}
+
+async function prepareModelThreadBatch(args, ctx, steward) {
+  if (!ctx?.session || ctx.externalActor || (ctx.session.kind === 'steward') !== steward)
+    return { ok: false, error: 'thread_batch.source_unavailable' };
+  const tool = steward ? 'steward_threads_search' : 'threads_search';
+  return SessionFullTextHooks.withModel(ctx, tool, null, async () => {
+    const items = args?.items;
+    if (!Array.isArray(items) || !items.length || items.length > 30)
+      return { ok: false, error: 'thread_batch.invalid_items' };
+    for (const item of items) {
+      if (typeof item?.sessionId !== 'string' || item.sessionId !== safeSessionId(item.sessionId) ||
+          !await SessionFullTextHooks.publicMetadata(item.sessionId)) return { ok: false, error: 'thread_batch.target_unavailable' };
+    }
+    let workspace = ctx.session.cwd;
+    let mayConfirm = null;
+    if (steward) {
+      workspace = (await stewardReadSessionHead(items[0].sessionId))?.cwd;
+      mayConfirm = async () => {
+        const config = await readConfig();
+        return config.stewardEnabledV1 === true && !!workspace && !!stewardWorkspaceRootFor(workspace, config);
+      };
+      if (!await mayConfirm()) return { ok: false, error: 'thread_batch.target_unavailable' };
+    }
+    const plan = await ThreadBatchProposals.prepare(ctx.session.id, items, steward ? 'steward' : 'agent', workspace,
+      () => SessionFullTextHooks.finish({ ok: true }), mayConfirm);
+    // Cross-thread titles are for the authenticated human preview. Send the model only its receipt.
+    return { ok: true, status: 'awaiting_user', proposalId: plan.id, count: plan.items.length };
+  });
+}
 // 12) steward_thread_rename —— undoRef 带旧标题(一键改回)。
 async function stewardImplThreadRename(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);

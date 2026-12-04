@@ -11,7 +11,7 @@ fs.mkdirSync(HOME, { recursive: true });
 process.env.RUYI_HOME = HOME; // 必须在 require 前:paths.memory 在模块加载时定型
 
 const {
-  saveMemory, loadMemoryRegistry, listMemoryRelations,
+  saveMemory, saveSession, loadMemoryRegistry, listMemoryRelations,
   proposeMemoryRelation, confirmMemoryRelation,
   proposeMemoryRelationTool, proposeMemoryRevision, proposeMemoryRelationRevoke,
   applyMemoryRelationProposal,
@@ -23,6 +23,12 @@ const ok = (v, label) => { if (v) console.log('PASS ' + label); else { failures+
 const PROJ = path.join(HOME, 'proj');
 const SID = 'mem-maint-session';
 const ctx = (cwd, turnSeq) => ({ sessionId: SID, session: { id: SID, turnSeq, cwd, messages: [] }, turnSeq, workingDir: cwd, config: null });
+const savedCtx = async (cwd, turnSeq) => {
+  const context = ctx(cwd, turnSeq);
+  context.session.createdAt = '2026-01-01T12:00:00.000Z';
+  await saveSession(context.session);
+  return context;
+};
 const readBody = async (cwd, id) => {
   const entry = (await loadMemoryRegistry(cwd)).find(m => m.id === id);
   return entry && entry.file ? fs.readFileSync(entry.file, 'utf8') : '';
@@ -53,13 +59,13 @@ const readBody = async (cwd, id) => {
   ok(rels.confirmed.some(r => r.from === id1 && r.to === id2 && r.type === 'supports'), 'relation_propose: confirmed 边已写入(跳过 pending)');
 
   // ── 2. memory_revise ──
-  const rv = await proposeMemoryRevision({ id: id2, scope: 'project', body: '记忆 M2 修订后', reason: '内容过时' }, ctx(PROJ, 4));
+  const rv = await proposeMemoryRevision({ id: id2, scope: 'project', body: '记忆 M2 修订后', reason: '内容过时' }, await savedCtx(PROJ, 4));
   ok(rv.ok && rv.proposal && rv.proposal.kind === 'memory_revise', 'memory_revise: 提议成功(kind=memory_revise)');
-  const rvMissing = await proposeMemoryRevision({ id: 'nope', scope: 'project', body: 'x', reason: 'x' }, ctx(PROJ, 5));
+  const rvMissing = await proposeMemoryRevision({ id: 'nope', scope: 'project', body: 'x', reason: 'x' }, await savedCtx(PROJ, 5));
   ok(!rvMissing.ok && /不存在/.test(rvMissing.error || ''), 'memory_revise: 目标不存在被拒');
-  const rvNoChange = await proposeMemoryRevision({ id: id2, scope: 'project', reason: 'x' }, ctx(PROJ, 6));
+  const rvNoChange = await proposeMemoryRevision({ id: id2, scope: 'project', reason: 'x' }, await savedCtx(PROJ, 6));
   ok(!rvNoChange.ok && /至少提供/.test(rvNoChange.error || ''), 'memory_revise: 无修改字段被拒');
-  const rvSensitive = await proposeMemoryRevision({ id: id2, scope: 'project', body: '含密码: password=hunter2secret', reason: 'x' }, ctx(PROJ, 6));
+  const rvSensitive = await proposeMemoryRevision({ id: id2, scope: 'project', body: '含密码: password=hunter2secret', reason: 'x' }, await savedCtx(PROJ, 6));
   ok(!rvSensitive.ok && /敏感/.test(rvSensitive.error || ''), 'memory_revise: 敏感 body 被拒');
 
   const beforeEntry = (await loadMemoryRegistry(PROJ)).find(m => m.id === id2);

@@ -5,7 +5,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta } from './util.js';
+import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta, workspaceKey } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
@@ -28,7 +28,7 @@ import {
   visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -49,6 +49,7 @@ export function backgroundToastOutcome(status) {
   return { key: 'chat.background.' + name, kind: BACKGROUND_TOAST_OUTCOMES[name] };
 }
 export function createSessionExperienceDomain({
+  openChangeDiff = null,
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
@@ -293,6 +294,11 @@ function bindRailSessionActions() {
     // 置顶失败要报出来（修前是一条没人接的 rejection：点了没反应，也不知道为什么）。
     if (action === 'pin') { patchSession(id, { pinned: !(session && session.pinned) }).catch(e => toast(apiErrText(e), 'err')); return; }
     if (action === 'rename') { openRenamePopover(button, session); return; }
+    if (action === 'workspace-group') {
+      import('./thread-workspace-group.js').then(({ openThreadWorkspaceGroup }) =>
+        openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
+      return;
+    }
     if (action === 'delete' && confirm(t('session.delete.confirm'))) removeSession(id);
   });
   return true;
@@ -596,28 +602,90 @@ async function submitGrant(ev) {
 function revertConfirmName(op) { return op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
 // Remember only explicit choices for this domain's session/turn cards, not a global preference.
 const turnSummaryExpanded = new Map();
-function summaryPathKey(value) {
-  const normalized = String(value || '').replace(/\\/g, '/');
-  return /^[a-z]:\//i.test(normalized) || normalized.startsWith('//') ? normalized.toLowerCase() : normalized;
+function summaryPath(value, workspace = '') {
+  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$)|\/)/i;
+  const windowsRoot = /^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/i;
+  const windowsPath = raw => raw.replace(/\\/g,'/').replace(/^\/\/\?\/UNC\//i,'//').replace(/^\/\/\?\/(?=[a-z]:\/)/i,'');
+  const raw = String(value || ''), base = String(workspace || '');
+  const cwd = windowsRoot.test(base) ? windowsPath(base) : base;
+  // Backslashes are legal in POSIX filenames. Normalize them only with evidence
+  // that the stored path (or its recorded working directory) is Windows.
+  let full = windowsRoot.test(raw) || (!raw.startsWith('/') && windowsRoot.test(base)) ? windowsPath(raw) : raw;
+  if (!root.test(full) && !/^[a-z]:/i.test(full) && root.test(cwd)) full = cwd.replace(/\/+$/,'') + '/' + full;
+  const prefix = full.match(root)?.[0] || '';
+  const parts = [];
+  for (const part of full.slice(prefix.length).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
+    else if (part !== '..' || !prefix) parts.push(part);
+  }
+  return prefix + parts.join('/');
 }
-function turnSummaryCard(summary) {
+function summaryPathKey(value, workspace = '') {
+  const key = summaryPath(value,workspace);
+  return /^[a-z]:\/|^\/\//i.test(key) ? key.toLowerCase() : key;
+}
+function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCalls = []) {
   const s = summary || {};
   // The journal owns operation/revert authority; artifacts only supply missing output paths.
   // Keep one row per path without mutating the persisted summary or inventing undo authority.
-  const fileRows = new Map();
-  for (const file of Array.isArray(s.filesChanged) ? s.filesChanged : []) {
-    if (file && file.path) fileRows.set(summaryPathKey(file.path), { ...file });
+  const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
+  const workspace = absolute(s.cwd) ? s.cwd : '';
+  const displayWorkspace = workspace || (sessionId === state.currentSession?.id ? state.currentSession?.cwd : '');
+  const workspacePrefix = absolute(displayWorkspace) ? summaryPathKey(displayWorkspace).replace(/\/+$/,'') + '/' : '';
+  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
+  const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
+  // Older turns have no recorded working directory. A paired native result can
+  // disambiguate an alias, but only for an absolute path already in this summary.
+  const recorded = new Map(), aliases = new Map();
+  if (!workspace && [...changes,...artifacts].some(f => f?.path && !absolute(f.path))) {
+    for (const f of [...changes,...artifacts]) {
+      if (f?.path && absolute(f.path)) recorded.set(summaryPathKey(f.path),f.path);
+    }
+    for (const call of toolCalls) {
+      const inputPath = call?.input?.path;
+      if (!['file_write','file_edit','file_delete'].includes(call?.name) || !inputPath || absolute(inputPath)) continue;
+      let result = call.result;
+      if (typeof result === 'string') { try { result = JSON.parse(result); } catch { continue; } }
+      if (!result?.ok || !absolute(result.path)) continue;
+      const key = summaryPathKey(inputPath), target = summaryPathKey(result.path);
+      if (!aliases.has(key)) aliases.set(key,target);
+      else if (aliases.get(key) !== target) aliases.set(key,null);
+    }
   }
-  for (const artifact of Array.isArray(s.artifacts) ? s.artifacts : []) {
+  const sourcePath = value => absolute(value) ? value : workspace ? summaryPath(value,workspace) : recorded.get(aliases.get(summaryPathKey(value))) || value;
+  const pathKey = value => summaryPathKey(sourcePath(value));
+  const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
+    Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
+  const fileRows = new Map();
+  for (const file of changes) {
+    if (!file?.path) continue;
+    const key = pathKey(file.path), previous = fileRows.get(key);
+    // Old rows can contain both a relative tool input and an absolute receipt.
+    // Keep the checkpoint's displayed/action path and the most recent entry.
+    if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
+        (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
+      fileRows.set(key,{...file,path:sourcePath(file.path)});
+    }
+  }
+  for (const artifact of artifacts) {
     if (!artifact || !artifact.path || artifact.reverted) continue;
-    const fullPath = String(artifact.path);
-    const key = summaryPathKey(fullPath);
-    if (!fileRows.has(key)) fileRows.set(key, { path: fullPath, kind: artifact.kind, artifactOnly: true });
+    const fullPath = sourcePath(String(artifact.path));
+    const key = pathKey(fullPath);
+    const existing = fileRows.get(key);
+    if (!existing) fileRows.set(key, { path: fullPath, kind: artifact.kind, artifactOnly: true });
+    else if (!hasEntry(existing) && !absolute(existing.path) && absolute(fullPath)) existing.path = fullPath;
   }
   const files = [...fileRows.values()];
+  const names = new Set(), duplicateNames = new Set();
+  for (const file of files) {
+    const name = fileBasename(pathKey(file.path));
+    if (names.has(name)) duplicateNames.add(name);
+    names.add(name);
+  }
   const commands = Number(s.commands) || 0;
-  const turnSeq = Number(s.turnSeq);
-  const hasRevertible = files.some(f => f && f.revertible && !f.reverted);   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
+  const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
+  const hasRevertible = files.some(f => f.revertible && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
   const allReverted = files.length > 0 && files.every(f => !f || !f.revertible || f.reverted) && files.some(f => f && f.reverted);
   const card = el('div', 'turn-summary');
   const head = el('div', 'turn-summary-head');
@@ -642,8 +710,8 @@ function turnSummaryCard(summary) {
   const body = el('div', 'turn-summary-body');
   body.id = 'turn-summary-body-' + (++turnSummaryBodySeq);
   toggle.setAttribute('aria-controls', body.id);
-  const sessionId = state.currentSession?.id;
   if (sessionId) card.dataset.sessionId = sessionId;
+  if (workspace) card.dataset.workspace = workspace;
   const choiceKey = sessionId && Number.isFinite(turnSeq) ? JSON.stringify([sessionId, turnSeq]) : '';
   const setExpanded = expanded => {
     body.hidden = !expanded;
@@ -651,7 +719,7 @@ function turnSummaryCard(summary) {
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.title = t(expanded ? 'changes.collapse' : 'changes.expand');
   };
-  setExpanded(!choiceKey || turnSummaryExpanded.get(choiceKey) !== false);
+  setExpanded((choiceKey ? turnSummaryExpanded.get(choiceKey) : undefined) ?? files.length < 4);
   toggle.onclick = () => {
     const expanded = body.hidden;
     setExpanded(expanded);
@@ -667,24 +735,42 @@ function turnSummaryCard(summary) {
       if (!f) continue;
       const row = el('div', 'turn-summary-file');
       row.dataset.path = String(f.path || '');   // rollbackTurn 按它把撤掉的那几行就地改成「已撤销」
+      row.setAttribute('role','group'); row.setAttribute('aria-label',f.path);
       const op = (f.op === 'create' || f.op === 'modify' || f.op === 'delete') ? f.op : 'unknown';
       row.dataset.op = op;
       const opLabel = f.artifactOnly ? `${ARTIFACT_KIND_ICON[f.kind] || ARTIFACT_KIND_ICON.other} ${t('tool.artifacts')}`
         : op === 'create' ? t('changes.create') : op === 'modify' ? t('changes.modify') : op === 'delete' ? t('changes.delete') : t('common.unknown');
-      // 走查 U8：普通模式只印文件名，整条路径放悬停提示；专业模式照旧印全路径。
-      const pathNode = el('span', 'ts-path', document.documentElement.getAttribute('data-ui-mode') === 'pro' ? (f.path || '') : (fileBasename(f.path || '') || f.path || ''));
+      // In simple mode duplicate names need a visible directory on touch and keyboard, too.
+      let displayPath = f.path;
+      if (document.documentElement.getAttribute('data-ui-mode') !== 'pro') {
+        if (!duplicateNames.has(fileBasename(pathKey(f.path)))) displayPath = fileBasename(f.path) || f.path;
+        else if (workspacePrefix && pathKey(f.path).startsWith(workspacePrefix)) {
+          displayPath = summaryPath(f.path,workspace).split('/').slice(workspacePrefix.split('/').length-1).join('/');
+        }
+      }
+      const pathNode = el('span','ts-path',absolute(f.path) ? displayPath : f.path);
       if (f.path) pathNode.title = f.path;
       row.append(el('span', `ts-op ${op}`, opLabel), pathNode);
       const actions = el('div', 'ts-file-actions');
       // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
-      if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
+      if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
+      else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
       // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
       // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
       if (f.reverted) {
         row.classList.add('reverted');
         actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
-      } else if (f.revertible && Number.isFinite(turnSeq) && Number.isFinite(Number(f.entrySeq))) {
-        const undo = el('button', 'ts-undo', t('changes.revert'));
+      } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
+        if (openChangeDiff && isTextishPath(f.path)) {
+          const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
+          diff.onclick = () => {
+            let preview = body.querySelector('.ts-diff-preview');
+            if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
+            openChangeDiff({...f,turnSeq},sessionId,preview);
+          };
+          actions.append(diff);
+        }
+        const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
         undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
         actions.append(undo);
       }
@@ -697,10 +783,23 @@ function turnSummaryCard(summary) {
   card.append(body);
   return card;
 }
+function summaryFileButton(className,label,glyph) {
+  const button = el('button',className);
+  button.type = 'button'; button.title = label; button.setAttribute('aria-label',label);
+  const image = icon(glyph,16);
+  image.classList.add('ts-action-icon');
+  button.append(image,el('span','ts-action-label',label));
+  return button;
+}
+function setSummaryButtonLabel(button,label) {
+  const caption = button.querySelector('.ts-action-label');
+  if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label',label); }
+  else button.textContent = label;
+}
 function appendSummaryFileActions(actions, fullPath, sessionId) {
   for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
-    const button = el('button', 'ts-file-action', label);
-    button.type = 'button'; button.title = label; button.dataset.mode = mode;
+    const button = summaryFileButton('ts-file-action',label,mode === 'open' ? 'open' : 'folder');
+    button.dataset.mode = mode;
     button.onclick = () => revealArtifact(String(fullPath), mode, sessionId);
     actions.append(button);
   }
@@ -808,10 +907,12 @@ function cliMissingCard() {
 // 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
 function markSummaryRowsReverted(card, reverted) {
   if (!card) return;
-  const paths = new Set(reverted.map(x => summaryPathKey(x && x.path)));
+  const key = file => summaryPathKey(file,card.dataset.workspace);
+  const paths = new Set(reverted.map(x => key(x && x.path)));
   for (const row of card.querySelectorAll('.turn-summary-file')) {
-    if (!paths.has(summaryPathKey(row.dataset.path))) continue;
+    if (!paths.has(key(row.dataset.path))) continue;
     row.classList.add('reverted');
+    row.querySelector('.ts-diff')?.remove();
     const actions = row.querySelector('.ts-file-actions');
     if (row.dataset.op === 'create') {
       for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
@@ -825,6 +926,7 @@ function markSummaryRowsReverted(card, reverted) {
   if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t('changes.revert.done')));
 }
 function revertFailureReason(reason) {
+  if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
   return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
@@ -832,13 +934,13 @@ function revertFailureReason(reason) {
 async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
   const sid = sessionId || (btn && btn.closest ? btn.closest('.turn-summary')?.dataset.sessionId : '') || state.currentSession?.id;
   if (!sid) { toast(t('error.generic.description'), 'err'); return; }
-  if (btn) { btn.disabled = true; btn.textContent = t('changes.revert'); }
+  if (btn) { btn.disabled = true; setSummaryButtonLabel(btn,t('changes.reverting')); }
   try {
     const payload = { sessionId: sid, turnSeq };
     if (entrySeq !== undefined) payload.entrySeq = entrySeq;
     const r = await api('/api/checkpoints/rollback', { method: 'POST', body: JSON.stringify(payload) });
     if (!r || !r.ok) {
-      if (btn) { btn.disabled = false; btn.textContent = entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert'); }
+      if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
       toast(t('changes.revert.failed', { reason: apiErrText(r && r.error) || (r && r.failed && r.failed.length ? revertFailureReason(r.failed[0].reason) : t('common.unknown')) }), 'err');
       return;
     }
@@ -847,7 +949,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     const failed = Array.isArray(r.failed) ? r.failed : [];
     const n = (r.reverted || []).length;
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
-    if (btn) { btn.textContent = failed.length ? t('changes.revert.partialDone') : t('changes.revert.done'); btn.classList.add('done'); btn.disabled = true; }
+    if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
     if (failed.length) {
       toast(tCount('changes.revert.partial', n, { reverted: n, failed: failed.length, reason: revertFailureReason(failed[0].reason) }), 'err');   // W2-F6：按撤回的文件数分 .one/.other
@@ -855,7 +957,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     }
     toast(t('changes.reverted', { label: `${label}${n ? ` (${tCount('changes.fileCount', n)})` : ''}` }), 'ok');
   } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert'); }
+    if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
     toast(t('changes.revert.failed', { reason: apiErrText(e) }), 'err');
   }
 }
@@ -953,6 +1055,89 @@ async function removeSession(id) {
   await refreshSessions();
   renderCurrentSession();
   return true;
+}
+
+async function openThreadBatchModal(proposalId = '') {
+  const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
+  const body = el('div','thread-batch'),foot = el('div','thread-batch-footer');
+  const close = el('button','',t('common.cancel')),go = el('button','primary',t('session.threadBatch.review'));
+  foot.append(close,go);
+  const modal=buildModal(t('session.threadBatch.title'),body,foot);
+  close.onclick=()=>modal.close();
+  const showError = error => toast(apiErrText(error),'err');
+  const showPlan = plan => {
+    body.replaceChildren();
+    const picks = new Map();
+    for(const item of plan.items){
+      const line=el('label','thread-batch-row'),box=el('input');
+      box.type='checkbox';box.checked=true;picks.set(item.sessionId,box);
+      const change=item.action==='delete'?t('session.threadBatch.deleteRow',{title:item.oldTitle}):
+        t('session.threadBatch.renameRow',{before:item.oldTitle,after:item.title});
+      line.append(box,el('span','',change),el('code','muted',item.sessionId));body.append(line);
+      box.onchange=()=>{go.disabled=![...picks.values()].some(check=>check.checked);};
+    }
+    go.textContent=t('common.confirm');go.disabled=false;go.hidden=false;
+    go.className=plan.items.some(item=>item.action==='delete')?'danger':'primary';
+    go.onclick=async()=>{
+      go.disabled=true;
+      const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
+      try {
+        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true});
+        body.replaceChildren();
+        for(const row of result.results){
+          const item=plan.items.find(item=>item.sessionId===row.sessionId);
+          const applied=row.status==='applied';
+          const reasonKey={'thread_batch.target_busy':'busy','thread_batch.target_changed':'changed','thread_batch.target_unavailable':'unavailable'}[row.reason]||'failed';
+          body.append(el('p','',t('session.threadBatch.result',{title:item.oldTitle,status:t('session.threadBatch.'+(applied?'applied':reasonKey))})));
+          if(applied&&row.action==='delete'){
+            sessionRemoval().done.add(row.sessionId);
+            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}
+          }
+        }
+        go.remove();close.textContent=t('common.close');
+        await refreshSessions();renderCurrentSession();
+      } catch(error){go.disabled=false;showError(error);}
+    };
+  };
+  go.disabled=true;
+  try {
+    const pending=await call({operation:'pending'});
+    if(proposalId){
+      const plan=pending.plans.find(plan=>plan.id===proposalId);
+      if(plan){showPlan(plan);return;}
+      modal.close();toast(t('session.threadBatch.expired'),'');return;
+    }
+    for(const plan of pending.plans){
+      const line=el('div','thread-batch-row');
+      const review=el('button','',t('session.threadBatch.pending',{count:plan.items.length}));
+      const dismiss=el('button','ghost',t('session.threadBatch.dismiss'));
+      review.onclick=()=>showPlan(plan);
+      dismiss.onclick=async()=>{try{await call({operation:'dismiss',id:plan.id});line.remove();}catch(error){showError(error);}};
+      line.append(review,dismiss);body.append(line);
+    }
+    const source=state.currentSession;
+    const targets=source?.cwd&&source.kind!=='steward'?state.sessions.filter(row=>row.id!==source.id&&row.kind!=='steward'&&workspaceKey(row.cwd)===workspaceKey(source.cwd)):[];
+    if(!targets.length){if(!pending.plans.length)body.append(el('p','muted',t('session.threadBatch.empty')));go.hidden=true;return;}
+    const fields=[];
+    for(const row of targets){
+      const line=el('div','thread-batch-row'),label=el('label'),box=el('input'),op=el('select'),title=el('input');
+      box.type='checkbox';label.append(box,document.createTextNode(' '+(row.title||row.id)));
+      for(const [value,key] of [['rename','session.rename'],['delete','session.delete']]){
+        const option=el('option','',t(key));option.value=value;op.append(option);
+      }
+      op.setAttribute('aria-label',t('session.threadBatch.action'));title.setAttribute('aria-label',t('session.threadBatch.newTitle'));
+      title.value=row.title||'';title.maxLength=200;title.disabled=op.disabled=true;
+      const update=()=>{op.disabled=!box.checked;title.disabled=!box.checked||op.value==='delete';go.disabled=!fields.some(item=>item.box.checked);};
+      box.onchange=op.onchange=update;
+      line.append(label,op,title);body.append(line);fields.push({row,box,op,title});
+    }
+    go.onclick=async()=>{
+      const items=fields.filter(item=>item.box.checked).map(({row,op,title})=>({sessionId:row.id,action:op.value,...(op.value==='rename'?{title:title.value}:{})}));
+      go.disabled=true;
+      try{const result=await call({operation:'prepare',sourceId:source.id,items});showPlan(result.plan);}
+      catch(error){go.disabled=false;showError(error);}
+    };
+  }catch(error){modal.close();showError(error);}
 }
 
 function openBulkCleanupModal() {
@@ -1914,6 +2099,7 @@ function buildEmptyCTA() {
     sessionSelectionSeq: () => sessionOpenSeq,
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,
+    openThreadBatchModal,
     openOnboardingWizard,
     openPlaybookModal,
     openSession,

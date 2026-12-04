@@ -96,14 +96,15 @@ const ok = (condition, label) => {
   }, { sessionId: session.id, turnSeq: session.turnSeq, session, config: cfg, workingDir: cfg.defaultWorkspace });
   ok(proposed.ok && proposed.pendingUserConfirmation === true, 'workbench_memory_propose creates a pending user-confirmed candidate');
   const proposedAgain = await S.proposeWorkbenchMemory({
-    name: 'Different candidate must lose', description: 'A second candidate in the same turn.', type: 'lesson', scope: 'project',
-    body: 'This body must not replace the first candidate.', reason: 'Regression fixture for single-slot arbitration.',
+    name: 'Second distinct candidate', description: 'A second candidate in the same turn.', type: 'lesson', scope: 'project',
+    body: 'This body must not replace the first candidate.', reason: 'Regression fixture for same-turn batch review.',
   }, { sessionId: session.id, turnSeq: session.turnSeq, session, config: cfg, workingDir: cfg.defaultWorkspace });
-  ok(proposedAgain.ok && proposedAgain.alreadyPending === true && proposedAgain.proposalId === proposed.proposalId
-    && proposedAgain.proposal.name === proposed.proposal.name, 'a second model proposal in the same turn reuses the first candidate instead of replacing it');
+  ok(proposedAgain.ok && proposedAgain.proposalId !== proposed.proposalId &&
+    proposedAgain.proposal.items.length === 2 && proposedAgain.proposal.items[0].name === proposed.proposal.name,
+    'a second proposal in the same turn appends to a single revised review card');
   const autoAfterTool = await S.proposeMemoryFromSession(session.id);
   ok(autoAfterTool.ok && autoAfterTool.replayed === true && autoAfterTool.reason === 'tool_proposal'
-    && autoAfterTool.proposalId === proposed.proposalId, 'automatic proposal rules replay a same-turn tool candidate and do not run a second proposal path');
+    && autoAfterTool.proposalId === proposedAgain.proposalId, 'automatic proposal rules replay a same-turn tool candidate and do not run a second proposal path');
   const autoFirstSession = await S.createSession({ title: 'automatic first arbitration', cwd: cfg.defaultWorkspace });
   autoFirstSession.turnSeq = 4;
   autoFirstSession.messages = [{ role: 'user', content: 'Use this fixture to verify first-writer arbitration.' }];

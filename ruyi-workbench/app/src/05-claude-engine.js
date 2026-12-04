@@ -919,13 +919,17 @@ async function runClaudeTurn({
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
   try {
+  const groupView = !slashCommand && (interactive || adapter.promptViaStdin)
+    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
+  const deliveredPrompt = groupView ? ThreadWorkspace.notice(groupView) + '\n\n' + fullPrompt : fullPrompt;
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
+  groupView?.assert();
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.
-    child.stdin.write(JSON.stringify(buildUserEnvelope(fullPrompt)) + '\n', 'utf8');
+    child.stdin.write(JSON.stringify(buildUserEnvelope(deliveredPrompt)) + '\n', 'utf8');
   } else if (adapter.promptViaStdin) {
-    child.stdin.write(fullPrompt, 'utf8');
+    child.stdin.write(deliveredPrompt, 'utf8');
     child.stdin.end();
   } else child.stdin.end();
   } catch (error) {
@@ -1175,7 +1179,7 @@ async function runClaudeTurn({
   // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal);
+  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
     delete session.agentRecoverySummary;

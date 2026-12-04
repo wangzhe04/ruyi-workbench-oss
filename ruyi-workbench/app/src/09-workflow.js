@@ -40,6 +40,39 @@ function nodeWrapUpAction({ now, modelStartedAt, requestedAt, lastActivityAt, fo
   return 'none';
 }
 
+// A roster row identifies a node by runId/group and nodeId. Some providers
+// also fill every optional schema field. Resolve the address before any lookup.
+function resolveAgentMailAddress(input, sessionId, ownRunId) {
+  const args = input || {};
+  const keys = ['targetSessionId', 'runId', 'group', 'targetNodeKey', 'nodeId', 'target'];
+  const value = {};
+  for (const key of keys) {
+    if (args[key] != null && typeof args[key] !== 'string') {
+      return { ok: false, reason: 'invalid_address', error: key + ' 必须是字符串。可省略未使用的地址字段。' };
+    }
+    value[key] = args[key]?.trim() || undefined;
+  }
+  const action = args.action ?? 'send';
+  if (!['send', 'status', 'list'].includes(action)) return { ok: false, error: 'unknown mail action' };
+  const runs = new Set([value.runId, value.group].filter(Boolean));
+  const nodes = new Set([value.targetNodeKey, value.nodeId, value.target].filter(Boolean));
+  if (runs.size > 1 || nodes.size > 1) return { ok: false, reason: 'mixed_targets',
+    error: '同一地址里的运行或节点 ID 不一致。用 action:list 查询后，填同一行的 runId 和 targetNodeKey。' };
+  const runId = value.runId || value.group, targetNodeKey = value.targetNodeKey || value.nodeId || value.target;
+  let targetSessionId = value.targetSessionId;
+  if (ownRunId && ((runId && runId !== ownRunId) || (targetSessionId && targetSessionId !== sessionId))) {
+    return { ok: false, reason: 'target_scope', error: '子节点只可给本组节点或 parent 发信。用 action:list 查看本组的收件人。' };
+  }
+  // With a local run/node address the caller's own session simply qualifies
+  // that address. A different explicit session is a second destination.
+  if (targetSessionId === sessionId && (ownRunId || runId || targetNodeKey || action === 'list')) targetSessionId = undefined;
+  if (targetSessionId && (runId || targetNodeKey)) return { ok: false, status: 'undeliverable', reason: 'mixed_targets',
+    error: '请选择一个收件人。发给工作流节点请填 runId 和 targetNodeKey；发给另一会话请只填 targetSessionId。' };
+  if (action === 'list' && (targetSessionId || targetNodeKey)) return { ok: false, reason: 'mixed_targets',
+    error: 'action:list 可填 runId 查看组成员。省略 targetSessionId 和 targetNodeKey 可列出当前组。' };
+  return { ok: true, args: { ...args, action, runId, targetNodeKey, targetSessionId } };
+}
+
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
@@ -467,6 +500,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 包裹并降级为拒绝结果——池/邮箱任何失败绝不冒泡到调度循环。
   const poolPolicy = ['manual', 'auto-capped', 'off'].includes(run.poolPolicy) ? run.poolPolicy : 'manual';
   const wfCwd = normalizeCwd(parentSession.cwd, config.defaultWorkspace);
+  const sharedFilesForNode = createAgentWorkspaceChanges(await realpathForContainment(wfCwd));
   // 工作流节点按各自 task 做轻量记忆预检；不再把整次 run 的同一份索引无差别塞给所有节点。
   const proposeTaskImpl = async (proposerId, args) => {
     try {
@@ -511,10 +545,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   };
   const sendToAgentImpl = async (senderId, args) => {
     try {
-      if (args && args.action != null && !['send', 'status', 'list'].includes(args.action)) return { ok: false, error: 'unknown mail action' };
-      if (args && (args.targetSessionId != null || (args.runId != null && args.runId !== run.id))) return { ok: false, reason: 'target_scope', error: 'child mail is limited to its own run' };
+      const address = resolveAgentMailAddress(args, run.sessionId, run.id);
+      if (!address.ok) return address;
+      args = address.args;
       if (args && args.action === 'list') return { ok: true, snapshot: true, runs: [agentRunRoster(run, true)], note: 'Snapshot only; queued nodes can receive queued mail. Sending rechecks eligibility; idle parent mail waits for its next model call.' };
       if (args && args.action === 'status') return await ownAgentMessageReceipt(run, senderId, args.messageId);
+      if (AGENT_RUN_TERMINAL.has(run.status)) return { ok: false, status: 'undeliverable', reason: 'run_unavailable',
+        error: '该运行已结束。用 action:list 查看仍可收件的节点，或为已结束的任务另行续派。' };
       if (runtime.closing || runtime.stopRequested || (runtime.ctrl && runtime.ctrl.signal.aborted)) return { ok: false, reason: 'run_closing', error: '工作流正在收尾,无法再发送消息' };
       if (!Array.isArray(run.messages)) run.messages = [];
       const target = String(args && (args.targetNodeKey != null ? args.targetNodeKey : args.target) || '').trim().slice(0, 64);
@@ -901,6 +938,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               parentSession: agentSession, provider: subProvider, config, engine: node.engine || 'openai',
               task: isolated ? `${effectiveTask}\n\n你正在隔离的 Git worktree 中工作。只修改当前工作目录，不要操作原工作区；完成后系统会生成待用户手动应用的提交。` : effectiveTask,
               displayTask: node.task, agentKey: node.id,
+              workspaceFiles: isolated ? undefined : sharedFilesForNode(node.id),
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.maxIters, model: node.model,
               onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride, runId,
               memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd },
@@ -1203,7 +1241,6 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
 // 代理模式 v2:后台 run 的收件。`orchestrate_agents{background:true}` 立即回执,run 由持久化工作流运行时继续跑,
 // 结果可在本回合或之后任一回合收取,不依赖内存 promise。读取优先活对象(磁盘快照在节点运行期间有意节流),
 // 并把每个 id 限定在本会话的 run 目录。返回的是【交付信封】(buildAgentRunEnvelope),不是整份 run。
-const AGENT_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped', 'interrupted', 'cancelled']);
 // wait_agents 的等待窗:默认 2 分钟、上限 5 分钟(修前 30 秒 / 60 秒:一个跑十分钟的后台代理要被轮询二十次,每次都是一整个模型调用)。
 // 到点只是「这一次不等了」—— run 本身不受影响(见下面 timedOut 的说明)。等待期间不算父回合空闲(见 waitForAgentRunResults 的 onWaiting)。
 // env 缝(只读、缺省即生产):WCW_WAIT_AGENTS_DEFAULT_MS / WCW_WAIT_AGENTS_MAX_MS。
@@ -1610,6 +1647,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   config = config || await readConfig();
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
+  const workspaceMember = await ThreadWorkspace.membership(session, workingDir);
+  const workspaceFiles = ThreadWorkspace.fileReceipts(workspaceMember);
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
   const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}`;
@@ -2108,7 +2147,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
   // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为「追加当前最新 user 尾部」(appendPromptToLastUserMessage,与 recall/notes 同位)。
-  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false) => {
+  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '') => {
     const volatileTail = layoutOverride ? layoutOverride === 'tail' : useVolatileTail;
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
@@ -2160,6 +2199,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (notesView) appendPromptToLastUserMessage(msgs, notesView); // 105d-A: 贴最后一条 user,非持久
     if (scratchpadView) appendPromptToLastUserMessage(msgs, scratchpadView); // C2: 会话草稿本快照,贴在最末(缓存账见 refreshScratchpadPrompt 头注)
     if (includePreparedMedia) preparedToolMedia.append(msgs);
+    if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
     if (useCachePromptLayers && !layoutOverride) {
@@ -2825,8 +2865,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         logEvent({ kind: 'failover', sessionId: session.id, provider: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
       }
       await refreshMemoryPromptScope();
-      const call = await preparedToolMedia.send(async assertRequest => openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body: await buildRequestBody(),
-        ctrl, onEvent, markUsage, rawSeqRef, touch, protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest }),
+      const call = await preparedToolMedia.send(async assertRequest => {
+        const changes = await ThreadWorkspace.view(workspaceMember);
+        const body = await buildRequestBody(ThreadWorkspace.notice(changes));
+        const guard = changes ? () => { changes.assert(); assertRequest?.(); } : assertRequest;
+        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch,
+          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard });
+      },
       () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
       // Decide if this outcome is a failover trigger (pre-first-byte only).
       let failReason = null;
@@ -3030,7 +3075,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => streamWithFailover(() => buildBodyWithLayout(useTools, undefined, !!mediaEndpoint), mediaEndpoint),
+        attempt: () => streamWithFailover(workspaceNotice => buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice), mediaEndpoint),
         classify: c => (providerCallIsTransient(c) ? 'retry' : 'done'),
         onRetry: (c, n) => {
           econTotals.modelCallAttempts += 1;
@@ -3311,7 +3356,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   lease = await acquireResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: toolResources.map(r => r.label), blockers }));
                   res = await awaitProviderTool(
                     tc,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
@@ -3335,7 +3380,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                     res = await awaitProviderTool(
                       tc,
-                      signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true })),
+                      signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
                       INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                     );
                   } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
@@ -3473,13 +3518,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let resultObj; // declared here so the agent branch and the normal dispatch share it
           if (tc.name === 'send_to_agent' || tc.name === 'spawn_agent' || tc.name === 'orchestrate_agents' || tc.name === 'wait_agents' || tc.name === 'agent_result') {
             if (tc.name === 'send_to_agent') {
-              if (args.action != null && !['send', 'status', 'list'].includes(args.action)) { resultObj = { ok: false, error: 'unknown mail action' }; }
+              const address = resolveAgentMailAddress(args, session.id);
+              if (address.ok) args = address.args;
+              if (!address.ok) resultObj = address;
               else if (args.action === 'list') {
-                if (args.targetSessionId != null || args.targetNodeKey != null) resultObj = { ok: false, reason: 'mixed_targets', error: 'list accepts only an optional runId' };
-                else if (args.runId != null) {
+                if (args.runId != null) {
                   const record = await readAgentRunRecord(session.id, args.runId);
                   resultObj = record ? { ok: true, snapshot: true, runs: [agentRunRoster(record.run)] } : { ok: false, reason: 'run_not_found', error: 'run not found in current session' };
-                } else resultObj = { ok: true, snapshot: true, runs: [...activeAgentRuns.values()].filter(r => r.run.sessionId === session.id).map(r => agentRunRoster(r.run)) };
+                } else resultObj = { ok: true, snapshot: true, runs: [...activeAgentRuns.values()]
+                  .filter(r => r.run.sessionId === session.id && !AGENT_RUN_TERMINAL.has(r.run.status)).map(r => agentRunRoster(r.run)) };
               } else if (args.action === 'status') {
                 if (args.targetSessionId != null) {
                   resultObj = EventStreamHooks.agentMessageStatus ? await EventStreamHooks.agentMessageStatus(session.id, args.targetSessionId, args.messageId) : { ok: false, status: 'not_found', reason: 'receipt_unavailable' };
@@ -3491,8 +3538,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 const targetId = safeSessionId(String(args.targetSessionId || '').trim());
                 const text = String(args.message || '').trim().slice(0, MAIL_TEXT_MAX);
                 const target = targetId ? await loadSession(targetId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }) : null;
-                const reason = (args.runId != null || args.targetNodeKey != null) ? 'mixed_targets'
-                  : !targetId ? 'invalid_session_id' : !target ? 'session_not_found'
+                const reason = !targetId ? 'invalid_session_id' : !target ? 'session_not_found'
                   : target.id === session.id ? 'self_target' : target.kind === 'steward' ? 'unsupported_session'
                   : !text ? 'empty_message' : crossSessionMailCount >= MAIL_PER_SENDER_MAX ? 'sender_limit' : '';
                 if (reason) resultObj = { ok: false, status: 'undeliverable', reason, error: reason };
@@ -3506,7 +3552,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 const runtime = activeAgentRuns.get(String(args.runId || ''));
                 resultObj = runtime && runtime.run.sessionId === session.id && typeof runtime.sendToAgent === 'function'
                   ? await runtime.sendToAgent(args)
-                  : { ok: false, status: 'undeliverable', reason: 'run_unavailable', error: 'runId 不属于当前会话或运行已结束。' };
+                  : { ok: false, status: 'undeliverable', reason: 'run_unavailable', error: '请用 action:list 查看当前会话的运行，并填写同一行的 runId 和 targetNodeKey。已结束的任务可另行续派。' };
               }
             } else if (tc.name === 'wait_agents') {
               const requestedRunIds = Array.isArray(args.runIds) && args.runIds.length ? args.runIds : [...backgroundAgentRunIds];
@@ -3617,13 +3663,17 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     try {
                       const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier);
                       toolLease = await acquireResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: toolResources.map(r => r.label), blockers }));
-                      await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
                       resultObj = await awaitProviderTool(
                         tc,
                         async signal => {
-                          if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
-                          if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                          return client.callTool(bridge.toolName, args, undefined, { signal });
+                          const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
+                          try {
+                            if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
+                            if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
+                            const result = await client.callTool(bridge.toolName, args, undefined, { signal });
+                            await checkpoint?.complete(result);
+                            return result;
+                          } finally { checkpoint?.release(); }
                         },
                         true,
                       );
@@ -3700,7 +3750,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name) || (tc.name.startsWith('tool_invoke_') && INTERRUPTIBLE_NATIVE_TOOLS.has(String(args && args.name || ''))),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -4047,7 +4097,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal);
+  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
   turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');

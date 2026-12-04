@@ -77,6 +77,7 @@ const PAYLOAD_FILES = [
   // 134 波:模型目录统一件(agent-roles/navigation-controls/provider-settings/steward-chips/steward-settings
   // 五处静态 import)—— 漏登记即离线包白屏(43e 同款),overlay-payload-lock ③ 当场擒获。
   'app/public/js/model-catalog.js',
+  'app/public/js/model-protocol-selection.js',
   // ENGINEERING-SPEC §11.1：前端 Agent CLI 登记表（provider-settings/navigation-controls/session-experience/steward-chips
   // 与组合根 app.js 静态 import）—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/agent-cli-registry.js',
@@ -100,6 +101,7 @@ const PAYLOAD_FILES = [
   'app/public/js/confirm-panel.js',
   'app/public/js/navigation-controls.js',
   'app/public/js/session-experience.js',
+  'app/public/js/thread-workspace-group.js',
   // 150 号文 U2／U11:左栏线程搜索的状态机纯函数(session-experience 静态 import)—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/session-search-state.js',
   'app/public/js/interaction-prompts.js',

@@ -45,7 +45,10 @@ async function combined() {
   });
   Object.assign(box.PrivacyGateway, { enabled: () => false });
   const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
+  Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')
+    + '\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
+    + '\n' + ['workspaceBaselinePathKey','registerWorkspaceAttribution'].map(n=>functionBlock(store,n)).join('\n')
     + '\n' + ['recordSessionExecutionOwner', 'sessionExecutionSnapshot', 'assertSessionExecutionOwner', 'revalidateSessionExecutionPermission'].map(n => functionBlock(runtime, n)).join('\n')
     + '\n' + sliceBlock(runtime, 'SessionExecutionHooks.withDispatchOwner =', '// A logical driver owns')
     + '\n' + ['sessionTodosSignature', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch'].map(n => functionBlock(store, n)).join('\n')
@@ -144,7 +147,7 @@ async function actualRelayBoundaryControls() {
   const remove = (sid, rid) => deleteRoute({ method: 'DELETE', url: '/api/agent-runs/' + rid + '?sessionId=' + sid }, {}, '/api/agent-runs/' + rid);
   box.buildAgentRunEnvelope = run => ({ runId: run.id, status: run.status }); // Only envelope content is inert; live comes from the original reader.
   box.waitAgentsMaxMs = () => 300000;
-  vm.runInNewContext(constBlock(read('09-workflow.js'), 'AGENT_RUN_TERMINAL') + '\n'
+  vm.runInNewContext(constBlock(read('07-autonomy.js'), 'AGENT_RUN_TERMINAL') + '\n'
     + functionBlock(read('08-agent-runs.js'), 'readAgentRunRecord') + '\n'
     + functionBlock(read('09-workflow.js'), 'waitForAgentRunResults') + '\n'
     + functionBlock(read('04-permission-runtime.js'), 'sessionExecutionObservation'), box);

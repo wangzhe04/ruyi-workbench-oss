@@ -1,3 +1,9 @@
+Object.assign(ThreadWorkspace, createThreadWorkspace({
+  io: fs, pathsApi: path, canonicalKey: samePathKey, withinRoot: pathWithinRoot, displayPath: workspaceChangeDisplayPath,
+  fileTracker: createAgentWorkspaceChanges, rowHash: rows => crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+  disclose: PrivacyGateway.prepareMultiSourceDisclosure,
+}));
+
 let workDataCliHelperHeld = false;
 let workDataCliHelperHoldTimer = null;
 function workDataCliHelperUnknown(error) {

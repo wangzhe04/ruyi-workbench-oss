@@ -55,6 +55,9 @@ function ok(condition, label) {
   }
 }
 
+ok(['model-protocol-selection.js', 'thread-workspace-group.js'].every(file => overlayPayload.has(`app/public/js/${file}`)),
+  'The overlay ships the modules imported by the model picker and the workspace group menu');
+
 ok(app.includes("from './js/artifact-changes.js'")
   && app.includes('createArtifactChangesDomain({')
   && app.includes('bindArtifactChanges();'), 'D1 app.js 组合产物/变更域并统一绑定');

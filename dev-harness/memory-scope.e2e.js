@@ -114,12 +114,18 @@ try {
   const a4b = await srv.proposeWorkbenchMemory({ name: 'kqpromo vale kqpromo mirt', description: 'when editing kqpromo sorn kqpromo pelt', type: 'convention', scope: 'project', body: '同 scope 再提', reason: 'x' }, ctx(newSid(), 1, '再提一次'));
   ok(!a4b.ok && a4b.duplicate === true && a4b.promotable === undefined && /same or very similar/.test(a4b.error), 'A4b 同 scope 仍是普通重复(不带 promotable)');
 
+  async function savedCtx(sid, turn, message) {
+    const context = ctx(sid, turn, message);
+    context.session.createdAt = '2026-01-01T12:00:00.000Z';
+    await srv.saveSession(context.session);
+    return context;
+  }
   // A5
   const SR = newSid();
-  const rev = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'global', reason: '用户说对所有项目都适用' }, ctx(SR, 1, '把它升成全局'));
+  const rev = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'global', reason: '用户说对所有项目都适用' }, await savedCtx(SR, 1, '把它升成全局'));
   ok(rev.ok && rev.proposal.kind === 'memory_revise' && rev.proposal.targetScope === 'project' && rev.proposal.newScope === 'global' && typeof rev.proposal.baseUpdatedAt === 'string' && rev.proposal.baseUpdatedAt === existingP.memory.updatedAt,
     `A5 revise 带 newScope → proposal.newScope=global,baseUpdatedAt 记下提议时记忆的 updatedAt(got ${JSON.stringify(rev.proposal || rev)})`);
-  const same = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'project', reason: 'x' }, ctx(newSid(), 1, 'x'));
+  const same = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'project', reason: 'x' }, await savedCtx(newSid(), 1, 'x'));
   ok(!same.ok && /至少提供/.test(same.error), 'A5b newScope 与现作用域相同 = 没给,没有别的改动就拒绝');
   await srv.saveMemory({ id: 'prom-rel', scope: 'project', type: 'reference', name: 'rel other', description: 'other', body: 'o' }, PROJ);
   await srv.proposeMemoryRelation({ type: 'supports', from: 'prom-1', to: 'prom-rel', scope: 'project' }, PROJ).then(r => srv.confirmMemoryRelation(r.relation.id, PROJ));
@@ -133,7 +139,7 @@ try {
   // A6
   await srv.saveMemory({ id: 'stale-1', scope: 'project', type: 'convention', name: 'kqstale vale kqstale mirt', description: 'STALE-OLD description', body: '旧正文' }, PROJ);
   const SS = newSid();
-  const staleRev = await srv.proposeMemoryRevision({ id: 'stale-1', scope: 'project', description: 'AI 建议的新描述', body: 'AI 建议的新正文', reason: '过时了' }, ctx(SS, 1, '改一下'));
+  const staleRev = await srv.proposeMemoryRevision({ id: 'stale-1', scope: 'project', description: 'AI 建议的新描述', body: 'AI 建议的新正文', reason: '过时了' }, await savedCtx(SS, 1, '改一下'));
   await sleep(15);
   await srv.saveMemory({ id: 'stale-1', scope: 'project', type: 'convention', name: 'kqstale vale kqstale mirt', description: '用户后来的手改', body: '用户后来的正文' }, PROJ);
   const staleApply = await srv.applyMemoryRelationProposal(SS, staleRev.proposalId, PROJ);
@@ -146,7 +152,7 @@ try {
   // A7
   await srv.saveMemory({ id: 'core-1', scope: 'global', type: 'preference', name: 'kqcore vale kqcore mirt', description: 'OLDCORE 用中文回复', body: '正文', core: true, sourceSessionId: 'orig-session-1' }, '');
   const SC = newSid();
-  const coreRev = await srv.proposeMemoryRevision({ id: 'core-1', scope: 'global', description: 'NEWCORE 用简洁中文回复', reason: '更准确' }, ctx(SC, 1, '改一下'));
+  const coreRev = await srv.proposeMemoryRevision({ id: 'core-1', scope: 'global', description: 'NEWCORE 用简洁中文回复', reason: '更准确' }, await savedCtx(SC, 1, '改一下'));
   const coreApplied = await srv.applyMemoryRelationProposal(SC, coreRev.proposalId, PROJ);
   const coreFile = path.join(HOME_A, 'memory', 'global', 'core-1.md');
   ok(coreRev.ok && coreApplied.ok && fmField(coreFile, 'coreSummary') === 'NEWCORE 用简洁中文回复', `A7 revise 改 description → coreSummary 跟随(got ${fmField(coreFile, 'coreSummary')})`);

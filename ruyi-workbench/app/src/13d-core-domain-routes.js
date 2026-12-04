@@ -182,6 +182,34 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
     return send(res, json({ ok: true, session: await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' }) }));
   }
+  if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'Invalid workbench token', 403));
+    const body = await readJsonBody(req);
+    if (!body?.sessionId || safeSessionId(body.sessionId) !== body.sessionId) return send(res, apiSessionIdInvalid());
+    return withSessionMutateLock(body.sessionId, async () => {
+      const head = await readSessionHeadResilient(body.sessionId);
+      if (!head?.cwd || head.id !== body.sessionId || head.kind === 'steward' || head.id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) return send(res, apiSessionNotFound());
+      if (body.operation === 'leave') ThreadWorkspace.leave(head.id);
+      else if (body.operation === 'join') {
+        if (!ThreadWorkspace.join(head, body.group)) return send(res, apiFailure('workspace_group.invalid', {}, 'Use an available workspace and a group name of 1–40 letters, numbers, spaces, dots, dashes or underscores', 400));
+      } else if (body.operation !== 'status') return send(res, apiFailure('workspace_group.invalid', {}, 'Unknown workspace group operation', 400));
+      return send(res, json({ok: true, ...await ThreadWorkspace.status(head)}));
+    });
+  }
+  if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const body=await readJsonBody(req);
+    if(body?.operation==='pending')return send(res,json({ok:true,plans:ThreadBatchProposals.pending()}));
+    if(body?.operation==='dismiss')return send(res,json(ThreadBatchProposals.dismiss(body.id)));
+    if(body?.operation==='confirm' && body.confirm===true)return send(res,json(await ThreadBatchProposals.confirm(body.id,body.selected)));
+    if(body?.operation==='prepare' && typeof body.sourceId==='string' && safeSessionId(body.sourceId)===body.sourceId){
+      const source=await readSessionHeadResilient(body.sourceId);
+      if(!source?.cwd||source.kind==='steward')return send(res,apiFailure('thread_batch.source_unavailable',{},'Open a workspace thread to prepare a selection',409));
+      const plan=await ThreadBatchProposals.prepare(source.id,body.items,'user',source.cwd);
+      return send(res,json({ok:true,plan}));
+    }
+    return send(res,apiFailure('thread_batch.invalid_request',{},'Select explicit threads and confirm the reviewed proposal',400));
+  }
   // Bulk history cleanup is intentionally narrower than the single-session DELETE endpoint: it only
   // clears unpinned sessions and can preserve the currently open session supplied by the UI.
   if (req.method === 'POST' && pathname === '/api/sessions/bulk-delete') {

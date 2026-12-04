@@ -30,6 +30,25 @@ const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 // Runtime execution admission/cancellation hooks; early declaration also serves session rewind.
 const SessionExecutionHooks = {};
 const ThreadRelayHooks = {};
+const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
+// A review ticket names one exact checkpoint and the bytes displayed for it.
+// Only hashes are retained. One confirmed request consumes it before any await.
+const CheckpointDiffReviews = (() => {
+  const tickets = new Map();
+  function issue(sessionId, turnSeq, entrySeq, proof) {
+    if (tickets.size >= 256) tickets.delete(tickets.keys().next().value);
+    const token = crypto.randomBytes(24).toString('hex');
+    tickets.set(token, {sessionId, turnSeq, entrySeq, proof, until: Date.now() + 600000});
+    return token;
+  }
+  function take(token, sessionId, turnSeq, entrySeq) {
+    const ticket = tickets.get(token);
+    if (!ticket || ticket.sessionId !== sessionId || ticket.turnSeq !== turnSeq || ticket.entrySeq !== entrySeq) return null;
+    tickets.delete(token);
+    return Date.now() < ticket.until ? ticket.proof : null;
+  }
+  return {issue,take};
+})();
 const ProxyModelHooks = {};
 const DeliveryHooks = {};
 const MediaImageHooks = {};

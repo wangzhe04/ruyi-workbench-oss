@@ -60,6 +60,7 @@ function auditBridgedWriteCoverage(toolNames) {
 //   安全:用与文件工具同一路径护栏(guardWorkspacePath)判定;越界 → 不快照(工具照常执行,ACC 有自己
 //   的 protected_path 护栏兜底)。
 async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
+  let release;
   try {
     const targets = collectBridgedWriteTargets(bridgedName, args);
     if (!targets.length) return; // 非写族 / 无路径 / 非绝对路径 → 不快照
@@ -68,28 +69,49 @@ async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
     // v1.2-B 多目标:逐个目标独立护栏 + 快照。任一失败(越界/读不到/journalRecord 抛)静默跳过【该目标】,
     //   不阻断工具、不阻断其它目标。move_file 的两条(source delete + destination write)按此表顺序落 journal;
     //   journalRollback 整回合逆序展开(后写的 dest 先撤 → 删掉新文件;再撤 src → 把源写回原处),净效果=移动前状态。
+    const guarded = [];
     for (const target of targets) {
-      try {
-        // 路径护栏:必须落在允许的工作区内;越界不快照(工具照常执行,ACC 有自己的 protected_path 兜底)。
-        const guard = await guardWorkspacePath(target.path, session, config);
-        if (!guard.ok) continue;
-        const p = guard.absPath;
-        // 读 before:存在→取字节;不存在→null。读失败(权限/目录)按「无 before」处理,不阻断。
-        let before = null, exists = false;
-        try { before = await fsp.readFile(p); exists = true; } catch { before = null; exists = false; }
-        if (target.mode === 'delete') {
-          if (!exists) continue; // 删/移一个不存在(或读不到)的源 → 没什么可回退
-          await journalRecord(jctx.sessionId, jctx.turnSeq, bridgedName, path.resolve(target.path), 'delete', before);
-        } else {
-          // write:存在→modify(存 before);不存在→create(无 before,回滚=删除)。
-          await journalRecord(jctx.sessionId, jctx.turnSeq, bridgedName, path.resolve(target.path), exists ? 'modify' : 'create', exists ? before : null);
-        }
-      } catch {
-        // 单目标安全网:该目标本回合不可撤销,但工具与其它目标照常。
-      }
+      const guard = await guardWorkspacePath(target.path, session, config);
+      if (guard.ok) guarded.push({ target, guard, physical: await realpathForContainment(guard.absPath),
+        parentProof: await journalPhysicalTarget(guard.absPath).catch(() => null) });
     }
-  } catch {
-    // 安全网:快照失败绝不阻断工具执行。吞掉即可(该文件本轮不可撤销,但工具照常运行)。
+    if (!guarded.length) return;
+    release = reserveWorkspaceJournalFiles(guarded.map(row => row.physical));
+    if (!release) throw Object.assign(Error('A workspace write or restore is in progress'), { code: 'workspace_file_busy' });
+    const saved = [];
+    for (const { target, guard, physical, parentProof } of guarded) {
+      try {
+        let before = null;
+        try { before = await fsp.readFile(guard.absPath); }
+        catch (error) { if (error.code !== 'ENOENT') continue; }
+        if (target.mode === 'delete' && before === null) continue;
+        const op = target.mode === 'delete' ? 'delete' : before === null ? 'create' : 'modify';
+        const file = path.resolve(target.path);
+        const receipt = await journalRecord(jctx.sessionId, jctx.turnSeq, bridgedName, file, op, before);
+        if (receipt.ok && !receipt.skipped && receipt.receipt) saved.push({ file, physical, parentProof, op, receipt:receipt.receipt });
+      } catch { /* Other targets can still get a checkpoint. */ }
+    }
+    // The bridge tells us what happened only after it returns. Bind its actual
+    // on-disk result to the exact checkpoint while the dispatch lease is held.
+    const complete = async result => {
+      if (result?.ok !== true || !saved.length) return;
+      try {
+        const confirmations = [];
+        for (const { file, physical, parentProof, op, receipt } of saved) {
+          const guard = await guardWorkspacePath(file, session, config);
+          if (!parentProof || !guard.ok || samePathKey(await realpathForContainment(guard.absPath)) !== samePathKey(physical) ||
+              await journalPhysicalTarget(guard.absPath).catch(() => null) !== parentProof) continue;
+          const image = await journalCurrentFileImage(guard.absPath);
+          if (image?.state === (op === 'delete' ? 'missing' : 'file')) confirmations.push({receipt, afterImage:image, physicalTarget:parentProof});
+        }
+        if (confirmations.length) await journalConfirmAfterImages(confirmations);
+      } catch { /* Keep the before snapshot available for explicit review. */ }
+    };
+    return { complete, release };
+  } catch (error) {
+    release?.();
+    if (error.code === 'workspace_file_busy') throw error;
+    // If the checkpoint store is unavailable the original bridge operation can still run.
   }
 }
 
@@ -490,6 +512,17 @@ async function realpathForContainment(rawPath) {
 // 门被绕过 → 同时对【词法 dataRoot】与【realpath 后 dataRoot】两种根前缀比对,调用方传词法或 realpath 路径都能命中。
 // _dataRootReal 由 ensureDataRootReal 缓存(dataRoot 必存在,ensureDirs);同步 isSensitiveDataPath 供遍历热路径逐项调用。
 let _dataRootReal = null;
+// File notifications can cross independently authorized sessions even when the
+// optional privacy policy is disabled. Never publish a credential-bearing name.
+function workspaceChangeDisplayPath(relative) {
+  const hidden = '[protected path]';
+  if (typeof relative !== 'string' || !relative || relative.length > 240) return hidden;
+  const parts = relative.split('/');
+  if (parts.some(part => !part || part.startsWith('.') || /[\\:\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(part))) return hidden;
+  if (/(?:secret|password|passwd|credential|token|api[-_ ]?key|private[-_ ]?key|id_(?:rsa|dsa|ecdsa|ed25519)|密钥|密码|凭据|令牌)/iu.test(relative)) return hidden;
+  if (/(?:^|[/_. -])(?:auth|keys?|keyring|cookies?|keystore|oauth)(?:$|[/_. -])|\.(?:pem|p12|pfx|key|jks|kdbx|der)$/i.test(relative)) return hidden;
+  return relative;
+}
 async function ensureDataRootReal() {
   if (!_dataRootReal) { const r = dataRoot(); _dataRootReal = await fsp.realpath(r).catch(() => r); }
   return _dataRootReal;

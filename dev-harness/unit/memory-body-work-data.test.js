@@ -17,7 +17,9 @@ function fixture() {
     memoryBodyIsWorkDataError: error => String(error?.code || '').startsWith('work_data'), readConfig: async () => ({ workDataEncryptionV1: state.enabled }), nowIso: () => '2026-10-23T00:00:00.000Z', makeId: () => 'mem_synthetic', writeMemoryMeta: async () => {}, mutateMemoryUsageState: async callback => callback({}), planAgentInstructionEntries: () => state.plan, sha256Hex: text => crypto.createHash('sha256').update(text).digest('hex'),
     atomicWriteJson: async (...args) => { state.writes++; if (state.failWrite) throw state.failWrite; return fx.atomicWriteJson(...args); },
   };
-  const code = functions.map(name => functionBlock(read('06d-memory-domain.js'), name)).concat(['stripLeadingBom','foldFrontmatterBlock','parseFrontmatter','firstParaDesc'].map(name => functionBlock(read('12-tool-dispatch.js'), name)));
+  const code = [functionBlock(read('00-boot.js'),'runKeyedChain'),constBlock(read('06d-memory-domain.js'),'memoryItemWriteChains'),
+    functionBlock(read('06d-memory-domain.js'),'saveMemoryUnlocked'), ...functions.map(name => functionBlock(read('06d-memory-domain.js'), name))]
+    .concat(['stripLeadingBom','foldFrontmatterBlock','parseFrontmatter','firstParaDesc'].map(name => functionBlock(read('12-tool-dispatch.js'), name)));
   code.forEach(part => assert.ok(part.length > 20)); const api = vm.runInNewContext(code.join('\n') + '\n({' + functions.join(',') + '})', context);
   return { ...api, context, state, dir, fx, store, file: id => path.join(dir, 'global', id + '.md'), projectFile: (cwd,id) => path.join(api.memoryProjectDir(cwd),id+'.md') };
 }

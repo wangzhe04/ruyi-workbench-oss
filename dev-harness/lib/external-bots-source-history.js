@@ -72,7 +72,19 @@ function beforeRetention(value) {
   for(const row of [...history.inverseSpans].reverse()){assert.equal(value.split(row.before).length,2);value=value.replace(row.before,row.after);}
   assert.equal(hash(value),history.baseSha256);return value;
 }
+function beforeCollaborationAuth(value) {
+  // Both collaboration POSTs entered the same registry together. Only that
+  // complete revision can be reduced to the preceding image-auth registry.
+  if (hash(value) !== 'a564b5e33330bf7b5035162e455127c307a7080055c5c4165e45b0797c24c571') return value;
+  const routes = ["  { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },",
+    "  { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },"].join('\n') + '\n';
+  assert.equal(value.split(routes).length,2);
+  const previous = value.replace(routes,'');
+  assert.equal(hash(previous),'58f3366cf7caad7257058c6d00a99da6b6acc41e8b657ddd4cd4c1717a349d4e');
+  return previous;
+}
 function beforeMediaImageAuth(value) {
+  value=beforeCollaborationAuth(value);
   const history=require('../fixtures/media-image-auth/history.json');
   if(hash(value)!==history.sha256)return value;
   for(const row of [...history.inverseSpans].reverse()){assert.equal(value.split(row.before).length,2);value=value.replace(row.before,row.after);}
@@ -128,4 +140,4 @@ function retryCoreSource(value=src()) {
   for(const row of [...replyRetryContracts.apiSpans].reverse()) {assert.equal(value.split(row.after).length,2);value=value.replace(row.after,row.before);}
   assert.equal(hash(value),replyRetryContracts.product.coreSha256);return value;
 }
-module.exports={beforePrivacyReplyClip,beforeHumanDecisions,historicalSource,retryCoreSource,replyRetryContracts,replyRetrySourceV2,beforeReadonlyIngress,beforeRemoteViews,beforeRemoteActionClosure,beforeRemoteActions,beforeProgress,beforeProgressDelivery,beforeRetention,beforeRetentionAuth,beforeMediaImageAuth};
+module.exports={beforePrivacyReplyClip,beforeHumanDecisions,historicalSource,retryCoreSource,replyRetryContracts,replyRetrySourceV2,beforeReadonlyIngress,beforeRemoteViews,beforeRemoteActionClosure,beforeRemoteActions,beforeProgress,beforeProgressDelivery,beforeRetention,beforeRetentionAuth,beforeMediaImageAuth,beforeCollaborationAuth};

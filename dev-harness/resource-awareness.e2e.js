@@ -48,6 +48,13 @@ function ok(condition, label) {
   ok(desktop.some(r => r.type === 'desktop'), 'desktop hotkey is automatically recognized');
   const moved = inferToolResources('file_move', { source: path.join(cwd, 'a'), destination: path.join(cwd, 'b') }, null, cwd, 'edit');
   ok(moved.filter(r => r.type === 'file' && r.mode === 'write').length === 2, 'file move locks source and destination');
+  const copied = inferToolResources('file_copy', {items:[{from:'a',to:'b'},{from:'b',to:'c'}]}, null, cwd, 'edit');
+  ok(copied.some(r => r.target === path.join(cwd,'a') && r.mode === 'read') &&
+    copied.filter(r => r.mode === 'write').map(r => r.target).sort().join('|') === [path.join(cwd,'b'),path.join(cwd,'c')].sort().join('|'),
+    'batch copy leases each actual destination and shares source reads');
+  const deleted = inferToolResources('file_delete', {paths:['src'],recursive:true}, null, cwd, 'edit');
+  ok(deleted.some(r => agentResourcesConflict(r,file)) && !deleted.some(r => agentResourcesConflict(r,other)),
+    'recursive deletion covers the specified subtree and permits unrelated sibling file work');
   const shell = inferToolResources('shell_start', { cwd }, null, cwd, 'exec');
   ok(shell.some(r => r.type === 'workspace' && r.mode === 'write'), 'shell execution locks its workspace');
 

@@ -146,6 +146,13 @@ const PNG_1x1 = Buffer.from(
   {
     const tc = (name, result) => ({ id: 'c', name, input: {}, result });
     const arts = sum => ((sum && sum.artifacts) || []).map(a => a.path.replace(/\\/g, '/'));
+    const turnDir = path.resolve('summary-original-workspace');
+    const relativeOutput = [tc('srv__write_document', { success: true, output_path: 'nested/report.md' })];
+    ok(srv.buildTurnSummary(1, relativeOutput, 'openai', [], turnDir).cwd === turnDir,
+      'relative output retains the actual turn directory even if the thread later moves');
+    ok(!Object.hasOwn(srv.buildTurnSummary(1, relativeOutput, 'openai', []), 'cwd') &&
+      !Object.hasOwn(srv.buildTurnSummary(1, [tc('srv__write_document', { success: true, output_path: path.join(turnDir, 'report.md') })], 'openai', [], turnDir), 'cwd'),
+      'unknown historical roots are never guessed and absolute output needs no extra directory');
     const s1 = srv.buildTurnSummary(1, [tc('fake__write_docx', { success: true, path: 'C:\\ws\\made.docx' })], 'openai', []);
     ok(arts(s1).some(p => p.endsWith('made.docx')), '(T1 unit) bridged write_docx {success,path} → 入产物');
     const s2 = srv.buildTurnSummary(1, [tc('srv__read_document', { success: true, path: 'C:\\ws\\readonly.docx', content: 'x' })], 'openai', []);

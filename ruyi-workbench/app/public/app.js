@@ -109,6 +109,7 @@ const {
 const {
   bindArtifactChanges,
   loadChanges,
+  openChangeDiff,
   refreshLocalizedArtifactChanges,
   renderArtifactsGallery,
 } = createArtifactChangesDomain({
@@ -313,6 +314,7 @@ const {
   updateAgentTeamButton,
   updateSendBtn,
 } = createChatStreamRuntime({
+  openThreadBatch: id => openThreadBatchModal(id),
   $,
   api,
   apiErrText,
@@ -605,7 +607,7 @@ const {
   tCount,
   thinkingPanel,
   toolCard,
-  turnSummaryCard: summary => turnSummaryCard(summary),
+  turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolAnchorId,
   usageLine,
   wrapPreWithCopy,
@@ -817,6 +819,7 @@ const {
   newSession,
   sessionSelectionSeq,
   openBulkCleanupModal,
+  openThreadBatchModal,
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
@@ -840,6 +843,7 @@ const {
   toggleStepBar,
   turnSummaryCard,
 } = createSessionExperienceDomain({
+  openChangeDiff,
   privacyFailure,
   openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },
   openSessionEngine: () => { const chip = document.querySelector('#threadChips [data-chip="engine"]'); if (chip && !chip.disabled) { chip.focus(); chip.click(); } else { openModal('settingsModal'); switchSettingsTab('providers'); } },
@@ -1005,6 +1009,7 @@ function bindEvents() {
   // 失败/关闭/还没回来时自动回退到旧的子串过滤。
   $('sessionSearch').oninput = scheduleSessionSearch;
   $('bulkCleanupBtn').onclick = () => openBulkCleanupModal();
+  $('threadBatchBtn').onclick = () => openThreadBatchModal();
   $('openSettingsBtn').onclick = () => openModal('settingsModal');
   $('helpBtn').onclick = () => openModal('helpModal');
   initHelpEntries(); // 118d: 齿轮菜单里的「帮助」(手册/管理员手册/重开引导/看日志/打开数据目录)与设置页「?」

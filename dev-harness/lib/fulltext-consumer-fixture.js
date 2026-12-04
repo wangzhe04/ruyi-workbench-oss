@@ -32,7 +32,8 @@ async function fixture(options={}){
    ...['stewardCanonWorkspacePath','stewardFoldWorkspacePath','stewardKnownWorkspaces','stewardMatchKnownWorkspace','stewardWorkspaceNameOf','threadRelationsIndex','threadRelatedThreads','stewardRecentUserRequest','stewardThreadDisplayTitle','stewardImplThreadsSearch'].map(name=>functionBlock(k,name)),
    constBlock(d,'SESSION_SEARCH_MIN_QUERY'),...['sessionSearchScope','searchSessionsByContent','handleSessionApiRoutes'].map(name=>functionBlock(d,name))];
   if(code.some(value=>!value))throw Error('entry source missing');vm.runInContext(code.join('\n'),context);
-  const entry=sliceBlock(g,'  threadHistorySearch:','\n  threadHistoryRead:');
+  const entry=sliceBlock(g,'  threadHistorySearch:',/\r?\n  [A-Za-z_$][\w$]*\s*:/);
+  if(!entry)throw Error('threadHistorySearch entry missing');
   const api=vm.runInContext('({'+entry+'handleSessionApiRoutes,stewardImplThreadsSearch})',context);return api;
  }
  function request(){const req=new EventEmitter(),res=new EventEmitter();Object.assign(req,{headers:{host:'localhost:8765','x-wcw-token':context.RUNTIME.token},socket:{destroyed:false},aborted:false});Object.assign(res,{destroyed:false,writableEnded:false});return{req,res};}
