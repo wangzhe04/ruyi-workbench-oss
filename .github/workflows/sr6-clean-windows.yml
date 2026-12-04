@@ -1,0 +1,35 @@
+name: SR6 clean Windows privacy
+on:
+  push:
+    branches: [codex/sr6-clean-windows-20261204]
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Identify Windows and verify the candidate privacy runtime
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          [pscustomobject]@{os=$os.Caption; build=$os.BuildNumber; arch=$env:PROCESSOR_ARCHITECTURE; image=$env:ImageVersion; source=$env:GITHUB_SHA} | ConvertTo-Json
+          $node = 'ruyi-workbench/runtime/node/node.exe'
+          Invoke-WebRequest -Uri 'https://nodejs.org/download/release/v24.14.0/win-x64/node.exe' -OutFile $node
+          if ((Get-FileHash -LiteralPath $node).Hash -ne '63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088') { throw 'Packaged Node digest mismatch' }
+          if ((Get-FileHash 'ruyi-workbench/app/server.js').Hash -ne 'b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94') { throw 'Packaged server digest mismatch' }
+      - name: Exercise native DPAPI across fresh processes
+        shell: pwsh
+        run: ./ruyi-workbench/runtime/node/node.exe dev-harness/external-bot-credentials.e2e.js
+      - name: Exercise the production backup and restore path with synthetic protectors
+        shell: pwsh
+        run: ./ruyi-workbench/runtime/node/node.exe dev-harness/observation-full-restore.e2e.js
