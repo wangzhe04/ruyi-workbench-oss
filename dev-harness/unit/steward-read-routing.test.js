@@ -39,7 +39,12 @@ test('轻量读取契约不放开污染、写执行、原话和权限边界', ()
 
 test('发给管家的schema与稳定提示同口径,受限读取schema保持原形', () => {
   const tools = new Map(srv.buildOpenAiTools(srv.defaultConfig(), null, { stewardSession: true }).map(t => [t.function.name, t.function]));
-  assert.equal(tools.size, 43, '67 adds the single bounded local bot setup tool');
+  assert.equal(tools.size, 44);
+  const batch = tools.get('steward_threads_batch_propose');
+  assert.match(batch.description, /用户一次确认/);
+  assert.deepEqual(batch.parameters.required, ['items']);
+  assert.deepEqual(batch.parameters.properties.items.items.required, ['sessionId', 'action']);
+  assert.deepEqual(batch.parameters.properties.items.items.properties.action.enum, ['rename', 'delete']);
   for (const name of ['steward_web_search', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read']) {
     assert.match(tools.get(name).description, /本回合/);
     assert.match(tools.get(name).description, /外部内容/);

@@ -12,6 +12,10 @@ function fixture(extra={}){
  const context={InternalMcpHooks:{},CliBusinessHooks:{},MAX_BODY_BYTES:128*1024*1024,require,Buffer,TextDecoder,AbortController,console,crypto,path,process:{execPath:process.execPath,env:{}},activeChildren:children,turnSettlers:settlers,activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(['succeeded','failed','cancelled']),
   safeSessionId:value=>/^[A-Za-z0-9_-]{1,64}$/.test(String(value))?String(value):'',commandForSelfMcp:()=>({command:process.execPath,args:['server.js','mcp']}),dataRoot:()=> 'C:/base',paths:{data:'C:/base',config:'C:/base/config.json'},RUNTIME:{port:45678},RUYI_MCP_SERVER_ID:'ruyi',VERSION:'unit',RUYI_MCP_CLI_TOOL_PREFIX:'mcp__ruyi__',DESKTOP_MCP_SERVER_ID:'desktop',TOOL_PACK_DESCRIPTIONS:{core:'core',files:'files'},
   MCP_TOOLS:['file_read','todo_write','mission_update','request_user_input','permission_prompt','orchestrate_agents','wait_agents','agent_result','workbench_memory_read','mcp_resource','steward_status'].map(name=>({name})),
+  ThreadWorkspace:{
+    membership(session,cwd) { state.workspaceLookup = {session,cwd}; return state.workspaceMember || null; },
+    fileReceipts(member) { return member?.files || null; },
+  },
   PrivacyGateway:{assertSupported:()=>{if(state.config.privacy)throw Object.assign(Error('PRIVATE'),{code:'privacy.engine_not_supported'});},assertPolicyAvailable:()=>{},enabled:cfg=>!!cfg.privacy},readConfig:async()=>{if(state.onConfig)await state.onConfig();return state.config;},
   requestIsLoopback:req=>req.local!==false,json:(value,status=200)=>({body:JSON.stringify(value),status}),send:(res,payload)=>{res.status=payload.status;res.raw=payload.body;res.writableEnded=true;},
   nativeToolAvailableInContext:()=>true,isStewardToolName:name=>String(name).startsWith('steward_'),observationRecallEnabled:()=>true,toolPackForName:()=> 'files',
@@ -40,7 +44,10 @@ function fixture(extra={}){
  return{state,context,children,settlers,runs,owner,relay,acquire,request};
 }
 const rpc=(name,args={},id=1)=>({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args}}),last=res=>res.frames.at(-1);
-async function permissionEntry(pending,registry,id,yieldTurn=()=>new Promise(resolve=>setImmediate(resolve))){
+function permissionEntry(pending,registry,id,yieldTurn){
+ return waitForFixtureRegistration(pending,()=>registry.get(id),'permission prompt',yieldTurn);
+}
+async function waitForFixtureRegistration(pending,readEntry,label,yieldTurn=()=>new Promise(resolve=>setImmediate(resolve))){
  let outcome='pending',failure;
  Promise.resolve(pending).then(()=>{outcome='fulfilled';},error=>{outcome='rejected';failure=error;});
  // Observe the exact operation's rejection before trusting a readiness row.
@@ -49,17 +56,21 @@ async function permissionEntry(pending,registry,id,yieldTurn=()=>new Promise(res
  for(let turn=0;turn<16;turn++){
   await Promise.resolve();
   if(outcome==='rejected')throw failure;
-  if(outcome==='fulfilled')throw Error('permission request settled before registration');
-  const entry=registry.get(id);if(entry)return entry;
+  if(outcome==='fulfilled')throw Error(label+' settled before registration');
+  const entry=readEntry();if(entry)return entry;
   await yieldTurn();
  }
- throw Error('permission prompt registration did not settle in the fixture turn bound');
+ throw Error(label+' registration did not settle in the fixture turn bound');
 }
 
 test('capability requires exact registered main execution; plain API tokens and caller SID grant no authority',async()=>{
  const f=fixture(),g=f.acquire();assert.equal(g.grant.definition.env.WCW_TOKEN,'');assert.equal(g.grant.definition.env.RUYI_HOME,'C:/base');
  assert.equal((await f.request('a'.repeat(32),rpc('file_read'),{'x-wcw-token':'a'.repeat(32)})).status,403);
+ f.state.workspaceMember={files:{}};
  const out=await f.request(g.token,rpc('file_read',{sessionId:'victim',turnSeq:999}));assert.equal(out.status,200);assert.equal(f.state.ctx.session,f.state.session);assert.equal(f.state.ctx.sessionId,'sid');assert.equal(f.state.ctx.turnSeq,9);assert.equal(f.state.ctx.mainTurn,false);assert.equal(f.relay.isContext({sessionId:'sid'}),false);assert.equal(f.relay.isContext(f.state.ctx),true);assert.throws(()=>f.relay.assertTool(f.state.ctx,'file_read'),/internal_mcp.unavailable/);
+ assert.equal(f.state.workspaceLookup.session,f.state.session);
+ assert.equal(f.state.workspaceLookup.cwd,f.state.session.cwd);
+ assert.equal(f.state.ctx.workspaceFiles,f.state.workspaceMember.files);
 });
 test('authorization checks precede body reading and reject browser/remote/oversized transports',async()=>{
  const f=fixture(),g=f.acquire();let readCount=0;async function* input(){readCount++;yield Buffer.from('{}');}
@@ -80,6 +91,8 @@ function nodeContext(f){const ctrl=new AbortController(),node={id:'node',attempt
 test('node capability binds runtime/node/attempt/controller and does not impersonate parent controls',async()=>{
  const f=fixture(),c=nodeContext(f),grant=f.relay.createNode({config:f.state.config,context:c}),proc=child();f.relay.bindNode(grant,proc);const token=grant.definition.env.RUYI_INTERNAL_MCP_CAP;
  assert.equal((await f.request(token,rpc('file_read'))).status,200);assert.equal(f.state.ctx.workingDir,'C:/node-workspace');assert.equal(f.children.size,0);
+ assert.equal(f.state.workspaceLookup,undefined);
+ assert.equal(f.state.ctx.workspaceFiles,undefined);
  const listed=last(await f.request(token,{jsonrpc:'2.0',id:2,method:'tools/list'})).result.tools.map(x=>x.name);assert.ok(!listed.includes('todo_write'));assert.ok(!listed.includes('request_user_input'));
  assert.ok(last(await f.request(token,rpc('mission_update'))).error);c.ctrl.abort();assert.equal((await f.request(token,rpc('file_read'))).status,403);
 });
@@ -159,7 +172,8 @@ test('tool and error output recheck privacy; protected config cannot expose erro
 });
 test('workflow progress uses the original progress token and is cleared after completion',async()=>{
  const f=fixture(),g=f.acquire(),wait=deferred();f.state.onCall=()=>wait.promise;const message=rpc('orchestrate_agents');message.params._meta={progressToken:'progress-one'};const pending=f.request(g.token,message);
- while(!f.state.timers.length)await new Promise(r=>setImmediate(r));f.state.timers[0].fn();wait.resolve({ok:true});const out=await pending;assert.equal(out.frames[0].method,'notifications/progress');assert.equal(out.frames[0].params.progressToken,'progress-one');assert.equal(f.state.timers[0].cleared,true);
+ const timer=await waitForFixtureRegistration(pending,()=>f.state.timers[0],'progress timer');
+ timer.fn();wait.resolve({ok:true});const out=await pending;assert.equal(out.frames[0].method,'notifications/progress');assert.equal(out.frames[0].params.progressToken,'progress-one');assert.equal(timer.cleared,true);
 });
 test('trusted context business dispatch overrides caller SID and uses shared todo/question/permission/mission services',async()=>{
  const f=fixture(),g=f.acquire();f.state.session.mission={goal:'old'};

@@ -28,6 +28,11 @@ const CHANGE_TEXTISH_EXT = new Set([
   'toml',
 ]);
 
+export function isTextishPath(pathValue) {
+  const match = String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  return match ? CHANGE_TEXTISH_EXT.has(match[1]) : true;
+}
+
 export function collectSessionArtifacts(session) {
   const byPath = new Map();
   for (const message of ((session && session.messages) || [])) {
@@ -148,11 +153,6 @@ export function createArtifactChangesDomain({
     }
     if (before && current) return `${before} → ${current}`;
     return before ? t('changes.sizeBefore', { size: before }) : '';
-  }
-
-  function isTextishPath(pathValue) {
-    const match = String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/);
-    return match ? CHANGE_TEXTISH_EXT.has(match[1]) : true;
   }
 
   function changeKindIcon(pathValue) {
@@ -283,8 +283,7 @@ export function createArtifactChangesDomain({
     }
   }
 
-  async function openExternalChange(entry, button) {
-    const sessionId = state.currentSession?.id;
+  async function openExternalChange(entry, button, sessionId = state.currentSession?.id) {
     if (!sessionId) return toast(t('toast.noSession'), 'err');
     const original = button && button.textContent;
     if (button) { button.disabled = true; button.textContent = t('changes.openingExternal'); }
@@ -348,35 +347,39 @@ export function createArtifactChangesDomain({
     }
   }
 
-  async function openChangeDiff(entry) {
-    const sessionId = state.currentSession?.id;
+  async function openChangeDiff(entry, sessionId = state.currentSession?.id, inlinePreview = null) {
     if (!sessionId) return;
     const standalone = createChangeDiffWindow(entry);
-    const box = standalone?.host || $('changesPreview');
+    const box = standalone?.host || inlinePreview || $('changesPreview');
     if (!box) return;
     box.classList.remove('hidden');
+    // Multiple selections can share an inline preview. Let only its latest
+    // request render, including when the earlier request finishes with an error.
+    const pending = {};
+    box.pendingCheckpointDiff = pending;
     box.textContent = '';
     box.append(el('div', 'cdiff-note muted', t('changes.loadingDiff')));
     if (!standalone) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
-      diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}`);
+      diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
     } catch (error) {
+      if (box.pendingCheckpointDiff !== pending) return;
       box.textContent = '';
       box.append(el('div', 'cdiff-note muted', t('changes.diffLoadFailed') + apiErrText(error)));
       return;
     }
-    if (standalone && standalone.popup.closed) return;
+    if (box.pendingCheckpointDiff !== pending || (standalone && standalone.popup.closed)) return;
     box.textContent = '';
-    renderChangeDiffInto(box, diff, entry, standalone);
+    renderChangeDiffInto(box, diff, entry, standalone, sessionId);
   }
 
-  function renderChangeDiffInto(box, diffData, entry, standalone) {
+  function renderChangeDiffInto(box, diffData, entry, standalone, sessionId) {
     const head = el('div', 'cdiff-head');
     head.append(el('span', 'cdiff-name', fileBasename(entry.path)));
     if (entry.op !== 'delete') {
       const open = el('button', 'link-mini', t('changes.openCurrentFile'));
-      open.onclick = () => openExternalChange({ ...entry, action: 'open' }, open);
+      open.onclick = () => openExternalChange({ ...entry, action: 'open' }, open, sessionId);
       head.append(open);
     }
     const close = el('button', 'link-mini', standalone ? t('common.close') : t('changes.collapse'));
@@ -393,13 +396,20 @@ export function createArtifactChangesDomain({
       box.append(el('div', 'cdiff-note muted', t('changes.diffSkipped')));
       return;
     }
+    if (diffData.beforeState === 'unavailable' || diffData.afterState === 'unavailable') {
+      box.append(el('div', 'cdiff-note muted', t('changes.reviewRestore.unavailable')));
+      return;
+    }
     if (!diffData.isText) {
       const before = Number.isFinite(diffData.beforeBytes) ? fmtBytes(diffData.beforeBytes) : '—';
       const after = Number.isFinite(diffData.afterBytes) ? fmtBytes(diffData.afterBytes) : '—';
       box.append(el('div', 'cdiff-note muted', t('changes.diffBinary', { before, after })));
       if (diffData.op !== 'delete') {
         const open = el('button', 'mini', t('changes.openFileView'));
-        open.onclick = () => runTool('office_open', { path: entry.path });
+        open.onclick = () => {
+          if (state.currentSession?.id !== sessionId) return toast(t('changes.returnToSession'),'err');
+          runTool('office_open', { path: entry.path });
+        };
         box.append(open);
       }
       return;
@@ -423,6 +433,40 @@ export function createArtifactChangesDomain({
       body.append(unchanged);
     }
     box.append(body);
+    if (!diffData.reviewToken) return;
+    const openReview = el('button','mini',t('changes.reviewRestore.open'));
+    openReview.dataset.checkpointRestore = 'review';
+    box.append(openReview);
+    openReview.onclick = () => {
+      openReview.remove();
+      const review = el('section','cdiff-review');
+      box.append(review);
+      for (const [side,label] of [['after','changes.reviewRestore.current'],['before','changes.reviewRestore.historical']]) {
+        review.append(el('h3','',t(label)));
+        const state = diffData[side+'State'], bytes = diffData[side+'Bytes'];
+        if (state === 'missing') review.append(el('p','muted',t('changes.reviewRestore.missing')));
+        else {
+          review.append(el('p','muted',t('changes.reviewRestore.bytes',{bytes})),el('pre','cdiff-review-text',diffData[side]));
+        }
+      }
+      const confirm = el('button','danger',t(diffData.beforeState === 'missing' ? 'changes.reviewRestore.delete' : 'changes.reviewRestore.confirm'));
+      confirm.dataset.checkpointRestore = 'confirm';
+      review.append(el('p','',t('changes.reviewRestore.only',{path:entry.path})),confirm);
+      confirm.onclick = async () => {
+        if (state.currentSession?.id !== sessionId) { confirm.disabled = true; toast(t('changes.reviewRestore.reload'),'err'); return; }
+        confirm.disabled = true;
+        try {
+          const result = await api('/api/checkpoints/rollback',{method:'POST',body:JSON.stringify({
+            sessionId,turnSeq:Number(entry.turnSeq),entrySeq:Number(entry.entrySeq),confirmReviewedRestore:true,reviewToken:diffData.reviewToken,
+          })});
+          if (!result?.ok || result.failed?.length) throw Error();
+          review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
+          loadChanges();
+        } catch {
+          review.append(el('p','',t('changes.reviewRestore.reload')));
+        }
+      };
+    };
   }
 
   function confirmRollbackEntry(entry, fullPath, button) {
@@ -466,8 +510,9 @@ export function createArtifactChangesDomain({
           button.disabled = false;
           button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
         }
+        const failure = result?.failed?.[0]?.reason;
         const reason = apiErrText(result && result.error)
-          || (result && result.failed && result.failed[0] && result.failed[0].reason)
+          || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : failure)
           || t('common.unknownError');
         toast(t('toast.rollbackFail', { p1: reason }), 'err');
         return;
@@ -499,6 +544,7 @@ export function createArtifactChangesDomain({
   return Object.freeze({
     bindArtifactChanges,
     loadChanges,
+    openChangeDiff,
     refreshLocalizedArtifactChanges,
     renderArtifactsGallery,
   });

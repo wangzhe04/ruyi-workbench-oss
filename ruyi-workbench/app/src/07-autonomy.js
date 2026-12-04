@@ -351,9 +351,9 @@ function buildOpenAiTools(config, caps, opts) {
       parameters: { type: 'object', properties: {
         action: { type: 'string', enum: ['send', 'status', 'list'], description: '默认send；status查本人回执（delivered仅指上下文注入）；list查节点状态/canReceive快照，不发信或扣配额。' },
         messageId: { type: 'string', description: 'status必填：消息回执ID。' },
-        targetNodeKey: { type: 'string', description: '同run节点ID；子节点可填parent。' },
+        targetNodeKey: { type: 'string', description: '同组收件节点。填 list 返回的 nodeId，子节点也可填 parent。' },
         runId: { type: 'string', description: '主会话send/status操作节点必填；list省略列本会话活run，指定可读历史。子节点绑定本run+parent。' },
-        targetSessionId: { type: 'string', description: '主会话可选其他会话ID；与runId/targetNodeKey互斥。' },
+        targetSessionId: { type: 'string', description: '主会话发给另一会话时只填此收件地址。发给组内节点时请省略。' },
         message: { type: 'string', description: 'send必填，最多2000字符。' },
       } },
     } });
@@ -375,7 +375,7 @@ function buildOpenAiTools(config, caps, opts) {
 }
 // Risk tier per tool → drives permission gating in the native loop (read = auto-allow).
 const NATIVE_TOOL_TIER = {
-  threads_search: 'read', thread_read: 'read',
+  threads_search: 'read', thread_read: 'read', threads_batch_propose:'read', steward_threads_batch_propose:'read',
   permission_prompt: 'exec', // CLI 权限桥(由 --permission-prompt-tool 触达);原靠 unknown→exec 兜底,第41波显式化
   workbench_memory_list: 'read', workbench_memory_read: 'read', workbench_memory_propose: 'read',
   workbench_memory_relation_propose: 'read', workbench_memory_revise: 'read', workbench_memory_relation_revoke: 'read',
@@ -580,7 +580,7 @@ const TOOL_PACK_DESCRIPTIONS = Object.freeze({
 // file_read 不进:分包对文件类说法的召回本就高(文件/目录/路径/代码/项目/查看/搜索…),tool-loading e2e 也用它钉「按需注入」。
 const PROVIDER_STARTER_TOOLS = Object.freeze(['web_search', 'web_fetch', 'powershell_run']);
 const NATIVE_TOOL_PACKS = Object.freeze({
-  threads_search: 'memory', thread_read: 'memory',
+  threads_search: 'memory', thread_read: 'memory', threads_batch_propose:'memory', steward_threads_batch_propose:'steward',
   permission_prompt: 'core', request_user_input: 'core', todo_write: 'core', mission_update: 'core',
   workbench_memory_list: 'core', workbench_memory_read: 'core', workbench_memory_propose: 'core',
   // N8: 三个记忆维护工具(关系边提议/修订/撤销边,合计 ≈3.1K 字符)很少用,不必每回合都带:归 memory 包,
@@ -692,6 +692,7 @@ const TOOL_RETRIEVAL_HINTS = Object.freeze({
   playbook_read: { capabilities: ['playbook.steps.read'], aliases: ['读取预置流程步骤', '流程模板填参', '查看 playbook 步骤', 'read playbook steps'] },
   skill_list: { capabilities: ['skill.catalog.list'], aliases: ['列出可用技能', '有哪些技能', '查看技能清单', 'list installed skills'] },
   threads_search: { capabilities: ['chat.history.search'], aliases: ['上次聊天记录', '查找其他聊天', '搜索线程', 'previous chat', 'chat history search'] },
+  threads_batch_propose: {capabilities:['chat.history.search'],aliases:['批量改名线程','批量删除线程','管理线程','rename threads','delete threads']},
   thread_read: { capabilities: ['chat.history.read'], aliases: ['读取聊天记录', '回读旧历史', '另一个线程', 'read chat history'] },
   workbench_memory_read: { capabilities: ['memory.read'], aliases: ['读取工作台记忆', '回忆信息', 'read memory'] },
   checkpoint_list: { capabilities: ['workspace.checkpoint.list'], aliases: ['查看检查点', '可撤销的修改', '哪些改动能撤销', '已撤销的修改', 'list checkpoints', 'what can be undone'] },
@@ -2209,6 +2210,7 @@ async function readAgentRunSnapshot(sessionId, runId, metadata = {}) {
 EventStreamHooks.readAgentRunSnapshot = readAgentRunSnapshot;
 const agentRunWriteChains = new Map();
 const activeAgentRuns = new Map(); // runId -> { run, ctrl, paused, stopRequested, resumeWaiters, steerQueues }
+const AGENT_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped', 'interrupted', 'cancelled']);
 // 第46波46e(双冷 resume 窄窗修复):resume「在飞」标记。activeAgentRuns 只在 runtime 构造好才注册,
 // 而 existingRun 分支从校验到注册之间有 await(getAgentRoleLibrary/cleanupAgentWorktree)——两个近同时
 // 的 resume 会都穿过 activeAgentRuns.has 守卫。此集合在分支【入口同步】占位,成功注册或早退/异常即释,

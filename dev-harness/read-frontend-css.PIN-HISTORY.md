@@ -941,3 +941,7 @@ settings.css 追加「需要重启如意」一条规则(U3)、tool-pane.css 的 
 151 阶段 3B 续钉(前值 683c4dc9…):仅 settings.css 追加三条规则(.work-data-confirm 启用加密二次确认、其 ul 与 .work-data-blockers 列表缩进、确认段内按钮行间距;150 W14)。
 算法自证:只把 settings.css 的内存读取替回 HEAD 字节时精确复现 683c4dc9bed7f2b60ccc9f63a0e231e7cd0c0c68e62210c778f7bb3c56a30e88;反向检查:内存里把 .work-data-confirm 的 display:grid 改成 flex 得到不同摘要。
 若同阶段其他批也改 CSS,由主会话合并后统一重钉。
+151 阶段 4 批 4C 续钉(前值 9dea71e9…):三层只追加规则、未改既有规则 —— steward-shell.css 首屏定形闸 [data-boot] 一组(150 U8:头部/对话流/右栏定形前 visibility:hidden、1.5 s 延时动画兜底、减少动效时不设闸、定形期间栅格不过渡)；
+settings.css 的 .setcat-status 四条(150 U10 语义开关行的模型状态句)；tool-pane.css 的 .memory-search-note 一条(150 U7 搜索范围说明)。
+算法自证:只把这三层的内存读取替回 HEAD 字节时精确复现 9dea71e9220cc7e2a39d093371e78d8cd82b85493ba772349750c05055521a10;反向检查:内存里改坏一条规则即得不同摘要(D51/F3 当场红)。
+若同阶段其他批也改 CSS,由主会话合并后统一重钉。

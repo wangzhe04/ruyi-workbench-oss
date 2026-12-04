@@ -592,7 +592,7 @@ try {
     // 123-M2 重钉 27 -> 33(六件定时任务 steward_schedule_*;理由同上:本波真的多了六个工具,
     // 这条断言的语义仍是等号)。
     // 前序 73 号交付片已增加 steward_thread_artifact_read；HEAD 基线实测也是 43 个。
-    ok(stewardOffered.length === 43, `K1b 面 1 管家会话拿到全部 43 个(含交付原件读取)(got ${stewardOffered.length})`);
+    ok(stewardOffered.length === 44, `K1b 面 1 管家会话拿到全部 44 个(含交付原件读取、线程批量提案)(got ${stewardOffered.length})`);
     const stewardRegistered = Object.keys(srv.TOOL_HANDLERS).filter(n => n.startsWith('steward_')).sort();
     ok(JSON.stringify(stewardOffered) === JSON.stringify(stewardRegistered),
       `K1c offer 出去的那一份与 12 的注册表【逐名】相同(缺: ${stewardRegistered.filter(n => !stewardOffered.includes(n)).join(',') || '无'};多: ${stewardOffered.filter(n => !stewardRegistered.includes(n)).join(',') || '无'})`);

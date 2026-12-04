@@ -189,7 +189,22 @@ async function main() {
       t.ok(recovered.result.ok && recovered.unchanged && !recovered.wire.includes('not-an-array'), 'S6b malformed non-array historical attachments preserve the existing ignored-metadata contract');
     }
 
+    async function checkSummaryDirectory(mode) {
+      const directory = 'C:/synthetic/summary-display-directory-' + mode;
+      const file = 'notes/summary-file-evidence.md', artifact = 'report/result-evidence.txt';
+      const turnSummary = {turnSeq:1,cwd:directory,filesChanged:[{path:file,op:'modify'}],artifacts:[{path:artifact,kind:'file'}],commands:2};
+      const session = await compactFixture([{role:'user',content:'Summarize the file work.'},{role:'assistant',content:'Finished.',turnSummary}]);
+      const evidence = JSON.parse(app.compactHistoryFromSession(session)[1].content.split('[Ruyi 本轮操作证据]\n')[1]).turnSummary;
+      t.ok(!Object.hasOwn(evidence,'cwd') && evidence.commands === 2 && evidence.filesChanged[0].path === file && evidence.artifacts[0].path === artifact,
+        'S6c ordinary compact evidence omits only the desktop directory (' + mode + ')');
+      const receipt = await runCompact(session);
+      t.ok(receipt.result.ok && receipt.calls.length > 0 && receipt.wire.includes(file) && receipt.wire.includes(artifact) &&
+        !receipt.wire.includes('summary-display-directory-') && receipt.unchanged && (await app.loadSession(session.id)).messages[1].turnSummary.cwd === directory,
+        'S6d actual ' + mode + ' provider request includes file evidence, omits the display directory and retains it on disk');
+    }
+    await checkSummaryDirectory('basic');
     await policy('off');
+    await checkSummaryDirectory('off');
     const offSession = await compactFixture([{ role: 'user', content: 'Public task' }, { role: 'assistant', content: 'Synthetic off source.', toolCalls: evidence.toolCalls }]);
     const off = await runCompact(offSession);
     t.ok(off.result.ok && off.unchanged && off.wire.includes(privateKey.slice(0, 8)) && !off.wire.includes(privateKey) && !off.wire.includes('RUYI_PVT:'), 'S7 privacy off keeps the original evidence cap and ordinary external compact behavior');

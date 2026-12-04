@@ -187,6 +187,95 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
   });
 }
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
+
+// One live workflow, one shared CWD. Only native file-operation receipts identify
+// a writer; a repository diff cannot distinguish a sibling node from the user.
+function createAgentWorkspaceChanges(cwd) {
+  const latest = new Map(), events = [];
+  const historyLimit = 64;
+  let sequence = 0;
+  function relative(file) {
+    if (typeof file !== 'string' || !file) return '';
+    const absolute = path.resolve(cwd, file);
+    if (!pathWithinRoot(absolute, cwd)) return '';
+    return path.relative(cwd, absolute).split(path.sep).join('/');
+  }
+  const key = file => process.platform === 'win32' ? file.toLowerCase() : file;
+  return function forNode(node, { fromNow = false } = {}) {
+    const joinedAt = fromNow ? sequence : 0;
+    let cursor = joinedAt, revoked = false;
+    function changed(file, op, scope) {
+      const name = relative(file);
+      if (!name) return;
+      const change = { seq: ++sequence, node, op, path: name, scope };
+      latest.set(key(name), { seq: sequence, node, op, readers: new Set() });
+      events.push(change);
+      if (events.length > historyLimit) events.shift();
+    }
+    return {
+      revoke() {
+        revoked = true;
+        for (const [pathKey, entry] of latest) {
+          if (entry.node === node) latest.delete(pathKey);
+          else entry.readers.delete(node);
+        }
+        for (let i = events.length - 1; i >= 0; i--) if (events[i].node === node) events.splice(i, 1);
+      },
+      // A lock serializes the primitive; a fresh read also protects a full
+      // replacement prepared from an earlier version while another node edited.
+      before(tool, targets) {
+        if (revoked || !['file_write', 'file_delete', 'file_move', 'file_copy'].includes(tool)) return null;
+        for (const target of targets) {
+          const name = relative(target);
+          if (!name) continue;
+          const entry = latest.get(key(name));
+          if (entry && entry.seq > joinedAt && entry.node !== node && !entry.readers.has(node)) {
+            return { ok: false, code: 'workspace_file_changed', error: '另一节点已修改目标文件；先用 file_read 重新读取，再基于当前内容决定如何修改。' };
+          }
+        }
+        return null;
+      },
+      version() { return sequence; },
+      readFile(file, startedAtVersion, missing = false) {
+        const entry = latest.get(key(relative(file)));
+        if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) entry.readers.add(node);
+      },
+      observe(result, paths, scope) {
+        if (revoked || result?.ok !== true || result.unchanged || result.op === 'skip') return;
+        if (result.op === 'move') changed(paths[0], 'delete', scope);
+        if (result.op === 'move' || result.op === 'copy') changed(paths[1], result.op, scope);
+        else if (['modify', 'create', 'delete'].includes(result.op)) changed(paths[0], result.op, scope);
+      },
+      pending() { return !revoked && events.some(row => row.seq > cursor && row.node !== node); },
+      async read(recipient) {
+        if (revoked) return null;
+        const batch = events.filter(row => row.seq > cursor && row.node !== node);
+        if (!batch.length) return null;
+        let missed = cursor < events[0].seq - 1;
+        cursor = sequence;
+        const rows = [];
+        let size = 0;
+        for (const item of batch.slice().reverse()) {
+          const row = { node: item.node, op: item.op, path: workspaceChangeDisplayPath(item.path) };
+          const bytes = Buffer.byteLength(JSON.stringify(row));
+          if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(row.path) || bytes > 512 || size + bytes > 3000 || rows.length >= 16) {
+            missed = true;
+            continue;
+          }
+          rows.unshift(row);
+          size += bytes;
+        }
+        const scopes = [...new Set([...batch.map(row => row.scope), recipient])];
+        try {
+          const prepared = await PrivacyGateway.prepareMultiSourceDisclosure(rows, scopes, { recipient,
+            purpose: 'workflow-workspace-changes', sourceHash: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex') });
+          prepared.assert();
+          return { rows: prepared.value, missed, assert: prepared.assert };
+        } catch { return { rows: [], missed: true }; }
+      },
+    };
+  };
+}
 // 审计 A9:ACC 桌面工具的租约分类。write = 改变桌面/输入状态(独占);read = 只观察屏幕或窗口状态(共享)。
 const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
@@ -228,6 +317,20 @@ function inferToolResources(name, args, bridge, cwd, tier) {
   if (treeReadNames.has(name)) add(`workspace:${input.path || input.root || input.cwd || cwd}`, 'read');
   if (writeNames.has(name)) {
     for (const key of ['path', 'source', 'destination', 'dest', 'output', 'output_path']) if (input[key]) add(`file:${input[key]}`, 'write');
+  }
+  // Match the single and batch forms accepted by the native handlers. A recursive
+  // operation covers descendants throughout its preflight and filesystem work.
+  const addPath = (target, mode) => {
+    if (typeof target === 'string' && target.trim()) add((input.recursive === true ? 'workspace:' : 'file:') + target, mode);
+  };
+  if (name === 'file_delete') {
+    for (const target of Array.isArray(input.paths) ? input.paths : [input.path]) addPath(target, 'write');
+  }
+  if (name === 'file_move' || name === 'file_copy') {
+    for (const item of Array.isArray(input.items) ? input.items : [input]) {
+      addPath(item?.from, name === 'file_copy' ? 'read' : 'write');
+      addPath(item?.to, 'write');
+    }
   }
   if (name === 'shell_start' || name === 'git_commit') add(`workspace:${input.cwd || cwd}`, 'write');
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');

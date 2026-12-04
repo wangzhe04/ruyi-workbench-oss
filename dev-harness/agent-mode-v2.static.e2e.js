@@ -84,7 +84,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(/onEvent: detachedOnEvent, ctrl: null, onComplete: run => deliverAgentRunEnvelope\(session\.id, run\)/.test(s09), '③ 09 后台分支:不传 ctrl(回合结束不杀)、完成走信封投递');
   ok(/onEvent = evt => baseOnEvent\(evt && typeof evt === 'object' && !evt\.background \? \{ \.\.\.evt, background: true \} : evt\);/.test(s09), '③ 09 runAgentWorkflow 后台 run 的事件打 background:true');
   ok(/background: isBackgroundRun,/.test(s09), '③ 09 run 记录 background 字段');
-  ok(/const AGENT_RUN_TERMINAL = new Set\(\['succeeded', 'failed', 'partial', 'stopped', 'interrupted', 'cancelled'\]\);/.test(s09), '③ 09 终态集');
+  ok(/const AGENT_RUN_TERMINAL = new Set\(\['succeeded', 'failed', 'partial', 'stopped', 'interrupted', 'cancelled'\]\);/.test(src('07-autonomy.js')), '③ 后台与前台代理共用的终态集');
   ok(/if \(subagentTurnCap > 0 && subagentTotal \+ nodeCount > subagentTurnCap\)/.test(s09), '③ 09 subagentMaxPerTurn 语义平移:本回合累计节点数上限');
   ok(!/spawnDispatches|subagentFanoutMax|reservedSubagentKeys/.test(s09), '③ 09 旧 spawn 批处理旁路已删');
   const s02c = src('02c-turn-segments.js');

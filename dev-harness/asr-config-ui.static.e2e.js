@@ -285,7 +285,7 @@ assert.ok(voiceJs.includes("if (info && info.code === 'asr.upstream' && (status 
     'isSpeechOnlyProvider: 判据＝模型清单非空且每个模型都带语音识别标记（asr 或 asr-stream；133d 真机：只提供流式的 asr-stream 组件曾被列进对话端点候选；混用的服务商不受影响）');
   assert.ok(wizardJs.includes('asArray(c.providers).filter(p => p && !isSpeechOnlyProvider(p))'), '新手向导:「已有对话引擎」不把只做语音的服务商算进去');
   for (const [file, needle, label] of [
-    ['navigation-controls.js', 'for (const p of chatProviders(state.config)) {', '命令面板的引擎／模型候选'],
+    ['navigation-controls.js', 'of providerModelChoices(chatProviders(state.config))) {', '命令面板的引擎／模型候选'],
     ['navigation-controls.js', 'models: () => chatProviders(state.config).filter', '压缩模型选择器'],
     ['steward-chips.js', 'for (const provider of chatProviders(config())) {', '线程头引擎菜单'],
     ['agent-roles.js', 'const providers = chatProviders(state.config);', '子代理首选端点'],

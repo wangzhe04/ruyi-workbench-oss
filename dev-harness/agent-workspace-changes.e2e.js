@@ -1,0 +1,235 @@
+'use strict';
+require('./lib/self-isolate-home.js');
+const assert = require('node:assert/strict');
+const { spawn, execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { createRunner } = require('./lib/harness');
+const { startFakeProvider, textFrames, toolCallFrames } = require('./lib/fake-openai-provider');
+const { requestJson } = require('./lib/lifetime-loopback-json.cjs');
+const { releaseEnvironment } = require('./lib/release-checks');
+const { killOwnTree } = require('./lib/kill-own-tree');
+const { getFreePort } = require('./free-port');
+
+const t = createRunner('AGENT SHARED WORKSPACE FILE CHANGES');
+async function until(label, read, timeout = 20000) {
+  const end = Date.now() + timeout;
+  do { const value = await read(); if (value) return value; await delay(25); } while (Date.now() < end);
+  throw Error(label + ' timed out');
+}
+
+async function main() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-agent-workspace-'));
+  const data = path.join(dir,'data'), project = path.join(dir,'project');
+  fs.mkdirSync(data); fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project,'shared.txt'), 'original');
+  fs.writeFileSync(path.join(project,'remove.txt'), 'old');
+  const entered = new Set(), received = new Map(), reports = [], ordinary = new Set(), ordinaryIds = new Map();
+  let changedByA = false, otherCommitted = false;
+  const fake = await startFakeProvider({async handler(r) {
+    const task = r.messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
+    const thread = ['THREAD-ONE','THREAD-TWO','THREAD-ALONE','UNDO-FIRST','UNDO-SECOND','UNDO-LEGACY','UNDO-CHAIN'].find(tag => task.includes(tag));
+    if (thread?.startsWith('UNDO-')) {
+      const count = r.messages.filter(m=>m.role==='tool').length;
+      if (thread==='UNDO-LEGACY') return count ? textFrames('done') : toolCallFrames('file_write',{path:'legacy.js',content:'legacy'},'legacy');
+      if (thread==='UNDO-CHAIN') return count >= 2 ? textFrames('done') :
+        toolCallFrames('file_write',{path:'chain.js',content:'revision-'+count},'rev'+count);
+      if (!count) return toolCallFrames('file_write',{path:'guarded.js',content:thread},'primary');
+      if (thread==='UNDO-FIRST' && count===1) return toolCallFrames('file_write',{path:'untouched.js',content:'undo this'},'secondary');
+      return textFrames('done');
+    }
+    if (thread === 'THREAD-ALONE') {
+      fs.writeFileSync(path.join(project,'solo-control.js'),'// single-thread external edit\n');
+      return textFrames('done');
+    }
+    if (thread) {
+      ordinary.add(thread);
+      await until('two independent session owners in the same working directory', () => ordinary.size === 2);
+      if (thread === 'THREAD-TWO') {
+        if (!r.messages.some(m => m.role === 'tool')) return toolCallFrames('file_write',{path:'peer-change.js',content:'// second thread\n'},'thread_write');
+        otherCommitted = true;
+      } else await until('other ordinary session wrote its file', () => otherCommitted);
+      return textFrames('done');
+    }
+    const node = ['LEFT-NODE','RIGHT-NODE','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER'].find(n => task.includes(n));
+    if (!node) return textFrames('ok');
+    const replies = r.messages.filter(m => m.role === 'tool');
+    const notice = '同组节点的文件变更';
+    const updates = r.messages.filter(m => m.role === 'user' && String(m.content).includes(notice));
+    const notices = updates.map(m => {
+      const offset = m.content.indexOf(notice);
+      assert.ok(m.content.slice(0,offset).includes(node),'peer path notice stays attached to the assigned task');
+      return m.content.slice(offset);
+    });
+    received.set(node, [...(received.get(node) || []), ...notices]);
+    if (node === 'SEPARATE-RUN' || node === 'PRIVATE-READER') return textFrames('done');
+    const call = (tool, args) => toolCallFrames(tool,args,node + '-' + replies.length);
+    if (node === 'DELETE-WRITER') return replies.length ? textFrames('done') : call('file_delete',{path:'remove.txt'});
+    if (node === 'DELETE-READER') {
+      if (replies.length) reports.push({node,count:replies.length,result:JSON.parse(replies.at(-1).content)});
+      if (replies.length === 1) return call('file_read',{path:'remove.txt'});
+      if (replies.length < 3) return call('file_write',{path:'remove.txt',content:'currently intended replacement'});
+      return textFrames('done');
+    }
+    if (node === 'PRIVATE-WRITER') return replies.length ? textFrames('done') : call('file_write',{path:'sensitiveworkleaf.txt',content:'synthetic'});
+    if (!replies.length) {
+      entered.add(node);
+      await until('both nodes active with independent file leases', () => entered.size === 2);
+      return call('file_write',{path:node === 'LEFT-NODE' ? 'left.txt' : 'right.txt',content:'private-file-content-marker'});
+    }
+    const result = JSON.parse(replies.at(-1).content);
+    reports.push({node, count:replies.length, result});
+    if (node === 'LEFT-NODE') {
+      if (replies.length === 1) return call('file_write',{path:'shared.txt', content:'left edit'});
+      changedByA = result.ok === true;
+      return textFrames('done');
+    }
+    if (replies.length === 1) {
+      await until('left write observed through the real tool result', () => changedByA);
+      return call('file_write',{path:'shared.txt',content:'stale overwrite'});
+    }
+    if (replies.length === 2) return call('file_read',{path:'shared.txt'});
+    if (replies.length === 3) return call('file_write',{path:'shared.txt',content:result.content + ' plus right edit'});
+    return textFrames('done');
+  }});
+  let child;
+  try {
+    fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({configSchema:14,permissionMode:'bypass',
+      toolLoadingMode:'full',defaultWorkspace:project,subagentMaxPerTurn:4,subagentMaxConcurrent:2,subagentBudgetMigrated:true,
+      semanticRetrievalV1:false,workDataEncryptionV1:false,stewardEnabledV1:false,schedulerEnabledV1:false,
+      autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,externalMcpServers:[],
+      desktopMcp:{enabled:false,autodetect:false},activeProvider:'fake',providers:[{id:'fake',label:'Fixture',
+        type:'openai-compat',baseUrl:fake.url,apiKey:'fixture-credential-42637-internal',model:'test-model',models:[{id:'test-model',label:'test-model'}]}]}));
+    const pkg = path.resolve(__dirname,'../ruyi-workbench'), port = await getFreePort();
+    const isolatedEnv = {...releaseEnvironment(path.join(dir,'user'),data),WCW_TEST_NO_NET_ANCHORS:'1',WCW_NO_BROWSER:'1'};
+    const unscoped = execFileSync(process.execPath,['-e',
+      "require(process.argv[1]).toolCall('file_write',{path:'direct.txt',content:'direct'}).then(result=>process.stdout.write(JSON.stringify(result)))",
+      path.join(pkg,'app/server.js')],{cwd:pkg,env:isolatedEnv,encoding:'utf8',windowsHide:true,timeout:15000});
+    t.ok(JSON.parse(unscoped).ok && fs.readFileSync(path.join(project,'direct.txt'),'utf8') === 'direct',
+      'standalone native tool dispatch without a session preserves its file write path');
+    async function launch(previousToken) {
+      child = spawn(process.execPath,[path.join(pkg,'app/server.js'),'serve','--port',String(port)],{cwd:pkg,
+        env:isolatedEnv,stdio:'ignore',windowsHide:true});
+      return until('private service startup',() => {
+        if (child.exitCode !== null) throw Error('test server exited');
+        const file = path.join(data,'runtime.json'), current = fs.existsSync(file) && JSON.parse(fs.readFileSync(file));
+        return current && current.pid === child.pid && current.token !== previousToken && current;
+      });
+    }
+    let runtime = await launch();
+    async function restart() {
+      const previousExit = new Promise(resolve=>child.once('close',resolve));
+      killOwnTree(child); await previousExit;
+      runtime = await launch(runtime.token);
+    }
+    const api = async (route, body) => (await requestJson('http://127.0.0.1:' + port,runtime.token,route,body)).value;
+    const created = await api('/api/sessions',{title:'workspace fixture',cwd:project});
+    assert.ok(created?.session?.id,'fixture session creation: '+JSON.stringify(created));
+    const sid = created.session.id;
+    async function run(nodes) {
+      const response = await api('/api/agent-workflow/launch',{sessionId:sid,token:runtime.token,async:true,nodes});
+      assert.equal(response.accepted,true,JSON.stringify(response));
+      const state = await until('workflow completion',async () => {
+        const row = (await api('/api/agent-runs/'+response.runId+'?sessionId='+sid)).run;
+        return row && ['succeeded','failed','partial','stopped'].includes(row.status) && row;
+      },45000);
+      assert.equal(state.status,'succeeded',JSON.stringify(state.nodes.map(n => [n.id,n.status,n.error])));
+    }
+    await run([{id:'left',task:'LEFT-NODE',toolTier:'edit',resources:['file:left.txt']},
+      {id:'right',task:'RIGHT-NODE',toolTier:'edit',resources:['file:right.txt']}]);
+    t.ok(entered.size === 2 && ['left','right'].every(n => fs.readFileSync(path.join(project,n+'.txt'),'utf8') === 'private-file-content-marker'),
+      'same-workspace nodes enter concurrently with distinct file declarations and both write their own files');
+    t.ok(reports.some(r => r.node === 'RIGHT-NODE' && r.result.code === 'workspace_file_changed') &&
+      fs.readFileSync(path.join(project,'shared.txt'),'utf8') === 'left edit plus right edit',
+      'a stale whole-file overwrite is rejected and a read of the latest revision permits the merged update');
+    const notes = received.get('RIGHT-NODE') || [];
+    t.ok(notes.some(s => s.includes('shared.txt') && s.includes('"node":"left"')) &&
+      notes.every(s => !s.includes(project) && !s.includes('private-file-content-marker')),
+      'recipient model sees the confirmed peer operation and relative path, with no file body or absolute workspace');
+    t.ok(notes.filter(s => s.includes('shared.txt')).length === 1,
+      'the received update appears in one provider request, then expires from the following tool-loop history');
+    await run([{id:'other',task:'SEPARATE-RUN',toolTier:'read'}]);
+    t.ok(received.has('SEPARATE-RUN') && received.get('SEPARATE-RUN').length === 0, 'another run in the same directory receives no prior group notices');
+    await run([{id:'deleter',task:'DELETE-WRITER',toolTier:'edit'},
+      {id:'recreator',task:'DELETE-READER',toolTier:'edit',dependsOn:['deleter']}]);
+    assert.deepEqual(reports.filter(r => r.node === 'DELETE-READER').map(r => r.result.code || r.result.ok),
+      ['workspace_file_changed','not_found',true]);
+    t.ok(fs.readFileSync(path.join(project,'remove.txt'),'utf8') === 'currently intended replacement',
+      'a deleted file cannot be recreated blindly; observing its absence authorizes the new write');
+    async function ordinaryTurn(tag) {
+      const id = (await api('/api/sessions',{title:tag,cwd:project})).session.id;
+      ordinaryIds.set(tag,id);
+      const response = await fetch('http://127.0.0.1:'+port+'/api/chat/stream',{method:'POST',headers:{
+        'content-type':'application/json','x-wcw-token':runtime.token},body:JSON.stringify({sessionId:id,cwd:project,
+        message:'请修改工作区内 JavaScript 源代码，测试并修复这个 bug。' + tag}),signal:AbortSignal.timeout(35000)});
+      assert.equal(response.status,200);
+      await response.text();
+      const index = path.join(data,'checkpoints',id,'index.json');
+      return fs.existsSync(index) ? JSON.parse(fs.readFileSync(index)) : [];
+    }
+    const [one,two] = await Promise.all([ordinaryTurn('THREAD-ONE'),ordinaryTurn('THREAD-TWO')]);
+    t.ok(ordinary.size === 2 && two.some(r => r.tool === 'file_write' && path.basename(r.path) === 'peer-change.js') &&
+      !one.some(r => path.basename(r.path) === 'peer-change.js'),
+      'two independent threads run in the same directory and only the actual writer owns the file checkpoint');
+    const solo = await ordinaryTurn('THREAD-ALONE');
+    t.ok(solo.some(r => r.tool === 'turn_baseline' && path.basename(r.path) === 'solo-control.js'),
+      'a subsequent uncontested code turn still captures its external filesystem change');
+    const original = await ordinaryTurn('UNDO-FIRST');
+    await restart();
+    await ordinaryTurn('UNDO-SECOND');
+    await restart();
+    const source = ordinaryIds.get('UNDO-FIRST'), turnSeq = original.find(e=>path.basename(e.path)==='guarded.js').turnSeq;
+    const stored = JSON.parse(fs.readFileSync(path.join(data,'checkpoints',source,'index.json'),'utf8'));
+    const prior = stored.find(row=>path.basename(row.path)==='guarded.js');
+    assert.match(prior?.afterImage?.sha256,/^[0-9a-f]{64}$/);
+    assert.match(prior?.physicalTarget,/^[0-9a-f]{64}$/);
+    const undo = await api('/api/checkpoints/rollback',{sessionId:source,turnSeq});
+    t.ok(undo.failed?.some(e=>path.basename(e.path)==='guarded.js' && e.reason.includes('workspace_file_changed')) &&
+      undo.reverted?.some(e=>path.basename(e.path)==='untouched.js') && !fs.existsSync(path.join(project,'untouched.js')) &&
+      fs.readFileSync(path.join(project,'guarded.js'),'utf8')==='UNDO-SECOND',
+      'ordinary whole-turn rollback restores independent files and retains a later native edit by another thread');
+    await restart();
+    const afterRestart = await api('/api/checkpoints/rollback',{sessionId:source,turnSeq});
+    t.ok(afterRestart.ok===false && afterRestart.failed?.some(e=>e.reason.includes('workspace_file_changed')) &&
+      fs.readFileSync(path.join(project,'guarded.js'),'utf8')==='UNDO-SECOND',
+      'restarting the workbench preserves the conflict and the later thread file');
+    const history = await ordinaryTurn('UNDO-CHAIN'), chainId = ordinaryIds.get('UNDO-CHAIN');
+    fs.writeFileSync(path.join(project,'chain.js'),'revision-0');
+    const chain = await api('/api/checkpoints/rollback',{sessionId:chainId,turnSeq:history[0].turnSeq});
+    t.ok(chain.ok===false && chain.failed.length===2 && fs.readFileSync(path.join(project,'chain.js'),'utf8')==='revision-0',
+      'a later mismatch blocks older checkpoints for that path even when their expected bytes match');
+    const legacy = await ordinaryTurn('UNDO-LEGACY'), legacyId = ordinaryIds.get('UNDO-LEGACY');
+    const legacyIndex = path.join(data,'checkpoints',legacyId,'index.json');
+    for (const row of legacy) { delete row.afterImage; delete row.physicalTarget; delete row.mutationId; }
+    fs.writeFileSync(legacyIndex,JSON.stringify(legacy));
+    fs.writeFileSync(path.join(project,'legacy.js'),'new independent edit');
+    const unknown = await api('/api/checkpoints/rollback',{sessionId:legacyId,turnSeq:legacy[0].turnSeq});
+    t.ok(unknown.ok===false && unknown.failed.some(e=>e.reason.includes('workspace_file_changed')) &&
+      fs.readFileSync(path.join(project,'legacy.js'),'utf8')==='new independent edit',
+      'ordinary rollback keeps a legacy file when the checkpoint has no reliable after image');
+    const encryption = await api('/api/privacy/encryption',{enabled:true}); assert.notEqual(encryption.ok,false,JSON.stringify(encryption));
+    const privatePolicy = await api('/api/privacy/settings',{mode:'enhanced',technical:false,
+      rules:[{id:'private-leaf',kind:'literal',value:'sensitiveworkleaf',category:'INTERNAL'}]});
+    assert.notEqual(privatePolicy.ok,false,JSON.stringify(privatePolicy));
+    await run([{id:'writer',task:'PRIVATE-WRITER',toolTier:'edit'},
+      {id:'reader',task:'PRIVATE-READER',toolTier:'read',dependsOn:['writer']}]);
+    const protectedUpdates = received.get('PRIVATE-READER') || [];
+    t.ok(fs.existsSync(path.join(project,'sensitiveworkleaf.txt')) && protectedUpdates.some(s => s.includes('"op":"create"')) &&
+      protectedUpdates.every(s => !s.includes('sensitiveworkleaf') && !s.includes('[[RUYI_PVT:')),
+      'privacy policy projects the source and receiving scopes before exposing a workspace-relative file notice');
+    assert.deepEqual(fake.errors,[]);
+  } finally {
+    if (child) {
+      const exited = child.exitCode === null ? new Promise(resolve => child.once('close',resolve)) : Promise.resolve();
+      killOwnTree(child); await exited;
+    }
+    await fake.close();
+    if (!t.failures) {
+      assert.equal(path.dirname(fs.realpathSync(dir)),fs.realpathSync(os.tmpdir()));
+      fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:120});
+    }
+  }
+}
+main().catch(e => t.fail(e.stack || String(e))).finally(() => t.done({exit:true}));

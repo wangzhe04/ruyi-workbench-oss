@@ -266,6 +266,10 @@ const InternalMcpRelay = (() => {
           ctx = { config, session, sessionId: grant.sessionId, turnSeq: session.turnSeq,
             workingDir: grant.nodeContext?.workingDir || session.cwd, signal: controller.signal, mainTurn: false,
             memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
+          if (!grant.nodeContext && msg?.method === 'tools/call') {
+            ctx.workspaceFiles = ThreadWorkspace.fileReceipts(await ThreadWorkspace.membership(session, ctx.workingDir));
+            check();
+          }
           issuedContexts.add(ctx); contexts.set(ctx, { grant, signal: controller.signal });
           const result = await dispatch(msg, grant, ctx, check, (method, params) => emit({ jsonrpc: '2.0', method, params }));
           const after = await readConfig(); check(); PrivacyGateway.assertSupported(after, 'external-tool-result');

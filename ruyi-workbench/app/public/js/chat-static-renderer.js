@@ -625,7 +625,7 @@ export function createChatStaticRenderer(deps = {}) {
       if (record) main.appendChild(record);
     }
     if (msg.turnSummary && !options.readonly) {
-      main.appendChild(turnSummaryCard(msg.turnSummary)); // v0.8-S3 「本轮变更」
+      main.appendChild(turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls));
     }
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;

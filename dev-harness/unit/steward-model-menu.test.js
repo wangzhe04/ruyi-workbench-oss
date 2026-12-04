@@ -182,7 +182,7 @@ async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'g
   const state = {
     config: {
       activeProvider: 'p1',
-      providers: [{ id: 'p1', label: '厂商甲', model: 'gpt-x-mini', models }],
+      providers: [{ id: 'p1', label: '厂商甲', baseUrl: 'http://127.0.0.1:19876', model: 'gpt-x-mini', models }],
     },
   };
   const chips = mod.createQuickSwitchChips({ api, t, state, compact, modelMenuExtras: extras });

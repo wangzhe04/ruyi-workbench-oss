@@ -1,0 +1,124 @@
+'use strict';
+require('./lib/self-isolate-home');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {gzipSync} = require('node:zlib');
+const {startBrowserFixture} = require('./lib/browser-fixture');
+const {createRunner} = require('./lib/harness');
+const t = createRunner('REVIEWED CHECKPOINT RESTORE');
+
+async function main() {
+  let fx, sid, otherSid, journal;
+  const historical = '<before>\n' + 'long legacy line '.repeat(390) + '\n' + 'changed\n'.repeat(479) + 'last line';
+  const current = 'peer edit\n' + 'after\n'.repeat(513) + '<current tail>';
+  const rows = [];
+  function seed(work, name, op, before, after) {
+    const file = path.join(work,name), entrySeq = rows.length;
+    if (after != null) fs.writeFileSync(file,after);
+    if (before != null) fs.writeFileSync(path.join(journal,'1-'+entrySeq+'.gz'),gzipSync(before));
+    const row = {turnSeq:1,entrySeq,op,path:file,tool:'file_write',bytes:before == null ? 0 : Buffer.byteLength(before),ts:new Date().toISOString()};
+    rows.push(row);
+    return row;
+  }
+  const item = {};
+  try {
+    fx = await startBrowserFixture({ok:t.ok,prefix:'ruyi-checkpoint-review-',
+      async prepare(f) {
+        otherSid = (await f.request('POST','/api/sessions',{title:'Other checkpoint fixture',cwd:f.work})).json.session.id;
+        sid = (await f.request('POST','/api/sessions',{title:'Legacy checkpoint fixture',cwd:f.work})).json.session.id;
+        journal = path.join(f.home,'checkpoints',sid);
+        fs.mkdirSync(journal,{recursive:true});
+        item.main = seed(f.work,'review.js','modify',historical,current);
+        item.sibling = seed(f.work,'sibling.js','modify','sibling before','sibling stays');
+        item.recreated = seed(f.work,'recreated.txt','delete','prior to delete','re-created afterwards');
+        item.empty = seed(f.work,'empty.txt','modify','',null);
+        item.absent = seed(f.work,'new-file.js','create',null,'');
+        item.unreadable = seed(f.work,'bad-utf8.txt','modify','old',Buffer.from([0xff,0x61]));
+        item.large = seed(f.work,'large.txt','modify','old',Buffer.alloc(256*1024+1,0x41));
+        item.corrupt = seed(f.work,'damaged.txt','modify','old','current');
+        fs.writeFileSync(path.join(journal,'1-'+item.corrupt.entrySeq+'.gz'),'invalid gzip');
+        item.changedBefore = seed(f.work,'changed-before.txt','modify','old','current');
+        fs.mkdirSync(path.join(f.work,'first'));
+        fs.mkdirSync(path.join(f.work,'second'));
+        fs.symlinkSync(path.join(f.work,'first'),path.join(f.work,'alias'),process.platform === 'win32' ? 'junction' : 'dir');
+        item.moved = seed(f.work,'alias/same.txt','modify','historical','identical');
+        fs.writeFileSync(path.join(f.work,'second','same.txt'),'identical');
+        fs.writeFileSync(path.join(journal,'index.json'),JSON.stringify(rows));
+      }});
+    const subject = row => ({sessionId:sid,turnSeq:row.turnSeq,entrySeq:row.entrySeq});
+    const diff = (row,review=true) => fx.request('GET','/api/checkpoints/diff?'+new URLSearchParams(subject(row))+(review?'&review=1':''));
+    const restore = (row,reviewToken,extra={}) => fx.request('POST','/api/checkpoints/rollback',
+      {...subject(row),reviewToken,confirmReviewedRestore:true,...extra});
+    const token = async row => {
+      const r = await diff(row);
+      assert.match(r.json?.reviewToken || '',/^[a-f0-9]{48}$/,'complete comparison failed: '+JSON.stringify({status:r.status,error:r.json?.error}));
+      return r.json.reviewToken;
+    };
+    const changed = r => !r.json?.ok || r.json.failed?.length > 0;
+    assert.ok(changed(await fx.request('POST','/api/checkpoints/rollback',subject(item.main))));
+    assert.equal(fs.readFileSync(item.main.path,'utf8'),current);
+    assert.equal((await diff(item.main,false)).json.reviewToken,undefined);
+    const first = await token(item.main);
+    for (const invalid of [{sessionId:otherSid},{entrySeq:item.sibling.entrySeq},{turnSeq:2},{entrySeq:null},
+      {confirmReviewedRestore:false},{reviewedCurrent:{state:'missing'}}]) {
+      assert.equal((await restore(item.main,first,invalid)).status,409);
+    }
+    fs.writeFileSync(item.main.path,'new peer edit after preview');
+    assert.ok(changed(await restore(item.main,first)));
+    fs.writeFileSync(item.main.path,current);
+    assert.equal((await restore(item.main,first)).status,409);
+    t.ok(true,'ordinary legacy restore and forged, cross-checkpoint, whole-turn, stale and reused confirmations preserve disk');
+
+    const beforeChange = await token(item.changedBefore);
+    fs.writeFileSync(path.join(journal,'1-'+item.changedBefore.entrySeq+'.gz'),gzipSync('different history'));
+    assert.ok(changed(await restore(item.changedBefore,beforeChange)));
+    assert.equal(fs.readFileSync(item.changedBefore.path,'utf8'),'current');
+    const beforeMove = await token(item.moved);
+    fs.unlinkSync(path.join(fx.work,'alias'));
+    fs.symlinkSync(path.join(fx.work,'second'),path.join(fx.work,'alias'),process.platform === 'win32' ? 'junction' : 'dir');
+    assert.ok(changed(await restore(item.moved,beforeMove)));
+    for (const dir of ['first','second']) assert.equal(fs.readFileSync(path.join(fx.work,dir,'same.txt'),'utf8'),'identical');
+    t.ok(true,'changed historical bytes and a redirected same-content destination reject an old confirmation');
+
+    const deleted = (await diff(item.recreated)).json;
+    assert.equal(deleted.afterState,'file');
+    assert.equal(deleted.after,'re-created afterwards');
+    const attempts = await Promise.all([restore(item.recreated,deleted.reviewToken),restore(item.recreated,deleted.reviewToken)]);
+    assert.equal(attempts.filter(r=>r.json?.ok && r.json?.reverted?.length === 1).length,1);
+    assert.equal(attempts.filter(r=>r.status === 409).length,1);
+    assert.equal(fs.readFileSync(item.recreated.path,'utf8'),'prior to delete');
+    const empty = (await diff(item.empty)).json, absent = (await diff(item.absent)).json;
+    assert.deepEqual([empty.beforeState,empty.afterState,empty.beforeBytes,empty.afterBytes],['file','missing',0,0]);
+    assert.deepEqual([absent.beforeState,absent.afterState,absent.beforeBytes,absent.afterBytes],['missing','file',0,0]);
+    for (const row of [item.unreadable,item.large,item.corrupt]) assert.ok(!(await diff(row)).json?.reviewToken);
+    t.ok(true,'current re-created file is shown, duplicate confirmation writes once, missing and empty differ, partial or non-UTF-8 previews issue no token');
+
+    await fx.setLens('classic');
+    const rail = '#railList [data-session-id="'+sid+'"]';
+    assert.ok(await fx.waitForEval('Boolean(document.querySelector('+JSON.stringify(rail+' .steward-board-thread-title')+'))'));
+    await fx.evaluate('document.querySelector('+JSON.stringify(rail+' .steward-board-thread-title')+').click(); true');
+    assert.ok(await fx.waitForEval('Boolean(document.querySelector('+JSON.stringify(rail+'.is-sel')+'))'));
+    // Capture the normal comparison popup to inspect its document; also supports
+    // the ordinary same-page fallback when the browser blocks a popup.
+    await fx.evaluate("window.__reviewOpen=window.open.bind(window); window.open=(...args)=>(window.__reviewPopup=window.__reviewOpen(...args)); document.querySelector('[data-tab=changes]').click(); document.querySelector('#changesRefreshBtn').click(); true");
+    const view = "Array.from(document.querySelectorAll('#changesList .change-row')).find(row=>row.querySelector('.change-name')?.textContent==='review.js')?.querySelector('.change-view')";
+    assert.ok(await fx.waitForEval('Boolean('+view+')'));
+    await fx.evaluate(view+'.click(); true');
+    const panel = '(window.__reviewPopup?.document || document)';
+    const reviewButton = panel+'.querySelector("[data-checkpoint-restore=review]")';
+    const confirmButton = panel+'.querySelector("[data-checkpoint-restore=confirm]")';
+    assert.ok(await fx.waitForEval('Boolean('+reviewButton+')'));
+    assert.equal(await fx.evaluate('Boolean('+confirmButton+')'),false);
+    await fx.evaluate(reviewButton+'.click(); true');
+    const preview = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.textContent)');
+    assert.deepEqual(preview,[current,historical]);
+    assert.equal(fs.readFileSync(item.main.path,'utf8'),current);
+    await fx.evaluate(confirmButton+'.click(); true');
+    assert.ok(await fx.waitForEval('!'+confirmButton));
+    assert.equal(fs.readFileSync(item.main.path,'utf8'),historical);
+    assert.equal(fs.readFileSync(item.sibling.path,'utf8'),'sibling stays');
+    t.ok(true,'Edge opens the actual Changes comparison, displays both complete texts beyond the summary limit and restores only the selected file after explicit confirmation');
+  } finally { if (fx) await fx.close(); }
+}
+main().catch(error=>t.fail(error.stack)).finally(()=>t.done());

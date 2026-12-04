@@ -2821,6 +2821,13 @@ function resolveCompactionProvider(config, fallbackProvider) {
   return { provider: { ...found, model }, model, isDefault: false };
 }
 
+function compactTurnSummaryEvidence(summary) {
+  // The saved cwd resolves historical file actions in the desktop UI.
+  if (!Object.hasOwn(summary, 'cwd') || Array.isArray(summary)) return summary;
+  const { cwd, ...evidence } = summary;
+  return evidence;
+}
+
 function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
@@ -2832,7 +2839,7 @@ function compactHistoryFromSession(session) {
     }
     if (message.role === 'assistant') {
       const evidence = {};
-      if (message.turnSummary && typeof message.turnSummary === 'object') evidence.turnSummary = message.turnSummary;
+      if (message.turnSummary && typeof message.turnSummary === 'object') evidence.turnSummary = compactTurnSummaryEvidence(message.turnSummary);
       if (Array.isArray(message.toolCalls) && message.toolCalls.length) evidence.toolCalls = message.toolCalls.map(call => ({ name: call && call.name, input: call && call.input }));
       const encoded = Object.keys(evidence).length ? JSON.stringify(evidence) : '';
       if (encoded) content += `\n\n[Ruyi 本轮操作证据]\n${encoded.slice(0, privacySummarySliceEnd(encoded, 0, 12000))}`;
@@ -2958,7 +2965,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
         if (value) { slot.attachments.push(content.length); content.push({ type: 'text', text: value }); }
       }
       if (message.role === 'assistant' && message.turnSummary && typeof message.turnSummary === 'object') {
-        slot.summary = content.length; content.push({ type: 'text', text: JSON.stringify(message.turnSummary) });
+        slot.summary = content.length; content.push({ type: 'text', text: JSON.stringify(compactTurnSummaryEvidence(message.turnSummary)) });
       }
       const tool_calls = message.role === 'assistant' && Array.isArray(message.toolCalls) ? message.toolCalls.map((call, index) => ({
         id: 'compact-source-' + index, type: 'function', function: { name: String(call && call.name || ''), arguments: JSON.stringify(call && call.input !== undefined ? call.input : {}) },
@@ -4244,6 +4251,7 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
+  settleEntry.promise.then(registerWorkspaceAttribution(session.id, body.cwd || session.cwd, config.defaultWorkspace));
   ownSettleEntry = settleEntry;
   let turnError = '';
   let privacySettingsResult = null;

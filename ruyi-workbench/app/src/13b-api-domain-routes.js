@@ -275,7 +275,15 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
     if ([...activeAgentRuns.values()].some(live => live && live.run && live.run.sessionId === sessionId && !live.closing)) {
       return send(res, json({ ok: false, error: '班组 Run 进行中,请先停止' }, 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq);
+    let reviewedCurrent = null;
+    if (Object.hasOwn(body, 'reviewToken') || Object.hasOwn(body, 'confirmReviewedRestore') || Object.hasOwn(body, 'reviewedCurrent')) {
+      if (body.confirmReviewedRestore === true && !Object.hasOwn(body, 'reviewedCurrent') &&
+          Number.isSafeInteger(body.turnSeq) && Number.isSafeInteger(body.entrySeq)) {
+        reviewedCurrent = CheckpointDiffReviews.take(body.reviewToken, sessionId, body.turnSeq, body.entrySeq);
+      }
+      if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
+    }
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',

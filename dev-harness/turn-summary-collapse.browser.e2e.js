@@ -26,8 +26,8 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
       Object.assign(host.style, { position: 'fixed', left: '20px', top: '20px', width: '700px', zIndex: '20000', background: 'var(--panel)' });
       document.body.append(host);
       const summary = { turnSeq: 7, commands: 2, filesChanged: [{ path: 'C:/synthetic/card.txt', op: 'modify', revertible: true, entrySeq: 1 }] };
-      const render = (sessionId, value = summary) => {
-        state.currentSession = { ...(originalSession || {}), id: sessionId, messages: [] };
+      const render = (sessionId, value = summary, sessionFields = {}) => {
+        state.currentSession = { ...(originalSession || {}), ...sessionFields, id: sessionId, messages: [] };
         const card = domain.turnSummaryCard(value); host.replaceChildren(card); return card;
       };
       window.__collapse = { state, originalSession, domain, host, summary, render };
@@ -82,7 +82,9 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
       };
       return true;
     })()`);
-    ok(await ev(`${card}.querySelectorAll('.turn-summary-file').length === 5 && !document.querySelector('#collapse-fixture .artifact-chip, #collapse-fixture .turn-artifacts')`), 'D1 artifacts and changes share five unique rows without a second chip strip');
+    ok(await ev(`${body}.hidden && ${toggle}.getAttribute('aria-expanded') === 'false'`), 'D0 larger merged lists start folded');
+    await ev(`${toggle}.click(); true`);
+    ok(await ev(`!${body}.hidden && ${card}.querySelectorAll('.turn-summary-file').length === 5 && !document.querySelector('#collapse-fixture .artifact-chip, #collapse-fixture .turn-artifacts')`), 'D1 artifacts and changes share five unique rows without a second chip strip');
     ok(await ev(`${toggle}.textContent.includes('5') && !${card}.querySelector('.turn-summary-empty')`), 'D2 merged count includes outputs that have no journal entry');
     ok(await ev(`(() => { const rows = [...${card}.querySelectorAll('.turn-summary-file')]; const changed = rows.find(r => r.dataset.path.endsWith('card.txt')); const output = rows.find(r => r.dataset.path.endsWith('generated report.html')); return changed.querySelectorAll('.ts-file-action').length === 2 && !!changed.querySelector('button.ts-undo') && output.querySelectorAll('.ts-file-action').length === 2 && !output.querySelector('.ts-undo'); })()`), 'D3 open/reveal join the existing undo action without granting artifact-only undo');
     ok(await ev(`(() => { const rows = [...${card}.querySelectorAll('.turn-summary-file')]; return rows.filter(r => /deleted.md|undone.md/.test(r.dataset.path)).every(r => !r.querySelector('.ts-file-action')) && !${card}.querySelector('img'); })()`), 'D4 deleted and undone creations have no file actions, and filenames remain text');
@@ -95,7 +97,9 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
     for (const locale of ['zh-CN', 'en-US']) {
       for (const theme of ['light', 'dark']) {
         await ev(`(async () => { const c = window.__collapse; await (await import('/js/i18n.js')).setLocale(${JSON.stringify(locale)}); document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)}); c.host.style.width = '300px'; c.render('artifact_layout_' + ${JSON.stringify(locale + theme)}, c.artifactSummary); return true; })()`);
-        ok(await ev(`(() => { const c = ${card}; const bounds = c.getBoundingClientRect(); return c.scrollWidth <= c.clientWidth + 1 && [...c.querySelectorAll('.ts-file-action')].every(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1; }); })()`), 'E narrow layout keeps actions visible: ' + locale + '/' + theme);
+        ok(await ev(`${body}.hidden`), 'E narrow layout starts folded: ' + locale + '/' + theme);
+        await ev(`${toggle}.click(); true`);
+        ok(await ev(`(() => { const c = ${card}; const bounds = c.getBoundingClientRect(); const buttons = [...c.querySelectorAll('.ts-file-action')]; return !${body}.hidden && buttons.length > 0 && c.scrollWidth <= c.clientWidth + 1 && buttons.every(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1; }); })()`), 'E narrow layout keeps actions visible: ' + locale + '/' + theme);
       }
     }
     if (process.env.RUYI_ARTIFACT_SCREENSHOT) {
@@ -104,6 +108,19 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
     }
     await ev(`(() => { const c = window.__collapse; window.fetch = c.originalFetch; c.render('artifact_only', {turnSeq:701, artifacts:[{path:'C:/synthetic/output.pdf',kind:'pdf'}]}); return true; })()`);
     ok(await ev(`${card}.querySelectorAll('.turn-summary-file').length === 1 && !${card}.querySelector('.turn-summary-empty, .ts-undo-all, .ts-undo')`), 'F artifact-only turns show their file without a false empty message or invented rollback');
+    await ev(`(() => { const c = window.__collapse;
+      c.render('mixed_path_inputs', {turnSeq:703, cwd:'C:/Synthetic/work', filesChanged:[
+        {path:'area/./one.md',op:'create'},
+        {path:'C:/Synthetic/work/area/one.md',op:'create',revertible:true,entrySeq:2}
+      ], artifacts:[{path:'area/one.md',kind:'md'},{path:'C:/Synthetic/work/two.md',kind:'md'},{path:'C:/Synthetic/work/three.md',kind:'md'}]});
+      return true; })()`);
+    ok(await ev(`(() => { const c = ${card}; const rows = [...c.querySelectorAll('.turn-summary-file')]; const one = rows.find(r => r.dataset.path === 'C:/Synthetic/work/area/one.md');
+      return rows.length === 3 && !!one?.querySelector('.ts-undo') && !${body}.hidden;
+    })()`), 'G1 three unique files default expanded after resolving relative and absolute records for the same checkpoint');
+    await ev(`(() => { const c = window.__collapse;
+      c.render('legacy_moved', {turnSeq:704, artifacts:[{path:'old-results/report.md',kind:'md'}]}, {cwd:'C:/Synthetic/other-workspace'});
+      return true; })()`);
+    ok(await ev(`${card}.querySelectorAll('.turn-summary-file').length === 1 && !${card}.querySelector('.ts-file-action')`), 'G2 a legacy relative-only item has no guessed open/reveal target after a workspace change');
     await ev(`(() => { const c = window.__collapse; c.state.currentSession = c.originalSession; c.host.remove(); delete window.__collapse; return true; })()`);
   } catch (error) { console.error(error.stack || error); t.fail('uncaught fixture error'); }
   finally { if (fx) await fx.close(); t.done(); }

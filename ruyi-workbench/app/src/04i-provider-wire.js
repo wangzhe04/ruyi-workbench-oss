@@ -114,7 +114,9 @@ function buildResponsesInputItems(history) {
       // requires every prior reasoning_text to be passed back; dropping it makes the next tool-loop request
       // fail with HTTP 400. Keep the normalized history chat-shaped, but project its reasoning_content into
       // a first-class Responses reasoning item immediately before the adjacent assistant/function_call items.
-      const reasoning = typeof m.reasoning_content === 'string' ? m.reasoning_content : '';
+      // Messages stores its signed thinking plus a display copy. That copy is
+      // not a Responses reasoning item. The same marker exists in old history.
+      const reasoning = m.providerBlocks?.protocol !== 'anthropic' && typeof m.reasoning_content === 'string' ? m.reasoning_content : '';
       if (reasoning) items.push({ type: 'reasoning', content: [{ type: 'reasoning_text', text: reasoning }] });
       const said = typeof m.content === 'string' ? m.content : '';
       if (said) items.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] });
@@ -611,6 +613,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
       const wireMessages = messages.map(message => {
         if (!message || (!Object.prototype.hasOwnProperty.call(message, 'providerBlocks') && !Object.prototype.hasOwnProperty.call(message, 'meta'))) return message;
         const { providerBlocks, meta, ...chatMessage } = message;
+        if (providerBlocks?.protocol === 'anthropic') delete chatMessage.reasoning_content;
         return chatMessage;
       });
       return stream

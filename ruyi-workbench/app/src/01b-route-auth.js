@@ -101,6 +101,8 @@ const ROUTE_AUTH = [
   // handler 内再做 uploads 目录 realpath 包含校验(只服务 makeAttachmentRecord 写下的文件)。
   { m: 'GET', p: '/api/upload/content', auth: 'token' },
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
+  { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
+  { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
   { m: 'POST', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'PATCH', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/sessions/', auth: 'token-browser', prefix: true },

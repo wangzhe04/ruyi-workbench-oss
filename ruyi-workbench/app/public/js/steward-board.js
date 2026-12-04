@@ -1181,6 +1181,7 @@ export function createStewardBoard({
     actions.appendChild(boardButton(pinned ? 'session.unpin' : 'session.pin', () => {},
       { sessionAction: 'pin', sessionId, pinned: pinned ? '1' : '' }, 'pin'));
     actions.appendChild(boardButton('session.rename', () => {}, { sessionAction: 'rename', sessionId }, 'edit'));
+    if (sessionId !== 'steward') actions.appendChild(boardButton('workspaceGroup.title', () => {}, { sessionAction: 'workspace-group', sessionId }, 'folder'));
     actions.appendChild(boardButton('session.delete', () => {}, { sessionAction: 'delete', sessionId }, 'trash'));
     tail.appendChild(actions);
     item.appendChild(tail);

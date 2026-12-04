@@ -80,6 +80,10 @@ test('ROUTE_AUTH accepts only the exact bounded loopback capability transport an
 test('full MCP keeps complete memory results while unrelated tool results keep their original truncation',async()=>{
  const f=fixture(),output=[],truncated=[];let result={ok:true,memory:{id:'one',body:'x'.repeat(70000)}};
  Object.assign(f.context,{InternalMcpHooks:{},MAX_BODY_BYTES:128*1024*1024,dataRoot:()=>f.dir,process,TOOL_PACK_DESCRIPTIONS:{core:'core'},isStewardToolName:()=>false,VisualPipeline:{extractToolImages:()=>[]},toolCall:async()=>result,truncateToolResult:(name,text)=>{truncated.push(name);return'TRUNCATED';}});
+ f.context.ThreadWorkspace={
+   membership(session,cwd){assert.equal(session,f.session);assert.equal(cwd,f.session.cwd);return null;},
+   fileReceipts(member){assert.equal(member,null);return null;},
+ };
  const relay=vm.runInNewContext(constBlock(read('13af-internal-mcp-relay.js'),'InternalMcpRelay')+'\nInternalMcpRelay;',f.context);
  const grant=relay.create({session:f.session,executionOwner:f.owner,config:f.state.config}),reg={child:child(),kind:'claude',state:'running',exited:false,session:f.session,executionOwner:f.owner};f.children.set('sid',reg);relay.bind(grant,reg,f.owner);
  const call=async(name,id)=>{const req=Readable.from([Buffer.from(JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:{}}}))]);req.method='POST';req.headers={'x-ruyi-internal-mcp-cap':grant.definition.env.RUYI_INTERNAL_MCP_CAP};const res=Object.assign(new EventEmitter(),{destroyed:false,writableEnded:false,headersSent:false,writeHead(){this.headersSent=true;},write(line){output.push(JSON.parse(line));return true;},end(){this.writableEnded=true;}});await relay.handle(req,res,'/api/mcp/internal/request');return output.find(x=>x.id===id).result;};

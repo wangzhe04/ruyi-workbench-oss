@@ -1,5 +1,6 @@
 'use strict';
-import { providerModels, agentModels } from './model-catalog.js';
+import { agentModels } from './model-catalog.js';
+import { providerForSelectedModel, providerModelChoices } from './model-protocol-selection.js';
 import { providerDisplayLabel } from './provider-api-styles.js';
 
 // 第117波 117d：快切 chip（权限／模型／引擎）。
@@ -445,7 +446,9 @@ export function stewardModelMenuView({
   options = [],
   usage = null,
   currentModel = '',
+  currentGroup = '',
   defaultModel = '',
+  defaultGroup = '',
   filter = '',
   now = Date.now(),
   foldOpen = false,
@@ -467,8 +470,8 @@ export function stewardModelMenuView({
       group: String((option && option.group) || ''),
       groupLabel: String((option && option.groupLabel) || ''),
       nonText: looksNonTextModel(id),
-      current: id === current,
-      isDefault: Boolean(fallback) && id === fallback,
+      current: id === current && (!currentGroup || option.group === currentGroup),
+      isDefault: Boolean(fallback) && id === fallback && (!defaultGroup || option.group === defaultGroup),
       // 副行：没有用量就是 null —— 不出「0 回合」，那是把「不知道」说成「零」（§11.17.2）。
       // days < 0 ＝ 有回合数但不知道上次是什么时候（lastAt 那一档为空）。
       usage: fact && fact.turns > 0
@@ -793,26 +796,34 @@ export function createQuickSwitchChips({
       row.setAttribute('aria-checked', current === option.key ? 'true' : 'false');
       row.dataset.engineKey = option.key;
       row.appendChild(el('span', 'steward-chip-option-label', option.label));
-      row.onclick = () => { closeMenu(); patchSession({ engineRoute: option.route }); };
+      row.onclick = () => selectModelRoute(option.route, true);
       menu.appendChild(row);
     }
   }
 
-  // ── 模型菜单：候选由【当前引擎】决定，来源与经典壳模型菜单同一份数据 ──────────
+  function selectModelRoute(route, explicitEndpoint = false) {
+    if (route.engine === 'openai' && route.model) {
+      const { provider, protocol } = providerForSelectedModel(chatProviders(config()), route.providerId, route.model);
+      if (explicitEndpoint && provider?.id !== route.providerId) {
+        const endpoint = chatProviders(config()).find(p => p.id === route.providerId);
+        note(t('modelMenu.endpointProtocolMismatch', {endpoint: endpoint?.label || route.providerId, model: route.model, protocol}), 'err');
+        return;
+      }
+      if (!provider) { note(t('modelMenu.noProtocolEndpoint', { model: route.model, protocol }), 'err'); return; }
+      route = { ...route, providerId: provider.id };
+    }
+    closeMenu();
+    return patchSession({ engineRoute: route });
+  }
+
+  // API candidates can cross configured endpoints. CLI choices remain local to their engine.
   // 117x-M2 只多带两件事实：这一条候选属于哪个 provider（group）、那个 provider 印出来叫什么
   // （groupLabel）。两者都是已经握在手里的（provider.label／引擎品牌名），不是新编的元数据。
   function modelOptions(route) {
     if (route.engine === 'openai') {
-      const provider = (config().providers || []).find(item => item && item.id === route.providerId) || null;
-      const group = String(route.providerId || '');
-      const groupLabel = String((provider && (provider.label || provider.id)) || group);
-      // 这一端点【已被用户删掉】的模型：服务端 GET /api/models 在合并点挡过一次，这里再挡一次 ——
-      // 折回之前那份 config 里的陈旧清单（可能仍留着已删的 id）不该在菜单上闪一下。
-      const hidden = new Set((provider && Array.isArray(provider.hiddenModels) ? provider.hiddenModels : [])
-        .map(v => String(v || '').trim()).filter(Boolean));
-      return providerModels(provider)
-        .map(model => ({ id: String(model && model.id || ''), label: String((model && (model.label || model.id)) || ''), group, groupLabel }))
-        .filter(model => model.id && !hidden.has(model.id));
+      return providerModelChoices(chatProviders(config())).map(({ provider, model }) => ({
+        id: model.id, label: model.label, group: provider.id, groupLabel: provider.label || provider.id,
+      }));
     }
     const models = agentModels(route.agentCliType, state?.status?.models || []);
     const group = 'agent:' + route.agentCliType;
@@ -828,10 +839,11 @@ export function createQuickSwitchChips({
   // 是【同一份】model-menu.js（32 号文 §4）：这里只交类名与四个挂点 —— 搜索高亮的标签节点、额外属性、
   // 「默认」徽标、用量副行。容器、开合（closeMenu/toggleMenu）与写盘（patchSession）都不在本函数里。
   function modelRow(row, route) {
+    if (route.engine === 'openai') route = { ...route, providerId: row.group };
     return buildModelMenuRow({
       model: row,
       isCurrent: Boolean(row.current),
-      onSelect: () => { closeMenu(); patchSession({ engineRoute: { ...route, model: row.id } }); },
+      onSelect: () => selectModelRoute({ ...route, model: row.id }),
       opts: {
         classNames: STEWARD_MODEL_ROW_CLASSES,
         showCheck: false,   // 当前项由 aria-checked 表达，不摆 2.0 那颗 ✓
@@ -913,7 +925,9 @@ export function createQuickSwitchChips({
       options,
       usage: usageRowsMemo,
       currentModel: String(route.model || ''),
+      currentGroup: route.engine === 'openai' ? route.providerId : '',
       defaultModel,
+      defaultGroup: route.engine === 'openai' ? route.providerId : '',
       filter,
       foldOpen,
     });

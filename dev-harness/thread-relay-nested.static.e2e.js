@@ -34,7 +34,8 @@ async function probe({ source = 'thread_relay', background = false, delegation =
   // This text-only provider slice shares its real module registration cell in the same VM.
   vm.runInNewContext(functionBlock(read('09-workflow.js'), 'runAgentWorkflow') + '\n'
     + constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n' + functionBlock(read('04h-provider-http.js'), 'providerModelPostOnce')
-    + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};let subagentTotal=0;const backgroundAgentRunIds=new Set();' + launch
+    + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
+    + sliceBlock(read('09-workflow.js'), '  let subagentTotal =', ';', {inclusive:true}) + '\nconst backgroundAgentRunIds=new Set();' + launch
     + '\nreturn launchOrchestrateFromTurn;}\nSessionExecutionHooks.nestedLaunch=nestedLaunch;SessionExecutionHooks.nestedPost=providerModelPostOnce;', box);
   const assertDispatch = box.SessionExecutionHooks.assertDispatch;
   box.SessionExecutionHooks.assertDispatch = (owner, fence, submitted) => {
@@ -62,7 +63,11 @@ async function probe({ source = 'thread_relay', background = false, delegation =
     if (fault) {
       const outcome = await settled; assert.ok(outcome.error); assert.equal(gated, false); assert.equal(box.activeAgentRuns.has('run_nested'), false); throw outcome.error;
     }
-    await registered.promise;
+    await Promise.race([registered.promise, settled.then(outcome => {
+      if (outcome.error) throw outcome.error;
+      if (!background || !outcome.value?.accepted) throw Error('nested launch completed before registration: ' + JSON.stringify(outcome.value));
+      return registered.promise;
+    })]);
     const runtime = box.activeAgentRuns.get('run_nested'); assert.equal(runtime.run.kind, delegation ? 'steward_delegation' : 'orchestrate_agents'); assert.equal(runtime.run.sessionId, 'b'); assert.equal(runtime.run.nodes[0].id, 'child'); assert.equal(box.turnSettlers.get('b'), args.executionOwner);
     if (background) { assert.equal((await settled).value.accepted, true); }
     else { release.resolve(); const stopped = await settled; assert.equal(stopped.error.message, 'owned registration boundary stop'); assert.equal(box.activeAgentRuns.has('run_nested'), false); }
@@ -80,8 +85,11 @@ async function probe({ source = 'thread_relay', background = false, delegation =
   if (before && source === 'thread_relay') { assert.equal(nestedError, 'thread_relay.target_busy'); assert.equal(nestedFetches, 0); t.ok(true, 'expected RED: full original fresh workflow registration inherits parent relay fence and rejects its first POST'); }
   else { assert.equal(nestedError, ''); assert.equal(nestedFetches, 1); assert.equal(parentCurrentAtChild, !background); t.ok(true, source + ': original ' + (background ? 'background child outlives parent turn' : 'foreground child') + (parentFirst ? ', after first parent POST' : delegation ? ', fromDelegation before parent POST' : ', first orchestration before parent POST') + ' retains its own lifecycle'); }
 }
-(async () => { try {
+(async () => {
+  const unfinished = () => { t.fail('nested workflow did not finish its registration or cleanup'); t.done({exit:true}); };
+  process.once('beforeExit', unfinished);
+  try {
   await probe({ source: 'http' });
   if (before) await probe();
   else { for (const background of [false, true]) { for (const delegation of [false, true]) await probe({ background, delegation }); await probe({ background, parentFirst: true }); } for (const fault of ['source', 'owner']) await probe({ fault }); }
-} catch (e) { t.fail(e.stack || String(e)); } finally { t.done({ exit: true }); } })();
+} catch (e) { t.fail(e.stack || String(e)); } finally { process.removeListener('beforeExit', unfinished); t.done({ exit: true }); } })();

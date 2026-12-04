@@ -97,17 +97,19 @@ function ownerHooks(owners) {
     }
     const claude = read('05-claude-engine.js');
     const input = sliceBlock(claude, "  child.stdin.on('error', () => {});", '  const stderrDecodeStream =');
-    let stopped = 0, writes = 0;
-    vm.runInNewContext(input, { child: { stdin: { on() {}, write() { writes++; }, end() {} } }, spawnFence: { assert() { throw Error('late change'); } },
+    const ThreadWorkspace = vm.runInNewContext(functionBlock(read('03aa-thread-workspace.js'), 'createThreadWorkspace') + '\ncreateThreadWorkspace({})');
+    let stopped = 0, writes = 0, checks = 0;
+    await vm.runInNewContext('(async()=>{' + input + '})()', { ThreadWorkspace, workingDir:'C:/synthetic-r1', slashCommand:false,
+      child: { stdin: { on() {}, write() { writes++; }, end() {} } }, spawnFence: { assert() { checks++; throw Error('late change'); } },
       SessionExecutionHooks: { assertDispatch: (owner, fence) => fence.assert() }, executionOwner: {}, session: { id: 'b' },
       interactive: true, adapter: {}, fullPrompt: '', buildUserEnvelope: text => ({ text }), logEvent() {}, stopSession: () => { stopped++; } });
-    ok(writes === 0 && stopped === 1, 'Claude late refusal sends no prompt and follows original child stop/exit path');
+    ok(checks === 1 && writes === 0 && stopped === 1, 'Claude late refusal sends no prompt and follows original child stop/exit path');
     const kimi = read('05b-kimi-bridge.js'), promptStart = kimi.indexOf('const promptFence = executionOwner?.prepareDispatch');
     const prompt = kimi.slice(promptStart, kimi.indexOf('      promptDelivered = true;', promptStart));
     let rpcCalls = 0;
     const owner = { sessionId: 'b', prepareDispatch: async () => ({ assert() { throw Error('late source change'); } }) };
     const rpcResult = await attempt(() => vm.runInNewContext('(async()=>{' + prompt + '})()', {
-      executionOwner: owner, session: { id: 'b' }, assertSessionExecutionOwner() {}, SessionExecutionHooks: ownerHooks(new Map([['b', owner]])), nativeSessionId: 'native', promptParts: [], prompt: '',
+      ThreadWorkspace, workingDir:'C:/synthetic-r1', promptItem:{}, executionOwner: owner, session: { id: 'b' }, assertSessionExecutionOwner() {}, SessionExecutionHooks: ownerHooks(new Map([['b', owner]])), nativeSessionId: 'native', promptParts: [], prompt: '',
       rpc: { request() { rpcCalls++; } },
     }));
     ok(rpcResult.error === 'late source change' && rpcCalls === 0, 'real Kimi session/prompt refuses at its final RPC boundary: ' + rpcResult.error);

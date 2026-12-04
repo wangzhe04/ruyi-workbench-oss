@@ -19,6 +19,7 @@
         "BootRootPreference",
         "CLI_DIAGNOSTIC_TEXT_CAP",
         "CONFIG_SCHEMA",
+        "CheckpointDiffReviews",
         "CliBusinessHooks",
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
@@ -55,6 +56,7 @@
         "SubAgentMemoryHooks",
         "TOOL_TIER_RANK",
         "ThreadRelayHooks",
+        "ThreadWorkspace",
         "URL",
         "USAGE_CACHE_CHECK_BYTES",
         "USAGE_CACHE_ROW_BYTES",
@@ -2028,6 +2030,7 @@
         "STEWARD_WATCH_NOTE_MAX",
         "TODO_MAX_ITEMS",
         "TODO_MAX_TEXT",
+        "ThreadBatchProposals",
         "WORKSPACE_BASELINE_DEFAULT_BUDGET_MS",
         "WORKSPACE_BASELINE_EXTS",
         "WORKSPACE_BASELINE_MAX_FILES",
@@ -2104,6 +2107,9 @@
         "journalArtifactFailure",
         "journalAssertWritable",
         "journalBytesAdjust",
+        "journalBytesImage",
+        "journalConfirmAfterImages",
+        "journalCurrentFileImage",
         "journalDeltaDuringSweep",
         "journalDir",
         "journalDropEntries",
@@ -2118,12 +2124,14 @@
         "journalGlobalSweepOnce",
         "journalGzipIdentity",
         "journalGzipStore",
+        "journalImagesMatch",
         "journalIndexPath",
         "journalJsonStore",
         "journalNextEntrySeq",
         "journalObservationOwnerMac",
         "journalObservationOwnersValid",
         "journalObservationSnapshotCommitted",
+        "journalPhysicalTarget",
         "journalPreflightIndex",
         "journalPreflightMutation",
         "journalPruneSealedIndex",
@@ -2170,6 +2178,8 @@
         "journalWriteBefore",
         "journalWriteChains",
         "journalWriteIndex",
+        "journalWriteTargetUnchanged",
+        "journalWriteTargetWitness",
         "kindForPath",
         "lastUsedEngineRouteUsable",
         "listMissionContainerIds",
@@ -2259,6 +2269,7 @@
         "recordMissionStalledChange",
         "recoverSessionBodyState",
         "registerIntervention",
+        "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
         "rememberLastUsedEngineRoute",
         "rememberLastUsedEngineRouteInConfig",
@@ -2267,6 +2278,7 @@
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
         "repairSealedSessionJournalTail",
+        "reserveWorkspaceJournalFiles",
         "retireSessionV1Backup",
         "rewindSession",
         "rewindSessionArtifactContents",
@@ -2389,6 +2401,7 @@
         "withSessionIndexLock",
         "withSessionMutateLock",
         "workDataKeys",
+        "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
         "workspaceBaselineBudgetOnly",
         "workspaceBaselineFileSnapshot",
@@ -2402,6 +2415,7 @@
         "workspaceBaselinePathKey",
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
+        "workspaceJournalBusy",
         "writeMissionContainer",
         "writeSessionHead",
         "writeSessionIndex",
@@ -2508,6 +2522,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "samePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SESSION_SCHEMA",
           "kinds": [
             "read"
@@ -2530,6 +2551,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SKILL_ID_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
           ]
@@ -2866,6 +2894,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
@@ -3144,6 +3179,7 @@
         "windowsFileAssociationExecutable",
         "windowsRegistryString",
         "withFileAccessCeiling",
+        "workspaceChangeDisplayPath",
         "workspaceWriteRoots"
       ],
       "requires": [
@@ -3226,6 +3262,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "samePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "spawnDetachedChecked",
           "kinds": [
             "call"
@@ -3289,7 +3332,28 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalConfirmAfterImages",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalCurrentFileImage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalDir",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalPhysicalTarget",
           "kinds": [
             "call"
           ]
@@ -3318,6 +3382,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "kindForPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "reserveWorkspaceJournalFiles",
           "kinds": [
             "call"
           ]
@@ -3383,6 +3454,22 @@
         {
           "provider": "01m-privacy-regex.js",
           "symbol": "PrivacyRegex",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03aa-thread-workspace.js",
+      "layer": "unclassified",
+      "provides": [
+        "createThreadWorkspace"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
           "kinds": [
             "read"
           ]
@@ -4815,6 +4902,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call"
@@ -6020,6 +6114,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
           ]
@@ -7684,7 +7785,10 @@
         "agentInstructionSources",
         "analyzeMemoryMaintenance",
         "applyMemoryBatchProposal",
+        "applyMemoryMaintenanceItem",
+        "applyMemoryMaintenanceItemUnlocked",
         "applyMemoryRelationProposal",
+        "applyMemoryRelationProposalUnlocked",
         "buildCoreMemoryPromptSection",
         "buildMemoryCheckPrompt",
         "buildMemoryConflictMap",
@@ -7697,8 +7801,10 @@
         "commitToolMemoryProposalUnlocked",
         "confirmMemoryRelation",
         "decideMemoryProposal",
+        "decideMemoryProposalUnlocked",
         "deleteMemory",
         "deleteMemoryRelation",
+        "deleteMemoryUnlocked",
         "draftMemoryFromSession",
         "effectiveMemorySelection",
         "eligibleMemoryEntries",
@@ -7716,6 +7822,7 @@
         "loadMemoryRegistry",
         "memoryApplySupersessions",
         "memoryAutoGlobalAllowed",
+        "memoryBatchItemKey",
         "memoryBodyAuthority",
         "memoryBodyIsWorkDataError",
         "memoryBodyScope",
@@ -7735,7 +7842,10 @@
         "memoryHaystackFuzzyHasTerm",
         "memoryHaystackHasTerm",
         "memoryIsExpired",
+        "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
+        "memoryMaintenanceAllowed",
+        "memoryMaintenanceRevision",
         "memoryMapLimit",
         "memoryPathStamp",
         "memoryProjectDir",
@@ -7752,6 +7862,7 @@
         "memoryProposalStateChains",
         "memoryProposalStateFile",
         "memoryProposalStateStore",
+        "memoryProposalTargetsAllowed",
         "memoryProposeAlreadyPendingResult",
         "memoryRecallCorpus",
         "memoryRecallCorpusCache",
@@ -7787,11 +7898,13 @@
         "migrateLegacyAccMemory",
         "migrateMemory",
         "moveMemoryScope",
+        "moveMemoryScopeUnlocked",
         "mutateMemoryUsageState",
         "normalizeMemoryProposalCandidate",
         "parseMemoryDraft",
         "parseMemoryProposalDecision",
         "planAgentInstructionEntries",
+        "prepareMemoryMaintenanceItem",
         "projectKeyForCwd",
         "proposeMemoryFromSession",
         "proposeMemoryFromSessionUnlocked",
@@ -7823,14 +7936,16 @@
         "resolveMemoryPreflight",
         "resolveWorkbenchMemoryReadContext",
         "resolveWorkbenchMemoryToolContext",
+        "saveConfirmedNewMemory",
         "saveMemory",
+        "saveMemoryUnlocked",
         "sha256Hex",
         "splitAgentInstructionText",
         "syncAgentInstructionImports",
         "syncAgentInstructionImportsUnlocked",
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
-        "validateMemoryProposalSave",
+        "unavailableMemoryReview",
         "writeAgentInstructionEntries",
         "writeAgentInstructionState",
         "writeMemoryMeta",
@@ -8612,6 +8727,7 @@
         "agentResourcesConflict",
         "bridgedDesktopLeaseMode",
         "canonicalResourcePath",
+        "createAgentWorkspaceChanges",
         "drainResourceWaiters",
         "groupHoldsLease",
         "inferToolResources",
@@ -8626,6 +8742,13 @@
         "wouldDeadlock"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "makeId",
@@ -8648,6 +8771,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "collectBridgedWriteTargets",
           "kinds": [
@@ -8659,6 +8789,20 @@
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "workspaceChangeDisplayPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -8911,6 +9055,7 @@
         "ACC_POLICY_TOOL_FAMILIES",
         "ACTION_VIEW_MIN_CHARS",
         "ACTION_VIEW_TOOLS",
+        "AGENT_RUN_TERMINAL",
         "AGENT_TOOL_NAMES",
         "BRIDGED_NOT_READ",
         "BRIDGED_READ_PREFIXES",
@@ -10120,6 +10265,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "registerWorkspaceAttribution",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionAssociatedSaveIsTombstoned",
           "kinds": [
             "call"
@@ -10442,6 +10594,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "agentRunDir",
           "kinds": [
             "call"
@@ -10652,6 +10811,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "appendPromptToLastUserMessage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "boundToolResultForDisplay",
           "kinds": [
             "call"
@@ -10851,7 +11017,6 @@
       "file": "09-workflow.js",
       "layer": "orchestration",
       "provides": [
-        "AGENT_RUN_TERMINAL",
         "LEGACY_SPAWN_NOTE",
         "PARALLEL_READ_NEUTRAL",
         "PLAN_DISCOVERY_BLOCKED_TOOLS",
@@ -10872,6 +11037,7 @@
         "nodeWrapUpAction",
         "planDiscoveryToolBatchAllowed",
         "planParallelReadIsland",
+        "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "retierToolInvokeCall",
         "runAgentWorkflow",
@@ -10986,6 +11152,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "ThreadRelayHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
           ]
@@ -11448,6 +11621,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "privacyMapBounded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "realpathForContainment",
           "kinds": [
             "call"
           ]
@@ -11958,6 +12138,13 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "createAgentWorkspaceChanges",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "inferToolResources",
           "kinds": [
             "call"
@@ -12022,6 +12209,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
           ]
@@ -13355,6 +13549,7 @@
         "collectToolResultLeaves",
         "compactHistoryFromSession",
         "compactObservationValue",
+        "compactTurnSummaryEvidence",
         "compactionIndexText",
         "compactionRefetchRefusal",
         "compactionRefetchWarning",
@@ -13936,6 +14131,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "registerWorkspaceAttribution",
           "kinds": [
             "call"
           ]
@@ -15052,6 +15254,7 @@
         "buildNonAsciiReport",
         "buildWorkbenchSelfStatus",
         "checkpointListResult",
+        "confirmFileCheckpoints",
         "defaultTextLineEnding",
         "detectTextLineEnding",
         "execCacheContext",
@@ -15097,6 +15300,7 @@
         "toolInvokeMissingNameResult",
         "toolInvokeTierCovers",
         "withFileToolWriteLock",
+        "withNativeFileChange",
         "withToolArgsGuide",
         "workbenchMemoryReadLoopback"
       ],
@@ -15405,6 +15609,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalBytesImage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalConfirmAfterImages",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalDropEntries",
           "kinds": [
             "call"
@@ -15483,6 +15701,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionScratchpad",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "reserveWorkspaceJournalFiles",
           "kinds": [
             "call"
           ]
@@ -15632,7 +15857,8 @@
           "provider": "03-bridge-guard.js",
           "symbol": "realpathForContainment",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -16266,7 +16492,8 @@
       "layer": "transport",
       "provides": [
         "MCP_TOOLS",
-        "PROVIDER_SESSION_TOOL_SCHEMAS"
+        "PROVIDER_SESSION_TOOL_SCHEMAS",
+        "THREAD_BATCH_PROPOSAL_SCHEMA"
       ],
       "requires": [
         {
@@ -16334,6 +16561,7 @@
         "proxyModelsCacheMemo",
         "proxyModelsCacheMemoState",
         "proxyModelsCacheStore",
+        "readCheckpointDiffCurrent",
         "readProxyModelsCache",
         "resetOrphanedMissionDrivers",
         "resolveBindHost",
@@ -16391,6 +16619,13 @@
           "symbol": "buildUsageSummary",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "CheckpointDiffReviews",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -17145,6 +17380,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalBytesImage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalPhysicalTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalReadBefore",
           "kinds": [
             "call"
@@ -17265,6 +17514,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "fileAllowedRoots",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "guardFileToolPath",
           "kinds": [
             "call"
           ]
@@ -17831,6 +18087,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "saveConfirmedNewMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "saveMemory",
           "kinds": [
             "call"
@@ -17839,13 +18102,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "syncAgentInstructionImports",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "validateMemoryProposalSave",
           "kinds": [
             "call"
           ]
@@ -18322,6 +18578,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "ASR_MAX_BODY_BYTES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "CheckpointDiffReviews",
           "kinds": [
             "read"
           ]
@@ -19077,6 +19340,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call"
@@ -19434,9 +19704,23 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadBatchProposals",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -19449,6 +19733,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "withSessionMutateLock",
           "kinds": [
             "call"
           ]
@@ -21201,6 +21492,7 @@
         "STEWARD_MEDIATED_PERMISSION_WAIT_MS",
         "STEWARD_WORKSPACE_DERIVE_TRIES",
         "STEWARD_WORKSPACE_SLUG_MAX",
+        "prepareModelThreadBatch",
         "stewardAnswerBasisOf",
         "stewardAnswerGate",
         "stewardAnswerQuestionText",
@@ -21219,6 +21511,7 @@
         "stewardExemptPendingSummary",
         "stewardFoldWorkspacePath",
         "stewardImplQuickAsk",
+        "stewardImplThreadBatchProposal",
         "stewardImplThreadContinue",
         "stewardImplThreadNew",
         "stewardImplThreadNote",
@@ -21347,6 +21640,13 @@
         {
           "provider": "01-config.js",
           "symbol": "normalizeWorkspacePathString",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
           "kinds": [
             "call"
           ]
@@ -21489,6 +21789,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadBatchProposals",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -23440,6 +23747,13 @@
         },
         {
           "provider": "13k-steward-threads.js",
+          "symbol": "prepareModelThreadBatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
           "symbol": "stewardEnrichInboxRows",
           "kinds": [
             "read"
@@ -23448,6 +23762,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardImplQuickAsk",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardImplThreadBatchProposal",
           "kinds": [
             "read"
           ]
@@ -29054,7 +29375,7 @@
           ]
         },
         {
-          "provider": "09-workflow.js",
+          "provider": "07-autonomy.js",
           "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
@@ -29405,6 +29726,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
@@ -29471,13 +29799,6 @@
           "symbol": "saveAgentRun",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "09-workflow.js",
-          "symbol": "AGENT_RUN_TERMINAL",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -29569,6 +29890,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
           ]
@@ -29694,6 +30022,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "nativeToolAvailableInContext",
           "kinds": [
             "call"
@@ -29711,13 +30046,6 @@
           "symbol": "toolPackForName",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "09-workflow.js",
-          "symbol": "AGENT_RUN_TERMINAL",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -30114,6 +30442,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "agentInstructionChain",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryItemWriteChains",
           "kinds": [
             "read"
           ]
@@ -30683,7 +31018,7 @@
           ]
         },
         {
-          "provider": "09-workflow.js",
+          "provider": "07-autonomy.js",
           "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
@@ -32342,6 +32677,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -32405,7 +32747,21 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "samePathKey",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
           ]
@@ -33501,6 +33857,27 @@
           "symbol": "resolveWorkspace",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "workspaceChangeDisplayPath",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03aa-thread-workspace.js",
+          "symbol": "createThreadWorkspace",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34668,6 +35045,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "bridgedDesktopLeaseMode",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "createAgentWorkspaceChanges",
           "kinds": [
             "read"
           ]

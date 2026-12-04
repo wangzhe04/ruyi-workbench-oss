@@ -14,6 +14,7 @@ const app = path.join(repo, 'ruyi-workbench/app'), src = path.join(app, 'src');
 const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json')));
 const names = ['WorkDataStore', 'workDataKeys', 'readConfig', 'writeConfig', 'createSession', 'saveSession', 'loadSession', 'paths',
   'journalDir', 'journalReadIndex', 'journalReadIndexForWrite', 'journalWriteIndex', 'journalRecord', 'journalRecordMany', 'journalDropEntries', 'journalGc',
+  'journalBytesImage', 'journalConfirmAfterImages',
   'journalReadBefore', 'journalGzipStore', 'journalJsonStore', 'journalRollback', 'journalRevertLogRead', 'journalRevertLogRecord', 'journalRevertNoticesPeek',
   'journalRevertNoticesAck', 'journalRevertLogPrune', 'writeHistorySnapshot', 'rehydrateObservation', 'materializeCheckpointEditorDiff', 'rewindSession',
   'journalWriteChains', 'journalRevertChains', 'sessionWriteChains', 'flushSessionIndex', 'journalTrimProtectedSnapshots',
@@ -35,6 +36,13 @@ const keyFile = path.join(data, 'work-data-key-v1.json');
 const win = { skip: process.platform !== 'win32' && 'real DPAPI Windows only' };
 async function enable() { await toggle(true); const key = await api.workDataKeys.ensure(); key.fill(0); }
 async function session(title) { return api.createSession({ title, cwd: workspace }); }
+async function recordFileChange(id,turn,tool,file,before,after) {
+  fs.writeFileSync(file,before);
+  const record = await api.journalRecord(id,turn,tool,file,'modify',before,api.journalBytesImage(after));
+  assert.equal(record.ok,true);
+  fs.writeFileSync(file,after);
+  assert.deepEqual(await api.journalConfirmAfterImages([record]),{ok:true,confirmed:1});
+}
 const beforeFile = (sid, turn, entry) => path.join(api.journalDir(sid), `${turn}-${entry}.gz`);
 const indexFile = sid => path.join(api.journalDir(sid), 'index.json');
 const revertFile = sid => path.join(api.journalDir(sid), 'reverts.json');
@@ -60,6 +68,12 @@ test('OFF checkpoint artifacts retain exact compact JSON and native gzip bytes w
   assert.equal(fs.readFileSync(indexFile(s.id), 'utf8'), JSON.stringify(rows));
   assert.deepEqual(fs.readFileSync(beforeFile(s.id, 1, 0)), zlib.gzipSync(bytes));
   assert.deepEqual(await api.journalReadBefore(s.id, 1, 0), bytes);
+  fs.writeFileSync(file,'later edit');
+  const unknown = await api.journalRollback(s.id,1,0);
+  assert.equal(unknown.ok,false);
+  assert.match(unknown.failed[0].reason,/workspace_file_changed/);
+  assert.equal(fs.readFileSync(file,'utf8'),'later edit');
+  assert.deepEqual(await api.journalReadBefore(s.id,1,0),bytes);
   await api.journalRevertLogRecord(s.id, [{ ...rows[0], path: file }]);
   const reverts = await api.journalRevertLogRead(s.id);
   assert.equal(fs.readFileSync(revertFile(s.id), 'utf8'), JSON.stringify({ schema: 1, items: reverts }));
@@ -95,8 +109,7 @@ test('valid gzip containing literal workData JSON is binary legacy, never UTF8 m
 test('ON index/reverts/binary/history survive cold keys with exact bytes and bound stable references', win, async () => {
   await enable(); const s = await session('sealed checkpoint');
   const bytes = Buffer.concat([Buffer.from('GBK\r\n'), crypto.randomBytes(1300 * 1024)]), file = path.join(workspace, 'sealed.bin');
-  fs.writeFileSync(file, 'after');
-  assert.equal((await api.journalRecord(s.id, 3, 'file_write', file, 'modify', bytes)).ok, true);
+  await recordFileChange(s.id,3,'file_write',file,bytes,'after');
   const row = (await api.journalReadIndex(s.id))[0]; await api.journalRevertLogRecord(s.id, [{ ...row, path: file }]);
   const content = 'PRIVATE-历史😀'.repeat(4000) + crypto.randomBytes(1100 * 1024).toString('base64');
   const history = [{ role: 'tool', content, tool_call_id: 'tool-1' }];
@@ -246,9 +259,8 @@ test('sealed retention keeps twenty turns, one hundred revert groups and newest 
 test('a changed original after preflight is reported per-file and retains retry index; earlier successful rollback stays explicit', win, async () => {
   await enable(); const s = await session('external substitution');
   const first = path.join(workspace, 'substitution-first.txt'), second = path.join(workspace, 'substitution-second.txt');
-  fs.writeFileSync(first, 'current-first'); fs.writeFileSync(second, 'current-second');
-  await api.journalRecord(s.id, 30, 'file_edit', first, 'modify', 'old-first');
-  await api.journalRecord(s.id, 30, 'file_edit', second, 'modify', 'old-second');
+  await recordFileChange(s.id,30,'file_edit',first,'old-first','current-first');
+  await recordFileChange(s.id,30,'file_edit',second,'old-second','current-second');
   const target = beforeFile(s.id, 30, 0), originalOpen = fsp.open; let reads = 0, substituted = false;
   fsp.open = async function(file, ...args) {
     if (String(file) === target && ++reads === 4) {

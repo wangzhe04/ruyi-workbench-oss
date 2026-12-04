@@ -94,6 +94,7 @@ export function createChatStreamRuntime(deps = {}) {
     pushRawEvent,
     refreshSessions,
     refreshToolPane = () => {},
+    openThreadBatch = null,
     renderAttachments,
     messageAttachmentStrip = () => null,
     // F13:发送出去后释放托盘缩略图的 blob URL(组合根注入;缺省空实现)。
@@ -1468,6 +1469,15 @@ export function createChatStreamRuntime(deps = {}) {
         if (card) {
           if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
           if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content); else card.resPre.textContent = safeStringify(evt.content);
+          if(openThreadBatch && !evt.isError && ['threads_batch_propose','steward_threads_batch_propose'].includes(card.name)){
+            let proposal=evt.content;
+            if(typeof proposal==='string'){try{proposal=JSON.parse(proposal);}catch{proposal=null;}}
+            if(proposal?.status==='awaiting_user' && typeof proposal.proposalId==='string'){
+              const review=el('button','',t('session.threadBatch.review'));
+              review.onclick=()=>openThreadBatch(proposal.proposalId);
+              card.resPre.after(review);
+            }
+          }
           // v1.0-S4: if this was git_diff, paint the colorized diff view now that the result is in.
           if (!evt.isError) renderGitDiffInto(card.diffHost, card.name, evt.content);
           // 109b: 工具产出图内联缩略图。tool_use 阶段 toolCard() 还没有 result,这里补一次(imageHost
@@ -1565,8 +1575,16 @@ export function createChatStreamRuntime(deps = {}) {
       case 'turn_summary':
         // v0.8-S3: render the 「本轮变更」card at the tail of the live assistant message. finalizeLive keeps
         // the streamed markdown bubble intact; this card sits after the tools wrap.
-        { const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main); if (record) main.appendChild(record); }
-        main.appendChild(turnSummaryCard(evt));
+        {
+          const card = turnSummaryCard(evt,streamSessionId);
+          if (live?.summaryCard?.parentNode === main) live.summaryCard.replaceWith(card);
+          else {
+            const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main);
+            if (record) main.appendChild(record);
+            main.appendChild(card);
+          }
+          if (live) live.summaryCard = card;
+        }
         if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
         // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
         // whether to append the 「本次未改动任何文件」 reassurance line.

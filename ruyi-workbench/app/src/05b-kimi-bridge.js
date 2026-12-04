@@ -2841,11 +2841,14 @@ async function runKimiAcpTurnPrepared(context) {
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
       const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
+      const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
+      const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
       assertSessionExecutionOwner(session.id, executionOwner);
       if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
+      workspaceView?.assert();
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
-        prompt: Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }],
+        prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
       promptDelivered = true;
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
@@ -2935,7 +2938,7 @@ async function runKimiAcpTurnPrepared(context) {
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = (await journalReadIndex(session.id)).filter(entry => entry && Number(entry.turnSeq) === Number(session.turnSeq));
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
-  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal);
+  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir);
   const turnOk = !state.error && !wasStopped;
   if (agentRecoverySummary && turnOk && kimiNativeSlashCommand !== true) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');

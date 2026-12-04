@@ -22,6 +22,7 @@ async function handler(req) {
     if (task.includes('PROPOSE_COORDINATION')) {
       const steps = [
         ['send_to_agent', { action: 'list' }, 'child_list'],
+        ['send_to_agent', { action: 'list', runId: ' ', targetSessionId: '', targetNodeKey: '' }, 'child_list_defaults'],
         ['send_to_agent', { action: 'list', targetSessionId: 'external' }, 'child_scope'],
         ['propose_task', { task: 'HELPER_ONE' }, 'proposal_one'],
         ['propose_task', { task: 'HELPER_TWO' }, 'proposal_two'],
@@ -85,6 +86,7 @@ async function main() {
     const childRequest = fake.requests.find(r => toolResult(r.messages || [], 'child_scope'));
     const childRoster = toolResult(childRequest.messages, 'child_list');
     ok(childRoster.ok && childRoster.runs[0].nodes.some(n => n.nodeId === 'parent') && !JSON.stringify(childRoster).includes(sid), 'child discovers own group and opaque parent without external session ids');
+    ok(toolResult(childRequest.messages, 'child_list_defaults').ok, 'empty optional address fields still list this child group');
     ok(toolResult(childRequest.messages, 'child_scope').reason === 'target_scope', 'child cannot enumerate other sessions');
     const [list] = await chat(sid, [['send_to_agent', { action: 'list' }]]);
     const group = list.runs.find(r => r.runId === runId);
@@ -107,6 +109,20 @@ async function main() {
     await post(`/api/agent-runs/${runId}`, { sessionId: sid, action: 'pause' });
     const [pausedList, pausedSend] = await chat(sid, [['send_to_agent', { action: 'list', runId }], ['send_to_agent', { runId, targetNodeKey: 'keeper', message: 'paused reference' }]]);
     ok(pausedList.runs[0].paused && pausedList.runs[0].nodes.find(n => n.nodeId === 'keeper').canReceive && pausedSend.status === 'queued', 'paused group roster and actual send both allow queued reference mail');
+    const keeper = pausedList.runs[0].nodes.find(n => n.nodeId === 'keeper');
+    const [rosterMail, sameSession, cross, discover, clash, ambiguousStatus] = await chat(sid, [
+      ['send_to_agent', { ...keeper, targetSessionId: ' ', message: 'roster-address reference' }],
+      ['send_to_agent', { runId, targetNodeKey: 'keeper', targetSessionId: sid, message: 'same-group reference' }],
+      ['send_to_agent', { targetSessionId: other, runId: '', targetNodeKey: ' ', message: 'cross-session reference' }],
+      ['send_to_agent', { action: 'list', runId, targetSessionId: '', targetNodeKey: ' ' }],
+      ['send_to_agent', { ...keeper, targetNodeKey: 'proposer', message: 'conflicting node identities' }],
+      ['send_to_agent', { action: 'status', targetSessionId: other, runId, messageId: pausedSend.messageId }],
+    ]);
+    ok([rosterMail,sameSession,cross].every(r => r.ok && r.status === 'queued' && r.delivered === false), 'roster node, own-session context and empty cross-session fields resolve to exactly one receiver');
+    ok(discover.ok && discover.runs[0].runId === runId && !clash.ok && !ambiguousStatus.ok && ambiguousStatus.reason === 'mixed_targets', 'discovery ignores blank fields, conflicting addresses never send or query a different receipt');
+    const mail = (await read(runId)).messages;
+    ok(mail.filter(m => m.target === 'keeper' && ['roster-address reference','same-group reference'].includes(m.text)).length === 2 &&
+      !mail.some(m => m.text === 'conflicting node identities'), 'only the two accepted node messages entered the intended mailbox');
     await post(`/api/agent-runs/${runId}`, { sessionId: sid, action: 'resume' });
 
     const approve = async poolId => post(`/api/agent-runs/${runId}`, { sessionId: sid, action: 'pool_approve', poolId });
@@ -129,6 +145,7 @@ async function main() {
       ['send_to_agent', { targetSessionId: other, message: '' }],
     ]);
     ok(!badPool.ok && [mixed, self, invalid, missing, emptyText].map(r => r.reason).join(',') === 'mixed_targets,self_target,invalid_session_id,session_not_found,empty_message', 'model auto policy rejects; cross-session mail returns precise failures');
+    ok(mixed.error.includes('targetSessionId') && mixed.error.includes('targetNodeKey') && mixed.error.includes('runId'), 'ambiguous destination error explains how to address either receiver');
     releaseKeeper();
     // Reject the remaining proposal so this scenario has no approval grace race.
     await post(`/api/agent-runs/${runId}`, { sessionId: sid, action: 'pool_reject', poolId: run.taskPool[1].id });

@@ -1,13 +1,13 @@
 require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
 (async () => {
 'use strict';
-// E2E(61 号文 C3:记忆批量提案)。workbench_memory_propose 一次可带 items[≤3] —— 仍是【一个】待决提案(同一个
+// E2E(61 号文 C3:记忆批量提案)。workbench_memory_propose 一次可带 items[≤12] —— 仍是【一个】待决提案(同一个
 // 候选单槽、一张卡),用户在卡上逐条确认:确认的落库、其余丢弃,每条结论各记一行历史。仍然只有用户点了才写。
 //   [A] 进程内直调(临时 RUYI_HOME,零网络):
 //       A1 批量 3 条 → 一个 proposalId、kind:'memory_batch'、items 3 条全 pending;此刻一条记忆都没写;
 //       A2 apply accept=[0,2] → 落库 2 条(正文/范围/来源会话都对),回执 saved 2 条、dismissed 1 条,如实;
 //          状态文件里每条各自的结论 + 三行历史(saved/dismissed/saved);同一份 apply 再来一次 → proposal not found(不重存);
-//       A3 超过 3 条整体拒绝、点明上限与改法,槽不被占(同回合随后的单条照样提交成功);
+//       A3 超过 12 条整体拒绝、点明上限与改法,槽不被占(同回合随后的单条照样提交成功);
 //       A4 单条旧形式不变:同一份参数照旧成功、回执形状一致(没有 kind/batch/items);items 只有一条 = 单条形式;
 //       A5 同回合互斥不变:批量先到 → relation_propose 回 alreadyPending;relation_propose 先到 → 批量回 alreadyPending
 //          且 submitted:false、不覆盖;
@@ -105,9 +105,9 @@ try {
 
   // A3
   const S3 = newSid();
-  const tooMany = await srv.proposeWorkbenchMemory({ items: [item(4), item(5), item(6), item(7)] }, ctx(S3, 1));
-  ok(!tooMany.ok && tooMany.maxItems === 3 && /at most 3/.test(tooMany.error || '') && /got 4/.test(tooMany.error || '') && /nothing was submitted/.test(tooMany.error || ''),
-    `A3 超过 3 条整体拒绝、点明上限/实得/没提交(got ${JSON.stringify(tooMany).slice(0, 220)})`);
+  const tooMany = await srv.proposeWorkbenchMemory({ items: Array.from({ length: 13 }, (_, n) => item(n + 4)) }, ctx(S3, 1));
+  ok(!tooMany.ok && tooMany.maxItems === 12 && /at most 12/.test(tooMany.error || '') && /got 13/.test(tooMany.error || '') && /nothing was submitted/.test(tooMany.error || ''),
+    `A3 超过 12 条整体拒绝、点明上限/实得/没提交(got ${JSON.stringify(tooMany).slice(0, 220)})`);
   ok(!stateOf(HOME_A, S3) || !stateOf(HOME_A, S3).current, 'A3b 被拒的那次不占槽');
   const after3 = await srv.proposeWorkbenchMemory(item(4), ctx(S3, 1));
   ok(after3.ok && !after3.alreadyPending, 'A3c 同回合随后的单条照样提交成功');
@@ -147,6 +147,76 @@ try {
   const winners = parallel.filter(r => r.ok && !r.alreadyPending);
   ok(winners.length === 1 && parallel.every(r => r.proposalId === winners[0].proposalId) && stateOf(HOME_A, 'mem-batch-par').current.id === winners[0].proposalId,
     `A5c 同回合并行派发:恰好一个先到者占槽,另一个回 alreadyPending、指向同一个提案(winners=${winners.length})`);
+
+  async function persistContext(context) {
+    context.session.createdAt = '2026-01-01T12:00:00.000Z';
+    await srv.saveSession(context.session);
+    return context;
+  }
+  const maintenance = newSid();
+  const maintenanceContext = await persistContext(ctx(maintenance, 1));
+  const frozen = await srv.proposeWorkbenchMemory(item(90), ctx(maintenance, 1));
+  const changes = await srv.proposeWorkbenchMemory({ items: [
+    { op: 'revise', id: m1.memory.id, scope: 'project', body: 'current fixture body', reason: 'new source' },
+    { op: 'delete', id: m2.memory.id, scope: 'project', reason: 'obsolete source' }
+  ] }, maintenanceContext);
+  ok(changes.ok && changes.count === 3 && changes.proposalId !== frozen.proposalId,
+    'one review card appends create, revise and delete across calls in the same turn');
+  const read = id => srv.readWorkbenchMemory({ id, scope: 'project' }, { workingDir: PROJ });
+  ok((await read(m1.memory.id)).memory.body.trim() === '甲' && (await read(m2.memory.id)).ok,
+    'proposing the batch leaves both original memories intact');
+  const early = await srv.applyMemoryRelationProposal(maintenance, frozen.proposalId, PROJ, { accept: [0,1,2] });
+  ok(!early.ok, 'an old preview cannot approve later additions');
+  const applied = await srv.applyMemoryRelationProposal(maintenance, changes.proposalId, PROJ, { accept: [0,1,2] });
+  ok(applied.ok && applied.saved.length === 3 && (await read(m1.memory.id)).memory.body.trim() === 'current fixture body' && !(await read(m2.memory.id)).ok,
+    'one approval applies the selected create, revision and deletion');
+  // Simulate a crash between the data writes and the per-row receipts.
+  const receipt = stateOf(HOME_A, maintenance);
+  receipt.current.status = 'pending';
+  for (const row of receipt.current.proposal.items) row.status = 'pending';
+  fs.writeFileSync(path.join(HOME_A, 'memory', 'proposals', maintenance + '.json'), JSON.stringify(receipt));
+  const writtenTime = fs.statSync(m1.memory.file).mtimeMs;
+  const replayed = await srv.applyMemoryRelationProposal(maintenance, changes.proposalId, PROJ, { accept: [0,1,2], overrides:{0:{scope:'global',core:true}} });
+  ok(replayed.ok && replayed.saved.length === 3 && fs.statSync(m1.memory.file).mtimeMs === writtenTime &&
+    replayed.saved[0].scope === 'project', 'receipt recovery preserves the accepted scope, revision and deletion without rewriting data');
+  const revokeCtx = await persistContext(ctx(newSid(), 1));
+  const revokeCard = await srv.proposeWorkbenchMemory({ items: [{ op:'delete', id:m1.memory.id, reason:'outdated' }] }, revokeCtx);
+  revokeCtx.session.memoriesExplicit = true;
+  revokeCtx.session.memories = [];
+  await srv.saveSession(revokeCtx.session);
+  const revoked = await srv.applyMemoryRelationProposal(revokeCtx.sessionId, revokeCard.proposalId, PROJ, { accept:[0] });
+  ok(!revoked.ok && (await read(m1.memory.id)).ok, 'revoking selection between preview and confirmation keeps the memory intact');
+  const blockedPreview = await srv.proposeMemoryFromSession(revokeCtx.sessionId);
+  ok(blockedPreview.proposalId === revokeCard.proposalId && JSON.stringify(blockedPreview.proposal) === '{"kind":"unavailable"}',
+    'a revoked pending review can still be dismissed after refresh, without revealing any former row');
+  const changedCwd = await persistContext(ctx(newSid(), 1));
+  const cwdCard = await srv.proposeWorkbenchMemory({ items: [{ op:'delete', id:m1.memory.id, reason:'outdated' }] }, changedCwd);
+  changedCwd.session.cwd = HOME_A;
+  await srv.saveSession(changedCwd.session);
+  const moved = await srv.applyMemoryRelationProposal(changedCwd.sessionId, cwdCard.proposalId, PROJ, { accept:[0] });
+  ok(!moved.ok && (await read(m1.memory.id)).ok, 'changing the originating thread workspace invalidates its old project preview');
+  const staleSid = newSid();
+  const stale = await srv.proposeWorkbenchMemory({ items: [{ op:'delete', id:m1.memory.id, scope:'project', reason:'remove old body' }] }, await persistContext(ctx(staleSid, 1)));
+  await srv.saveMemory({ ...m1.memory, body:'user updated the target' }, PROJ);
+  const refused = await srv.applyMemoryRelationProposal(staleSid, stale.proposalId, PROJ, { accept:[0] });
+  ok(!refused.ok && refused.failed.length === 1 && (await read(m1.memory.id)).memory.body.trim() === 'user updated the target',
+    'a newer edit prevents a previously proposed deletion');
+  const expired = await srv.saveMemory({ ...item(93), expiresAt: '2020-01-01T00:00:00.000Z' }, PROJ);
+  const review = await srv.listWorkbenchMemories({ review:true }, { workingDir:PROJ });
+  ok(review.ok && review.memories.some(x => x.id === expired.memory.id && x.expired && !Object.hasOwn(x,'body')),
+    'explicit maintenance lists expired metadata without the memory body');
+  const hiddenCtx = ctx(newSid(),1);
+  Object.assign(hiddenCtx.session,{ memoriesExplicit:true, memories:[] });
+  const hidden = await srv.proposeWorkbenchMemory({ items: [{ op:'delete', id:expired.memory.id, reason:'obsolete' }] }, await persistContext(hiddenCtx));
+  ok(!hidden.ok, 'a disabled memory selection does not expose a deletion candidate');
+  const renewContext = await persistContext(ctx(newSid(), 1));
+  const renewal = await srv.proposeWorkbenchMemory({ items:[{ op:'revise', id:expired.memory.id, scope:'project', body:'New verified content', expiresAt:'', reason:'The new source has no expiry' }] }, renewContext);
+  ok(renewal.ok && renewal.proposal.items[0].dates.expiresAt === '', 'explicit expiry change appears on the review card');
+  const renewed = await srv.applyMemoryRelationProposal(renewContext.sessionId, renewal.proposalId, PROJ, { accept:[0] });
+  ok(renewed.ok && (await read(expired.memory.id)).memory.body.trim() === 'New verified content', 'confirmed replacement returns the renewed entry to normal retrieval');
+  const pairSid = newSid();
+  await Promise.all([91,92].map(n => srv.proposeWorkbenchMemory(item(n), ctx(pairSid,1))));
+  ok(stateOf(HOME_A,pairSid).current.proposal.items.length === 2,'parallel proposals both appear on the final card');
 
   // A6
   const S6 = newSid();
@@ -202,8 +272,8 @@ try {
   ok(big.ok && big.batch && big.count === 3, `A8 3 条 × 4000 字中文正文 + 满历史:批量照常提交(got ${JSON.stringify({ ok: big.ok, err: big.error, rej: big.rejected })})`);
   ok(size8 > 64 * 1024 && size8 < 256 * 1024, `A8b 状态文件 ${size8} 字节:> 64KB(修前读侧判空的线)、< 256KB`);
   const replay8 = await srv.proposeWorkbenchMemory(item(34), ctx(S8, 1));
-  ok(replay8.ok && replay8.alreadyPending === true && replay8.proposalId === big.proposalId && replay8.proposal.items.length === 3,
-    'A8c 这份 > 64KB 的状态仍读得回来(同回合再提回 alreadyPending、指向那张 3 条的卡)');
+  ok(replay8.ok && !replay8.alreadyPending && replay8.proposalId !== big.proposalId && replay8.proposal.items.length === 4,
+    'A8c 超过 64KB 的候选能读回并追加第四条，旧版本卡失效');
   const S8b = newSid();
   fs.writeFileSync(path.join(HOME_A, 'memory', 'proposals', S8b + '.json'), JSON.stringify({ schema: 1, current: { id: 'proposal-huge', status: 'pending', source: 'tool', proposal: { name: 'h', sourceTurnSeq: 1 } }, history: [], pad: 'x'.repeat(257 * 1024) }));
   const overCap = await srv.proposeWorkbenchMemory(item(35), ctx(S8b, 1));
@@ -219,7 +289,7 @@ try {
     && sizeFat <= 256 * 1024 && stFat.history.length < 32,
   `A8e 写侧超限:先丢最旧历史(${stFat && stFat.history.length} 行留下)、当前提案不丢,落盘 ${sizeFat} ≤ 256KB`);
   const replayFat = await srv.proposeWorkbenchMemory(item(44), ctx(S8c, 1));
-  ok(replayFat.alreadyPending === true && replayFat.proposalId === fat.proposalId, 'A8f 写进去的那张卡下次读得回来');
+  ok(replayFat.ok && replayFat.proposal.items.length === 4 && replayFat.proposalId !== fat.proposalId, 'A8f 写进去的那张卡下次读得回来');
 
   /* ───────────────────────── [H] 真服务 + 假 provider ───────────────────────── */
   const HOME_H = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-mem-batch-h-'));

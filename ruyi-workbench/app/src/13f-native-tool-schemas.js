@@ -1,4 +1,11 @@
 // 13f-native-tool-schemas.js - 110-1: 从 13-http-router.js 搬出的原生工具 schema 数组 MCP_TOOLS(纯搬家,零行为变更)。
+const THREAD_BATCH_PROPOSAL_SCHEMA = {
+  type:'object',additionalProperties:false,required:['items'],properties:{
+    items:{type:'array',minItems:1,maxItems:30,items:{type:'object',additionalProperties:false,required:['sessionId','action'],properties:{
+      sessionId:{type:'string'},action:{type:'string',enum:['rename','delete']},title:{type:'string',maxLength:200},
+    }}},
+  },
+};
 const MCP_TOOLS = [
   ...adaptiveMetaToolSchemas(true),
   {
@@ -33,49 +40,47 @@ const MCP_TOOLS = [
   },
   {
     name: 'workbench_memory_list',
-    description: 'List/search confirmed Workbench Memory metadata (current project + global), no bodies. Use when the user asks what is remembered or the injected index is insufficient.',
+    description: 'Search selected project/global memory metadata. Use when the index is insufficient or the user asks what is remembered.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
-        query: { type: 'string', description: 'Optional relevance query. Omit to list newest entries.' },
-        scope: { type: 'string', enum: ['all', 'project', 'global'], default: 'all', description: 'filter by scope' },
-        limit: { type: 'integer', minimum: 1, maximum: 128, default: 20, description: 'max entries' },
+        review: { type: 'boolean', description: 'Expired, due or superseded entries.' },
+        query: { type: 'string', description: 'Omit to list newest.' },
+        scope: { type: 'string', enum: ['all', 'project', 'global'], default: 'all' },
+        limit: { type: 'integer', minimum: 1, maximum: 128, default: 20 },
       },
     },
   },
   {
     name: 'workbench_memory_read',
-    description: 'Read one confirmed Workbench Memory entry by id. Read only relevant entries; verify stale facts against the workspace before relying on them.',
+    description: 'Read a relevant memory by ID. Verify potentially stale facts against current evidence.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['id'],
       properties: {
-        id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'id from workbench_memory_list' },
-        scope: { type: 'string', enum: ['project', 'global'], description: 'Optional unless the same id exists in both scopes.' },
+        id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'From memory_list.' },
+        scope: { type: 'string', enum: ['project', 'global'], description: 'Required for ambiguous IDs.' },
       },
     },
   },
   {
     name: 'workbench_memory_propose',
-    // C3:一次可带 items[≤3](一张卡、用户逐条确认)。顶层不再写 required —— 批量形式不带顶层字段;单条形式六个字段
-    // 照旧都要,由描述说明、处理器逐字段校验(措辞与修前一致)。items 的元素不重抄六个属性的 schema(每回合常驻,
-    // 字符预算见 unit/tool-schema-budget),靠描述指回上面那六个。
-    description: 'Propose durable memories; saved only after the user confirms the post-turn card. Use when asked to remember something, or for a stable preference, confirmed project convention/decision, or verified recurring lesson not in repo files. Never secrets, transient status, guesses, or ordinary task output. One candidate: all six fields; 2-3 independent ones: items.',
+    description: 'Propose durable preferences, confirmed conventions or verified lessons. Exclude secrets, guesses and transient results. Append up to 12 changes per turn. The user confirms once.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
-        name: { type: 'string', maxLength: 120, description: 'short title' },
-        description: { type: 'string', maxLength: 400, description: 'When this memory is useful.' },
-        type: { type: 'string', enum: ['preference', 'convention', 'lesson', 'reference'], description: 'habit | project rule | pitfall | pointer, in enum order' },
-        scope: { type: 'string', enum: ['project', 'global'], description: 'project by default; global only if the user said it applies to all projects/sessions (or it is a personal preference), else stored as project. The user can switch it on the card.' },
-        body: { type: 'string', maxLength: 4000, description: 'Concise Markdown: conclusion, when it applies, concrete practice.' },
-        reason: { type: 'string', maxLength: 240, description: 'Why it stays useful across sessions.' },
-        items: { type: 'array', maxItems: 3, items: { type: 'object' }, description: 'Batch: 2-3 objects with the six fields above' },
+        name: { type: 'string', maxLength: 120 },
+        description: { type: 'string', maxLength: 400, description: 'When it applies.' },
+        type: { type: 'string', enum: ['preference', 'convention', 'lesson', 'reference'] },
+        scope: { type: 'string', enum: ['project', 'global'], description: 'Default project. Use global for personal preferences or explicit cross-project rules.' },
+        body: { type: 'string', maxLength: 4000, description: 'Concise Markdown conclusion and practice.' },
+        reason: { type: 'string', maxLength: 240, description: 'Why retain it.' },
+        items: { type: 'array', maxItems: 12, items: { type: 'object' }, description: 'op=create (default, six fields), revise (id, scope, changes, reason; optional reviewAfter/expiresAt) or delete (id, scope, reason).' },
       },
     },
   },
   {
     name: 'workbench_memory_relation_propose',
-    description: 'Propose a relation edge between two existing confirmed Workbench Memory entries (supports/contradicts/supersedes/derived_from). It never saves directly: the user must confirm the card after the turn.',
+    description: 'Propose a relation between two confirmed memories. The user reviews it before saving.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['type', 'from', 'to'],
       properties: {
@@ -90,30 +95,32 @@ const MCP_TOOLS = [
   },
   {
     name: 'workbench_memory_revise',
-    description: 'Propose a revision to an existing confirmed Workbench Memory entry (name/description/type/body, or newScope to move it). It never saves directly: the user must confirm the card after the turn. Unchanged fields may be omitted.',
+    description: 'Propose changes to a confirmed memory. Omit unchanged fields. Requires user confirmation.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['id', 'reason'],
       properties: {
-        id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'Memory id to revise.' },
-        scope: { type: 'string', enum: ['project', 'global'], description: 'Scope of the target memory.' },
-        newScope: { type: 'string', enum: ['project', 'global'], description: 'Move it here (project to global = promote). Needs the user saying it applies to all projects.' },
-        name: { type: 'string', minLength: 1, maxLength: 120, description: 'Suggested replacement name (omit to keep).' },
-        description: { type: 'string', minLength: 1, maxLength: 400, description: 'Suggested replacement description (omit to keep).' },
-        type: { type: 'string', enum: ['preference', 'convention', 'lesson', 'reference'], description: 'Suggested replacement type (omit to keep).' },
-        body: { type: 'string', minLength: 1, maxLength: 4000, description: 'Suggested replacement Markdown body (omit to keep).' },
-        reason: { type: 'string', minLength: 1, maxLength: 240, description: 'Why the entry is stale/wrong and should be revised.' },
+        id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+        scope: { type: 'string', enum: ['project', 'global'] },
+        newScope: { type: 'string', enum: ['project', 'global'], description: 'Promote to global only with cross-project intent.' },
+        name: { type: 'string', minLength: 1, maxLength: 120 },
+        description: { type: 'string', minLength: 1, maxLength: 400 },
+        type: { type: 'string', enum: ['preference', 'convention', 'lesson', 'reference'] },
+        body: { type: 'string', minLength: 1, maxLength: 4000, description: 'Replacement Markdown.' },
+        reviewAfter: { type: 'string', maxLength: 32, description: 'ISO date; empty clears.' },
+        expiresAt: { type: 'string', maxLength: 32, description: 'ISO date; empty clears.' },
+        reason: { type: 'string', minLength: 1, maxLength: 240, description: 'Reason for change.' },
       },
     },
   },
   {
     name: 'workbench_memory_relation_revoke',
-    description: 'Propose revoking (deleting) an existing memory relation edge. It never deletes directly: the user must confirm the card after the turn.',
+    description: 'Propose removing a memory relation for user confirmation.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['relationId'],
       properties: {
-        relationId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'Relation edge id to revoke.' },
-        note: { type: 'string', maxLength: 200, description: 'Optional short rationale for revoking.' },
-        reason: { type: 'string', maxLength: 240, description: 'Why this edge should be removed.' },
+        relationId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+        note: { type: 'string', maxLength: 200 },
+        reason: { type: 'string', maxLength: 240 },
       },
     },
   },
@@ -874,6 +881,16 @@ const MCP_TOOLS = [
         section: { type: 'string', enum: ['identity', 'health', 'counts', 'config', 'steward', 'all'], default: 'all', description: "identity=版本/位置/端口等恒定量及可用的本次execution事实;health=健康检查项;counts=工具/技能/Playbook/工作流计数;config=当前设置(掩码);steward=管家设置掩码与收件箱状态;all=全部(默认)。" },
       },
     },
+  },
+  {
+    name: 'threads_batch_propose',
+    description: '提议同工作区批量改名/删除。用 threads_search 的 ID，改名给 title；用户一次确认。',
+    inputSchema:THREAD_BATCH_PROPOSAL_SCHEMA,
+  },
+  {
+    name: 'steward_threads_batch_propose',
+    description: '提议同工作区批量改名/删除。用 steward_threads_search 的 ID，改名给 title；用户一次确认。',
+    inputSchema:THREAD_BATCH_PROPOSAL_SCHEMA,
   },
   {
     name: 'threads_search',

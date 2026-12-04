@@ -440,6 +440,8 @@ Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
   threadHistorySearch: async (args, ctx) => SessionFullTextHooks.withModel(ctx,'threads_search',null,async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())),
+  threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
+  stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
   threadHistoryRead: async (args, ctx) => {
     const session = (ctx && ctx.session) || await loadSession(process.env.WCW_SESSION_ID || '').catch(() => null);
     if (!session) return stewardFail('invalid_request', 'thread_read requires a calling session');

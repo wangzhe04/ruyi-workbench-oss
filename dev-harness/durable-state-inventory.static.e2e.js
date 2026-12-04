@@ -31,7 +31,9 @@ try {
   const stages = server.split(/\r?\n/).filter(line => /\+\s*(['"])\.tmp\1/.test(line))
     .map(line => line.trim().split(';')[0]).sort();
   const randomFinal = "const tmpPath = finalPath + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'";
-  const declared = [randomFinal, randomFinal, "const tmpRestore = e.path + '.tmp'", "const gzTmp = gzFile + '.tmp'",
+  ok(server.includes("const tmpRestore = e.path + '.rollback-' + crypto.randomBytes(10).toString('hex')")
+    && /fsp\.open\(tmpRestore,\s*'wx'\)/.test(server), 'checkpoint restore stages exclusively under a random sibling name');
+  const declared = [randomFinal, randomFinal, "const gzTmp = gzFile + '.tmp'",
     "const tmp = nodePath.join(dir, '.' + nodePath.basename(target) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp')",
     "const staging = path.join(profile, crypto.randomUUID() + '.tmp')"].sort();
   ok(JSON.stringify(stages) === JSON.stringify(declared), 'no undeclared fixed-tmp JSON writer remains');

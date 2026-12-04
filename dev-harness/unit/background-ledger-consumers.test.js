@@ -7,14 +7,16 @@ const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbenc
 const workflow = source('09-workflow.js'), runs = source('08-agent-runs.js'), governance = source('10-context-governance.js');
 const turn = () => new Promise(resolve => setImmediate(resolve));
 function mailFixture(notify) {
-  const run = { id: 'run_x', sessionId: 'sess_x', messages: [], nodes: [] }, runtime = { closing: false, mailQueues: new Map() };
+  const run = { id: 'run_x', sessionId: 'sess_x', status: 'running', messages: [], nodes: [] }, runtime = { closing: false, mailQueues: new Map() };
   let serial = 0, saves = 0;
   const context = { run, runtime, runId: run.id, EventStreamHooks: { notifyAgentMessage: notify }, MAIL_TEXT_MAX: 2000,
     MAIL_PER_SENDER_MAX: 2, MAIL_GLOBAL_MAX: 3, MAIL_QUEUE_MAX: 2, makeId: () => 'msg_' + ++serial,
     nowIso: () => '2026-10-24T00:00:00Z', throttledSaveRun: () => saves++, nodeDeliveryEligibility: () => ({ ok: true }),
     ownAgentMessageReceipt: async () => ({ ok: true, status: 'delivered' }), agentRunRoster: () => ({}) };
   const block = sliceBlock(workflow, '  const sendToAgentImpl =', '  runtime.sendToAgent ='); assert.ok(block.length > 2000);
-  return { run, runtime, send: vm.runInNewContext(block + '\nsendToAgentImpl;', context), saves: () => saves };
+  const address = functionBlock(workflow, 'resolveAgentMailAddress');
+  const terminal = constBlock(source('07-autonomy.js'), 'AGENT_RUN_TERMINAL');
+  return { run, runtime, send: vm.runInNewContext([address,terminal,block,'sendToAgentImpl;'].join('\n'), context), saves: () => saves };
 }
 
 test('parent mail reserves admission before await and returns actual durable result after runtime closes', async () => {

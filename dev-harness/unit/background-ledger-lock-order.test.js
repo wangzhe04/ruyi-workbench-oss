@@ -7,14 +7,15 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { functionBlock, constBlock } = require('../lib/source-slice');
 const { backgroundLedgerFixture } = require('../lib/background-ledger-fixture');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
-const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'rewindSessionArtifactContents'];
+const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'rewindSessionArtifactContents',
+  'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch'];
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function bounded(promise, label) {
   let timer;
   try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(Error(label), { code: 'FIXTURE_OWNER_DEADLOCK' })), 2000); })]); }
   finally { clearTimeout(timer); }
 }
-function fixture(t, transform = value => value) {
+async function fixture(t, transform = value => value) {
   const f = backgroundLedgerFixture(t), session = f.session();
   session.turnSeq = 2;
   session.messages = [{ role: 'user', content: 'first', turnSeq: 1 }, { role: 'assistant', content: 'first result' },
@@ -40,6 +41,7 @@ function fixture(t, transform = value => value) {
     journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
     journalReadBefore: async (id, turnSeq, entrySeq) => before.get(turnSeq + '-' + entrySeq),
     journalWriteIndex: async (id, rows) => { index = rows; },
+    realpathForContainment: file => fs.promises.realpath(file),
     sessionHeadIsWorkDataError: error => String(error?.code || '').startsWith('work_data'),
     journalArtifactFailure: suffix => Object.assign(Error(suffix), { code: 'work_data.' + suffix }),
     resolvePermissionMode: () => 'default',
@@ -59,13 +61,18 @@ function fixture(t, transform = value => value) {
     journalRevertLogPrune: async () => {}, cancelModelRunsOfDiscardedTurns: () => {}, bumpMissionChangeSeq: async () => {},
   });
   // 150 P6:撤回后的摘要经 02 的 sessionAutoSummary 重算;沙箱里没有 PrivacyCore,走裸 slice。
-  const code = transform(constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS') + '\n' + [...functions, 'sessionTextPrefix', 'sessionAutoSummary'].map(name => functionBlock(source, name)).join('\n'));
-  const api = vm.runInContext(code + '\n({journalRollback,rewindSessionArtifactContents});', f.context);
+  const code = transform([constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS'),constBlock(source,'workspaceJournalBusy'),
+    ...[...functions,'sessionTextPrefix','sessionAutoSummary'].map(name => functionBlock(source,name))].join('\n'));
+  const api = vm.runInContext(code + '\n({journalRollback,rewindSessionArtifactContents,journalPhysicalTarget,journalCurrentFileImage});', f.context);
+  for (const row of index) {
+    row.physicalTarget = await api.journalPhysicalTarget(row.path);
+    row.afterImage = await api.journalCurrentFileImage(row.path);
+  }
   return { f, session, api, loadEntered, resumeLoad, rewindQueued, journalChains,
     state: () => ({ saved, index, loads, fileEffects }) };
 }
 async function runConcurrent(t, transform) {
-  const x = fixture(t, transform); x.f.state.enabled = true;
+  const x = await fixture(t, transform); x.f.state.enabled = true;
   await x.f.api.persistBackgroundJob({ id: 'receipt', sessionId: x.session.id, kind: 'agent', status: 'succeeded', output: 'completed' });
   const ordinary = x.api.journalRollback(x.session.id, 1); ordinary.catch(() => {});
   await bounded(x.loadEntered.promise, 'ordinary rollback did not reach its guarded session read');
@@ -93,15 +100,15 @@ test('negative control detects a normal J to ledger versus rewind ledger to J in
     code = code.replace(outer, 'await (async () => {');
     const end = '\n  });\n\n  session.messages = messages.slice(0, cutIndex);';
     assert.ok(code.includes(end)); code = code.replace(end, '\n  })();\n\n  session.messages = messages.slice(0, cutIndex);');
-    const direct = 'const r = await journalRollbackContents(sessionId, s, undefined, operation, preparedBefore, session);';
-    assert.ok(code.includes(direct)); return code.replace(direct, 'const r = await journalRollback(sessionId, s, undefined, operation, preparedBefore, session);');
+    const direct = 'const r = await journalRollbackContents(sessionId, s, undefined, operation, preparedBefore, session, null, blockedPaths);';
+    assert.ok(code.includes(direct)); return code.replace(direct, 'const r = await journalRollback(sessionId, s, undefined, operation, preparedBefore);');
   };
-  await assert.rejects(runConcurrent(t, transform), { code: 'FIXTURE_OWNER_DEADLOCK' });
+  await assert.rejects(runConcurrent(t, transform), { code: 'FIXTURE_OWNER_DEADLOCK', message:'journal and receipt owners did not drain' });
 });
 test('negative control detects reloading a session while its ledger owner is already held', async t => {
   const transform = code => {
     const borrowed = 'if (preparedGuardSession?.id === sessionId) guardSession = preparedGuardSession;';
     assert.ok(code.includes(borrowed)); return code.replace(borrowed, 'if (false) guardSession = preparedGuardSession;');
   };
-  await assert.rejects(runConcurrent(t, transform), { code: 'FIXTURE_OWNER_DEADLOCK' });
+  await assert.rejects(runConcurrent(t, transform), { code: 'FIXTURE_OWNER_DEADLOCK', message:'journal and receipt owners did not drain' });
 });

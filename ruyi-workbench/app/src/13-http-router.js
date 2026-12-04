@@ -245,6 +245,32 @@ async function agentWorkflowLoopbackRoute(req, res, kind) {
   if (!(tokenMatches(body.token) || tokenOk(req))) return send(res, json({ ok: false, error: 'bad token' }, 403));
   return send(res, await CliBusinessHooks.agentResult(body, kind));
 }
+// Read the exact bytes shown for a restore. The limit applies even if an editor
+// grows or replaces the file after the initial stat.
+async function readCheckpointDiffCurrent(file, limit) {
+  let handle, initial;
+  const unavailable = {state:'unavailable',bytes:null,content:null};
+  const same = (a,b) => ['dev','ino','size','mtimeNs','ctimeNs'].every(key => a[key] === b[key]);
+  try {
+    initial = await fsp.lstat(file,{bigint:true});
+    if (!initial.isFile() || initial.isSymbolicLink()) return unavailable;
+    if (initial.size > BigInt(limit)) return {state:'file',bytes:Number(initial.size),content:null};
+    handle = await fsp.open(file,'r');
+    if (!same(initial,await handle.stat({bigint:true}))) return unavailable;
+    const content = Buffer.alloc(Number(initial.size));
+    let offset = 0;
+    while (offset < content.length) {
+      const {bytesRead} = await handle.read(content,offset,content.length-offset,offset);
+      if (!bytesRead) return unavailable;
+      offset += bytesRead;
+    }
+    if (!same(initial,await handle.stat({bigint:true})) || !same(initial,await fsp.lstat(file,{bigint:true}))) return unavailable;
+    return {state:'file',bytes:content.length,content};
+  } catch (error) {
+    return !initial && error.code === 'ENOENT' ? {state:'missing',bytes:0,content:null} : unavailable;
+  } finally { if (handle) await handle.close(); }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -879,16 +905,11 @@ async function handleApi(req, res, pathname) {
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
-      const sourceCheck = await validateMemoryProposalSave(proposalSourceSessionId, proposalId, cwd);
-      if (!sourceCheck.ok) return send(res, json(sourceCheck, sourceCheck.conflict ? 409 : 404));
+      const result = await saveConfirmedNewMemory(proposalSourceSessionId, proposalId, memIn, cwd);
+      return send(res, memoryFailureResponse(result, result.ok ? 200 : result.conflict ? 409 : result.missingProposal ? 404 : 400));
     }
-    // moveFromScope:编辑弹窗里改了作用域 = 换作用域(另存到新作用域 + 删旧的,服务端一步做完、失败回滚),见 moveMemoryScope。
     const toScope = memIn.scope === 'global' ? 'global' : 'project';
     const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd) : await saveMemory(memIn, cwd);
-    // The memory write and proposal acknowledgement belong to the same server-side
-    // operation from the UI's perspective. Settle here so a dropped browser response
-    // does not normally leave a successfully saved candidate pending.
-    if (r.ok && proposalId) await decideMemoryProposal(proposalSourceSessionId, proposalId, 'saved').catch(() => {});
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // R4 Local Memory Graph(设计稿 15-r4-memory-graph.md)。relations 路由须在通配 /api/memory/<id>(下文 DELETE)之前,
@@ -1142,7 +1163,8 @@ async function handleApi(req, res, pathname) {
     const enriched = await Promise.all(entries.map(async e => {
       let currentBytes = null;
       if (e && e.path) { try { const st = await fsp.stat(e.path); currentBytes = st.isFile() ? st.size : null; } catch { currentBytes = null; } }
-      return { ...e, currentBytes };
+      const {afterImage,physicalTarget,mutationId,...visible} = e || {};
+      return { ...visible, currentBytes };
     }));
     const totalBytes = entries.reduce((s, e) => s + (Number(e.bytes) || 0), 0);
     return send(res, json({ ok: true, entries: enriched, totalBytes }));
@@ -1219,7 +1241,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, action, opened, failed, limited: !hasEntrySeq && turnEntries.length > targets.length }));
   }
   // v1.4.1: 单条变更的「改动前↔现在」对比。GET /api/checkpoints/diff?sessionId=&turnSeq=&entrySeq=
-  // before = 本地 .gz 快照(create 无);after = 当前磁盘文件(delete 无)。文本文件返回内容(前端渲染 diff),
+  // before = 本地 .gz 快照(create 无);after = 当前磁盘文件,包括曾删除又重新创建的文件。文本文件返回内容(前端渲染 diff),
   // 二进制/过大只返回字节数。token-gated(GET 不走上面的变更类鉴权块,此处显式校验)。path 取自我方 journal
   // 索引(非用户输入,零穿越面);内容为工作台自身写过的文件,不新增暴露面(是 /api/file/preview 的严格子集)。
   if (req.method === 'GET' && pathname === '/api/checkpoints/diff') {
@@ -1228,34 +1250,52 @@ async function handleApi(req, res, pathname) {
     const sessionId = safeSessionId(q.get('sessionId'));
     if (!sessionId) return send(res, apiSessionIdInvalid());
     const turnSeq = Number(q.get('turnSeq')), entrySeq = Number(q.get('entrySeq'));
-    if (!Number.isInteger(turnSeq) || !Number.isInteger(entrySeq) || turnSeq < 0 || entrySeq < 0) {
+    if (!q.get('turnSeq') || !q.get('entrySeq') || !Number.isSafeInteger(turnSeq) || !Number.isSafeInteger(entrySeq) || turnSeq < 0 || entrySeq < 0) {
       return send(res, apiFailure('checkpoint.reference_invalid', {}, 'invalid turnSeq or entrySeq', 400));
     }
     const idx = await journalReadIndex(sessionId);
     const entry = idx.find(e => e && Number(e.turnSeq) === turnSeq && Number(e.entrySeq) === entrySeq);
     if (!entry) return send(res, apiFailure('checkpoint.not_found', {}, 'entry not found', 404));
     const p = String(entry.path || '');
+    const session = await loadSession(sessionId);
+    const config = await readConfig();
+    if (!path.isAbsolute(p)) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'Invalid checkpoint path', 409));
+    const gate = await guardFileToolPath(p, {session,config}, {tool:'checkpoint_rollback',write:true,rootSet:'read'});
+    if (!gate.ok) return send(res, apiFailure('file.not_in_workspace', {}, 'The checkpoint path is outside the allowed workspace', 403));
+    const targetAtStart = await journalPhysicalTarget(p).catch(() => null);
+    const checkedTarget = await journalPhysicalTarget(gate.absPath).catch(() => null);
     const ext = String(path.extname(p).replace(/^\./, '')).toLowerCase();
     const DIFF_TEXT_MAX = 256 * 1024; // 单侧文本上限;超限只给大小
     const textish = PREVIEW_TEXT_EXTS.has(ext) || ext === '' || ext === 'log';
-    let beforeBuf = null, afterBuf = null;
+    let beforeBuf = null;
     if (entry.op !== 'create' && !entry.skipped) {
       try { beforeBuf = await journalReadBefore(sessionId, turnSeq, entrySeq); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; beforeBuf = null; }
     }
-    if (entry.op !== 'delete') { try { afterBuf = await fsp.readFile(p); } catch { afterBuf = null; } }
+    const {state:afterState,bytes:afterSize,content:afterBuf} = targetAtStart === checkedTarget
+      ? await readCheckpointDiffCurrent(gate.absPath,DIFF_TEXT_MAX) : {state:'unavailable',bytes:null,content:null};
+    const targetAtEnd = await journalPhysicalTarget(p).catch(() => null);
+    if (targetAtEnd !== targetAtStart) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'The checkpoint directory changed during comparison', 409));
     const looksBinary = b => !!b && b.slice(0, 8192).includes(0);
     const tooBig = b => !!b && b.length > DIFF_TEXT_MAX;
-    const out = { ok: true, op: entry.op, path: p, skipped: !!entry.skipped,
+    const beforeState = entry.op === 'create' ? 'missing' : beforeBuf ? 'file' : 'unavailable';
+    const out = { ok: true, op: entry.op, path: p, skipped: !!entry.skipped, beforeState, afterState,
       beforeBytes: beforeBuf ? beforeBuf.length : (entry.op === 'create' ? 0 : (Number(entry.bytes) || null)),
-      afterBytes: afterBuf ? afterBuf.length : (entry.op === 'delete' ? 0 : (Number(entry.currentBytes) || null)) };
-    if (textish && !looksBinary(beforeBuf) && !looksBinary(afterBuf) && !tooBig(beforeBuf) && !tooBig(afterBuf)) {
+      afterBytes: afterSize ?? (afterState === 'missing' ? 0 : null) };
+    if (textish && !looksBinary(beforeBuf) && !looksBinary(afterBuf) && !tooBig(beforeBuf) && !tooBig(afterBuf) && !(afterSize > DIFF_TEXT_MAX)) {
       out.isText = true;
       out.before = beforeBuf ? beforeBuf.toString('utf8') : '';
       out.after = afterBuf ? afterBuf.toString('utf8') : '';
+      const exactText = (buf, value) => !buf || (Buffer.from(value,'utf8').equals(buf) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value));
+      if (q.get('review') === '1' && session && targetAtEnd && typeof entry.ts === 'string' && !entry.skipped && ['create','modify','delete'].includes(entry.op) &&
+          beforeState !== 'unavailable' && afterState !== 'unavailable' && exactText(beforeBuf,out.before) && exactText(afterBuf,out.after)) {
+        const current = afterState === 'missing' ? {state:'missing'} : journalBytesImage(afterBuf);
+        out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {...current,
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
+      }
     } else {
       out.isText = false; out.binary = true;
     }
-    return send(res, json(out));
+    return send(res, json(out, 200, {'cache-control':'no-store'}));
   }
   // 118a-fix: 应用内手册阅读器的取文端点。GET /api/help/doc?id=<docId>&lang=<zh-CN|en-US>
   // 只吐 markdown 原文,渲染在前端走既有 marked + sanitizeNode 白名单管线(help-viewer.js)。

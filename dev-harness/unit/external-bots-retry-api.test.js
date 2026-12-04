@@ -183,7 +183,7 @@ test('finite WT auth inverse round-trips both complete registries and rejects un
   current.replace(history.inverseSpans[0].after,history.inverseSpans[0].after.replace("auth: 'body-token'","auth: 'none'"))];
  for(const changed of variants){a.notEqual(changed,current);a.throws(()=>helper.beforeRetentionAuth(changed));}
  const helperSource=fs.readFileSync(p.join(repo,'dev-harness/lib/external-bots-source-history.js'),'utf8');
- const code=functionBlock(helperSource,'beforeMediaImageAuth')+'\n'+functionBlock(helperSource,'beforeThreadRelayAuth')+'\n'+functionBlock(helperSource,'beforeRetentionAuth')+'\nbeforeRetentionAuth';
+ const code=['beforeCollaborationAuth','beforeMediaImageAuth','beforeThreadRelayAuth','beforeRetentionAuth'].map(name=>functionBlock(helperSource,name)).join('\n')+'\nbeforeRetentionAuth';
  for(const span of [{before:history.inverseSpans[0].before+'missing',after:history.inverseSpans[0].after},
    {before:history.inverseSpans[0].before,after:history.inverseSpans[0].after+unrelated},
    {before:history.inverseSpans[0].before,after:history.inverseSpans[0].before}]){
@@ -194,7 +194,15 @@ test('finite WT auth inverse round-trips both complete registries and rejects un
 
 test('finite image auth inverse preserves complete registries and refuses partial or unknown image drift',()=>{
  const helper=require('../lib/external-bots-source-history'),history=require('../fixtures/media-image-auth/history.json');
- const current=fs.readFileSync(p.join(repo,history.sourcePath),'utf8'),sha=value=>c.createHash('sha256').update(value).digest('hex');
+ const registry=fs.readFileSync(p.join(repo,history.sourcePath),'utf8'),sha=value=>c.createHash('sha256').update(value).digest('hex');
+ const current=helper.beforeCollaborationAuth(registry);
+ for(const endpoint of ['/api/session/thread-batch','/api/session/workspace-group']){
+   const row="  { m: 'POST', p: '"+endpoint+"', auth: 'token' },\n";
+   a.equal(registry.split(row).length,2); a.equal(current.includes(row),false);
+   for(const changed of [registry.replace(row,''),registry.replace(row,row+row),registry.replace(row,row.replace("'token'","'none'"))]){
+     a.throws(()=>helper.beforeRetentionAuth(changed));
+   }
+ }
  a.equal(sha(current),history.sha256);const base=helper.beforeMediaImageAuth(current);a.equal(sha(base),history.baseSha256);
  a.equal(history.baseSha256,require('../fixtures/thread-relay/auth-history.json').sha256);
  let forward=base;for(const row of history.inverseSpans){a.equal(forward.split(row.after).length,2);forward=forward.replace(row.after,row.before);}a.equal(forward,current);
