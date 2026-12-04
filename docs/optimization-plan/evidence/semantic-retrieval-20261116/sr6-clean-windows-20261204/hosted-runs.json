@@ -1,0 +1,586 @@
+{
+  "schema": 1,
+  "product": {
+    "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+    "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+    "packageEntriesVerified": 283,
+    "entrySet": "app/**, config/**, package.json, tools/external-bot-gateway.js",
+    "memberManifestSha256": "36b0796ae4006db6b0f121fa8179fa60921fa7ba9bd0f21bcc4a0c260d95cd00",
+    "nodeArchitecture": "win-x64",
+    "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94"
+  },
+  "runs": {
+    "47265027747": {
+      "meta": {
+        "id": 47265027747,
+        "head_sha": "20a9ef0cf72fc44a31f6d8dc0c281121b7586c9c",
+        "head_branch": "codex/sr6-clean-windows-20261204",
+        "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265027747",
+        "created_at": "2026-12-04T04:13:57Z",
+        "updated_at": "2026-12-04T04:15:03Z",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure"
+      },
+      "jobs": [
+        {
+          "id": 144813455626,
+          "name": "privacy (windows-11-arm)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265027747/job/144813455626",
+          "started_at": "2026-12-04T04:14:01Z",
+          "completed_at": "2026-12-04T04:15:02Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144813456001,
+          "name": "privacy (windows-2025)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265027747/job/144813456001",
+          "started_at": "2026-12-04T04:14:01Z",
+          "completed_at": "2026-12-04T04:14:33Z",
+          "labels": [
+            "windows-2025"
+          ]
+        }
+      ],
+      "artifacts": []
+    },
+    "47265681695": {
+      "meta": {
+        "id": 47265681695,
+        "head_sha": "ce03399d00def0449c62cce3beb40ab5ff6864a3",
+        "head_branch": "codex/sr6-clean-windows-20261204",
+        "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265681695",
+        "created_at": "2026-12-04T04:19:11Z",
+        "updated_at": "2026-12-04T04:22:45Z",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure"
+      },
+      "jobs": [
+        {
+          "id": 144815593726,
+          "name": "privacy (windows-2025)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265681695/job/144815593726",
+          "started_at": "2026-12-04T04:19:13Z",
+          "completed_at": "2026-12-04T04:20:18Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144815594010,
+          "name": "privacy (windows-11-arm)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265681695/job/144815594010",
+          "started_at": "2026-12-04T04:19:13Z",
+          "completed_at": "2026-12-04T04:21:44Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144816644766,
+          "name": "restore-on-second-machine",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47265681695/job/144816644766",
+          "started_at": "2026-12-04T04:21:46Z",
+          "completed_at": "2026-12-04T04:22:45Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 15808307474,
+          "name": "privacy-windows-11-arm",
+          "digest": "sha256:5d74ba43990dc07bd597eaeb2644f755b08e0ed87886bc635953eabf29aca450",
+          "size_in_bytes": 10966,
+          "created_at": "2026-12-04T04:21:39Z",
+          "expired": false
+        },
+        {
+          "id": 15808099420,
+          "name": "privacy-windows-2025",
+          "digest": "sha256:110668bea4b405ab6755222ff87f23eb25e7c572e7bd2ead23aa6c2bfa601282",
+          "size_in_bytes": 11053,
+          "created_at": "2026-12-04T04:20:11Z",
+          "expired": false
+        }
+      ]
+    },
+    "47266478510": {
+      "meta": {
+        "id": 47266478510,
+        "head_sha": "61a16189a0dfbcc08b1acd0301b928ae47ec3b82",
+        "head_branch": "codex/sr6-clean-windows-20261204",
+        "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266478510",
+        "created_at": "2026-12-04T04:25:34Z",
+        "updated_at": "2026-12-04T04:26:03Z",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "cancelled"
+      },
+      "jobs": [
+        {
+          "id": 144818215333,
+          "name": "native-storage",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266478510/job/144818215333",
+          "started_at": "2026-12-04T04:25:36Z",
+          "completed_at": "2026-12-04T04:26:00Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144818215681,
+          "name": "privacy (windows-2025)",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266478510/job/144818215681",
+          "started_at": "2026-12-04T04:25:36Z",
+          "completed_at": "2026-12-04T04:26:01Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144818215758,
+          "name": "privacy (windows-11-arm)",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266478510/job/144818215758",
+          "started_at": "2026-12-04T04:25:36Z",
+          "completed_at": "2026-12-04T04:26:03Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144818416388,
+          "name": "restore-on-second-machine",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266478510/job/144818416388",
+          "started_at": "2026-12-04T04:26:03Z",
+          "completed_at": "2026-12-04T04:26:03Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 15809555966,
+          "name": "privacy-windows-11-arm",
+          "digest": "sha256:099776d24afca2991b2649a76760899d4d585327fc885f858e67314d8dfd88c6",
+          "size_in_bytes": 392,
+          "created_at": "2026-12-04T04:25:58Z",
+          "expired": false
+        }
+      ]
+    },
+    "47266507426": {
+      "meta": {
+        "id": 47266507426,
+        "head_sha": "3e01d21c718f6563c6dd9bb4a750bd620f6f9883",
+        "head_branch": "codex/sr6-clean-windows-20261204",
+        "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266507426",
+        "created_at": "2026-12-04T04:25:48Z",
+        "updated_at": "2026-12-04T04:29:14Z",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure"
+      },
+      "jobs": [
+        {
+          "id": 144818311052,
+          "name": "privacy (windows-2025)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266507426/job/144818311052",
+          "started_at": "2026-12-04T04:25:50Z",
+          "completed_at": "2026-12-04T04:27:09Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144818311352,
+          "name": "native-storage",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266507426/job/144818311352",
+          "started_at": "2026-12-04T04:25:51Z",
+          "completed_at": "2026-12-04T04:28:41Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144818311357,
+          "name": "privacy (windows-11-arm)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266507426/job/144818311357",
+          "started_at": "2026-12-04T04:25:50Z",
+          "completed_at": "2026-12-04T04:28:23Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144819348768,
+          "name": "restore-on-second-machine",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47266507426/job/144819348768",
+          "started_at": "2026-12-04T04:28:25Z",
+          "completed_at": "2026-12-04T04:29:14Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 15808903694,
+          "name": "privacy-windows-2025",
+          "digest": "sha256:0d08022682ddb6dad85edf839ae2d934f785d5ed8705d841d653dd3242650400",
+          "size_in_bytes": 11718,
+          "created_at": "2026-12-04T04:27:01Z",
+          "expired": false
+        },
+        {
+          "id": 15808358370,
+          "name": "privacy-windows-11-arm",
+          "digest": "sha256:8e1ae15d8e68559e21de30811fc57a2dae636dd4847f4d1a89cf70cd99125284",
+          "size_in_bytes": 11888,
+          "created_at": "2026-12-04T04:28:18Z",
+          "expired": false
+        }
+      ]
+    },
+    "47267589271": {
+      "meta": {
+        "id": 47267589271,
+        "head_sha": "be60beda81de82bb9eab82909f4993dd3fbe3290",
+        "head_branch": "codex/sr6-clean-windows-20261204",
+        "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47267589271",
+        "created_at": "2026-12-04T04:34:44Z",
+        "updated_at": "2026-12-04T04:37:53Z",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      "jobs": [
+        {
+          "id": 144821935487,
+          "name": "privacy (windows-2025)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47267589271/job/144821935487",
+          "started_at": "2026-12-04T04:34:46Z",
+          "completed_at": "2026-12-04T04:36:11Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144821935858,
+          "name": "native-storage",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47267589271/job/144821935858",
+          "started_at": "2026-12-04T04:34:46Z",
+          "completed_at": "2026-12-04T04:37:44Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144821935940,
+          "name": "privacy (windows-11-arm)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47267589271/job/144821935940",
+          "started_at": "2026-12-04T04:34:47Z",
+          "completed_at": "2026-12-04T04:36:54Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144821935976,
+          "name": "privacy-diagnostic",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47267589271/job/144821935976",
+          "started_at": "2026-12-04T04:34:46Z",
+          "completed_at": "2026-12-04T04:37:11Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144822852216,
+          "name": "restore-on-second-machine",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47267589271/job/144822852216",
+          "started_at": "2026-12-04T04:36:56Z",
+          "completed_at": "2026-12-04T04:37:52Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 15810080048,
+          "name": "privacy-diagnostic",
+          "digest": "sha256:76da69a365da0c0373bad603e5558a4361fc5a6e0f4070c80a6427c9bc78c894",
+          "size_in_bytes": 11414,
+          "created_at": "2026-12-04T04:37:07Z",
+          "expired": false
+        },
+        {
+          "id": 15809703823,
+          "name": "privacy-windows-11-arm",
+          "digest": "sha256:d5ebdd4c1970884c48f8d24dadb17e28b8b776d5a674caee12183c71e4ec5dc8",
+          "size_in_bytes": 11722,
+          "created_at": "2026-12-04T04:36:51Z",
+          "expired": false
+        },
+        {
+          "id": 15808454780,
+          "name": "privacy-windows-2025",
+          "digest": "sha256:ce8932177e50a133f534c0bbcd780eacc978594dbcbc0755294020d0ced4baff",
+          "size_in_bytes": 11718,
+          "created_at": "2026-12-04T04:36:02Z",
+          "expired": false
+        }
+      ]
+    },
+    "47268511428": {
+      "meta": {
+        "id": 47268511428,
+        "head_sha": "007fde196a449d2f23b99f50f9de0cc641b4706b",
+        "head_branch": "codex/sr6-clean-windows-20261204",
+        "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428",
+        "created_at": "2026-12-04T04:42:17Z",
+        "updated_at": "2026-12-04T04:46:32Z",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure"
+      },
+      "jobs": [
+        {
+          "id": 144825038665,
+          "name": "privacy-diagnostic",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428/job/144825038665",
+          "started_at": "2026-12-04T04:42:19Z",
+          "completed_at": "2026-12-04T04:44:56Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144825038964,
+          "name": "native-storage",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428/job/144825038964",
+          "started_at": "2026-12-04T04:42:19Z",
+          "completed_at": "2026-12-04T04:44:16Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144825038969,
+          "name": "privacy (windows-11-arm)",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428/job/144825038969",
+          "started_at": "2026-12-04T04:42:20Z",
+          "completed_at": "2026-12-04T04:44:32Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144825039013,
+          "name": "privacy (windows-2025)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428/job/144825039013",
+          "started_at": "2026-12-04T04:42:19Z",
+          "completed_at": "2026-12-04T04:43:24Z",
+          "labels": [
+            "windows-2025"
+          ]
+        },
+        {
+          "id": 144825039030,
+          "name": "observe-tool-replay",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428/job/144825039030",
+          "started_at": "2026-12-04T04:42:19Z",
+          "completed_at": "2026-12-04T04:46:31Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        },
+        {
+          "id": 144825951296,
+          "name": "restore-on-second-machine",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/wangzhe04/ruyi-workbench-oss/actions/runs/47268511428/job/144825951296",
+          "started_at": "2026-12-04T04:44:34Z",
+          "completed_at": "2026-12-04T04:45:30Z",
+          "labels": [
+            "windows-11-arm"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 15810805598,
+          "name": "privacy-repeat",
+          "digest": "sha256:4f50184583a5800354edd9cb7b14fcdc7090126ab6efdf707c7ad36cba35edee",
+          "size_in_bytes": 22967,
+          "created_at": "2026-12-04T04:46:26Z",
+          "expired": false
+        },
+        {
+          "id": 15810655809,
+          "name": "privacy-diagnostic",
+          "digest": "sha256:e6456aa480ef0f51319aafbc06db42cd7102c35b72509d933d40c20227b8e9b7",
+          "size_in_bytes": 11419,
+          "created_at": "2026-12-04T04:44:51Z",
+          "expired": false
+        },
+        {
+          "id": 15810480569,
+          "name": "privacy-windows-11-arm",
+          "digest": "sha256:f3e2d3280ca2ceb37e2bb19488bf1236d529e8389b931b09651a7e92e809ab55",
+          "size_in_bytes": 11633,
+          "created_at": "2026-12-04T04:44:28Z",
+          "expired": false
+        },
+        {
+          "id": 15810400505,
+          "name": "privacy-windows-2025",
+          "digest": "sha256:76ecfad859284589fc4f2fc5107ad3118d31f850e2e9897cba64080b99b6471e",
+          "size_in_bytes": 11722,
+          "created_at": "2026-12-04T04:43:17Z",
+          "expired": false
+        }
+      ]
+    }
+  },
+  "initialDefaultTemp": {
+    "windows-2025": {
+      "jobLogSha256": "9d43e7acbb2d59ddd5efe4241e98ac4dc057461c11f5829c137b1597622d0d59",
+      "initialExternalCredentialsE2e": {
+        "status": "PASS",
+        "assertions": [
+          "A1 absent-vault inspection creates nothing and starts no helper",
+          "A2 real DPAPI protects and reads each configured field",
+          "A2b framed protect/unprotect complete while helper stdin stays open",
+          "A3 no secret appears in helper argv or environment",
+          "A4 physical vault contains no plaintext fixture credential",
+          "A5 a fresh Node process decrypts the persisted DPAPI vault",
+          "A6 process restart invalidates old setup revision observations",
+          "B1 a different bound tenant cannot reuse saved credentials",
+          "B2 missing explicitly selected env never falls back to local ciphertext",
+          "B3 mixed local/env credentials resolve without forwarding env secrets to helper",
+          "C1 unreadable ciphertext exposes only presence/revision/error for recovery",
+          "C2 unreadable ciphertext never becomes usable values",
+          "C3 partial update cannot silently discard unreadable credentials",
+          "C4 explicit complete mixed-source replacement recovers while retaining missing-env failure",
+          "C5 recovered local values persist across another fresh process",
+          "D1 malformed envelope cannot be overwritten via replacement recovery",
+          "D2 no plaintext staging/recovery or leftover temporary file"
+        ],
+        "nativeOperationDurationsMs": [
+          3,
+          2479,
+          235,
+          228,
+          233,
+          400,
+          678,
+          227
+        ]
+      },
+      "restoreFixture": "legacy observation-full-restore.e2e.js with injected synthetic protector",
+      "successfulExports": 0,
+      "seedAttempts": 1,
+      "failureStage": "--seed triggered by main at line 66; read snapshot owner produced null at fixture line 33 before export or restore",
+      "switchUnavailableLogLines": 2,
+      "failure": "TypeError reading items of null",
+      "workflowTemp": "default runner environment; exact path was not printed by this run"
+    },
+    "windows-11-arm": {
+      "jobLogSha256": "895033821f44f1612b99a0ebeecb943cecb071ef29eb726fb8e55a2ba1e6a64a",
+      "initialExternalCredentialsE2e": {
+        "status": "PASS",
+        "assertions": [
+          "A1 absent-vault inspection creates nothing and starts no helper",
+          "A2 real DPAPI protects and reads each configured field",
+          "A2b framed protect/unprotect complete while helper stdin stays open",
+          "A3 no secret appears in helper argv or environment",
+          "A4 physical vault contains no plaintext fixture credential",
+          "A5 a fresh Node process decrypts the persisted DPAPI vault",
+          "A6 process restart invalidates old setup revision observations",
+          "B1 a different bound tenant cannot reuse saved credentials",
+          "B2 missing explicitly selected env never falls back to local ciphertext",
+          "B3 mixed local/env credentials resolve without forwarding env secrets to helper",
+          "C1 unreadable ciphertext exposes only presence/revision/error for recovery",
+          "C2 unreadable ciphertext never becomes usable values",
+          "C3 partial update cannot silently discard unreadable credentials",
+          "C4 explicit complete mixed-source replacement recovers while retaining missing-env failure",
+          "C5 recovered local values persist across another fresh process",
+          "D1 malformed envelope cannot be overwritten via replacement recovery",
+          "D2 no plaintext staging/recovery or leftover temporary file"
+        ],
+        "nativeOperationDurationsMs": [
+          23,
+          11358,
+          938,
+          935,
+          947,
+          1144,
+          2629,
+          925
+        ]
+      },
+      "restoreFixture": "legacy observation-full-restore.e2e.js with injected synthetic protector",
+      "successfulExports": 0,
+      "seedAttempts": 1,
+      "failureStage": "--seed triggered by main at line 66; read snapshot owner produced null at fixture line 33 before export or restore",
+      "switchUnavailableLogLines": 2,
+      "failure": "TypeError reading items of null",
+      "workflowTemp": "default runner environment; exact path was not printed by this run"
+    }
+  }
+}

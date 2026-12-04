@@ -1,0 +1,12 @@
+{
+  "at": "2026-12-04T05:11:37.035Z",
+  "listener": "ECONNREFUSED",
+  "journalEntries": 0,
+  "residentHomes": 0,
+  "sharedProfileFiles": [
+    "asset-lock.json",
+    "resident-homes"
+  ],
+  "desktopUserDataPresent": true,
+  "runtimeFilePresent": true
+}

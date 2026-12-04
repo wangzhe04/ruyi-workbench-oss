@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "run": "47268511428",
+  "role": "supplemental ARM64 host, packaged x64 Node under emulation",
+  "observer": "test-only loopback receiver, logs structural classifications without saving bodies",
+  "archiveMemberSha256": "23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86",
+  "repetitions": [
+    {
+      "trial": 1,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "d6403a69ddfad233654037f510c768edf2acc38582fed5ae0b5dbfc03e374c6e",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 2,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "f9c13742aaf5a20adc2c7750e33086e890eba7ec48391360616146db8fa1e749",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 3,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "970ee52c9a69d07b40857d0d3d0da35dc9c5e05797384459c073c17dce546ff6",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 4,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "5275442ae52dfa8e9b02c00f3262fcf746bd2f25a4b77489ddf70675087e90a9",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 5,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "051c04beffaac428df1275653b2920260e61192877314096a1d974316e513c31",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 6,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "1049fd60301ca133dd98ddcd19f5026ae21c6cbda86c4a16e403075dd6b95903",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 7,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "daf026a95b499a713943e1df6b0322e833589876fbcdd33bca719414ae783a93",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 8,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "cf6ebd2f630a5307614b9d44bf053f30b05601d4b4718535811911066145067e",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 9,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "d161ba11a7e8cf2be48cafc15dab17579a6e981b53df75d62d504c6ad004f319",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 10,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "499141a553c29c7cf5036ae5c7a8d6c7951b30c1da59de13654aabb7bd2492c3",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 11,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "403a447742272a75ce1abe7747600216e9ea5ec61bf06eae907d85fff0c29bc0",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 12,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "6e6b1823709199842b27cce3dbbef25d8a50d6f33e9efaa87e29bee082ffe669",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 13,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "8e0c1c929541a537b30f0209baf560c99b03131d978bbb032f248a1236a87faa",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 14,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "5e62d567e7c218600221abf58e60eba827d6ee81311d7fdbc314546827a2fb27",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 15,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "8d856639ce7e2c79c32825f14919955030dbc2b398b8512bea207462ee8a1d10",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 16,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "298df01898274a8b36f04e6f0fcab140313dbda34db9897b2279be7781e94ff3",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 17,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "3e6d622324509173877fea5a8496003dde0d0d2574c16e5df0a51649e8040a53",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 18,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "a8eb16f6f851878bcb0cb3547415c7462887914c4ca32503a495419095266e6b",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 19,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "b398ecf7d5b0de6c19322445340405c894361861bc46941ee8f7b1b87f15e520",
+      "providerCalls": 2,
+      "passedChecks": 12
+    },
+    {
+      "trial": 20,
+      "status": "PASS",
+      "exit": 0,
+      "checks": [],
+      "observed": false,
+      "receiptSha256": "27ed73dd95a7e2ec43c97e0d6f945a4bc4fda0b2144532301c4e075adad4e872",
+      "providerCalls": 2,
+      "passedChecks": 12
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "status": "PASS",
+  "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+  "masterPreserved": true,
+  "instancePreserved": true,
+  "vaultMasterAndInstancePreserved": true,
+  "ownerProofBytesPreserved": true,
+  "freshProcessQueryAndRead": true,
+  "preBackupMessageRefFreshProcessProtectedRead": true,
+  "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+  "observedRejections": {
+    "crossSession": "observation_recall.invalid_ref",
+    "rewind": "observation_recall.source_unavailable",
+    "sourceRewrite": "observation_recall.source_changed"
+  },
+  "originalRefReadAfterRestoringOriginalMessage": true,
+  "secondRestartQueryAndRead": true,
+  "phases": [],
+  "protector": "Windows DPAPI CurrentUser",
+  "scope": "same Windows account, two distinct roots",
+  "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "adapters": "fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads"
+}

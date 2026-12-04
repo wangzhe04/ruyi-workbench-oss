@@ -1,0 +1,470 @@
+{
+  "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "beginUtc": "2026-12-04T04:11:30.421Z",
+  "endUtc": "2026-12-04T05:11:30.529Z",
+  "elapsedSeconds": 3600.2386933,
+  "nominalSlots": 5040,
+  "firstRequests": 5020,
+  "skippedSlots": 20,
+  "states": {
+    "200/ready/complete": 5020
+  },
+  "p95RequestMs": 374,
+  "maxRequestMs": 1646,
+  "processTreeSamples": 240,
+  "sampledIdentities": 16,
+  "sampledProcessCount": [
+    10,
+    12
+  ],
+  "peakTreeBytes": {
+    "workingSetBytes": 1289199616,
+    "privateCommitBytes": 1009811456
+  },
+  "sampleCoverageMs": {
+    "firstAfterBegin": 2076,
+    "lastBeforeEnd": 14524,
+    "maxGap": 20236
+  },
+  "availableSystemPhysicalBytes": [
+    12666597376,
+    19553038336
+  ],
+  "crossSessionWarm": true,
+  "originalsRetained": true,
+  "gracefulExit": {
+    "code": 0,
+    "signal": null
+  },
+  "remainingOriginals": 0,
+  "remainingSampledIdentities": 0,
+  "remainingHomeCount": 0,
+  "remainingOwnerEntries": 0,
+  "remainingSharedProfileFiles": [
+    "asset-lock.json",
+    "resident-homes"
+  ],
+  "desktopUserDataPresent": true,
+  "runtimeFilePresent": true,
+  "listenerAfterClose": "ECONNREFUSED",
+  "phases": [
+    {
+      "cycle": 1,
+      "stage": "idle-before",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 1,
+      "stage": "serial",
+      "samples": 8,
+      "requests": 120,
+      "p95RequestMs": 114
+    },
+    {
+      "cycle": 1,
+      "stage": "parallel-two",
+      "samples": 8,
+      "requests": 240,
+      "p95RequestMs": 167
+    },
+    {
+      "cycle": 1,
+      "stage": "parallel-four",
+      "samples": 8,
+      "requests": 480,
+      "p95RequestMs": 315
+    },
+    {
+      "cycle": 1,
+      "stage": "idle-after",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 2,
+      "stage": "idle-before",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 2,
+      "stage": "serial",
+      "samples": 8,
+      "requests": 120,
+      "p95RequestMs": 271
+    },
+    {
+      "cycle": 2,
+      "stage": "parallel-two",
+      "samples": 8,
+      "requests": 240,
+      "p95RequestMs": 155
+    },
+    {
+      "cycle": 2,
+      "stage": "parallel-four",
+      "samples": 8,
+      "requests": 480,
+      "p95RequestMs": 293
+    },
+    {
+      "cycle": 2,
+      "stage": "idle-after",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 3,
+      "stage": "idle-before",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 3,
+      "stage": "serial",
+      "samples": 8,
+      "requests": 120,
+      "p95RequestMs": 101
+    },
+    {
+      "cycle": 3,
+      "stage": "parallel-two",
+      "samples": 8,
+      "requests": 240,
+      "p95RequestMs": 157
+    },
+    {
+      "cycle": 3,
+      "stage": "parallel-four",
+      "samples": 8,
+      "requests": 480,
+      "p95RequestMs": 291
+    },
+    {
+      "cycle": 3,
+      "stage": "idle-after",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 4,
+      "stage": "idle-before",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 4,
+      "stage": "serial",
+      "samples": 8,
+      "requests": 120,
+      "p95RequestMs": 151
+    },
+    {
+      "cycle": 4,
+      "stage": "parallel-two",
+      "samples": 8,
+      "requests": 240,
+      "p95RequestMs": 169
+    },
+    {
+      "cycle": 4,
+      "stage": "parallel-four",
+      "samples": 8,
+      "requests": 468,
+      "p95RequestMs": 328
+    },
+    {
+      "cycle": 4,
+      "stage": "idle-after",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 5,
+      "stage": "idle-before",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 5,
+      "stage": "serial",
+      "samples": 8,
+      "requests": 120,
+      "p95RequestMs": 181
+    },
+    {
+      "cycle": 5,
+      "stage": "parallel-two",
+      "samples": 8,
+      "requests": 240,
+      "p95RequestMs": 301
+    },
+    {
+      "cycle": 5,
+      "stage": "parallel-four",
+      "samples": 8,
+      "requests": 474,
+      "p95RequestMs": 638
+    },
+    {
+      "cycle": 5,
+      "stage": "idle-after",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 6,
+      "stage": "idle-before",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    },
+    {
+      "cycle": 6,
+      "stage": "serial",
+      "samples": 8,
+      "requests": 120,
+      "p95RequestMs": 126
+    },
+    {
+      "cycle": 6,
+      "stage": "parallel-two",
+      "samples": 8,
+      "requests": 238,
+      "p95RequestMs": 596
+    },
+    {
+      "cycle": 6,
+      "stage": "parallel-four",
+      "samples": 8,
+      "requests": 480,
+      "p95RequestMs": 430
+    },
+    {
+      "cycle": 6,
+      "stage": "idle-after",
+      "samples": 8,
+      "requests": 0,
+      "p95RequestMs": null
+    }
+  ],
+  "lateRecoveryBaselines": [
+    {
+      "cycle": 1,
+      "samples": 4,
+      "medians": {
+        "tree": {
+          "workingSetBytes": 1013448704,
+          "privateCommitBytes": 781510656
+        },
+        "desktop": {
+          "workingSetBytes": 52774912,
+          "privateCommitBytes": 28536832
+        },
+        "service": {
+          "workingSetBytes": 166248448,
+          "privateCommitBytes": 188039168
+        },
+        "model": {
+          "workingSetBytes": 329592832,
+          "privateCommitBytes": 315518976
+        },
+        "webview": {
+          "workingSetBytes": 456701952,
+          "privateCommitBytes": 248248320
+        },
+        "other": {
+          "workingSetBytes": 8196096,
+          "privateCommitBytes": 1245184
+        }
+      }
+    },
+    {
+      "cycle": 2,
+      "samples": 4,
+      "medians": {
+        "tree": {
+          "workingSetBytes": 1064355840,
+          "privateCommitBytes": 845185024
+        },
+        "desktop": {
+          "workingSetBytes": 52875264,
+          "privateCommitBytes": 28614656
+        },
+        "service": {
+          "workingSetBytes": 220651520,
+          "privateCommitBytes": 256581632
+        },
+        "model": {
+          "workingSetBytes": 330665984,
+          "privateCommitBytes": 316366848
+        },
+        "webview": {
+          "workingSetBytes": 451966976,
+          "privateCommitBytes": 242376704
+        },
+        "other": {
+          "workingSetBytes": 8196096,
+          "privateCommitBytes": 1245184
+        }
+      }
+    },
+    {
+      "cycle": 3,
+      "samples": 4,
+      "medians": {
+        "tree": {
+          "workingSetBytes": 1083908096,
+          "privateCommitBytes": 852082688
+        },
+        "desktop": {
+          "workingSetBytes": 52842496,
+          "privateCommitBytes": 28536832
+        },
+        "service": {
+          "workingSetBytes": 237088768,
+          "privateCommitBytes": 259837952
+        },
+        "model": {
+          "workingSetBytes": 331649024,
+          "privateCommitBytes": 317448192
+        },
+        "webview": {
+          "workingSetBytes": 454131712,
+          "privateCommitBytes": 245014528
+        },
+        "other": {
+          "workingSetBytes": 8196096,
+          "privateCommitBytes": 1245184
+        }
+      }
+    },
+    {
+      "cycle": 4,
+      "samples": 4,
+      "medians": {
+        "tree": {
+          "workingSetBytes": 1101199360,
+          "privateCommitBytes": 854640640
+        },
+        "desktop": {
+          "workingSetBytes": 52846592,
+          "privateCommitBytes": 28540928
+        },
+        "service": {
+          "workingSetBytes": 248549376,
+          "privateCommitBytes": 259018752
+        },
+        "model": {
+          "workingSetBytes": 332550144,
+          "privateCommitBytes": 318222336
+        },
+        "webview": {
+          "workingSetBytes": 459057152,
+          "privateCommitBytes": 247613440
+        },
+        "other": {
+          "workingSetBytes": 8196096,
+          "privateCommitBytes": 1245184
+        }
+      }
+    },
+    {
+      "cycle": 5,
+      "samples": 4,
+      "medians": {
+        "tree": {
+          "workingSetBytes": 1102555136,
+          "privateCommitBytes": 855601152
+        },
+        "desktop": {
+          "workingSetBytes": 52846592,
+          "privateCommitBytes": 28540928
+        },
+        "service": {
+          "workingSetBytes": 248987648,
+          "privateCommitBytes": 259330048
+        },
+        "model": {
+          "workingSetBytes": 332853248,
+          "privateCommitBytes": 318492672
+        },
+        "webview": {
+          "workingSetBytes": 459671552,
+          "privateCommitBytes": 247992320
+        },
+        "other": {
+          "workingSetBytes": 8196096,
+          "privateCommitBytes": 1245184
+        }
+      }
+    },
+    {
+      "cycle": 6,
+      "samples": 4,
+      "medians": {
+        "tree": {
+          "workingSetBytes": 906272768,
+          "privateCommitBytes": 858644480
+        },
+        "desktop": {
+          "workingSetBytes": 48513024,
+          "privateCommitBytes": 28540928
+        },
+        "service": {
+          "workingSetBytes": 236935168,
+          "privateCommitBytes": 259565568
+        },
+        "model": {
+          "workingSetBytes": 221237248,
+          "privateCommitBytes": 320425984
+        },
+        "webview": {
+          "workingSetBytes": 391757824,
+          "privateCommitBytes": 248864768
+        },
+        "other": {
+          "workingSetBytes": 7827456,
+          "privateCommitBytes": 1245184
+        }
+      }
+    }
+  ],
+  "cycleSixMinusOneLateRecoveryMedianBytes": {
+    "tree": {
+      "workingSetBytes": -107175936,
+      "privateCommitBytes": 77133824
+    },
+    "desktop": {
+      "workingSetBytes": -4261888,
+      "privateCommitBytes": 4096
+    },
+    "service": {
+      "workingSetBytes": 70686720,
+      "privateCommitBytes": 71526400
+    },
+    "model": {
+      "workingSetBytes": -108355584,
+      "privateCommitBytes": 4907008
+    },
+    "webview": {
+      "workingSetBytes": -64944128,
+      "privateCommitBytes": 616448
+    },
+    "other": {
+      "workingSetBytes": -368640,
+      "privateCommitBytes": 0
+    }
+  }
+}

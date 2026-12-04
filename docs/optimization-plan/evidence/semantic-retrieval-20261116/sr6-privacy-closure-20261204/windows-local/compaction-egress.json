@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "route": "/api/provider/compact",
+  "mode": "summary",
+  "httpStatus": 200,
+  "level": 2,
+  "calls": [
+    {
+      "summary": true,
+      "publicControl": true,
+      "alias": true,
+      "rawValue": false,
+      "legacyRef": false
+    }
+  ]
+}

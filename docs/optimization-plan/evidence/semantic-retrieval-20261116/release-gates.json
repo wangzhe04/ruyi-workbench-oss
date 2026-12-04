@@ -360,7 +360,7 @@
     {
       "id": "SR6",
       "name": "privacy-storage-and-process-lifecycle",
-      "status": "pending",
+      "status": "pass",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-s2-final.log.gz",
@@ -561,9 +561,33 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/regression.json",
           "sha256": "9c7e322ad95bf620e4392d60b2761a1c1e359456a0e6fd6e1c410bba68feaf1f"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/summary.json",
+          "sha256": "eb1bac429c6d584ac4940063070ab66283ae72d480ba0a746565154f0d4f0365"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/dual-restart.json",
+          "sha256": "3cb268950f045765a63113b25f5da98bfbc6eae48cb568f1b55dd952624f109b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-entry-closure-20261204/receipt.json",
+          "sha256": "38d8e5792d76ca70b11f06ba68b194bbf1837e9747345580a7649024b5dd7773"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/privacy-slices.json",
+          "sha256": "90499225b9604d5322ca06e402bf05dba634bf79783f0e92251e53c34c1fd85b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/native-and-portable.json",
+          "sha256": "7a90383716e67bc400e898bef50d6fcd8293e52911f91682eefe448c7678a4cc"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/run.json",
+          "sha256": "11dabdbe2f90d14829a8af3893cbb7cbecabc48bc3a8d3e95b8e18ab75d34609"
         }
       ],
-      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. The corrected Slim also completed a one-hour fixed-rate explicit-search soak. See correctedSlimOneHourSearch for first-response outcomes and paired recovery medians. Remaining entry paths, whole-desktop and longer-run resource behavior, and final clean-Windows/privacy/encrypted-lifecycle qualification remain open. SR6 search stage attribution and its controlled comparison are recorded in correctedSlimSearchStages. The follow-up profile separates authorization, window checks and result projection; see correctedSlimVerificationProfile.",
+      "notes": "Accepted on the corrected Windows x64 Slim named in the acceptance receipt. The six launcher variants, full desktop one-hour/two-session run, dual visible instance crash/restart and disable, clean x64 privacy and native cold operations, and cross-machine DPAPI restore are linked per check. Supplementary ARM64 intermittent failures and limits of the shared-host measurements are retained. Older load and partial results below remain historical evidence.",
       "acceptedSlimCheck": {
         "date": "2026-12-03",
         "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
@@ -730,6 +754,10 @@
           }
         },
         "candidateAssessment": "The measured availability and latency support retaining the already accepted explicit-search candidate. No new formal gate or release decision. Whole desktop and remaining lifecycle checks are still pending."
+      },
+      "acceptance": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-acceptance-20261204.json",
+        "sha256": "fabfc20f95c26ad759d7617a2c169a7ed27772f9c6a1d22bb71d0351d30caae7"
       }
     },
     {

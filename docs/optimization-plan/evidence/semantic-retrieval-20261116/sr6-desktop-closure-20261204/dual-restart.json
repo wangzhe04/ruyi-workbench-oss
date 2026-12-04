@@ -1,0 +1,254 @@
+{
+  "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "runnerSha256": "a737c1591c0fe620a49ec7b8d11034d00ece16a3cd145d188ef79bd132d48881",
+  "desktopExeSha256": "5c2f87259f10216fc2e9e3697ddfcaaff67deeeed85eabc1510ce099d40aea71",
+  "events": [
+    {
+      "at": "2026-12-04T05:12:08.141Z",
+      "name": "both-ready",
+      "a": {
+        "processes": [
+          {
+            "pid": 30892,
+            "parent": 17620,
+            "created": "134408346972231700",
+            "name": "RuyiDesktop.exe"
+          },
+          {
+            "pid": 35640,
+            "parent": 30892,
+            "created": "134408346974356640",
+            "name": "node.exe"
+          },
+          {
+            "pid": 28056,
+            "parent": 35640,
+            "created": "134408347051478330",
+            "name": "node.exe"
+          },
+          {
+            "pid": 31840,
+            "parent": 30892,
+            "created": "134408346974757810",
+            "name": "msedgewebview2.exe"
+          }
+        ],
+        "window": {
+          "hwnd": "43846520",
+          "created": "134408346972231702",
+          "loadedAtOwnedOrigin": true
+        },
+        "homeDirectory": {
+          "volume": "1587757136",
+          "id": "15762598702681505",
+          "ownerFileId": "70931694137966344"
+        },
+        "ownerMarkerSha256": "2bc9c3f30ed1ee9a890fa1ee90338ff0fdf6e89e132f92af45cca2933ef2f71f",
+        "privateDirectories": {
+          "cache": {
+            "volume": "1587757136",
+            "id": "14918173772549814"
+          },
+          "local": {
+            "volume": "1587757136",
+            "id": "12947848935575235"
+          },
+          "roaming": {
+            "volume": "1587757136",
+            "id": "12103424005443322"
+          },
+          "tmp": {
+            "volume": "1587757136",
+            "id": "16888498609524488"
+          }
+        }
+      },
+      "b": {
+        "processes": [
+          {
+            "pid": 35572,
+            "parent": 17620,
+            "created": "134408347113714750",
+            "name": "RuyiDesktop.exe"
+          },
+          {
+            "pid": 30780,
+            "parent": 35572,
+            "created": "134408347115680770",
+            "name": "node.exe"
+          },
+          {
+            "pid": 36032,
+            "parent": 30780,
+            "created": "134408347194441820",
+            "name": "node.exe"
+          },
+          {
+            "pid": 17484,
+            "parent": 35572,
+            "created": "134408347116110050",
+            "name": "msedgewebview2.exe"
+          }
+        ],
+        "window": {
+          "hwnd": "23071990",
+          "created": "134408347113714759",
+          "loadedAtOwnedOrigin": true
+        },
+        "homeDirectory": {
+          "volume": "1587757136",
+          "id": "23925373027290377",
+          "ownerFileId": "13229323912292401"
+        },
+        "ownerMarkerSha256": "78d6dfe7f94e56173eab29cab25d2e632b12f434ea4e28b093f3125d7d48b318",
+        "privateDirectories": {
+          "cache": {
+            "volume": "1587757136",
+            "id": "25895697864265055"
+          },
+          "local": {
+            "volume": "1587757136",
+            "id": "21392098236894579"
+          },
+          "roaming": {
+            "volume": "1587757136",
+            "id": "16888498609524095"
+          },
+          "tmp": {
+            "volume": "1587757136",
+            "id": "12384898982155000"
+          }
+        }
+      },
+      "aJournal": [
+        "065b444d936483c2a174fb0d5af84c16e49906362a8cd43cf477a160420004f6"
+      ],
+      "bJournal": [
+        "f1f7ac24afa7b6742f06ef8f1618facbd6be26e2deb9c7a354e500a87e4f5ea9"
+      ],
+      "distinctListeners": true,
+      "distinctTokens": true,
+      "legacyDigest": "621a61fe75fc0148f1031f15d06f0f99b7e7933460b4e027c93aef54553bd89b"
+    },
+    {
+      "at": "2026-12-04T05:12:10.285Z",
+      "name": "A-killed-B-original",
+      "abrupt": {
+        "exit": {
+          "code": null,
+          "signal": "SIGTERM"
+        },
+        "homeRetained": true
+      },
+      "liveBSame": true,
+      "retiredAJournal": [
+        "065b444d936483c2a174fb0d5af84c16e49906362a8cd43cf477a160420004f6"
+      ],
+      "legacyDigest": "621a61fe75fc0148f1031f15d06f0f99b7e7933460b4e027c93aef54553bd89b"
+    },
+    {
+      "at": "2026-12-04T05:12:23.339Z",
+      "name": "A-restarted-on_original_data",
+      "replacement": {
+        "processes": [
+          {
+            "pid": 35592,
+            "parent": 17620,
+            "created": "134408347302875750",
+            "name": "RuyiDesktop.exe"
+          },
+          {
+            "pid": 37488,
+            "parent": 35592,
+            "created": "134408347304482880",
+            "name": "node.exe"
+          },
+          {
+            "pid": 14404,
+            "parent": 37488,
+            "created": "134408347368882840",
+            "name": "node.exe"
+          },
+          {
+            "pid": 30532,
+            "parent": 35592,
+            "created": "134408347304903580",
+            "name": "msedgewebview2.exe"
+          }
+        ],
+        "window": {
+          "hwnd": "22154510",
+          "created": "134408347302875759",
+          "loadedAtOwnedOrigin": true
+        },
+        "homeDirectory": {
+          "volume": "1587757136",
+          "id": "10414574145190041",
+          "ownerFileId": "13510798889007277"
+        },
+        "ownerMarkerSha256": "7a9c9ab4747dbfe63fdeb446b7285ee43299291689cce5c27b3d95a1d3fe80df",
+        "privateDirectories": {
+          "cache": {
+            "volume": "1587757136",
+            "id": "14918173772560542"
+          },
+          "local": {
+            "volume": "1587757136",
+            "id": "15481123725981860"
+          },
+          "roaming": {
+            "volume": "1587757136",
+            "id": "11540474052032679"
+          },
+          "tmp": {
+            "volume": "1587757136",
+            "id": "13229323912296620"
+          }
+        }
+      },
+      "replacementJournal": [
+        "64c41b6d042f89cd26c506d61a17f329cdb449090fd3a002939b0dc5b98f304e"
+      ],
+      "retiredAAbsent": true,
+      "liveBSame": true,
+      "legacyDigest": "621a61fe75fc0148f1031f15d06f0f99b7e7933460b4e027c93aef54553bd89b"
+    },
+    {
+      "at": "2026-12-04T05:12:29.176Z",
+      "name": "B-disabled-while-window-stays-open",
+      "runtimeState": "off",
+      "sameWindow": true,
+      "activeOriginalPids": [
+        35572,
+        30780,
+        17484
+      ],
+      "retiredWorker": 36032,
+      "workerCount": 0,
+      "homeCount": 0,
+      "journalCount": 0
+    },
+    {
+      "at": "2026-12-04T05:12:30.482Z",
+      "name": "both-gracefully-closed",
+      "replacementExit": {
+        "exit": {
+          "code": 0,
+          "signal": null
+        },
+        "homeRetained": false
+      },
+      "survivorExit": {
+        "exit": {
+          "code": 0,
+          "signal": null
+        },
+        "homeRetained": false
+      },
+      "testHomes": 0,
+      "ownerEntries": 0,
+      "retainedLegacy": 1,
+      "legacyDigest": "621a61fe75fc0148f1031f15d06f0f99b7e7933460b4e027c93aef54553bd89b"
+    }
+  ]
+}

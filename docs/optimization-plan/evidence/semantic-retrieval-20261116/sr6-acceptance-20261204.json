@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr6-acceptance",
+  "date": "2026-12-04",
+  "realPrivacyGateway": true,
+  "syntheticDataOnly": true,
+  "lifecyclePolicy": "startup-resident-v1",
+  "product": {
+    "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+    "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+    "packageEntriesVerified": 283,
+    "entrySet": "app/**, config/**, package.json, tools/external-bot-gateway.js",
+    "memberManifestSha256": "36b0796ae4006db6b0f121fa8179fa60921fa7ba9bd0f21bcc4a0c260d95cd00",
+    "nodeArchitecture": "win-x64",
+    "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94"
+  },
+  "checks": {
+    "sameLengthPinDictionary": true,
+    "sameLengthNameDictionary": true,
+    "messageQuery": true,
+    "sessionSearch": true,
+    "snapshotQuery": true,
+    "legacyInputOpaqueOutput": true,
+    "providerReplay": true,
+    "compactionEgress": true,
+    "tamperDenied": true,
+    "crossSessionDenied": true,
+    "cancelDenied": true,
+    "sourceRewriteDenied": true,
+    "workDataOff": true,
+    "freshProcess": true,
+    "portableRestore": true,
+    "startupInitialization": true,
+    "idleResident": true,
+    "crossSessionWarm": true,
+    "shutdownRelease": true,
+    "hardParentExit": true,
+    "disableRelease": true
+  },
+  "evidenceByCheck": {
+    "sameLengthPinDictionary": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/projected-pairs.json"
+    ],
+    "sameLengthNameDictionary": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/projected-pairs.json"
+    ],
+    "messageQuery": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-message-query.json"
+    ],
+    "sessionSearch": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/projected-pairs.json"
+    ],
+    "snapshotQuery": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/observations.log",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/native-restore.json"
+    ],
+    "legacyInputOpaqueOutput": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/observations.log",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-text-reducer.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-json-reducer.json"
+    ],
+    "providerReplay": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-tool-replay.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/privacy-slices.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/arm-replay.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/local-replay.json"
+    ],
+    "compactionEgress": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/compaction-egress.json"
+    ],
+    "tamperDenied": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/messages.log",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/vault.log"
+    ],
+    "crossSessionDenied": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/native-restore.json"
+    ],
+    "cancelDenied": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/observations.log",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/projected-pairs.json"
+    ],
+    "sourceRewriteDenied": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/native-restore.json"
+    ],
+    "workDataOff": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/projected-pairs.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/vault.log"
+    ],
+    "freshProcess": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/native-restore.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/native-and-portable.json"
+    ],
+    "portableRestore": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/native-and-portable.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/native-restore.json"
+    ],
+    "startupInitialization": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/receipt.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-entry-closure-20261204/receipt.json"
+    ],
+    "idleResident": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/summary.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/samples.jsonl.gz"
+    ],
+    "crossSessionWarm": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/summary.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/requests.jsonl.gz"
+    ],
+    "shutdownRelease": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/shutdown.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/summary.json"
+    ],
+    "hardParentExit": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/dual-restart.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-private-home-recovery-20261203/summary.json"
+    ],
+    "disableRelease": [
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/dual-restart.json",
+      "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-entry-closure-20261204/receipt.json"
+    ]
+  },
+  "scope": "Corrected Windows x64 Slim. A full Windows 11 x64 desktop ran locally. The clean Windows Server 2025 x64 runner qualified the bound privacy application and x64 Node. Windows 11 ARM64 ran the x64 Node under emulation as a supplementary comparison.",
+  "limitations": [
+    "All messages and secrets were synthetic. HTTP providers were local fixtures. The clean machines tested the hash-bound application slice and Node. The complete desktop and Gemma ran on the Windows 11 x64 development machine.",
+    "The ARM64 history includes two credential unlock timeouts and one unclassified four-digit request-body match. No matching body was retained by that old assertion. Subsequent native and ARM receipts and individually classified local and ARM repeats are recorded, alongside those failures.",
+    "The desktop counters cover one hour on a shared host. They measure observed recovery and shutdown during that hour. A permanent leak bound and multi-day behavior were not established. This acceptance applies to the named product and ZIP."
+  ],
+  "rawEvidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/arm-replay.json",
+      "sha256": "948167661b6b44b90cdd9101eb1068da28833665968e28458a83f47bbd13ef31"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/hosted-runs.json",
+      "sha256": "9d50c2446ee45b661bce42d5870fc04e211d07fa7c6305a607027d384cbb3a55"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/local-replay.json",
+      "sha256": "922dbe10f499af1596637dae9d912afb106a113b677d2e823f6c17d53fb94475"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/local-temp-spelling.json",
+      "sha256": "6b0898b6987acfa6f675ed9c8ef3be7e2bfb5b79536bc193db34326cb7e9299b"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/native-and-portable.json",
+      "sha256": "7a90383716e67bc400e898bef50d6fcd8293e52911f91682eefe448c7678a4cc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/privacy-slices.json",
+      "sha256": "90499225b9604d5322ca06e402bf05dba634bf79783f0e92251e53c34c1fd85b"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/archive.json",
+      "sha256": "30410932d88bc192f00130e44b7ec7f04f7d7c2a2f43312d7b965af8069b0d46"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/dual-restart.json",
+      "sha256": "3cb268950f045765a63113b25f5da98bfbc6eae48cb568f1b55dd952624f109b"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/ownership.json",
+      "sha256": "224840d6bd47b632a678c6f754719b49268bbf6f3ad297fcf6e56cd08aeb9ca6"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/package-inventory.json",
+      "sha256": "fc7caec9c40b4c382025224fc131d225a2f624862f2d8a0aebb68d439f277b32"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/phases.jsonl.gz",
+      "sha256": "eefa6ad46422cc43cc19a59259916de48be4d7db0c4b11b062492db17563c4ef"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/protocol.json",
+      "sha256": "b12bc87acd1b32ff8996419a06f28ce95f10518e21c01fc6b60237e6c6247720"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/receipt.json",
+      "sha256": "ffa67e2d7b40a11def86aaa3d0b2fdca001d44b359251e9c7e84b906fca641b3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/requests.jsonl.gz",
+      "sha256": "388e629bea1a37ec5a1f8f5f7b0cf8218e798ed02480d435216d8904f7aa3adc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/samples.jsonl.gz",
+      "sha256": "0cc7cb079865578ae8470e3ca4214f6696e81ae51e9a4470ffc2f029406a6f45"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/shutdown.json",
+      "sha256": "282124259ccfa2486e5297e1667801a11d29d082f6804ff6d31a8ba55fe9bf4c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/summary.json",
+      "sha256": "eb1bac429c6d584ac4940063070ab66283ae72d480ba0a746565154f0d4f0365"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-desktop-closure-20261204/window.json",
+      "sha256": "2ae2e7aa96e614cf21786a18e049ff92b09de1d46b3ee10002a2e9f7a587d7a4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-entry-closure-20261204/controls.json",
+      "sha256": "5056c81dd358b1cf39a2a7daf4a109439687c9ef911d5090f115fcb744c47da9"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-entry-closure-20261204/receipt.json",
+      "sha256": "38d8e5792d76ca70b11f06ba68b194bbf1837e9747345580a7649024b5dd7773"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/compaction-egress.json",
+      "sha256": "513002864ff8cab4185d5025b0765c276f9ef2c8ea051a338ab7235f58d57e3d"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/messages.log",
+      "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/native-restore.json",
+      "sha256": "f461f8be827b3c4c0d1cac3350f32189c64ab454d0714ce953f5ccd39cbc3627"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/observations.log",
+      "sha256": "c8a0ccaad68ce4b569704171eb02e95055d1020ae4dc2bd98d3f1bf9f7994751"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/projected-pairs.json",
+      "sha256": "7adb887a6a0aeecb07484842db4a976f73599767a48988d609925f7ad560fa5c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-json-reducer.json",
+      "sha256": "1470f08f7e247aba69ed48ce04ff0262e360dbdbbfb16e36fe68d9a7f6c26a63"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-message-query.json",
+      "sha256": "07e8ee19230b9fb015ac21fc65d7b3c1a9785028b855401286a18b59b6e852fa"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-text-reducer.json",
+      "sha256": "90692798b4336a34deb462d259ea38d056cb4eefa64715a30c566044003c5944"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/provider-tool-replay.json",
+      "sha256": "8c28af0df5d11618b76cd7aa6791e78ea8555b9ce608c90861bde67953e00134"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/run.json",
+      "sha256": "11dabdbe2f90d14829a8af3893cbb7cbecabc48bc3a8d3e95b8e18ab75d34609"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/synthetic-restore.json",
+      "sha256": "9477e51218b26f9006037be88d34312cd13c9111940786ab72bc249eb449f2d4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-privacy-closure-20261204/windows-local/vault.log",
+      "sha256": "50520326a079ae8fc11a05a09d96704626830f8c7fa24e138ea0cbee755a6d43"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-private-home-recovery-20261203/summary.json",
+      "sha256": "73fedfefc6d1f94c20675d9ac5a2acf49a00e5166b2120f91ab593df57406151"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-slim-soak-20261203/package-binding.json",
+      "sha256": "8ca551184056f25a48ff1900ab4939e62ce843e4f3b9ceeddfd95f5da2a7fe6d"
+    }
+  ]
+}

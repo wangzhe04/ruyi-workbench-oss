@@ -43,7 +43,7 @@ async function build(workbench, stage) {
   return path.join(stage, 'RuyiDesktop.exe');
 }
 
-function launch(dir, exe, profile, lockHash) {
+function launch(dir, exe, profile, lockHash, seedSessions) {
   const data = path.join(dir, 'data');
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(?:SystemRoot|WINDIR|ComSpec|PATH|PATHEXT|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE)$/i.test(key)));
@@ -57,11 +57,13 @@ function launch(dir, exe, profile, lockHash) {
     desktopMcp: { enabled: false, autodetect: false }, providers: [], defaultWorkspace: dir
   }));
   Object.assign(env, {
-    WCW_TEST_NO_NET_ANCHORS: '1', RUYI_SEMANTIC_BACKEND: 'gemma2', RUYI_SEMANTIC_GEMMA2_ROOT: profile,
-    RUYI_SEMANTIC_GEMMA2_LOCK_SHA256: lockHash, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--force-renderer-accessibility'
+    WCW_TEST_NO_NET_ANCHORS: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--force-renderer-accessibility'
   });
+  if (profile) Object.assign(env, { RUYI_SEMANTIC_BACKEND: 'gemma2', RUYI_SEMANTIC_GEMMA2_ROOT: profile,
+    RUYI_SEMANTIC_GEMMA2_LOCK_SHA256: lockHash });
+  if (seedSessions) seedSessions(data, dir);
   const child = spawn(exe, [], { cwd: path.dirname(exe), env, stdio: 'ignore' });
-  const app = { exe, data, child };
+  const app = { exe, data, child, temp: env.TEMP };
   child.once('error', error => { app.error = error; });
   child.once('close', (code, signal) => { app.exit = { code, signal }; });
   return app;
@@ -129,6 +131,12 @@ async function ready(app, model, homeRoot, previousHomes) {
     return win.hwnd !== '0' && win.title.endsWith('Ruyi Workbench') &&
       win.documents.some(doc => /Ruyi Workbench|如意工作台/i.test(doc.name) && doc.origin === 'http://127.0.0.1:' + runtime.port) && win;
   });
+  if (!homeRoot) {
+    const profiles = fs.readdirSync(app.temp).filter(name => name.startsWith('ruyi-gemma2-'));
+    assert.equal(profiles.length, 1, 'one isolated profile created by the packaged default');
+    homeRoot = path.join(app.temp, profiles[0], 'resident-homes');
+  }
+  app.homeRoot = homeRoot;
   const homes = fs.readdirSync(homeRoot).filter(name => !previousHomes.includes(name));
   assert.equal(homes.length, 1);
   app.home = homes[0];
@@ -262,4 +270,4 @@ async function run({ workbench, dual, ownerExit, resources }) {
   }
 }
 
-module.exports = { run };
+module.exports = { run, launch, ready, verifyActive, stop, until, script };
