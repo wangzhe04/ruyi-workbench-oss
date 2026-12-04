@@ -73,6 +73,43 @@ function instrument(source) {
     trace + ".mark('verify.sources',{remainingMs:verificationDeadline-Date.now()});if(" + trace + ".control()&&SemanticRetrieval.hasScoreEvidence(semanticState))await " + trace + '.holdVerification(verificationDeadline);guard();await resolveTexts(semanticRows.map((_,n)=>n));guard();');
   mark('const coverage=await rawCoverage({context,access,seen:new Set(),sequences:new Map()}', 'verify.coverage');
   mark('const decision=await policy.evaluate({query,scopeId:access.scopeId', 'verify.policy');
+  // These scopes keep the original awaits. A failed await exits the matching
+  // span through finally; each caller can distinguish a thrown check from a
+  // successful check whose final semantic result was partial.
+  const begin = (stage, fields = '{}') => trace + ".mark('" + stage + ".begin'," + fields + ');';
+  const end = (stage, fields) => trace + ".mark('" + stage + ".end'," + fields + ');';
+  replace('const steps = evaluateSteps(options);',
+    begin('policy.evaluate') + 'let sr6Evaluated=false;try{const steps = evaluateSteps(options);');
+  replace('return step.value;\n  }\n  // A yielded operation',
+    'sr6Evaluated=true;return step.value;}finally{' + end('policy.evaluate','{ok:sr6Evaluated}') + '}\n  }\n  // A yielded operation');
+  mark('const useReference = finished && expandSession && sessionReference;', 'policy.completion',
+    '{globalComplete,sourceUnknown,verificationComplete:verified.coverage?.complete===true,complete:finished,remainingMs:deadline-Date.now()}');
+  replace('},beforeVerify:async event=>{\n                // The policy stops',
+    "},beforeVerify:async event=>{const sr6Phase=event?.phase==='resolved'?'resolved':event?.phase==='start'?'start':event?.phase==='finish'?'finish':'other';" +
+    begin('policy.check','{phase:sr6Phase}') + 'let sr6Checked=false;try{\n                // The policy stops');
+  replace("}else if(event?.phase==='resolved')await beforeEncode();else await authoritative();",
+    "}else if(event?.phase==='resolved')await beforeEncode();else await authoritative(sr6Phase);");
+  replace('check();\n              }});\n            try{\n              const candidateIndices=',
+    'check();sr6Checked=true;}finally{' + end('policy.check','{phase:sr6Phase,ok:sr6Checked}') + '}\n              }});' +
+    trace + ".mark('policy.returned',{complete:decision.complete});\n            try{\n              const candidateIndices=");
+  // Only the start/finish callers supply a phase. Within either phase the
+  // pool may inspect several sessions in parallel, so pair by spanId.
+  replace('const authoritative=async()=>{', 'const authoritative=async(sr6Phase)=>{');
+  function authoritySpan(name, body) {
+    return 'const sr6Span=' + trace + ".authorityStart('" + name + "',sr6Phase);let sr6Done=false;try{" +
+      body + 'sr6Done=true;}finally{' + trace + ".authorityEnd('" + name + "',sr6Phase,sr6Span,sr6Done);}";
+  }
+  const refresh = 'epoch=await host.refreshAuthorizedEpoch(sid,context,access);';
+  replace(refresh, authoritySpan('refresh',refresh));
+  replace("if(item.sid===sid&&!await options.verifyMetadata(item))throw fail('source_changed');",
+    "if(item.sid===sid){" + authoritySpan('metadata',"if(!await options.verifyMetadata(item))throw fail('source_changed');") + '}');
+  const proof = 'policy.decisions(decision,policyContext.context)';
+  replace('const d=' + proof + ',accepted=semanticRows.map(()=>null);',
+    'let d,sr6Extracted=false;' + begin('policy.proof') + 'try{d=' + proof + ';sr6Extracted=true;}finally{' +
+    end('policy.proof','{ok:sr6Extracted}') + '}' + begin('policy.map') + 'let sr6Mapped=false;try{const accepted=semanticRows.map(()=>null);');
+  replace('complete:decision.complete}};}finally{policy.dispose(decision,policyContext.context);}',
+    'complete:decision.complete}};sr6Mapped=true;}finally{' + end('policy.map','{ok:sr6Mapped}') +
+    '}}finally{policy.dispose(decision,policyContext.context);}');
   replace("status:!decision.complete&&Date.now()>=verificationDeadline?'timeout':semanticState.status",
     "status:!decision.complete&&" + trace + ".expired('policy',verificationDeadline)?(" + trace + ".mark('decision.verify-incomplete'),'timeout'):semanticState.status");
   mark('gemmaDecision={complete:false,policyId:SemanticWindowPolicy.CONTRACT.id}', 'decision.verify-timeout',
@@ -125,6 +162,16 @@ function install({server,output,positiveControlHash}) {
 
   globalThis[symbol] = {
     mark,
+    authorityStart(kind,phase) {
+      const record=local.getStore();
+      if ((phase!=='start' && phase!=='finish') || !record || record.closed) return;
+      const spanId=++record.authoritySpans;
+      mark('policy.authority.'+kind+'.begin',{phase,spanId});
+      return spanId;
+    },
+    authorityEnd(kind,phase,spanId,ok) {
+      if (spanId!==undefined) mark('policy.authority.'+kind+'.end',{phase,spanId,ok});
+    },
     budget(deadline,budgetMs) {
       const record=local.getStore();
       if (record) record.deadline=deadline;
@@ -167,7 +214,7 @@ function install({server,output,positiveControlHash}) {
     if (req.method!=='GET' || !req.url.startsWith('/api/sessions/search?')) return emit.call(this,event,...args);
     const url=new URL(req.url,'http://localhost');
     if (url.pathname!=='/api/sessions/search') return emit.call(this,event,...args);
-    const record={hash:hash(url.searchParams.get('q')||''),events:[],lastCheck:{},closed:false};
+    const record={hash:hash(url.searchParams.get('q')||''),events:[],lastCheck:{},authoritySpans:0,closed:false};
     function finish(closedEarly) {
       if (record.closed) return;
       local.run(record,()=>mark(closedEarly?'http.close':'http.finish'));

@@ -529,9 +529,41 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-search-stage-timing-20261203/regression.json",
           "sha256": "9c7e322ad95bf620e4392d60b2761a1c1e359456a0e6fd6e1c410bba68feaf1f"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/binding.json",
+          "sha256": "21573d3caeb91bb9b169f133e1e1fd1422f13f413538e4643453b46d161c6dd2"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/control.json.gz",
+          "sha256": "35e6399906b68b0cdb67790d5e631d69703058be00a5449eadc12902f399db89"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/detail.json",
+          "sha256": "003284d8e7a599cdd4eaea41197c6588ba6263ff90289fb3ce7d7f97823403ed"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/detail.py",
+          "sha256": "d2cf6d48daff02d1ffbdd6d77e67248ef101a13cc765155cc976e41008c149c3"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/long.json.gz",
+          "sha256": "31438b552d3548ac0e44684435fc0808e1c9d6f3070a19bf4d01a76aa9b3f7ce"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/natural-a.json.gz",
+          "sha256": "ce8bfecd3062a6281ba0e9353a0ce8cce74ca55bc1d007b0a2c4ede9c26e3d46"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/protocol.json",
+          "sha256": "4a3adf4edc114e36e499d08be7bb2be4da20a515627dc936e9224150ecaf721e"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-verification-timing-20261204/regression.json",
+          "sha256": "9c7e322ad95bf620e4392d60b2761a1c1e359456a0e6fd6e1c410bba68feaf1f"
         }
       ],
-      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. The corrected Slim also completed a one-hour fixed-rate explicit-search soak. See correctedSlimOneHourSearch for first-response outcomes and paired recovery medians. Remaining entry paths, whole-desktop and longer-run resource behavior, and final clean-Windows/privacy/encrypted-lifecycle qualification remain open. SR6 search stage attribution and its controlled comparison are recorded in correctedSlimSearchStages.",
+      "notes": "The accepted Slim completed the previous 520-second load run with one four-lane partial timeout. Its two abrupt exits left two retired homes. The corrected Slim reclaimed all four attributed homes across two independent dual-instance runs and passed strict plaintext export and handoff. Legacy homes and uncertain ownership or contents are retained. The corrected Slim also completed a one-hour fixed-rate explicit-search soak. See correctedSlimOneHourSearch for first-response outcomes and paired recovery medians. Remaining entry paths, whole-desktop and longer-run resource behavior, and final clean-Windows/privacy/encrypted-lifecycle qualification remain open. SR6 search stage attribution and its controlled comparison are recorded in correctedSlimSearchStages. The follow-up profile separates authorization, window checks and result projection; see correctedSlimVerificationProfile.",
       "acceptedSlimCheck": {
         "date": "2026-12-03",
         "sourceCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
@@ -660,6 +692,44 @@
             }
           }
         }
+      },
+      "correctedSlimVerificationProfile": {
+        "date": "2026-12-04",
+        "scope": "Packaged Node, existing Gemma and one synthetic session on one Windows machine. No product behavior change. This trial measures authorized explicit-search completion and latency, not relevance.",
+        "results": {
+          "control": {
+            "firstRequests": 2,
+            "states": {
+              "200/ready/complete": 1,
+              "200/timeout/partial": 1
+            },
+            "skippedSlots": 0,
+            "httpP95Ms": 1111.426,
+            "partialsWithReadyScoreAndTimelyVector": 1,
+            "injectedRequests": 1
+          },
+          "long": {
+            "firstRequests": 5040,
+            "states": {
+              "200/ready/complete": 5040
+            },
+            "skippedSlots": 0,
+            "httpP95Ms": 258.834,
+            "partialsWithReadyScoreAndTimelyVector": 0,
+            "injectedRequests": 0
+          },
+          "natural-a": {
+            "firstRequests": 1020,
+            "states": {
+              "200/ready/complete": 1020
+            },
+            "skippedSlots": 0,
+            "httpP95Ms": 292.584,
+            "partialsWithReadyScoreAndTimelyVector": 0,
+            "injectedRequests": 0
+          }
+        },
+        "candidateAssessment": "The measured availability and latency support retaining the already accepted explicit-search candidate. No new formal gate or release decision. Whole desktop and remaining lifecycle checks are still pending."
       }
     },
     {

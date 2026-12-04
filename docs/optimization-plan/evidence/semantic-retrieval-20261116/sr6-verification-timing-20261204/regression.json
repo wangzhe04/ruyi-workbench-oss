@@ -1,0 +1,24 @@
+{
+  "commands": {
+    "build": "node ruyi-workbench/app/build.js --check",
+    "syntax": "node dev-harness/syntax-gate.js",
+    "fast": "node dev-harness/run-all.js --fast --parallel 2"
+  },
+  "syntaxFiles": 1657,
+  "unit": {
+    "total": 6282,
+    "pass": 6246,
+    "fail": 0,
+    "skipped": 36
+  },
+  "fast": {
+    "pass": 100,
+    "fail": 0,
+    "knownFail": 0,
+    "unexpectedPass": 0,
+    "flaky": 0,
+    "ran": 100,
+    "skipped": 7
+  },
+  "buildConsistent": true
+}

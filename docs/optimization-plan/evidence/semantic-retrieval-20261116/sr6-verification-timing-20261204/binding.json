@@ -1,0 +1,25 @@
+{
+  "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+  "priorEvidenceCommit": "00c3c2e5ff48c1a34a646e86b2e24c401c680597",
+  "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "runtimeBindings": {
+    "app/server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+    "app/src/06hb-semantic-runtime.js": "9dabd68d5cc16e9e58a30f259e6b28ac1c2c88917c165f828c2d496095ac60a8",
+    "app/src/13-http-router.js": "cf7ab2deaeb4daebccd34fa8b3ec5649904c2df32a2a5bb8b8239b478f66d208",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "resources/gemma2/embeddinggemma2-live-worker.cjs": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+    "semantic-runtime/gemma2-provider.cjs": "4cf940b0ed0fb9473a376b15411072ff8be17f990ceab71cac6a853914dcd465",
+    "semantic-runtime/gemma2-resident-homes.cjs": "b702f737f4b0590c0235a476c3cb479c55d9394c4bb44a7ed5d3ff42718e052a",
+    "RuyiDesktop.exe": "5c2f87259f10216fc2e9e3697ddfcaaff67deeeed85eabc1510ce099d40aea71",
+    "Ruyi.exe": "4d0f229b9c3c778c7b24aa32eba0ed95e640fc9dc0b0433321a5bcada49a08cd",
+    "resources/gemma2/embeddinggemma2-live-contract.cjs": "677ec5efeb2441547cdf61a22087f58fad7c2d84971c9512fa400fbdd86216a2"
+  },
+  "instrumentationSha256": {
+    "sr6-packaged-load.cjs": "1eda47d5a13896bb4e34a55790def2596400dd0a34ba8adbfe046169306aeb41",
+    "sr6-search-stage-trace.cjs": "88c4297d3591e3e3767514d5e0d1a596f963eb516aaed564e66276d75b866fd3",
+    "server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+    "protocol.json": "4a3adf4edc114e36e499d08be7bb2be4da20a515627dc936e9224150ecaf721e"
+  }
+}
