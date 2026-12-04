@@ -71,3 +71,20 @@ jobs:
         run: |
           $env:RUYI_SR6_NATIVE_PACKAGE = $env:SR6_PACKAGE
           & $env:SR6_NODE dev-harness/observation-full-restore.e2e.js --handoff-restore C:/sr6/transfer
+
+  native-storage:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the corrected Slim privacy inputs
+        shell: pwsh
+        run: ./.github/workflows/stage-sr6-privacy.ps1
+      - name: Exercise concurrent key invalidation and encrypted owner changes
+        shell: pwsh
+        run: '& $env:SR6_NODE --test dev-harness/unit/work-data-keys-lifecycle.test.js dev-harness/unit/observation-owner-publication.test.js dev-harness/unit/work-data-cold-migration.test.js'
+      - name: Exercise native encrypted enable, portable export, cold read, disable and re-export
+        shell: pwsh
+        run: '& $env:SR6_NODE dev-harness/work-data-cold-operations.e2e.js'

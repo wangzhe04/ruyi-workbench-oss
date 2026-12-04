@@ -14,7 +14,7 @@ const envelope = /^message:v2:[a-f0-9]{32}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Z
 
 async function main() {
   const artifactRoot = fs.realpathSync(process.argv[2]);
-  const temp = fs.realpathSync(os.tmpdir());
+  const temp = fs.realpathSync.native(os.tmpdir());
   const sandbox = fs.mkdtempSync(path.join(temp, 'ruyi-sr6-pairs-'));
   try {
     const data = path.join(sandbox, 'data');
@@ -78,7 +78,7 @@ async function main() {
               .map(text => text.replace(/\[\[RUYI_PVT:[A-Z_]+:[a-f0-9]{32}\]\]/g, '[alias]'));
             for (const secret of values) assert.ok(!visibleText.some(text => text.includes(secret)), 'raw value in displayed text');
             const signal = AbortSignal.abort();
-            await assert.rejects(srv.toolCall('observation_recall', {messageRef:hit.messageRef}, {...ctx,signal}));
+            await assert.rejects(srv.toolCall('observation_recall', {messageRef:hit.messageRef}, {...ctx,signal}), {code:'observation_recall.scope_changed'});
             cases.push({kind, fixture: index + 1, valueLength: value.length, sealedReference: true, freshCiphertext: true,
               projectedMessageQuery: true, projectedReadback: true, projectedSessionSearch: true, cancelledReadDenied:true, candidateDigestMatches: 0});
           });
