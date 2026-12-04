@@ -88,3 +88,27 @@ jobs:
       - name: Exercise native encrypted enable, portable export, cold read, disable and re-export
         shell: pwsh
         run: '& $env:SR6_NODE dev-harness/work-data-cold-operations.e2e.js'
+  privacy-diagnostic:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./.github/workflows/stage-sr6-privacy.ps1
+      - name: Identify synthetic fixture matches at the loopback receiver
+        shell: pwsh
+        run: |
+          $env:SR6_CLASSIFICATION = 'C:\sr6\classifications.jsonl'
+          Get-Content .github/workflows/classify-sr6-pin.cjs -Raw | Add-Content dev-harness/lib/fake-openai-provider.js
+          & $env:SR6_NODE dev-harness/semantic/sr6-privacy-qualification.cjs --package $env:SR6_PACKAGE --out C:/sr6/diagnostic
+      - name: Preserve diagnostic classifications
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: privacy-diagnostic
+          path: |
+            C:/sr6/classifications.jsonl
+            C:/sr6/diagnostic/
+          retention-days: 3
