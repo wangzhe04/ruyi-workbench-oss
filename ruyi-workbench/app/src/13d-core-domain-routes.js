@@ -489,16 +489,23 @@ function missionCardStatus(m) {
 async function missionPendingCounts(sessionId, runs, interventions) {
   const ivs = Array.isArray(interventions) ? interventions : await readInterventions(sessionId).catch(() => []);
   let permissions = 0, questions = 0, plans = 0, pool = 0;
-  const poolPendingIds = new Set();
+  const knownPoolIds = new Set();
   for (const iv of ivs) {
-    if (!iv || iv.status !== 'pending') continue;
+    if (!iv) continue;
+    // Before expiry writes carried the pool type, these two run paths wrote a sparse terminal row.
+    // A matching session, generated pool ID and writer note distinguish it from other interventions.
+    const legacyPoolExpiry = iv.type == null && iv.runId == null && iv.sessionId === sessionId && iv.status === 'expired'
+      && iv.decidedBy === 'auto' && typeof iv.id === 'string' && iv.id.startsWith('pool-')
+      && (iv.note === 'run interrupted at boot' || iv.note === 'run finalized');
+    if (iv.type === 'pool' || legacyPoolExpiry) knownPoolIds.add(String(iv.id));
+    if (iv.status !== 'pending') continue;
     if (iv.type === 'permission') permissions++;
     else if (iv.type === 'question') questions++;
     else if (iv.type === 'plan') plans++;
-    else if (iv.type === 'pool') { pool++; poolPendingIds.add(String(iv.id)); }
+    else if (iv.type === 'pool') pool++;
   }
   for (const r of (runs || [])) for (const item of ((r && r.taskPool) || [])) {
-    if (item && item.status === 'proposed' && !poolPendingIds.has(String(item.id))) { pool++; poolPendingIds.add(String(item.id)); }
+    if (item && item.status === 'proposed' && !knownPoolIds.has(String(item.id))) { pool++; knownPoolIds.add(String(item.id)); }
   }
   return { permissions, questions, plans, pool };
 }

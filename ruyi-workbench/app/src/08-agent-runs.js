@@ -663,7 +663,11 @@ async function markInterruptedAgentRuns() {
       }
       if (run.status !== 'running' && run.status !== 'waiting_pool') return;
       run.status = 'interrupted'; run.interruptedAt = nowIso(); run.poolGraceUntil = 0;
-      for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) if (p && p.status === 'proposed') { p.status = 'expired'; p.decidedBy = 'auto'; p.decidedAt = nowIso(); settleIntervention(run.sessionId, p.id, 'expired', { decidedBy: 'auto', note: 'run interrupted at boot' }); }
+      for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) {
+        if (!p || p.status !== 'proposed') continue;
+        p.status = 'expired'; p.decidedBy = 'auto'; p.decidedAt = nowIso();
+        settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run interrupted at boot' });
+      }
       // 团队模式 v2 (P3-1): 与池提案 expire 对称——进程重启中断的 run,把从未投递(deliveredAt:null)且未标记的消息补标
       // dropped(内存邮箱队列已随进程消失,这些消息不可能再投递,诚实标记)。
       for (const m of (Array.isArray(run.messages) ? run.messages : [])) if (m && !m.deliveredAt && !m.dropped) m.dropped = true;

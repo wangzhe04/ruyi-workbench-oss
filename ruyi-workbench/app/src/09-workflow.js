@@ -1201,7 +1201,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 团队模式 v2 (A2): 收尾第一步原子置 closing——此后审批/提案入口一律 409(见 pool_approve 与 proposeTaskImpl),
   // 杜绝"物化出永远 queued 的孤儿节点而 run 已记 succeeded"的竞态。同步执行,与下面的 await 之间无缝隙。
   runtime.closing = true;
-  for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) if (p && p.status === 'proposed') { p.status = 'expired'; p.decidedBy = p.decidedBy || 'auto'; p.decidedAt = nowIso(); settleIntervention(run.sessionId, p.id, 'expired', { decidedBy: p.decidedBy || 'auto', note: 'run finalized' }); }
+  for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) {
+    if (!p || p.status !== 'proposed') continue;
+    p.status = 'expired'; p.decidedBy = p.decidedBy || 'auto'; p.decidedAt = nowIso();
+    settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run finalized' });
+  }
   // 收尾时把所有还未投递的邮件标 dropped(目标从未 drain,如被 skip/block 的节点)——诚实标记。
   try { for (const [, q] of runtime.mailQueues) for (const m of q) { if (m && m.entry && !m.entry.deliveredAt && !m.entry.dropped) { m.entry.dropped = true; m.entry.dropReason = 'workflow_closed'; m.entry.droppedAt = nowIso(); } } } catch {}
   // 团队模式 v2 (A3/A5.4): 物化的任务池帮手节点缺省 failurePolicy:'continue'——它失败是"接受的降级"(帮手没帮上),

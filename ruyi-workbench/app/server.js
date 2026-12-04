@@ -59741,7 +59741,11 @@ async function markInterruptedAgentRuns() {
       }
       if (run.status !== 'running' && run.status !== 'waiting_pool') return;
       run.status = 'interrupted'; run.interruptedAt = nowIso(); run.poolGraceUntil = 0;
-      for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) if (p && p.status === 'proposed') { p.status = 'expired'; p.decidedBy = 'auto'; p.decidedAt = nowIso(); settleIntervention(run.sessionId, p.id, 'expired', { decidedBy: 'auto', note: 'run interrupted at boot' }); }
+      for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) {
+        if (!p || p.status !== 'proposed') continue;
+        p.status = 'expired'; p.decidedBy = 'auto'; p.decidedAt = nowIso();
+        settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run interrupted at boot' });
+      }
       // 团队模式 v2 (P3-1): 与池提案 expire 对称——进程重启中断的 run,把从未投递(deliveredAt:null)且未标记的消息补标
       // dropped(内存邮箱队列已随进程消失,这些消息不可能再投递,诚实标记)。
       for (const m of (Array.isArray(run.messages) ? run.messages : [])) if (m && !m.deliveredAt && !m.dropped) m.dropped = true;
@@ -63761,7 +63765,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 团队模式 v2 (A2): 收尾第一步原子置 closing——此后审批/提案入口一律 409(见 pool_approve 与 proposeTaskImpl),
   // 杜绝"物化出永远 queued 的孤儿节点而 run 已记 succeeded"的竞态。同步执行,与下面的 await 之间无缝隙。
   runtime.closing = true;
-  for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) if (p && p.status === 'proposed') { p.status = 'expired'; p.decidedBy = p.decidedBy || 'auto'; p.decidedAt = nowIso(); settleIntervention(run.sessionId, p.id, 'expired', { decidedBy: p.decidedBy || 'auto', note: 'run finalized' }); }
+  for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) {
+    if (!p || p.status !== 'proposed') continue;
+    p.status = 'expired'; p.decidedBy = p.decidedBy || 'auto'; p.decidedAt = nowIso();
+    settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run finalized' });
+  }
   // 收尾时把所有还未投递的邮件标 dropped(目标从未 drain,如被 skip/block 的节点)——诚实标记。
   try { for (const [, q] of runtime.mailQueues) for (const m of q) { if (m && m.entry && !m.entry.deliveredAt && !m.entry.dropped) { m.entry.dropped = true; m.entry.dropReason = 'workflow_closed'; m.entry.droppedAt = nowIso(); } } } catch {}
   // 团队模式 v2 (A3/A5.4): 物化的任务池帮手节点缺省 failurePolicy:'continue'——它失败是"接受的降级"(帮手没帮上),
@@ -89167,16 +89175,23 @@ function missionCardStatus(m) {
 async function missionPendingCounts(sessionId, runs, interventions) {
   const ivs = Array.isArray(interventions) ? interventions : await readInterventions(sessionId).catch(() => []);
   let permissions = 0, questions = 0, plans = 0, pool = 0;
-  const poolPendingIds = new Set();
+  const knownPoolIds = new Set();
   for (const iv of ivs) {
-    if (!iv || iv.status !== 'pending') continue;
+    if (!iv) continue;
+    // Before expiry writes carried the pool type, these two run paths wrote a sparse terminal row.
+    // A matching session, generated pool ID and writer note distinguish it from other interventions.
+    const legacyPoolExpiry = iv.type == null && iv.runId == null && iv.sessionId === sessionId && iv.status === 'expired'
+      && iv.decidedBy === 'auto' && typeof iv.id === 'string' && iv.id.startsWith('pool-')
+      && (iv.note === 'run interrupted at boot' || iv.note === 'run finalized');
+    if (iv.type === 'pool' || legacyPoolExpiry) knownPoolIds.add(String(iv.id));
+    if (iv.status !== 'pending') continue;
     if (iv.type === 'permission') permissions++;
     else if (iv.type === 'question') questions++;
     else if (iv.type === 'plan') plans++;
-    else if (iv.type === 'pool') { pool++; poolPendingIds.add(String(iv.id)); }
+    else if (iv.type === 'pool') pool++;
   }
   for (const r of (runs || [])) for (const item of ((r && r.taskPool) || [])) {
-    if (item && item.status === 'proposed' && !poolPendingIds.has(String(item.id))) { pool++; poolPendingIds.add(String(item.id)); }
+    if (item && item.status === 'proposed' && !knownPoolIds.has(String(item.id))) { pool++; knownPoolIds.add(String(item.id)); }
   }
   return { permissions, questions, plans, pool };
 }
