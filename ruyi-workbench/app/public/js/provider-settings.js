@@ -1893,9 +1893,11 @@ function applyClaudeEndpointPreset() {
 /* ---------------- providers (native OpenAI-compatible engines) ---------------- */
 function populateProviderPresets() {
   const sel = $('providerPresetSelect'); if (!sel) return;
+  const selected = sel.value;
   sel.innerHTML = '';
   const presets = (state.status && state.status.providerPresets) || [];
   for (const p of presets) { const o = el('option'); o.value = p.id; o.textContent = presetDisplayLabel('provider', p); sel.appendChild(o); }
+  if (presets.some(p => p.id === selected)) sel.value = selected;
 }
 function addProviderFromPreset() {
   const sel = $('providerPresetSelect'); if (!sel) return;

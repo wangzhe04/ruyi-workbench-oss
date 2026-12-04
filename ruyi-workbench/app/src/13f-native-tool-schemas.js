@@ -46,8 +46,8 @@ const MCP_TOOLS = [
       properties: {
         review: { type: 'boolean', description: 'Expired, due or superseded entries.' },
         query: { type: 'string', description: 'Omit to list newest.' },
-        scope: { type: 'string', enum: ['all', 'project', 'global'], default: 'all' },
-        limit: { type: 'integer', minimum: 1, maximum: 128, default: 20 },
+        scope: { type: 'string', enum: ['all', 'project', 'global'], default: 'all', description: 'Search the current project, global memory, or both.' },
+        limit: { type: 'integer', minimum: 1, maximum: 128, default: 20, description: 'Maximum number of matching memories to return.' },
       },
     },
   },
@@ -68,9 +68,9 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
-        name: { type: 'string', maxLength: 120 },
+        name: { type: 'string', maxLength: 120, description: 'Short, recognizable name for the memory.' },
         description: { type: 'string', maxLength: 400, description: 'When it applies.' },
-        type: { type: 'string', enum: ['preference', 'convention', 'lesson', 'reference'] },
+        type: { type: 'string', enum: ['preference', 'convention', 'lesson', 'reference'], description: 'Choose the category that describes the durable information.' },
         scope: { type: 'string', enum: ['project', 'global'], description: 'Default project. Use global for personal preferences or explicit cross-project rules.' },
         body: { type: 'string', maxLength: 4000, description: 'Concise Markdown conclusion and practice.' },
         reason: { type: 'string', maxLength: 240, description: 'Why retain it.' },
