@@ -112,3 +112,22 @@ jobs:
             C:/sr6/classifications.jsonl
             C:/sr6/diagnostic/
           retention-days: 3
+
+  observe-tool-replay:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./.github/workflows/stage-sr6-privacy.ps1
+      - name: Collect field classifications in isolated ordinary synthetic replays
+        shell: pwsh
+        run: '& $env:SR6_NODE .github/workflows/repeat-sr6-tool-replay.cjs'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: privacy-repeat
+          path: C:/sr6/repetitions/results
+          retention-days: 3

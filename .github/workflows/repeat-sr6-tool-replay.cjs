@@ -1,0 +1,30 @@
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
+const archive = require(path.resolve('dev-harness/lib/research-archive'));
+const { releaseEnvironment } = require(path.resolve('dev-harness/lib/release-checks'));
+const member = 'dev-harness/semantic/reference-egress.cjs';
+const packed = fs.readFileSync('dev-harness/archive/semantic-research-d5d3caff.tar.gz');
+const bytes = archive.readTar(archive.gunzip(packed)).find(row => row.path === member).bytes;
+const sha = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+if (sha !== '23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86') throw Error('fixture hash mismatch');
+const base = 'C:/sr6/repetitions', out = path.join(base,'results');
+fs.mkdirSync(out,{recursive:true});
+const stage = path.join(base,'dev-harness');
+fs.mkdirSync(path.join(stage,'semantic'),{recursive:true});
+fs.writeFileSync(path.join(base,member),bytes);
+fs.cpSync('dev-harness/lib',path.join(stage,'lib'),{recursive:true});
+fs.copyFileSync('dev-harness/free-port.js',path.join(stage,'free-port.js'));
+fs.appendFileSync(path.join(stage,'lib/fake-openai-provider.js'),'\n'+fs.readFileSync('.github/workflows/classify-sr6-pin.cjs','utf8'));
+fs.symlinkSync(process.env.SR6_PACKAGE,path.join(base,'ruyi-workbench'),'junction');
+const runs = [];
+for (let i=1; i<=20; i++) {
+  const role = 'r'+i;
+  const env = releaseEnvironment(path.join(base,'home',role),path.join(base,'data',role));
+  env.SR6_CLASSIFICATION = path.join(out,role+'-matches.jsonl');
+  const result = cp.spawnSync(process.execPath,[path.join(base,member),path.join(out,role+'.json'),'tool-replay'],{cwd:base,env,encoding:'utf8',timeout:110000});
+  const parsed = fs.existsSync(path.join(out,role+'.json')) ? JSON.parse(fs.readFileSync(path.join(out,role+'.json'))) : {};
+  runs.push({trial:i,status:parsed.status,exit:result.status,checks:parsed.checks?.filter(row => !row.passed),observed:fs.existsSync(env.SR6_CLASSIFICATION)});
+  fs.writeFileSync(path.join(out,'trials.json'),JSON.stringify(runs,null,2)+'\n');
+  if (runs.at(-1).observed) break;
+}
+console.log(JSON.stringify(runs));
