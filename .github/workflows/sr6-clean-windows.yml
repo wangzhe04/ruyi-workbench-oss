@@ -18,18 +18,56 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Identify Windows and verify the candidate privacy runtime
+      - name: Verify the corrected Slim privacy inputs
+        shell: pwsh
+        run: ./.github/workflows/stage-sr6-privacy.ps1
+      - name: Exercise protected references and both restore paths
+        shell: pwsh
+        run: '& $env:SR6_NODE dev-harness/semantic/sr6-privacy-qualification.cjs --package $env:SR6_PACKAGE --out C:/sr6/results'
+      - name: Preserve synthetic test receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: privacy-${{ matrix.image }}
+          path: |
+            C:/sr6/environment.json
+            C:/sr6/results/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Export a native protected synthetic session for the second machine
+        if: ${{ !cancelled() && matrix.image == 'windows-2025' }}
         shell: pwsh
         run: |
-          $os = Get-CimInstance Win32_OperatingSystem
-          [pscustomobject]@{os=$os.Caption; build=$os.BuildNumber; arch=$env:PROCESSOR_ARCHITECTURE; image=$env:ImageVersion; source=$env:GITHUB_SHA} | ConvertTo-Json
-          $node = 'ruyi-workbench/runtime/node/node.exe'
-          Invoke-WebRequest -Uri 'https://nodejs.org/download/release/v24.14.0/win-x64/node.exe' -OutFile $node
-          if ((Get-FileHash -LiteralPath $node).Hash -ne '63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088') { throw 'Packaged Node digest mismatch' }
-          if ((Get-FileHash 'ruyi-workbench/app/server.js').Hash -ne 'b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94') { throw 'Packaged server digest mismatch' }
-      - name: Exercise native DPAPI across fresh processes
+          $env:RUYI_SR6_NATIVE_PACKAGE = $env:SR6_PACKAGE
+          & $env:SR6_NODE dev-harness/observation-full-restore.e2e.js --handoff-export C:/sr6/transfer
+      - name: Transfer the sealed synthetic backup for one day
+        if: ${{ !cancelled() && matrix.image == 'windows-2025' && hashFiles('dev-harness/observation-full-restore.e2e.js') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: synthetic-handoff
+          path: |
+            C:/sr6/transfer/expected.json
+            C:/sr6/transfer/portable.ruyi-backup
+          retention-days: 1
+          if-no-files-found: error
+  restore-on-second-machine:
+    needs: privacy
+    if: ${{ !cancelled() }}
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the corrected Slim privacy inputs
         shell: pwsh
-        run: ./ruyi-workbench/runtime/node/node.exe dev-harness/external-bot-credentials.e2e.js
-      - name: Exercise the production backup and restore path with synthetic protectors
+        run: ./.github/workflows/stage-sr6-privacy.ps1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: synthetic-handoff
+          path: C:/sr6/transfer
+      - name: Verify pre-backup references under the destination Windows identity
         shell: pwsh
-        run: ./ruyi-workbench/runtime/node/node.exe dev-harness/observation-full-restore.e2e.js
+        run: |
+          $env:RUYI_SR6_NATIVE_PACKAGE = $env:SR6_PACKAGE
+          & $env:SR6_NODE dev-harness/observation-full-restore.e2e.js --handoff-restore C:/sr6/transfer
