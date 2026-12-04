@@ -1,0 +1,74 @@
+{
+  "source": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "directControl": {
+    "entry": "packaged Node, original junction and inherited environment, new private run",
+    "suppression": "WCW_TEST_NO_NET_ANCHORS=1 suppresses default live network capability anchors. Requests to the local synthetic provider and all E2E assertions remain active.",
+    "passed": 45,
+    "logSha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+  },
+  "frozenFixture": "dev-harness/interventions-pool.e2e.js",
+  "fixtureSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+  "actualServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "packagedNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "sourceOfWorkBench": "Exact frozen fixture against the fresh complete extraction. Node and native EXE both used the same canonical working directory, local-only fixture inputs and harness as the independently qualified Slim. Product and fixture assertions stayed intact.",
+  "entries": {
+    "node": {
+      "entry": "node",
+      "harnessSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+      "adapterSha256": "61696662f7e021c18fadca9cd7bf56654f49af478ffcc1dd1ffc4aee50e737fd",
+      "packageServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "packageExeSha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592",
+      "processLaunches": [
+        {
+          "pid": 30004,
+          "entry": "runtime/node/node.exe app/server.js",
+          "port": "49661"
+        },
+        {
+          "pid": 28524,
+          "entry": "runtime/node/node.exe app/server.js",
+          "port": "49661"
+        }
+      ],
+      "passed": 45,
+      "terminalObservation": true,
+      "staleRunWithSettledJournal": true,
+      "logSha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    },
+    "exe": {
+      "entry": "exe",
+      "harnessSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+      "adapterSha256": "61696662f7e021c18fadca9cd7bf56654f49af478ffcc1dd1ffc4aee50e737fd",
+      "packageServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "packageExeSha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592",
+      "processLaunches": [
+        {
+          "pid": 27872,
+          "entry": "Ruyi.exe",
+          "port": "55743"
+        },
+        {
+          "pid": 36620,
+          "entry": "Ruyi.exe",
+          "port": "55743"
+        }
+      ],
+      "passed": 45,
+      "terminalObservation": true,
+      "staleRunWithSettledJournal": true,
+      "logSha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    }
+  },
+  "initialExploratoryRun": {
+    "exitCode": 1,
+    "summary": "The first direct invocation inherited the outer environment, used its directory-junction spelling as working directory and did not suppress live capability anchors. Creation and launch passed but no proposals were observed in its 10 s polling window. The direct Node control retained the directory-junction spelling and inherited outer environment and passed 45 of 45 checks when live capability anchors were suppressed. Both canonical package entry runs also passed all 45. The first observation did not repeat under the offline fixture controls.",
+    "failedObservations": [
+      "FAIL (a) 3 条提案到齐(proposed)",
+      "FAIL (a) 三条提案按 task 可辨",
+      "FAIL (a1) 提案注册 pending Intervention(pool,带 runId)",
+      "FAIL (a1) 三条提案全部落盘 pending",
+      "FAIL (a2) /api/missions pending.pool=3(统一读形计数)"
+    ],
+    "logSha256": "c716829d645b69d3843181bfe935a7add01aa6e5ccb68203eb92b4a30d9cf4e5"
+  }
+}

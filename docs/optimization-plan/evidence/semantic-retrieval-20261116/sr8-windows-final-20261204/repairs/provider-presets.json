@@ -1,0 +1,48 @@
+{
+  "productRevision": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "oldProductRevision": "9bcce8e4f8a3908c3cca3b76265a899f4d3e1852",
+  "details": "True Edge with synthetic loopback provider. A selected OpenAI-compatible preset became Ollama on status refresh in the old UI. The fixed UI preserved selection during two refreshes, fell back when the selected option was removed, kept the connection result, and saved the manually entered ASR model.",
+  "logProjection": "Assertion lines with original line numbers. Fixture paths and credential-like values are redacted.",
+  "attempts": [
+    {
+      "file": "diag-red.log.gz",
+      "rawSha256": "3818d560faebdbbc8144d17c032a9bebfa18667769248b5294829244cc12bf4a",
+      "sha256": "79b5adffe03ca5fa42190139e50336910f67c5316bc38db69473e728b3b4696f",
+      "passLines": 0,
+      "failLines": 0,
+      "terminal": null
+    },
+    {
+      "file": "settings-red-full.log.gz",
+      "rawSha256": "3d2a45b8d1c1cf2858c2681e32dbaf91e4be5677b528e49b161568c8b38b9a83",
+      "sha256": "d446281bd9a7c57a2fa1d29a388169df6ca1479b73e73c9036eb390369c5bcc2",
+      "passLines": 8,
+      "failLines": 2,
+      "terminal": "SETTINGS WAVE1 BROWSER E2E: FAIL (2)"
+    },
+    {
+      "file": "settings-fixed1.log.gz",
+      "rawSha256": "b17b7f3b8ccfbd0f0077c2f9ace45fbb57123b15ba50fc9dde2f25a3d92ded51",
+      "sha256": "79b5adffe03ca5fa42190139e50336910f67c5316bc38db69473e728b3b4696f",
+      "passLines": 0,
+      "failLines": 0,
+      "terminal": null
+    },
+    {
+      "file": "settings-fixed2.log.gz",
+      "rawSha256": "53956cfc3c184f2eaa392f27c13265efbb94810788502d1cced222a4f5b13538",
+      "sha256": "c0443b98c79ae9fa8cf3469e3ed10bb4b60cb21f8c2518090ccc8d146fec61dc",
+      "passLines": 101,
+      "failLines": 0,
+      "terminal": "SETTINGS WAVE1 BROWSER E2E: ALL PASS"
+    },
+    {
+      "file": "settings-fixed3.log.gz",
+      "rawSha256": "53956cfc3c184f2eaa392f27c13265efbb94810788502d1cced222a4f5b13538",
+      "sha256": "c0443b98c79ae9fa8cf3469e3ed10bb4b60cb21f8c2518090ccc8d146fec61dc",
+      "passLines": 101,
+      "failLines": 0,
+      "terminal": "SETTINGS WAVE1 BROWSER E2E: ALL PASS"
+    }
+  ]
+}

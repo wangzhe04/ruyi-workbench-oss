@@ -1,0 +1,21 @@
+{
+  "scriptSha256": {
+    "qualify.py": "f62de6fc60579a40184637251de1bc3b3e096b11f52cf317b246cfbd6e9fd40c",
+    "observe.cjs": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8"
+  },
+  "syntheticFirstAttempt": {
+    "code": 9,
+    "stdoutLineCount": 91,
+    "stderrLineCount": 1,
+    "intactIncludingEarliestLineAndUnicode": true,
+    "conditionalSkipReported": true
+  },
+  "syntheticSecondAttempt": {
+    "code": 0,
+    "stdoutBytes": 0,
+    "stderrBytes": 0,
+    "bothEof": true,
+    "sha256OfEach": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "controllerPassThroughExitAndBothStreamHashesVerified": true
+}

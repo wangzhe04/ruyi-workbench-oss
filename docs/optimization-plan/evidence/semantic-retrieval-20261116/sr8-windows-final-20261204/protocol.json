@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "release": "3.1",
+  "gate": "SR8",
+  "scope": "Windows x64 candidate with Slim and ordinary Full",
+  "recordedUtc": "2026-12-04T08:06:38.259853+00:00",
+  "packagedRevision": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "sourceOfCriteria": [
+    "docs/optimization-plan/147-3.1-semantic-retrieval-and-recovery.md §7",
+    "docs/optimization-plan/149-3.1-release-execution.md §3",
+    "docs/optimization-plan/151-3.1-pre-release-master-plan-20261118.md phases 6 and 8, §8.33",
+    "docs/optimization-plan/145-3.1-commandline-acceptance-20261115.md"
+  ],
+  "completeFast": {
+    "command": "node dev-harness/run-all.js --fast --parallel 6",
+    "unitGate": true
+  },
+  "authorizedRegression": {
+    "selection": "All tracked top-level dev-harness/*.e2e.js in the frozen checkout, static first in each lexical sort; remove runner live cases and user exclusions.",
+    "total": 671,
+    "live": 7,
+    "userExclusions": [
+      "artifacts.e2e.js",
+      "desktop-mcp-smoke.e2e.js",
+      "privacy-clipboard-copy.e2e.js",
+      "privacy-mermaid-export.e2e.js"
+    ],
+    "selected": 660,
+    "orderedSelectionSha256": "dbe987c3d9a8eec53118f7b07ef5abc96cd0ceae036a9dbb9d7eecd39a328149",
+    "parallel": 4,
+    "firstAttemptAndRetry": "Retain the original full-run result and report any later targeted reruns separately."
+  },
+  "focusedRecheck": {
+    "p0m2": "13 applicable scenarios from 92 §5.10 / 151 §8.33. Bot disclosure and browser failure recovery run twice per 15-execution replay.",
+    "search": "Real browser sidebar continuation, real Gemma HTTP, ordinary agent and steward paths.",
+    "releaseScope": "SR1, SR2, SR5 and the overall 3.1 release retain their independent decisions."
+  },
+  "firstSource": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "firstProductTree": "2e567f2ae4ff586dce8b5a293167a00f92719fde",
+  "firstHarnessTree": "ed834790054192712910c7be0621be4e8d3834e1",
+  "finalPackagedRevision": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "finalTestRevision": "131339c80f28895e84c3090eb23d5915699c94a3",
+  "finalProductTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "finalHarnessTree": "0e1a4a9b2957186eb778382786ead2d1c2ad9068",
+  "correctionRule": "Preserve the first frozen run; repeat the same authorized 660 fixtures on the corrected frozen tree. A scoped test does not substitute for a failed complete matrix."
+}

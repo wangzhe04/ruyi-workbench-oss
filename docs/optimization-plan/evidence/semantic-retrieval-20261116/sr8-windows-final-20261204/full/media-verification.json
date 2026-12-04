@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sourceHead": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "variant": "full",
+  "sourceLockSha256": "6a1fcfac6fb8d342db0dc3d496c78d0c218fa1b875d6b36644ded0f078334b50",
+  "runtimeLockSha256": "4e84862cf50907c84b14a55dcabcc347ae3a52e78a88031b7ecb878565d6735f",
+  "sourceMaterialMatchesInput": true,
+  "artifacts": [
+    {
+      "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    }
+  ],
+  "installedVerification": {
+    "schema": 1,
+    "verificationKind": "offline-artifact-inventory",
+    "dependencyFilesVerified": true,
+    "pythonVersion": "3.12.10",
+    "runtimeArtifacts": 4987,
+    "verifiedRuntimeBytes": 413946142,
+    "sourceArchiveVerified": true,
+    "verifiedSourceBytes": 185666470,
+    "sourceProfile": "upstream-full-v1",
+    "installsPerformed": false,
+    "mediaProcessingEnabled": false,
+    "mediaEgressEnabled": false
+  },
+  "missingSource": {
+    "exitCode": 1,
+    "error": "media.component_missing"
+  },
+  "pass": true
+}

@@ -1,0 +1,39 @@
+{
+  "frozenSource": "6c9971d983814b0384816ba43a19d3eaf0334f40",
+  "productTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "harnessTree": "d24820815b7d4216a02e091e807836005a4a4cca",
+  "command": "node dev-harness/run-all.js --fast --parallel 6",
+  "exitCode": 0,
+  "unit": {
+    "total": 6284,
+    "pass": 6248,
+    "fail": 0,
+    "skip": 36
+  },
+  "static": {
+    "pass": 100,
+    "failed": 0,
+    "flaky": 0,
+    "liveFixturesExcluded": 7
+  },
+  "logs": {
+    "final-fast-runner.log.gz": {
+      "rawSha256": "680b581fa8250d3c7f4b70aa541733b55af0104d8b1d0ad7d50b029d4bda56f6",
+      "archiveSha256": "0540fd2a114ae9a7356a3d379e035583295c45d87bdf811c48ec6fc85144a2d4",
+      "userProfilesRedacted": 1,
+      "credentialShapedValuesRedacted": 0
+    },
+    "final-fast-unit.log.gz": {
+      "rawSha256": "9c8f1666461f73d078ad9fc73bdf557c6f980fefa9ff6d7bfb31a5f73281b6b9",
+      "archiveSha256": "eb129abe8b3d766e077292f2f467c8838dcf8b52e7fcf79c27190e214e04787a",
+      "userProfilesRedacted": 4,
+      "credentialShapedValuesRedacted": 1
+    },
+    "final-fast-cases.log.gz": {
+      "rawSha256": "afb7dbbfeb79ff01e228ca0a265a63d6022922e8aac5a75c72715ff2b6bd31c3",
+      "archiveSha256": "54e276f178600b383dafd1eb371275d0b03715a53368395a0ff6d6f444304adc",
+      "userProfilesRedacted": 0,
+      "credentialShapedValuesRedacted": 0
+    }
+  }
+}

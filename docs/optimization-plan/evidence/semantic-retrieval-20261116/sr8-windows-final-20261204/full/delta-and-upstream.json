@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "source": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "previousSr7Source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "baselineSha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+  "newSha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+  "addedFiles": [],
+  "removedFiles": [],
+  "changedFiles": [
+    {
+      "path": "Ruyi.exe",
+      "previousSha256": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942",
+      "sha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592"
+    },
+    {
+      "path": "RuyiDesktop.exe",
+      "previousSha256": "e21733028e5683d7d7afef3943cf1d749c0b5b7e3466c085ec8c53bdbe73c27d",
+      "sha256": "1ffc6a427570152e86f51844c3612513505cab32078a475d0d84f783fbbfbc4b"
+    },
+    {
+      "path": "app/public/js/provider-settings.js",
+      "previousSha256": "1dbbb115596fceb33856118bde679f1dee020664cc032297ec1de3fa94fa9d4e",
+      "sha256": "2279bc73fe4934de433dcb39ff5da3122ecef910b7f19bf83ffe02b5a592b013"
+    },
+    {
+      "path": "app/server.js",
+      "previousSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "sha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383"
+    },
+    {
+      "path": "app/src/08-agent-runs.js",
+      "previousSha256": "ff45e911f662865bdae9e2460ce6c7b19f40635c79805ab3bbd559cc7e777810",
+      "sha256": "89b7df612f5ffac98e9b707152ac7c97a7775b3e81aaf66f0e6bab2f0bff8574"
+    },
+    {
+      "path": "app/src/09-workflow.js",
+      "previousSha256": "91a2c61d9735fd4e9585fc09070b89a8b2936a1cc6d059df6d8029257a0c80a4",
+      "sha256": "6f6167644e7ba08f36c8beaa8453004a59fb6427163bff57b52d1311ec3ee1fd"
+    },
+    {
+      "path": "app/src/13d-core-domain-routes.js",
+      "previousSha256": "fd653c8d67b5f13da0783206e7721e6499851ac39cde3b6a04a942742968bf17",
+      "sha256": "7a69df14c458fb98b1294ab6f6e27f9e9fd21b899ae00d56a5de92bd286a9561"
+    },
+    {
+      "path": "app/src/13f-native-tool-schemas.js",
+      "previousSha256": "1e515ec087e49fc0c4f76f1585818af2ebd68f56d799fbefc9ed2010c1b41950",
+      "sha256": "e9c3b9f1380be1d4ddb662744c712fab9196be71c2eefaacc7f94e4899992028"
+    },
+    {
+      "path": "app/src/manifest.json",
+      "previousSha256": "0cbc32c2e90b5b02e5e00c5666b3a97f2ce2bc3b407457cbcf26214a82578bab",
+      "sha256": "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b"
+    }
+  ],
+  "subtrees": {
+    "app/": {
+      "files": 281,
+      "bytes": 34448932,
+      "changedVsSr7": 7
+    },
+    "semantic-runtime/": {
+      "files": 3,
+      "bytes": 16903,
+      "changedVsSr7": 0
+    },
+    "runtime/node/": {
+      "files": 5,
+      "bytes": 91545584,
+      "changedVsSr7": 0
+    },
+    "resources/gemma2/": {
+      "files": 605,
+      "bytes": 237932875,
+      "changedVsSr7": 0
+    },
+    "resources/media-runtime-sources/": {
+      "files": 1,
+      "bytes": 185666470,
+      "changedVsSr7": 0
+    },
+    "mcp/ai-computer-control/": {
+      "files": 17682,
+      "bytes": 1545739246,
+      "changedVsSr7": 0
+    }
+  },
+  "exactGitReleaseMemberSha256": {
+    "ruyi-workbench/resources/media-runtime-sources.json": "6a1fcfac6fb8d342db0dc3d496c78d0c218fa1b875d6b36644ded0f078334b50",
+    "ruyi-workbench/resources/media-runtime-dependencies.json": "4e84862cf50907c84b14a55dcabcc347ae3a52e78a88031b7ecb878565d6735f",
+    "ruyi-workbench/resources/media-runtime-source-evidence.md": "b23a80689a8d4b70e8ad8380ce7e438c6df6a1f868225bd882e933870fca4ffc",
+    "ruyi-workbench/tools/media-runtime-lock.cjs": "aa1b2e1be25775d2469a4b7e2b3e9fe7281e754ccae9dfe92060c1f6f13f4c6e",
+    "ruyi-workbench/tools/verify-media-artifacts.cjs": "eb28d1ace4479e2a3d900e6e3819ec47416e8271eec739dc149a0442065cd4b6",
+    "ruyi-workbench/app/server.js": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+    "ruyi-workbench/app/src/13bc-media-image-processor.js": "e2dcaaa976c90a2cb6f08bf7b76e4050d16870d215c9021c7ac26d5763351e1d"
+  },
+  "wheelSha256": "829717b6a95554f273e49e357cee3b3a2a26b6f4842fbc1bed2b45bdd8f87e0e",
+  "installedOpenCvSha256": {
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/cv2/cv2.pyd": "eefedf6ee006a84bbc7d3df5ec66046429b8c95dbfd5f8f8f98c5772b91d6d48",
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/cv2/opencv_videoio_ffmpeg500_64.dll": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31"
+  },
+  "sourceArchive": {
+    "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 185666470,
+    "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+  },
+  "revisionMapping": {
+    "opencvPython": "b83046cda41133f1bf2e73e99dba16a1248f103a",
+    "wheelOpenCv": "40738fb16ceddb5fb3fea747585f7ce6abb0605b",
+    "pluginSources": "664c0098dcb47b361f20c1d6a518653c23f5f2b5",
+    "pluginOpenCv": "a0a660fcb1e58a295e6caa6aee64ed4d369b0181",
+    "ffmpeg": "n7.1",
+    "aom": "v3.14.1",
+    "libvpx": "v1.16.0",
+    "openh264": "v2.5.0",
+    "openh264Commit": "8c7008aeb6335e7d36ab0d9a023a63f82a8eaac0",
+    "wenQuanYiFont": "cc7d85179d69a704bee209aa37ce8a657f2f8b34",
+    "intelIppWheel": "2026.0.0",
+    "intelIppCvDownloadCommit": "406d398c436d0465c8e53dd432d9ecd9301d5f4a"
+  },
+  "priorMemberProofSha256": "4b23f15ce13de9c8ac1ec185b64a1e3b9157263a458fb1d27537fcf9fabbbb1a"
+}

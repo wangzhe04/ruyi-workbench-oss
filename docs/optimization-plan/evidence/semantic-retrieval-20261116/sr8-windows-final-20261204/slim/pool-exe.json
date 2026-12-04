@@ -1,0 +1,23 @@
+{
+  "entry": "exe",
+  "harnessSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+  "adapterSha256": "61696662f7e021c18fadca9cd7bf56654f49af478ffcc1dd1ffc4aee50e737fd",
+  "packageServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "packageExeSha256": "f1f2274fdd21e98a79d63726f21098ac5e65b61056e96d4259fd295625e88a62",
+  "processLaunches": [
+    {
+      "pid": 416,
+      "entry": "Ruyi.exe",
+      "port": "58962"
+    },
+    {
+      "pid": 32908,
+      "entry": "Ruyi.exe",
+      "port": "58962"
+    }
+  ],
+  "passed": 45,
+  "terminalObservation": true,
+  "staleRunWithSettledJournal": true,
+  "logSha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+}

@@ -1,0 +1,267 @@
+{
+  "started": "2026-12-04T09:32:27.912Z",
+  "platform": "10.0.26300",
+  "testSha256": "709962b598f1e7eb160fb8146fef99e910e1b05c027dd6e3734e267c8aed6fa3",
+  "guardSha256": "8324dbc0f36ac18e51583d3cf6210c8a3a30edfb5dd8036aa74b37d7a3b9d3f5",
+  "phases": [
+    {
+      "phase": "cold",
+      "pid": 15152,
+      "lastState": "ready",
+      "readyAfterMs": 10532,
+      "runtimeState": "ready",
+      "search": {
+        "status": 200,
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 2,
+          "cachedFragments": 2,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        },
+        "ids": [
+          "sess-sr7-raincoats"
+        ]
+      },
+      "workerPid": 34948,
+      "paraphrase": {
+        "ids": [
+          "sess-sr7-raincoats"
+        ],
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 2,
+          "cachedFragments": 2,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-session-question-k10-dev-v3-reference-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        }
+      },
+      "canaries": [
+        {
+          "role": "service",
+          "pid": 15152
+        },
+        {
+          "role": "service",
+          "pid": 31128
+        },
+        {
+          "role": "model",
+          "pid": 34948
+        }
+      ],
+      "otherDenied": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "workerExitObserved": true
+    },
+    {
+      "phase": "restart",
+      "pid": 18796,
+      "lastState": "ready",
+      "readyAfterMs": 9093,
+      "runtimeState": "ready",
+      "search": {
+        "status": 200,
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 2,
+          "cachedFragments": 2,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        },
+        "ids": [
+          "sess-sr7-raincoats"
+        ]
+      },
+      "workerPid": 27680,
+      "paraphrase": {
+        "ids": [
+          "sess-sr7-raincoats"
+        ],
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 2,
+          "cachedFragments": 2,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-session-question-k10-dev-v3-reference-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        }
+      },
+      "canaries": [
+        {
+          "role": "service",
+          "pid": 18796
+        },
+        {
+          "role": "service",
+          "pid": 36444
+        },
+        {
+          "role": "model",
+          "pid": 27680
+        }
+      ],
+      "otherDenied": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "workerExitObserved": true
+    },
+    {
+      "phase": "missing",
+      "pid": 37260,
+      "lastState": "cooldown",
+      "readyAfterMs": 5887,
+      "runtimeState": "cooldown",
+      "runtimeReason": "assets_missing",
+      "search": {
+        "status": 200,
+        "semantic": {
+          "status": "unavailable",
+          "coverage": "partial",
+          "candidateFragments": 2,
+          "cachedFragments": 0,
+          "truncated": false,
+          "minScore": 0.85,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "partial",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          }
+        },
+        "ids": [
+          "sess-sr7-raincoats"
+        ]
+      },
+      "canaries": [
+        {
+          "role": "service",
+          "pid": 37260
+        },
+        {
+          "role": "service",
+          "pid": 35464
+        }
+      ],
+      "otherDenied": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    {
+      "phase": "restored",
+      "pid": 33108,
+      "lastState": "ready",
+      "readyAfterMs": 13858,
+      "runtimeState": "ready",
+      "search": {
+        "status": 200,
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 2,
+          "cachedFragments": 2,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        },
+        "ids": [
+          "sess-sr7-raincoats"
+        ]
+      },
+      "workerPid": 15468,
+      "paraphrase": {
+        "ids": [
+          "sess-sr7-raincoats"
+        ],
+        "semantic": {
+          "status": "ready",
+          "coverage": "complete",
+          "candidateFragments": 2,
+          "cachedFragments": 2,
+          "truncated": false,
+          "minScore": 0.7,
+          "admission": {
+            "policyId": "embeddinggemma2-session-question-k10-dev-v3-reference-v1",
+            "status": "evaluated",
+            "purpose": "search-relevance",
+            "answerability": "not-assessed"
+          },
+          "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+        }
+      },
+      "canaries": [
+        {
+          "role": "service",
+          "pid": 33108
+        },
+        {
+          "role": "service",
+          "pid": 35364
+        },
+        {
+          "role": "model",
+          "pid": 15468
+        }
+      ],
+      "otherDenied": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "workerExitObserved": true
+    }
+  ],
+  "model": {
+    "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "weight": "onnx/model_q4.onnx_data",
+    "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+    "weightBytes": 174028800
+  },
+  "finished": "2026-12-04T09:33:15.668Z",
+  "result": "PASS"
+}

@@ -1,0 +1,223 @@
+{
+  "products": {
+    "old": "2392f25dfa880db15398c612313b14ca99d722b9",
+    "new": "131339c80f28895e84c3090eb23d5915699c94a3"
+  },
+  "patchSha256": "4b37d495a2387eefb50e5a6151185a79587700bb8c2abe0114a6ec927bf1d107",
+  "originalSuiteAttempts": [
+    {
+      "run": "full-first",
+      "attempt": 1,
+      "stdoutSha256": "43ab6f9cd694831c14f6dceb1ef23dd01921896416d57bcac93f43bcce3ee34e",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "caseResult": [
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "PASS ⑪ GET /api/missions 的线程行给出同一个 slot(实测 slot)",
+        "PASS ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "PASS ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "PASS ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: ALL PASS"
+      ]
+    },
+    {
+      "run": "full-repeat",
+      "attempt": 1,
+      "stdoutSha256": "6ee328783fa7172ce3dc9da4b1d10db0f706b1c9d9ddc69b681d8c65297e150b",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "caseResult": [
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "FAIL ⑪ GET /api/missions 的线程行给出同一个 slot(实测 null)",
+        "FAIL ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "FAIL ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "FAIL ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: FAIL (4)"
+      ]
+    },
+    {
+      "run": "full-repeat",
+      "attempt": 2,
+      "stdoutSha256": "c8318fe61e9e09c216ef2251a0aa39f27354e7affc4562856f37486f93fa7b35",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "caseResult": [
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "FAIL ⑪ GET /api/missions 的线程行给出同一个 slot(实测 null)",
+        "FAIL ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "FAIL ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "FAIL ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: FAIL (4)"
+      ]
+    }
+  ],
+  "controlledLoopback": [
+    {
+      "run": "old-ungated-lag",
+      "product": "old",
+      "fixtureGate": false,
+      "schedulingDelayMs": 1100,
+      "testScope": "isolated case ⑪",
+      "gitDbServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "fixtureSha256": "11f19e6d982c6f02e994bf80693eac3cf834490d833a185ee50c1ee28afe1d56",
+      "providerSha256": "c18b0e44209370230a72d990e06bc22f7a2734c16d9cb1c6779071a3ff1d3317",
+      "exit": 1,
+      "elapsedSec": 11.299,
+      "pass": 4,
+      "fail": 4,
+      "rawSha256": {
+        "stdout.log": "0452e0a90754577246789d51bd939f53a5c56844b7171fb3e1a6e07a8ca1c486",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observations": [
+        "SHAPE-BEFORE-MISSIONS {\"holderRunning\":true,\"waiterQueued\":true,\"firstWait\":\"slot\",\"at\":1796381844148}",
+        "SHAPE-AFTER-MISSIONS {\"holderRunning\":false,\"waiterQueued\":false,\"row\":null,\"at\":1796381844295}",
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "FAIL ⑪ GET /api/missions 的线程行给出同一个 slot(实测 null)",
+        "FAIL ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "FAIL ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "FAIL ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: FAIL (4)"
+      ]
+    },
+    {
+      "run": "new-ungated-lag",
+      "product": "new",
+      "fixtureGate": false,
+      "schedulingDelayMs": 1100,
+      "testScope": "isolated case ⑪",
+      "gitDbServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "fixtureSha256": "11f19e6d982c6f02e994bf80693eac3cf834490d833a185ee50c1ee28afe1d56",
+      "providerSha256": "c18b0e44209370230a72d990e06bc22f7a2734c16d9cb1c6779071a3ff1d3317",
+      "exit": 1,
+      "elapsedSec": 12.589,
+      "pass": 4,
+      "fail": 4,
+      "rawSha256": {
+        "stdout.log": "a4b923d2bc31bad7c6b02fb974eb6e896b98eff6a19828357b2ef692ce6d5e95",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observations": [
+        "SHAPE-BEFORE-MISSIONS {\"holderRunning\":false,\"waiterQueued\":false,\"firstWait\":\"slot\",\"at\":1796381903038}",
+        "SHAPE-AFTER-MISSIONS {\"holderRunning\":false,\"waiterQueued\":false,\"row\":null,\"at\":1796381903111}",
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "FAIL ⑪ GET /api/missions 的线程行给出同一个 slot(实测 null)",
+        "FAIL ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "FAIL ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "FAIL ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: FAIL (4)"
+      ]
+    },
+    {
+      "run": "new-gated-lag",
+      "product": "new",
+      "fixtureGate": true,
+      "schedulingDelayMs": 1100,
+      "testScope": "isolated case ⑪",
+      "gitDbServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "fixtureSha256": "e562a21876201e1632a9b2d0ef7f5933d1161cb8f06da5323a4be1614b490aaf",
+      "providerSha256": "262861f420075b122be399f23b71d52b18ab662ea098b88e7300815108930762",
+      "exit": 1,
+      "elapsedSec": 10.536,
+      "pass": 2,
+      "fail": 1,
+      "rawSha256": {
+        "stdout.log": "955b7f2346fd8a65696bbe9b6ec95d885f500efe61177c5212e38a2b9a3e8bb6",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observations": [
+        "ERROR Error: shape-A did not reach the provider gate",
+        "THREAD ARBITER E2E: FAIL (1)"
+      ]
+    },
+    {
+      "run": "old-gated-lag-v2",
+      "product": "old",
+      "fixtureGate": true,
+      "schedulingDelayMs": 1100,
+      "testScope": "isolated case ⑪",
+      "gitDbServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "fixtureSha256": "e562a21876201e1632a9b2d0ef7f5933d1161cb8f06da5323a4be1614b490aaf",
+      "providerSha256": "bba90734f4b480bc3480e010944a1951cb8c1d34615adbc9e56404545102ecd2",
+      "exit": 0,
+      "elapsedSec": 13.567,
+      "pass": 8,
+      "fail": 0,
+      "rawSha256": {
+        "stdout.log": "1566a438bf26b9e6a14ebfb63cee1f9aba46f3768836db79237448eed7873443",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observations": [
+        "SHAPE-BEFORE-MISSIONS {\"holderRunning\":true,\"waiterQueued\":true,\"firstWait\":\"slot\",\"at\":1796381903134}",
+        "SHAPE-AFTER-MISSIONS {\"holderRunning\":true,\"waiterQueued\":true,\"row\":\"slot\",\"at\":1796381903194}",
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "PASS ⑪ GET /api/missions 的线程行给出同一个 slot(实测 slot)",
+        "PASS ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "PASS ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "PASS ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: ALL PASS"
+      ]
+    },
+    {
+      "run": "new-gated-lag-v2",
+      "product": "new",
+      "fixtureGate": true,
+      "schedulingDelayMs": 1100,
+      "testScope": "isolated case ⑪",
+      "gitDbServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "fixtureSha256": "e562a21876201e1632a9b2d0ef7f5933d1161cb8f06da5323a4be1614b490aaf",
+      "providerSha256": "bba90734f4b480bc3480e010944a1951cb8c1d34615adbc9e56404545102ecd2",
+      "exit": 0,
+      "elapsedSec": 13.056,
+      "pass": 8,
+      "fail": 0,
+      "rawSha256": {
+        "stdout.log": "41758199052f2fc15491e9c5098cf82d7914be6aa947227088190f76aeea17fb",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observations": [
+        "SHAPE-BEFORE-MISSIONS {\"holderRunning\":true,\"waiterQueued\":true,\"firstWait\":\"slot\",\"at\":1796381903209}",
+        "SHAPE-AFTER-MISSIONS {\"holderRunning\":true,\"waiterQueued\":true,\"row\":\"slot\",\"at\":1796381903275}",
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "PASS ⑪ GET /api/missions 的线程行给出同一个 slot(实测 slot)",
+        "PASS ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "PASS ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "PASS ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: ALL PASS"
+      ]
+    },
+    {
+      "run": "new-full",
+      "product": "new",
+      "fixtureGate": true,
+      "schedulingDelayMs": 0,
+      "testScope": "complete file",
+      "gitDbServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "fixtureSha256": "9f7e8d544fc02239261b171a5b14e727544c45c1621950c1153d3576b22febf2",
+      "providerSha256": "bba90734f4b480bc3480e010944a1951cb8c1d34615adbc9e56404545102ecd2",
+      "exit": 0,
+      "elapsedSec": 48.601,
+      "pass": 103,
+      "fail": 0,
+      "rawSha256": {
+        "stdout.log": "0478c95b67d43777f8f89f05ef04d8b2d248aee2537692dc4b4829d248ff4e48",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observations": [
+        "PASS ⑪ 仲裁器快照给出 slot",
+        "PASS ⑪ GET /api/missions 的线程行给出同一个 slot(实测 slot)",
+        "PASS ⑪ steward_thread_prioritize 的返回给出同一个 slot",
+        "PASS ⑪ 三处的键集完全相同(同一个 waitReasonFor 的输出)",
+        "PASS ⑪ 三处的人话逐字相同(UI 与管家不会各说各的)",
+        "PASS ⑪ 不在等的线程 wait 字段恒在、值是 null(诚实,不编一个「在等」)",
+        "THREAD ARBITER E2E: ALL PASS"
+      ]
+    }
+  ],
+  "method": "Both commits supplied their real server, generated from their respective Git trees. Each run had a fresh synthetic home and loopback endpoints. For the isolated control, the same 1100 ms scheduling pause was inserted after the arbiter read and before missions. Two additional real arbiter reads captured holder and queue membership. The submitted patch has neither the artificial pause nor the two probes. It retains the scripted 900 ms reply, authenticates all three original API calls and measures the idle row in the same response. The early prototype used exact text matching; the captured exit 1 is preserved as a prototype failure. The complete-file run uses exactly the submitted fixture and unchanged real ports.",
+  "interpretation": "Prior product and revised product both lose the slot after an unpinned holder completes. Keeping the selected synthetic reply open makes all three projections agree in both versions. Historical suite logs do not contain event timestamps for the exact slot release; controlled reproduction shows the mechanism and the failure signature."
+}

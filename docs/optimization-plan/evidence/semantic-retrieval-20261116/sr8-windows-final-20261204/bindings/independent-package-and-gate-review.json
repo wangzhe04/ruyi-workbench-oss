@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "frozenCandidate": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "packagedSource": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "productTree": "2e567f2ae4ff586dce8b5a293167a00f92719fde",
+  "fastHarnessTree": "ed834790054192712910c7be0621be4e8d3834e1",
+  "fastRecord": {
+    "command": "node dev-harness/run-all.js --fast --parallel 6",
+    "unitTests": 6284,
+    "unitPassed": 6248,
+    "unitFailed": 0,
+    "unitSkipped": 36,
+    "staticPassed": 100,
+    "staticFailed": 0,
+    "liveSkipped": 7,
+    "flaky": 0,
+    "rawSha256": "c5148db132abc781e7c5780cd67c4638f6e17fb9a59929771b011aa9c7e7a2c3",
+    "log": "fast-final.log.gz",
+    "logProjection": "Dropped machine-specific fixture-path headers and empty/whitespace-only lines."
+  },
+  "priorRawEvidenceChecked": 46,
+  "atFreezeGates": [
+    {
+      "id": "SR1",
+      "recordedStatus": "pending",
+      "references": 2,
+      "referencesMissingOrChanged": []
+    },
+    {
+      "id": "SR2",
+      "recordedStatus": "failed",
+      "references": 8,
+      "referencesMissingOrChanged": [],
+      "productDecision": "maintainer-accepted-current-performance-for-3.1-integration",
+      "measuredSource": "6f8d22f30882f1224e10d76247825ec5734421d7"
+    },
+    {
+      "id": "SR3",
+      "recordedStatus": "pass",
+      "references": 8,
+      "referencesMissingOrChanged": []
+    },
+    {
+      "id": "SR4",
+      "recordedStatus": "pass",
+      "references": 7,
+      "referencesMissingOrChanged": []
+    },
+    {
+      "id": "SR5",
+      "recordedStatus": "failed",
+      "references": 23,
+      "referencesMissingOrChanged": [],
+      "productDecision": "maintainer-accepted-current-performance-for-3.1-integration",
+      "measuredSource": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f"
+    },
+    {
+      "id": "SR6",
+      "recordedStatus": "pass",
+      "references": 56,
+      "referencesMissingOrChanged": []
+    },
+    {
+      "id": "SR7",
+      "recordedStatus": "pass",
+      "references": 7,
+      "referencesMissingOrChanged": []
+    },
+    {
+      "id": "SR8",
+      "recordedStatus": "pending",
+      "references": 11,
+      "referencesMissingOrChanged": []
+    }
+  ],
+  "atFreezeLegacyBindings": {
+    "records": 168,
+    "changedOrMissingRelativeToGitBytes": 95,
+    "missingFromGit": [
+      "ruyi-workbench/app/src/01u-work-data-transition.js",
+      "ruyi-workbench/semantic-runtime/licenses/minilm-Apache-2.0.txt"
+    ],
+    "requiredEntriesPresentAndMatching": {
+      "ruyi-workbench/app/server.js": false,
+      "ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs": false,
+      "ruyi-workbench/semantic-runtime/gemma2-provider.cjs": false
+    }
+  },
+  "actualWindowsArchives": {
+    "slim": {
+      "name": "Ruyi-slim.zip",
+      "bytes": 254887390,
+      "sha256": "1b862b9edb710d98753395a3ab3a52b784afdba581bfd4515d0d397180a66776",
+      "files": 985,
+      "allGemmaMembersRehashed": 605,
+      "profileLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "declaredAssetRows": 6,
+      "declaredRuntimeRows": 586,
+      "declaredImplementationRows": 4,
+      "declaredNoticeRows": 6,
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "sourceGitBlobMatches": {
+        "app/": 281,
+        "semantic-runtime/": 3,
+        "runtime/node/": 4
+      },
+      "sourceMethod": "Packaged app/runtime digests compared with candidate Git blobs through the exact archive inventory. Actual model, runtime dependencies, profile and Node streamed to CRC-checked EOF.",
+      "ordinaryFullReleaseBlobsReadDirectly": 0,
+      "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49"
+    },
+    "full": {
+      "name": "Ruyi-full.zip",
+      "bytes": 1171595027,
+      "sha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+      "files": 18670,
+      "allGemmaMembersRehashed": 605,
+      "profileLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "declaredAssetRows": 6,
+      "declaredRuntimeRows": 586,
+      "declaredImplementationRows": 4,
+      "declaredNoticeRows": 6,
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "sourceGitBlobMatches": {
+        "app/": 281,
+        "semantic-runtime/": 3,
+        "runtime/node/": 4
+      },
+      "sourceMethod": "Packaged app/runtime digests compared with candidate Git blobs through the exact archive inventory. Actual model, runtime dependencies, profile and Node streamed to CRC-checked EOF.",
+      "ordinaryFullReleaseBlobsReadDirectly": 10,
+      "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49"
+    }
+  },
+  "protocol": {
+    "releaseRules": "147 §7; 151 §8.33 and stages 6/8",
+    "p0m2RelevantExecutions": 15,
+    "p0m2DistinctCases": 13,
+    "repeatedCases": [
+      "privacy-bot-disclosure.e2e.js",
+      "privacy-failure.browser.e2e.js"
+    ],
+    "excluded": [
+      "system clipboard copy",
+      "Mermaid export"
+    ],
+    "browserContinuity": "147 requires a real browser check for sidebar continuation of an unfinished index.",
+    "gateIndependence": "SR8 can qualify final-tree integrity and regression with independent review and primary acceptance. SR1/SR2/SR5 still require their own resolution."
+  },
+  "provenanceBoundaries": {
+    "profileVendorRuntimeDeclaration": "UNQUALIFIED",
+    "portableLockExactGoogleConversionAncestor": "NOT_ESTABLISHED_BY_COMMUNITY_CARD",
+    "communityModelRevision": "daa72c51243991dfcaf9f9137d2c573d8f7790c0",
+    "slimMsvcRuntimeFiles": [],
+    "semantics": "Source identity, hashes and shipped notices verified. Separate SR1 provenance or redistribution approval is pending.",
+    "packageScope": "Windows x64 Slim and ordinary Full. Initial package launch/browser observations and repeat receipts retained in SR7."
+  },
+  "conclusion": "PASS_IDENTITY_AND_HISTORICAL_RECEIPT_CROSSCHECK",
+  "independentScope": "Read-only Git and ZIP verification, independent of release-gate generator. Fresh SR8 E2E, full fast and primary acceptance are reviewed separately."
+}

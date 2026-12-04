@@ -1,0 +1,338 @@
+{
+  "schema": 1,
+  "scope": "Windows x64 actual loopback service, authenticated mission detail and controlled local provider",
+  "priorBaseCommit": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "fixedServerSha256": "6f14b1756470a9cbdcd9f4a921b585ce410dfe8b581e207f619f3c0827866ef6",
+  "finalFixtureSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+  "inputs": "Two independent stage trees based on the tracked product and fixture dependencies from the prior base. Both use the same final test. The repaired tree replaces only app/server.js, its three modified source fragments and generated manifest. Each execution uses an independent temporary HOME, AppData and TEMP and two automatically allocated loopback ports.",
+  "firstFailure": "The initial candidate recognized terminal pool interventions only when type was present. The historical boot-expiry row actually observed on disk contained no type or runId. The HTTP result showed the updated stale run and counted it.",
+  "readback": "The passive observer runs only in the fixture process, reads the synthetic journal and run bytes immediately before its GET and records the response status, run status, raw proposed count and aggregate pending count. No production hook, request body, route token, user value or process command line is in the published material.",
+  "expectedBehavior": "A registered pending item and an unregistered proposal remain visible. Replaying the expired run snapshot cannot resurrect its proposal. A prior untyped expiry from either known pool path suppresses its matching proposal. A typed intervention of a different kind or a sparse record of unknown origin cannot suppress a matching proposed item.",
+  "runs": [
+    {
+      "phase": "first-fixture",
+      "arm": "old1",
+      "generatedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "identicalFixtureSha256": "606d6eca1739a4a10e9e765ea106303d8ee7f02f6079abfe5872c750702a476e",
+      "exitCode": 1,
+      "assertionsPassed": 42,
+      "assertionsFailed": 1,
+      "durationMs": 24530,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2256,
+          "sha256": "4570ac0345dc2e07fc2c1f0089a255e7312b70b26b742781f206a724b4234338"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 728,
+          "sha256": "90fb4b2d12f2bca077cdd0d39f65af5c283d4d2987cb0559d95479a7dcd2a336"
+        }
+      },
+      "archiveMembers": {
+        "first-fixture/old1/http-checks.txt": {
+          "bytes": 921,
+          "sha256": "618d57cb2bb0d07cad7f2e48109aaed2f9d040a51dc7546cde2b790a461fce4c"
+        },
+        "first-fixture/old1/http-readback.json": {
+          "bytes": 910,
+          "sha256": "e10064836583b59681785df819c3a6bdceb3c861237b5b65485d951056409abd"
+        }
+      }
+    },
+    {
+      "phase": "first-fixture",
+      "arm": "new1",
+      "generatedServerSha256": "844f826a769e1c72cba29358508403a0e7a7f85190166c25e4ad9a7248bd8c9e",
+      "identicalFixtureSha256": "606d6eca1739a4a10e9e765ea106303d8ee7f02f6079abfe5872c750702a476e",
+      "exitCode": 1,
+      "assertionsPassed": 42,
+      "assertionsFailed": 1,
+      "durationMs": 26207,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2256,
+          "sha256": "4570ac0345dc2e07fc2c1f0089a255e7312b70b26b742781f206a724b4234338"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 729,
+          "sha256": "aa2596a3ecdd36ccb99952212bbb0d540deec6d1ee069d0e08728986fb31c65c"
+        }
+      },
+      "archiveMembers": {
+        "first-fixture/new1/http-checks.txt": {
+          "bytes": 921,
+          "sha256": "618d57cb2bb0d07cad7f2e48109aaed2f9d040a51dc7546cde2b790a461fce4c"
+        },
+        "first-fixture/new1/http-readback.json": {
+          "bytes": 910,
+          "sha256": "e10064836583b59681785df819c3a6bdceb3c861237b5b65485d951056409abd"
+        }
+      }
+    },
+    {
+      "phase": "first-fixture",
+      "arm": "old2",
+      "generatedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "identicalFixtureSha256": "606d6eca1739a4a10e9e765ea106303d8ee7f02f6079abfe5872c750702a476e",
+      "exitCode": 1,
+      "assertionsPassed": 42,
+      "assertionsFailed": 1,
+      "durationMs": 29506,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2256,
+          "sha256": "4570ac0345dc2e07fc2c1f0089a255e7312b70b26b742781f206a724b4234338"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 729,
+          "sha256": "fcc8a2daa8d2013ed409c590aabf47862083e203d5a1ba59b8e41d8fec15bf3d"
+        }
+      },
+      "archiveMembers": {
+        "first-fixture/old2/http-checks.txt": {
+          "bytes": 921,
+          "sha256": "618d57cb2bb0d07cad7f2e48109aaed2f9d040a51dc7546cde2b790a461fce4c"
+        },
+        "first-fixture/old2/http-readback.json": {
+          "bytes": 910,
+          "sha256": "e10064836583b59681785df819c3a6bdceb3c861237b5b65485d951056409abd"
+        }
+      }
+    },
+    {
+      "phase": "first-fixture",
+      "arm": "new2",
+      "generatedServerSha256": "844f826a769e1c72cba29358508403a0e7a7f85190166c25e4ad9a7248bd8c9e",
+      "identicalFixtureSha256": "606d6eca1739a4a10e9e765ea106303d8ee7f02f6079abfe5872c750702a476e",
+      "exitCode": 1,
+      "assertionsPassed": 42,
+      "assertionsFailed": 1,
+      "durationMs": 38040,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2256,
+          "sha256": "4570ac0345dc2e07fc2c1f0089a255e7312b70b26b742781f206a724b4234338"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 729,
+          "sha256": "2536ce4edd0d2441ddf54e6addc43646593646d16f45d9613e9dc15002f279a7"
+        }
+      },
+      "archiveMembers": {
+        "first-fixture/new2/http-checks.txt": {
+          "bytes": 921,
+          "sha256": "618d57cb2bb0d07cad7f2e48109aaed2f9d040a51dc7546cde2b790a461fce4c"
+        },
+        "first-fixture/new2/http-readback.json": {
+          "bytes": 910,
+          "sha256": "e10064836583b59681785df819c3a6bdceb3c861237b5b65485d951056409abd"
+        }
+      }
+    },
+    {
+      "phase": "legacy-row-inspection",
+      "arm": "new3",
+      "generatedServerSha256": "844f826a769e1c72cba29358508403a0e7a7f85190166c25e4ad9a7248bd8c9e",
+      "identicalFixtureSha256": "606d6eca1739a4a10e9e765ea106303d8ee7f02f6079abfe5872c750702a476e",
+      "exitCode": 1,
+      "assertionsPassed": 42,
+      "assertionsFailed": 1,
+      "durationMs": 37916,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2256,
+          "sha256": "4570ac0345dc2e07fc2c1f0089a255e7312b70b26b742781f206a724b4234338"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 1021,
+          "sha256": "dc960e90e52d67a0226e08667d8cf5a9fb49f5cff1c5c618b49af371f6b9ee2f"
+        }
+      },
+      "archiveMembers": {
+        "legacy-row-inspection/new3/http-checks.txt": {
+          "bytes": 921,
+          "sha256": "618d57cb2bb0d07cad7f2e48109aaed2f9d040a51dc7546cde2b790a461fce4c"
+        },
+        "legacy-row-inspection/new3/http-readback.json": {
+          "bytes": 1424,
+          "sha256": "66c2d4d56c275b3dd62788e49ecfc958db2943ac26b2eb858b4e79983ca0dd24"
+        }
+      }
+    },
+    {
+      "phase": "final-fixture",
+      "arm": "old1",
+      "generatedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "identicalFixtureSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+      "exitCode": 1,
+      "assertionsPassed": 39,
+      "assertionsFailed": 6,
+      "durationMs": 26846,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2455,
+          "sha256": "6807f68fed22a9efe2ceca265214559dc044c4ebcc9df3669beb4be76ffee1b5"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 2108,
+          "sha256": "79f5f4fd3a365c2c4e2494bbdeaa818d9b3163bc4df1ab8d558ccbce4331c81b"
+        }
+      },
+      "archiveMembers": {
+        "final-fixture/old1/http-checks.txt": {
+          "bytes": 1120,
+          "sha256": "374efc147c1968f6f251993c0a9cb82ae91bdec2f99031fbf493d73e2364dde6"
+        },
+        "final-fixture/old1/http-readback.json": {
+          "bytes": 2996,
+          "sha256": "60eef09604e06e2dd5cd091ca97ae51b1f020378eccae9c76a682fb0f0cb7d38"
+        }
+      }
+    },
+    {
+      "phase": "final-fixture",
+      "arm": "new1",
+      "generatedServerSha256": "6f14b1756470a9cbdcd9f4a921b585ce410dfe8b581e207f619f3c0827866ef6",
+      "identicalFixtureSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+      "exitCode": 0,
+      "assertionsPassed": 45,
+      "assertionsFailed": 0,
+      "durationMs": 29252,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2455,
+          "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 2112,
+          "sha256": "54bff61583994aeabbe56008839cb1b399133b132194c427e56ee3ac9b95ede1"
+        }
+      },
+      "archiveMembers": {
+        "final-fixture/new1/http-checks.txt": {
+          "bytes": 1120,
+          "sha256": "2e6e82a307249d086a03d422d4288de8d71b0ef1fde81258f88c0361a23b9b23"
+        },
+        "final-fixture/new1/http-readback.json": {
+          "bytes": 3000,
+          "sha256": "6695a7282cee8c4001cb5e6fd083486c8d0ac44d2dea5d0183dce3fc452fc96a"
+        }
+      }
+    },
+    {
+      "phase": "final-fixture",
+      "arm": "old2",
+      "generatedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "identicalFixtureSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+      "exitCode": 1,
+      "assertionsPassed": 39,
+      "assertionsFailed": 6,
+      "durationMs": 28192,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2455,
+          "sha256": "6807f68fed22a9efe2ceca265214559dc044c4ebcc9df3669beb4be76ffee1b5"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 2109,
+          "sha256": "78c11174832e0d3f7eede50823710b919b1ef0a226676619f41476bef2262280"
+        }
+      },
+      "archiveMembers": {
+        "final-fixture/old2/http-checks.txt": {
+          "bytes": 1120,
+          "sha256": "374efc147c1968f6f251993c0a9cb82ae91bdec2f99031fbf493d73e2364dde6"
+        },
+        "final-fixture/old2/http-readback.json": {
+          "bytes": 2996,
+          "sha256": "60eef09604e06e2dd5cd091ca97ae51b1f020378eccae9c76a682fb0f0cb7d38"
+        }
+      }
+    },
+    {
+      "phase": "final-fixture",
+      "arm": "new2",
+      "generatedServerSha256": "6f14b1756470a9cbdcd9f4a921b585ce410dfe8b581e207f619f3c0827866ef6",
+      "identicalFixtureSha256": "0a70ec1f59f7f01810fdc3d69f479a1c25fefc9a005178b70131c750f11f4e3c",
+      "exitCode": 0,
+      "assertionsPassed": 45,
+      "assertionsFailed": 0,
+      "durationMs": 25673,
+      "syntheticServerStarts": 2,
+      "rawLocalStreamsAndProbe": {
+        "stdout.log": {
+          "bytes": 2455,
+          "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+        },
+        "stderr.log": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "probe.ndjson": {
+          "bytes": 2113,
+          "sha256": "0e9b7ce6a8c74012d9edc6f1a5fa9181760ddb19b8f91b4be85d63a63c5f0ac9"
+        }
+      },
+      "archiveMembers": {
+        "final-fixture/new2/http-checks.txt": {
+          "bytes": 1120,
+          "sha256": "2e6e82a307249d086a03d422d4288de8d71b0ef1fde81258f88c0361a23b9b23"
+        },
+        "final-fixture/new2/http-readback.json": {
+          "bytes": 3000,
+          "sha256": "6695a7282cee8c4001cb5e6fd083486c8d0ac44d2dea5d0183dce3fc452fc96a"
+        }
+      }
+    }
+  ],
+  "publicLogArchive": {
+    "file": "pool-http-red-green-logs.zip",
+    "bytes": 14838,
+    "sha256": "d11c6e15687a222a1e8f133639d9deecfcaf55bdea5f931541e222719777d034"
+  },
+  "probeCode": {
+    "probe.cjs": "94b5d2854cd428db9a321e44c0a98db975fe44991af842f29794afe48f7e5a0c",
+    "probe-v2.cjs": "4752aab2bdf9cf283491d13264cc613ee53ce7d97df0236f9d1eea8c08a75ca4",
+    "probe-final.cjs": "97078618164d5af83db032d4fd49a2b18deb42cf456e0f6de851ccec651404c8"
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "prior": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "frozen": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "priorZipSha256": "1b862b9edb710d98753395a3ab3a52b784afdba581bfd4515d0d397180a66776",
+  "zipSha256": "5de90616b8f996d920a674d75a06e54e66771088a4c90659e5717479fbdc9dcc",
+  "memberCount": 985,
+  "sameFiles": 976,
+  "changes": [
+    {
+      "path": "Ruyi.exe",
+      "before": [
+        117164187,
+        "cc84f201eacc6cfc9c7da0689427059243fd149ea9228299fcc8e5ee037141b9"
+      ],
+      "after": [
+        117164667,
+        "f1f2274fdd21e98a79d63726f21098ac5e65b61056e96d4259fd295625e88a62"
+      ]
+    },
+    {
+      "path": "RuyiDesktop.exe",
+      "before": [
+        108544,
+        "8fd7058c7bc40173ddad432607686caecb05dc38e1aaec51b2b72a3ecd3f9940"
+      ],
+      "after": [
+        108544,
+        "f44dbc4774fb9432d636e2badb4bc15930d448f172cde5849682d5d0c8454371"
+      ]
+    },
+    {
+      "path": "app/public/js/provider-settings.js",
+      "before": [
+        190891,
+        "1dbbb115596fceb33856118bde679f1dee020664cc032297ec1de3fa94fa9d4e"
+      ],
+      "after": [
+        190987,
+        "2279bc73fe4934de433dcb39ff5da3122ecef910b7f19bf83ffe02b5a592b013"
+      ]
+    },
+    {
+      "path": "app/server.js",
+      "before": [
+        9800441,
+        "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2"
+      ],
+      "after": [
+        9801372,
+        "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383"
+      ]
+    },
+    {
+      "path": "app/src/08-agent-runs.js",
+      "before": [
+        257953,
+        "ff45e911f662865bdae9e2460ce6c7b19f40635c79805ab3bbd559cc7e777810"
+      ],
+      "after": [
+        258028,
+        "89b7df612f5ffac98e9b707152ac7c97a7775b3e81aaf66f0e6bab2f0bff8574"
+      ]
+    },
+    {
+      "path": "app/src/09-workflow.js",
+      "before": [
+        380310,
+        "91a2c61d9735fd4e9585fc09070b89a8b2936a1cc6d059df6d8029257a0c80a4"
+      ],
+      "after": [
+        380354,
+        "6f6167644e7ba08f36c8beaa8453004a59fb6427163bff57b52d1311ec3ee1fd"
+      ]
+    },
+    {
+      "path": "app/src/13d-core-domain-routes.js",
+      "before": [
+        172188,
+        "fd653c8d67b5f13da0783206e7721e6499851ac39cde3b6a04a942742968bf17"
+      ],
+      "after": [
+        172736,
+        "7a69df14c458fb98b1294ab6f6e27f9e9fd21b899ae00d56a5de92bd286a9561"
+      ]
+    },
+    {
+      "path": "app/src/13f-native-tool-schemas.js",
+      "before": [
+        151183,
+        "1e515ec087e49fc0c4f76f1585818af2ebd68f56d799fbefc9ed2010c1b41950"
+      ],
+      "after": [
+        151447,
+        "e9c3b9f1380be1d4ddb662744c712fab9196be71c2eefaacc7f94e4899992028"
+      ]
+    },
+    {
+      "path": "app/src/manifest.json",
+      "before": [
+        41072,
+        "0cbc32c2e90b5b02e5e00c5666b3a97f2ce2bc3b407457cbcf26214a82578bab"
+      ],
+      "after": [
+        41072,
+        "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b"
+      ]
+    }
+  ],
+  "boundChangedSources": {
+    "app/public/js/provider-settings.js": "2279bc73fe4934de433dcb39ff5da3122ecef910b7f19bf83ffe02b5a592b013",
+    "app/server.js": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+    "app/src/08-agent-runs.js": "89b7df612f5ffac98e9b707152ac7c97a7775b3e81aaf66f0e6bab2f0bff8574",
+    "app/src/09-workflow.js": "6f6167644e7ba08f36c8beaa8453004a59fb6427163bff57b52d1311ec3ee1fd",
+    "app/src/13d-core-domain-routes.js": "7a69df14c458fb98b1294ab6f6e27f9e9fd21b899ae00d56a5de92bd286a9561",
+    "app/src/13f-native-tool-schemas.js": "e9c3b9f1380be1d4ddb662744c712fab9196be71c2eefaacc7f94e4899992028",
+    "app/src/manifest.json": "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b"
+  },
+  "sameModelAndRuntime": {
+    "resources/gemma2/": {
+      "matched": 605,
+      "bytes": 237932875
+    },
+    "runtime/node/": {
+      "matched": 5,
+      "bytes": 91545584
+    },
+    "semantic-runtime/": {
+      "matched": 3,
+      "bytes": 16903
+    }
+  },
+  "verifiedAfterTests": true
+}

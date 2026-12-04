@@ -1,0 +1,496 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr8-final-tree-acceptance",
+  "scope": "Windows x64 Slim and ordinary Full",
+  "status": "pass",
+  "frozenSource": "6c9971d983814b0384816ba43a19d3eaf0334f40",
+  "packagedSource": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "productTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "testTree": "d24820815b7d4216a02e091e807836005a4a4cca",
+  "firstRegression": {
+    "pass": 648,
+    "fail": 12,
+    "knownFail": 0,
+    "unexpectedPass": 0,
+    "flaky": 4,
+    "ran": 660,
+    "skippedLive": 7
+  },
+  "finalFullMatrix": {
+    "pass": 658,
+    "fail": 2,
+    "knownFail": 0,
+    "unexpectedPass": 0,
+    "flaky": 7,
+    "ran": 660,
+    "skippedLive": 7
+  },
+  "finalFast": {
+    "pass": 100,
+    "failed": 0,
+    "flaky": 0,
+    "liveFixturesExcluded": 7
+  },
+  "finalUnit": {
+    "tests": 6284,
+    "pass": 6248,
+    "fail": 0,
+    "skipped": 36
+  },
+  "finalDocsCommit": "6c9971d983814b0384816ba43a19d3eaf0334f40",
+  "matrixScope": "The full matrix identified a generated inventory mismatch and a fixture-timing race. Both were reproduced and corrected without changing packaged product bytes. The full arbiter test and complete fast suite were run after the corrections.",
+  "conditionalSkips": [
+    "bridged-prefix-tolerance.e2e.js",
+    "cli-semantic-lifetime.e2e.js",
+    "estimate-buckets.e2e.js",
+    "observation-recall-realhistory.e2e.js",
+    "observation-recall-replay.e2e.js",
+    "session-notes-inject.e2e.js",
+    "session-notes-merge.e2e.js",
+    "session-notes.e2e.js",
+    "summary-fact-table.e2e.js",
+    "summary-single-shot.e2e.js",
+    "tool-audit-r2-dev.e2e.js",
+    "tool-audit-r2-files.e2e.js",
+    "ui-misc-wave1.browser.e2e.js",
+    "workspace-resolve.e2e.js"
+  ],
+  "p0m2": {
+    "pass": 15,
+    "fail": 0,
+    "knownFail": 0,
+    "unexpectedPass": 0,
+    "flaky": 0,
+    "ran": 15,
+    "skippedLive": 0
+  },
+  "journeys": {
+    "slim": {
+      "migration": 55,
+      "experienceExecutions": 16,
+      "receipt": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/journeys/package-journeys.json",
+        "sha256": "a4508a8670111f15dc51c81c7a198a6d806eb483575cf22e9f7caf782c10734d"
+      }
+    },
+    "full": {
+      "migration": 55,
+      "experienceExecutions": 16,
+      "receipt": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/journeys/package-journeys.json",
+        "sha256": "ee47e6ce0cf8a3de4329737e537706dbe96f3717afb3edcce9f5521a16af4d64"
+      }
+    }
+  },
+  "unchangedReleaseGates": {
+    "SR1": "pending",
+    "SR2": "failed",
+    "SR5": "failed"
+  },
+  "rawEvidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/experience-cross-review.json",
+      "sha256": "334ec6c155f4c982a34769c7e784e611903a8cf3d1e95b6e352ca26a553331cb"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/independent-package-and-gate-review.json",
+      "sha256": "724dff13cfdfc7ee3974c61964fb98f5945deb24f09e7f5d1fe5d42d69dd9440"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/product-binding.json",
+      "sha256": "21b76a21462b2ed2942c0150445714975c5d75b754bc1d65aeba213e06275cbd"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/review.py",
+      "sha256": "06f4fe0ae2345c56fb809f0f6075c736a53ba2421a1229cc7dd32e987cb4be18"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/verify-product-binding.py",
+      "sha256": "d6265390cd1613146df45bc61c5045ae65cf32d4b753b2c93621044b0f27904e"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-bindings/product-binding.json",
+      "sha256": "5de13b1b412351b0c9a4957583cd7fa63537b14c40bab61825da663d434ea3a1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-bindings/verify-final-binding.py",
+      "sha256": "871e714b95cfdc990b0f5912c44b792541989d7456052278377c8b41c6f35ea4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-run/attempts.ndjson.gz",
+      "sha256": "fc5f57f1d2def2a5bdaf73e7a1930de95061a8f9cf0ab15ccaa1e7a6e972b5c2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-run/case-log-indexes.zip",
+      "sha256": "8023a876518d8960043d7450bac6b702453aea66a9c5cd7ea2af0d7f9eeaf7c1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-run/receipt.json",
+      "sha256": "8235825e97538dd28693eeebb6af9dfa317be4cabd8bc661d00bbb643fa8d9e3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-run/runner-cases.tsv.gz",
+      "sha256": "a7a09f1d27b182fae93e92a68944e1668a598b6f32591c41704e387cdade808c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-run/runner-summary.txt",
+      "sha256": "903703d4c559c49010df3f0b036bbf55161af38ab9aefd09a515cf5dff269a11"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-run/selection.json.gz",
+      "sha256": "6cae247b83153725dcab1653f700e12db51da32fc0293e5d339f4f8c7862c548"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/first-run/attempts.ndjson.gz",
+      "sha256": "16062c6e10c45fab4d6d030f443be0e44034a66559b82a4ae63625a3e40b89ea"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/first-run/case-log-indexes.zip",
+      "sha256": "727cf5893d9f60d72b3fc1941a1b4ebb68294c8f32ee7831b0c8b84a0fe1ff66"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/first-run/receipt.json",
+      "sha256": "4dda1ebb9c9a991aee008de9577406ab123ac5b4d554eae96cb79f5a66936334"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/first-run/runner-cases.tsv.gz",
+      "sha256": "4ad43d9dad68458077b111d9a03c9045127232bf8e5416728208ee06c5a0d6b1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/first-run/runner-summary.txt",
+      "sha256": "8b3ec17d2719f3cd61def27de0f57bf6a5f63e4c8d22077968b15cc27ff14623"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/first-run/selection.json.gz",
+      "sha256": "6cae247b83153725dcab1653f700e12db51da32fc0293e5d339f4f8c7862c548"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/acc-install.json",
+      "sha256": "8ee4509c8627804144f4dc8df4a3f95de38b8720aa908ce9911eba8fc4d05e0a"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/archive-inventory.jsonl.gz",
+      "sha256": "af536af800f9cb94b0f05884f74aa3ee37861c2d4eb3614d4d8eee63f073fce9"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/binding.json",
+      "sha256": "a0964ad8a3985b9fd798c5021e90e0c2503589cc6b463ca537818ce5099ccfc3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/delta-and-upstream.json",
+      "sha256": "9017f773b8e0748bed830b1d401449302af76a373ac8503b1f8f0c338f8a7601"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/full-media-qualification.json",
+      "sha256": "bb90c7ce5cf87ebc325d97b1283bda922a108094a70e3f1870b1be8be63abfaa"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/inner-source.json",
+      "sha256": "d5759f40ffaf29dfb262e9810fe7443153a7b07703842dec8b8269be1daf909a"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/journeys/package-journey-logs.zip",
+      "sha256": "c9d0296648d13242115096e7fe8e886b2a2c8d0d0a86fe47cd32085523468f17"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/journeys/package-journeys.json",
+      "sha256": "ee47e6ce0cf8a3de4329737e537706dbe96f3717afb3edcce9f5521a16af4d64"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/journeys/replay-probes.zip",
+      "sha256": "f53a5e819194901e6c33a1bb34bcd4bf9f962fd97792884aa690f08ccf88fc85"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/media-verification.json",
+      "sha256": "a910f8902e918a34f1e8d73244b98bb76a75472f7e8a8d61d311eb2a70717ab7"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/native-server.json",
+      "sha256": "30f498a8963b783f618b43f3aa0c7d721bb71a54d2939b3a879ea55b04283953"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/network-guard.ndjson",
+      "sha256": "059118718e0f17dac57ef9963637b2c3586c9f2016a5cb5b096c2fbbfb93e6d7"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/offline-model.json",
+      "sha256": "e0121347fa7380f68ff005bbd0e0d89a74d4f09c44b954f38fa0719bc73a60ab"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/packaged-mission-http.json",
+      "sha256": "f175b28ee173031b53df526ddd9e5329d7bef1420ce43c19c70fdde0c3d4a5d6"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/pool-direct-no-live-anchors.log",
+      "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/pool-exe.log",
+      "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/pool-node.log",
+      "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/post-test-tree.json",
+      "sha256": "0c965ec57f143496b5d1b871ac3cd981c2df5c4b675db5e38e7db9fa1cf64760"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/protected-region.json",
+      "sha256": "46e699c9ab6948de42d5e56d10a5af74d5ab41b95a9305628d6c31adc40219de"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/zip-readback.json",
+      "sha256": "3889a6e10d0da7f5a29e55a9f0793fade503f0afbd705f03441aba6b6a7a9c74"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/model/model-regression-logs.zip",
+      "sha256": "b686368951985fd3af8766bd97b143ccb5375a08cbebc8f510eb2b0a968a7e83"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/model/model-regression.json",
+      "sha256": "f0698e3e61a23fc16ee91f6cbd8f6741f1a90b3c4f87f7188c49a6d6ef107a37"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/model-final/model-regression-logs.zip",
+      "sha256": "19e09a679bf32da3e997079e2d6053d147605d07b769908f33cdb4a6c6a23cbe"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/model-final/model-regression.json",
+      "sha256": "b6347756372ab584fa98d4d3f0e3636478e75a0529d1207fbbe8cabb75f50367"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/p0-repeat/attempts.ndjson.gz",
+      "sha256": "9fc807d608865c3fda44eb5755dbf392c779b5c82c994705686345ad6a79f586"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/p0-repeat/case-log-indexes.zip",
+      "sha256": "05afae703175e4effd431c9abb7d47ef2b4850f03df86fa483510c0c0502f94c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/p0-repeat/receipt.json",
+      "sha256": "5fa2b1166df73ce2f8bf309a0ff190599d61bd277e4cabaf0ad7725e856fe35f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/p0-repeat/runner-cases.tsv.gz",
+      "sha256": "bdc68b01b76e993a199584d2354cfd1a50f47af7ef06d4e9b1a28ab311f8256b"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/p0-repeat/runner-summary.txt",
+      "sha256": "ca6c13445fb719190ddceb53bbe4bfb219563815a7de5496bc73c429c8c3153b"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/p0-repeat/selection.json.gz",
+      "sha256": "4e1cd9b9ca4ecffff78a6a4b46d66370cf55f94ce243260804c224405d272ffa"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/protocol.json",
+      "sha256": "53b652d7d3d45d827120c6ebc22da48be822aa6a1aa5c74bb4d9c4a86fcaf7e0"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/archive-sr8.py",
+      "sha256": "3c36c7959c97337e8e73f644694b60b331340ed0a26b54882236ba1b54987438"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/browser-env-self-test.json",
+      "sha256": "aa9d34b88d0c48ff0bac2363425b433fd30444c0871be4ede6a0ce0244a98bcc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/fast-cases.log.gz",
+      "sha256": "653e83a7b172129d5a8cad174810ec60fa596f4f26534df94021202fb3d06c19"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/fast-runner.log.gz",
+      "sha256": "6dff9d5e111a988364aa86ee9a0025810f127bcac339ce2f1b9d946517dd70df"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/fast-unit.log.gz",
+      "sha256": "2eea50086bc5b759bfa3a830c4cbe62362f12d2d16dfac29090feb09df4553fd"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/fast.json",
+      "sha256": "ba0e05b4884ee27d9f5e4d576aa1df7fb4edb32b92e41806efb728f728e17b20"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/final-fast-cases.log.gz",
+      "sha256": "54e276f178600b383dafd1eb371275d0b03715a53368395a0ff6d6f444304adc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/final-fast-runner.log.gz",
+      "sha256": "0540fd2a114ae9a7356a3d379e035583295c45d87bdf811c48ec6fc85144a2d4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/final-fast-unit.log.gz",
+      "sha256": "eb129abe8b3d766e077292f2f467c8838dcf8b52e7fcf79c27190e214e04787a"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/final-fast.json",
+      "sha256": "0542bae77bf4dfc2c68cf85e3f6804cf2276b0a36fc7d15dc1fea69942ba0737"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/observe.cjs",
+      "sha256": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/observer-self-test.json",
+      "sha256": "a6d955abe859983c57608464f97f4ca3688fcb78789b4aa5258984abf83fd2b4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/qualify.py",
+      "sha256": "9ac6c8a7c48b36766f098e1324b6326bd9f1b78762a9518268165ca4058a8b5d"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/rerun-tools/archive-sr8.py",
+      "sha256": "4a175946de53210392cde122644672a8d06ff46d3aa38e7c5a589cd9376f748e"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/rerun-tools/focused.cjs",
+      "sha256": "94e9e0ee8babdf571eab4895a0a4b4bd73555834d59d143e4d18a4181c1d7c62"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/rerun-tools/observe.cjs",
+      "sha256": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/regression/rerun-tools/qualify.py",
+      "sha256": "0a9719c535bbb65a57d37c4d02d1d63d4645a3df0ea8c7065d44081c7e1ebf91"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/diag-red.log.gz",
+      "sha256": "79b5adffe03ca5fa42190139e50336910f67c5316bc38db69473e728b3b4696f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/event-stream-final.json",
+      "sha256": "f8f948e519e04c6ce0a4c16138240266e26b22f8d3ab826aa614c0f1d6e4b354"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/event-stream-observations.json",
+      "sha256": "e94637ff9ab688a457c1c01f5cd4da3ab517c640f5c83bc159a997d32b82d99e"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/external-bots-retry-pins-review.json",
+      "sha256": "1801bbf25101541349f71bc5e50b1c789ce03259b47f505852f0b08787a960b8"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/full-playbooks-timing-review.json",
+      "sha256": "a48f13845a5544d7b5d6eda535e1bfe13114767db65db3c96e29adb53e0aeead"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/mission-result-review-logs.zip",
+      "sha256": "833db02b12ecc4d1b1b71847d79ba6a11e418567307ef16f1d21216347390bf3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/mission-result-review.json",
+      "sha256": "19c7a168f72742e69ddf23cf7c9190253730769e8b1ebd24d74b858b4d54ab96"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/pool-count-probe.json",
+      "sha256": "e0eec9919855c3be6c027b36e4a25812fc40c463a964df3f99e29ad367a32f9a"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/pool-http-red-green-logs.zip",
+      "sha256": "d11c6e15687a222a1e8f133639d9deecfcaf55bdea5f931541e222719777d034"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/pool-http-red-green.json",
+      "sha256": "7fdedbf961a5a811eaf7b140e2c67795d90e5bcd9dd6bd502afbda6c6aed45c5"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/privacy-gateway-timeouts.json",
+      "sha256": "217c17a6201f555286648b655a3cd105497e2e52d361141a7c637a33e49ba858"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/provider-presets.json",
+      "sha256": "9df1e2535281a0d3e6b9cf0d78a64cffd7f896e449855c905eab53f4a4e87648"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/route-inventory.json",
+      "sha256": "3a8e9b9130a33bbffde87fb318732639511117c6807172cb3eb24d750a53e40f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/settings-fixed1.log.gz",
+      "sha256": "79b5adffe03ca5fa42190139e50336910f67c5316bc38db69473e728b3b4696f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/settings-fixed2.log.gz",
+      "sha256": "c0443b98c79ae9fa8cf3469e3ed10bb4b60cb21f8c2518090ccc8d146fec61dc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/settings-fixed3.log.gz",
+      "sha256": "c0443b98c79ae9fa8cf3469e3ed10bb4b60cb21f8c2518090ccc8d146fec61dc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/settings-red-full.log.gz",
+      "sha256": "d446281bd9a7c57a2fa1d29a388169df6ca1479b73e73c9036eb390369c5bcc2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/repairs/thread-arbiter.json",
+      "sha256": "510681277aa556e10474c69f2bbdd2164973ab96db31c784f95779859f1b4e11"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/build.json",
+      "sha256": "d0e0da8e8bae8b889cbea24b5723b742cd44a211807be6e7b13fb47f587e9f58"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/install.json",
+      "sha256": "2401f02abac3eaa91088e124a30a58f7c758562affd56d777f885eb2aad2e20d"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/journeys/package-journey-logs.zip",
+      "sha256": "04f9100653a169f11504a818df5f1dd8ffc2c82182b907c1fa177661b73a5517"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/journeys/package-journeys.json",
+      "sha256": "a4508a8670111f15dc51c81c7a198a6d806eb483575cf22e9f7caf782c10734d"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/journeys/replay-probes.zip",
+      "sha256": "4efaccfc66f9bd7d493847e12e9baafbd6b7e9a2e575612b91eb4b06c21c78d2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/network-guard.ndjson",
+      "sha256": "a870667b5d896d91d2147925e5e1a11b87e0c200ffc20298b0d7c7893d1b1e1e"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/package.json",
+      "sha256": "2eb7bd102de63193f177aeaa28ebd8f5905ddd0c826a35d3b28d6865725f6562"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/pool-exe.json",
+      "sha256": "edaa6b57d0b7047f40a5ace4b0af0272b6ac994b7de798aa46a320356c9291e6"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/pool-exe.log",
+      "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/pool-node.json",
+      "sha256": "a9ad632d9ae5307427e06fa975aec470e441111162a7190fb8730348644c9360"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/pool-node.log",
+      "sha256": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/previous-package-comparison.json",
+      "sha256": "f7435aa8ada97ec9b1635f22bcbd8ffbabc5ca04abda1064aac3982d628e0f3c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/qualification.json",
+      "sha256": "56f260c65a278f29e8b2c433ba018c65be069ccc554301b3bad4e65d99a23d04"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/semantic.json",
+      "sha256": "6c6e7e8430bf2d16fccaed4d82451311be40848c9d5a26d7d14d744bb184a811"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/stage-census.json.gz",
+      "sha256": "0cbdd06f73e547240e140705955ea90eb7c557cf5c54c4cea623eb24b01ddd17"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/slim/zip-readback.json.gz",
+      "sha256": "6d4fedb4cd7d5ca7abd885956ece99fa1ce60611b98e60e172395c7455ad3e11"
+    }
+  ]
+}

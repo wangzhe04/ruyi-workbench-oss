@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "testSource": "131339c80f28895e84c3090eb23d5915699c94a3",
+  "productSource": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "fullZipSha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+  "priorFailures": {
+    "full-edge-final": {
+      "elapsedMs": 33025,
+      "failures": [
+        "FAIL E2 用不了的一键任务卡都排在能用的后面（实测 []）"
+      ],
+      "passRows": 44,
+      "logSha256": "207506c1f0dfc6bda86ef990aeb78d30f9fcdb1e0c7d7426bdb290f0f4b7c33f"
+    },
+    "full-edge-recheck": {
+      "elapsedMs": 29317,
+      "failures": [
+        "FAIL E2 用不了的一键任务卡都排在能用的后面（实测 []）"
+      ],
+      "passRows": 44,
+      "logSha256": "e41cb292b9ffd64289373f155e7a3b80632a66d961e667fb429f03763433e54d"
+    }
+  },
+  "readOnlyBrowser": {
+    "requests": [
+      {
+        "route": "/api/status",
+        "start": 8962,
+        "elapsed": 79,
+        "status": 200,
+        "desktop": {
+          "pending": null,
+          "present": null,
+          "enabled": true,
+          "toolCount": null
+        },
+        "health": null
+      },
+      {
+        "route": "/api/capabilities",
+        "start": 8962,
+        "elapsed": 3088,
+        "status": 200,
+        "desktop": {
+          "pending": true,
+          "present": false,
+          "enabled": null,
+          "toolCount": 0
+        },
+        "keys": [
+          "ok",
+          "network",
+          "provider",
+          "binaries",
+          "gitCli",
+          "desktopMcp",
+          "engine"
+        ]
+      },
+      {
+        "route": "/api/playbooks",
+        "start": 8961,
+        "elapsed": 3091,
+        "status": 200,
+        "count": 16,
+        "available": 11
+      }
+    ],
+    "initialState": 0,
+    "finalState": 16,
+    "cards": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "resources": [
+      {
+        "path": "/api/capabilities",
+        "status": 200,
+        "start": 5032,
+        "duration": 3180
+      },
+      {
+        "path": "/api/playbooks",
+        "status": 200,
+        "start": 5132,
+        "duration": 3082
+      }
+    ]
+  },
+  "observedOriginalCase": {
+    "fullCasePassed": true,
+    "originalCardPredicateElapsedMs": 10104,
+    "stableSession": true,
+    "emptyViewThroughout": true,
+    "stateCounts": [
+      0,
+      16
+    ],
+    "cardCounts": [
+      0,
+      16
+    ],
+    "resourceTimings": [
+      {
+        "path": "/api/capabilities",
+        "status": 200,
+        "start": 1048,
+        "duration": 11655
+      },
+      {
+        "path": "/api/playbooks",
+        "status": 200,
+        "start": 1168,
+        "duration": 11914
+      }
+    ],
+    "originalCards": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "subsequentReads": [
+      {
+        "route": "/api/playbooks",
+        "status": 200,
+        "elapsed": 512,
+        "playbooks": 16,
+        "available": 11
+      },
+      {
+        "route": "/api/capabilities",
+        "status": 200,
+        "elapsed": 4,
+        "desktopPending": true,
+        "desktopPresent": false,
+        "desktopTools": 0
+      },
+      {
+        "route": "/api/status",
+        "status": 200,
+        "elapsed": 510,
+        "desktopEnabled": true
+      }
+    ]
+  },
+  "evidenceFiles": {
+    "full-playbooks-edge/timing.json": "048ec9b88feb937fd9898eb43e5f5e6317b363ef70c08b024b4e1b74a8bb005a",
+    "full-playbooks-edge/binding.json": "6c0355306e6e241966ed26f9e033ecc1f30245d51b6e59dd521bf63418c282e2",
+    "full-playbook-e2e-observed/e2-rows.json": "8cf5f90701c4e0698f45d8d772c001b66c567d402926ffeaae1df9c5833e61b8",
+    "full-playbook-e2e-observed/binding.json": "979b751140a14ca68088bc17334b9bd5c790b888baf1c827eb242a5d1dfe00d0",
+    "full-playbook-e2e-observed/test.log": "ed791a99be35938aab5eb1c706e5ff23506297e0226cf94b8b63cd56ac1b95cf",
+    "fixes/full-playbook-timing.cjs": "a9bf16e58266bc777e58bd8a8a82d7173abbd63f554b63275417dc493fdd421e",
+    "fixes/turn-undo-card-observer.cjs": "8c005c86b20ecc01e26b50e2fbed67a40185c6ad88f35cbdca56a0aed2b5289d"
+  },
+  "scope": "The two originally failing runs only recorded an empty DOM vector. Status, CPU load, and timing for their individual HTTP requests were not retained. The two observed cold runs had different response times. Successful rendering was observed in the same empty session immediately after the HTTP response."
+}
