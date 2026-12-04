@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "date": "2026-12-04",
+  "drives": [
+    "C",
+    "D"
+  ],
+  "oldDriveOnline": false,
+  "localArchiveCandidatePaths": 9498,
+  "distinctLargeArchives": 618,
+  "zipContainersRead": 546,
+  "nestedProjectArchiveMembersExamined": 6,
+  "nestedScanErrors": 0,
+  "additionalArchiveListings": 75,
+  "additionalListingWarnings": 8,
+  "additionalListingWarningsScope": "Unrelated code-made-films source tarballs",
+  "registeredGitObjectStoresScanned": 2,
+  "matchingGitObjects": 0,
+  "largeGzipTrailersRead": 70,
+  "matchingStandaloneGzip": 0,
+  "verifiedOriginalRecovered": false
+}

@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "date": "2026-12-04",
+  "sourceHead": "5443091cdd27b6a135bdc5093ed5cfdbb3720650",
+  "variant": "full",
+  "status": "blocked",
+  "command": "tools/package-offline.ps1 -OutputDir dist -IncludeAcc -Variant full -AccOfflineSource <verified-hydrated-acc> -Gemma2Profile <pinned-profile>",
+  "inputs": {
+    "npm_config_offline": "true",
+    "gemma2Profile": "<verified pinned Gemma profile>"
+  },
+  "sourceFreshness": "pass",
+  "compiledRuyiExe": {
+    "bytes": 117162165,
+    "sha256": "1a55b8e780e3361bae50f8361a5227a42ce43cbb8c7f6788f36baf4f473a9680"
+  },
+  "compiledDesktopExe": {
+    "bytes": 108544,
+    "sha256": "efe2423bffbb84f73fbf852c32dfea6a86715b380a43123a9fc34e7e856e263c"
+  },
+  "blockedAt": "tools/package-offline.ps1:348 / Assert-MediaArtifactInventory",
+  "error": "media.component_missing",
+  "cause": "ENOENT",
+  "artifact": {
+    "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 19922194,
+    "sha256": "09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7"
+  },
+  "legacySourceLockSha256": "96b07893303e89c9ba668247aa9fb95a15d879c7fd741e674dbfc8491d11fd29",
+  "originalContentLockSha256": "9129d3e4e08b5cf59311e97bf71f64ed1ba521533c35aa859362ddfca8d4db40",
+  "originalProvenanceSha256": "19f223b29e6ff7b1eef46a08685e157e7e5f2c81ce76c6ad48a968bb8f8aa249",
+  "zipProduced": false,
+  "qualifiedOrdinaryFullInstallRestartAndStdio": false,
+  "log": {
+    "file": "full-package.log",
+    "normalizedSha256": "17e3dc1ce0f0121382431a93a44481089b7d710f8bb2830c2b370d1bba6fb961",
+    "originalSha256": "37c084fa348ec16aae9e1ccbb3328377cd352a8113433487fad68436ab20b794",
+    "normalization": "Workspace root replaced with <candidate-workbench>. UTF-8 LF, trailing whitespace and empty final lines trimmed."
+  },
+  "hydratedAccInput": {
+    "offlineManifestSha256": "9945431dc94a1ad6ea4f203081f90945ce0f88fbf08b06703c9bdfaa74a19731",
+    "verifiedFiles": 17595,
+    "manifestFiles": 17595,
+    "verifiedManifestBytes": 1539423447,
+    "mismatches": [],
+    "mediaRuntimeLockSha256": "4e84862cf50907c84b14a55dcabcc347ae3a52e78a88031b7ecb878565d6735f",
+    "matchedMediaFiles": 4987,
+    "matchedMediaBytes": 413946142,
+    "mediaTupleMismatch": [],
+    "mediaAbsent": []
+  },
+  "donor": "Hydrated ACC component from the retained 2026-12-02 Full-local. Individual manifest paths and media lock tuples were verified.",
+  "isolatedAccInputInstall": {
+    "logResults": {
+      "donor-integrity-and-imports": {
+        "exitCode": 0,
+        "sha256": "ecdcf391b3d9be95520b8067ab3b50e208eae07ba962000f472800bf4da99a1c"
+      },
+      "first-ensure": {
+        "exitCode": 0,
+        "sha256": "f33e3fab1797f73df6820c1fa3cec3573819302c27463183fea7f41507d512dc"
+      },
+      "second-ensure": {
+        "exitCode": 0,
+        "sha256": "c0ba024d9061d94f6079d382a16f7e9db1a344c18825e0104ac46bbf5387be56"
+      },
+      "installed-imports": {
+        "exitCode": 0,
+        "sha256": "1732a783b11e19999e688c27b9aa4e12a2c3e256bb936f93f33b05a936c1a038"
+      },
+      "installed-stdio": {
+        "exitCode": 0,
+        "sha256": "f38376ba1c2a38087512c196d4d49bccf888aea4e1cb7aa59fb6eb8ca275e0a4"
+      }
+    },
+    "firstEnsureRegisteredIsolatedPython": true,
+    "idempotentInstallStateSha256": "796fc3e0fd509b3879c62ab76de7e52d45475f2105b0069c950aa450710ce063",
+    "installedWinSdkOcr": true,
+    "registeredToolCount": 108,
+    "bothStdioLaunchFormsPassed": true,
+    "stdioStdinIsolationAndSchemaPassed": true
+  },
+  "inputCheckScope": "Installed a private copy of the verified donor in an isolated home. The new ordinary Full ZIP remains unavailable."
+}

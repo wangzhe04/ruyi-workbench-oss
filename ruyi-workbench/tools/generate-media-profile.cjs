@@ -87,7 +87,7 @@ if (require.main === module) {
   const [candidateFile,mappingFile,output] = process.argv.slice(2);
   if (!candidateFile || !mappingFile || !output || !path.isAbsolute(output)) throw Error('Usage: node generate-media-profile.cjs <pinned-candidate.json> <pinned-mapping.json> <new-absolute-output-directory>');
   const base=path.resolve(__dirname,'..');
-  readPinned(path.join(base,'resources/media-runtime-sources.json'),PINS.legacySources);
+  readPinned(path.join(base,'tools/media-runtime-sources-legacy.json'),PINS.legacySources);
   const result=derive({candidateBytes:fs.readFileSync(candidateFile),mappingBytes:fs.readFileSync(mappingFile),legacyBytes:fs.readFileSync(path.join(base,'resources/media-runtime-dependencies.json')),workerSource:fs.readFileSync(path.join(base,'app/src/13bc-media-image-processor.js'),'utf8')});
   fs.mkdirSync(output); for (const [name,bytes] of [[PROFILE_ID+'.json',result.profile],[PROFILE_ID+'-sources.json',result.sources],['RESTORE-MAP.json',result.restoreMap]]) fs.writeFileSync(path.join(output,name),bytes,{flag:'wx'});
   console.log(JSON.stringify({profileId:PROFILE_ID,files:3251,bytes:396911379,outputs:Object.fromEntries(Object.entries(result).map(([key,value])=>[key,{bytes:value.length,sha256:sha(value)}])),payloadCopied:false,executionAuthorized:false,ready:false}));

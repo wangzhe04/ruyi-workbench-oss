@@ -1,12 +1,16 @@
 {
   "schema": 1,
-  "scope": "Exact existing corresponding-source archive and notices; byte identity only, no legal or media-processor approval",
-  "sourceContentLockSha256": "9129d3e4e08b5cf59311e97bf71f64ed1ba521533c35aa859362ddfca8d4db40",
+  "profile": "upstream-full-v1",
+  "scope": "Windows x64 opencv-python-headless 5.0.0.93 and its FFmpeg plugin corresponding-source archive",
+  "runtimeLockSha256": "4e84862cf50907c84b14a55dcabcc347ae3a52e78a88031b7ecb878565d6735f",
+  "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+  "sourceManifest": "SOURCE-MANIFEST.json",
+  "upstreamInputsSha256": "d82966c4b65a214976c28c52049c7e68166dc8411fa337c6f91d1c3ed20023dd",
   "artifacts": [
     {
       "path": "opencv-windows-ffmpeg-source-sidecar.zip",
-      "bytes": 19922194,
-      "sha256": "09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7"
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
     }
   ]
 }

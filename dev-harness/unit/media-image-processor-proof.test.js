@@ -29,7 +29,10 @@ test('the processor accepts only the exact source totals for the pinned receipt 
   const local = fixture({ sourceProfile:'local-full-v2', verifiedSourceBytes:189682945 });
   assert.equal(local.api.isOwner(await local.create()), true);
   assert.equal(local.spawns(), 0);
+  const ordinary = fixture({ sourceProfile:'upstream-full-v1', verifiedSourceBytes:185666470 });
+  assert.equal(ordinary.api.isOwner(await ordinary.create()), true);
   for (const mismatch of [
+    { sourceProfile:'upstream-full-v1', verifiedSourceBytes:19922194 },
     { sourceProfile:'local-full-v2' },
     { sourceProfile:'legacy', verifiedSourceBytes:189682945 },
     { sourceProfile:'unreviewed', verifiedSourceBytes:189682945 },

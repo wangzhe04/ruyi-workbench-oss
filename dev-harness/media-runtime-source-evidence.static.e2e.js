@@ -42,8 +42,10 @@ const observedStatus = !fs.existsSync(provenance) ? 'missing from this repositor
 ok(evidence.includes('**' + observedStatus + '**') && evidence.includes(legacy.sha256), 'report distinguishes recorded legacy provenance hash from actual repository availability');
 ok(evidence.includes('Its presence is not established by this report') && evidence.includes('a recorded hash does not recover an archive'),
 'legacy sidecar identity is not reported as a recovered archive');
-ok(sha(fs.readFileSync(path.join(root, 'resources/media-runtime-sources.json'))) === '96b07893303e89c9ba668247aa9fb95a15d879c7fd741e674dbfc8491d11fd29',
-'ordinary Full keeps its original source lock');
+const ordinary = JSON.parse(fs.readFileSync(path.join(root, 'resources/media-runtime-sources.json')));
+ok(ordinary.runtimeLockSha256 === sha(fs.readFileSync(path.join(root, 'resources/media-runtime-dependencies.json')))
+  && ordinary.artifacts.length === 1 && evidence.includes(ordinary.artifacts[0].sha256)
+  && ordinary.artifacts[0].sha256 !== legacy.sidecarZipSha256, 'ordinary Full documents the new source archive and matching runtime');
 ok(audit.binaryObservations.length === 2 && audit.binaryObservations.every(binary => {
   const item = inventory.artifacts.find(row => row.path === binary.path);
   return item && item.bytes === binary.bytes && item.sha256 === binary.sha256 && evidence.includes(binary.sha256);

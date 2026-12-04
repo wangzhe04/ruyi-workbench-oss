@@ -40,7 +40,12 @@ Runtime inventory SHA-256: `4e84862cf50907c84b14a55dcabcc347ae3a52e78a88031b7ecb
 
 - Referenced provenance `resources/ffmpeg-provenance.json`: **missing from this repository**; expected SHA-256 `19f223b29e6ff7b1eef46a08685e157e7e5f2c81ce76c6ad48a968bb8f8aa249`.
 - Legacy sidecar identity: `09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7`, 19922194 bytes. Its presence is not established by this report; a recorded hash does not recover an archive.
-- Ordinary Full keeps `resources/media-runtime-sources.json`; the local qualification profile below does not replace that lock.
+
+## Reproducible ordinary Full source archive
+
+The ordinary Full inventory in `resources/media-runtime-sources.json` binds the published wheel and FFmpeg plugin materials to the runtime inventory above.
+- `opencv-windows-ffmpeg-source-sidecar.zip` (185666470 bytes), SHA-256 `ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7`.
+The input manifest and rebuilding instructions accompany the source builder in `dev-harness/lib/opencv-ffmpeg-sidecar-build.md` in the source repository.
 
 ## Explicit local-full-v2 qualification sources
 

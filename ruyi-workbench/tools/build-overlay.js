@@ -223,7 +223,7 @@ const PAYLOAD_FILES = [
   'resources/native-file-read.py',
   'resources/native-video-read.py',
   'resources/media-runtime-dependencies.json',
-  'resources/media-runtime-sources.json',
+  // The installed source lock belongs to the archive shipped with that Full variant.
   'tools/media-runtime-lock.cjs',
   'tools/verify-media-artifacts.cjs',
   // 107-P0(46 号文 §1.1 ③):内置 playbook 是【运行时】从 resources/playbooks/*.json 逐个读的

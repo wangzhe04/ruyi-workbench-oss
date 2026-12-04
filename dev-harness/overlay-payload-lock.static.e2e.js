@@ -54,8 +54,9 @@ ok(missingOnDisk.length === 0, '② 载荷表每条在磁盘存在' + (missingOn
 const kimiCompatResources = ['resources/kimi-acp-compat-register.mjs', 'resources/kimi-acp-compat-loader.mjs'];
 ok(kimiCompatResources.every(file => payload.has(file)), '② Kimi ACP loader/register 均登记进 overlay 载荷');
 const mediaOverlayFiles = ['resources/native-file-read.py', 'resources/native-video-read.py',
-  'resources/media-runtime-dependencies.json', 'resources/media-runtime-sources.json',
+  'resources/media-runtime-dependencies.json',
   'tools/media-runtime-lock.cjs', 'tools/verify-media-artifacts.cjs'];
+ok(!payload.has('resources/media-runtime-sources.json'), 'overlay preserves the source lock matched to the installed Full archive');
 ok(mediaOverlayFiles.every(file => payload.has(file)), '② 文档和视频 worker、离线清册及校验器随 overlay 发放');
 const registerSource = fs.readFileSync(path.join(ROOT, 'resources', 'kimi-acp-compat-register.mjs'), 'utf8');
 ok(registerSource.includes("./kimi-acp-compat-loader.mjs"), '② Kimi ACP register 的 loader 依赖仍在资源包内');

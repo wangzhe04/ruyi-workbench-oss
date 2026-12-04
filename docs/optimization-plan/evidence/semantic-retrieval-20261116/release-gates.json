@@ -784,9 +784,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-ordinary-enable-and-build-tools-reviewed-20261118-r1/manifest.json",
           "sha256": "9b0de92e7a27d60969a53238cbb636d6743c18dda7e2b29f76eda30f7c4eb714"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-candidate-20261204/candidate.json",
+          "sha256": "5056abcb150c0a47f5c267711d9efc05bd8e8e953b8c9052aad826424ecd6b90"
         }
       ],
-      "notes": "Historical source/notice byte coverage is scoped. Final new Slim/Full/Full-local packages, current source/runtime/model/VC materials and installation/upgrade/recovery/rollback remain pending."
+      "notes": "Windows x64 Slim from the integrated 5443091c candidate passed packaged inventory, offline model, restart, degradation, upgrade, restore, rollback and experience checks. The ordinary Full build stopped at media.component_missing before ZIP creation. The required 09b13acc source attachment is still missing. Full-local has a separate source lock."
     },
     {
       "id": "SR8",

@@ -1,0 +1,16 @@
+[
+  {
+    "url": "https://codeload.github.com/opencv/opencv_3rdparty/zip/664c0098dcb47b361f20c1d6a518653c23f5f2b5",
+    "http": 200,
+    "actualBytes": 45364822,
+    "sha256": "22a3d8109bcf08a59e33e82348ce507f9a314393cbb3efcdddcb99e4615cd577",
+    "matched": false
+  },
+  {
+    "url": "https://codeload.github.com/opencv/opencv_3rdparty/zip/06dc20cad65dc7fcf784f70c95d46750520889a7",
+    "http": 200,
+    "actualBytes": 25723217,
+    "sha256": "5976d9a0db78cf8a45494a493bddf10d4d326e7bd05afb53965fb49fb4135329",
+    "matched": false
+  }
+]

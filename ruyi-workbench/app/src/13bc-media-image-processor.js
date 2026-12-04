@@ -33,6 +33,7 @@ const MediaImageProcessor = ((io, nodePath, cryptoApi, childProcess, proc) => {
     && value.dependencyFilesVerified === true && value.pythonVersion === '3.12.10' && value.runtimeArtifacts === 4987
     && value.verifiedRuntimeBytes === 413946142 && value.sourceArchiveVerified === true
     && ((value.sourceProfile === 'legacy' && value.verifiedSourceBytes === 19922194)
+      || (value.sourceProfile === 'upstream-full-v1' && value.verifiedSourceBytes === 185666470)
       || (value.sourceProfile === 'local-full-v2' && value.verifiedSourceBytes === 189682945))
     && value.installsPerformed === false && value.mediaProcessingEnabled === false && value.mediaEgressEnabled === false;
   function refineLinearBox(rgba, width, height, code, budget, check) {

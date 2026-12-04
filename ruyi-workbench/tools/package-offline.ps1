@@ -334,8 +334,8 @@ function Assert-MediaArtifactInventory([string]$WorkbenchRoot, [string]$AccRoot,
   $mediaNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $mediaNode) { throw "Node.js is required to verify the frozen media artifact inventory." }
   $mediaTools = @{
-    "media-runtime-lock.cjs" = "b92703bd84f3b239e8ad6b568c080aa92a240d8e85829f354fc5eaae600c59c0"
-    "verify-media-artifacts.cjs" = "d72f49f86e0956d7263feca1a321503b7f8aca8cd1dc37b1bdf0a903b7757f74"
+    "media-runtime-lock.cjs" = "aa1b2e1be25775d2469a4b7e2b3e9fe7281e754ccae9dfe92060c1f6f13f4c6e"
+    "verify-media-artifacts.cjs" = "eb28d1ace4479e2a3d900e6e3819ec47416e8271eec739dc149a0442065cd4b6"
   }
   foreach ($entry in $mediaTools.GetEnumerator()) {
     $tool = Join-Path $WorkbenchRoot ("tools\" + $entry.Key)
@@ -348,7 +348,7 @@ function Assert-MediaArtifactInventory([string]$WorkbenchRoot, [string]$AccRoot,
   if ($LASTEXITCODE -ne 0) { throw "Media dependency or corresponding-source artifact verification failed; refusing this Full payload." }
   $inventory = ConvertFrom-Json -InputObject ([string]::Join([Environment]::NewLine, @($mediaOutput)))
   if ($inventory.schema -ne 1 -or $inventory.verificationKind -cne "offline-artifact-inventory") { throw "Invalid media inventory receipt." }
-  $expectedProfile = if ($LocalSources) { 'local-full-v2' } else { 'legacy' }
+  $expectedProfile = if ($LocalSources) { 'local-full-v2' } else { 'upstream-full-v1' }
   if ($inventory.sourceProfile -cne $expectedProfile) { throw "Media source profile does not match the requested package variant." }
   foreach ($field in @("dependencyFilesVerified", "sourceArchiveVerified")) {
     if ($inventory.$field -isnot [bool] -or $inventory.$field -ne $true) { throw "Unconfirmed media inventory receipt." }

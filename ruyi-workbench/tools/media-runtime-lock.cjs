@@ -1,6 +1,14 @@
 'use strict';
 // Read-only offline-package admission. Does not install dependencies or enable media egress.
 const fs=require('fs/promises'),path=require('path'),crypto=require('crypto');
+// The ordinary Full corresponding-source archive is the only reviewed file over 128 MiB.
+function validArtifactSize(row) {
+ if (!Number.isSafeInteger(row.bytes) || row.bytes < 0) return false;
+ if (row.bytes <= 128 * 1024 * 1024) return true;
+ return row.path === 'opencv-windows-ffmpeg-source-sidecar.zip'
+   && row.bytes === 185666470
+   && row.sha256 === 'ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7';
+}
 function failure(code){const e=new Error(code);e.code=code;e.retry=false;return e;}
 async function verifyArtifactFilesUnchecked(root,artifacts){
  if(typeof root!=='string'||!path.isAbsolute(root)||!Array.isArray(artifacts)||artifacts.length<1||artifacts.length>512)throw failure('media.artifact_shape');
@@ -9,7 +17,7 @@ async function verifyArtifactFilesUnchecked(root,artifacts){
   const supplied=artifacts[index];if(!supplied||typeof supplied!=='object')throw failure('media.artifact_shape');
   // Capture primitive values once. Caller objects and arrays never survive an await.
   const item=Object.freeze({path:supplied.path,bytes:supplied.bytes,sha256:supplied.sha256});
-  if(!item||typeof item.path!=='string'||item.path.length>4096||item.path.includes('\\')||item.path.includes(':')||item.path.includes('\0')||item.path.split('/').some(s=>!s||s==='.'||s==='..')||!Number.isSafeInteger(item.bytes)||item.bytes<0||item.bytes>128*1024*1024||typeof item.sha256!=='string'||!/^[a-f0-9]{64}$/.test(item.sha256))throw failure('media.artifact_shape');
+  if(!item||typeof item.path!=='string'||item.path.length>4096||item.path.includes('\\')||item.path.includes(':')||item.path.includes('\0')||item.path.split('/').some(s=>!s||s==='.'||s==='..')||!validArtifactSize(item)||typeof item.sha256!=='string'||!/^[a-f0-9]{64}$/.test(item.sha256))throw failure('media.artifact_shape');
   const key=process.platform==='win32'?item.path.toLowerCase():item.path;if(names.has(key))throw failure('media.artifact_duplicate');names.add(key);declared+=item.bytes;if(declared>256*1024*1024)throw failure('media.artifact_limit');
   rows.push(item);
  }
@@ -40,5 +48,5 @@ async function verifyArtifactFiles(root,artifacts){
   const error=failure(cause?.code==='ENOENT'?'media.component_missing':'media.artifact_unavailable');error.cause=cause;throw error;
  }
 }
-module.exports={verifyArtifactFiles};
+module.exports={verifyArtifactFiles,validArtifactSize};
 if(require.main===module){(async()=>{const [root,lockfile]=process.argv.slice(2);const lock=JSON.parse(await fs.readFile(lockfile,'utf8'));console.log(JSON.stringify(await verifyArtifactFiles(root,lock.artifacts)));})().catch(e=>{console.error(e.code||'media.artifact_failed');process.exitCode=1});}
