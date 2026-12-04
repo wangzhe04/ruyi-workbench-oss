@@ -33,3 +33,5 @@ ruyi-workbench/runtime/node/LICENSE binary
 /ruyi-workbench/runtime/node/** -text whitespace=cr-at-eol
 # The OpenH264 validator pins the original raw lock bytes.
 /ruyi-workbench/tools/openh264-supplement.lock.json -text whitespace=cr-at-eol
+# Verbatim OpenCV build information from the packaged extension.
+/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/opencv-build-information.txt -whitespace

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "sourceHead": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "ordinaryFullZipSha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+  "firstRun": {
+    "simultaneousOperations": [
+      "packaged native server status",
+      "real ACC integrity/installation and WinSDK",
+      "OS and browser regression journeys",
+      "packaged Node cold model search",
+      "packaged media lock verification"
+    ],
+    "hostStorage": "The first run kept the service profile and runtime temp on the extraction volume; observed available space after extraction was about 1 GB, later 0.77 GiB.",
+    "nativeExe": {
+      "loopbackHealth200": true,
+      "firstAuthenticatedStatus": "20s request timeout",
+      "logSha256": "18e48f0e2daa326cf17ce8227bced2be564af2b7054fb4ba219ea4239d162c15"
+    },
+    "offlineModel": {
+      "phase": "cold",
+      "lastState": "cooldown",
+      "authenticatedStateReadback": {
+        "state": "cooldown"
+      },
+      "optionalDiagnosticFieldsReturned": [],
+      "waitBudgetMs": 110000,
+      "realModelCanarySeen": false,
+      "rawReportSha256": "76a1910a8a434b494b669269c3c8385d84e0186efb14e3872ff8779bdcbb355c",
+      "originalHarnessSha256": "73d2f16cc45eabf8f0be0984c75ab925ce9431c1816fa2b52951980cfafaa395"
+    }
+  },
+  "repeat": {
+    "sameArchiveAndInstalledRoot": true,
+    "newProfileOnSeparateVolume": true,
+    "profileVolumeFreeStartBytes": 3765592064,
+    "nativeStatusMs": 4015,
+    "offlineColdReadyMs": 13919,
+    "fourPhaseResult": "PASS",
+    "rawReport": "offline-model.json"
+  },
+  "interpretation": "The repeat separated the model and native-server runs from concurrent package validation and changed the profile/temp volume. Their individual contribution to the original timeout was not isolated."
+}

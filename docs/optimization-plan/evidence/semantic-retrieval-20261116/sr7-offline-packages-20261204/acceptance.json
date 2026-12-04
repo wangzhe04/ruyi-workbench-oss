@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr7-offline-package-acceptance",
+  "status": "pass",
+  "date": "2026-12-04",
+  "source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "platform": "Windows x64",
+  "packageVersion": "3.0.1",
+  "variants": {
+    "slim": {
+      "file": "Ruyi-slim.zip",
+      "bytes": 254887390,
+      "sha256": "1b862b9edb710d98753395a3ab3a52b784afdba581bfd4515d0d397180a66776",
+      "files": 985
+    },
+    "full": {
+      "file": "Ruyi-full.zip",
+      "bytes": 1171595027,
+      "sha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+      "files": 18670
+    }
+  },
+  "ordinaryFullSourceArchive": {
+    "file": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 185666470,
+    "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+    "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+    "archiveEntries": 58
+  },
+  "journeys": {
+    "slim": {
+      "migrationChecks": 55,
+      "distinctExperienceCases": 10,
+      "finalExperienceExecutions": 16,
+      "totalExperienceExecutions": 16
+    },
+    "full": {
+      "migrationChecks": 55,
+      "distinctExperienceCases": 10,
+      "finalExperienceExecutions": 16,
+      "totalExperienceExecutions": 22
+    }
+  },
+  "semantic": {
+    "slim": {
+      "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "weightBytes": 174028800,
+      "healthyPhases": [
+        "cold",
+        "restart",
+        "restored"
+      ],
+      "missingWeightSearchHttp": 200
+    },
+    "full": {
+      "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "weightBytes": 174028800,
+      "healthyPhases": [
+        "cold",
+        "restart",
+        "restored"
+      ],
+      "missingWeightSearchHttp": 200
+    }
+  },
+  "networkBoundary": "Outbound Node socket canaries checked in actual package service and model processes; Windows host adapters stayed online.",
+  "distributionScope": "Windows x64 Slim and ordinary Full for the candidate. Full-local is a separate profile.",
+  "rawEvidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/acc-install.json",
+      "sha256": "ec05d41cee5505e908182333030186be37330c466f45bdbadd1eb1d7b4285929"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/archive-inventory.jsonl.gz",
+      "sha256": "f62c835a2029949a744b2985558619ec45ff8defe1046d9fb211a2c1d345d56b"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/binding.json",
+      "sha256": "8fa9f0a9652d83ee0abbde6741067fa06d6052363a5ce62ff0c6762e6c9293f3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/distributed-full-source-binding.json",
+      "sha256": "4b23f15ce13de9c8ac1ec185b64a1e3b9157263a458fb1d27537fcf9fabbbb1a"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/full-media-explicit-region.json",
+      "sha256": "1dfbeb5ca549bbb9d902af5293c001730bbaf90faf5ed46296e98e9192cc7401"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/full-media-qualification.json",
+      "sha256": "75c0e5517e288db5db75204f08e50ead01bd06d18f842f3a633e572472a1827e"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/initial-run.json",
+      "sha256": "2cefa0c68dbbfce72406c363fbe34c4e31f30cb3f80b537e68ec795995773594"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/inner-source.json",
+      "sha256": "826f965661f79b868a82a1687048de078d864a99126cee659143e7c32b8d0679"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/package-journey-logs.zip",
+      "sha256": "6155db5543ce1e539f5e147eb9f076110072d63414a00638a2e5b187efbc1356"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/package-journeys.json",
+      "sha256": "1972866d05e3a913ac7eb89f513da69cbeb1c29eb2d94b48ee0bb3a07ff200be"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/replay-probes.zip",
+      "sha256": "7247bda2551e0c171d05562d49831f039e6edb95fb7c8f86a8d750622c066745"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/media-verification.json",
+      "sha256": "83800b8fb7e9a391ef854b9ba564898f71f83fd5d5d0443bc69b5ee7c30587f2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/native-server.json",
+      "sha256": "9babcfd2615735a4723aa94e9d79c507120b5cdc006ea416ea73f6b2b133a7a3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/network-guard.ndjson",
+      "sha256": "a0e56c3dc3571c581113ac096641212860cfacd99b65a880fca6774b47d8eed1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/offline-model.json",
+      "sha256": "989810035cbe31fa0d508064370958b232faa365cd7ec2a1b58fd9ba98c76ff9"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/ordinary-full-media-member-binding.json",
+      "sha256": "87b33b853b096926f2a10598781dac397149a023962244689618acec65481540"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/post-test-tree.json",
+      "sha256": "ed134ffb2a2e3b15618e302594c1f9325ae857ed9db226218a48931d9be56436"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/post-test-tree.py",
+      "sha256": "85a46ec59fbec360d5d2cd4887dd126085bedf0dfd048cc33ab2d5b822dff592"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/readback.py",
+      "sha256": "97edcea7163ce7412d5de7d7d1b4ba4320bafd3c5c023b3d99aad1c18389cb62"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/sr7-egress-guard.cjs",
+      "sha256": "8324dbc0f36ac18e51583d3cf6210c8a3a30edfb5dd8036aa74b37d7a3b9d3f5"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/sr7-semantic.cjs",
+      "sha256": "8ce918416436c04ffbb8548ac11c10a755428e9af3d61cf8b099643a6a10118c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/verify-acc.py",
+      "sha256": "2c20bc8414b7a298b3d945d6d4c051c11771a5d2b3541e799ada7734da3a9da3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/verify-exe.cjs",
+      "sha256": "b1214abfb21242ef15eddc5c3dfb0ec25fe28666ec8f306fbc64e637d5409152"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/verify-inner.py",
+      "sha256": "e2781f00e2b5b3ef1a75ccd475076c4afdd5e15472a832d08cf9b5169edcaf96"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/verify-material.cjs",
+      "sha256": "75ab70f5464cd5a89177e75bf9b5112ea8f902b56e05d4ff76f5bca54898f2d2"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/zip-readback.json",
+      "sha256": "557de7e49919c280148e14b540a2f08be779604475df834c217263ffaf0e5c88"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journey-logs.zip",
+      "sha256": "fadbed3e5944e8f43a5b8e16f70db171d0eeed699a8edd9a348887dd211fd515"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journeys.json",
+      "sha256": "71f40fabadcd1b75ed58c0c2eed4a0b5e24646a84f0a7371b176bdee49dfa928"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/replay-probes.zip",
+      "sha256": "0f3e9a7d3fba47766c62cd2c6e01814ad10d940f0bbb8674fe9e28eba15d0b88"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/network-guard.ndjson",
+      "sha256": "a7b1048562ab761c4c1191075ac345f83340e0fb8d0c2eb904c6f5b7649ed0a7"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/package.json",
+      "sha256": "f76ba497d5c6fcda6a1c8674de3c85ad3b50eb1e506f1500d6e0e3cfad946ff4"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/qualification.json",
+      "sha256": "e938c6cd6e2e58e0476bddc5354086e5c34c30440c26b71cefcba4617a4ec315"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/semantic.json",
+      "sha256": "70a495e66eea6b7c2f7aa68ada5779a908cbce6fcb4a238f8e9cf3b1c872c08f"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/stage-census.json.gz",
+      "sha256": "0323b4b68a3597300ca7e9cf7a6bf02de12973a32fea6b62b0efcfae60ebb919"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/zip-readback.json.gz",
+      "sha256": "d82d20cd49ebf7cc8d64de226a488d7d26891ee3a2dda42e5ba9f064f82f2c6c"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/dotnet-member-readback.json",
+      "sha256": "f9ac104bb8bd8b84b885214107c9a9e3ff40bc39118694afcb38a2910dfc37b3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/eol-identity.json",
+      "sha256": "1c9a3c5f59a6cc3e0aa5fec19d43e6b7ff68844f292e0e2564a7fe21ed15de11"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/independent-source-readback.json",
+      "sha256": "5fd0e0f625bac1627eb0036456d54b138bdaeaa75e6fc674697bf97e0206f9d1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/opencv-build-information.txt",
+      "sha256": "75aa3671bc66aad00deaf7dd5ad0d8221f87667309b26b787e93ed9466876e44"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/opencv-ffmpeg-audit-replay.zip",
+      "sha256": "b99db20f4cdcbea26103aca0748957d8ee9b0b62410913f5937b0eeb467d12fc"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/opencv-ffmpeg-binary-source-correspondence.json",
+      "sha256": "c02036134cb3c7ac25ba7d029ee9701296cb497edaf5e1341db2985f96d9ef67"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/ordinary-full-source-reproduction.json",
+      "sha256": "baf965fa51366098bd19700c8164cbbdb98f2341cff40b9746244a81de9251b7"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/verification/fast-final.log.gz",
+      "sha256": "e83e817a1378b11cf058797279aba02eb0036b2beb094155211d0d999e0088d1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/verification/negative-source-validation.json",
+      "sha256": "90dccf889284e4e27691dd1b302ca1234a5d4ee4d720b80ade70a044bb2bec50"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/verification/regression.json",
+      "sha256": "16f3adf2fddc208079bf52d47284e0d444f54bf91d7a8879af11fd9a2ce34d67"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/verification/shared-runtime.json",
+      "sha256": "5320be0ded74fc9553ef5d9c28954b0f12e14024a91990e4029d2b0f27958434"
+    }
+  ]
+}

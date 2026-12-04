@@ -1,0 +1,728 @@
+{
+  "schema": 1,
+  "frozenCandidate": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "verifiedAt": "2026-12-04T07:14:13.452813+00:00",
+  "attachment": {
+    "filename": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 185666470,
+    "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+    "matchedSourcesByHash": {
+      "f3dbb5ee8367f948ae4c90f09e8fac703dc064ab4529bf854e208633a4e9e3c7": "archives/aom-src-v3.14.1.tar.xz",
+      "65dcebb9ab64dea97f37bdd25a1b43dba807cb8d7c67e9a111729d836354fd8c": "archives/ffmpeg-src-n7.1.tar.xz",
+      "60ea79ec7a99e5e7750482c1288b3a3015b4824df45be13bb208f3bd35dde003": "archives/libvpx-src-v1.16.0.tar.xz",
+      "70c5634fe8326a20a18f4d634d08c510f2c05f6613d2d5aa3566f162cc02804f": "fonts/wenquanyi/WenQuanYiMicroHei.ttf.gz",
+      "dd5c1c9668512530fa5a96e4c29ac4033d70a7eeb0eed7a42fddb6dd794ebdbb": "headers/LICENSE",
+      "21f29b20c24f7c7946f2e243d0bc2532fb3542f6c28af338209477e70d9036c9": "headers/codec/api/wels/codec_api.h",
+      "ffd9561a96b4290daddce67b23f1d4839568bfe73531f0309215ab64bb7f5580": "headers/codec/api/wels/codec_app_def.h",
+      "f974d269b5935e8dc7265b8bfc02f60e5185b4d6165d30541d2758a4506f1979": "headers/codec/api/wels/codec_def.h",
+      "818e022a59b896837d28d485c1d29b2c586e31d72ad3bcf50994ee3a5a6fab54": "headers/codec/api/wels/codec_ver.h",
+      "5d97bddd4c5d2895dddafe6aff211b9fc1add564887263b7c062f2699660bf1d": "opencv/opencv-a0a660fcb1e58a295e6caa6aee64ed4d369b0181.tar.gz",
+      "f367fa24031548bff1498b091cf7339fdb2f1e297adcd957410212b9663e5e70": "recipe/.gitmodules",
+      "16fbec0553e281295ed685d504adb820fbded41b1355a771974594638f4ae410": "recipe/build_update.sh",
+      "20c5a48f3447d1a8de5449fdff1f05dda6a6118f3022faa6ad14b4456790cfb6": "recipe/ffmpeg/archive_src.sh",
+      "0ad8cfc8bd3b8e28120eee19654a4d0a784033869ef50f56fafd6c2ad64331c3": "recipe/ffmpeg/build_via_docker.sh",
+      "d9d6a15cfdb90eebc3136bad76eea3eb5d26cec97bd7b04c4063ac26f8cfde02": "recipe/ffmpeg/build_videoio_plugin.sh",
+      "31dc0f663053c80e63967b624f9e90efb6ed1f014d66fe094544ec5c599a8242": "recipe/ffmpeg/docker/Dockerfile",
+      "34ef720bdeca44e8871cfae03deb5757429d7d3c7e603ea86dd827dae84141c4": "recipe/ffmpeg/docker/entry.sh",
+      "f1edcbbb1ac3e621a5854f2c5fa13c2124988df8e9442ecae0f7af164a822b01": "recipe/ffmpeg/download_src.sh",
+      "8136820a53e0322caa36363dcdfba4268252c8258058fa78555d576422514ed1": "recipe/ffmpeg/dump_versions.sh",
+      "8e8cfc1f90cf947458cc4c4f4d4ee538667feae3807f6966d81aa6d02bac8fae": "recipe/ffmpeg/ffmpeg_version.cmake",
+      "ec344c47ba8d6bc72f7147b171b9b347b4e8352224cc0852eac6ef4a6d8de6d8": "recipe/ffmpeg/make_mingw.sh",
+      "f4e407e61fe818a12f88e74eac5b91a901361abc1cbfc1d20578aeef841c88f3": "recipe/ffmpeg/mingw-toolchain-i686.cmake",
+      "687a0f7d6919a76305dbeb70c5216835ff562c2f8ddc8ff93bb5b93e661e8597": "recipe/ffmpeg/mingw-toolchain-x86_64.cmake",
+      "b7025cdf3c0da112e70b51f0a03f95971a9d030bc3b908208f39d90d3d4c68e6": "recipe/ffmpeg/opencv_ffmpeg.rc",
+      "aae2da0eaf4c2ed020e8bec02e2d650d8bac4e80fa5d51905a392df4a42f1ce6": "recipe/ffmpeg/openh264_wrapper/wels/codec_api.h",
+      "af0c1b0d4fbec2b2c582eb31f4fcda9339d91d24b09cf4141198833c0ad1330d": "recipe/ffmpeg/openh264_wrapper/wels/openh264_wrapper.c",
+      "1f9d4168b4a9a2bdd1851023735a41d0ab09ffa5fcc1a721a99ebc1d7d35a9c5": "recipe/license.txt",
+      "26e4734e7ac1e72adac7a06a747ac9a997ee3714bc2ed8b745ff27dee35a2ad9": "recipe/readme.txt",
+      "ed7998427b440618ba0d1ee2e48204eb462b5d2416e7df5f7b7034e6fb6d7c1e": "wheel/build_wheels_windows.yml",
+      "b82f9831daab90b725c7c1ee1b36cb5732c367096ac76d119e64e14eb70d5f3c": "wheel/opencv_python_headless-5.0.0.93.tar.gz"
+    }
+  },
+  "references": {
+    "wheelRelease": "https://pypi.org/pypi/opencv-python-headless/5.0.0.93/json",
+    "wheelSources": "https://github.com/opencv/opencv-python/tree/b83046cda41133f1bf2e73e99dba16a1248f103a",
+    "wheelOpenCv": "https://github.com/opencv/opencv/tree/40738fb16ceddb5fb3fea747585f7ce6abb0605b",
+    "pluginDllCommit": "https://github.com/opencv/opencv_3rdparty/commit/06dc20cad65dc7fcf784f70c95d46750520889a7",
+    "pluginSourceCommit": "https://github.com/opencv/opencv_3rdparty/commit/664c0098dcb47b361f20c1d6a518653c23f5f2b5",
+    "wrapperOpenCv": "https://github.com/opencv/opencv/tree/a0a660fcb1e58a295e6caa6aee64ed4d369b0181",
+    "ffmpeg": "https://github.com/FFmpeg/FFmpeg/tree/b08d7969c550a804a59511c7b83f2dd8cc0499b8",
+    "libvpx": "https://chromium.googlesource.com/webm/libvpx/+/1024874c5919305883187e2953de8fcb4c3d7fa6",
+    "aom": "https://aomedia.googlesource.com/aom/+/03087864cf4bea6abb0d28f95cf7843511413d8f",
+    "cisco": "https://github.com/cisco/openh264/tree/8c7008aeb6335e7d36ab0d9a023a63f82a8eaac0",
+    "wqy": "https://github.com/vpisarev/opencv_3rdparty/tree/cc7d85179d69a704bee209aa37ce8a657f2f8b34",
+    "ippWindowsRecipe": "https://github.com/opencv/opencv/blob/40738fb16ceddb5fb3fea747585f7ce6abb0605b/3rdparty/ippicv/ippicv.cmake",
+    "ippWindowsArchive": "https://raw.githubusercontent.com/opencv/opencv_3rdparty/406d398c436d0465c8e53dd432d9ecd9301d5f4a/ippicv/ippicv_2026.0.0_win_intel64_20260327_general.zip"
+  },
+  "upstreamReleaseTags": {
+    "wheelReleaseTag": {
+      "source": "https://github.com/opencv/opencv-python.git",
+      "observed": [
+        "27b15e5317a14e29059cd54a19db99a25e0fd754\trefs/tags/93",
+        "b83046cda41133f1bf2e73e99dba16a1248f103a\trefs/tags/93^{}"
+      ]
+    },
+    "ffmpegReleaseTag": {
+      "source": "https://github.com/FFmpeg/FFmpeg.git",
+      "observed": [
+        "507a51fbe9732f0f6f12f43ce12431e8faa834b7\trefs/tags/n7.1",
+        "b08d7969c550a804a59511c7b83f2dd8cc0499b8\trefs/tags/n7.1^{}"
+      ]
+    },
+    "ciscoReleaseTag": {
+      "source": "https://github.com/cisco/openh264.git",
+      "observed": [
+        "8c7008aeb6335e7d36ab0d9a023a63f82a8eaac0\trefs/tags/v2.5.0"
+      ]
+    },
+    "libvpx": {
+      "source": "https://chromium.googlesource.com/webm/libvpx/+/refs/tags/v1.16.0?format=JSON",
+      "commit": "1024874c5919305883187e2953de8fcb4c3d7fa6",
+      "tree": "5e48c010122b13fe684e4419d45feee3157d7387"
+    },
+    "aom": {
+      "source": "https://aomedia.googlesource.com/aom/+/refs/tags/v3.14.1?format=JSON",
+      "commit": "03087864cf4bea6abb0d28f95cf7843511413d8f",
+      "tree": "cdf510ea9068cb14b11231db6257198990a5f8df"
+    }
+  },
+  "separateIppDependency": {
+    "component": "cv2.pyd",
+    "version": "2026.0.0",
+    "upstreamZipBytes": 26382666,
+    "upstreamZipSha256": "cf1560b05cc67795852d4ec32ce58ceee466a8d996404af27dfaaea5f1da2760",
+    "cmakeMd5": "73bc67cd5e4c8da706fa88fe84630231",
+    "directNotices": {
+      "ippicv_win/EULA.rtf": {
+        "bytes": 68409,
+        "sha256": "37f11c79f36fb5e1b00aca31c1234a7435c2929d83e181ee802a349ca8571749",
+        "newSidecarMember": "notices/intel-ipp-2026/EULA.rtf"
+      },
+      "ippicv_win/support.txt": {
+        "bytes": 362,
+        "sha256": "47ad017f2b08d3944ae9f55305e1b125296185f63548130c7f145a62371e9f38",
+        "newSidecarMember": "notices/intel-ipp-2026/support.txt"
+      },
+      "ippicv_win/third-party-programs.txt": {
+        "bytes": 284,
+        "sha256": "75b8e68f815cefc85d58b644ce9e868f5194ffe79901fd697768dce42c3ca6ce",
+        "newSidecarMember": "notices/intel-ipp-2026/third-party-programs.txt"
+      }
+    },
+    "note": "OpenCV wheel's third-party license labels IPP version 2021 Update 10; the v2026 vendor package contains these independent copies. It is a prebuilt Intel component. No claim of disclosure of Intel's proprietary source or legal sufficiency."
+  },
+  "inputAndSourceVerification": {
+    "schema": 1,
+    "captured": "2026-12-04T07:11:23.870565+00:00",
+    "purpose": "Source attachment technical correspondence for Windows x64; exact original CI builds and public distribution approval are separate.",
+    "pypi": {
+      "opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl": {
+        "bytes": 43825962,
+        "sha256": "829717b6a95554f273e49e357cee3b3a2a26b6f4842fbc1bed2b45bdd8f87e0e",
+        "url": "https://files.pythonhosted.org/packages/b8/88/763b967f7efd7226b82c9fae16d560cba049b1f0c036647e65c610fd636e/opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl",
+        "pypiUpload": "2026-07-02T05:50:09.627740Z",
+        "pypiProvenanceResponse": 404
+      },
+      "opencv_python_headless-5.0.0.93.tar.gz": {
+        "bytes": 81817738,
+        "sha256": "b82f9831daab90b725c7c1ee1b36cb5732c367096ac76d119e64e14eb70d5f3c",
+        "url": "https://files.pythonhosted.org/packages/1d/99/76b7c80252aa83c1af16393454aafd125a0287101afe8deb0a6821af0e30/opencv_python_headless-5.0.0.93.tar.gz",
+        "pypiUpload": "2026-07-02T07:01:06.039671Z",
+        "pypiProvenanceResponse": 404
+      }
+    },
+    "wheelRecord": {
+      "members": 46,
+      "installedMatches": 45,
+      "donorMatches": 45,
+      "changedOnInstall": [
+        "opencv_python_headless-5.0.0.93.dist-info/RECORD"
+      ],
+      "nativeAndLicense": {
+        "cv2/LICENSE-3RD-PARTY.txt": {
+          "sha256": "c1d60169b55cee56452b227c2fd2a7b9ddda3dd3741065f1c6201072be73fadb",
+          "bytes": 183251,
+          "donorBytesMatch": true,
+          "installedBytesMatch": true
+        },
+        "cv2/LICENSE.txt": {
+          "sha256": "edef0fac1eb08d29d34563f724742e078da2513e196133a12c6ad9ff01e26107",
+          "bytes": 1090,
+          "donorBytesMatch": true,
+          "installedBytesMatch": true
+        },
+        "cv2/cv2.pyd": {
+          "sha256": "eefedf6ee006a84bbc7d3df5ec66046429b8c95dbfd5f8f8f98c5772b91d6d48",
+          "bytes": 85848064,
+          "donorBytesMatch": true,
+          "installedBytesMatch": true
+        },
+        "cv2/opencv_videoio_ffmpeg500_64.dll": {
+          "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
+          "bytes": 30876160,
+          "donorBytesMatch": true,
+          "installedBytesMatch": true
+        },
+        "opencv_python_headless-5.0.0.93.dist-info/LICENSE-3RD-PARTY.txt": {
+          "sha256": "c1d60169b55cee56452b227c2fd2a7b9ddda3dd3741065f1c6201072be73fadb",
+          "bytes": 183251,
+          "donorBytesMatch": true,
+          "installedBytesMatch": true
+        },
+        "opencv_python_headless-5.0.0.93.dist-info/LICENSE.txt": {
+          "sha256": "edef0fac1eb08d29d34563f724742e078da2513e196133a12c6ad9ff01e26107",
+          "bytes": 1090,
+          "donorBytesMatch": true,
+          "installedBytesMatch": true
+        }
+      }
+    },
+    "gitLinks": {
+      "wheelTag": "93",
+      "wheelCommit": "b83046cda41133f1bf2e73e99dba16a1248f103a",
+      "wheelOpenCvGitlink": "40738fb16ceddb5fb3fea747585f7ce6abb0605b",
+      "publishedBinaryCommit": "06dc20cad65dc7fcf784f70c95d46750520889a7",
+      "publishedBinaryGitBlob": "117f46365f6bba0d0553989a96d86e10d2d89d39",
+      "sourcePublication": "664c0098dcb47b361f20c1d6a518653c23f5f2b5",
+      "sourceParent": "06dc20cad65dc7fcf784f70c95d46750520889a7",
+      "pluginOpenCvGitlink": "a0a660fcb1e58a295e6caa6aee64ed4d369b0181",
+      "actualDllGitBlob": "117f46365f6bba0d0553989a96d86e10d2d89d39"
+    },
+    "sourceArchiveIdentityAtOfficialPluginSourceCommit": {
+      "aom-src-v3.14.1.tar.xz": "sources/build/aom/aom-src-v3.14.1.tar.xz",
+      "ffmpeg-src-n7.1.tar.xz": "sources/build/ffmpeg/ffmpeg-src-n7.1.tar.xz",
+      "libvpx-src-v1.16.0.tar.xz": "sources/build/libvpx/libvpx-src-v1.16.0.tar.xz",
+      "opencv-videoio-ffmpeg.tar.xz": "sources/opencv/opencv-videoio-ffmpeg.tar.xz",
+      "opencv_ffmpeg.tar.xz": "sources/opencv_ffmpeg.tar.xz",
+      "openh264-api-headers-v2.5.0.tar.xz": "sources/build/openh264/openh264-api-headers-v2.5.0.tar.xz"
+    },
+    "codecSdk": {
+      "commit": "8c7008aeb6335e7d36ab0d9a023a63f82a8eaac0",
+      "tag": "v2.5.0",
+      "headerAndLicense": {
+        "LICENSE": {
+          "gitBlob": "8e730c4e2c646c2057326c54c932bdbddf11deea",
+          "sha256": "dd5c1c9668512530fa5a96e4c29ac4033d70a7eeb0eed7a42fddb6dd794ebdbb"
+        },
+        "codec/api/wels/codec_api.h": {
+          "gitBlob": "a1326c8f054eafcce9124610e2e4a8dc467ff138",
+          "sha256": "21f29b20c24f7c7946f2e243d0bc2532fb3542f6c28af338209477e70d9036c9"
+        },
+        "codec/api/wels/codec_app_def.h": {
+          "gitBlob": "9b13c33cdae11796410d9d58d62a118bf798dc46",
+          "sha256": "ffd9561a96b4290daddce67b23f1d4839568bfe73531f0309215ab64bb7f5580"
+        },
+        "codec/api/wels/codec_def.h": {
+          "gitBlob": "edde5f4a2e9362c589d4c159b48195b5f6239b80",
+          "sha256": "f974d269b5935e8dc7265b8bfc02f60e5185b4d6165d30541d2758a4506f1979"
+        },
+        "codec/api/wels/codec_ver.h": {
+          "gitBlob": "06b1fc0b0550a81be7def75faf3ce6fe3e88d958",
+          "sha256": "818e022a59b896837d28d485c1d29b2c586e31d72ad3bcf50994ee3a5a6fab54"
+        }
+      },
+      "shippedExternalDllFiles": []
+    },
+    "recipes": {
+      "pluginCommit": "664c0098dcb47b361f20c1d6a518653c23f5f2b5",
+      "pluginFiles": {
+        ".gitmodules": "f367fa24031548bff1498b091cf7339fdb2f1e297adcd957410212b9663e5e70",
+        "build_update.sh": "16fbec0553e281295ed685d504adb820fbded41b1355a771974594638f4ae410",
+        "license.txt": "1f9d4168b4a9a2bdd1851023735a41d0ab09ffa5fcc1a721a99ebc1d7d35a9c5",
+        "readme.txt": "26e4734e7ac1e72adac7a06a747ac9a997ee3714bc2ed8b745ff27dee35a2ad9",
+        "ffmpeg/archive_src.sh": "20c5a48f3447d1a8de5449fdff1f05dda6a6118f3022faa6ad14b4456790cfb6",
+        "ffmpeg/build_via_docker.sh": "0ad8cfc8bd3b8e28120eee19654a4d0a784033869ef50f56fafd6c2ad64331c3",
+        "ffmpeg/build_videoio_plugin.sh": "d9d6a15cfdb90eebc3136bad76eea3eb5d26cec97bd7b04c4063ac26f8cfde02",
+        "ffmpeg/download_src.sh": "f1edcbbb1ac3e621a5854f2c5fa13c2124988df8e9442ecae0f7af164a822b01",
+        "ffmpeg/dump_versions.sh": "8136820a53e0322caa36363dcdfba4268252c8258058fa78555d576422514ed1",
+        "ffmpeg/ffmpeg_version.cmake": "8e8cfc1f90cf947458cc4c4f4d4ee538667feae3807f6966d81aa6d02bac8fae",
+        "ffmpeg/make_mingw.sh": "ec344c47ba8d6bc72f7147b171b9b347b4e8352224cc0852eac6ef4a6d8de6d8",
+        "ffmpeg/mingw-toolchain-i686.cmake": "f4e407e61fe818a12f88e74eac5b91a901361abc1cbfc1d20578aeef841c88f3",
+        "ffmpeg/mingw-toolchain-x86_64.cmake": "687a0f7d6919a76305dbeb70c5216835ff562c2f8ddc8ff93bb5b93e661e8597",
+        "ffmpeg/opencv_ffmpeg.rc": "b7025cdf3c0da112e70b51f0a03f95971a9d030bc3b908208f39d90d3d4c68e6",
+        "ffmpeg/docker/Dockerfile": "31dc0f663053c80e63967b624f9e90efb6ed1f014d66fe094544ec5c599a8242",
+        "ffmpeg/docker/entry.sh": "34ef720bdeca44e8871cfae03deb5757429d7d3c7e603ea86dd827dae84141c4",
+        "ffmpeg/openh264_wrapper/wels/codec_api.h": "aae2da0eaf4c2ed020e8bec02e2d650d8bac4e80fa5d51905a392df4a42f1ce6",
+        "ffmpeg/openh264_wrapper/wels/openh264_wrapper.c": "af0c1b0d4fbec2b2c582eb31f4fcda9339d91d24b09cf4141198833c0ad1330d"
+      },
+      "wheelWorkflowPath": ".github/workflows/build_wheels_windows.yml",
+      "wheelWorkflowSha256": "ed7998427b440618ba0d1ee2e48204eb462b5d2416e7df5f7b7034e6fb6d7c1e"
+    },
+    "sourceArchiveTreeComparison": {
+      "ffmpeg-src-n7.1.tar.xz": {
+        "commit": "b08d7969c550a804a59511c7b83f2dd8cc0499b8",
+        "sha256": "65dcebb9ab64dea97f37bdd25a1b43dba807cb8d7c67e9a111729d836354fd8c",
+        "gitTreeComparison": {
+          "archiveMembers": 8563,
+          "gitMembers": 8563,
+          "matchedBlobs": 8563,
+          "changed": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInGit": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInArchive": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "aom-src-v3.14.1.tar.xz": {
+        "commit": "03087864cf4bea6abb0d28f95cf7843511413d8f",
+        "sha256": "f3dbb5ee8367f948ae4c90f09e8fac703dc064ab4529bf854e208633a4e9e3c7",
+        "gitTreeComparison": {
+          "archiveMembers": 1445,
+          "gitMembers": 1445,
+          "matchedBlobs": 1445,
+          "changed": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInGit": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInArchive": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "libvpx-src-v1.16.0.tar.xz": {
+        "commit": "1024874c5919305883187e2953de8fcb4c3d7fa6",
+        "sha256": "60ea79ec7a99e5e7750482c1288b3a3015b4824df45be13bb208f3bd35dde003",
+        "gitTreeComparison": {
+          "archiveMembers": 1250,
+          "gitMembers": 1250,
+          "matchedBlobs": 1250,
+          "changed": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInGit": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInArchive": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "opencv-a0a660fcb1e58a295e6caa6aee64ed4d369b0181.tar.gz": {
+        "commit": "a0a660fcb1e58a295e6caa6aee64ed4d369b0181",
+        "sha256": "5d97bddd4c5d2895dddafe6aff211b9fc1add564887263b7c062f2699660bf1d",
+        "gitTreeComparison": {
+          "archiveMembers": 6877,
+          "gitMembers": 6905,
+          "matchedBlobs": 6809,
+          "changed": {
+            "count": 68,
+            "first": [
+              "3rdparty/ffmpeg/ffmpeg-download.ps1.in",
+              "platforms/android/aar-template/gradlew.bat",
+              "platforms/android/gradle-wrapper/gradlew.bat",
+              "platforms/winpack_dldt/2020.1/20200313-dldt-disable-unused-targets.patch",
+              "platforms/winpack_dldt/2020.1/20200313-dldt-fix-binaries-location.patch",
+              "platforms/winpack_dldt/2020.1/20200313-ngraph-disable-tests-examples.patch",
+              "platforms/winpack_dldt/2020.1/20200318-dldt-pdb.patch",
+              "platforms/winpack_dldt/2020.1/20200319-dldt-fix-msvs2019-v16.5.0.patch",
+              "platforms/winpack_dldt/2020.2/20200413-dldt-disable-unused-targets.patch",
+              "platforms/winpack_dldt/2020.2/20200413-dldt-fix-binaries-location.patch",
+              "platforms/winpack_dldt/2020.2/20200413-dldt-pdb.patch",
+              "platforms/winpack_dldt/2020.2/20200415-ngraph-disable-unused-options.patch",
+              "platforms/winpack_dldt/2020.3.0/20200413-dldt-disable-unused-targets.patch",
+              "platforms/winpack_dldt/2020.3.0/20200413-dldt-fix-binaries-location.patch",
+              "platforms/winpack_dldt/2020.3.0/20200413-dldt-pdb.patch",
+              "platforms/winpack_dldt/2020.3.0/20200604-dldt-disable-multidevice.patch",
+              "platforms/winpack_dldt/2020.4/20200413-dldt-pdb.patch",
+              "platforms/winpack_dldt/2020.4/20200604-dldt-disable-multidevice.patch"
+            ],
+            "pathListSha256": "f47b459bac9be613f7ebdbe6e8960fb18777251ff46f2d4f74d70a9125e792e5"
+          },
+          "notInGit": {
+            "count": 0,
+            "first": [],
+            "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "notInArchive": {
+            "count": 28,
+            "first": [
+              ".gitattributes",
+              ".github/FUNDING.yml",
+              ".github/ISSUE_TEMPLATE.md",
+              ".github/ISSUE_TEMPLATE/bug_report.yml",
+              ".github/ISSUE_TEMPLATE/config.yml",
+              ".github/ISSUE_TEMPLATE/documentation.yml",
+              ".github/ISSUE_TEMPLATE/feature_request.yml",
+              ".github/PULL_REQUEST_TEMPLATE.md",
+              ".github/workflows/5.x.yml",
+              ".github/workflows/PR-5.x.yaml",
+              ".gitignore",
+              "3rdparty/.gitattributes",
+              "3rdparty/ffmpeg/.gitignore",
+              "3rdparty/tbb/.gitignore",
+              "hal/carotene/.gitignore",
+              "modules/java/test/android_test/.gitignore",
+              "modules/python/package/.gitignore",
+              "modules/videoio/misc/plugin_ffmpeg/.gitignore"
+            ],
+            "pathListSha256": "443909705029d27bb0dbc1e036e03bd71df9ed55f09f3b52336e269c885e4bf8"
+          },
+          "allChangedResolvedByCrlfToLf": 68
+        }
+      },
+      "opencv_python_headless-5.0.0.93.tar.gz": {
+        "projectGitComparisons": {
+          "opencv-python": {
+            "archiveMembers": 31,
+            "gitMembers": 41,
+            "matchedBlobs": 23,
+            "changed": {
+              "count": 0,
+              "first": [],
+              "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "notInGit": {
+              "count": 8,
+              "first": [
+                "PKG-INFO",
+                "cv2/version.py",
+                "opencv_python_headless.egg-info/PKG-INFO",
+                "opencv_python_headless.egg-info/SOURCES.txt",
+                "opencv_python_headless.egg-info/dependency_links.txt",
+                "opencv_python_headless.egg-info/requires.txt",
+                "opencv_python_headless.egg-info/top_level.txt",
+                "setup.cfg"
+              ],
+              "pathListSha256": "803aeb90397de18d27585c7201ba2900eabed58cace1d6244debacc23f5f6cf8"
+            },
+            "notInArchive": {
+              "count": 18,
+              "first": [
+                ".github/issue_template.md",
+                ".github/workflows/build_wheels_macos.yml",
+                ".github/workflows/build_wheels_macos_m1.yml",
+                ".github/workflows/build_wheels_manylinux.yml",
+                ".github/workflows/build_wheels_windows.yml",
+                ".gitignore",
+                ".gitmodules",
+                "CONTRIBUTING.md",
+                "patch_auditwheel_whitelist.py",
+                "scripts/build.sh",
+                "scripts/install.sh",
+                "tests/SampleVideo_1280x720_1mb.mp4",
+                "tests/get_build_info.py",
+                "tests/pylintrc",
+                "tests/test.py",
+                "travis_config.sh",
+                "travis_multibuild_customize.sh",
+                "travis_osx_brew_cache.sh"
+              ],
+              "pathListSha256": "9ed316a31bc4b237eb587c20a154b75ea4593938dc9af17b2ef2066660d12c0c"
+            }
+          },
+          "opencvCore": {
+            "archiveMembers": 6934,
+            "gitMembers": 6933,
+            "matchedBlobs": 6865,
+            "changed": {
+              "count": 68,
+              "first": [
+                "3rdparty/ffmpeg/ffmpeg-download.ps1.in",
+                "platforms/android/aar-template/gradlew.bat",
+                "platforms/android/gradle-wrapper/gradlew.bat",
+                "platforms/winpack_dldt/2020.1/20200313-dldt-disable-unused-targets.patch",
+                "platforms/winpack_dldt/2020.1/20200313-dldt-fix-binaries-location.patch",
+                "platforms/winpack_dldt/2020.1/20200313-ngraph-disable-tests-examples.patch",
+                "platforms/winpack_dldt/2020.1/20200318-dldt-pdb.patch",
+                "platforms/winpack_dldt/2020.1/20200319-dldt-fix-msvs2019-v16.5.0.patch",
+                "platforms/winpack_dldt/2020.2/20200413-dldt-disable-unused-targets.patch",
+                "platforms/winpack_dldt/2020.2/20200413-dldt-fix-binaries-location.patch",
+                "platforms/winpack_dldt/2020.2/20200413-dldt-pdb.patch",
+                "platforms/winpack_dldt/2020.2/20200415-ngraph-disable-unused-options.patch",
+                "platforms/winpack_dldt/2020.3.0/20200413-dldt-disable-unused-targets.patch",
+                "platforms/winpack_dldt/2020.3.0/20200413-dldt-fix-binaries-location.patch",
+                "platforms/winpack_dldt/2020.3.0/20200413-dldt-pdb.patch",
+                "platforms/winpack_dldt/2020.3.0/20200604-dldt-disable-multidevice.patch",
+                "platforms/winpack_dldt/2020.4/20200413-dldt-pdb.patch",
+                "platforms/winpack_dldt/2020.4/20200604-dldt-disable-multidevice.patch"
+              ],
+              "pathListSha256": "f47b459bac9be613f7ebdbe6e8960fb18777251ff46f2d4f74d70a9125e792e5"
+            },
+            "notInGit": {
+              "count": 1,
+              "first": [
+                ".git"
+              ],
+              "pathListSha256": "4d0a4dff1f762e594ecf10f259c33a6b71a7c02f49e2ce89a95e0719a3bd0529"
+            },
+            "notInArchive": {
+              "count": 0,
+              "first": [],
+              "pathListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "allChangedResolvedByCrlfToLf": 68
+          }
+        }
+      }
+    },
+    "pluginEmbeddedObservations": [
+      "    C++ Compiler:                /usr/bin/x86_64-w64-mingw32-g++-posix  (ver 13.0.0)",
+      "Lavc61.19.100",
+      "WebM Project VP8 Encoder v1.16.0",
+      "WebM Project VP8 Decoder v1.16.0",
+      "WebM Project VP9 Encoder v1.16.0",
+      "WebM Project VP9 Decoder v1.16.0",
+      "AOMedia Project AV1 Decoder Inspector 3.14.1",
+      "AOMedia Project AV1 Decoder 3.14.1",
+      "AOMedia Project AV1 Encoder 3.14.1",
+      "openh264-2.5.0-win64.dll",
+      "--enable-cross-compile --arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- --pkg-config=pkg-config --enable-static --enable-w32threads --enable-libopenh264 --enable-libvpx --disable-filters --disable-bsfs --disable-programs --disable-debug --disable-cuda --disable-cuvid --disable-nvenc --enable-libaom --prefix=/build/ffmpeg_x86_64/install"
+    ],
+    "runtime": {
+      "cv2Version": "5.0.0",
+      "backend": "CAP_FFMPEG",
+      "probes": {
+        "VP80": {
+          "opened": true,
+          "codecDllAfterWriterOpen": null,
+          "decodedFrames": 3,
+          "writerBackend": "FFMPEG",
+          "readerBackend": "FFMPEG"
+        },
+        "VP90": {
+          "opened": true,
+          "codecDllAfterWriterOpen": null,
+          "decodedFrames": 3,
+          "writerBackend": "FFMPEG",
+          "readerBackend": "FFMPEG"
+        },
+        "av01": {
+          "opened": true,
+          "codecDllAfterWriterOpen": null,
+          "decodedFrames": 3,
+          "writerBackend": "FFMPEG",
+          "readerBackend": "FFMPEG"
+        },
+        "avc1": {
+          "opened": false,
+          "codecDllAfterWriterOpen": null,
+          "decodedFrames": 0
+        }
+      },
+      "loadedPlugin": {
+        "filename": "opencv_videoio_ffmpeg500_64.dll",
+        "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
+        "inInstalledCv2": true
+      },
+      "codecDllAtExit": null,
+      "stderrDiagnostics": [
+        "Failed to load OpenH264 library: openh264-2.5.0-win64.dll"
+      ],
+      "buildInformationSha256": "75aa3671bc66aad00deaf7dd5ad0d8221f87667309b26b787e93ed9466876e44"
+    },
+    "importTables": [
+      {
+        "evidenceId": "ev_831dbf3b6cc96372e54e3681cd5eb84c24042dbb8f1c65c3d262ddfc63627658",
+        "provider": {
+          "id": "rea-pe-imports",
+          "name": "REA PE import parser",
+          "version": "1"
+        },
+        "confidence": "observed",
+        "authority": "shipped-artifact",
+        "file": "opencv_videoio_ffmpeg500_64.dll",
+        "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
+        "coverage": {
+          "status": "complete",
+          "reason": null,
+          "examined_dlls": 7,
+          "imports": 295,
+          "delay_imports": 0
+        },
+        "imports": [
+          "KERNEL32.dll",
+          "msvcrt.dll",
+          "bcrypt.dll",
+          "ole32.dll",
+          "Secur32.dll",
+          "USER32.dll",
+          "WS2_32.dll"
+        ],
+        "dynamicLoader": [
+          "GetProcAddress",
+          "LoadLibraryA",
+          "LoadLibraryExA",
+          "LoadLibraryExW",
+          "LoadLibraryW"
+        ],
+        "limitations": [
+          "Rows reproduce the PE import and delay-load directories; they do not establish that an import is bound, forwarded or reachable at runtime.",
+          "Bound import snapshots, the import address table as loaded, and export-forward resolution in another DLL remain unobserved."
+        ]
+      },
+      {
+        "evidenceId": "ev_7746e8d7c3c0f6d1acbbf951eee5dfa612fbb792be02367f2f01ef02c65596bd",
+        "provider": {
+          "id": "rea-pe-imports",
+          "name": "REA PE import parser",
+          "version": "1"
+        },
+        "confidence": "observed",
+        "authority": "shipped-artifact",
+        "file": "cv2.pyd",
+        "sha256": "eefedf6ee006a84bbc7d3df5ec66046429b8c95dbfd5f8f8f98c5772b91d6d48",
+        "coverage": {
+          "status": "complete",
+          "reason": null,
+          "examined_dlls": 4,
+          "imports": 312,
+          "delay_imports": 0
+        },
+        "imports": [
+          "python3.dll",
+          "ole32.dll",
+          "KERNEL32.dll",
+          "OLEAUT32.dll"
+        ],
+        "dynamicLoader": [
+          "LoadLibraryExW",
+          "GetProcAddress",
+          "LoadLibraryW",
+          "LoadLibraryA"
+        ],
+        "limitations": [
+          "Rows reproduce the PE import and delay-load directories; they do not establish that an import is bound, forwarded or reachable at runtime.",
+          "Bound import snapshots, the import address table as loaded, and export-forward resolution in another DLL remain unobserved."
+        ]
+      }
+    ],
+    "limitations": [
+      "Tag 93 and the wheel source distribution are corroborated by package and source identities. A publisher-signed CI attestation and a byte-identical rebuild were not established.",
+      "The DLL embeds MinGW POSIX GCC 13.0.0 and the recipe requests static libgcc and libstdc++. The Ubuntu:24.04 tag and unversioned apt operations do not identify the build image digest, exact GCC/MinGW/winpthreads source packages or linked archive hashes. The MSVC 19.44.35228.0 reported by cv2 applies to the wheel extension, not the FFmpeg plugin.",
+      "The video backend passed on this host with installed package bytes. Failing avc1 in the absence of Cisco's external binary applies to encoding through this wrapper. Other decoders or independently installed codecs were not evaluated.",
+      "cv2 wheel sources and installed notices cover the specific listed artifacts. Bundled non-FFmpeg components include IPP/IW, protobuf and image codecs. No all-component source, legal distribution, patent or relinking decision is asserted."
+    ]
+  },
+  "fonts": {
+    "upstreamExtraFontCommit": "cc7d85179d69a704bee209aa37ce8a657f2f8b34",
+    "inputs": {
+      "wheel-sdist": {
+        "includedFontMaterial": {
+          "Rubik-Italic.ttf.gz": "765fc0d962c0467821d532bf61d1f92dbab7af132a697b67bcab17a1fe3025c6",
+          "Rubik.ttf.gz": "a8eeeca9836282a2cc69ea88588abf420d96e8ed49ecbbc05ba01aeb11cdea59",
+          "Rubik_OFL.txt": "521fa3f83e0b1a4dc0163fff2d31445c6d38c103e47a19abc8f49b4f7b1818e4"
+        },
+        "archiveSha256": "b82f9831daab90b725c7c1ee1b36cb5732c367096ac76d119e64e14eb70d5f3c"
+      },
+      "wrapper-opencv": {
+        "includedFontMaterial": {
+          "Rubik-Italic.ttf.gz": "765fc0d962c0467821d532bf61d1f92dbab7af132a697b67bcab17a1fe3025c6",
+          "Rubik.ttf.gz": "a8eeeca9836282a2cc69ea88588abf420d96e8ed49ecbbc05ba01aeb11cdea59",
+          "Rubik_OFL.txt": "521fa3f83e0b1a4dc0163fff2d31445c6d38c103e47a19abc8f49b4f7b1818e4"
+        },
+        "archiveSha256": "5d97bddd4c5d2895dddafe6aff211b9fc1add564887263b7c062f2699660bf1d"
+      }
+    },
+    "fonts": {
+      "WenQuanYiMicroHei.ttf.gz": {
+        "bytes": 2104595,
+        "sha256": "70c5634fe8326a20a18f4d634d08c510f2c05f6613d2d5aa3566f162cc02804f",
+        "unpackedSha256": "9ab6cd157c9921c31a6702bb1b807ece7028d4221a857c124669b3ca7514552f",
+        "binarySearch": {
+          "cv2.pyd": {
+            "exactGzipOffset": 69975232,
+            "unpackedTtfOffset": -1,
+            "interior1KiBOffsets": [
+              69975360,
+              71027529,
+              72077779
+            ]
+          },
+          "opencv_videoio_ffmpeg500_64.dll": {
+            "exactGzipOffset": -1,
+            "unpackedTtfOffset": -1,
+            "interior1KiBOffsets": [
+              -1,
+              -1,
+              -1
+            ]
+          }
+        }
+      },
+      "Rubik-Italic.ttf.gz": {
+        "bytes": 150029,
+        "sha256": "765fc0d962c0467821d532bf61d1f92dbab7af132a697b67bcab17a1fe3025c6",
+        "unpackedSha256": "fddd6553b9c398786bc7d817ebee31e12df100905d5cb590254636a0a2737912",
+        "binarySearch": {
+          "cv2.pyd": {
+            "exactGzipOffset": 69825200,
+            "unpackedTtfOffset": -1,
+            "interior1KiBOffsets": [
+              69825328,
+              69900214,
+              69973181
+            ]
+          },
+          "opencv_videoio_ffmpeg500_64.dll": {
+            "exactGzipOffset": -1,
+            "unpackedTtfOffset": -1,
+            "interior1KiBOffsets": [
+              -1,
+              -1,
+              -1
+            ]
+          }
+        }
+      },
+      "Rubik.ttf.gz": {
+        "bytes": 146049,
+        "sha256": "a8eeeca9836282a2cc69ea88588abf420d96e8ed49ecbbc05ba01aeb11cdea59",
+        "unpackedSha256": "7cdd1f5e7f04df8091c98e3ff2060b5f0d231b2582e344e7727581b7841c7b77",
+        "binarySearch": {
+          "cv2.pyd": {
+            "exactGzipOffset": 69679136,
+            "unpackedTtfOffset": -1,
+            "interior1KiBOffsets": [
+              69679264,
+              69752160,
+              69823137
+            ]
+          },
+          "opencv_videoio_ffmpeg500_64.dll": {
+            "exactGzipOffset": -1,
+            "unpackedTtfOffset": -1,
+            "interior1KiBOffsets": [
+              -1,
+              -1,
+              -1
+            ]
+          }
+        }
+      }
+    },
+    "compilerReportedBuiltinUnicodeFont": {
+      "cv2.pyd": true,
+      "opencv_videoio_ffmpeg500_64.dll": true
+    },
+    "binaries": {
+      "cv2.pyd": "eefedf6ee006a84bbc7d3df5ec66046429b8c95dbfd5f8f8f98c5772b91d6d48",
+      "opencv_videoio_ffmpeg500_64.dll": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31"
+    },
+    "searchSemantics": "-1 means that exact byte sequence is absent from this image. Build configuration reporting YES alone does not establish that font bytes survived final linking."
+  },
+  "scope": "Candidate attachment technical correspondence for OpenCV and FFmpeg. Reproducibility of original CI, linker-archive identities, source coverage of every third-party wheel/component, and public redistribution admission remain open."
+}

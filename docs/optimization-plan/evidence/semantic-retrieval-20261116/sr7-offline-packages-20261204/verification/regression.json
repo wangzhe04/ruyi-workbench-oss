@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "packagedProductTree": "2e567f2ae4ff586dce8b5a293167a00f92719fde",
+  "regressionHarnessTree": "ed834790054192712910c7be0621be4e8d3834e1",
+  "testOnlyChange": "The restore-successor test now waits on a live status holder. The product tree matches the ZIP source.",
+  "focusedUnit": {
+    "passed": 88,
+    "failed": 0,
+    "rawSha256": "f31e7997a72dad3d90b7dc84eafdea557367948591197ea725a81de8e84965c6"
+  },
+  "focusedStatic": {
+    "final-package-static": {
+      "pass": true,
+      "assertions": 4,
+      "rawSha256": "27d2663e03755130d15f3256c9dae71d69ce10532052169e8bb84efc1ca939b3"
+    },
+    "final-source-static": {
+      "pass": true,
+      "assertions": 101,
+      "rawSha256": "e92a26926f406b8b25b646714b62755b5defb7717d4739e6bedd3a8965f758aa"
+    },
+    "final-overlay-static": {
+      "pass": true,
+      "assertions": 24,
+      "rawSha256": "b9f21ad5aae9280146b3b33a4171c46ca91fec749041bd9794ecb49262c9c852"
+    }
+  },
+  "packagerPowerShellModels": {
+    "singleApplicationChecks": 47,
+    "multipleCommandSelection": true,
+    "noFallback": true,
+    "rawSha256": "d451cf103ba7848821fbd183f89a86efbd338d3e2ef9db4c2f18c1ec8aeef218"
+  },
+  "fast": {
+    "command": "node dev-harness/run-all.js --fast --parallel 6",
+    "unitTests": 6284,
+    "unitPassed": 6248,
+    "unitFailed": 0,
+    "unitSkipped": 36,
+    "staticPassed": 100,
+    "staticFailed": 0,
+    "liveSkipped": 7,
+    "flaky": 0,
+    "rawSha256": "c5148db132abc781e7c5780cd67c4638f6e17fb9a59929771b011aa9c7e7a2c3",
+    "log": "fast-final.log.gz",
+    "logProjection": "Dropped machine-specific fixture-path headers and empty/whitespace-only lines."
+  },
+  "firstRegressionRun": {
+    "unitPassed": 6247,
+    "unitFailed": 1,
+    "unitSkipped": 36,
+    "case": "restore successor keeps the receipt as diagnosis and never retries a failed launch",
+    "observedError": "Cannot read properties of null (reading 'job')",
+    "sourceFile": "dev-harness/unit/work-data-maintenance-runtime.test.js",
+    "rawSha256": "f145c80206e364a368b58503a17b38b72b3b6280df278c7e9d2003aa86949955"
+  },
+  "restoreSuiteAfterFix": {
+    "passed": 66,
+    "failed": 0,
+    "rawSha256": "123f2e55af9192c7097b0bbd089eb806a59f9c69ba3db47bc6b78d0c48447858"
+  }
+}

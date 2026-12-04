@@ -692,17 +692,19 @@ test('restore successor keeps the receipt as diagnosis and never retries a faile
  assert.equal(state.spawns,0);assert.deepEqual(f.state.exits,[]);
  assert.equal((await waitStatus(state)).job.error,'work_data_setup.activation_failed');
 
- f=await fixture(t);const store=activationStore();let status=null,spawns=0;
+ f=await fixture(t);const store=activationStore(),launchState={};let spawns=0;
  f.host.activation=store;f.host.acquire=async()=>f.ownership;
- f.host.httpApi={create:options=>{status=options.readStatus;return{listen:async()=>{},close:async()=>{}};}};
+ f.host.httpApi={create:options=>{launchState.status=options.readStatus;return{listen:async()=>{},close:async()=>{}};}};
  f.host.workerApi.create=()=>({environment:base=>({RUYI_HOME:base}),runCold:async()=>restoreEnvelope(f),execute:async()=>{throw Error('unexpected');}});
  f.host.workerApi.spawnCold=()=>{spawns++;throw Object.assign(Error('modeled spawn failure'),{code:'work_data_setup.successor_launch_failed'});};
  outcome=await settle(Runtime.create(f.host).runCold({parentConnected:()=>true,parentPid:()=>88,readInput:async()=>Buffer.alloc(0)}));
  assert.equal(outcome.pending,true);
+ const held=await waitStatus(launchState);
+ assert.ok(held,'failed launch publishes its final status');
+ assert.equal(held.job.state,'uncertain');
  assert.equal(spawns,1,'a failed launch is never retried');
  assert.equal(store.calls.write.length,1,'the receipt stays behind as diagnosis');
  assert.equal(store.calls.remove.length,0,'a failed launch never removes its own receipt');
- assert.equal((await waitStatus({status})).job.state,'uncertain');
 });
 test('successor preparation reads the receipt and binds every field before serve entry',async t=>{
  const f=await fixture(t),store=activationStore(),value=await activationValue(f);

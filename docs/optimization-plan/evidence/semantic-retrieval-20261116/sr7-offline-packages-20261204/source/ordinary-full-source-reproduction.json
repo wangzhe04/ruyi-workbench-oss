@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "profile": "ordinary-full-opencv-ffmpeg-sources-20261204",
+  "file": "opencv-windows-ffmpeg-source-sidecar.zip",
+  "bytes": 185666470,
+  "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+  "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+  "archiveEntries": 58,
+  "tools": {
+    "build-opencv-ffmpeg-sidecar.py": {
+      "bytes": 8072,
+      "sha256": "ebed1b3f0b2c80fccac21a575214854e06ac0a581fe666543452bf7edc0f90c9"
+    },
+    "opencv-ffmpeg-sidecar-inputs.json": {
+      "bytes": 15319,
+      "sha256": "d82966c4b65a214976c28c52049c7e68166dc8411fa337c6f91d1c3ed20023dd"
+    },
+    "opencv-ffmpeg-sidecar-build.md": {
+      "bytes": 5961,
+      "sha256": "c7aa326c575ca2f35a08bb14b01792659584979e6d1e72cf556f3c136c371775"
+    }
+  },
+  "builds": [
+    {
+      "input": "verified upstream sources and the pinned Intel 2026 notice container; offline",
+      "freshOutput": true,
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    },
+    {
+      "input": "all 37 public upstream objects actually downloaded to an empty cache with --fetch",
+      "freshOutput": true,
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    },
+    {
+      "input": "builder, input list and guide copied from the ZIP, rewritten as CRLF; independent network-populated cache, offline",
+      "freshOutput": true,
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    }
+  ],
+  "directByteComparisonAcrossAllThree": "PASS",
+  "verifiedPerCache": 37,
+  "directUpstreamObjectsInZip": 36,
+  "vendorNoticeSourceContainers": 1,
+  "sourceInputBytes": 211610152,
+  "pythonReadToCrcEof": true,
+  "dotNet": {
+    "zipEntries": 58,
+    "itemSha256Recalculated": 57,
+    "verifiedZipSha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+    "runtime": ".NET 10.0.14"
+  },
+  "sourceLayout": {
+    "archives/ffmpeg-src-n7.1.tar.xz": 8563,
+    "archives/libvpx-src-v1.16.0.tar.xz": 1250,
+    "archives/aom-src-v3.14.1.tar.xz": 1445,
+    "archives/opencv-videoio-ffmpeg.tar.xz": 5,
+    "archives/opencv_ffmpeg.tar.xz": 19,
+    "opencv/opencv-a0a660fcb1e58a295e6caa6aee64ed4d369b0181.tar.gz": 6877,
+    "wheel/opencv_python_headless-5.0.0.93.tar.gz": 6965
+  },
+  "fontSources": [
+    "WenQuanYiMicroHei.ttf.gz",
+    "Rubik.ttf.gz",
+    "Rubik-Italic.ttf.gz"
+  ],
+  "vendorNoticeVerification": {
+    "sourceSha256": "cf1560b05cc67795852d4ec32ce58ceee466a8d996404af27dfaaea5f1da2760",
+    "selectedDocuments": 3,
+    "vendorSdkArchiveAbsentFromZip": true
+  },
+  "negativeCases": {
+    "missing": {
+      "status": "PASS",
+      "error": "FileNotFoundError",
+      "outputPreserved": true
+    },
+    "corrupt": {
+      "status": "PASS",
+      "error": "ValueError",
+      "outputPreserved": true
+    },
+    "existing-output": {
+      "status": "PASS",
+      "error": "FileExistsError",
+      "outputPreserved": true
+    },
+    "corruptVendorNoticeContainer": {
+      "status": "PASS",
+      "error": "ValueError",
+      "outputPreserved": true
+    }
+  },
+  "toolchainBuildAttestation": false,
+  "publicRedistributionAdmitted": false
+}

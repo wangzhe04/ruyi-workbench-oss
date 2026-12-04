@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "variant": "slim",
+  "displayVersion": "3.0.1",
+  "result": "pass",
+  "package": {
+    "file": "Ruyi-slim.zip",
+    "bytes": 254887390,
+    "sha256": "1b862b9edb710d98753395a3ab3a52b784afdba581bfd4515d0d397180a66776",
+    "entries": 1113,
+    "files": 985
+  },
+  "packagedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+  "packagedNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "model": {
+    "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "weight": "onnx/model_q4.onnx_data",
+    "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+    "weightBytes": 174028800
+  },
+  "qualificationProjection": "Absolute fixture locations replaced with relative paths; two scenario data roots plus stage and archive path.",
+  "rawQualificationSha256": "56d7e6dfb6a39f96e97b2417db33492913e8dfcc4c99151c09864e336a970cc1",
+  "files": {
+    "network-guard.ndjson": "a7b1048562ab761c4c1191075ac345f83340e0fb8d0c2eb904c6f5b7649ed0a7",
+    "qualification.json": "e938c6cd6e2e58e0476bddc5354086e5c34c30440c26b71cefcba4617a4ec315",
+    "semantic.json": "70a495e66eea6b7c2f7aa68ada5779a908cbce6fcb4a238f8e9cf3b1c872c08f",
+    "stage-census.json.gz": "0323b4b68a3597300ca7e9cf7a6bf02de12973a32fea6b62b0efcfae60ebb919",
+    "zip-readback.json.gz": "d82d20cd49ebf7cc8d64de226a488d7d26891ee3a2dda42e5ba9f064f82f2c6c"
+  },
+  "networkScope": "Packaged Node TCP, DNS and UDP guard, with actual external connection canaries in service and genuine model processes; host adapters online."
+}

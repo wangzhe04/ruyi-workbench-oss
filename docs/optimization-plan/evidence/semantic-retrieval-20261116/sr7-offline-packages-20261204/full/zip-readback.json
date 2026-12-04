@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "sourceHead": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "testUtc": "2026-12-04T07:22:20.474850+00:00",
+  "variant": "full",
+  "archive": "Ruyi-full.zip",
+  "archiveBytes": 1171595027,
+  "archiveSha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+  "zipDirectoryAndFileEntries": 21305,
+  "directoryCount": 2635,
+  "compressedPayloadBytes": 1164451529,
+  "inventory": {
+    "filename": "archive-inventory.jsonl.gz",
+    "sha256": "f62c835a2029949a744b2985558619ec45ff8defe1046d9fb211a2c1d345d56b",
+    "columns": [
+      "path",
+      "kind",
+      "bytes",
+      "packedBytes",
+      "method",
+      "crc32",
+      "sha256"
+    ]
+  },
+  "verifiedFileCount": 18670,
+  "verifiedBytes": 2217336275,
+  "fileIndexSha256": "1ded892d8b94e08dfe6553f1906d8b1b13ab88891ba2d0c11a93601f2f368d63",
+  "verification": "Every ZIP member passed CRC on complete extraction and each file SHA-256 equalled both the stage and installed tree.",
+  "keyFiles": {
+    "Ruyi.exe": {
+      "bytes": 117164139,
+      "sha256": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942"
+    },
+    "RuyiDesktop.exe": {
+      "bytes": 108544,
+      "sha256": "e21733028e5683d7d7afef3943cf1d749c0b5b7e3466c085ec8c53bdbe73c27d"
+    },
+    "app/server.js": {
+      "bytes": 9800441,
+      "sha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2"
+    },
+    "mcp/ai-computer-control/offline-manifest.json": {
+      "bytes": 5160700,
+      "sha256": "1c9d6f328397988d19aeea0d84dd570531490d11c666d3df1e51648aafe2ddbe"
+    },
+    "resources/gemma2/portable-lock.json": {
+      "bytes": 85339,
+      "sha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+    },
+    "resources/media-runtime-sources/opencv-windows-ffmpeg-source-sidecar.zip": {
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    }
+  }
+}

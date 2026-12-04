@@ -1,0 +1,66 @@
+{
+  "status": "PASS",
+  "candidateSource": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "fullZipSha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+  "exeSha256": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942",
+  "packagedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+  "workDataRoot": "encrypted",
+  "dpapi": "Windows CurrentUser; production LocalSecretCrypto",
+  "independentFreshEncryptedRoots": 2,
+  "imageCoverage": "Every pixel compared from genuine production EXE authenticated PNG previews using Pillow; region provided through the public canonical-pixels-v1 preparation route.",
+  "mask": {
+    "width": 320,
+    "height": 192,
+    "boxes": [
+      [
+        96,
+        64,
+        192,
+        144
+      ]
+    ],
+    "sourcePixels": 61440,
+    "blackMaskedPixels": 7680,
+    "unchangedOutside": 53760,
+    "sourceBmpSha256": "bdd92fcb5d8a21bdff710f68100e39d25a13f39849f5949310296e1476875bf4",
+    "baselinePngSha256": "c9ab58b12d36384218f329319d9339f03d342796182159d447343ac4c6089181",
+    "protectedPngSha256": "81ac4ad63c557208857d25a54764ddf0d3e8e30e226ef9039cc98284125d7181"
+  },
+  "delivery": {
+    "provider": "synthetic loopback HTTP",
+    "posts": 1,
+    "images": 1,
+    "pngSha256": "81ac4ad63c557208857d25a54764ddf0d3e8e30e226ef9039cc98284125d7181",
+    "rawBmpAbsent": true,
+    "unmaskedPreviewAbsent": true,
+    "originalNamesAbsent": true,
+    "referenceAbsent": true,
+    "originalDownloadUnchanged": true
+  },
+  "remoteAccountUsed": false,
+  "productOverrides": false,
+  "fixtureOcrLanguage": "en-US",
+  "runs": [
+    {
+      "functionalChecks": "PASS",
+      "control": "Fixture cleanup retried after verifying the exact EXE and owning test PID; model disabled through service, then verified owned process stopped",
+      "serviceExit": {
+        "code": 4294967295,
+        "signal": null
+      },
+      "runnerExit": 0,
+      "receiptSha256": "3403312efe246f1206caabe8ee9e0db2d1d5049831887af036140292470b3498"
+    },
+    {
+      "functionalChecks": "PASS",
+      "control": "Corrected helper took the actual held ChildProcess; exit observed and loopback provider closed normally",
+      "serviceExit": {
+        "code": 1,
+        "signal": null
+      },
+      "runnerExit": 0,
+      "receiptSha256": "eb50af0aa4a38c3edaedba946515c034a24d60b1c0c5ea9bf3d79a2c407a6891"
+    }
+  ],
+  "correctedEvidenceRunnerSha256": "d8757e660205eacf6331b2bbfcba630ea5e8d1c3fda326f57e0b82862eec0613"
+}

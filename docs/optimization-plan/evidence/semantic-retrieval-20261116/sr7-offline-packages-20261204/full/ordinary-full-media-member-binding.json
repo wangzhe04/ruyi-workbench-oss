@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "commit": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "full": {
+    "bytes": 1171595027,
+    "sha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36"
+  },
+  "sourceReportSha256": "c02036134cb3c7ac25ba7d029ee9701296cb497edaf5e1341db2985f96d9ef67",
+  "profile": "upstream-full-v1",
+  "matchedZipMembers": {
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/cv2/LICENSE-3RD-PARTY.txt": {
+      "bytes": 183251,
+      "sha256": "c1d60169b55cee56452b227c2fd2a7b9ddda3dd3741065f1c6201072be73fadb"
+    },
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/cv2/LICENSE.txt": {
+      "bytes": 1090,
+      "sha256": "edef0fac1eb08d29d34563f724742e078da2513e196133a12c6ad9ff01e26107"
+    },
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/cv2/cv2.pyd": {
+      "bytes": 85848064,
+      "sha256": "eefedf6ee006a84bbc7d3df5ec66046429b8c95dbfd5f8f8f98c5772b91d6d48"
+    },
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/cv2/opencv_videoio_ffmpeg500_64.dll": {
+      "bytes": 30876160,
+      "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31"
+    },
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/opencv_python_headless-5.0.0.93.dist-info/LICENSE-3RD-PARTY.txt": {
+      "bytes": 183251,
+      "sha256": "c1d60169b55cee56452b227c2fd2a7b9ddda3dd3741065f1c6201072be73fadb"
+    },
+    "mcp/ai-computer-control/python_embed/Lib/site-packages/opencv_python_headless-5.0.0.93.dist-info/LICENSE.txt": {
+      "bytes": 1090,
+      "sha256": "edef0fac1eb08d29d34563f724742e078da2513e196133a12c6ad9ff01e26107"
+    },
+    "mcp/ai-computer-control/offline_packages/opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl": {
+      "bytes": 43825962,
+      "sha256": "829717b6a95554f273e49e357cee3b3a2a26b6f4842fbc1bed2b45bdd8f87e0e"
+    },
+    "resources/media-runtime-sources/opencv-windows-ffmpeg-source-sidecar.zip": {
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    }
+  },
+  "externalOpenH264BinaryPackaged": false
+}

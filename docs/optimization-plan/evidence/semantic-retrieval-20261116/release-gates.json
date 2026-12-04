@@ -763,8 +763,9 @@
     {
       "id": "SR7",
       "name": "new-offline-slim-full-packages",
-      "status": "pending",
-      "evidence": [
+      "status": "pass",
+      "notes": "Windows x64 Slim and ordinary Full from 29de2513 passed ZIP readback, model integrity, process-scoped offline operation, restart, missing-weight degradation, upgrade, restore, rollback and packaged experience checks. Ordinary Full passed its new source inventory and ACC installation. Initial timing observations and retry conditions accompany the receipts. Full-local has an independent source and distribution profile.",
+      "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
           "sha256": "71dd7294b7d3b47ce39563df263fa325fc3c3839e36fb334211c07141109a165"
@@ -790,7 +791,36 @@
           "sha256": "5056abcb150c0a47f5c267711d9efc05bd8e8e953b8c9052aad826424ecd6b90"
         }
       ],
-      "notes": "Windows x64 Slim from the integrated 5443091c candidate passed packaged inventory, offline model, restart, degradation, upgrade, restore, rollback and experience checks. The ordinary Full build stopped at media.component_missing before ZIP creation. The required 09b13acc source attachment is still missing. Full-local has a separate source lock."
+      "evidence": [
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/acceptance.json",
+          "sha256": "e0dd3f3f80df4bfd21ff118c875d79c9aced2717b4e834d0482b4c2d5583796f"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/source/ordinary-full-source-reproduction.json",
+          "sha256": "baf965fa51366098bd19700c8164cbbdb98f2341cff40b9746244a81de9251b7"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/package.json",
+          "sha256": "f76ba497d5c6fcda6a1c8674de3c85ad3b50eb1e506f1500d6e0e3cfad946ff4"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/binding.json",
+          "sha256": "8fa9f0a9652d83ee0abbde6741067fa06d6052363a5ce62ff0c6762e6c9293f3"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/distributed-full-source-binding.json",
+          "sha256": "4b23f15ce13de9c8ac1ec185b64a1e3b9157263a458fb1d27537fcf9fabbbb1a"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journeys.json",
+          "sha256": "71f40fabadcd1b75ed58c0c2eed4a0b5e24646a84f0a7371b176bdee49dfa928"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/package-journeys.json",
+          "sha256": "1972866d05e3a913ac7eb89f513da69cbeb1c29eb2d94b48ee0bb3a07ff200be"
+        }
+      ]
     },
     {
       "id": "SR8",

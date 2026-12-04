@@ -1,0 +1,222 @@
+{
+  "freeze": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "inputComparison": [
+    {
+      "file": "dev-harness/lib/build-opencv-ffmpeg-sidecar.py",
+      "gitBlob": "8b5dd0ff27ecb27af6a8121773a5c0e975f09e8a",
+      "git": {
+        "bytes": 8072,
+        "sha256": "ebed1b3f0b2c80fccac21a575214854e06ac0a581fe666543452bf7edc0f90c9",
+        "crlf": 0,
+        "lf": 186
+      },
+      "exportedForPackaging": false
+    },
+    {
+      "file": "dev-harness/lib/opencv-ffmpeg-sidecar-inputs.json",
+      "gitBlob": "fdf29c956416a009df6670fd69da71d69889518b",
+      "git": {
+        "bytes": 15319,
+        "sha256": "d82966c4b65a214976c28c52049c7e68166dc8411fa337c6f91d1c3ed20023dd",
+        "crlf": 0,
+        "lf": 332
+      },
+      "exportedForPackaging": false
+    },
+    {
+      "file": "dev-harness/lib/opencv-ffmpeg-sidecar-build.md",
+      "gitBlob": "35f1dcce396783d1beb0df46bb79b945dfb9ccf5",
+      "git": {
+        "bytes": 5961,
+        "sha256": "c7aa326c575ca2f35a08bb14b01792659584979e6d1e72cf556f3c136c371775",
+        "crlf": 0,
+        "lf": 35
+      },
+      "exportedForPackaging": false
+    },
+    {
+      "file": "ruyi-workbench/tools/package-offline.ps1",
+      "gitBlob": "6c1d2533d2d0838b08077c45669d71250185c1f9",
+      "git": {
+        "bytes": 37209,
+        "sha256": "3bede4e9217e5810cf1bc69d237249e26273e2e7543a6f2306c13e00a3419c21",
+        "crlf": 0,
+        "lf": 662
+      },
+      "exportedForPackaging": true,
+      "export": {
+        "bytes": 37871,
+        "sha256": "9063dc37a1a744127fce210b9a0862c7cb9cf919364e0d9c21ae7dba54be19b4",
+        "crlf": 662,
+        "lf": 662
+      },
+      "equalsGitBytes": false,
+      "equalsGitAfterNormalizingLineEndings": true
+    },
+    {
+      "file": "ruyi-workbench/resources/media-runtime-sources.json",
+      "gitBlob": "74f5c3666a60ac5bd103152a599d58f7c0fdde75",
+      "git": {
+        "bytes": 687,
+        "sha256": "6a1fcfac6fb8d342db0dc3d496c78d0c218fa1b875d6b36644ded0f078334b50",
+        "crlf": 0,
+        "lf": 16
+      },
+      "exportedForPackaging": true,
+      "export": {
+        "bytes": 687,
+        "sha256": "6a1fcfac6fb8d342db0dc3d496c78d0c218fa1b875d6b36644ded0f078334b50",
+        "crlf": 0,
+        "lf": 16
+      },
+      "equalsGitBytes": true,
+      "equalsGitAfterNormalizingLineEndings": true
+    },
+    {
+      "file": "ruyi-workbench/resources/media-runtime-source-evidence.md",
+      "gitBlob": "0f8b9945a29339d164cedc5c64ac497873661eb0",
+      "git": {
+        "bytes": 7395,
+        "sha256": "b23a80689a8d4b70e8ad8380ce7e438c6df6a1f868225bd882e933870fca4ffc",
+        "crlf": 0,
+        "lf": 79
+      },
+      "exportedForPackaging": true,
+      "export": {
+        "bytes": 7395,
+        "sha256": "b23a80689a8d4b70e8ad8380ce7e438c6df6a1f868225bd882e933870fca4ffc",
+        "crlf": 0,
+        "lf": 79
+      },
+      "equalsGitBytes": true,
+      "equalsGitAfterNormalizingLineEndings": true
+    },
+    {
+      "file": "ruyi-workbench/tools/media-runtime-lock.cjs",
+      "gitBlob": "871d06342a3916306674a42da258fcaba74b093f",
+      "git": {
+        "bytes": 4465,
+        "sha256": "aa1b2e1be25775d2469a4b7e2b3e9fe7281e754ccae9dfe92060c1f6f13f4c6e",
+        "crlf": 0,
+        "lf": 52
+      },
+      "exportedForPackaging": true,
+      "export": {
+        "bytes": 4465,
+        "sha256": "aa1b2e1be25775d2469a4b7e2b3e9fe7281e754ccae9dfe92060c1f6f13f4c6e",
+        "crlf": 0,
+        "lf": 52
+      },
+      "equalsGitBytes": true,
+      "equalsGitAfterNormalizingLineEndings": true
+    },
+    {
+      "file": "ruyi-workbench/tools/verify-media-artifacts.cjs",
+      "gitBlob": "f047372448ac2ca0dc4084d0528e5556bf03cf6b",
+      "git": {
+        "bytes": 5123,
+        "sha256": "eb28d1ace4479e2a3d900e6e3819ec47416e8271eec739dc149a0442065cd4b6",
+        "crlf": 0,
+        "lf": 48
+      },
+      "exportedForPackaging": true,
+      "export": {
+        "bytes": 5123,
+        "sha256": "eb28d1ace4479e2a3d900e6e3819ec47416e8271eec739dc149a0442065cd4b6",
+        "crlf": 0,
+        "lf": 48
+      },
+      "equalsGitBytes": true,
+      "equalsGitAfterNormalizingLineEndings": true
+    },
+    {
+      "file": "ruyi-workbench/app/server.js",
+      "gitBlob": "0ff70dd55190be35e1fa076ab52d12a1526a3fbd",
+      "git": {
+        "bytes": 9800441,
+        "sha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+        "crlf": 0,
+        "lf": 129115
+      },
+      "exportedForPackaging": true,
+      "export": {
+        "bytes": 9800441,
+        "sha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+        "crlf": 0,
+        "lf": 129115
+      },
+      "equalsGitBytes": true,
+      "equalsGitAfterNormalizingLineEndings": true
+    }
+  ],
+  "reconstruction": [
+    {
+      "mode": "git-lf",
+      "inputs": {
+        "build-opencv-ffmpeg-sidecar.py": {
+          "bytes": 8072,
+          "sha256": "ebed1b3f0b2c80fccac21a575214854e06ac0a581fe666543452bf7edc0f90c9",
+          "crlf": 0,
+          "lf": 186
+        },
+        "opencv-ffmpeg-sidecar-inputs.json": {
+          "bytes": 15319,
+          "sha256": "d82966c4b65a214976c28c52049c7e68166dc8411fa337c6f91d1c3ed20023dd",
+          "crlf": 0,
+          "lf": 332
+        },
+        "opencv-ffmpeg-sidecar-build.md": {
+          "bytes": 5961,
+          "sha256": "c7aa326c575ca2f35a08bb14b01792659584979e6d1e72cf556f3c136c371775",
+          "crlf": 0,
+          "lf": 35
+        }
+      },
+      "result": {
+        "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+        "bytes": 185666470,
+        "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+        "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+        "upstreamFiles": 37,
+        "packagedUpstreamFiles": 36,
+        "noticeContainers": 1,
+        "archiveEntries": 58
+      }
+    },
+    {
+      "mode": "windows-crlf",
+      "inputs": {
+        "build-opencv-ffmpeg-sidecar.py": {
+          "bytes": 8258,
+          "sha256": "caba26bb1d570ec17f68166f9a6375cea08ee781cb3b7dc3108d3c8f98a31cd2",
+          "crlf": 186,
+          "lf": 186
+        },
+        "opencv-ffmpeg-sidecar-inputs.json": {
+          "bytes": 15651,
+          "sha256": "106abbd2a05fb2e7665b3fd902e8eb231bedde7ce51e4e5b104cf2aac00050da",
+          "crlf": 332,
+          "lf": 332
+        },
+        "opencv-ffmpeg-sidecar-build.md": {
+          "bytes": 5996,
+          "sha256": "25c5804be53653b4191fc6cab9ff851e6f8a7df1e44a19962ac19f08d7eb92c1",
+          "crlf": 35,
+          "lf": 35
+        }
+      },
+      "result": {
+        "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+        "bytes": 185666470,
+        "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+        "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+        "upstreamFiles": 37,
+        "packagedUpstreamFiles": 36,
+        "noticeContainers": 1,
+        "archiveEntries": 58
+      }
+    }
+  ],
+  "offlineSourceCacheVerified": true,
+  "status": "PASS"
+}
