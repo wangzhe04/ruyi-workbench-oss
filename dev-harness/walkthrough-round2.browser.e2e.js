@@ -16,8 +16,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   C chip 菜单文字不横向裁切（§2.11）：权限 chip 菜单里每个 .steward-chip-option-label／-hint
 //     的 scrollWidth ≤ clientWidth。病根是 base.css 那条全局 `button { white-space: nowrap }`
 //     被 .steward-chip-option（它是个 <button>）继承。反向删 white-space:normal → C 组红。
-//   D 齿轮菜单一层七项（§2.12）：#moreMenuBtn 零枚；菜单里 role=menuitem 恰七枚且各看得见、
-//     各有人话文案；点「主题」那一项主题真的变；从齿轮钮起连按 Tab 能走遍七项。
+//   D 齿轮菜单一层八项（§2.12）：#moreMenuBtn 零枚；菜单里 role=menuitem 恰八枚且各看得见、
+//     各有人话文案；点「主题」那一项主题真的变；从齿轮钮起连按 Tab 能走遍八项。
 //   E 顶栏分段钮的同值早退（§5.2 L1a 登记）：CDP Fetch 扣住 */api/status*，此刻画面按 fail-closed
 //     停在工作台；在扣住期间点分段钮「工作台」——修前这一下被 `if (next === currentMode()) return`
 //     整个吞掉（applyShellMode 没跑、本机偏好没写），放行后默认落点把画面翻成管家。
@@ -58,8 +58,8 @@ const POLL_MS = 120000;                 // 兜底节拍拉满：本件不测节�
 const SHELL_MODE_KEY = 'wcw.shellMode'; // shell-mode.js SHELL_MODE_STORAGE_KEY
 const HOLD_MS = 1500;                   // E 组扣住 /api/status 多久
 const SETTLE_MS = 2000;                 // 放行之后再观察多久（号文：2 s）
-// 重钉（体验走查 #21，用户 2026-09-25「全按你建议的来」）：破坏性的「清理历史」挪到最后、隔一道分隔线；仍是一层七项。
-const GEAR_ITEMS = ['openSettingsBtn', 'helpMenuBtn', 'helpBtn', 'themeToggle', 'uiModeToggle', 'capBadge', 'bulkCleanupBtn'];
+// SR7 新增「线程操作」，体验走查 #21 要求「清理历史」保持最后一项。
+const GEAR_ITEMS = ['openSettingsBtn', 'helpMenuBtn', 'helpBtn', 'themeToggle', 'uiModeToggle', 'capBadge', 'threadBatchBtn', 'bulkCleanupBtn'];
 
 function request(port, method, pathname, body, token, timeoutMs = 30000) {
   return new Promise(resolve => {
@@ -493,11 +493,10 @@ try {
   await cdp.evaluate(`(() => { const b = document.querySelector('#threadChips [data-chip="permission"]'); if (b) b.click(); return true; })()`);
   await sleep(150);
 
-  /* ═════════ D 齿轮菜单一层七项（36 号文 §2.12）═════════
+  /* ═════════ D 齿轮菜单一层八项（36 号文 §2.12）═════════
      反向验证：把 #moreMenuBtn 那一行加回 index.html 的齿轮菜单 → ia.e2e ⑥／⑥b 红，本组 D1 也红。 */
   ok(await toggleMenuUntil('#appGearBtn', '#appGearMenu', true), 'D0 齿轮菜单真的展开了');
-  // 能力矩阵那一项要等探针回来（renderCapBadge 摘掉 .hidden）才看得见 —— 它是七项里唯一一枚
-  // 有「还没准备好」态的，所以等它，别在这里量出一个与产品无关的 6。
+  // 能力矩阵在探针返回时才会显示，等它就绪后再检查菜单可见性。
   await waitForEval(cdp, `(() => {
     const badge = document.getElementById('capBadge');
     return badge && !badge.classList.contains('hidden') ? 1 : null;
@@ -518,12 +517,12 @@ try {
     };
   })()`);
   ok(Boolean(gear) && gear.more === 0, `D1 「更多」#moreMenuBtn 零枚（实得 ${gear && gear.more}）`);
-  ok(Boolean(gear) && gear.ids.length === 7 && gear.ids.join(',') === GEAR_ITEMS.join(','),
-    `D2 齿轮菜单 role=menuitem 恰七枚、顺序＝设置／帮助／快捷键／清理历史／主题／界面／能力矩阵（实得 ${JSON.stringify(gear && gear.ids)}）`);
+  ok(Boolean(gear) && gear.ids.length === GEAR_ITEMS.length && gear.ids.join(',') === GEAR_ITEMS.join(','),
+    `D2 齿轮菜单 role=menuitem 恰八枚、顺序＝设置／帮助／快捷键／主题／界面／能力矩阵／线程操作／清理历史（实得 ${JSON.stringify(gear && gear.ids)}）`);
   ok(Boolean(gear) && gear.hidden.length === 0,
-    `D3 七项各自【看得见】（宽高 ≥4px 且 display 非 none；不可见的：${JSON.stringify(gear && gear.hidden)}）`);
+    `D3 八项各自【看得见】（宽高 ≥4px 且 display 非 none；不可见的：${JSON.stringify(gear && gear.hidden)}）`);
   ok(Boolean(gear) && gear.blank.length === 0,
-    `D4 七项各有人话文案（主题／界面两项由 syncMoreMenuLabels 补出 .mm-label；空文案的：${JSON.stringify(gear && gear.blank)}） 实测 ${JSON.stringify(gear && gear.labels)}`);
+    `D4 八项各有人话文案（主题／界面两项由 syncMoreMenuLabels 补出 .mm-label；空文案的：${JSON.stringify(gear && gear.blank)}） 实测 ${JSON.stringify(gear && gear.labels)}`);
 
   const themeBefore = await cdp.evaluate(`(() => ({
     attr: document.documentElement.getAttribute('data-theme') || '',
@@ -542,7 +541,7 @@ try {
     `D5b 这一项自己的文案跟着变（「${themeBefore.label}」→「${themeAfter && themeAfter.label}」）—— applyTheme 的 iconTextBtn 清空按钮之后 syncMoreMenuLabels 补了回来`);
   ok(await toggleMenuUntil('#appGearBtn', '#appGearMenu', true), 'D5c 主题切完菜单还开着（切换是就地的，不该把菜单收掉）');
 
-  // 键盘：从齿轮钮起连按 Tab，七项要一个不落地依次拿到焦点（菜单里没有 tabindex=-1 的死项）。
+  // 键盘：从齿轮钮起连按 Tab，八项要一个不落地依次拿到焦点（菜单里没有 tabindex=-1 的死项）。
   await cdp.evaluate(`(() => { const g = document.getElementById('appGearBtn'); if (g) g.focus(); return true; })()`);
   const tabbed = [];
   for (let i = 0; i < 12; i++) {
@@ -553,7 +552,7 @@ try {
     if (GEAR_ITEMS.every(id => tabbed.includes(id))) break;
   }
   ok(GEAR_ITEMS.every(id => tabbed.includes(id)),
-    `D6 从齿轮钮起连按 Tab 能走遍七项（${tabbed.length} 下走到的：${JSON.stringify(tabbed)}）`);
+    `D6 从齿轮钮起连按 Tab 能走遍八项（${tabbed.length} 下走到的：${JSON.stringify(tabbed)}）`);
   await toggleMenuUntil('#appGearBtn', '#appGearMenu', false);
 
   /* ═════════ E 顶栏分段钮的同值早退（36 号文 §5.2 登记）═════════

@@ -16,6 +16,7 @@ const claude = 'vendor/Claude-sonnet-4-6',
 const missing = 'Claude-unconfigured',
   thought = 'ANTHROPIC_PRIVATE_THOUGHT_713',
   signature = 'PRIVATE_SIGNATURE_713';
+const fixtureApiKey = (providerId) => 'fixture-' + providerId;
 const visible = 'The old Messages tool returned fixture evidence.';
 const wireError = {
   status: 400,
@@ -121,7 +122,7 @@ async function main() {
       ...p,
       type: 'openai-compat',
       label: p.id,
-      apiKey: 'synthetic-' + p.id,
+      apiKey: fixtureApiKey(p.id),
       models: p.models.map((id) => ({ id, label: id })),
     }));
     let id;
@@ -203,7 +204,7 @@ async function main() {
     const response = responseBodies.find(
       (r) => r.body.stream && JSON.stringify(r.body).includes('SWITCH_RESPONSES'),
     );
-    assert.equal(response.authorization, 'Bearer synthetic-response-peer');
+    assert.equal(response.authorization, `Bearer ${fixtureApiKey('response-peer')}`);
     assert.equal(response.body.model, gpt);
     assert.ok(response.body.input.some((r) => r.call_id === 'toolu_switch' && r.type === 'function_call'));
     assert.ok(
@@ -219,7 +220,7 @@ async function main() {
     await select(chatModel, 'chat-peer');
     await turn('SWITCH_CHAT', 'Chat follow-up received');
     const req = chat.requests.find((r) => r.stream && JSON.stringify(r.body).includes('SWITCH_CHAT'));
-    assert.equal(req.headers.authorization, 'Bearer synthetic-chat-peer');
+    assert.equal(req.headers.authorization, `Bearer ${fixtureApiKey('chat-peer')}`);
     assert.equal(req.body.model, chatModel);
     assert.ok(req.messages.some((m) => m.tool_calls?.some((tc) => tc.id === 'toolu_switch')));
     assert.ok(
@@ -240,7 +241,7 @@ async function main() {
     assert.deepEqual(use.input, {path:'reverse-switch.txt'});
     const output = blocks.find(b => b.type === 'tool_result' && b.tool_use_id === use.id);
     assert.ok(JSON.stringify(output.content).includes('SYNTHETIC_REVERSE_OUTPUT_713'));
-    assert.equal(back.headers['x-api-key'], 'synthetic-message-peer');
+    assert.equal(back.headers['x-api-key'], fixtureApiKey('message-peer'));
     assert.equal(back.body.model, claude);
     assert.ok(
       reverse.includes('Responses follow-up received') &&

@@ -68,7 +68,7 @@ const HANG_MS = 120000;              // 「HANGHERE」那一支把回合挂住�
 // `indexOf('') >= 0` 恒真 —— 指标 d 会退化成「只看标题变没变」的半个假绿。改钉那一行的工具人话。
 const USING_TOOL_TEXT = String(zh['stewardShell.drawer.tool.other'] || '');
 
-function request(port, method, pathname, body, token) {
+function request(port, method, pathname, body, token, onHeaders) {
   return new Promise(resolve => {
     const raw = body == null ? '' : JSON.stringify(body);
     const req = http.request({
@@ -78,6 +78,7 @@ function request(port, method, pathname, body, token) {
         ...(token ? { 'x-wcw-token': token } : {}),
       },
     }, response => {
+      if (onHeaders) onHeaders(response.statusCode);
       let text = '';
       response.on('data', chunk => { text += chunk; });
       response.on('end', () => { let json = null; try { json = JSON.parse(text); } catch { /* non-json */ } resolve({ status: response.statusCode, text, json }); });
@@ -414,6 +415,8 @@ try {
         if (!title) return null;
         // 121-K4：行搬到左栏 #railList（看板浮层退役），类名与 data-state 一个字没变。
         const rows = [...document.querySelectorAll('#railList .steward-board-thread')];
+        // 回合收尾后，显示名可以换成摘要。第二回合已经知道真实会话 ID。
+        if (window.__ruyiTargets.sessionId) return rows.find(node => node.dataset.sessionId === window.__ruyiTargets.sessionId) || null;
         return rows.find(node => {
           const label = node.querySelector('.steward-board-thread-title');
           return label && String(label.textContent || '').indexOf(title) >= 0;
@@ -488,20 +491,22 @@ try {
 
   /* ═════════ C 连接正常的 60 s 里 /api/missions 请求 ≤2 ═════════ */
   // 刻意排在最前：此刻一条线程都没有、一帧 thread.* 都不会来，量到的就是【纯兜底节拍】。
-  // 起算点取「已经发生过的最后一发 /api/missions」，免得把进壳那一次一次性刷新算进窗口。
   const missionsCountExpr = `window.__ruyiFetchLog().filter(row => row.url.indexOf('/api/missions') >= 0 && row.url.indexOf('/api/missions/') < 0).length`;
   const missionsAtExpr = `window.__ruyiFetchLog().filter(row => row.url.indexOf('/api/missions') >= 0 && row.url.indexOf('/api/missions/') < 0).map(row => row.at)`;
-  // 起算点【对齐到刚发生过一拍之后】：表每 5 s 回来一次、due 是 30 s，不对齐的话第三拍会正好压在
-  // 60 s 的边上（反向验证那一轮实测过一次 3 拍 —— 是相位边界，不是节拍变了）。对齐之后窗口取
-  // 60 s 减 1.5 s 的余量，于是「30 s 一拍」这一档在窗口里最多 2 拍、「5 s／8 s」那两档必然 ≥7 拍。
-  const seenBefore = (await cdp.evaluate(missionsAtExpr)) || [];
-  const quietAligned = await waitForEval(cdp, `${missionsCountExpr} > ${seenBefore.length} ? 1 : null`, 800);
-  ok(Boolean(quietAligned), 'C0 the observation window follows an actual missions request');
-  const quietStart = Date.now();
-  await sleep(QUIET_WINDOW_MS - 1500);
+  // 首屏的几次刷新会分开发出。等最后一次真实请求静下来，之后的整段 58.5 s 按原上限逐发计数。
+  const seenBefore = await cdp.evaluate(missionsAtExpr);
+  const quietAligned = await waitForEval(cdp, `(() => {
+    const times = ${missionsAtExpr};
+    const last = times[times.length - 1];
+    return times.length && Date.now() - last >= 1500 ? last + 1 : null;
+  })()`, 800);
+  ok(Boolean(quietAligned), 'C0 the observation window follows a settled missions request');
+  const quietStart = quietAligned || Date.now();
+  const quietEnd = quietStart + QUIET_WINDOW_MS - 1500;
+  await sleep(Math.max(0, quietEnd - Date.now()));
   const quietWake = Date.now();
-  const seenAfter = (await cdp.evaluate(missionsAtExpr)) || [];
-  const inWindow = (Array.isArray(seenAfter) ? seenAfter : []).filter(at => at >= quietStart);
+  const seenAfter = await cdp.evaluate(missionsAtExpr);
+  const inWindow = seenAfter.filter(at => at >= quietStart && at < quietEnd);
   const quietPolls = inWindow.length;
   if (quietPolls > 2) console.log('C1-REQUEST-TIMING ' + JSON.stringify({
     aligned: Boolean(quietAligned), quietStart, quietWake, observedAt: Date.now(),
@@ -578,14 +583,23 @@ try {
   // 所以 B-f0 翻面钉住那个前提本身已经消失，B-f 要证的事（推送到了左栏就跟得上）一个字没变。
   const collapsed = await waitForEval(cdp, `(!document.getElementById('stewardBoard') && document.querySelectorAll('#railList .steward-board-thread').length) ? 1 : null`);
   ok(Boolean(collapsed), 'B-f0 看板浮层已退役，左栏常开（「收起来还刷不刷」这个前提自此不存在）');
-  await cdp.evaluate(`(window.__ruyiArm('f'), true)`);
+  // thread.done 可早于上一回合释放。等服务端确认已收尾，再从同一目标行量下一次起跑。
+  const settled = await waitForHttp(appPort, 'GET', `/api/sessions/${encodeURIComponent(sid)}`,
+    result => result.status === 200 && result.json?.session?.id === sid && result.json.resumable && result.json.resumable.live !== true, token);
+  ok(Boolean(settled), 'B-f1 上一回合已释放，第二回合可从其他入口发起');
+  await cdp.evaluate(`(window.__ruyiTargets.sessionId = ${JSON.stringify(sid)}, window.__ruyiArm('f'), true)`);
+  const previousFrame = stream.frames.at(-1)?.id || 0;
+  let hangStatus = 0;
   const hangRunning = waitForFrame(stream, f => f.event === 'thread.state' && f.data && f.data.sessionId === sid && f.data.state === 'running'
-    && serverAtOf(f) > (doneFrame ? serverAtOf(doneFrame) : 0));
-  request(appPort, 'POST', '/api/chat/stream', { sessionId: sid, message: 'HANGHERE 继续挂着', cwd: home }, token);
+    && f.id > previousFrame);
+  request(appPort, 'POST', '/api/chat/stream', { sessionId: sid, message: 'HANGHERE 继续挂着', cwd: home }, token, status => { hangStatus = status; });
   const hangFrame = await hangRunning;
   const fAt = await waitForMark(cdp, 'f', 30000);
   const fLag = fAt && hangFrame ? fAt - serverAtOf(hangFrame) : Infinity;
-  ok(Boolean(fAt) && fLag <= LATENCY_BUDGET_MS,
+  if (!hangFrame || !fAt || fLag > LATENCY_BUDGET_MS || hangStatus !== 200) {
+    console.log('B-f-OBSERVATION ' + JSON.stringify({ httpStatus: hangStatus, runningFrameAt: hangFrame ? serverAtOf(hangFrame) : null, domAt: fAt || null }));
+  }
+  ok(hangStatus === 200 && Boolean(fAt) && fLag <= LATENCY_BUDGET_MS,
     `B-f 指标 f：看板收起时左栏那一行仍在 ${Number.isFinite(fLag) ? fLag : '∞'} ms 内变回「在跑」（≤${LATENCY_BUDGET_MS}；「看板关着不刷」那道门已删，32 号文 §5 的两笔债一并还）`);
 
   /* ═════ E 换视角／换会话 → 服务端在场快照真的变了 ═════ */

@@ -71,9 +71,9 @@ try {
   ok(rev.ok === true && rev.proposal && rev.proposal.targetScope === 'global', `B1 memory_revise 不给 scope 时自动判到 global(修前:目标记忆不存在;got ${JSON.stringify(rev).slice(0, 160)})`);
   await nextTurn();
   const rev2 = await call('workbench_memory_revise', { id: 'no-such-mem', body: 'x', reason: 'y' });
-  ok(rev2.ok === false && /project/.test(rev2.error) && /global/.test(rev2.error), `B1b 找不到时错误说明两个 scope 都查过(got ${rev2.error})`);
+  ok(rev2.ok === false && !rev2.proposal && rev2.error === '目标记忆不存在或在当前会话中不可用', 'B1b 未找到的记忆不能生成提案');
   const rev3 = await call('workbench_memory_revise', { id: 'glob-one', scope: 'project', body: 'x', reason: 'y' });
-  ok(rev3.ok === false && /scope=project/.test(rev3.error), `B1c 显式给错 scope 时错误点名 scope=project(got ${rev3.error})`);
+  ok(rev3.ok === false && !rev3.proposal && rev3.error === rev2.error, 'B1c 指定错误 scope 时不生成提案，与找不到目标返回同一说明');
   await nextTurn();
   const rel = await call('workbench_memory_relation_propose', { type: 'supports', from: 'glob-one', to: 'glob-two', reason: '互相印证' });
   ok(rel.ok === true && rel.proposal && rel.proposal.scope === 'global', `B2 relation_propose 不给 scope 时自动判到 global(got ${JSON.stringify(rel).slice(0, 160)})`);

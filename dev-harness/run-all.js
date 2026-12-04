@@ -63,6 +63,8 @@ const PARALLEL_EXCLUSIVE = new Set([
   // Native clipboard writes require the foreground browser on the Windows desktop.
   'privacy-clipboard-copy.e2e.js',
   'privacy-mermaid-export.e2e.js',
+  // The three protocol checks and the browser's theme, viewport and mode matrix share the 120s deadline.
+  'privacy-gateway.e2e.js',
   // 152 L1:冷记忆头的发送预检必须在 500 ms 内返回关键词结果。
   'memory-preflight-snapshot.e2e.js',
   // Real NTFS/owner qualification: serialize both complete representation and

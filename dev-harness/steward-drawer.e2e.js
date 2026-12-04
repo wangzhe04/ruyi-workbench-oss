@@ -69,6 +69,7 @@ const TICK_MS = 5000;
 // audio / image / realtime / livetranslate。「哪些该折叠」的判据在 js/steward-chips.js 的
 // looksNonTextModel 里（§11.17.3 硬纪律二：全仓唯一一处子串表），本文件【不抄第二份】——
 // 只按下面这四个【夹具自己放进去的已知 id】断言，并把实现自己标出来的 data-model-non-text 与它对一遍。
+const CHAT_MODEL_ID = 'fake-model';
 const BULK_PROVIDER_ID = 'bulk';
 const BULK_PROVIDER_LABEL = '批量端点';
 const BULK_NON_TEXT_IDS = [
@@ -86,16 +87,18 @@ const BULK_TEXT_IDS = [
 // 两项 label ≠ id：主行印的是 label，但搜 id 照样命中（modelMatch 先找 label，找不到退回 id）。
 const BULK_LABELS = new Map([['bulk-chat-01', '批量 · 通用一号'], ['bulk-reason-01', '批量 · 深思一号']]);
 const BULK_MODELS = [...BULK_TEXT_IDS, ...BULK_NON_TEXT_IDS].map(id => ({ id, label: BULK_LABELS.get(id) || id }));
-// 有账的七项：0～6 天前各一条用量流水。「常用」只该留最近的【五条】（§11.17.2「最近 30 天／
-// 最多 5 条」），另外两条只在自己的分组里出现 —— 于是「≤5」与「没有账的行不出副行」在同一张
-// 菜单上同时可验。
+// bulk 端点种入七项：0～6 天前各一条。A 的真回合给另一个端点新增用量。
+// 两个端点共用一个「常用」段（最近 30 天、最多 5 条），其余有账模型在自己的分组里出现。
 // 第三项【故意换成那个非文本 id】（§11.17.8 的去重裁决要在真浏览器里也验得着）：它有账、且在
 // 最近五条之内 → 该在「常用」段不折叠地印一行，而折叠区【不许再印第二份】、折叠标题的计数也
 // 不许把它算上。于是折叠区里剩下的正好是那三个【没账的】非文本 id。
 const BULK_RECENT_MAX = 5;
 const BULK_USED_NON_TEXT_ID = 'bulk-audio-preview-2026-04-01';
 const BULK_USED_IDS = [...BULK_TEXT_IDS.slice(0, 2), BULK_USED_NON_TEXT_ID, ...BULK_TEXT_IDS.slice(2, 6)];
-const BULK_RECENT_TOP5 = BULK_USED_IDS.slice(0, BULK_RECENT_MAX);
+// A's real chat turn is newer than every seeded bulk row. API menus include both providers.
+const USED_MODEL_IDS = [CHAT_MODEL_ID, ...BULK_USED_IDS];
+const RECENT_TOP5 = USED_MODEL_IDS.slice(0, BULK_RECENT_MAX);
+const MENU_MODEL_IDS = [CHAT_MODEL_ID, ...BULK_MODELS.map(model => model.id)];
 // 124 走查②（`589cdb1`，用户 2026-09-14「模型菜单里选择的高亮和行没对上」）：同一个模型在同一屏
 // 只许出现一行 ——「常用」赢。这条去重原来【只】落在折叠区头上，普通 provider 分组漏了，于是最近
 // 用过的模型在「常用」与分组里各画一行：当前项的描边画在上面那一份、指针停在下面同名那一行上。
@@ -103,11 +106,11 @@ const BULK_RECENT_TOP5 = BULK_USED_IDS.slice(0, BULK_RECENT_MAX);
 // 分组段少的正是已经在「常用」露过面的那几个 id，副行也因此每个 id 只剩一条）。
 const BULK_USED_TEXT_IDS = BULK_USED_IDS.filter(id => !BULK_NON_TEXT_IDS.includes(id));
 // 分组段该印的：全部文本 id 去掉已经在「常用」露过面的那几个（不是抄一份常量，是从同一条去重规则推的）。
-const BULK_GROUP_IDS = BULK_TEXT_IDS.filter(id => !BULK_RECENT_TOP5.includes(id));
+const BULK_GROUP_IDS = BULK_TEXT_IDS.filter(id => !RECENT_TOP5.includes(id));
 // 分组段里还带副行的：有账的文本 id 里，没在「常用」露过面的那几个。
-const BULK_GROUP_USED_TEXT_IDS = BULK_USED_TEXT_IDS.filter(id => !BULK_RECENT_TOP5.includes(id));
+const BULK_GROUP_USED_TEXT_IDS = BULK_USED_TEXT_IDS.filter(id => !RECENT_TOP5.includes(id));
 // 真正折进去的：没在「常用」露过面的那些非文本 id（不是抄一份常量，是从「有没有账」推出来的）。
-const BULK_FOLDED_IDS = BULK_NON_TEXT_IDS.filter(id => !BULK_RECENT_TOP5.includes(id));
+const BULK_FOLDED_IDS = BULK_NON_TEXT_IDS.filter(id => !RECENT_TOP5.includes(id));
 
 const { findBrowserExecutable } = require('./lib/browser-path');
 const browserPath = findBrowserExecutable;
@@ -408,8 +411,8 @@ fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
   stewardConversationRetention: 'visit',
   providers: [{
     id: 'fake', label: 'Fake', type: 'openai-compat',
-    baseUrl: `http://127.0.0.1:${providerPort}`, apiKey: 'k', model: 'fake-model',
-    models: [{ id: 'fake-model', label: 'Fake' }],
+    baseUrl: `http://127.0.0.1:${providerPort}`, apiKey: 'k', model: CHAT_MODEL_ID,
+    models: [{ id: CHAT_MODEL_ID, label: 'Fake' }],
   }, {
     // 117x-M2 收口：只为【模型菜单】存在的第二个端点，本文件一个请求都不往它发（baseUrl 指回
     // 同一个假 provider 就够了）。model 留空 → 切过来时是「跟随全局」；而全局 activeProvider 是
@@ -864,12 +867,13 @@ try {
     if (!snapshot) return null;
     return snapshot.sections.some(item => item.title === ${JSON.stringify(RECENT_TITLE)}) ? snapshot : null;
   })()`);
-  ok(Boolean(bulkMenu), `M2 模型菜单在这个端点上画出来了（候选 ${BULK_MODELS.length} 项）`);
+  ok(Boolean(bulkMenu) && sameSet(bulkMenu.rowIds.filter(Boolean), MENU_MODEL_IDS),
+    `M2 模型菜单列出两个端点的全部 ${MENU_MODEL_IDS.length} 个候选，每个模型只出现一次`);
   if (!bulkMenu) console.log('DIAG bulkMenu=null 快照 ' + JSON.stringify(await cdp.evaluate(MODEL_MENU)).slice(0, 800));
 
   // ① 候选 > 8 → 搜索框出现，且开菜单就把【真焦点】交给它。
   ok(Boolean(bulkMenu) && bulkMenu.searchPresent === true && bulkMenu.searchFocused === true,
-    `M3 候选 ${BULK_MODELS.length} 项（> 门槛 8）→ 搜索框出现且拿到真焦点（实测 出现=${bulkMenu && bulkMenu.searchPresent} activeElement 是它=${bulkMenu && bulkMenu.searchFocused}）`);
+    `M3 候选 ${MENU_MODEL_IDS.length} 项（> 门槛 8）→ 搜索框出现且拿到真焦点（实测 出现=${bulkMenu && bulkMenu.searchPresent} activeElement 是它=${bulkMenu && bulkMenu.searchFocused}）`);
 
   // ② 折叠区在场：标题就是「按名字猜的，可能猜错」那一句，计数＝【真折进去的】那几个
   //    （§11.17.8：已经在「常用」露过面的那一个不算，那个数说的是「还没露面的有几个」）。
@@ -898,26 +902,25 @@ try {
     && bulkMenu.paintedIds.includes(BULK_USED_NON_TEXT_ID),
     `M4d 「${BULK_USED_NON_TEXT_ID}」最近用过 → 整张菜单里只印一行、就在「常用」段、当场看得见，折叠区不重复第二份（实测 印了 ${dedupePrinted} 行／折叠区 ${bulkMenu && JSON.stringify(bulkMenu.foldRowIds)}）`);
 
-  // ④ 「常用」：七条账只留最近的五条；非文本项不混进 provider 分组。
+  // ④ 「常用」跨端点只留最近的五个模型；非文本项不混进 provider 分组。
   const recentSection = sectionOf(bulkMenu, RECENT_TITLE);
   ok(Boolean(recentSection) && recentSection.ids.length <= BULK_RECENT_MAX
-    && JSON.stringify(recentSection.ids) === JSON.stringify(BULK_RECENT_TOP5),
-    `M5 「常用」段种了七条账只留最近五条，按最近一次使用倒序（实测 ${recentSection && JSON.stringify(recentSection.ids)}）`);
+    && JSON.stringify(recentSection.ids) === JSON.stringify(RECENT_TOP5),
+    `M5 「常用」段从两个端点有账的 ${USED_MODEL_IDS.length} 个模型中只留最近五个，按最近一次使用倒序（实测 ${recentSection && JSON.stringify(recentSection.ids)}）`);
   ok(Boolean(bulkMenu) && JSON.stringify(bulkMenu.sections[0].ids) === JSON.stringify(['']),
     `M5b 第一段只有「跟随全局」那一项（data-model-id 为空串），它永远排头（实测 ${bulkMenu && JSON.stringify(bulkMenu.sections[0].ids)}）`);
   const groupSection = sectionOf(bulkMenu, BULK_PROVIDER_LABEL);
   ok(Boolean(groupSection) && JSON.stringify(groupSection.ids) === JSON.stringify(BULK_GROUP_IDS),
     `M5c 按 provider 分组、组标题就是它的 label，段里是 ${BULK_GROUP_IDS.length} 项文本候选（非文本的四项不在这里；已经在「常用」露过面的 ${BULK_TEXT_IDS.length - BULK_GROUP_IDS.length} 项也不在这里 —— 124 走查②「同一屏只印一行」）（实测 ${groupSection && groupSection.ids.length} 项）`);
 
-  // ⑤ 副行只长在有账的行上：五条常用 ＋ 分组里【剩下的】那两条有账文本（其余四条已经在「常用」
-  //    露过面，124 走查②之后分组段不再重复印），其余行一条副行都没有，
+  // ⑤ 副行只长在有账的行上：五条常用和分组里剩下的有账文本；每个模型只出现一次，
   //    整张菜单里也不许出现「0 回合」（把「不知道」说成「零」）。那个有账的非文本 id 只在
   //    「常用」里印一次（分组段本来就不收非文本，折叠区又去了重），所以它只贡献一条副行。
   const hintUnique = bulkMenu ? [...new Set(bulkMenu.hintIds)] : [];
-  ok(Boolean(bulkMenu) && sameSet(hintUnique, BULK_USED_IDS)
+  ok(Boolean(bulkMenu) && sameSet(hintUnique, USED_MODEL_IDS)
     && bulkMenu.hintIds.length === BULK_RECENT_MAX + BULK_GROUP_USED_TEXT_IDS.length
     && bulkMenu.hintTexts.every(text => !text.includes('0 回合')),
-    `M6 只有真有账的 ${BULK_USED_IDS.length} 个 id 带副行，且每个 id 只带一条（124 走查②去重之后：常用里 ${BULK_RECENT_MAX} 行＋分组里剩下的 ${BULK_GROUP_USED_TEXT_IDS.length} 行＝${BULK_RECENT_MAX + BULK_GROUP_USED_TEXT_IDS.length} 条），没账的 ${BULK_MODELS.length - BULK_USED_IDS.length} 行一条都没有，且没有「0 回合」（实测 ${bulkMenu && bulkMenu.hintIds.length} 条／唯一 id ${JSON.stringify(hintUnique)}）`);
+    `M6 只有真有账的 ${USED_MODEL_IDS.length} 个 id 带副行，且每个 id 只带一条（124 走查②去重之后：常用里 ${BULK_RECENT_MAX} 行＋分组里剩下的 ${BULK_GROUP_USED_TEXT_IDS.length} 行＝${BULK_RECENT_MAX + BULK_GROUP_USED_TEXT_IDS.length} 条），没账的 ${MENU_MODEL_IDS.length - USED_MODEL_IDS.length} 行一条都没有，且没有「0 回合」（实测 ${bulkMenu && bulkMenu.hintIds.length} 条／唯一 id ${JSON.stringify(hintUnique)}）`);
   ok(Boolean(bulkMenu) && bulkMenu.hintTexts.some(text => text.includes(zh['stewardShell.chips.usedToday']))
     && bulkMenu.hintTexts.some(text => text.includes('1 天前')),
     `M6b 副行说的是我们真知道的那点事（「今天」「1 天前」都在，实测 ${bulkMenu && JSON.stringify(bulkMenu.hintTexts.slice(0, 3))}）`);

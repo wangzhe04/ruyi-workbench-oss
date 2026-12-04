@@ -100,9 +100,16 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
     /* ═════════ W1 手动模型清单逐字输入 ═════════ */
     await switchTab('providers');
     // 预设里第一条是本机 Ollama(带地址);要一张「没地址、没模型」的卡,就选「自定义」。
-    const customPreset = await ev(`(() => { const s = document.getElementById('providerPresetSelect'); const o = [...s.options].find(x => /custom|自定义/i.test(x.value + x.textContent)); return o ? o.value : ''; })()`);
+    const customPreset = await fx.waitForEval(`document.querySelector('#providerPresetSelect option[value="openai-compatible"]')?.value`, 200);
     ok(Boolean(customPreset), `W1a 预设里有「自定义」(实测 ${customPreset})`);
-    await ev(`(() => { const s = document.getElementById('providerPresetSelect'); s.value = ${JSON.stringify(customPreset)}; return true; })()`);
+    const refreshPresets = () => ev(`(async () => { await document.getElementById('refreshDoctorBtn').onclick(); return document.getElementById('providerPresetSelect').value; })()`);
+    const fallback = await ev(`(() => { const s = document.getElementById('providerPresetSelect'); const first = s.options[0].value; s.add(new Option('Retired fixture preset', 'retired-fixture')); s.value = 'retired-fixture'; return first; })()`);
+    ok(await refreshPresets() === fallback, 'W1b1 刷新后已移除的预设回落到当前首项');
+    await ev(`(() => { const s = document.getElementById('providerPresetSelect'); s.focus(); s.value = ${JSON.stringify(customPreset)}; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const firstPresetRefresh = await refreshPresets();
+    const refreshedAgain = await refreshPresets();
+    ok(firstPresetRefresh === customPreset && refreshedAgain === customPreset, 'W1b2 用户选中的自定义预设在两次状态刷新后均保留');
+    if (!customPreset || refreshedAgain !== customPreset) throw new Error('Custom fixture provider selection lost before add');
     await click('#addProviderBtn');
     const cards = await ev(`document.querySelectorAll('#providersList .prov-card').length`);
     ok(cards === 2, `W1c 现在是两张卡:fake + 自定义(实测 ${cards})`);
