@@ -1,6 +1,6 @@
 # SR1 · Windows x64 离线包的模型来源与运行库
 
-本轮验证 Windows x64 Slim 和普通 Full。打包修正来自 `1e39128e`，最终十行启动说明来自 `57a29995`。SR1 仍待验收。两包使用同一份 EmbeddingGemma 2 Q4、分词器和 CPU 运行时。离线部署还需要在目标机上准备 Microsoft Visual C++ v14 x64 运行库。
+维护者已接受本次 Windows x64 Slim 和普通 Full 通过 SR1，并跳过干净 Windows x64 的离线安装与搜索验收。打包修正来自 `1e39128e`，最终十行启动说明来自 `57a29995`。两包使用同一份 EmbeddingGemma 2 Q4、分词器和 CPU 运行时。离线部署仍需要在目标机上准备 Microsoft Visual C++ v14 x64 运行库。[两包身份与维护者决定](maintainer-decision.json)
 
 ## 模型与随包说明
 
@@ -31,7 +31,7 @@
 
 ## 复验方法
 
-在包含本记录的 checkout 根目录运行。第一条命令用仓内冻结资料复算旧回执，第二条直接读新 ZIP，并输出整个 ZIP 的 SHA-256，可与本轮实包记录对照。
+在包含本记录的 checkout 根目录运行。第一条命令用仓内冻结资料复算旧回执，随后两条直接读新 ZIP，并输出整个 ZIP 的 SHA-256，可与本轮实包记录对照。回放工具输出的 `SR1 pending` 是原始回执生成时的判定。当前候选的 SR1 状态见[发布门](../release-gates.json)。
 
 ```powershell
 $evidence = 'docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205'
@@ -65,4 +65,4 @@ node "$base/sr7-offline-packages-20261204/full/sr7-semantic.cjs" . $full $newFul
 
 ## 离线前置条件
 
-本机已装的五个 VC DLL 从 Windows 的 System32 加载。另从微软官方入口下载并验证了独立的 x64 安装程序，版本为 `14.52.37029.0`，签名者为 Microsoft Corporation。下一次 SR1 验收需要在一台可还原的干净 Windows x64 上记录初始运行库状态，断开外网，用已验签安装程序完成离线安装，再从新解压的成品运行上述搜索和模块观察。需要保留安装回执、包摘要、加载路径和搜索结果。[微软安装程序来源与签名记录](vc-prerequisite.json)
+本机已装的五个 VC DLL 从 Windows 的 System32 加载。另从微软官方入口下载并验证了独立的 x64 安装程序，版本为 `14.52.37029.0`，签名者为 Microsoft Corporation。干净 Windows x64 上的离线安装、搜索和模块观察由维护者决定跳过，本次没有该场景的运行回执。[微软安装程序来源与签名记录](vc-prerequisite.json)

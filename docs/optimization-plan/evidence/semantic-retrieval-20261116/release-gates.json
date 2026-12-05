@@ -8,7 +8,7 @@
     {
       "id": "SR1",
       "name": "model-runtime-provenance",
-      "status": "pending",
+      "status": "pass",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
@@ -21,9 +21,19 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/qualification.json",
           "sha256": "fc0db16198d3c489bb60173a09a38934e089d63a313bc200783a651c77463960"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/maintainer-decision.json",
+          "sha256": "e91f3f2b2bd0202bf63c520c35f9672e5e7b4267e70a16184e8786e9cd0b88fa"
         }
       ],
-      "notes": "Windows x64 Slim and ordinary Full from 57a29995 carry the CPU-only runtime notice and have a bound model, tokenizer, ORT and Node inventory. Packaged search and system CRT loading were observed on an existing Windows 11 host. Offline provisioning of the separately verified Microsoft x64 v14 prerequisite followed by packaged search on a clean Windows host remains pending. SR7/SR8 receipts and final source bindings below refer to the December 4 product tree."
+      "notes": "The maintainer accepted the Windows x64 Slim and ordinary Full from 57a29995 on the bound provenance, notices, installer signature and existing-host package results. Offline VC provisioning followed by search on a clean Windows x64 host was explicitly skipped for these candidates. Microsoft Visual C++ v14 x64 remains a separate deployment prerequisite.",
+      "productDecision": {
+        "date": "2026-12-05",
+        "scope": "SR1 for the two Windows x64 archives identified by the decision receipt",
+        "cleanWindowsOfflineProvisioningAndSearch": "skipped-by-maintainer",
+        "cleanWindowsCheckExecuted": false
+      }
     },
     {
       "id": "SR2",
@@ -953,8 +963,8 @@
       ]
     }
   ],
-  "implementationStatus": "WINDOWS_X64_CANDIDATES_QUALIFIED_RELEASE_GATES_SR1_SR2_SR5_OPEN",
-  "updatedAt": "2026-12-04T12:01:11Z",
+  "implementationStatus": "WINDOWS_X64_SR1_ACCEPTED_FORMAL_GATES_SR2_SR5_OPEN",
+  "updatedAt": "2026-12-05T11:10:59Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5214,5 +5224,5 @@
       }
     }
   },
-  "currentStatus": "PRE_RC_WINDOWS_X64_CANDIDATES_SR3_SR4_SR6_SR7_SR8_VERIFIED"
+  "currentStatus": "PRE_RC_WINDOWS_X64_SR1_ACCEPTED_SR2_SR5_FORMAL_GATES_OPEN"
 }
