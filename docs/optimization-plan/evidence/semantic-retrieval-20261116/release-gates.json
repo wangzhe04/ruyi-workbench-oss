@@ -912,9 +912,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/regression.zip",
           "sha256": "ee578272a18b1550abe2781c01200c0fcbb39f4524061ba9efda4314d8e30d6a"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-candidate-20261205/p0/receipt.json",
+          "sha256": "0369b1940a8f1f0e2dcdf8fb9c90a05820ff49e7f9936786a1158dbcacaba662"
         }
       ],
-      "notes": "Final source and package identities for 57a29995 have been rebound. The recorded fast-suite unit stage has six NTFS LastAccess failures also reproduced on the pre-change baseline. The accepted December 4 regression and its original product hashes are historical evidence for that revision. Final regression for the December 5 product remains open.",
+      "notes": "Final source and package identities for 57a29995 have been rebound. The recorded fast-suite unit stage has six NTFS LastAccess failures also reproduced on the pre-change baseline. The accepted December 4 regression and its original product hashes are historical evidence for that revision. Final regression for the December 5 product remains open. The December 5 P0/M2 protocol passed all 15 scheduled executions across 13 cases on the same product tree, without automatic retries.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1012,7 +1016,7 @@
     }
   ],
   "implementationStatus": "WINDOWS_X64_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-05T11:20:59Z",
+  "updatedAt": "2026-12-05T11:37:15Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5275,7 +5279,11 @@
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
         "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
       },
-      "sr8": "pending"
+      "sr8": "pending",
+      "p0m2": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-candidate-20261205/p0/receipt.json",
+        "sha256": "0369b1940a8f1f0e2dcdf8fb9c90a05820ff49e7f9936786a1158dbcacaba662"
+      }
     },
     "previousSr8QualifiedCandidate": {
       "source": "6c9971d983814b0384816ba43a19d3eaf0334f40",

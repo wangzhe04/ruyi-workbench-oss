@@ -1,0 +1,277 @@
+{
+  "schema": 1,
+  "source": "a20e57940f9830f8328884a3ea00ca0c11770b43",
+  "testedTree": "8178d01560b322f37fbb8844ad69320002d4c426",
+  "mode": "p0",
+  "selectionSha256": "0756189991b625559787a60e014dc1026e38d0a0dfd678e31e5210b2b057f4eb",
+  "selected": 15,
+  "provenance": {
+    "controllerSha256": "0a9719c535bbb65a57d37c4d02d1d63d4645a3df0ea8c7065d44081c7e1ebf91",
+    "observerSha256": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+    "runnerSha256": "e4b918c07ff05444a930f071a330792189d67530cecf05dbbff42866db544f5a",
+    "nodeSha256": "58e74bf02fc5bbacc41dcb8bef089961cd5bddd37830b87784e4fc624d145d1f",
+    "gitBindings": {
+      "ruyi-workbench": "a6236060e3734e5738fe7e09ac130536816dae80",
+      "ruyi-workbench/app/server.js": "20669694b81098c4b635110a1ae428cb607d24a2",
+      "ruyi-workbench/semantic-runtime": "70266198cce63c0e22eae7ff24ebfd89347d168e",
+      "dev-harness": "91dc8d4edbd778f9fbdce3da3400d017b9f93310",
+      "mcp": "0c7e7394bfc01747197d46478dbee1decc1eebb6"
+    },
+    "externalToolSha256": {
+      "qualify.py": "0a9719c535bbb65a57d37c4d02d1d63d4645a3df0ea8c7065d44081c7e1ebf91",
+      "observe.cjs": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+      "focused.cjs": "94e9e0ee8babdf571eab4895a0a4b4bd73555834d59d143e4d18a4181c1d7c62",
+      "archive-sr8.py": "4a175946de53210392cde122644672a8d06ff46d3aa38e7c5a589cd9376f748e"
+    },
+    "nodeVersion": "v24.14.1"
+  },
+  "rawLocalInputs": {
+    "start": {
+      "bytes": 2460,
+      "sha256": "70cd04db60c02c3ee873feda0f9617a2d736a161b6f5d633d38fa6bd40a23573"
+    },
+    "terminal": {
+      "bytes": 4051,
+      "sha256": "954874dd3561c0352d584267088a8fd1616554797852e127c184491813fb44c4"
+    },
+    "plan": {
+      "bytes": 1857,
+      "sha256": "b3278a0d274e09052a29bd26518e9373c99ec9d993b1b58b3232f854059c0ed5"
+    },
+    "journal": {
+      "bytes": 8485,
+      "sha256": "698a6f5a21c415011f0d29d63ac2cc4598a9dc5794cd85cda083a58b4ffc40b6"
+    },
+    "stdout.log": {
+      "bytes": 752,
+      "sha256": "3be5344bf6a75b33e431f4f908cbb434fa7c9c2308eb92abe57c182320d58be1"
+    },
+    "stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "last-run.log": {
+      "bytes": 780,
+      "sha256": "0414398d97764041a63988e8fbcd9d10ac299040e24fa27d6e68c8961d3b4461"
+    }
+  },
+  "snapshotVerification": {
+    "before": {
+      "raw": {
+        "bytes": 1327399,
+        "sha256": "e1e125b07a00afd9599109a6d1208cb15cb8c6dfc9924f4a085138afa74bce18"
+      },
+      "decoded": {
+        "bytes": 3904160,
+        "sha256": "60bf09d40031c28d4d9d5ec3e108862edda20e230896b7d11ead030556f7b956"
+      },
+      "count": 19935,
+      "matchesController": true,
+      "clean": true
+    },
+    "after": {
+      "raw": {
+        "bytes": 1327399,
+        "sha256": "e1e125b07a00afd9599109a6d1208cb15cb8c6dfc9924f4a085138afa74bce18"
+      },
+      "decoded": {
+        "bytes": 3904160,
+        "sha256": "60bf09d40031c28d4d9d5ec3e108862edda20e230896b7d11ead030556f7b956"
+      },
+      "count": 19935,
+      "matchesController": true,
+      "clean": true
+    }
+  },
+  "run": {
+    "state": "runner_completed",
+    "unitStage": "not-run",
+    "automaticRetry": false,
+    "scope": "independent-13-cases-15-executions",
+    "runnerExitCode": 0,
+    "started": "2026-12-05T11:25:12.457375+00:00",
+    "finished": "2026-12-05T11:36:01.994928+00:00",
+    "runnerStreamsEnded": {
+      "stdout": true,
+      "stderr": true
+    },
+    "summaries": {
+      "stdout.log": {
+        "cases": {
+          "pass": 15,
+          "fail": 0,
+          "knownFail": 0,
+          "unexpectedPass": 0,
+          "flaky": 0,
+          "ran": 15,
+          "skippedLive": 0
+        },
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      },
+      "stderr.log": {
+        "cases": null,
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      },
+      "last-run.log": {
+        "cases": {
+          "pass": 15,
+          "fail": 0,
+          "knownFail": 0,
+          "unexpectedPass": 0,
+          "flaky": 0,
+          "ran": 15,
+          "skippedLive": 0
+        },
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      }
+    },
+    "observedExecutions": 15,
+    "uniqueObserved": 13,
+    "scheduledOccurrencesObserved": 15,
+    "automaticRetriesObserved": 0,
+    "casesWithObservedTerminalRunnerTimeout": [],
+    "failedAttempts": [],
+    "casesReportingConditionalSkips": [],
+    "casesMentioningSkipForReview": [
+      "privacy-failure.browser.e2e.js"
+    ],
+    "missingScheduledOccurrences": 0,
+    "pendingFailureWithoutObservedRetry": [],
+    "incompleteObservations": []
+  },
+  "archive": {
+    "integrity": "verified",
+    "sourceReadbackIssues": [],
+    "rawChildStreamsReadAndCompared": 30,
+    "projection": "Source line ordinals and optional public assertion labels are retained only when the complete label matches a literal in the frozen harness. Dynamic or unknown text is withheld; complete original local streams are bound by exact SHA-256 and length.",
+    "artifacts": {
+      "selection.json.gz": {
+        "bytes": 178,
+        "sha256": "2452bf9962a3bc4a97a3b777b87b690c6519cae56d4497edbca747e4e4979bb1"
+      },
+      "attempts.ndjson.gz": {
+        "bytes": 1452,
+        "sha256": "bf278eb4dd23fc73bdebac1577dfcaa57aab7afc85fa3742dfe2d0902d1c77da"
+      },
+      "case-log-indexes.zip": {
+        "bytes": 20670,
+        "sha256": "05afae703175e4effd431c9abb7d47ef2b4850f03df86fa483510c0c0502f94c"
+      },
+      "runner-cases.tsv.gz": {
+        "bytes": 257,
+        "sha256": "45341dc106f46c53c2de783fa763eb5fe5136aad45a599bd4148b4483305ccf9"
+      },
+      "runner-summary.txt": {
+        "bytes": 168,
+        "sha256": "ca6c13445fb719190ddceb53bbe4bfb219563815a7de5496bc73c429c8c3153b"
+      }
+    }
+  },
+  "experienceCases": {
+    "previousPackageJourneyReceipt": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journeys.json",
+    "cases": [
+      {
+        "case": "agent-coordination.e2e.js",
+        "harnessGitBlob": "7a1004a95d24dd8120692b4904ea57c27e844307",
+        "previousPackageHarnessGitBlob": "7a1004a95d24dd8120692b4904ea57c27e844307",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "agent-workspace-changes.e2e.js",
+        "harnessGitBlob": "69ea1d934193d8a52bff6dc632de30f788f3e533",
+        "previousPackageHarnessGitBlob": null,
+        "unchangedFromPreviousPackageHarness": null,
+        "selected": false,
+        "scope": "additional sibling-workspace workflow regression",
+        "attempts": []
+      },
+      {
+        "case": "checkpoint-reviewed-restore.browser.e2e.js",
+        "harnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+        "previousPackageHarnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "memory-batch-card.browser.e2e.js",
+        "harnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+        "previousPackageHarnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "memory-batch-proposal.e2e.js",
+        "harnessGitBlob": "c23450d9aff4b5c20e42f24dbf265b36762930d2",
+        "previousPackageHarnessGitBlob": "c23450d9aff4b5c20e42f24dbf265b36762930d2",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "offline-upgrade-drill.e2e.js",
+        "harnessGitBlob": "4fdf2e0ee3b186abe2ed058a5b542851421dac03",
+        "previousPackageHarnessGitBlob": "4fdf2e0ee3b186abe2ed058a5b542851421dac03",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "provider-model-switch.browser.e2e.js",
+        "harnessGitBlob": "bd86f8dbead392a168449abba5365dd19366d044",
+        "previousPackageHarnessGitBlob": "cdea6afdbebbe86cd8e9bf6b5c7f8d2c2193f764",
+        "unchangedFromPreviousPackageHarness": false,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "thread-batch.browser.e2e.js",
+        "harnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+        "previousPackageHarnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "thread-batch.e2e.js",
+        "harnessGitBlob": "a1d932e712a1f3eb12f550def198c07e12ce796e",
+        "previousPackageHarnessGitBlob": "a1d932e712a1f3eb12f550def198c07e12ce796e",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "thread-workspace-group.browser.e2e.js",
+        "harnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+        "previousPackageHarnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "turn-undo.browser.e2e.js",
+        "harnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+        "previousPackageHarnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      }
+    ]
+  }
+}
