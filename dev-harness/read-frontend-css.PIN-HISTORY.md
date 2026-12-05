@@ -945,3 +945,6 @@ settings.css 追加「需要重启如意」一条规则(U3)、tool-pane.css 的 
 settings.css 的 .setcat-status 四条(150 U10 语义开关行的模型状态句)；tool-pane.css 的 .memory-search-note 一条(150 U7 搜索范围说明)。
 算法自证:只把这三层的内存读取替回 HEAD 字节时精确复现 9dea71e9220cc7e2a39d093371e78d8cd82b85493ba772349750c05055521a10;反向检查:内存里改坏一条规则即得不同摘要(D51/F3 当场红)。
 若同阶段其他批也改 CSS,由主会话合并后统一重钉。
+151 阶段 4A 续钉(前值 37ea6107…,即 4C 合入后的值):仅 views/steward-board.css 追加三条规则(.rail-search-match 命中方式小标与其
+semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 steward-board.css 的内存读取替回 HEAD 字节时精确复现
+37ea6107742af0d613e3f6ece9891c89030c75aef079d7878acf70a5e6ccb0d4;反向检查:锁值不符时 D51/F3 当场红(合并时以占位值实测)。

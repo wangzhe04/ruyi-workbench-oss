@@ -508,7 +508,7 @@ export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs
       host = el('div');
       host.id = MIGRATION_CARD_HOST_ID;
       host.setAttribute('aria-live', 'polite');
-      doc.body.appendChild(host);
+      (doc.getElementById('appFrame') || doc.body).appendChild(host);
     }
     return host;
   }

@@ -79,16 +79,15 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 151 阶段 4A 续钉(前值 37ea6107…,即 4C 合入后的值):仅 views/steward-board.css 追加三条规则(.rail-search-match 命中方式小标与其
-// semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 steward-board.css 的内存读取替回 HEAD 字节时精确复现
-// 37ea6107742af0d613e3f6ece9891c89030c75aef079d7878acf70a5e6ccb0d4;反向检查:锁值不符时 D51/F3 当场红(合并时以占位值实测)。
 // 151 阶段 3G 续钉(前值 ae511101…,即 4A 合入后的值):仅 views/settings.css 追加规则、未改既有规则 —— .work-data-path 只读路径栏三条与
 // .work-data-submit-reason(150 U13:只能用选择器填的栏不再像输入框、灰按钮说原因);.work-data-hygiene 数据根体检一组(区域/判定/隔离区列表、
 // 预计结论条、只读回执;150 W3/W4)。算法自证:只把 views/settings.css 的内存读取替回 HEAD 字节时精确复现
 // ae5111011bae4b50b96a633c0508aef12ece7c98e5d38600190748b6befc9149;反向检查:锁值不符时 D51/F3 当场红(合并时以占位值实测)。
 // workbench.css 支持批量整理线程。chat-live.css 在窄卡片中将文件名与操作图标放在同一行。
 // 两层替回 HEAD 字节得到 e2f2d65d1659ea59f666acacc1717d4b943ecfc82096007ec489f4272845d82c。改变窄卡片断点会得到不同摘要。
-const LEGACY_STYLES_SHA256 = 'c0b1faa74a18f20857bbb5937e74a8819532a37da674b6ca36fd642be2b604fd';
+// SR8 窄框工具抽屉打开时，views/migration.css 暂时隐藏首启迁移卡。将该层换回修改前的字节可复现旧摘要
+// c0b1faa74a18f20857bbb5937e74a8819532a37da674b6ca36fd642be2b604fd。将新规则中的 hidden 改为 visible 后，D51 与 F3 均报错。
+const LEGACY_STYLES_SHA256 = 'd8e7d45a566c6cdc65fabae5602fb3d2f360689972620b7599b9309834e5943c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
