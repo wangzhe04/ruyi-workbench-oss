@@ -280,11 +280,17 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const cr = await postJson(WB_PORT, '/api/sessions', { title: 'resource-aware DAG', cwd: HOME }, hdr);
     const sidr = cr.body && cr.body.session && cr.body.session.id;
     const evr = await streamChat(WB_PORT, { sessionId: sidr, message: '运行两个桌面任务', cwd: HOME });
-    const aStartR = evr.findIndex(e => e.type === 'subagent' && e.state === 'start' && e.agentKey === 'desktop-a');
-    const aEndR = evr.findIndex(e => e.type === 'subagent' && e.state === 'end' && e.agentKey === 'desktop-a');
-    const bStartR = evr.findIndex(e => e.type === 'subagent' && e.state === 'start' && e.agentKey === 'desktop-b');
-    ok(aStartR >= 0 && aEndR >= 0 && bStartR > aEndR, '(a5) same desktop resource serializes otherwise-independent nodes');
-    ok(evr.some(e => e.type === 'agent_resource' && e.state === 'waiting' && e.agentKey === 'desktop-b'), '(a5) waiting resource event is observable');
+    // These independent nodes contend for one lease. Either node can reach the lease first.
+    const desktopEvents = evr.filter(e => e.type === 'subagent' && ['start', 'end'].includes(e.state)
+      && ['desktop-a', 'desktop-b'].includes(e.agentKey));
+    const [firstStart, firstEnd, secondStart, secondEnd] = desktopEvents;
+    const serialized = desktopEvents.length === 4
+      && firstStart.state === 'start' && firstEnd.state === 'end' && firstStart.agentKey === firstEnd.agentKey
+      && secondStart.state === 'start' && secondEnd.state === 'end' && secondStart.agentKey === secondEnd.agentKey
+      && firstStart.agentKey !== secondStart.agentKey;
+    ok(serialized, '(a5) same desktop resource serializes otherwise-independent nodes');
+    const waiting = evr.findIndex(e => e.type === 'agent_resource' && e.state === 'waiting' && e.agentKey === secondStart?.agentKey);
+    ok(serialized && waiting >= 0 && waiting < evr.indexOf(secondStart), '(a5) waiting resource event is observable');
     const rr = await getJson(WB_PORT, '/api/agent-runs?sessionId=' + sidr, hdr);
     const persistedR = rr.runs && rr.runs.find(run => run.nodes && run.nodes.some(n => n.id === 'desktop-a'));
     ok(persistedR && persistedR.schemaVersion === 4 && persistedR.nodes.every(n => Array.isArray(n.resources) && n.resources[0] === 'desktop'), '(a5) normalized resources persist in schema v4 run record');

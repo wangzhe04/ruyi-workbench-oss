@@ -344,10 +344,13 @@ try {
 
   /* ═════════ B 纯键盘可达（默认 1280×900，工作台视角）═════════ */
   await resize(BASE_W, BASE_H);
-  ok(Boolean(await waitForEval(cdp, `(() => document.querySelector('#railList .steward-board-thread-title') ? 1 : null)()`, 400)),
-    'B0 左栏第一行在场');
-  // 从 body 起：先把焦点摘干净（CDP 的 Tab 从 document.body 开始走 Tab 序）。
-  await cdp.evaluate(`(() => { try { document.activeElement && document.activeElement.blur && document.activeElement.blur(); } catch {} window.scrollTo(0, 0); return true; })()`);
+  // A 组切换视角会留下顺序导航起点。用新文档测进入工作台后的第一下 Tab。
+  await cdp.send('Page.navigate', { url: 'about:blank' });
+  if (!await waitForEval(cdp, "location.href === 'about:blank'")) throw new Error('B 组未离开 A 组文档');
+  await cdp.send('Page.navigate', { url: appUrl });
+  ok(Boolean(await waitForEval(cdp, `(${READY}) && document.documentElement.dataset.shellMode === 'classic'
+    && Boolean(document.querySelector('#railList .steward-board-thread-title'))`, 400)),
+    'B0 工作台的新文档就绪，左栏第一行在场');
   const stops = [];
   const want = { skip: -1, lens: -1, prompt: -1, rail: -1 };
   let skipShown = null;

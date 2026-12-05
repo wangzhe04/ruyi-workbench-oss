@@ -584,6 +584,12 @@ try {
     ok(byUser && byUser.ok === true, `B6 trigger:'user' 时对「每步都问」线程也直递(§8.12;got ${byUser && (byUser.error || 'ok')})`);
 
     // ⑤ thread_rename:同一条纪律。
+    // B6 returns when the turn is registered. Wait for that target to settle before checking rename permission.
+    const settleDeadline = Date.now() + 10000;
+    while (srv.StewardHooks.relayChannel(SID_DEFAULT).channel !== 'turn') {
+      if (Date.now() >= settleDeadline) throw new Error('B6 target did not settle before B7');
+      await sleep(25);
+    }
     const renameBlocked = await call('steward_thread_rename', { sessionId: SID_DEFAULT, title: '管家改的名字' }, inbox);
     ok(renameBlocked && renameBlocked.error === 'propose_required' && renameBlocked.reason === 'target_permission',
       `B7 inbox 触发的改名对「每步都问」线程 -> propose_required(got ${renameBlocked && (renameBlocked.reason || renameBlocked.error)})`);
