@@ -778,7 +778,7 @@
       "id": "SR7",
       "name": "new-offline-slim-full-packages",
       "status": "pass",
-      "notes": "Windows x64 candidates from the final corrected product passed full member readback, model and native lifecycle, expected degradation, matched upstream attachment, upgrade and recovery.",
+      "notes": "The December 5 Windows x64 Slim and ordinary Full from 57a29995 passed complete archive readback, same-variant upgrades and rollback, packaged experience journeys, and model loss and recovery. Ordinary Full also passed ACC and media qualification. Its first model cold start timed out; all four stages passed on retry.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
@@ -831,9 +831,7 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/package-journeys.json",
           "sha256": "1972866d05e3a913ac7eb89f513da69cbeb1c29eb2d94b48ee0bb3a07ff200be"
-        }
-      ],
-      "evidence": [
+        },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/acceptance.json",
           "sha256": "428cf5c4be2c960066efa7463a5e8f4a249ae778ae531736fed9dd608c39ac0d"
@@ -858,13 +856,110 @@
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/full/binding.json",
           "sha256": "a0964ad8a3985b9fd798c5021e90e0c2503589cc6b463ca537818ce5099ccfc3"
         }
+      ],
+      "evidence": [
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acceptance.json",
+          "sha256": "37df5e15c0273550e5d380affb44ffa328f130b628750cd08f59b7ee63e3b4e4"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
+          "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/journeys-and-model.json",
+          "sha256": "24b57f5f3c2241db2224e4af5bbed06bdb8d8a1355317d4f2e8c33f06405cecf"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/journeys-and-model.zip",
+          "sha256": "c49492ad6bc7bc82df70eef30dd050eb19d3438341e4ed42960384237ea5df86"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/upgrade/slim.json",
+          "sha256": "1b2a3087159dd14c573fe8a1d530a7a2e8291103aae5c5182513dba59133f7b1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/upgrade/full.json",
+          "sha256": "c93a8308fc9d947cc9e60a2a734d415834a63339a8e8b454013e2e5f44efea82"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/runtime.json",
+          "sha256": "d50ded87676c7fc5ce0a9f6009428ab123a376df75ff911b9639646c78f9c8a3"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/delta.json",
+          "sha256": "e0c27f88077f23fc71c237c0f5e966aa78c7f9c3fb790b1dfb011f1c75bb85f5"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/runtime-logs.zip",
+          "sha256": "b7a193856a8f3e7d979cb937a8aaed09dbeac89a4b5006dbec30aede810cf578"
+        }
       ]
     },
     {
       "id": "SR8",
       "name": "final-tree-regression-and-independent-acceptance",
-      "status": "pass",
+      "status": "pending",
       "evidence": [
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
+          "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/qualification.json",
+          "sha256": "fc0db16198d3c489bb60173a09a38934e089d63a313bc200783a651c77463960"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/regression.zip",
+          "sha256": "ee578272a18b1550abe2781c01200c0fcbb39f4524061ba9efda4314d8e30d6a"
+        }
+      ],
+      "notes": "Final source and package identities for 57a29995 have been rebound. The recorded fast-suite unit stage has six NTFS LastAccess failures also reproduced on the pre-change baseline. The accepted December 4 regression and its original product hashes are historical evidence for that revision. Final regression for the December 5 product remains open.",
+      "historicalEvidence": [
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
+          "sha256": "ea5b8a50ba23bbd148cf08323901a17868e1e436a89d574a98634ebfadabdd94"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen-unit.log.gz",
+          "sha256": "a43107f813db2b1a119330be4cf0bdc4cf9e010c94a32b941b4c6b0c07807044"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen-static.log.gz",
+          "sha256": "9941a97323cfaa7b19167dc889b4571d4e8535526c8d5b3aa450da00ceabb13c"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/scoped-acceptance.json",
+          "sha256": "5b99b6d80a3ba62a4e2544ec04cf544c3acf329f20cdf6ca1c58194b72b0a8f2"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/r5-source-bindings.json",
+          "sha256": "4f78bd5eeb174ce40163d585953e4cfe47ceb633acd9de829e1a7c1a3e8bf444"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-focused-final.log.gz",
+          "sha256": "1f17a12a2cad3a8076ee7c4b1a03652fecb74ef95eec66f615de41b7e2f841d1"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-release-gates-expected-blocked.log.gz",
+          "sha256": "9d91a5e1500179e23039bb3ae9c4571326b0add9f6e33a6e4abc0864d3c265c2"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-canonical-matrix-and-candidate-reviewed-r1/manifest.json",
+          "sha256": "032a7e17a33bf593bd9be7b5e087823242619f0ae39e62cfc91ab330934ec27a"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-target-capture-diagnostic-reviewed-r1/manifest.json",
+          "sha256": "1fa415cb7e70c03387af3d37acd79d34290af00ce64dd591045c32c244f28e4b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/summary.json",
+          "sha256": "d89559572bf75a6e450c9fcb471da133aa0cf80795a4d04dcda48de0ebeb27db"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/summary.json",
+          "sha256": "992c1fd396559435353c2d30b465b74047383432fe413ad7460ca24b5191b8ce"
+        },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/acceptance.json",
           "sha256": "428cf5c4be2c960066efa7463a5e8f4a249ae778ae531736fed9dd608c39ac0d"
@@ -913,62 +1008,15 @@
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/experience-cross-review.json",
           "sha256": "334ec6c155f4c982a34769c7e784e611903a8cf3d1e95b6e352ca26a553331cb"
         }
-      ],
-      "notes": "Both corrected Windows x64 candidates are bound to the same product tree as the completed authorized 660-case regression. The second run exposed a documentation mismatch and an arbitration fixture timing race. The corrected final tree passed the complete fast suite, and the complete arbitration fixture passed a focused replay. Initial run, retries, conditional skips, package tests, P0/M2 reruns and independent review remain in evidence.",
-      "historicalEvidence": [
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
-          "sha256": "ea5b8a50ba23bbd148cf08323901a17868e1e436a89d574a98634ebfadabdd94"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen-unit.log.gz",
-          "sha256": "a43107f813db2b1a119330be4cf0bdc4cf9e010c94a32b941b4c6b0c07807044"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen-static.log.gz",
-          "sha256": "9941a97323cfaa7b19167dc889b4571d4e8535526c8d5b3aa450da00ceabb13c"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/scoped-acceptance.json",
-          "sha256": "5b99b6d80a3ba62a4e2544ec04cf544c3acf329f20cdf6ca1c58194b72b0a8f2"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/r5-source-bindings.json",
-          "sha256": "4f78bd5eeb174ce40163d585953e4cfe47ceb633acd9de829e1a7c1a3e8bf444"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-focused-final.log.gz",
-          "sha256": "1f17a12a2cad3a8076ee7c4b1a03652fecb74ef95eec66f615de41b7e2f841d1"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/semantic-release-gates-expected-blocked.log.gz",
-          "sha256": "9d91a5e1500179e23039bb3ae9c4571326b0add9f6e33a6e4abc0864d3c265c2"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-canonical-matrix-and-candidate-reviewed-r1/manifest.json",
-          "sha256": "032a7e17a33bf593bd9be7b5e087823242619f0ae39e62cfc91ab330934ec27a"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s3c-target-capture-diagnostic-reviewed-r1/manifest.json",
-          "sha256": "1fa415cb7e70c03387af3d37acd79d34290af00ce64dd591045c32c244f28e4b"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/fast/summary.json",
-          "sha256": "d89559572bf75a6e450c9fcb471da133aa0cf80795a4d04dcda48de0ebeb27db"
-        },
-        {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/fast/summary.json",
-          "sha256": "992c1fd396559435353c2d30b465b74047383432fe413ad7460ca24b5191b8ce"
-        }
       ]
     }
   ],
-  "implementationStatus": "WINDOWS_X64_SR1_ACCEPTED_FORMAL_GATES_SR2_SR5_OPEN",
-  "updatedAt": "2026-12-05T11:10:59Z",
+  "implementationStatus": "WINDOWS_X64_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
+  "updatedAt": "2026-12-05T11:20:59Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
-      "sha256": "890d499f44de16980f5554a185f491777fe6cef0e44e0c0aebde78fe8f08da1a"
+      "sha256": "ae71f9c883097751c9443c6ec0aa666f0884aa773633095e874963bb42f4f011"
     },
     {
       "path": "ruyi-workbench/README.md",
@@ -1496,7 +1544,7 @@
     },
     {
       "path": "ruyi-workbench/app/server.js",
-      "sha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383"
+      "sha256": "5902ec96ddc6ecf4b47552366b4692cfcedd81f1dc2233b958c27ff6616ba264"
     },
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
@@ -1788,7 +1836,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/06hb-semantic-runtime.js",
-      "sha256": "9dabd68d5cc16e9e58a30f259e6b28ac1c2c88917c165f828c2d496095ac60a8"
+      "sha256": "6a7c241a44531b3f0b1a7fe23c355392ffbbfa71017df41949ffbaa65a2345a6"
     },
     {
       "path": "ruyi-workbench/app/src/06hc-memory-semantic.js",
@@ -2504,7 +2552,7 @@
     },
     {
       "path": "ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs",
-      "sha256": "98841b433b653770dce310108d56e8af2cf2056e837b44d8b575a1cd94048750"
+      "sha256": "461c0d07dcb2b087b1e0e67262d26a712a0f476b36cac956d2f9d7165be0b204"
     },
     {
       "path": "ruyi-workbench/semantic-runtime/gemma2-provider.cjs",
@@ -2545,6 +2593,10 @@
     {
       "path": "ruyi-workbench/semantic-runtime/licenses/e5-MIT.txt",
       "sha256": "904dc4d8749877f1dba1cda48200d2462dccbeb7c134d5e4ef6fa75e0198c8fe"
+    },
+    {
+      "path": "ruyi-workbench/semantic-runtime/licenses/gemma2-cpu-NOTICE.txt",
+      "sha256": "c01c87d48eb63f315448f4670af66f853326b0a839c3e96d1e1ae82fbc530d46"
     },
     {
       "path": "ruyi-workbench/semantic-runtime/licenses/provenance.lock.json",
@@ -2668,7 +2720,7 @@
     },
     {
       "path": "ruyi-workbench/tools/bundle-gemma2.cjs",
-      "sha256": "173d9bb88ae56472e973fdb37d8be9c2794ff69952754f178eb1b5ac3927ab99"
+      "sha256": "1f4dbe46e05d22d9742d268598c9b67fcef626697fe9ea6ff73457de6c07d4a2"
     },
     {
       "path": "ruyi-workbench/tools/dev-serve.cmd",
@@ -2761,7 +2813,7 @@
   ],
   "currentWork": {
     "scope": "S2b/S3c",
-    "previousBindings": "The archived r5 bindings remain historical. The active bindings were re-established from the final Windows x64 candidate.",
+    "previousBindings": "The active bindings cover all tracked product files from the December 5 Windows x64 candidate. The previousSr8QualifiedCandidate entry identifies the December 4 regression and its original bindings.",
     "progressEvidence": {
       "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s2b/manifest.json",
       "sha256": "2aef6c2b854a67fa53b82ec6a160b8b52b0b35ea207088c725d84293c16cdefb"
@@ -5212,6 +5264,20 @@
       "currentSourceFinalBindingsUnchanged": true
     },
     "finalWindowsCandidate": {
+      "products": "57a299950f7725a8b065969949ad35079750d173",
+      "source": "f822fd8d48023946300a380ba353e3a0095801d8",
+      "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+      "sr7Acceptance": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acceptance.json",
+        "sha256": "37df5e15c0273550e5d380affb44ffa328f130b628750cd08f59b7ee63e3b4e4"
+      },
+      "bindingReceipt": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
+        "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
+      },
+      "sr8": "pending"
+    },
+    "previousSr8QualifiedCandidate": {
       "source": "6c9971d983814b0384816ba43a19d3eaf0334f40",
       "products": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
       "acceptance": {
@@ -5224,5 +5290,5 @@
       }
     }
   },
-  "currentStatus": "PRE_RC_WINDOWS_X64_SR1_ACCEPTED_SR2_SR5_FORMAL_GATES_OPEN"
+  "currentStatus": "PRE_RC_WINDOWS_X64_SR2_SR5_FORMAL_GATES_OPEN_SR8_PENDING"
 }

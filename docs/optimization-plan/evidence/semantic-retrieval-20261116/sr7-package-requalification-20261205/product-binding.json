@@ -1,0 +1,115 @@
+{
+  "packageSource": "57a299950f7725a8b065969949ad35079750d173",
+  "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+  "checkoutProfiles": [
+    "true",
+    "false"
+  ],
+  "productFiles": {
+    "files": 449,
+    "bytes": 41113513,
+    "tuplesSha256": "313123e0d0af57db01ad05f9e5633b4e4775b81e37484b392c60d169641b55af"
+  },
+  "variants": {
+    "slim": {
+      "file": "Ruyi-slim.zip",
+      "bytes": 254921875,
+      "sha256": "b28ae2eff9d0c7ba2792d5c079b4c4d25e3ea7c29418cee08e6b8712b8d58d87",
+      "members": {
+        "files": 985,
+        "bytes": 485923717,
+        "tuplesSha256": "cc442fa3f312d2f7e25dd3ad3bae1de6ce12acf962b579405747d270241c8b87"
+      },
+      "verbatimProductFiles": 289,
+      "sharedTrees": {
+        "app/": {
+          "files": 281,
+          "bytes": 34448932,
+          "tuplesSha256": "bb0cc7f4f09feb7d3aac8f88854c2e1b0f85b17edd7aa8cfe7d8241cc415d6ca"
+        },
+        "resources/gemma2/": {
+          "files": 605,
+          "bytes": 237933442,
+          "tuplesSha256": "7e1a097d9139eb19f95792c22867d33cc1851ad184d84243d15078bf073c003c"
+        },
+        "semantic-runtime/": {
+          "files": 3,
+          "bytes": 17349,
+          "tuplesSha256": "ad3a930e61c135352891f2d3e6aad1b66cab7a8e4cec79c6d8f7b2cfcda8b650"
+        },
+        "runtime/node/": {
+          "files": 5,
+          "bytes": 91545584,
+          "tuplesSha256": "7bcc9d5d7a880d7c99523bce97da46ad46ad833df828fe7f37f88282f64e687b"
+        }
+      },
+      "model": {
+        "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "id": "embeddinggemma-2-text-q4",
+        "dimensions": 768,
+        "portableLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+        "modelAssetsVerified": 6,
+        "runtimeMembersVerified": 586,
+        "workerSourceFilesVerified": 4,
+        "licenseFilesVerified": 6,
+        "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+        "weightBytes": 174028800,
+        "node": {
+          "file": "runtime/node/node.exe",
+          "bytes": 91380224,
+          "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+        }
+      }
+    },
+    "full": {
+      "file": "Ruyi-full.zip",
+      "bytes": 1171367177,
+      "sha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+      "members": {
+        "files": 18670,
+        "bytes": 2217211489,
+        "tuplesSha256": "0dc922ff2f8f606cae94cd6d193927bee09325f1cfc0da6d306b8cb365caf37a"
+      },
+      "verbatimProductFiles": 289,
+      "sharedTrees": {
+        "app/": {
+          "files": 281,
+          "bytes": 34448932,
+          "tuplesSha256": "bb0cc7f4f09feb7d3aac8f88854c2e1b0f85b17edd7aa8cfe7d8241cc415d6ca"
+        },
+        "resources/gemma2/": {
+          "files": 605,
+          "bytes": 237933442,
+          "tuplesSha256": "7e1a097d9139eb19f95792c22867d33cc1851ad184d84243d15078bf073c003c"
+        },
+        "semantic-runtime/": {
+          "files": 3,
+          "bytes": 17349,
+          "tuplesSha256": "ad3a930e61c135352891f2d3e6aad1b66cab7a8e4cec79c6d8f7b2cfcda8b650"
+        },
+        "runtime/node/": {
+          "files": 5,
+          "bytes": 91545584,
+          "tuplesSha256": "7bcc9d5d7a880d7c99523bce97da46ad46ad833df828fe7f37f88282f64e687b"
+        }
+      },
+      "model": {
+        "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "id": "embeddinggemma-2-text-q4",
+        "dimensions": 768,
+        "portableLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+        "modelAssetsVerified": 6,
+        "runtimeMembersVerified": 586,
+        "workerSourceFilesVerified": 4,
+        "licenseFilesVerified": 6,
+        "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+        "weightBytes": 174028800,
+        "node": {
+          "file": "runtime/node/node.exe",
+          "bytes": 91380224,
+          "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+        }
+      }
+    }
+  }
+}

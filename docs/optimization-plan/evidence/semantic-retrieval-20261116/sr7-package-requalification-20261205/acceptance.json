@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr7-offline-package-acceptance",
+  "status": "pass",
+  "date": "2026-12-05",
+  "source": "57a299950f7725a8b065969949ad35079750d173",
+  "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+  "platform": "Windows x64",
+  "packageVersion": "3.0.1",
+  "variants": {
+    "slim": {
+      "file": "Ruyi-slim.zip",
+      "sha256": "b28ae2eff9d0c7ba2792d5c079b4c4d25e3ea7c29418cee08e6b8712b8d58d87",
+      "bytes": 254921875,
+      "files": 985,
+      "sameVariantUpgradeAndRollbackChecks": 55,
+      "packageQualificationChecks": 8,
+      "experienceExecutions": {
+        "api": 4,
+        "Edge": 6,
+        "Chrome": 6
+      },
+      "modelAttempts": [
+        {
+          "attempt": 1,
+          "passed": true,
+          "phases": [
+            "cold",
+            "restart",
+            "missing",
+            "restored"
+          ]
+        }
+      ]
+    },
+    "full": {
+      "file": "Ruyi-full.zip",
+      "sha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+      "bytes": 1171367177,
+      "files": 18670,
+      "sameVariantUpgradeAndRollbackChecks": 55,
+      "packageQualificationChecks": 9,
+      "experienceExecutions": {
+        "api": 4,
+        "Edge": 6,
+        "Chrome": 6
+      },
+      "modelAttempts": [
+        {
+          "attempt": 1,
+          "passed": false,
+          "phases": [
+            "cold"
+          ]
+        },
+        {
+          "attempt": 2,
+          "passed": true,
+          "phases": [
+            "cold",
+            "restart",
+            "missing",
+            "restored"
+          ]
+        }
+      ]
+    }
+  },
+  "rawEvidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
+      "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/journeys-and-model.json",
+      "sha256": "24b57f5f3c2241db2224e4af5bbed06bdb8d8a1355317d4f2e8c33f06405cecf"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/journeys-and-model.zip",
+      "sha256": "c49492ad6bc7bc82df70eef30dd050eb19d3438341e4ed42960384237ea5df86"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/upgrade/slim.json",
+      "sha256": "1b2a3087159dd14c573fe8a1d530a7a2e8291103aae5c5182513dba59133f7b1"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/upgrade/full.json",
+      "sha256": "c93a8308fc9d947cc9e60a2a734d415834a63339a8e8b454013e2e5f44efea82"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/runtime.json",
+      "sha256": "d50ded87676c7fc5ce0a9f6009428ab123a376df75ff911b9639646c78f9c8a3"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/delta.json",
+      "sha256": "e0c27f88077f23fc71c237c0f5e966aa78c7f9c3fb790b1dfb011f1c75bb85f5"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/runtime-logs.zip",
+      "sha256": "b7a193856a8f3e7d979cb937a8aaed09dbeac89a4b5006dbec30aede810cf578"
+    }
+  ],
+  "limitations": [
+    "Full initially timed out during model cold startup; the same bytes completed the four-stage retest with the original timeouts. Cause undetermined.",
+    "The Windows host had network access; the model and service exercised the existing SR7 process-level network guard.",
+    "The tested portable ACC entry points invoke the installed Python. The auxiliary Python Scripts launchers retain build-specific interpreter paths."
+  ]
+}

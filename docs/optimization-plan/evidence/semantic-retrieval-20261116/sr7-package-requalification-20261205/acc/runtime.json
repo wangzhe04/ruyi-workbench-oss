@@ -1,0 +1,294 @@
+{
+  "schema": 1,
+  "productCommit": "57a29995",
+  "finalFullZipSha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+  "testDate": "2026-12-05",
+  "offlineInstall": {
+    "schema": 1,
+    "sourceHead": "57a29995",
+    "variant": "full",
+    "input": "Fully extracted release ZIP",
+    "wheelIndexDisabled": true,
+    "proxyLoopbackOnly": true,
+    "logs": {
+      "verified-imports": {
+        "exitCode": 0,
+        "rawSha256": "afcdae405b078fa3c624e174eeed89528b5f5c2cba6050ec59a3e2eee3bc7ac3"
+      },
+      "first-ensure": {
+        "exitCode": 0,
+        "rawSha256": "81def52397363c1fa8c403b7832b3b52e51f0d5be5bbdaa75a4e6ee92120755a"
+      },
+      "second-ensure": {
+        "exitCode": 0,
+        "rawSha256": "0fdc87adf5859145bb62ff515051a35e8976741ad65440bc1fd2ab9eaa6d3aba"
+      },
+      "installed-imports": {
+        "exitCode": 0,
+        "rawSha256": "b8b8a94557bde0e96fbb24db4f1d545aeee813581b3d46c62e585a5ea5d60b87"
+      },
+      "stdio-smoke": {
+        "exitCode": 0,
+        "rawSha256": "f38376ba1c2a38087512c196d4d49bccf888aea4e1cb7aa59fb6eb8ca275e0a4"
+      }
+    },
+    "installedStdio": {
+      "ai_computer_control.server": {
+        "protocolVersion": "2024-11-05",
+        "tools": 108,
+        "requiredToolsPresent": true
+      },
+      "ai_computer_control": {
+        "protocolVersion": "2024-11-05",
+        "tools": 108,
+        "requiredToolsPresent": true
+      }
+    },
+    "installStateSha256": "0a6232dc4b8ec5670bbd55ff9df5c9a2aba9a5bfd140d09ffb8336afae5dc8ef",
+    "firstEnsureRegisteredIsolatedPython": true,
+    "priorRegistrationPreserved": true,
+    "secondEnsureIdempotent": true,
+    "installedWinSdkOcr": true,
+    "stdioStdinIsolationAndSchemaPassed": true,
+    "pass": true
+  },
+  "nativeMedia": {
+    "status": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+    "startedAt": "2026-12-05T11:12:10.563Z",
+    "finishedAt": "2026-12-05T11:15:18.613Z",
+    "binarySha256": {
+      "app/server.js": "5902ec96ddc6ecf4b47552366b4692cfcedd81f1dc2233b958c27ff6616ba264",
+      "app/public/js/steward-decisions.js": "bce7b01096f6398e179ff62bb150c000bcd866fa497d4e339b4f6d9d6a19929a",
+      "Ruyi.exe": "6d68db79e1c91da8dd9fee8122d199edbaadf4f90013dde271a64da57bfc9c08",
+      "RuyiDesktop.exe": "1ec268e7ec13f7cdddb3e21c971038d805adc1f849d5f4f23743abae3387aca6",
+      "WebView2Loader.dll": "462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+    },
+    "cleanup": {
+      "status": "KNOWN_ORIGINAL_ACTORS_CLOSED",
+      "allDescendantKernelExitCertified": false,
+      "errors": []
+    },
+    "archive": {
+      "files": 18670,
+      "entries": 21305,
+      "bytes": 2217211489,
+      "python": "3.13.12",
+      "reportSha256": "447e3085cd4b663e5d1ad84470cad765f05750c432b3fe3a5ebf8cbc6f60e607",
+      "hostToolOnly": true,
+      "crcReadToEof": true
+    },
+    "checks": [
+      {
+        "type": "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+        "status": "PASS"
+      },
+      {
+        "type": "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+        "status": "PASS"
+      },
+      {
+        "type": "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+        "status": "PASS"
+      },
+      {
+        "type": "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+        "status": "PASS"
+      },
+      {
+        "type": "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+        "status": "PASS"
+      },
+      {
+        "type": "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+        "status": "PASS"
+      },
+      {
+        "type": "Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact",
+        "status": "PASS"
+      },
+      {
+        "type": "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+        "status": "PASS"
+      },
+      {
+        "type": "stage and ZIP remain byte-identical after both normal EXE scenarios",
+        "status": "PASS"
+      }
+    ],
+    "scenarios": [
+      {
+        "mode": "plain",
+        "embeddedNode": "v24.18.0",
+        "bundledNode": "v24.14.0",
+        "providerPosts": 3,
+        "writeCalls": 1
+      },
+      {
+        "mode": "encrypted",
+        "embeddedNode": "v24.18.0",
+        "bundledNode": "v24.14.0",
+        "providerPosts": 3,
+        "writeCalls": 1,
+        "fullMedia": {
+          "status": "PASS",
+          "apiStyle": "chat",
+          "payloadSha256": "c9ab58b12d36384218f329319d9339f03d342796182159d447343ac4c6089181",
+          "originalUnchanged": true,
+          "runtimeAndSources": "actual stage defaults; no path/profile override",
+          "explicitLanguage": "en-US",
+          "prepareCallerMs": 180000,
+          "productTtlAndJobBudgetsUnchanged": true
+        }
+      }
+    ]
+  },
+  "material": {
+    "schema": 1,
+    "sourceHead": "57a29995",
+    "variant": "full",
+    "sourceLockSha256": "6a1fcfac6fb8d342db0dc3d496c78d0c218fa1b875d6b36644ded0f078334b50",
+    "runtimeLockSha256": "4e84862cf50907c84b14a55dcabcc347ae3a52e78a88031b7ecb878565d6735f",
+    "sourceMaterialMatchesInput": true,
+    "artifacts": [
+      {
+        "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+        "bytes": 185666470,
+        "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+      }
+    ],
+    "installedVerification": {
+      "schema": 1,
+      "verificationKind": "offline-artifact-inventory",
+      "dependencyFilesVerified": true,
+      "pythonVersion": "3.12.10",
+      "runtimeArtifacts": 4987,
+      "verifiedRuntimeBytes": 413946142,
+      "sourceArchiveVerified": true,
+      "verifiedSourceBytes": 185666470,
+      "sourceProfile": "upstream-full-v1",
+      "installsPerformed": false,
+      "mediaProcessingEnabled": false,
+      "mediaEgressEnabled": false
+    },
+    "missingSource": {
+      "exitCode": 1,
+      "error": "media.component_missing"
+    },
+    "pass": true
+  },
+  "innerSource": {
+    "fontRows": [
+      {
+        "bytes": 18,
+        "path": "fonts/wenquanyi/.gitignore",
+        "sha256": "e663e1b2d9a39bb2bd69790b50a0d4d25af7531778feb837c62a3de692a0fd25"
+      },
+      {
+        "bytes": 20773,
+        "path": "fonts/wenquanyi/README.md",
+        "sha256": "0b0ad915a2336960ebc9804ae9b5dac61708315f16e86a24bdda8e507610481d"
+      },
+      {
+        "bytes": 10256,
+        "path": "fonts/wenquanyi/WQY_APL2.txt",
+        "sha256": "bbdb95af89264d4956c800188fa7656264be47917d189824b08a5427c99206b4"
+      },
+      {
+        "bytes": 2104595,
+        "path": "fonts/wenquanyi/WenQuanYiMicroHei.ttf.gz",
+        "sha256": "70c5634fe8326a20a18f4d634d08c510f2c05f6613d2d5aa3566f162cc02804f"
+      }
+    ],
+    "schema": 1,
+    "sourceHead": "57a29995",
+    "profile": "upstream-full-v1",
+    "ordinaryFullExtractedSidecar": {
+      "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+      "bytes": 185666470,
+      "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    },
+    "sourceArchiveProfile": "ordinary-full-opencv-ffmpeg-sources-20261204",
+    "contentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+    "filesChecked": 57,
+    "archiveEntries": 58,
+    "expandedMemberBytes": 185657098,
+    "sourceFileBytes": 185646836,
+    "crcAndContentDigestsMatched": true
+  },
+  "codecRoundtrips": {
+    "opencv": "5.0.0",
+    "loadedPlugin": {
+      "module": "opencv_videoio_ffmpeg500_64.dll",
+      "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
+      "fromInstalledPython": true
+    },
+    "inputFrameMeans": [
+      32,
+      64,
+      96,
+      128,
+      160
+    ],
+    "videos": [
+      {
+        "codec": "VP80",
+        "decodedFourcc": "VP80",
+        "container": ".webm",
+        "bytes": 663,
+        "decodedFrameMeans": [
+          29.33,
+          60.33,
+          93.33,
+          124.33,
+          157.33
+        ]
+      },
+      {
+        "codec": "VP90",
+        "decodedFourcc": "VP90",
+        "container": ".webm",
+        "bytes": 604,
+        "decodedFrameMeans": [
+          29.33,
+          60.33,
+          93.33,
+          124.33,
+          157.33
+        ]
+      },
+      {
+        "codec": "AV01",
+        "decodedFourcc": "AV01",
+        "container": ".mkv",
+        "bytes": 1200,
+        "decodedFrameMeans": [
+          29.33,
+          60.33,
+          93.33,
+          124.33,
+          157.33
+        ]
+      }
+    ]
+  },
+  "testHarnessSha256": {
+    "verify-acc.py": "2c20bc8414b7a298b3d945d6d4c051c11771a5d2b3541e799ada7734da3a9da3",
+    "verify-inner.py": "e2781f00e2b5b3ef1a75ccd475076c4afdd5e15472a832d08cf9b5169edcaf96",
+    "verify-material.cjs": "75ab70f5464cd5a89177e75bf9b5112ea8f902b56e05d4ff76f5bca54898f2d2",
+    "offline-package-qualification.cjs": "3c4914765279ea85bc2752bc7c26017814def6918949dedb1fb939d580b5d7ea",
+    "codec-roundtrip.py": "70e2616f920b32fc4d9f615a73126f13dbab1ba5ebdd48c5d6f9d4b95dfc7c18",
+    "verify-delta.py": "2bf89d6acec487948385b557855047b47561cf3ba8a6d04e0d2cac0432888c9a"
+  },
+  "fullDiagnosticReportSha256": "0edc5ece43dea7777500a338bea73a1a794a4a9d2a5cccd29ef3aa06f856d1c9",
+  "runtimeLogSha256": {
+    "first-ensure.log": "81def52397363c1fa8c403b7832b3b52e51f0d5be5bbdaa75a4e6ee92120755a",
+    "installed-imports.log": "b8b8a94557bde0e96fbb24db4f1d545aeee813581b3d46c62e585a5ea5d60b87",
+    "second-ensure.log": "0fdc87adf5859145bb62ff515051a35e8976741ad65440bc1fd2ab9eaa6d3aba",
+    "stdio-ai_computer_control.log": "dbae8471c0cc51bfd18ca61befb2c9b3487ede197899564748abd200aa205ec0",
+    "stdio-ai_computer_control.server.log": "cc83a464173ab03ce835ebbc7557fbcb3bf1e1a0239bcd48eab898f536703be4",
+    "stdio-smoke.log": "f38376ba1c2a38087512c196d4d49bccf888aea4e1cb7aa59fb6eb8ca275e0a4",
+    "verified-imports.log": "afcdae405b078fa3c624e174eeed89528b5f5c2cba6050ec59a3e2eee3bc7ac3",
+    "media.log": "28fd2d074ceac0a899c695625c82390ac2606036f78332a3195fa4c4f67c84d9"
+  }
+}

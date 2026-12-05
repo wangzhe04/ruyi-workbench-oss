@@ -1,0 +1,65 @@
+{
+  "variants": {
+    "slim": {
+      "zipSha256": "b28ae2eff9d0c7ba2792d5c079b4c4d25e3ea7c29418cee08e6b8712b8d58d87",
+      "verifiedExtractedFiles": 985,
+      "testedFrom": "f822fd8d48023946300a380ba353e3a0095801d8",
+      "firstPassExecutions": {
+        "api": 4,
+        "Edge": 6,
+        "Chrome": 6
+      },
+      "modelRuns": [
+        {
+          "attempt": 1,
+          "passed": true,
+          "phases": [
+            "cold",
+            "restart",
+            "missing",
+            "restored"
+          ],
+          "report": "slim/model-1/report.json",
+          "sha256": "4ade8d01f1a28de04d320c41f9f7f0163f814487bb23aed7cf4b067f9fa9f246"
+        }
+      ]
+    },
+    "full": {
+      "zipSha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+      "verifiedExtractedFiles": 18670,
+      "testedFrom": "f822fd8d48023946300a380ba353e3a0095801d8",
+      "firstPassExecutions": {
+        "api": 4,
+        "Edge": 6,
+        "Chrome": 6
+      },
+      "modelRuns": [
+        {
+          "attempt": 1,
+          "passed": false,
+          "phases": [
+            "cold"
+          ],
+          "report": "full/model-1/report.json",
+          "sha256": "f9530c1e84a3ed3727356d03e55e67c58970090156cac7c71d46d73e7efa0af4"
+        },
+        {
+          "attempt": 2,
+          "passed": true,
+          "phases": [
+            "cold",
+            "restart",
+            "missing",
+            "restored"
+          ],
+          "report": "full/model-2/report.json",
+          "sha256": "786c3645f9ace0077e466d6cc2244fa8b5e6940a4e7ba69dbe586fc95d3cdf93"
+        }
+      ]
+    }
+  },
+  "rawArchive": {
+    "file": "journeys-and-model.zip",
+    "sha256": "c49492ad6bc7bc82df70eef30dd050eb19d3438341e4ed42960384237ea5df86"
+  }
+}
