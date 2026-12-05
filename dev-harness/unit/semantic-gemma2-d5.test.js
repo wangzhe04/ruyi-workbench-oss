@@ -7,7 +7,68 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const contract = require('../../ruyi-workbench/semantic-runtime/gemma2-source/embeddinggemma2-live-contract.cjs');
-const { ASSETS } = require('../../ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs');
+const { ASSETS, validate, RELEASE_RUNTIME_NOTICE } = require('../../ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs');
+
+const workbench = path.resolve(__dirname, '../../ruyi-workbench');
+
+test('the frozen CPU notice matches the text shipped by the bundler', () => {
+  const bytes = fs.readFileSync(path.join(workbench, 'semantic-runtime/licenses/gemma2-cpu-NOTICE.txt'));
+  assert.deepEqual({bytes: bytes.length, sha256: contract.hash(bytes)}, RELEASE_RUNTIME_NOTICE);
+  assert.match(bytes.toString(), /Microsoft Visual C\+\+ v14 x64 runtime/);
+});
+
+// Set this to a locally refrozen asset-lock.json directory to exercise the actual 605 files.
+const bundleProfile = process.env.RUYI_TEST_GEMMA2_BUNDLE_PROFILE;
+test('a legacy Gemma profile produces a verified CPU-only package without modifying its source', {skip: !bundleProfile}, async t => {
+  const profileFile = path.join(bundleProfile, 'asset-lock.json');
+  const before = fs.readFileSync(profileFile);
+  const source = JSON.parse(before);
+  const oldNotice = source.licenseBindings.find(b => contract.same(b.file, path.join(source.runtimeRoot, 'licenses/NOTICE.txt')));
+  assert.equal(oldNotice.sha256, '56d0289365348977c21a3b53472afad991893276f88160ba4171059995dfe58b');
+  const stage = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'gemma-notice-'));
+  t.after(() => fs.rmSync(stage, {recursive:true, force:true}));
+  fs.mkdirSync(path.join(stage, 'resources'));
+  fs.mkdirSync(path.join(stage, 'runtime/node'), {recursive:true});
+  fs.copyFileSync(source.node.file, path.join(stage, 'runtime/node/node.exe'));
+  require('node:child_process').execFileSync(process.execPath, [path.join(workbench, 'tools/bundle-gemma2.cjs'), stage, bundleProfile]);
+  assert.deepEqual(fs.readFileSync(profileFile), before);
+  await validate(source).verify(source);
+
+  const packaged = JSON.parse(fs.readFileSync(path.join(stage, 'resources/gemma2/portable-lock.json')));
+  for (const key of ['assetsRoot', 'runtimeRoot', 'workerFile']) packaged[key] = path.join(stage, packaged[key]);
+  for (const item of [...packaged.sourceBindings, ...packaged.licenseBindings, packaged.node]) item.file = path.join(stage, item.file);
+  await validate(packaged).verify(packaged);
+  assert.equal(contract.fingerprint(packaged), contract.fingerprint(source));
+  assert.equal(contract.vectorSpaceId(packaged), contract.vectorSpaceId(source));
+  assert.equal(packaged.payload.extraLicenseBytes, packaged.licenseBindings.reduce((total, item) => total + item.bytes, 0));
+  assert.equal(packaged.payload.vcRuntimeOfflineRedistribution, 'EXTERNAL_PREREQUISITE_NOT_BUNDLED');
+  const newNotice = packaged.licenseBindings.find(b => contract.same(b.file, path.join(packaged.runtimeRoot, 'licenses/NOTICE.txt')));
+  assert.equal(newNotice.sha256, RELEASE_RUNTIME_NOTICE.sha256);
+  assert.equal(newNotice.bytes, RELEASE_RUNTIME_NOTICE.bytes);
+  assert.deepEqual(packaged.licenseBindings.filter(b => b !== newNotice).map(b => b.sha256),
+    source.licenseBindings.filter(b => b !== oldNotice).map(b => b.sha256));
+
+  // The notice must be pinned at its own path and its actual bytes must match that pin.
+  fs.writeFileSync(newNotice.file, Buffer.alloc(newNotice.bytes));
+  await assert.rejects(validate(packaged).verify(packaged), {code:'EG2_LICENSE_INTEGRITY'});
+  newNotice.sha256 = contract.hash(fs.readFileSync(newNotice.file));
+  assert.throws(() => validate(packaged), {code:'semantic.gemma2_profile_contract'});
+
+  // The payload summary was optional in older input profiles.
+  const legacy = path.join(stage, 'legacy-profile');
+  fs.mkdirSync(legacy);
+  const withoutPayload = {...source};
+  delete withoutPayload.payload;
+  fs.writeFileSync(path.join(legacy, 'asset-lock.json'), JSON.stringify(withoutPayload));
+  const legacyStage = path.join(stage, 'legacy-package');
+  fs.mkdirSync(path.join(legacyStage, 'resources'), {recursive:true});
+  fs.mkdirSync(path.join(legacyStage, 'runtime/node'), {recursive:true});
+  fs.copyFileSync(source.node.file, path.join(legacyStage, 'runtime/node/node.exe'));
+  require('node:child_process').execFileSync(process.execPath, [path.join(workbench, 'tools/bundle-gemma2.cjs'), legacyStage, legacy]);
+  const legacyPackage = JSON.parse(fs.readFileSync(path.join(legacyStage, 'resources/gemma2/portable-lock.json')));
+  assert.equal(legacyPackage.payload.extraLicenseBytes, packaged.payload.extraLicenseBytes);
+  assert.equal(legacyPackage.payload.vcRuntimeOfflineRedistribution, packaged.payload.vcRuntimeOfflineRedistribution);
+});
 
 test('resident thread policy honors two-core and desktop CPU budgets', () => {
   assert.deepEqual([1, 2, 7, 8, 11, 12, 32].map(contract.threadCount), [2, 2, 2, 3, 3, 4, 4]);
