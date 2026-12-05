@@ -107487,14 +107487,18 @@ public static class RuyiSkillCapsule {
     } finally {Marshal.FreeHGlobal(data);}
   }
   static void WithLiveSourcePins(string root,Dictionary<string,object> expected,Action verifyContent) {
+    CheckLivePins(root,expected,verifyContent,false);
+  }
+  static void CheckLivePins(string root,Dictionary<string,object> expected,Action verifyContent,bool retirementAdmission) {
     var handles=new List<SafeFileHandle>();
     var directories=new Dictionary<string,SafeFileHandle>(StringComparer.Ordinal);
     var entries=new List<Dictionary<string,object>>();
     foreach(object raw in (IEnumerable)expected["entries"])entries.Add(Dict(raw));
     entries.Sort((a,b)=>Str(a["rel"]).Length.CompareTo(Str(b["rel"]).Length));
     string basePath=NativePath(root);
+    bool checkedByName=CheckLiveSourceBeforeOpen(root,expected);
     try {
-      if(!CheckLiveSourceBeforeOpen(root,expected)) {
+      if(!checkedByName && !retirementAdmission) {
         if(verifyContent==null)return; // The caller continues with the full legacy capture.
         Reject("portable_readback_unavailable");
       }
@@ -107509,11 +107513,14 @@ public static class RuyiSkillCapsule {
           if(!FlushPart(name) || !directories.TryGetValue(parentRel,out parent))Reject("portable_readback_changed");
           path=System.IO.Path.Combine(basePath,rel.Replace('/','\\'));
         }
-        var node=OpenPreservedHandle(parent,name,path,0x80000000u,1u);
+        // Match the directory sharing required by the final retirement handles.
+        // This pass only reads metadata; it never enumerates a live directory.
+        bool directory=(bool)entry["dir"];
+        var node=OpenPreservedHandle(parent,name,path,0x80000000u,retirementAdmission && directory ? 0u : 1u);
         handles.Add(node);
         if(Id(node)!=Str(entry["id"]) || !String.Equals(PathOf(node),path,StringComparison.Ordinal) ||
            ShortName(node)!=Str(entry["shortName"]))Reject("portable_readback_changed");
-        if((bool)entry["dir"])directories.Add(rel,node);
+        if(directory)directories.Add(rel,node);
         CheckLiveStreamSet(node,entry);
         foreach(object raw in (IEnumerable)entry["streams"]) {
           var stream=Dict(raw);
@@ -107538,7 +107545,7 @@ public static class RuyiSkillCapsule {
     } finally {
       for(int i=handles.Count-1;i>=0;i--)handles[i].Dispose();
     }
-    if(!CheckLiveSourceBeforeOpen(root,expected))Reject("portable_readback_unavailable");
+    if(checkedByName && !CheckLiveSourceBeforeOpen(root,expected))Reject("portable_readback_unavailable");
   }
   static bool ParkedSourcePath(string root) {
     return System.Text.RegularExpressions.Regex.IsMatch(root.Replace('\\','/'),
@@ -107584,10 +107591,10 @@ public static class RuyiSkillCapsule {
       if(committedSource) {
         var sealedSource=Dict(args["snapshot"]);
         if(Str(args["revision"])!=Str(sealedSource["revision"]))Reject("portable_retire_changed");
-        using(var source=OpenPreservedHandle(ancestor,System.IO.Path.GetFileName(root),NativePath(root),0x001000a0u,7)) {
+        using(var source=OpenPreservedHandle(ancestor,System.IO.Path.GetFileName(root),NativePath(root),0x00100080u,7)) {
           if(CandidateDirectoryId(source)!=id || !String.Equals(PathOf(source),NativePath(root),StringComparison.OrdinalIgnoreCase))Reject("portable_retire_changed");
+          CheckLivePins(root,sealedSource,null,true);
           if(ShadowBackupAvailable())VerifyBackupSource(args);
-          else WithLiveSourcePins(root,sealedSource,null);
         }
       }
       bool previous=PreserveTimeHandles;

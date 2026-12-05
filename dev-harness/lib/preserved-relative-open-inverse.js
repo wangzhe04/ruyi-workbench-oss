@@ -12,6 +12,26 @@ function pinnedNativeMethod(native, marker, sha256, label) {
 }
 
 function removeReadOnlyShadowReader(native) {
+  // Undo the read-only admission added before committed retirement. Keep all
+  // previous method and whole-native digests below as independent anchors.
+  for (const [current, previous] of [
+    ['    CheckLivePins(root,expected,verifyContent,false);\n  }\n  static void CheckLivePins(string root,Dictionary<string,object> expected,Action verifyContent,bool retirementAdmission) {\n', ''],
+    ['    bool checkedByName=CheckLiveSourceBeforeOpen(root,expected);\n    try {\n      if(!checkedByName && !retirementAdmission) {', '    try {\n      if(!CheckLiveSourceBeforeOpen(root,expected)) {'],
+    [['        // Match the directory sharing required by the final retirement handles.',
+      '        // This pass only reads metadata; it never enumerates a live directory.',
+      '        bool directory=(bool)entry["dir"];',
+      '        var node=OpenPreservedHandle(parent,name,path,0x80000000u,retirementAdmission && directory ? 0u : 1u);'].join('\n'),
+      '        var node=OpenPreservedHandle(parent,name,path,0x80000000u,1u);'],
+    ['        if(directory)directories.Add(rel,node);','        if((bool)entry["dir"])directories.Add(rel,node);'],
+    ['    if(checkedByName && !CheckLiveSourceBeforeOpen(root,expected))','    if(!CheckLiveSourceBeforeOpen(root,expected))'],
+    ['using(var source=OpenPreservedHandle(ancestor,System.IO.Path.GetFileName(root),NativePath(root),0x00100080u,7))',
+      'using(var source=OpenPreservedHandle(ancestor,System.IO.Path.GetFileName(root),NativePath(root),0x001000a0u,7))'],
+    ['          CheckLivePins(root,sealedSource,null,true);\n          if(ShadowBackupAvailable())VerifyBackupSource(args);',
+      '          if(ShadowBackupAvailable())VerifyBackupSource(args);\n          else WithLiveSourcePins(root,sealedSource,null);'],
+  ]) {
+    assert.equal(native.split(current).length, 2, 'unique committed retirement sharing change');
+    native = native.replace(current, previous);
+  }
   for (const [marker, digest] of [
     ['  static bool ParkedSourcePath(', 'e02c8d0c5516f76eb50c15133bbed1898cb8666d40d523ae9003820cf188badb'],
     ['  static object ParkCommittedSource(', '8920bd4ea02d99423870e0839995434e0fa02079620f39ec9286d1134726880f'],

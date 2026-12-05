@@ -467,5 +467,14 @@
     }
     RequireStudy(File.ReadAllText(System.IO.Path.Combine(parent,"new-sibling"))=="external","reader_refusal_lost_sibling");
     RequireStudy(BitConverter.ToString(File.ReadAllBytes(child))=="07-08-09","identity_refusal_lost_file");
+    // An uncontended root must pass its own identity handle and reach disposition.
+    string empty=System.IO.Path.Combine(parent,"empty");Directory.CreateDirectory(empty);
+    var clean=new Dictionary<string,object>{{"root",empty},{"revision",new string('c',64)},
+      {"id",StudyId(NativePath(empty))},{"parentId",actualParent}};
+    try {clean["snapshot"]=CapturePreserved(clean);}finally{Close();}
+    try {
+      var removed=Dict(retire.Invoke(null,new object[]{clean,true}));
+      RequireStudy((bool)removed["removed"] && Convert.ToInt32(removed["count"])==1 && !Directory.Exists(empty),"uncontended_retirement_failed");
+    } finally {Close();}
     Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"result","proved"}}));
   }
