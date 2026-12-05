@@ -17,9 +17,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/r5-source-bindings.json",
           "sha256": "4f78bd5eeb174ce40163d585953e4cfe47ceb633acd9de829e1a7c1a3e8bf444"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/qualification.json",
+          "sha256": "fc0db16198d3c489bb60173a09a38934e089d63a313bc200783a651c77463960"
         }
       ],
-      "notes": "EmbeddingGemma2 text-only Q4 plus CPU-only ORT is the fixed main candidate. Final new offline package, provenance and applicable notices remain pending; original default is unchanged."
+      "notes": "Windows x64 Slim and ordinary Full from 57a29995 carry the CPU-only runtime notice and have a bound model, tokenizer, ORT and Node inventory. Packaged search and system CRT loading were observed on an existing Windows 11 host. Offline provisioning of the separately verified Microsoft x64 v14 prerequisite followed by packaged search on a clean Windows host remains pending. SR7/SR8 receipts and final source bindings below refer to the December 4 product tree."
     },
     {
       "id": "SR2",
