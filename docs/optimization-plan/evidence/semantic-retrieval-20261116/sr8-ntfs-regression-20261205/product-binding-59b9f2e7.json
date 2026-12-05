@@ -1,0 +1,27 @@
+{
+  "source": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "productTree": "112b0f97dc7d93ebb1f0beaf6523781dccfbab9d",
+  "archivedProductSource": "57a299950f7725a8b065969949ad35079750d173",
+  "archivedProductTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+  "boundFilesCompared": 449,
+  "same": 446,
+  "different": [
+    {
+      "path": "ruyi-workbench/app/server.js",
+      "packagedBindingSha256": "5902ec96ddc6ecf4b47552366b4692cfcedd81f1dc2233b958c27ff6616ba264",
+      "checkoutSha256": "ab9f9a85b678c40aa551dd67626be6efaf7cc126691544fc450e1602dcd7ede6"
+    },
+    {
+      "path": "ruyi-workbench/app/src/13u-migration-center.js",
+      "packagedBindingSha256": "2d696654ce1120973b897d76fc11b328e0c5bfefcfcb30adb620ecb89d0e25c1",
+      "checkoutSha256": "d9db965e4e8700083927eaf79c5b357097d8b85875d93546d1c50d6cdc18b51f"
+    },
+    {
+      "path": "ruyi-workbench/app/src/manifest.json",
+      "packagedBindingSha256": "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b",
+      "checkoutSha256": "2e5bd02d28eadbdd08d402e156d5b27a5070ad278bfa7c75c07e3054642c2078"
+    }
+  ],
+  "comparedBytes": "working checkout against the 449 original SR7 file SHA-256 values",
+  "currentSourceRebuiltAndQualifiedAsDistributionArchives": false
+}

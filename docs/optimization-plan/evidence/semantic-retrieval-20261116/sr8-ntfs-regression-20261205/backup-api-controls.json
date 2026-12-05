@@ -1,0 +1,289 @@
+{
+  "scope": "Windows 11 candidate host, ordinary-token TEMP directories created for these controls only.",
+  "copyAndBackupRead": {
+    "runs": 3,
+    "fixtures": 54,
+    "sourceSha256": "dbaea2e9858d00efaf4b239924910de2b5d1cdc0ce5484eee37bf2c025748a03",
+    "summary": {
+      "runs": {
+        "first": {
+          "fileSelfAndParentAtimeChanged": {
+            "small-standard": [
+              false,
+              false
+            ],
+            "small-no-offload": [
+              false,
+              false
+            ],
+            "small-unbuffered": [
+              false,
+              false
+            ],
+            "small-open-write": [
+              false,
+              true
+            ],
+            "small-callback-read": [
+              false,
+              false
+            ],
+            "large-standard": [
+              false,
+              false
+            ],
+            "large-no-offload": [
+              false,
+              false
+            ],
+            "large-unbuffered": [
+              true,
+              false
+            ],
+            "large-open-write": [
+              false,
+              true
+            ],
+            "large-callback-read": [
+              false,
+              false
+            ]
+          },
+          "backupDirectoryPairs": {
+            "backup-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 0,
+              "officialStreamTypes": [],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": false
+            },
+            "backup-ads-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 48,
+              "officialStreamTypes": [
+                4
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": true
+            },
+            "backup-security-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 212,
+              "officialStreamTypes": [
+                3
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": false
+            },
+            "backup-security-ads-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 260,
+              "officialStreamTypes": [
+                3,
+                4
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": true
+            }
+          }
+        },
+        "second": {
+          "fileSelfAndParentAtimeChanged": {
+            "small-standard": [
+              false,
+              false
+            ],
+            "small-no-offload": [
+              false,
+              false
+            ],
+            "small-unbuffered": [
+              false,
+              false
+            ],
+            "small-open-write": [
+              false,
+              true
+            ],
+            "small-callback-read": [
+              false,
+              false
+            ],
+            "large-standard": [
+              false,
+              false
+            ],
+            "large-no-offload": [
+              false,
+              false
+            ],
+            "large-unbuffered": [
+              true,
+              false
+            ],
+            "large-open-write": [
+              false,
+              true
+            ],
+            "large-callback-read": [
+              false,
+              false
+            ]
+          },
+          "backupDirectoryPairs": {
+            "backup-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 0,
+              "officialStreamTypes": [],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": false
+            },
+            "backup-ads-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 48,
+              "officialStreamTypes": [
+                4
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": true
+            },
+            "backup-security-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 212,
+              "officialStreamTypes": [
+                3
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": false
+            },
+            "backup-security-ads-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 260,
+              "officialStreamTypes": [
+                3,
+                4
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": true
+            }
+          }
+        },
+        "third": {
+          "fileSelfAndParentAtimeChanged": {
+            "small-standard": [
+              false,
+              false
+            ],
+            "small-no-offload": [
+              false,
+              false
+            ],
+            "small-unbuffered": [
+              false,
+              false
+            ],
+            "small-open-write": [
+              false,
+              true
+            ],
+            "small-callback-read": [
+              false,
+              false
+            ],
+            "large-standard": [
+              false,
+              false
+            ],
+            "large-no-offload": [
+              false,
+              false
+            ],
+            "large-unbuffered": [
+              true,
+              false
+            ],
+            "large-open-write": [
+              false,
+              true
+            ],
+            "large-callback-read": [
+              false,
+              false
+            ]
+          },
+          "backupDirectoryPairs": {
+            "backup-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 0,
+              "officialStreamTypes": [],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": false
+            },
+            "backup-ads-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 48,
+              "officialStreamTypes": [
+                4
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": true
+            },
+            "backup-security-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 212,
+              "officialStreamTypes": [
+                3
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": false
+            },
+            "backup-security-ads-": {
+              "memberPairsIndistinguishable": true,
+              "bytes": 260,
+              "officialStreamTypes": [
+                3,
+                4
+              ],
+              "parentUnchanged": true,
+              "selfAtimeAdvances": true
+            }
+          }
+        }
+      },
+      "sha256": {
+        "study.cs": "d667c9df58f7383c5517684842c3791bb83c5e12ca6902e465b8ac99f87a094b",
+        "run.ps1": "a451119b6e1d5355655dc1a69b1a6e0fc29ed8193a6f98b28e96424a03550a8d",
+        "first.ndjson": "9cc307702fcc0deca5c0b4ceb38d09862e8bfc54fa95adaabde3ccc4f06e87da",
+        "second.ndjson": "d1857d3a93df58d08a8e182bed1e98067af5c52ff38bc84273a8d24a3bf9e1e4",
+        "third.ndjson": "8a43ee498712794eedfbb0092974e045e92c5d132c1118935ab035d397d7b813"
+      }
+    }
+  },
+  "directoryOplock": {
+    "observations": 8,
+    "allGranted": true,
+    "parentAccessAdvancedWithChildWriteAttributes": 4,
+    "parentStableWithChildReadAttributes": 4,
+    "rawSha256": "94e0a6ec8d14ca2d9dfd9605fc02cc25ed7b1c44baaf2c8a39eecb0ec0fc02f0"
+  },
+  "accessMask": {
+    "observations": 12,
+    "bothParentAndChildUnchanged": 0,
+    "readAndEnumerationCompleted": 12,
+    "rawSha256": "aa8e8c8ddee8d2f510921bc66ed683e43d54a256673d2b26a74230faa4803ef1"
+  },
+  "directoryImageCapture": [
+    {
+      "mode": "default",
+      "errorWin32": 1314,
+      "captureCompleted": false,
+      "rawSha256": "ad0a4491235430f8cb18e85772e48dd4acf1d3dd8a5319992999ce4c58a9d0f9"
+    },
+    {
+      "mode": "exclude-file-and-directory-ACLs",
+      "errorWin32": 1314,
+      "captureCompleted": false,
+      "rawSha256": "da9a46963a6144fafd945d3786cecf3d88aab80b7ab164408ea9fbdc23036eac"
+    }
+  ]
+}

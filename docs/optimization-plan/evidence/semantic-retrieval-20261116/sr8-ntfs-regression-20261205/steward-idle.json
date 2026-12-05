@@ -1,0 +1,197 @@
+{
+  "sourceCommit": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "originalFixtureSha256": "4b99c285f630b562a0233107a8956c59d158d059c4bfe84fb5948cba169f363e",
+  "proposedFixtureSha256": "3a665eb6e264d7a465354eb763beaef2830c75a5d9db9d990259d0410bb44db3",
+  "patchSha256": "23cd4c05dcf97d346b1400bdbc5ddd9555502b29c1ee8a64e5d28738a13a8a89",
+  "officialRuns": [
+    {
+      "attempt": 1,
+      "failedAssertions": [
+        "B7"
+      ],
+      "observed": "steward.busy",
+      "stdoutSha256": "b7f561307cd8b8db41098370557c8face314f6ecbc587cca9035245ff7cdc2d0"
+    },
+    {
+      "attempt": 2,
+      "failedAssertions": [
+        "B7"
+      ],
+      "observed": "steward.busy",
+      "stdoutSha256": "ff6a5994c7a22eb8d3f1e923b2dc55788a2c7dfd6967cce3452d060219640a2a"
+    }
+  ],
+  "scope": "Ordinary B1–B9 focused control uses original production server, local fake provider, and the unchanged original assertions. With explicit running-turn observation, latency was supplied only by the local fake provider. The two official full attempts are supplied observations.",
+  "controls": [
+    {
+      "family": "base",
+      "explicitActiveTurnObserved": false,
+      "exitCode": 0,
+      "passedAssertions": 9,
+      "failedAssertions": [],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "queued",
+        "active": false
+      },
+      "elapsedMs": 11,
+      "B7error": "propose_required",
+      "B7reason": "target_permission",
+      "stdoutSha256": "a19abe8a0f665b9302e9f07606fb67c67f93bdcbaf0ec3f6e1126615bda28dea"
+    },
+    {
+      "family": "base",
+      "explicitActiveTurnObserved": false,
+      "exitCode": 0,
+      "passedAssertions": 9,
+      "failedAssertions": [],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "queued",
+        "active": false
+      },
+      "elapsedMs": 21,
+      "B7error": "propose_required",
+      "B7reason": "target_permission",
+      "stdoutSha256": "c9885177838574d42d5d9753a9764bffcaaadc9fafafe270caeddd00db8b7e7b"
+    },
+    {
+      "family": "fixed",
+      "explicitActiveTurnObserved": false,
+      "exitCode": 0,
+      "passedAssertions": 9,
+      "failedAssertions": [],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "turn",
+        "active": false
+      },
+      "elapsedMs": 1454,
+      "B7error": "propose_required",
+      "B7reason": "target_permission",
+      "stdoutSha256": "756c73228700270ed515d678414cc1c822772d8135c563a88571d2e0a1484aa6"
+    },
+    {
+      "family": "fixed",
+      "explicitActiveTurnObserved": false,
+      "exitCode": 0,
+      "passedAssertions": 9,
+      "failedAssertions": [],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "turn",
+        "active": false
+      },
+      "elapsedMs": 1426,
+      "B7error": "propose_required",
+      "B7reason": "target_permission",
+      "stdoutSha256": "e36777602ea1bd09e6d8b1d8c1cd0014f09097246bd20e59b69d56999b0ee4e3"
+    },
+    {
+      "family": "active-base",
+      "explicitActiveTurnObserved": true,
+      "exitCode": 1,
+      "passedAssertions": 8,
+      "failedAssertions": [
+        "B7"
+      ],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "steer",
+        "active": true
+      },
+      "elapsedMs": 1940,
+      "B7error": "steward.busy",
+      "stdoutSha256": "bc86c7ed1f8dd824f72411be2645a04e5cdc6d0d4274a2292841c2197f32211e"
+    },
+    {
+      "family": "active-base",
+      "explicitActiveTurnObserved": true,
+      "exitCode": 1,
+      "passedAssertions": 8,
+      "failedAssertions": [
+        "B7"
+      ],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "steer",
+        "active": true
+      },
+      "elapsedMs": 1927,
+      "B7error": "steward.busy",
+      "stdoutSha256": "e0a62bee7acecc026438f54fdee58e2b3b322426c3a50e84b1a874e4ab97b95c"
+    },
+    {
+      "family": "active-fixed",
+      "explicitActiveTurnObserved": true,
+      "exitCode": 0,
+      "passedAssertions": 9,
+      "failedAssertions": [],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "turn",
+        "active": false
+      },
+      "elapsedMs": 2505,
+      "B7error": "propose_required",
+      "B7reason": "target_permission",
+      "stdoutSha256": "9cc3eaa400676f6f3cea04b4ae7bcbab9a69a00af47fbd4f047f10b64fd3afc8"
+    },
+    {
+      "family": "active-fixed",
+      "explicitActiveTurnObserved": true,
+      "exitCode": 0,
+      "passedAssertions": 9,
+      "failedAssertions": [],
+      "B6ok": true,
+      "B6delivery": "turn",
+      "afterB6": {
+        "channel": "queued",
+        "active": false
+      },
+      "beforeB7": {
+        "channel": "turn",
+        "active": false
+      },
+      "elapsedMs": 2482,
+      "B7error": "propose_required",
+      "B7reason": "target_permission",
+      "stdoutSha256": "d64015cb1339748acd52d0e9fa3c5e03248b0c2ad4be3372654d2bfbc8e6b7fc"
+    }
+  ]
+}

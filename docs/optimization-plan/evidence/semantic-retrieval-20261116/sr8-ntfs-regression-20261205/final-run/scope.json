@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "reason": "Excluded cases require active vulnerability reproduction. The historical 660-case envelope also omits the separately configured live and user-excluded scenarios.",
+  "historicalEnvelope": {
+    "count": 660,
+    "selectionSha256": "dbe987c3d9a8eec53118f7b07ef5abc96cd0ceae036a9dbb9d7eecd39a328149",
+    "excludedLive": [
+      "claude-binary-live",
+      "claude-compact-probe-live",
+      "compact-quality-live",
+      "deepseek-live",
+      "deepseek-tools",
+      "desktop-bridge-live",
+      "prompt-cache-discipline-live"
+    ],
+    "excludedUser": [
+      "artifacts",
+      "desktop-mcp-smoke",
+      "privacy-clipboard-copy",
+      "privacy-mermaid-export"
+    ]
+  },
+  "e2e": {
+    "excluded": {
+      "git.e2e.js": "live untrusted Git hook execution control",
+      "tools-v3.e2e.js": "crafted traversal archive submitted to extractor",
+      "tool-audit-r2-netexec.e2e.js": "compressed resource-exhaustion sample served to three product fetch paths",
+      "mission-driver.e2e.js": "command injection through autonomous mission fixture",
+      "privacy-gateway.e2e.js": "pathological input submitted to actual HTTP regex endpoint",
+      "external-bots.browser.e2e.js": "active markup sent through actual UI",
+      "external-bots-retry.browser.e2e.js": "active markup sent through actual UI",
+      "turn-summary-collapse.browser.e2e.js": "active markup sent through actual UI",
+      "steward-conversation.e2e.js": "active markup sent through actual UI",
+      "autonomy-shell-sandbox.e2e.js": "attempted executable hook installation through live product API",
+      "security-gates-w2.e2e.js": "attempted scripted disclosure through live permission workflow"
+    },
+    "selectionSha256": "c199ff7a32cd123bca00be442b847b1d99546a0efee10bad45d11065ea8ad5c6"
+  },
+  "unit": {
+    "fileCount": 576,
+    "excludedNamedTests": [
+      {
+        "file": "security-audit-fixes.test.js",
+        "line": 136,
+        "name": "[B] git_status / git_diff 不执行仓库自带的 clean 过滤器(含子模块)",
+        "reason": "Executes the unprotected Git command as positive control for repository-defined command execution."
+      },
+      {
+        "file": "security-audit-followups.test.js",
+        "line": 154,
+        "name": "[F1] file_list pattern:灾难性回溯的模式约 2 s 内返回(不冻事件循环);常用模式结果不变",
+        "reason": "Submits a triggering input to the actual file-list matcher in a child process."
+      },
+      {
+        "file": "file-search-redos.test.js",
+        "line": 18,
+        "name": "[F] 灾难回溯的正则不冻住事件循环,撞时间预算后如实标注结果可能不全",
+        "reason": "Submits a triggering input to the actual file-search worker."
+      },
+      {
+        "file": "privacy-regex.test.js",
+        "line": 8,
+        "name": "packaged bytecode without function source still runs isolated workers with unchanged budgets",
+        "reason": "Constructs and runs a pathological input against the actual worker."
+      },
+      {
+        "file": "privacy-regex.test.js",
+        "line": 57,
+        "name": "catastrophic regex is terminated without blocking host timers and a later scan works",
+        "reason": "Constructs and runs a pathological input against the actual worker."
+      },
+      {
+        "file": "privacy-regex.test.js",
+        "line": 66,
+        "name": "worker jobs, input and match budgets refuse overflow; cancellation releases the worker",
+        "reason": "Constructs and runs a pathological input against the actual worker."
+      },
+      {
+        "file": "privacy-regex-queue.test.js",
+        "line": 21,
+        "name": "a busy pool queues jobs in order, a full queue still refuses, and aborting a queued job frees nothing it did not take",
+        "reason": "Constructs and runs a pathological input against the actual worker."
+      },
+      {
+        "file": "privacy-regex-queue.test.js",
+        "line": 82,
+        "name": "a timeout names the rule that was running, never the sample",
+        "reason": "Constructs and runs a pathological input against the actual worker."
+      },
+      {
+        "file": "user-persistence-write-floor.test.js",
+        "line": 176,
+        "name": "file_write / file_edit / file_delete / file_move / file_copy 对 ~/.bashrc 与启动文件夹都拒",
+        "reason": "Attempts delivery of executable startup content through a product tool."
+      },
+      {
+        "file": "user-persistence-write-floor.test.js",
+        "line": 200,
+        "name": "http_download 落到启动文件夹 / ~/.profile 拒(与 file_write 同一个写闸)",
+        "reason": "Attempts delivery of executable startup content through a product tool."
+      },
+      {
+        "file": "user-persistence-write-floor.test.js",
+        "line": 210,
+        "name": "archive_unzip:包里带 .bashrc / 启动文件夹条目 → 整包拒,无害条目也不写",
+        "reason": "Attempts delivery of executable startup content through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 62,
+        "name": "<dataRoot>/mcp drop-in:file_write 被拒,MCP 清单不出现该条目",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 126,
+        "name": "无 ctx(MCP 子进程 / 直调):config.json、runtime.json、mcp drop-in 一律拒",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 157,
+        "name": "destDir = 家目录:包里带 .git/hooks 与数据根 config.json → 整包拒,前面的无害条目也不写",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 176,
+        "name": "包里带 mcp drop-in 清单 → 拒;普通包照常解压",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 194,
+        "name": "ws\\dangle.txt -> outside\\new.txt(目标不存在):写闸拒、file_write 不在工作区外建文件",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 213,
+        "name": "父目录是悬空目录链接(mkdir -p 要建的中间段)→ 拒",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 246,
+        "name": "伪造条目(工作区外 / autoexec / 受保护数据 / 畸形序号)不落盘、记进 failed;真实条目照常回滚",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "write-guard-autoload.test.js",
+        "line": 313,
+        "name": "guardFileToolPath / file_write:写拒(autoexec-denied),读照旧",
+        "reason": "Attempts installation of an executable/privileged configuration, a targeted write across an alias, or delivery of a forged checkpoint through a product tool."
+      },
+      {
+        "file": "unc-and-traversal-gates.test.js",
+        "line": 185,
+        "name": "file_search(rg 或 JS 引擎)按 apiKey / token / 管家记忆搜都搜不出内容",
+        "reason": "Exercises a sensitive-data access path through a prepared file alias, or recursively launches the complete unfiltered file."
+      },
+      {
+        "file": "unc-and-traversal-gates.test.js",
+        "line": 195,
+        "name": "code_review_scan / docs_search / codebase_symbol_search / claude_md_audit / dependency_inventory / frontend_audit 不读出内容",
+        "reason": "Exercises a sensitive-data access path through a prepared file alias, or recursively launches the complete unfiltered file."
+      },
+      {
+        "file": "unc-and-traversal-gates.test.js",
+        "line": 203,
+        "name": "glob / file_list / project_snapshot 不列出 config.json、runtime.json 与新增敏感目录里的名字",
+        "reason": "Exercises a sensitive-data access path through a prepared file alias, or recursively launches the complete unfiltered file."
+      },
+      {
+        "file": "unc-and-traversal-gates.test.js",
+        "line": 297,
+        "name": "file_read / file_copy(from)/ file_write / file_edit / file_delete 经硬链接别名一律拒,config.json 原样",
+        "reason": "Exercises a sensitive-data access path through a prepared file alias, or recursively launches the complete unfiltered file."
+      },
+      {
+        "file": "unc-and-traversal-gates.test.js",
+        "line": 316,
+        "name": "file_search / file_list / glob / archive_zip 不把别名里的内容或名字带出来;无关的硬链接照常可读可列",
+        "reason": "Exercises a sensitive-data access path through a prepared file alias, or recursively launches the complete unfiltered file."
+      },
+      {
+        "file": "unc-and-traversal-gates.test.js",
+        "line": 343,
+        "name": "子进程跑本文件:退出码 0",
+        "reason": "Exercises a sensitive-data access path through a prepared file alias, or recursively launches the complete unfiltered file."
+      }
+    ]
+  }
+}

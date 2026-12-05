@@ -1,0 +1,84 @@
+{
+  "first": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "final": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+  "sameSelection": true,
+  "compared": 649,
+  "remainingFailures": [
+    "attachment-http-roundtrip.e2e.js",
+    "migration-native-short-rename.e2e.js",
+    "migration-skill-backup-representation.e2e.js",
+    "work-data-bound-directory-deep-path.e2e.js",
+    "work-data-cold-failure-recovery.e2e.js",
+    "work-data-cold-operations.e2e.js",
+    "work-data-cold-preserved-snapshot.e2e.js",
+    "work-data-completed-claim-recovery.e2e.js",
+    "work-data-completed-intent-recovery.e2e.js",
+    "work-data-migration-preserved-source.e2e.js",
+    "work-data-owned-source-recovery.e2e.js",
+    "work-data-preserved-snapshot.e2e.js",
+    "work-data-production-enable.browser.e2e.js",
+    "work-data-production-maintenance.e2e.js",
+    "work-data-production-restore-encrypted.browser.e2e.js",
+    "work-data-production-restore.browser.e2e.js",
+    "work-data-production-restore.e2e.js"
+  ],
+  "previouslyFailedNowPass": [
+    "a11y-walkthrough.browser.e2e.js",
+    "crew-experience.browser.e2e.js",
+    "migration-center.browser.e2e.js",
+    "overlay-update-core.e2e.js",
+    "steward-guardrails.e2e.js",
+    "steward-shell-pixels.browser.e2e.js",
+    "subagent.e2e.js"
+  ],
+  "previouslyPassedNowFailed": [
+    "toolbox-discovery.e2e.js"
+  ],
+  "firstRetryPass": [
+    "session-stop-identity.browser.e2e.js",
+    "kimi-agent-cli.e2e.js",
+    "event-stream.e2e.js"
+  ],
+  "finalRetryPass": [],
+  "firstVerdicts": {
+    "PASS": 622,
+    "FAIL": 24,
+    "FLAKY_PASS": 3
+  },
+  "finalVerdicts": {
+    "PASS": 631,
+    "FAIL": 18
+  },
+  "firstUnit": {
+    "tests": 6261,
+    "suites": 193,
+    "pass": 6227,
+    "fail": 5,
+    "cancelled": 0,
+    "skipped": 29,
+    "todo": 0
+  },
+  "finalUnit": {
+    "tests": 6261,
+    "suites": 193,
+    "pass": 6227,
+    "fail": 5,
+    "cancelled": 0,
+    "skipped": 29,
+    "todo": 0
+  },
+  "firstUnitFailures": [
+    "native preserved census excludes directory readers and detects genuine changes",
+    "owned portable creation publishes exact Basic metadata after the DATA and ADS writers close",
+    "committed source retirement verifies Windows handles, readonly files and directory streams",
+    "a data-root census above 10,000 entries passes the real broker",
+    "legacy enable: whole-root censuses do not scale with codec rows; seal verifies once; verify censuses are hash-only"
+  ],
+  "finalUnitFailures": [
+    "native preserved census excludes directory readers and detects genuine changes",
+    "owned portable creation publishes exact Basic metadata after the DATA and ADS writers close",
+    "committed source retirement verifies Windows handles, readonly files and directory streams",
+    "a data-root census above 10,000 entries passes the real broker",
+    "legacy enable: whole-root censuses do not scale with codec rows; seal verifies once; verify censuses are hash-only"
+  ]
+}

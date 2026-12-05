@@ -141,6 +141,15 @@ const saveConfig = patch => reqRaw('POST', '/api/config', Buffer.from(JSON.strin
 const transcribe = () => reqRaw('POST', '/api/audio/transcribe?filename=voice.wav', Buffer.from('RIFF....WAVEfake'), { 'x-wcw-token': TOKEN, 'content-type': 'audio/wav' });
 const component = (st, id) => ((st && st.toolbox && st.toolbox.components) || []).find(c => c.id === id) || null;
 async function waitFor(fn, ms = 30000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn().catch(() => null); if (v) return v; await sleep(250); } return null; }
+// 全新配置要等所有服务完成发现并落盘。另一组件的 seen 标记和服务商配置在同一次写入发布。
+function waitForAsrDiscovery() {
+  return waitFor(async () => {
+    const asr = component(await status(), 'fake-asr');
+    if (!asr || asr.state !== 'running') return null;
+    const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+    return config.toolbox?.seen?.includes('fake-stream') ? asr : null;
+  });
+}
 async function bootWB() {
   const wb = spawnWB();
   await waitFor(async () => (await reqRaw('GET', '/api/status')).status === 200, 45000);
@@ -181,7 +190,7 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
 
     /* ── A 发现并拉起 ── */
     wb = await bootWB();
-    const up = await waitFor(async () => { const c = component(await status(), 'fake-asr'); return c && c.state === 'running' ? c : null; });
+    const up = await waitForAsrDiscovery();
     ok(Boolean(up) && up.port === P1 && up.owned === true && up.kind === 'service' && up.provides.join() === 'asr',
       `A1 启动后登记的服务自己起来了:state=running、端口就是登记的那个、是如意拉起的、不认识的能力(time-travel)被跳过(实得 ${JSON.stringify(up)})`);
     const h1 = await health(P1);
@@ -382,7 +391,7 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
     stranger = await startStranger(P1);
     writeConfig();   // 全新配置:总开关回到缺省开
     wb = await bootWB();
-    const moved = await waitFor(async () => { const c = component(await status(), 'fake-asr'); return c && c.state === 'running' ? c : null; });
+    const moved = await waitForAsrDiscovery();
     const cfg4 = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
     const prov4 = (cfg4.providers || []).find(p => p.id === 'toolbox-fake-asr') || {};
     ok(Boolean(moved) && moved.port !== P1 && moved.owned === true && prov4.baseUrl === `http://127.0.0.1:${moved.port}/v1`,

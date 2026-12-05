@@ -1,0 +1,272 @@
+{
+  "schema": 1,
+  "first": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "final": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+  "sameBytesAcrossCommits": {
+    "dev-harness/toolbox-discovery.e2e.js": {
+      "sha256": "5a824ad7357181fb2936f12fa2d240816a49f10e884d7131e637eb29076e2b95",
+      "oldGitBlob": "16fc9e06b3d97593506212c5e779bda80020434c",
+      "newGitBlob": "16fc9e06b3d97593506212c5e779bda80020434c"
+    },
+    "ruyi-workbench/app/server.js": {
+      "sha256": "ab9f9a85b678c40aa551dd67626be6efaf7cc126691544fc450e1602dcd7ede6",
+      "oldGitBlob": "6addb492b1b7e4cf01b5cf57ccc976b8c493d73c",
+      "newGitBlob": "6addb492b1b7e4cf01b5cf57ccc976b8c493d73c"
+    },
+    "ruyi-workbench/app/src/04f-toolbox-services.js": {
+      "sha256": "ecd1fc70e18dcec845c923da911000146f94273e98321dee0c9d4e16591b352f",
+      "oldGitBlob": "9fafd058dcdf3e3cd1153bad30b6515c2b17f5d7",
+      "newGitBlob": "9fafd058dcdf3e3cd1153bad30b6515c2b17f5d7"
+    },
+    "ruyi-workbench/app/src/05-claude-engine.js": {
+      "sha256": "58a713d2dc3b682506c0c3cdbc41da276e4de6381516b477d623d531b2627ba8",
+      "oldGitBlob": "55dd6437431b0c995985b39ea77310f0f5cd9f82",
+      "newGitBlob": "55dd6437431b0c995985b39ea77310f0f5cd9f82"
+    },
+    "ruyi-workbench/app/src/13b-api-domain-routes.js": {
+      "sha256": "a209f54624ccb6dafe6372e757d684632155acee9bb39dc9c73811760847321e",
+      "oldGitBlob": "9455d16bd7bef50c077684a01478007c8db326e1",
+      "newGitBlob": "9455d16bd7bef50c077684a01478007c8db326e1"
+    },
+    "ruyi-workbench/app/src/13-http-router.js": {
+      "sha256": "edf69753d3bf681f27990f3b5ea746592f2ec877e1d91812c57c3af7e30f730e",
+      "oldGitBlob": "aba334dd6f00e3c588dc7af1542569607c5ce4d4",
+      "newGitBlob": "aba334dd6f00e3c588dc7af1542569607c5ce4d4"
+    }
+  },
+  "historical": [
+    {
+      "round": "first-run",
+      "attempt": 1,
+      "started": "2026-12-05T13:41:47.714Z",
+      "finished": "2026-12-05T13:42:39.418Z",
+      "exit": 0,
+      "signal": null,
+      "stdoutSha256": "a0c885b8529a1a6d0b667a767530d5757aff04c1945a22d32f1c4327d8d80cc4",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "registeredPort": 50963,
+      "movedPort": 59648,
+      "providerBaseUrl": "http://127.0.0.1:59648/v1",
+      "D2Http": 200,
+      "B3ExplicitAsrNotConfigured": false,
+      "failLabels": [],
+      "passCount": 41
+    },
+    {
+      "round": "second-run",
+      "attempt": 1,
+      "started": "2026-12-05T14:52:33.718Z",
+      "finished": "2026-12-05T14:53:28.333Z",
+      "exit": 1,
+      "signal": null,
+      "stdoutSha256": "3426d0bac3b090c64560382d86e9baf4e9a7df08331a8c15e43602aec58a3d92",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "registeredPort": 54858,
+      "movedPort": 62928,
+      "providerBaseUrl": null,
+      "D2Http": 409,
+      "B3ExplicitAsrNotConfigured": true,
+      "failLabels": [
+        "B1",
+        "B2",
+        "B3",
+        "M1",
+        "D1",
+        "D2"
+      ],
+      "passCount": 35
+    },
+    {
+      "round": "second-run",
+      "attempt": 2,
+      "started": "2026-12-05T14:53:28.337Z",
+      "finished": "2026-12-05T14:54:20.265Z",
+      "exit": 1,
+      "signal": null,
+      "stdoutSha256": "207031a43991cb0130532aedf1b05cd10f6a2dceeae4613ec0bda6ea257cf723",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "registeredPort": 63194,
+      "movedPort": 57683,
+      "providerBaseUrl": null,
+      "D2Http": 409,
+      "B3ExplicitAsrNotConfigured": false,
+      "failLabels": [
+        "D1",
+        "D2"
+      ],
+      "passCount": 39
+    }
+  ],
+  "focused": [
+    {
+      "mode": "fixed",
+      "start": "2026-12-05T15:30:43.834265+00:00",
+      "seconds": 54.7,
+      "exit": 0,
+      "source": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "fixtureSha256": "998c8a56243fac0e48150507936aee050510951955e787d5152813309e7d701f",
+      "stdoutSha256": "451a8268af131c06cb10630d3e1baaeb9c8938555b89f4d11ead23def46ffab6",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "failLabels": [],
+      "passCount": 41,
+      "observations": [],
+      "D": [
+        "PASS D1 登记端口被别的服务占着(它的 /health 也回 200,但 component 对不上)→ 不接管它,换端口拉起,服务商地址跟着变(登记 63179 → 实际 50074,地址 http://127.0.0.1:50074/v1)",
+        "PASS D2 换了端口之后转写照样通(实得 200)"
+      ],
+      "final": "TOOLBOX DISCOVERY E2E: ALL PASS"
+    },
+    {
+      "mode": "observed",
+      "start": "2026-12-05T15:29:28.250210+00:00",
+      "seconds": 56.228,
+      "exit": 0,
+      "source": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "fixtureSha256": "44b26e3652ee53edff99a7530e9b2a52ffbcadfe932845f78e49f5a6150c8f6c",
+      "stdoutSha256": "42569af04113aab6a125783a812eeef89ba4c1c6f3f157bee09c0dd49b9ab8a8",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "failLabels": [],
+      "passCount": 41,
+      "observations": [
+        {
+          "registered": 55462,
+          "moved": 57794,
+          "owned": true,
+          "initialD": {
+            "provider": "http://127.0.0.1:57794/v1",
+            "selected": "toolbox-fake-asr",
+            "model": "fake-local-asr",
+            "streamSeen": true
+          },
+          "immediateHttp": 200,
+          "immediateCode": null,
+          "afterD": {
+            "provider": "http://127.0.0.1:57794/v1",
+            "selected": "toolbox-fake-asr",
+            "model": "fake-local-asr",
+            "streamSeen": true
+          },
+          "elapsedAfterInitialHttpMs": 0,
+          "settledHttp": 200,
+          "settledTranscript": true
+        }
+      ],
+      "D": [
+        "PASS D1 登记端口被别的服务占着(它的 /health 也回 200,但 component 对不上)→ 不接管它,换端口拉起,服务商地址跟着变(登记 55462 → 实际 57794,地址 http://127.0.0.1:57794/v1)",
+        "PASS D2 换了端口之后转写照样通(实得 200)"
+      ],
+      "final": "TOOLBOX DISCOVERY E2E: ALL PASS"
+    },
+    {
+      "mode": "slow-after",
+      "start": "2026-12-05T15:30:34.412043+00:00",
+      "seconds": 9.281,
+      "exit": 0,
+      "source": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "fixtureSha256": "2e815c3295e8f1c7d6c252000af967f0f00c62f33415925603a525af5c317400",
+      "stdoutSha256": "9cc3b1f77e6352ee8d29523828c1fd5dc32f745afbfda38b99b0baf0dd1bf68c",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "failLabels": [],
+      "passCount": 2,
+      "observations": [
+        {
+          "registered": 60960,
+          "moved": 61146,
+          "owned": true,
+          "initialD": {
+            "provider": "http://127.0.0.1:61146/v1",
+            "selected": "toolbox-fake-asr",
+            "model": "fake-local-asr",
+            "streamSeen": true
+          },
+          "immediateHttp": 200,
+          "immediateCode": null,
+          "afterD": {
+            "provider": "http://127.0.0.1:61146/v1",
+            "selected": "toolbox-fake-asr",
+            "model": "fake-local-asr",
+            "streamSeen": true
+          },
+          "elapsedAfterInitialHttpMs": 1,
+          "settledHttp": 200,
+          "settledTranscript": true
+        }
+      ],
+      "D": [
+        "PASS D1 登记端口被别的服务占着(它的 /health 也回 200,但 component 对不上)→ 不接管它,换端口拉起,服务商地址跟着变(登记 60960 → 实际 61146,地址 http://127.0.0.1:61146/v1)",
+        "PASS D2 换了端口之后转写照样通(实得 200)"
+      ],
+      "final": "TOOLBOX DISCOVERY E2E: ALL PASS"
+    },
+    {
+      "mode": "slow-before",
+      "start": "2026-12-05T15:30:24.618050+00:00",
+      "seconds": 9.652,
+      "exit": 1,
+      "source": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+      "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "fixtureSha256": "f1ac46972c0768261fc2903fd7c37a63ad2676b1111557b9ca4782fad931be92",
+      "stdoutSha256": "b4b6157e315049078659fc466631f3810d5d693bc3d43b46b0d82257e9e865dd",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "failLabels": [
+        "D1",
+        "D2"
+      ],
+      "passCount": 0,
+      "observations": [
+        {
+          "registered": 59639,
+          "moved": 65432,
+          "owned": true,
+          "initialD": {
+            "provider": null,
+            "selected": null,
+            "model": null,
+            "streamSeen": false
+          },
+          "immediateHttp": 409,
+          "immediateCode": "asr.not_configured",
+          "afterD": {
+            "provider": "http://127.0.0.1:65432/v1",
+            "selected": "toolbox-fake-asr",
+            "model": "fake-local-asr",
+            "streamSeen": true
+          },
+          "elapsedAfterInitialHttpMs": 1284,
+          "settledHttp": 200,
+          "settledTranscript": true
+        }
+      ],
+      "D": [
+        "FAIL D1 登记端口被别的服务占着(它的 /health 也回 200,但 component 对不上)→ 不接管它,换端口拉起,服务商地址跟着变(登记 59639 → 实际 65432,地址 undefined)",
+        "FAIL D2 换了端口之后转写照样通(实得 409)"
+      ],
+      "final": "TOOLBOX DISCOVERY E2E: FAIL (2)"
+    }
+  ],
+  "patchSha256": "77fe16263b88710b71214cdf3075be61e1ccf3af3035dde7aa89802585fe5c3f",
+  "patchedFixtureSha256": "998c8a56243fac0e48150507936aee050510951955e787d5152813309e7d701f",
+  "scope": "A separately scoped fixture diagnosis. Historical and final run verdicts are retained. Final D2 capture logs HTTP status only; B3 first attempt explicitly logs asr.not_configured. The positive fixture compares provider address, owned alternate port, selected provider/model and authenticated HTTP response.",
+  "normalContract": "startToolboxService sets running after that component replies to health. Startup waits for all enabled services, then syncToolboxProviders commits providers, asr selection and toolbox.seen in one mutateConfig. A and D start from fresh config, with the later fake-stream seen item initially absent. The patch waits within the existing 30s deadline for running and this independent seen marker; it leaves all original pass predicates unchanged.",
+  "focusedMethod": {
+    "normalObserved": "Full original fixture through D2, including every existing assertion. After D2 only, read the disk configuration, poll the companion seen marker and call the same local transcription endpoint once more before teardown.",
+    "controlledPair": "Original D1 and D2, ordinary fake-asr, fake-stream and occupied configured port. Only the companion fake-stream listener starts 1400 ms later, within the unchanged 8000 ms health deadline. Same product and companion in both arms; old wait versus patched wait. B and E and unrelated groups omitted in this pair.",
+    "fixed": "Full harness with only the two readiness waits changed, no side-band requests or added startup delay.",
+    "qualifiedRunsOverridden": false,
+    "executedIn": "Independent TEMP export, isolated home, neutral Node and native Windows PowerShell modules."
+  },
+  "mainCheckoutRun": {
+    "productSource": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+    "fixtureSha256": "998c8a56243fac0e48150507936aee050510951955e787d5152813309e7d701f",
+    "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "started": "2026-12-05T15:32:01+00:00",
+    "finished": "2026-12-05T15:32:56+00:00",
+    "exit": 0,
+    "passCount": 41,
+    "stdoutSha256": "e3911601c179acf18baf0fa4948565cac7bcf2742bf4197b6dd9ba999e5131bf",
+    "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

@@ -1,0 +1,383 @@
+{
+  "baseline": "0dd58d3de5c542800422997b67104b968796303b",
+  "candidate": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "platform": "Windows 11 x64 10.0.26300; fsutil DisableLastAccess 2 (system managed, updates enabled)",
+  "token": {
+    "administrator": false,
+    "backupOperator": false
+  },
+  "node": "v24.14.1",
+  "nodeSha256": "58e74bf02fc5bbacc41dcb8bef089961cd5bddd37830b87784e4fc624d145d1f",
+  "tests": [
+    {
+      "name": "baseline-six",
+      "sha256": "2b40db3d84ccbcc0fa501fd59cf910ea1466f296e78d83c0de224ff854bc1929",
+      "tests": [
+        {
+          "name": "native preserved census excludes directory readers and detects genuine changes",
+          "pass": false
+        },
+        {
+          "name": "owned portable creation publishes exact Basic metadata after the DATA and ADS writers close",
+          "pass": false
+        },
+        {
+          "name": "retirement preserves source and parent metadata on stale identity or a busy nested directory",
+          "pass": false
+        },
+        {
+          "name": "committed source retirement verifies Windows handles, readonly files and directory streams",
+          "pass": false
+        },
+        {
+          "name": "a data-root census above 10,000 entries passes the real broker",
+          "pass": false
+        },
+        {
+          "name": "legacy enable: whole-root censuses do not scale with codec rows; seal verifies once; verify censuses are hash-only",
+          "pass": false
+        }
+      ],
+      "totals": {
+        "pass": 0,
+        "fail": 6,
+        "skipped": 0
+      }
+    },
+    {
+      "name": "candidate-six",
+      "sha256": "6ab2c31128a8ed334d1a24a5538da4b5ffd61d1317a97a575ed4c0c2614354fb",
+      "tests": [
+        {
+          "name": "native preserved census excludes directory readers and detects genuine changes",
+          "pass": false
+        },
+        {
+          "name": "owned portable creation publishes exact Basic metadata after the DATA and ADS writers close",
+          "pass": false
+        },
+        {
+          "name": "retirement preserves source and parent metadata on stale identity or a busy nested directory",
+          "pass": true
+        },
+        {
+          "name": "committed source retirement verifies Windows handles, readonly files and directory streams",
+          "pass": false
+        },
+        {
+          "name": "a data-root census above 10,000 entries passes the real broker",
+          "pass": false
+        },
+        {
+          "name": "legacy enable: whole-root censuses do not scale with codec rows; seal verifies once; verify censuses are hash-only",
+          "pass": false
+        }
+      ],
+      "totals": {
+        "pass": 1,
+        "fail": 5,
+        "skipped": 0
+      }
+    },
+    {
+      "name": "live-guards",
+      "sha256": "697fed8424dfba380bef68fc5d566fd77e9ff83107a0a9960245a8ae21c33aa6",
+      "tests": [
+        {
+          "name": "live pins preserve all four timestamps after close and reject an edit during verification",
+          "pass": true
+        },
+        {
+          "name": "rejected deferred source verification preserves the live timestamps and publication refuses an occupied name",
+          "pass": true
+        },
+        {
+          "name": "live verification and retirement refuse an added or removed ADS without changing any parent FILETIME",
+          "pass": true
+        },
+        {
+          "name": "retirement preserves source and parent metadata on stale identity or a busy nested directory",
+          "pass": true
+        }
+      ],
+      "totals": {
+        "pass": 4,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "name": "older-api-fallback",
+      "sha256": "33b115eaf0bc33b5765c22423231ef62276951e74e68afce464ed3cce562c1b6",
+      "tests": [
+        {
+          "name": "retirement preserves source and parent metadata on stale identity or a busy nested directory",
+          "pass": true
+        }
+      ],
+      "totals": {
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "name": "structure-and-history",
+      "sha256": "b5b7d1b9e360985e3a31b067f8a5839f084d12f1bd71e40039a732730c56c67e",
+      "tests": [
+        {
+          "name": "documented rename buffers cover sizeof plus real UTF16 bytes for canonical one-character and long names",
+          "pass": true
+        },
+        {
+          "name": "one-character padding never changes encoded filename length, parent offsets or no-replace flags",
+          "pass": true
+        },
+        {
+          "name": "allocation zeroing and native Length share one checked size and exact historical Rename inverse",
+          "pass": true
+        },
+        {
+          "name": "original namespace guard, parent handle, native error translation and both frees remain in Rename",
+          "pass": true
+        },
+        {
+          "name": "focused actual fixture retains canonical S D A B readonly ADS and native-preserved Basic4 boundaries",
+          "pass": true
+        },
+        {
+          "name": "focused absolute120000 is monotonic and sticky at equality while original command close metadata limits remain",
+          "pass": true
+        },
+        {
+          "name": "focused evidence never removes fixtures and late observer failures cannot leave a zero exitCode",
+          "pass": true
+        },
+        {
+          "name": "focused full baseline checks reject every Basic field alias readonly security DATA ADS ID and extra entry mutation",
+          "pass": true
+        },
+        {
+          "name": "test seam runs original factory and hidden preserved API with original command/close Promise identities and exact restoration",
+          "pass": true
+        },
+        {
+          "name": "late original factory cannot issue hidden DATA command but completes mandatory original close and never clears unknown",
+          "pass": true
+        },
+        {
+          "name": "factory observer primary survives secondary original-close uncertainty and no DATA command can issue",
+          "pass": true
+        },
+        {
+          "name": "command admission blocks at equality yet close bypasses expired business gate and preserves original errors",
+          "pass": true
+        },
+        {
+          "name": "forged factory source and replacement seam are refused; original close uncertainty remains latched after restoration",
+          "pass": true
+        },
+        {
+          "name": "passive observer keeps original child and rejects EOF-tail without printing native payloads",
+          "pass": true
+        },
+        {
+          "name": "pass-through observer never bypasses or replaces the original08364 native denial",
+          "pass": true
+        },
+        {
+          "name": "full native representation has approved240000 whole-file budget while default and focused remain120000",
+          "pass": true
+        },
+        {
+          "name": "cold four-operation native regression has its separately approved490000 whole-file budget only",
+          "pass": true
+        },
+        {
+          "name": "deadline latch retains real private01g two-keeper owner and forged DTO cannot authorize or reopen it",
+          "pass": true
+        },
+        {
+          "name": "paired preserved plan retains eight real-child slots and seventeen command responses with all four paired censuses",
+          "pass": true
+        },
+        {
+          "name": "paired observer requires both responses and the same original complete child closure; extra response or missing EOF stays unknown",
+          "pass": true
+        },
+        {
+          "name": "preserved census opens child files and named streams from the held parent",
+          "pass": true
+        },
+        {
+          "name": "held metadata and payload handles agree on identity and every Basic field",
+          "pass": true
+        },
+        {
+          "name": "first census proves closure through the original owned handle",
+          "pass": true
+        },
+        {
+          "name": "directory, readonly and named DATA streams retain exact access and sharing",
+          "pass": true
+        },
+        {
+          "name": "historical bare bound method and Rename remain exact negative controls within the current native baseline",
+          "pass": true
+        },
+        {
+          "name": "forward plain publication inverse refuses weakened independent readback",
+          "pass": true
+        },
+        {
+          "name": "preserved close inverse refuses altered handle retirement semantics",
+          "pass": true
+        },
+        {
+          "name": "portable move parent receipt inverse refuses changed helper semantics and receipt fields",
+          "pass": true
+        },
+        {
+          "name": "portable Basic publication inverse refuses weakened deletion sharing",
+          "pass": true
+        },
+        {
+          "name": "P1 inverse recovers pre-P1 native bytes and refuses a changed guard or dispatch",
+          "pass": true
+        },
+        {
+          "name": "portable stage retirement inverse refuses drift in the reviewed method and dispatch",
+          "pass": true
+        },
+        {
+          "name": "qualification remains after original typed DOS root, volume, identity, role and ordinal admission",
+          "pass": true
+        },
+        {
+          "name": "external namespace and relative forms still fail the unchanged initial DOS shape; no permissive branch is added",
+          "pass": true
+        },
+        {
+          "name": "pure UTF16 namespace construction retains every admitted DOS character and full length, including deep controls",
+          "pass": true
+        },
+        {
+          "name": "held handle physical checks bracket the real flush and original DOS receipt is unchanged",
+          "pass": true
+        }
+      ],
+      "totals": {
+        "pass": 35,
+        "fail": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "commands": {
+    "native": [
+      "node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "--test-name-pattern=^(retirement preserves source and parent metadata|live pins preserve all four timestamps|live verification and retirement refuse an added or removed ADS|rejected deferred source verification)",
+      "dev-harness/unit/migration-preserved-directory-sharing.test.js"
+    ],
+    "missing-by-name": [
+      "node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "--test-name-pattern=^retirement preserves source and parent metadata",
+      "dev-harness/unit/migration-preserved-directory-sharing.test.js"
+    ],
+    "frozen-contracts": [
+      "node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "dev-harness/unit/migration-preserved-relative-open.test.js",
+      "dev-harness/unit/migration-native-rename-size.test.js",
+      "dev-harness/unit/work-data-bound-directory-native-path.test.js"
+    ],
+    "baseline-six": [
+      "node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "--test-name-pattern=^(native preserved census excludes|owned portable creation publishes exact Basic metadata|retirement preserves source and parent metadata|committed source retirement verifies Windows handles|a data-root census above 10,000 entries|legacy enable: whole-root censuses do not scale)",
+      "dev-harness/unit/migration-preserved-directory-sharing.test.js",
+      "dev-harness/unit/migration-skill-backups-work-data.test.js",
+      "dev-harness/unit/work-data-census-budget-native.test.js",
+      "dev-harness/unit/work-data-cold-census-count.test.js"
+    ],
+    "candidate-six": [
+      "node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "--test-name-pattern=^(native preserved census excludes|owned portable creation publishes exact Basic metadata|retirement preserves source and parent metadata|committed source retirement verifies Windows handles|a data-root census above 10,000 entries|legacy enable: whole-root censuses do not scale)",
+      "dev-harness/unit/migration-preserved-directory-sharing.test.js",
+      "dev-harness/unit/migration-skill-backups-work-data.test.js",
+      "dev-harness/unit/work-data-census-budget-native.test.js",
+      "dev-harness/unit/work-data-cold-census-count.test.js"
+    ]
+  },
+  "sourceInputs": {
+    "baseline-six": {
+      "bytes": 8291,
+      "sha256": "2b40db3d84ccbcc0fa501fd59cf910ea1466f296e78d83c0de224ff854bc1929"
+    },
+    "candidate-six": {
+      "bytes": 6500,
+      "sha256": "6ab2c31128a8ed334d1a24a5538da4b5ffd61d1317a97a575ed4c0c2614354fb"
+    },
+    "live-guards": {
+      "bytes": 1183,
+      "sha256": "697fed8424dfba380bef68fc5d566fd77e9ff83107a0a9960245a8ae21c33aa6"
+    },
+    "older-api-fallback": {
+      "bytes": 374,
+      "sha256": "33b115eaf0bc33b5765c22423231ef62276951e74e68afce464ed3cce562c1b6"
+    },
+    "structure-and-history": {
+      "bytes": 9233,
+      "sha256": "b5b7d1b9e360985e3a31b067f8a5839f084d12f1bd71e40039a732730c56c67e"
+    },
+    "matrix1": {
+      "bytes": 17048,
+      "sha256": "b5b113a7d78cb93bd604642ed0fde8f4a24a8281931747bcd252b51878708f42"
+    },
+    "children1": {
+      "bytes": 11176,
+      "sha256": "fdd8b864e77c857c8766619420dd9b7e419784b0a2fe91890d1b864eb7963c84"
+    },
+    "enum1": {
+      "bytes": 2413,
+      "sha256": "5a6964033f49dd55a2519409797f5ebc79611a427c3ccc1410072f2d16ab8101"
+    },
+    "family-results": {
+      "bytes": 3434,
+      "sha256": "81e1aa7a91338afb2b7a7bc370fb6652b7a2ca770459d5d34cc2527fd99ba8c6"
+    }
+  },
+  "scope": "Synthetic files only. Captured Win32 FILE_BASIC_INFO fields. System settings unchanged. Older API fallback is simulated; VSS execution was unavailable to this token.",
+  "olderApiSimulation": "An isolated copy of the C# source changed only the P/Invoke entry point of GetFileInformationByName to an unavailable fixture symbol. RUYI_PORTABLE_STUDY_SOURCE pointed the unmodified test at that copy.",
+  "sourceInputsMeaning": "Inputs are original raw bytes before selecting JSON rows and normalizing their serialization for compression.",
+  "archivedControls": {
+    "matrix1.ndjson.gz": {
+      "packedSha256": "97e77ff88d7521a75cd4bdc71cebd70e7081e3ccba98bb5a781a8cfab6485160",
+      "ndjsonSha256": "01434f711034c85c9bf6fbb4e2b396fd2b26ab2040c0460de4faec804c03a078",
+      "rows": 168
+    },
+    "children1.ndjson.gz": {
+      "packedSha256": "573b41bf9323ff969869f0564ee15efe22e7689a6b86b563106f78b376852247",
+      "ndjsonSha256": "de9a6db197b66d49c54b887b22dc9a34d5596f2d6abfb6e30b57c1a2c39bc409",
+      "rows": 77
+    },
+    "enum1.ndjson.gz": {
+      "packedSha256": "26247347bb2d7eef8748ce24ccdfddd5b6821000c45d5a9b317aace6b45f6399",
+      "ndjsonSha256": "db1e27592a932d307b83e47b370231b7136f8003e5a812c24bc0319d9229d7b1",
+      "rows": 16
+    }
+  }
+}

@@ -1,0 +1,246 @@
+{
+  "schema": 2,
+  "source": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "boundRuntimeFiles": {
+    "ruyi-workbench/app/server.js": {
+      "sha256": "ab9f9a85b678c40aa551dd67626be6efaf7cc126691544fc450e1602dcd7ede6",
+      "gitBlob": "6addb492b1b7e4cf01b5cf57ccc976b8c493d73c"
+    },
+    "ruyi-workbench/app/src/13u-migration-center.js": {
+      "sha256": "d9db965e4e8700083927eaf79c5b357097d8b85875d93546d1c50d6cdc18b51f",
+      "gitBlob": "89986b36baa75f50eceb49023c887daf3174f2ad"
+    },
+    "ruyi-workbench/app/src/manifest.json": {
+      "sha256": "2e5bd02d28eadbdd08d402e156d5b27a5070ad278bfa7c75c07e3054642c2078",
+      "gitBlob": "ebca43f832bdf3b1b1cfb1d1e60b2f34ec77b43e"
+    }
+  },
+  "scope": "Read-only examination of both observed attempts for each case; no new maintenance run or process operation.",
+  "historical": [
+    {
+      "run": "first-run",
+      "deepAssertionsPassed": 14,
+      "completedAssertionsPassed": 5,
+      "additionalCases": {
+        "work-data-production-maintenance.e2e.js": [
+          {
+            "attempt": 1,
+            "exit": 0,
+            "assertions": {
+              "PASS": 14
+            }
+          }
+        ],
+        "work-data-production-restore.e2e.js": [
+          {
+            "attempt": 1,
+            "exit": 0,
+            "assertions": {
+              "PASS": 26
+            }
+          }
+        ]
+      }
+    },
+    {
+      "run": "final-run",
+      "deepAssertionsPassed": 14,
+      "completedAssertionsPassed": 5,
+      "additionalCases": {
+        "work-data-production-maintenance.e2e.js": [
+          {
+            "attempt": 1,
+            "exit": 0,
+            "assertions": {
+              "PASS": 14
+            }
+          }
+        ],
+        "work-data-production-restore.e2e.js": [
+          {
+            "attempt": 1,
+            "exit": 0,
+            "assertions": {
+              "PASS": 26
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "deepPath": {
+    "case": "work-data-bound-directory-deep-path.e2e.js",
+    "stage": "boot-claim-owned",
+    "lastPassed": "Committed live-child handoff refuses a new serve without rewriting the claim.",
+    "failedAssertion": "The ordinary serve must remain alive until automatic recovery of the owned claim succeeds (work-data-production-maintenance.e2e.js:843).",
+    "observedCodes": [
+      "ERR_ASSERTION",
+      "work_data_setup.handoff_pending",
+      "work_data_claim.source_recovery_unverified"
+    ],
+    "attempts": [
+      {
+        "attempt": 1,
+        "runnerExit": 1,
+        "inputCount": 167,
+        "inputSha256": "c18474850e614246be49b71e39428bfe410f69f85b344f862417d3f5ef20abb9",
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "73a97a1a8dba9c5e1904a3eaf1a6cef8f1243b955739e2fd53870e78a776b3b8",
+        "journalSha256": "04ca9e910e6cf3265fc6843a90dc2a0e31f3a315a68412a01c429c6de75065b2",
+        "failureSummarySha256": "8a7547d09b62f85e15c4d0b499293ff331be0fde63d770758afa9e373f6f1d27",
+        "childStderrSha256": "cf0ccf5390265811b3b7a749081bf9eb1fb7d9daeb559d1520897a79f83fdc3a",
+        "ownerClaimRetained": true,
+        "sourceTriggeredAutomaticRecovery": true,
+        "serveExit": 1
+      },
+      {
+        "attempt": 2,
+        "runnerExit": 1,
+        "inputCount": 167,
+        "inputSha256": "c18474850e614246be49b71e39428bfe410f69f85b344f862417d3f5ef20abb9",
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "477a0a8cae327564bc6834ded11863cc31015d69ed404c77ac54b7facf907af6",
+        "journalSha256": "0576db274bf7abccecb0fe6372a789df8e6b57e4c7e2ed2c53cfce84e5fbf0df",
+        "failureSummarySha256": "8a7547d09b62f85e15c4d0b499293ff331be0fde63d770758afa9e373f6f1d27",
+        "childStderrSha256": "cf0ccf5390265811b3b7a749081bf9eb1fb7d9daeb559d1520897a79f83fdc3a",
+        "ownerClaimRetained": true,
+        "sourceTriggeredAutomaticRecovery": true,
+        "serveExit": 1
+      }
+    ],
+    "classification": "A real refusal in the automatic source-proof flow. The retained child stderr has only the outer verification code. recoverWorkDataBoot projects the first cause (14-main.js). The source verifier can reject either its fullSnapshot.seal or other checks (13au, 13av). Attribution to LastAccess or a new native implementation is undetermined."
+  },
+  "completedClaim": {
+    "case": "work-data-completed-claim-recovery.e2e.js",
+    "stage": "completed-enable-successor",
+    "expected": "An enable round must produce a new same-port warm worker and a durable result whose ID matches the submitted job.",
+    "observed": "The initial serve handed off and the new worker returned ready. At the deadline the original plain authority remained, with no matching result and no backup. No constructed completed-claim phase or recovery verification was reached.",
+    "attempts": [
+      {
+        "attempt": 1,
+        "runnerExit": 1,
+        "inputCount": 171,
+        "inputSha256": "e2db4df0b93641418c89b4d591e87ae50cf79e63d4280cde56a2ae6c41ee23cd",
+        "stdoutSha256": "5d769c28bd2827ca7fee0c6126e97bc3fb09bde1f28b9cd2a70a85ff60562c8c",
+        "stderrSha256": "747532b8ec797747ade13be7c3dc416f7733d350cd469b233a4acc583cfa616e",
+        "journalSha256": "2ce018cde0a28d28d9220154fb18f26bdeaa4d81dd9e34b20619ebd5dfa06482",
+        "failureSummarySha256": "fa8fd212aafe2762a5c3b8ed11be2d66c956bd7b14642b2edea7b16be6cd3d03",
+        "coldSnapshotObservedMs": 1418,
+        "warmWorkerReadyWithWrongOrMissingResultMs": 4557,
+        "deadlineMs": 120069,
+        "finalAuthority": {
+          "mode": "plain",
+          "generation": 0
+        },
+        "finalActiveJob": null,
+        "backupDirectoryEmpty": true,
+        "resultFilePresent": false
+      },
+      {
+        "attempt": 2,
+        "runnerExit": 1,
+        "inputCount": 171,
+        "inputSha256": "e2db4df0b93641418c89b4d591e87ae50cf79e63d4280cde56a2ae6c41ee23cd",
+        "stdoutSha256": "57fa70913813c816f948df778385506ccd416b952ad0cad4134e2da0bba9e0ef",
+        "stderrSha256": "4c535bbb8caf8f1213b3418da797756e2362298d39755f1ed645d22421c78f1c",
+        "journalSha256": "bebf339920eb49a5bb8e0e8e7db9442b2bbd713f5c970a1fc7db887fdafa258f",
+        "failureSummarySha256": "fa8fd212aafe2762a5c3b8ed11be2d66c956bd7b14642b2edea7b16be6cd3d03",
+        "coldSnapshotObservedMs": 1477,
+        "warmWorkerReadyWithWrongOrMissingResultMs": 4534,
+        "deadlineMs": 120057,
+        "finalAuthority": {
+          "mode": "plain",
+          "generation": 0
+        },
+        "finalActiveJob": null,
+        "backupDirectoryEmpty": true,
+        "resultFilePresent": false
+      }
+    ],
+    "classification": "The enable seed failed around the snapshot-to-backup interval. The durable record omits the cold terminal error and does not identify LastAccess, an integrity check or a precise native component. A longer wait alone cannot explain the observed ready worker on unchanged authority."
+  },
+  "crossCheck": "Both fixtures validated the server against the current source assembly before entering the failing runtime phase. The recorded SHA-256 for all three release inputs matches the candidate files. There is no observed stale source-pin failure. Source recovery and enable both use the full snapshot implementation; that shared call does not prove a shared failing predicate.",
+  "evidenceBoundary": "The original runs show three distinct observed signatures (ordinary/deep source recovery; seed enable; target restore). No retained signature identifies a timestamp field, an input hash mismatch or an executed source-retirement discovery branch. An NTFS-specific common cause requires lower-level observations.",
+  "sourceScope": "Eight original attempts across four cases. No new run, API request or process action was made during this review.",
+  "productionMaintenance": {
+    "case": "work-data-production-maintenance.e2e.js",
+    "stage": "boot-claim-owned",
+    "classification": "Same failure as the deep-path case with default temporary-directory geometry. Both runs exited at the same assertion, with the same outer product codes and owned claim retained. Path depth by itself does not explain this signature.",
+    "attempts": [
+      {
+        "attempt": 1,
+        "runnerExit": 1,
+        "inputSha256": "c18474850e614246be49b71e39428bfe410f69f85b344f862417d3f5ef20abb9",
+        "inputCount": 167,
+        "journalSha256": "1383c20a804fffba7a830c74932c58bb7d93d16ec5f0f56f5598cb4139b3e7eb",
+        "failureSummarySha256": "8a7547d09b62f85e15c4d0b499293ff331be0fde63d770758afa9e373f6f1d27",
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "6154cd166dcf5edc5f6232d2dccdcaff7edefdd3140e00993877bc1c98ec5cd9",
+        "childStderrSha256": "cf0ccf5390265811b3b7a749081bf9eb1fb7d9daeb559d1520897a79f83fdc3a",
+        "serveExit": 1,
+        "ownerClaimRetained": true
+      },
+      {
+        "attempt": 2,
+        "runnerExit": 1,
+        "inputSha256": "c18474850e614246be49b71e39428bfe410f69f85b344f862417d3f5ef20abb9",
+        "inputCount": 167,
+        "journalSha256": "52a063cb0b6fd96e434fc855340dff2fba239eda8a0cff99078b148711e1a3f2",
+        "failureSummarySha256": "8a7547d09b62f85e15c4d0b499293ff331be0fde63d770758afa9e373f6f1d27",
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "21edbcec1f465d95d31fac5fd2726ba60108c1be4f1cc7f1d184c95b17b7f6b3",
+        "childStderrSha256": "cf0ccf5390265811b3b7a749081bf9eb1fb7d9daeb559d1520897a79f83fdc3a",
+        "serveExit": 1,
+        "ownerClaimRetained": true
+      }
+    ]
+  },
+  "productionRestore": {
+    "case": "work-data-production-restore.e2e.js",
+    "stage": "plain-restore-successor",
+    "error": "work_data_setup.restore_requires_inspection",
+    "reason": "work_data_full.restore_failed",
+    "jobState": "uncertain",
+    "operationMayHaveExecuted": true,
+    "retry": false,
+    "classification": "The restore had authenticated and saved the backup and invoked the target restore. The listener stayed cold and already reported an uncertain restore ~2–3s after takeover. The 120s deadline did not produce that error. The nested 01ab restore cause (write, flush, native install or readback and related guards) was not retained. This differs from enable returning a warm worker on its original authority.",
+    "attempts": [
+      {
+        "attempt": 1,
+        "runnerExit": 1,
+        "inputSha256": "c18474850e614246be49b71e39428bfe410f69f85b344f862417d3f5ef20abb9",
+        "inputCount": 167,
+        "journalSha256": "fc3dddf51e6591f4f2b1051f485fdcfe5709c699316ff22d8f655e7fbd4ff49a",
+        "failureSummarySha256": "19a063f094a905900a8487412fc342cce05312e1312c54ab7346afc5894cb663",
+        "stdoutSha256": "97725e1d07c5ec8c5469b1056cd4f53313c218b681a6270232b3319ea898702f",
+        "stderrSha256": "0637017f83f7b8233e90118eedd5b7dcc5e1bd4629fb0a8a5b9b5703eaf5f324",
+        "uncertainObservedMs": 3206,
+        "deadlineMs": 120008,
+        "newRestoreTargetPresent": true,
+        "backupCount": 1,
+        "backupBytes": 3197
+      },
+      {
+        "attempt": 2,
+        "runnerExit": 1,
+        "inputSha256": "c18474850e614246be49b71e39428bfe410f69f85b344f862417d3f5ef20abb9",
+        "inputCount": 167,
+        "journalSha256": "8e027b97d7631dba1e1864beb77d67219772bd8b83b1589a3a29101b2f35774a",
+        "failureSummarySha256": "ca66ea2237b2a92ecb7b089902839cd6c74ccadd0abf0371381daab6c81d0caf",
+        "stdoutSha256": "61e0e3b85ab7e01049cc0c796df5ecf1198748d09ec6e6f0aa16a8aa1f4e13fa",
+        "stderrSha256": "72e9799bcea2fa0c0907d877d8e68f3fdcd79923aa46d360d98d8a464cab0890",
+        "uncertainObservedMs": 2194,
+        "deadlineMs": 120014,
+        "newRestoreTargetPresent": true,
+        "backupCount": 1,
+        "backupBytes": 3197
+      }
+    ]
+  },
+  "nextDiagnostics": {
+    "state": "Prepared only. Preserve the original outcomes and the exclusive run.",
+    "sourceRecovery": "In a separate frozen export, collect the existing allow-listed RUYI-RECOVERY-CAUSES array from the doctor child at the 14-main.js workDataRecoveryCausesFrom boundary, before boot projects only the first code. Use fresh synthetic owned-claim setup and first try ordinary path depth.",
+    "enable": "A fresh positive enable can query GET /api/work-data/jobs/<submitted-id> with its own warm successor credentials after workerReady=true and resultMatches=false. Persist only operation, enumerated state, stable error/reason and boolean recovered/retry/operationMayHaveExecuted. 13ah-work-data-setup.js exposes the previously failed job separately from active status.",
+    "restore": "For fresh positive restore, retain the allow-listed work-data cause codes at the 01ab restore_failed wrapping boundary in a private test observer. If still ambiguous, tag only the completed steps (creation, file flush, target directory barrier, final namespace capture). Keep effects and ownership policy unchanged. No need to repeat the wider E2E or the negative-input fixtures for this diagnostic."
+  }
+}

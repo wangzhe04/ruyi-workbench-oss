@@ -1,0 +1,347 @@
+{
+  "candidate": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "packagedNodeMatches": true,
+  "originalFixtureSha256": "7bac574a7c20eb723c363fa4ec56cbc2838aa6dcdc1c6a881fda71fffc912c68",
+  "T4bPatchSha256": "4dfa8bf3a256455308f6cafe495f98e7404d34d896a30eb0102ec98e41b6064d",
+  "rows": [
+    {
+      "tree": "base",
+      "runtime": "neutral",
+      "origin": "legacy",
+      "exitCode": 0,
+      "failedLabels": [],
+      "B3": [
+        "PASS B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「skipToComposer」，落在第 2 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": 0,
+      "width": 1280,
+      "shell": "classic",
+      "host": "",
+      "card": [],
+      "activeBefore": "BODY",
+      "eventsThroughLastLens": [
+        [
+          "focusin",
+          "stewardShell"
+        ],
+        [
+          "focusout",
+          "stewardShell"
+        ]
+      ],
+      "firstTabs": [
+        "BODY",
+        "skipToComposer",
+        ".lens-btn",
+        ".lens-btn",
+        "stewardShieldBtn"
+      ],
+      "hasDocumentFocus": true,
+      "counts": {
+        "instructions": 0,
+        "instructionsImportable": 0,
+        "mcpImported": 0,
+        "mcpImportable": 0,
+        "skills": 0,
+        "packages": 0,
+        "refs": 0
+      }
+    },
+    {
+      "tree": "base",
+      "runtime": "slim",
+      "origin": "legacy",
+      "exitCode": 1,
+      "failedLabels": [
+        "B3"
+      ],
+      "B3": [
+        "FAIL B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「.quiet-card-btn」，落在第 4 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": 1,
+      "width": 1280,
+      "shell": "classic",
+      "host": "BODY",
+      "card": [
+        {
+          "k": "go",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        },
+        {
+          "k": "later",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        }
+      ],
+      "activeBefore": "BODY",
+      "eventsThroughLastLens": [
+        [
+          "focusin",
+          "stewardShell"
+        ],
+        [
+          "focusout",
+          "stewardShell"
+        ]
+      ],
+      "firstTabs": [
+        "go",
+        "later",
+        "BODY",
+        "skipToComposer",
+        ".lens-btn"
+      ],
+      "hasDocumentFocus": true,
+      "counts": {
+        "instructions": 0,
+        "instructionsImportable": 0,
+        "mcpImported": 0,
+        "mcpImportable": 0,
+        "skills": 0,
+        "packages": 1,
+        "refs": 1
+      }
+    },
+    {
+      "tree": "reviewed",
+      "runtime": "neutral",
+      "origin": "legacy",
+      "exitCode": 0,
+      "failedLabels": [],
+      "B3": [
+        "PASS B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「skipToComposer」，落在第 2 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": 0,
+      "width": 1280,
+      "shell": "classic",
+      "host": "",
+      "card": [],
+      "activeBefore": "BODY",
+      "eventsThroughLastLens": [
+        [
+          "focusin",
+          "stewardShell"
+        ],
+        [
+          "focusout",
+          "stewardShell"
+        ]
+      ],
+      "firstTabs": [
+        "BODY",
+        "skipToComposer",
+        ".lens-btn",
+        ".lens-btn",
+        "stewardShieldBtn"
+      ],
+      "hasDocumentFocus": true,
+      "counts": {
+        "instructions": 0,
+        "instructionsImportable": 0,
+        "mcpImported": 0,
+        "mcpImportable": 0,
+        "skills": 0,
+        "packages": 0,
+        "refs": 0
+      }
+    },
+    {
+      "tree": "reviewed",
+      "runtime": "neutral",
+      "origin": "minimal",
+      "exitCode": 0,
+      "failedLabels": [],
+      "B3": [
+        "PASS B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「skipToComposer」，落在第 1 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": null,
+      "width": null,
+      "shell": null,
+      "host": null,
+      "card": null,
+      "activeBefore": null,
+      "eventsThroughLastLens": [],
+      "firstTabs": [],
+      "hasDocumentFocus": null,
+      "counts": null
+    },
+    {
+      "tree": "reviewed",
+      "runtime": "slim",
+      "origin": "fresh-nav",
+      "exitCode": 0,
+      "failedLabels": [],
+      "B3": [
+        "PASS B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「skipToComposer」，落在第 1 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": 1,
+      "width": 1280,
+      "shell": "classic",
+      "host": "appFrame",
+      "card": [
+        {
+          "k": "go",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        },
+        {
+          "k": "later",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        }
+      ],
+      "activeBefore": "BODY",
+      "eventsThroughLastLens": [],
+      "firstTabs": [
+        "skipToComposer",
+        ".lens-btn",
+        ".lens-btn",
+        "stewardShieldBtn",
+        "appGearBtn"
+      ],
+      "hasDocumentFocus": true,
+      "counts": {
+        "instructions": 0,
+        "instructionsImportable": 0,
+        "mcpImported": 0,
+        "mcpImportable": 0,
+        "skills": 0,
+        "packages": 1,
+        "refs": 1
+      }
+    },
+    {
+      "tree": "reviewed",
+      "runtime": "slim",
+      "origin": "fresh-nav-late",
+      "exitCode": 1,
+      "failedLabels": [
+        "B3"
+      ],
+      "B3": [
+        "FAIL B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「.lens-btn」，落在第 3 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": 1,
+      "width": 1280,
+      "shell": "classic",
+      "host": "appFrame",
+      "card": [
+        {
+          "k": "go",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        },
+        {
+          "k": "later",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        }
+      ],
+      "activeBefore": "BODY",
+      "eventsThroughLastLens": [],
+      "firstTabs": [
+        ".lens-btn",
+        ".lens-btn",
+        "skipToComposer",
+        "stewardShieldBtn",
+        "appGearBtn"
+      ],
+      "hasDocumentFocus": true,
+      "counts": {
+        "instructions": 0,
+        "instructionsImportable": 0,
+        "mcpImported": 0,
+        "mcpImportable": 0,
+        "skills": 0,
+        "packages": 1,
+        "refs": 1
+      }
+    },
+    {
+      "tree": "reviewed",
+      "runtime": "slim",
+      "origin": "legacy",
+      "exitCode": 1,
+      "failedLabels": [
+        "B3"
+      ],
+      "B3": [
+        "FAIL B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「.quiet-card-btn」，落在第 4 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": 1,
+      "width": 1280,
+      "shell": "classic",
+      "host": "appFrame",
+      "card": [
+        {
+          "k": "go",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        },
+        {
+          "k": "later",
+          "tabIndex": 0,
+          "visible": true,
+          "afterSkip": true
+        }
+      ],
+      "activeBefore": "BODY",
+      "eventsThroughLastLens": [
+        [
+          "focusin",
+          "stewardShell"
+        ],
+        [
+          "focusout",
+          "stewardShell"
+        ]
+      ],
+      "firstTabs": [
+        "go",
+        "later",
+        "BODY",
+        "skipToComposer",
+        ".lens-btn"
+      ],
+      "hasDocumentFocus": true,
+      "counts": {
+        "instructions": 0,
+        "instructionsImportable": 0,
+        "mcpImported": 0,
+        "mcpImportable": 0,
+        "skills": 0,
+        "packages": 1,
+        "refs": 1
+      }
+    },
+    {
+      "tree": "reviewed",
+      "runtime": "slim",
+      "origin": "minimal",
+      "exitCode": 0,
+      "failedLabels": [],
+      "B3": [
+        "PASS B3 Tab 序的第一站就是跳转链接 #skipToComposer（实得「skipToComposer」，落在第 1 下）—— 它必须是整个应用的第一枚可聚焦元素"
+      ],
+      "packageCount": null,
+      "width": null,
+      "shell": null,
+      "host": null,
+      "card": null,
+      "activeBefore": null,
+      "eventsThroughLastLens": [],
+      "firstTabs": [],
+      "hasDocumentFocus": null,
+      "counts": null
+    }
+  ]
+}

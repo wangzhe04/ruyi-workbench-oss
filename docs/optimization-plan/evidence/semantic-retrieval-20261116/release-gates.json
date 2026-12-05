@@ -916,9 +916,41 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-candidate-20261205/p0/receipt.json",
           "sha256": "0369b1940a8f1f0e2dcdf8fb9c90a05820ff49e7f9936786a1158dbcacaba662"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/ntfs-results.json",
+          "sha256": "e278aa1a9f5aec9ad9b5267c8595b48aa753e7a0e965d3ed2ae5a253abd68dfb"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/per-case-basic.json",
+          "sha256": "da4dbd852e84e9b2d09e5b19cb48bbc1e7b48a529e5397c0e2d7f2947ac7984b"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/first-run/regression.json",
+          "sha256": "2ae8b8510a97dbd5cf68b068a1e87ddaf403d93cd8c5c3f46a60eecc30310056"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/final-run/regression.json",
+          "sha256": "9c75fdc90f3ce894e78218f078e41187c4414bc123aa90caa84ff9e5fcae67ac"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/round-comparison.json",
+          "sha256": "bff6119ffbb6bc592d1f8562ddf435addbb832c210c5417b963a1e9aa27d73c8"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/product-binding-0d21fd33.json",
+          "sha256": "89be8a6d09890a7af6c7e10a1cea47209f2527aaefebe6a4c7b2990550c54fec"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/inventory.json",
+          "sha256": "667ddf7a2d7f7eb3f8ff872ae8bbd08a12b6592737ed2279feacc3a2074b2dd4"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/toolbox-discovery-readiness.json",
+          "sha256": "7ea9b0479a8b35c9bbd68581c0a192965943097de256216cd4591c5149e35e58"
         }
       ],
-      "notes": "Final source and package identities for 57a29995 have been rebound. The recorded fast-suite unit stage has six NTFS LastAccess failures also reproduced on the pre-change baseline. The accepted December 4 regression and its original product hashes are historical evidence for that revision. Final regression for the December 5 product remains open. The December 5 P0/M2 protocol passed all 15 scheduled executions across 13 cases on the same product tree, without automatic retries.",
+      "notes": "Final source and package identities for 57a29995 have been rebound. The recorded fast-suite unit stage has six NTFS LastAccess failures also reproduced on the pre-change baseline. The accepted December 4 regression and its original product hashes are historical evidence for that revision. Final regression for the December 5 product remains open. The December 5 P0/M2 protocol passed all 15 scheduled executions across 13 cases on the same product tree, without automatic retries. On the separate repaired integration source 0d21fd33 the six original NTFS cases include one pass and five failures. The scoped second unit gate logged 6227 passes, 5 failures and 29 conditional skips. An independent stage ran 649 of 660 E2E, with 631 passes including 0 retry passes, and 18 failures. The repaired product tree differs from the previously qualified Slim and Full archives.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1016,7 +1048,7 @@
     }
   ],
   "implementationStatus": "WINDOWS_X64_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-05T11:37:15Z",
+  "updatedAt": "2026-12-05T15:32:59Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5295,6 +5327,32 @@
       "bindingReceipt": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/final-bindings/product-binding.json",
         "sha256": "5de13b1b412351b0c9a4957583cd7fa63537b14c40bab61825da663d434ea3a1"
+      }
+    },
+    "sr8NtfsIntegrationRegression": {
+      "source": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+      "productTree": "4b963c967086f9b4e78c8887620b3466b7930d69",
+      "status": "pending",
+      "completeFormalRegression": false,
+      "latestRegression": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/final-run/regression.json",
+        "sha256": "9c75fdc90f3ce894e78218f078e41187c4414bc123aa90caa84ff9e5fcae67ac"
+      },
+      "comparison": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/round-comparison.json",
+        "sha256": "bff6119ffbb6bc592d1f8562ddf435addbb832c210c5417b963a1e9aa27d73c8"
+      },
+      "packagedBindingComparison": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/product-binding-0d21fd33.json",
+        "sha256": "89be8a6d09890a7af6c7e10a1cea47209f2527aaefebe6a4c7b2990550c54fec"
+      },
+      "postRegressionToolboxFixture": {
+        "sha256": "998c8a56243fac0e48150507936aee050510951955e787d5152813309e7d701f",
+        "assertionsPassed": 41,
+        "evidence": {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/toolbox-discovery-readiness.json",
+          "sha256": "7ea9b0479a8b35c9bbd68581c0a192965943097de256216cd4591c5149e35e58"
+        }
       }
     }
   },

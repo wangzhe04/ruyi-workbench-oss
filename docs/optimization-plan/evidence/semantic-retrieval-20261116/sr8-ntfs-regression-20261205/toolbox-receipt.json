@@ -1,0 +1,218 @@
+{
+  "schema": 1,
+  "scope": "Targeted Windows browser and CSS verification of T4b on a detached source export. The candidate is the container-query patch only. This receipt does not requalify archives or close SR8.",
+  "source": {
+    "commit": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+    "tree": "f97c0e7aa1fc66f48eda57019cec41fc23dcc047",
+    "productTree": "112b0f97dc7d93ebb1f0beaf6523781dccfbab9d",
+    "harnessTree": "d605c914c2ca278f258cdd0513dcb49dae46e76e",
+    "fixtureSha256": {
+      "crew-experience.browser.e2e.js": "45f4cf0b76af6a3ec200986c538a40259f55ef319e900c4cdc66c5b2ef18f894",
+      "migration-center.browser.e2e.js": "5a481e62f7870daf6091449219c3b3be6d4fe3a22b32c4fcc29d557f654bef4d",
+      "lib/browser-fixture.js": "bfd70280a012602b6ace0cb6bc68024564eababf487f76cc4fb711eb2ce19fc9",
+      "lib/browser-profile-scope.js": "3b9cf3380cc77b2ba480521cb055f9056258cd594a4120f0eca4fc5c9d32c0f4",
+      "lib/fixture-home.js": "3bffc53ee6c1fadf66ca5f231b1f801a04f9aa20ed2dfea14a715e9904cbe3c5"
+    }
+  },
+  "candidate": {
+    "patchSha256": "4dfa8bf3a256455308f6cafe495f98e7404d34d896a30eb0102ec98e41b6064d",
+    "files": {
+      "ruyi-workbench/app/public/css/views/migration.css": {
+        "beforeSha256": "4717e66136201a6be09c5f2dac39021a71ed104d8ba36bea05da432aa2ba4786",
+        "afterSha256": "05750f29ad12e7e58298a6b2d7553906521a8ee4c15949170def56b107d96612"
+      },
+      "ruyi-workbench/app/public/js/migration-center.js": {
+        "beforeSha256": "8440db67ff80fee7ebecab1a34cd50dccb7cc8cc954cb52774d4647ca921b56a",
+        "afterSha256": "e0a3f149c08b465a6fc37178eddd69c6a66d89230343673aa14f8500fda50830"
+      },
+      "dev-harness/read-frontend-css.js": {
+        "beforeSha256": "e380f12786eeee9bd049afdba53358dee4007e95b6eb274509bbec3369a71399",
+        "afterSha256": "b2d17a181fa62adc9f177d65f909467a18eb4b25cdc746ecd64083b2b7b70463"
+      },
+      "dev-harness/read-frontend-css.PIN-HISTORY.md": {
+        "beforeSha256": "50c8d1ae7f2e146db99844a880c945a86fe669abe6e312890db30b1b0916f03a",
+        "afterSha256": "073b4eb72caab3cfcaead278cdb67b65553cac5b0e358ebc64282f10ad0e4444"
+      }
+    },
+    "behavior": "The first-run migration card is hosted in appFrame. At frame widths up to 1180 CSS px, opening the classic tools drawer from either entry temporarily hides the card. Closing the drawer restores it without marking it seen."
+  },
+  "historicalCrew": [
+    {
+      "run": "first-run",
+      "attempt": 1,
+      "exit": 0,
+      "passed": 46,
+      "stdoutSha256": "bb0562bf7aa3d8035c3815c7fa2e45d07ef381ff84721e39913329812dad78ef"
+    },
+    {
+      "run": "final-run",
+      "attempt": 1,
+      "exit": 0,
+      "passed": 46,
+      "stdoutSha256": "bb0562bf7aa3d8035c3815c7fa2e45d07ef381ff84721e39913329812dad78ef"
+    }
+  ],
+  "originalScopedCrew": [
+    {
+      "attempt": 1,
+      "started": "2026-12-05T13:19:31.611Z",
+      "exit": 1,
+      "passed": 45,
+      "failed": [
+        "T4b"
+      ],
+      "logSha256": "8489c9be0254af9ab7be30686c5f41ee8446d091377ff8bc9ce1af18a3ebaa80",
+      "stderrBytes": 0
+    },
+    {
+      "attempt": 2,
+      "started": "2026-12-05T13:19:44.484Z",
+      "exit": 1,
+      "passed": 45,
+      "failed": [
+        "T4b"
+      ],
+      "logSha256": "8489c9be0254af9ab7be30686c5f41ee8446d091377ff8bc9ce1af18a3ebaa80",
+      "stderrBytes": 0
+    }
+  ],
+  "failureReproduction": {
+    "environment": "Windows x64; headless Edge 158.0.4370.45; release Node v24.14.0; separate app and CDP ports, browser profile and fixture home per attempt. Warm desktop probe cache is shared across the two attempts.",
+    "attempts": [
+      {
+        "passed": 45,
+        "failed": [
+          "T4b"
+        ],
+        "logSha256": "8489c9be0254af9ab7be30686c5f41ee8446d091377ff8bc9ce1af18a3ebaa80",
+        "diagnosticSha256": "9ecc4373db6d8dd6e3a1d9dddc5a501a71a6da35b3755b435bb845d94856e19b"
+      },
+      {
+        "passed": 45,
+        "failed": [
+          "T4b"
+        ],
+        "logSha256": "8489c9be0254af9ab7be30686c5f41ee8446d091377ff8bc9ce1af18a3ebaa80",
+        "diagnosticSha256": "1d13908baf54894ae7f819a9ec3c4a22ecc0c1821386894e8bb5665812ed35c3"
+      }
+    ],
+    "observation": {
+      "viewportCssPx": [
+        390,
+        960
+      ],
+      "locale": "en-US",
+      "sourceOfCandidate": "Both original fixture homes registered an additional Slim installation referenced by the generated workbench MCP Node command. The reproduction returned one package candidate and one reference.",
+      "hitTest": {
+        "close": "migration card title",
+        "files": "migration card actions",
+        "artifacts": "migration card actions",
+        "changes": "migration card actions",
+        "memory": "own button or descendant",
+        "agent-runs": "own button or descendant"
+      },
+      "stackingOrder": {
+        "appFrame": 1,
+        "drawerInsideFrame": 45,
+        "backdropInsideFrame": 44,
+        "migrationHostOutsideFrame": 41
+      }
+    }
+  },
+  "candidateBrowser": {
+    "independentDiagnosticRuns": [
+      {
+        "passed": 46,
+        "failed": [],
+        "logSha256": "bb0562bf7aa3d8035c3815c7fa2e45d07ef381ff84721e39913329812dad78ef",
+        "cardPresent": true,
+        "diagnosticSha256": "d813bb11b48aa1abdb7e0002aae9682c576bc10ba8c5252f8dbdb97bc57f9454"
+      },
+      {
+        "passed": 46,
+        "failed": [],
+        "logSha256": "bb0562bf7aa3d8035c3815c7fa2e45d07ef381ff84721e39913329812dad78ef",
+        "cardPresent": false,
+        "diagnosticSha256": "0e4c91d474e91f6af18291ba3ac20086b1354f2c8817975b062796e09cf834b3"
+      }
+    ],
+    "originalCrewAssertionsWithAdditionalInstallationSeed": {
+      "passed": 46,
+      "failed": [],
+      "logSha256": "bb0562bf7aa3d8035c3815c7fa2e45d07ef381ff84721e39913329812dad78ef",
+      "temporaryFixtureSha256": "6ff1755d0971bf8127593eccbdb1ff2007526017896bf4be4ad9e35214347901"
+    },
+    "physicalAndAccessibility": {
+      "passed": 64,
+      "failed": [],
+      "logSha256": "9ca0090de56717c9594046c41a53466c0fd70b488226ecca5154b2435285d709",
+      "temporaryFixtureSha256": "7383209d476c276eaa3e9774d0f416c6986a703c0fe999bdcdbd6c5758c35eba",
+      "originalAssertions": 46,
+      "additionalAssertions": 18,
+      "390pxEnglish": {
+        "fiveCategoryButtonsSelectedByPointer": [
+          "files",
+          "artifacts",
+          "changes",
+          "memory",
+          "agent-runs"
+        ],
+        "localDrawerClose": "pointer succeeds; focus returns to local opener",
+        "globalDrawerClose": "pointer succeeds; focus returns to global opener",
+        "afterClose": "migration action receives pointer and keyboard focus, is exposed as an AX button and can be dismissed by pointer"
+      },
+      "1440pxViewport900pxFrame": {
+        "open": "global opener receives pointer and opens drawer; migration action is absent as an exposed AX button",
+        "close": "drawer close receives pointer; migration action is exposed as an AX button again"
+      }
+    },
+    "existingMigrationWithNoOtherInstallation": {
+      "passed": 21,
+      "failed": [],
+      "logSha256": "53612edcdf29d9a918b162ee3f905229b7043c4047e4daf002c5caf1ecd00a9a"
+    },
+    "originalScopedMigrationM6b": "In the scoped run, migration-center also failed M6b in both attempts because another installation was present. The 21-assertion standalone no-other-installation control does not replace those results."
+  },
+  "checks": {
+    "unitUiMiscWave1": {
+      "tests": 26,
+      "passed": 26,
+      "failed": 0,
+      "logSha256": "1a585369291b5eabf7a52216be6685482a6397c6fd49edcad046c75ad4d80cba"
+    },
+    "cssPayload": {
+      "previous": "c0b1faa74a18f20857bbb5937e74a8819532a37da674b6ca36fd642be2b604fd",
+      "candidate": "d8e7d45a566c6cdc65fabae5602fb3d2f360689972620b7599b9309834e5943c",
+      "previousReproducedByOriginalLayer": true,
+      "negativeMutation": "hidden changed to visible in the added rule"
+    },
+    "frontendDomains": {
+      "candidate": {
+        "passed": 137,
+        "failed": [],
+        "logSha256": "6e86a36b02fd81253ca2ddf37216fd91927695321243395bb8812ee5f63adce5"
+      },
+      "negative": {
+        "passed": 136,
+        "failed": [
+          "D51"
+        ],
+        "logSha256": "d8010fee6b2d41d87d01e00efa52cac8d96fbbb5f9c312de082897012472b0c1"
+      }
+    },
+    "liveFullText": {
+      "candidate": {
+        "passed": 90,
+        "failed": [],
+        "logSha256": "2afdd672383aa3343c17a099d1899548f0d0bfbbd1ba2f9ae30f2d309ff73daf"
+      },
+      "negative": {
+        "passed": 89,
+        "failed": [
+          "F3"
+        ],
+        "logSha256": "828be28e5a4761984e9d8307386b738e4c1c1fcc72133f50fe4e6a801e88ad99"
+      }
+    }
+  }
+}

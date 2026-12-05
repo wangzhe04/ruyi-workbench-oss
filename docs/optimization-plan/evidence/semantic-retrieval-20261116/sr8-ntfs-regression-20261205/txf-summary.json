@@ -1,0 +1,90 @@
+{
+  "brokerSourceCommit": "4aa81a3e2",
+  "tempFixturesOnly": true,
+  "stagesPerCase": 10,
+  "setup": "Seed two-day-old access in owned fresh fixtures once before capture. No source timestamp repair.",
+  "rowDeltaOrder": [
+    "Creation",
+    "Access",
+    "Write",
+    "Change"
+  ],
+  "reports": {
+    "family1": {
+      "completedCases": 24,
+      "successfulReadOrEnumerate": 24,
+      "casesByGroup": {
+        "tx-full": 4,
+        "tx-full-no-observers": 4,
+        "tx-attr": 4,
+        "tx-share": 4,
+        "live-full": 4,
+        "live-share": 4
+      },
+      "allBasicExactAfterParentSuppression": true,
+      "parentAccessAdvancedAtChildOpenAllAvailableViews": true,
+      "parentAccessAdvancedAfterCloseAndReopenAllViews": true,
+      "childFourTimesAlwaysExact": true,
+      "otherThreeTimestampsAlwaysExactForAllObjects": true,
+      "postReopenAllAttributesExact": true,
+      "sameIntermediateRawDirADSHandleAttributesAsBaseDirectory": false,
+      "anyOperationError": false,
+      "stagesRecorded": 240,
+      "minReopenedParentAccessAdvanceIn100ns": 1728000215990,
+      "maxReopenedParentAccessAdvanceIn100ns": 1728001172097
+    },
+    "family2": {
+      "completedCases": 24,
+      "successfulReadOrEnumerate": 24,
+      "casesByGroup": {
+        "tx-full": 4,
+        "tx-full-no-observers": 4,
+        "tx-attr": 4,
+        "tx-share": 4,
+        "live-full": 4,
+        "live-share": 4
+      },
+      "allBasicExactAfterParentSuppression": true,
+      "parentAccessAdvancedAtChildOpenAllAvailableViews": true,
+      "parentAccessAdvancedAfterCloseAndReopenAllViews": true,
+      "childFourTimesAlwaysExact": true,
+      "otherThreeTimestampsAlwaysExactForAllObjects": true,
+      "postReopenAllAttributesExact": true,
+      "sameIntermediateRawDirADSHandleAttributesAsBaseDirectory": false,
+      "anyOperationError": false,
+      "stagesRecorded": 240,
+      "minReopenedParentAccessAdvanceIn100ns": 1728000129196,
+      "maxReopenedParentAccessAdvanceIn100ns": 1728001089599
+    },
+    "family3": {
+      "completedCases": 24,
+      "successfulReadOrEnumerate": 24,
+      "casesByGroup": {
+        "tx-full": 4,
+        "tx-full-no-observers": 4,
+        "tx-attr": 4,
+        "tx-share": 4,
+        "live-full": 4,
+        "live-share": 4
+      },
+      "allBasicExactAfterParentSuppression": true,
+      "parentAccessAdvancedAtChildOpenAllAvailableViews": true,
+      "parentAccessAdvancedAfterCloseAndReopenAllViews": true,
+      "childFourTimesAlwaysExact": true,
+      "otherThreeTimestampsAlwaysExactForAllObjects": true,
+      "postReopenAllAttributesExact": true,
+      "sameIntermediateRawDirADSHandleAttributesAsBaseDirectory": false,
+      "anyOperationError": false,
+      "stagesRecorded": 240,
+      "minReopenedParentAccessAdvanceIn100ns": 1728000132869,
+      "maxReopenedParentAccessAdvanceIn100ns": 1728001081942
+    }
+  },
+  "sha256": {
+    "family-native.cs": "c7807b9c1b439f4ae6db13507500f8d7c372325b51a6640ecf327c43ea24f32b",
+    "replay-family.ps1": "93ba4ec867efebbc5f5df2c80f6900824e49a73ecf8481036eee63313bfdbf8c",
+    "family1.ndjson": "a44d74709939fa30ca9c9e7e7cb1087cd38090a3ec5c116d7b127998afe1e95f",
+    "family2.ndjson": "8cd9ccfd0fd54b7fe9514623876b120c7139acbaab7224eee820103a5fd8cd50",
+    "family3.ndjson": "f51a560d05348c5e6fe35bce18dedda8c5b3fb65b005f55f2379cfd4ea307f91"
+  }
+}
