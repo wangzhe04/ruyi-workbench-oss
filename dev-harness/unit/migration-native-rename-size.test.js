@@ -42,6 +42,7 @@ test('original namespace guard, parent handle, native error translation and both
 const F=require('../lib/migration-native-short-rename-fixture'),Observer=require('../lib/migration-native-short-rename-observer'),{EventEmitter}=require('node:events');
 const entry=fs.readFileSync(path.join(repo,'dev-harness/migration-native-short-rename.e2e.js'),'utf8');
 test('focused actual fixture retains canonical S D A B readonly ADS and native-preserved Basic4 boundaries',()=>{
+ assert.equal(sha(native),F.NATIVE_SHA,'short rename E2E must pin the current native helper');
  assert.deepEqual([...F.RELS],['','D','D/A','D/B']);const rows=F.fixture();try{assert.equal(rows.reduce((n,r)=>n+r.data.length,0),65536);assert.equal(rows.filter(r=>r.stream).length,1);}finally{rows.forEach(r=>r.data.fill(0));}
  assert.ok(entry.includes("fs.chmodSync(path.join(S,'D','A'),0o444)"));assert.ok(entry.includes('ServerOwnership.acquire([root])'));assert.equal(entry.split('ServerOwnership.createSourceKeeper(owner,canonical)').length-1,2);assert.ok(entry.includes('WorkDataTree.createPreserved'));
  assert.ok(entry.includes("['ServerOwnership','WorkDataTree','migrationCapsuleBroker','migrationCapsuleCapturePreserved','migrationCapsuleShape','flushWorkbenchLogs']"));assert.ok(entry.includes('keeper.releaseChecked(safe)'));assert.ok(entry.includes('finalKeeper.releaseOwner(safe)'));

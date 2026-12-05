@@ -5,6 +5,7 @@ const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const LIMITS=Object.freeze({outerMs:120000,commandMs:120000,closeMs:2000,metadataMs:30000,capsules:8,metadata:2,wireBytes:1048576});
 const RELS=Object.freeze(['','D','D/A','D/B']);
 const PHASES=Object.freeze([['initial-preserved',['capture-preserved-census-first','capture-preserved-census-final']],['initial-verify',['capture-preserved-census-first','capture-preserved-census-final']],['N0',['capture-preserved']],['seal',['attach','seal-attached','verify']],['restore',['attach','publish-check','restore','publish']],['final-preserved',['capture-preserved-census-first','capture-preserved-census-final']],['final-verify',['capture-preserved-census-first','capture-preserved-census-final']],['final-native',['capture-preserved']]]);
+const NATIVE_SHA='b156aa064351e7a6845ba6a7dc06022354bc0f21f03683b0fe545db0fa292f16';
 const HISTORICAL_FACTORY_SHA='d32f7de37b6f8c16df0eb7a773303051003a90a1e9b64453bde4f4160bfe32b8';
 // 150 W3 (3C): the reviewed factory additionally carries a census_*_limit refusal's areas
 // (sanitised by WorkDataTree.limitAreas) on the rejected error; command/close lifecycle unchanged.
@@ -46,4 +47,4 @@ function installAdmission(api,{admit,afterFactory,latch}){
  }.toString()+')');
  return install(admit,afterFactory,latch,sha,FACTORY_SHA);
 }
-module.exports={sha,LIMITS,RELS,PHASES,HISTORICAL_FACTORY_SHA,FACTORY_SHA,State,error,fixture,check,publicSnapshot,same,metadata,installAdmission};
+module.exports={sha,NATIVE_SHA,LIMITS,RELS,PHASES,HISTORICAL_FACTORY_SHA,FACTORY_SHA,State,error,fixture,check,publicSnapshot,same,metadata,installAdmission};
