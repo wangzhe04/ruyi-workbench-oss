@@ -552,6 +552,7 @@ test('real startServerInner awaits capsule recovery after directories and before
     const stop = new Error(fail ? 'recovery refused' : 'first consumer reached');
     const start = vm.runInNewContext(functionBlock(source('13-http-router.js'), 'startServerInner') + '\nstartServerInner;', {
       beginBootCliPathProbes: () => events.push('probes'),
+      ServerOwnership: { windowsProcessStart: async () => '' },
       ensureDirs: async () => { events.push('directories'); }, START_NOTICE: {},
       MigrationHooks: { recover: async () => { events.push('recover-enter'); enter(); await held; if (fail) throw stop; events.push('recover-exit'); } },
       consumeStartError: async () => { events.push('consumer'); throw stop; },

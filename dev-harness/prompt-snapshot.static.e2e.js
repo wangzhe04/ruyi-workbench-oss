@@ -84,9 +84,12 @@ ok(/整段上限 3000 字符/.test(src) || /budget = 3000/.test(src), '$3 技能
 console.log('── D 段: 51d C1a 稳定/易变层拆分(prefix-cache 分层基础) ──');
 // buildStableSystemPrompt 不含 volatile 标记(身份+工具协议+provider,逐字节稳定)
 const stable = srv.buildStableSystemPrompt(provider, model, cwd, tools, false);
+const pkgVersion = String(require(path.resolve(__dirname, '..', 'ruyi-workbench', 'package.json')).version || '');
 ok(/本地 AI 工作台/.test(stable) && /先读后改/.test(stable) && /工具批次/.test(stable), 'D1 stable 含身份+工具协议及合批规则(稳定层)');
 ok(!/当前能力/.test(stable) && !/桌面操控/.test(stable) && !/<skill-index>/.test(stable) && !/任务账本/.test(stable), 'D2 stable 不含 volatile 标记(能力/桌面/技能/账本)');
-ok(stable.length < 1900, 'D3 stable 长度 < 1900(稳定层轻量:身份+工具协议+provider;在 contextBudget 后新增授权边界并按 intentional snapshot 上调;108a 身份块新增运行时身份层后再次上调 1500->1800;145-W3 加 mermaid 成图一句后约 1640,闸不动;2026-10-04 mermaid 写法建议约 70 字后约 1820,上调 1800->1900,got ' + stable.length + ')');
+// 发布标识的长度由版本决定。D11 另验真实版本，D3 钉提示词正文的预算。
+const budgetStable = stable.replace(`运行环境：「如意 Ruyi」v${pkgVersion}（`, '运行环境：「如意 Ruyi」v0.0.0（');
+ok(budgetStable.length < 1900, `D3 stable 长度 < 1900（固定版本标识后 ${budgetStable.length}）`);
 // 145-W3(引擎运行环境说明,intentional snapshot 更新):为什么改——用户要求各引擎的线程都知道自己在如意里、
 // 有什么能力;provider 这一路身份层/运行时身份层早已有,只缺「界面会把 mermaid 画成图」(版本级常量 -> 稳定层)
 // 与「当前权限档含义」(随配置变 -> 易变层),rg 那一格改为说清终端里能否直接敲 rg。三件都从 06 buildEngineEnvBrief
@@ -134,7 +137,6 @@ ok(budgetRows.every(row => row.budgetPromptFull === row.budgetPrompt + '\n\nMEMO
 // 108a-fix2: stable 层渲染文字必须跨进程恒定:address(随机端口)与 instanceId(每进程随机 OVERLAY_ID)
 // 会让 budget-guard.e2e.js 两个独立栈的请求体逐字节比对失败(E4/E30),故两项与 installDir/dataDir
 // 一样不入提示词文字(仍在 buildRuntimeIdentityFacts() 返回值里,供 108c workbench_self_status 使用)。
-const pkgVersion = String(require(path.resolve(__dirname, '..', 'ruyi-workbench', 'package.json')).version || '');
 const runtimeFacts = srv.buildRuntimeIdentityFacts();
 ok(pkgVersion.length > 0 && stable.includes(pkgVersion) && /运行环境/.test(stable),
   'D11 108a stable 含运行时身份块(版本 ' + pkgVersion + ' + 运行环境标记)');

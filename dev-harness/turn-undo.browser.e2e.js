@@ -276,7 +276,8 @@ function runTurn(port, token, sessionId, message, cwd) {
     ok(Boolean(empty) && empty.key === '' && !/密钥/.test(empty.cta),
       `E1 本机端点、密钥为空：空状态不催「填写 … 密钥」（实测 ${JSON.stringify(empty)}）`);
     // E2（走查 #19）：用不了的「一键任务」卡（需要配置／离线）排在能用的后面，不占首屏位置。
-    const cards = await fx.waitForEval(`(() => { const list = [...document.querySelectorAll('.empty-state .pb-grid .pb-card')]; return list.length ? list.map(c => c.classList.contains('unavailable') ? 0 : 1) : null; })()`, 300) || [];
+    // 首页任务卡要等能力探测返回。用夹具的标准就绪等待，再检查卡片顺序。
+    const cards = await fx.waitForEval(`(() => { const list = [...document.querySelectorAll('.empty-state .pb-grid .pb-card')]; return list.length ? list.map(c => c.classList.contains('unavailable') ? 0 : 1) : null; })()`) || [];
     const firstUnavailable = cards.indexOf(0);
     ok(cards.length > 0 && (firstUnavailable < 0 || cards.slice(firstUnavailable).every(v => v === 0)),
       `E2 用不了的一键任务卡都排在能用的后面（实测 ${JSON.stringify(cards)}）`);

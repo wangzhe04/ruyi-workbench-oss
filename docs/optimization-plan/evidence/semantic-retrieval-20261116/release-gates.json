@@ -8,7 +8,7 @@
     {
       "id": "SR1",
       "name": "model-runtime-provenance",
-      "status": "pass",
+      "status": "pending",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
@@ -25,14 +25,23 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/maintainer-decision.json",
           "sha256": "e91f3f2b2bd0202bf63c520c35f9672e5e7b4267e70a16184e8786e9cd0b88fa"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/packages.json",
+          "sha256": "24510141b58764c9408649a35c995c4fa23445ce29d5278a39f0f8f651c08bb9"
         }
       ],
-      "notes": "The maintainer accepted the Windows x64 Slim and ordinary Full from 57a29995 on the bound provenance, notices, installer signature and existing-host package results. Offline VC provisioning followed by search on a clean Windows x64 host was explicitly skipped for these candidates. Microsoft Visual C++ v14 x64 remains a separate deployment prerequisite.",
+      "notes": "Both RC1 archives passed provenance for all 610 shared Gemma and Node files, packaged model search, and loss and recovery checks on the existing Windows host. The December 5 clean-Windows waiver applies to those earlier ZIP hashes. Offline VC provisioning and search on a clean Windows x64 host remain pending for RC1.",
       "productDecision": {
         "date": "2026-12-05",
         "scope": "SR1 for the two Windows x64 archives identified by the decision receipt",
         "cleanWindowsOfflineProvisioningAndSearch": "skipped-by-maintainer",
         "cleanWindowsCheckExecuted": false
+      },
+      "currentCandidate": {
+        "version": "3.1.0-rc.1",
+        "cleanWindowsCheckExecuted": false,
+        "cleanWindowsWaiverApplies": false
       }
     },
     {
@@ -778,7 +787,7 @@
       "id": "SR7",
       "name": "new-offline-slim-full-packages",
       "status": "pass",
-      "notes": "The December 5 Windows x64 Slim and ordinary Full from 57a29995 passed complete archive readback, same-variant upgrades and rollback, packaged experience journeys, and model loss and recovery. Ordinary Full also passed ACC and media qualification. Its first model cold start timed out; all four stages passed on retry.",
+      "notes": "RC1 Slim and ordinary Full passed archive readback, the native EXE, v3.0.1 same-variant migration and rollback, and the four model phases. Full passed isolated ACC installation and the packaged media path. The package-bound experience journeys passed 16/16 for Slim and 16/16 for Full.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
@@ -893,6 +902,10 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acc/runtime-logs.zip",
           "sha256": "b7a193856a8f3e7d979cb937a8aaed09dbeac89a4b5006dbec30aede810cf578"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/packages.json",
+          "sha256": "24510141b58764c9408649a35c995c4fa23445ce29d5278a39f0f8f651c08bb9"
         }
       ]
     },
@@ -948,9 +961,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-ntfs-regression-20261205/toolbox-discovery-readiness.json",
           "sha256": "7ea9b0479a8b35c9bbd68581c0a192965943097de256216cd4591c5149e35e58"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/regression.json",
+          "sha256": "71162c4ecfcb4652edbb7d5f035fe8e430622bfac7537aba49f18fbc8ba7b26f"
         }
       ],
-      "notes": "Final source and package identities for 57a29995 have been rebound. The recorded fast-suite unit stage has six NTFS LastAccess failures also reproduced on the pre-change baseline. The accepted December 4 regression and its original product hashes are historical evidence for that revision. Final regression for the December 5 product remains open. The December 5 P0/M2 protocol passed all 15 scheduled executions across 13 cases on the same product tree, without automatic retries. On the separate repaired integration source 0d21fd33 the six original NTFS cases include one pass and five failures. The scoped second unit gate logged 6227 passes, 5 failures and 29 conditional skips. An independent stage ran 649 of 660 E2E, with 631 passes including 0 retry passes, and 18 failures. The repaired product tree differs from the previously qualified Slim and Full archives.",
+      "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1044,11 +1061,16 @@
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-final-20261204/bindings/experience-cross-review.json",
           "sha256": "334ec6c155f4c982a34769c7e784e611903a8cf3d1e95b6e352ca26a553331cb"
         }
-      ]
+      ],
+      "currentCandidate": {
+        "version": "3.1.0-rc.1",
+        "scopedStatus": "pass",
+        "fullMatrixComplete": false
+      }
     }
   ],
-  "implementationStatus": "WINDOWS_X64_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-05T15:32:59Z",
+  "implementationStatus": "WINDOWS_X64_RC1_SR1_PENDING_SR7_REQUALIFIED_SR8_PENDING",
+  "updatedAt": "2026-12-08T04:38:53.326Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -1128,7 +1150,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/css/views/migration.css",
-      "sha256": "4717e66136201a6be09c5f2dac39021a71ed104d8ba36bea05da432aa2ba4786"
+      "sha256": "05750f29ad12e7e58298a6b2d7553906521a8ee4c15949170def56b107d96612"
     },
     {
       "path": "ruyi-workbench/app/public/css/views/prompt-dock.css",
@@ -1316,7 +1338,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/migration-center.js",
-      "sha256": "8440db67ff80fee7ebecab1a34cd50dccb7cc8cc954cb52774d4647ca921b56a"
+      "sha256": "e0a3f149c08b465a6fc37178eddd69c6a66d89230343673aa14f8500fda50830"
     },
     {
       "path": "ruyi-workbench/app/public/js/mission-state.js",
@@ -1424,7 +1446,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/settings-catalog.js",
-      "sha256": "6819e9631359d769aee86e38fcc1f3efe468f2e4424c5b89677615ffe899d9b3"
+      "sha256": "660844c5a4595d700a82524af73e46da42bd89c07e3577073e5c1b0c6c42b7d8"
     },
     {
       "path": "ruyi-workbench/app/public/js/settings-operations.js",
@@ -1580,7 +1602,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
-      "sha256": "58e2054a98d2b8c5752b7cf5fc2d59b9e6828f4b025645e3dec0ee9b60873cc7"
+      "sha256": "2e4eac76da2fdb35989b95209873bf895d453664a0a79e9a8c8da7f8c69a6b55"
     },
     {
       "path": "ruyi-workbench/app/src/00b-ruyi-names.js",
@@ -1588,7 +1610,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/01-config.js",
-      "sha256": "acc37996111341a88e329a00e2c9317dad1352ff7b27d98c77699a41c44a5bde"
+      "sha256": "09bf607a2b6433b2c929ae6f2e2349c5a2883a9dea4e6b02ef88ede80c15d2cb"
     },
     {
       "path": "ruyi-workbench/app/src/01aa-work-data-tree.js",
@@ -1660,7 +1682,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/01g-server-ownership.js",
-      "sha256": "dda467aad735b29397d48ebd50c96dd074e444bef7992cbdeda208506a8d3a09"
+      "sha256": "e497b0b9bd341cea269ee221c1abb0af276a2510e0e8893b4d726da28e6cb2e5"
     },
     {
       "path": "ruyi-workbench/app/src/01h-privacy-core.js",
@@ -1760,7 +1782,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/03aa-thread-workspace.js",
-      "sha256": "7dbfbde0d744286ad11563cecb515743bedb2ca785e7c240eafbca23051b4093"
+      "sha256": "297289c7e59add54663ecf37a716e3710fc3ff1735a34ce9784f023286ea6931"
     },
     {
       "path": "ruyi-workbench/app/src/03b-privacy-local-drive.js",
@@ -1816,7 +1838,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/05b-kimi-bridge.js",
-      "sha256": "627c0591835bf1c9355657fc2eab9f22e9f853f829caebb0b47a88efb9f7be47"
+      "sha256": "407ce4d52565799c0f715a6c432b85879fd09ecad165c9508519aa9f52228f43"
     },
     {
       "path": "ruyi-workbench/app/src/05c-kimi-search-policy.js",
@@ -1852,7 +1874,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/06g-resource-leases.js",
-      "sha256": "ebdace814705a83b67233ea1c8915cf1677a5f19b286f1307db7e9489ff450ab"
+      "sha256": "97e94dbddfcc80d8cebaa1a8e5d033ce1475e5b2072f6c6d1a59725cbabfa6ba"
     },
     {
       "path": "ruyi-workbench/app/src/06h-retrieval-index.js",
@@ -1912,7 +1934,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/10-context-governance.js",
-      "sha256": "c8caf117c67b4ede6f89efd11a26bc7aca35f6b1a6da7ddc9bccdbcbf59a5feb"
+      "sha256": "8600d96382cfdb53e4711f9922bca2e8085a640dc9906bcf67a5fa47df00dbf6"
     },
     {
       "path": "ruyi-workbench/app/src/11-native-tools.js",
@@ -1932,11 +1954,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/12-tool-dispatch.js",
-      "sha256": "52a3de52e2e770ae3085a163f8f607b3e6e90ee8b355eeb5c92a8a5ba4d50f46"
+      "sha256": "4cf22a16519047d65bd83dd7eee1939c1d51f41a55b387add15eb02ee184d028"
     },
     {
       "path": "ruyi-workbench/app/src/13-http-router.js",
-      "sha256": "edf69753d3bf681f27990f3b5ea746592f2ec877e1d91812c57c3af7e30f730e"
+      "sha256": "a1461f7d0e659f15d87043080b73f5fb3236ba6abb9bb0d86911a7fff7a70e43"
     },
     {
       "path": "ruyi-workbench/app/src/13aa-steward-delivery.js",
@@ -2132,7 +2154,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/13u-migration-center.js",
-      "sha256": "2d696654ce1120973b897d76fc11b328e0c5bfefcfcb30adb620ecb89d0e25c1"
+      "sha256": "d9db965e4e8700083927eaf79c5b357097d8b85875d93546d1c50d6cdc18b51f"
     },
     {
       "path": "ruyi-workbench/app/src/13v-external-channel-protocols.js",
@@ -2164,11 +2186,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/context-governance-rules.json",
-      "sha256": "28afcfd81fdc3f4581d950400754dae51bcb034ebf0f2f2bd7aa5e1f9a5e4414"
+      "sha256": "5430e348b739a23d442dcbb88869ac5fdb8e65121a352fc723d42ef9320c6d16"
     },
     {
       "path": "ruyi-workbench/app/src/manifest.json",
-      "sha256": "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b"
+      "sha256": "9974d3078946864192ad76047c16466c180b90e01c9b22eecf4d3d04d4308757"
     },
     {
       "path": "ruyi-workbench/app/src/module-contracts.json",
@@ -2276,11 +2298,11 @@
     },
     {
       "path": "ruyi-workbench/package-lock.json",
-      "sha256": "cddce51772dd4f5027beec4af4cf367b4aa48172045a3d1816e29796f62cb882"
+      "sha256": "1b49b4600580d6c887916acc1c307ea1ebd434e7bff7ca4c338696e6bee60439"
     },
     {
       "path": "ruyi-workbench/package.json",
-      "sha256": "11a8627f73b0c99c02ceb8dff64f07ae3ecac0dac2e3e148fc12aa592d07bce5"
+      "sha256": "7bcccb80300ba5dda17af0611bded8657568aa3114fd89fdc576d5582886313d"
     },
     {
       "path": "ruyi-workbench/resources/kimi-acp-compat-loader.mjs",
@@ -2849,7 +2871,7 @@
   ],
   "currentWork": {
     "scope": "S2b/S3c",
-    "previousBindings": "The active bindings cover all tracked product files from the December 5 Windows x64 candidate. The previousSr8QualifiedCandidate entry identifies the December 4 regression and its original bindings.",
+    "previousBindings": "Active bindings describe the Windows x64 RC1 product. Earlier package and regression receipts remain bound to their original candidates.",
     "progressEvidence": {
       "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/s2b/manifest.json",
       "sha256": "2aef6c2b854a67fa53b82ec6a160b8b52b0b35ea207088c725d84293c16cdefb"
@@ -5300,22 +5322,20 @@
       "currentSourceFinalBindingsUnchanged": true
     },
     "finalWindowsCandidate": {
-      "products": "57a299950f7725a8b065969949ad35079750d173",
-      "source": "f822fd8d48023946300a380ba353e3a0095801d8",
-      "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
-      "sr7Acceptance": {
-        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acceptance.json",
-        "sha256": "37df5e15c0273550e5d380affb44ffa328f130b628750cd08f59b7ee63e3b4e4"
+      "version": "3.1.0-rc.1",
+      "products": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+      "productTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+      "packageQualification": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/packages.json",
+        "sha256": "24510141b58764c9408649a35c995c4fa23445ce29d5278a39f0f8f651c08bb9"
       },
-      "bindingReceipt": {
-        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
-        "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
+      "regression": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/regression.json",
+        "sha256": "71162c4ecfcb4652edbb7d5f035fe8e430622bfac7537aba49f18fbc8ba7b26f"
       },
-      "sr8": "pending",
-      "p0m2": {
-        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-candidate-20261205/p0/receipt.json",
-        "sha256": "0369b1940a8f1f0e2dcdf8fb9c90a05820ff49e7f9936786a1158dbcacaba662"
-      }
+      "sr1": "pending",
+      "sr7": "pass",
+      "sr8": "pending"
     },
     "previousSr8QualifiedCandidate": {
       "source": "6c9971d983814b0384816ba43a19d3eaf0334f40",
@@ -5354,9 +5374,27 @@
           "sha256": "7ea9b0479a8b35c9bbd68581c0a192965943097de256216cd4591c5149e35e58"
         }
       }
+    },
+    "previousWindowsCandidate": {
+      "products": "57a299950f7725a8b065969949ad35079750d173",
+      "source": "f822fd8d48023946300a380ba353e3a0095801d8",
+      "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+      "sr7Acceptance": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/acceptance.json",
+        "sha256": "37df5e15c0273550e5d380affb44ffa328f130b628750cd08f59b7ee63e3b4e4"
+      },
+      "bindingReceipt": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
+        "sha256": "0a0eadd43a266092bf820d9d135f9304be79f0b0d8a2448c00465e4270d53beb"
+      },
+      "sr8": "pending",
+      "p0m2": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr8-windows-candidate-20261205/p0/receipt.json",
+        "sha256": "0369b1940a8f1f0e2dcdf8fb9c90a05820ff49e7f9936786a1158dbcacaba662"
+      }
     }
   },
-  "currentStatus": "WINDOWS_X64_RC1_SR2_SR5_EXCEPTION_RECORDED_SR8_PENDING",
+  "currentStatus": "WINDOWS_X64_RC1_PACKAGES_AND_SCOPED_REGRESSION_VERIFIED",
   "releaseException": {
     "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/3.1.0-rc.1-release-exception-20261208.json",
     "sha256": "a2ebf51d3853d30e097c289da217503de1e0044a689c8cf62196c7ff19e722a6"
