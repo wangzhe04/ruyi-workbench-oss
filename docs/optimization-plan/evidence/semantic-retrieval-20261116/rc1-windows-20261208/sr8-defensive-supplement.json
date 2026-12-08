@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "date": "2026-12-08",
+  "kind": "semantic-sr8-defensive-supplement",
+  "version": "3.1.0-rc.1",
+  "source": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+  "productTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+  "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+  "scopedHistoricalMatrix": {
+    "passedE2e": 649,
+    "passedUnit": 6226,
+    "p0Passed": 14
+  },
+  "controlledBoundaryChecks": {
+    "passed": 6,
+    "testFile": "dev-harness/unit/sr8-defensive-boundaries.test.js",
+    "testSha256": "e9865665eebdee09d2045acb8602b63aadd6908e8ea1e6f87336091c2d7b4668",
+    "logSha256": "cb678b1d4aef85734a5ecb0ff595ecf7e59feccae97f459a1f7fa8a9a8eb0a3c",
+    "tests": [
+      "a stalled privacy worker is stopped at its budget and its error contains only the rule identity",
+      "privacy worker cancellation frees an active slot and preserves the order of waiting jobs",
+      "the privacy worker queue refuses another job at capacity without starting a worker",
+      "Git read-only preparation neutralizes configured filters and rejects failed config discovery",
+      "archive extraction checks all output permissions before writing the first file",
+      "archive size preflight rejects excess declared bytes without decoding entries"
+    ],
+    "scope": "The privacy worker, Git process and archive inputs are simulated. Production queue, timeout, filter policy and archive preflight functions are exercised without an offensive live fixture."
+  },
+  "representativeReruns": {
+    "inExistingMatrix": true,
+    "passed": 4,
+    "receiptSha256": "82bb825bbeb3cab47e80d5d4bbe686100a1860b925dfcf5fc1fc5fe250bc413a",
+    "cases": [
+      {
+        "name": "steward-conversation.static.e2e.js",
+        "ok": true,
+        "status": 0,
+        "timedOut": false,
+        "ms": 150
+      },
+      {
+        "name": "external-bot-setup.browser.e2e.js",
+        "ok": true,
+        "status": 0,
+        "timedOut": false,
+        "ms": 31954
+      },
+      {
+        "name": "external-bots-retention.browser.e2e.js",
+        "ok": true,
+        "status": 0,
+        "timedOut": false,
+        "ms": 8545
+      },
+      {
+        "name": "thread-workspace-group.browser.e2e.js",
+        "ok": true,
+        "status": 0,
+        "timedOut": false,
+        "ms": 14612
+      }
+    ]
+  },
+  "fullGate": {
+    "status": "pending",
+    "originalE2eWithoutCandidateRun": 11,
+    "namedUnitWithoutCandidateRun": 25,
+    "countedSupplementalChecksAsOriginal": false
+  }
+}

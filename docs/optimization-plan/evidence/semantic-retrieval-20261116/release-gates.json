@@ -8,7 +8,7 @@
     {
       "id": "SR1",
       "name": "model-runtime-provenance",
-      "status": "pending",
+      "status": "pass",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
@@ -33,19 +33,37 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
           "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr1-maintainer-decision.json",
+          "sha256": "7759ec9aebeba1134f343e7f27ee7a24e6ff4c22539fa6c646b699637ad2c9a3"
         }
       ],
-      "notes": "Both RC1 archives passed provenance for all 610 shared Gemma and Node files, packaged model search, and loss and recovery checks on the existing Windows host. The December 5 clean-Windows waiver applies to those earlier ZIP hashes. Offline VC provisioning and search on a clean Windows x64 host remain pending for RC1.",
+      "notes": "Both RC1 archives passed model and Node provenance, and each packaged Node and real EXE entry passed 43 search assertions on the existing Windows host. The maintainer waived clean Windows VC provisioning and search for these exact Windows x64 Slim and Full archives.",
       "productDecision": {
-        "date": "2026-12-05",
-        "scope": "SR1 for the two Windows x64 archives identified by the decision receipt",
+        "date": "2026-12-08",
+        "scope": "SR1 for the Windows x64 RC1 archives identified by the decision receipt",
         "cleanWindowsOfflineProvisioningAndSearch": "skipped-by-maintainer",
-        "cleanWindowsCheckExecuted": false
+        "cleanWindowsCheckExecuted": false,
+        "receipt": {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr1-maintainer-decision.json",
+          "sha256": "7759ec9aebeba1134f343e7f27ee7a24e6ff4c22539fa6c646b699637ad2c9a3"
+        }
       },
       "currentCandidate": {
         "version": "3.1.0-rc.1",
         "cleanWindowsCheckExecuted": false,
-        "cleanWindowsWaiverApplies": false
+        "cleanWindowsWaiverApplies": true,
+        "decision": {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr1-maintainer-decision.json",
+          "sha256": "7759ec9aebeba1134f343e7f27ee7a24e6ff4c22539fa6c646b699637ad2c9a3"
+        }
+      },
+      "historicalProductDecision": {
+        "date": "2026-12-05",
+        "scope": "SR1 for the two Windows x64 archives identified by the decision receipt",
+        "cleanWindowsOfflineProvisioningAndSearch": "skipped-by-maintainer",
+        "cleanWindowsCheckExecuted": false
       }
     },
     {
@@ -973,9 +991,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
           "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-defensive-supplement.json",
+          "sha256": "693030f3cb23d8c41690b20f82cd5e4f05ae756684cf0c121480d38216d20acc"
         }
       ],
-      "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved.",
+      "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved. Six controlled defensive boundary checks and four representative scoped reruns passed. The original exclusions retain their historical scope.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1077,8 +1099,8 @@
       }
     }
   ],
-  "implementationStatus": "WINDOWS_X64_RC1_SR1_PENDING_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-08T05:44:43.959Z",
+  "implementationStatus": "WINDOWS_X64_RC1_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
+  "updatedAt": "2026-12-08T06:07:04.312Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5341,12 +5363,20 @@
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/regression.json",
         "sha256": "71162c4ecfcb4652edbb7d5f035fe8e430622bfac7537aba49f18fbc8ba7b26f"
       },
-      "sr1": "pending",
+      "sr1": "pass",
       "sr7": "pass",
       "sr8": "pending",
       "followup": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
         "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
+      },
+      "sr1Decision": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr1-maintainer-decision.json",
+        "sha256": "7759ec9aebeba1134f343e7f27ee7a24e6ff4c22539fa6c646b699637ad2c9a3"
+      },
+      "sr8DefensiveSupplement": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-defensive-supplement.json",
+        "sha256": "693030f3cb23d8c41690b20f82cd5e4f05ae756684cf0c121480d38216d20acc"
       }
     },
     "previousSr8QualifiedCandidate": {
@@ -5406,7 +5436,7 @@
       }
     }
   },
-  "currentStatus": "WINDOWS_X64_RC1_PACKAGES_AND_SCOPED_REGRESSION_VERIFIED",
+  "currentStatus": "WINDOWS_X64_RC1_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
   "releaseException": {
     "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/3.1.0-rc.1-release-exception-20261208.json",
     "sha256": "a2ebf51d3853d30e097c289da217503de1e0044a689c8cf62196c7ff19e722a6"
