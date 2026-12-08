@@ -653,12 +653,12 @@
         },
         "cycleSixMinusOneRecoveryMedianBytes": {
           "service": {
-            "privateCommitBytes": 150466560.0,
-            "workingSetBytes": 115331072.0
+            "privateCommitBytes": 150466560,
+            "workingSetBytes": 115331072
           },
           "model": {
-            "privateCommitBytes": 5136384.0,
-            "workingSetBytes": -110116864.0
+            "privateCommitBytes": 5136384,
+            "workingSetBytes": -110116864
           }
         },
         "remainingOriginalProcesses": 0,
@@ -1577,10 +1577,6 @@
     {
       "path": "ruyi-workbench/app/public/vendor/mermaid.min.js",
       "sha256": "581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8"
-    },
-    {
-      "path": "ruyi-workbench/app/server.js",
-      "sha256": "5902ec96ddc6ecf4b47552366b4692cfcedd81f1dc2233b958c27ff6616ba264"
     },
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
@@ -2845,6 +2841,10 @@
     {
       "path": "ruyi-workbench/tools/verify-media-profile.cjs",
       "sha256": "0df4623f7310f6bffe9ebd33c01153022ecffdc0d1dfbc340e3c19586789d7c2"
+    },
+    {
+      "path": "ruyi-workbench/app/server.js",
+      "sha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74"
     }
   ],
   "currentWork": {
@@ -4080,7 +4080,7 @@
         "tokenizerParity": "4/4 Rust0.22.2 fullIDs/mask",
         "output": "full768 incl projection/maskmean/L2",
         "reverseMaxAbs": 0,
-        "independentMaskMeanL2MaxAbs": 1.76e-07,
+        "independentMaskMeanL2MaxAbs": 1.76e-7,
         "nativeAndOracleObservedExited": true,
         "qualityEvaluated": false
       },
@@ -5356,5 +5356,9 @@
       }
     }
   },
-  "currentStatus": "PRE_RC_WINDOWS_X64_SR2_SR5_FORMAL_GATES_OPEN_SR8_PENDING"
+  "currentStatus": "WINDOWS_X64_RC1_SR2_SR5_EXCEPTION_RECORDED_SR8_PENDING",
+  "releaseException": {
+    "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/3.1.0-rc.1-release-exception-20261208.json",
+    "sha256": "a2ebf51d3853d30e097c289da217503de1e0044a689c8cf62196c7ff19e722a6"
+  }
 }

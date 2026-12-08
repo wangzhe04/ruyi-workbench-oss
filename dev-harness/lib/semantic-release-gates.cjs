@@ -68,11 +68,29 @@ function check(root, { force = false } = {}) {
     } catch { return false; }
   }
   if (data.schema !== 1 || data.release !== '3.1' || data.status !== 'pass') errors.push('semantic release scope is not accepted');
+  const serverPath = 'ruyi-workbench/app/server.js';
+  let acceptedExceptions = [];
+  if (data.releaseException) {
+    const source = data.bindings?.find(item => item.path === serverPath);
+    let receipt;
+    if (verify(data.releaseException)) {
+      try { receipt = JSON.parse(fs.readFileSync(path.join(root, data.releaseException.path), 'utf8')); } catch { /* reject below */ }
+    }
+    if (/^3\.1\.0-rc\.[1-9]\d*$/.test(version) && receipt?.schema === 1
+      && receipt.kind === 'semantic-rc-release-exception' && receipt.version === version
+      && receipt.scope === 'windows-x64-slim-and-full'
+      && receipt.decision === 'maintainer-accepted-known-limitations'
+      && Array.isArray(receipt.gates) && receipt.gates.length === 2 && receipt.gates.includes('SR2') && receipt.gates.includes('SR5')
+      && verify(source) && receipt.serverSha256 === source.sha256) {
+      acceptedExceptions = receipt.gates;
+    } else errors.push('semantic release exception is invalid for this candidate');
+  }
   for (const id of required) {
     const rows = (data.gates || []).filter(row => row.id === id);
-    if (rows.length !== 1 || rows[0].status !== 'pass') { errors.push(id + ' is not accepted'); continue; }
+    const exception = rows[0]?.status === 'failed' && acceptedExceptions.includes(id);
+    if (rows.length !== 1 || (!exception && rows[0].status !== 'pass')) { errors.push(id + ' is not accepted'); continue; }
     if (!Array.isArray(rows[0].evidence) || !rows[0].evidence.length || !rows[0].evidence.every(verify)) errors.push(id + ' evidence is missing or changed');
-    if (id === 'SR2' || id === 'SR6') {
+    if (!exception && (id === 'SR2' || id === 'SR6')) {
       let receipt;
       try { if (verify(rows[0].acceptance)) receipt = JSON.parse(fs.readFileSync(path.join(root, rows[0].acceptance.path), 'utf8')); } catch { /* reject below */ }
       const accepted = id === 'SR2' ? sr2Accepted(receipt) : sr6Accepted(receipt);
@@ -81,11 +99,11 @@ function check(root, { force = false } = {}) {
   }
   const bindings = data.bindings;
   if (!Array.isArray(bindings) || !bindings.length || !bindings.every(verify)
-    || !bindings.some(item => item.path === 'ruyi-workbench/app/server.js')
+    || !bindings.some(item => item.path === serverPath)
     || !bindings.some(item => item.path === 'ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs')
     || !bindings.some(item => item.path === 'ruyi-workbench/semantic-runtime/gemma2-provider.cjs')) errors.push('final source/model bindings are missing or changed');
   if (errors.length) throw Error('3.1 semantic release gates: ' + errors.join('; '));
-  return { applicable: true, version, passed: true };
+  return { applicable: true, version, passed: true, ...(acceptedExceptions.length ? { acceptedExceptions } : {}) };
 }
 if (require.main === module) {
   try { console.log(JSON.stringify(check(path.resolve(__dirname, '../..'), { force: process.argv.includes('--require-pass') }))); }

@@ -175,8 +175,8 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
     // estimation / 105g factTable / 105h refine)都是 additive 不 bump;`schema` 那道闸拦的是
     // 结构不兼容,新增可选键不是。25 号文 §1.2 写的是「版本号 +1」,这里显式按仓内既成惯例走,
     // 理由记在 44 号文 §7。
-    // l1SufficientRatio:L1 之后「够了」的线 = 预算 × 它(默认 0.8 窗口 × 0.75 = 60% 窗口),见 runAutoCompaction。
-    compactionPlan: { defaultThreshold: 0.8, tailBudgetRatio: 0.5, minimumTailTokens: 1, l1ProtectRatio: 0.25, l1ProtectMinTokens: 4000, l1ProtectMaxTokens: 32000, reattachRatio: 0.1, reattachMaxTokens: 8000, reattachHeadLines: 40, reattachMaxFiles: 8, l1SufficientRatio: 0.75 },
+    // 默认 L1 低水位是 95% 预算的 75%，另计固定提示和工具开销。
+    compactionPlan: { defaultThreshold: 0.95, tailBudgetRatio: 0.5, minimumTailTokens: 1, l1ProtectRatio: 0.25, l1ProtectMinTokens: 4000, l1ProtectMaxTokens: 32000, reattachRatio: 0.1, reattachMaxTokens: 8000, reattachHeadLines: 40, reattachMaxFiles: 8, l1SufficientRatio: 0.75 },
     // 105e: 估算分桶因子与分类阈值(JSON/代码比散文 token 密度高,拍定保守默认),由
     // noteEstimateSample EMA 用真实 usage 校准;样本 <3 时 estimateFactor=1 即纯静态估算。
     // 与 context-governance-rules.json 的 estimation 块逐字同构(additive)。
@@ -3361,7 +3361,7 @@ const CompactionPlan = (() => {
     const provider = options.provider || null;
     const model = String(options.model || provider && provider.model || '');
     const threshold = Number(options.config && options.config.autoCompactThreshold) || defaults.defaultThreshold;
-    const window = options.conversationWindow
+    const window = options.conversationWindow || options.scope === 'subagent'
       ? providerConversationContextWindow(options.config || {}, provider, model)
       : providerContextWindow(provider, model);
     // 116f: budgetOverride 是可选的预算覆盖(唯一使用者:管家会话的 §11.2 预算)。不传时
@@ -3514,7 +3514,7 @@ async function runAutoCompaction(ctx) {
     if (typeof onLevel1 === 'function') onLevel1({ evaporated, before, after: after1 });
     logEvent({ kind: 'auto_compact', mode: 'evaporate', ...logFields, beforeTokens: before, afterTokens: after1, evaporated });
     compacted = true;
-    // L1 够不够用另一条更低的线判(低水位 = 预算 × l1SufficientRatio,默认 60% 窗口),而不是「回到预算以下」就算:
+    // L1 够不够用低水位判(预算 × l1SufficientRatio，加上固定开销的修正)，给下几次工具调用留出空间。
     // L1 只把 80% 压到 78% 时,下一两个工具结果就又越线,再来一次 L1 —— 每次 L1 都改写旧消息、把服务商的前缀缓存
     // 整段作废(这一截按原价重算);修前实测过「蒸发 1 条:106K→106K」这种每次只挪一点的连发(45f 的滞回只把它从
     // 每迭代一次压到每越线一次)。压不到低水位就当场升 L2,一次腾出余量。L1 仍然先做 —— 它免费、不丢细节,

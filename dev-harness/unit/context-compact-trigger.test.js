@@ -91,6 +91,14 @@ test('threshold boundary: 799999 skips; 800000 triggers with main 1M and keeps l
   assert.equal(session.claudeSessionId, '');
 });
 
+test('default threshold triggers at 950000 on a 1M native session with an external compactor', async () => {
+  const trigger = agentTrigger(), config = configFor();
+  delete config.autoCompactThreshold;
+  assert.equal(await trigger.run(sessionAt(949999), config), false);
+  assert.equal(await trigger.run(sessionAt(950000), config), true);
+  assert.equal(trigger.calls.length, 1);
+});
+
 test('a larger summarizer cannot postpone compaction for a small conversation model', async () => {
   const trigger = agentTrigger(), config = configFor(128000);
   config.providers[0].contextWindow = 1000000;

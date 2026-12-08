@@ -522,7 +522,7 @@
     }
   },
   "compactionPlan": {
-    "defaultThreshold": 0.8,
+    "defaultThreshold": 0.95,
     "tailBudgetRatio": 0.5,
     "minimumTailTokens": 1,
     "l1ProtectRatio": 0.25,

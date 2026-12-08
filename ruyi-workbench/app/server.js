@@ -23,7 +23,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.0.1'; // 如意 Ruyi 3.0.1 修复更新（2026-10-16）
+const VERSION = '3.1.0-rc.1';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -2605,6 +2605,19 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     });
   }
   const Hooks = {};
+  const windowsFileTime = /^[1-9][0-9]{16,18}$/;
+  function windowsProcessStart(pid = process.pid) {
+    if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
+    const executable = pathModule.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+    return new Promise(resolve => {
+      require('node:child_process').execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command],
+        { encoding: 'utf8', timeout: 5000, windowsHide: true }, (error, stdout) => {
+          const stamp = stdout.trim();
+          resolve(!error && windowsFileTime.test(stamp) ? stamp : '');
+        });
+    });
+  }
   async function checkLegacyRuntime(root, preserveRuntime) {
     const file = pathModule.join(root, 'runtime.json');
     let runtimeText;
@@ -2628,6 +2641,11 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (record.pid === process.pid) return;
     try { process.kill(record.pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; } // EPERM and all other uncertainty fail closed.
+    const recordedStart = record.processStartFileTime;
+    if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
+      const currentStart = await windowsProcessStart(record.pid);
+      if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
+    }
     throw ownershipError('DATA_ROOT_IN_USE', `数据目录登记的旧如意进程仍存活或无法确认（PID ${record.pid}），本次没有接管或结束它。 / Previous service may still be running.`);
   }
     // Genuine leases and source pins are private capabilities, never roots-shaped objects.
@@ -2738,7 +2756,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, Hooks });
+  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -4551,7 +4569,7 @@ function defaultConfig() {
     toolAllowRules: {},
     // v0.8-S5: auto-compaction trigger — when est(history) > autoCompactThreshold × provider.contextWindow
     // at an iteration boundary, the two-level compactor runs (evaporate → summary). Clamped 0.5..0.95.
-    autoCompactThreshold: 0.8,
+    autoCompactThreshold: 0.95,
     // v0.8-S6: network-probe target for the capability matrix (§7.2). '' = probe the active provider's
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
@@ -5426,10 +5444,10 @@ function normalizeConfig(raw, opts = {}) {
     else config.toolAllowRules = clean;
   }
   // v0.8-S5: autoCompactThreshold — fraction of the context window that triggers auto-compaction. Clamp
-  // 0.5..0.95; a non-numeric value must never disable compaction (defaults to 0.8).
+  // 0.5..0.95; a missing or invalid value uses the default.
   {
-    const at = Number(config.autoCompactThreshold);
-    const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : 0.8;
+    const at = config.autoCompactThreshold == null ? NaN : Number(config.autoCompactThreshold);
+    const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : base.autoCompactThreshold;
     if (clamped !== config.autoCompactThreshold) { config.autoCompactThreshold = clamped; changed = true; }
   }
   // Persist the meter's manual limits for server-side auto-compaction. Zero explicitly selects Auto.
@@ -28226,8 +28244,8 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
         return members.get(member.id) === member ? member.files.before(tool, paths) : null;
       },
       version() { return member.files.version(); },
-      readFile(file, version, missing) {
-        if (current(member)) member.files.readFile(file, version, missing);
+      readFile(file, version, missing, complete) {
+        if (current(member)) member.files.readFile(file, version, missing, complete);
       },
       observe(result, paths) {
         if (!result?.ok || result.unchanged || result.op === 'skip' || !current(member)) return;
@@ -39598,7 +39616,7 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   const nativeStatus = cliAdapter.contextStatus;
   const nativeCompact = cliAdapter.nativeCompact;
   try {
-    const threshold = Number(config.autoCompactThreshold) || 0.8;
+    const threshold = Number(config.autoCompactThreshold) || 0.95;
     if (config.compactProviderId) {
       let used = lastSessionContextTokens(session);
       const contextMeta = await agentConversationContextMeta({ ...config, agentCliType: cliAdapter.id }, session);
@@ -55071,17 +55089,27 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
   const limit = timeoutMs == null ? RESOURCE_LEASE_TIMEOUT_MS : Number(timeoutMs);
   return new Promise((resolve, reject) => {
     let timer = null;
-    const cleanup = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
     const waiter = { group, resources: specs, signal, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const remove = error => {
+      const i = resourceWaiters.indexOf(waiter);
+      if (i < 0) return;
+      resourceWaiters.splice(i, 1);
+      waiter.reject(error);
+      drainResourceWaiters();
+    };
+    const abort = () => remove(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' }));
     resourceWaiters.push(waiter);
     if (Number.isFinite(limit) && limit > 0) {
-      timer = setTimeout(() => {
-        const i = resourceWaiters.indexOf(waiter); if (i >= 0) resourceWaiters.splice(i, 1);
-        waiter.reject(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'), { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' }));
-      }, limit);
+      timer = setTimeout(() => remove(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
+        { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' })), limit);
       if (timer && timer.unref) timer.unref();
     }
-    if (signal) signal.addEventListener('abort', () => { const i = resourceWaiters.indexOf(waiter); if (i >= 0) resourceWaiters.splice(i, 1); waiter.reject(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' })); }, { once: true });
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
   });
 }
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
@@ -55106,16 +55134,17 @@ function createAgentWorkspaceChanges(cwd) {
       const name = relative(file);
       if (!name) return;
       const change = { seq: ++sequence, node, op, path: name, scope };
-      latest.set(key(name), { seq: sequence, node, op, readers: new Set() });
+      latest.set(key(name), { seq: sequence, node, op, readers: new Map() });
       events.push(change);
       if (events.length > historyLimit) events.shift();
     }
     return {
       revoke() {
         revoked = true;
-        for (const [pathKey, entry] of latest) {
-          if (entry.node === node) latest.delete(pathKey);
-          else entry.readers.delete(node);
+        // Withdraw the notice and the departing reader's grants. The write still exists on disk.
+        for (const entry of latest.values()) {
+          entry.readers.delete(node);
+          if (entry.node === node) entry.node = '';
         }
         for (let i = events.length - 1; i >= 0; i--) if (events[i].node === node) events.splice(i, 1);
       },
@@ -55127,16 +55156,23 @@ function createAgentWorkspaceChanges(cwd) {
           const name = relative(target);
           if (!name) continue;
           const entry = latest.get(key(name));
-          if (entry && entry.seq > joinedAt && entry.node !== node && !entry.readers.has(node)) {
-            return { ok: false, code: 'workspace_file_changed', error: '另一节点已修改目标文件；先用 file_read 重新读取，再基于当前内容决定如何修改。' };
+          if (!entry || entry.seq <= joinedAt || entry.node === node) continue;
+          const read = entry.readers.get(node);
+          if (read === undefined || (tool === 'file_write' && !read)) {
+            const error = tool === 'file_write'
+              ? '目标文件已变更；请用 file_read 完整读取当前文件再覆盖，或用 file_edit 提交局部修改。'
+              : '目标文件已变更；请用 file_read 重新读取，再基于当前版本修改。';
+            return { ok: false, code: 'workspace_file_changed', error };
           }
         }
         return null;
       },
       version() { return sequence; },
-      readFile(file, startedAtVersion, missing = false) {
+      readFile(file, startedAtVersion, missing, complete) {
         const entry = latest.get(key(relative(file)));
-        if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) entry.readers.add(node);
+        if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) {
+          entry.readers.set(node, missing || complete || entry.readers.get(node) === true);
+        }
       },
       observe(result, paths, scope) {
         if (revoked || result?.ok !== true || result.unchanged || result.op === 'skip') return;
@@ -67435,8 +67471,8 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
     // estimation / 105g factTable / 105h refine)都是 additive 不 bump;`schema` 那道闸拦的是
     // 结构不兼容,新增可选键不是。25 号文 §1.2 写的是「版本号 +1」,这里显式按仓内既成惯例走,
     // 理由记在 44 号文 §7。
-    // l1SufficientRatio:L1 之后「够了」的线 = 预算 × 它(默认 0.8 窗口 × 0.75 = 60% 窗口),见 runAutoCompaction。
-    compactionPlan: { defaultThreshold: 0.8, tailBudgetRatio: 0.5, minimumTailTokens: 1, l1ProtectRatio: 0.25, l1ProtectMinTokens: 4000, l1ProtectMaxTokens: 32000, reattachRatio: 0.1, reattachMaxTokens: 8000, reattachHeadLines: 40, reattachMaxFiles: 8, l1SufficientRatio: 0.75 },
+    // 默认 L1 低水位是 95% 预算的 75%，另计固定提示和工具开销。
+    compactionPlan: { defaultThreshold: 0.95, tailBudgetRatio: 0.5, minimumTailTokens: 1, l1ProtectRatio: 0.25, l1ProtectMinTokens: 4000, l1ProtectMaxTokens: 32000, reattachRatio: 0.1, reattachMaxTokens: 8000, reattachHeadLines: 40, reattachMaxFiles: 8, l1SufficientRatio: 0.75 },
     // 105e: 估算分桶因子与分类阈值(JSON/代码比散文 token 密度高,拍定保守默认),由
     // noteEstimateSample EMA 用真实 usage 校准;样本 <3 时 estimateFactor=1 即纯静态估算。
     // 与 context-governance-rules.json 的 estimation 块逐字同构(additive)。
@@ -70621,7 +70657,7 @@ const CompactionPlan = (() => {
     const provider = options.provider || null;
     const model = String(options.model || provider && provider.model || '');
     const threshold = Number(options.config && options.config.autoCompactThreshold) || defaults.defaultThreshold;
-    const window = options.conversationWindow
+    const window = options.conversationWindow || options.scope === 'subagent'
       ? providerConversationContextWindow(options.config || {}, provider, model)
       : providerContextWindow(provider, model);
     // 116f: budgetOverride 是可选的预算覆盖(唯一使用者:管家会话的 §11.2 预算)。不传时
@@ -70774,7 +70810,7 @@ async function runAutoCompaction(ctx) {
     if (typeof onLevel1 === 'function') onLevel1({ evaporated, before, after: after1 });
     logEvent({ kind: 'auto_compact', mode: 'evaporate', ...logFields, beforeTokens: before, afterTokens: after1, evaporated });
     compacted = true;
-    // L1 够不够用另一条更低的线判(低水位 = 预算 × l1SufficientRatio,默认 60% 窗口),而不是「回到预算以下」就算:
+    // L1 够不够用低水位判(预算 × l1SufficientRatio，加上固定开销的修正)，给下几次工具调用留出空间。
     // L1 只把 80% 压到 78% 时,下一两个工具结果就又越线,再来一次 L1 —— 每次 L1 都改写旧消息、把服务商的前缀缓存
     // 整段作废(这一截按原价重算);修前实测过「蒸发 1 条:106K→106K」这种每次只挪一点的连发(45f 的滞回只把它从
     // 每迭代一次压到每越线一次)。压不到低水位就当场升 L2,一次腾出余量。L1 仍然先做 —— 它免费、不丢细节,
@@ -82597,7 +82633,9 @@ async function toolCall(name, args = {}, ctx = null) {
     // Snapshot before I/O. A sibling write during this read requires another read.
     const version = tracker.version(), result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
-      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found');
+      const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
+      const complete = fromStart && result.truncated === false && !result.lineTruncated;
+      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
     }
     return result;
   };
@@ -86722,6 +86760,7 @@ function workDataKeyGuidance(error) {
 
 async function startServerInner(opts, bindHost = resolveBindHost(opts), maintenanceOwnership) {
   beginBootCliPathProbes();
+  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -86845,6 +86884,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
+  const processStartFileTime = await windowsProcessStart;
   const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
@@ -86852,7 +86892,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
   await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() },
+    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
+      ...(processStartFileTime ? { processStartFileTime } : {}) },
     { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
   if (maintenanceOwnership && typeof WorkDataMaintenanceRuntimeHooks.captureServe === 'function') await WorkDataMaintenanceRuntimeHooks.captureServe({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership:maintenanceOwnership,server,listener:{host,port}});
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});

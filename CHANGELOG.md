@@ -7,6 +7,13 @@ This file records user-facing release highlights; it does not replace the comple
 
 ## 未发布 / Unreleased
 
+### 3.1.0-rc.1
+
+- 同一工作区中的代理可以并行写入不同文件，也可以提交同一文本文件中互不重叠的局部修改。旧版本的整文件覆盖会提示冲突。默认自动压缩线为生效上下文窗口的 95%。
+- Agents in a shared workspace can write different files in parallel and submit non-overlapping edits to the same text file. Replacing a file from a stale version reports a conflict. Automatic compaction defaults to 95% of the effective context window.
+- Windows x64 Slim 和普通 Full 候选版沿用当前语义搜索与自动记忆补入策略。跨语言检索可能漏掉匹配内容，相似问题可能出现误召回或错误记忆补入。低资源机器上的首次索引和查询可能较慢。
+- The Windows x64 Slim and standard Full candidates use the current semantic search and automatic memory behavior. Cross-language searches can miss relevant results, and similar questions can retrieve irrelevant results or add unrelated memories. Initial indexing and queries can take longer on lower-resource machines.
+
 - 工作数据加密在 3.1 标为实验性功能，「启用加密」默认隐藏：需在「设置 → 高级 → 实验性功能」里打开开关才会出现，开关关着时后台也拒绝新的启用请求（`work_data_setup.experimental_disabled`），不改任何数据。已知限制：建议只在约 50 MB 以下、文件不多的数据根上试用：约 10 个文件的根启用约 40–50 秒，上万个文件时每一步要 19–40 分钟，10 万文件尚未跑通；启用后加密副本约为原数据的 1.4 倍，加上保留的旧明文，整个数据根约为原来的 2.4 倍；导出与转为明文按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，所以建议约 50 MB 以下，超过会被拒绝（不改数据）；流式恢复包格式尚未实现。已加密数据根上的转为明文、导出、恢复与口令相关操作与实验开关无关；其中转为明文、导出与恢复同样受上述规模限制。
 - Work data encryption is experimental in 3.1 and "Enable encryption" is hidden by default: it appears only after you turn on the switch under Settings → Advanced → Experimental features, and while the switch is off the backend also refuses new enable requests (`work_data_setup.experimental_disabled`) without changing any data. Known limits: Try it only on data roots under about 50 MB with few files: a root of about 10 files takes about 40–50 s to enable, each step takes 19–40 minutes with tens of thousands of files, and 100,000 files have not completed. After enabling, the encrypted copy is about 1.4 times the original data, and with the retained plaintext the whole data root is about 2.4 times its original size; exporting and switching to plaintext count the whole root (including earlier generations and the retained plaintext root) against the 120 MiB limit, hence the advice to stay under about 50 MB; above it they are refused without changing any data. The streaming recovery-package format is not implemented. On an already encrypted root, switching to plaintext, exporting, restoring and password-related actions do not depend on the experimental switch; switching to plaintext, exporting and restoring are subject to the same size limits.
 

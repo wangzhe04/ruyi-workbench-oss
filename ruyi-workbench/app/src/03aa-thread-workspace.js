@@ -75,8 +75,8 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
         return members.get(member.id) === member ? member.files.before(tool, paths) : null;
       },
       version() { return member.files.version(); },
-      readFile(file, version, missing) {
-        if (current(member)) member.files.readFile(file, version, missing);
+      readFile(file, version, missing, complete) {
+        if (current(member)) member.files.readFile(file, version, missing, complete);
       },
       observe(result, paths) {
         if (!result?.ok || result.unchanged || result.op === 'skip' || !current(member)) return;

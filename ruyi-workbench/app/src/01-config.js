@@ -340,7 +340,7 @@ function defaultConfig() {
     toolAllowRules: {},
     // v0.8-S5: auto-compaction trigger — when est(history) > autoCompactThreshold × provider.contextWindow
     // at an iteration boundary, the two-level compactor runs (evaporate → summary). Clamped 0.5..0.95.
-    autoCompactThreshold: 0.8,
+    autoCompactThreshold: 0.95,
     // v0.8-S6: network-probe target for the capability matrix (§7.2). '' = probe the active provider's
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
@@ -1215,10 +1215,10 @@ function normalizeConfig(raw, opts = {}) {
     else config.toolAllowRules = clean;
   }
   // v0.8-S5: autoCompactThreshold — fraction of the context window that triggers auto-compaction. Clamp
-  // 0.5..0.95; a non-numeric value must never disable compaction (defaults to 0.8).
+  // 0.5..0.95; a missing or invalid value uses the default.
   {
-    const at = Number(config.autoCompactThreshold);
-    const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : 0.8;
+    const at = config.autoCompactThreshold == null ? NaN : Number(config.autoCompactThreshold);
+    const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : base.autoCompactThreshold;
     if (clamped !== config.autoCompactThreshold) { config.autoCompactThreshold = clamped; changed = true; }
   }
   // Persist the meter's manual limits for server-side auto-compaction. Zero explicitly selects Auto.

@@ -3568,7 +3568,9 @@ async function toolCall(name, args = {}, ctx = null) {
     // Snapshot before I/O. A sibling write during this read requires another read.
     const version = tracker.version(), result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
-      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found');
+      const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
+      const complete = fromStart && result.truncated === false && !result.lineTruncated;
+      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
     }
     return result;
   };

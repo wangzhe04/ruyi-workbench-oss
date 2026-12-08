@@ -24,6 +24,7 @@ const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port.js');
 const { createRunner } = require('./lib/harness');
 const { startFakeProvider, textFrames, toolCallFrames } = require('./lib/fake-openai-provider');
+const { compactionPlan: rules } = require('../ruyi-workbench/app/src/context-governance-rules.json');
 
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-subcompact-'));
@@ -97,13 +98,14 @@ async function waitFor(fn, tries = 150, gap = 100) {
 }
 
 // 起一个工作台(独立 HOME),跑一个子代理节点,返回 { home, sessionId, run, stop }
-async function phase(name, fakeUrl, contextWindow, task) {
+async function phase(name, fakeUrl, contextWindow, task, modelWindow) {
   const home = path.join(ROOT, name);
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     configSchema: 12, permissionMode: 'bypass', defaultWorkspace: WORK, stewardThreadBriefV1: false,
     runtimeObservationReducerV1: true, runtimeObservationRecallV1: true, runtimeOptimizationShadowV1: false,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fakeUrl, apiKey: 'k', model: 'sub-model', contextWindow }],
+    ...(modelWindow ? {contextWindowOverrides:{[JSON.stringify(['openai','fake','sub-model'])]:modelWindow}} : {}),
     activeProvider: 'fake',
   }));
   const port = await getFreePort();
@@ -135,7 +137,7 @@ function logRecords(home) {
 }
 
 (async () => {
-  let fake = null, p0 = null, p1 = null, p2 = null, p3 = null;
+  let fake = null, p0 = null, p1 = null, p2 = null, p3 = null, p4 = null;
   try {
     const srv = require(path.join(WB, 'app', 'server.js'));
     fake = await startFakeProvider({ handler });
@@ -147,15 +149,15 @@ function logRecords(home) {
     ok(p0.run && p0.run.status === 'succeeded', `阶段 0 子代理跑完(${p0.run && p0.run.status})`);
     const est = subBodies.map(b => srv.estimateHistoryTokens(b.messages, '', b.tools));
     ok(est.length >= 4 && est[1] > est[0] && est[3] > est[2], `阶段 0 量到 4 发请求的估算 ${JSON.stringify(est)}`);
-    // 预算落在「读完 s1」与「读完 s2」之间:第 4 发之前越线、之前三发都不越;窗口 = 预算 / 0.8(autoCompactThreshold 缺省)。
+    // 预算落在「读完 s1」与「读完 s2」之间:第 4 发之前越线、之前三发都不越。
     // 放在第 4 发下方 300(修前取两者中点):运行时估算比这里量到的高 ~1.7K 且随工具表变大而变大,中点留的余量只有
     // (est3-est2)/2,2026-10 补了入参描述之后在 Windows CI 上被吃光 —— 第 3 发就越线、大文件还在保护区里,L1 蒸不动直接升 L2。
     const budget = est[3] - 300;
     const bigTokens = est[1] - est[0];
     // 运行时的估算比这里量到的高 ~1.7K(校准与工具表口径),缩减视图本身也有 ~1.7K;两样一起留 3500 的余量。
-    const sufficient = Math.floor(budget * require('../ruyi-workbench/app/src/context-governance-rules.json').compactionPlan.l1SufficientRatio);
+    const sufficient = Math.floor(budget * rules.l1SufficientRatio);
     ok(est[3] - bigTokens + 3500 < sufficient, `阶段 0 蒸发大文件之后能压到 L1 低水位以下(${est[3]} - ${bigTokens} + 3500 < ${sufficient})`);
-    const windowTokens = Math.ceil(budget / 0.8);
+    const windowTokens = Math.ceil(budget / rules.defaultThreshold);
     subBodies.length = 0;
 
     // ── 阶段 1:按量出来的数设窗口,子代理在第 4 发之前做 L1 自动压缩 ─────────────────────────────────
@@ -200,10 +202,15 @@ function logRecords(home) {
     p3.stop();
     ok(p3.run && p3.run.status !== 'succeeded' && forcedServed === 2, `F2 重试仍是 400 → 子代理失败收场(${p3.run && p3.run.status}, 400 发了 ${forcedServed} 次)`);
     ok(Object.keys(caps(p3.home)).length === 0, `F2 重试没成功 → 不落窗口学习(${JSON.stringify(caps(p3.home))})`);
+    p4 = await phase('p4', fake.url, windowTokens, TASK, 1000000);
+    const overrideEvents = logRecords(p4.home).filter(r => r.kind === 'auto_compact' && r.subagentId);
+    p4.stop();
+    ok(p4.run?.status === 'succeeded' && overrideEvents.length === 0,
+      'P4 子代理按模型手动设置的 1M 窗口运行，未按服务商较小的默认窗口提前压缩');
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
   } finally {
-    for (const p of [p0, p1, p2, p3]) if (p) p.stop();
+    for (const p of [p0, p1, p2, p3, p4]) if (p) p.stop();
     if (fake) await fake.close();
     if (!t.failures) { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* best-effort */ } }
     else console.log('[kept for inspection] ' + ROOT);

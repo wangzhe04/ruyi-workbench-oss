@@ -64,6 +64,19 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     });
   }
   const Hooks = {};
+  const windowsFileTime = /^[1-9][0-9]{16,18}$/;
+  function windowsProcessStart(pid = process.pid) {
+    if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
+    const executable = pathModule.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+    return new Promise(resolve => {
+      require('node:child_process').execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command],
+        { encoding: 'utf8', timeout: 5000, windowsHide: true }, (error, stdout) => {
+          const stamp = stdout.trim();
+          resolve(!error && windowsFileTime.test(stamp) ? stamp : '');
+        });
+    });
+  }
   async function checkLegacyRuntime(root, preserveRuntime) {
     const file = pathModule.join(root, 'runtime.json');
     let runtimeText;
@@ -87,6 +100,11 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (record.pid === process.pid) return;
     try { process.kill(record.pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; } // EPERM and all other uncertainty fail closed.
+    const recordedStart = record.processStartFileTime;
+    if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
+      const currentStart = await windowsProcessStart(record.pid);
+      if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
+    }
     throw ownershipError('DATA_ROOT_IN_USE', `数据目录登记的旧如意进程仍存活或无法确认（PID ${record.pid}），本次没有接管或结束它。 / Previous service may still be running.`);
   }
     // Genuine leases and source pins are private capabilities, never roots-shaped objects.
@@ -197,5 +215,5 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, Hooks });
+  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));

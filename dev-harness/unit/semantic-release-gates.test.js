@@ -29,6 +29,24 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
   save();
   write('receipt.json', '{}'); assert.throws(() => check(root), /evidence is missing or changed/);
   write('receipt.json', '{"passed":true}'); write('ruyi-workbench/app/server.js', 'changed'); assert.throws(() => check(root), /bindings are missing or changed/);
+  write('ruyi-workbench/app/server.js', 'app/server.js');
+  const version = '3.1.0-rc.1';
+  const saveVersion = value => write('ruyi-workbench/package.json', JSON.stringify({ version: value }));
+  saveVersion(version);
+  data.gates[1].status = data.gates[4].status = 'failed';
+  data.releaseException = write('rc-decision.json', JSON.stringify({
+    schema: 1, kind: 'semantic-rc-release-exception', version, scope: 'windows-x64-slim-and-full',
+    decision: 'maintainer-accepted-known-limitations', gates: ['SR2', 'SR5'], serverSha256: data.bindings[0].sha256,
+  }));
+  save();
+  assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  data.gates[7].status = 'pending';
+  save(); assert.throws(() => check(root), /SR8 is not accepted/);
+  data.gates[7].status = 'pass';
+  save();
+  saveVersion('3.1.0'); assert.throws(() => check(root), /exception is invalid/);
+  saveVersion(version);
+  write('ruyi-workbench/app/server.js', 'changed'); assert.throws(() => check(root), /exception is invalid/);
 });
 function acceptedPrivacy() {
   return {schema:1,kind:'semantic-sr6-acceptance',realPrivacyGateway:true,syntheticDataOnly:true,lifecyclePolicy:'startup-resident-v1',

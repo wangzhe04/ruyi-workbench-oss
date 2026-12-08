@@ -89,6 +89,26 @@ function ok(condition, label) {
   ok(!!writerToken && !lateReaderToken, 'writer receives the lease before the late reader');
   releaseResourceLease(writerToken); await lateReader; releaseResourceLease(lateReaderToken);
 
+  for (const reason of ['abort', 'timeout']) {
+    const holder = await acquireResourceLease('cancel-reader', fairRead);
+    const controller = new AbortController();
+    const writerExit = acquireResourceLease('cancel-writer', fairWrite, controller.signal, null, reason === 'timeout' ? 30 : 0)
+      .catch(error => error);
+    const reader = acquireResourceLease('waiting-reader', fairRead, null, null, 250).catch(error => error);
+    const keepAlive = setTimeout(() => {}, 300);
+    if (reason === 'abort') controller.abort();
+    try {
+      const error = await writerExit;
+      ok(reason === 'abort' ? error.name === 'AbortError' : error.code === 'RESOURCE_TIMEOUT', 'queued writer exits on ' + reason);
+      const token = await reader;
+      ok(typeof token === 'string' && token.length > 0, 'compatible reader advances after writer ' + reason + ' while the original reader still holds its lease');
+      if (typeof token === 'string') releaseResourceLease(token);
+    } finally {
+      clearTimeout(keepAlive);
+      releaseResourceLease(holder);
+    }
+  }
+
   const ownDeclared = await acquireResourceLease('same-agent', normalizeAgentResources(['workspace:' + cwd], cwd));
   const ownTool = await acquireResourceLease('same-agent', normalizeAgentResources(['file:' + path.join(cwd, 'nested.txt')], cwd));
   ok(!!ownTool, 'tool-level lock does not deadlock against its node declaration');

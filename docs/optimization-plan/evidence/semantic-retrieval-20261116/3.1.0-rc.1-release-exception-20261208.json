@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "kind": "semantic-rc-release-exception",
+  "version": "3.1.0-rc.1",
+  "scope": "windows-x64-slim-and-full",
+  "date": "2026-12-08",
+  "decision": "maintainer-accepted-known-limitations",
+  "gates": [
+    "SR2",
+    "SR5"
+  ],
+  "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+  "basis": "Maintainer chose to hold current SR2 and SR5 behavior and continue release qualification. Historical measurements and failed verdicts are retained. This decision applies only to the bound Windows x64 Slim and standard Full candidate, after the other applicable gates close."
+}

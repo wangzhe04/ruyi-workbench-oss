@@ -386,7 +386,7 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   const nativeStatus = cliAdapter.contextStatus;
   const nativeCompact = cliAdapter.nativeCompact;
   try {
-    const threshold = Number(config.autoCompactThreshold) || 0.8;
+    const threshold = Number(config.autoCompactThreshold) || 0.95;
     if (config.compactProviderId) {
       let used = lastSessionContextTokens(session);
       const contextMeta = await agentConversationContextMeta({ ...config, agentCliType: cliAdapter.id }, session);

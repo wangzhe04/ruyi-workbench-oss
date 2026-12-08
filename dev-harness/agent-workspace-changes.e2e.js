@@ -25,8 +25,10 @@ async function main() {
   const data = path.join(dir,'data'), project = path.join(dir,'project');
   fs.mkdirSync(data); fs.mkdirSync(project);
   fs.writeFileSync(path.join(project,'shared.txt'), 'original');
+  fs.writeFileSync(path.join(project,'shared-patch.txt'), 'left = pending\nright = pending\n');
+  fs.writeFileSync(path.join(project,'overlap.txt'), 'value = pending\n');
   fs.writeFileSync(path.join(project,'remove.txt'), 'old');
-  const entered = new Set(), received = new Map(), reports = [], ordinary = new Set(), ordinaryIds = new Map();
+  const entered = new Set(), patchEntered = new Map(), received = new Map(), reports = [], ordinary = new Set(), ordinaryIds = new Map();
   let changedByA = false, otherCommitted = false;
   const fake = await startFakeProvider({async handler(r) {
     const task = r.messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
@@ -53,7 +55,7 @@ async function main() {
       } else await until('other ordinary session wrote its file', () => otherCommitted);
       return textFrames('done');
     }
-    const node = ['LEFT-NODE','RIGHT-NODE','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER'].find(n => task.includes(n));
+    const node = ['LEFT-NODE','RIGHT-NODE','PATCH-LEFT','PATCH-RIGHT','OVERLAP-LEFT','OVERLAP-RIGHT','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER'].find(n => task.includes(n));
     if (!node) return textFrames('ok');
     const replies = r.messages.filter(m => m.role === 'tool');
     const notice = '同组节点的文件变更';
@@ -66,6 +68,22 @@ async function main() {
     received.set(node, [...(received.get(node) || []), ...notices]);
     if (node === 'SEPARATE-RUN' || node === 'PRIVATE-READER') return textFrames('done');
     const call = (tool, args) => toolCallFrames(tool,args,node + '-' + replies.length);
+    if (node.startsWith('PATCH-') || node.startsWith('OVERLAP-')) {
+      const overlap = node.startsWith('OVERLAP-');
+      const file = overlap ? 'overlap.txt' : 'shared-patch.txt';
+      if (!replies.length) return call('file_read',{path:file});
+      if (replies.length === 1) {
+        assert.match(JSON.parse(replies[0].content).content, overlap ? /^value = pending/ : /left = pending\s+right = pending/);
+        patchEntered.set(file, (patchEntered.get(file) || 0) + 1);
+        await until('both nodes read the same initial revision', () => patchEntered.get(file) === 2);
+        const side = node.endsWith('-LEFT') ? 'left' : 'right';
+        const oldText = (overlap ? 'value' : side) + ' = pending';
+        const newText = overlap ? 'value = ' + side : side + ' = done';
+        return call('file_edit',{path:file,oldText,newText});
+      }
+      reports.push({node,result:JSON.parse(replies.at(-1).content)});
+      return textFrames('done');
+    }
     if (node === 'DELETE-WRITER') return replies.length ? textFrames('done') : call('file_delete',{path:'remove.txt'});
     if (node === 'DELETE-READER') {
       if (replies.length) reports.push({node,count:replies.length,result:JSON.parse(replies.at(-1).content)});
@@ -150,6 +168,18 @@ async function main() {
       'recipient model sees the confirmed peer operation and relative path, with no file body or absolute workspace');
     t.ok(notes.filter(s => s.includes('shared.txt')).length === 1,
       'the received update appears in one provider request, then expires from the following tool-loop history');
+    await run([{id:'patch-left',task:'PATCH-LEFT',toolTier:'edit'},
+      {id:'patch-right',task:'PATCH-RIGHT',toolTier:'edit'}]);
+    t.ok(reports.filter(r=>r.node.startsWith('PATCH-') && r.result.ok).length===2 &&
+      fs.readFileSync(path.join(project,'shared-patch.txt'),'utf8') === 'left = done\nright = done\n',
+      'two agents can edit different sections of the same file after both read its initial revision');
+    await run([{id:'overlap-left',task:'OVERLAP-LEFT',toolTier:'edit'},
+      {id:'overlap-right',task:'OVERLAP-RIGHT',toolTier:'edit'}]);
+    const overlapping = reports.filter(r=>r.node.startsWith('OVERLAP-'));
+    const winner = overlapping.find(r=>r.result.ok)?.node.split('-').at(-1).toLowerCase();
+    t.ok(overlapping.length===2 && overlapping.filter(r=>r.result.code==='not_found').length===1 &&
+      fs.readFileSync(path.join(project,'overlap.txt'),'utf8') === 'value = ' + winner + '\n',
+      'two edits of the same original text produce one successful edit and one conflict without overwriting the winner');
     await run([{id:'other',task:'SEPARATE-RUN',toolTier:'read'}]);
     t.ok(received.has('SEPARATE-RUN') && received.get('SEPARATE-RUN').length === 0, 'another run in the same directory receives no prior group notices');
     await run([{id:'deleter',task:'DELETE-WRITER',toolTier:'edit'},

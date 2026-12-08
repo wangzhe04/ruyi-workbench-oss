@@ -173,17 +173,27 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
   const limit = timeoutMs == null ? RESOURCE_LEASE_TIMEOUT_MS : Number(timeoutMs);
   return new Promise((resolve, reject) => {
     let timer = null;
-    const cleanup = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
     const waiter = { group, resources: specs, signal, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const remove = error => {
+      const i = resourceWaiters.indexOf(waiter);
+      if (i < 0) return;
+      resourceWaiters.splice(i, 1);
+      waiter.reject(error);
+      drainResourceWaiters();
+    };
+    const abort = () => remove(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' }));
     resourceWaiters.push(waiter);
     if (Number.isFinite(limit) && limit > 0) {
-      timer = setTimeout(() => {
-        const i = resourceWaiters.indexOf(waiter); if (i >= 0) resourceWaiters.splice(i, 1);
-        waiter.reject(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'), { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' }));
-      }, limit);
+      timer = setTimeout(() => remove(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
+        { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' })), limit);
       if (timer && timer.unref) timer.unref();
     }
-    if (signal) signal.addEventListener('abort', () => { const i = resourceWaiters.indexOf(waiter); if (i >= 0) resourceWaiters.splice(i, 1); waiter.reject(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' })); }, { once: true });
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
   });
 }
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
@@ -208,16 +218,17 @@ function createAgentWorkspaceChanges(cwd) {
       const name = relative(file);
       if (!name) return;
       const change = { seq: ++sequence, node, op, path: name, scope };
-      latest.set(key(name), { seq: sequence, node, op, readers: new Set() });
+      latest.set(key(name), { seq: sequence, node, op, readers: new Map() });
       events.push(change);
       if (events.length > historyLimit) events.shift();
     }
     return {
       revoke() {
         revoked = true;
-        for (const [pathKey, entry] of latest) {
-          if (entry.node === node) latest.delete(pathKey);
-          else entry.readers.delete(node);
+        // Withdraw the notice and the departing reader's grants. The write still exists on disk.
+        for (const entry of latest.values()) {
+          entry.readers.delete(node);
+          if (entry.node === node) entry.node = '';
         }
         for (let i = events.length - 1; i >= 0; i--) if (events[i].node === node) events.splice(i, 1);
       },
@@ -229,16 +240,23 @@ function createAgentWorkspaceChanges(cwd) {
           const name = relative(target);
           if (!name) continue;
           const entry = latest.get(key(name));
-          if (entry && entry.seq > joinedAt && entry.node !== node && !entry.readers.has(node)) {
-            return { ok: false, code: 'workspace_file_changed', error: '另一节点已修改目标文件；先用 file_read 重新读取，再基于当前内容决定如何修改。' };
+          if (!entry || entry.seq <= joinedAt || entry.node === node) continue;
+          const read = entry.readers.get(node);
+          if (read === undefined || (tool === 'file_write' && !read)) {
+            const error = tool === 'file_write'
+              ? '目标文件已变更；请用 file_read 完整读取当前文件再覆盖，或用 file_edit 提交局部修改。'
+              : '目标文件已变更；请用 file_read 重新读取，再基于当前版本修改。';
+            return { ok: false, code: 'workspace_file_changed', error };
           }
         }
         return null;
       },
       version() { return sequence; },
-      readFile(file, startedAtVersion, missing = false) {
+      readFile(file, startedAtVersion, missing, complete) {
         const entry = latest.get(key(relative(file)));
-        if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) entry.readers.add(node);
+        if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) {
+          entry.readers.set(node, missing || complete || entry.readers.get(node) === true);
+        }
       },
       observe(result, paths, scope) {
         if (revoked || result?.ok !== true || result.unchanged || result.op === 'skip') return;

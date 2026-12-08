@@ -17,7 +17,7 @@ async function until(read) {
 async function main() {
   let fx, fake;
   const sessions = {}, requests = new Map();
-  const files = { PRE_JOIN: [old], LATE_EDIT:[old], WRITE_BOTH: [normal, sensitive], AFTER_LEAVE: ['after-leave.js'], PRIVATE: ['sensitiveworkleaf.txt'], ALIAS:['alias-check.js'] };
+  const files = { PRE_JOIN: [old], LATE_EDIT:[old], WRITE_BOTH: [normal, sensitive], BEFORE_LEAVE: ['before-leave.js'], AFTER_LEAVE: ['after-leave.js'], PRIVATE: ['sensitiveworkleaf.txt'], ALIAS:['alias-check.js'] };
   const cliEnv = {WCW_FAKE_CLAUDE:path.resolve(__dirname,'../ruyi-workbench/tools/fake-claude.js')};
   try {
     fake = await startFakeProvider({handler: r => {
@@ -27,13 +27,25 @@ async function main() {
       const tag = prompt.match(/TEST_([A-Z_]+)/)?.[1] || '';
       const outputs = r.messages.slice(lastIndex + 1).filter(m => m.role === 'tool');
       if (tag === 'MERGE') {
-        const steps = [['file_write',{path:normal,content:'stale'}],['file_read',{path:normal}],['file_write',{path:normal,content:'merged'}]];
+        const steps = [
+          ['file_write',{path:normal,content:'stale'}],
+          ['file_read',{path:normal,limit:3}],
+          ['file_write',{path:normal,content:'partial overwrite'}],
+          ['file_read',{path:normal}],
+          ['file_write',{path:normal,content:'merged'}],
+        ];
         if (steps[outputs.length]) {
           const [name,args] = steps[outputs.length];
           return toolCallFrames(name, args, 'merge_'+outputs.length);
         }
         assert.ok(outputs[0].content.includes('workspace_file_changed'));
-        assert.ok(outputs[1].content.includes(marker));
+        assert.equal(JSON.parse(outputs[1].content).truncated, true);
+        assert.ok(outputs[2].content.includes('workspace_file_changed'));
+        assert.ok(outputs[3].content.includes(marker));
+      }
+      if (tag === 'AFTER_REVOKE_WRITE') {
+        if (!outputs.length) return toolCallFrames('file_write', {path:'before-leave.js',content:'stale'}, 'revoked_write');
+        assert.equal(JSON.parse(outputs[0].content).code, 'workspace_file_changed');
       }
       if (files[tag]?.[outputs.length]) return toolCallFrames('file_write', {path:files[tag][outputs.length], content:tag==='LATE_EDIT'?'late-arrival':marker}, 'call_'+tag+'_'+outputs.length);
       requests.set(tag, JSON.stringify(r.messages));
@@ -97,7 +109,7 @@ async function main() {
     assert.equal(fs.readFileSync(path.join(fx.work,old),'utf8'),'late-arrival');
     await turn('reader','MERGE');
     assert.equal(fs.readFileSync(path.join(fx.work,normal),'utf8'),'merged');
-    t.ok(true,'a same-group blind replacement is rejected until the other thread reads the current version');
+    t.ok(true,'a same-group blind or partial-read replacement is rejected until the other thread reads the full current version');
     await fx.request('PATCH','/api/sessions/'+sessions.reader,{engineRoute:{engine:'agent',agentCliType:'claude',model:''}});
     await fx.request('POST','/api/chat/stream',{sessionId:sessions.reader,message:'Inspect workspace updates'},30000);
     const cliText = fs.readFileSync(cliEnv.WCW_FAKE_STDIN_CAPTURE,'utf8');
@@ -109,8 +121,11 @@ async function main() {
       assert.ok(!(await turn(tag,tag.toUpperCase())).includes(normal));
     }
     t.ok(true,'unenrolled threads, a different named group and the same name in a different physical folder receive nothing');
+    await turn('writer','BEFORE_LEAVE');
     await call('writer','leave');
     assert.deepEqual((await call('reader','status')).recent,[]);
+    await turn('reader','AFTER_REVOKE_WRITE');
+    assert.equal(fs.readFileSync(path.join(fx.work,'before-leave.js'),'utf8'),marker);
     await turn('writer','AFTER_LEAVE');
     assert.ok(!(await turn('reader','AFTER_REVOKE')).includes('after-leave.js'));
     await call('writer','join','one');

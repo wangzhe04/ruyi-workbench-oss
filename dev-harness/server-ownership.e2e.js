@@ -83,6 +83,15 @@ function pending(root) {
     const root = data('active');
     const [portA, portB] = await getFreePorts(2);
     const a = spawn(root, portA); const rtA = await ready(a, root);
+    if (process.platform === 'win32') {
+      ok(/^[1-9]\d{16,18}$/.test(rtA.processStartFileTime), 'serve publishes its Windows process creation identity');
+      const pinnedRoot = data('live-identity');
+      fs.writeFileSync(path.join(pinnedRoot, 'runtime.json'),
+        JSON.stringify({ pid: a.pid, processStartFileTime: rtA.processStartFileTime }));
+      const pinnedAttempt = spawn(pinnedRoot, await getFreePort());
+      ok(await exited(pinnedAttempt) === 1 && a.exitCode === null,
+        'a live PID that matches the recorded Windows creation identity still blocks startup');
+    }
     const pendingFile = pending(root);
     const beforePending = fs.readFileSync(pendingFile, 'utf8');
     const beforeRuntime = fs.readFileSync(path.join(root, 'runtime.json'), 'utf8');
@@ -167,6 +176,18 @@ function pending(root) {
     const legacyAttempt = spawn(legacyRoot, await getFreePort());
     ok(await exited(legacyAttempt) === 1 && innocent.exitCode === null, 'live legacy or reused PID is conservatively refused without killing the unrelated process');
     ok(fs.readFileSync(path.join(legacyRoot, 'runtime.json'), 'utf8') === legacyRecord, 'legacy refusal does not overwrite identity evidence');
+    if (process.platform === 'win32' && rtA.processStartFileTime) {
+      // Model PID reuse using the stopped server's real creation identity and
+      // the live PID of another isolated process. The latter must stay alive.
+      const reusedRoot = data('reused-pid');
+      fs.writeFileSync(path.join(reusedRoot, 'runtime.json'),
+        JSON.stringify({ pid: innocent.pid, processStartFileTime: rtA.processStartFileTime }));
+      const successor = spawn(reusedRoot, await getFreePort());
+      await ready(successor, reusedRoot);
+      ok(innocent.exitCode === null && runtime(reusedRoot).pid === successor.pid,
+        'a reused PID with a different Windows creation identity permits serve without affecting that process');
+      await stop(successor);
+    }
     await stop(innocent);
     const recovered = spawn(legacyRoot, await getFreePort()); await ready(recovered, legacyRoot);
     ok(recovered.exitCode === null, 'a confirmed dead legacy PID permits startup');
