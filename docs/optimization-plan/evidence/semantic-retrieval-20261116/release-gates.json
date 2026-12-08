@@ -29,6 +29,10 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/packages.json",
           "sha256": "24510141b58764c9408649a35c995c4fa23445ce29d5278a39f0f8f651c08bb9"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
+          "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
         }
       ],
       "notes": "Both RC1 archives passed provenance for all 610 shared Gemma and Node files, packaged model search, and loss and recovery checks on the existing Windows host. The December 5 clean-Windows waiver applies to those earlier ZIP hashes. Offline VC provisioning and search on a clean Windows x64 host remain pending for RC1.",
@@ -965,6 +969,10 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/regression.json",
           "sha256": "71162c4ecfcb4652edbb7d5f035fe8e430622bfac7537aba49f18fbc8ba7b26f"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
+          "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
         }
       ],
       "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved.",
@@ -1070,7 +1078,7 @@
     }
   ],
   "implementationStatus": "WINDOWS_X64_RC1_SR1_PENDING_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-08T04:38:53.326Z",
+  "updatedAt": "2026-12-08T05:44:43.959Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5335,7 +5343,11 @@
       },
       "sr1": "pending",
       "sr7": "pass",
-      "sr8": "pending"
+      "sr8": "pending",
+      "followup": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
+        "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
+      }
     },
     "previousSr8QualifiedCandidate": {
       "source": "6c9971d983814b0384816ba43a19d3eaf0334f40",

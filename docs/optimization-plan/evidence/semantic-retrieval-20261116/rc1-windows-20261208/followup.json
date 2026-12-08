@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "date": "2026-12-08",
+  "candidateCommit": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+  "productTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+  "archives": {
+    "slim": "eab8e86a49d513ca0f13eb7e5cbc2396751b088bf9560578ed0335f2ec4870cc",
+    "full": "9516506e5d58daff349ac251b6fba043379328efb9b9b27988d74c927cd5d5c8"
+  },
+  "sr1": {
+    "status": "pending",
+    "cleanWindowsScenarioExecuted": false,
+    "availableHost": {
+      "os": {
+        "Caption": "Microsoft Windows 11 专业版",
+        "Version": "10.0.26300",
+        "BuildNumber": "26300"
+      },
+      "x64VcAlreadyRegistered": true,
+      "registeredVersion": "v14.50.35719.00",
+      "hyperVManagement": "access-denied",
+      "windowsSandbox": "unavailable"
+    },
+    "installer": {
+      "source": "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe",
+      "sha256": "9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9",
+      "bytes": 18863624,
+      "fileVersion": "14.52.37029.0",
+      "signature": "Valid",
+      "signer": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+      "signingCertificateSha256": "d33927e4dda9b91def9f8ed282549a49217ed8cacf54577a690963cbc5eff3ed"
+    },
+    "packagedSearchOnExistingHost": [
+      {
+        "Variant": "slim",
+        "Entry": "node",
+        "ExitCode": 0,
+        "Passed": 43,
+        "Failed": 0,
+        "LogSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      {
+        "Variant": "slim",
+        "Entry": "exe",
+        "ExitCode": 0,
+        "Passed": 43,
+        "Failed": 0,
+        "LogSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      {
+        "Variant": "full",
+        "Entry": "node",
+        "ExitCode": 0,
+        "Passed": 43,
+        "Failed": 0,
+        "LogSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      },
+      {
+        "Variant": "full",
+        "Entry": "exe",
+        "ExitCode": 0,
+        "Passed": 43,
+        "Failed": 0,
+        "LogSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+      }
+    ],
+    "guestKit": {
+      "file": "Ruyi-3.1.0-rc.1-SR1-kit.zip",
+      "sha256": "20bbb5cab2d840f0bcc4c327ff5f7bac5c347db2ced017ecc64a19fe443e56d2",
+      "verifiedPowerShell": [
+        "5.1",
+        "7"
+      ],
+      "rejectedWrongArchive": true,
+      "packagedFullExeHarnessLogSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec",
+      "preflightReceiptSha256": [
+        "0beecfba052eece23875147d44cea4a46e42d8843f54b2fe183bf83b91fadf1b",
+        "97a9fa4737264760081e4d644068f2724d09bb5f12aa847e910a65d352fed7e6"
+      ]
+    }
+  },
+  "sr8": {
+    "status": "pending",
+    "remaining": {
+      "e2e": 11,
+      "namedUnit": 25
+    },
+    "defensiveRerun": {
+      "pass": 28,
+      "fail": 0,
+      "files": [
+        "dev-harness/unit/permission-ceiling.test.js",
+        "dev-harness/unit/user-config-sync-safety.test.js",
+        "dev-harness/unit/privacy-safe-prefix.test.js"
+      ],
+      "logSha256": "ab81fb75deab072cd0c2f71ef34f3fb7730d42a9f450a810efd3c356c78de338",
+      "alreadyInScopedMatrix": true
+    }
+  }
+}
