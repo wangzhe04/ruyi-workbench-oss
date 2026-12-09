@@ -10,6 +10,14 @@ const server = require(path.join(WB, 'app', 'server.js'));
 const read = p => fs.readFileSync(path.join(WB, p), 'utf8');
 
 const ordinary = server.resolveToolIterationBudget(100, '请读取这个文件并告诉我标题');
+const policy = server.TOOL_ITERATION_BUDGETS;
+assert.deepStrictEqual([policy.standard, policy.long, policy.extension], [100, 200, 50]);
+assert.equal(ordinary.extension, policy.extension);
+for (const language of ['zh-CN', 'en-US']) {
+  const hint = JSON.parse(read('app/public/locales/' + language + '.json'))['settings.advanced.maxToolIterations.hint'];
+  for (const value of [policy.standard, policy.long, policy.extension]) assert.ok(hint.includes(String(value)), language + ' settings must reflect the exported iteration policy');
+  assert.ok(!hint.includes('300'), language + ' settings must not promise a fixed 300-round ceiling');
+}
 assert.deepStrictEqual(
   { initial: ordinary.initial, hardLimit: ordinary.hardLimit, mode: ordinary.mode, longTask: ordinary.longTask },
   { initial: 100, hardLimit: Number.MAX_SAFE_INTEGER, mode: 'standard', longTask: false },
