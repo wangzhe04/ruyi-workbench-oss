@@ -50,6 +50,37 @@ function sr6Accepted(value) {
       'shutdownRelease', 'hardParentExit', 'disableRelease'].every(key => checks?.[key] === true)
     && Array.isArray(value.rawEvidence) && value.rawEvidence.length >= 3;
 }
+function sr8WaiverAccepted(receipt, version, serverSha256, candidate, readReceipt) {
+  if (!candidate || version !== '3.1.0-rc.1' || receipt?.schema !== 1 || receipt.kind !== 'semantic-sr8-rc-waiver'
+    || receipt.version !== version || receipt.gate !== 'SR8' || receipt.scope !== 'windows-x64-slim-and-full'
+    || receipt.decision !== 'maintainer-accepted-scoped-regression' || receipt.skippedStatus !== 'not-run'
+    || !serverSha256 || receipt.serverSha256 !== serverSha256 || receipt.source !== candidate.products
+    || receipt.productTree !== candidate.productTree) return false;
+
+  const packages = readReceipt(candidate.packageQualification);
+  const regression = readReceipt(candidate.regression);
+  const scope = readReceipt(receipt.baselineScope);
+  if (packages?.version !== version || packages.candidateCommit !== receipt.source || packages.gitProductTree !== receipt.productTree
+    || !Array.isArray(packages.packages) || packages.packages.length !== 2
+    || regression?.candidateCommit !== receipt.source || regression.gitProductTree !== receipt.productTree
+    || regression.scope?.baselineScopeSha256 !== receipt.baselineScope?.sha256
+    || regression.e2e?.verifiedPass !== 649 || regression.p0m2?.verifiedPass !== 14
+    || regression.unit?.replayedWithTemporaryFixtureRepair?.counts?.pass !== 6226
+    || regression.unit.replayedWithTemporaryFixtureRepair.counts.fail !== 0) return false;
+
+  const skippedE2e = Object.keys(scope?.e2e?.excluded || {});
+  const skippedUnit = scope?.unit?.excludedNamedTests;
+  return ['slim', 'full'].every(variant => {
+    const matching = packages.packages.find(row => row?.variant === variant);
+    return matching?.serverSha256 === serverSha256 && /^[a-f0-9]{64}$/.test(matching.sha256)
+      && matching.sha256 === receipt.packages?.[variant];
+  }) && skippedE2e.length === 11 && Array.isArray(skippedUnit) && skippedUnit.length === 25
+    && Array.isArray(receipt.skipped?.e2e) && receipt.skipped.e2e.length === skippedE2e.length
+    && skippedE2e.every((name, i) => name === receipt.skipped.e2e[i])
+    && Array.isArray(receipt.skipped.unit) && receipt.skipped.unit.length === skippedUnit.length
+    && skippedUnit.every((row, i) => typeof row?.file === 'string' && typeof row.name === 'string'
+      && row.file === receipt.skipped.unit[i]?.file && row.name === receipt.skipped.unit[i]?.name);
+}
 function check(root, { force = false } = {}) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/package.json'), 'utf8')).version;
   const match = /^(\d+)\.(\d+)\./.exec(version);
@@ -67,15 +98,19 @@ function check(root, { force = false } = {}) {
       return hashes.get(file) === item.sha256;
     } catch { return false; }
   }
+  function readReceipt(item) {
+    if (verify(item)) {
+      try { return JSON.parse(fs.readFileSync(path.join(root, item.path), 'utf8')); } catch { return null; }
+    }
+    return null;
+  }
   if (data.schema !== 1 || data.release !== '3.1' || data.status !== 'pass') errors.push('semantic release scope is not accepted');
   const serverPath = 'ruyi-workbench/app/server.js';
+  const bindings = data.bindings;
+  const source = Array.isArray(bindings) ? bindings.find(item => item?.path === serverPath) : null;
   let acceptedExceptions = [];
   if (data.releaseException) {
-    const source = data.bindings?.find(item => item.path === serverPath);
-    let receipt;
-    if (verify(data.releaseException)) {
-      try { receipt = JSON.parse(fs.readFileSync(path.join(root, data.releaseException.path), 'utf8')); } catch { /* reject below */ }
-    }
+    const receipt = readReceipt(data.releaseException);
     if (/^3\.1\.0-rc\.[1-9]\d*$/.test(version) && receipt?.schema === 1
       && receipt.kind === 'semantic-rc-release-exception' && receipt.version === version
       && receipt.scope === 'windows-x64-slim-and-full'
@@ -85,25 +120,27 @@ function check(root, { force = false } = {}) {
       acceptedExceptions = receipt.gates;
     } else errors.push('semantic release exception is invalid for this candidate');
   }
+  const waivedGates = [];
   for (const id of required) {
     const rows = (data.gates || []).filter(row => row.id === id);
     const exception = rows[0]?.status === 'failed' && acceptedExceptions.includes(id);
-    if (rows.length !== 1 || (!exception && rows[0].status !== 'pass')) { errors.push(id + ' is not accepted'); continue; }
+    const waiver = id === 'SR8' && rows[0]?.status === 'waived' && verify(source)
+      && sr8WaiverAccepted(readReceipt(rows[0].waiver), version, source.sha256, data.currentWork?.finalWindowsCandidate, readReceipt);
+    if (rows.length !== 1 || (!exception && !waiver && rows[0].status !== 'pass')) { errors.push(id + ' is not accepted'); continue; }
+    if (waiver) waivedGates.push(id);
     if (!Array.isArray(rows[0].evidence) || !rows[0].evidence.length || !rows[0].evidence.every(verify)) errors.push(id + ' evidence is missing or changed');
     if (!exception && (id === 'SR2' || id === 'SR6')) {
-      let receipt;
-      try { if (verify(rows[0].acceptance)) receipt = JSON.parse(fs.readFileSync(path.join(root, rows[0].acceptance.path), 'utf8')); } catch { /* reject below */ }
+      const receipt = readReceipt(rows[0].acceptance);
       const accepted = id === 'SR2' ? sr2Accepted(receipt) : sr6Accepted(receipt);
       if (!accepted || !receipt.rawEvidence.every(verify)) errors.push(id + ' ' + (id === 'SR2' ? 'quantitative quality/performance' : 'reference confidentiality/lifecycle') + ' acceptance is missing or failed');
     }
   }
-  const bindings = data.bindings;
   if (!Array.isArray(bindings) || !bindings.length || !bindings.every(verify)
     || !bindings.some(item => item.path === serverPath)
     || !bindings.some(item => item.path === 'ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs')
     || !bindings.some(item => item.path === 'ruyi-workbench/semantic-runtime/gemma2-provider.cjs')) errors.push('final source/model bindings are missing or changed');
   if (errors.length) throw Error('3.1 semantic release gates: ' + errors.join('; '));
-  return { applicable: true, version, passed: true, ...(acceptedExceptions.length ? { acceptedExceptions } : {}) };
+  return { applicable: true, version, passed: true, ...(acceptedExceptions.length ? { acceptedExceptions } : {}), ...(waivedGates.length ? { waivedGates } : {}) };
 }
 if (require.main === module) {
   try { console.log(JSON.stringify(check(path.resolve(__dirname, '../..'), { force: process.argv.includes('--require-pass') }))); }

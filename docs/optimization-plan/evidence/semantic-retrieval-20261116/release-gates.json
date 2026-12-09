@@ -3,7 +3,7 @@
   "release": "3.1",
   "scope": "local-semantic-retrieval-and-compaction-recovery",
   "baseline": "2217fa90",
-  "status": "pending",
+  "status": "pass",
   "gates": [
     {
       "id": "SR1",
@@ -934,7 +934,7 @@
     {
       "id": "SR8",
       "name": "final-tree-regression-and-independent-acceptance",
-      "status": "pending",
+      "status": "waived",
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-package-requalification-20261205/product-binding.json",
@@ -999,9 +999,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-artifact-text-and-grants-20261209.json",
           "sha256": "5d706abef50843192e373ada2c29d9ae2f15ae4e8aa81873ed3704640d80550a"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json",
+          "sha256": "5bdceb855aef4aee1a8bdd45f5749ddd6dcd49915e069189d7b63440e712f422"
         }
       ],
-      "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved. Six controlled defensive boundary checks and four representative scoped reruns passed. The original exclusions retain their historical scope. Inert artifact text passed 12 assertions in the two packaged variants across Edge and Chrome. Three grant lifecycle boundary checks passed.",
+      "notes": "The maintainer accepted the scoped RC1 regression for the two bound Windows x64 archives. 649 selected E2E, 6226 unit tests, and 14 selected P0/M2 executions passed. The 11 E2E and 25 named unit exclusions remain not run and are enumerated in the waiver. Original first attempts and defensive supplements remain recorded.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1099,12 +1103,17 @@
       "currentCandidate": {
         "version": "3.1.0-rc.1",
         "scopedStatus": "pass",
-        "fullMatrixComplete": false
+        "fullMatrixComplete": false,
+        "waiverApplies": true
+      },
+      "waiver": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json",
+        "sha256": "5bdceb855aef4aee1a8bdd45f5749ddd6dcd49915e069189d7b63440e712f422"
       }
     }
   ],
-  "implementationStatus": "WINDOWS_X64_RC1_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-09T03:53:50.424Z",
+  "implementationStatus": "WINDOWS_X64_RC1_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
+  "updatedAt": "2026-12-09T03:57:25.746Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5369,7 +5378,7 @@
       },
       "sr1": "pass",
       "sr7": "pass",
-      "sr8": "pending",
+      "sr8": "waived",
       "followup": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
         "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
@@ -5385,6 +5394,10 @@
       "sr8ArtifactTextAndGrants": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-artifact-text-and-grants-20261209.json",
         "sha256": "5d706abef50843192e373ada2c29d9ae2f15ae4e8aa81873ed3704640d80550a"
+      },
+      "sr8Waiver": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json",
+        "sha256": "5bdceb855aef4aee1a8bdd45f5749ddd6dcd49915e069189d7b63440e712f422"
       }
     },
     "previousSr8QualifiedCandidate": {
@@ -5444,7 +5457,7 @@
       }
     }
   },
-  "currentStatus": "WINDOWS_X64_RC1_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
+  "currentStatus": "WINDOWS_X64_RC1_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
   "releaseException": {
     "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/3.1.0-rc.1-release-exception-20261208.json",
     "sha256": "a2ebf51d3853d30e097c289da217503de1e0044a689c8cf62196c7ff19e722a6"

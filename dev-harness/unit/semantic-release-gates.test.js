@@ -42,8 +42,46 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
   assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
   data.gates[7].status = 'pending';
   save(); assert.throws(() => check(root), /SR8 is not accepted/);
-  data.gates[7].status = 'pass';
-  save();
+
+  const skipped = {
+    e2e: Array.from({ length: 11 }, (_, i) => `case-${i}.e2e.js`),
+    unit: Array.from({ length: 25 }, (_, i) => ({ file: 'fixture.test.js', name: `case ${i}` })),
+  };
+  const baselineScope = write('scope.json', JSON.stringify({
+    e2e: { excluded: Object.fromEntries(skipped.e2e.map(name => [name, 'fixture'])) },
+    unit: { excludedNamedTests: skipped.unit },
+  }));
+  const source = 'candidate-source', productTree = 'candidate-tree', serverSha256 = data.bindings[0].sha256;
+  const packages = { slim: 'a'.repeat(64), full: 'b'.repeat(64) };
+  const packageQualification = write('packages.json', JSON.stringify({
+    version, candidateCommit: source, gitProductTree: productTree,
+    packages: Object.entries(packages).map(([variant, sha256]) => ({ variant, sha256, serverSha256 })),
+  }));
+  const regression = write('regression.json', JSON.stringify({
+    candidateCommit: source, gitProductTree: productTree, scope: { baselineScopeSha256: baselineScope.sha256 },
+    e2e: { verifiedPass: 649 }, p0m2: { verifiedPass: 14 },
+    unit: { replayedWithTemporaryFixtureRepair: { counts: { pass: 6226, fail: 0 } } },
+  }));
+  data.currentWork = { finalWindowsCandidate: { products: source, productTree, packageQualification, regression } };
+  const waiver = {
+    schema: 1, kind: 'semantic-sr8-rc-waiver', version, gate: 'SR8', scope: 'windows-x64-slim-and-full',
+    decision: 'maintainer-accepted-scoped-regression', skippedStatus: 'not-run', source, productTree, serverSha256,
+    packages, baselineScope, skipped,
+  };
+  data.gates[7].status = 'waived';
+  const saveWaiver = value => {
+    data.gates[7].waiver = write('sr8-waiver.json', JSON.stringify(value));
+    data.gates[7].evidence = [evidence, data.gates[7].waiver];
+    save();
+  };
+  save(); assert.throws(() => check(root), /SR8 is not accepted/);
+  saveWaiver(waiver); assert.deepEqual(check(root).waivedGates, ['SR8']);
+  saveWaiver({ ...waiver, skipped: { ...skipped, unit: skipped.unit.slice(1) } });
+  assert.throws(() => check(root), /SR8 is not accepted/);
+  saveWaiver({ ...waiver, packages: { ...packages, full: 'c'.repeat(64) } });
+  assert.throws(() => check(root), /SR8 is not accepted/);
+  saveWaiver(waiver);
+  saveVersion('3.1.0-rc.2'); assert.throws(() => check(root), /SR8 is not accepted/);
   saveVersion('3.1.0'); assert.throws(() => check(root), /exception is invalid/);
   saveVersion(version);
   write('ruyi-workbench/app/server.js', 'changed'); assert.throws(() => check(root), /exception is invalid/);
