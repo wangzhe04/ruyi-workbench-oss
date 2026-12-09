@@ -7,6 +7,11 @@ This file records user-facing release highlights; it does not replace the comple
 
 ## 未发布 / Unreleased
 
+### 3.1.0-rc.2
+
+- 修复 Agent 抢改同一文件或被拒绝写入时的成功误报。运行卡片和班组总览直接显示原因，旧文本仍不匹配时，重试也按文件修改冲突处理。
+- Windows x64 Slim 与 Full 候选包的功能、已知限制和验收范围见[用户发布说明](docs/release-notes/v3.1.0-rc.2.md)。
+
 ### 3.1.0-rc.1
 
 - 同一工作区中的代理可以并行写入不同文件，也可以提交同一文本文件中互不重叠的局部修改。旧版本的整文件覆盖会提示冲突。默认自动压缩线为生效上下文窗口的 95%。
