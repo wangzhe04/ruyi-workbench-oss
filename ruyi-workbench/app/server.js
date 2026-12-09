@@ -287,8 +287,14 @@ function dataRootMemoKey() {
 let _dataRootSource = '';
 function resolveDataRootUncached() {
   // 显式根环境变量永远优先;只有两个都为空时才看长期偏好。
-  if (process.env.RUYI_HOME) { _dataRootSource = 'env'; return process.env.RUYI_HOME; }
-  if (process.env.WIN_CLAUDE_WORKBENCH_HOME) { _dataRootSource = 'env'; return process.env.WIN_CLAUDE_WORKBENCH_HOME; }
+  const explicit = process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME;
+  if (explicit) {
+    _dataRootSource = 'env';
+    // Legacy CLI profiles may be relative to the launch directory. Keep absolute
+    // roots and ambiguous Windows drive-relative paths under the existing checks.
+    return path.isAbsolute(explicit) || (process.platform === 'win32' && /^[a-z]:/i.test(explicit))
+      ? explicit : path.resolve(explicit);
+  }
   const preference = readBootRootPreferenceOnce();
   if (preference) { _dataRootSource = 'preference'; return preference.base; }
   const { next, legacy } = defaultDataRoots();
@@ -2645,6 +2651,23 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
       const currentStart = await windowsProcessStart(record.pid);
       if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
+    } else if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
+      && typeof record.startedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(record.startedAt)) {
+      // Older servers publish startedAt after listening. Require independent
+      // file evidence too. An ambiguous PID, recent rewrite or bad clock still blocks.
+      const published = Date.parse(record.startedAt);
+      const stat = await fsModule.promises.lstat(file).catch(() => null);
+      if (stat?.isFile() && Number.isFinite(published) && new Date(published).toISOString() === record.startedAt
+        && Math.abs(stat.mtimeMs - published) <= 60000) {
+        const start = await windowsProcessStart(record.pid);
+        if (start) {
+          const created = Number(BigInt(start) / 10000n - 11644473600000n);
+          if (created > Math.max(published, stat.mtimeMs) + 2000 && created <= Date.now()) {
+            const latest = preserveRuntime ? await Hooks.readLegacyRuntimePreserved(file) : await fsModule.promises.readFile(file, 'utf8');
+            if (latest === runtimeText) return;
+          }
+        }
+      }
     }
     throw ownershipError('DATA_ROOT_IN_USE', `数据目录登记的旧如意进程仍存活或无法确认（PID ${record.pid}），本次没有接管或结束它。 / Previous service may still be running.`);
   }
@@ -6242,6 +6265,9 @@ async function writeConfigAtomic(data, options = {}) {
       const alreadyPlaintext = previous && typeof previous === 'object' && !Array.isArray(previous) && !previous.credentialRefsV1 && previous.credentialEncryptionV1 !== true;
       data = await PrivacyCore.configHooks.protectConfig(data, { allowPlaintext: options.credentialEncryptionDisable === true || !!alreadyPlaintext });
     }
+    // Validate historical backups before rotating .prev. A collision in a .bak file
+    // must not destroy the last known good recovery point on a failed upgrade.
+    let migratedBackups = false;
     // 2026-09-06 对抗审查 P2-1：覆盖前把即将被替换的那份原样留成 config.json.prev（只留最近一份）。
     // 这是 readConfig 在文件丢失/写坏时的第一恢复源；首次写入或旧文件不可读时跳过，失败不阻塞。
     // hunt2-P7:只在当前那份【读得出、是 JSON 对象】时才刷新 .prev。修前无条件拷:config.json 被写坏时
@@ -6251,6 +6277,11 @@ async function writeConfigAtomic(data, options = {}) {
       if (current && typeof current === 'object' && !Array.isArray(current)) {
         if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.protectBackup) {
           const backup = await PrivacyCore.configHooks.protectBackup(JSON.stringify(current), data);
+          if (PrivacyCore.configHooks.migrateBackups) {
+            await PrivacyCore.configHooks.migrateBackups(data, { replacingPrevious: true });
+            migratedBackups = true;
+          }
+          if (superseded()) return { saved: false };
           await atomicWriteJson(`${paths.config}.prev`, backup, { mode: 0o600 });
         } else await fsp.copyFile(paths.config, `${paths.config}.prev`);
         // 安全走查 S11:.prev 是 readConfig 的第一恢复源,里面是真 apiKey,不能脱敏;只收紧权限。copyFile 带的是【旧】config.json 的权限位
@@ -6262,7 +6293,7 @@ async function writeConfigAtomic(data, options = {}) {
       if (error?.code !== 'ENOENT' && safeJsonParse(data, null)?.credentialRefsV1) throw Object.assign(new Error('credential_vault.backup_unavailable'), { code: 'credential_vault.backup_unavailable' });
     }
     if (superseded()) return { saved: false };
-    if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.migrateBackups) await PrivacyCore.configHooks.migrateBackups(data);
+    if (!migratedBackups && typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.migrateBackups) await PrivacyCore.configHooks.migrateBackups(data);
     if (superseded()) return { saved: false };
     await atomicWriteJson(paths.config, data, { mode: 0o600 });   // 安全走查 S11:密钥落盘文件只给属主读写
     return { saved: true };
@@ -8717,6 +8748,17 @@ const CredentialVault = ((cryptoApi) => {
       // A kept (withheld) reference was never in use: a malformed, vanished or unreadable one is dropped quietly.
       for (const ref of Array.isArray(kept) ? kept.slice(0, WITHHELD_MAX) : []) {
         const shape = object(ref) ? Object.keys(ref).sort().join(',') : '';
+        // Missing legacy HTTP rows have no proven owner. Keep their ciphertext
+        // reachable but never use these references as relocation candidates.
+        if (ref?.detached === true) {
+          if (shape !== 'detached,id,pointer' || !id(ref.id) || typeof ref.pointer !== 'string'
+            || !/^\/externalMcpServers\/[0-9]\/(?:url|headers)$/.test(ref.pointer)) fail('reference_invalid');
+          const record = state.records.find(row => row.id === ref.id);
+          if (!record) fail('reference_missing');
+          open(record);
+          if (report) report.withheld.push({ ...ref, shown: true, containerId: null });
+          continue;
+        }
         if (!['id,pointer', 'id,ownerId,pointer'].includes(shape) || !id(ref.id) || typeof ref.pointer !== 'string' || !ref.pointer.startsWith('/') || ref.pointer.length > 1024
           || shape === 'id,ownerId,pointer' && !(typeof ref.ownerId === 'string' && ref.ownerId.length > 0 && ref.ownerId.length <= 128)) continue;
         if (entries.some(entry => entry.ref.id === ref.id && entry.ref.pointer === ref.pointer)) continue;
@@ -8819,24 +8861,77 @@ const CredentialVault = ((cryptoApi) => {
       raw.configExplicitKeysV1 = [...new Set([...(Array.isArray(raw.configExplicitKeysV1) ? raw.configExplicitKeysV1 : []), 'credentialEncryptionV1'])].sort();
       return raw;
     }
-    // 3.0.2 normalized encrypted placeholders before reading the vault. Authenticate the
-    // original record and its provider binding before accepting any conflicting edit.
-    function hydrateCompatible(raw, state, key, report) {
-      if (raw.version !== '3.0.2' || !Array.isArray(raw.credentialRefsV1?.slots)) return hydrate(raw, state, key, report);
-      const edits = [];
+    // Pre-vault builds normalize encrypted placeholders on downgrade. Only accept
+    // known shapes after authenticating every original record and its binding.
+    async function hydrateCompatible(raw, state, key, report) {
+      if (!Array.isArray(raw.credentialRefsV1?.slots) || typeof raw.version !== 'string'
+        || !/^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version)) return hydrate(raw, state, key, report);
+      const edits = [], duplicates = [];
       let repaired = false;
       if (raw.credentialRefsV1.slots.length > MAX.slots) fail('reference_invalid');
+      const servers = raw.externalMcpServers, live = raw.credentialRefsV1.slots;
+      const missing = live.map(ref => /^\/externalMcpServers\/([0-9])\/url$/.exec(ref?.pointer))
+        .filter(Boolean).map(match => Number(match[1])).sort((a, b) => a - b);
+      const gaps = [];
+      // Pre-vault sanitizers discard every HTTP/SSE connection whose URL was
+      // encrypted as ''. Rebuild the original indices before checking bindings.
+      if (missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
+        if (servers.length + missing.length > 10 || new Set(missing).size !== missing.length) fail('reference_invalid');
+        let previous;
+        try { previous = JSON.parse(await host.backups.read('config.json.prev')); } catch { /* no usable witness */ }
+        const old = previous?.externalMcpServers;
+        const witnessed = Array.isArray(old) && old.length === servers.length + missing.length
+          && previous.credentialRefsV1?.version === 1 && previous.credentialRefsV1?.slots?.length === live.length
+          && live.every((ref, i) => previous.credentialRefsV1.slots[i]?.pointer === ref?.pointer && previous.credentialRefsV1.slots[i]?.id === ref?.id)
+          && old.filter((_, i) => !missing.includes(i)).every((s, i) => s?.id === servers[i]?.id);
+        const detached = new Set();
+        for (const index of missing) {
+          if (index > servers.length) fail('reference_invalid');
+          const prior = witnessed && old[index];
+          if (prior && prior.url === '' && ['http', 'sse'].includes(prior.transport)
+            && typeof prior.id === 'string' && prior.id.trim() === prior.id && prior.id.length > 0 && prior.id.length <= 64
+            && !servers.some(row => row?.id === prior.id)) {
+            // Only copy non-secret connection metadata. The owner and values
+            // must still authenticate below. Never auto-start a restored server.
+            servers.splice(index, 0, { id: prior.id, label: prior.label, transport: prior.transport,
+              enabled: false, url: '', headers: '', enabledTools: prior.enabledTools, disabledTools: prior.disabledTools });
+          } else {
+            // No evidence of the original identity. Do not guess or replace a
+            // configured URL. Only quarantine slots actually missing from disk.
+            if (servers[index]?.url !== undefined) fail('reference_collision');
+            servers.splice(index, 0, null);
+            gaps.push(index);
+            for (const ref of live) if (['url', 'headers'].some(field => ref?.pointer === '/externalMcpServers/' + index + '/' + field)) {
+              if (Object.keys(ref).sort().join(',') !== 'id,pointer' || detached.has(ref.pointer)) fail('reference_invalid');
+              detached.add(ref.pointer);
+              const held = raw[WITHHELD_KEY] ??= [];
+              if (!Array.isArray(held) || held.length >= WITHHELD_MAX) fail('reference_invalid');
+              held.push({ ...ref, detached: true });
+            }
+          }
+        }
+        if (detached.size) raw.credentialRefsV1.slots = live.filter(ref => !detached.has(ref?.pointer));
+        repaired = true;
+      }
       for (const ref of raw.credentialRefsV1.slots) {
         if (!object(ref)) fail('reference_invalid');
         const slot = at(raw, ref.pointer);
         if (slot.value === '') continue;
         const emptyMap = /^(?:\/providers\/\d+\/extraHeaders|\/externalMcpServers\/\d+\/(?:env|headers))$/.test(ref.pointer)
           && object(slot.value) && Object.keys(slot.value).length === 0;
-        const emptyArgs = /^\/externalMcpServers\/\d+\/args$/.test(ref.pointer) && Array.isArray(slot.value) && !slot.value.length;
+        const emptyList = /^\/(?:externalMcpServers\/\d+\/args|providers\/\d+\/extraBaseUrls)$/.test(ref.pointer)
+          && Array.isArray(slot.value) && !slot.value.length;
         const providerKey = /^\/providers\/(\d+)\/apiKey$/.exec(ref.pointer);
-        if (providerKey && typeof slot.value === 'string' && slot.value.trim() && slot.value.length <= 2048) {
+        if (raw.version === '3.0.2' && providerKey && typeof slot.value === 'string' && slot.value.trim() && slot.value.length <= 2048) {
           edits.push({ index: Number(providerKey[1]), value: slot.value });
-        } else if (!emptyMap && !emptyArgs) fail('reference_collision');
+        } else if (!emptyMap && !emptyList) {
+          const headers = /^\/providers\/\d+\/extraHeaders$/.test(ref.pointer) && object(slot.value)
+            && Object.values(slot.value).every(v => typeof v === 'string');
+          const args = /^\/externalMcpServers\/\d+\/args$/.test(ref.pointer) && Array.isArray(slot.value)
+            && slot.value.every(v => typeof v === 'string');
+          if (!headers && !args) fail('reference_collision');
+          duplicates.push({ pointer: ref.pointer, value: slot.value });
+        }
         repaired = true;
         slot.parent[slot.key] = '';
       }
@@ -8851,6 +8946,12 @@ const CredentialVault = ((cryptoApi) => {
         if (!slot || hash(key, JSON.stringify([slot.pointer, slot.binding])) !== record.owner
           || hash(key, record.owner + ':' + slot.serialized) !== record.fingerprint) fail('binding_mismatch');
       }
+      // Only discard a duplicate after authenticating every original owner, including
+      // args in the MCP binding. Header key order is immaterial. Argument order is not.
+      for (const { pointer, value } of duplicates) {
+        if (!require('node:util').isDeepStrictEqual(value, at(raw, pointer).value)) fail('reference_collision');
+      }
+      for (const index of gaps.reverse()) servers.splice(index, 1);
       report.moved = true;
       for (const { index, value } of edits) {
         const provider = raw.providers[index];
@@ -8865,7 +8966,8 @@ const CredentialVault = ((cryptoApi) => {
     }
     // Withheld references of the last configuration this vault hydrated (pointers and record ids only).
     let withheldMemory = [];
-    const shownWithheld = rows => rows.filter(row => row.shown).map(({ pointer: p, containerId }) => ({ pointer: p, containerId }));
+    const shownWithheld = rows => rows.filter(row => row.shown).map(({ pointer: p, containerId, detached }) =>
+      ({ pointer: p, containerId, ...(detached ? { detached: true } : {}) }));
     async function hydrateConfig(raw) {
       if (!object(raw)) return { raw, needsMigration: false };
       if (Object.hasOwn(raw, 'credentialRefsV1') && !raw.credentialRefsV1) fail('reference_invalid');
@@ -8873,7 +8975,7 @@ const CredentialVault = ((cryptoApi) => {
         const clone = structuredClone(raw);
         if (clone.credentialRefsV1 || Array.isArray(clone[WITHHELD_KEY])) {
           const state = await stateRead(), key = await master(state, false), report = { moved: false, withheld: [] };
-          const hydrated = hydrateCompatible(clone, state, key, report);
+          const hydrated = await hydrateCompatible(clone, state, key, report);
           withheldMemory = report.withheld;
           // A moved or restored credential is rewritten at its position once; withheld ones are carried by protectConfig.
           return { raw: hydrated, needsMigration: report.moved, withheld: shownWithheld(report.withheld) };
@@ -8889,7 +8991,7 @@ const CredentialVault = ((cryptoApi) => {
       if (!object(raw)) fail('config_invalid');
       let state, key;
       const report = { moved: false, withheld: [] }, ownRefs = !!raw.credentialRefsV1 || Array.isArray(raw[WITHHELD_KEY]);
-      if (ownRefs) { state = await stateRead(); key = await master(state, false); raw = hydrateCompatible(raw, state, key, report); }
+      if (ownRefs) { state = await stateRead(); key = await master(state, false); raw = await hydrateCompatible(raw, state, key, report); }
       delete raw[WITHHELD_KEY];
       const enabled = force || raw.credentialEncryptionV1 === true;
       if (!enabled) {
@@ -8903,7 +9005,8 @@ const CredentialVault = ((cryptoApi) => {
         // The owner was deleted in this write (no entry with its id left in its list): the reference is retired.
         const root = item.pointer.slice(1).split('/')[0];
         if (item.ownerId && !(Array.isArray(raw[root]) && raw[root].some(row => object(row) && row.id === item.ownerId))) continue;
-        if (!carried.some(row => row.pointer === item.pointer && row.id === item.id)) carried.push({ pointer: item.pointer, id: item.id, ...(item.ownerId ? { ownerId: item.ownerId } : {}) });
+        if (!carried.some(row => row.pointer === item.pointer && row.id === item.id)) carried.push({ pointer: item.pointer, id: item.id,
+          ...(item.detached ? { detached: true } : item.ownerId ? { ownerId: item.ownerId } : {}) });
       }
       if (carried.length) { const known = state || await stateRead(); carried = carried.filter(item => known.records.some(row => row.id === item.id)).slice(0, WITHHELD_MAX); }
       const selected = slots(raw); if (!selected.length && !carried.length) return JSON.stringify(raw, null, 2);
@@ -9084,11 +9187,19 @@ const CredentialVault = ((cryptoApi) => {
         let wrapped; try { wrapped = await protector.run('protect', key, entropy(payload.instanceId)); } catch (error) { throw unlockFailure(error); }
         const state = { schema: 1, instanceId: payload.instanceId, protectedKey: wrapped.toString('base64'), records: payload.records }; wrapped.fill(0);
         if (!validate(state) || Buffer.byteLength(JSON.stringify(state)) > MAX.bytes) fail('backup_invalid');
-        const runtime = hydrate(structuredClone(payload.config), state, key);
+        const report = { moved: false, withheld: [] };
+        const runtime = hydrate(structuredClone(payload.config), state, key, report);
+        // A cross-vault merge can only re-seal values whose current owner is proven.
+        // Never issue a success ticket for a partial restore, including hidden holds.
+        if (options.runtime === true) {
+          const active = new Set(slots(runtime).map(slot => slot.pointer));
+          if (report.withheld.length || payload.config[WITHHELD_KEY]?.length
+            || payload.config.credentialRefsV1?.slots?.some(ref => !active.has(ref.pointer))) fail('backup_withheld');
+        }
         return { config: JSON.stringify(payload.config, null, 2), state, ...(options.runtime === true ? { runtime } : {}) };
       } finally { derived.fill(0); if (key) key.fill(0); }
     }
-    async function migrateBackups(nextSerialized) {
+    async function migrateBackups(nextSerialized, { replacingPrevious = false } = {}) {
       const next = JSON.parse(nextSerialized);
       if (next.credentialEncryptionV1 === false || !host.backups) return;
       if (!next.credentialRefsV1 && next.credentialEncryptionV1 !== true) return;
@@ -9096,6 +9207,7 @@ const CredentialVault = ((cryptoApi) => {
         const names = await host.backups.list();
         if (names.length > 128) fail('backup_capacity');
         for (const name of names) {
+          if (replacingPrevious && name === 'config.json.prev') continue;
           const original = await host.backups.read(name);
           let parsed; try { parsed = JSON.parse(original); } catch { /* Preserve malformed backup inside a whole-file envelope. */ }
           if (parsed?.ruyiEncryptedBackupV1 === 1) {
@@ -9155,6 +9267,10 @@ Object.assign(PrivacyCore.configHooks, CredentialVault.create({
 const CredentialRecovery = ((cryptoApi) => {
   const fail = code => { throw Object.assign(new Error('credential_recovery.' + code), { code: 'credential_recovery.' + code, statusCode: 409 }); };
   function startupGuidance(error) {
+    if (error?.code === 'credential_vault.reference_invalid') return '配置中的凭据引用无效，旧版可能已移除关联的模型服务或 MCP 连接。'
+      + '请保留原数据，在独立目录核对降级前的完整备份。不要手工补写引用或替换凭据库。';
+    if (error?.code === 'credential_vault.reference_collision') return '配置中的字段与凭据库引用冲突，无法安全选择要使用的内容。'
+      + '请保留原数据目录，不要清空字段或删除凭据库。请在原 Windows 账户下用独立的备份副本核对配置和凭据库。';
     // A portable package can restore credentials into a fresh profile, but replacing
     // this profile's master key would orphan its conversation reference mappings.
     // Never present an incorrect backup password or an unrelated failure as DPAPI loss.
@@ -71615,7 +71731,7 @@ async function runSessionTurn(input) {
     }
     // Bound any old scheduled-run ambiguity before an ordinary newer turn can
     // advance this head. Registration above still owns the admission interval.
-    if (source !== 'scheduler' && typeof SchedulerHooks !== 'undefined' && typeof SchedulerHooks.sessionTurnAdmission === 'function') await SchedulerHooks.sessionTurnAdmission(session);
+    if (source !== 'scheduler' && typeof SchedulerHooks !== 'undefined' && typeof SchedulerHooks.sessionTurnAdmission === 'function') await SchedulerHooks.sessionTurnAdmission(session, { interactive: source === 'http' });
     // Keep the admission check→owner registration synchronous. Legacy-history I/O happens only
     // after this turn owns the session, under the existing cancellation and finally cleanup.
     if (typeof PrivacyGateway !== 'undefined') {
@@ -103941,7 +104057,7 @@ async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
     });
   });
 }
-async function schedulerSessionTurnAdmission(head) {
+async function schedulerSessionTurnAdmission(head, { interactive = false } = {}) {
   const seq = Math.max(0, Number(head?.turnSeq) || 0), last = head?.stewardLastTurn;
   if (!seq || Number(last?.seq) >= seq && !['pending', 'unknown'].includes(last?.scheduler?.state)) return true;
   if (Number(last?.seq) === seq && ['pending', 'unknown'].includes(last?.scheduler?.state)) return false;
@@ -103954,7 +104070,16 @@ async function schedulerSessionTurnAdmission(head) {
     // Missing is empty; every other read/key failure must hold the old cursor.
     try { await fsp.stat(schedulerFiresPath()); } catch (error) { if (error.code === 'ENOENT') return true; throw error; }
     let allowed = true;
-    for (const entry of (await schedulerReadRecoveryEntries(head.id)).values()) {
+    let entries;
+    try { entries = await schedulerReadRecoveryEntries(head.id); }
+    catch (error) {
+      // A manual turn can proceed without acknowledging an older ambiguous turn.
+      // Polling, scheduled recovery and all key/storage failures remain strict.
+      if (!interactive || error?.code !== 'work_data.scheduler_fire_history_incomplete') throw error;
+      logEvent({ kind: 'scheduler_history_incomplete_manual_turn', sessionId: head.id, turnSeq: seq });
+      return false;
+    }
+    for (const entry of entries.values()) {
       if (entry.sessionId !== head.id || entry.reconciled && entry.outcome !== 'unknown') continue;
       const receipt = sessionSchedulerTurnReceipt(last?.scheduler);
       if (entry.turnSeq && entry.turnSeq !== seq || receipt && receipt.runId === entry.runId && Number(last.seq) !== seq) continue;

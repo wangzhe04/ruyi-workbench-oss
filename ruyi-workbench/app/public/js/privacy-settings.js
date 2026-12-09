@@ -220,6 +220,9 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
     withheldNotice.hidden = !withheld.length;
     // The owner is named only when the server could prove it (after a reorder it is usually unknown).
     withheldNotice.textContent = !withheld.length ? '' : owners.length ? t('privacy.credentialWithheld', { count: withheld.length, owners: owners.join(', ') }) : t('privacy.credentialWithheldUnknown', { count: withheld.length });
+    const detached = withheld.filter(row => row?.detached === true).length;
+    if (detached) withheldNotice.textContent = t('privacy.detachedMcp', { count: detached }) +
+      (detached < withheld.length ? ' ' + t('privacy.credentialWithheldUnknown', { count: withheld.length - detached }) : '');
     renderSummary(); coverage.replaceChildren();
     for (const channel of state.channels || []) { const row = node('li'); row.textContent = t('privacy.channel.' + channel.id) + ' · ' + t(channel.supported ? 'privacy.supportedText' : 'privacy.blocked'); coverage.append(row); }
     loaded = true; render();

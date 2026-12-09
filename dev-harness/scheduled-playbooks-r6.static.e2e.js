@@ -128,6 +128,12 @@ async function tailControls() {
       await fs.promises.appendFile(c.api.schedulerFiresPath(), '{"unfinished":', 'utf8');
       const afterTorn = await f.cold(); await afterTorn.api.schedulerLoad(); assert.equal(await afterTorn.poll(), null); assert.equal(afterTorn.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1);
       await assert.rejects(vm.runInContext("schedulerSessionTurnAdmission(__head)", Object.assign(afterTorn.context, { __head: await afterTorn.head() }), { timeout: 1000 }));
+      const damaged = await fs.promises.readFile(c.api.schedulerFiresPath());
+      await invoke(afterTorn);
+      assert.equal(await afterTorn.poll(), null);
+      assert.equal(afterTorn.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1);
+      assert.deepEqual(await fs.promises.readFile(c.api.schedulerFiresPath()), damaged);
+      t.ok(true, 'interactive admission tolerates incomplete history without advancing the cursor or rewriting the journal');
       const result = await afterTorn.head(); result.stewardLastTurn = { seq: 4, ok: true }; await afterTorn.api.saveSession(result); assert.equal((await afterTorn.poll()).seq, 4);
       assert.equal(f.state.businessExecutions, 0); t.ok(true, 'torn/incomplete full proof holds ambiguous cursor; actual covering ordinary result releases without depending on history');
     } finally { await f.close(); }

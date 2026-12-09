@@ -287,8 +287,14 @@ function dataRootMemoKey() {
 let _dataRootSource = '';
 function resolveDataRootUncached() {
   // 显式根环境变量永远优先;只有两个都为空时才看长期偏好。
-  if (process.env.RUYI_HOME) { _dataRootSource = 'env'; return process.env.RUYI_HOME; }
-  if (process.env.WIN_CLAUDE_WORKBENCH_HOME) { _dataRootSource = 'env'; return process.env.WIN_CLAUDE_WORKBENCH_HOME; }
+  const explicit = process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME;
+  if (explicit) {
+    _dataRootSource = 'env';
+    // Legacy CLI profiles may be relative to the launch directory. Keep absolute
+    // roots and ambiguous Windows drive-relative paths under the existing checks.
+    return path.isAbsolute(explicit) || (process.platform === 'win32' && /^[a-z]:/i.test(explicit))
+      ? explicit : path.resolve(explicit);
+  }
   const preference = readBootRootPreferenceOnce();
   if (preference) { _dataRootSource = 'preference'; return preference.base; }
   const { next, legacy } = defaultDataRoots();

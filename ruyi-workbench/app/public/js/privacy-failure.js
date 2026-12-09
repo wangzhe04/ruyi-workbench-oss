@@ -140,6 +140,7 @@ const FAILURES = Object.freeze({
   'privacy.decrypt_failed': ['decryptFailed', 'privacy'],
   'privacy.restore_denied': ['reference'],
   'credential_vault.backup_authentication': ['vaultBackupAuth', 'privacy'],
+  'credential_vault.backup_withheld': ['vaultBackupWithheld', 'privacy'],
   'credential_vault.backup_capacity': ['vaultBackupCapacity', 'privacy'],
   'credential_vault.backup_integrity': ['vaultBackupIntegrity', 'privacy'],
   'credential_vault.backup_invalid': ['vaultBackupInvalid', 'privacy'],

@@ -104,6 +104,23 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
       const currentStart = await windowsProcessStart(record.pid);
       if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
+    } else if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
+      && typeof record.startedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(record.startedAt)) {
+      // Older servers publish startedAt after listening. Require independent
+      // file evidence too. An ambiguous PID, recent rewrite or bad clock still blocks.
+      const published = Date.parse(record.startedAt);
+      const stat = await fsModule.promises.lstat(file).catch(() => null);
+      if (stat?.isFile() && Number.isFinite(published) && new Date(published).toISOString() === record.startedAt
+        && Math.abs(stat.mtimeMs - published) <= 60000) {
+        const start = await windowsProcessStart(record.pid);
+        if (start) {
+          const created = Number(BigInt(start) / 10000n - 11644473600000n);
+          if (created > Math.max(published, stat.mtimeMs) + 2000 && created <= Date.now()) {
+            const latest = preserveRuntime ? await Hooks.readLegacyRuntimePreserved(file) : await fsModule.promises.readFile(file, 'utf8');
+            if (latest === runtimeText) return;
+          }
+        }
+      }
     }
     throw ownershipError('DATA_ROOT_IN_USE', `数据目录登记的旧如意进程仍存活或无法确认（PID ${record.pid}），本次没有接管或结束它。 / Previous service may still be running.`);
   }

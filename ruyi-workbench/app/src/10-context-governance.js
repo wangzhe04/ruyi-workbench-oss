@@ -4276,7 +4276,7 @@ async function runSessionTurn(input) {
     }
     // Bound any old scheduled-run ambiguity before an ordinary newer turn can
     // advance this head. Registration above still owns the admission interval.
-    if (source !== 'scheduler' && typeof SchedulerHooks !== 'undefined' && typeof SchedulerHooks.sessionTurnAdmission === 'function') await SchedulerHooks.sessionTurnAdmission(session);
+    if (source !== 'scheduler' && typeof SchedulerHooks !== 'undefined' && typeof SchedulerHooks.sessionTurnAdmission === 'function') await SchedulerHooks.sessionTurnAdmission(session, { interactive: source === 'http' });
     // Keep the admission check→owner registration synchronous. Legacy-history I/O happens only
     // after this turn owns the session, under the existing cancellation and finally cleanup.
     if (typeof PrivacyGateway !== 'undefined') {

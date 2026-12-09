@@ -10306,6 +10306,13 @@
           ]
         },
         {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "normalizeToolInvokeArgs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "bridgedOfficeScriptGate",
           "kinds": [
@@ -10342,6 +10349,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "preflightWriteBoundary",
           "kinds": [
             "call"
@@ -10350,6 +10364,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "privacyMapBounded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "workspaceChangeDisplayPath",
           "kinds": [
             "call"
           ]
@@ -10560,6 +10581,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "inferToolResources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "normalizeAgentResource",
           "kinds": [
             "call"
           ]

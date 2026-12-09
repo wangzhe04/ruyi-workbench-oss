@@ -25,6 +25,22 @@ function setup() {
     }, raw: () => disk, journal: () => journal, fault: value => { fault = value; }, busy: value => { busy = value; },
     change: async () => { const cfg = await host.readConfig(); cfg.theme = 'changed'; disk = await f.vault.protectConfig(JSON.stringify(cfg)); }, invalidations: () => invalidations };
 }
+test('a cross-vault preview cannot silently discard held credentials or issue a restore ticket', async () => {
+  const dest = setup(); await dest.init();
+  const source = fixture(), password = 'fixture-password-123';
+  const encoded = JSON.parse(await source.vault.protectConfig(JSON.stringify(dest.original)));
+  encoded.providers[0].baseUrl = 'https://changed.test';
+  const held = await source.vault.hydrateConfig(encoded);
+  const saved = await source.vault.protectConfig(JSON.stringify(held.raw));
+  assert.equal(JSON.parse(saved).credentialWithheldRefsV1.length, 1);
+  const before = dest.raw(), state = JSON.stringify(dest.f.state());
+  for (const text of [saved, JSON.stringify(encoded)]) {
+    const backup = await source.vault.exportBackup(text, password);
+    await assert.rejects(dest.api.preview(backup, password), e => e.code === 'credential_vault.backup_withheld');
+    assert.equal(dest.raw(), before); assert.equal(JSON.stringify(dest.f.state()), state);
+    assert.equal(dest.journal(), undefined); assert.equal(dest.notifications.length, 0);
+  }
+});
 test('preview is side-effect free; commit merges credentials, preserves unrelated settings and consumes ticket', async () => {
   const f = setup(); await f.init(); const backup = await f.backup(), before = f.raw(), state = JSON.stringify(f.f.state());
   await assert.rejects(() => f.api.preview(backup, 'wrong-password'), /credential_vault/);

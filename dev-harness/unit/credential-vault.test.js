@@ -59,6 +59,58 @@ test('configuration target/identity changes and swapping a referenced id cannot 
   const attempt = clone(raw); attempt.providers[0].apiKey = 'injected';
   await fails(() => f.api.hydrateConfig(attempt), 'reference_collision');
 });
+test('legacy normalized placeholders recover only with the original binding and an authenticated duplicate', async () => {
+  const f = fixture(), original = config({ externalMcpServers: [{ id: 'work-tools', command: 'fixture', args: ['a', 'b'], env: { KEY: 'test' } }] });
+  original.providers[0].extraBaseUrls = ['https://example.test/?token=fixture'];
+  original.providers[0].extraHeaders.second = 'second';
+  const raw = JSON.parse(await f.api.protectConfig(JSON.stringify(original)));
+  for (const version of ['1.6.5', '1.6.6', '1.6.7', '2.0.0', '2.0.1', '2.1.0', '2.2.0', '2.3.0', '2.4.0',
+    '2.4.1', '2.5.0', '2.6.0', '2.6.1', '2.6.2', '2.7.0', '2.8.0', '3.0.0', '3.0.1', '3.0.2']) {
+    const c = clone(raw); c.version = version;
+    c.providers[0].extraHeaders = {}; c.providers[0].extraBaseUrls = [];
+    c.externalMcpServers[0].env = {}; c.externalMcpServers[0].args = [];
+    const loaded = await f.restart().hydrateConfig(c);
+    assert.equal(loaded.needsMigration, true);
+    assert.deepEqual(clone(loaded.raw.providers), original.providers);
+    assert.deepEqual(clone(loaded.raw.externalMcpServers), original.externalMcpServers);
+    c.providers[0].extraHeaders = Object.fromEntries(Object.entries(original.providers[0].extraHeaders).reverse());
+    c.externalMcpServers[0].args = ['a', 'b'];
+    assert.equal((await f.restart().hydrateConfig(c)).needsMigration, true);
+    c.externalMcpServers[0].command = 'other';
+    await fails(() => f.restart().hydrateConfig(c), 'binding_mismatch');
+  }
+  for (const version of ['3.0.3', '3.1.0-rc.2', 'unknown', undefined]) {
+    const c = clone(raw); c.version = version; c.externalMcpServers[0].args = [];
+    await fails(() => f.restart().hydrateConfig(c), 'reference_collision');
+  }
+  const c = clone(raw); c.version = '3.0.1'; c.providers[0].apiKey = 'untrusted';
+  await fails(() => f.restart().hydrateConfig(c), 'reference_collision');
+});
+test('old client removed an encrypted HTTP row before stdio: recover disabled with proof or retain isolated records', async () => {
+  const f = fixture(), remote = { id: 'remote', transport: 'http', enabled: true, url: 'https://mcp.invalid/?token=secret', headers: { X: 'header-value' } };
+  const local = { id: 'local', command: 'local.exe', args: ['local-only'] };
+  const stored = await f.api.protectConfig(JSON.stringify(config({ externalMcpServers: [remote, local] })));
+  const old = JSON.parse(stored); old.version = '3.0.2'; old.externalMcpServers.shift(); old.externalMcpServers[0].args = [];
+  const api = f.restart(), held = await api.hydrateConfig(old);
+  assert.equal(held.withheld.filter(row => row.detached).length, 2);
+  assert.deepEqual(clone(held.raw.externalMcpServers), [local]);
+  const saved = await api.protectConfig(JSON.stringify(held.raw));
+  assert.ok(!saved.includes('header-value') && !saved.includes('token=secret'));
+  const next = JSON.parse(saved); next.version = '3.1.0-rc.2';
+  assert.equal(next.credentialWithheldRefsV1.length, 2);
+  const reopened = await f.restart().hydrateConfig(next);
+  assert.equal(reopened.withheld.length, 2); assert.deepEqual(clone(reopened.raw.externalMcpServers), [local]);
+  f.backups.set('config.json.prev', stored);
+  const restored = await f.restart().hydrateConfig(old);
+  const [first, second] = restored.raw.externalMcpServers;
+  assert.equal(first.enabled, false); assert.equal(first.url, remote.url); assert.equal(first.headers.X, remote.headers.X);
+  assert.deepEqual(clone(second), local); assert.equal(restored.withheld.length, 0);
+  const changed = JSON.parse(stored); changed.externalMcpServers[0].id = 'different';
+  f.backups.set('config.json.prev', JSON.stringify(changed));
+  await fails(() => f.restart().hydrateConfig(old), 'binding_mismatch');
+  const collision = clone(old); collision.externalMcpServers = [{ ...remote, url: 'https://another.invalid/' }];
+  await fails(() => f.restart().hydrateConfig(collision), 'reference_collision');
+});
 test('previous immutable credentials remain recoverable after a key change; no eviction or late-write overwrite', async () => {
   const f = fixture(), old = JSON.parse(await f.api.protectConfig(JSON.stringify(config())));
   const next = config(); next.providers[0].apiKey = 'replacement-key';

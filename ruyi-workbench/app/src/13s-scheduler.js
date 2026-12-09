@@ -601,7 +601,7 @@ async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
     });
   });
 }
-async function schedulerSessionTurnAdmission(head) {
+async function schedulerSessionTurnAdmission(head, { interactive = false } = {}) {
   const seq = Math.max(0, Number(head?.turnSeq) || 0), last = head?.stewardLastTurn;
   if (!seq || Number(last?.seq) >= seq && !['pending', 'unknown'].includes(last?.scheduler?.state)) return true;
   if (Number(last?.seq) === seq && ['pending', 'unknown'].includes(last?.scheduler?.state)) return false;
@@ -614,7 +614,16 @@ async function schedulerSessionTurnAdmission(head) {
     // Missing is empty; every other read/key failure must hold the old cursor.
     try { await fsp.stat(schedulerFiresPath()); } catch (error) { if (error.code === 'ENOENT') return true; throw error; }
     let allowed = true;
-    for (const entry of (await schedulerReadRecoveryEntries(head.id)).values()) {
+    let entries;
+    try { entries = await schedulerReadRecoveryEntries(head.id); }
+    catch (error) {
+      // A manual turn can proceed without acknowledging an older ambiguous turn.
+      // Polling, scheduled recovery and all key/storage failures remain strict.
+      if (!interactive || error?.code !== 'work_data.scheduler_fire_history_incomplete') throw error;
+      logEvent({ kind: 'scheduler_history_incomplete_manual_turn', sessionId: head.id, turnSeq: seq });
+      return false;
+    }
+    for (const entry of entries.values()) {
       if (entry.sessionId !== head.id || entry.reconciled && entry.outcome !== 'unknown') continue;
       const receipt = sessionSchedulerTurnReceipt(last?.scheduler);
       if (entry.turnSeq && entry.turnSeq !== seq || receipt && receipt.runId === entry.runId && Number(last.seq) !== seq) continue;

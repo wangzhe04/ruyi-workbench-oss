@@ -3,6 +3,10 @@
 const CredentialRecovery = ((cryptoApi) => {
   const fail = code => { throw Object.assign(new Error('credential_recovery.' + code), { code: 'credential_recovery.' + code, statusCode: 409 }); };
   function startupGuidance(error) {
+    if (error?.code === 'credential_vault.reference_invalid') return '配置中的凭据引用无效，旧版可能已移除关联的模型服务或 MCP 连接。'
+      + '请保留原数据，在独立目录核对降级前的完整备份。不要手工补写引用或替换凭据库。';
+    if (error?.code === 'credential_vault.reference_collision') return '配置中的字段与凭据库引用冲突，无法安全选择要使用的内容。'
+      + '请保留原数据目录，不要清空字段或删除凭据库。请在原 Windows 账户下用独立的备份副本核对配置和凭据库。';
     // A portable package can restore credentials into a fresh profile, but replacing
     // this profile's master key would orphan its conversation reference mappings.
     // Never present an incorrect backup password or an unrelated failure as DPAPI loss.

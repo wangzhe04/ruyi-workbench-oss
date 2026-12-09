@@ -187,6 +187,17 @@ function pending(root) {
       ok(innocent.exitCode === null && runtime(reusedRoot).pid === successor.pid,
         'a reused PID with a different Windows creation identity permits serve without affecting that process');
       await stop(successor);
+      const oldRoot = data('legacy-started-at'), oldFile = path.join(oldRoot, 'runtime.json');
+      const stale = new Date(Date.now() - 3600000);
+      fs.writeFileSync(oldFile, JSON.stringify({ pid: innocent.pid, version: '3.0.2', startedAt: stale.toISOString() }));
+      const recent = spawn(oldRoot, await getFreePort());
+      ok(await exited(recent) === 1 && innocent.exitCode === null, 'a stale startedAt alone cannot displace a recently written runtime record');
+      fs.utimesSync(oldFile, stale, stale);
+      const next = spawn(oldRoot, await getFreePort());
+      await ready(next, oldRoot);
+      ok(innocent.exitCode === null && runtime(oldRoot).pid === next.pid,
+        'legacy publication and file timestamps both predate the unrelated Windows process');
+      await stop(next);
     }
     await stop(innocent);
     const recovered = spawn(legacyRoot, await getFreePort()); await ready(recovered, legacyRoot);

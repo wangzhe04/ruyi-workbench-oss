@@ -2013,6 +2013,9 @@ async function writeConfigAtomic(data, options = {}) {
       const alreadyPlaintext = previous && typeof previous === 'object' && !Array.isArray(previous) && !previous.credentialRefsV1 && previous.credentialEncryptionV1 !== true;
       data = await PrivacyCore.configHooks.protectConfig(data, { allowPlaintext: options.credentialEncryptionDisable === true || !!alreadyPlaintext });
     }
+    // Validate historical backups before rotating .prev. A collision in a .bak file
+    // must not destroy the last known good recovery point on a failed upgrade.
+    let migratedBackups = false;
     // 2026-09-06 对抗审查 P2-1：覆盖前把即将被替换的那份原样留成 config.json.prev（只留最近一份）。
     // 这是 readConfig 在文件丢失/写坏时的第一恢复源；首次写入或旧文件不可读时跳过，失败不阻塞。
     // hunt2-P7:只在当前那份【读得出、是 JSON 对象】时才刷新 .prev。修前无条件拷:config.json 被写坏时
@@ -2022,6 +2025,11 @@ async function writeConfigAtomic(data, options = {}) {
       if (current && typeof current === 'object' && !Array.isArray(current)) {
         if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.protectBackup) {
           const backup = await PrivacyCore.configHooks.protectBackup(JSON.stringify(current), data);
+          if (PrivacyCore.configHooks.migrateBackups) {
+            await PrivacyCore.configHooks.migrateBackups(data, { replacingPrevious: true });
+            migratedBackups = true;
+          }
+          if (superseded()) return { saved: false };
           await atomicWriteJson(`${paths.config}.prev`, backup, { mode: 0o600 });
         } else await fsp.copyFile(paths.config, `${paths.config}.prev`);
         // 安全走查 S11:.prev 是 readConfig 的第一恢复源,里面是真 apiKey,不能脱敏;只收紧权限。copyFile 带的是【旧】config.json 的权限位
@@ -2033,7 +2041,7 @@ async function writeConfigAtomic(data, options = {}) {
       if (error?.code !== 'ENOENT' && safeJsonParse(data, null)?.credentialRefsV1) throw Object.assign(new Error('credential_vault.backup_unavailable'), { code: 'credential_vault.backup_unavailable' });
     }
     if (superseded()) return { saved: false };
-    if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.migrateBackups) await PrivacyCore.configHooks.migrateBackups(data);
+    if (!migratedBackups && typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.migrateBackups) await PrivacyCore.configHooks.migrateBackups(data);
     if (superseded()) return { saved: false };
     await atomicWriteJson(paths.config, data, { mode: 0o600 });   // 安全走查 S11:密钥落盘文件只给属主读写
     return { saved: true };

@@ -33,6 +33,11 @@ async function worker() {
         JSON.stringify({ protectedKey: state.protectedKey, instanceId: state.instanceId, records: state.records.length }));
     }
     let config = await app.readConfig();
+    if (task.previewHeld) {
+      const password = 'fixture-recovery-password';
+      const backup = await hooks.exportBackup(password);
+      await hooks.preview(backup, password);
+    }
     if (task.recoveryCrash) {
       const previous = fs.readFileSync(path.join(process.env.RUYI_HOME, 'config.json'), 'utf8');
       await app.mutateConfig(current => { current.providers[0].apiKey = task.replace; return {}; });
@@ -54,8 +59,13 @@ async function worker() {
       config = await app.readConfig();
     }
     const provider = config.providers.find(item => item.id === 'fixture');
+    const remote = config.externalMcpServers.find(item => item.id === 'remote-test');
     process.stdout.write(JSON.stringify({ ok: true, matches: provider?.apiKey === task.expected,
-      headersMatch: provider?.extraHeaders?.['x-fixture-secret'] === task.header, encryption: config.credentialEncryptionV1 === true }));
+      remoteDisabled: remote?.enabled === false && remote.url === 'https://mcp.invalid/?token=' + task.header && remote.headers.X === task.header,
+      detached: hooks.credentialWithheld().filter(row => row.detached).length,
+      headersMatch: provider?.extraHeaders?.['x-fixture-secret'] === task.header, encryption: config.credentialEncryptionV1 === true,
+      legacyMatch: config.providers[1]?.extraHeaders?.['x-second'] === task.header &&
+        JSON.stringify(config.externalMcpServers?.[0]?.args) === JSON.stringify(['--fixture', task.header]) }));
   } catch (error) {
     const code = String(error?.code || 'unknown');
     process.stdout.write(JSON.stringify({ ok: false, code: /^credential_vault\.[a-z_]+$/.test(code) ? code : 'worker_failed', guidance: guidanceFor(error) }));
@@ -99,6 +109,57 @@ async function main() {
     });
   }
   try {
+    const legacy = structuredClone(original);
+    legacy.providers.push({ ...legacy.providers[0], id: 'second', extraHeaders: { 'x-second': header } });
+    legacy.externalMcpServers = [{ id: 'work-tools', command: 'fixture.exe', enabled: false, args: ['--fixture', header] }];
+    fs.writeFileSync(configFile, JSON.stringify(legacy));
+    const seeded = await run();
+    t.ok(seeded.ok && seeded.legacyMatch, 'L1 two providers and disabled MCP are stored in a synthetic Windows vault');
+    const duplicate = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    duplicate.version = '3.0.2';
+    for (const i of [0, 1]) duplicate.providers[i].extraHeaders = legacy.providers[i].extraHeaders;
+    duplicate.externalMcpServers[0].args = legacy.externalMcpServers[0].args;
+    const snapshot = fs.readFileSync(vaultFile);
+    for (const change of [c => { c.providers[1].extraHeaders['x-second'] += '-changed'; },
+      c => { c.externalMcpServers[0].args.reverse(); }]) {
+      const different = structuredClone(duplicate); change(different);
+      const bytes = JSON.stringify(different);
+      fs.writeFileSync(configFile, bytes);
+      const denied = await run();
+      t.ok(!denied.ok && denied.code === 'credential_vault.reference_collision' && denied.guidance.includes('不要清空')
+        && fs.readFileSync(configFile, 'utf8') === bytes && fs.readFileSync(vaultFile).equals(snapshot),
+        'L2 changed headers or reordered arguments stop without rewriting config or vault and give safe guidance');
+    }
+    fs.writeFileSync(configFile, JSON.stringify(duplicate));
+    const upgraded = await run(), reopened = await run();
+    t.ok([upgraded, reopened].every(r => r.ok && r.matches && r.headersMatch && r.legacyMatch)
+      && [configFile, configFile + '.prev', vaultFile].every(file => !fs.readFileSync(file, 'utf8').includes(header)),
+      'L3 identical 3.0.2 headers and MCP args migrate together, stay encrypted and survive restart');
+    const stale = configFile + '.bak-conflict', previous = fs.readFileSync(configFile + '.prev');
+    duplicate.externalMcpServers[0].args.reverse();
+    fs.writeFileSync(stale, JSON.stringify(duplicate));
+    const blocked = await run({ replace: replacement });
+    t.ok(!blocked.ok && blocked.code === 'credential_vault.reference_collision'
+      && fs.readFileSync(configFile + '.prev').equals(previous) && fs.readFileSync(stale, 'utf8') === JSON.stringify(duplicate),
+      'L4 conflicts in a historical backup preserve the previous recovery point and the conflicting file');
+    fs.unlinkSync(stale);
+    const http = { id: 'remote-test', transport: 'http', enabled: true, url: 'https://mcp.invalid/?token=' + header, headers: { X: header } };
+    fs.writeFileSync(configFile, JSON.stringify({ ...original, externalMcpServers: [http] }));
+    const initial = await run(), intact = fs.readFileSync(configFile);
+    const missing = JSON.parse(intact); missing.version = '3.0.2'; missing.externalMcpServers = [];
+    fs.writeFileSync(configFile + '.prev', intact);
+    fs.writeFileSync(configFile, JSON.stringify(missing));
+    const rescued = await run();
+    t.ok(initial.ok && rescued.remoteDisabled && (await run()).remoteDisabled, 'L5 proven HTTP connection returns disabled across restart');
+    for (const file of [configFile, configFile + '.prev']) fs.writeFileSync(file, JSON.stringify(missing));
+    const isolated = await run(), reopenedHeld = await run();
+    const heldBytes = fs.readFileSync(configFile), vaultBytes = fs.readFileSync(vaultFile);
+    const refused = await run({ previewHeld: true });
+    t.ok(isolated.detached === 2 && reopenedHeld.detached === 2 && !heldBytes.includes(header)
+      && JSON.parse(heldBytes).externalMcpServers.length === 0, 'L6 missing identity keeps URL and headers encrypted and isolated after restart');
+    t.ok(refused.code === 'credential_vault.backup_withheld' && fs.readFileSync(configFile).equals(heldBytes)
+      && fs.readFileSync(vaultFile).equals(vaultBytes), 'L7 production merge preview refuses an incomplete transfer without changing the destination');
+    fs.writeFileSync(configFile, JSON.stringify(original));
     const migrated = await run();
     t.ok(migrated.ok && migrated.matches && migrated.headersMatch && migrated.encryption, 'A1 runtime restores synthetic API key and custom authentication header');
     t.ok(fs.existsSync(vaultFile), 'A2 encrypted vault was physically persisted');

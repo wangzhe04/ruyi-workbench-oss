@@ -5,8 +5,8 @@
   "summary": {
     "modules": 146,
     "providedSymbols": 4508,
-    "requiredSymbols": 4466,
-    "edges": 974,
+    "requiredSymbols": 4470,
+    "edges": 975,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -10474,6 +10474,13 @@
           ]
         },
         {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "normalizeToolInvokeArgs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "bridgedOfficeScriptGate",
           "kinds": [
@@ -10510,6 +10517,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "preflightWriteBoundary",
           "kinds": [
             "call"
@@ -10518,6 +10532,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "privacyMapBounded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "workspaceChangeDisplayPath",
           "kinds": [
             "call"
           ]
@@ -10728,6 +10749,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "inferToolResources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "normalizeAgentResource",
           "kinds": [
             "call"
           ]
@@ -40203,6 +40231,14 @@
     },
     {
       "from": "08-agent-runs.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "normalizeToolInvokeArgs"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "08-agent-runs.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "bridgedOfficeScriptGate",
@@ -40210,8 +40246,10 @@
         "guardWorkspacePath",
         "journalBridgedWrite",
         "normalizeCwd",
+        "pathWithinRoot",
         "preflightWriteBoundary",
-        "privacyMapBounded"
+        "privacyMapBounded",
+        "workspaceChangeDisplayPath"
       ],
       "direction": "backward"
     },
@@ -40298,6 +40336,7 @@
       "symbols": [
         "acquireResourceLease",
         "inferToolResources",
+        "normalizeAgentResource",
         "normalizeAgentResources",
         "releaseResourceLease"
       ],
