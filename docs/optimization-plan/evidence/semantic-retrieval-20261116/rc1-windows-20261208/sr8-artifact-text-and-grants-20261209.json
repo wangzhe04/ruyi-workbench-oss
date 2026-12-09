@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr8-artifact-text-and-grants",
+  "date": "2026-12-09",
+  "version": "3.1.0-rc.1",
+  "source": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+  "productTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+  "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+  "browser": {
+    "source": "dev-harness/turn-summary-text.browser.e2e.js",
+    "testSha256": "6f7a1cb0f43e4fb043f317e4d9ce283c2d3261d5cf3cb7eb810a567613f267ed",
+    "assertCount": 12,
+    "runs": [
+      {
+        "variant": "Slim",
+        "browser": "Edge",
+        "exitCode": 0,
+        "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+        "assertions": 3,
+        "logSha256": "9039472d5e9cd7927703454d7da2635f22b6663112b0f972cdcb5cb8077f2c45"
+      },
+      {
+        "variant": "Slim",
+        "browser": "Chrome",
+        "exitCode": 0,
+        "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+        "assertions": 3,
+        "logSha256": "9039472d5e9cd7927703454d7da2635f22b6663112b0f972cdcb5cb8077f2c45"
+      },
+      {
+        "variant": "Full",
+        "browser": "Edge",
+        "exitCode": 0,
+        "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+        "assertions": 3,
+        "logSha256": "9039472d5e9cd7927703454d7da2635f22b6663112b0f972cdcb5cb8077f2c45"
+      },
+      {
+        "variant": "Full",
+        "browser": "Chrome",
+        "exitCode": 0,
+        "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+        "assertions": 3,
+        "logSha256": "9039472d5e9cd7927703454d7da2635f22b6663112b0f972cdcb5cb8077f2c45"
+      }
+    ],
+    "input": "Non-executable markup as artifact metadata. Uses the production DOM factory from each packaged app."
+  },
+  "grants": {
+    "source": "dev-harness/unit/sr8-grant-lifecycle.test.js",
+    "testSha256": "0654a5d151a291211d5e57e58b568fd256a4e74ddbed2b5a071c14e972818012",
+    "logSha256": "5c7da8af716aff61eaa70206124ea0f96a34f2cde21c6c5d3882c1b9600616b3",
+    "assertionsPassed": [
+      "a file grant is bound to the active run and the entry point that issued it",
+      "copy authorization checks both ordinary paths before consuming the grant",
+      "an expired or revoked file grant cannot authorize an otherwise approved copy"
+    ],
+    "input": "Ordinary copy paths and simulated session grants. No file write or command launch."
+  },
+  "fullGate": {
+    "status": "pending",
+    "originalE2eWithoutCandidateRun": 11,
+    "namedUnitWithoutCandidateRun": 25,
+    "countedSupplementalChecksAsOriginal": false
+  }
+}

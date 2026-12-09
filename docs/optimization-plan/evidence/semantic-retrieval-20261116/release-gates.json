@@ -995,9 +995,13 @@
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-defensive-supplement.json",
           "sha256": "693030f3cb23d8c41690b20f82cd5e4f05ae756684cf0c121480d38216d20acc"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-artifact-text-and-grants-20261209.json",
+          "sha256": "5d706abef50843192e373ada2c29d9ae2f15ae4e8aa81873ed3704640d80550a"
         }
       ],
-      "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved. Six controlled defensive boundary checks and four representative scoped reruns passed. The original exclusions retain their historical scope.",
+      "notes": "RC1 scoped regression passed: 6226 unit passes, 0 failures and 36 conditional skips, 649/649 selected E2E and 14/14 selected P0/M2 executions verified. The full candidate gate remains open for the 11 historical E2E and 25 named unit exclusions. Initial failures and focused reruns are preserved. Six controlled defensive boundary checks and four representative scoped reruns passed. The original exclusions retain their historical scope. Inert artifact text passed 12 assertions in the two packaged variants across Edge and Chrome. Three grant lifecycle boundary checks passed.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1100,7 +1104,7 @@
     }
   ],
   "implementationStatus": "WINDOWS_X64_RC1_SR1_ACCEPTED_SR7_REQUALIFIED_SR8_PENDING",
-  "updatedAt": "2026-12-08T06:07:04.312Z",
+  "updatedAt": "2026-12-09T03:53:50.424Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -5377,6 +5381,10 @@
       "sr8DefensiveSupplement": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-defensive-supplement.json",
         "sha256": "693030f3cb23d8c41690b20f82cd5e4f05ae756684cf0c121480d38216d20acc"
+      },
+      "sr8ArtifactTextAndGrants": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-artifact-text-and-grants-20261209.json",
+        "sha256": "5d706abef50843192e373ada2c29d9ae2f15ae4e8aa81873ed3704640d80550a"
       }
     },
     "previousSr8QualifiedCandidate": {
