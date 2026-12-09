@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { $, el, fmtTokens, toast } from './util.js';
 import { getLocale, t } from './i18n.js';
-import { appendReadHealth, appendRunFaults, hasReadNotice, readQualitySignature } from './run-health.js';
+import { appendReadHealth, appendRunBlockingReasons, appendRunFaults, hasReadNotice, readQualitySignature } from './run-health.js';
 
 export function createWorkbenchDomain({
   agentRunActive = new Set(),
@@ -470,6 +470,7 @@ function renderWorkbenchOverview(run) {
   const progress = el('progress', 'wb-overview-progress'); progress.max = nodes.length || 1; progress.value = done;
   progress.setAttribute('aria-label', t('workflow.overview.completed', { done, total: nodes.length }));
   info.appendChild(progress); host.appendChild(info);
+  appendRunBlockingReasons(host, run, { el, t });
   appendReadHealth(host, wbReadQuality, { el, t, locale: getLocale() });
   appendRunFaults(host, run, { el, t, nodeStatus: nodeDisplayStatus, onView: id => wbFocusRunNode(run.id, id) });
   const actions = el('div', 'wb-overview-actions');

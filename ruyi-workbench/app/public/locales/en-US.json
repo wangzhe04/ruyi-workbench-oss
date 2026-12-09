@@ -4102,6 +4102,8 @@
   ,"workflow.overview.completed": "{{done}} / {{total}} members completed"
   ,"workflow.overview.selectMember": "Find a member…"
   ,"workflow.overview.issues": "{{count}} issues"
+  ,"workflow.blockingReason.workspace_file_conflict": "File edit conflict · Affected nodes: {{count}}"
+  ,"workflow.blockingReason.permission_denied": "Permission denied · Affected nodes: {{count}}"
   ,"workflow.overview.details": "Details & messages"
   ,"stewardShell.stop.pending": "Sending stop request…"
   ,"stewardShell.stop.receipt": "Last stop request: {{result}}"

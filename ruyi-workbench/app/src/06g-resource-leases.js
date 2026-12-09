@@ -222,6 +222,10 @@ function createAgentWorkspaceChanges(cwd) {
       events.push(change);
       if (events.length > historyLimit) events.shift();
     }
+    function peerChange(file) {
+      const entry = latest.get(key(relative(file)));
+      return !revoked && entry && entry.seq > joinedAt && entry.node !== node ? entry : null;
+    }
     return {
       revoke() {
         revoked = true;
@@ -237,10 +241,8 @@ function createAgentWorkspaceChanges(cwd) {
       before(tool, targets) {
         if (revoked || !['file_write', 'file_delete', 'file_move', 'file_copy'].includes(tool)) return null;
         for (const target of targets) {
-          const name = relative(target);
-          if (!name) continue;
-          const entry = latest.get(key(name));
-          if (!entry || entry.seq <= joinedAt || entry.node === node) continue;
+          const entry = peerChange(target);
+          if (!entry) continue;
           const read = entry.readers.get(node);
           if (read === undefined || (tool === 'file_write' && !read)) {
             const error = tool === 'file_write'
@@ -250,6 +252,10 @@ function createAgentWorkspaceChanges(cwd) {
           }
         }
         return null;
+      },
+      changedSinceRead(file) {
+        const entry = peerChange(file);
+        return !!entry && !entry.readers.has(node);
       },
       version() { return sequence; },
       readFile(file, startedAtVersion, missing, complete) {

@@ -154,6 +154,10 @@ async function withNativeFileChange(ctx, name, paths, work) {
     if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
     try {
       const result = await work();
+      if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
+        // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
+        result.workspaceConflict = true;
+      }
       ctx.workspaceFiles?.observe(result, physical, ctx.workspaceScope);
       return result;
     } finally { release(); }
@@ -1350,7 +1354,7 @@ function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null,
       }
     }
   }
-  const out = { ok: false, code: 'not_found', error: 'oldText was not found', path: p, closest, sourceLineEnding };
+  const out = { ok: false, code: 'not_found', error: 'oldText was not found', originalTextMismatch: true, path: p, closest, sourceLineEnding };
   let hint;
   if (ws) {
     out.code = 'whitespace_mismatch';

@@ -30,6 +30,7 @@ async function main() {
   fs.writeFileSync(path.join(project,'remove.txt'), 'old');
   const entered = new Set(), patchEntered = new Map(), received = new Map(), reports = [], ordinary = new Set(), ordinaryIds = new Map();
   let changedByA = false, otherCommitted = false;
+  let retryWithCurrentText = false;
   const fake = await startFakeProvider({async handler(r) {
     const task = r.messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
     const thread = ['THREAD-ONE','THREAD-TWO','THREAD-ALONE','UNDO-FIRST','UNDO-SECOND','UNDO-LEGACY','UNDO-CHAIN'].find(tag => task.includes(tag));
@@ -55,7 +56,7 @@ async function main() {
       } else await until('other ordinary session wrote its file', () => otherCommitted);
       return textFrames('done');
     }
-    const node = ['LEFT-NODE','RIGHT-NODE','PATCH-LEFT','PATCH-RIGHT','OVERLAP-LEFT','OVERLAP-RIGHT','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER'].find(n => task.includes(n));
+    const node = ['LEFT-NODE','RIGHT-NODE','PATCH-LEFT','PATCH-RIGHT','OVERLAP-LEFT','OVERLAP-RIGHT','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER','DENIED-LEFT','DENIED-RIGHT'].find(n => task.includes(n));
     if (!node) return textFrames('ok');
     const replies = r.messages.filter(m => m.role === 'tool');
     const notice = '同组节点的文件变更';
@@ -68,15 +69,28 @@ async function main() {
     received.set(node, [...(received.get(node) || []), ...notices]);
     if (node === 'SEPARATE-RUN' || node === 'PRIVATE-READER') return textFrames('done');
     const call = (tool, args) => toolCallFrames(tool,args,node + '-' + replies.length);
+    if (node.startsWith('DENIED-')) {
+      const file = node.toLowerCase() + '.txt';
+      const args = { path: file, content: 'should not be written' };
+      if (!replies.length) return node === 'DENIED-RIGHT'
+        ? call('tool_invoke_edit', { name: 'file_write', arguments: args }) : call('file_write', args);
+      if (replies.length === 1) return call('file_read', { path: 'overlap.txt' });
+      reports.push({ node, result: JSON.parse(replies[0].content) });
+      return textFrames('Done.'); // A later read and a normal finish cannot turn a refused write into success.
+    }
     if (node.startsWith('PATCH-') || node.startsWith('OVERLAP-')) {
       const overlap = node.startsWith('OVERLAP-');
       const file = overlap ? 'overlap.txt' : 'shared-patch.txt';
       if (!replies.length) return call('file_read',{path:file});
       if (replies.length === 1) {
-        assert.match(JSON.parse(replies[0].content).content, overlap ? /^value = pending/ : /left = pending\s+right = pending/);
+        const current = JSON.parse(replies[0].content).content;
+        const side = node.endsWith('-LEFT') ? 'left' : 'right';
+        if (overlap && /^value = (left|right)\n$/.test(current)) {
+          return call('file_edit', { path: file, oldText: retryWithCurrentText ? current.trimEnd() : 'value = pending', newText: 'value = ' + side });
+        }
+        assert.match(current, overlap ? /^value = pending/ : /left = pending\s+right = pending/);
         patchEntered.set(file, (patchEntered.get(file) || 0) + 1);
         await until('both nodes read the same initial revision', () => patchEntered.get(file) === 2);
-        const side = node.endsWith('-LEFT') ? 'left' : 'right';
         const oldText = (overlap ? 'value' : side) + ' = pending';
         const newText = overlap ? 'value = ' + side : side + ' = done';
         return call('file_edit',{path:file,oldText,newText});
@@ -109,7 +123,9 @@ async function main() {
       return call('file_write',{path:'shared.txt',content:'stale overwrite'});
     }
     if (replies.length === 2) return call('file_read',{path:'shared.txt'});
-    if (replies.length === 3) return call('file_write',{path:'shared.txt',content:result.content + ' plus right edit'});
+    if (replies.length === 3) return call('tool_invoke_edit', {
+      name: 'file_edit', arguments: { path: 'shared.txt', oldText: result.content, newText: result.content + ' plus right edit' },
+    });
     return textFrames('done');
   }});
   let child;
@@ -146,14 +162,24 @@ async function main() {
     const created = await api('/api/sessions',{title:'workspace fixture',cwd:project});
     assert.ok(created?.session?.id,'fixture session creation: '+JSON.stringify(created));
     const sid = created.session.id;
-    async function run(nodes) {
+    async function setPermissionMode(permissionMode) {
+      const origin = 'http://127.0.0.1:' + port;
+      const response = await fetch(origin + '/api/sessions/' + sid, {
+        method: 'PATCH', headers: { 'content-type': 'application/json', 'x-wcw-token': runtime.token, origin },
+        body: JSON.stringify({ permissionMode }),
+      });
+      const value = await response.json();
+      assert.equal(value.ok, true, JSON.stringify(value));
+    }
+    async function run(nodes, expectedStatus = 'succeeded') {
       const response = await api('/api/agent-workflow/launch',{sessionId:sid,token:runtime.token,async:true,nodes});
       assert.equal(response.accepted,true,JSON.stringify(response));
       const state = await until('workflow completion',async () => {
         const row = (await api('/api/agent-runs/'+response.runId+'?sessionId='+sid)).run;
-        return row && ['succeeded','failed','partial','stopped'].includes(row.status) && row;
+        return row && !row.live && ['succeeded','failed','partial','stopped'].includes(row.status) && row;
       },45000);
-      assert.equal(state.status,'succeeded',JSON.stringify(state.nodes.map(n => [n.id,n.status,n.error])));
+      assert.equal(state.status,expectedStatus,JSON.stringify(state.nodes.map(n => [n.id,n.status,n.error])));
+      return state;
     }
     await run([{id:'left',task:'LEFT-NODE',toolTier:'edit',resources:['file:left.txt']},
       {id:'right',task:'RIGHT-NODE',toolTier:'edit',resources:['file:right.txt']}]);
@@ -173,13 +199,43 @@ async function main() {
     t.ok(reports.filter(r=>r.node.startsWith('PATCH-') && r.result.ok).length===2 &&
       fs.readFileSync(path.join(project,'shared-patch.txt'),'utf8') === 'left = done\nright = done\n',
       'two agents can edit different sections of the same file after both read its initial revision');
-    await run([{id:'overlap-left',task:'OVERLAP-LEFT',toolTier:'edit'},
-      {id:'overlap-right',task:'OVERLAP-RIGHT',toolTier:'edit'}]);
+    const conflict = await run([{id:'overlap-left',task:'OVERLAP-LEFT',toolTier:'edit'},
+      {id:'overlap-right',task:'OVERLAP-RIGHT',toolTier:'edit'}], 'partial');
     const overlapping = reports.filter(r=>r.node.startsWith('OVERLAP-'));
     const winner = overlapping.find(r=>r.result.ok)?.node.split('-').at(-1).toLowerCase();
     t.ok(overlapping.length===2 && overlapping.filter(r=>r.result.code==='not_found').length===1 &&
       fs.readFileSync(path.join(project,'overlap.txt'),'utf8') === 'value = ' + winner + '\n',
       'two edits of the same original text produce one successful edit and one conflict without overwriting the winner');
+    assert.deepEqual(conflict.nodes.map(n => n.status).sort(), ['failed', 'succeeded']);
+    const conflicted = conflict.nodes.find(n => n.status === 'failed');
+    assert.equal(conflicted.errorClass, 'workspace_file_conflict');
+    async function retryConflict(expectedStatus, previousAttempt) {
+      const route = '/api/agent-runs/' + conflict.id;
+      const retry = await api(route, { sessionId: sid, action: 'retry_node', nodeId: conflicted.id });
+      assert.equal(retry.ok, true, JSON.stringify(retry));
+      const run = await until('conflict retry completion', async () => {
+        const row = (await api(route + '?sessionId=' + sid)).run;
+        return row && !row.live && row.nodes.find(n => n.id === conflicted.id).attempts > previousAttempt && row;
+      });
+      assert.equal(run.status, expectedStatus);
+      return run.nodes.find(n => n.id === conflicted.id);
+    }
+    const staleRetry = await retryConflict('partial', conflicted.attempts);
+    assert.equal(staleRetry.errorClass, 'workspace_file_conflict');
+    assert.equal(fs.readFileSync(path.join(project,'overlap.txt'),'utf8'), 'value = ' + winner + '\n');
+    retryWithCurrentText = true;
+    const recovered = await retryConflict('succeeded', staleRetry.attempts);
+    assert.equal(recovered.errorClass, undefined);
+    assert.equal(fs.readFileSync(path.join(project,'overlap.txt'),'utf8'), 'value = ' + conflicted.id.split('-').at(-1) + '\n');
+    await setPermissionMode('default');
+    const denied = await run([{id:'denied-left',task:'DENIED-LEFT',toolTier:'edit'},
+      {id:'denied-right',task:'DENIED-RIGHT',toolTier:'edit'}], 'failed');
+    assert.deepEqual(denied.nodes.map(n => [n.status, n.errorClass]), [
+      ['failed', 'permission_denied'], ['failed', 'permission_denied'],
+    ]);
+    assert.equal(reports.filter(r => r.node.startsWith('DENIED-') && r.result.ok === false).length, 2);
+    assert.ok(['denied-left.txt', 'denied-right.txt'].every(file => !fs.existsSync(path.join(project, file))));
+    await setPermissionMode(null);
     await run([{id:'other',task:'SEPARATE-RUN',toolTier:'read'}]);
     t.ok(received.has('SEPARATE-RUN') && received.get('SEPARATE-RUN').length === 0, 'another run in the same directory receives no prior group notices');
     await run([{id:'deleter',task:'DELETE-WRITER',toolTier:'edit'},

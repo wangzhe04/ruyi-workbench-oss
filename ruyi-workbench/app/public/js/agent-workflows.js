@@ -11,7 +11,7 @@ import { openThreadRelay } from './thread-relay.js';
 // 32 号文 §4（M2-b）：pause/resume 的判据与文案键搬进叶子 js/run-state.js —— 2.0 这张 run 卡与
 // 3.0 管家壳的看板行／抽屉底部同一份（修前四处各写一遍 `live && !paused` 之类的判据）。
 import { runControlAction, runIsLive, runTextKeys } from './run-state.js';
-import { appendReadHealth, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
+import { appendReadHealth, appendRunBlockingReasons, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
 
 const WORKFLOW_KEYS = runTextKeys('v2');
 
@@ -535,6 +535,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
     if (proposedItems.length) agg.appendChild(el('span', 'pool-badge', t('workflow.pool.pending', { count: proposedItems.length })));
     if (issues.length) agg.appendChild(el('span', 'ar-agg-chip st-failed', t('workflow.overview.issues', { count: issues.length })));
     sum.appendChild(agg);
+    appendRunBlockingReasons(sum, run, { el, t });
     // v3 (§2.9 P2):当前活动行提升到聚合头 —— 收起态也能看到「现在谁在干嘛」。取运行中节点 progressLog 末条。
     if (run.live) {
       const runningNode = nodes.find(n => n.status === 'running') || nodes.find(n => n.status === 'waiting_resource');

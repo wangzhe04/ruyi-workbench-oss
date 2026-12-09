@@ -265,6 +265,7 @@ button.ghost-danger:hover { background: var(--danger-veil); border-color: transp
 .ar-agg-chip { padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .ar-agg-nodes, .ar-agg-time, .ar-agg-cost { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .ar-agg-time, .ar-agg-cost { font-variant-numeric: tabular-nums; }
+.ar-blocking-reason { flex-basis: 100%; font-size: var(--fs-xs); font-weight: 600; overflow-wrap: anywhere; }
 /* v3 (§2.9 P2 r2):计量文本 tabular-nums 工具类(轮询刷新时数字不横跳)。 */
 .num { font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1; }
 /* v3 (§2.9 P2):当前活动行提升到聚合头 —— 收起态也能看到「现在谁在干嘛」。头允许换行,活动行独占一行。 */

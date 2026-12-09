@@ -984,7 +984,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           else if (node.idleAborted) node.errorClass = 'idle_timeout'; // A3: 节点级卡死归因(区别于 workflow 级 idleAborted / 常规失败)
           else if (node.wrapUpForcedAt) node.errorClass = 'timeout'; // 自动收尾流程中止(宽限期内无进展 / 总时长硬上限):归「超时」,不落成泛泛的 subagent_failed
           else if (node.noProgressAborted) node.errorClass = 'semantic_stall'; // G2: 语义死循环归因(有事件但结果无进展)
-          else node.errorClass = classifyNodeErrorText(node.error); // 29c(重试成功即清旧类)
+          else node.errorClass = sub.errorClass || classifyNodeErrorText(node.error); // 29c(重试成功即清旧类)
           // 审计 P2: 透传 degraded —— Claude CLI 产出可用输出后异常退出的「降级成功」(runClaudeSubAgentOnce 返回
           // {ok:true,degraded:true,warning})。此前被丢弃 → 前端整套「降级完成」渲染(app.js nodeDisplayStatus:
           // succeeded+node.degraded→'degraded')成死代码,残缺结果被当干净成功。status 维持 succeeded(确是成功),

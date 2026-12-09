@@ -55138,6 +55138,10 @@ function createAgentWorkspaceChanges(cwd) {
       events.push(change);
       if (events.length > historyLimit) events.shift();
     }
+    function peerChange(file) {
+      const entry = latest.get(key(relative(file)));
+      return !revoked && entry && entry.seq > joinedAt && entry.node !== node ? entry : null;
+    }
     return {
       revoke() {
         revoked = true;
@@ -55153,10 +55157,8 @@ function createAgentWorkspaceChanges(cwd) {
       before(tool, targets) {
         if (revoked || !['file_write', 'file_delete', 'file_move', 'file_copy'].includes(tool)) return null;
         for (const target of targets) {
-          const name = relative(target);
-          if (!name) continue;
-          const entry = latest.get(key(name));
-          if (!entry || entry.seq <= joinedAt || entry.node === node) continue;
+          const entry = peerChange(target);
+          if (!entry) continue;
           const read = entry.readers.get(node);
           if (read === undefined || (tool === 'file_write' && !read)) {
             const error = tool === 'file_write'
@@ -55166,6 +55168,10 @@ function createAgentWorkspaceChanges(cwd) {
           }
         }
         return null;
+      },
+      changedSinceRead(file) {
+        const entry = peerChange(file);
+        return !!entry && !entry.readers.has(node);
       },
       version() { return sequence; },
       readFile(file, startedAtVersion, missing, complete) {
@@ -59384,7 +59390,7 @@ function bumpRunIntervention(run, kind) {
 // node.errorClass,不走这里。
 function classifyNodeErrorText(err) {
   const t = String(err || '');
-  if (/denied by user|permission prompt timed out|blocked by permission mode|权限/.test(t)) return 'permission_denied';
+  if (/denied by user|permission prompt timed out|blocked by permission mode|delegation permission denied|权限/.test(t)) return 'permission_denied';
   if (/超时|timed? ?out|timeout/i.test(t)) return 'timeout';
   if (/ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|网络|fetch failed/i.test(t)) return 'network';
   return 'subagent_failed';
@@ -60055,6 +60061,38 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const subServerToolItems = [];
   let iters = 0, toolCallCount = 0;
   let subOk = true, subErr = '';
+  // Keep tool-confirmed blockers until the same operation succeeds. The model may recover before it finishes.
+  const pendingToolBlocks = new Map();
+  function recordToolBlock(call, args, result, denied) {
+    const peerConflict = result.workspaceConflict || result.code === 'workspace_file_changed';
+    const errorClass = denied || result.code === 'tool-disabled' ? 'permission_denied' :
+      (peerConflict || result.originalTextMismatch ? 'workspace_file_conflict' : '');
+    if (!errorClass && (result.ok !== true || !pendingToolBlocks.size)) return;
+    const invocation = call.name.startsWith('tool_invoke_') ? normalizeToolInvokeArgs(args) : null;
+    const name = invocation?.name || call.name;
+    const params = invocation?.arguments || args;
+    const resource = typeof params.path === 'string' && params.path ? normalizeAgentResource('file:' + params.path, workingDir) : null;
+    const input = resource && ['file_write', 'file_edit', 'file_delete'].includes(name) ? resource.key : call.rawArgs;
+    const key = JSON.stringify([name, input, name === 'file_edit' ? params.newText : null]);
+    if (errorClass) {
+      const target = resource?.target;
+      const displayPath = target && pathWithinRoot(target, workingDir)
+        ? workspaceChangeDisplayPath(path.relative(workingDir, target).split(path.sep).join('/')) : '';
+      const file = displayPath && displayPath !== '[protected path]' ? `（${displayPath}）` : '';
+      const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
+      const error = errorClass === 'workspace_file_conflict'
+        ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
+        : `权限拒绝${file}：子代理无法执行 ${name}，请检查会话权限和工具授权后重试。`;
+      pendingToolBlocks.set(key, { errorClass, error });
+    } else {
+      pendingToolBlocks.delete(key);
+      // The stale-overwrite receipt also offers a local patch as a recovery path.
+      if (resource && name === 'file_edit' && !result.unchanged) {
+        const overwrite = JSON.stringify(['file_write', resource.key, null]);
+        if (pendingToolBlocks.get(overwrite)?.errorClass === 'workspace_file_conflict') pendingToolBlocks.delete(overwrite);
+      }
+    }
+  }
   let subOverWindow = false;
   let overWindowRetried = false; // 45c:over-window 强压重试,每子回合仅一次 // v0.9 F6: set when the sub-turn's 400 looks like a context-window overflow
   // 与主回合同一套压缩簿记(10 runAutoCompaction / runForcedOverflowCompaction):滞回水位、强压重试成功才落窗口学习(45f P1-1)、
@@ -60391,6 +60429,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             const ntier = bridge ? bridgedToolTier(bridge.toolName, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
             if (!allows(tc.name, bridge)) {
               resultObj = { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` };
+              recordToolBlock(tc, args, resultObj, true);
               onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true, subagentId });
               subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
               continue;
@@ -60404,6 +60443,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             if ((tierRank[ntier] != null ? tierRank[ntier] : 2) > allowedRank) {
               if (interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
               resultObj = { ok: false, error: `子代理工具级别 '${ntier}' 超出授权 '${tier}',已拒绝` };
+              recordToolBlock(tc, args, resultObj, true);
               const isErr0 = true;
               onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: isErr0, subagentId });
               subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
@@ -60534,6 +60574,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             }
           }
           const isErr = !!(resultObj && resultObj.ok === false);
+          if (resultObj) recordToolBlock(tc, args, resultObj, delegationBlocked);
           if (interactivePermissions && delegationBlocked) { subOk = false; subErr = 'delegation permission denied: ' + String(resultObj.error || 'capability unavailable'); }
           // N3: 子代理的 tool_result 事件同样只发有界的展示副本(大图落附件);subHistory 那份仍按模型预算截断。
           onEvent({ type: 'tool_result', id: tc.id, content: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: parentSession && parentSession.id }), isError: isErr, subagentId });
@@ -60608,10 +60649,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       if (subOk) { subOk = false; subErr = error.message; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: parentSession.id, subagentId, code: error.code }); } catch { /* preserve node outcome */ }
     });
-    if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk ? 'completed' : 'provider_error');
+    if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk && !pendingToolBlocks.size ? 'completed' : 'provider_error');
   }
   const finalText = resultText.trim();
-  const ok = subOk && !!finalText;
+  const blocker = ctrl?.signal.aborted ? undefined : pendingToolBlocks.values().next().value;
+  const ok = subOk && !!finalText && !blocker;
   // v1.4-OSS 用量看板(补): ONE ledger row for this sub-turn (both the success and !ok returns below flow through
   // here; a caught exception also lands here via the catch above). Cost from the provider's optional pricing.
   // NO-USAGE fallback (镜像主回合 E4, L7586): if no real usage frame ever arrived (subUsage.calls===0) but the
@@ -60639,7 +60681,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   } catch { /* accounting must never break the sub-agent */ }
   onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
   if (!ok) {
-    const fail = { ok: false, error: subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
+    const fail = { ok: false, error: blocker?.error || subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
+    if (blocker) fail.errorClass = blocker.errorClass;
     if (subOverWindow) fail.hint = '请缩小子任务范围或减少读取'; // v0.9 F6
     return fail;
   }
@@ -63584,7 +63627,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           else if (node.idleAborted) node.errorClass = 'idle_timeout'; // A3: 节点级卡死归因(区别于 workflow 级 idleAborted / 常规失败)
           else if (node.wrapUpForcedAt) node.errorClass = 'timeout'; // 自动收尾流程中止(宽限期内无进展 / 总时长硬上限):归「超时」,不落成泛泛的 subagent_failed
           else if (node.noProgressAborted) node.errorClass = 'semantic_stall'; // G2: 语义死循环归因(有事件但结果无进展)
-          else node.errorClass = classifyNodeErrorText(node.error); // 29c(重试成功即清旧类)
+          else node.errorClass = sub.errorClass || classifyNodeErrorText(node.error); // 29c(重试成功即清旧类)
           // 审计 P2: 透传 degraded —— Claude CLI 产出可用输出后异常退出的「降级成功」(runClaudeSubAgentOnce 返回
           // {ok:true,degraded:true,warning})。此前被丢弃 → 前端整套「降级完成」渲染(app.js nodeDisplayStatus:
           // succeeded+node.degraded→'degraded')成死代码,残缺结果被当干净成功。status 维持 succeeded(确是成功),
@@ -79219,6 +79262,10 @@ async function withNativeFileChange(ctx, name, paths, work) {
     if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
     try {
       const result = await work();
+      if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
+        // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
+        result.workspaceConflict = true;
+      }
       ctx.workspaceFiles?.observe(result, physical, ctx.workspaceScope);
       return result;
     } finally { release(); }
@@ -80415,7 +80462,7 @@ function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null,
       }
     }
   }
-  const out = { ok: false, code: 'not_found', error: 'oldText was not found', path: p, closest, sourceLineEnding };
+  const out = { ok: false, code: 'not_found', error: 'oldText was not found', originalTextMismatch: true, path: p, closest, sourceLineEnding };
   let hint;
   if (ws) {
     out.code = 'whitespace_mismatch';

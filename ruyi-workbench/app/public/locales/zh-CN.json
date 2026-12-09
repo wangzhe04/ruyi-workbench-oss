@@ -4102,6 +4102,8 @@
   ,"workflow.overview.completed": "已完成 {{done}} / {{total}} 位成员"
   ,"workflow.overview.selectMember": "定位成员…"
   ,"workflow.overview.issues": "{{count}} 项异常"
+  ,"workflow.blockingReason.workspace_file_conflict": "文件修改冲突 · {{count}} 个节点"
+  ,"workflow.blockingReason.permission_denied": "权限拒绝 · {{count}} 个节点"
   ,"workflow.overview.details": "详情与消息"
   ,"stewardShell.stop.pending": "正在发送停止请求…"
   ,"stewardShell.stop.receipt": "最近一次停止请求：{{result}}"
