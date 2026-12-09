@@ -82,7 +82,7 @@ async function waitRun(sid, runId, auth, pred, ms) {
 let fail = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { fail++; console.log('FAIL ' + label); } };
 let fake = null, wb = null, mcp = null;
-const BIG = '结论:' + 'ZQ'.repeat(25000); // 50,004 字的节点全文
+const BIG = '结论:' + 'ZQ'.repeat(25000) + '🙂END';
 try {
   fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true }); fs.mkdirSync(CAP, { recursive: true });
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -167,8 +167,7 @@ try {
 
   // ── C 完成 → 一次投递 ──
   const doneRun = await waitRun(sid, runId, auth, r => r && r.status === 'succeeded' && !r.live, 30000);
-  // 节点全文存档沿用既有的 24000 字上限(09 runNode `slice(0, 24000)`,本波不动);子代理吐了 50k,存档 24k,信封仍只是摘要。
-  ok(doneRun && doneRun.status === 'succeeded' && doneRun.nodes[0].result.length >= 20000, 'C run finished with a ≥20k-char archived node result (sub produced 50k; archive cap 24k pre-exists) — got ' + (doneRun && doneRun.nodes[0] && doneRun.nodes[0].result.length));
+  ok(doneRun && doneRun.status === 'succeeded' && doneRun.nodes[0].result === BIG, 'C full 50k result archived including its final marker');
   await sleep(400);
   const jobsFile = path.join(HOME, 'sessions', 'background-jobs', sid + '.json');
   const jobs = fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, 'utf8')) : [];
@@ -188,7 +187,7 @@ try {
   // ── D agent_result ──
   const evD = await streamChat({ sessionId: sid, message: 'CMD_FETCH4 取全文', cwd: HOME });
   const fetchRes = evD.find(e => e.type === 'tool_result' && !e.subagentId && e.content && e.content.totalChars != null);
-  ok(fetchRes && fetchRes.content.ok === true && fetchRes.content.runId === runId && fetchRes.content.text.length === 5000 && fetchRes.content.totalChars >= 20000 && fetchRes.content.truncated === true && fetchRes.content.nextOffset === 5000, 'D agent_result returns a bounded slice with paging info — ' + JSON.stringify(fetchRes && { len: fetchRes.content.text && fetchRes.content.text.length, total: fetchRes.content.totalChars, truncated: fetchRes.content.truncated, next: fetchRes.content.nextOffset, err: fetchRes.content.error }));
+  ok(fetchRes && fetchRes.content.ok === true && fetchRes.content.runId === runId && fetchRes.content.text.length === 5000 && fetchRes.content.totalChars === BIG.length && fetchRes.content.truncated === true && fetchRes.content.nextOffset === 5000, 'D agent_result returns a bounded slice with paging info — ' + JSON.stringify(fetchRes && { len: fetchRes.content.text && fetchRes.content.text.length, total: fetchRes.content.totalChars, truncated: fetchRes.content.truncated, next: fetchRes.content.nextOffset, err: fetchRes.content.error }));
   const reqD = lastParentRequestFor('CMD_FETCH4');
   ok(reqD && (reqD.messages || []).filter(m => m.role === 'user' && /代理完成通知/.test(msgText(m))).length === 1, 'D the earlier envelope notice is still exactly once (no re-injection)');
 
@@ -283,7 +282,10 @@ try {
   ok(!names.includes('spawn_agent') && names.includes('orchestrate_agents') && names.includes('wait_agents') && names.includes('agent_result'), 'I MCP tools/list: no spawn_agent; orchestrate/wait/result present');
   const mcpFetch = await rpc('tools/call', { name: 'agent_result', arguments: { runId, maxChars: 800 } });
   const mcpText = mcpFetch.result && mcpFetch.result.content && mcpFetch.result.content[0] && mcpFetch.result.content[0].text || '';
-  ok(mcpFetch.result && mcpFetch.result.isError !== true && /"totalChars":\s*2\d{4}/.test(mcpText) && /"returnedChars":\s*800/.test(mcpText), 'I MCP agent_result loops back and returns a bounded slice — ' + mcpText.slice(0, 160).replace(/\s+/g, ' '));
+  ok(mcpFetch.result && mcpFetch.result.isError !== true && JSON.parse(mcpText).totalChars === BIG.length && /"returnedChars":\s*800/.test(mcpText), 'I MCP agent_result loops back and returns a bounded slice — ' + mcpText.slice(0, 160).replace(/\s+/g, ' '));
+  const tailPage = await rpc('tools/call', { name: 'agent_result', arguments: { runId, offset: BIG.length - 4, maxChars: 800 } });
+  const tail = JSON.parse(tailPage.result.content[0].text);
+  ok(tail.offset === BIG.length - 5 && tail.text === '🙂END' && !tail.truncated && !tail.nextOffset, 'I MCP fetches the archive tail and aligns an offset inside a surrogate pair');
   const mcpLegacy = await rpc('tools/call', { name: 'spawn_agent', arguments: { task: 'MCP 快任务', toolTier: 'read' } }, 40000);
   const legacyText = mcpLegacy.result && mcpLegacy.result.content && mcpLegacy.result.content[0] && mcpLegacy.result.content[0].text || '';
   ok(mcpLegacy.result && mcpLegacy.result.isError !== true && /agent_envelope/.test(legacyText) && /已并入 orchestrate_agents/.test(legacyText) && /MCP 节点结论/.test(legacyText), 'I MCP spawn_agent is translated into a single-node orchestrate run and returns an envelope with the merge note');

@@ -14,6 +14,15 @@ const ok = (value, label) => { if (value) console.log('PASS ' + label); else { f
   fs.mkdirSync(PROJECT, { recursive: true });
   try {
     const initial = await server.getAgentWorkflows(PROJECT);
+    const readers = Array.from({ length: 20 }, (_, i) => ({ id: 'read' + i, task: 'inspect' }));
+    const merge = { id: 'merge', task: 'review', context: 'x'.repeat(5100) + 'END', dependsOn: readers.map(r => r.id) };
+    const wide = { id: 'wide', title: 'Fan in', nodes: [...readers, merge] };
+    await server.saveAgentWorkflow('personal', PROJECT, wide);
+    const saved = (await server.getAgentWorkflows(PROJECT)).find(w => w.id === 'wide').nodes.at(-1);
+    ok(saved.dependsOn.join() === merge.dependsOn.join() && saved.context === merge.context, 'saved workflow keeps all twenty input edges and the full node context');
+    const oversized = Array.from({ length: 65 }, (_, i) => ({ id: 'step' + i, task: 'read' }));
+    ok(!await server.saveAgentWorkflow('personal', PROJECT, { ...wide, nodes: oversized }), 'a 65-node template cannot silently replace a saved workflow with its first 64 nodes');
+    await server.deleteAgentWorkflow('personal', PROJECT, wide.id);
     ok(initial.some(x => x.id === 'debate-and-judge') && initial.some(x => x.id === 'implement-review-fix-test'), 'built-in debate and implementation templates are available');
     const codeFlow = initial.find(x => x.id === 'implement-review-fix-test');
     ok(codeFlow && codeFlow.nodes.filter(n => n.role === 'coder').length === 2, 'implementation and conditional fix stages use the specialized Coder role');
@@ -53,8 +62,11 @@ const ok = (value, label) => { if (value) console.log('PASS ' + label); else { f
     const migrated = await server.saveAgentWorkflow('personal', PROJECT, { id: 'legacy-budget-flow', title: 'Legacy budget flow', nodes: [{ id: 'review', task: 'legacy default', role: 'reviewer', maxIters: 6 }] });
     ok(migrated.nodes[0].maxIters === undefined, 'legacy saved maxIters=6 is treated as an inherited default');
     const capped = await server.saveAgentWorkflow('personal', PROJECT, { id: 'capped-budget-flow', title: 'Capped budget flow', nodes: [{ id: 'worker', task: 'explicit large budget', role: 'worker', maxIters: 350 }] });
-    ok(capped.nodes[0].maxIters === 300, 'explicit workflow maxIters is capped at 300');
+    ok(capped.nodes[0].maxIters === 350, 'explicit workflow limit above 300 matches a direct request');
+    const fixed = await server.saveAgentWorkflow('personal', PROJECT, { id: 'fixed-budget-flow', title: 'Fixed budget flow', nodes: [{ id: 'review', task: 'user limit', role: 'reviewer', maxIters: 6, fixedMaxIters: true }] });
+    ok(fixed.nodes[0].maxIters === 6 && fixed.nodes[0].fixedMaxIters, 'a newly specified six-round cap survives legacy migration');
     await server.deleteAgentWorkflow('personal', PROJECT, 'legacy-budget-flow');
+    await server.deleteAgentWorkflow('personal', PROJECT, 'fixed-budget-flow');
     await server.deleteAgentWorkflow('personal', PROJECT, 'capped-budget-flow');
     const project = await server.saveAgentWorkflow('project', PROJECT, { id: 'shared-flow', title: 'Project flow', nodes: [{ id: 'one', task: 'project' }, { id: 'two', task: 'conditional', dependsOn: ['one'], condition: { node: 'one', path: 'verdict', operator: 'equals', value: 'pass' }, loop: { maxIterations: 4, noProgressLimit: 2 } }] });
     const merged = await server.getAgentWorkflows(PROJECT); const shared = merged.find(x => x.id === 'shared-flow');

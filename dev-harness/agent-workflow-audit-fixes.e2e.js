@@ -57,6 +57,9 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
       nodes: [{ id: 'n1', task: '占位任务', engine: 'claude', dependsOn: [], failurePolicy: 'block', position: { x: 0, y: 0 } }],
     };
     const saved = await post(WP, '/api/agent-workflows', { scope: 'personal', cwd: HOME, workflow: draft }, hdr);
+    const oversized = await post(WP, '/api/agent-workflows', { scope: 'personal', cwd: HOME,
+      workflow: { ...draft, nodes: [{ id: 'wide', task: 'validate', context: 'x'.repeat(32001) }] } }, hdr);
+    ok(!oversized.ok && JSON.stringify(oversized.error).includes('32000'), 'template save rejects oversized node context with the actual limit');
     ok(saved.ok === true && saved.workflow.nodes[0].engine === 'claude', 'save response itself carries engine=claude');
     const listed0 = await get(WP, '/api/agent-workflows?cwd=' + encodeURIComponent(HOME), hdr);
     const reloaded = listed0.workflows.find(w => w.id === 'audit-engine-wf');

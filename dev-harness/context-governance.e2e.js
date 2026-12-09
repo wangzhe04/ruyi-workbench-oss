@@ -67,6 +67,11 @@ const g = new Function('estimateContentTokens', blk[0] + '\nreturn { deriveNodeO
   // 全文放得下 → rung1 全文无损。
   const deps1 = [{ id: 'a', status: 'succeeded', result: 'short result' }];
   const t1 = g.buildUpstreamContext(deps1, 1000);
+  const example = 'if ready:\n    save("a  b")\n    done()';
+  ok(g.buildUpstreamContext([{ id: 'code', status: 'succeeded', result: example }], 1000).includes(example), 'preserve code indentation and string literals');
+  const repaired = { id: 'fix', status: 'succeeded', result: 'broken', structuredResult: { key: 'a  b' }, jsonRepaired: true };
+  const handed = g.buildUpstreamContext([repaired], 1000);
+  ok(handed.includes(JSON.stringify(repaired.structuredResult)) && !handed.includes('broken'), 'downstream nodes see the same validated repair as agent_result');
   ok(t1.includes('short result') && t1.includes('### a (succeeded)'), 'P §28c rung1:全文放得下→无损全文 + 头');
   // 全文超份额、summary 放得下 → rung2 摘要。
   const bigFull = 'X'.repeat(4000); // ~1000 token

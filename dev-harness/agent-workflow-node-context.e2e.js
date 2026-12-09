@@ -57,9 +57,9 @@ function nodeRequestUserTexts() {
     const sid = created.session.id;
     // 两个节点: A 声明节点级 context, B 不声明; 全局 context 同时存在。
     const res = await post(WP, '/api/agent-workflow/launch', {
-      token, sessionId: sid, context: 'GLOBAL_CTX_MARKER',
+      token, sessionId: sid, context: 'GLOBAL_CTX_MARKER' + 'x'.repeat(5100) + 'GLOBAL_END',
       nodes: [
-        { id: 'nodeA', task: 'TASK_A', context: 'NODE_A_ONLY_MARKER' },
+        { id: 'nodeA', task: 'TASK_A', context: 'NODE_A_ONLY_MARKER' + 'y'.repeat(5200) + 'NODE_END' },
         { id: 'nodeB', task: 'TASK_B' },
       ],
     }, hdr);
@@ -74,6 +74,22 @@ function nodeRequestUserTexts() {
     ok(aReq.includes('GLOBAL_CTX_MARKER'), 'M1: node A also receives the global context');
     ok(!bReq.includes('NODE_A_ONLY_MARKER'), 'M1: node B does NOT receive node A context (per-node isolation)');
     ok(bReq.includes('GLOBAL_CTX_MARKER'), 'M1: node B still receives the global context (legacy compat)');
+    ok(aReq.includes('GLOBAL_END') && aReq.includes('NODE_END') && bReq.includes('GLOBAL_END') && !bReq.includes('NODE_END'), 'long instructions reach the right nodes including their final constraints');
+    const retry = await post(WP, '/api/agent-runs/' + res.runId, { sessionId: sid, action: 'retry_node', nodeId: 'nodeA' }, hdr);
+    for (let i = 0; i < 100 && nodeRequestUserTexts().length === reqs.length; i++) await sleep(100);
+    const retried = nodeRequestUserTexts().slice(reqs.length).find(r => r.includes('TASK_A')) || '';
+    ok(retry.ok && retried.includes('GLOBAL_CTX_MARKER') && retried.includes('GLOBAL_END') && retried.includes('NODE_END'), 'persisted retry retains global and node instructions');
+    const inputs = Array.from({ length: 16 }, (_, i) => ({ id: 'input' + i, task: 'input' }));
+    const invalid = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [
+      ...inputs, { id: 'aggregate', task: 'combine', dependsOn: [...inputs.map(n => n.id), 'missing17'] },
+    ] }, hdr);
+    ok(!invalid.ok && JSON.stringify(invalid.error || "").includes('missing17'), 'dependency 17 is checked before any work starts: ' + JSON.stringify(invalid.error));
+    for (const key of ['shared', 'private']) {
+      const extra = 'x'.repeat(32001);
+      const oversize = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, context: key === 'shared' ? extra : '',
+        nodes: [{ id: 'worker', task: 'keep all constraints', context: key === 'private' ? extra : '' }] }, hdr);
+      ok(!oversize.ok && JSON.stringify(oversize.error || "").includes('32000'), key + ' over-limit instructions are rejected explicitly: ' + JSON.stringify(oversize.error));
+    }
   } finally { kill(wb); kill(fake); await sleep(200); fs.rmSync(HOME, { recursive: true, force: true }); }
   console.log('\nAGENT WORKFLOW NODE CONTEXT E2E: ' + (failures ? `FAIL (${failures})` : 'ALL PASS'));
   process.exitCode = failures ? 1 : 0;

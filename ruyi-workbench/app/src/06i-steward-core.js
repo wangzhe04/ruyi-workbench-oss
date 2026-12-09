@@ -1820,7 +1820,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['claudeThinkingEffort', 'Claude 思考强度', 'Claude thinking effort'],
   ['betaInterleavedThinking', '交错思考(beta)', 'Interleaved thinking (beta)'],
   ['maxTurns', '一次任务最多多少回合;空 = 不限', 'Max turns per task; empty = unlimited'],
-  ['openaiMaxToolIterations', 'OpenAI 兼容引擎一回合最多调几次工具(1–200)', 'Max tool iterations per turn on OpenAI-compatible engines (1–200)'],
+  ['openaiMaxToolIterations', '兼容模型普通任务的首次工具检查轮数（1–200，有进展时自动续增）', 'Initial tool checkpoint for standard provider tasks (1–200, extends with progress)'],
   ['subagentMaxConcurrent', '子代理同时最多几个', 'Max concurrent sub-agents'],
   ['subagentMaxPerTurn', '一回合最多派几个子代理', 'Max sub-agents per turn'],
   ['agentAutoWake', '后台代理跑完后自动唤醒对话', 'Wake the conversation when background agents finish'],

@@ -43,9 +43,9 @@ ok(/\['cross_review',t\('workflow\.gate\.crossReview'\)\]/.test(src) &&
   zh['workflow.gate.crossReview'] === 'cross_review 交叉审查' &&
   zh['workflow.gate.dedupe'] === 'dedupe 去重', 'A2 质量门下拉含五种模式');
 ok(/node\.gate\s*=\s*gate\.value\s*\?\s*\{[\s\S]{0,80}mode:gate\.value\s*\}\s*:\s*false/.test(src), 'A2 保存回写 node.gate={...,mode}/false 显式无门(对抗轮P2:null 会被服务端按角色回填)');
-ok(/t\('workflow\.nodeMaxIters'\)/.test(src) && /maxIters\.type='number'/.test(src) && /maxIters\.max='300'/.test(src) &&
-  /maxIters/.test(zh['workflow.nodeMaxIters']), 'A2 迭代预算 maxIters（number 1-300，空=默认）');
-ok(/if\(mi\)\s*node\.maxIters=Math\.max\(1,Math\.min\(300/.test(src) && /else delete node\.maxIters/.test(src), 'A2 maxIters 空=删除 / 有值 clamp 回写');
+ok(/t\('workflow\.nodeMaxIters'\)/.test(src) && /maxIters\.type='number'/.test(src) && /maxIters\.max='1000'/.test(src) &&
+  /固定.*上限.*留空/.test(zh['workflow.nodeMaxIters']), 'A2 固定迭代上限（number 1-1000，空=默认）');
+ok(/if\(mi\)\s*\{\s*node\.maxIters=Math\.max\(1,Math\.min\(1000/.test(src) && /node\.fixedMaxIters=true/.test(src) && /else \{ delete node\.maxIters; delete node\.fixedMaxIters;/.test(src), 'A2 maxIters 空=删除 / 有值 clamp 回写');
 ok(/t\('workflow\.nodeToolTier'\)/.test(src) &&
   /\['read',t\('workflow\.toolTier\.read'\)\]/.test(src) &&
   /\['exec',t\('workflow\.toolTier\.exec'\)\]/.test(src) &&

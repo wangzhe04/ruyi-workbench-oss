@@ -77,6 +77,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
   let run, nodes, runId;
+  // A persisted retry/resume must use the same shared instructions as its first attempt.
+  contextText = String((existingRun ? existingRun.contextText : contextText) || '').trim();
+  if (contextText.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '工作流背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
   // 代理模式 v2:后台 run(background:true,或恢复的后台 run)转发给父回合的每个事件都打 background:true —— 02c 的
   // 段账本据此不把它们标 cancelled(回合结束不杀它),前端据此把它们画进自己的卡/后台任务条而不是父回合的活动条。
   const isBackgroundRun = background === true || !!(existingRun && existingRun.background);
@@ -146,7 +149,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     }
     for (const n of nodes) if (reset.has(n.id)) {
       if (n.isolation && n.isolation.path) await cleanupAgentWorktree(n.isolation);
-      delete n.mailboxClosedReason; n.status = 'queued'; n.result = ''; n.structuredResult = null; n.schemaErrors = []; n.error = ''; n.startedAt = null; n.completedAt = null; n.loopIteration = 0; n.noProgressCount = 0; n.progressFingerprint = ''; n.progressLog = [];
+      delete n.mailboxClosedReason; n.status = 'queued'; archiveAgentNodeResult(n, ''); n.error = ''; n.startedAt = null; n.completedAt = null; n.loopIteration = 0; n.noProgressCount = 0; n.progressFingerprint = ''; n.progressLog = [];
       n.waitingForResources = [];
       // 对抗轮 P3(第28波):重跑清场须一并清 §28 新字段 —— 否则 degradedRetried 残留使重跑不再享有降级重试(与全新跑发散);
       // 陈旧 degraded/warning/summary 会让重跑后被 skip 的依赖在下游标题误标「· 降级」并外泄旧摘要。
@@ -185,7 +188,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   } else {
     runId = safeSessionId(runIdOverride) || makeId('run');
     await agentRunEventsJournal(parentSession.id, runId).preflight();
-    const limit = Math.max(0, Number(maxNodes) || 0);
+    const limit = Math.min(64, Math.max(0, Number(maxNodes) || 0));
     if (!Array.isArray(rawNodes) || !rawNodes.length) return { ok: false, error: 'nodes 必须是非空数组', startedCount: 0 };
     // 第23波: 现在 in-turn orchestrate 与 persisted DAG launch 两条路径的 limit 都 = agentWorkflowMaxNodes(节点数上限),
     // 口径统一(此前 in-turn 误用 subagentMaxPerTurn 那个 ad-hoc 扇出预算,导致内置模板被卡)。limit=0 仍视为禁编排。
@@ -199,13 +202,15 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     }
     const proxyModelsCache = routeConfig.agentAutoModelTiering ? await getProxyModelsCache() : { models: [] };
     const ids = new Set(); nodes = [];
-    for (const raw of rawNodes.slice(0, 64)) {
-      const id = String(raw && raw.id || '').trim().slice(0, 64);
+    for (const raw of rawNodes) {
+      const id = String(raw && raw.id || '').trim();
       const wait = normalizeWaitSpec(raw && raw.wait); // 第28e波:wait_for 节点(与 gate 平行)
       const task = String(raw && raw.task || '').trim() || (wait ? `等待条件(${wait.mode})` : '');
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, error: `无效节点 id: ${id || '(空)'}`, startedCount: 0 };
       if (ids.has(id)) return { ok: false, error: `节点 id 重复: ${id}`, startedCount: 0 };
       if (!task) return { ok: false, error: `节点 ${id} 缺少 task`, startedCount: 0 }; // wait 节点已有默认 task,不会命中
+      const nodeContext = String(raw.context || '').trim();
+      if (nodeContext.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '节点 ' + id + ' 的背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
       const roleId = String(raw && raw.role || '').trim().toLowerCase();
       const role = roleId ? roleLibrary.get(roleId) : null;
       if (roleId && !role) return { ok: false, error: `节点 ${id} 引用了不存在的角色: ${roleId}`, startedCount: 0 };
@@ -228,7 +233,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const roleModel = role && role.models && (engine === 'claude' ? (role.models.claude !== 'inherit' && role.models.claude) : role.models.openai);
       // 52x: openai 节点用子 agent 优先端点(跨 provider)挑模型,与运行时 subProvider 一致,防 tier 用主 provider 池挑模型送 subProvider 跑 404
       const matProvider = engine === 'openai' ? (defaultRoute.provider || provider) : provider;
-      nodes.push({ id, task, wait, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null, dependsOn: [...new Set((Array.isArray(raw.dependsOn) ? raw.dependsOn : []).map(v => String(v || '').trim()).filter(Boolean))].slice(0, 16), reportedDependsOn: [...new Set((Array.isArray(raw.reportedDependsOn) ? raw.reportedDependsOn : []).map(v => String(v || '').trim()).filter(Boolean))].slice(0, 16), resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label), isolationMode: (!wait && (raw.isolation === 'worktree' || (!raw.isolation && role && role.isolation === 'worktree'))) ? 'worktree' : 'none', toolTier: explicitTier || (role && role.toolTier) || 'read', engine, model: resolveNodeModel(raw.model, roleModel, explicitTier || (role && role.toolTier) || 'read', engine, routeConfig, matProvider, proxyModelsCache), maxIters: engine === 'claude' && raw.maxIters == null ? claudeSubAgentTurnBudget(undefined, role) : engine === 'claude' && Number(raw.maxIters) === 0 ? 0 : Math.min(1000, Math.max(1, Number(raw.maxIters || (role && role.budgets && role.budgets[engine])) || 100)), outputSchema, gate, failurePolicy, dependencyPolicy: raw.dependencyPolicy === 'all_settled' ? 'all_settled' : 'all_success', degradedPolicy, maxRetries: Math.max(0, Math.min(5, Math.round(Number(raw.maxRetries) || 0))), retryFallback: raw.retryFallback === 'continue' ? 'continue' : 'block', minSuccessfulToolCalls: Math.max(0, Math.min(20, Math.round(Number(raw.minSuccessfulToolCalls) || 0))), condition: normalizeWorkflowCondition(raw.condition), loop: normalizeWorkflowLoop(raw.loop), position: raw.position && typeof raw.position === 'object' ? { x: Number(raw.position.x) || 0, y: Number(raw.position.y) || 0 } : null, context: (raw && raw.context) ? String(raw.context).trim().slice(0, 4000) : '', replan: raw.replan === true, status: 'queued', attempts: 0, loopIteration: 0, noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [], confidence: null, error: '', startedAt: null, completedAt: null, waitingForResources: [], progressLog: [] });
+      nodes.push({ id, task, wait, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null, dependsOn: [...new Set((Array.isArray(raw.dependsOn) ? raw.dependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], reportedDependsOn: [...new Set((Array.isArray(raw.reportedDependsOn) ? raw.reportedDependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label), isolationMode: (!wait && (raw.isolation === 'worktree' || (!raw.isolation && role && role.isolation === 'worktree'))) ? 'worktree' : 'none', toolTier: explicitTier || (role && role.toolTier) || 'read', engine, model: resolveNodeModel(raw.model, roleModel, explicitTier || (role && role.toolTier) || 'read', engine, routeConfig, matProvider, proxyModelsCache), adaptiveIters: engine === 'openai' && (raw.maxIters == null || raw.maxIters === ''), maxIters: engine === 'claude' && raw.maxIters == null ? claudeSubAgentTurnBudget(undefined, role) : engine === 'claude' && Number(raw.maxIters) === 0 ? 0 : Math.min(1000, Math.max(1, Number(raw.maxIters || (role && role.budgets && role.budgets[engine])) || 100)), outputSchema, gate, failurePolicy, dependencyPolicy: raw.dependencyPolicy === 'all_settled' ? 'all_settled' : 'all_success', degradedPolicy, maxRetries: Math.max(0, Math.min(5, Math.round(Number(raw.maxRetries) || 0))), retryFallback: raw.retryFallback === 'continue' ? 'continue' : 'block', minSuccessfulToolCalls: Math.max(0, Math.min(20, Math.round(Number(raw.minSuccessfulToolCalls) || 0))), condition: normalizeWorkflowCondition(raw.condition), loop: normalizeWorkflowLoop(raw.loop), position: raw.position && typeof raw.position === 'object' ? { x: Number(raw.position.x) || 0, y: Number(raw.position.y) || 0 } : null, context: nodeContext, replan: raw.replan === true, status: 'queued', attempts: 0, loopIteration: 0, noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [], confidence: null, error: '', startedAt: null, completedAt: null, waitingForResources: [], progressLog: [] });
     }
     for (const node of nodes) {
       const missing = node.dependsOn.filter(id => !ids.has(id));
@@ -252,6 +257,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       cwd: normalizeCwd(parentSession.cwd, config.defaultWorkspace),
       parentEngine: parentEngine || 'openai',
       ...(originTurnAgentCap > 0 && resolvedPoolPolicy === 'manual' ? { originTurnAgentCap } : {}),
+      ...(contextText ? { contextText } : {}),
       ...(followup ? { followup } : {}),
       kind: String(runKind || 'orchestrate_agents'), title: String(runTitle || ''),
       // 代理模式 v2:后台 run 与父回合 abort 解耦(调用方不传 ctrl),回合结束不杀;完成信封经后台任务账本投递一次。
@@ -442,12 +448,12 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         if (!node || node.status !== 'running' || node.noProgressAborted) continue;
         const nctrl = runtime.nodeControls.get(node.id);
         if (!nctrl || nctrl.signal.aborted) continue;
-        if ((Number(node.noProgressCount) || 0) >= NODE_NO_PROGRESS_ABORT_AT) {
+        if ((Number(node.toolNoProgressCount) || 0) >= NODE_NO_PROGRESS_ABORT_AT) {
           node.noProgressAborted = true;
           try { nctrl.abort('node_no_progress'); } catch { /* already aborted — treat as aborted */ }
-          recordAgentNodeProgress(run, node, { type: 'subagent_no_progress_aborted', text: `节点连续 ${node.noProgressCount} 次工具结果无新进展(语义死循环),已中止该节点` });
-          appendAgentRunEvent(run, { type: 'node_no_progress_aborted', nodeId: node.id, data: { noProgressCount: node.noProgressCount } });
-          try { onEvent({ type: 'stderr', text: `[watchdog] node ${node.id} no-progress ×${node.noProgressCount} — aborting node` }); } catch { /* observer gone */ }
+          recordAgentNodeProgress(run, node, { type: 'subagent_no_progress_aborted', text: `节点连续 ${node.toolNoProgressCount} 次工具结果无新进展(语义死循环),已中止该节点` });
+          appendAgentRunEvent(run, { type: 'node_no_progress_aborted', nodeId: node.id, data: { noProgressCount: node.toolNoProgressCount } });
+          try { onEvent({ type: 'stderr', text: `[watchdog] node ${node.id} no-progress ×${node.toolNoProgressCount} — aborting node` }); } catch { /* observer gone */ }
           throttledSaveRun();
         }
       }
@@ -508,14 +514,15 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const proxyModelsCache = poolPolicy === 'auto-capped' && config.agentAutoModelTiering ? await getProxyModelsCache() : { models: [] };
       if (runtime.closing) return { ok: false, error: '工作流正在收尾,无法再提交提案' };
       if (!Array.isArray(run.taskPool)) run.taskPool = [];
-      const task = String(args && args.task || '').trim().slice(0, 4000);
+      const task = String(args && args.task || '').trim();
+      if (task.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '提案任务超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。' };
       if (!task) return { ok: false, error: 'task 不能为空' };
       if (poolChainDepth(run, proposerId) >= POOL_CHAIN_MAX) return { ok: false, error: `提案链过深(池生池只允许一层,最多 ${POOL_CHAIN_MAX} 层),已拒绝` };
       if (run.taskPool.length >= POOL_MAX_TOTAL) return { ok: false, error: `本次运行提案总数已达上限(${POOL_MAX_TOTAL}),已拒绝` };
       const item = {
         id: makeId('pool').replace('_', '-'), proposedBy: proposerId, task,
         roleId: String(args && args.roleId || '').trim().toLowerCase().slice(0, 64),
-        dependsOn: [...new Set((Array.isArray(args && args.dependsOn) ? args.dependsOn : []).map(x => String(x || '').trim().slice(0, 256)).filter(Boolean))].slice(0, 16),
+        dependsOn: [...new Set((Array.isArray(args && args.dependsOn) ? args.dependsOn : []).map(x => String(x || '').trim().slice(0, 256)).filter(Boolean))],
         resources: (Array.isArray(args && args.resources) ? args.resources : []).map(x => String(x || '').trim().slice(0, 256)).filter(Boolean).slice(0, 32),
         toolTier: ['read', 'edit', 'exec'].includes(args && args.toolTier) ? args.toolTier : '',
         model: String(args && args.model || '').trim().slice(0, 160), // 第30波:提案节点模型(物化时经 resolveNodeModel 校验)
@@ -811,11 +818,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
 质量门必须覆盖到每个输入项，不能只看产物整体好坏。请额外输出 coverage 字段：total=输入项总数，handled=已核验项数，unhandled=未核验/未覆盖项清单（某个文件、数据行或子任务未处理时明确列出）。若存在未覆盖项，verdict 应为 fail（或按模板要求说明例外）。`
         : '';
       const reliabilityInstruction = `\n\n【可靠性约束】可由工具核验的事实必须先实际调用工具再下结论。不得在未尝试工具时声称“工具不可用”或输出 TOOL-UNAVAILABLE；工具失败时应写明实际调用的工具和错误，不得猜测事实。`;
-      const throttlingInstruction = `\n\n【上下文节流守则】本回合上下文有读取与 token 预算：
-1. 读取大文件前先用搜索/Grep 定位关键行，禁止整文件线性通读；
-2. 按需分段读取，单文件单次读取控制在 600 行以内；
-3. 大工具返回先截断/摘要再引用，不把超长原文塞进上下文；
-4. 聚焦本节点职责，不重复读取或执行前序已完成的结论与工作。`;
+      const throttlingInstruction = `\n\n${getPromptPack(config && config.locale).toolProtocol.contextBudget}\n聚焦本节点职责，不重复读取或执行前序已完成的结论与工作。`;
       const toolEvidenceInstruction = node.minSuccessfulToolCalls > 0
         ? `\n本节点要求至少 ${node.minSuccessfulToolCalls} 次成功工具调用作为执行证据；没有达到时，即使文字答案看似正确，系统也会判定节点失败。`
         : '';
@@ -836,7 +839,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // A template's node tasks are often generic placeholders ("分析议题…") with no actual subject — a
       // launch-time context string (from the quick-run prompt, or from the model's own orchestrate_agents
       // call) gives every node the same concrete subject to work from, without having to rewrite the DAG.
-      const contextPrefix = contextText ? `任务背景（本次运行时提供）：\n${String(contextText).slice(0, 4000)}\n\n` : '';
+      const contextPrefix = contextText ? `任务背景（本次运行时提供）：\n${contextText}\n\n` : '';
       const nodeContextPrefix = node.context ? `本节点专属资料（仅本节点可见）：\n${node.context}\n\n` : '';
       const evidenceInstruction = `\n\n【R1 可引用证据】\n${formatNodeEvidencePrompt(run, node)}`;
       const nodeMemoryQuery = [contextText, node.context, node.task].filter(Boolean).join('\n');
@@ -904,7 +907,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           const nodeEvent = evt => {
             runtime.lastActivityAt = Date.now();
             node.lastActivityAt = Date.now(); // A3: 节点级看门狗时钟 —— 子代理任何事件(含工具心跳 subagent_progress)都算该节点活跃
-            if (evt && evt.type === 'subagent_no_progress') node.noProgressCount = Math.max(Number(node.noProgressCount) || 0, Number(evt.count) || 0); // G2: 语义死循环计数上报 → 节点级 watchdog 兜底 abort
+            // The card shows the active checkpoint. Never feed it back as a user cap on retry.
+            if (node.adaptiveIters && evt?.type === 'subagent' && evt.state === 'start' && evt.iterationBudget) node.maxIters = evt.iterationBudget;
+            if (node.adaptiveIters && evt?.type === 'adaptive_tool_budget') node.maxIters = evt.nextLimit;
+            if (evt?.type === 'subagent_no_progress') {
+              node.toolNoProgressCount = Number(evt.count) || 0;
+              if (!node.toolNoProgressCount) { throttledSaveRun(); return; } // Reset is not a stall alert.
+            }
             // 116-2b:两个"还在跑但没往前走"的子代理信号在这里【落持久 run 事件】。放在节点事件壳里
             // 而不是 08 的 emit 点,是因为 run 对象是 09 的东西(08 拿不到它);频控在 08 的写入端做。
             if (evt && (evt.type === 'subagent_no_progress' || evt.type === 'loop_recovery')) {
@@ -939,7 +948,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               task: isolated ? `${effectiveTask}\n\n你正在隔离的 Git worktree 中工作。只修改当前工作目录，不要操作原工作区；完成后系统会生成待用户手动应用的提交。` : effectiveTask,
               displayTask: node.task, agentKey: node.id,
               workspaceFiles: isolated ? undefined : sharedFilesForNode(node.id),
-              dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.maxIters, model: node.model,
+              dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: node.model,
               onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride, runId,
               memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd },
               // 116-2b:节点的工具迭代预算耗尽 → run_budget_tripped(收件箱的 budget 类)。
@@ -978,8 +987,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (nodeCtrl && nodeCtrl !== localCtrl && localCtrl && localCtrl.signal) localCtrl.signal.removeEventListener('abort', abortNodeFromRun);
           }
           node.status = sub.ok ? 'succeeded' : 'failed';
-          node.result = String(sub.result || '').slice(0, 24000);
-          node.error = sub.ok ? '' : String(node.wrapUpForcedAt ? wrapUpStopMessage(node) : (node.idleAborted ? nodeIdleStopMessage() : (node.noProgressAborted ? `节点连续 ${node.noProgressCount} 次工具结果无新进展（语义死循环），已中止该节点` : (sub.error || '子代理失败')))).slice(0, 4000);
+          archiveAgentNodeResult(node, sub.result);
+          node.error = sub.ok ? '' : String(node.wrapUpForcedAt ? wrapUpStopMessage(node) : (node.idleAborted ? nodeIdleStopMessage() : (node.noProgressAborted ? `节点连续 ${node.toolNoProgressCount} 次工具结果无新进展（语义死循环），已中止该节点` : (sub.error || '子代理失败')))).slice(0, 4000);
           if (sub.ok) delete node.errorClass;
           else if (node.idleAborted) node.errorClass = 'idle_timeout'; // A3: 节点级卡死归因(区别于 workflow 级 idleAborted / 常规失败)
           else if (node.wrapUpForcedAt) node.errorClass = 'timeout'; // 自动收尾流程中止(宽限期内无进展 / 总时长硬上限):归「超时」,不落成泛泛的 subagent_failed
@@ -993,7 +1002,15 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           node.degraded = !!(sub && sub.degraded);
           if (sub && sub.warning) node.warning = String(sub.warning).slice(0, 500); else delete node.warning;
           node.iters = sub.iters; node.toolCalls = sub.toolCalls;
-          if (sub.ok && effectiveSchema) {
+          if (sub.ok && node.resultTruncated) {
+            const message = `节点输出超出存档上限（共 ${node.originalChars}，已保留 ${node.result.length} 个 UTF-16 单元），请拆分任务或将长内容写入文件。`;
+            if (effectiveSchema) {
+              // 不将残缺的 JSON 交给宽松解析或模型修复，避免误采纳前缀里的局部结果。
+              node.status = 'failed'; node.error = message; node.errorClass = 'schema_failed'; node.schemaErrors = [message];
+            } else {
+              node.degraded = true; node.warning = [message, node.warning].filter(Boolean).join(' ').slice(0, 500);
+            }
+          } else if (sub.ok && effectiveSchema) {
             let parsed = parseStructuredAgentOutput(node.result);
             // v1.5 (Judge JSON 修复 · §2): 解析加固仍失败时，仅对 provider 引擎(openai)节点发一次(bounded=1)无
             // 工具修复补全再走同一管线。Claude 引擎节点不做(单发 -p 进程成本高，且解析加固通常已足够)。修复成功
@@ -1005,7 +1022,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               const repairSignal = (localCtrl && localCtrl.signal) || (nodeCtrl && nodeCtrl.signal) || undefined;
               const fixed = await repairNodeJsonViaProvider(provider, config, parentSession, node, effectiveSchema, node.result, parsed.error,
                 { signal: repairSignal });
-              if (fixed) { const p2 = parseStructuredAgentOutput(fixed); if (p2.ok) { parsed = p2; node.jsonRepaired = true; } }
+              if (fixed && fixed.length > AGENT_RESULT_ARCHIVE_MAX) {
+                parsed = { ok: false, error: '修复后的 JSON 超出节点存档上限，请拆分任务。' };
+              } else if (fixed) { const p2 = parseStructuredAgentOutput(fixed); if (p2.ok) { parsed = p2; node.jsonRepaired = true; } }
             }
             if (!parsed.ok) { node.status = 'failed'; node.error = parsed.error; node.errorClass = 'schema_failed'; node.schemaErrors = [parsed.error]; }
             else {
@@ -1162,6 +1181,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     for (const id of step.toDispatch) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
+      delete node.noProgressAborted;
+      node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
       runtime.autoSteerQueues.delete(node.id);
@@ -1238,7 +1259,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   } finally { clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {
     ok: run.status === 'succeeded', runId, status: run.status, startedCount,
-    results: nodes.map(n => ({ id: n.id, status: n.status, result: n.result, structuredResult: n.structuredResult, confidence: n.confidence, gateVerdict: n.gateVerdict || '', gateResult: n.gateResult || null, error: n.error, errorClass: n.errorClass || '', dependsOn: n.dependsOn, dependencyPolicy: n.dependencyPolicy || 'all_success', role: n.roleId || '', engine: n.engine || 'openai', attempts: n.attempts, minSuccessfulToolCalls: n.minSuccessfulToolCalls || 0, toolEvidence: n.toolEvidence || null, condition: n.condition, skipReason: n.skipReason || '', loopIteration: n.loopIteration, noProgressCount: n.noProgressCount, loopStopReason: n.loopStopReason || '', jsonRepaired: n.jsonRepaired || false })),
+    results: nodes.map(n => ({ id: n.id, status: n.status, result: n.result, ...(n.resultTruncated ? { resultTruncated: true, originalChars: n.originalChars } : {}), structuredResult: n.structuredResult, confidence: n.confidence, gateVerdict: n.gateVerdict || '', gateResult: n.gateResult || null, error: n.error, errorClass: n.errorClass || '', dependsOn: n.dependsOn, dependencyPolicy: n.dependencyPolicy || 'all_success', role: n.roleId || '', engine: n.engine || 'openai', attempts: n.attempts, minSuccessfulToolCalls: n.minSuccessfulToolCalls || 0, toolEvidence: n.toolEvidence || null, condition: n.condition, skipReason: n.skipReason || '', loopIteration: n.loopIteration, noProgressCount: n.noProgressCount, loopStopReason: n.loopStopReason || '', jsonRepaired: n.jsonRepaired || false })),
   };
 }
 
@@ -1258,7 +1279,8 @@ function resolveWaitAgentsMs(timeoutMs) {
 }
 async function waitForAgentRunResults(sessionId, rawRunIds, timeoutMs, signal, onWaiting) {
   const runIds = [...new Set((Array.isArray(rawRunIds) ? rawRunIds : [])
-    .map(id => safeSessionId(String(id || ''))).filter(Boolean))].slice(0, 16);
+    .map(id => safeSessionId(String(id || ''))).filter(Boolean))];
+  if (runIds.length > 16) return { ok: false, error: 'wait_agents 每次最多等待 16 个运行，请分批传入 runIds。', settled: false, timedOut: false, waitMs: 0, runs: [] };
   const waitMs = Math.min(waitAgentsMaxMs(), Math.max(0, Number(timeoutMs) || 0));
   if (!runIds.length) return { ok: false, error: '没有可等待的后台代理 runId', settled: true, timedOut: false, waitMs, runs: [] };
   const deadline = Date.now() + waitMs;
@@ -2631,21 +2653,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const ttbWarnMs = toolTimeBudgetWarnMs(config);
   const ttbHardMs = toolTimeBudgetHardMs(config);
   const ttbByteShadowBytes = toolByteBudgetShadowBytes(config);
-  let maxIters = toolBudget.initial;
-  let lastProgressIter = -Infinity;
-  let progressEvents = 0;
-  let progressAtLastExtension = 0;
-  const progressSignatures = new Set();
-  const markToolProgress = (tc, resultObj, iter) => {
-    if (!tc || !resultObj || resultObj.ok === false || resultObj.error) return;
-    const fingerprint = crypto.createHash('sha1').update(String(tc.name || '') + '\0' + String(tc.rawArgs || '')).digest('hex');
-    if (progressSignatures.has(fingerprint)) return;
-    progressSignatures.add(fingerprint);
-    // O2 (hb360): 探索类工具(读/搜/grep)成功只更新 lastProgressIter(防同签名连击误报),不计入 progressEvents
-    // -- 避免换参数换文件的探索性打转被判为"有进展"而无限扩展工具预算(087 烧 27 calls 的症结)
-    if (!EXPLORATORY_TOOLS.has(String(tc.name || ''))) progressEvents += 1;
-    lastProgressIter = iter;
-  };
+  const iterations = createToolIterationTracker(toolBudget);
+  const markToolProgress = iterations.record;
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -2671,29 +2680,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 压缩后重取守卫(10 createCompactionRefetchGuard):抓工作集装不下预算时的交替重读抖动 —— 上面两条守卫都只看相邻调用。
   const compactionRefetch = createCompactionRefetchGuard();
   const NO_PROGRESS_WARN_AT = 4, EXPLORATORY_WARN_AT = 8;
-  const EXPLORATORY_TOOLS = new Set(['file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
-  // 结果指纹: ok + toolName(不同工具结果不混比) + 结果内容摘要(前200字+长度)。【不含】调用参数--"换参数但
-  // 结果相同"正是要抓的语义死循环(若含参数则换路径自动 reset,退化为同签名连击的重复)。错误/空结果返回 null
-  // (错误本身是新信息,reset 计数)。轻量字符串摘要(非 sha256,主回合每轮调用性能敏感;节点级
-  // workflowProgressFingerprint 用 sha256 是节点级低频)。
-  const resultFingerprint = (resultObj, toolName) => {
-    if (!resultObj || typeof resultObj !== 'object' || resultObj.ok === false) return null;
-    let text = '';
-    if (typeof resultObj.content === 'string') text = resultObj.content;
-    else if (typeof resultObj.text === 'string') text = resultObj.text;
-    else if (typeof resultObj.output === 'string') text = resultObj.output;
-    else if (typeof resultObj.result === 'string') text = resultObj.result;
-    else {
-      // N3: 只要前 500 个字符 —— 顶层字符串先截到 500 再序列化,前 500 个输出字符与整体序列化逐字节相同(转义只会变长),
-      // 但不必给 240KB–2MB 的 stdout 白白序列化一遍。
-      const clipped = {};
-      for (const k of Object.keys(resultObj)) { const v = resultObj[k]; clipped[k] = typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v; }
-      text = JSON.stringify(clipped).slice(0, 500);
-    }
-    text = String(text).replace(/\s+/g, ' ').trim();
-    if (!text) return null;
-    return toolName + '|' + text.length + '|' + text.slice(0, 200);
-  };
   // v0.9-S5 (真流程 plan mode) turn-local state. `planApproved` is the CLOSURE approval flag — set true only
   // after the user approves this turn's plan. It NEVER touches config.permissionMode (防止一次批准永久放权):
   // approval is scoped to this single turn's closure and vanishes when the turn ends. `planPhase` guards the
@@ -2933,19 +2919,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
     for (let iter = 0; ; iter++) {
       if (reg.state !== 'running' || ctrl.signal.aborted) { aborted = true; ok = false; break; }
+      const maxIters = iterations.limit;
       if (iter >= maxIters) {
-        if (shouldExtendToolIterationBudget({
-          currentLimit: maxIters,
-          hardLimit: toolBudget.hardLimit,
-          iter,
-          lastProgressIter,
-          progressEvents,
-          progressAtLastExtension,
-        })) {
-          const from = maxIters;
-          maxIters = Math.min(toolBudget.hardLimit, maxIters + toolBudget.extension);
-          progressAtLastExtension = progressEvents;
-          onEvent({ type: 'tool_budget', state: 'extended', mode: toolBudget.mode, from, to: maxIters, hardLimit: toolBudget.hardLimit });
+        if (iterations.extend(iter)) {
+          onEvent({ type: 'tool_budget', state: 'extended', mode: toolBudget.mode, from: maxIters, to: iterations.limit, hardLimit: toolBudget.hardLimit });
         } else {
           const note = `\n\n[已达工具调用上限 ${maxIters} 轮，停止]`;
           assistantText += note; onEvent({ type: 'assistant_delta', text: note });

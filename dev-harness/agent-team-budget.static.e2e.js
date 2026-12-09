@@ -37,6 +37,10 @@ assert.match(hint, /MUST call orchestrate_agents at least once/);
 assert.match(hint, /not the single-agent shorthand/); // 代理模式 v2:spawn_agent 已并入 orchestrate_agents
 assert.match(hint, /matching preset workflowId/);
 assert.match(hint, /at least two execution nodes/);
+assert.match(hint, /parallel with separate file: resources/);
+assert.match(hint, /dependsOn.*re-read and preserve peer changes/);
+assert.match(hint, /partial\/failed/);
+assert.match(hint, /pinned by a preset workflow node or configured Agent role/);
 assert.match(hint, /never use that concern to skip the required orchestrate_agents call/);
 assert.ok(server.appendTurnPolicies('base', server.defaultConfig(), true).includes('<agent-team-mode>'));
 assert.ok(!server.appendTurnPolicies('base', server.defaultConfig(), false).includes('<agent-team-mode>'));

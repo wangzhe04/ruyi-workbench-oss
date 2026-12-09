@@ -67,6 +67,8 @@ function emitParallel(res, id, calls) {
 let subToolRequests = 0;
 let parallelBatchRequests = 0;
 const EVIDENCE = () => path.join(HOME, 'evidence.txt');
+const progressFile = i => path.join(HOME, 'progress-' + i + '.txt');
+const readFixture = i => path.join(HOME, 'read-' + i + '.txt');
 const fake = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.includes('/v1/models')) {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -81,7 +83,24 @@ const fake = http.createServer((req, res) => {
       const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
       const hasTools = Array.isArray(parsed.tools) && parsed.tools.length > 0;
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-      // Every sub-turn round: emit the EXACT SAME file_read call (a succeeding-but-repeating tool, the hardest
+      if (isSubRequest(msgs) && hasTools && userTextOf(msgs).includes('DISTINCT_WRITES')) {
+        const done = countToolMsgs(msgs);
+        if (done >= 41) return emitText(res, id, 'writes complete');
+        return emitParallel(res, id, Array.from({ length: Math.min(5, 41 - done) }, (_, i) => ({
+          callId: 'write_' + (done + i), name: 'file_write', args: { path: progressFile(done + i), content: 'same' },
+        })));
+      }
+      if (isSubRequest(msgs) && hasTools && userTextOf(msgs).includes('STALE_THEN_FRESH')) {
+        const done = countToolMsgs(msgs);
+        if (done >= 10) {
+          const last = msgs.find(m => m.role === 'tool' && m.tool_call_id === 'read_9');
+          ok(last && String(last.content).includes('fresh') && !String(last.content).includes('loopWarning'),
+            'the provider sees the fresh result without a stale warning');
+          return emitText(res, id, 'reads complete');
+        }
+        return emitToolCall(res, id, 'read_' + done, 'file_read', { path: readFixture(done) });
+      }
+      // Every sub-turn round: emit the EXACT SAME file_write call (a succeeding-but-repeating tool, the hardest
       // case — the guard must fire even when the call keeps succeeding). Without the guard this repeats until
       // the 100-iteration budget. call id is stable so the signature stays identical round to round.
       // B3-fix pairing scenario: a SINGLE batch of 6 identical-signature file_write calls with DISTINCT ids.
@@ -198,6 +217,31 @@ async function up(port) { // 117q:预算 50×120ms=6s 小于本机冷启动实�
     const maxIdCount = uniqueIds.reduce((m, k) => Math.max(m, idCounts[k] || 0), 0);
     ok(maxIdCount <= 3, 'no tool_call id paired more than 3x (recovery-bounded, B3-fix holds per batch) (got max ' + maxIdCount + ', ' + JSON.stringify(idCounts) + ')');
     ok(toolResultMilestones.length <= 24, 'milestones recovery-bounded, far below 100 budget (got ' + toolResultMilestones.length + ')');
+    // Structured write results used to collapse to empty content, hitting the watchdog at 41 writes.
+    async function progressCase(task, toolTier) {
+      const run = await post(WP, '/api/agent-workflow/launch', {
+        token, sessionId: sid, nodes: [{ id: 'progress', task, toolTier }],
+      }, hdr);
+      const query = '?sessionId=' + encodeURIComponent(sid);
+      const snapshot = await get(WP, '/api/agent-runs' + query, hdr);
+      const n = snapshot.runs.find(r => r.id === run.runId).nodes.find(n => n.id === 'progress');
+      const log = await get(WP, '/api/agent-runs/' + run.runId + '/events' + query + '&afterSeq=0&limit=500', hdr);
+      const expected = task === 'DISTINCT_WRITES' ? 41 : 10;
+      ok(run.ok && n.status === 'succeeded' && n.toolCalls === expected && log.events.some(e => e.type === 'run_end'),
+        task + ' completes all ' + expected + ' calls with a complete event log');
+      ok(n.toolNoProgressCount === 0 && !n.noProgressCount, task + ' ends with clear tool and workflow stall counters');
+      return log.events.filter(e => e.type === 'run_stalled');
+    }
+    const writeStalls = await progressCase('DISTINCT_WRITES', 'edit');
+    ok(Array.from({ length: 41 }, (_, i) => progressFile(i)).every(p => fs.existsSync(p) && fs.readFileSync(p, 'utf8') === 'same'),
+      '41 different files were actually written');
+    ok(writeStalls.length === 0, 'distinct writes never report a stall');
+
+    // Different paths avoid the identical-call guard. Only the final read changes the content.
+    for (let i = 0; i < 10; i++) fs.writeFileSync(readFixture(i), i === 9 ? 'fresh' : 'same');
+    const readStalls = await progressCase('STALE_THEN_FRESH', 'read');
+    ok(readStalls.length === 1 && readStalls[0].data.reason === 'subagent_no_progress' && readStalls[0].data.count > 0,
+      'identical read results still trigger a stall, with no extra alert on recovery');
   } catch (e) { console.error('ERROR ' + (e && e.stack || e)); failures++; }
   finally {
     kill(wb);

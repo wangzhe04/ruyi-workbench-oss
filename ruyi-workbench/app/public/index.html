@@ -1188,12 +1188,12 @@
                   <input id="cfgStewardGlobalMaxTurnsPerHour" type="number" min="1" max="2000" step="1" />
                 </div>
               </div>
-              <!-- v1.6.3: Provider 工具预算采用 100/200/300 自适应策略。 -->
+              <!-- 兼容模型的起始轮数和进展续增规则。 -->
               <div class="field-grid settings-expert-only">
                 <div class="field-block">
-                  <label for="cfgOpenaiMaxToolIterations" data-i18n="settings.advanced.maxToolIterations">单回合工具调用上限</label>
+                  <label for="cfgOpenaiMaxToolIterations" data-i18n="settings.advanced.maxToolIterations">工具调用起始轮数</label>
                   <input id="cfgOpenaiMaxToolIterations" type="number" min="1" max="200" step="1" placeholder="100" />
-                  <p class="field-help muted" data-i18n="settings.advanced.maxToolIterations.hint">普通任务按此基础预算运行（默认 100）；长任务从 200 起步，有持续进展时最多自动续到 300。</p>
+                  <p class="field-help muted" data-i18n="settings.advanced.maxToolIterations.hint">兼容模型的普通任务可设 1–200 轮，默认 100 轮。长任务和团队模式主会话从 200 轮开始。主、子 Agent 持续取得进展时，每次增加 50 轮，没有固定总上限。节点或自定义角色指定的上限仍生效。</p>
                 </div>
                 <div class="field-block" data-agent-cli-only="claude">
                   <label for="cfgMaxTurns" data-i18n="settings.maxTurns">最大轮次 --max-turns</label>

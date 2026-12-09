@@ -189,7 +189,7 @@ test('completed action decision receipt failure is code-only and does not alloca
 test('actual workflow resume authenticates event journal before changing queued nodes or invoking business work', async t => {
   const f = fixture(t); Object.assign(f.context, { getAgentRoleLibrary: async () => [], normalizeCwd: value => value,
     activeAgentRuns: new Map(), resumeInFlight: new Set(), sessionSaveIsTombstoned: () => false });
-  const workflow = vm.runInContext(functionBlock(source('09-workflow.js'), 'runAgentWorkflow') + '\nrunAgentWorkflow;', f.context);
+  const workflow = vm.runInContext(constBlock(source('08-agent-runs.js'), 'AGENT_INSTRUCTION_MAX') + '\n' + functionBlock(source('09-workflow.js'), 'runAgentWorkflow') + '\nrunAgentWorkflow;', f.context);
   f.state.keyError = Object.assign(Error('missing'), { code: 'work_data_key.absent' });
   const run = { id: 'run_resume', sessionId: 'sess_x', eventSeq: 7, nodes: [{ id: 'n1', status: 'failed', error: 'old' }] };
   await assert.rejects(workflow({ parentSession: { id: 'sess_x', cwd: f.dir }, config: {}, existingRun: run }), { code: 'work_data_key.absent' });

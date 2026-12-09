@@ -5,7 +5,8 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const tempBase = path.resolve(os.tmpdir()), root = fs.mkdtempSync(path.join(tempBase, 'ruyi-tool-encoding-'));
 const data = path.join(root, 'data'); fs.mkdirSync(data);
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), data));
-const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'encodeModelToolResult', 'truncateToolResult']);
+const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'encodeModelToolResult', 'truncateToolResult',
+  'activeAgentRuns', 'archiveAgentNodeResult', 'agentRunResultSlice', 'buildAgentRunEnvelope', 'structuredOfNode']);
 const f = require('../lib/privacy-test-fixture').fixture(), gateway = app.PrivacyGateway;
 app.PrivacyCore.configHooks.sealLocal = f.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = f.vault.openLocal;
 const policy = { privacyModeV1: 'enhanced', privacyRulesV1: [], providers: [] };
@@ -25,6 +26,49 @@ test('OFF retains exact JSON/truncation bytes and never creates privacy state', 
     assert.equal(gateway.active(), undefined);
     assert.deepEqual(fs.existsSync(path.join(data, 'privacy-scopes')) ? fs.readdirSync(path.join(data, 'privacy-scopes')) : [], before);
   } finally { app.PrivacyCore.configHooks.sealLocal = original; }
+});
+
+test('agent_result pages survive model encoding without gaps, stale flags or duplicate large objects', async () => {
+  gateway.configure({ privacyModeV1: 'off' });
+  const node = { id: 'worker', status: 'succeeded' };
+  const run = { id: 'run_pages', sessionId: 'session_pages', nodes: [node], status: 'succeeded' };
+  const fetch = (offset, maxChars) => app.agentRunResultSlice({ sessionId: run.sessionId, runId: run.id, offset, maxChars });
+  app.activeAgentRuns.set(run.id, { run });
+  try {
+    const over = '{"verdict":"pass"}'.padEnd(99999) + '🙂';
+    app.archiveAgentNodeResult(node, over);
+    const tail = await fetch(99000, 5000);
+    assert.equal(tail.totalChars, 99999);
+    assert.equal(tail.originalChars, over.length);
+    assert.equal(tail.resultTruncated, true);
+    assert.equal(tail.truncated, false);
+    assert.equal(app.structuredOfNode(node), null);
+    assert.equal(app.buildAgentRunEnvelope(run).nodes[0].resultTruncated, true);
+    const text = '中'.repeat(11999) + '🙂' + '文'.repeat(41000) + '\n"\\'.repeat(12000);
+    app.archiveAgentNodeResult(node, text);
+    node.structuredResult = { text };
+    const first = await fetch(0);
+    assert.equal(first.nextOffset, 11999);
+    assert.equal(first.resultTruncated, undefined);
+    let assembled = '';
+    for (let page = first; ; page = await fetch(assembled.length, 40000)) {
+      const encoded = JSON.parse(await app.encodeModelToolResult('agent_result', page));
+      assert.equal(encoded.offset, assembled.length);
+      assert.equal(encoded.structuredResult, undefined);
+      assert.equal(encoded.structuredResultOmitted, true);
+      assert.ok(encoded.text.length > 0 && encoded.text.length <= 40000);
+      assembled += encoded.text;
+      if (!encoded.truncated) break;
+      assert.equal(encoded.nextOffset, assembled.length);
+    }
+    assert.equal(assembled, text);
+    node.result = '{broken';
+    node.jsonRepaired = true;
+    const repaired = await fetch(0, 500);
+    assert.equal(repaired.jsonRepaired, true);
+    assert.equal(repaired.text, JSON.stringify(node.structuredResult).slice(0, 500));
+    assert.equal(node.result, '{broken');
+  } finally { app.activeAgentRuns.delete(run.id); }
 });
 
 test('long Chinese, nested objects and escaped JSON protect the complete result before truncating and commit omitted aliases', async () => {

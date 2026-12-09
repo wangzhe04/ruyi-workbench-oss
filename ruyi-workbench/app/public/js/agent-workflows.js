@@ -253,7 +253,7 @@ async function openWorkflowEditor(initialId) {
     engine.onchange=()=>{ rebuildModelOptions(true); };   // 对抗轮 P3: 换引擎时旧引擎模型重置为继承,不再结转为"自定义"(跨引擎必非法)
     role.onchange=updateModelHint;
     rebuildModelOptions();
-    const maxIters=document.createElement('input'); maxIters.type='number'; maxIters.min='1'; maxIters.max='300'; maxIters.placeholder=t('common.default'); maxIters.value=(node.maxIters!=null&&node.maxIters!=='')?node.maxIters:'';
+    const maxIters=document.createElement('input'); maxIters.type='number'; maxIters.min='1'; maxIters.max='1000'; maxIters.placeholder=t('common.default'); maxIters.value=(node.maxIters!=null&&node.maxIters!=='')?node.maxIters:'';
     const toolTier=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.inheritRole')],['read',t('workflow.toolTier.read')],['edit',t('workflow.toolTier.edit')],['exec',t('workflow.toolTier.exec')]]){ const o=document.createElement('option'); o.value=v; o.textContent=label; toolTier.appendChild(o); } toolTier.value=node.toolTier||'';
     // ── 编排 ──
     const deps=document.createElement('select'); deps.multiple=true; deps.size=Math.min(8,Math.max(3,draft.nodes.length-1)); for(const other of draft.nodes.filter(x=>x.id!==node.id)){ const o=document.createElement('option'); o.value=other.id; o.textContent=other.id; o.selected=(node.dependsOn||[]).includes(other.id); deps.appendChild(o); }
@@ -307,7 +307,10 @@ async function openWorkflowEditor(initialId) {
       node.maxRetries=failure.value==='retry'?Math.max(1,Math.min(5,Math.round(Number(maxRetries.value)||1))):0;
       node.condition=nextCondition; node.loop=nextLoop;
       node.gate = gate.value ? { ...(node.gate&&typeof node.gate==='object'?node.gate:{}), mode:gate.value } : false;   // 对抗轮 P2: 显式 false=明确无门(null 会被服务端按 reviewer/verifier 角色回填)
-      if(mi) node.maxIters=Math.max(1,Math.min(300,Math.round(Number(mi)||100))); else delete node.maxIters;
+      if(mi) {
+        node.maxIters=Math.max(1,Math.min(1000,Math.round(Number(mi)||100)));
+        node.fixedMaxIters=true;
+      } else { delete node.maxIters; delete node.fixedMaxIters; }
       if(toolTier.value) node.toolTier=toolTier.value; else delete node.toolTier;
       if(nextId!==oldId) remapWorkflowNodeRef(oldId,nextId);
       selectedId=nextId; renderGraph(); renderInspector();

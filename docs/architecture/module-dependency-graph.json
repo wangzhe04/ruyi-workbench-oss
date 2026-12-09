@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 146,
-    "providedSymbols": 4508,
-    "requiredSymbols": 4470,
+    "providedSymbols": 4516,
+    "requiredSymbols": 4478,
     "edges": 975,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -6883,6 +6883,7 @@
         "ENGINE_BRIEF_OPEN",
         "ENGINE_TRANSCRIPT_ID_RE",
         "ERROR_CLASSES",
+        "EXPLORATORY_TOOLS",
         "NETWORK_ANCHORS",
         "PLAYBOOK_INPUT_TYPES",
         "PLAYBOOK_REQUIRES",
@@ -6949,6 +6950,7 @@
         "collectChildProcessInfo",
         "collectLiveClaudeSessionIds",
         "collectStorageStats",
+        "createToolIterationTracker",
         "deleteUserPlaybook",
         "desktopAuditEntriesFromResult",
         "dirStat",
@@ -7007,6 +7009,7 @@
         "resolveEngineEnvBrief",
         "resolvePlaybookRecognition",
         "resolveToolIterationBudget",
+        "resultFingerprint",
         "sampleProcessRss",
         "saveUserPlaybook",
         "settleThreadBrief",
@@ -10056,6 +10059,8 @@
         "AGENT_ENVELOPE_STRUCTURED_MAX",
         "AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX",
         "AGENT_ENVELOPE_TOTAL_SUMMARY_MAX",
+        "AGENT_INSTRUCTION_MAX",
+        "AGENT_RESULT_ARCHIVE_MAX",
         "AGENT_RESULT_DEFAULT_CHARS",
         "AGENT_RESULT_MAX_CHARS",
         "AGENT_RUN_DIGEST_CACHE_MAX",
@@ -10079,6 +10084,7 @@
         "agentEnvelopeArtifacts",
         "agentMessageReceipt",
         "agentPoolExpansionEligibility",
+        "agentResultBoundary",
         "agentRunCapabilities",
         "agentRunDigestCache",
         "agentRunDigestRow",
@@ -10104,6 +10110,7 @@
         "aggregateAgentVote",
         "aggregateCoverage",
         "appendAgentRunEvent",
+        "archiveAgentNodeResult",
         "autoResumeInterruptedRuns",
         "balancedJsonSpan",
         "buildAgentRunEnvelope",
@@ -10164,6 +10171,7 @@
         "resolveAgentTeamRoute",
         "resolveOrchestrateFollowup",
         "resolveOrchestrateNodes",
+        "resolveSubAgentIterationBudget",
         "runSubAgent",
         "runSubAgentCore",
         "runSubAgentCoreBody",
@@ -10706,6 +10714,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "createToolIterationTracker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "getCapabilities",
           "kinds": [
             "call"
@@ -10727,7 +10742,7 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "shouldExtendToolIterationBudget",
+          "symbol": "resultFingerprint",
           "kinds": [
             "call"
           ]
@@ -11094,6 +11109,13 @@
           "symbol": "ToolPreparedMedia",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "toolResultCharCap",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -12151,9 +12173,23 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "createToolIterationTracker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "evalPlaybookAvailability",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "EXPLORATORY_TOOLS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -12193,7 +12229,7 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "shouldExtendToolIterationBudget",
+          "symbol": "resultFingerprint",
           "kinds": [
             "call"
           ]
@@ -12690,6 +12726,20 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "AGENT_INSTRUCTION_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_RESULT_ARCHIVE_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "agentRunCapabilities",
           "kinds": [
             "call"
@@ -12740,6 +12790,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "appendAgentRunEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "archiveAgentNodeResult",
           "kinds": [
             "call"
           ]
@@ -18471,6 +18528,13 @@
           "symbol": "saveProjectAgentRoles",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_INSTRUCTION_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40323,10 +40387,11 @@
         "appendResponseLanguagePolicy",
         "buildModelExecutionFacts",
         "buildProviderSystemPrompt",
+        "createToolIterationTracker",
         "getCapabilities",
         "readProjectMemory",
         "resolveToolIterationBudget",
-        "shouldExtendToolIterationBudget"
+        "resultFingerprint"
       ],
       "direction": "backward"
     },
@@ -40420,6 +40485,7 @@
         "noteWindowOvershoot",
         "recordCompactUsage",
         "runForcedOverflowCompaction",
+        "toolResultCharCap",
         "writeHistorySnapshot"
       ],
       "direction": "forward"
@@ -40678,19 +40744,21 @@
       "from": "09-workflow.js",
       "to": "06-provider-engine.js",
       "symbols": [
+        "EXPLORATORY_TOOLS",
         "appendTurnPolicies",
         "buildModelExecutionFacts",
         "buildPromptTaskContext",
         "buildStableSystemPrompt",
         "buildVolatileParts",
         "capabilitiesForSessionTurn",
+        "createToolIterationTracker",
         "evalPlaybookAvailability",
         "loadAllPlaybooks",
         "neutralizeAuthoredText",
         "readProjectMemory",
         "repairNodeJsonViaProvider",
         "resolveToolIterationBudget",
-        "shouldExtendToolIterationBudget",
+        "resultFingerprint",
         "softwareEngineeringTaskProfile"
       ],
       "direction": "backward"
@@ -40816,6 +40884,8 @@
       "from": "09-workflow.js",
       "to": "08-agent-runs.js",
       "symbols": [
+        "AGENT_INSTRUCTION_MAX",
+        "AGENT_RESULT_ARCHIVE_MAX",
         "accumulateRunUsage",
         "agentRunCapabilities",
         "agentRunEventsJournal",
@@ -40825,6 +40895,7 @@
         "aggregateAgentVote",
         "aggregateCoverage",
         "appendAgentRunEvent",
+        "archiveAgentNodeResult",
         "buildAgentRunEnvelope",
         "buildOrchestrateHint",
         "buildUpstreamContext",
@@ -42318,6 +42389,7 @@
       "from": "13-http-router.js",
       "to": "08-agent-runs.js",
       "symbols": [
+        "AGENT_INSTRUCTION_MAX",
         "agentWorkflowSaveProblem",
         "autoResumeInterruptedRuns",
         "deleteAgentWorkflow",

@@ -57,6 +57,12 @@ test('wait_agents pending Promise resolving false never pretends to be ready mai
     EventStreamHooks: { pendingAgentMessages: async () => false } };
   const wait = vm.runInNewContext(functionBlock(workflow, 'waitForAgentRunResults') + '\nwaitForAgentRunResults;', context);
   const result = await wait('sess_x', ['run_x'], 0, null);
+  const batch = Array.from({ length: 16 }, (_, i) => 'run_' + i);
+  assert.equal((await wait('sess_x', [...batch, batch[0]], 0, null)).runs.length, 16);
+  const overflow = await wait('sess_x', [...batch, 'run_17'], 0, null);
+  assert.equal(overflow.ok, false);
+  assert.equal(overflow.settled, false);
+  assert.match(overflow.error, /16/);
   assert.equal(result.timedOut, true); assert.equal(result.messageReady, undefined);
   context.EventStreamHooks.pendingAgentMessages = async () => true;
   assert.equal((await wait('sess_x', ['run_x'], 0, null)).messageReady, true);

@@ -42,7 +42,18 @@ ok(/工具批次/.test(full) && /同一条助手消息/.test(full) && /分阶段
 ok(/授权与指令边界/.test(full) && /不构成用户授权/.test(full) && /不得改用终端/.test(full), 'L2 工具协议:观察内容不是授权且拒绝不可绕过');
 ok(/tool_search/.test(full) && /按需装载/.test(full), 'L2 工具协议:tool_search 按需装载');
 ok(/工具选用优先级/.test(full), 'L2 工具协议:选用优先级(现成工具优先,终端兜底)');
-ok(/上下文节流守则/.test(full) && /600 行/.test(full) && /线性通读/.test(full), 'L2 工具协议:上下文节流守则(分段读+读取预算,防撑爆上下文)');
+ok(/上下文节流守则.*短文件可全文读取.*截断提示逐段续读/.test(full) && !/600 行|禁止整文件线性通读|长任务交子代理/.test(full), 'L2 按任务范围和实际截断续读，不硬编码行数或强制派生代理');
+for (const locale of ['zh-CN', 'en-US']) {
+  const route = { ...config, locale, providers: [provider], subagentPreferredProvider: provider.id, subagentPreferredModel: model };
+  const promptFor = offered => srv.buildProviderSystemPrompt(provider, model, cwd, offered, caps, route, '', false, [], [], null);
+  const team = promptFor(tools);
+  const solo = promptFor(tools.slice(0, 1));
+  ok((locale === 'en-US' ? /read short files in full.*follow truncation hints/ : /短文件可全文读取.*截断提示/).test(solo)
+    && !/600 lines|Delegate long tasks|长任务交子代理|orchestrate_agents|file:src\/a.js/.test(solo), locale + ' 无编排能力时不提示派生代理');
+  ok(/file:src\/a.js.*file:src\/b.js.*dependsOn.*(保留同伴改动|preserve peer changes).*partial\/failed/.test(team), locale + ' 同工作区并写、冲突和交付状态');
+  ok(/Fake端点 \/ fake-model.*(工作流节点或角色|workflow nodes or roles)/.test(team)
+    && !/带 Pro 的版本|Pro variant/.test(team), locale + ' 工作流与角色的明确选择优先于默认端点');
+}
 ok(/todo_write/.test(full), 'L2 工具协议:todo_write 计划');
 // 138(W9 提示词审查):三处新纪律,钉语义要素(容许润色)。反向已验:HEAD 的旧包对这三条全红。
 ok(/改完用工具核实/.test(full) && /没核实过的不说已完成/.test(full), 'L2 138 工具协议:改完用工具核实、没核实过的不说已完成(此前只有代码任务的 softwareEngineering 包有验证要求)');
@@ -201,7 +212,7 @@ ok(/workbench_self_status/.test(volatileSelfStatus), 'D18 108c volatile 含 work
 ok(!/workbench_self_status/.test(volatileNoSelfStatus), 'D18b 108c 不含该工具时 volatile 无此提示');
 
 console.log('── E 段: 子代理任务漏斗上下文节流注入(2.2,唯一漏斗 09-workflow effectiveTask) ──');
-ok(/【上下文节流守则】/.test(src), 'E1 子代理任务漏斗含上下文节流守则(09 effectiveTask 注入,spawn/orchestrate 全路径)');
+ok(/const throttlingInstruction = .*getPromptPack\(config && config\.locale\)\.toolProtocol\.contextBudget/.test(src), 'E1 子代理任务漏斗复用双语读取策略');
 ok(/reliabilityInstruction \+ throttlingInstruction \+ toolEvidenceInstruction/.test(src), 'E2 拼接顺序:可靠性约束 → 节流守则 → 工具证据(指令层级正确,节流紧随可靠性)');
 
 console.log('── S 段: 116f 管家包(只加) ──');

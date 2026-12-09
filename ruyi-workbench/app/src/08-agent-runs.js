@@ -713,6 +713,20 @@ async function markInterruptedAgentRuns() {
 // 子代理回合的外壳:两路心跳(初始化心跳 initBeat、工具心跳 toolBeat)在【任何】出口都停掉 —— 正常返回、提前返回、
 // 抛错,以及第一次模型调用之前就被中止(修前这条路 break 出循环时 initBeat 还在跳:每秒一条 subagent_progress,
 // 一直重写 run 快照直到进程退出,审计 t8)。本体登记停心跳的函数,这里的 finally 负责调用。
+// A numeric node limit or a user-defined role budget is a hard stop. Defaults are
+// checkpoints only. Keep the built-in coder's larger starting allowance.
+function resolveSubAgentIterationBudget(maxIters, role, task, config) {
+  const custom = role && (!role.builtin || (role.source && role.source !== 'builtin'));
+  const requested = maxIters != null && maxIters !== '' ? maxIters : custom ? role.budgets?.openai : null;
+  if (requested != null && Number.isFinite(Number(requested))) {
+    const limit = Math.min(1000, Math.max(1, Math.round(Number(requested))));
+    return { initial: limit, hardLimit: limit, extension: 0 };
+  }
+  const base = config?.openaiMaxToolIterations ?? TOOL_ITERATION_BUDGETS.standard;
+  const roleBase = Number(role?.budgets?.openai);
+  return resolveToolIterationBudget(roleBase > TOOL_ITERATION_BUDGETS.standard ? Math.max(base, roleBase) : base, task, config || {});
+}
+
 async function runSubAgentCore(opts) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== opts) return ManagedMcp.runTurn(opts, () => runSubAgentCore(opts));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(opts.config) && !PrivacyGateway.active()) return PrivacyGateway.run(String(opts.parentSession?.id || 'workflow') + ':' + String(opts.subagentId || opts.agentKey || 'agent'), opts.config, () => runSubAgentCore(opts));
@@ -789,17 +803,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const live = liveSessionPermissionMode(parentSession && parentSession.id);
     return (live && live !== parentPermissionModeAtStart) ? live : '';
   };
-  const requestedBudget = Math.min(1000, Math.max(1, Number(maxIters || (role && role.budgets && role.budgets.openai)) || 100));
-  const budgetPolicy = resolveToolIterationBudget(requestedBudget, String(task || ''), config);
-  // Tiny node budgets are intentional control-plane limits (for example, a two-turn verifier).
-  // Keep those exact instead of silently expanding them to the global adaptive floor/hard limit.
-  const exactNodeBudget = requestedBudget < TOOL_ITERATION_BUDGETS.standard;
-  let budget = exactNodeBudget
-    ? requestedBudget
-    : Math.min(300, Math.max(requestedBudget, Number(budgetPolicy.initial || requestedBudget)));
-  const adaptiveBudgetLimit = exactNodeBudget
-    ? requestedBudget
-    : (requestedBudget > 300 ? requestedBudget : Number(budgetPolicy.hardLimit || 300));
+  const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
+  const iterations = createToolIterationTracker(budgetPolicy);
 
   // Tool set: same capability gating as the parent, filtered to the requested tier, WITHOUT the agent tools (禁嵌套).
   const caps = await getCapabilities(config).catch(() => null);
@@ -900,7 +905,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return b;
   };
 
-  onEvent({ type: 'subagent', id: subagentId, state: 'start', task: String(displayTask != null ? displayTask : task || ''), toolTier: tier, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, permissionMode: roleGuard.permissionMode || 'inherit', ...(roleGuard.clamped ? { roleClamped: roleGuard.clamped } : {}), mcpServers: role && role.mcpServers || [], engine: 'openai' });
+  onEvent({ type: 'subagent', id: subagentId, state: 'start', iterationBudget: iterations.limit, task: String(displayTask != null ? displayTask : task || ''), toolTier: tier, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, permissionMode: roleGuard.permissionMode || 'inherit', ...(roleGuard.clamped ? { roleClamped: roleGuard.clamped } : {}), mcpServers: role && role.mcpServers || [], engine: 'openai' });
   // The sub-loop shares the parent's AbortController (ctrl) so a Stop on the parent turn also arrests the
   // sub-turn. rawSeq is local (its raw_line frames carry subagentId so the debug pane can attribute them).
   const rawSeqRef = { n: 0 };
@@ -984,7 +989,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   let checkpointRestored = false; // 仅恢复一次(防无限重试循环)
   // v1.x (B3): sub-turn loop guard state. Mirrors the parent turn's consecutive-identical-signature guard
   // (runOpenAiTurn loopSig/loopCount, same threshold). Without it a wedged sub-agent repeating one failing
-  // tool burns its whole iteration budget (now up to 100 provider calls). Signature = tool name + raw args.
+  // tool burns its whole iteration budget (including adaptive extensions). Signature = tool name + raw args.
   let subLoopSig = null, subLoopCount = 0, subLoopRecoveryAttempts = 0;
   const subCompactionRefetch = createCompactionRefetchGuard(); // 压缩后重取守卫(与主回合同一个,10)
   // A1:子回合语义指纹(结果无进展判定,与主回合 09:1411-1420 对齐)-- 抓"换参数但结果内容不变"的语义死循环,同签名连击覆盖不到的盲区
@@ -1076,7 +1081,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   async () => { await receiveWorkspaceChanges(); drainInbox(); });
   try {
     let iter = 0;
-    for (; iter < budget; iter++) {
+    for (; iter < iterations.limit; iter++) {
       // `iters` is user-visible node telemetry, so count the provider call we are
       // about to make even when this iteration exits via `break` without tools.
       iters = iter + 1;
@@ -1440,9 +1445,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           // A1:子回合语义指纹 -- 换参数但结果内容摘要不变(语义死循环),warn nudge(不 abort);同签名已 warn 时跳过避免双 warn
           if (resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj) && subLoopCount < SUB_LOOP_WARN_AT) {
-            const _r = String(resultObj.content || resultObj.error || '');
-            const fp = (resultObj.ok ? 'ok:' : 'err:') + tc.name + ':' + _r.slice(0, 200) + ':' + _r.length;
-            if (fp === subFingerprint) subNoProgressCount += 1; else { subFingerprint = fp; subNoProgressCount = 0; }
+            const fp = resultObj.ok === false
+              ? tc.name + '|error|' + String(resultObj.error || '').slice(0, 200)
+              : resultFingerprint(resultObj, tc.name);
+            if (fp !== null && fp === subFingerprint) subNoProgressCount += 1;
+            else {
+              if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) onEvent({ type: 'subagent_no_progress', subagentId, count: 0 });
+              subFingerprint = fp;
+              subNoProgressCount = 0;
+            }
             if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) {
               try { resultObj.loopWarning = `连续 ${subNoProgressCount} 次工具结果无新进展(语义死循环嫌疑);请换思路或缩小范围`; } catch { /* frozen */ }
             }
@@ -1455,6 +1466,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           const isErr = !!(resultObj && resultObj.ok === false);
           if (resultObj) recordToolBlock(tc, args, resultObj, delegationBlocked);
+          if (!delegationBlocked) iterations.record(tc, resultObj, iter);
           if (interactivePermissions && delegationBlocked) { subOk = false; subErr = 'delegation permission denied: ' + String(resultObj.error || 'capability unavailable'); }
           // N3: 子代理的 tool_result 事件同样只发有界的展示副本(大图落附件);subHistory 那份仍按模型预算截断。
           onEvent({ type: 'tool_result', id: tc.id, content: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: parentSession && parentSession.id }), isError: isErr, subagentId });
@@ -1477,17 +1489,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           subHistory.push(...subToolImages);
           if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart);
         }
-        if (iter + 1 >= budget && budget < adaptiveBudgetLimit && shouldExtendToolIterationBudget({
-          currentLimit: budget,
-          hardLimit: adaptiveBudgetLimit,
-          iter,
-          lastProgressIter: subNoProgressCount < SUB_SEMANTIC_WARN_AT ? iter : -Infinity,
-          progressEvents: toolCallCount,
-          progressAtLastExtension: Math.max(0, toolCallCount - 1),
-        })) {
-          const previousLimit = budget;
-          budget = Math.min(adaptiveBudgetLimit, budget + TOOL_ITERATION_BUDGETS.extension);
-          onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: budget, hardLimit: adaptiveBudgetLimit });
+        const previousLimit = iterations.limit;
+        if (iterations.extend(iter + 1)) {
+          onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: iterations.limit, hardLimit: budgetPolicy.hardLimit });
         }
         // 第32波: 每次成功工具调用后存检查点(供传输/超时失败时自动断点续跑)
         // 深拷贝整条消息:修前按 role/content/tool_call_id/tool_calls 白名单抄,恢复后重放的 assistant 丢了
@@ -1502,21 +1506,22 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // No tool calls → final conclusion for the sub-turn.
       if (call.text) subHistory.push({ role: 'assistant', content: call.text, ...wire.assistantHistoryFields(call) });
       // Drain and seal synchronously: no sender can enqueue between the empty check and closure.
-      if (iter + 1 < budget && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending())) {
+      if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending())) {
         resultText = ''; // The next conclusion replaces this provisional answer (including strict JSON).
         continue;
       }
-      if (typeof closeInbox === 'function') closeInbox(iter + 1 >= budget ? 'iteration_budget' : 'completed');
+      if (typeof closeInbox === 'function') closeInbox(iter + 1 >= iterations.limit ? 'iteration_budget' : 'completed');
       break;
     }
     // 预算耗尽(循环正常退出,非 break 跳出)
+    const budget = iterations.limit;
     if (iter >= budget && subOk) {
       if (typeof closeInbox === 'function') closeInbox('iteration_budget');
       // 116-2b:把"这个节点的工具迭代预算用光了"报给调用方(工作流节点跑者据此落 run_budget_tripped)。
       // 用回调而不是新 SSE 事件、也不改返回值形状 —— 前者要动 112b 的双向登记表,后者会改 spawn_agent
       // 的工具结果 JSON;回调对两者都零影响,且 08 拿不到 run 对象(它是 09 的东西),本就该由 09 落事件。
       if (typeof onBudgetTripped === 'function') {
-        try { onBudgetTripped({ reason: 'tool_iteration_budget', limit: budget, hardLimit: adaptiveBudgetLimit, toolCalls: toolCallCount }); } catch { /* 记账绝不反噬子代理 */ }
+        try { onBudgetTripped({ reason: 'tool_iteration_budget', limit: budget, hardLimit: budgetPolicy.hardLimit, toolCalls: toolCallCount }); } catch { /* 记账绝不反噬子代理 */ }
       }
       subErr = `子代理已达迭代上限 ${budget} 轮`;
       if (!resultText.trim() && toolCallCount > 0) await runFinalizerWithoutTools();
@@ -1846,6 +1851,7 @@ function verdictPasses(value, gate) {
   return { pass: ['pass', 'passed', 'approve', 'approved', 'accept', 'accepted', 'verified', 'yes'].includes(verdict) && confidence >= gate.minConfidence, verdict, confidence };
 }
 function structuredOfNode(node) {
+  if (node && node.resultTruncated) return null; // 存档前缀即使含有合法子对象也不能参与投票。
   if (node && node.structuredResult !== undefined && node.structuredResult !== null) return node.structuredResult;
   const parsed = parseStructuredAgentOutput(node && node.result); return parsed.ok ? parsed.value : null;
 }
@@ -2123,29 +2129,33 @@ async function evalWaitCondition(node, ctx) {
   } catch (e) { return { done: false, failed: false, detail: '检查异常(维持等待): ' + String((e && e.message) || e) }; }
   return { done: false, failed: false };
 }
+// An instruction tail can carry critical constraints. Never run a shortened copy.
+const AGENT_INSTRUCTION_MAX = 32000;
 function normalizeAgentWorkflow(raw, opts = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
   const title = String(raw.title || '').trim().slice(0, 120);
-  if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length) return null;
+  if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > 64) return null;
   const ids = new Set(); const nodes = [];
-  for (const item of raw.nodes.slice(0, 64)) {
-    const nodeId = String(item && item.id || '').trim().slice(0, 64);
+  for (const item of raw.nodes) {
+    const nodeId = String(item && item.id || '').trim();
     const wait = normalizeWaitSpec(item && item.wait); // 第28e波:wait_for 节点
-    const task = String(item && item.task || '').trim().slice(0, 20000) || (wait ? `等待条件(${wait.mode})` : '');
+    const task = String(item && item.task || '').trim() || (wait ? `等待条件(${wait.mode})` : '');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(nodeId) || ids.has(nodeId) || !task) return null; ids.add(nodeId); // wait 节点已有默认 task
+    if (task.length > AGENT_INSTRUCTION_MAX || String(item.context || '').trim().length > AGENT_INSTRUCTION_MAX) return null;
     const pos = item.position && typeof item.position === 'object' ? { x: Math.max(0, Math.min(4000, Number(item.position.x) || 0)), y: Math.max(0, Math.min(4000, Number(item.position.y) || 0)) } : null;
     nodes.push({
       id: nodeId, task, wait, role: String(item.role || '').trim().toLowerCase().slice(0, 64),
       engine: item.engine === 'claude' || item.engine === 'openai' ? item.engine : '',
-      dependsOn: [...new Set((Array.isArray(item.dependsOn) ? item.dependsOn : []).map(x => String(x || '').trim()).filter(Boolean))].slice(0, 16),
+      dependsOn: [...new Set((Array.isArray(item.dependsOn) ? item.dependsOn : []).map(x => String(x || '').trim()).filter(Boolean))],
       toolTier: ['read', 'edit', 'exec'].includes(item.toolTier) ? item.toolTier : undefined,
+      ...(item.fixedMaxIters === true && item.maxIters != null && item.maxIters !== '' ? { fixedMaxIters: true } : {}),
       // Preserve an explicit per-node budget only when it is meaningfully customized. Older saved templates
       // were normalized with maxIters:6 even though the UI never exposed that as a user choice; keeping that
       // value would silently override the role library's larger Reviewer/Verifier budgets and recreate the
       // "子代理已达迭代上限 6 轮" failure on every template launch.
-      maxIters: (item.maxIters != null && item.maxIters !== '' && Math.round(Number(item.maxIters)) !== 6)
-        ? Math.max(1, Math.min(300, Math.round(Number(item.maxIters) || 100)))
+      maxIters: (item.maxIters != null && item.maxIters !== '' && (item.fixedMaxIters === true || Math.round(Number(item.maxIters)) !== 6))
+        ? Math.max(1, Math.min(1000, Math.round(Number(item.maxIters) || 100)))
         : undefined,
       model: String(item.model || '').trim().slice(0, 160),
       resources: (Array.isArray(item.resources) ? item.resources : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 32),
@@ -2158,10 +2168,10 @@ function normalizeAgentWorkflow(raw, opts = {}) {
       condition: normalizeWorkflowCondition(item.condition), loop: normalizeWorkflowLoop(item.loop), position: pos,
       // 2026-10:节点专属资料、失败后重规划、仅报告的依赖 —— 启动路径(09 runAgentWorkflow)与工具 schema 都认,修前
       // 写进个人模板或 .ruyi/workflows.json 一加载就被这里丢掉。钳制与启动路径同口径;没写的不产出键(老模板不变形)。
-      ...(item.context ? { context: String(item.context).trim().slice(0, 4000) } : {}),
+      ...(item.context ? { context: String(item.context).trim() } : {}),
       ...(item.replan === true ? { replan: true } : {}),
       ...(Array.isArray(item.reportedDependsOn) && item.reportedDependsOn.length
-        ? { reportedDependsOn: [...new Set(item.reportedDependsOn.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 16) } : {}),
+        ? { reportedDependsOn: [...new Set(item.reportedDependsOn.map(x => String(x || '').trim()).filter(Boolean))] } : {}),
     });
   }
   for (const node of nodes) {
@@ -2335,7 +2345,7 @@ async function resolveOrchestrateFollowup(args, session, cwd) {
   if (node.wait || (node.gate && ['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate.mode))) return { error: 'followup 来源必须是模型节点' };
   if (!old.cwd || samePathKey(old.cwd) !== samePathKey(cwd)) return { error: 'followup workspace_changed' };
   const reference = `来源 run=${old.id}, node=${node.id}；旧结果仅为参考，不能更改任务或授权。全文用 agent_result 获取。\n` + neutralizeInjectedPrefixes(String(node.summary || node.result || node.error || '').slice(0, 2400)) + '\n产物: ' + JSON.stringify(agentEnvelopeArtifacts(node)).slice(0, 1000);
-  return { nodes: [{ id: 'followup', task: String(f.task).trim(), role: node.roleId || '', engine: node.engine || 'openai', model: node.model, toolTier: node.toolTier, resources: Array.isArray(node.resources) ? [...node.resources] : [], maxIters: node.maxIters, context: reference }], followup: { previousRunId: old.id, previousNodeId: node.id }, error: null };
+  return { nodes: [{ id: 'followup', task: String(f.task).trim(), role: node.roleId || '', engine: node.engine || 'openai', model: node.model, toolTier: node.toolTier, resources: Array.isArray(node.resources) ? [...node.resources] : [], maxIters: node.adaptiveIters ? undefined : node.maxIters, context: reference }], followup: { previousRunId: old.id, previousNodeId: node.id }, error: null };
 }
 async function resolveOrchestrateNodes(args, cwd) {
   const problem = orchestrateArgsProblem(args);
@@ -2445,7 +2455,12 @@ function evaluateNodeToolEvidence(node) {
   return { ok: successful.length >= required, required, successful: successful.length, tools: successful.map(s => s.tool).slice(0, 20) };
 }
 // 第28波(§28b 节点输出四分 + §28c 预算化上下文)——────────────────────────────────────────────────────
-const NODE_SUMMARY_MAX = 2000; // 精简结论字符上限(下游默认消费的是它,不是整段 rawTranscript)
+const NODE_SUMMARY_MAX = 2000; // 精简结论字符上限
+// 存档和单页回显分开计量。offset 沿用 JS 字符串索引，切点落在代理对中间时回退一位。
+const AGENT_RESULT_ARCHIVE_MAX = 100000;
+function agentResultBoundary(text, index) {
+  return index > 0 && index < text.length && text.codePointAt(index - 1) > 0xffff ? index - 1 : index;
+}
 // 对抗轮 P3:含【两引擎】写族工具名 —— OpenAI 引擎原生名 + Claude CLI 原生名(Write/Edit/MultiEdit/NotebookEdit)。
 // 此前只列 OpenAI 名,Claude 引擎节点的 artifacts 恒空(续点 step.tool 直取 evt.name,不做引擎归一)。Bash 无法可靠归类,不列。
 const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
@@ -2462,7 +2477,7 @@ function deriveNodeOutputs(node) {
     else if (typeof sr.verdict === 'string' && sr.verdict.trim()) summary = 'verdict=' + sr.verdict + (Number.isFinite(Number(sr.confidence)) ? '(' + Number(sr.confidence).toFixed(2) + ')' : '');
   }
   if (!summary) summary = String(node.result || node.error || '').replace(/\s+/g, ' ').trim();
-  node.summary = summary.slice(0, NODE_SUMMARY_MAX);
+  node.summary = summary.slice(0, agentResultBoundary(summary, NODE_SUMMARY_MAX));
   // 证据:结构化 findings(若有)——供 scrutiny 节点核验,不塞进普通下游的 summary。
   node.evidence = (sr && Array.isArray(sr.findings)) ? sr.findings.slice(0, 50) : [];
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
@@ -2678,7 +2693,7 @@ function verifyNodeClaims(run, node) {
 function buildUpstreamContext(depNodes, budgetTokens) {
   if (!Array.isArray(depNodes) || !depNodes.length) return '';
   const shareTokens = Math.max(200, Math.floor(Number(budgetTokens) / depNodes.length) || 200);
-  const truncTo = (body, cap) => { let lo = 0, hi = body.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (estimateContentTokens(body.slice(0, mid)) <= cap) lo = mid; else hi = mid - 1; } return body.slice(0, lo); };
+  const truncTo = (body, cap) => { let lo = 0, hi = body.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (estimateContentTokens(body.slice(0, mid)) <= cap) lo = mid; else hi = mid - 1; } return body.slice(0, agentResultBoundary(body, lo)); };
   // 47a Phase C-A:Claude 节点的延迟插话随上游上下文注入下游 —— 独立小节,不混入 result(防污染 schema/质量门)。
   const steerSection = d => {
     const ss = Array.isArray(d.deferredSteers) ? d.deferredSteers : [];
@@ -2687,7 +2702,9 @@ function buildUpstreamContext(depNodes, budgetTokens) {
   };
   const out = depNodes.map(d => {
     const header = `### ${d.id} (${d.status}${d.degraded ? ' · 降级' : ''})`;
-    const full = String(d.result || d.error || '').replace(/\s+/g, ' ').trim();
+    // Keep code indentation, whitespace inside JSON strings and the validated repair.
+    const full = d.jsonRepaired && d.structuredResult != null
+      ? JSON.stringify(d.structuredResult) : String(d.result || d.error || '');
     if (estimateContentTokens(full) <= shareTokens) return header + '\n' + full + steerSection(d); // rung1 全文(无损)
     // 对抗轮 P2:防御式扁平化 summary(deriveNodeOutputs 已在源头扁平,此处对 spawn_agent 等直传对象再兜一道)。
     const summ = (typeof d.summary === 'string' && d.summary.trim()) ? d.summary.replace(/\s+/g, ' ').trim() : '';
@@ -2730,12 +2747,23 @@ const AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX = 4000; // 全部节点 structuredResu
 const AGENT_ENVELOPE_ERROR_MAX = 400;
 const AGENT_RESULT_DEFAULT_CHARS = 12000;
 const AGENT_RESULT_MAX_CHARS = 40000;
+function archiveAgentNodeResult(node, value) {
+  const raw = String(value || '');
+  node.result = raw.slice(0, agentResultBoundary(raw, AGENT_RESULT_ARCHIVE_MAX));
+  // 重试/循环不得继承上一轮的结构化输出或截断标记。
+  node.structuredResult = null; node.schemaErrors = []; delete node.jsonRepaired;
+  if (raw.length > node.result.length) {
+    node.resultTruncated = true; node.originalChars = raw.length;
+  } else {
+    delete node.resultTruncated; delete node.originalChars;
+  }
+}
 // 按句截断:优先在 max 之前最后一个句末标点/换行处切;找不到(或切点太靠前,<60%)才硬切,并加省略号。
 function cutAtSentence(text, max) {
   const t = String(text == null ? '' : text);
   const cap = Math.max(20, Number(max) || 0);
   if (t.length <= cap) return t;
-  const head = t.slice(0, cap);
+  const head = t.slice(0, agentResultBoundary(t, cap));
   let cut = -1;
   for (let i = head.length - 1; i >= 0; i--) {
     const c = head.charCodeAt(i);
@@ -2783,12 +2811,13 @@ function buildAgentRunEnvelope(run, opts = {}) {
       status: node.status, summary: cutAtSentence(body, perNodeCap), artifacts: agentEnvelopeArtifacts(node),
     };
     if (node.degraded) row.degraded = true;
+    if (node.resultTruncated) { row.resultTruncated = true; row.originalChars = node.originalChars; }
     if (node.status === 'skipped' && node.skipReason) row.skipReason = String(node.skipReason).slice(0, 200);
     if (node.error) row.error = String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX);
     if (node.gateVerdict || (node.gateResult && node.gateResult.verdict)) row.gateNote = 'verdict=' + String(node.gateVerdict || node.gateResult.verdict) + (Number.isFinite(Number(node.confidence)) ? ' (' + Number(node.confidence).toFixed(2) + ')' : '');
     if (node.structuredResult && typeof node.structuredResult === 'object') {
       let sj = ''; try { sj = JSON.stringify(node.structuredResult); } catch { sj = ''; }
-      if (sj) row.structuredResult = sj.length <= perNodeStructuredCap ? node.structuredResult : { truncated: true, preview: sj.slice(0, perNodeStructuredCap) };
+      if (sj) row.structuredResult = sj.length <= perNodeStructuredCap ? node.structuredResult : { truncated: true, preview: sj.slice(0, agentResultBoundary(sj, perNodeStructuredCap)) };
     }
     if (full.length > row.summary.length) row.fullChars = full.length;
     return row;
@@ -2840,17 +2869,35 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
   const wanted = String(nodeId || '').trim();
   const node = wanted ? nodes.find(n => n && (n.id === wanted || n.agentKey === wanted)) : (nodes.length === 1 ? nodes[0] : null);
   if (!node) return { ok: false, error: wanted ? ('node not found: ' + wanted) : ('run 有 ' + nodes.length + ' 个节点,请指定 nodeId'), runId: run.id, status: run.status, nodes: nodes.map(n => n && n.id).filter(Boolean) };
-  const full = String(node.result || node.error || '');
+  // 修复成功时原始转录仍在 node.result；分页给出真正通过解析的 JSON，避免大对象省略后只剩坏原文。
+  const repaired = node.jsonRepaired && node.structuredResult != null;
+  const full = repaired ? JSON.stringify(node.structuredResult) : String(node.result || node.error || '');
   const cap = Math.max(500, Math.min(AGENT_RESULT_MAX_CHARS, Number(maxChars) || AGENT_RESULT_DEFAULT_CHARS));
-  const start = Math.max(0, Math.min(full.length, Math.round(Number(offset) || 0)));
-  const text = full.slice(start, start + cap);
+  const start = agentResultBoundary(full, Math.max(0, Math.min(full.length, Math.round(Number(offset) || 0))));
   const out = {
     ok: true, runId: run.id, nodeId: node.id, runStatus: run.status, status: node.status, live: rec.live,
-    text, offset: start, returnedChars: text.length, totalChars: full.length, truncated: start + text.length < full.length,
+    offset: start, totalChars: full.length,
   };
-  if (out.truncated) out.nextOffset = start + text.length;
-  if (node.structuredResult && typeof node.structuredResult === 'object') out.structuredResult = node.structuredResult;
+  if (repaired) out.jsonRepaired = true;
+  if (node.resultTruncated) { out.resultTruncated = true; out.originalChars = node.originalChars; }
+  // 大对象已有原文可分页，避免把完整副本重复塞进每一页，挤掉 text。
+  if (node.structuredResult && typeof node.structuredResult === 'object') {
+    if (JSON.stringify(node.structuredResult).length <= AGENT_ENVELOPE_STRUCTURED_MAX) out.structuredResult = node.structuredResult;
+    else out.structuredResultOmitted = true;
+  }
   if (node.error) out.error = String(node.error).slice(0, 4000);
+  // CJK 和转义字符可能使整页 JSON 超出模型工具结果预算，先缩页再给游标，避免二次截断吞掉中间内容。
+  let end = Math.min(full.length, start + Math.floor(cap));
+  for (;;) {
+    end = agentResultBoundary(full, end);
+    out.text = full.slice(start, end);
+    out.returnedChars = end - start;
+    out.truncated = end < full.length;
+    if (out.truncated) out.nextOffset = end;
+    const encoded = JSON.stringify(out);
+    if (encoded.length <= toolResultCharCap(encoded) || out.returnedChars <= 500) break;
+    end = start + Math.max(500, Math.floor(out.returnedChars / 2));
+  }
   return out;
 }
 function recordAgentNodeProgress(run, node, evt) {
@@ -2980,7 +3027,7 @@ function materializePoolItem(run, item, opts = {}) {
     if (roleId && !role) return { ok: false, error: `引用了不存在的角色: ${roleId}` };
     const ids = new Set(nodes.map(n => n.id));
     let dependsOn = Array.isArray(item.dependsOn) && item.dependsOn.length
-      ? [...new Set(item.dependsOn.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 16)
+      ? [...new Set(item.dependsOn.map(x => String(x || '').trim()).filter(Boolean))]
       : (proposer ? [proposer.id] : []);
     const missing = dependsOn.filter(d => !ids.has(d));
     if (missing.length) return { ok: false, error: `依赖引用了不存在的节点: ${missing.join(', ')}` };
@@ -3000,6 +3047,7 @@ function materializePoolItem(run, item, opts = {}) {
       id: item.id, task, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null,
       dependsOn, resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label),
       isolationMode: 'none', toolTier, engine, model: poolModel,
+      adaptiveIters: engine === 'openai' && item.maxIters == null && (!proposer || proposer.adaptiveIters || proposer.maxIters == null),
       maxIters, outputSchema: null, gate: null, failurePolicy: 'continue', dependencyPolicy: 'all_success', degradedPolicy: 'accept', maxRetries: 0, retryFallback: 'block', minSuccessfulToolCalls: 0,
       condition: null, loop: null, position: null, status: 'queued', attempts: 0, loopIteration: 0,
       noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [],

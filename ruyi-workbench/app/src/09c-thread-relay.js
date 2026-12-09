@@ -310,7 +310,7 @@ const ThreadRelay = (() => {
           receipt: { identity: edge.runId, status: 'intent', at: nowIso() } },
         nodes: [{ id: 'continue', task: edge.task, dependsOn: [], resources: [], toolTier: 'exec', engine: 'openai',
           status: 'queued', attempts: 0, maxRetries: 0, failurePolicy: 'block', dependencyPolicy: 'all_success',
-          degradedPolicy: 'fail', maxIters: 100 }] };
+          degradedPolicy: 'fail', adaptiveIters: true, maxIters: 100 }] };
       await saveAgentRun(execution);
       const admission = Object.freeze({}); admissions.add(admission);
       const launched = await launchPersistedAgentRun({ sessionId: target.id, runId: edge.runId, relayAdmission: admission });

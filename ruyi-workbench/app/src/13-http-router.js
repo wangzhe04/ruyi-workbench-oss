@@ -604,6 +604,12 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig(); const cwd = normalizeCwd(body && body.cwd || config.defaultWorkspace, config.defaultWorkspace);
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }   // 同 /api/agent-roles(先于工作流本体校验:目录都不对就没必要往下)
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
+    if (!draft && Array.isArray(body?.workflow?.nodes)) {
+      const submitted = body.workflow.nodes;
+      if (submitted.length > 64) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 64 个节点，请拆分后再保存。', 400));
+      const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
+      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+    }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
     const workflow = await saveAgentWorkflow(scope, cwd, body && body.workflow);

@@ -2139,7 +2139,7 @@ async function drainSteerQueue(reg, session, onEvent) {
 //   • tool set filtered by toolTier (read/edit/exec) AND with the agent tools suppressed (noAgentTools) — a
 //     sub-agent can therefore never launch another sub-agent (double guard: the tools aren't offered here AND
 //     the loop below refuses such a call if the model somehow emits one);
-//   • independent iteration budget maxIters (clamped 1..300); model = model || provider.subagentModel || main model;
+//   • independent progress checkpoints or explicit maxIters; model = model || provider.subagentModel || main model;
 //   • file tools run through the SAME journal ctx {sessionId, turnSeq} as the parent (the sub-turn is part of
 //     the parent turn), so a sub-agent's file_write is journaled under the parent's turnSeq — naturally;
 //   • events: a `subagent` start/end pair is forwarded; the sub-loop's tool_use/tool_result are forwarded too

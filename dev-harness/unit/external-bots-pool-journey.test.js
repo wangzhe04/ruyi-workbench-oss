@@ -24,6 +24,8 @@ async function chain(t){
  const dispatch=sliceBlock(workflow,'      runtime.registeredAgentTools.delete(node.id);','      let flight;');a.ok(dispatch.includes('node.attempts += 1'));
  c.startedCount=0;c.dispatched=0;
  c.poolWorkspace=f.head.cwd;
+ c.getPromptPack=()=>({toolProtocol:{contextBudget:'test context policy'}});
+ vm.runInContext([constBlock(runs,'AGENT_RESULT_ARCHIVE_MAX'),functionBlock(runs,'agentResultBoundary'),functionBlock(runs,'archiveAgentNodeResult')].join('\n'),c);
  vm.runInContext(functionBlock(read('06g-resource-leases.js'),'createAgentWorkspaceChanges')+'\nconst sharedFilesForNode=createAgentWorkspaceChanges(poolWorkspace);',c);
  vm.runInContext(step+'\n'+terminal+'\n'+nodeBody+';\nfunction dispatchOriginal(node){'+dispatch+'\nreturn runNode(node);}\nglobalThis.poolScheduler={runNode,dispatchOriginal,computeSchedulerStep,terminal};',c);
  const original=c.poolScheduler.runNode(origin);original.catch(()=>{});await Promise.race([ready,original.then(()=>{throw Error(JSON.stringify({origin,trace}));})]);a.equal(model.held.has('pool'),true);a.equal(run.taskPool.length,1);

@@ -32,7 +32,7 @@ async function probe({ source = 'thread_relay', background = false, delegation =
   Object.assign(box.PrivacyGateway, { active: () => null, withPolicy: (sid, work) => work(), beforeModelRequest: async body => body, disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {} });
   const launch = sliceBlock(read('09-workflow.js'), '  const launchOrchestrateFromTurn =', '\n  // v1.0-S6'); assert.ok(launch.length > 5000);
   // This text-only provider slice shares its real module registration cell in the same VM.
-  vm.runInNewContext(functionBlock(read('09-workflow.js'), 'runAgentWorkflow') + '\n'
+  vm.runInNewContext(constBlock(read('08-agent-runs.js'), 'AGENT_INSTRUCTION_MAX') + '\n' + functionBlock(read('09-workflow.js'), 'runAgentWorkflow') + '\n'
     + constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n' + functionBlock(read('04h-provider-http.js'), 'providerModelPostOnce')
     + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
     + sliceBlock(read('09-workflow.js'), '  let subagentTotal =', ';', {inclusive:true}) + '\nconst backgroundAgentRunIds=new Set();' + launch

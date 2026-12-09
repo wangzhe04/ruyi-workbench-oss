@@ -12,6 +12,7 @@ async function producerFixture(t,options={}){
  run.createdAt=c.nowIso();
  const workflow=source('09-workflow.js'),runs=source('08-agent-runs.js'),autonomy=source('07-autonomy.js'),ledger=source('09b-replan-ledger.js');
  const slices=[...['PROGRESS_SAVE_INTERVAL_MS','lastProgressSaveAt','progressSaveTimer','poolPolicy','wfCwd'].map(name=>[name,constBlock(workflow,name)]),
+  ['AGENT_INSTRUCTION_MAX',constBlock(runs,'AGENT_INSTRUCTION_MAX')],
   ...['flushProgressSave','throttledSaveRun','proposeTaskImpl','nodeEvent'].map(name=>[name,bracedBlock(workflow,'const '+name+' =')+';']),
   ...['poolChainDepth','recordAgentNodeProgress','recordRunStalledEvent','accumulateRunUsage'].map(name=>[name,functionBlock(runs,name)]),
   ['recordNodeContinuation',functionBlock(ledger,'recordNodeContinuation')],...['POOL_MAX_TOTAL','POOL_CHAIN_MAX'].map(name=>[name,constBlock(autonomy,name)])];

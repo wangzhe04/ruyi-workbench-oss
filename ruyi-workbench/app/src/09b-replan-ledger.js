@@ -130,7 +130,7 @@ function applyReplanPatch(run, patchId) {
         const triggerNode = nodes.find(n => n.id === (patch.trigger && patch.trigger.nodeId)) || null;
         const task = String(c.to || '').trim();
         if (!task) return { ok: false, error: 'add_node 缺少 task(to 字段)' };
-        let dependsOn = Array.isArray(c.from) ? c.from.map(String).filter(Boolean).slice(0, 16) : [];
+        let dependsOn = Array.isArray(c.from) ? [...new Set(c.from.map(String).filter(Boolean))] : [];
         if (!dependsOn.length && triggerNode) dependsOn = [triggerNode.id];
         const ids = new Set(nodes.map(n => n.id));
         const missing = dependsOn.filter(d => !ids.has(d));
@@ -142,7 +142,7 @@ function applyReplanPatch(run, patchId) {
           toolTier: 'read',
           engine: triggerNode && (triggerNode.engine === 'claude' || triggerNode.engine === 'openai') ? triggerNode.engine : 'openai',
           model: triggerNode ? triggerNode.model : '',
-          maxIters: 100, outputSchema: null, gate: null, failurePolicy: 'continue', dependencyPolicy: 'all_success',
+          adaptiveIters: triggerNode?.engine !== 'claude', maxIters: 100, outputSchema: null, gate: null, failurePolicy: 'continue', dependencyPolicy: 'all_success',
           degradedPolicy: 'accept', maxRetries: 0, retryFallback: 'block', minSuccessfulToolCalls: 0,
           condition: null, loop: null, position: null, status: 'queued', attempts: 0, loopIteration: 0,
           noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [],

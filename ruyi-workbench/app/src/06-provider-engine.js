@@ -1878,7 +1878,8 @@ function buildAgentTeamHint() {
     'Preserve endpoint/model choices already pinned by a preset workflow node or configured Agent role. For ad-hoc nodes, omit providerId, engine, and model by default: the runtime first validates and uses the configured sub-agent preferred endpoint/model, then falls back to the endpoint/model serving the current conversation.',
     'Only override a node route when the user or task explicitly requires a different engine/model. A model appearing in the available-model list is not by itself a reason to override the configured preference.',
     'Use at least two execution nodes whenever the work has two meaningful independent responsibilities. For an indivisible request, still call orchestrate_agents with the smallest useful DAG, such as one execution node plus an independent review/verification node.',
-    'Do not only describe a team plan and then do all work in the parent agent. Execute the orchestration, collect the results, reconcile disagreements, and deliver one integrated answer.',
+    'Run independent edits in parallel with separate file: resources. Use dependsOn for ordered edits to one file. On conflict, re-read and preserve peer changes or report the blocker.',
+    'Verify each node’s result, reconcile disagreements, and deliver one integrated answer. Report partial/failed outcomes accurately.',
     'Avoid redundant nodes and uncontrolled fan-out, but never use that concern to skip the required orchestrate_agents call.',
     '</agent-team-mode>',
   ].join('\n');
@@ -2036,6 +2037,65 @@ function shouldExtendToolIterationBudget({ currentLimit, hardLimit, iter, lastPr
   if (!(currentLimit < hardLimit)) return false;
   if ((Number(progressEvents) || 0) - (Number(progressAtLastExtension) || 0) < 3) return false;
   return (Number(iter) || 0) - (Number(lastProgressIter) || 0) <= 8;
+}
+
+// Every provider loop owns one tracker. A checkpoint counts successful, distinct actions
+// since the last extension. Reads can demonstrate recency but never earn more rounds alone.
+const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
+
+// 结果指纹: ok + toolName(不同工具结果不混比) + 结果内容摘要(前200字+长度)。【不含】调用参数--"换参数但
+// 结果相同"正是要抓的语义死循环(若含参数则换路径自动 reset,退化为同签名连击的重复)。错误/空结果返回 null
+// (错误本身是新信息,reset 计数)。轻量字符串摘要(非 sha256,主回合每轮调用性能敏感;节点级
+// workflowProgressFingerprint 用 sha256 是节点级低频)。
+function resultFingerprint(resultObj, toolName) {
+  if (!resultObj || typeof resultObj !== 'object' || resultObj.ok === false) return null;
+  // A write receipt can carry no content. Include the entire destination even when
+  // distinct files share a long path prefix or the same success message.
+  if (resultObj.path && /^(?:file_write|file_edit|file_patch|apply_patch)$/.test(toolName)) {
+    return [toolName, resultObj.op, resultObj.path, resultObj.bytes].join('|');
+  }
+  let text = '';
+  if (typeof resultObj.content === 'string') text = resultObj.content;
+  else if (typeof resultObj.text === 'string') text = resultObj.text;
+  else if (typeof resultObj.output === 'string') text = resultObj.output;
+  else if (typeof resultObj.result === 'string') text = resultObj.result;
+  else {
+    // N3: 只要前 500 个字符 —— 顶层字符串先截到 500 再序列化,前 500 个输出字符与整体序列化逐字节相同(转义只会变长),
+    // 但不必给 240KB–2MB 的 stdout 白白序列化一遍。
+    const clipped = {};
+    for (const k of Object.keys(resultObj)) { const v = resultObj[k]; clipped[k] = typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v; }
+    text = JSON.stringify(clipped).slice(0, 500);
+  }
+  text = String(text).replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  return toolName + '|' + text.length + '|' + text.slice(0, 200);
+}
+
+function createToolIterationTracker(policy) {
+  let limit = policy.initial;
+  let lastProgressIter = -Infinity;
+  let progressEvents = 0;
+  let progressAtLastExtension = 0;
+  const seen = new Set();
+  function record(tc, result, iter) {
+    if (limit >= policy.hardLimit || !tc || !result || result.ok === false || result.success === false || result.isError || result.error) return;
+    const name = String(tc.name || '');
+    const key = crypto.createHash('sha1').update(name + '\0' + String(tc.rawArgs || '')).digest('hex');
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (!EXPLORATORY_TOOLS.has(name.replace(/^.+?__/, ''))) progressEvents++;
+    lastProgressIter = iter;
+  }
+  function extend(completed) {
+    if (completed < limit || !shouldExtendToolIterationBudget({
+      currentLimit: limit, hardLimit: policy.hardLimit, iter: completed,
+      lastProgressIter, progressEvents, progressAtLastExtension,
+    })) return false;
+    limit = Math.min(policy.hardLimit, limit + policy.extension);
+    progressAtLastExtension = progressEvents;
+    return true;
+  }
+  return { record, extend, get limit() { return limit; } };
 }
 
 // Read cwd's project-memory file (CLAUDE.md preferred, then AGENTS.md), ≤16KB. Returns { text, name,

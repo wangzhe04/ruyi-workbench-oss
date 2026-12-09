@@ -1,11 +1,12 @@
 'use strict';
+require('./lib/self-isolate-home.js');
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const runs = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'src', '08-agent-runs.js'), 'utf8');
 const workflow = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'src', '09-workflow.js'), 'utf8');
-const provider = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'src', '06-provider-engine.js'), 'utf8');
 const ui = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'public', 'js', 'interaction-prompts.js'), 'utf8');
 
 function ok(value, message) {
@@ -20,11 +21,39 @@ ok(runs.includes("valueDigest: `sha256:${valueDigest}`"), 'raw gap values are re
 ok(runs.includes("['tool_result', 'deterministic_gap']"), 'evidence catalog accepts deterministic gap events');
 ok(!runs.includes('rawValue:'), 'evidence graph does not persist raw deterministic gap values');
 
-ok(runs.includes('Math.min(1000, Math.max(1, Number(maxIters'), 'sub-agent request budget accepts up to 1000');
-ok(runs.includes('budget = Math.min(adaptiveBudgetLimit, budget + TOOL_ITERATION_BUDGETS.extension)'), 'sub-agent grows budget in bounded increments');
-ok(provider.includes('standardHard: Number.MAX_SAFE_INTEGER, hard: Number.MAX_SAFE_INTEGER'), 'progressing tasks have no fixed 300/1000 ceiling');
-ok(provider.includes('hardLimit: elevated ? TOOL_ITERATION_BUDGETS.hard : TOOL_ITERATION_BUDGETS.standardHard'), 'ordinary and complex tasks share progress-based extension');
-ok(workflow.includes('Math.min(1000, Math.max(1, Number(raw.maxIters'), 'workflow normalization preserves requested adaptive ceiling');
+const { createToolIterationTracker, resolveSubAgentIterationBudget: child, resolveToolIterationBudget: parent } =
+  require('./lib/server-internals').loadServerInternals(['createToolIterationTracker', 'resolveSubAgentIterationBudget', 'resolveToolIterationBudget']);
+assert.equal(child().initial, 100);
+assert.equal(child(undefined, { builtin: true, budgets: { openai: 150 } }).initial, 150);
+assert.equal(child(undefined, null, 'audit').initial, 200);
+assert.equal(child(undefined, null, 'small', { openaiMaxToolIterations: 3 }).initial, 3);
+assert.equal(child(undefined, { budgets: { openai: 22 } }, 'audit').hardLimit, 22);
+for (const n of [3, 6, 100, 300, 350, 1000, 1500]) {
+  const fixed = child(n, null, 'audit');
+  assert.equal(fixed.initial, Math.min(1000, n));
+  assert.equal(fixed.hardLimit, fixed.initial);
+}
+ok(workflow.includes('Math.min(1000, Math.max(1, Number(raw.maxIters'), 'workflow preserves requested limits up to 1000');
+for (const policy of [parent(100, 'small'), child(), child(undefined, null, 'audit')]) {
+  const tracker = createToolIterationTracker(policy);
+  for (let limit = policy.initial; limit <= 1000; limit += 50) {
+    for (let i = 3; i; i--) tracker.record({ name: 'file_write', rawArgs: String(limit - i) }, { ok: true }, limit - i);
+    assert.equal(tracker.extend(limit - 1), false);
+    assert.equal(tracker.extend(limit), true);
+    assert.equal(tracker.limit, limit + 50);
+  }
+  assert.equal(tracker.extend(1050), false);
+}
+for (const [name, result, identical, age, expected] of [
+  ['file_read', {}, false, 1, false], ['ruyi__tool_search', {}, false, 1, false],
+  ['file_write', { ok: false }, false, 1, false], ['file_write', { error: 'blocked' }, false, 1, false],
+  ['file_write', {}, true, 1, false], ['file_write', {}, false, 9, false], ['file_write', {}, false, 8, true],
+]) {
+  const tracker = createToolIterationTracker(child());
+  for (let i = 0; i < 3; i++) tracker.record({ name, rawArgs: identical ? 'same' : String(i) }, result, 98 - age + i);
+  assert.equal(tracker.extend(100), expected);
+}
+console.log('PASS parent and child extend past 1000 only with fresh, distinct progress');
 
 ok(ui.includes("syncAgentRunsPolling().then"), 'spawn workflow event refreshes persisted runs');
 ok(ui.includes("wbSelectRun(String(evt.runId))"), 'spawn workflow event focuses child DAG after refresh');

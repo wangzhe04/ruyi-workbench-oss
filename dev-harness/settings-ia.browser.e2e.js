@@ -289,7 +289,10 @@ const SIMPLE_TABS = PRO_TABS;
       'S7d 模型分配：子代理那一行简易档也看得见（不再收起），管家那一行照常');
     await switchTab('limits');
     ok(await visible('#cfgOpenaiMaxToolIterations') && await visible('#settingsSecWorkflow') && await visible('#cfgUsageBudgetMonthly'),
-      'S7e 用量与限额：工具调用上限、工作流、月度预算简易档都看得见');
+      'S7e 用量与限额：工具调用起始轮数、工作流、月度预算简易档都看得见');
+    const budgetCopy = await ev(`document.getElementById('cfgOpenaiMaxToolIterations').closest('.field-block').innerText`);
+    ok(/工具调用起始轮数/.test(budgetCopy) && /1–200/.test(budgetCopy) && /每次增加 50 轮/.test(budgetCopy) &&
+      /没有固定总上限/.test(budgetCopy) && !/300/.test(budgetCopy), 'S7e2 显示起始范围和续增规则，移除旧的 300 轮上限');
     await switchTab('security');
     // 命令行引擎那一段只对 Claude Code 显示（data-agent-cli-only，S2d 把命令行引擎切成了 Kimi）—— 这里只钉「简易档不再额外藏它」：
     // 它若不显示，唯一的原因只能是按引擎显隐的 .hidden。
