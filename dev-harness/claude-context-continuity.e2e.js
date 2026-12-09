@@ -51,10 +51,10 @@ function stream(body) {
     req.on('error', reject); req.write(raw); req.end();
   });
 }
-function getSession(id) {
+function getEnvelope(id, query = '') {
   return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/sessions/' + encodeURIComponent(id), timeout: 3000 }, res => {
-      let body = ''; res.on('data', c => body += c); res.on('end', () => { try { resolve(JSON.parse(body).session); } catch (e) { reject(e); } });
+    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/sessions/' + encodeURIComponent(id) + query, timeout: 10000 }, res => {
+      let body = ''; res.on('data', c => body += c); res.on('end', () => { try { resolve(JSON.parse(body)); } catch (e) { reject(e); } });
     });
     req.on('error', reject);
   });
@@ -75,6 +75,15 @@ function start(capture) {
   // Keep this restart contract isolated from the developer machine's ~/.claude.json. Importing real MCP
   // entries can make the second boot synchronize/probe unrelated connectors and exceed this test's 6s gate.
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, activeProvider: '', permissionMode: 'bypass', engineMode: 'interactive', includePartialMessages: false, autoImportClaudeCodeMcp: false }), 'utf8');
+  // A provider stopped before answering. The user switches to the CLI in this same thread.
+  const mixed = 'sess_interrupted_then_cli';
+  const pending = { role: 'user', content: 'old interrupted request' };
+  fs.mkdirSync(path.join(HOME, 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'sessions', mixed + '.json'), JSON.stringify({
+    id: mixed, title: 'Mixed', cwd: HOME, turnSeq: 1, createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(), messages: [{ ...pending, turnSeq: 1 }],
+    providerHistory: [pending], providerHistoryCursor: 1, engineRoute: { engine: 'claude', agentCliType: 'claude' },
+  }));
   const cap1 = path.join(HOME, 'stdin-1.txt');
   let wb = start(cap1);
   try {
@@ -82,10 +91,17 @@ function start(capture) {
     const first = await stream({ message: 'remember continuity-marker-731' });
     const sid = (first.find(e => e.type === 'session') || {}).session?.id;
     ok(!!sid, 'workbench session created');
-    const firstSession = await getSession(sid);
+    const { session: firstSession, resumable } = await getEnvelope(sid);
+    ok(resumable.dangling === false, 'fresh successful CLI turn has no resume banner');
     const firstClaudeId = firstSession && firstSession.claudeSessionId;
     ok(!!firstClaudeId, 'first CLI session id persisted');
 
+    ok((await getEnvelope(mixed)).resumable.dangling, 'interrupted provider turn initially offers resume');
+    const switched = await stream({ sessionId: mixed, message: 'answer via CLI' });
+    ok(switched.some(e => e.type === 'result' && e.ok), 'first CLI turn after switching succeeds');
+    const afterSwitch = await getEnvelope(mixed);
+    ok(!afterSwitch.resumable.dangling && !afterSwitch.resumable.live, 'completed CLI turn supersedes stale provider interruption');
+    ok(afterSwitch.session.providerHistory.at(-1)?.content === pending.content, 'provider history remains intact');
     await stop(wb);
     const cap2 = path.join(HOME, 'stdin-2.txt');
     wb = start(cap2);
@@ -97,10 +113,18 @@ function start(capture) {
     const sentText = envelope.message.content[0].text;
     ok(sentText.includes('continuity-marker-731') && sentText.includes('<workbench_history_recovery>'), 'prior chat is included in the restart recovery prompt');
     ok(sentText.includes('<current_user_message>') && sentText.includes('which marker'), 'current user message remains separately delimited');
-    const secondSession = await getSession(sid);
+    const { session: secondSession } = await getEnvelope(sid);
     ok(secondSession.claudeSessionId && secondSession.claudeSessionId !== firstClaudeId, 'silent CLI session-id change replaces the stale binding');
     const lastUsage = [...secondSession.messages].reverse().find(m => m && m.usage);
     ok(lastUsage && lastUsage.usage.contextTokens > 0, 'Claude context occupancy remains persisted for the frontend meter');
+    const cold = await getEnvelope(mixed);
+    ok(!cold.resumable.dangling, 'no stale resume banner after restart');
+    const again = await stream({ sessionId: mixed, message: 'another successful CLI reply' });
+    ok(again.some(e => e.type === 'result' && e.ok), 'next CLI turn succeeds');
+    const startFrame = again.find(e => e.type === 'session');
+    const n = startFrame.session.messages.length;
+    const delta = await getEnvelope(mixed, '?fromIndex=' + n + '&prefixStamp=' + encodeURIComponent(startFrame.messagesStamp));
+    ok(delta.messagesFrom === n && !delta.resumable.dangling && !delta.resumable.live, 'incremental refresh after next CLI reply has no resume banner');
   } finally {
     await stop(wb); fs.rmSync(HOME, { recursive: true, force: true });
   }

@@ -32,6 +32,21 @@ const { createSession, loadSession, saveSession, sessionBodyPaths, sessionMessag
 const OMIT = 'omitProviderHistory';
 const stats = () => ({ ...perfCounters.sessionBody });
 const sessionsDir = path.join(root, 'sessions');
+
+test('only a successful current CLI reply supersedes a stale provider interruption', () => {
+  const reply = { role: 'assistant', engine: 'claude', source: 'claude-cli', turnSeq: 2, exitCode: 0 };
+  for (const tail of [{ role: 'user' }, { role: 'tool' }, { role: 'assistant', tool_calls: [{ id: 'pending' }] }]) {
+    const s = { turnSeq: 2, providerHistory: [tail], messages: [reply, { role: 'system', source: 'stderr' }] };
+    assert.deepEqual(detectDanglingTurn(s), { dangling: false, kind: null, turnSeq: 2, historyLength: 1 });
+    assert.equal(detectDanglingTurn({ ...s, messages: [{ ...reply, source: 'kimi-cli' }] }).dangling, false);
+    for (const change of [{ source: 'aborted' }, { exitCode: 1 }, { exitCode: null }, { engine: 'openai' }, { turnSeq: 1 }]) {
+      assert.equal(detectDanglingTurn({ ...s, messages: [{ ...reply, ...change }] }).dangling, true);
+    }
+    assert.equal(detectDanglingTurn({ ...s, messages: [reply, { role: 'user' }] }).dangling, true);
+    assert.equal(detectDanglingTurn({ ...s, turnSeq: 3 }).dangling, true);
+    assert.equal(detectDanglingTurn({ ...s, stewardLastTurn: { seq: 2, ok: false } }).dangling, true);
+  }
+});
 const headFile = id => path.join(sessionsDir, id + '.json');
 const bodyLines = file => fs.readFileSync(file, 'utf8').split('\n').slice(0, -1);
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });

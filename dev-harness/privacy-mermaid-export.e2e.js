@@ -130,7 +130,7 @@ async function downloaded(selector, extension) {
   await preserveClipboard();
   const executable = findBrowserExecutable(); if (!executable) throw Error('Browser unavailable');
   const debugPort = await getFreePort(); profile = path.join(root, 'browser-profile');
-  browser = cp.spawn(executable, ['--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--remote-debugging-port=' + debugPort, '--user-data-dir=' + profile, base + '/mermaid-fixture'], { windowsHide: true, stdio: 'ignore' });
+  browser = cp.spawn(executable, ['--disable-gpu','--disable-features=CalculateNativeWinOcclusion','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--remote-debugging-port=' + debugPort, '--user-data-dir=' + profile, base + '/mermaid-fixture'], { windowsHide: true, stdio: 'ignore' });
   const target = await waitForTarget(debugPort, base + '/mermaid-fixture', browser); if (!target.target) throw Error(target.why);
   cdp = new CdpClient(target.target.webSocketDebuggerUrl); await cdp.connect(); await cdp.send('Runtime.enable'); await cdp.send('Page.enable'); await cdp.send('Page.bringToFront');
   await waitValue(`document.readyState === 'complete' && !!globalThis.marked`);

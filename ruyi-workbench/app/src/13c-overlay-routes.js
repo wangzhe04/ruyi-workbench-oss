@@ -24,7 +24,10 @@ async function extractOverlayZip(zipPath, destDir) {
     await fsp.mkdir(destDir, { recursive: true });
     // 单引号转义(PS 单引号字符串内 '' 表示一个 ');-Force 覆盖。
     const qs = s => String(s).replace(/'/g, "''");
-    const ps = "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
+    // Node 从 PowerShell 7 启动时会把新版 Archive 模块带给 Windows PowerShell 5.1。
+    // 后者缺少该模块调用的 .NET 重载。仅在解压子进程中使用宿主自带的模块。
+    const ps = "$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules'); $ProgressPreference = 'SilentlyContinue'; " +
+      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
     // 128f-⑬:execFileSync → 异步 execFile。修前解压一个覆盖包(最长 120 s)期间整个服务不答话 —— 更新中心自己的进度、
     // 其它面的请求与推送全部排队(同文件下方 runOverlayPs1 早就因为同一个理由改成了异步,见对抗审查 F4)。
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段

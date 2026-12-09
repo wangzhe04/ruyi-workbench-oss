@@ -20663,6 +20663,17 @@ function detectDanglingTurn(session) {
   // dismissed, while a later interruption automatically gets a fresh banner instead of inheriting the old ×.
   const meta = { turnSeq: Math.max(0, Number(session && session.turnSeq) || 0), historyLength: omitted ? omitted.count : h.length };
   const state = omitted ? omitted.dangling : danglingTurnState(h.length, i => h[i]);
+  // CLI 回合只写展示消息，不推进 providerHistory。切换引擎后，旧的中断尾巴不能
+  // 盖过本轮已落盘的 CLI 成功结果。保留原历史，切回模型服务时仍需用它恢复上下文。
+  if (state.dangling && meta.turnSeq > 0 && Array.isArray(session.messages)) {
+    const last = session.messages.findLast(m => m && m.role !== 'system');
+    const receipt = session.stewardLastTurn;
+    const failed = receipt && Number(receipt.seq) === meta.turnSeq && (receipt.ok === false || receipt.aborted);
+    if (!failed && last?.role === 'assistant' && last.turnSeq === meta.turnSeq &&
+        last.engine === 'claude' && (last.source === 'claude-cli' || last.source === 'kimi-cli') && last.exitCode === 0) {
+      return { dangling: false, kind: null, ...meta };
+    }
+  }
   return { dangling: state.dangling, kind: state.kind, ...meta };
 }
 // detectDanglingTurn 的判定本体:只看 providerHistory 的尾巴,at(i) 取第 i 条(数组下标,或 02 正文记录按行惰性解析)。
@@ -88716,7 +88727,10 @@ async function extractOverlayZip(zipPath, destDir) {
     await fsp.mkdir(destDir, { recursive: true });
     // 单引号转义(PS 单引号字符串内 '' 表示一个 ');-Force 覆盖。
     const qs = s => String(s).replace(/'/g, "''");
-    const ps = "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
+    // Node 从 PowerShell 7 启动时会把新版 Archive 模块带给 Windows PowerShell 5.1。
+    // 后者缺少该模块调用的 .NET 重载。仅在解压子进程中使用宿主自带的模块。
+    const ps = "$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules'); $ProgressPreference = 'SilentlyContinue'; " +
+      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
     // 128f-⑬:execFileSync → 异步 execFile。修前解压一个覆盖包(最长 120 s)期间整个服务不答话 —— 更新中心自己的进度、
     // 其它面的请求与推送全部排队(同文件下方 runOverlayPs1 早就因为同一个理由改成了异步,见对抗审查 F4)。
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段

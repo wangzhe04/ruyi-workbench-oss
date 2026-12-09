@@ -115,7 +115,7 @@ class InstallerRuntimeTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 1)
                 self.assert_call(run.call_args, "warm-python", 20)
 
-    def test_source_and_installed_ready_checks_keep_twenty_seconds(self):
+    def test_legacy_source_and_installed_ready_checks_keep_twenty_seconds(self):
         m = self.module
         Path(m.INSTALL_DIR).mkdir(parents=True)
         m.write_install_state(str(Path(m.RUNTIME_DIR) / "python.exe"))
@@ -223,7 +223,7 @@ class InstallerRuntimeTests(unittest.TestCase):
             m.main()
         verify.assert_called_once_with()
         self.assertEqual(order, ["browsers", "mcp", "state"])
-        self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [20, 20, 60, 60])
+        self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [20, 60, 60, 60])
         for call in run.call_args_list:
             self.assert_call(call, call.args[0][0], call.kwargs["timeout"])
         python = str(Path(m.RUNTIME_DIR) / "python.exe")
@@ -234,13 +234,26 @@ class InstallerRuntimeTests(unittest.TestCase):
         self.assertEqual(config["mcpServers"]["ai-computer-control"]["args"], ["-X", "utf8", "-m", "ai_computer_control.server"])
         self.assertTrue((Path(m.INSTALL_DIR) / "start_server.bat").is_file())
 
+    def test_verified_source_timeout_is_distinct_and_never_falls_back(self):
+        m = self.module
+        error = subprocess.TimeoutExpired("private", 60, stderr=SECRET)
+        with mock.patch.object(m.sys, "argv", ["install.py"]), mock.patch.object(m, "verify_offline_payload", return_value=True), mock.patch.object(m.subprocess, "run", side_effect=error) as run, mock.patch.object(m, "find_system_python") as fallback, mock.patch.object(m, "install_bundled_runtime") as install:
+            with self.assertRaises(m._RuntimeProbeFailure) as raised:
+                m.main()
+        self.assert_failure_metadata(raised.exception, "verified-source", "timeout")
+        self.assert_call(run.call_args, self.source / "python.exe", 60)
+        self.assertEqual(run.call_count, 1)
+        fallback.assert_not_called()
+        install.assert_not_called()
+        self.assertFalse(Path(m.INSTALL_STATE_FILE).exists())
+
     def test_unexpected_probe_failure_is_closed_before_registration_or_state(self):
         m = self.module
         with mock.patch.object(m.sys, "argv", ["install.py"]), mock.patch.object(m, "verify_offline_payload", return_value=True), mock.patch.object(m.subprocess, "run", side_effect=[self.success(), RuntimeError(SECRET)]) as run, mock.patch.object(m, "install_playwright_payload") as browsers, mock.patch.object(m, "configure_mcp") as configure, mock.patch.object(m, "write_install_state") as state:
             with self.assertRaises(RuntimeError) as raised:
                 m.main()
         self.assert_failure_metadata(raised.exception, "copied-staging", "probe_error")
-        self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [20, 60])
+        self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [60, 60])
         browsers.assert_not_called()
         configure.assert_not_called()
         state.assert_not_called()

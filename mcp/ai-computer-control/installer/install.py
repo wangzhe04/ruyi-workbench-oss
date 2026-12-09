@@ -54,7 +54,7 @@ REQUIRED_FULL_IMPORTS = (
 )
 IMPORT_PROBE = "; ".join(f"import {name}" for name in REQUIRED_FULL_IMPORTS)
 PYTHON_PROBE_TIMEOUT_SECONDS = 20
-COPIED_RUNTIME_PROBE_TIMEOUT_SECONDS = 60
+COLD_RUNTIME_PROBE_TIMEOUT_SECONDS = 60
 ERROR_LOG = os.path.join(
     os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP") or "C:\\Users\\Public",
     "Ruyi", "logs", "acc-install-latest.log",
@@ -83,18 +83,19 @@ class _RuntimeProbeFailure(RuntimeError):
     """Fixed metadata only; never echo import stderr, command text or environment."""
 
     _LABELS = {
+        "verified-source": "verified package runtime failed its ACC/winsdk OCR import check",
         "copied-staging": "bundled runtime failed its ACC/winsdk OCR import check after copying",
         "first-activation": "installed runtime failed its ACC/winsdk OCR import check",
     }
 
     def __init__(self, phase, outcome):
         if phase not in self._LABELS:
-            raise ValueError("invalid copied runtime probe phase")
+            raise ValueError("invalid cold runtime probe phase")
         self.phase = phase
         self.failure_kind = outcome["kind"]
         if self.failure_kind not in {"timeout", "nonzero", "spawn", "probe_error"}:
             self.failure_kind = "probe_error"
-        self.timeout_seconds = COPIED_RUNTIME_PROBE_TIMEOUT_SECONDS
+        self.timeout_seconds = COLD_RUNTIME_PROBE_TIMEOUT_SECONDS
         for name in ("returncode", "errno", "winerror"):
             value = outcome.get(name)
             setattr(self, name, value if isinstance(value, int) and not isinstance(value, bool) else None)
@@ -127,16 +128,15 @@ def _python_probe(command, require_acc=False, *, timeout_seconds=PYTHON_PROBE_TI
 
 
 def _python_ok(command, require_acc=False):
-    # Existing installed/source/legacy checks retain their boolean contract and 20s budget.
+    # Existing installed and legacy checks retain their boolean contract and 20s budget.
     return _python_probe(command, require_acc, timeout_seconds=PYTHON_PROBE_TIMEOUT_SECONDS)["ok"]
 
 
-def _require_copied_runtime(command, phase):
+def _require_cold_runtime(command, phase):
     if phase not in _RuntimeProbeFailure._LABELS:
-        raise ValueError("invalid copied runtime probe phase")
-    # Only a newly copied staging or its first activation receives the cold budget.
-    # The full capability tuple, isolation flags and DEVNULL behavior stay identical.
-    outcome = _python_probe(command, require_acc=True, timeout_seconds=COPIED_RUNTIME_PROBE_TIMEOUT_SECONDS)
+        raise ValueError("invalid cold runtime probe phase")
+    # The first import from a freshly extracted Full bundle can be as slow as staging.
+    outcome = _python_probe(command, require_acc=True, timeout_seconds=COLD_RUNTIME_PROBE_TIMEOUT_SECONDS)
     if not outcome["ok"]:
         raise _RuntimeProbeFailure(phase, outcome)
 
@@ -228,9 +228,14 @@ def write_install_state(python_exe):
         json.dump(state, f, ensure_ascii=False, indent=2)
 
 
-def bundled_python():
+def bundled_python(*, verified=False):
     candidate = os.path.join(PYTHON_EMBED_DIR, "python.exe")
-    return candidate if os.path.isfile(candidate) and _python_ok(candidate, require_acc=True) else None
+    if not os.path.isfile(candidate):
+        return None
+    if verified:
+        _require_cold_runtime(candidate, "verified-source")
+        return candidate
+    return candidate if _python_ok(candidate, require_acc=True) else None
 
 
 def install_bundled_runtime(source_python):
@@ -245,7 +250,7 @@ def install_bundled_runtime(source_python):
     shutil.copytree(_native_path(PYTHON_EMBED_DIR), _native_path(staging))
     staging_python = os.path.join(staging, "python.exe")
     try:
-        _require_copied_runtime(staging_python, "copied-staging")
+        _require_cold_runtime(staging_python, "copied-staging")
     except _RuntimeProbeFailure:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -259,7 +264,7 @@ def install_bundled_runtime(source_python):
             moved_old = True
         os.replace(staging, RUNTIME_DIR)
         final_python = os.path.join(RUNTIME_DIR, "python.exe")
-        _require_copied_runtime(final_python, "first-activation")
+        _require_cold_runtime(final_python, "first-activation")
         if moved_old:
             shutil.rmtree(backup, ignore_errors=True)
         print(f"  -> Runtime installed at {RUNTIME_DIR}")
@@ -411,7 +416,7 @@ def main():
             return
 
     verified_manifest = verify_offline_payload()
-    embedded = bundled_python()
+    embedded = bundled_python(verified=verified_manifest)
     if embedded:
         python_exe = install_bundled_runtime(embedded)
     else:

@@ -308,9 +308,16 @@ function zipOverlayPkg(pkgDir, zipPath) {
   ok(!fs.existsSync(path.join(DEPLOY, '.overlay-added.json')), 'C0c 备份里那份新增清单不会被当成部署文件还原到根目录');
 
   let WP = await getFreePort();
+  // Reproduce a parent shell advertising an incompatible Archive module to Windows PowerShell.
+  const foreignModules = path.join(HOME, 'foreign-modules');
+  const archiveModule = path.join(foreignModules, 'Microsoft.PowerShell.Archive');
+  fs.mkdirSync(archiveModule, { recursive: true });
+  fs.writeFileSync(path.join(archiveModule, 'Microsoft.PowerShell.Archive.psm1'),
+    "function Expand-Archive { throw 'incompatible parent Archive module' }\nExport-ModuleMember -Function Expand-Archive\n");
   const spawnWb = () => cp.spawn(process.execPath, [path.join(DEPLOY, 'app', 'server.js'), 'serve', '--port', String(WP)], {
     cwd: DEPLOY, windowsHide: true,
-    env: { ...process.env, RUYI_HOME: path.join(HOME, 'data') },
+    env: { ...process.env, RUYI_HOME: path.join(HOME, 'data'),
+      PSModulePath: [foreignModules, process.env.PSModulePath].filter(Boolean).join(path.delimiter) },
   });
   let wb = null, started = false;
   // Bound the known getFreePort check-then-use window. Keep the same deployment/data root so only the
@@ -342,7 +349,7 @@ function zipOverlayPkg(pkgDir, zipPath) {
 
     // precheck(合法 zip)
     const pcApi = await post(WP, '/api/overlay/precheck', { zipPath: VALID_ZIP }, hdr);
-    ok(pcApi && pcApi.ok === true, 'C5 POST precheck 合法 zip ok=true');
+    ok(pcApi && pcApi.ok === true, 'C5 POST precheck 合法 zip ok=true，忽略父进程不兼容的 Archive 模块');
     ok(pcApi && pcApi.preview && pcApi.preview.overwritten.includes('app/public/hello.txt'), 'C6 precheck 预览含 overwritten hello.txt');
     ok(pcApi && pcApi.hostVersion === '2.0.1', 'C7 precheck 返回 hostVersion=2.0.1');
 

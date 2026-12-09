@@ -58,7 +58,7 @@ test('ACC offline installer warm/cold import policy and real rollback files', { 
   assert.equal(result.signal, null, output);
   assert.equal(result.status, 0, output);
   assert.match(output, new RegExp('INSTALLER_SOURCE_SHA256 ' + sourceSha + '(?:\\r?\\n)'));
-  assert.match(output, /Ran 12 tests in /);
+  assert.match(output, /Ran 13 tests in /);
   assert.match(output, /(?:^|\n)OK\s*$/);
   assert.doesNotMatch(output, /(?:skipped=|unexpected success|FAILED)/i);
 });

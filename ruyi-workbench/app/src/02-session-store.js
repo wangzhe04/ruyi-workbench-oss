@@ -3853,6 +3853,17 @@ function detectDanglingTurn(session) {
   // dismissed, while a later interruption automatically gets a fresh banner instead of inheriting the old ×.
   const meta = { turnSeq: Math.max(0, Number(session && session.turnSeq) || 0), historyLength: omitted ? omitted.count : h.length };
   const state = omitted ? omitted.dangling : danglingTurnState(h.length, i => h[i]);
+  // CLI 回合只写展示消息，不推进 providerHistory。切换引擎后，旧的中断尾巴不能
+  // 盖过本轮已落盘的 CLI 成功结果。保留原历史，切回模型服务时仍需用它恢复上下文。
+  if (state.dangling && meta.turnSeq > 0 && Array.isArray(session.messages)) {
+    const last = session.messages.findLast(m => m && m.role !== 'system');
+    const receipt = session.stewardLastTurn;
+    const failed = receipt && Number(receipt.seq) === meta.turnSeq && (receipt.ok === false || receipt.aborted);
+    if (!failed && last?.role === 'assistant' && last.turnSeq === meta.turnSeq &&
+        last.engine === 'claude' && (last.source === 'claude-cli' || last.source === 'kimi-cli') && last.exitCode === 0) {
+      return { dangling: false, kind: null, ...meta };
+    }
+  }
   return { dangling: state.dangling, kind: state.kind, ...meta };
 }
 // detectDanglingTurn 的判定本体:只看 providerHistory 的尾巴,at(i) 取第 i 条(数组下标,或 02 正文记录按行惰性解析)。
