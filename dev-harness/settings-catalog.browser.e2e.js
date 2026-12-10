@@ -97,7 +97,7 @@ const { ok } = t;
     const shownAfterClamp = await ev(`(() => { const n = document.querySelector(${JSON.stringify(id('autoCompactThreshold'))}); n.focus(); n.value = '300'; n.dispatchEvent(new Event('change', { bubbles: true })); const v = n.value; n.blur(); return v; })()`);
     ok(shownAfterClamp === '95', `C3b2 乱填 300 → 框里随即显示 95(got ${shownAfterClamp})`);
     ok(Boolean(await fx.waitForEval(`(() => document.querySelector(${JSON.stringify(id('autoCompactThreshold'))}).value === '95' ? 1 : null)()`, 60)), 'C3c 框里回显钳过的 95');
-    ok(await setValue(id('memoryRelevanceMaxV1'), '12') && Boolean(await waitConfig(c => c.memoryRelevanceMaxV1 === 12)), 'C3d 记忆容量（折叠段里的数字框）照样即存');
+    ok(await setValue(id('memoryRelevanceMaxV1'), '192') && Boolean(await waitConfig(c => c.memoryRelevanceMaxV1 === 192)), 'C3d 记忆容量（折叠段里的数字框）照样即存');
 
     /* ═════════ C4 依赖置灰 ═════════ */
     await switchTab('security');

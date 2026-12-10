@@ -732,7 +732,7 @@ function renderMemoryList() {
   if (!session) list.appendChild(el('div', 'muted', t('memory.needSessionHint')));
   const explicit = session && session.memoriesExplicit === true;
   if (session && !explicit) {
-    const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 8);
+    const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
     list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
   }
   if (session && explicit) list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint') : t('memory.sessionDisabledHint')));

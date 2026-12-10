@@ -936,12 +936,14 @@ namespace RuyiDesktop
         // 151 阶段 3A：服务自动收尾时的启动等待上限（从认到标记那一刻起算）。服务那边整次自动收尾自带 300 秒上限
         // （14-main WORK_DATA_BOOT_HEAL_BUDGET_MS），这里多留一分钟给收尾之后的普通启动。
         internal const int HealingBootWindowMs = 360000;
+        private readonly Stopwatch healingElapsed = new Stopwatch();
         private bool bootHealing;   // 只在 UI 线程读写
 
         public void OnServerHealing()
         {
             if (IsDisposed || bootHealing || bootFailureShown || !string.IsNullOrEmpty(serverUrl)) return;
             bootHealing = true;
+            healingElapsed.Start();
             titlePanel.SetStatus("正在自动收尾上一次的工作数据维护，请稍候（最长约 6 分钟）…", false);
             try { bootTimer.Change(HealingBootWindowMs, System.Threading.Timeout.Infinite); } catch (ObjectDisposedException) { /* 已就绪 */ }
         }
@@ -953,10 +955,22 @@ namespace RuyiDesktop
             BeginInvoke((Action)delegate
             {
                 if (!string.IsNullOrEmpty(serverUrl) || IsDisposed || bootFailureShown) return;
+                if (!bootHealing)
+                {
+                    titlePanel.SetStatus("后台服务仍在启动，历史数据较多时可能需要更长时间。可继续等待或关闭窗口。", false);
+                    return;
+                }
+                // A callback queued by the ordinary timer may arrive after the healing marker.
+                int remaining = HealingBootWindowMs - (int)Math.Min(HealingBootWindowMs, healingElapsed.ElapsedMilliseconds);
+                if (remaining > 0)
+                {
+                    bootTimer.Change(remaining, System.Threading.Timeout.Infinite);
+                    return;
+                }
                 bootFailureShown = true;
                 string tail = server.StderrTail.Trim();
                 string detail = tail.Length > 0 ? "\n\n服务输出：\n" + tail : "";
-                string what = bootHealing ? "后台服务自动收尾后仍未就绪（已等待约 6 分钟）。" : "后台服务 30 秒内未就绪。";
+                string what = "后台服务自动收尾后仍未就绪（已等待约 6 分钟）。";
                 MessageBox.Show(this, what + detail, "如意工作台",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
@@ -965,17 +979,17 @@ namespace RuyiDesktop
 
         public void OnServerExited(int code)
         {
-            if (IsDisposed || browserFallback) return;
+            if (IsDisposed) return;
             BeginInvoke((Action)delegate
             {
                 if (IsDisposed) return;
                 titlePanel.SetStatus("服务已停止 (exit " + code + ")", false);
-                if (!webViewReady && !bootFailureShown)
+                if (string.IsNullOrEmpty(serverUrl) && !bootFailureShown)
                 {
                     // 服务先于地址就绪就退出了:这一条就是启动失败的提示。修前它弹完,30 秒后 OnBootTimeout 又弹一次
                     // 「30 秒内未就绪」并关窗;现在两处共用 bootFailureShown,只弹一次,弹窗关掉后收窗(没有页面可显示)。
                     bootFailureShown = true;
-                    string tail = string.IsNullOrEmpty(serverUrl) ? server.StderrTail.Trim() : "";
+                    string tail = server.StderrTail.Trim();
                     string detail = tail.Length > 0 ? "\n\n服务输出：\n" + tail : "";
                     MessageBox.Show(this, "后台服务已退出（exit " + code + "）。" + detail, "如意工作台",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);

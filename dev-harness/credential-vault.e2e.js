@@ -108,6 +108,30 @@ async function main() {
       child.stdin.on('error', () => {}); child.stdin.end(JSON.stringify({ expected: secret, header, ...task }));
     });
   }
+  // Optional real desktop check: --desktop-root <extracted Windows package>.
+  // Python's standard library clicks the actual modal button on this child's window.
+  async function confirmDesktopRefusal(field) {
+    const desktopArg = process.argv.indexOf('--desktop-root');
+    if (desktopArg < 0) return;
+    const stage = path.resolve(process.argv[desktopArg + 1]);
+    const home = path.join(root, 'home');
+    const child = cp.spawn(path.join(stage, 'RuyiDesktop.exe'), [], { cwd: stage, stdio: 'ignore',
+      env: { ...process.env, ...fixtureChildEnv(), RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data,
+        HOME: home, USERPROFILE: home, APPDATA: path.join(root, 'roaming'), LOCALAPPDATA: path.join(root, 'local') } });
+    children.add(child);
+    const exited = new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', code => { children.delete(child); resolve(code); });
+    });
+    let deadline;
+    try {
+      const clicked = cp.spawnSync('python.exe', [path.join(__dirname, 'lib/confirm-credential-dialog.py'), String(child.pid), field],
+        { windowsHide: true, timeout: 45000, stdio: 'ignore' });
+      if (clicked.status !== 0) throw Error('desktop dialog confirmation failed');
+      const timeout = new Promise((_, reject) => { deadline = setTimeout(() => reject(Error('desktop retained after confirmation')), 20000); });
+      if (await Promise.race([exited, timeout]) !== 0) throw Error('desktop exited abnormally');
+    } finally { clearTimeout(deadline); }
+  }
   try {
     const legacy = structuredClone(original);
     legacy.providers.push({ ...legacy.providers[0], id: 'second', extraHeaders: { 'x-second': header } });
@@ -120,13 +144,14 @@ async function main() {
     for (const i of [0, 1]) duplicate.providers[i].extraHeaders = legacy.providers[i].extraHeaders;
     duplicate.externalMcpServers[0].args = legacy.externalMcpServers[0].args;
     const snapshot = fs.readFileSync(vaultFile);
-    for (const change of [c => { c.providers[1].extraHeaders['x-second'] += '-changed'; },
-      c => { c.externalMcpServers[0].args.reverse(); }]) {
+    for (const [field, change] of [['/providers/1/extraHeaders', c => { c.providers[1].extraHeaders['x-second'] += '-changed'; }],
+      ['/externalMcpServers/0/args', c => { c.externalMcpServers[0].args.reverse(); }]]) {
       const different = structuredClone(duplicate); change(different);
       const bytes = JSON.stringify(different);
       fs.writeFileSync(configFile, bytes);
       const denied = await run();
-      t.ok(!denied.ok && denied.code === 'credential_vault.reference_collision' && denied.guidance.includes('不要清空')
+      await confirmDesktopRefusal(field);
+      t.ok(!denied.ok && denied.code === 'credential_vault.reference_collision' && denied.guidance.includes('当前配置（' + field + '）') && denied.guidance.includes('内容不同') && denied.guidance.includes('不要清空')
         && fs.readFileSync(configFile, 'utf8') === bytes && fs.readFileSync(vaultFile).equals(snapshot),
         'L2 changed headers or reordered arguments stop without rewriting config or vault and give safe guidance');
     }
@@ -135,11 +160,21 @@ async function main() {
     t.ok([upgraded, reopened].every(r => r.ok && r.matches && r.headersMatch && r.legacyMatch)
       && [configFile, configFile + '.prev', vaultFile].every(file => !fs.readFileSync(file, 'utf8').includes(header)),
       'L3 identical 3.0.2 headers and MCP args migrate together, stay encrypted and survive restart');
+    const mixed = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    mixed.version = '3.1.0-rc.5';
+    for (const i of [0, 1]) mixed.providers[i].extraHeaders = legacy.providers[i].extraHeaders;
+    mixed.externalMcpServers[0].args = legacy.externalMcpServers[0].args;
+    fs.writeFileSync(configFile, JSON.stringify(mixed));
+    const candidate = await run(), candidateReopened = await run();
+    t.ok([candidate, candidateReopened].every(r => r.ok && r.matches && r.headersMatch && r.legacyMatch)
+      && !fs.readFileSync(configFile, 'utf8').includes(header),
+      'L3b RC.5 mixed config with authenticated identical headers and args migrates and reopens encrypted');
     const stale = configFile + '.bak-conflict', previous = fs.readFileSync(configFile + '.prev');
     duplicate.externalMcpServers[0].args.reverse();
     fs.writeFileSync(stale, JSON.stringify(duplicate));
     const blocked = await run({ replace: replacement });
     t.ok(!blocked.ok && blocked.code === 'credential_vault.reference_collision'
+      && blocked.guidance.includes('历史配置备份（/externalMcpServers/0/args）')
       && fs.readFileSync(configFile + '.prev').equals(previous) && fs.readFileSync(stale, 'utf8') === JSON.stringify(duplicate),
       'L4 conflicts in a historical backup preserve the previous recovery point and the conflicting file');
     fs.unlinkSync(stale);

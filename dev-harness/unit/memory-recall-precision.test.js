@@ -23,7 +23,7 @@ fs.mkdirSync(process.env.HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const S = loadServerInternals([
   'rankMemoriesForRecallDetailed', 'rankRelevantMemories', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt',
-  'buildMemoryConflictMap', 'analyzeMemoryMaintenance', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
+  'memoryRelevanceMax', 'memoryIndexCharCap', 'normalizeConfig', 'buildMemoryConflictMap', 'analyzeMemoryMaintenance', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
 ]);
 // 3.1 精简:rankMemoriesForRecall 这个 .entries 薄包装零调用点已删,用例改测生产的 rankMemoriesForRecallDetailed。
 const rankForRecall = (...args) => S.rankMemoriesForRecallDetailed(...args).entries;
@@ -65,6 +65,32 @@ const POSITIVE = [
   ['怎么部署到生产环境', 'p5'], ['vite 热更新不生效', 'p4'], ['端口被占用了怎么办', 'g4'], ['Windows 路径太长', 'g3'], ['支付接口超时怎么重试', 'p7'], ['pip 镜像源用哪个', 'g6'], ['excel 日期变成数字了', 'g7'],
 ];
 const ids = list => list.map(e => e.id);
+
+test('expanded recall seats go to matches; explicit limits, zero and the prompt budget still apply', () => {
+  const many = Array.from({ length: 300 }, (_, i) => E('project', 'reference', 'ref-' + i, 'Orbit guide ' + i, 'orbit'));
+  const rules = Array.from({ length: 80 }, (_, i) => E('global', 'convention', 'rule-' + i, 'Typography', 'spacing'));
+  const defaults = S.normalizeConfig({}).config;
+  assert.equal(S.memoryRelevanceMax(defaults), 64);
+  assert.equal(S.memoryIndexCharCap(defaults), 16000);
+  assert.equal(S.memoryRelevanceMax(S.normalizeConfig({memoryRelevanceMaxV1: 400}).config), 256);
+  for (const vector of [true, false]) {
+    const cfg = { runtimeMemoryVectorRecallV1: vector };
+    const recall = (rows, limit) => S.rankMemoriesForRecallDetailed(rows, 'orbit', limit, cfg);
+    assert.equal(recall(many, undefined).entries.length, 64);
+    assert.equal(recall(many, S.memoryRelevanceMax({memoryRelevanceMaxV1: 256})).entries.length, 256);
+    assert.equal(recall(many, 8).entries.length, 8);
+    assert.equal(recall(many, 0).entries.length, 0);
+    const sparse = recall([...many.slice(0, 2), ...rules], undefined);
+    assert.equal(sparse.entries.length, 8);
+    assert.equal(sparse.fillKeys.size, 6);
+    assert.equal(recall(rules, undefined).fillKeys.size, 8);
+  }
+  const narrow = S.buildMemoryPromptSection(many, 'openai', { locale: 'en-US', memoryIndexCharCapV1: 2000 });
+  assert.ok(S.buildMemoryPromptSection(many, 'openai', { locale: 'en-US', memoryIndexCharCapV1: 500 }).length <= 500);
+  const lines = narrow.split('\n').filter(line => line.startsWith('- Orbit'));
+  assert.ok(narrow.length <= 2000 && lines.length > 0 && lines.length < 64);
+  assert.ok(lines.every(line => /^- Orbit guide \d+ \[ref-\d+\]\(project\):orbit$/.test(line)));
+});
 
 test('a legacy gram hit on a zero-lexical rule remains a rule fill', () => {
   const corpus = [
@@ -173,13 +199,13 @@ test('[L4] 走查例:「提交代码时的说明文字怎么写」不再召回�
 });
 
 // ───────────── [Z] relevance = 0 ─────────────
-test('[Z1] 召回条数 0 就是 0(向量开/关都一样);缺省与非数字仍回默认 8', () => {
+test('[Z1] 召回条数 0 就是 0(向量开/关都一样);缺省与非数字仍回默认 64', () => {
   const many = Array.from({ length: 12 }, (_, i) => E('global', 'lesson', 'deploy-' + i, 'deploy note ' + i, 'deploy pipeline step ' + i));
   for (const vec of [false, true]) {
     const cfg = { runtimeMemoryVectorRecallV1: vec };
     assert.deepEqual(rankForRecall(many, 'deploy pipeline', 0, cfg), [], `limit 0 (vec=${vec})`);
-    assert.equal(rankForRecall(many, 'deploy pipeline', undefined, cfg).length, 8, 'undefined → 默认 8');
-    assert.equal(rankForRecall(many, 'deploy pipeline', 'x', cfg).length, 8, '非数字 → 默认 8');
+    assert.equal(rankForRecall(many, 'deploy pipeline', undefined, cfg).length, many.length, 'undefined → 本轮 12 个匹配全部保留');
+    assert.equal(rankForRecall(many, 'deploy pipeline', 'x', cfg).length, many.length, '非数字 → 本轮 12 个匹配全部保留');
     assert.equal(rankForRecall(many, 'deploy pipeline', 3, cfg).length, 3);
   }
   assert.deepEqual(S.rankRelevantMemories(many, 'deploy pipeline', 0), []);

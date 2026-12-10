@@ -617,12 +617,17 @@ async function main() {
 // Run the CLI only when executed directly; when require()'d (e.g. by an offline self-test) just export
 // the internals so tests can exercise McpStdioClient / detectDesktopMcp without spawning a full server.
 if (require.main === module) {
-  main().catch(err => {
+  main().catch(async err => {
     if (workDataCliHelperUnknown(err)) {
       holdWorkDataCliOwner();console.error('work_data_setup.native_helper_uncertain');return;
     }
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(err) : '') || PrivacyCore.configHooks.startupGuidance?.(err);
     console.error(recoveryHelp || err.stack || err.message || String(err));
+    if (err?.code === 'credential_vault.reference_collision') {
+      // Acknowledge this pre-listen refusal on the private desktop channel before exiting.
+      // Any other failure stays on the existing unexpected-exit path.
+      try { await DesktopLifetimeHooks.credentialStartupRefused(); } catch { /* Host retains uncertain ownership. */ }
+    }
     // Startup can create watchers/timers before listen() discovers a non-Ruyi port occupant. Merely setting
     // exitCode leaves those handles alive and makes the failed CLI look hung; a direct invocation must fail fast.
     process.exit(1);

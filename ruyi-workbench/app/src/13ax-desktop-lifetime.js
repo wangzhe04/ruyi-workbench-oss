@@ -128,6 +128,7 @@ const DesktopLifetime = (() => {
         const result = await request('issue', { role, id, nonce });
         const grant=Object.freeze({ schema: 1, pipe: result.pipe, cap: result.cap, role });issued.set(grant.cap,grant);return grant; },
       async transfer(grant) { if (!grant || issued.get(grant.cap)!==grant) throw fail('grant_invalid'); const result=await request('transfer', { cap: grant.cap });issued.delete(grant.cap);return result; },
+      async credentialStartupRefused() { await open(); return request('credentialStartupRefused'); },
       async reportUncertain(){await open();return request('uncertain');},
     });
   }
@@ -209,6 +210,9 @@ Object.assign(DesktopLifetimeHooks, {
   admissionOpen: () => !desktopLifetimeClient || desktopLifetimeClient.active(),
   helperMayStillRun: () => desktopLifetimeFailureSet || desktopLifetimeClient?.unknown() === true,
   async reportUncertain(){if(desktopLifetimeClient)await desktopLifetimeClient.reportUncertain();},
+  async credentialStartupRefused() {
+    if (desktopLifetimeClient?.role === 'serve' && !desktopLifetimeServer) await desktopLifetimeClient.credentialStartupRefused();
+  },
   capture({ server, listener }) { desktopLifetimeServer = server; desktopLifetimeServer.desktopListener = listener; },
   async serving() { if (desktopLifetimeClient) { if (!desktopLifetimeServer) throw Error('desktop_lifetime.listener_missing'); await desktopLifetimeClient.serving(desktopLifetimeServer.desktopListener); } },
   async issue(role, id, nonce) { return desktopLifetimeClient ? desktopLifetimeClient.issue(role, id, nonce) : null; },

@@ -23,7 +23,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.1.0-rc.5';
+const VERSION = '3.1.0-rc.7';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -2214,7 +2214,7 @@ function memoryLimit(config, key, lo, hi, fallback) {
 }
 function coreMemoryMaxItems(config) { return memoryLimit(config, 'coreMemoryMaxItemsV1', 0, 2000, 200); }
 function coreMemoryCharBudget(config) { return memoryLimit(config, 'coreMemoryCharBudgetV1', 0, 200000, 16000); }
-function memoryRelevanceMax(config) { return memoryLimit(config, 'memoryRelevanceMaxV1', 0, 128, 8); }
+function memoryRelevanceMax(config) { return memoryLimit(config, 'memoryRelevanceMaxV1', 0, 256, 64); }
 // 152 L1:每条消息发送前的记忆语义层只等这么久(含查询编码与准入)。到点没齐就按关键词基线发出,
 // 尾标如实写「基础结果」;文档向量由后台预编码补齐(152 L2),下一条消息自然用上。
 const MEMORY_SEND_SEMANTIC_BUDGET_MS = 400;
@@ -2227,7 +2227,7 @@ const MEMORY_SEND_SEMANTIC_OVERHEAD_MS = 150;
 // 路由按 memoryFixedSelectionMax(config) 接受多少条、重载就保留多少条 —— 修前 normalizeSession 写死 12,保存成功后重载被截。
 const MEMORY_FIXED_SELECTION_HARD_MAX = 1024;
 function memoryFixedSelectionMax(config) { return memoryLimit(config, 'memoryFixedSelectionMaxV1', 1, MEMORY_FIXED_SELECTION_HARD_MAX, 64); }
-function memoryIndexCharCap(config) { return memoryLimit(config, 'memoryIndexCharCapV1', 500, 100000, 6000); }
+function memoryIndexCharCap(config) { return memoryLimit(config, 'memoryIndexCharCapV1', 500, 100000, 16000); }
 
 
 // 01d-win-cmdline.js - 架构还债批 3·B: 从 01-config.js 搬出的 Windows 命令行包装与整行长度预算(batchSafeSpawn / cmd8191 防线;搬家时零行为变更,其后 quoteWinArg 补了 CRT 层反斜杠转义)。
@@ -4534,9 +4534,9 @@ function defaultConfig() {
     // 所以把天花板抬高本身是安全的，真正的闸门是字符预算。
     coreMemoryMaxItemsV1: 200,      // 核心胶囊席位数（旧常量 24）;钳位 [0, 2000]
     coreMemoryCharBudgetV1: 16000,  // 核心胶囊字符预算（旧常量 4200）;钳位 [0, 200000]
-    memoryRelevanceMaxV1: 8,        // 默认检索每轮注入条数（旧常量 3）;钳位 [0, 128]
+    memoryRelevanceMaxV1: 64,       // 相关记忆条数上限；按命中与索引预算选取
     memoryFixedSelectionMaxV1: 64,  // 会话固定选择上限（旧常量 12）;钳位 [1, 1024]
-    memoryIndexCharCapV1: 6000,     // 相关记忆索引整段字符上限（旧常量 2600）;钳位 [500, 100000]
+    memoryIndexCharCapV1: 16000,     // 相关记忆索引整段字符上限（旧常量 2600）;钳位 [500, 100000]
     // 113b: 会话内容搜索索引。侧栏搜索此前只能模 title/summary/cwd 三个字段的子串，
     // 搜不到正文——“我上周让它改过那个文件”这类回忆式查找完全无法完成。
     // 默认开：新能力，旧子串过滤作为回退保留；显式 false 即整条路径关闭（回到今天）。
@@ -5398,9 +5398,9 @@ function normalizeConfig(raw, opts = {}) {
     for (const [key, lo, hi, fallback] of [
       ['coreMemoryMaxItemsV1', 0, 2000, 200],
       ['coreMemoryCharBudgetV1', 0, 200000, 16000],
-      ['memoryRelevanceMaxV1', 0, 128, 8],
+      ['memoryRelevanceMaxV1', 0, 256, 64],
       ['memoryFixedSelectionMaxV1', 1, 1024, 64],
-      ['memoryIndexCharCapV1', 500, 100000, 6000],
+      ['memoryIndexCharCapV1', 500, 100000, 16000],
     ]) {
       const next = clampInt(config[key], lo, hi, fallback);
       if (next !== config[key]) { config[key] = next; changed = true; }
@@ -6515,7 +6515,11 @@ async function readConfig(options) {
     }
   }
     normalized = normalizeConfig(raw);
-  } catch (error) { if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
+  } catch (error) {
+    if (recoveredFrom === 'prev' && error?.code === 'credential_vault.reference_collision') error.historicalBackup = true;
+    if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
+    throw error;
+  }
   const { config, changed, persisted } = normalized;
   if (current()) configDegraded = false;
   if (recoveredFrom) { try { logEvent({ kind: 'config_recovered', from: recoveredFrom }); } catch { /* 日志是旁路 */ } }
@@ -8577,7 +8581,12 @@ const CredentialVault = ((cryptoApi) => {
   const MAX = Object.freeze({ bytes: 8 * 1024 * 1024, records: 1024, value: 65536, slots: 256 });
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
-  const fail = suffix => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503 }); };
+  const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
+  function collision(pointer, reason) {
+    // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
+    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    fail('reference_collision', { credentialField: safeField, collisionReason: reason });
+  }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
   // 150 P15: only a DPAPI verdict on the wrapped key is unlock_failed (another account, a reset password).
   // A helper that timed out, could not start or was blocked by policy says nothing about the key: those are
@@ -8772,7 +8781,7 @@ const CredentialVault = ((cryptoApi) => {
       for (const entry of entries) {
         if (entry.kept) continue;
         const slot = locate(entry.ref.pointer);
-        if (slot && slot.value !== '') fail('reference_collision');
+        if (slot && slot.value !== '') collision(entry.ref.pointer, 'occupied');
         if (slot) put(entry, entry.ref.pointer);
       }
       const owns = (entry, binding, exactOnly = false) => [binding, ...(exactOnly ? [] : bindingVariants(binding))]
@@ -8864,8 +8873,11 @@ const CredentialVault = ((cryptoApi) => {
     // Pre-vault builds normalize encrypted placeholders on downgrade. Only accept
     // known shapes after authenticating every original record and its binding.
     async function hydrateCompatible(raw, state, key, report) {
-      if (!Array.isArray(raw.credentialRefsV1?.slots) || typeof raw.version !== 'string'
-        || !/^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version)) return hydrate(raw, state, key, report);
+      const legacy = typeof raw.version === 'string' && /^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version);
+      // Some mixed configs carry a candidate version. Only compare the two known
+      // nonempty structured duplicates there. Downgrade repairs stay legacy-only.
+      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.[1-7]$/.test(raw.version);
+      if (!Array.isArray(raw.credentialRefsV1?.slots) || (!legacy && !candidate)) return hydrate(raw, state, key, report);
       const edits = [], duplicates = [];
       let repaired = false;
       if (raw.credentialRefsV1.slots.length > MAX.slots) fail('reference_invalid');
@@ -8875,7 +8887,7 @@ const CredentialVault = ((cryptoApi) => {
       const gaps = [];
       // Pre-vault sanitizers discard every HTTP/SSE connection whose URL was
       // encrypted as ''. Rebuild the original indices before checking bindings.
-      if (missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
+      if (legacy && missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
         if (servers.length + missing.length > 10 || new Set(missing).size !== missing.length) fail('reference_invalid');
         let previous;
         try { previous = JSON.parse(await host.backups.read('config.json.prev')); } catch { /* no usable witness */ }
@@ -8898,7 +8910,7 @@ const CredentialVault = ((cryptoApi) => {
           } else {
             // No evidence of the original identity. Do not guess or replace a
             // configured URL. Only quarantine slots actually missing from disk.
-            if (servers[index]?.url !== undefined) fail('reference_collision');
+            if (servers[index]?.url !== undefined) collision('/externalMcpServers/' + index + '/url', 'identity');
             servers.splice(index, 0, null);
             gaps.push(index);
             for (const ref of live) if (['url', 'headers'].some(field => ref?.pointer === '/externalMcpServers/' + index + '/' + field)) {
@@ -8915,7 +8927,10 @@ const CredentialVault = ((cryptoApi) => {
       }
       for (const ref of raw.credentialRefsV1.slots) {
         if (!object(ref)) fail('reference_invalid');
-        const slot = at(raw, ref.pointer);
+        // Preserve normal relocation/withholding for missing candidate slots.
+        let slot;
+        try { slot = at(raw, ref.pointer); }
+        catch (error) { if (candidate && error?.code === 'credential_vault.reference_invalid') continue; throw error; }
         if (slot.value === '') continue;
         const emptyMap = /^(?:\/providers\/\d+\/extraHeaders|\/externalMcpServers\/\d+\/(?:env|headers))$/.test(ref.pointer)
           && object(slot.value) && Object.keys(slot.value).length === 0;
@@ -8924,12 +8939,12 @@ const CredentialVault = ((cryptoApi) => {
         const providerKey = /^\/providers\/(\d+)\/apiKey$/.exec(ref.pointer);
         if (raw.version === '3.0.2' && providerKey && typeof slot.value === 'string' && slot.value.trim() && slot.value.length <= 2048) {
           edits.push({ index: Number(providerKey[1]), value: slot.value });
-        } else if (!emptyMap && !emptyList) {
+        } else if (!legacy || (!emptyMap && !emptyList)) {
           const headers = /^\/providers\/\d+\/extraHeaders$/.test(ref.pointer) && object(slot.value)
-            && Object.values(slot.value).every(v => typeof v === 'string');
+            && Object.keys(slot.value).length > 0 && Object.values(slot.value).every(v => typeof v === 'string');
           const args = /^\/externalMcpServers\/\d+\/args$/.test(ref.pointer) && Array.isArray(slot.value)
-            && slot.value.every(v => typeof v === 'string');
-          if (!headers && !args) fail('reference_collision');
+            && slot.value.length > 0 && slot.value.every(v => typeof v === 'string');
+          if (!headers && !args) collision(ref.pointer, legacy ? 'shape' : 'occupied');
           duplicates.push({ pointer: ref.pointer, value: slot.value });
         }
         repaired = true;
@@ -8949,7 +8964,7 @@ const CredentialVault = ((cryptoApi) => {
       // Only discard a duplicate after authenticating every original owner, including
       // args in the MCP binding. Header key order is immaterial. Argument order is not.
       for (const { pointer, value } of duplicates) {
-        if (!require('node:util').isDeepStrictEqual(value, at(raw, pointer).value)) fail('reference_collision');
+        if (!require('node:util').isDeepStrictEqual(value, at(raw, pointer).value)) collision(pointer, 'different');
       }
       for (const index of gaps.reverse()) servers.splice(index, 1);
       report.moved = true;
@@ -9221,7 +9236,11 @@ const CredentialVault = ((cryptoApi) => {
           const protectedCopy = object(parsed) ? await protectConfig(original, { force: true }) : await protectCorrupt(original, name);
           if (protectedCopy !== original) await host.backups.write(name, protectedCopy);
         }
-      } catch (error) { if (String(error?.code || '').startsWith('credential_vault.')) throw error; fail('backup_unavailable'); }
+      } catch (error) {
+        if (error?.code === 'credential_vault.reference_collision') error.historicalBackup = true;
+        if (String(error?.code || '').startsWith('credential_vault.')) throw error;
+        fail('backup_unavailable');
+      }
     }
     const stateStamp = () => host.stamp ? host.stamp() : Promise.resolve('');
     const sealLocal = (serialized, purpose, recordId) => serial(async () => {
@@ -9269,8 +9288,14 @@ const CredentialRecovery = ((cryptoApi) => {
   function startupGuidance(error) {
     if (error?.code === 'credential_vault.reference_invalid') return '配置中的凭据引用无效，旧版可能已移除关联的模型服务或 MCP 连接。'
       + '请保留原数据，在独立目录核对降级前的完整备份。不要手工补写引用或替换凭据库。';
-    if (error?.code === 'credential_vault.reference_collision') return '配置中的字段与凭据库引用冲突，无法安全选择要使用的内容。'
-      + '请保留原数据目录，不要清空字段或删除凭据库。请在原 Windows 账户下用独立的备份副本核对配置和凭据库。';
+    if (error?.code === 'credential_vault.reference_collision') {
+      const reason = { occupied: '该字段已有内容，此格式要求使用空占位。', different: '经验证，该字段与库中记录的内容不同。',
+        identity: '无法确认该 MCP 连接与原记录属于同一连接。', shape: '该字段的内容格式不符合旧版兼容条件。' }[error.collisionReason] || '';
+      const field = error.credentialField ? '（' + error.credentialField + '）' : '';
+      return '配置中的字段与凭据库引用冲突，无法安全选择要使用的内容。'
+        + (error.historicalBackup ? '来源：历史配置备份' : '来源：当前配置') + field + '。' + reason
+        + '请保留原数据目录，不要清空字段或删除凭据库。请在原 Windows 账户下用独立的备份副本核对配置和凭据库。';
+    }
     // A portable package can restore credentials into a fresh profile, but replacing
     // this profile's master key would orphan its conversation reference mappings.
     // Never present an incorrect backup password or an unrelated failure as DPAPI loss.
@@ -50749,7 +50774,7 @@ const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
 // 兜底值就是新默认值,不是旧常量 —— 否则同一个库在不同入口会给出不同的席位数。
-const MEMORY_RELEVANCE_MAX = 8; // 默认检索每轮注入条数；整段另受 01c memoryIndexCharCap 字数封顶
+const MEMORY_RELEVANCE_MAX = 64; // 默认检索每轮注入条数；整段另受 01c memoryIndexCharCap 字数封顶
 const MEMORY_EXCLUSION_MAX = 256; // 默认检索模式下的会话级排除项上限
 const MEMORY_METADATA_READ_CAP = 16 * 1024; // 注册表只读文件头；命中后才由模型按需读取完整正文
 // 3.1 精简:MEMORY_INDEX_CAP / MEMORY_MAX / CORE_MEMORY_MAX / CORE_MEMORY_CHAR_CAP 四个兜底常量零引用已删 ——
@@ -53105,7 +53130,15 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const OPEN = '\n<workbench-memory>\n', CLOSE = '\n</workbench-memory>', TRUNC = '\n' + pack.memoryTruncated;
   let text = body.join('\n');
   const budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
-  if (text.length > budget) text = text.slice(0, Math.max(0, budget - TRUNC.length)) + TRUNC;
+  if (text.length > budget) {
+    if (budget < TRUNC.length) return coreSection;
+    // Keep IDs, paths and conflict annotations intact when the next row does not fit.
+    let retainedLength = text.length;
+    while (body.length && retainedLength + TRUNC.length > budget) {
+      retainedLength -= body.pop().length + (body.length ? 1 : 0);
+    }
+    text = body.join('\n') + TRUNC;
+  }
   const relatedSection = header + OPEN + text + CLOSE;
   return [coreSection, relatedSection].filter(Boolean).join('\n');
 }
@@ -53678,6 +53711,7 @@ function memoryHaystackFuzzyHasTerm(words, term) {
 
 // 召回条数的唯一口径:undefined / null / 非数字 → 默认;0 就是 0(「每轮不补相关条目」是设置页允许的合法值,
 // 修前 `Number(limit) || DEFAULT` 把 0 当成假值、实测等于 8)。
+const MEMORY_RULE_FILL_WINDOW = 8; // Only actual matches can occupy the additional slots beyond the original eight.
 function memoryRecallLimit(limit) {
   if (limit == null || limit === '') return MEMORY_RELEVANCE_MAX;
   const n = Number(limit);
@@ -53718,7 +53752,8 @@ function rankRelevantMemoriesDetailed(registry, query, limit = MEMORY_RELEVANCE_
   const cap = memoryRecallLimit(limit);
   const fillKeys = new Set();
   if (!cap) return { entries: [], fillKeys };
-  const rows = rankRelevantMemoriesScored(registry, query).slice(0, cap);
+  const rows = rankRelevantMemoriesScored(registry, query).slice(0, cap)
+    .filter((row, index) => row.shared > 0 || index < MEMORY_RULE_FILL_WINDOW);
   for (const row of rows) if (!(row.shared > 0)) fillKeys.add(memoryRetrievalKey(row.entry));
   return { entries: rows.map(x => x.entry), fillKeys };
 }
@@ -53796,7 +53831,7 @@ function rankMemoriesFusedDetailed(registry, query, limit = MEMORY_RELEVANCE_MAX
   const takeFallback = out => {
     const taken = new Set(out.map(memoryRetrievalKey));
     for (const key of lexicalFallback) {
-      if (out.length >= cap) break;
+      if (out.length >= Math.min(cap, MEMORY_RULE_FILL_WINDOW)) break;
       if (taken.has(key)) continue;
       const entry = byKey.get(key);
       if (entry) { out.push(entry); taken.add(key); fillKeys.add(key); }
@@ -53893,7 +53928,7 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
   return eligible;
 }
 
-// resolveMemoryPreflight:每条用户消息的工作台记忆预检。默认模式只扫描 global + 当前项目的元数据并取 Top-3；
+// resolveMemoryPreflight:每条用户消息的工作台记忆预检。默认模式只扫描 global + 当前项目的元数据并按配置上限取相关项；
 // 显式模式沿用固定选择，显式空数组表示本会话关闭。无匹配也返回 checked=true 的状态供提示/UI 展示。
 // {id,scope} 锁定:scope 不匹配(启用时 project、现只剩 global 同 id)→ 跳过;文件消失(幽灵)→ 跳过。P3-3:project
 // 条目再按 projectKey 锁定,换 cwd 失配 → 跳过并经 onSourceMismatch(id,was,now) 通知一次。
@@ -86890,14 +86925,14 @@ async function resetOrphanedMissionDrivers() {
   let files = [];
   try { files = await fsp.readdir(paths.sessions); } catch { return 0; }
   let reset = 0;
-  for (const f of files) {
+  await mapPool(files, 4, async f => {
     const hit = /^(sess_[A-Za-z0-9_-]+)\.json$/.exec(f);
-    if (!hit) continue;
+    if (!hit) return;
     const text = await readSessionHeadText(hit[1]).catch(() => '');   // M3-2c: 解密后再做关键词判定
-    if (!/"autoMode"\s*:\s*"until-done"/.test(text)) continue;
+    if (!/"autoMode"\s*:\s*"until-done"/.test(text)) return;
     const head = safeJsonParse(text, null);
     const hm = head && head.mission;
-    if (!hm || hm.autoMode !== 'until-done' || (hm.result && hm.result.status === 'complete')) continue;
+    if (!hm || hm.autoMode !== 'until-done' || (hm.result && hm.result.status === 'complete')) return;
     const r = await mutateSession(hit[1], session => {
       if (!session.mission || session.mission.autoMode !== 'until-done') return { abort: 'not_armed' };
       session.mission.autoMode = 'supervised';
@@ -86905,7 +86940,7 @@ async function resetOrphanedMissionDrivers() {
       return null;
     }, { writer: 'mission_driver_boot_reset' }).catch(() => null);
     if (r && r.ok) reset += 1;
-  }
+  });
   if (reset) logEvent({ kind: 'mission_driver_boot_reset', sessions: reset });
   return reset;
 }
@@ -87050,6 +87085,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // reset) or is damaged/missing refuses here with a stable code and rewrap guidance, before any
   // boot consumer reads or rewrites sealed data. A helper timeout is a distinct, retryable code.
   await assertWorkDataKeyUsableAtBoot();
+  let config = await readConfig(); // Surface credential failures before scanning session history.
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -87068,7 +87104,6 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // files. One full scan, boot-only (the pre-PF2 behavior); every read after that uses the incremental index.
   await invalidateSessionIndex();
   LAUNCH_MODE = isPkg() ? 'exe' : 'node';
-  let config = await readConfig(); // let: autoImportClaudeCodeMcp 写回后需重绑到最新引用
   // v2 工作台记忆接管 ACC Memory：启动期一次性、幂等导入。失败只记审计且保留 ACC memory 工具，
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
@@ -126811,6 +126846,7 @@ const DesktopLifetime = (() => {
         const result = await request('issue', { role, id, nonce });
         const grant=Object.freeze({ schema: 1, pipe: result.pipe, cap: result.cap, role });issued.set(grant.cap,grant);return grant; },
       async transfer(grant) { if (!grant || issued.get(grant.cap)!==grant) throw fail('grant_invalid'); const result=await request('transfer', { cap: grant.cap });issued.delete(grant.cap);return result; },
+      async credentialStartupRefused() { await open(); return request('credentialStartupRefused'); },
       async reportUncertain(){await open();return request('uncertain');},
     });
   }
@@ -126892,6 +126928,9 @@ Object.assign(DesktopLifetimeHooks, {
   admissionOpen: () => !desktopLifetimeClient || desktopLifetimeClient.active(),
   helperMayStillRun: () => desktopLifetimeFailureSet || desktopLifetimeClient?.unknown() === true,
   async reportUncertain(){if(desktopLifetimeClient)await desktopLifetimeClient.reportUncertain();},
+  async credentialStartupRefused() {
+    if (desktopLifetimeClient?.role === 'serve' && !desktopLifetimeServer) await desktopLifetimeClient.credentialStartupRefused();
+  },
   capture({ server, listener }) { desktopLifetimeServer = server; desktopLifetimeServer.desktopListener = listener; },
   async serving() { if (desktopLifetimeClient) { if (!desktopLifetimeServer) throw Error('desktop_lifetime.listener_missing'); await desktopLifetimeClient.serving(desktopLifetimeServer.desktopListener); } },
   async issue(role, id, nonce) { return desktopLifetimeClient ? desktopLifetimeClient.issue(role, id, nonce) : null; },
@@ -128728,12 +128767,17 @@ async function main() {
 // Run the CLI only when executed directly; when require()'d (e.g. by an offline self-test) just export
 // the internals so tests can exercise McpStdioClient / detectDesktopMcp without spawning a full server.
 if (require.main === module) {
-  main().catch(err => {
+  main().catch(async err => {
     if (workDataCliHelperUnknown(err)) {
       holdWorkDataCliOwner();console.error('work_data_setup.native_helper_uncertain');return;
     }
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(err) : '') || PrivacyCore.configHooks.startupGuidance?.(err);
     console.error(recoveryHelp || err.stack || err.message || String(err));
+    if (err?.code === 'credential_vault.reference_collision') {
+      // Acknowledge this pre-listen refusal on the private desktop channel before exiting.
+      // Any other failure stays on the existing unexpected-exit path.
+      try { await DesktopLifetimeHooks.credentialStartupRefused(); } catch { /* Host retains uncertain ownership. */ }
+    }
     // Startup can create watchers/timers before listen() discovers a non-Ruyi port occupant. Merely setting
     // exitCode leaves those handles alive and makes the failed CLI look hung; a direct invocation must fail fast.
     process.exit(1);

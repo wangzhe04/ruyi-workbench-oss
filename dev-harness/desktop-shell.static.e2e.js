@@ -119,9 +119,10 @@ ok(/\/platform:x64/.test(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbe
   const exited = bracedBlock(source, 'public void OnServerExited(int code)');
   ok(timeout.length > 200 && exited.length > 200, '#24 切到了 OnBootTimeout / OnServerExited');
   ok(/private bool bootFailureShown;/.test(source), '#24 共享标志 bootFailureShown 声明在');
-  ok(/bootFailureShown\) return;\s*\r?\n\s*bootFailureShown = true;/.test(timeout) && (timeout.match(/MessageBox\.Show/g) || []).length === 1,
-    '#24 OnBootTimeout:已弹过就不再弹,弹之前置位,仍只有一处 MessageBox');
-  ok(/if \(!webViewReady && !bootFailureShown\)/.test(exited) && /bootFailureShown = true;[\s\S]*MessageBox\.Show/.test(exited)
+  const slow = bracedBlock(timeout, 'if (!bootHealing)');
+  ok(/SetStatus[\s\S]*return;/.test(slow) && !/Close\(|MessageBox/.test(slow) && timeout.indexOf(slow) < timeout.indexOf('bootFailureShown = true;'),
+    '#24 普通启动超过 30 秒显示等待状态，保留服务和窗口');
+  ok(/if \(string\.IsNullOrEmpty\(serverUrl\) && !bootFailureShown\)/.test(exited) && !/browserFallback|webViewReady/.test(exited) && /bootFailureShown = true;[\s\S]*MessageBox\.Show/.test(exited)
     && (exited.match(/MessageBox\.Show/g) || []).length === 1,
     '#24 OnServerExited:同一个标志,置位在弹窗之前,仍只有一处 MessageBox');
   ok(/MessageBox\.Show[\s\S]*?if \(string\.IsNullOrEmpty\(serverUrl\) && !IsDisposed\) Close\(\);/.test(exited),

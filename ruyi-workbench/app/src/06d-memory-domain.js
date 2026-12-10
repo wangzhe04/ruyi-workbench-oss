@@ -7,7 +7,7 @@ const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
 // 兜底值就是新默认值,不是旧常量 —— 否则同一个库在不同入口会给出不同的席位数。
-const MEMORY_RELEVANCE_MAX = 8; // 默认检索每轮注入条数；整段另受 01c memoryIndexCharCap 字数封顶
+const MEMORY_RELEVANCE_MAX = 64; // 默认检索每轮注入条数；整段另受 01c memoryIndexCharCap 字数封顶
 const MEMORY_EXCLUSION_MAX = 256; // 默认检索模式下的会话级排除项上限
 const MEMORY_METADATA_READ_CAP = 16 * 1024; // 注册表只读文件头；命中后才由模型按需读取完整正文
 // 3.1 精简:MEMORY_INDEX_CAP / MEMORY_MAX / CORE_MEMORY_MAX / CORE_MEMORY_CHAR_CAP 四个兜底常量零引用已删 ——
@@ -2363,7 +2363,15 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const OPEN = '\n<workbench-memory>\n', CLOSE = '\n</workbench-memory>', TRUNC = '\n' + pack.memoryTruncated;
   let text = body.join('\n');
   const budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
-  if (text.length > budget) text = text.slice(0, Math.max(0, budget - TRUNC.length)) + TRUNC;
+  if (text.length > budget) {
+    if (budget < TRUNC.length) return coreSection;
+    // Keep IDs, paths and conflict annotations intact when the next row does not fit.
+    let retainedLength = text.length;
+    while (body.length && retainedLength + TRUNC.length > budget) {
+      retainedLength -= body.pop().length + (body.length ? 1 : 0);
+    }
+    text = body.join('\n') + TRUNC;
+  }
   const relatedSection = header + OPEN + text + CLOSE;
   return [coreSection, relatedSection].filter(Boolean).join('\n');
 }
@@ -2936,6 +2944,7 @@ function memoryHaystackFuzzyHasTerm(words, term) {
 
 // 召回条数的唯一口径:undefined / null / 非数字 → 默认;0 就是 0(「每轮不补相关条目」是设置页允许的合法值,
 // 修前 `Number(limit) || DEFAULT` 把 0 当成假值、实测等于 8)。
+const MEMORY_RULE_FILL_WINDOW = 8; // Only actual matches can occupy the additional slots beyond the original eight.
 function memoryRecallLimit(limit) {
   if (limit == null || limit === '') return MEMORY_RELEVANCE_MAX;
   const n = Number(limit);
@@ -2976,7 +2985,8 @@ function rankRelevantMemoriesDetailed(registry, query, limit = MEMORY_RELEVANCE_
   const cap = memoryRecallLimit(limit);
   const fillKeys = new Set();
   if (!cap) return { entries: [], fillKeys };
-  const rows = rankRelevantMemoriesScored(registry, query).slice(0, cap);
+  const rows = rankRelevantMemoriesScored(registry, query).slice(0, cap)
+    .filter((row, index) => row.shared > 0 || index < MEMORY_RULE_FILL_WINDOW);
   for (const row of rows) if (!(row.shared > 0)) fillKeys.add(memoryRetrievalKey(row.entry));
   return { entries: rows.map(x => x.entry), fillKeys };
 }
@@ -3054,7 +3064,7 @@ function rankMemoriesFusedDetailed(registry, query, limit = MEMORY_RELEVANCE_MAX
   const takeFallback = out => {
     const taken = new Set(out.map(memoryRetrievalKey));
     for (const key of lexicalFallback) {
-      if (out.length >= cap) break;
+      if (out.length >= Math.min(cap, MEMORY_RULE_FILL_WINDOW)) break;
       if (taken.has(key)) continue;
       const entry = byKey.get(key);
       if (entry) { out.push(entry); taken.add(key); fillKeys.add(key); }
@@ -3151,7 +3161,7 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
   return eligible;
 }
 
-// resolveMemoryPreflight:每条用户消息的工作台记忆预检。默认模式只扫描 global + 当前项目的元数据并取 Top-3；
+// resolveMemoryPreflight:每条用户消息的工作台记忆预检。默认模式只扫描 global + 当前项目的元数据并按配置上限取相关项；
 // 显式模式沿用固定选择，显式空数组表示本会话关闭。无匹配也返回 checked=true 的状态供提示/UI 展示。
 // {id,scope} 锁定:scope 不匹配(启用时 project、现只剩 global 同 id)→ 跳过;文件消失(幽灵)→ 跳过。P3-3:project
 // 条目再按 projectKey 锁定,换 cwd 失配 → 跳过并经 onSourceMismatch(id,was,now) 通知一次。

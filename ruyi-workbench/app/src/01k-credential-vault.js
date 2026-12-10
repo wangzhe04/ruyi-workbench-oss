@@ -3,7 +3,12 @@ const CredentialVault = ((cryptoApi) => {
   const MAX = Object.freeze({ bytes: 8 * 1024 * 1024, records: 1024, value: 65536, slots: 256 });
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
-  const fail = suffix => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503 }); };
+  const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
+  function collision(pointer, reason) {
+    // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
+    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    fail('reference_collision', { credentialField: safeField, collisionReason: reason });
+  }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
   // 150 P15: only a DPAPI verdict on the wrapped key is unlock_failed (another account, a reset password).
   // A helper that timed out, could not start or was blocked by policy says nothing about the key: those are
@@ -198,7 +203,7 @@ const CredentialVault = ((cryptoApi) => {
       for (const entry of entries) {
         if (entry.kept) continue;
         const slot = locate(entry.ref.pointer);
-        if (slot && slot.value !== '') fail('reference_collision');
+        if (slot && slot.value !== '') collision(entry.ref.pointer, 'occupied');
         if (slot) put(entry, entry.ref.pointer);
       }
       const owns = (entry, binding, exactOnly = false) => [binding, ...(exactOnly ? [] : bindingVariants(binding))]
@@ -290,8 +295,11 @@ const CredentialVault = ((cryptoApi) => {
     // Pre-vault builds normalize encrypted placeholders on downgrade. Only accept
     // known shapes after authenticating every original record and its binding.
     async function hydrateCompatible(raw, state, key, report) {
-      if (!Array.isArray(raw.credentialRefsV1?.slots) || typeof raw.version !== 'string'
-        || !/^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version)) return hydrate(raw, state, key, report);
+      const legacy = typeof raw.version === 'string' && /^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version);
+      // Some mixed configs carry a candidate version. Only compare the two known
+      // nonempty structured duplicates there. Downgrade repairs stay legacy-only.
+      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.[1-7]$/.test(raw.version);
+      if (!Array.isArray(raw.credentialRefsV1?.slots) || (!legacy && !candidate)) return hydrate(raw, state, key, report);
       const edits = [], duplicates = [];
       let repaired = false;
       if (raw.credentialRefsV1.slots.length > MAX.slots) fail('reference_invalid');
@@ -301,7 +309,7 @@ const CredentialVault = ((cryptoApi) => {
       const gaps = [];
       // Pre-vault sanitizers discard every HTTP/SSE connection whose URL was
       // encrypted as ''. Rebuild the original indices before checking bindings.
-      if (missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
+      if (legacy && missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
         if (servers.length + missing.length > 10 || new Set(missing).size !== missing.length) fail('reference_invalid');
         let previous;
         try { previous = JSON.parse(await host.backups.read('config.json.prev')); } catch { /* no usable witness */ }
@@ -324,7 +332,7 @@ const CredentialVault = ((cryptoApi) => {
           } else {
             // No evidence of the original identity. Do not guess or replace a
             // configured URL. Only quarantine slots actually missing from disk.
-            if (servers[index]?.url !== undefined) fail('reference_collision');
+            if (servers[index]?.url !== undefined) collision('/externalMcpServers/' + index + '/url', 'identity');
             servers.splice(index, 0, null);
             gaps.push(index);
             for (const ref of live) if (['url', 'headers'].some(field => ref?.pointer === '/externalMcpServers/' + index + '/' + field)) {
@@ -341,7 +349,10 @@ const CredentialVault = ((cryptoApi) => {
       }
       for (const ref of raw.credentialRefsV1.slots) {
         if (!object(ref)) fail('reference_invalid');
-        const slot = at(raw, ref.pointer);
+        // Preserve normal relocation/withholding for missing candidate slots.
+        let slot;
+        try { slot = at(raw, ref.pointer); }
+        catch (error) { if (candidate && error?.code === 'credential_vault.reference_invalid') continue; throw error; }
         if (slot.value === '') continue;
         const emptyMap = /^(?:\/providers\/\d+\/extraHeaders|\/externalMcpServers\/\d+\/(?:env|headers))$/.test(ref.pointer)
           && object(slot.value) && Object.keys(slot.value).length === 0;
@@ -350,12 +361,12 @@ const CredentialVault = ((cryptoApi) => {
         const providerKey = /^\/providers\/(\d+)\/apiKey$/.exec(ref.pointer);
         if (raw.version === '3.0.2' && providerKey && typeof slot.value === 'string' && slot.value.trim() && slot.value.length <= 2048) {
           edits.push({ index: Number(providerKey[1]), value: slot.value });
-        } else if (!emptyMap && !emptyList) {
+        } else if (!legacy || (!emptyMap && !emptyList)) {
           const headers = /^\/providers\/\d+\/extraHeaders$/.test(ref.pointer) && object(slot.value)
-            && Object.values(slot.value).every(v => typeof v === 'string');
+            && Object.keys(slot.value).length > 0 && Object.values(slot.value).every(v => typeof v === 'string');
           const args = /^\/externalMcpServers\/\d+\/args$/.test(ref.pointer) && Array.isArray(slot.value)
-            && slot.value.every(v => typeof v === 'string');
-          if (!headers && !args) fail('reference_collision');
+            && slot.value.length > 0 && slot.value.every(v => typeof v === 'string');
+          if (!headers && !args) collision(ref.pointer, legacy ? 'shape' : 'occupied');
           duplicates.push({ pointer: ref.pointer, value: slot.value });
         }
         repaired = true;
@@ -375,7 +386,7 @@ const CredentialVault = ((cryptoApi) => {
       // Only discard a duplicate after authenticating every original owner, including
       // args in the MCP binding. Header key order is immaterial. Argument order is not.
       for (const { pointer, value } of duplicates) {
-        if (!require('node:util').isDeepStrictEqual(value, at(raw, pointer).value)) fail('reference_collision');
+        if (!require('node:util').isDeepStrictEqual(value, at(raw, pointer).value)) collision(pointer, 'different');
       }
       for (const index of gaps.reverse()) servers.splice(index, 1);
       report.moved = true;
@@ -647,7 +658,11 @@ const CredentialVault = ((cryptoApi) => {
           const protectedCopy = object(parsed) ? await protectConfig(original, { force: true }) : await protectCorrupt(original, name);
           if (protectedCopy !== original) await host.backups.write(name, protectedCopy);
         }
-      } catch (error) { if (String(error?.code || '').startsWith('credential_vault.')) throw error; fail('backup_unavailable'); }
+      } catch (error) {
+        if (error?.code === 'credential_vault.reference_collision') error.historicalBackup = true;
+        if (String(error?.code || '').startsWith('credential_vault.')) throw error;
+        fail('backup_unavailable');
+      }
     }
     const stateStamp = () => host.stamp ? host.stamp() : Promise.resolve('');
     const sealLocal = (serialized, purpose, recordId) => serial(async () => {

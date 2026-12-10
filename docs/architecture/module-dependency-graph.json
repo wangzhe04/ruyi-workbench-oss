@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 146,
-    "providedSymbols": 4516,
-    "requiredSymbols": 4478,
+    "providedSymbols": 4517,
+    "requiredSymbols": 4479,
     "edges": 975,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -7922,6 +7922,7 @@
         "MEMORY_RELATION_CAP",
         "MEMORY_RELATION_TYPES",
         "MEMORY_RELEVANCE_MAX",
+        "MEMORY_RULE_FILL_WINDOW",
         "MEMORY_RULE_TOUCH_MS",
         "MEMORY_SEARCH_TERMS_MAX",
         "MEMORY_SNAPSHOT_RACY_MS",
@@ -18561,6 +18562,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "getAgentWorkflows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "mapPool",
           "kinds": [
             "call"
           ]
@@ -42394,6 +42402,7 @@
         "autoResumeInterruptedRuns",
         "deleteAgentWorkflow",
         "getAgentWorkflows",
+        "mapPool",
         "markInterruptedAgentRuns",
         "normalizeAgentWorkflow",
         "saveAgentWorkflow"

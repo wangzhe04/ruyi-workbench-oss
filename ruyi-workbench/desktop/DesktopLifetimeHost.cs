@@ -46,7 +46,7 @@ namespace RuyiDesktop
         {
             internal Grant Grant; internal int Pid, Sequence; internal IntPtr Handle;
             internal NamedPipeServerStream Pipe; internal StreamWriter Writer;
-            internal string Url; internal bool Finished, Exited, ChannelClosed;
+            internal string Url; internal bool Finished, Exited, ChannelClosed, CredentialStartupRefused;
             internal long Created;
         }
         public DesktopLifetimeHost()
@@ -210,7 +210,7 @@ namespace RuyiDesktop
                     lock (sync)
                     {
                         diagnosticStage="request";
-                        if (disposed || uncertain || Number(request, "schema") != 1 || Number(request, "seq") != client.Sequence + 1) throw new IOException("sequence");
+                        if (disposed || uncertain || client.CredentialStartupRefused || Number(request, "schema") != 1 || Number(request, "seq") != client.Sequence + 1) throw new IOException("sequence");
                         client.Sequence++; string kind = Text(request, "kind");
                         if (kind == "issue" && client == current && Shape(request, "schema", "seq", "kind", "role", "id", "nonce"))
                         {
@@ -234,6 +234,12 @@ namespace RuyiDesktop
                             client.Url = "http://" + (host == "::1" ? "[::1]" : host) + ":" + port + "/";
                             Observe("serving",client);Reply(client, client.Sequence, null); if (client == current) { Publish(client); if (closing) SendClose(client); }
                         }
+                        else if (kind == "credentialStartupRefused" && client == current && client.Grant.Role == "serve"
+                            && client.Url == null && grants.Count == 1 && Shape(request, "schema", "seq", "kind"))
+                        {
+                            Reply(client, client.Sequence, null);
+                            client.CredentialStartupRefused = true;
+                        }
                         else if(kind=="deferred"&&closing&&Shape(request,"schema","seq","kind"))
                         {if(client==current)closeDeferred=true;Reply(client,client.Sequence,null);}
                         else if(kind=="uncertain"&&Shape(request,"schema","seq","kind"))
@@ -250,7 +256,14 @@ namespace RuyiDesktop
                     }
                 }
             }
-            catch (Exception error) { lock (sync) { if (!disposed && (client == null || !client.Finished && client == current)) Failed(diagnosticStage,error); } }
+            catch (Exception error)
+            {
+                lock (sync)
+                {
+                    bool expectedEnd = client != null && client.CredentialStartupRefused && error is EndOfStreamException;
+                    if (!disposed && !expectedEnd && (client == null || !client.Finished && client == current)) Failed(diagnosticStage,error);
+                }
+            }
             finally { if (client != null) lock(sync){client.ChannelClosed=true;Observe("channel-closed",client);TryComplete();RetireClient(client);} }
         }
         private void Publish(Client client) { var handler = UrlReady; if (handler != null) handler(client.Url); }
@@ -260,13 +273,19 @@ namespace RuyiDesktop
             {
                 client.Exited=true;Observe("exited",client);
                 if (client != current) { RetireClient(client);return; }
-                if (!closing || !client.Finished) { Failed("client-exited"); var handler = Exited; if (handler != null) handler(code); return; }
+                if (!closing || !client.Finished)
+                {
+                    if (!client.CredentialStartupRefused || code != 1) Failed("client-exited");
+                    var handler = Exited; if (handler != null) handler(code);
+                    TryComplete();
+                    return;
+                }
             }
             lock(sync)TryComplete();
         }
         private void TryComplete()
         {
-            if(uncertain||stopped==null||current==null||!current.Finished||!current.Exited||!current.ChannelClosed||outputClosed!=2)return;
+            if(uncertain||stopped==null||current==null||(!current.Finished && !current.CredentialStartupRefused)||!current.Exited||!current.ChannelClosed||outputClosed!=2)return;
             try{if(Members().Length!=0)return;Observe("normal-closed",current);stopped.TrySetResult(true);}catch(Exception error){Failed("complete-members",error);}
         }
         private void RetireClient(Client client)
@@ -295,6 +314,7 @@ namespace RuyiDesktop
                 if (uncertain || disposed) return false;
                 if(current==null&&original==null&&Members().Length==0)return true;
                 if (stopped == null) { stopped = new TaskCompletionSource<bool>(); closing = true;closeClock.Restart(); try { SendClose(current); } catch (Exception error) { Failed("stop-send",error); } }
+                TryComplete();
                 pending = stopped.Task;
             }
             while(true)

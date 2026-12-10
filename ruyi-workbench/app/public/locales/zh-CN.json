@@ -3865,7 +3865,7 @@
   ,"settings.catalog.agentAutoModelTiering": "按工作量自动选模型"
   ,"settings.catalog.agentAutoModelTiering.hint": "工作流节点没指定模型时，读资料的用快档、动手改的用强档。"
   ,"settings.catalog.memoryRelevanceMaxV1": "每回合带几条相关记忆"
-  ,"settings.catalog.memoryRelevanceMaxV1.hint": "按当前话题检索出来、附进提示词的记忆条数。"
+  ,"settings.catalog.memoryRelevanceMaxV1.hint": "默认最多 64 条，实际数量取决于匹配结果和索引字数预算。设为 0 可关闭相关记忆自动注入。"
   ,"settings.catalog.coreMemoryMaxItemsV1": "核心记忆最多几条"
   ,"settings.catalog.coreMemoryMaxItemsV1.hint": "标成「核心」的记忆每回合都会带上。"
   ,"settings.catalog.coreMemoryCharBudgetV1": "核心记忆字数上限"

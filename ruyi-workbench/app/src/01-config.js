@@ -282,9 +282,9 @@ function defaultConfig() {
     // 所以把天花板抬高本身是安全的，真正的闸门是字符预算。
     coreMemoryMaxItemsV1: 200,      // 核心胶囊席位数（旧常量 24）;钳位 [0, 2000]
     coreMemoryCharBudgetV1: 16000,  // 核心胶囊字符预算（旧常量 4200）;钳位 [0, 200000]
-    memoryRelevanceMaxV1: 8,        // 默认检索每轮注入条数（旧常量 3）;钳位 [0, 128]
+    memoryRelevanceMaxV1: 64,       // 相关记忆条数上限；按命中与索引预算选取
     memoryFixedSelectionMaxV1: 64,  // 会话固定选择上限（旧常量 12）;钳位 [1, 1024]
-    memoryIndexCharCapV1: 6000,     // 相关记忆索引整段字符上限（旧常量 2600）;钳位 [500, 100000]
+    memoryIndexCharCapV1: 16000,     // 相关记忆索引整段字符上限（旧常量 2600）;钳位 [500, 100000]
     // 113b: 会话内容搜索索引。侧栏搜索此前只能模 title/summary/cwd 三个字段的子串，
     // 搜不到正文——“我上周让它改过那个文件”这类回忆式查找完全无法完成。
     // 默认开：新能力，旧子串过滤作为回退保留；显式 false 即整条路径关闭（回到今天）。
@@ -1146,9 +1146,9 @@ function normalizeConfig(raw, opts = {}) {
     for (const [key, lo, hi, fallback] of [
       ['coreMemoryMaxItemsV1', 0, 2000, 200],
       ['coreMemoryCharBudgetV1', 0, 200000, 16000],
-      ['memoryRelevanceMaxV1', 0, 128, 8],
+      ['memoryRelevanceMaxV1', 0, 256, 64],
       ['memoryFixedSelectionMaxV1', 1, 1024, 64],
-      ['memoryIndexCharCapV1', 500, 100000, 6000],
+      ['memoryIndexCharCapV1', 500, 100000, 16000],
     ]) {
       const next = clampInt(config[key], lo, hi, fallback);
       if (next !== config[key]) { config[key] = next; changed = true; }
@@ -2263,7 +2263,11 @@ async function readConfig(options) {
     }
   }
     normalized = normalizeConfig(raw);
-  } catch (error) { if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
+  } catch (error) {
+    if (recoveredFrom === 'prev' && error?.code === 'credential_vault.reference_collision') error.historicalBackup = true;
+    if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
+    throw error;
+  }
   const { config, changed, persisted } = normalized;
   if (current()) configDegraded = false;
   if (recoveredFrom) { try { logEvent({ kind: 'config_recovered', from: recoveredFrom }); } catch { /* 日志是旁路 */ } }

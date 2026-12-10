@@ -86,6 +86,26 @@ test('legacy normalized placeholders recover only with the original binding and 
   const c = clone(raw); c.version = '3.0.1'; c.providers[0].apiKey = 'untrusted';
   await fails(() => f.restart().hydrateConfig(c), 'reference_collision');
 });
+test('candidate configs accept only nonempty exact header and argument duplicates at authenticated original owners', async () => {
+  const f = fixture(), plain = config({ externalMcpServers: [{ id: 'work', command: 'fixture', args: ['a', 'b'] }] });
+  const raw = JSON.parse(await f.api.protectConfig(JSON.stringify(plain)));
+  for (const version of ['3.1.0-rc.1', '3.1.0-rc.5', '3.1.0-rc.6', '3.1.0-rc.7']) {
+    const c = clone(raw); c.version = version;
+    c.providers[0].extraHeaders = plain.providers[0].extraHeaders;
+    c.externalMcpServers[0].args = ['a', 'b'];
+    const opened = await f.restart().hydrateConfig(c);
+    assert.equal(opened.needsMigration, true);
+    assert.deepEqual(clone(opened.raw.providers), plain.providers);
+    const changed = clone(c); changed.externalMcpServers[0].args.reverse();
+    await assert.rejects(f.restart().hydrateConfig(changed), error => error.collisionReason === 'different');
+    const moved = clone(c); moved.externalMcpServers[0].command = 'other';
+    await fails(() => f.restart().hydrateConfig(moved), 'binding_mismatch');
+    const edited = clone(c); edited.providers[0].apiKey = plain.providers[0].apiKey;
+    await fails(() => f.restart().hydrateConfig(edited), 'reference_collision');
+  }
+  const unknown = clone(raw); unknown.version = 'future'; unknown.providers[0].extraHeaders = plain.providers[0].extraHeaders;
+  await fails(() => f.restart().hydrateConfig(unknown), 'reference_collision');
+});
 test('old client removed an encrypted HTTP row before stdio: recover disabled with proof or retain isolated records', async () => {
   const f = fixture(), remote = { id: 'remote', transport: 'http', enabled: true, url: 'https://mcp.invalid/?token=secret', headers: { X: 'header-value' } };
   const local = { id: 'local', command: 'local.exe', args: ['local-only'] };

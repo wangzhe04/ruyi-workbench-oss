@@ -195,7 +195,7 @@ function memoryLimit(config, key, lo, hi, fallback) {
 }
 function coreMemoryMaxItems(config) { return memoryLimit(config, 'coreMemoryMaxItemsV1', 0, 2000, 200); }
 function coreMemoryCharBudget(config) { return memoryLimit(config, 'coreMemoryCharBudgetV1', 0, 200000, 16000); }
-function memoryRelevanceMax(config) { return memoryLimit(config, 'memoryRelevanceMaxV1', 0, 128, 8); }
+function memoryRelevanceMax(config) { return memoryLimit(config, 'memoryRelevanceMaxV1', 0, 256, 64); }
 // 152 L1:每条消息发送前的记忆语义层只等这么久(含查询编码与准入)。到点没齐就按关键词基线发出,
 // 尾标如实写「基础结果」;文档向量由后台预编码补齐(152 L2),下一条消息自然用上。
 const MEMORY_SEND_SEMANTIC_BUDGET_MS = 400;
@@ -208,5 +208,5 @@ const MEMORY_SEND_SEMANTIC_OVERHEAD_MS = 150;
 // 路由按 memoryFixedSelectionMax(config) 接受多少条、重载就保留多少条 —— 修前 normalizeSession 写死 12,保存成功后重载被截。
 const MEMORY_FIXED_SELECTION_HARD_MAX = 1024;
 function memoryFixedSelectionMax(config) { return memoryLimit(config, 'memoryFixedSelectionMaxV1', 1, MEMORY_FIXED_SELECTION_HARD_MAX, 64); }
-function memoryIndexCharCap(config) { return memoryLimit(config, 'memoryIndexCharCapV1', 500, 100000, 6000); }
+function memoryIndexCharCap(config) { return memoryLimit(config, 'memoryIndexCharCapV1', 500, 100000, 16000); }
 

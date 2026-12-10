@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 146 | 4516 | 4478 | 975 | 67 | 0 | 1 |
+| 146 | 4517 | 4479 | 975 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -85,7 +85,7 @@
 | 67 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 68 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 69 | `06i-steward-core.js` | engine | 166 | 1 | 1 |
-| 70 | `06d-memory-domain.js` | engine | 214 | 47 | 12 |
+| 70 | `06d-memory-domain.js` | engine | 215 | 47 | 12 |
 | 71 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 7 |
 | 72 | `06e-mission-domain.js` | engine | 3 | 13 | 5 |
 | 73 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
@@ -105,7 +105,7 @@
 | 87 | `11d-media-inspection.js` | tools | 1 | 1 | 1 |
 | 88 | `12-tool-dispatch.js` | tools | 80 | 168 | 24 |
 | 89 | `13f-native-tool-schemas.js` | transport | 3 | 1 | 1 |
-| 90 | `13-http-router.js` | transport | 75 | 275 | 37 |
+| 90 | `13-http-router.js` | transport | 75 | 276 | 37 |
 | 91 | `13b-api-domain-routes.js` | transport | 41 | 69 | 11 |
 | 92 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
 | 93 | `13d-core-domain-routes.js` | transport | 43 | 141 | 15 |
@@ -593,7 +593,7 @@
 | `13-http-router.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeCore` |
 | `13-http-router.js` | `06i-steward-core.js` | backward | `StewardHooks`, `isStewardToolName` |
 | `13-http-router.js` | `07-autonomy.js` | backward | `buildClaudeAgentDefinitions`, `fetchOpenAiModels`, `getAgentRoleLibrary`, `probeProviderCompletion`, `projectAgentRoleFile`, `projectCwdDirectoryFailure`, `readClaudeProjectAgentRoles`, `readProjectAgentRoles`, `saveProjectAgentRoles` |
-| `13-http-router.js` | `08-agent-runs.js` | backward | `AGENT_INSTRUCTION_MAX`, `agentWorkflowSaveProblem`, `autoResumeInterruptedRuns`, `deleteAgentWorkflow`, `getAgentWorkflows`, `markInterruptedAgentRuns`, `normalizeAgentWorkflow`, `saveAgentWorkflow` |
+| `13-http-router.js` | `08-agent-runs.js` | backward | `AGENT_INSTRUCTION_MAX`, `agentWorkflowSaveProblem`, `autoResumeInterruptedRuns`, `deleteAgentWorkflow`, `getAgentWorkflows`, `mapPool`, `markInterruptedAgentRuns`, `normalizeAgentWorkflow`, `saveAgentWorkflow` |
 | `13-http-router.js` | `10-context-governance.js` | backward | `agentConversationContextMeta`, `cachedContextLength`, `configuredConversationWindow`, `contextWindowFromTable`, `learnedWindowCap`, `resolveContextWindow`, `runAgentExternalCompact`, `runProviderCompactTracked`, `scheduleAgentWakesAtBoot`, `streamChat` |
 | `13-http-router.js` | `11-native-tools.js` | backward | `killAllShellSessions`, `probeRgAsync` |
 | `13-http-router.js` | `13b-api-domain-routes.js` | forward | `handleAudioApiRoutes`, `handleCheckpointApiRoutes`, `handleMcpApiRoutes`, `handleSteerApiRoute`, `maybeCompressImageAttachment`, `maybeOcrImageAttachment`, `maybeTranscribeAudioAttachment` |

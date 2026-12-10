@@ -10,7 +10,7 @@
     "liveProbes": "run-all.js SKIP 集中真 live probe 件数(需真实外部依赖;每条文件名须含 live 或在白名单)。"
   },
   "generatedAt": "2026-12-09T10:45:04.384Z",
-  "workbenchVersion": "3.1.0-rc.5",
+  "workbenchVersion": "3.1.0-rc.7",
   "accVersion": "1.9.1",
   "nativeTools": 123,
   "accTools": 108,

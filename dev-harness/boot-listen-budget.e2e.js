@@ -121,6 +121,10 @@ function getJson(pathname, token, timeoutMs) {
     const warm = functionBlock(src, 'warmWorkbenchServices');
     assert.ok(boot && listenWrapper && warm, 'real boot/listener/warmup functions must be present');
     const bootStart = boot.indexOf('let config = await readConfig();');
+    const keyCheck = boot.indexOf('await assertWorkDataKeyUsableAtBoot()');
+    const recoveryScan = boot.indexOf('await markInterruptedAgentRuns()');
+    ok(keyCheck >= 0 && keyCheck < bootStart && bootStart < recoveryScan,
+      '配置和凭据检查在密钥检查之后、会话历史扫描之前完成');
     const listenAt = boot.indexOf('const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);');
     ok(bootStart > 0 && listenAt > bootStart, 's 定位到真实 boot 段与 serve 监听组合口');
     assert.ok(bootStart > 0 && listenAt > bootStart, 'cannot establish real listen boundary');

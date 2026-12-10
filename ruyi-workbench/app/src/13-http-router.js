@@ -1825,14 +1825,14 @@ async function resetOrphanedMissionDrivers() {
   let files = [];
   try { files = await fsp.readdir(paths.sessions); } catch { return 0; }
   let reset = 0;
-  for (const f of files) {
+  await mapPool(files, 4, async f => {
     const hit = /^(sess_[A-Za-z0-9_-]+)\.json$/.exec(f);
-    if (!hit) continue;
+    if (!hit) return;
     const text = await readSessionHeadText(hit[1]).catch(() => '');   // M3-2c: 解密后再做关键词判定
-    if (!/"autoMode"\s*:\s*"until-done"/.test(text)) continue;
+    if (!/"autoMode"\s*:\s*"until-done"/.test(text)) return;
     const head = safeJsonParse(text, null);
     const hm = head && head.mission;
-    if (!hm || hm.autoMode !== 'until-done' || (hm.result && hm.result.status === 'complete')) continue;
+    if (!hm || hm.autoMode !== 'until-done' || (hm.result && hm.result.status === 'complete')) return;
     const r = await mutateSession(hit[1], session => {
       if (!session.mission || session.mission.autoMode !== 'until-done') return { abort: 'not_armed' };
       session.mission.autoMode = 'supervised';
@@ -1840,7 +1840,7 @@ async function resetOrphanedMissionDrivers() {
       return null;
     }, { writer: 'mission_driver_boot_reset' }).catch(() => null);
     if (r && r.ok) reset += 1;
-  }
+  });
   if (reset) logEvent({ kind: 'mission_driver_boot_reset', sessions: reset });
   return reset;
 }
@@ -1985,6 +1985,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // reset) or is damaged/missing refuses here with a stable code and rewrap guidance, before any
   // boot consumer reads or rewrites sealed data. A helper timeout is a distinct, retryable code.
   await assertWorkDataKeyUsableAtBoot();
+  let config = await readConfig(); // Surface credential failures before scanning session history.
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -2003,7 +2004,6 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // files. One full scan, boot-only (the pre-PF2 behavior); every read after that uses the incremental index.
   await invalidateSessionIndex();
   LAUNCH_MODE = isPkg() ? 'exe' : 'node';
-  let config = await readConfig(); // let: autoImportClaudeCodeMcp 写回后需重绑到最新引用
   // v2 工作台记忆接管 ACC Memory：启动期一次性、幂等导入。失败只记审计且保留 ACC memory 工具，
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));

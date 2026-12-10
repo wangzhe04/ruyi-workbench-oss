@@ -3865,7 +3865,7 @@
   ,"settings.catalog.agentAutoModelTiering": "Pick models by workload"
   ,"settings.catalog.agentAutoModelTiering.hint": "When a workflow node has no model set, reading nodes use the fast tier and editing nodes the strong tier."
   ,"settings.catalog.memoryRelevanceMaxV1": "Relevant memories per turn"
-  ,"settings.catalog.memoryRelevanceMaxV1.hint": "How many memories retrieved for the current topic go into the prompt."
+  ,"settings.catalog.memoryRelevanceMaxV1.hint": "Up to 64 by default. The number included depends on matches and the index character budget. Set to 0 to turn off automatic recall."
   ,"settings.catalog.coreMemoryMaxItemsV1": "Core memories (max items)"
   ,"settings.catalog.coreMemoryMaxItemsV1.hint": "Memories marked \"core\" go into every turn."
   ,"settings.catalog.coreMemoryCharBudgetV1": "Core memory size limit"
