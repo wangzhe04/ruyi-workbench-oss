@@ -204,6 +204,24 @@ function classifyTextForEstimate(str) {
     && countEstimateKeywords(truncated ? str.slice(0, n) + str.slice(-n) : str, 3) >= 3) score += 2; // 关键字命中(\b 跨接缝,须在真采样上扫)
   return score >= threshold ? 'code' : 'text';
 }
+// The live meter receives many deltas between two readings. Count each code unit once.
+// The classifier only inspects the two ends for long inputs. Keep one separator so
+// it still takes its truncated-input branch, including when the ends look like JSON.
+function createStreamingTextEstimate() {
+  const width = ESTIMATION_RULES.sampleChars;
+  let length = 0, cjk = 0, sample = '';
+  return {
+    append(delta) {
+      length += delta.length;
+      cjk += countCjkCodeUnits(delta);
+      sample += delta;
+      if (sample.length > 4 * width) sample = sample.slice(0, width) + ' ' + sample.slice(-width);
+    },
+    tokens() {
+      return tokensFromTextCounts(length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(sample) : null);
+    },
+  };
+}
 // Estimate the token cost of one message's `content` (string | parts array | absent).
 function estimateContentTokens(content) {
   return estimateContentTokensBy(content, estimateTextTokens);

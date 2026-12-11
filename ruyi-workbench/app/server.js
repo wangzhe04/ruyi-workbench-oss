@@ -23,7 +23,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.1.0-rc.7';
+const VERSION = '3.1.0-rc.8';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -8876,7 +8876,7 @@ const CredentialVault = ((cryptoApi) => {
       const legacy = typeof raw.version === 'string' && /^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version);
       // Some mixed configs carry a candidate version. Only compare the two known
       // nonempty structured duplicates there. Downgrade repairs stay legacy-only.
-      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.[1-7]$/.test(raw.version);
+      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.[1-8]$/.test(raw.version);
       if (!Array.isArray(raw.credentialRefsV1?.slots) || (!legacy && !candidate)) return hydrate(raw, state, key, report);
       const edits = [], duplicates = [];
       let repaired = false;
@@ -21702,6 +21702,14 @@ function sanitizeImportedSessionMessages(raw) {
 }
 
 async function createSession({ title, cwd, origin, engineRoute }) {
+  // The New Thread button can be used while cold-start CLI discovery is in flight.
+  // Only route selection below needs to wait, and only when reusing a previous CLI.
+  if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
+    const options = arguments[0];
+    return runWithProvisionalCliPaths(async () => {
+      try { return await createSession(options); } finally { endProvisionalCliPaths(); }
+    });
+  }
   const id = makeId('sess');
   sessionDeleteTombstones.delete(id);   // hunt2-P2:新建的会话绝不继承同名旧会话的删除墓碑
   let config = await readConfig();
@@ -62853,6 +62861,24 @@ function classifyTextForEstimate(str) {
     && countEstimateKeywords(truncated ? str.slice(0, n) + str.slice(-n) : str, 3) >= 3) score += 2; // 关键字命中(\b 跨接缝,须在真采样上扫)
   return score >= threshold ? 'code' : 'text';
 }
+// The live meter receives many deltas between two readings. Count each code unit once.
+// The classifier only inspects the two ends for long inputs. Keep one separator so
+// it still takes its truncated-input branch, including when the ends look like JSON.
+function createStreamingTextEstimate() {
+  const width = ESTIMATION_RULES.sampleChars;
+  let length = 0, cjk = 0, sample = '';
+  return {
+    append(delta) {
+      length += delta.length;
+      cjk += countCjkCodeUnits(delta);
+      sample += delta;
+      if (sample.length > 4 * width) sample = sample.slice(0, width) + ' ' + sample.slice(-width);
+    },
+    tokens() {
+      return tokensFromTextCounts(length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(sample) : null);
+    },
+  };
+}
 // Estimate the token cost of one message's `content` (string | parts array | absent).
 function estimateContentTokens(content) {
   return estimateContentTokensBy(content, estimateTextTokens);
@@ -64546,21 +64572,21 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const turnSegments = createTurnSegmentBuilder();
   const downstreamEvent = onEvent;
   // 流式上下文估算(电量表实时化):estStreamBase = 本次模型调用发送前的 history 估算(token,含 system+tools),
-  // estStreamText = 本次调用已流出的增量文本。每次迭代边界重算基数 —— 自动压缩(forced_400 / maybeAutoCompact)
+  // estStreamText 按增量统计本次调用的输出。每次迭代边界重算基数 —— 自动压缩(forced_400 / maybeAutoCompact)
   // 都发生在迭代边界、先于基数重算,所以压缩带来的占用下降会随下一次边界事件立刻反映到前端电量表;
   // 流式期间则按 基数+增量文本估算 节流推送,真实 usage 帧到达后由前端覆盖校正。
-  let estStreamBase = 0, estStreamText = '', lastCtxEstAt = 0, lastCtxEstTokens = -1;
+  let estStreamBase = 0, estStreamText = createStreamingTextEstimate(), lastCtxEstAt = 0, lastCtxEstTokens = -1;
   const emitContextEstimate = force => {
     if (!(estStreamBase > 0)) return;
     const now = Date.now();
     if (!force && now - lastCtxEstAt < 800) return; // 节流:800ms,防 delta 洪峰刷爆 SSE
-    const n = Math.round(estStreamBase + (estStreamText ? estimateContentTokens(estStreamText) : 0));
+    const n = Math.round(estStreamBase + estStreamText.tokens());
     if (!(n > 0) || n === lastCtxEstTokens) return;
     lastCtxEstAt = now; lastCtxEstTokens = n;
     // 走 downstreamEvent 直发:估算态是瞬时 UI 状态,不进 turnSegments(不落盘进消息 segments)。
     downstreamEvent({
       traceId: activeTraceId, // 与 onEvent 包装的 traceId 补齐语义一致(109b905 直发通道曾漏带,断线了 trace 连续性契约)
-      type: 'context_estimate', contextTokens: n, contextWindow: providerContextWindow(provider, model), estimated: true,
+      type: 'context_estimate', contextTokens: n, contextWindow: providerConversationContextWindow(config, provider, model), estimated: true,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     });
   };
@@ -64575,7 +64601,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       normalized = { ...normalized, traceId: activeTraceId };
     }
     if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
-      estStreamText += String(normalized.text || '');
+      estStreamText.append(String(normalized.text || ''));
       emitContextEstimate(false);
     }
     // 117l D4:尾巴接在【这个】包装里而不是 reg.onEvent 上 —— reg.onEvent 只看得见桥接/MCP
@@ -65543,7 +65569,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     noteEstimateSample(provider.id, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
     usageObj = {
       usage: { input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens, cached_input_tokens: turnUsage.cached_input_tokens },
-      contextTokens: total || undefined, contextWindow: providerContextWindow(provider, model), calls: usageCalls,
+      contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, provider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     };
   };
@@ -65863,7 +65889,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       lastEstBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       const estBeforeCall = lastEstBeforeCall;
       // 迭代边界 = 估算基数刷新点:maybeAutoCompact / forced_400 重试都在此前完成,压缩后的下降由这次强推立即上表。
-      estStreamBase = estBeforeCall; estStreamText = '';
+      estStreamBase = estBeforeCall; estStreamText = createStreamingTextEstimate();
       emitContextEstimate(true);
       // 106 #13a: 预算保护基础层(默认关)—— 预警一次 + 预留在途 + 触顶停止新增模型调用。
       // 口径:spent = 本回合 provider 实报 usage 累加(input+output);reserve = 即将发出调用的估算
@@ -66908,7 +66934,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const estIn = Math.max(0, estTotal - estOut);
       usageObj = {
         usage: { input_tokens: estIn, output_tokens: estOut }, contextTokens: estTotal,
-        contextWindow: providerContextWindow(provider, model), calls: 0, estimated: true,
+        contextWindow: providerConversationContextWindow(config, provider, model), calls: 0, estimated: true,
         contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
       };
       onEvent({ type: 'usage', ...usageObj });
@@ -70457,8 +70483,7 @@ function configuredConversationWindow(config, engine, routeId, model) {
 function providerConversationContextWindow(config, provider, model) {
   const activeModel = String(model || provider && provider.model || '').trim();
   const manual = configuredConversationWindow(config, 'openai', provider && provider.id, activeModel);
-  // Keep learned provider caps authoritative even when a manual conversation limit is configured.
-  return providerContextWindow(manual ? { ...provider, contextWindow: manual } : provider, activeModel);
+  return manual || providerContextWindow(provider, activeModel);
 }
 
 // 代理模式 v2(56 号文 §1②):工作流节点的上下文窗口。Claude 引擎节点与主会话同一条链 —— 手填(conversation
@@ -70475,14 +70500,7 @@ function agentNodeContextWindow(node, provider, config) {
   // 2026-10: a per-model conversation window set in Settings must also bound agent nodes of that
   // provider. Before this the node ignored it and fell back to the name table (deepseek-flash ->
   // 131072), so a sub-agent compacted ~8x earlier than the conversation that spawned it.
-  const nodeModel = String(node && node.model || '').trim();
-  // One effective model for BOTH lookups: the override key and the learned-cap key
-  // (`<providerId>/<model>`). Passing an empty model here made the calibration cap unreachable
-  // (`ds/` never matches `ds/deepseek-flash`), so a node without an explicit model ran past the
-  // only-learn-down cap that still bounds the main conversation.
-  const effModel = nodeModel || String(provider && provider.model || '').trim();
-  const manual = configuredConversationWindow(config, 'openai', provider && provider.id, effModel);
-  return providerContextWindow(manual > 0 ? { ...provider, contextWindow: manual } : provider, effModel);
+  return providerConversationContextWindow(config, provider, node && node.model);
 }
 
 async function agentConversationContextMeta(config, session) {
@@ -85449,10 +85467,11 @@ async function handleApi(req, res, pathname) {
         }
         const model = p ? String(p.model || (p.models && p.models[0] && p.models[0].id) || '').trim() : '';
         const manual = configuredConversationWindow(conversationConfig, 'openai', p.id, model);
-        const r = resolveContextWindow(manual ? { ...p, contextWindow: manual } : p, model);
+        if (manual) return { value: manual, source: 'manual', provider: p.id, model };
+        const r = resolveContextWindow(p, model);
         // 45f 对抗轮 P3-5:窗口学习生效时如实展示 —— 否则用户看到「才用一半就压缩」会对不上账。
         const cap = p ? learnedWindowCap(p.id, model) : 0;
-        return { value: cap ? Math.min(r.value, cap) : r.value, source: r.source, provider: p ? p.id : '', model, learnedCap: cap || undefined };
+        return { value: cap ? Math.min(r.value, cap) : r.value, source: cap && cap < r.value ? 'learned' : r.source, provider: p ? p.id : '', model, learnedCap: cap || undefined };
       })(),
       models: await agentCliAdapter(conversationConfig.agentCliType).modelCatalog.offline(conversationConfig), // instant offline list for the requested conversation route (per-CLI adapter, 05)
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
@@ -89075,13 +89094,14 @@ async function sessionEnvelopeStamp(id) {
 // 惰性清理,出窗后同一份盘面装载出的会话就不同了)、以及 ?since 参数(管家会话的尾巴切片,响应体不同)。
 // deltaKey:增量取的两个查询参数(见路由体 fromIndex/prefixStamp)—— 它们改变响应体(尾巴 vs 全量),所以进标签;
 // 不带这两个参数时哈希输入与修前逐项相同(不追加这一项),无参 GET 的标签逐字节不变。
-function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey) {
+function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcriptView) {
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
+  if (transcriptView) parts.push('transcript');
   return pretenderEtag('session', pretenderHash(parts));
 }
 // 会话信封上【只来自内存】的那几样(活回合标志 / liveTail / liveTurn / 递话通道):GET /api/sessions/:id 的 200 体与
@@ -89326,6 +89346,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
+      const transcriptView = deltaQuery?.get('view') === 'transcript';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -89354,19 +89375,19 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
       if (envelopeStamp && !displayPrivate) {
-        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey);
+        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
         if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       }
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
-      let session = await loadSession(id, 0, 0, deltaKey ? SESSION_LOAD_OMIT_PROVIDER : null);
+      let session = await loadSession(id, 0, 0, deltaKey || transcriptView ? SESSION_LOAD_OMIT_PROVIDER : null);
       if (!session) return notFound();
       let delta = null;
       if (deltaKey) {
         const omitted = sessionOmittedProviderHistory(session);
         delta = sessionMessagesDelta(session.messages, deltaFromRaw, deltaStampRaw, omitted ? omitted.body : null);
-        if (!delta && omitted) {
+        if (!delta && omitted && !transcriptView) {
           session = await loadSession(id);
           if (!session) return notFound();
         }
@@ -89379,7 +89400,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const { live, liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
       const envelopeHeaders = displayPrivate ? { 'cache-control': 'no-store' }
-        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey), 'cache-control': 'no-store' } : {};
+        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView), 'cache-control': 'no-store' } : {};
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -89422,7 +89443,14 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      return displayReply({ ok: true, execution, executionObservation, session, resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
+      return displayReply({ ok: true, execution, executionObservation, session: displaySession,
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
       const body = await readJsonBody(req);

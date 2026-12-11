@@ -2871,8 +2871,7 @@ function configuredConversationWindow(config, engine, routeId, model) {
 function providerConversationContextWindow(config, provider, model) {
   const activeModel = String(model || provider && provider.model || '').trim();
   const manual = configuredConversationWindow(config, 'openai', provider && provider.id, activeModel);
-  // Keep learned provider caps authoritative even when a manual conversation limit is configured.
-  return providerContextWindow(manual ? { ...provider, contextWindow: manual } : provider, activeModel);
+  return manual || providerContextWindow(provider, activeModel);
 }
 
 // 代理模式 v2(56 号文 §1②):工作流节点的上下文窗口。Claude 引擎节点与主会话同一条链 —— 手填(conversation
@@ -2889,14 +2888,7 @@ function agentNodeContextWindow(node, provider, config) {
   // 2026-10: a per-model conversation window set in Settings must also bound agent nodes of that
   // provider. Before this the node ignored it and fell back to the name table (deepseek-flash ->
   // 131072), so a sub-agent compacted ~8x earlier than the conversation that spawned it.
-  const nodeModel = String(node && node.model || '').trim();
-  // One effective model for BOTH lookups: the override key and the learned-cap key
-  // (`<providerId>/<model>`). Passing an empty model here made the calibration cap unreachable
-  // (`ds/` never matches `ds/deepseek-flash`), so a node without an explicit model ran past the
-  // only-learn-down cap that still bounds the main conversation.
-  const effModel = nodeModel || String(provider && provider.model || '').trim();
-  const manual = configuredConversationWindow(config, 'openai', provider && provider.id, effModel);
-  return providerContextWindow(manual > 0 ? { ...provider, contextWindow: manual } : provider, effModel);
+  return providerConversationContextWindow(config, provider, node && node.model);
 }
 
 async function agentConversationContextMeta(config, session) {

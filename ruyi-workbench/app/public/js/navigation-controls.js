@@ -517,10 +517,24 @@ function openContextPopover() {
     wrap.appendChild(chips);
     const custom = el('input', 'ctx-custom'); custom.type = 'text'; custom.placeholder = t('ctx.customLimit');
     custom.value = manual > 0 ? String(manual) : '';
+    custom.setAttribute('aria-label', t('ctx.customLimit'));
+    const applyCustom = () => {
+      const value = custom.value.trim().replace(/[,，]/g, '');
+      if (!value) return applyWin(0);
+      const match = /^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value);
+      const scale = { '': 1, k: 1000, m: 1000000 };
+      const n = match ? Number(match[1]) * scale[match[2].toLowerCase()] : NaN;
+      if (!Number.isInteger(n) || n < 8000 || n > 2000000) {
+        toast(t('ctx.invalidLimit'), 'err'); custom.focus(); return;
+      }
+      return applyWin(n);
+    };
     custom.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const v = custom.value.replace(/[,\s]/g, ''); const n = parseInt(v, 10); if (v === '') applyWin(0); else if (Number.isFinite(n) && n > 0) applyWin(n); }
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyCustom(); }
     });
-    wrap.appendChild(custom);
+    const apply = el('button', 'ctx-chip', t('common.apply'));
+    apply.type = 'button'; apply.onclick = applyCustom;
+    wrap.append(custom, apply);
     // Universal compaction model: default follows the current access mode (Claude/Kimi native or active
     // Provider); every explicitly configured Provider/Ollama model is available across all three modes.
     const compactLabel = el('label', 'ctx-compact-model-label muted', t('ctx.compact.label'));

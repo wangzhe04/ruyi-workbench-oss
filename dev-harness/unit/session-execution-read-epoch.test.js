@@ -63,7 +63,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
     resetStickyScroll: noop, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
-    liveTurnVisible: () => false, captureLiveTurn: noop,
+    liveTurnVisible: () => false, captureLiveTurn: noop, rememberMessagesStamp: noop,
   });
   c.response = new Promise(resolve => { c.resolveSelection = resolve; });
   vm.runInContext([functionBlock(source, 'openSession'), functionBlock(source, 'refreshLiveTurn'), functionBlock(source, 'reloadCurrentSessionAfterAway')].join('\n'), c);
@@ -72,7 +72,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
   const readsDuringSelection = [...reads], readSeqDuringSelection = c.sessionExecutionReadSeq;
   c.resolveSelection({ ok: true, session: { id: 'b', messages: ['selected'] }, execution: null });
   await opening; await Promise.all(pushes); await Promise.resolve();
-  assert.deepEqual(readsDuringSelection, ['/api/sessions/b'], 'no current-session read can supersede the selected session');
+  assert.deepEqual(readsDuringSelection, ['/api/sessions/b?view=transcript'], 'no current-session read can supersede the selected session');
   assert.equal(readSeqDuringSelection, 1);
   assert.equal(state.currentSession.id, 'b'); assert.equal(renders, 1);
   assert.equal(c.sessionOpenPending, null); assert.equal(c.sessionOpenRefreshPending, false);

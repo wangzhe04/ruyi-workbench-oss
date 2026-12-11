@@ -99,6 +99,25 @@ function oracleHistory(history, systemPrompt, tools, on) {
 const source = readServerSource();
 const cluster = sliceBlock(source, 'let estimateBucketsV1On', '// v0.8-S5 — Context management');
 const toolSchema = functionBlock(source, 'estimateToolSchemaTokens');
+test('streaming estimates match the full prefix while counting each delta only once', () => {
+  const { ctx, calls } = loadCluster();
+  const chunks = ['{"x":1}', '汉'.repeat(RULES.sampleChars), '🙂', 'abc'.repeat(RULES.sampleChars * 3),
+    ...Array.from({ length: 30 }, (_, i) => ('  return x => ' + i + ' 中文\n').repeat(80))];
+  for (const enabled of [false, true]) {
+    calls.cjk.length = 0;
+    ctx.setEstimateBucketsV1(enabled);
+    const stream = ctx.createStreamingTextEstimate();
+    let prefix = '';
+    for (const chunk of chunks) {
+      stream.append(chunk);
+      prefix += chunk;
+      assert.equal(stream.tokens(), oracleText(prefix, enabled));
+    }
+    assert.deepEqual(calls.cjk, chunks);
+    assert.ok(calls.classify.every(text => text.length <= 4 * RULES.sampleChars));
+  }
+});
+
 function loadCluster() {
   const ctx = vm.createContext({ ESTIMATION_RULES: RULES });
   vm.runInContext(cluster + '\n' + toolSchema + '\n'

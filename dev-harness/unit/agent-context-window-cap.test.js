@@ -1,5 +1,5 @@
 'use strict';
-// 2026-10: the learned window cap (a context-400 saw the real limit) must still clamp an agent node,
+// 2026-10: the learned window cap (a context-400 saw the real limit) applies to automatic agent nodes,
 // including nodes that never name a model. The seed has to land before server.js is loaded because the
 // calibration store reads (and caches) `<data>/context-calibration.json` on its first read.
 const { test } = require('node:test');
@@ -20,9 +20,9 @@ const { agentNodeContextWindow } = loadServerInternals(['agentNodeContextWindow'
 const provider = { id: 'ds', model: 'deepseek-chat', models: [{ id: 'deepseek-chat' }] };
 const manual = { contextWindowOverrides: { [JSON.stringify(['openai', 'ds', 'deepseek-chat'])]: 1000000 } };
 
-test('the learned cap still beats a manual per-model window on an agent node', () => {
-  assert.equal(agentNodeContextWindow({ engine: 'openai', model: 'deepseek-chat' }, provider, manual), 200000);
-  assert.equal(agentNodeContextWindow({ engine: 'openai' }, provider, manual), 200000,
+test('an agent node shares the pinned window and returns to the learned cap on Auto', () => {
+  assert.equal(agentNodeContextWindow({ engine: 'openai', model: 'deepseek-chat' }, provider, manual), 1000000);
+  assert.equal(agentNodeContextWindow({ engine: 'openai' }, provider, manual), 1000000,
     'a node without its own model must use the provider model for the cap lookup too');
   assert.equal(agentNodeContextWindow({ engine: 'openai' }, provider, {}), 200000);
 });

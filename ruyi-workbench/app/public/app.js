@@ -42,7 +42,7 @@ import { createAttachmentTray } from './js/attachment-tray.js'; // 附件托盘:
 import { agentCliMeta } from './js/agent-cli-registry.js';
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js';
-import { createChatStreamRuntime } from './js/chat-stream-runtime.js';
+import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
@@ -109,6 +109,7 @@ const {
 const {
   bindArtifactChanges,
   loadChanges,
+  renderChanges,
   openChangeDiff,
   refreshLocalizedArtifactChanges,
   renderArtifactsGallery,
@@ -843,7 +844,8 @@ const {
   toggleStepBar,
   turnSummaryCard,
 } = createSessionExperienceDomain({
-  openChangeDiff,
+  openChangeDiff, rememberMessagesStamp,
+  resetThreadChanges: () => renderChanges([]),
   privacyFailure,
   openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },
   openSessionEngine: () => { const chip = document.querySelector('#threadChips [data-chip="engine"]'); if (chip && !chip.disabled) { chip.focus(); chip.click(); } else { openModal('settingsModal'); switchSettingsTab('providers'); } },
@@ -894,6 +896,8 @@ const {
 const shellModeController = createShellModeController({
   // 121-K4（§2.9）：切视角走 View Transitions，共享元素的名字在拍旧帧之前由外框那一层挂上。
   // 迟绑定闭包（appFrame 在下面才建）：与 stewardShellGuard 同一条解环手法。
+  preferInstantSwitch: () => state.sessions.length >= MSG_WINDOW_THRESHOLD
+    || (state.currentSession?.messages?.length || 0) >= MSG_WINDOW_THRESHOLD,
   markSharedThread: () => (appFrame ? appFrame.markSharedThread() : () => {}),
   canEnterSteward: () => Boolean(stewardShellGuard && stewardShellGuard.canEnterSteward()),
   recoverStewardShell: options => (stewardShellGuard ? stewardShellGuard.recoverStewardShell(options) : ''),
@@ -981,7 +985,7 @@ function startFromRail() {
 //   · 消息流与空态：newSession → renderCurrentSession 已经重画（新会话没有消息）；
 //   · 「它正在跑」卡：liveTurnVisible() 的第一道门就是「手上这份活文本是不是当前会话的」，
 //     换到新会话后它自然为假（session-experience 的那处判据，不在这里抄第二份）；
-//   · 附件托盘／草稿／本轮变更这三样是【本页自己的状态】，没人替它们归零 —— 就是这里。
+//   · 附件和草稿在这里清；新线程建立成功后，newSession 再清空本轮变更。
 function clearThreadStage() {
   for (const record of state.attachments) revokeAttachmentPreview(record);
   state.attachments.length = 0;
@@ -991,7 +995,6 @@ function clearThreadStage() {
   try { localStorage.removeItem('wcw.draft'); } catch { /* 本机偏好不可用不影响本次清场 */ }
   const hint = $('composerHint');
   if (hint) { hint.innerHTML = ''; hint.style.display = 'none'; }
-  void loadChanges();   // 右栏「本轮变更」：新会话一条都没有，它会落回空态提示
   return true;
 }
 

@@ -89,7 +89,7 @@ test('legacy normalized placeholders recover only with the original binding and 
 test('candidate configs accept only nonempty exact header and argument duplicates at authenticated original owners', async () => {
   const f = fixture(), plain = config({ externalMcpServers: [{ id: 'work', command: 'fixture', args: ['a', 'b'] }] });
   const raw = JSON.parse(await f.api.protectConfig(JSON.stringify(plain)));
-  for (const version of ['3.1.0-rc.1', '3.1.0-rc.5', '3.1.0-rc.6', '3.1.0-rc.7']) {
+  for (const version of ['3.1.0-rc.1', '3.1.0-rc.5', '3.1.0-rc.6', '3.1.0-rc.7', '3.1.0-rc.8']) {
     const c = clone(raw); c.version = version;
     c.providers[0].extraHeaders = plain.providers[0].extraHeaders;
     c.externalMcpServers[0].args = ['a', 'b'];

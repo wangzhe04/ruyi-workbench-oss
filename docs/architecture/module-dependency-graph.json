@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 146,
-    "providedSymbols": 4517,
-    "requiredSymbols": 4479,
+    "providedSymbols": 4518,
+    "requiredSymbols": 4485,
     "edges": 975,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -2703,7 +2703,21 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "bootCliPathProbesPending",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "cliPathsProvisionalActive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "cliPathsScopeEntered",
           "kinds": [
             "call"
           ]
@@ -2713,6 +2727,13 @@
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "endProvisionalCliPaths",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -2739,6 +2760,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readFileTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "runWithProvisionalCliPaths",
           "kinds": [
             "call"
           ]
@@ -11205,6 +11233,7 @@
         "classifyTextForEstimate",
         "countCjkCodeUnits",
         "countEstimateKeywords",
+        "createStreamingTextEstimate",
         "estimateBucketsV1On",
         "estimateContentTokens",
         "estimateContentTokensBy",
@@ -13134,6 +13163,13 @@
         },
         {
           "provider": "09d-token-estimation.js",
+          "symbol": "createStreamingTextEstimate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
           "symbol": "estimateContentTokens",
           "kinds": [
             "call"
@@ -13274,7 +13310,7 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "providerContextWindow",
+          "symbol": "providerConversationContextWindow",
           "kinds": [
             "call"
           ]
@@ -19968,6 +20004,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionMessagesDelta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMessagesStamp",
           "kinds": [
             "call"
           ]
@@ -38106,11 +38149,15 @@
         "DurableJsonStore",
         "assertSessionIdForPath",
         "atomicWriteJson",
+        "bootCliPathProbesPending",
         "cliPathsProvisionalActive",
+        "cliPathsScopeEntered",
+        "endProvisionalCliPaths",
         "mutateConfig",
         "noteSessionsDirOwnWrite",
         "readConfig",
         "readFileTail",
+        "runWithProvisionalCliPaths",
         "safeSessionId",
         "selectedAgentCli",
         "sessionPath",
@@ -40965,6 +41012,7 @@
       "from": "09-workflow.js",
       "to": "09d-token-estimation.js",
       "symbols": [
+        "createStreamingTextEstimate",
         "estimateContentTokens",
         "estimateHistoryTokens",
         "setEstimateBucketsV1"
@@ -40993,7 +41041,7 @@
         "noteEstimateSample",
         "noteWindowOvershoot",
         "observationCommitBeforeCompact",
-        "providerContextWindow",
+        "providerConversationContextWindow",
         "recordCompactUsage",
         "runForcedOverflowCompaction",
         "sealObservationHistoryReferences",
@@ -44865,6 +44913,7 @@
         "sessionHeadIsWorkDataError",
         "sessionKind",
         "sessionMessagesDelta",
+        "sessionMessagesStamp",
         "sessionMeta",
         "sessionMissionId",
         "sessionOmittedProviderHistory",

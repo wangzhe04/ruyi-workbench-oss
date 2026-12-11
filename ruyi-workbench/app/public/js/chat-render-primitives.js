@@ -1038,8 +1038,6 @@ export function createChatRenderPrimitives(deps = {}) {
   }
   function ctxWindow() {
     const o = ctxWindowManual();
-    const cap = Number(state.status?.contextWindowResolved?.learnedCap);
-    if (o > 0 && isProviderMode() && statusWindowForCurrentRoute() && cap > 0) return Math.min(o, cap);
     return o > 0 ? o : automaticContextWindow().value;
   }
   // 当前上限读数的来源人话标签(供电量表 tooltip + 弹层)。「按名称推测」= 端点未报告真实上限、只能按模型名猜,可能不准。
@@ -1048,6 +1046,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const resolved = automaticContextWindow();
     if (resolved.source === 'usage' || resolved.source === 'probe') return t('ctx.sourceLabel.probe');
     if (resolved.source === 'manual') return t('ctx.sourceLabel.settingsFixed');
+    if (resolved.source === 'learned') return t('ctx.sourceLabel.learned');
     return t('ctx.sourceLabel.guessed');
   }
   // Context "in play" after a turn. Prefer the server's accurate per-call figure (contextTokens);

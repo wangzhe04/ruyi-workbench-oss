@@ -544,6 +544,7 @@ export function createArtifactChangesDomain({
   return Object.freeze({
     bindArtifactChanges,
     loadChanges,
+    renderChanges,
     openChangeDiff,
     refreshLocalizedArtifactChanges,
     renderArtifactsGallery,

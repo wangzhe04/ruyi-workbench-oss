@@ -586,15 +586,11 @@ test('[F2] CLI 引擎回合照旧等探测落定;作用域内显式 wait 照旧�
     writeConfig({ newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'agent', agentCliType: 'claude' } });
     const release3 = holdBootCliProbes();
     try {
-      await ev('runWithProvisionalCliPaths')(async () => {
-        const r = await Promise.race([srv.createSession({ title: 'x', cwd: work }).then(() => 'created'), sleep(400).then(() => 'blocked')]);
-        assert.equal(r, 'blocked', '新线程要按上一次用的 CLI 定引擎:等探测');
-      });
+      const previousCli = await Promise.race([srv.createSession({ title: 'x', cwd: work }).then(() => 'created'), sleep(400).then(() => 'blocked')]);
+      assert.equal(previousCli, 'blocked', '新线程要按上一次用的 CLI 定引擎:等探测');
       writeConfig({ newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'openai', providerId: 'fake' } });
-      await ev('runWithProvisionalCliPaths')(async () => {
-        const r = await Promise.race([srv.createSession({ title: 'y', cwd: work }).then(() => 'created'), sleep(1500).then(() => 'blocked')]);
-        assert.equal(r, 'created', '上一次用的是 provider:不必等');
-      });
+      const previousProvider = await Promise.race([srv.createSession({ title: 'y', cwd: work }).then(() => 'created'), sleep(1500).then(() => 'blocked')]);
+      assert.equal(previousProvider, 'created', '上一次用的是 provider:不必等');
     } finally { release3(); }
   } finally { release(); writeConfig(); }
 });

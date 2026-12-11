@@ -50,6 +50,8 @@ export function backgroundToastOutcome(status) {
 }
 export function createSessionExperienceDomain({
   openChangeDiff = null,
+  rememberMessagesStamp = () => {},
+  resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
@@ -340,11 +342,12 @@ async function openSession(id, opts = {}) {
   sessionOpenPending = seq;
   try {
     const executionRead = ++sessionExecutionReadSeq;
-    const res = await api(`/api/sessions/${encodeURIComponent(id)}`);
+    const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
     const switchedSession = prevId !== id;
     state.currentSession = res.session;
+    rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
     captureLiveTurn(id, res, executionRead); // 117m-A5: 在途回合的活文本跟着同一发 GET 回来，零新请求
@@ -1012,13 +1015,13 @@ async function newSession(options = {}) {
   state.resumable = null; // fresh session never dangles
   try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }
   syncEventStreamPresence(); // 走查 S-04：新建也换了「坐在哪条线程」，在场信号要跟着重连（openSession 那一路有，这里补）
-  await refreshSessions();
-  if (seq !== sessionOpenSeq) return null;
+  resetThreadChanges();
   updateEngineDependentUI();
   renderCurrentSession();
   renderResumeBanner();
   syncStreamingUi();
   if (options.focus !== false) $('promptInput').focus();
+  void refreshSessions().catch(error => toast(apiErrText(error), 'err'));
   return res.session;
 }
 async function patchSession(id, patch) {
@@ -1366,9 +1369,10 @@ async function reloadCurrentSessionAfterAway() {
   if (!id || activeTurns.has(id) || state.streaming) return false;
   const executionRead = ++sessionExecutionReadSeq;
   let res = null;
-  try { res = await api(`/api/sessions/${encodeURIComponent(id)}`); } catch { res = null; }
+  try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || activeTurns.has(id) || state.streaming) return false;
   state.currentSession = res.session;
+  rememberMessagesStamp(res.session.messages, res.messagesStamp);
   state.resumable = res.resumable || null;
   captureLiveTurn(id, res, executionRead);
   liveTurnCardEls = null;

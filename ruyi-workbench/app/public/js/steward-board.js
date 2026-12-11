@@ -2227,7 +2227,6 @@ export function createStewardBoard({
     // 「松开」），而行里再也找不到它时 currentFocusId() 自己回落到自动挑选。
     syncNow();      // 仍要跑：show 的第一个条件就是 isStewardMode()，所以这一下把右栏收起
     polling.stop();
-    renderRail();
     return true;
   }
 
@@ -2295,8 +2294,7 @@ export function createStewardBoard({
       // 选中态（管家＝焦点线程，工作台＝当前会话）、行的点击语义。切到管家那一路原来只有
       // enterSteward()，而它第一件事是 await refreshBoard()（一发 GET /api/missions）——于是
       // 切过去那一瞬间左栏还写着「新线程」，要等一次网络往返才改口（本件 H0 第一轮实测到的就是
-      // 这一帧）。出壳那一路 leaveSteward() 里本来就有 renderRail，这里多跑一次是幂等的
-      // （纯重画，零请求）；放在前面是为了让两条路的【第一帧】都已经是对的。
+      // 这一帧）。两条路共享这次同步重画，离开管家时只需另外停表、收起右栏。
       new MutationObserver(() => {
         renderRail();
         if (isStewardMode()) void enterSteward(); else leaveSteward();

@@ -208,10 +208,12 @@ test('provider trigger consumes main-model override, not the summarizer window',
   assert.deepEqual(events, []);
 });
 
-test('provider learned safety caps remain authoritative over manual conversation limits', () => {
+test('a pinned conversation window wins until Auto restores the learned estimate', () => {
   const config = configFor(), provider = { id: 'capped-main', model: 'custom', contextWindow: 1000000 };
   config.contextWindowOverrides[key('openai', provider.id, provider.model)] = 1000000;
   srv.noteWindowOvershoot(provider.id, provider.model, 100000);
+  assert.equal(srv.providerConversationContextWindow(config, provider, provider.model), 1000000);
+  config.contextWindowOverrides[key('openai', provider.id, provider.model)] = 0;
   assert.equal(srv.providerConversationContextWindow(config, provider, provider.model), 90000);
 });
 

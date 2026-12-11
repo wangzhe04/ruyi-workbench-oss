@@ -4867,6 +4867,14 @@ function sanitizeImportedSessionMessages(raw) {
 }
 
 async function createSession({ title, cwd, origin, engineRoute }) {
+  // The New Thread button can be used while cold-start CLI discovery is in flight.
+  // Only route selection below needs to wait, and only when reusing a previous CLI.
+  if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
+    const options = arguments[0];
+    return runWithProvisionalCliPaths(async () => {
+      try { return await createSession(options); } finally { endProvisionalCliPaths(); }
+    });
+  }
   const id = makeId('sess');
   sessionDeleteTombstones.delete(id);   // hunt2-P2:新建的会话绝不继承同名旧会话的删除墓碑
   let config = await readConfig();
