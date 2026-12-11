@@ -809,10 +809,10 @@ function appendSummaryFileActions(actions, fullPath, sessionId) {
 }
 // v1.0.2 (G2): POST /api/file/reveal {sessionId, path, mode}. 成功时:若响应带 degradedTo(可执行/脚本文件
 // 「打开」被降级为「定位」),toast 其 note;否则静默(资源管理器已弹出)。失败(400/403/404/非 win)toast 人话。
-async function revealArtifact(fullPath, mode, sessionId) {
+async function revealArtifact(fullPath, mode, sessionId, relativeToSession = false) {
   const sid = sessionId || state.currentSession?.id || '';
   try {
-    const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ sessionId: sid, path: fullPath, mode }) });
+    const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ sessionId: sid, path: fullPath, mode, relativeToSession }) });
     if (!r || !r.ok) { toast(apiErrText(r && r.error) || t('file.open.unavailable'), 'err'); return; }
     if (r.degradedTo && r.note) toast(r.note, '');
   } catch (e) {
@@ -2115,6 +2115,7 @@ function buildEmptyCTA() {
     renderAutonomyBar,
     renderCurrentSession,
     renderMissionBar,
+    revealArtifact,
     renderResumeBanner,
     renderSessions,
     renderStepBar,

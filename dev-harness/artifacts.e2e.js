@@ -310,7 +310,11 @@ const PNG_1x1 = Buffer.from(
     const revMissing = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: path.join(WS, 'no-such-file.txt'), mode: 'open' }, hdr);
     ok(revMissing.status === 404 && revMissing.json && /不存在/.test(errorText(revMissing.json.error)), '(f) reveal 不存在文件 → 404 人话');
     // ④ 合法(工作区内已存在的 report.md)→ ok:true(spawn explorer, 不真验证弹窗)。
-    const revOk = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: mdPath, mode: 'select' }, hdr);
+    const relMissing = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: 'absent.md', relativeToSession: true }, hdr);
+    ok(relMissing.status === 404, '(f) relative chat link resolves inside its thread workspace');
+    const relOutside = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: path.relative(WS, outsideFile), relativeToSession: true }, hdr);
+    ok(relOutside.status === 403, '(f) relative chat link outside allowed roots is refused');
+    const revOk = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: path.relative(WS, mdPath), relativeToSession: true, mode: 'select' }, hdr);
     ok(revOk.status === 200 && revOk.json && revOk.json.ok === true, '(f) reveal 合法路径 → ok:true');
     // 107 前置（45 号文 §9.5 插曲）：④ 是真的会开资源管理器的 —— 产品经 PowerShell 助手 Start-Process explorer 并提到前台
     // （04-desktop-shell revealInExplorer）。修前本件从不收这个窗口：收尾删掉 HOME 之后窗口退到上一级停在 Temp，

@@ -32,6 +32,7 @@ import { privacyFailure, privacyVoiceFailure } from './js/privacy-failure.js';
 import { createApiErrorPresenter } from './js/api-error-i18n.js';
 import { createMaintenanceGate } from './js/work-data-maintenance-gate.js'; // 151-U3
 import { createMemoryBadgeAttacher } from './js/memory-check-badge.js'; // 151-U4
+import { bindConversationFileLinks } from './js/conversation-file-links.js';
 import { createSessionExperienceDomain } from './js/session-experience.js';
 import { createInteractionPromptsDomain } from './js/interaction-prompts.js';
 import { createToolRuntimeDomain } from './js/tool-runtime.js';
@@ -366,7 +367,7 @@ const {
   renderContextMeter,
   renderCurrentSession: (...args) => renderCurrentSession(...args),
   renderGitDiffInto,
-  renderMarkdown,
+  renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   renderMissionBar: (...args) => renderMissionBar(...args),
   refreshToolPane: () => refreshToolPane(),
   renderResumeBanner: (...args) => renderResumeBanner(...args),
@@ -553,7 +554,7 @@ const {
   decidePlan: (...args) => decidePlan(...args),
   setComposerHint: text => setComposerHint(text),
   engineLabel: () => engineLabel(),
-  renderMarkdown: text => renderMarkdown(text),
+  renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   highlightIn: container => highlightIn(container),
   sealLiveTextSegment: (...args) => sealLiveTextSegment(...args),
   maybeScrollToBottom: () => maybeScrollToBottom(),
@@ -603,7 +604,7 @@ const {
   metaFromMessage,
   msgActions,
   normalizeTurnSegments,
-  renderMarkdown,
+  renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   t,
   tCount,
   thinkingPanel,
@@ -830,6 +831,7 @@ const {
   refreshSessions,
   renderAutonomyBar,
   renderCurrentSession,
+  revealArtifact,
   renderMissionBar,
   renderResumeBanner,
   renderSessions,
@@ -937,6 +939,7 @@ const stewardShellDomain = createStewardShellDomain({
   renderFilePreviewInto,
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
+bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
 stewardShellGuard = stewardShellDomain;
 const { bindStewardShell } = stewardShellDomain;
 // 121-K4（§2.3）：左栏是两视角共用的那一份 DOM，画它的只有管家域里那一处 renderRail。

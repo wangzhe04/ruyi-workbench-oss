@@ -1439,9 +1439,15 @@ async function handleApi(req, res, pathname) {
     const mode = (body && body.mode === 'select') ? 'select' : 'open';
     const rawPath = body && typeof body.path === 'string' ? body.path : '';
     const sessionId = safeSessionId(body && body.sessionId);
-    const session = sessionId ? await loadSession(sessionId) : null;
+    const session = sessionId ? await readSessionRouteHead(sessionId) : null;
     const config = await readConfig();
-    const guard = await guardWorkspacePath(rawPath, session, config);
+    let targetPath = rawPath;
+    if (body?.relativeToSession === true && rawPath && !path.isAbsolute(rawPath)) {
+      const cwd = session?.cwd || (session && config.defaultWorkspace);
+      if (!cwd || !path.isAbsolute(cwd) || /^[a-z]:/i.test(rawPath)) return send(res, json({ ok: false, error: '无法确定此链接所属的工作目录' }, 400));
+      targetPath = path.resolve(cwd, rawPath);
+    }
+    const guard = await guardWorkspacePath(targetPath, session, config);
     if (!guard.ok) return send(res, json({ ok: false, error: guard.error }, guard.code === 'bad-path' ? 400 : 403));
     // 文件必须存在(realpath 已解析符号链接;此处确认目标本身在盘上)。
     let stat = null;
@@ -1449,8 +1455,9 @@ async function handleApi(req, res, pathname) {
     if (!stat) return send(res, json({ ok: false, error: '文件不存在' }, 404));
     // buildRevealSpawn 仍是「模式决策」的权威:决定 open vs select + 对可执行/脚本扩展名把 open 降级为 select。
     // 但【执行】改走 revealInExplorer(前台助手),不再直接 spawn explorer(后台服务直接 spawn 会开在浏览器后面)。
-    const spawnSpec = buildRevealSpawn(mode, guard.absPath);
-    const okStarted = DesktopShell.revealInExplorer(guard.absPath, spawnSpec.mode);
+    const spawnSpec = stat.isDirectory() ? { mode, degraded: false } : buildRevealSpawn(mode, guard.absPath);
+    const absoluteTarget = stat.isDirectory() && mode === 'open' ? path.join(guard.absPath, path.sep) : guard.absPath;
+    const okStarted = DesktopShell.revealInExplorer(absoluteTarget, spawnSpec.mode);
     if (!okStarted) return send(res, json({ ok: false, error: '无法打开资源管理器(系统未提供 PowerShell/Explorer)' }));
     logEvent({ kind: 'file_reveal', sessionId: sessionId || '', mode: spawnSpec.mode, degraded: !!spawnSpec.degraded, pathLen: guard.absPath.length });
     // 把关加固:可执行/脚本类「打开」被降级为「定位」时明确告知前端(前端可提示用户)。

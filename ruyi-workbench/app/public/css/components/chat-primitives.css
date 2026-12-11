@@ -211,3 +211,8 @@ button.pb-card:hover { border-color: var(--accent); transform: translateY(-2px);
 .attachment-viewer { margin: 0; max-width: min(96vw, 1400px); max-height: 92vh; display: flex; flex-direction: column; gap: 10px; }
 .attachment-viewer img { max-width: 100%; max-height: calc(92vh - 40px); object-fit: contain; border-radius: var(--radius-sm); box-shadow: var(--elev-3); cursor: default; }
 .attachment-viewer-caption { color: rgba(255,255,255,.85); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere; }
+
+.md .chat-file-link { display: inline; padding: 0; margin: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+.conversation-link-menu { position: fixed; inset: auto; margin: 0; padding: 4px; max-width: 100vw; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+.conversation-link-menu > :is(button, a) { display: block; width: 100%; padding: 6px 12px; background: none; border: 0; color: inherit; text-align: start; font: inherit; text-decoration: none; cursor: pointer; }
+.conversation-link-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--panel-2); }

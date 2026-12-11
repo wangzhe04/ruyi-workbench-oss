@@ -25,6 +25,10 @@ function seed({home, work}) {
     messages.push({role, content, createdAt:at, turnSeq:1+Math.floor(i/2)});
     history.push({role, content:content+' local tool output'.repeat(220)});
   }
+  Object.assign(messages.at(-1), {
+    thinking: 'expanded detail\n'.repeat(36),
+    content: '[drive](C:/Work/Test.md) [local](file:///C:/Work/Test%20File.md) [relative](docs/missing.md#L12) [web](https://example.invalid/) [same](?example) [domain](www.example.test) [loopback](localhost:8000)',
+  });
   fs.writeFileSync(path.join(sessions,id+'.json'), JSON.stringify({id, title:'Long context fixture', cwd:work,
     engineRoute:{engine:'openai', providerId:'fake', model:'fake-model'}, storageVersion:2, createdAt:at, updatedAt:at, turnSeq:count/2, messageCount:count, providerHistoryCount:count, messages:[], providerHistory:[]}));
   for (const [suffix,rows] of [['messages',messages],['provider',history]]) {
@@ -69,6 +73,24 @@ function seed({home, work}) {
     assert.equal(delta.data.messagesFrom,count);
     assert.deepEqual(delta.data.session.messages,[]);
     console.log('transcript '+JSON.stringify({messages:count, fullBytes:full.bytes, transcriptBytes:visible.bytes, timings}));
+    const buttons = '#messages .chat-file-link';
+    assert.deepEqual(await ev("Array.from(document.querySelectorAll('" + buttons + "'),b=>b.dataset.filePath)"),
+      ['C:/Work/Test.md','C:/Work/Test File.md','docs/missing.md']);
+    assert.deepEqual(await ev("Array.from(document.querySelectorAll('#messages .md a'),a=>[a.textContent,a.target])"),
+      [['web','_blank'],['same','_blank'],['domain','_blank'],['loopback','_blank']]);
+    const originalUrl = await ev('location.href');
+    await ev("document.querySelector('" + buttons + "[data-file-path^=docs]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:30,clientY:40}))");
+    await check("document.querySelector('.conversation-link-menu:popover-open')?.children.length === 2");
+    const reveal = "document.querySelector('.conversation-link-menu button:last-child')";
+    assert.match(await ev(reveal + '.textContent'), /资源管理器/);
+    await ev(reveal + '.click()');
+    await check("performance.getEntriesByType('resource').some(e=>e.name.endsWith('/api/file/reveal'))");
+    await check("document.body.innerText.includes('文件不存在')");
+    assert.equal(await ev('location.href'), originalUrl);
+    await ev("document.querySelector('#messages details.thinking').open = true");
+    await fx.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:6,y:12,deltaX:0,deltaY:850});
+    const geometry = await ev("({y:scrollY, top:document.querySelector('#appFrame').getBoundingClientRect().top, root:getComputedStyle(document.documentElement).overscrollBehaviorY, feed:getComputedStyle(document.querySelector('#messages')).overscrollBehaviorY})");
+    assert.deepEqual(geometry, {y:0,top:0,root:'none',feed:'contain'});
     await meter();
     assert.match(await ev("document.querySelector('.ctx-pop-usage').textContent"),/479k/i);
     assert.match(await ev("document.querySelector('.ctx-pop-src').textContent"),/按上次超限估算/);

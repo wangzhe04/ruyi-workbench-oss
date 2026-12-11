@@ -755,7 +755,7 @@ export function createStewardConversation({
     const say = String(text == null ? '' : text);
     if (typeof renderMarkdownInto !== 'function') { node.textContent = say; return node; }
     try {
-      renderMarkdownInto(node, say);
+      renderMarkdownInto(node, say, { conversation: true });
       if (node.classList) node.classList.add('md');
       if (highlight && typeof highlightIn === 'function') highlightIn(node);
     } catch { node.textContent = say; }   // 渲染器抛了也得把话说出来（诚实优先，§8.1 原则 2）

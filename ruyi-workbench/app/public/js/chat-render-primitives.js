@@ -118,6 +118,24 @@ export function sanitizeMarkdownClassValue(value) {
   return String(value == null ? '' : value).split(/\s+/).filter(token => SAFE_MARKDOWN_CLASS_RE.test(token)).join(' ');
 }
 
+// Only chat links opt into local file actions. Manuals and file previews keep their own link routing.
+function conversationFilePath(href) {
+  let raw = String(href || '').trim();
+  if (!raw || /[\x00-\x1f\x7f]/.test(raw) || /^(?:[#?]|\/\/)/.test(raw)) return '';
+  if (/^file:/i.test(raw)) {
+    try {
+      const url = new URL(raw);
+      if (!url.pathname || url.username || url.password || url.port) return '';
+      raw = (url.hostname && url.hostname !== 'localhost' ? '//' + url.hostname : '') + url.pathname;
+    } catch { return ''; }
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z]:(?:[\\/]|%5c|%2f)/i.test(raw)) return '';
+  // Decode URL escapes once. Keep literal percent signs in ordinary filenames.
+  raw = raw.replace(/#L\d+(?:(?:C\d+)?-L?\d+(?:C\d+)?)?$/i, '');
+  try { raw = decodeURIComponent(raw); } catch { /* literal percent or legacy path */ }
+  if (/[\x00-\x1f\x7f]/.test(raw)) return '';
+  return raw.replace(/^\/([a-z]:[\\/])/i, '$1').replace(/(:\d+){1,2}$/, '');
+}
+
 export function createChatRenderPrimitives(deps = {}) {
   const {
     $,
@@ -185,7 +203,7 @@ export function createChatRenderPrimitives(deps = {}) {
 
   /* ---------------- markdown rendering (XSS-safe) ---------------- */
   const ALLOWED_TAGS = new Set(['A','P','BR','HR','STRONG','B','EM','I','DEL','S','CODE','PRE','BLOCKQUOTE','UL','OL','LI','H1','H2','H3','H4','H5','H6','TABLE','THEAD','TBODY','TR','TH','TD','IMG','SPAN','DIV']);
-  function sanitizeNode(root) {
+  function sanitizeNode(root, fileActions) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, null);
     const toRemove = [];
     let node = walker.nextNode();
@@ -193,10 +211,18 @@ export function createChatRenderPrimitives(deps = {}) {
       if (!ALLOWED_TAGS.has(node.tagName)) {
         toRemove.push(node);
       } else {
+        let filePath;
         for (const attr of [...node.attributes]) {
           const name = attr.name.toLowerCase();
-          const val = attr.value;
+          let val = attr.value;
           if (name.startsWith('on')) { node.removeAttribute(attr.name); continue; }
+          if (fileActions && node.tagName === 'A' && name === 'href') {
+            if (/^www\.[a-z0-9.-]+(?:[:/?#]|$)/i.test(val)) val = 'https://' + val;
+            else if (/^(?:localhost|127\.0\.0\.1|\[::1\]):\d+(?:[/?#]|$)/i.test(val)) val = 'http://' + val;
+            if (val !== attr.value) node.setAttribute('href', val);
+            filePath = conversationFilePath(val);
+            if (filePath) { node.removeAttribute(attr.name); continue; }
+          }
           if (name === 'href' || name === 'src') {
             // Strip control/whitespace chars (browsers ignore them in schemes, e.g. "java\tscript:")
             // then allowlist protocols: http/https/mailto + relative/fragment. Everything else out.
@@ -218,6 +244,7 @@ export function createChatRenderPrimitives(deps = {}) {
             node.removeAttribute(attr.name);
           }
         }
+        if (filePath) fileActions.push({ node, filePath });
       }
       node = walker.nextNode();
     }
@@ -231,13 +258,13 @@ export function createChatRenderPrimitives(deps = {}) {
   const MD_CACHE_MAX = 128;
   const MD_CACHE_MAX_CHARS = 64 * 1024;
   const mdCache = new Map();
-  function prepareExternalLinks(root) {
+  function prepareExternalLinks(root, conversation) {
     for (const link of root.querySelectorAll('a[href]')) {
       try {
         const url = new URL(link.getAttribute('href'), location.href);
         const isWebLink = url.protocol === 'http:' || url.protocol === 'https:';
         const isExternal = url.protocol === 'mailto:' || (isWebLink && url.origin !== location.origin);
-        if (!isExternal) continue;
+        if (!isExternal && !(conversation && isWebLink && !link.getAttribute('href').startsWith('#'))) continue;
         // These attributes are added only after sanitization, so untrusted Markdown cannot
         // smuggle its own target/rel values through the attribute allowlist.
         link.setAttribute('target', '_blank');
@@ -260,7 +287,8 @@ export function createChatRenderPrimitives(deps = {}) {
   function renderMarkdown(text, opts) {
     const key = String(text || '');
     const breaks = !(opts && opts.breaks === false);
-    const cacheKey = breaks ? key : '\u0000nobr\u0000' + key;
+    const conversation = opts?.conversation === true;
+    const cacheKey = (conversation ? 'chat:' : 'doc:') + (breaks ? 'break:' : 'flow:') + key;
     const cacheable = key.length > 0 && key.length <= MD_CACHE_MAX_CHARS;
     if (cacheable) {
       const hit = mdCache.get(cacheKey);
@@ -278,8 +306,18 @@ export function createChatRenderPrimitives(deps = {}) {
         const html = parser ? parser.parse(key) : marked.parse(key, { gfm: true, breaks });
         const tpl = document.createElement('template');
         tpl.innerHTML = html;
-        sanitizeNode(tpl.content);
-        prepareExternalLinks(tpl.content);
+        const fileActions = conversation ? [] : null;
+        sanitizeNode(tpl.content, fileActions);
+        for (const { node, filePath } of fileActions || []) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'chat-file-link';
+          button.dataset.filePath = filePath;
+          button.title = filePath;
+          button.append(...node.childNodes);
+          node.replaceWith(button);
+        }
+        prepareExternalLinks(tpl.content, conversation);
         out = tpl.innerHTML;
       }
     } catch { out = `<div class="plain">${escapeHtml(key)}</div>`; }
