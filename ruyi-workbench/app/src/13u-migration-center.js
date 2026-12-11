@@ -4350,7 +4350,7 @@ async function migrationImportMcp(list) {
   });
   const value = r.ok ? r.value : (r.value || { added: [], skipped: [] });
   if (value.added.length) {
-    void generateMcpConfig(r.config && r.config.mcpCommandMode).catch(() => {});
+    void generateMcpConfig().catch(() => {});
     logEvent({ kind: 'mcp_import', ids: value.added, added: value.added.length, source: 'migration-center' });
   }
   return { ok: true, ...value };
@@ -4460,7 +4460,7 @@ async function migrationRewriteRefs(ids) {
           cfg.externalMcpServers = list;
           return { value: done };
         });
-        if (r.ok) { entry.items = r.value; void generateMcpConfig(r.config && r.config.mcpCommandMode).catch(() => {}); }
+        if (r.ok) { entry.items = r.value; void generateMcpConfig().catch(() => {}); }
       } else if (kind === 'json') {
         const text = await fsp.readFile(file, 'utf8');
         const obj = JSON.parse(text);

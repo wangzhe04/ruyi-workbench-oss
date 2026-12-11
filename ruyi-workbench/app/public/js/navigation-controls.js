@@ -119,7 +119,7 @@ function paletteActions() {
     { label: t('palette.openSettings'), hint: '', run: () => openModal('settingsModal') },
     { label: t('palette.openProviders'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     { label: t('palette.openDataDirectory'), hint: '', run: () => helpMenu.openWorkbenchFolder('data') }, // 118g: 走 /api/open-path 枚举,前端不再经手路径串
-    { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); refreshStatus(); } },
+    { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); } },
     { label: t('palette.stopCurrentTurn'), hint: 'Esc', run: stopTurn },
     { label: t('palette.exportMarkdown'), hint: 'export', run: () => exportSession('md') },
     { label: t('palette.exportJson'), hint: 'export', run: () => exportSession('json') },
@@ -286,7 +286,7 @@ async function setEngineModel(providerId, modelId, opts = {}) {
   // Re-resolve after persistence so probe/manual/table values (including learned provider caps) appear
   // without waiting for a restart or another chat turn. Ignore a late response after a second switch.
   if (saved) {
-    const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}` : '/api/status';
+    const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}&view=conversation` : '/api/status?view=conversation';
     api(statusUrl).then(fresh => {
       const nowMeta = currentEngineMeta();
       const nowPid = isProviderMode() ? String(nowMeta.providerId || '') : '';
@@ -806,13 +806,21 @@ function syncMoreMenuLabels() {
 // §4.9: opening records the trigger on the backdrop so closeModal (Esc/✕/backdrop/programmatic) can
 // return focus to it; on open we focus the first interactive element inside the modal/palette panel.
 const _modalTriggers = new WeakMap();
+let settingsStatusRefresh = null;
+function refreshSettingsStatus() {
+  if (!settingsStatusRefresh) {
+    settingsStatusRefresh = refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'))
+      .finally(() => { settingsStatusRefresh = null; });
+  }
+  return settingsStatusRefresh;
+}
 function openModal(id) {
   const bd = $(id);
   _modalTriggers.set(bd, document.activeElement);
   bd.classList.remove('hidden');
   if (id === 'settingsModal') {
     fillSettings(); switchSettingsTab(state._settingsTab || 'basic');
-    void refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'));
+    void refreshSettingsStatus();
   }
   const panel = bd.querySelector('.modal, .palette');
   // 打开者若已把焦点放进弹层（如左栏「定时任务」直达某一段），就不再抢回页首第一个控件——抢回会把滚动拽回顶部。
@@ -968,7 +976,7 @@ function switchSettingsTab(name, force) {
   document.querySelectorAll('.settings-tab').forEach(s => s.classList.toggle('active', s.id === `stab-${name}`));
   if (name === 'agents') loadAgentRoles();
   if (name === 'doctor') {
-    refreshStatus();
+    void refreshSettingsStatus();
     renderRawEventSnapshot();
   }
   if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」

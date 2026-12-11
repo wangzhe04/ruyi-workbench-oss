@@ -355,7 +355,7 @@ test('real Kimi environment merge keeps its own capability but fixed blanks shie
  // The serving environment intentionally has no grant: fixed blanks must anticipate the future Kimi env.
  Object.assign(f.context,{process:{env:{},execPath:process.execPath},ensureDirs:async()=>{},ensureDesktopMcpWarm:async()=>{},mcpConfigFilePath:()=> 'C:/base/generated/full.json',
    resolveExternalMcpServers:()=>[{id:'external',command:'external.exe',env:{USER_EXTERNAL_SECRET:'keep'}},{id:'desktop',command:'desktop.exe'}],desktopMcpPolicyEnv:()=>({}),atomicWriteJson:async(file,value)=>{generated=plain(value);}});
- vm.runInContext(['BRIDGED_ENV_KEEP','BRIDGED_ENV_DROP','BRIDGED_CLI_ENV_BLANK_KEYS'].map(name=>constBlock(configSource,name)).join('\n')+'\n'+['bridgedEnvKeyStripped','bridgedCliServerEnv','addExternalMcpServersToMap','generateMcpConfig'].map(name=>functionBlock(configSource,name)).join('\n'),f.context);
+ vm.runInContext('let mcpConfigGeneration = Promise.resolve();'+['BRIDGED_ENV_KEEP','BRIDGED_ENV_DROP','BRIDGED_CLI_ENV_BLANK_KEYS'].map(name=>constBlock(configSource,name)).join('\n')+'\n'+['bridgedEnvKeyStripped','bridgedCliServerEnv','addExternalMcpServersToMap','writeGeneratedMcpConfig','generateMcpConfig'].map(name=>functionBlock(configSource,name)).join('\n'),f.context);
  await f.context.generateMcpConfig();
  const prepared=functionBlock(read('05b-kimi-bridge.js'),'runKimiAcpTurnPrepared'),envCode=prepared.slice(prepared.indexOf('  const env ='),prepared.indexOf('  const spawn ='));
  f.context.permissionWaitMs=()=>1000;f.context.syncMcpServersToKimi=async()=>{};
@@ -399,4 +399,24 @@ test('consumer private origin in the relay fixture rejects exact reg/owner/input
   assert.throws(()=>f.context.assertInterventionConsumer(entry),error=>['intervention.consumer_changed','intervention.consumer_input_changed','STEWARD_TURN_CANCELLED'].includes(error.code));
   resolve({behavior:'deny'});await pending.catch(()=>{});
  }
+});
+
+test('generated MCP writes read the latest settings in order after a delayed probe or failed write', async () => {
+ const writes = [], log = [];
+ let version = 'old', release, started;
+ const delayed = new Promise(resolve => { release = resolve; });
+ const warming = new Promise(resolve => { started = resolve; });
+ const context = vm.createContext({ ensureDirs: async () => {}, readConfig: async () => ({ version }), logEvent: item => log.push(item.kind),
+   ensureDesktopMcpWarm: async cfg => { if (cfg.version === 'old') { started(); await delayed; } },
+   commandForSelfMcp: () => ({}), mcpConfigFilePath: () => 'manifest', dataRoot: () => 'test', RUYI_MCP_SERVER_ID: 'ruyi',
+   addExternalMcpServersToMap: (servers, cfg) => { servers.version = cfg.version; },
+   atomicWriteJson: async (file, value) => { if (value.mcpServers.version === 'bad') throw Error('test write'); writes.push(value.mcpServers.version); },
+ });
+ const source = read('01-config.js');
+ const generate = vm.runInContext('let mcpConfigGeneration = Promise.resolve();'+functionBlock(source,'writeGeneratedMcpConfig')+functionBlock(source,'generateMcpConfig')+';generateMcpConfig',context);
+ const first = generate(); await warming;
+ version = 'new'; const second = generate(); release();
+ await Promise.all([first, second]); assert.deepEqual(writes, ['old','new']);
+ version = 'bad'; await assert.rejects(generate(), /test write/);
+ version = 'fixed'; await generate(); assert.deepEqual(writes, ['old','new','fixed']); assert.deepEqual(log, ['mcp_config_generation_failed']);
 });

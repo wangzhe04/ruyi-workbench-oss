@@ -12,8 +12,11 @@ function seed({home, work}) {
   const sessions = path.join(home, 'sessions');
   fs.mkdirSync(sessions, {recursive:true});
   const at = new Date().toISOString();
+  const { contextObservationKey } = require('./lib/server-internals').loadServerInternals(['contextObservationKey']);
+  const provider = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).providers[0];
+  const routeKey = contextObservationKey(provider, provider.model);
   fs.writeFileSync(path.join(home, 'context-calibration.json'), JSON.stringify({
-    schema:1, factors:{}, windowCaps:{'fake/fake-model':{cap:479000, at}},
+    schema:1, factors:{}, windowCaps:{[routeKey]:{cap:479000, at}},
   }));
   const messages = [], history = [];
   for (let i=0; i<count; i++) {

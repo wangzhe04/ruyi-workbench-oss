@@ -226,7 +226,7 @@ const {
   fillStewardSettings: () => stewardShellGuard?.fillStewardSettings(), // 117e：设置页「管家」页签随 config 回填
 });
 
-const { renderAttachments, revokeAttachmentPreview, uploadFiles, resetUploads } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const { renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -970,32 +970,29 @@ const { bindAppFrame } = appFrame;
 //     它派的是 steward:new-thread（missionId 空串＝没有事项可挂，composer 的 markNewInMission
 //     把它落到「另起一件」那一档），与抽屉／左栏行上的「＋ 线程」同一条通道，不新起第二条。
 //   工作台视角「＋ 新线程」= 立即开一条线程（2.0 那条 createSession），**并且清空中栏现场**。
+let composerEditSequence = 0;
 function startFromRail() {
   if (document.documentElement.getAttribute('data-shell-mode') === 'steward') {
     try { document.dispatchEvent(new CustomEvent(STEWARD_NEW_THREAD_EVENT, { detail: { missionId: '', fromSessionId: '' } })); }
     catch { /* 无 CustomEvent 的宿主 */ }
     return null;
   }
-  clearThreadStage();
-  return newSession();
-}
-// 「清空中栏现场」（用户 2026-09-10 晚追加，§2.3）：消息流、附件托盘、草稿、「它正在跑」卡、
-// 右栏「项目与进度」的本轮变更全部归零，不把上一条线程的任何内容带进新线程；工作区沿用
-// （那是唯一保留的上下文，newSession 自己读 state.config.defaultWorkspace）。
-//   · 消息流与空态：newSession → renderCurrentSession 已经重画（新会话没有消息）；
-//   · 「它正在跑」卡：liveTurnVisible() 的第一道门就是「手上这份活文本是不是当前会话的」，
-//     换到新会话后它自然为假（session-experience 的那处判据，不在这里抄第二份）；
-//   · 附件和草稿在这里清；新线程建立成功后，newSession 再清空本轮变更。
-function clearThreadStage() {
-  for (const record of state.attachments) revokeAttachmentPreview(record);
-  state.attachments.length = 0;
-  resetUploads();   // W2-F10：在飞的上传一并中止、占位撤掉、回来的结果作废（内部会重画托盘）
   const input = $('promptInput');
-  if (input) { input.value = ''; autoGrow(input); }
-  try { localStorage.removeItem('wcw.draft'); } catch { /* 本机偏好不可用不影响本次清场 */ }
+  const draft = input?.value;
+  const editSequence = composerEditSequence;
+  const clearOldAttachments = captureAttachmentCleanup();
+  return newSession({ onSelected: () => clearThreadStage(input, draft, editSequence, clearOldAttachments) })
+    .catch(error => { toast(apiErrText(error), 'err'); return null; });
+}
+function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
+  if (input && input.value === draft && composerEditSequence === editSequence) {
+    input.value = '';
+    autoGrow(input);
+    try { localStorage.removeItem('wcw.draft'); } catch { /* 本机偏好不可用 */ }
+  }
+  clearOldAttachments();
   const hint = $('composerHint');
   if (hint) { hint.innerHTML = ''; hint.style.display = 'none'; }
-  return true;
 }
 
 function bindEvents() {
@@ -1062,7 +1059,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); // 50-fix:输入变化即时切「插话/停止」
+  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); // 50-fix:输入变化即时切「插话/停止」
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
   });

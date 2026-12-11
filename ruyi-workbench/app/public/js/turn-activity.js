@@ -114,7 +114,7 @@ function blankState() {
     toolCalls: 0,
     tools: new Map(),          // toolUseId -> { name, startedAt, elapsedMs, budget, deadlineMs, warnMs }
     pending: new Map(),        // key -> { kind, id, label }
-    resourceWait: null,        // { resources: [], blockers: [], subagentId }
+    resourceWaits: new Map(),        // { resources: [], blockers: [], subagentId }
     compact: null,             // { phase, mode, elapsedMs }
     workflow: null,            // { id, state, nodeId, nodeCount, concurrency }
     subagents: new Map(),      // subagentId -> { task, state, note, stalledCount, budget }
@@ -171,7 +171,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
   function endTurn(ended) {
     state.turnActive = false;
     state.tools.clear();
-    state.resourceWait = null;
+    state.resourceWaits.clear();
     state.compact = null;
     state.workflow = null;
     state.ended = ended || null;
@@ -247,14 +247,15 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
 
       case 'agent_resource': {
         // 112b: 等锁。waiting 带 blockers(谁占着),acquired/released 解除。
+        const key = evt.waitId || evt.subagentId || 'turn';
         if (evt.state === 'waiting') {
-          state.resourceWait = {
+          state.resourceWaits.set(key, {
             resources: Array.isArray(evt.resources) ? evt.resources.map(String) : [],
-            blockers: Array.isArray(evt.blockers) ? evt.blockers.map(String) : [],
+            blockers: Array.isArray(evt.blockers) ? evt.blockers.map(item => typeof item === 'string' ? item : item?.group).filter(Boolean) : [],
             subagentId: String(evt.subagentId || ''),
-          };
+          });
         } else if (evt.state === 'acquired' || evt.state === 'released') {
-          state.resourceWait = null;
+          state.resourceWaits.delete(key);
         }
         break;
       }
@@ -449,7 +450,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
     let phase = 'idle';
     if (pending.length) phase = 'waiting_you';
     else if (state.compact) phase = 'compacting';
-    else if (state.resourceWait) phase = 'waiting_resource';
+    else if (state.resourceWaits.size) phase = 'waiting_resource';
     else if (state.turnActive && state.workflow) phase = 'orchestrating';
     else if (state.turnActive && activeTool) phase = 'calling_tool';
     else if (state.turnActive) phase = 'thinking';
@@ -467,7 +468,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       stepIndex: state.toolCalls,
       tool: activeTool ? { name: activeTool.name, elapsedMs: toolElapsedMs, budget: activeTool.budget } : null,
       waiting: pending.length ? { ...pending[pending.length - 1] } : null,
-      resourceWait: state.resourceWait ? { ...state.resourceWait } : null,
+      resourceWait: state.resourceWaits.size ? { ...state.resourceWaits.values().next().value } : null,
       compact: state.compact ? { ...state.compact } : null,
       workflow: state.workflow ? { ...state.workflow } : null,
       subagents,

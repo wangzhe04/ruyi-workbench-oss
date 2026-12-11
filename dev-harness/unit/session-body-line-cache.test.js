@@ -162,6 +162,54 @@ test('[H3] 行原文超出预算:最旧的退成 hash,仍走快路径、内容�
   assert.equal(reHuge.messages[34].content, 'tail');
 });
 
+test('repeated tool appends skip serialization of unchanged live rows and preserve nested edits', async () => {
+  const s = await createSession({ title: 'tool-batches', cwd: root });
+  const old = new WeakSet();
+  const short = new WeakSet();
+  for (let n = 0; n < 120; n++) {
+    const message = { role: 'assistant', content: 'x'.repeat(24000), segments: [{ type: 'text', text: String(n) }] };
+    const provider = { role: 'tool', content: 'y'.repeat(24000), tool_call_id: 't' + n };
+    s.messages.push(message);
+    s.providerHistory.push(provider);
+    old.add(message);
+    old.add(provider);
+  }
+  for (let n = 0; n < 5000; n++) {
+    const row = { role: 'tool', content: String(n).padEnd(n % 2 ? 30 : 500, 'x') };
+    s.providerHistory.push(row);
+    short.add(row);
+  }
+  await saveSession(s);
+  await saveSession(s); // allow the first full write to establish the committed comparison
+  const serialize = JSON.stringify;
+  const descriptor = Object.getOwnPropertyDescriptor;
+  let reencoded = 0, shortFieldWalks = 0;
+  Object.getOwnPropertyDescriptor = function (value, key) {
+    if (short.has(value)) shortFieldWalks++;
+    return descriptor(value, key);
+  };
+  JSON.stringify = function (row, ...args) {
+    if (old.has(row)) reencoded++;
+    return serialize.call(this, row, ...args);
+  };
+  try {
+    for (let n = 0; n < 3; n++) {
+      s.providerHistory.push({ role: 'tool', tool_call_id: 'extra' + n, content: 'result' });
+      await saveSession(s);
+    }
+  } finally {
+    JSON.stringify = serialize;
+    Object.getOwnPropertyDescriptor = descriptor;
+  }
+  assert.equal(shortFieldWalks, 0, 'short JSON rows stay on the native serialization path');
+  assert.equal(reencoded, 0);
+  s.messages[3].segments[0].text = 'edited after prior save';
+  await saveSession(s);
+  const loaded = await loadSession(s.id);
+  assert.equal(loaded.messages[3].segments[0].text, 'edited after prior save');
+  assert.deepEqual(loaded.providerHistory, s.providerHistory);
+});
+
 test('[T1] 撕裂尾行 / 未提交尾巴照旧物理截断,之后的存接在好行边界上', async () => {
   const s = await seeded(20);
   const bp = sessionBodyPaths(s.id);

@@ -98,3 +98,43 @@ test('[P] 前端候选 = tokens.css 的 --role-* 全集;色块只放行合法名
   assert.equal(roleColorCss(''), 'transparent');
   assert.equal(roleColorCss('x); background:url(//e'), 'transparent', '带括号分号的值不进 style');
 });
+
+test('legacy description-only edits inherit per engine through settings saves and project merges', async () => {
+  const { getAgentRoleLibrary, resolveSubAgentIterationBudget, claudeSubAgentTurnBudget } =
+    require('../lib/server-internals').loadServerInternals(['getAgentRoleLibrary', 'resolveSubAgentIterationBudget', 'claudeSubAgentTurnBudget']);
+  const { readRoleCard, roleEqualsBuiltin } = await loadRoles();
+  const builtins = await getAgentRoleLibrary(root, {});
+  const worker = builtins.find(role => role.id === 'worker');
+  const config = {openaiMaxToolIterations: 200, agentRoleOverrides: [
+    {id: 'worker', description: 'legacy edit', budgets: {openai: 100, claude: 100}},
+    {id: 'coder', description: 'future role default'},
+  ]};
+  let role = (await getAgentRoleLibrary(root, config)).find(row => row.id === 'worker');
+  assert.equal(resolveSubAgentIterationBudget(null, role, 'inspect', config).initial, 200);
+  assert.ok(resolveSubAgentIterationBudget(null, role, 'inspect', config).extension > 0);
+  assert.equal(claudeSubAgentTurnBudget(null, role), 0);
+  const legacySnapshot = {...role, budgetOverrides: undefined};
+  assert.ok(resolveSubAgentIterationBudget(null, legacySnapshot, 'inspect', config).extension > 0);
+  assert.equal(claudeSubAgentTurnBudget(null, legacySnapshot), 0);
+  const coder = (await getAgentRoleLibrary(root, config)).find(row => row.id === 'coder');
+  assert.equal(coder.budgets.openai, 150);
+  assert.equal(coder.budgetOverrides.openai, false);
+
+  const values = {id:'worker', label:'Worker', description:'new edit', prompt:worker.prompt, toolTier:'exec',
+    permissionMode:'inherit', isolation:'none', color:'green', claudeModel:'inherit', openaiBudget:'100', claudeBudget:''};
+  const card = {dataset:{builtin:'1',inheritableBudget:'1'}, querySelector(sel) {
+    const name = sel.match(/data-role-field="(\w+)"/)[1];
+    return {value: values[name] ?? '', dataset: {defaultBudget:'100'}};
+  }};
+  const explicit = readRoleCard(card);
+  assert.deepEqual(explicit.budgetOverrides, {openai:true, claude:false});
+  assert.equal(roleEqualsBuiltin({...worker, budgetOverrides:explicit.budgetOverrides}, [worker]), false);
+  const cwd = fs.mkdtempSync(path.join(root,'layered-'));
+  await srv.saveProjectAgentRoles(cwd, [{id:'worker', budgets:{claude:67}}]);
+  config.agentRoleOverrides = [srv.normalizeAgentRole(explicit, {source:'global'})];
+  role = (await getAgentRoleLibrary(cwd, config)).find(row => row.id === 'worker');
+  assert.deepEqual(role.budgetOverrides, {openai:true, claude:true});
+  assert.equal(resolveSubAgentIterationBudget(null, role, 'inspect', config).hardLimit, 100);
+  assert.equal(claudeSubAgentTurnBudget(null, role), 67);
+  assert.equal(resolveSubAgentIterationBudget(3, role, 'inspect', config).hardLimit, 3);
+});

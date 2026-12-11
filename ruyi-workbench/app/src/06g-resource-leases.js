@@ -196,6 +196,42 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
     if (signal?.aborted) abort();
   });
 }
+// A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
+async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}) {
+  let waitId;
+  const emit = (state, blockers) => {
+    try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: resources.map(r => r.label), blockers }); }
+    catch { /* A disconnected observer must not retain or lose a lease. */ }
+  };
+  try {
+    const token = await acquireResourceLease(group, resources, signal, blockers => {
+      waitId = makeId('wait');
+      emit('waiting', blockers);
+    });
+    if (waitId) emit('acquired');
+    return token;
+  } catch (error) {
+    if (waitId) emit('released');
+    throw error;
+  }
+}
+
+// Give scarce dispatch slots to ready nodes that can run together. The actual lease
+// queue still decides ownership, including FIFO order among conflicting requests.
+function preferWorkflowResource(runId, cwd) {
+  const reserved = [];
+  return node => {
+    const specs = normalizeAgentResources(node.resources, cwd).filter(spec =>
+      node.isolationMode !== 'worktree' || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
+    if (!specs.length) return true;
+    const overlaps = other => specs.some(a => other.some(b => agentResourcesConflict(a, b)));
+    const busy = overlaps(reserved) || resourceBlockers(runId + ':' + node.id, specs).length > 0
+      || resourceWaiters.some(waiter => overlaps(waiter.resources));
+    // Reserve earlier declarations even when deferred so later readers do not pass a waiting writer.
+    reserved.push(...specs);
+    return !busy;
+  };
+}
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
 
 // One live workflow, one shared CWD. Only native file-operation receipts identify

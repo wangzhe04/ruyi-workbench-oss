@@ -57,7 +57,7 @@ const sandbox = { crypto, Buffer, URL, Object, Set, Map, WeakSet, JSON,
   },
   PrivacyGateway: { run: async (sid, config, work) => work(), prepareLocalDisclosure: async (sid, work) => ({ value: await work(), assert: () => {} }),
     restoreHistory: async (sid, value) => value },
-  acquireResourceLease: async () => 'synthetic-lease', releaseResourceLease: () => {}, normalizeAgentResources: value => value,
+  acquireToolResourceLease: async () => 'synthetic-lease', releaseResourceLease: () => {}, normalizeAgentResources: value => value,
   requestSessionExecutionStop: sid => { sessions.get(sid).stopped = true; },
   launchPersistedAgentRun: async args => {
     const run = copy(runs.get(args.sessionId + '/' + args.runId)); relay.admit(run, args.relayAdmission);

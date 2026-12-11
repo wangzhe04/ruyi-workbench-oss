@@ -355,6 +355,7 @@
         "agentRoleParentMode",
         "annotateAgentRoleEffective",
         "clampAgentRoleToParent",
+        "explicitAgentRoleBudget",
         "mergeAgentRole",
         "normalizeAgentRole",
         "permissionModeFrom",
@@ -599,6 +600,7 @@
         "lastGoodCredentialEncryptionV1",
         "looksLikeRuyiSelfMcp",
         "mcpConfigFilePath",
+        "mcpConfigGeneration",
         "mutateConfig",
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
@@ -660,6 +662,7 @@
         "writeConfig",
         "writeConfigAtomic",
         "writeDesktopPythonDiskEntry",
+        "writeGeneratedMcpConfig",
         "writeToChild"
       ],
       "requires": [
@@ -2007,6 +2010,7 @@
         "SESSION_BODY_LINE_CACHE_CHARS",
         "SESSION_BODY_READ_TRANSIENT",
         "SESSION_BODY_STATE_MAX_ENTRIES",
+        "SESSION_BODY_WITNESS_MIN_CHARS",
         "SESSION_BRIEF_GIST_CHARS",
         "SESSION_BRIEF_TITLE_CHARS",
         "SESSION_DELETE_SETTLE_TIMEOUT_MS",
@@ -2245,6 +2249,7 @@
         "pendingSessionIndex",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
+        "readCommittedSessionMessageTail",
         "readInterventionDecisionReceipt",
         "readInterventionJournalProof",
         "readInterventions",
@@ -2307,6 +2312,7 @@
         "sessionBodyPerfStats",
         "sessionBodyRecord",
         "sessionBodyRecordFromRead",
+        "sessionBodyRowWitness",
         "sessionBodyStamp",
         "sessionBodyState",
         "sessionBodyWriteText",
@@ -2367,6 +2373,7 @@
         "sessionRewindAdmissions",
         "sessionRewindGenHighWater",
         "sessionRewoundError",
+        "sessionRowIsProxy",
         "sessionSaveIsTombstoned",
         "sessionSchedulerTurnMatches",
         "sessionSchedulerTurnReceipt",
@@ -7958,6 +7965,7 @@
         "readMemoryProjectMeta",
         "readMemoryProposalState",
         "readMemoryRelations",
+        "readMemoryReviewSession",
         "readMemoryUsageState",
         "readWorkbenchMemory",
         "recordMemoryProposalUsage",
@@ -8228,6 +8236,34 @@
           "symbol": "loadSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "normalizeSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readCommittedSessionMessageTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8756,6 +8792,7 @@
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "RESOURCE_LEASE_TIMEOUT_MS",
         "acquireResourceLease",
+        "acquireToolResourceLease",
         "agentResourcesConflict",
         "bridgedDesktopLeaseMode",
         "canonicalResourcePath",
@@ -8765,6 +8802,7 @@
         "inferToolResources",
         "normalizeAgentResource",
         "normalizeAgentResources",
+        "preferWorkflowResource",
         "releaseResourceLease",
         "remapAgentResources",
         "resourceBlockers",
@@ -8940,6 +8978,13 @@
           "symbol": "ConfigPatchHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "generateMcpConfig",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -9525,6 +9570,13 @@
         },
         {
           "provider": "01e-permission-modes.js",
+          "symbol": "explicitAgentRoleBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
           "symbol": "mergeAgentRole",
           "kinds": [
             "call"
@@ -10005,6 +10057,8 @@
         "markInterruptedAgentRuns",
         "materializePoolItem",
         "nodeDeliveryEligibility",
+        "nodeResourceWaits",
+        "nodeWaitClocks",
         "normalizeAgentGate",
         "normalizeAgentWorkflow",
         "normalizeWaitSpec",
@@ -10040,12 +10094,14 @@
         "sanitizeAgentOutputSchema",
         "saveAgentRun",
         "saveAgentWorkflow",
+        "setNodeWaitClock",
         "singleAgentShorthandNode",
         "structuredJsonCandidates",
         "structuredOfNode",
         "summarizeAgentWorkflowRun",
         "syncRunEventSeq",
         "syncRunEventSeqWithin",
+        "updateNodeResourceWait",
         "validateAgentJsonSchema",
         "verdictPasses",
         "verifyNodeClaims",
@@ -10212,6 +10268,13 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "clampAgentRoleToParent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "explicitAgentRoleBudget",
           "kinds": [
             "call"
           ]
@@ -10618,6 +10681,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "acquireToolResourceLease",
           "kinds": [
             "call"
           ]
@@ -12225,7 +12295,7 @@
         },
         {
           "provider": "06g-resource-leases.js",
-          "symbol": "acquireResourceLease",
+          "symbol": "acquireToolResourceLease",
           "kinds": [
             "call"
           ]
@@ -12247,6 +12317,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "normalizeAgentResources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "preferWorkflowResource",
           "kinds": [
             "call"
           ]
@@ -12926,6 +13003,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "setNodeWaitClock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "summarizeAgentWorkflowRun",
           "kinds": [
             "call"
@@ -13453,7 +13537,7 @@
         },
         {
           "provider": "06g-resource-leases.js",
-          "symbol": "acquireResourceLease",
+          "symbol": "acquireToolResourceLease",
           "kinds": [
             "call"
           ]
@@ -13641,7 +13725,6 @@
         "TOOL_RESULT_MARKER_RESERVE",
         "TOOL_RESULT_MIN_CAP",
         "ToolPreparedMedia",
-        "_calibKey",
         "agentConversationContextMeta",
         "agentNodeContextWindow",
         "agentWakeAttempted",
@@ -13681,11 +13764,11 @@
         "compactionToolArgsDigest",
         "configuredConversationWindow",
         "contextCalibrationStore",
+        "contextObservationKey",
         "contextWindowFromTable",
         "contextWindowOverrideKey",
         "cowToolResultParent",
         "createCompactionRefetchGuard",
-        "ctxProbeKey",
         "dedupeRepeatedReads",
         "economicsShadowEnabledCached",
         "encodeModelToolResult",

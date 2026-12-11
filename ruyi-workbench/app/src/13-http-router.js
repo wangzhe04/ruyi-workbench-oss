@@ -310,15 +310,34 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'GET' && pathname === '/api/status') {
     const config = await readConfig();
+    const statusQuery = new URL(req.url, 'http://127.0.0.1').searchParams;
     let conversationConfig = config;
     try {
-      const requestedSessionId = safeSessionId(new URL(req.url, 'http://127.0.0.1').searchParams.get('sessionId') || '');
+      const requestedSessionId = safeSessionId(statusQuery.get('sessionId') || '');
       if (requestedSessionId) {
         // 开放读口只读会话头(02 readSessionRouteHead 头注):不装载、不回写。
         const statusHead = await readSessionRouteHead(requestedSessionId);
         if (statusHead) conversationConfig = configForSessionEngineRoute(config, statusHead);
       }
     } catch { /* status without a valid session keeps the global new-session default */ }
+    const conversationStatus = {
+      contextWindowResolved: await (async () => {
+        const p = activeOpenAiProvider(conversationConfig);
+        if (!p) {
+          const meta = await agentConversationContextMeta(conversationConfig, null);
+          return { value: meta.contextWindow, source: meta.contextWindowSource, engine: 'agent', agentCliType: meta.contextAgentCliType, provider: '', model: String(conversationConfig.model || '') };
+        }
+        const model = p ? String(p.model || (p.models && p.models[0] && p.models[0].id) || '').trim() : '';
+        const manual = configuredConversationWindow(conversationConfig, 'openai', p.id, model);
+        if (manual) return { value: manual, source: 'manual', provider: p.id, model };
+        const r = resolveContextWindow(p, model);
+        // 45f 对抗轮 P3-5:窗口学习生效时如实展示 —— 否则用户看到「才用一半就压缩」会对不上账。
+        const cap = p ? learnedWindowCap(p, model) : 0;
+        return { value: cap ? Math.min(r.value, cap) : r.value, source: cap && cap < r.value ? 'learned' : r.source, provider: p ? p.id : '', model, learnedCap: cap || undefined };
+      })(),
+      models: await agentCliAdapter(conversationConfig.agentCliType).modelCatalog.offline(conversationConfig), // instant offline list for the requested conversation route (per-CLI adapter, 05)
+    };
+    if (statusQuery.get('view') === 'conversation') return send(res, json({ ok: true, ...conversationStatus }));
     // 128f-③(48 号文 §2-c):桌面组件的 Python 探测还在飞(缓存冷)时,本路由【不等、也不走同步探针】——
     // 健康项报 preparing、desktopMcp 报 probing、mcpConfigPath 只回路径;前端见 probing 自己有界跟进。
     // 修前这里三处 await 预热:Full 包首个 /api/status 实测 8.7–8.9 s,整个界面跟着等内嵌 Python 导入 FastMCP。
@@ -340,29 +359,14 @@ async function handleApi(req, res, pathname) {
       semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
 
       permissionModes: PERMISSION_MODES,
-      // Resolve the conversation route (including CLI/manual overrides), never the summary provider.
-      contextWindowResolved: await (async () => {
-        const p = activeOpenAiProvider(conversationConfig);
-        if (!p) {
-          const meta = await agentConversationContextMeta(conversationConfig, null);
-          return { value: meta.contextWindow, source: meta.contextWindowSource, engine: 'agent', agentCliType: meta.contextAgentCliType, provider: '', model: String(conversationConfig.model || '') };
-        }
-        const model = p ? String(p.model || (p.models && p.models[0] && p.models[0].id) || '').trim() : '';
-        const manual = configuredConversationWindow(conversationConfig, 'openai', p.id, model);
-        if (manual) return { value: manual, source: 'manual', provider: p.id, model };
-        const r = resolveContextWindow(p, model);
-        // 45f 对抗轮 P3-5:窗口学习生效时如实展示 —— 否则用户看到「才用一半就压缩」会对不上账。
-        const cap = p ? learnedWindowCap(p.id, model) : 0;
-        return { value: cap ? Math.min(r.value, cap) : r.value, source: cap && cap < r.value ? 'learned' : r.source, provider: p ? p.id : '', model, learnedCap: cap || undefined };
-      })(),
-      models: await agentCliAdapter(conversationConfig.agentCliType).modelCatalog.offline(conversationConfig), // instant offline list for the requested conversation route (per-CLI adapter, 05)
+      ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
       detectedClaudePath: detectClaudePath(),
       detectedKimiPath: detectKimiPath(),
       agentCliDrivers: Object.values(AGENT_CLI_TYPES).map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
-      mcpConfigPath: desktopPending ? mcpConfigFilePath() : await generateMcpConfig(config.mcpCommandMode),
+      mcpConfigPath: mcpConfigFilePath(),
       // v0.7d: desktop MCP discovery status for the settings UI. `detected` is the autodetect result
       // (null when not found); `resolved` is what would actually be launched (honors explicit overrides).
       desktopMcp: desktopPending ? {
@@ -518,7 +522,7 @@ async function handleApi(req, res, pathname) {
       const add = (id, label, contextLength, caps) => {
         const k = String(id || ''); if (!k || hidden.has(k)) return;
         const cl = (Number.isFinite(contextLength) && contextLength > 0) ? Math.round(contextLength)
-          : (cachedContextLength(provider.id, k) || contextWindowFromTable(k));
+          : (cachedContextLength(provider, k) || contextWindowFromTable(k));
         if (!seen.has(k)) { const o = { id: k, label: label || k }; if (cl) o.contextLength = cl; if (Array.isArray(caps) && caps.length) o.caps = caps.slice(); seen.set(k, o); }
         else if (cl && !seen.get(k).contextLength) seen.get(k).contextLength = cl;
       };
@@ -1884,7 +1888,7 @@ async function warmWorkbenchServices(config){
     typeof ToolboxHooks.reconcile==='function'?settle(ToolboxHooks.reconcile()):Promise.resolve(),
     settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([
       settle(syncMcpServersToClaude(config)),settle(syncAgentCliMcpManifests(config)),
-      settle(getCapabilities(config)),settle(generateMcpConfig(config.mcpCommandMode).then(file=>{console.log(`MCP config: ${file}`);})),
+      settle(getCapabilities(config)),settle(generateMcpConfig().then(file=>{console.log(`MCP config: ${file}`);})),
     ]))),
   ]);
 }

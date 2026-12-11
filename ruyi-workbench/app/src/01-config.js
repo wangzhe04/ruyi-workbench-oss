@@ -2651,7 +2651,7 @@ async function syncMcpServersToKimiNow(config, kimiDir) {
     if (!ownership.previous || typeof ownership.previous !== 'object') ownership.previous = {};
     let generatedServers = {};
     if (config.includeWorkbenchMcp !== false) {
-      const generatedPath = await generateMcpConfig(config.mcpCommandMode);
+      const generatedPath = await generateMcpConfig();
       const generated = safeJsonParse(await fsp.readFile(generatedPath, 'utf8'), {}) || {};
       generatedServers = generated.mcpServers || {};
     }
@@ -3909,9 +3909,15 @@ function addExternalMcpServersToMap(mcpServers, config, opts) {
 
 // 生成的 MCP 配置文件路径(唯一一处拼它)。128f-③:探测在飞时 /api/status 只回这条路径、不重新生成。
 function mcpConfigFilePath() { return path.join(paths.generated, 'workbench.mcp.json'); }
-async function generateMcpConfig(mode) {
+let mcpConfigGeneration = Promise.resolve();
+function generateMcpConfig(mode) {
+  const task = mcpConfigGeneration.then(() => writeGeneratedMcpConfig(mode));
+  mcpConfigGeneration = task.catch(() => { logEvent({ kind: 'mcp_config_generation_failed' }); });
+  return task;
+}
+async function writeGeneratedMcpConfig(mode) {
   await ensureDirs();
-  const cfg = await readConfig().catch(() => null);
+  const cfg = await readConfig();
   // 39 号文:本函数下面 addExternalMcpServersToMap → resolveExternalMcpServers → detectDesktopMcp 是
   // 【同步】的,冷缓存时会把整个进程钉住一轮探针。它自己是 async,所以先等那趟异步预热——
   // 实测就是这一处:只在 /api/status 的 desktopMcp 那一段等预热不够,mcpConfigPath 排在它【前面】,

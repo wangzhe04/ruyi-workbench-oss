@@ -142,7 +142,7 @@ ok(budgetRows[0].budgetPrompt === stable + '\n\n' + legacyBudget + '\n\nTURN POL
   'D9 可失效更新的上下文预算提示包含 stable+volatile，分层路径也包含全部规则与引用');
 // 走查 #9:随每条消息变化的记忆回执 + 相关索引改投末条 user 尾部,不再在 turnVolatile 里;它们仍要计预算,所以上下文治理的几处调用
 // 改用 budgetPromptFull(= budgetPrompt + 记忆回合尾部)。D10 的意图(自动压缩与 fallback 估算都用「完整」预算提示)不变,只是完整的含义多了这一段。
-ok(/maybeAutoCompact\(session, provider, budgetPromptFull,/.test(src) && /estimateHistoryTokens\(session\.providerHistory, budgetPromptFull\)/.test(src), 'D10 自动压缩与 fallback 估算均使用完整预算提示(含记忆回合尾部)');
+ok(/maybeAutoCompact\(session, requestProvider, budgetPromptFull,/.test(src) && /estimateHistoryTokens\(session\.providerHistory, budgetPromptFull\)/.test(src), 'D10 自动压缩与 fallback 估算均使用完整预算提示(含记忆回合尾部)');
 ok(budgetRows.every(row => row.budgetPromptFull === row.budgetPrompt + '\n\nMEMORY BUDGET MARKER'), 'D10b 可失效更新的完整预算提示 = stable + volatile + 记忆回合尾部');
 // 108a 运行时身份层:产品名/版本/启动模式进 stable(自我认知),且必须逐字节稳定、identityOnly 不注入。
 // 108a-fix2: stable 层渲染文字必须跨进程恒定:address(随机端口)与 instanceId(每进程随机 OVERLAY_ID)

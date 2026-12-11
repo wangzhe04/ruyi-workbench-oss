@@ -53,8 +53,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000) {
         } catch { /* OpenAI-compatible but not native Ollama, or native probe unavailable */ }
       }));
     }
-    const providerId = provider && provider.id;
-    for (const m of models) if (m.contextLength) cacheContextLength(providerId, m.id, m.contextLength);
+    for (const m of models) if (m.contextLength) cacheContextLength(provider, m.id, m.contextLength);
     return { ok: true, models };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
@@ -2440,7 +2439,8 @@ async function buildClaudeAgentDefinitions(cwd, config, jsonBudget = 6000) {
     // 安全走查 S3:项目来源的角色把权限档夹到不高于这一回合的线程档位再交给 CLI(CLI 的 --agents 子代理按这个档起跑,不夹就能靠项目角色放宽)。
     const pm = claudePermissionMode(clampAgentRoleToParent(role, role.toolTier, config && config.permissionMode).permissionMode || role.permissionMode); if (pm) d.permissionMode = pm;
     if (role.mcpServers && role.mcpServers.length) d.mcpServers = role.mcpServers;
-    if (role.budgets && role.budgets.claude) d.maxTurns = role.budgets.claude;
+    const maxTurns = claudeSubAgentTurnBudget(null, role);
+    if (maxTurns) d.maxTurns = maxTurns;
     if (role.isolation === 'worktree') d.isolation = 'worktree';
     if (role.color) d.color = role.color;
     definitions[role.id] = d;
@@ -2559,8 +2559,7 @@ function classifyClaudeSubagentFailure({ killed, exitCode, stderrText, assistant
 const CLAUDE_PROGRESS_CHAR_STEP = 400;
 function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
-  const customized = role && (!role.builtin || (role.source && role.source !== 'builtin'));
-  return customized ? Math.max(0, Math.round(Number(role.budgets?.claude) || 0)) : 0;
+  return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
 async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, memoryCliContext }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }

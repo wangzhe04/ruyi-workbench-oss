@@ -69,18 +69,19 @@ const asst = content => ({ role: 'assistant', content });
 (async () => {
   // ═══ [U] 45d 校准原语 ═══
   console.log('── [U] 45d 估算自校准/窗口学习 ──');
-  srv.noteEstimateSample('u-prov', 'u-m1', 1000, 1500);
-  srv.noteEstimateSample('u-prov', 'u-m1', 1000, 1500);
-  ok(srv.estimateFactor('u-prov', 'u-m1') === 1, 'U1 样本<3 因子=1(门)');
-  srv.noteEstimateSample('u-prov', 'u-m1', 1000, 1500);
-  ok(Math.abs(srv.estimateFactor('u-prov', 'u-m1') - 1.5) < 0.01, 'U2 样本≥3 EMA 因子≈1.5');
-  srv.noteEstimateSample('u-prov', 'u-m1', 1000, 100000); // 异常样本
-  ok(srv.estimateFactor('u-prov', 'u-m1') <= 3, 'U3 因子 clamp ≤3');
-  srv.noteWindowOvershoot('u-prov', 'u-m1', 100000);
-  ok(srv.learnedWindowCap('u-prov', 'u-m1') === 90000, 'U4 窗口学习 = 失败时估算 ×0.9');
-  srv.noteWindowOvershoot('u-prov', 'u-m1', 200000);
-  ok(srv.learnedWindowCap('u-prov', 'u-m1') === 90000, 'U5 只降不升(更大失败值不覆盖)');
-  ok(srv.providerContextWindow({ id: 'u-prov', model: 'u-m1', baseUrl: 'http://x', contextWindow: 200000 }, 'u-m1') === 90000, 'U6 providerContextWindow 咽喉点应用学习上限(manual 200K → 90K)');
+  const unitProvider = { id: 'u-prov', model: 'u-m1', baseUrl: 'http://x', contextWindow: 200000 };
+  srv.noteEstimateSample(unitProvider, 'u-m1', 1000, 1500);
+  srv.noteEstimateSample(unitProvider, 'u-m1', 1000, 1500);
+  ok(srv.estimateFactor(unitProvider, 'u-m1') === 1, 'U1 样本<3 因子=1(门)');
+  srv.noteEstimateSample(unitProvider, 'u-m1', 1000, 1500);
+  ok(Math.abs(srv.estimateFactor(unitProvider, 'u-m1') - 1.5) < 0.01, 'U2 样本≥3 EMA 因子≈1.5');
+  srv.noteEstimateSample(unitProvider, 'u-m1', 1000, 100000); // 异常样本
+  ok(srv.estimateFactor(unitProvider, 'u-m1') <= 3, 'U3 因子 clamp ≤3');
+  srv.noteWindowOvershoot(unitProvider, 'u-m1', 100000);
+  ok(srv.learnedWindowCap(unitProvider, 'u-m1') === 90000, 'U4 窗口学习 = 失败时估算 ×0.9');
+  srv.noteWindowOvershoot(unitProvider, 'u-m1', 200000);
+  ok(srv.learnedWindowCap(unitProvider, 'u-m1') === 90000, 'U5 只降不升(更大失败值不覆盖)');
+  ok(srv.providerContextWindow(unitProvider, 'u-m1') === 90000, 'U6 providerContextWindow 咽喉点应用学习上限(manual 200K → 90K)');
   ok(srv.providerContextWindow({ id: 'u-none', model: 'u-m2', baseUrl: 'http://x', contextWindow: 200000 }, 'u-m2') === 200000, 'U7 无学习的 provider 不受影响');
 
   // ═══ [A] 45a 摘要载荷预算化 ═══
@@ -240,7 +241,7 @@ const asst = content => ({ role: 'assistant', content });
 
   // ═══ [B] 45b 主回合 400 强压重试(真 WB + CONTEXT_400_ONCE) ═══
   console.log('── [B] 45b 主回合 400 强压重试 ──');
-  {
+  for (const overflowOnPrimary of [false, true]) {
     // 治抖动那批(34 号文 §14 末条):这里原来是【固定字面量目录】(`ruyi-w45b-e2e`,不带随机后缀)——
     // 全仓唯一一处没照抄本文件其它几组(`ruyi-w45-unit-`/`ruyi-w45-sum-`/`ruyi-ctx-route-`)的
     // mkdtempSync 惯例。run-all 失败自动重跑一次时,第二跑的 rmSync+mkdirSync 会和刚被
@@ -248,16 +249,31 @@ const asst = content => ({ role: 'assistant', content });
     // 进程收尾更慢,窗口更容易被撞开)。改用 mkdtempSync,每次拿一个全新的随机目录,不再有
     // 「跟自己上一跑撞车」这回事。
     const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-w45b-e2e-'));
+    let primaryCalls = 0;
+    const primary = http.createServer((req, res) => {
+      req.resume();
+      const firstOverflow = overflowOnPrimary && req.url.endsWith('/chat/completions') && ++primaryCalls === 1;
+      res.writeHead(firstOverflow ? 400 : 503, {'content-type':'application/json'});
+      res.end(JSON.stringify({error:{message:firstOverflow ? 'maximum context length is 8192 tokens' : 'unavailable'}}));
+    });
+    await new Promise(resolve => primary.listen(0, '127.0.0.1', resolve));
+    const primaryUrl = 'http://127.0.0.1:' + primary.address().port;
+    const SUMMARY = await getFreePort();
+    const selectedCalls = path.join(HOME, 'selected-summary');
+    const chatCalls = path.join(HOME, 'chat-summary');
     const FAKE = await getFreePort();
     const PORT = await getFreePort();
     fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
       // 116-5a:本件隔离回合/工具/台账,不测线程自动摘要(它有自己的 thread-brief.e2e.js)
       stewardThreadBriefV1: false,
       configSchema: 7, permissionMode: 'bypass', defaultWorkspace: HOME,
-      providers: [{ id: 'b-prov', label: 'B', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE}/v1`, apiKey: 'k', model: 'b-m1', models: [{ id: 'b-m1', label: 'b-m1' }] }],
+      providers: [{ id: 'b-prov', label: 'B', type: 'openai-compat', baseUrl: primaryUrl, extraBaseUrls: ['http://127.0.0.1:' + FAKE], apiKey: 'k', model: 'b-m1', models: [{ id: 'b-m1', label: 'b-m1' }] },
+        { id: 'summary', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + SUMMARY, model: 'default-summary', apiKey: 'k' }],
+      compactProviderId: 'summary', compactModel: 'chosen-summary',
       activeProvider: 'b-prov',
     }, null, 2));
-    const fake = fakeUp(FAKE, { FAKE_CONTEXT_400_ONCE: '1' });
+    const fake = fakeUp(FAKE, { FAKE_CONTEXT_400_ONCE: overflowOnPrimary ? '0' : '1', FAKE_RECORD_SUMMARY_DIR: chatCalls });
+    const summarizer = fakeUp(SUMMARY, { FAKE_RECORD_SUMMARY_DIR: selectedCalls });
     const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT)], { cwd: WB, env: isolatedEnv(HOME), windowsHide: true });
     wb.stdout.on('data', () => {}); wb.stderr.on('data', () => {});
     try {
@@ -285,12 +301,25 @@ const asst = content => ({ role: 'assistant', content });
       const bodyText = fs.existsSync(bodyFile) ? fs.readFileSync(bodyFile, 'utf8') : '';
       ok(bodyText.includes('压缩摘要'), 'B3 providerHistory 含摘要重播种条目');
       // 45d(b):窗口学习落盘 —— 异步写穿,轮询等 flush。
+      const {contextObservationKey} = require('./lib/server-internals').loadServerInternals(['contextObservationKey']);
+      const routeKey = baseUrl => contextObservationKey({id:'b-prov', baseUrl}, 'b-m1');
+      const backupKey = routeKey('http://127.0.0.1:' + FAKE);
       let calib = null;
-      for (let i = 0; i < 20 && !calib; i++) {
-        try { calib = JSON.parse(fs.readFileSync(path.join(HOME, 'context-calibration.json'), 'utf8')); } catch { await sleep(150); }
+      for (let i = 0; i < 20; i++) {
+        try { calib = JSON.parse(fs.readFileSync(path.join(HOME, 'context-calibration.json'), 'utf8')); } catch { /* pending */ }
+        if (calib?.factors[backupKey]?.n && (overflowOnPrimary || calib.windowCaps[backupKey]?.cap)) break;
+        await sleep(150);
       }
-      ok(calib && calib.windowCaps && calib.windowCaps['b-prov/b-m1'] && calib.windowCaps['b-prov/b-m1'].cap > 0, 'B4 窗口学习落盘(cap=' + ((calib && calib.windowCaps['b-prov/b-m1']) || {}).cap + ')');
-    } finally { kill(wb); kill(fake); await sleep(300); fs.rmSync(HOME, { recursive: true, force: true }); }
+      ok(events.some(e => e.type === 'failover') && calib?.factors[backupKey]?.n > 0 && !calib.factors[routeKey(primaryUrl)],
+        'B4 真实故障切换后的 usage 只校准实际回复的备用端点');
+      const learned = Object.keys(calib?.windowCaps || {});
+      ok(overflowOnPrimary ? learned.length === 0 : learned.length === 1 && learned[0] === backupKey,
+        overflowOnPrimary ? 'B4a 换端点后重试成功不能证实原端点溢出' : 'B4a 备用端点重试成功后只学习该端点的窗口');
+      const recorded = fs.existsSync(selectedCalls) ? fs.readdirSync(selectedCalls).map(f => JSON.parse(fs.readFileSync(path.join(selectedCalls, f)))) : [];
+      ok(recorded.some(body => body.model === 'chosen-summary') && !fs.existsSync(chatCalls), 'B5 超窗强压发给选中的摘要端点和模型');
+      const usage = fs.readdirSync(path.join(HOME,'usage')).filter(f => f.endsWith('.jsonl')).flatMap(f => fs.readFileSync(path.join(HOME,'usage',f),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse));
+      ok(usage.some(row => row.note === 'compact' && row.provider === 'summary' && row.model === 'chosen-summary'), 'B6 摘要用量计入选中的服务商和模型');
+    } finally { kill(wb); kill(fake); kill(summarizer); primary.close(); primary.closeAllConnections(); await sleep(300); fs.rmSync(HOME, { recursive: true, force: true }); }
   }
 
   // ═══ [C] 45c 分类器 ═══

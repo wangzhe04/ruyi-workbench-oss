@@ -197,7 +197,7 @@ async function additional() {
 
   const waiting = await setup('original_stop_during_lease'); await launch(waiting.f, waiting.chain);
   let notify; const enteredLease = new Promise(resolve => { notify = resolve; });
-  waiting.f.sandbox.acquireResourceLease = async (key, resources, signal) => new Promise((resolve, reject) => {
+  waiting.f.sandbox.acquireToolResourceLease = async (key, resources, signal) => new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(Object.assign(Error('lease cancelled'), { code: 'ABORT_ERR' })), { once: true }); notify();
   });
   const controller = new AbortController(), runtime = waiting.f.live.get(waiting.f.admitted().id);

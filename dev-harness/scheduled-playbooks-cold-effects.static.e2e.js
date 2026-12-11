@@ -52,8 +52,8 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
       // Empty body arrays in these metadata controls: no body/tool result is
       // manufactured. The complete production save function still owns its
       // owner checks, head serialization, M3 write and commit acknowledgement.
-      recoverSessionBodyState: async () => ({ bodiesOk: true, msg: {}, prov: {} }), rebaseStaleSessionBody: async () => false,
-      planSessionBodyAppend: rows => { assert.equal(rows.length, 0); return { appendLines: [], allLines: [] }; },
+      recoverSessionBodyState: async () => ({ bodiesOk: true, msg: {}, prov: { dangling: { dangling: false } } }), rebaseStaleSessionBody: async () => false,
+      planSessionBodyAppend: rows => { assert.equal(rows.length, 0); return { appendLines: [], nextRecord: {} }; },
       sessionBodyFileStamp: async () => '', sessionBodyRecord: () => ({}), setSessionBodyState() {}, sessionSaveIsTombstoned: () => false,
       bumpSessionDiskWriteSeq() {}, scheduleSessionIndexUpdate() {}, markPretenderIndexDirty() {}, logEvent() {},
       SessionExecutionHooks: { owns: (sid, owner) => context.turnSettlers.get(sid) === owner },

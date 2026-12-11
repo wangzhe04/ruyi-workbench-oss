@@ -383,9 +383,8 @@ const ThreadRelay = (() => {
     // Admission borrows the existing workspace lease. Once the original turn
     // owner is registered it takes over execution/arbiter/tool leases; retaining
     // a second group here would deadlock that owner's own file tools.
-    let lease = await acquireResourceLease('turn:' + target.id + ':' + (Number(target.turnSeq) + 1),
-      normalizeAgentResources(['workspace:' + target.cwd], target.cwd), signal,
-      blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: [target.cwd], blockers }));
+    let lease = await acquireToolResourceLease('turn:' + target.id + ':' + (Number(target.turnSeq) + 1),
+      normalizeAgentResources(['workspace:' + target.cwd], target.cwd), signal, onEvent);
     try {
       if (signal?.aborted) failure('cancelled');
       (await targetGate(run)).assert();

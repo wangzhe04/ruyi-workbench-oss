@@ -58,7 +58,7 @@ function fixture() {
       deliveryRevisionGuard: (s, reference) => () => { if (hash(value(s.id).content) !== reference.sourceStamp) throw Object.assign(Error('source changed'), { code: 'thread_relay.source_changed' }); },
       deliverySource: s => ({ rows: [{ role: 'assistant', content: s.content, turnSummary: { turnSeq: s.turnSeq } }] }) },
     PrivacyGateway: { run: async (sid, c, work) => work(), prepareLocalDisclosure: async (sid, work) => ({ value: await work(), assert() {} }), restoreHistory: async (sid, history) => history },
-    acquireResourceLease: async () => 'synthetic-lease', releaseResourceLease() {}, normalizeAgentResources: r => r, requestSessionExecutionStop() {},
+    acquireToolResourceLease: async () => 'synthetic-lease', releaseResourceLease() {}, normalizeAgentResources: r => r, requestSessionExecutionStop() {},
   };
   async function finish(sid, owner, result = { ok: true }, stopped = false) {
     const session = value(sid), inputs = { session, source: 'http', STEWARD_SESSION_ID: 'steward', lastResult: result, turnError: '', nowIso: now,

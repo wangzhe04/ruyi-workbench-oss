@@ -382,8 +382,8 @@ async function openSession(id, opts = {}) {
     if (switchedSession) syncEventStreamPresence(); // 121-K2b: 在场信号改了(§4.3) —— 服务端只在连接时读它,所以换会话就是重连(去抖 300ms)
     // The global status denominator describes the new-session default. Resolve this session's pinned route
     // after every switch so the context meter and model list do not lag behind until the next completed turn.
-    api(`/api/status?sessionId=${encodeURIComponent(id)}`).then(fresh => {
-      if (state.currentSession?.id !== id || !fresh) return;
+    api(`/api/status?sessionId=${encodeURIComponent(id)}&view=conversation`).then(fresh => {
+      if (seq !== sessionOpenSeq || state.currentSession?.id !== id || !fresh) return;
       if (state.status) {
         state.status.contextWindowResolved = fresh.contextWindowResolved || null;
         if (Array.isArray(fresh.models)) state.status.models = fresh.models;
@@ -1005,13 +1005,14 @@ function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v
 async function newSession(options = {}) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
-  invalidateImageOperations();
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
+  invalidateImageOperations();
   state.currentSession = res.session;
+  options.onSelected?.();
   state.resumable = null; // fresh session never dangles
   try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }
   syncEventStreamPresence(); // 走查 S-04：新建也换了「坐在哪条线程」，在场信号要跟着重连（openSession 那一路有，这里补）

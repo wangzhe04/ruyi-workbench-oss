@@ -275,7 +275,7 @@ function driver({ entries, config = { semanticRetrievalV1: true, runtimeMemoryVe
   const prewarm = vm.runInContext('memoryHeaderPrewarm', f.c);
   const settle = async () => { for (let n = 0; n < 200 && prewarm.pending(); n++) await new Promise(resolve => setTimeout(resolve, 10)); };
   return { f, prewarm, settle, bump: () => { library = 'v' + Math.random(); },
-    edit(entry) { live.set(entry.id, entry); fileStamps.set(entry.id, fileStamps.get(entry.id) + 1); } };
+    edit(entry) { live.set(entry.id, entry); fileStamps.set(entry.id, (fileStamps.get(entry.id) || 0) + 1); } };
 }
 
 test('prewarm encodes exactly the entries the send path selected, and nothing when semantic recall is off', async () => {
@@ -287,6 +287,42 @@ test('prewarm encodes exactly the entries the send path selected, and nothing wh
   off.prewarm.schedule('C:/p', entries);
   await off.settle();
   a.equal(off.f.calls.length, 0);
+});
+
+test('a write during narrow prewarm queues the updated library even if another send follows', async () => {
+  const entries = headers(4), d = driver({ entries: entries.slice(0, 3) });
+  const encode = d.f.c.testRuntime.encode;
+  let inserted = false;
+  d.f.c.testRuntime.encode = async (texts, options) => {
+    if (!inserted) {
+      inserted = true;
+      d.edit(entries[3]);
+      d.bump();
+      d.f.c.MemorySemanticHooks.changed('C:/p', 'owner');
+      d.prewarm.schedule('C:/p', [entries[1]]);
+    }
+    return encode(texts, options);
+  };
+  d.prewarm.schedule('C:/p', [entries[0]]);
+  await d.settle();
+  a.equal(d.prewarm.pending(), 0);
+  const encoded = new Set(d.f.calls.filter(call => call.role === 'document').flatMap(call => call.texts));
+  a.deepEqual([...encoded].sort(), entries.map(entry => entry.text).sort());
+});
+
+test('pending narrow requests coalesce and a debounced full request survives a subsequent send', async () => {
+  const entries = headers(4);
+  const checked = async (initial, expected) => {
+    const d = driver({ entries });
+    d.prewarm.schedule('C:/p', initial, true);
+    d.prewarm.schedule('C:/p', [entries[2]]);
+    await d.settle();
+    a.equal(d.prewarm.pending(), 0);
+    const encoded = d.f.calls.filter(call => call.role === 'document').flatMap(call => call.texts);
+    a.deepEqual(encoded.sort(), expected.map(entry => entry.text).sort());
+  };
+  await checked([entries[1]], [entries[1], entries[2]]);
+  await checked(null, entries);
 });
 
 test('prewarm restarts its pass when the library changes mid-way and finishes the rest', async () => {

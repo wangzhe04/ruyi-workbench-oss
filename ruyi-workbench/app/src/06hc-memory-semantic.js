@@ -526,28 +526,43 @@ const memoryHeaderPrewarm = (() => {
     if (result.status === 'ready' && typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config)) result = await memorySemanticRecall.primeReference({ gapMs: 50, deadline: Date.now() + 120000 });
     return result.status === 'ready' ? null : Object.hasOwn(RETRY_MS, result.status) ? RETRY_MS[result.status] : null;
   }
+  // null requests all live headers; undefined means no queued request.
+  function mergeEntries(previous, incoming) {
+    if (previous === undefined) return incoming;
+    if (previous === null || incoming === null) return null;
+    const combined = new Map(previous.map(entry => [memoryRetrievalKey(entry), entry]));
+    for (const entry of incoming) combined.set(memoryRetrievalKey(entry), entry);
+    return combined.size > 128 ? null : Array.from(combined.values());
+  }
   function schedule(cwd, entries, debounce = false) {
     if (typeof cwd !== 'string') return;
-    const key = cwd ? projectKeyForCwd(cwd) : '', current = running.get(key), list = Array.isArray(entries) ? entries.slice(0, 128) : null;
+    const key = cwd ? projectKeyForCwd(cwd) : '', current = running.get(key), list = Array.isArray(entries) && entries.length ? entries.slice(0, 128) : null;
     if (current) {
-      current.again = true;
-      if (list) current.entries = list;
+      current.pending = mergeEntries(current.pending, list);
       if (current.timer && current.debouncing) {
         if (debounce) current.timer.refresh?.();
         else { clearTimeout(current.timer); current.debouncing = false; current.timer = setTimeout(current.step, 0); current.timer.unref?.(); }
       }
       return;
     }
-    const state = { again: false, passes: 0, entries: list, debouncing: debounce, timer: null, step: null };
+    const state = { passes: 0, pending: list, debouncing: debounce, timer: null, step: null };
     running.set(key, state);
     const step = state.step = async () => {
       state.timer = null; state.debouncing = false;
+      const requested = state.pending;
+      state.pending = undefined;
       let delay = null;
-      try { delay = await pass(cwd, state.entries); } catch { delay = null; }
+      try { delay = await pass(cwd, requested); } catch { delay = null; }
       state.passes++;
-      if (state.again) { state.again = false; if (delay === null) delay = 0; }
-      if (delay === null || state.passes >= MAX_PASSES) { running.delete(key); return; }
-      const timer = setTimeout(step, delay); timer.unref?.();
+      if (delay !== null && state.passes < MAX_PASSES) {
+        state.pending = mergeEntries(state.pending, requested);
+      } else {
+        state.passes = 0;
+        delay = 0;
+      }
+      if (state.pending === undefined) { running.delete(key); return; }
+      state.timer = setTimeout(step, delay);
+      state.timer.unref?.();
     };
     state.timer = setTimeout(step, debounce ? 2000 : 0); state.timer.unref?.();
   }

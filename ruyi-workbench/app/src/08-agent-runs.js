@@ -716,8 +716,7 @@ async function markInterruptedAgentRuns() {
 // A numeric node limit or a user-defined role budget is a hard stop. Defaults are
 // checkpoints only. Keep the built-in coder's larger starting allowance.
 function resolveSubAgentIterationBudget(maxIters, role, task, config) {
-  const custom = role && (!role.builtin || (role.source && role.source !== 'builtin'));
-  const requested = maxIters != null && maxIters !== '' ? maxIters : custom ? role.budgets?.openai : null;
+  const requested = maxIters != null && maxIters !== '' ? maxIters : explicitAgentRoleBudget(role, 'openai');
   if (requested != null && Number.isFinite(Number(requested))) {
     const limit = Math.min(1000, Math.max(1, Math.round(Number(requested))));
     return { initial: limit, hardLimit: limit, extension: 0 };
@@ -1177,9 +1176,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           if (forced.level === 2) {
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
-            if (parentSession) recordCompactUsage(parentSession, provider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
+            if (parentSession) recordCompactUsage(parentSession, forced.summaryProvider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
-            pendingOvershootLearn = Math.round(estNow * estimateFactor(provider.id, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
+            pendingOvershootLearn = Math.round(estNow * estimateFactor(provider, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
             subCompactState.watermark = 0;
             subOk = true; subErr = '';
             iter--; continue;
@@ -1196,9 +1195,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         break;
       }
       // 45f P1-1(与主回合同):窗口学习只在强压重试【成功】后落账 —— 证明确实是超窗,误判不再永久压窗。
-      if (pendingOvershootLearn) { noteWindowOvershoot(provider.id, subModel, pendingOvershootLearn); pendingOvershootLearn = 0; }
+      if (ctrl?.signal.aborted) { subOk = false; subErr = '已中止'; break; }
+      if (pendingOvershootLearn) { noteWindowOvershoot(provider, subModel, pendingOvershootLearn); pendingOvershootLearn = 0; }
       if (call.text) resultText += call.text;
-      if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // 服务端搜索已在这一发里跑完并接着作答(百炼 / OpenAI hosted web_search 形状,见 04i 解码器 serverSearchInline):
       // 正文就是子任务的最终回答(与主回合 09 同判据);不回传搜索项、不再多请求一轮。
       const subServerCalls = Array.isArray(call.toolCalls) ? call.toolCalls.filter(tc => tc && tc.serverSide) : [];
@@ -1408,7 +1407,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   try {
                     startToolBeat();
                     const toolResources = inferToolResources(tc.name, args, bridge, workingDir, ntier);
-                    toolLease = await acquireResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', subagentId, agentKey, resources: toolResources.map(r => r.label), blockers }));
+                    toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey });
                     recheckDelegationPermission();
                     checkpoint = await journalBridgedWrite(tc.name, args, parentSession, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
@@ -1426,7 +1425,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               try {
                 startToolBeat();
                 const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier);
-                toolLease = await acquireResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', subagentId, agentKey, resources: toolResources.map(r => r.label), blockers }));
+                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey });
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
                 resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope }));
@@ -2900,6 +2899,54 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
   }
   return out;
 }
+const nodeWaitClocks = new WeakMap();
+function setNodeWaitClock(node, kind, waiting, now = Date.now()) {
+  let pause = nodeWaitClocks.get(node);
+  if (pause?.attempt !== node.attempts) pause = null;
+  if (waiting) {
+    if (!pause) {
+      pause = { attempt: node.attempts, started: now, reasons: new Set() };
+      nodeWaitClocks.set(node, pause);
+    }
+    pause.reasons.add(kind);
+    return;
+  }
+  if (!pause?.reasons.delete(kind) || pause.reasons.size) return;
+  nodeWaitClocks.delete(node);
+  const elapsed = Math.max(0, now - pause.started);
+  for (const key of ['modelStartedAt', 'wrapUpRequestedAt', 'wrapUpDeadlineAt']) {
+    const stamp = Date.parse(node[key]);
+    if (Number.isFinite(stamp)) node[key] = new Date(stamp + elapsed).toISOString();
+  }
+  node.lastActivityAt = now;
+}
+const nodeResourceWaits = new WeakMap();
+function updateNodeResourceWait(node, evt) {
+  const key = evt.waitId || evt.subagentId || 'turn';
+  let pending = nodeResourceWaits.get(node);
+  if (pending?.attempt !== node.attempts) pending = null;
+  if (evt.state === 'waiting') {
+    if (!pending) {
+      pending = { attempt: node.attempts, waits: new Map() };
+      nodeResourceWaits.set(node, pending);
+    }
+    pending.waits.set(key, {
+      resources: Array.isArray(evt.resources) ? evt.resources : [],
+      blockers: Array.isArray(evt.blockers) ? evt.blockers : [],
+    });
+  } else if (!['acquired', 'released'].includes(evt.state) || !pending?.waits.delete(key)) {
+    return;
+  }
+  const waits = [...pending.waits.values()];
+  node.waitingForResources = [...new Set(waits.flatMap(item => item.resources))];
+  node.resourceBlockers = waits.flatMap(item => item.blockers);
+  setNodeWaitClock(node, 'resource', waits.length > 0);
+  if (waits.length) node.status = 'waiting_resource';
+  else {
+    if (node.status === 'waiting_resource') node.status = 'running';
+    nodeResourceWaits.delete(node);
+  }
+}
 function recordAgentNodeProgress(run, node, evt) {
   if (!node || !evt || evt.type === 'raw_line') return;
   let text = '';
@@ -2920,9 +2967,7 @@ function recordAgentNodeProgress(run, node, evt) {
   // v1.x (B10): keep node.status honest about TOOL-level resource waits. runSubAgentCore acquires a per-tool
   // lease that can block on another node's resource; node-LEVEL waits already flip status via onResourceWait,
   // but the tool level has no node handle, so without this the polling UI shows 运行中 while the node is parked.
-  // A 'waiting' agent_resource event parks the node; the next non-resource progress event means it resumed.
-  if (evt.type === 'agent_resource' && evt.state === 'waiting') { node.status = 'waiting_resource'; node.waitingForResources = Array.isArray(evt.resources) ? evt.resources.slice() : []; }
-  else if (node.status === 'waiting_resource' && evt.type !== 'agent_resource') { node.status = 'running'; node.waitingForResources = []; }
+  if (evt.type === 'agent_resource') updateNodeResourceWait(node, evt);
   if (!text) return;
   if (!Array.isArray(node.progressLog)) node.progressLog = [];
   const last = node.progressLog[node.progressLog.length - 1];
@@ -3093,13 +3138,16 @@ function computeSchedulerStep(nodes, opts) {
   const ready = nodes.filter(n => n.status === 'queued' && !blockedIds.has(n.id) && !skippedIds.has(n.id) && (n.dependsOn || []).every(d => term(byId(d))));
   // ── 派发选择:补位到并发上限,跳过已在飞(铁律③)。第28e波:就绪的 wait_for 节点单列 toArm ——【不占并发槽】(timer 模式
   //    可能挂数小时,占槽会毒化并发池),由外壳 arm 为 waiting 态后交 poll 块轮询,绝不进 runNode/子代理(零 token)。──
-  const toDispatch = [], toArm = [];
+  const toDispatch = [], toArm = [], deferred = [];
   let slots = concurrency - inFlight.size;
   for (const node of ready) {
     if (isWait(node)) { toArm.push(node.id); continue; }   // wait 节点:单列武装,不消耗 slot
     if (slots <= 0 || inFlight.has(node.id)) continue;      // 派发满位/已在飞 → 跳过(不 break,后续 wait 节点仍要武装)
+    if (opts.preferResource && !opts.preferResource(node)) { deferred.push(node.id); continue; }
     toDispatch.push(node.id); slots--;
   }
+  // When every remaining candidate conflicts, enqueue in original order and wait normally.
+  toDispatch.push(...deferred.slice(0, Math.max(0, slots)));
   const allTerminal = nodes.every(term);
   const anyWaiting = nodes.some(n => n && n.status === 'waiting'); // 第28e波:有等待条件的节点在飞外持续轮转
   // 本轮 block/skip 本身也是调度进展。尤其在线性失败链 a→b→c 中，第一轮只会把 b 标 blocked；必须再跑

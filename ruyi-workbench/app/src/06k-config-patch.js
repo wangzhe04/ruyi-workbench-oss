@@ -173,6 +173,11 @@ async function applyConfigPatch(rawBody, options = {}) {
   if (body && (Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
     await syncAgentRolesToClaude(next.defaultWorkspace || os.homedir(), next);
   }
+  // The generated manifest belongs to startup and config writes. Viewing status must leave it untouched.
+  if (['externalMcpServers', 'desktopMcp', 'mcpCommandMode', 'browserAutomation', 'enableMcpDropIn', 'allowCommandTools', 'allowDesktopTools'].some(
+    key => Object.hasOwn(body, key) && JSON.stringify(current[key]) !== JSON.stringify(next[key]))) {
+    await generateMcpConfig().catch(() => {});
+  }
   if (body && Object.prototype.hasOwnProperty.call(body, 'externalMcpServers')) {
     // hunt2-mcp:设置页整份保存改了哪条连接器(改命令 / 停用 / 删除 / 新增同 id),就作废那条的活进程、在途启动与
     // 60s 失败冷却 —— 修前只有启停/删除路由会作废,在这里改好一个坏连接器,旧冷却期内照样「连不上」,删掉的进程也还活着。

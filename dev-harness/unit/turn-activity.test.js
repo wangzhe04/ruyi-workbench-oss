@@ -100,6 +100,19 @@ describe('turn-activity: 阶段判定', () => {
     assert.equal(activity.snapshot().resourceWait, null);
   });
 
+  it('settles parallel tool waits independently and displays the actual blocking group', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity();
+    activity.consume({ type: 'meta' });
+    for (const waitId of ['x', 'y']) activity.consume({ type: 'agent_resource', state: 'waiting', waitId, resources: ['file:' + waitId], blockers: [{ group: 'holder-' + waitId }] });
+    activity.consume({ type: 'agent_resource', state: 'released', subagentId: 'unrelated' });
+    assert.deepEqual(activity.snapshot().resourceWait.blockers, ['holder-x']);
+    activity.consume({ type: 'agent_resource', state: 'acquired', waitId: 'x' });
+    assert.deepEqual(activity.snapshot().resourceWait.resources, ['file:y']);
+    activity.consume({ type: 'agent_resource', state: 'released', waitId: 'y' });
+    assert.equal(activity.snapshot().phase, 'thinking');
+  });
+
   it('压缩 completed/failed 都解除 compacting(否则会永远挂在压缩态)', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });

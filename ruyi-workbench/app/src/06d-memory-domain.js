@@ -1940,10 +1940,25 @@ function recordMemoryProposalUsage(sc, provider, session) {
   } catch { /* 记账失败不影响安静降级 */ }
 }
 
+// Most completed turns have their assistant reply and three recent user requests in
+// the last 128 KiB. Only use a suffix proven to belong to the committed body. Cold
+// caches, in-flight saves and unusually large messages use the normal session loader.
+async function readMemoryReviewSession(sid) {
+  const tail = await readCommittedSessionMessageTail(sid, 128 * 1024);
+  if (tail) {
+    const { head, messages, complete } = tail;
+    const view = { id: head.id, turnSeq: head.turnSeq, cwd: head.cwd, messages };
+    const assistant = messages.findLastIndex(m => m?.role === 'assistant');
+    if (complete || (assistant >= 0 && messages.slice(0, assistant).some(m => m?.role === 'user' && !m.steered)
+        && memoryRecentUserTexts(view, 3).length === 3)) return view;
+  }
+  return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+}
+
 async function proposeMemoryFromSessionUnlocked(sessionId) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
-  try { session = await loadSession(String(sessionId || '')); } catch { return { ok: true, proposal: null, reason: 'session_unavailable' }; }
+  try { session = await readMemoryReviewSession(String(sessionId || '')); } catch { return { ok: true, proposal: null, reason: 'session_unavailable' }; }
   if (!session) return { ok: true, proposal: null, reason: 'session_unavailable' };
   const state = await readMemoryProposalState(session.id);
   if (state.current?.confirming && state.current.status === 'pending') return replayPendingMemoryProposal(session.id);
@@ -1979,7 +1994,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   const config = await readConfig();
   const provider = activeOpenAiProvider(config);
   // 不把 Claude 会话内容悄悄转发到另一个供应商。当前仅在同一活动 provider 可做辅助判断时启用；否则静默跳过。
-  const latestAssistant = [...session.messages].reverse().find(m => m && m.role === 'assistant');
+  const latestAssistant = session.messages.findLast(m => m && m.role === 'assistant');
   if (!provider || !latestAssistant || latestAssistant.engine !== 'openai' || String(latestAssistant.providerId || '') !== String(provider.id || '')) return { ok: true, proposal: null, reason: 'same_engine_judge_unavailable' };
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const registry = await loadMemoryRegistry(cwd).catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; return []; });
@@ -2004,8 +2019,8 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   // running, so activeChildren alone is insufficient. Re-read durable session state;
   // this also prevents recreating proposal metadata after the session was deleted.
   let latestSession;
-  try { latestSession = await loadSession(session.id); } catch { latestSession = null; }
-  const latestCompletedAssistant = latestSession && [...(latestSession.messages || [])].reverse().find(m => m && m.role === 'assistant');
+  try { latestSession = await readMemoryReviewSession(session.id); } catch { latestSession = null; }
+  const latestCompletedAssistant = latestSession && (latestSession.messages || []).findLast(m => m && m.role === 'assistant');
   if (!latestSession || Number(latestSession.turnSeq) !== Number(gate.turnSeq)
     || Number(latestCompletedAssistant && latestCompletedAssistant.turnSeq) !== Number(gate.turnSeq)) {
     return { ok: true, proposal: null, reason: latestSession ? 'conversation_advanced' : 'session_deleted' };
@@ -2056,12 +2071,11 @@ async function replayPendingMemoryProposal(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (activeChildren.has(sid)) return { ok: true, proposal: null, reason: 'turn_active' };
-  let session;
-  try { session = await loadSession(sid); } catch { session = null; }
-  if (!session) return { ok: true, proposal: null, reason: 'session_unavailable' };
   const state = await readMemoryProposalState(sid);
   const cur = state.current;
   if (!cur || cur.status !== 'pending' || !cur.proposal || typeof cur.proposal !== 'object') return { ok: true, proposal: null, reason: 'none_pending' };
+  const session = await readSessionRouteHead(sid);
+  if (!session || session.id !== sid) return { ok: true, proposal: null, reason: 'session_unavailable' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   if (cur.projectKey && cur.projectKey !== projectKeyForCwd(cwd)) return cur.confirming ? unavailableMemoryReview(cur.id) : { ok: true, proposal: null, reason: 'project_changed' };
@@ -2208,7 +2222,9 @@ function memoryProposalTargetsAllowed(proposal, sid, cwd) {
 
 async function memoryMaintenanceAllowed(targets, sid, cwd) {
   if (!targets.length) return true;
-  const session = activeChildren.get(sid)?.session || await loadSession(sid);
+  const live = activeChildren.get(sid)?.session;
+  const head = live || await readSessionRouteHead(sid);
+  const session = live || (head?.id === sid && normalizeSession(head).session);
   if (!session || projectKeyForCwd(session.cwd) !== projectKeyForCwd(cwd) ||
       targets.some(p => p.sourceCreatedAt && p.sourceCreatedAt !== session.createdAt)) return false;
   const config = await readConfig();

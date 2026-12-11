@@ -7,7 +7,7 @@
 // 快路径(saveSession):两个数组只在尾部增长 → 每文件一次 append,O(增量)/轮。
 // 慢路径(全量重写正文):任何前缀变化自动触发 —— rewind(slice)/compaction(reseed)/pop/蒸发改写。
 // 检测机制【不靠调用方自觉打标记】:进程内状态表记着盘上每一行(行原文;内存预算不够时退成每行 sha1-16),
-// save 时把前缀逐条重新序列化、逐行比对;任何对不上(含未来新代码忘了声明的中间改写)都安全降级为全量重写
+// save 时逐条核对已提交字段，必要时用序列化原文比对;任何对不上(含未来新代码忘了声明的中间改写)都安全降级为全量重写
 // —— 失配只可能损失性能,不可能丢数据。(perf:比对用的是行原文,见 sessionBodyState 头注。)
 // 崩溃语义:头是提交点(正文先写、头后写)。append 崩溃中途 → 无 \n 终结的撕裂尾行,读取时物理截断;
 // append 完成但头写未完成 → 正文比头声明的多出「未提交尾巴」,读取时按头计数截断;慢路径(全量重写)
@@ -1407,23 +1407,74 @@ async function readSessionBodyFile(p) {
     return { entries, lines, lineEndBytes, tornAt: start < buf.length ? start : null, stamp, buf, encoded: encodedLines > 0 };
   } finally { if (bodyCredential) await bodyCredential.release(); }
 }
-// 快路径判定:entries 的前 record.count 条逐条序列化后与盘上的行全等 → 返回 { appendLines, allLines };
-// 否则(前缀变/缩短/无记录/有条目不可序列化)返回 null → 调用方全量重写。注意:必须逐条重新序列化比对,不能只比
-// 长度+尾行 —— 蒸发(evaporateHistory)会在保持长度不变的情况下原地改写中间行的 content;也不能凭对象身份跳过,
-// 活回合、惰性清理都是就地改对象(见文件头「检测机制不靠调用方自觉打标记」)。省掉的只是「再对每行算一遍 sha1」。
+// A witness describes a committed row using its JSON field order and primitive values.
+// Large strings are immutable, so matching the same live row avoids encoding its entire text.
+// Retain references only while the caller still owns the row. Unusual or complex rows keep
+// the ordinary serialization check. Check descriptors so a getter or toJSON never supplies a witness.
+const SESSION_BODY_WITNESS_MIN_CHARS = 4096;
+const sessionRowIsProxy = require('node:util').types.isProxy;
+function sessionBodyRowWitness(row, previous) {
+  const fields = previous || [];
+  let cursor = 0;
+  function token(value) {
+    if (cursor >= 256) return false;
+    if (previous && (cursor >= previous.length || !Object.is(previous[cursor], value))) return false;
+    if (!previous) fields.push(value);
+    cursor++;
+    return true;
+  }
+  function visit(value, depth) {
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return token(value);
+    if (typeof value !== 'object' || depth > 8 || sessionRowIsProxy(value) || 'toJSON' in value) return false;
+    const array = Array.isArray(value);
+    const proto = Object.getPrototypeOf(value);
+    if (array ? proto !== Array.prototype : proto !== null && proto !== Object.prototype) return false;
+    const keys = Object.keys(value);
+    if ((array && keys.length !== value.length) || !token(array ? Array : Object) || !token(keys.length)) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if ((array && key !== String(i)) || !token(key)) return false;
+      const property = Object.getOwnPropertyDescriptor(value, key);
+      if (!Object.hasOwn(property, 'value') || !visit(property.value, depth + 1)) return false;
+    }
+    return true;
+  }
+  return row && typeof row === 'object' && visit(row, 0) && (!previous || cursor === fields.length) ? fields : null;
+}
 function planSessionBodyAppend(entries, record) {
   if (!record || record.count > entries.length) return null;
-  const allLines = new Array(entries.length);
+  const witnesses = record.witnesses || new WeakMap();
+  const appendLines = [];
   for (let i = 0; i < entries.length; i++) {
+    const row = entries[i];
+    // For short records JSON's native encoder is cheaper than walking property descriptors.
+    // Decide using a previous encoded length; avoid invoking getters to estimate a new row.
+    const saved = i < record.count;
+    if (saved && record.lines && record.lines[i].length < SESSION_BODY_WITNESS_MIN_CHARS) {
+      try { if (JSON.stringify(row) !== record.lines[i]) return null; } catch { return null; }
+      continue;
+    }
+    let fields = null;
+    if (saved && (record.lines || witnesses.has(row))) {
+      const prior = witnesses.get(row);
+      if (prior?.fields && prior.index === i && sessionBodyRowWitness(row, prior.fields)) continue;
+      fields = sessionBodyRowWitness(row);
+    }
     let line;
-    try { line = JSON.stringify(entries[i]); } catch { return null; } // 不可序列化 → 全量重写兜底
-    if (typeof line !== 'string') return null;                        // undefined/函数:同上(全量重写那里会拒绝落盘)
-    if (i < record.count && !sessionBodyLineMatches(record, i, line)) return null; // 前缀变 → 全量重写
-    // 前缀行与记录里那一份逐字相同:沿用记录里的旧串,刚序列化出来的这份当场可回收(review:否则每次 save 都把
-    // 整份正文的新串留进下一份记录,长会话一次 12 MB 升进老生代,Mark-Compact 次数 4 → 1)。
-    allLines[i] = i < record.count && record.lines ? record.lines[i] : line;
+    try { line = JSON.stringify(row); } catch { return null; }
+    if (typeof line !== 'string') return null;
+    if (i < record.count) {
+      if (!sessionBodyLineMatches(record, i, line)) return null;
+    } else appendLines.push(line);
+    if (line.length >= SESSION_BODY_WITNESS_MIN_CHARS && row && typeof row === 'object') witnesses.set(row, { index: i, fields });
   }
-  return { appendLines: allLines.slice(record.count), allLines };
+  const nextRecord = { ...record, count: entries.length, canonical: true, witnesses };
+  if (appendLines.length) {
+    if (record.lines) nextRecord.lines = record.lines.concat(appendLines);
+    else nextRecord.hashes = record.hashes.concat(appendLines.map(sessionLineHash));
+    for (const line of appendLines) nextRecord.chars += line.length;
+  }
+  return { appendLines, nextRecord };
 }
 // 全量重写用的整体序列化(行数组)。返回 null = 有条目不可序列化(调用方拒绝这次写并标 bodiesOk=false ——
 // 宁可下次再试,绝不写出半个正文文件)。
@@ -4123,6 +4174,44 @@ function sessionProviderHistoryLength(session) {
   if (omitted) return omitted.count;
   return session && Array.isArray(session.providerHistory) ? session.providerHistory.length : 0;
 }
+// Read only complete rows at the end of a healthy committed session. The record counts
+// supply the physical ordinals for sealed rows. Authentication errors remain visible.
+async function readCommittedSessionMessageTail(id, maxBytes) {
+  const seq = sessionDiskWriteSeqOf(id);
+  const head = await readSessionRouteHead(id);
+  const state = sessionBodyState.get(id);
+  if (head?.id !== id || head.storageVersion !== SESSION_STORAGE_VERSION || !state?.bodiesOk ||
+      !state.msg?.stamp || state.msg.count !== head.messageCount || !state.prov?.stamp ||
+      state.prov.count !== head.providerHistoryCount || sessionWriteChains.has(id)) return null;
+  const files = sessionBodyPaths(id);
+  const stamps = await Promise.all([sessionBodyFileStamp(files.messages), sessionBodyFileStamp(files.provider)]);
+  if (stamps[0] !== state.msg.stamp || stamps[1] !== state.prov.stamp) return null;
+  const tail = await readFileTail(files.messages, maxBytes).catch(() => null);
+  if (!tail || tail.bytesRead !== Math.min(tail.size, maxBytes) || (tail.size && tail.buf[tail.bytesRead - 1] !== 10)) return null;
+  const complete = tail.size === tail.bytesRead;
+  const start = complete ? 0 : tail.buf.indexOf(10) + 1;
+  const lines = tail.buf.toString('utf8', start, tail.bytesRead).split('\n');
+  lines.pop(); // final LF
+  if (lines.length > state.msg.count || (complete && lines.length !== state.msg.count)) return null;
+  let credential;
+  try {
+    const messages = [];
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i];
+      if (WorkDataRecords.isEncodedLine(line)) {
+        credential ||= await WorkDataStore.acquireSnapshot(workDataKeys);
+        line = WorkDataRecords.decodeLine(line, credential.key, {
+          instanceId: credential.instanceId, sessionId: id, kind: 'messages', ordinal: state.msg.count - lines.length + i,
+        });
+      }
+      messages.push(JSON.parse(line));
+    }
+    if (await sessionBodyFileStamp(files.messages) !== state.msg.stamp || sessionDiskWriteSeqOf(id) !== seq ||
+        sessionWriteChains.has(id) || sessionBodyState.get(id) !== state) return null;
+    return { head, messages, complete };
+  } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+  finally { if (credential) await credential.release(); }
+}
 async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead) {
   const state = sessionBodyState.get(id);
   const provRec = state && state.bodiesOk ? state.prov : null;
@@ -4575,6 +4664,9 @@ async function saveSession(session, opts) {
     // path we must prove the file on disk is still the one the in-memory record describes (another
     // instance on the same data root, or an external tool, may have appended). A stamp mismatch just
     // falls back to the slow path, which rewrites and renumbers everything.
+    if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
+      provPlan.nextRecord.dangling = danglingTurnState(providerHistory.length, i => providerHistory[i]);
+    }
     let appendStampsOk = true;
     if (msgPlan && provPlan && (msgPlan.appendLines.length || provPlan.appendLines.length)) {
       const observed = (await readConfig().catch(() => null))?.workDataEncryptionV1;
@@ -4585,13 +4677,13 @@ async function saveSession(session, opts) {
           && (!state.prov.stamp || provStampNow === state.prov.stamp);
       }
     }
-    let nextMsgLines, nextProvLines;
+    let msgRecord, provRecord;
     if (msgPlan && provPlan && appendStampsOk) {
       // 快路径:只 append 增量行(0 增量 = 不动正文文件,仅更新头)。
-      if (msgPlan.appendLines.length) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, msgPlan.appendLines, msgPlan.allLines.length - msgPlan.appendLines.length), 'utf8');
-      if (provPlan.appendLines.length) await fsp.appendFile(bp.provider, await sessionBodyWriteText(bp.provider, provPlan.appendLines, provPlan.allLines.length - provPlan.appendLines.length), 'utf8');
-      nextMsgLines = msgPlan.allLines;
-      nextProvLines = provPlan.allLines;
+      if (msgPlan.appendLines.length) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, msgPlan.appendLines, state.msg.count), 'utf8');
+      if (provPlan.appendLines.length) await fsp.appendFile(bp.provider, await sessionBodyWriteText(bp.provider, provPlan.appendLines, state.prov.count), 'utf8');
+      msgRecord = msgPlan.nextRecord;
+      provRecord = provPlan.nextRecord;
     } else {
       // 慢路径:全量重写两个正文。【崩溃窗口设防】重写前把旧正文快照为 .prevbody(EXCL:已有快照不覆盖
       // —— 在场快照必属「上一个未干净完成的慢路径」,其配对的头更老,覆盖会把一致态快照冲成未提交内容)。
@@ -4611,8 +4703,8 @@ async function saveSession(session, opts) {
         await fsp.rename(bp.provider + '.prevbody', bp.provider).catch(() => {});
         throw werr;
       }
-      nextMsgLines = msgSer;
-      nextProvLines = provSer;
+      msgRecord = sessionBodyRecord(msgSer, { canonical: true });
+      provRecord = sessionBodyRecord(provSer, { canonical: true, dangling: sessionBodyDanglingFromLines(provSer) });
     }
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
     await writeSessionHead(id, payload);
@@ -4622,11 +4714,9 @@ async function saveSession(session, opts) {
     await fsp.unlink(bp.provider + '.prevbody').catch(() => {});
     // 刚写下的行就是盘上的行(canonical);文件戳在写完之后取(链内,没有别的写者)。
     const [msgStamp, provStamp] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
-    setSessionBodyState(id, {
-      msg: sessionBodyRecord(nextMsgLines, { stamp: msgStamp, canonical: true }),
-      prov: sessionBodyRecord(nextProvLines, { stamp: provStamp, canonical: true, dangling: sessionBodyDanglingFromLines(nextProvLines) }),
-      bodiesOk: true,
-    });
+    msgRecord.stamp = msgStamp;
+    provRecord.stamp = provStamp;
+    setSessionBodyState(id, { msg: msgRecord, prov: provRecord, bodiesOk: true });
   };
   const thisWrite = prevWrite.catch(() => {}).then(async () => {
     // Compare the caller's captured owner inside the write chain: two admitted drivers can have

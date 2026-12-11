@@ -735,6 +735,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     // B8: rejected 前序不算失败(reducer 内已处理);condition 不满足→skipped;dependsOn 全终态才判 block/skip。
     const step = computeSchedulerStep(nodes, {
       inFlightIds: [...inFlight.keys()], concurrency: run.concurrency,
+      preferResource: preferWorkflowResource(runId, normalizeCwd(parentSession.cwd, config.defaultWorkspace)),
       isTerminal: terminal, failureContinues, evalCondition: evaluateWorkflowCondition,
       isWaitNode: n => !!(n && n.wait), // 第28e波:wait_for 节点单列 toArm(不占并发槽)
     });
@@ -955,15 +956,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               onBudgetTripped: info => recordRunBudgetTrippedEvent(run, { ...info, nodeId: node.id }),
               interactivePermissions: run.kind === 'steward_delegation',
               onPermissionWait: waiting => {
+                setNodeWaitClock(node, 'permission', waiting);
                 if (waiting) runtime.permissionWaits.set(node.id, Date.now());
-                else {
-                  const elapsed = Math.max(0, Date.now() - (runtime.permissionWaits.get(node.id) || Date.now()));
-                  runtime.permissionWaits.delete(node.id);
-                  for (const key of ['modelStartedAt', 'wrapUpRequestedAt', 'wrapUpDeadlineAt']) {
-                    const stamp = Date.parse(node[key]); if (Number.isFinite(stamp)) node[key] = new Date(stamp + elapsed).toISOString();
-                  }
-                  node.lastActivityAt = runtime.lastActivityAt = Date.now();
-                }
+                else { runtime.permissionWaits.delete(node.id); runtime.lastActivityAt = Date.now(); }
               },
               getSteer: () => drainNodeSteers(node.id),
               hasPendingInbox: () => [runtime.steerQueues, runtime.autoSteerQueues, runtime.mailQueues].some(queues => queues.get(node.id)?.length),
@@ -1637,6 +1632,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 都发生在迭代边界、先于基数重算,所以压缩带来的占用下降会随下一次边界事件立刻反映到前端电量表;
   // 流式期间则按 基数+增量文本估算 节流推送,真实 usage 帧到达后由前端覆盖校正。
   let estStreamBase = 0, estStreamText = createStreamingTextEstimate(), lastCtxEstAt = 0, lastCtxEstTokens = -1;
+  let requestProvider = provider;
   const emitContextEstimate = force => {
     if (!(estStreamBase > 0)) return;
     const now = Date.now();
@@ -1647,7 +1643,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 走 downstreamEvent 直发:估算态是瞬时 UI 状态,不进 turnSegments(不落盘进消息 segments)。
     downstreamEvent({
       traceId: activeTraceId, // 与 onEvent 包装的 traceId 补齐语义一致(109b905 直发通道曾漏带,断线了 trace 连续性契约)
-      type: 'context_estimate', contextTokens: n, contextWindow: providerConversationContextWindow(config, provider, model), estimated: true,
+      type: 'context_estimate', contextTokens: n, contextWindow: providerConversationContextWindow(config, requestProvider, model), estimated: true,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     });
   };
@@ -1705,7 +1701,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (!u || seenUrls.has(u)) continue;
       seenUrls.add(u);
       // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
-      failoverCandidates.push({ base: stripUrlUserinfo(b), chatUrl: u });
+      failoverCandidates.push({ base: stripUrlUserinfo(b), chatUrl: u, provider: raw === provider.baseUrl ? provider : { ...provider, baseUrl: raw } });
     }
   }
 
@@ -2627,10 +2623,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     turnUsage.output_tokens += outTok;
     turnUsage.cached_input_tokens += cachedInTok;
     usageCalls += 1;
-    noteEstimateSample(provider.id, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
+    noteEstimateSample(requestProvider, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
     usageObj = {
       usage: { input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens, cached_input_tokens: turnUsage.cached_input_tokens },
-      contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, provider, model), calls: usageCalls,
+      contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     };
   };
@@ -2660,7 +2656,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
   let lastEstBeforeCall = 0; // 45d(a) 采样对:最近一次发送前估算(markUsage 闭包可读)
   let skipAutoCompactOnce = false; // 45f P2-5:L1-only 强压重试后,下一迭代跳过 maybeAutoCompact
-  let pendingOvershootLearn = 0; // 45f P1-1:重试成功才落窗口学习的待决值
+  let pendingOvershootLearn = null; // 45f P1-1:重试成功才落窗口学习的待决值
   // v0.8-S7 loop detection (§4 A3): per-turn signature run-length counter. `sig = name + ' ' + JSON(args)`.
   // CONSECUTIVE identical sigs accumulate; a different sig resets the run. At the 3rd consecutive hit we
   // annotate that tool_result with `loopWarning`; at the 5th we DON'T execute — we abort the turn with a
@@ -2859,6 +2855,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const changes = await ThreadWorkspace.view(workspaceMember);
         const body = await buildRequestBody(ThreadWorkspace.notice(changes));
         const guard = changes ? () => { changes.assert(); assertRequest?.(); } : assertRequest;
+        requestProvider = cand.provider;
         return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch,
           protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard });
       },
@@ -2940,8 +2937,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // v0.8-S5: two-level auto-compaction runs at the iteration boundary, BEFORE this API call, so the
       // request we are about to send fits the window. It mutates session.providerHistory in place (which
       // buildBody reads) and touches on any work so the watchdog doesn't misfire during a summary call.
+      const pinnedEndpoint = preparedToolMedia.endpoint();
+      const expected = pinnedEndpoint
+        ? failoverCandidates.find(candidate => candidate.chatUrl === pinnedEndpoint)
+        : failoverCandidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
+      requestProvider = expected?.provider || provider;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, provider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts})) {
         touch();
         await refreshScratchpadPrompt('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
@@ -3108,7 +3110,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           contextRetried = true;
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
           let precompactGuard=null;const forced = await runForcedOverflowCompaction({
-            history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider, model, config,
+            history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider: requestProvider, model, config,
             snapshot: async()=>{const history=session.providerHistory;precompactGuard=await observationCommitBeforeCompact(session,history,config,executionOwner,ctrl&&ctrl.signal,turnSaveOpts);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
             onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
             summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'context_overflow_retry' },
@@ -3120,7 +3122,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           if (forced.aborted || reg.state !== 'running') { aborted = true; ok = false; break; }
           if (forced.level === 2) {
             session.providerHistory = forced.reseeded;
-            recordCompactUsage(session, provider, forced.sc);
+            recordCompactUsage(session, forced.summaryProvider, forced.sc);
             await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
             const afterForced = estimateHistoryTokens([{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory], '', toolLoading.current());
@@ -3132,7 +3134,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             });
             // 重试成功后落 45d(b) 学习(见 call 成功路径)。落的是【校准后】的估算:学到的窗口上限拿来跟 calibratedEstimate
             // 比预算,用原始估算学的话,因子 < 1 时学到的上限比真实窗口还大,刚超过窗口的历史下一次照样不压。
-            pendingOvershootLearn = Math.round(estBeforeCall * estimateFactor(provider.id, model));
+            pendingOvershootLearn = { provider: requestProvider, estimate: Math.round(estBeforeCall * estimateFactor(requestProvider, model)) };
             await saveSession(session, turnSaveOpts).catch(() => {});
             await refreshScratchpadPrompt('compaction'); // C2:同上方自动压缩
             touch();
@@ -3157,7 +3159,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         ok = false; errorMsg = call.httpError; break;
       }
       // 45f P1-1:窗口学习只在【强压重试成功】后落账 —— 证明确实是超窗,误判不再永久压窗。
-      if (pendingOvershootLearn) { noteWindowOvershoot(provider.id, model, pendingOvershootLearn); pendingOvershootLearn = 0; }
+      if (pendingOvershootLearn) {
+        // Success on a different failover endpoint does not confirm the original 400.
+        if (requestProvider === pendingOvershootLearn.provider && reg.state === 'running' && !ctrl?.signal.aborted) {
+          noteWindowOvershoot(requestProvider, model, pendingOvershootLearn.estimate);
+        }
+        pendingOvershootLearn = null;
+      }
       if (call.reasoning) thinkingText += call.reasoning;
       if (call.text) {
         assistantText += iterationTextGap(assistantText, call.text) + call.text;
@@ -3334,7 +3342,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 并行预执行真实起点
                 try {
                   const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
-                  lease = await acquireResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: toolResources.map(r => r.label), blockers }));
+                  lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
                   res = await awaitProviderTool(
                     tc,
                     signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
@@ -3357,7 +3365,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
                   try {
                     const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
-                    lease = await acquireResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: toolResources.map(r => r.label), blockers }));
+                    lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
                     poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                     res = await awaitProviderTool(
                       tc,
@@ -3643,7 +3651,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     let toolLease = '';
                     try {
                       const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier);
-                      toolLease = await acquireResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: toolResources.map(r => r.label), blockers }));
+                      toolLease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
                       resultObj = await awaitProviderTool(
                         tc,
                         async signal => {
@@ -3726,7 +3734,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 let toolLease = '';
                 try {
                   const toolResources = inferToolResources(tc.name, args, null, workingDir, tier);
-                  toolLease = await acquireResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', resources: toolResources.map(r => r.label), blockers }));
+                  toolLease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
                   resultObj = await awaitProviderTool(
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
@@ -3995,7 +4003,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const estIn = Math.max(0, estTotal - estOut);
       usageObj = {
         usage: { input_tokens: estIn, output_tokens: estOut }, contextTokens: estTotal,
-        contextWindow: providerConversationContextWindow(config, provider, model), calls: 0, estimated: true,
+        contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: 0, estimated: true,
         contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
       };
       onEvent({ type: 'usage', ...usageObj });

@@ -2695,6 +2695,7 @@
   "mcp.needVision": "需要视觉模型(当前引擎未开启视觉)",
   "role.openaiModel": "OpenAI 模型",
   "role.claudeModel": "Claude 模型",
+  "role.inheritBudget": "跟随默认",
   "role.openaiIter": "OpenAI 迭代",
   "role.claudeRounds": "Claude 轮次",
   "role.openaiTools": "OpenAI 工具白名单",

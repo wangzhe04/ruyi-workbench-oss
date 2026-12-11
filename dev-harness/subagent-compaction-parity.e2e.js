@@ -98,13 +98,15 @@ async function waitFor(fn, tries = 150, gap = 100) {
 }
 
 // 起一个工作台(独立 HOME),跑一个子代理节点,返回 { home, sessionId, run, stop }
-async function phase(name, fakeUrl, contextWindow, task, modelWindow) {
+async function phase(name, fakeUrl, contextWindow, task, modelWindow, summaryUrl) {
   const home = path.join(ROOT, name);
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     configSchema: 12, permissionMode: 'bypass', defaultWorkspace: WORK, stewardThreadBriefV1: false,
     runtimeObservationReducerV1: true, runtimeObservationRecallV1: true, runtimeOptimizationShadowV1: false,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fakeUrl, apiKey: 'k', model: 'sub-model', contextWindow }],
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fakeUrl, apiKey: 'k', model: 'sub-model', contextWindow },
+      ...(summaryUrl ? [{ id: 'summary', type: 'openai-compat', baseUrl: summaryUrl, model: 'other', apiKey: 'k' }] : [])],
+    ...(summaryUrl ? {compactProviderId: 'summary', compactModel: 'selected'} : {}),
     ...(modelWindow ? {contextWindowOverrides:{[JSON.stringify(['openai','fake','sub-model'])]:modelWindow}} : {}),
     activeProvider: 'fake',
   }));
@@ -137,7 +139,7 @@ function logRecords(home) {
 }
 
 (async () => {
-  let fake = null, p0 = null, p1 = null, p2 = null, p3 = null, p4 = null;
+  let fake = null, summary = null, p0 = null, p1 = null, p2 = null, p3 = null, p4 = null;
   try {
     const srv = require(path.join(WB, 'app', 'server.js'));
     fake = await startFakeProvider({ handler });
@@ -187,7 +189,10 @@ function logRecords(home) {
     ok(autoLogs.length === 1, `A5 整个子回合只压一次(实 ${autoLogs.length} 次)`);
 
     // ── 阶段 2:强压重试(服务端判定超窗)─────────────────────────────────────────────────────────
-    p2 = await phase('p2', fake.url, 1000000, 'FORCED_TASK 子任务:说一句话。');
+    const summaryModels = [];
+    summary = await startFakeProvider({handler(req) { summaryModels.push(req.body.model); return handler(req); }});
+    p2 = await phase('p2', fake.url, 1000000, 'FORCED_TASK 子任务:说一句话。', null, summary.url);
+    ok(summaryModels.includes('selected'), 'F1 子代理强压发送给用户选择的摘要端点与模型');
     const logs2 = logRecords(p2.home);
     await sleep(400); // 窗口学习是异步写穿
     p2.stop();
@@ -212,6 +217,7 @@ function logRecords(home) {
   } finally {
     for (const p of [p0, p1, p2, p3, p4]) if (p) p.stop();
     if (fake) await fake.close();
+    if (summary) await summary.close();
     if (!t.failures) { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* best-effort */ } }
     else console.log('[kept for inspection] ' + ROOT);
   }

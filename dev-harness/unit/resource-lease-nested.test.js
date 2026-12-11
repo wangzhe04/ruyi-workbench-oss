@@ -131,3 +131,32 @@ test('[L2] signal 已经 aborted:直接以 AbortError 拒,不留在等待队列�
   assert.ok(free);
   releaseResourceLease(free);
 });
+
+test('a relayed node stays parked until its last parallel tool wait ends', () => {
+  const vm = require('node:vm');
+  const { functionBlock } = require('../lib/source-slice');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/08-agent-runs.js'), 'utf8');
+  const update = vm.runInNewContext('const nodeResourceWaits = new WeakMap(), nodeWaitClocks = new WeakMap();' + functionBlock(source, 'setNodeWaitClock') + functionBlock(source, 'updateNodeResourceWait') + '; updateNodeResourceWait');
+  const node = { status: 'running', attempts: 1 };
+  for (const waitId of ['a','b']) update(node, { state: 'waiting', waitId, resources: [waitId], blockers: [{ group: 'peer-' + waitId }] });
+  update(node, { state: 'acquired', waitId: 'b' });
+  assert.equal(node.status, 'waiting_resource');
+  assert.deepEqual([...node.waitingForResources], ['a']);
+  assert.equal(node.resourceBlockers[0].group, 'peer-a');
+  update(node, { state: 'released', waitId: 'a' });
+  assert.equal(node.status, 'running');
+});
+
+test('overlapping permission and resource waits pause the wrap-up clock only once', () => {
+  const vm = require('node:vm');
+  const { functionBlock } = require('../lib/source-slice');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/08-agent-runs.js'), 'utf8');
+  const pause = vm.runInNewContext('const nodeWaitClocks = new WeakMap();' + functionBlock(source, 'setNodeWaitClock') + ';setNodeWaitClock');
+  const node = { modelStartedAt: new Date(0).toISOString(), wrapUpDeadlineAt: new Date(180000).toISOString() };
+  pause(node, 'resource', true, 1000);
+  pause(node, 'permission', true, 2000);
+  pause(node, 'resource', false, 145000);
+  pause(node, 'permission', false, 151000);
+  assert.equal(Date.parse(node.modelStartedAt), 150000);
+  assert.equal(Date.parse(node.wrapUpDeadlineAt), 330000);
+});

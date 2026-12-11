@@ -20,7 +20,7 @@ const cp = require('child_process'), http = require('http'), path = require('pat
 const { getFreePort } = require('./free-port.js');
 const { releaseEnvironment } = require('./lib/release-checks');
 
-const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
+const WB = process.env.RUYI_TEST_WORKBENCH_ROOT || path.resolve(__dirname, '..', 'ruyi-workbench');
 const FAKE_PORT = await getFreePort(), WB_PORT = await getFreePort();
 const TEMP_ROOT = fs.realpathSync(os.tmpdir());
 const FIXTURE_ROOT = fs.mkdtempSync(path.join(TEMP_ROOT, 'wcw-ready-queue-e2e-'));
@@ -102,7 +102,7 @@ const fake = http.createServer((req, res) => {
 
 (async () => {
   fs.mkdirSync(HOME, { recursive: true });
-  const src = readServerSource();
+  const src = process.env.RUYI_TEST_WORKBENCH_ROOT ? fs.readFileSync(path.join(WB, 'app/server.js'), 'utf8') : readServerSource();
 
   // ── C) 静态锁(第26波c: 判环/派发/就绪逻辑已抽入纯 reducer computeSchedulerStep,静态锁随之校验 reducer 形态) ──
   ok(!/await Promise\.all\(batch\.map\(/.test(src), 'C 批次屏障代码已移除(Promise.all(batch.map) 不存在)');
@@ -163,6 +163,28 @@ const fake = http.createServer((req, res) => {
     ok(wall < 15000, 'A 总时长有界且无调度停滞(实 ' + wall + 'ms < 15000ms)');
 
     // ── B) 环检测 ──
+    const resourceLaunch = (await httpReq(WB_PORT, 'POST', '/api/agent-workflow/launch', {
+      token, sessionId: sid, async: true, concurrency: 2,
+      nodes: [
+        { id: 'holder', task: 'SLOWMARK hold the shared file', resources: ['file:a.txt'] },
+        { id: 'same', task: 'use the same file', resources: ['file:a.txt'] },
+        { id: 'other', task: 'use the independent file', resources: ['file:b.txt'] },
+      ],
+    }, H)).json;
+    ok(resourceLaunch?.ok && resourceLaunch.runId, 'resource-contention run launched');
+    let resourceRun;
+    for (let i = 0; i < 200; i++) {
+      await sleep(100);
+      resourceRun = readJson(path.join(HOME, 'agent-runs', sid, resourceLaunch.runId + '.json'));
+      if (resourceRun && ['succeeded', 'partial', 'failed', 'stopped'].includes(resourceRun.status)) break;
+    }
+    const byId = Object.fromEntries((resourceRun?.nodes || []).map(node => [node.id, node]));
+    ok(resourceRun?.status === 'succeeded' && resourceRun.concurrency === 2, 'all three nodes finish under the two-slot cap');
+    ok(byId.other?.completedAt && Date.parse(byId.other.completedAt) < Date.parse(byId.holder.completedAt),
+      'independent file finishes while the first file is still occupied');
+    ok(byId.same?.modelStartedAt && Date.parse(byId.same.modelStartedAt) >= Date.parse(byId.holder.modelStartedAt),
+      'the second user of the file enters the model after the first holder');
+
     const launch2 = (await httpReq(WB_PORT, 'POST', '/api/agent-workflow/launch', {
       token, sessionId: sid, async: true,
       nodes: [

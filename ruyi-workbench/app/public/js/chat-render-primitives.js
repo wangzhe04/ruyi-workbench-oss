@@ -947,7 +947,7 @@ export function createChatRenderPrimitives(deps = {}) {
       if (state.status) state.status.contextWindowResolved = null;
       try { localStorage.removeItem(legacyKey); localStorage.removeItem('wcw.ctxWindow'); } catch { /* ignore */ }
       try {
-        const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}` : '/api/status';
+        const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}&view=conversation` : '/api/status?view=conversation';
         const fresh = await api(statusUrl);
         if (state.status && contextOverrideKey() === key) state.status.contextWindowResolved = fresh.contextWindowResolved;
       } catch { /* The setting is already saved; a status refresh failure must not undo it. */ }

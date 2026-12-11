@@ -17,7 +17,7 @@ process.env.RUYI_HOME = HOME_DIR;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME_DIR;
 
 const { loadServerInternals } = require('../lib/server-internals');
-const api = loadServerInternals(['workDataKeys', 'createSession', 'saveSession', 'loadSession', 'readConfig', 'writeConfig', 'readSessionBodyFile']);
+const api = loadServerInternals(['workDataKeys', 'createSession', 'saveSession', 'loadSession', 'readConfig', 'writeConfig', 'readSessionBodyFile', 'readMemoryReviewSession', 'replayPendingMemoryProposal', 'writeMemoryProposalState', 'sessionBodyPerfStats']);
 const bodyPath = (id, kind = 'messages') => path.join(HOME_DIR, 'sessions', `${id}.${kind}.ndjson`);
 const headPath = id => path.join(HOME_DIR, 'sessions', id + '.json');
 const readBody = (id, kind) => fs.readFileSync(bodyPath(id, kind), 'utf8');
@@ -59,6 +59,33 @@ if (process.platform !== 'win32') {
     assert.equal(body.includes('密文'), false, 'the body must not keep the plaintext');
     const loaded = await api.loadSession(session.id);
     assert.deepEqual(loaded.messages.map(m => m.content), ['第一条密文', '第二条密文', '第三条密文']);
+  });
+
+  test('memory review reads a committed sealed suffix and pending-card replay never reloads conversation bodies', async () => {
+    await setSwitch(true);
+    await api.workDataKeys.ensure();
+    const session = await api.createSession({ title: 'review-tail', cwd: HOME_DIR });
+    session.messages.push(message('old'.repeat(90000)));
+    for (let i = 1; i <= 4; i++) {
+      session.messages.push(message('recent user ' + i, i), { role: 'assistant', turnSeq: i, content: 'reply ' + i });
+    }
+    session.turnSeq = 4;
+    session.providerHistory.push({ role: 'user', content: 'unneeded history'.repeat(20000) });
+    await api.saveSession(session);
+    const before = api.sessionBodyPerfStats.bodyReads;
+    const view = await api.readMemoryReviewSession(session.id);
+    assert.deepEqual(view.messages, session.messages.slice(1));
+    assert.equal((await api.replayPendingMemoryProposal(session.id)).reason, 'none_pending');
+    await api.writeMemoryProposalState(session.id, { current: { id: 'p1', status: 'pending', proposal: { name: 'test' } } });
+    assert.equal((await api.replayPendingMemoryProposal(session.id)).proposalId, 'p1');
+    assert.equal(api.sessionBodyPerfStats.bodyReads, before, 'these reads should leave both full bodies untouched');
+
+    // Too few recent users in the bounded suffix must preserve the older context for the scope check.
+    session.messages.push(message('large'.repeat(60000), 5), { role: 'assistant', turnSeq: 5, content: 'reply 5' });
+    session.turnSeq = 5;
+    await api.saveSession(session);
+    const fallback = await api.readMemoryReviewSession(session.id);
+    assert.deepEqual(fallback.messages, session.messages);
   });
 
   test('a torn tail is truncated at a record boundary and the rest still loads', async () => {

@@ -142,9 +142,9 @@ function getJson(pathname, token, timeoutMs) {
     for (const name of ['syncMcpServersToClaude(config)', 'syncAgentCliMcpManifests(config)', 'getCapabilities(config)']) {
       ok(!beforeListen.includes(name) && !afterListen.includes(name) && warm.includes(name), `s boot 段 listen 之前不再调 ${name}，统一在延后 warmup helper`);
     }
-    ok(!/await generateMcpConfig\(config\.mcpCommandMode\)/.test(beforeListen)
-      && !/generateMcpConfig\(config\.mcpCommandMode\)/.test(afterListen)
-      && warm.includes('generateMcpConfig(config.mcpCommandMode)'),
+    ok(!/await generateMcpConfig\(\)/.test(beforeListen)
+      && !/generateMcpConfig\(\)/.test(afterListen)
+      && warm.includes('generateMcpConfig()'),
     's MCP 配置预热只在延后 warmup helper（原来 autoImportClaudeCodeMcp 内那一发已摘除）');
     const deferredWarmup = bracedBlock(afterListen, 'setTimeout(() => setImmediate(() =>');
     const freshBranch = bracedBlock(deferredWarmup, "if(typeof WorkDataMaintenanceHooks.fresh==='function')");
@@ -172,7 +172,7 @@ function getJson(pathname, token, timeoutMs) {
     const warmAt = warm.indexOf('ensureDesktopMcpWarm(config).then(');
     const afterProbe = sliceBlock(warm, 'settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([', '])))', { inclusive: true });
     ok(warmAt > 0 && afterProbe
-      && ['syncMcpServersToClaude(config)', 'syncAgentCliMcpManifests(config)', 'getCapabilities(config)', 'generateMcpConfig(config.mcpCommandMode)']
+      && ['syncMcpServersToClaude(config)', 'syncAgentCliMcpManifests(config)', 'getCapabilities(config)', 'generateMcpConfig()']
         .every(name => afterProbe.includes(name) && warm.indexOf(name) > warmAt),
       's 真 warmup helper 先 ensureDesktopMcpWarm(),四处工作均在完成后的同一分支（同步前缀全部吃缓存）');
   } finally {

@@ -12,7 +12,7 @@ import { $, el, fmtBytes, toast } from './util.js';
 import { api } from './net.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
-import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, invalidateImageOperations, isProtectedImage } from './protected-image-state.js';
+import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
@@ -22,10 +22,6 @@ const needsProtectedPreview = record => isProtectedImage(record) && (state.confi
 
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
   const pendingUploads = [];   // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
-  // W2-F10：现场代数。清场（新线程／resetUploads）把它 +1；在飞的上传回来时发现代数变了，就丢掉自己的结果、不往新现场里塞附件
-  // （修前 clearThreadStage 不碰 pendingUploads，上一条线程里还在飞的上传会落进新线程的托盘）。
-  let stageGeneration = 0;
-
   function revokeAttachmentPreview(record) {
     releaseImagePreviews(record);
   }
@@ -91,17 +87,28 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     try { slot.controller.abort(); } catch { /* 没有 AbortController 的宿主：靠 cancelled 标记丢结果 */ }
     settleSlot(slot);
   }
-  // 清场（新线程）：中止全部在飞的上传、撤掉占位、让回来的结果作废。
-  function resetUploads() {
-    stageGeneration += 1;
-    invalidateImageOperations();
-    for (const slot of [...pendingUploads]) {
-      slot.cancelled = true;
-      try { slot.controller.abort(); } catch { /* 同上 */ }
-    }
-    pendingUploads.length = 0;
-    state.uploading = 0;
-    renderAttachments();
+  // A thread request may fail or be superseded. Capture identities now and remove only those
+  // uploads/records when that thread actually becomes current. New uploads belong to the new draft.
+  function captureAttachmentCleanup() {
+    const uploads = new Set(pendingUploads);
+    const records = new Set(state.attachments);
+    return () => {
+      for (const slot of uploads) {
+        if (slot.record) records.add(slot.record);
+        const index = pendingUploads.indexOf(slot);
+        if (index < 0) continue;
+        slot.cancelled = true;
+        slot.controller.abort();
+        pendingUploads.splice(index, 1);
+      }
+      state.uploading = pendingUploads.length;
+      state.attachments = state.attachments.filter(record => {
+        if (!records.has(record)) return true;
+        revokeAttachmentPreview(record);
+        return false;
+      });
+      renderAttachments();
+    };
   }
 
   function fileToBase64(file) {
@@ -110,7 +117,6 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
 
   async function uploadFiles(files) {
     const list = [...files].filter(Boolean);
-    const generation = stageGeneration;
     const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
     pendingUploads.push(...slots);
     state.uploading = pendingUploads.length;
@@ -124,12 +130,12 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         if (slot.cancelled) continue;
         const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }), signal: slot.controller.signal });
         // 取消／清场之后才回来的结果不进托盘（服务端已落盘的那份文件不会被引用，无害）。
-        if (slot.cancelled || generation !== stageGeneration) continue;
+        if (slot.cancelled) continue;
         const record = res.file;
         if (record && IMAGE_NAME_RE.test(String(record.name || '')) && !needsProtectedPreview(record)) {
           record.previewUrl = URL.createObjectURL(file);
         }
-        if (record) state.attachments.push(record);
+        if (record) { slot.record = record; state.attachments.push(record); }
         if (record && state.currentSession?.id) await prepareProtectedImages([record], state.currentSession.id, { signal:slot.controller.signal });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
@@ -138,5 +144,5 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     }
   }
 
-  return Object.freeze({ renderAttachments, revokeAttachmentPreview, uploadFiles, resetUploads });
+  return Object.freeze({ renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
 }

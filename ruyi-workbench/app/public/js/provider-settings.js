@@ -529,7 +529,7 @@ async function refreshModels(announce, context = {}) {
     // 这一发也要带 sessionId：不带拿回来的是【新任务默认值】那条路由的分母，会把这条线程刚对齐好的
     // 电量分母又盖回全局那一个（session-experience.js 换会话时用的正是带 sessionId 的同一条路）。
     try {
-      const status = await api('/api/status' + routeQuery);
+      const status = await api('/api/status' + (routeQuery ? routeQuery + '&' : '?') + 'view=conversation');
       if (routeSessionId && state.currentSession?.id !== routeSessionId) return;
       if (state.status && status) state.status.contextWindowResolved = status.contextWindowResolved;
       updateContextMeter();

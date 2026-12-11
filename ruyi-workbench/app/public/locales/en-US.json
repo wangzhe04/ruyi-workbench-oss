@@ -2695,6 +2695,7 @@
   "mcp.needVision": "Requires vision model (current engine doesn't support vision)",
   "role.openaiModel": "OpenAI Model",
   "role.claudeModel": "Claude Model",
+  "role.inheritBudget": "Inherit",
   "role.openaiIter": "OpenAI Iterations",
   "role.claudeRounds": "Claude Rounds",
   "role.openaiTools": "OpenAI Tool Whitelist",

@@ -206,15 +206,22 @@ function extractContextLength(rawModelEntry) {
 // 探测缓存:键 `${providerId}\u0000${modelId}` → { at, contextLength }. TTL 10 分钟。进程内, 无落盘。
 const CTX_PROBE_CACHE = new Map();
 const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
-function ctxProbeKey(providerId, modelId) { return String(providerId || '') + '\0' + String(modelId || ''); }
-function cacheContextLength(providerId, modelId, contextLength) {
-  if (!(Number.isFinite(contextLength) && contextLength > 0)) return;
-  CTX_PROBE_CACHE.set(ctxProbeKey(providerId, modelId), { at: Date.now(), contextLength: Math.round(contextLength) });
+// Scope observations to the actual endpoint. Old id/model-only keys cannot be attributed
+// after editing a provider in place. Leave them unread and relearn on this route.
+function contextObservationKey(provider, model) {
+  const id = typeof provider === 'string' ? provider : provider?.id;
+  const wire = providerWireProtocol(provider?.apiStyle);
+  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(provider?.baseUrl)).digest('hex');
+  return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
-function cachedContextLength(providerId, modelId) {
-  const hit = CTX_PROBE_CACHE.get(ctxProbeKey(providerId, modelId));
+function cacheContextLength(provider, modelId, contextLength) {
+  if (!(Number.isFinite(contextLength) && contextLength > 0)) return;
+  CTX_PROBE_CACHE.set(contextObservationKey(provider, modelId), { at: Date.now(), contextLength: Math.round(contextLength) });
+}
+function cachedContextLength(provider, modelId) {
+  const hit = CTX_PROBE_CACHE.get(contextObservationKey(provider, modelId));
   if (!hit) return undefined;
-  if ((Date.now() - hit.at) > CTX_PROBE_TTL_MS) { CTX_PROBE_CACHE.delete(ctxProbeKey(providerId, modelId)); return undefined; }
+  if ((Date.now() - hit.at) > CTX_PROBE_TTL_MS) { CTX_PROBE_CACHE.delete(contextObservationKey(provider, modelId)); return undefined; }
   return hit.contextLength;
 }
 // 名称表命中(子串/受限精确匹配, 小写)。无命中 → undefined。
@@ -234,7 +241,7 @@ function resolveContextWindow(provider, model) {
   const cw = provider && Number(provider.contextWindow);
   if (Number.isFinite(cw) && cw > 0) return { value: Math.round(cw), source: 'manual' };
   const activeModel = String(model || (provider && provider.model) || (provider && provider.models && provider.models[0] && provider.models[0].id) || '').trim();
-  const probed = provider ? cachedContextLength(provider.id, activeModel) : undefined;
+  const probed = provider ? cachedContextLength(provider, activeModel) : undefined;
   if (Number.isFinite(probed) && probed > 0) return { value: probed, source: 'probe' };
   const tabled = contextWindowFromTable(activeModel);
   if (Number.isFinite(tabled) && tabled > 0) return { value: tabled, source: 'table' };
@@ -244,7 +251,7 @@ function resolveContextWindow(provider, model) {
 function providerContextWindow(provider, model) {
   const resolved = resolveContextWindow(provider, model).value;
   // 45d(b):窗口超限学习 —— context-400 实测教训只降不升(42c 探针证明名义值不可信:haiku 名义 200K 实测 >217K)。
-  const cap = learnedWindowCap(provider && provider.id, model);
+  const cap = learnedWindowCap(provider, model || provider?.model || provider?.models?.[0]?.id);
   return cap ? Math.min(resolved, cap) : resolved;
 }
 
@@ -286,36 +293,35 @@ const contextCalibrationStore = DurableJsonStore.create({
 function loadContextCalibration() {
   return contextCalibrationStore.readSync();
 }
-const _calibKey = (providerId, model) => String(providerId || '') + '/' + String(model || '');
 function persistContextCalibration() {
   // 单写者假设(45f 对抗轮 P2-2 裁决):note* 调用点全部在 serve 进程内(MCP 子进程走 HTTP loopback,
   // 不是写者);多 serve 实例共享 dataRoot 是窄面,接受互覆,不做跨进程合并。
   return contextCalibrationStore.write(loadContextCalibration()).catch(() => { /* 记账永不阻断 */ });
 }
-function noteEstimateSample(providerId, model, estimated, actual) {
+function noteEstimateSample(provider, model, estimated, actual) {
   try {
     estimated = Number(estimated) || 0; actual = Number(actual) || 0;
     if (estimated < 500 || actual <= 0) return; // 小样本噪声大,不采
     const c = loadContextCalibration();
-    const k = _calibKey(providerId, model);
+    const k = contextObservationKey(provider, model);
     const ratio = Math.min(3, Math.max(0.5, actual / estimated));
     const prev = c.factors[k];
     c.factors[k] = { f: prev ? prev.f * 0.7 + ratio * 0.3 : ratio, n: (prev ? prev.n : 0) + 1 };
     persistContextCalibration();
   } catch { /* ignore */ }
 }
-function estimateFactor(providerId, model) {
+function estimateFactor(provider, model) {
   try {
-    const f = loadContextCalibration().factors[_calibKey(providerId, model)];
+    const f = loadContextCalibration().factors[contextObservationKey(provider, model)];
     return (f && f.n >= 3 && Number.isFinite(f.f)) ? f.f : 1;
   } catch { return 1; }
 }
-function noteWindowOvershoot(providerId, model, estimatedAtFailure) {
+function noteWindowOvershoot(provider, model, estimatedAtFailure) {
   try {
     estimatedAtFailure = Math.floor(Number(estimatedAtFailure) || 0);
     if (estimatedAtFailure < 1000) return;
     const c = loadContextCalibration();
-    const k = _calibKey(providerId, model);
+    const k = contextObservationKey(provider, model);
     const learned = Math.floor(estimatedAtFailure * 0.9);
     const prev = c.windowCaps[k];
     if (prev && prev.cap <= learned) return; // 只降不升
@@ -323,15 +329,15 @@ function noteWindowOvershoot(providerId, model, estimatedAtFailure) {
     persistContextCalibration();
   } catch { /* ignore */ }
 }
-function learnedWindowCap(providerId, model) {
+function learnedWindowCap(provider, model) {
   try {
-    const w = loadContextCalibration().windowCaps[_calibKey(providerId, model)];
+    const w = loadContextCalibration().windowCaps[contextObservationKey(provider, model)];
     return (w && Number(w.cap) > 0) ? Number(w.cap) : 0;
   } catch { return 0; }
 }
 // 校准后的预算估算(45d(a) 唯一应用点):估算 × 因子。签名与 maybeAutoCompact 的估算同款。
 function calibratedEstimate(provider, model, messages, tools) {
-  return Math.round(estimateHistoryTokens(messages, '', tools) * estimateFactor(provider && provider.id, model));
+  return Math.round(estimateHistoryTokens(messages, '', tools) * estimateFactor(provider, model));
 }
 
 // context 类 400 判定(45b):HTTP 400/413/422 + 上下文/长度【共现】语义。宁可漏判(不压)不误判(乱压历史)。
@@ -2750,6 +2756,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 // 105c: 实体抽检 wrapper —— providerSummaryCallCore 的唯一出口增强点。开关关/摘要不成功/抽检内部异常
 // 都原样透传;只有 sc.ok 且显式开启时才做抽样检查与一次定向修补(见 applySummaryEntityCheck)。
 async function providerSummaryCall(provider, history, opts) {
+  if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
   if (opts?.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') {
     try { history = await PrivacyGateway.protectHostHistory(opts.privacyHistoryOwner, history, { signal: summaryStopSignal(opts) }); }
     catch (error) {
@@ -2807,12 +2814,12 @@ function recordCompactUsage(session, provider, sc, attribution) {
 // Resolve the universal compaction selector. Empty selection follows the active engine/provider; an
 // explicit selection clones the configured provider with the chosen model so summary calls, accounting,
 // and SUMMARY input budgeting agree on the same endpoint. Conversation trigger limits are separate.
-function resolveCompactionProvider(config, fallbackProvider) {
+function resolveCompactionProvider(config, fallbackProvider, conversationModel) {
   const providerId = String(config && config.compactProviderId || '').trim();
   const modelId = String(config && config.compactModel || '').trim();
   if (!providerId) {
     if (!fallbackProvider) return { provider: null, model: '', isDefault: true };
-    const fallbackModel = String(fallbackProvider.model || (fallbackProvider.models && fallbackProvider.models[0] && fallbackProvider.models[0].id) || '').trim();
+    const fallbackModel = String(conversationModel || fallbackProvider.model || (fallbackProvider.models && fallbackProvider.models[0] && fallbackProvider.models[0].id) || '').trim();
     return { provider: fallbackProvider, model: fallbackModel, isDefault: true };
   }
   const found = (config.providers || []).find(p => p && p.id === providerId);
@@ -3525,8 +3532,8 @@ async function runAutoCompaction(ctx) {
 
   // ── Level 2: summary reseed (still over budget) ─────────────────────────────────────────────────
   const before2 = estimate();
-  const compactTarget = resolveCompactionProvider(config, provider);
-  const summaryProvider = compactTarget.provider || provider;
+  const compactTarget = resolveCompactionProvider(config, provider, model);
+  const summaryProvider = compactTarget.provider;
   const summaryKey = String((summaryProvider && (summaryProvider.id || summaryProvider.baseUrl)) || '') + '|' + String(compactTarget.model || (summaryProvider && summaryProvider.model) || '');
   const plan = CompactionPlan.create({ scope, trigger: 'auto', history, provider, model, config, ...planOpts });
   // 「低水位升级」= L1 已经回到预算以内、只为腾余量才升 L2(修前这里就停了)。它是优化,不是必需,所以两道闸任一不过
@@ -3633,8 +3640,9 @@ async function runForcedOverflowCompaction(ctx) {
       logEvent({ kind: 'observation_reduced', ...logFields, ...meta });
     },
   });
+  const compactTarget = resolveCompactionProvider(config, provider, model);
   const sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(provider, history, { config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx, ...(signal ? { signal } : {}) });
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx, ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
     onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, aborted: true, error: String(sc.error || 'cancelled') });
@@ -3646,7 +3654,7 @@ async function runForcedOverflowCompaction(ctx) {
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
     const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex });
     if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
-    return { level: 2, evaporated, reseeded, sc };
+    return { level: 2, evaporated, reseeded, sc, summaryProvider: compactTarget.provider };
   }
   if (evaporated <= 0) onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, error: String((sc && sc.error) || 'nothing to compact') });
   return { level: evaporated > 0 ? 1 : 0, evaporated };
@@ -3739,7 +3747,7 @@ async function runProviderCompact(sessionId, opts = {}) {
   const provider = activeOpenAiProvider(config);
   if (!provider) return { ok: false, error: 'active engine is not an OpenAI-compatible provider' };
   const compactTarget = resolveCompactionProvider(config, provider);
-  const summaryProvider = compactTarget.provider || provider;
+  const summaryProvider = compactTarget.provider;
   const history = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, history);
   if (typeof PrivacyGateway !== 'undefined' && !PrivacyGateway.enabled(storedConfig) && session.privacyHistoryV1 === true) {
@@ -3837,7 +3845,7 @@ async function runProviderCompact(sessionId, opts = {}) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, work);
   const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session });
   if (!sc.ok) {
-    logEvent({ kind: 'provider_compact', sessionId: session.id, ok: false, provider: summaryProvider.id, model: compactTarget.model, error: sc.error });
+    logEvent({ kind: 'provider_compact', sessionId: session.id, ok: false, provider: summaryProvider?.id || config.compactProviderId, model: compactTarget.model, error: sc.error });
     return { ok: false, error: sc.error };
   }
   const summary = sc.summary;

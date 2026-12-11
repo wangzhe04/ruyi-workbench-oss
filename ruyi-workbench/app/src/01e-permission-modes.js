@@ -82,6 +82,20 @@ function normalizeAgentRole(raw, opts = {}) {
     isolation: raw.isolation === 'worktree' ? 'worktree' : 'none',
     color: String(raw.color || '').trim().slice(0, 32),
   };
+  const builtin = BUILTIN_AGENT_ROLES.find(item => item.id === id);
+  if (builtin) {
+    role.budgetOverrides = {};
+    for (const engine of ['openai', 'claude']) {
+      const value = budgets0[engine] ?? (engine === 'openai' ? raw.maxIters : raw.maxTurns);
+      // Older settings saved both displayed numbers even for a description-only edit.
+      // A distinct legacy limit remains explicit. New records can pin even the default number.
+      const explicit = typeof raw.budgetOverrides?.[engine] === 'boolean'
+        ? raw.budgetOverrides[engine]
+        : value != null && value !== '' && role.budgets[engine] !== builtin.budgets[engine];
+      role.budgetOverrides[engine] = explicit;
+      if (!explicit) role.budgets[engine] = builtin.budgets[engine];
+    }
+  }
   if (opts.source) role.source = opts.source;
   if (opts.builtin) role.builtin = true;
   return role;
@@ -133,11 +147,28 @@ function annotateAgentRoleEffective(role, parentMode) {
   const c = clampAgentRoleToParent(role, role.toolTier, parentMode);
   return { ...role, effectivePermissionMode: c.permissionMode || 'inherit', effectiveToolTier: c.toolTier, roleClamped: c.clamped };
 }
+// Older persisted workflow snapshots may reach the runner without a normalization pass.
+function explicitAgentRoleBudget(role, engine) {
+  if (!role) return null;
+  const limit = role.budgets?.[engine];
+  if (typeof role.budgetOverrides?.[engine] === 'boolean') return role.budgetOverrides[engine] ? limit : null;
+  const builtin = BUILTIN_AGENT_ROLES.find(item => item.id === role.id);
+  if (builtin) return Number(limit) !== builtin.budgets[engine] ? limit : null;
+  return !role.builtin || (role.source && role.source !== 'builtin') ? limit : null;
+}
 function mergeAgentRole(base, override, source) {
   // 空颜色不覆盖底座的颜色:设置页以前存角色时不带 color,normalizeAgentRole 把缺失收成 '',落进 agentRoleOverrides 后
   // {...base, ...override} 就用 '' 把内置角色的颜色抹掉(工作流画布上的角色胶囊与左色条随之变灰)。老配置里已存的 color:'' 也靠这一条自愈。
   if (override && !String(override.color || '').trim() && base && base.builtin && String(base.color || '').trim()) override = { ...override, color: base.color };
-  const merged = normalizeAgentRole({ ...base, ...override, models: { ...(base.models || {}), ...(override.models || {}) }, budgets: { ...(base.budgets || {}), ...(override.budgets || {}) } }, { source: source || override.source || base.source, builtin: !!base.builtin });
-  if (merged && base.builtin) merged.builtin = true;
+  const budgetOverrides = override.budgetOverrides || normalizeAgentRole(override)?.budgetOverrides;
+  const merged = normalizeAgentRole({ ...base, ...override, budgetOverrides, models: { ...(base.models || {}), ...(override.models || {}) }, budgets: { ...(base.budgets || {}), ...(override.budgets || {}) } }, { source: source || override.source || base.source, builtin: !!base.builtin });
+  if (merged?.budgetOverrides && base.builtin) {
+    // Each layer may pin one engine while inheriting the other's effective limit.
+    for (const engine of ['openai', 'claude']) {
+      if (merged.budgetOverrides[engine]) continue;
+      merged.budgets[engine] = base.budgets[engine];
+      merged.budgetOverrides[engine] = base.budgetOverrides?.[engine] === true;
+    }
+  }
   return merged;
 }
