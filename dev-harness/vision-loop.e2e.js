@@ -7,7 +7,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   FAKE_VISION=1        → 当任一请求消息 content 是数组且含 image_url part 时,最终答文本回显 SEEN_IMAGE:<hash>。
 //   FAKE_CAPTURE_DIR     → 每个请求体落盘 req-NNN.json(用于断言 user content 形状 / system 规程文案)。
 //   FAKE_TOOL_SEQUENCE   → 逐个吐 tool_call(此处用 ACC 身份的 fake-mcp 桥接 ai_computer_control__screenshot_full,返回 {image:...})。
-//   FAKE_SEQUENCE_PRIORITY=1 → 让未耗尽的 TOOL_SEQUENCE 优先于 image-echo 分支(保图≤2 需连开 3 张截图)。
+//   FAKE_SEQUENCE_PRIORITY=1 → 让未耗尽的 TOOL_SEQUENCE 优先于 image-echo 分支(连续截图以验证历史不被改写)。
 // fake-mcp 以 ai-computer-control 连接器身份桥入 → 既提供 screenshot_full(返回 image 字段),又令
 // caps.desktopMcp.present=true；无关 MCP 不再冒充桌面能力。
 //
@@ -16,7 +16,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      image_url part;回复含 SEEN_IMAGE: 证明图到达模型;系统提示词含「桌面操控(视觉路径)」规程。
 //  (b) 工具截图入回路:FAKE_TOOL_SEQUENCE=[ai_computer_control__screenshot_full] + vision:true → tool 消息 content 图字段被剥离
 //      为占位、其后紧跟一条 user 图片消息(位置在完整 tool 块之后,连续性校验)、tool_image 事件、SEEN_IMAGE 回显。
-//  (c) 保图≤2:连开 3 张截图 → providerHistory 里 image_url part ≤2,最老的被替换为文本占位「[截图已淘汰:…]」。
+//  (c) 连续 3 张截图和后续文字回合保留视觉内容，旧请求的图片前缀不变。
 //  (d) 无 VISION 路径:vision:false + 同样 png 附件 → 请求体 user content 是字符串(纯文本);系统提示词含
 //      「桌面操控(文本路径)」规程;工具截图字段保留在 tool 结果里、不转 image 消息。
 //  (e) 配对+连续性:全程 providerHistory 每个 assistant.tool_calls 后紧跟连续 tool 应答块,图片 user 消息只在块后。
@@ -111,12 +111,6 @@ function countImageParts(ph) {
   for (const m of ph) { const c = m && m.content; if (!Array.isArray(c)) continue; for (const p of c) if (p && (p.type === 'image_url' || p.image_url || p.type === 'image')) n++; }
   return n;
 }
-// Does any part in the history carry the 「[截图已淘汰:…]」 demotion占位? (保图≤2 evidence.)
-function hasEvictedPlaceholder(ph) {
-  for (const m of ph) { const c = m && m.content; if (!Array.isArray(c)) continue; for (const p of c) if (p && p.type === 'text' && /截图已淘汰/.test(String(p.text || ''))) return true; }
-  return false;
-}
-
 (async () => {
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
@@ -195,7 +189,7 @@ function hasEvictedPlaceholder(ph) {
 
     killp(fake);
 
-    // ── (c) 保图≤2: three screenshots ─────────────────────────────────────────────────────────────────────
+    // ── (c) Three screenshots and stable image history ─────────────────────────────────────────────────────────────────────
     writeConfig(true, true); clearCapture();
     const threeShots = JSON.stringify([{ name: 'ai_computer_control__screenshot_full', args: {} }, { name: 'ai_computer_control__screenshot_full', args: {} }, { name: 'ai_computer_control__screenshot_full', args: {} }]);
     fake = spawnFake({ FAKE_VISION: '1', FAKE_TOOL_SEQUENCE: threeShots, FAKE_SEQUENCE_PRIORITY: '1' }); procs.push(fake);
@@ -209,9 +203,17 @@ function hasEvictedPlaceholder(ph) {
 
     const gotC = await getJson(WB_PORT, '/api/sessions/' + sidC, hdr);
     const phC = (gotC.session && gotC.session.providerHistory) || [];
-    ok(countImageParts(phC) <= 2, '(c) 保图≤2: image_url parts in history ≤ 2 — got ' + countImageParts(phC));
-    ok(hasEvictedPlaceholder(phC), '(c) the oldest image was demoted to 「[截图已淘汰:…]」 text占位');
-    ok(checkToolBlockContiguity(phC).ok, '(c) contiguity still holds after pruning (only user-msg parts rewritten, no message deleted)');
+    ok(countImageParts(phC) === 3, '(c) all three images survive in history');
+    ok(checkToolBlockContiguity(phC).ok, '(c) tool replies stay contiguous');
+    const imagePrefix = messages => messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url') : []);
+    const previous = readCaptures().at(-1);
+    const beforeFollowup = readCaptures().length;
+    const followup = await streamChat(WB_PORT, { sessionId: sidC, message: '比较这三张截图', cwd: HOME });
+    ok(followup.some(e => e.type === 'result' && e.ok), '(c) text-only follow-up completes');
+    const nextRequest = readCaptures()[beforeFollowup];
+    ok(previous && nextRequest && countImageParts(nextRequest.messages) === 3
+      && JSON.stringify(imagePrefix(previous.messages)) === JSON.stringify(imagePrefix(nextRequest.messages)),
+      '(c) follow-up reuses all three previous image parts byte-for-byte');
 
     killp(fake);
 

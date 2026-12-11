@@ -8,11 +8,12 @@ const VisualPipeline = (() => {
   //   (2) tool SCREENSHOTS surfaced by a bridged desktop tool (extractToolImages + the tool-loop tail).
   // Both obey the pairing/continuity铁律: an image is ONLY ever added inside a `role:'user'` message, and a
   // tool screenshot's user message is appended AFTER the whole tool batch closes (never wedged in a block).
-  // HISTORY保图≤2 (pruneOldImages) bounds visual-history膨胀 by demoting the OLDEST image parts to text.
   const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;   // attachment extensions we send as image parts
   const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
   const IMAGE_ATTACH_MAX = 5 * 1024 * 1024;   // ≤5MB/张; larger → text占位 (avoid history膨胀 / request bloat)
-  const HISTORY_IMAGE_KEEP = 2;               // 保图≤2: at most this many image_url parts survive in history
+  // Cap inline image payload, measured as encoded wire bytes. The regular context
+  // estimator accounts for visual tokens separately from these transport bytes.
+  const DEFAULT_IMAGE_WIRE_BUDGET = 24 * 1024 * 1024;
 
   function attachmentMime(name) {
     const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
@@ -170,33 +171,39 @@ const VisualPipeline = (() => {
     }
     return clone;
   }
-  // 保图≤2 (§0.9-S7): after injecting a new image message, walk providerHistory and demote the OLDEST
-  // image_url parts down to a text占位 so at most HISTORY_IMAGE_KEEP(2) survive. We ONLY rewrite parts INSIDE a
-  // user message's content array — we NEVER delete a message, so the pairing铁律 (every tool_call_id answered)
-  // is untouched. Idempotent: an already-demoted slot is a plain text part and no longer counts as an image.
-  // Returns the number of images demoted this pass (0 = under the cap). Mirrors evaporateHistory's cache-safety
-  // note: this rewrites old content, so it runs when new images land or their request confirms delivery.
-  // preserveFrom protects images that have not reached a model request yet. Once that request
-  // succeeds, call without the boundary to apply the normal retained-history budget.
-  function pruneOldImages(history, preserveFrom = Infinity) {
-    if (!Array.isArray(history)) return 0;
-    // Collect every (messageIndex, partIndex) that is currently an image_url part, oldest-first.
-    const slots = [];
-    for (let mi = 0; mi < history.length; mi++) {
-      const c = history[mi] && history[mi].content;
-      if (!Array.isArray(c)) continue;
-      for (let pi = 0; pi < c.length; pi++) {
-        const p = c[pi];
-        if (p && (p.type === 'image_url' || p.image_url || p.type === 'image')) slots.push([mi, pi]);
+  // Enforce the retained payload budget when new images arrive. Preserve pixel
+  // parts until space is needed so retries and later text requests reuse the
+  // same prompt prefix. Never split assistant/tool pairs or omit an unsent batch.
+  function pruneOldImages(history, batchStart, budget = DEFAULT_IMAGE_WIRE_BUDGET) {
+    if (!Array.isArray(history) || batchStart !== null && !Number.isInteger(batchStart)) return 0;
+    const reconcile = batchStart === null;
+    if (reconcile) batchStart = history.length;
+    const older = [];
+    let used = 0, incoming = 0;
+    for (let index = 0; index < history.length; index++) {
+      const message = history[index];
+      if (!Array.isArray(message?.content)) continue;
+      for (const [partIndex, part] of message.content.entries()) {
+        const url = typeof part?.image_url === 'string' ? part.image_url : part?.image_url?.url;
+        const data = url || part?.source?.data;
+        if (typeof data !== 'string' || !data) continue;
+        if (part.type !== 'image' && !url) continue;
+        // Base64 and the URI header are ASCII. No decode or payload copy needed.
+        const bytes = data.length;
+        used += bytes;
+        if (index >= batchStart) incoming += bytes;
+        else older.push({ message, partIndex, bytes });
       }
     }
-    if (slots.length <= HISTORY_IMAGE_KEEP) return 0;
-    const demoteCount = slots.length - HISTORY_IMAGE_KEEP;
+    if ((!incoming && !reconcile) || used <= budget) return 0;
+    // Leave room for subsequent visual batches when space is exhausted.
+    // Small appends can then reuse the same prefix across several requests.
+    const target = Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
     let demoted = 0;
-    for (let k = 0; k < demoteCount; k++) {
-      const [mi, pi] = slots[k];
-      if (mi >= preserveFrom) break;
-      history[mi].content[pi] = { type: 'text', text: `[截图已淘汰:${k + 1}]` };
+    for (const { message, partIndex, bytes } of older) {
+      if (used <= target) break;
+      message.content[partIndex] = { type: 'text', text: '[早期图片因历史载荷达到预算而省略，可按原来源重新读取。]' };
+      used -= bytes;
       demoted++;
     }
     return demoted;

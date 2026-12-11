@@ -324,6 +324,7 @@ foreach ($optionalVendor in @("app\public\vendor\mermaid.min.js", "app\vendor-bi
   }
 }
 Copy-Item (Join-Path $root "resources") (Join-Path $stage "resources") -Recurse
+& (Join-Path $root "tools/build-fbx.ps1") -Destination (Join-Path $stage "resources/native-fbx")
 Copy-Item (Join-Path $root "config") (Join-Path $stage "config") -Recurse
 Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
 Copy-Item (Join-Path $root "package.json") (Join-Path $stage "package.json")

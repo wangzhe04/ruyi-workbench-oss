@@ -1,6 +1,28 @@
 // 浏览器目标的合法模式(normalizeConfig 清洗与 mcp_configure set-browser 的入口校验共用一份,别再各抄一个数组)。
 const BROWSER_AUTOMATION_MODES = ['system', 'managed', 'custom', 'cdp', 'bundled'];
 
+function normalizeVisionHistoryBudgetMiB(value) {
+  if (!(typeof value === 'number' || typeof value === 'string' && value.trim())) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(8, Math.min(96, Math.round(number))) : undefined;
+}
+function providerVisionHistoryBudgetBytes(provider) {
+  const configured = normalizeVisionHistoryBudgetMiB(provider?.visionHistoryBudgetMiB);
+  if (configured !== undefined) return configured * 1048576;
+  // Keep enough room for text, tools, and model-specific limits. An
+  // unclassified fallback may receive the same body after a primary fails.
+  const bases = [provider?.baseUrl, ...(provider?.extraBaseUrls || [])];
+  const budgets = bases.map(base => {
+    try {
+      const { origin } = new URL(base);
+      if (origin === 'https://api.openai.com') return 96;
+      if (origin === 'https://api.anthropic.com') return 80;
+    } catch { /* same conservative default as unknown gateways */ }
+    return 24;
+  });
+  return Math.min(...budgets) * 1048576;
+}
+
 function defaultConfig() {
   return {
     configSchema: CONFIG_SCHEMA,

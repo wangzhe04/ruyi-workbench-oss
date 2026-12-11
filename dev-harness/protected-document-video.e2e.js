@@ -289,12 +289,13 @@ async function packagedEntry(root) {
 async function main() {
   const { values } = parseArgs({ options: {
     'full-components': { type: 'boolean' }, 'package-root': { type: 'string' }, 'anthropic-only': { type: 'boolean' },
-    'responses-only': { type: 'boolean' },
+    'responses-only': { type: 'boolean' }, 'video-only': { type: 'boolean' },
   } });
   const full = values['full-components'], anthropicOnly = values['anthropic-only'], responsesOnly = values['responses-only'];
+  const videoOnly = values['video-only'];
   const packageRoot = values['package-root'];
-  assert.ok(!(anthropicOnly && responsesOnly), 'choose only one provider-only mode');
-  assert.ok(full || (!anthropicOnly && !responsesOnly && packageRoot === undefined), 'package and provider-only modes require --full-components');
+  assert.ok([anthropicOnly, responsesOnly, videoOnly].filter(Boolean).length <= 1, 'choose only one focused mode');
+  assert.ok(full || (!anthropicOnly && !responsesOnly && !videoOnly && packageRoot === undefined), 'package and provider-only modes require --full-components');
   const packageServer = packageRoot === undefined ? null : await packagedEntry(packageRoot);
   if (full) {
     assert.equal(process.platform, 'win32');
@@ -392,7 +393,7 @@ async function main() {
             ? { refusal: 'document_render_unavailable' } : { visual: true, projection: 'office-content-preview', publicLine: item.text?.trimEnd() }) })),
       ] : []),
     ];
-    for (plan of cases) {
+    for (plan of videoOnly ? cases.filter(item => item.args.path === 'sample.avi') : cases) {
       iteration = 0;
       const first = fake.requests.length;
       const session = await app.createSession({ title: 'Protected local media fixture', cwd: workspace });
@@ -448,8 +449,10 @@ async function main() {
       runner.ok(true, plan.label + ': real file_read supplies the authorized projection without original media');
     }
     if (full) {
-      await checkAnthropicPage(app, workspace, pdf, keyword);
-      await checkResponsesPage(app, workspace, pdf, keyword);
+      if (!videoOnly) {
+        await checkAnthropicPage(app, workspace, pdf, keyword);
+        await checkResponsesPage(app, workspace, pdf, keyword);
+      }
       await app.mutateConfig(config => { config.privacyModeV1 = 'off'; });
       plan = { args: { path: 'sample.avi', as: 'image', frameCount: 1 }, visual: false };
       iteration = 0;
@@ -465,6 +468,33 @@ async function main() {
       assert.match(sent[0], /^data:image\/png;base64,iVBORw0KGgo/);
       assert.ok(!JSON.stringify(captured).includes(video.toString('base64')));
       runner.ok(true, 'video sampling also sends only a decoded still with privacy disabled');
+      for (const args of [
+        { path: 'sample.avi', as: 'auto' },
+        { path: 'sample.avi', as: 'image', videoMode: 'overview', frameCount: 6 },
+        { path: 'sample.avi', as: 'image', startSeconds: 0.25, frameCount: 1 },
+      ]) {
+        plan = { args, visual: false };
+        iteration = 0;
+        const start = fake.requests.length;
+        const turn = await app.runSessionTurn({ sessionId: session.id, message: 'Read the next evidence.', cwd: workspace, source: 'http', onEvent() {} });
+        assert.equal(turn.result.ok, true);
+        const rounds = fake.requests.slice(start).filter(request => request.stream).map(request => JSON.parse(request.raw));
+        assert.equal(rounds.length, 2);
+        const receipt = JSON.parse(rounds[1].messages.filter(row => row.role === 'tool').at(-1).content);
+        assert.equal(receipt.ok, true, JSON.stringify(receipt));
+        assert.equal(receipt.video.estimatedDurationMs, 1500);
+        assert.deepEqual(images(rounds[0]).slice(0, 1), sent);
+        if (args.videoMode === 'overview') {
+          assert.ok(receipt.coverage.sampledSeconds.at(-1) >= 1);
+          const received = images(rounds[1]);
+          assert.ok(received.length > images(rounds[0]).length);
+          assert.deepEqual(received.slice(0, 1), sent);
+          assert.ok(received.slice(1).every(url => url.startsWith('data:image/jpeg;base64,')));
+        } else if (args.as === 'auto') {
+          assert.deepEqual(images(rounds[1]), images(rounds[0]));
+        }
+      }
+      runner.ok(true, 'video overview reaches the tail, and later evidence retains earlier image blocks exactly');
     }
   } catch (error) {
     failure = error;

@@ -298,7 +298,7 @@ const CredentialVault = ((cryptoApi) => {
       const legacy = typeof raw.version === 'string' && /^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version);
       // Some mixed configs carry a candidate version. Only compare the two known
       // nonempty structured duplicates there. Downgrade repairs stay legacy-only.
-      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.(?:[1-9]|10)$/.test(raw.version);
+      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.(?:[1-9]|1[01])$/.test(raw.version);
       if (!Array.isArray(raw.credentialRefsV1?.slots) || (!legacy && !candidate)) return hydrate(raw, state, key, report);
       const edits = [], duplicates = [];
       let repaired = false;

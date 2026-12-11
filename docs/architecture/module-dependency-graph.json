@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 146,
-    "providedSymbols": 4531,
-    "requiredSymbols": 4495,
-    "edges": 975,
+    "providedSymbols": 4533,
+    "requiredSymbols": 4500,
+    "edges": 976,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -641,6 +641,7 @@
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
         "normalizeStewardManagedWorkspaces",
+        "normalizeVisionHistoryBudgetMiB",
         "normalizeWorkspacePathString",
         "noteSessionsDirOwnWrite",
         "originOk",
@@ -654,6 +655,7 @@
         "probeAgentCliLauncherVerdictAsync",
         "probeDesktopPython",
         "probeDesktopPythonAsync",
+        "providerVisionHistoryBudgetBytes",
         "queueBootCliPathProbe",
         "readBody",
         "readConfig",
@@ -5143,6 +5145,13 @@
         {
           "provider": "01-config.js",
           "symbol": "isAskUserTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "normalizeVisionHistoryBudgetMiB",
           "kinds": [
             "call"
           ]
@@ -10407,6 +10416,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "providerVisionHistoryBudgetBytes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -11504,6 +11520,13 @@
         {
           "provider": "01-config.js",
           "symbol": "endProvisionalCliPaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "providerVisionHistoryBudgetBytes",
           "kinds": [
             "call"
           ]
@@ -15603,7 +15626,21 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
           "kinds": [
             "read"
           ]
@@ -38913,6 +38950,7 @@
         "effectiveAnthropicEnv",
         "generateSessionMcpConfig",
         "isAskUserTool",
+        "normalizeVisionHistoryBudgetMiB",
         "prepareAgentCliSpawn",
         "readConfig",
         "selectedAgentCli",
@@ -40362,6 +40400,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "providerVisionHistoryBudgetBytes",
         "readConfig",
         "readFileTail",
         "safeSessionId"
@@ -40682,6 +40721,7 @@
       "to": "01-config.js",
       "symbols": [
         "endProvisionalCliPaths",
+        "providerVisionHistoryBudgetBytes",
         "readConfig",
         "safeSessionId"
       ],
@@ -41760,7 +41800,16 @@
       "from": "11d-media-inspection.js",
       "to": "00-boot.js",
       "symbols": [
-        "MediaImageHooks"
+        "MediaImageHooks",
+        "externalRoot"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "11d-media-inspection.js",
+      "to": "04-visual-pipeline.js",
+      "symbols": [
+        "VisualPipeline"
       ],
       "direction": "backward"
     },

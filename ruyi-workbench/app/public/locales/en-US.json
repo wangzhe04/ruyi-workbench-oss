@@ -1021,6 +1021,8 @@
   "provider.contextSource.probe": "API probe",
   "provider.contextSource.table": "Built-in table",
   "provider.contextSource.unknown": "Unknown",
+  "provider.visionHistoryBudget": "Visual history budget (MiB)",
+  "provider.visionHistoryBudget.help": "Encoded images, FBX previews, and video frames. Leave blank for automatic sizing: 96 for direct OpenAI, 80 for direct Claude API, 24 for other endpoints. Set 8–96 according to your endpoint’s request limit.",
   "provider.contextWindow": "Context window",
   "provider.defaultModel": "Default",
   "provider.deleteConfirm": "Delete Provider “{{name}}”? Its API key will also be removed.",

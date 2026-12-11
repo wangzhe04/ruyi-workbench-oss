@@ -1467,8 +1467,6 @@ async function readNativeMedia(file, kind, args, ctx, protectedRead) {
     return { ok: false, code: 'not_text', hint: 'Use file_read with as:"image" to receive a locally protected image. Image text extraction is not supported.' };
   }
   const visual = kind === 'image' || args.as === 'image';
-  if (kind === 'video' && !visual) return { ok: false, code: 'video_image_required',
-    hint: 'Use file_read with as:"image" to sample video frames. Set startSeconds, frameCount and intervalSeconds for the range you need.' };
   const wire = typeof ToolPreparedMedia === 'undefined' ? null : ToolPreparedMedia;
   const route = protectedRead && visual ? wire?.route(ctx) : null;
   if (protectedRead && visual && !route) return { ok: false, code: 'privacy.media_not_supported',
@@ -1486,14 +1484,16 @@ async function readNativeMedia(file, kind, args, ctx, protectedRead) {
           ? { ok: false, code: 'file_too_large', hint: 'Resize or compress a copy to at most 4 MiB before reading it.' }
           : { ok: true, mode: 'image', content: 'Locally protected image attached. Original filename, path and metadata withheld.',
             images: [{ name: 'image.png', mimeType: 'image/png', data: bytes.toString('base64') }] }
-        : kind === 'video' ? await MediaInspection.videoFrames(file, args, signal, bytes)
+        : kind === 'fbx' ? await MediaInspection.inspectFbx(args, bytes, signal)
+        : kind === 'video' ? await MediaInspection.videoFrames(file, { ...args, as: args.as || 'auto', protectedVideo: protectedRead }, signal, bytes)
           : await FileVisualIo.protectedDocument(file, args, helper, signal, bytes, policy);
       policy?.assert(); source.assert();
+      if (value.ok && !protectedRead && (kind === 'video' || kind === 'fbx')) value.mediaRevision = source.revision;
       return { value, source };
-    }));
+    }, ['video', 'fbx'].includes(kind) ? { maxBytes: 128 * 1024 * 1024 } : undefined));
     const { images, ...result } = value;
     if (!result.ok || !visual) return { result };
-    if (!Array.isArray(images) || images.length < 1 || images.length > 4) throw Object.assign(Error('Invalid media projection'), { code: 'privacy.image_render_invalid' });
+    if (!Array.isArray(images) || images.length < 1 || images.length > (kind === 'video' && !protectedRead ? 24 : 4)) throw Object.assign(Error('Invalid media projection'), { code: 'privacy.image_render_invalid' });
     if (!protectedRead) return { result: { ...result, images } };
     const pages = images.map(item => ({ name: item.name, bytes: Buffer.from(item.data, 'base64') }));
     return { result, pages, source };
@@ -1576,7 +1576,8 @@ const FILE_TOOL_HANDLERS = {
       let visualKind;
       try {
         visualKind = typeof MediaInspection !== 'undefined' && MediaInspection.isVideoPath?.(p) ? 'video' : await FileVisualIo.kind(p, privacyTextRead);
-        if (visualKind === 'video' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
+        if (!visualKind && /\.fbx$/i.test(p)) visualKind = 'fbx';
+        if (visualKind === 'video' || visualKind === 'fbx' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
           return await readNativeMedia(p, visualKind, args, ctx, privacyTextRead);
         }
         // Future media kinds stay refused until they have an explicit protected

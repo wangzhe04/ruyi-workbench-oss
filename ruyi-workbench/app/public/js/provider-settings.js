@@ -2211,6 +2211,24 @@ function providerCard(p, idx) {
   cwB.append(cwi);
   cwB.append(contextResolvedHint(p));
 
+  const visualBudget = el('div', 'field-block');
+  const visualBudgetInput = el('input');
+  visualBudgetInput.type = 'number';
+  visualBudgetInput.dataset.provField = 'visionHistoryBudgetMiB';
+  visualBudgetInput.min = '8';
+  visualBudgetInput.max = '96';
+  visualBudgetInput.step = '1';
+  visualBudgetInput.placeholder = t('provider.autoDetect');
+  visualBudgetInput.value = p.visionHistoryBudgetMiB ?? '';
+  visualBudgetInput.setAttribute('aria-label', t('provider.visionHistoryBudget'));
+  visualBudgetInput.oninput = () => {
+    if (visualBudgetInput.value === '') delete p.visionHistoryBudgetMiB;
+    else p.visionHistoryBudgetMiB = Math.max(8, Math.min(96, Math.round(visualBudgetInput.valueAsNumber)));
+  };
+  visualBudgetInput.onchange = () => { visualBudgetInput.value = p.visionHistoryBudgetMiB ?? ''; };
+  visualBudget.append(el('label', '', t('provider.visionHistoryBudget')), visualBudgetInput,
+    el('p', 'field-help muted', t('provider.visionHistoryBudget.help')));
+
   // Provider 默认价 + 精确模型覆盖。缓存命中价留空时后端按普通输入价保守估算。
   const priceB = el('div', 'field-block prov-pricing');
   priceB.append(el('label', '', t('provider.pricing.title')));
@@ -2321,7 +2339,7 @@ function providerCard(p, idx) {
 
   const status = el('div', 'prov-status muted'); status.id = `provStatus_${idx}`;
   // 第三波 M6：测试结果紧跟卡头（「测试连接」钮就在卡头）。原先在卡片最底，卡高 ~900px 时结果在视口外，像「点了没反应」。
-  card.append(head, status, b2, anthropicBox, grid, modelListB, cap, cwB, priceB, adv);
+  card.append(head, status, b2, anthropicBox, grid, modelListB, cap, cwB, visualBudget, priceB, adv);
   return card;
 }
 // v1.0.2 (G5b): 「当前生效」小字。仅当此 provider 是当前激活引擎时,从 /api/status.contextWindowResolved 取

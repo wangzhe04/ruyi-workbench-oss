@@ -2123,7 +2123,7 @@ async function drainSteerQueue(reg, session, onEvent) {
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
-  if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart);
+  if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   await saveSession(session);
   return items.length;
 }

@@ -1747,6 +1747,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // since S5, so this doesn't force a rewrite). vision=false keeps the historical string (pure-text injection
   // via buildAttachmentPrompt) — a text-only model can't see images, so we never bloat its request with them.
   const visionOn = provider && provider.vision === true;
+  const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
   // 61-A3:模型原先不知道现在几点 —— 06 的环境说明为保前缀缓存刻意不放时间戳。时间改成随这条 user 消息【落历史】:
   // 历史只追加、落盘后字节不变,前缀缓存零损失(易变层贴在首条 user 前、尾部临时注入下一回合就消失,两处都会让缓存断);
   // 跨天续聊时每轮的时间线也都在。只进 providerHistory:session.messages(界面)与 fullPrompt(分包意图、自检判据)不带。
@@ -1768,8 +1769,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
     const imageBatchStart = session.providerHistory.length;
     session.providerHistory.push({ role: 'user', content: parts, ...(messageMeta ? { meta: messageMeta } : {}) });
-    VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart);
+    VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
   } else {
+    // A lower budget selected in Settings can recover a rejected session even
+    // when the next user message is text. In-budget history remains untouched.
+    if (visionOn) VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
     session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
   }
   // 122-§2.4:起跑这一存也要落盘前合并 —— 用户「开线程后立刻派回合,再点开始任务」时,start 会落在
@@ -1833,7 +1837,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer pushes plain user text here (cap 3) while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], vision: provider && provider.vision === true,
+    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -3070,7 +3074,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }).finally(preparedToolMedia.clear);
       if (sent.aborted) { aborted = true; ok = false; break; }
       const call = sent.result;
-      if (!call.httpError && !call.transportError) VisualPipeline.pruneOldImages(session.providerHistory);
       const llmMs = Date.now() - tLlm0;
       if (toolSchemaChanged && econOn) {
         try {
@@ -3859,8 +3862,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // v0.9-S7 视觉回路: FLUSH the batch's queued tool screenshots NOW — the whole tool block is closed
         // (every role:'tool' reply pushed above), so appending user image messages here honors the连续性铁律
         // (assistant.tool_calls → all role:'tool' → user image[…]). Each becomes ONE user message with a text
-        // note + image_url part(s); a `tool_image` event lets the UI show a thumbnail (加法, optional). After
-        // the batch is sent once, pruneOldImages enforces 保图≤2. Unsent images stay protected. Skipped when
+        // note + image_url part(s). Enforce the retained payload budget once as
+        // the new batch is appended. Unsent images stay protected. Skipped when
         // aborted (a partial/broken batch must not gain a trailing user message that could dangle).
         if (!aborted && !steerAborted && pendingToolImages.length) {
           const imageBatchStart = session.providerHistory.length;
@@ -3868,7 +3871,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             session.providerHistory.push({ role: 'user', content: pim.parts });
             onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
           }
-          VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart);
+          VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
         }
         await preparedToolMedia.finishBatch(!aborted && !loopAborted && !steerAborted);
         if (aborted) break;

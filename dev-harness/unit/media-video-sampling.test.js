@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+const visual = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/04-visual-pipeline.js'), 'utf8');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/11d-media-inspection.js'), 'utf8');
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2j0EAAAAASUVORK5CYII=';
-const load = runLocalMediaHelper => new Function('require', 'MediaImageHooks', source + '\nreturn MediaInspection;')(
+const load = runLocalMediaHelper => new Function('require', 'MediaImageHooks', visual + '\n' + source + '\nreturn MediaInspection;')(
   require, { runLocalMediaHelper });
 const media = Buffer.from('synthetic source bytes');
 
@@ -37,7 +38,7 @@ test('video argument, source, and cancellation failures happen before starting t
   assert.equal(api.isVideoPath('clip.m3u8'), false);
   assert.equal((await api.videoFrames('clip.m3u8', {}, undefined, media)).code, 'video_format_unsupported');
   assert.equal((await api.videoFrames('clip.mp4', {}, undefined, Buffer.alloc(0))).code, 'video_source_invalid');
-  for (const args of [{ startSeconds: -1 }, { frameCount: 5 }, { intervalSeconds: 0.01 }, { frameCount: '2' }]) {
+  for (const args of [{ startSeconds: -1 }, { frameCount: 25 }, { intervalSeconds: 0.01 }, { frameCount: '2' }]) {
     assert.equal((await api.videoFrames('clip.mp4', args, undefined, media)).code, 'video_options_invalid');
   }
   await assert.rejects(api.videoFrames('clip.mp4', {}, AbortSignal.abort(), media), { name: 'AbortError' });
@@ -66,4 +67,30 @@ test('cancellation while the decoder runs suppresses its late stills', async () 
     return { ok: true, frames: [{ requestedMs: 0, timestampMs: 0, png }] };
   });
   await assert.rejects(api.videoFrames('clip.mp4', {}, controller.signal, media), { name: 'AbortError' });
+});
+
+test('video overview accepts nonconsecutive samples and reports unobserved times', async () => {
+  const api = load(async (_helper, argv) => {
+    assert.deepEqual(argv, ['avi', '{"count":4}']);
+    return { ok: true, targets: [250, 750, 1250], frames: [
+      { requestedMs: 250, timestampMs: 250, png }, { requestedMs: 1250, timestampMs: 1500, png },
+    ], metadata: { width: 640, height: 360, estimatedFps: 24, estimatedDurationMs: 1600, title: 'not allowed' } };
+  });
+  const r = await api.videoFrames('fixture.avi', { as: 'image', protectedVideo: true }, undefined, media);
+  assert.deepEqual(r.coverage.sampledSeconds, [0.25, 1.5]);
+  assert.deepEqual(r.coverage.missedSeconds, [0.75]);
+  assert.equal(r.video.estimatedDurationMs, 1600);
+  assert.equal(r.video.title, undefined);
+});
+
+test('maximum frame window accepts the full requested timeline at the largest allowed start', async () => {
+  const api = load(async (_helper, argv) => {
+    const targets = JSON.parse(argv[1]);
+    assert.equal(targets.length, 24);
+    assert.equal(targets.at(-1), 87090000);
+    return { ok: true, frames: [{ requestedMs: targets[0], timestampMs: targets[0], png }] };
+  });
+  const r = await api.videoFrames('fixture.avi', { startSeconds: 86400, intervalSeconds: 30, frameCount: 24 }, undefined, media);
+  assert.equal(r.ok, true);
+  assert.equal(r.coverage.missedSeconds.at(-1), 87090);
 });

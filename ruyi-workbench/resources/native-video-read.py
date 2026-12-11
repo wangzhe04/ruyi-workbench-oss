@@ -8,11 +8,12 @@ import os
 import sys
 
 
-MAX_SOURCE_BYTES = 50 * 1024 * 1024
+MAX_SOURCE_BYTES = 128 * 1024 * 1024
 MAX_PIXELS = 8_294_400
 MAX_SIDE = 960
 MAX_GRABS = 12_000
 MAX_DRIFT_MS = 5_000
+MAX_TOTAL_PNG_WIRE = 16 * 1024 * 1024
 
 
 class VideoRefusal(Exception):
@@ -33,7 +34,7 @@ def worker_options(demuxer):
 
 def read_targets(raw):
     targets = json.loads(raw)
-    if (not isinstance(targets, list) or not 1 <= len(targets) <= 4
+    if (not isinstance(targets, list) or not 1 <= len(targets) <= 24
             or any(type(value) is not int for value in targets)
             or not 0 <= targets[0] <= 86_400_000
             or any(not 250 <= right - left <= 30_000 for left, right in zip(targets, targets[1:]))):
@@ -41,7 +42,7 @@ def read_targets(raw):
     return targets
 
 
-def frame_png(cv2, frame):
+def encode_frame(cv2, frame, encoding="png"):
     height, width = frame.shape[:2]
     if not 1 <= width * height <= MAX_PIXELS:
         raise VideoRefusal('video_limits_exceeded')
@@ -49,10 +50,13 @@ def frame_png(cv2, frame):
         scale = MAX_SIDE / max(width, height)
         frame = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))),
                            interpolation=cv2.INTER_AREA)
-    ok, png = cv2.imencode('.png', frame)
-    if not ok or png.size > 4 * 1024 * 1024:
+    if encoding == "jpeg":
+        ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    else:
+        ok, encoded = cv2.imencode(".png", frame)
+    if not ok or encoded.size > 4 * 1024 * 1024:
         raise VideoRefusal('video_decode_failed')
-    return base64.b64encode(png).decode('ascii')
+    return base64.b64encode(encoded).decode('ascii')
 
 
 def timestamp_ms(cv2, capture):
@@ -62,7 +66,12 @@ def timestamp_ms(cv2, capture):
     return round(value)
 
 
-def sample_frames(cv2, video, targets):
+def sample_frames(cv2, video, request):
+    overview = isinstance(request, dict)
+    if overview and (set(request) not in ({'count'}, {'count', 'encoding'}) or type(request['count']) is not int
+                     or not 0 <= request['count'] <= 24 or request.get('encoding', 'png') not in ('png', 'jpeg')):
+        raise VideoRefusal('video_options_invalid')
+    targets = None if overview else read_targets(json.dumps(request))
     params = [cv2.CAP_PROP_N_THREADS, 1,
               cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
               cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000]
@@ -75,7 +84,17 @@ def sample_frames(cv2, video, targets):
         height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
         if not 1 <= width * height <= MAX_PIXELS:
             raise VideoRefusal('video_limits_exceeded')
+        fps = capture.get(cv2.CAP_PROP_FPS)
+        total = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+        has_fps = math.isfinite(fps) and 0 < fps <= 240
+        duration = round(1000 * total / fps) if has_fps and math.isfinite(total) and 0 < total <= 100_000_000 else None
+        metadata = {'width': round(width), 'height': round(height), 'estimatedFps': fps if has_fps else None,
+                    'estimatedDurationMs': duration if duration is None or duration <= 86_400_000 else None}
+        if overview:
+            return sample_overview(cv2, capture, metadata, request['count'], request.get('encoding', 'png'))
         frames = []
+        image_bytes = 0
+        budget_reached = False
         previous = None
         distinct = 0
         if targets[0]:
@@ -110,7 +129,12 @@ def sample_frames(cv2, video, targets):
             ok, frame = capture.retrieve()
             if not ok or frame is None:
                 raise VideoRefusal('video_decode_failed')
-            frames.append({'requestedMs': requested, 'timestampMs': timestamp, 'png': frame_png(cv2, frame)})
+            encoded = encode_frame(cv2, frame)
+            if image_bytes + len(encoded) > MAX_TOTAL_PNG_WIRE:
+                budget_reached = True
+                break
+            image_bytes += len(encoded)
+            frames.append({'requestedMs': requested, 'timestampMs': timestamp, 'png': encoded})
             if len(frames) == len(targets) and distinct >= 2:
                 break
         else:
@@ -118,7 +142,52 @@ def sample_frames(cv2, video, targets):
 
         if not frames or distinct < 2:
             raise VideoRefusal('video_no_frames')
-        return frames
+        return {'metadata': metadata, 'frames': frames, 'targets': targets, 'budgetReached': budget_reached}
+
+
+def sample_overview(cv2, capture, metadata, count, encoding):
+    if not count:
+        if not capture.grab():
+            raise VideoRefusal('video_no_frames')
+        return {'metadata': metadata, 'frames': [], 'targets': [], 'budgetReached': False}
+    duration = metadata['estimatedDurationMs']
+    if duration is None or duration < 2:
+        raise VideoRefusal('video_duration_unavailable')
+    if not capture.grab():
+        raise VideoRefusal('video_no_frames')
+    first = timestamp_ms(cv2, capture)
+    if not capture.grab() or timestamp_ms(cv2, capture) <= first:
+        raise VideoRefusal('video_no_frames')
+    # Sample the centers of fixed time bins. Skip unattainable timestamps
+    # rather than substituting frames from a different part of the clip.
+    targets = sorted({round(duration * (i + 0.5) / count) for i in range(count)})
+    frames = []
+    image_bytes = 0
+    budget_reached = False
+    for target in targets:
+        if not capture.set(cv2.CAP_PROP_POS_MSEC, target):
+            continue
+        for _ in range(360):
+            if not capture.grab():
+                break
+            timestamp = timestamp_ms(cv2, capture)
+            if timestamp < target:
+                continue
+            if timestamp <= target + MAX_DRIFT_MS and (not frames or timestamp > frames[-1]['timestampMs']):
+                ok, frame = capture.retrieve()
+                if ok and frame is not None:
+                    encoded = encode_frame(cv2, frame, encoding)
+                    if image_bytes + len(encoded) > MAX_TOTAL_PNG_WIRE:
+                        budget_reached = True
+                        break
+                    image_bytes += len(encoded)
+                    frames.append({'requestedMs': target, 'timestampMs': timestamp, encoding: encoded})
+            break
+        if budget_reached:
+            break
+    if not frames:
+        raise VideoRefusal('video_no_frames')
+    return {'metadata': metadata, 'frames': frames, 'targets': targets, 'budgetReached': budget_reached}
 
 
 def main():
@@ -126,12 +195,12 @@ def main():
         demuxer, raw_targets = sys.argv[1:]
         if os.environ.get('OPENCV_FFMPEG_CAPTURE_OPTIONS') != worker_options(demuxer):
             raise VideoRefusal('video_decoder_unavailable')
-        targets = read_targets(raw_targets)
+        request = json.loads(raw_targets)
         source = sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1)
         if not 1 <= len(source) <= MAX_SOURCE_BYTES:
             raise VideoRefusal('video_source_invalid')
         import cv2
-        result = {'ok': True, 'frames': sample_frames(cv2, source, targets)}
+        result = {'ok': True, **sample_frames(cv2, source, request)}
     except VideoRefusal as error:
         result = {'ok': False, 'code': str(error)}
     except (ImportError, OSError):

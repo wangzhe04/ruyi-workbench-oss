@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 MAX_ENTRY = 8 * 1024 * 1024
 MAX_XML = 24 * 1024 * 1024
 MAX_IMAGE = 4 * 1024 * 1024
+MAX_BATCH_IMAGE_WIRE_BYTES = 12 * 1024 * 1024
 MAX_DOCUMENT = 50 * 1024 * 1024
 MAX_PROJECTION_CHARS = 40000
 MAX_PAGES = 256
@@ -251,16 +252,26 @@ def read_zip(filename, opts):
         result.update(totalImages=len(media), images=[], imageWarnings=[])
         if opts['includeImages']:
             start = opts['imageOffset']
-            chosen = media[start:start + opts['imageLimit']]
-            for name in chosen:
+            end = min(start + opts['imageLimit'], len(media))
+            index = start
+            image_bytes = 0
+            while index < end:
+                name = media[index]
                 try:
                     if z.getinfo(name).file_size > MAX_IMAGE:
                         raise ValueError('image exceeds 4MB')
-                    result['images'].append(image_block(z.read(name), name))
+                    sample = image_block(z.read(name), name)
+                    size = len(sample['data'])
+                    if image_bytes + size > MAX_BATCH_IMAGE_WIRE_BYTES:
+                        result['imageBudgetReached'] = True
+                        break
+                    result['images'].append(sample)
+                    image_bytes += size
                 except Exception as exc:
                     result['imageWarnings'].append({'source': name, 'error': str(exc)[:200]})
-            if start + len(chosen) < len(media):
-                result['nextImageOffset'] = start + len(chosen)
+                index += 1
+            if index < len(media):
+                result['nextImageOffset'] = index
         result['note'] = 'Embedded media are identified by archive part name; their layout/position is not rendered. External document links are never fetched.'
         return result
 
@@ -331,21 +342,30 @@ def read_pdf(filename, opts):
         end = min(start + opts['pageLimit'], len(doc.pages))
         result = {'ok': True, 'mode': 'document', 'totalPages': len(doc.pages), 'pageOffset': start + 1, 'images': [], 'imageWarnings': []}
         pieces = []
+        image_bytes = 0
+        next_page = start
         for i in range(start, end):
             page = doc.pages[i]
-            pieces.append(f'## Page {i + 1}\n' + (page.extract_text() or ''))
             if opts['includeImages']:
                 try:
                     resolution = min(144, 72 * 1600 / max(page.width, page.height, 1))
                     rendered = page.to_image(resolution=resolution).original
                     out = io.BytesIO()
                     rendered.save(out, format='PNG')
-                    result['images'].append(image_block(out.getvalue(), f'page-{i + 1}.png'))
+                    sample = image_block(out.getvalue(), f'page-{i + 1}.png')
+                    size = len(sample['data'])
+                    if image_bytes + size > MAX_BATCH_IMAGE_WIRE_BYTES:
+                        result['imageBudgetReached'] = True
+                        break
+                    result['images'].append(sample)
+                    image_bytes += size
                 except Exception as exc:
                     result['imageWarnings'].append({'page': i + 1, 'error': str(exc)[:200]})
+            pieces.append(f'## Page {i + 1}\n' + (page.extract_text() or ''))
+            next_page = i + 1
         result.update(text_window('\n\n'.join(pieces), opts))
-        if end < len(doc.pages):
-            result['nextPageOffset'] = end + 1
+        if next_page < len(doc.pages):
+            result['nextPageOffset'] = next_page + 1
         result['note'] = 'PDF images are page renders (including scans/charts). offset/nextOffset apply within this page window; nextPageOffset advances pages. No OCR text is invented.'
         return result
 

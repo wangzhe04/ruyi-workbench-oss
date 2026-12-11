@@ -50,6 +50,7 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-narrative.js',
   'app/public/js/chat-scroll.js',
   'app/public/js/chat-render-primitives.js',
+  'app/public/js/conversation-file-links.js',
   'app/public/js/chat-static-renderer.js',
   'app/public/js/chat-stream-runtime.js',
   // 109a: mermaid 图表运行时(懒加载 vendor/mermaid.min.js;vendor 缺失时原样降级)。

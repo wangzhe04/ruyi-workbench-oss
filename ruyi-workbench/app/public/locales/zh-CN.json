@@ -1021,6 +1021,8 @@
   "provider.contextSource.probe": "接口探测",
   "provider.contextSource.table": "内置表",
   "provider.contextSource.unknown": "未知",
+  "provider.visionHistoryBudget": "视觉历史预算（MiB）",
+  "provider.visionHistoryBudget.help": "适用于编码后的图片、FBX 预览和视频帧。留空自动选择：OpenAI 官方直连 96、Claude API 官方直连 80、其他端点 24。可按端点的请求限制设置为 8–96。",
   "provider.contextWindow": "上下文窗口",
   "provider.defaultModel": "默认",
   "provider.deleteConfirm": "删除 Provider「{{name}}」？其 API 密钥将一并移除",

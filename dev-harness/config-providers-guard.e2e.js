@@ -93,6 +93,11 @@ try {
   disk = readDisk();
   ok(r.status === 200 && disk.providers.length === 2 && disk.providers[1].apiKey === 'sk-real-key-B', 'B2 masked round-trip restores the real keys');
 
+  r = await reqJson('POST', '/api/config', { providers: [{ ...masked[0], visionHistoryBudgetMiB: 64 }, masked[1]] });
+  ok(r.status === 200 && readDisk().providers[0].visionHistoryBudgetMiB === 64, 'B2a visual history budget persists with the masked key');
+  r = await reqJson('POST', '/api/config', { providers: masked });
+  ok(r.status === 200 && readDisk().providers[0].visionHistoryBudgetMiB === undefined, 'B2b clearing the override restores automatic sizing');
+
   // ②b 缩水（2 → 1，丢 fake-b）也要备份 + 审计（设置弹窗子审查：草稿未播种时「添加一条再保存」正是这种丢法）。
   r = await reqJson('POST', '/api/config', { providers: [masked[0]] });
   disk = readDisk();

@@ -23,7 +23,7 @@ function pythonWithPdfplumber() {
     try {
       // Match FileVisualIo's isolated invocation: user-site/PYTHONPATH imports
       // must not make this probe claim that the actual reader has pdfplumber.
-      const r = cp.spawnSync(exe, [...pre, '-I', '-X', 'utf8', '-c', 'import sys, pdfplumber; print(sys.executable)'],
+      const r = cp.spawnSync(exe, [...pre, '-I', '-B', '-X', 'utf8', '-c', 'import sys, pdfplumber; print(sys.executable)'],
         { windowsHide: true, timeout: 20000, encoding: 'utf8' });
       const executable = r.stdout?.trim();
       if (r.status === 0 && path.isAbsolute(executable || '') && fs.existsSync(executable)) return executable;

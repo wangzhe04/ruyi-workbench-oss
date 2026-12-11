@@ -30,8 +30,8 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': 'ecdcd7957f3554c75d4904ff70ed1757086b2ee6eb445fb0903fc9cab45ba495',
-    'native-video-read.py': '91cbfce6403de135c72908e9f8e0ea900d720c5d9c36bcad980084d936f82ab9',
+    'native-file-read.py': 'cbb3276cf95ce01bd999c5f4e61f31b1bb3c55c181e5dc33aad39093605fafd6',
+    'native-video-read.py': '3da788988a8fb3e1db51fff8073efe6ee1e8b3ef5bcacdc40a054855f8c762ec',
   });
   const localPythonStartupHashes = Object.freeze({
     'Lib/site-packages/distutils-precedence.pth': '2638ce9e2500e572a5e0de7faed6661eb569d1b696fcba07b0dd223da5f5d224',
@@ -97,13 +97,13 @@ const MediaImageHost = (() => {
       if (before.size > 16n * 1024n || hash(fs.readFileSync(file)) !== sha256 || !same(before, pin(file))) fail('worker_changed');
     }
   }
-  async function readLocalMediaFile(file, signal, read, { expectedStat } = {}) {
+  async function readLocalMediaFile(file, signal, read, { expectedStat, maxBytes = LOCAL_SOURCE_LIMIT } = {}) {
     const assertSignal = () => { if (signal?.aborted) fail('cancelled'); };
     assertSignal(); assertAncestors(path.dirname(file));
     const original = fs.lstatSync(file, { bigint: true });
     if (!original.isFile() || original.isSymbolicLink() || original.nlink !== 1n) fail('source_invalid');
     if (expectedStat && !same(original, expectedStat)) fail('source_changed');
-    if (original.size < 1n || original.size > BigInt(LOCAL_SOURCE_LIMIT)) fail('source_limit');
+    if (original.size < 1n || original.size > BigInt(maxBytes)) fail('source_limit');
     const assert = () => {
       assertSignal(); assertAncestors(path.dirname(file));
       const current = fs.lstatSync(file, { bigint: true });
@@ -193,7 +193,7 @@ const MediaImageHost = (() => {
   async function runLocalMediaHelper(name, argv, bytes, { signal, timeoutMs, maxBytes, env = {} } = {}) {
     if (process.platform !== 'win32' || !Object.hasOwn(localHelperHashes, name)) fail('runtime_unavailable');
     if (!Array.isArray(argv) || argv.length > 4 || argv.some(value => typeof value !== 'string' || value.length > 4096 || value.includes('\0'))
-      || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > LOCAL_SOURCE_LIMIT
+      || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > (name === 'native-video-read.py' ? 128 * 1024 * 1024 : LOCAL_SOURCE_LIMIT)
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000
       || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 24 * 1024 * 1024) fail('worker_input');
     if (signal?.aborted) fail('cancelled');

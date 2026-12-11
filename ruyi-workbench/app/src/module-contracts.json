@@ -605,6 +605,7 @@
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
         "normalizeStewardManagedWorkspaces",
+        "normalizeVisionHistoryBudgetMiB",
         "normalizeWorkspacePathString",
         "noteSessionsDirOwnWrite",
         "originOk",
@@ -618,6 +619,7 @@
         "probeAgentCliLauncherVerdictAsync",
         "probeDesktopPython",
         "probeDesktopPythonAsync",
+        "providerVisionHistoryBudgetBytes",
         "queueBootCliPathProbe",
         "readBody",
         "readConfig",
@@ -5015,6 +5017,13 @@
         {
           "provider": "01-config.js",
           "symbol": "isAskUserTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "normalizeVisionHistoryBudgetMiB",
           "kinds": [
             "call"
           ]
@@ -10239,6 +10248,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "providerVisionHistoryBudgetBytes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -11330,6 +11346,13 @@
         {
           "provider": "01-config.js",
           "symbol": "endProvisionalCliPaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "providerVisionHistoryBudgetBytes",
           "kinds": [
             "call"
           ]
@@ -15417,7 +15440,21 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
           "kinds": [
             "read"
           ]

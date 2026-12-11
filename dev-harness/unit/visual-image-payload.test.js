@@ -91,4 +91,55 @@ test('[M] 图片附件 MIME:字节魔数优先,扩展名兜底', async () => {
   assert.equal(await mimeOf({ ...orig, sendPath: derived.path }), 'image/jpeg', '派生件按它自己的字节');
 });
 
+test('visual history pressure removes only enough old inline bytes and preserves a new batch', () => {
+  const image = (bytes, label) => ({ role: 'user', content: [
+    { type: 'text', text: label },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,' + 'A'.repeat(bytes) } },
+  ] });
+  const mib = 1024 * 1024;
+  const reply = { role: 'tool', tool_call_id: 't', content: '{"ok":true}' };
+  const history = [image(5 * mib, 'oldest'), image(5 * mib, 'old'), image(5 * mib, 'recent'),
+    { role: 'assistant', tool_calls: [{ id: 't' }] }, reply];
+  const fresh = [image(5 * mib, 'new 1'), image(5 * mib, 'new 2')];
+  const batchStart = history.length;
+  const recent = history[2].content[1];
+  history.push(...fresh);
+  assert.equal(VisualPipeline.pruneOldImages(history, batchStart), 1);
+  assert.equal(history[0].content[1].type, 'text');
+  assert.equal(history[0].content[0].text, 'oldest');
+  assert.equal(history[2].content[1], recent);
+  assert.equal(history[4], reply);
+  assert.equal(history[5].content[1].type, 'image_url');
+  assert.equal(VisualPipeline.pruneOldImages(history, batchStart), 0);
+  const oversized = image(25 * mib, 'unsent');
+  const nextStart = history.length;
+  history.push(oversized);
+  assert.equal(VisualPipeline.pruneOldImages(history, nextStart), 4);
+  assert.equal(oversized.content[1].type, 'image_url');
+  history.push({ role: 'user', content: 'Continue' });
+  assert.equal(VisualPipeline.pruneOldImages(history, history.length - 1), 0);
+  assert.equal(oversized.content[1].type, 'image_url');
+});
+
+test('visual history provider budgets expand direct routes and honor overrides and fallbacks', () => {
+  const { providerVisionHistoryBudgetBytes, sanitizeProvider } = require('../lib/server-internals').loadServerInternals(
+    ['providerVisionHistoryBudgetBytes', 'sanitizeProvider']);
+  const mib = 1024 * 1024;
+  const direct = { id: 'work', baseUrl: 'https://api.openai.com/v1' };
+  assert.equal(providerVisionHistoryBudgetBytes(direct), 96 * mib);
+  assert.equal(providerVisionHistoryBudgetBytes({ baseUrl: 'https://api.anthropic.com/v1' }), 80 * mib);
+  assert.equal(providerVisionHistoryBudgetBytes({ ...direct, extraBaseUrls: ['https://proxy.invalid'] }), 24 * mib);
+  assert.equal(providerVisionHistoryBudgetBytes({ baseUrl: 'https://api.openai.com.proxy.invalid/v1' }), 24 * mib);
+  assert.equal(providerVisionHistoryBudgetBytes(sanitizeProvider({ ...direct, visionHistoryBudgetMiB: '48' })), 48 * mib);
+  assert.equal(sanitizeProvider({ ...direct, visionHistoryBudgetMiB: 10000 }).visionHistoryBudgetMiB, 96);
+  assert.equal(sanitizeProvider({ ...direct, visionHistoryBudgetMiB: '' }).visionHistoryBudgetMiB, undefined);
+  const img = () => ({ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,' + 'A'.repeat(8 * mib) } }] });
+  const history = [img(), img(), img(), img(), img()];
+  assert.equal(VisualPipeline.pruneOldImages(history, 4, 48 * mib), 0);
+  assert.equal(history[0].content[0].type, 'image_url');
+  assert.equal(VisualPipeline.pruneOldImages(history, null, 24 * mib), 3);
+  assert.equal(history.at(-1).content[0].type, 'image_url');
+  assert.equal(VisualPipeline.pruneOldImages(history, null, 24 * mib), 0);
+});
+
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });

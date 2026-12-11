@@ -1007,7 +1007,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     try {
       const call = await callModel();
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError) VisualPipeline.pruneOldImages(subHistory);
       if (!call.httpError && call.text && String(call.text).trim()) {
         resultText += call.text;
         subErr = '';
@@ -1125,7 +1124,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
       // the final call is folded again here so the classification below sees a uniform httpError.
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError) VisualPipeline.pruneOldImages(subHistory);
       if (call.httpError) {
         // 第32波: 首次传输/超时失败后,若已有检查点,自动恢复续跑(不重做已完成工具调用)
         if (!mediaEndpoint && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
@@ -1486,7 +1484,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           const imageBatchStart = subHistory.length;
           subHistory.push(...subToolImages);
-          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart);
+          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
         }
         const previousLimit = iterations.limit;
         if (iterations.extend(iter + 1)) {

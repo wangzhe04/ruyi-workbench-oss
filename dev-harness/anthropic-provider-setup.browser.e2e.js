@@ -111,6 +111,20 @@ const { ok } = t;
       `A3 失焦后剥掉端点后缀(${JSON.stringify(a3.afterBlur)})`);
     ok(a3.afterManual.style === 'chat' && a3.afterManual.apiStyle === '', `A4 手动选过协议后不再被地址改掉(${JSON.stringify(a3.afterManual)})`);
 
+    const visualBudget = await fx.evaluate('(() => {'
+      + 'const card = Array.from(document.querySelectorAll("#providersList .prov-card")).at(-1);'
+      + 'const draft = window.state.providersDraft.at(-1);'
+      + 'const input = card.querySelector("[data-prov-field=visionHistoryBudgetMiB]");'
+      + 'const set = value => { input.value = value; input.dispatchEvent(new Event("input", {bubbles:true}));'
+      + 'input.dispatchEvent(new Event("change", {bubbles:true})); };'
+      + 'const automatic = input.value === "";'
+      + 'set("64"); const saved = draft.visionHistoryBudgetMiB;'
+      + 'set("140"); const clamped = input.value;'
+      + 'set(""); return { automatic, saved, clamped, cleared: !Object.hasOwn(draft, "visionHistoryBudgetMiB") };'
+      + '})()');
+    ok(visualBudget?.automatic && visualBudget.saved === 64 && visualBudget.clamped === '96' && visualBudget.cleared,
+      'Visual history input selects 64 MiB, clamps at 96, and clears to automatic');
+
     // ── A5 测试连接(网关没有模型清单) ──
     const a5 = await fx.evaluate(`(async () => {
       const cards = document.querySelectorAll('#providersList .prov-card');

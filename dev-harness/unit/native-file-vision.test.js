@@ -14,7 +14,8 @@ fs.mkdirSync(ws); fs.mkdirSync(home);
 process.env.RUYI_HOME = home;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = home;
 if (process.env.RUYI_NATIVE_READ_TEST_PYTHON) process.env.RUYI_BUNDLED_PYTHON = process.env.RUYI_NATIVE_READ_TEST_PYTHON;
-const app = path.resolve(__dirname, '../../ruyi-workbench/app');
+const app = process.env.RUYI_TEST_SERVER_JS ? path.dirname(path.resolve(process.env.RUYI_TEST_SERVER_JS))
+  : path.resolve(__dirname, '../../ruyi-workbench/app');
 const internals = require('../lib/server-internals').loadServerInternals(['module', 'handleApi', 'RUNTIME', 'recordSessionExecutionOwner', 'registerSessionExecutionChild', 'activeChildren', 'turnSettlers', 'InternalMcpRelay']);
 const srv = internals.module.exports;
 const V = srv.dispatchTestHooks.VisualPipeline;
@@ -28,13 +29,13 @@ fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
 const ctx = () => ({ config, workingDir: ws, session: { id: 'visiontest', cwd: ws }, signal: null });
 const read = args => srv.toolCall('file_read', args, ctx());
 const py = process.env.RUYI_BUNDLED_PYTHON || 'python';
-const available = cp.spawnSync(py, ['-I', '-c', 'import zipfile'], { windowsHide: true }).status === 0;
-const pillowAvailable = available && cp.spawnSync(py, ['-I', '-c', 'import PIL'], { windowsHide: true }).status === 0;
-const pdfAvailable = available && cp.spawnSync(py, ['-I', '-c', 'import pdfplumber, reportlab, PIL'], { windowsHide: true }).status === 0;
+const available = cp.spawnSync(py, ['-I', '-B', '-c', 'import zipfile'], { windowsHide: true }).status === 0;
+const pillowAvailable = available && cp.spawnSync(py, ['-I', '-B', '-c', 'import PIL'], { windowsHide: true }).status === 0;
+const pdfAvailable = available && cp.spawnSync(py, ['-I', '-B', '-c', 'import pdfplumber, reportlab, PIL'], { windowsHide: true }).status === 0;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 if (available) {
-  const fixtures = cp.spawnSync(py, ['-I', '-X', 'utf8', '-c', String.raw`
+  const fixtures = cp.spawnSync(py, ['-I', '-B', '-X', 'utf8', '-c', String.raw`
 import sys, os, zipfile, base64
 d=sys.argv[1]; pic=base64.b64decode(sys.argv[2])
 parts={
@@ -77,7 +78,7 @@ test('local Markdown/HTML links opt in, paginate and retain per-target permissio
   fs.writeFileSync(path.join(ws, 'links.md'), '![local](pic.png)\n![outside](../outside.png)\n![remote](https://example.invalid/pic.png)');
   assert.equal(V.extractToolImages(await read({ path: 'links.md' })).length, 0);
   const remoteConfig = { ...config, providers: [{ id: 'p', baseUrl: 'https://example.invalid/v1', model: 'v' }], activeProvider: 'p' };
-  const r = await srv.toolCall('file_read', { path: 'links.md', includeImages: true }, { ...ctx(), config: remoteConfig });
+  const r = await srv.toolCall('file_read', { path: 'links.md', includeImages: true, imageLimit: 2 }, { ...ctx(), config: remoteConfig });
   assert.equal(r.ok, true);
   assert.equal(r.images.length, 1);
   assert.equal(r.nextImageOffset, 2);
@@ -88,6 +89,24 @@ test('local Markdown/HTML links opt in, paginate and retain per-target permissio
   assert.equal((await read({ path: 'page.html', includeImages: true })).images.length, 1);
 });
 
+test('linked image reads return several images and resume exactly at the byte budget', async () => {
+  const bytes = Buffer.alloc(3 * 1024 * 1024 + 5);
+  png.copy(bytes);
+  const names = ['large-a.png', 'large-b.png', 'large-c.png'];
+  for (const name of names) fs.writeFileSync(path.join(ws, name), bytes);
+  const links = [...Array(1050).fill('pic.png'), ...names];
+  fs.writeFileSync(path.join(ws, 'large-links.md'), links.map(name => '![](' + name + ')').join('\n'));
+  const args = { path: 'large-links.md', includeImages: true, imageLimit: 12 };
+  const first = await read(args);
+  assert.deepEqual(first.images.map(image => image.source), ['pic.png', ...names.slice(0, 2)]);
+  assert.equal(first.totalImages, 4);
+  assert.equal(first.imageBudgetReached, true);
+  assert.equal(first.nextImageOffset, 3);
+  const next = await read({ ...args, imageOffset: first.nextImageOffset });
+  assert.deepEqual(next.images.map(image => image.source), [names[2]]);
+  assert.equal(next.nextImageOffset, undefined);
+});
+
 test('OOXML/ODF text and embedded media; continuation; malicious/corrupt archives', { skip: !available }, async () => {
   for (const [name, text] of [['sample.docx', 'Hello 文档'], ['sample.pptx', 'Slide 1 chart'], ['sample.xlsx', 'A1: Header'], ['sample.odt', 'ODF paragraph']]) {
     const r = await read({ path: name });
@@ -95,7 +114,8 @@ test('OOXML/ODF text and embedded media; continuation; malicious/corrupt archive
     assert.ok(r.content.includes(text), r.content);
     assert.ok(r.images.length > 0);
   }
-  const r = await read({ path: 'sample.docx', limit: 12 });
+  assert.equal((await read({ path: 'sample.docx' })).images.length, 3);
+  const r = await read({ path: 'sample.docx', limit: 12, imageLimit: 2 });
   assert.equal(r.truncated, true);
   assert.equal(r.nextImageOffset, 2);
   const next = await read({ path: 'sample.docx', offset: r.nextOffset, imageOffset: r.nextImageOffset });
@@ -108,7 +128,7 @@ test('OOXML/ODF text and embedded media; continuation; malicious/corrupt archive
 });
 
 test('PDF text + rendered scan/chart pages and page continuation', { skip: !pdfAvailable }, async () => {
-  const made = cp.spawnSync(py, ['-I', '-c', String.raw`
+  const made = cp.spawnSync(py, ['-I', '-B', '-c', String.raw`
 import sys
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import ImageReader
@@ -121,7 +141,10 @@ for i in range(3):
 c.save()
 `, path.join(ws, 'pages.pdf'), png.toString('base64')], { windowsHide: true, encoding: 'utf8' });
   assert.equal(made.status, 0, made.stderr);
-  const r = await read({ path: 'pages.pdf' });
+  const full = await read({ path: 'pages.pdf', pageLimit: 12 });
+  assert.equal(full.images.length, 3);
+  assert.equal(full.nextPageOffset, undefined);
+  const r = await read({ path: 'pages.pdf', pageLimit: 2 });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.totalPages, 3);
   assert.equal(r.nextPageOffset, 3);
@@ -135,7 +158,7 @@ c.save()
 });
 
 test('BMP/TIFF/ICO convert to provider-compatible PNG without desktop tools', { skip: !pillowAvailable }, async () => {
-  const made = cp.spawnSync(py, ['-I', '-c', String.raw`
+  const made = cp.spawnSync(py, ['-I', '-B', '-c', String.raw`
 import sys,os
 from PIL import Image
 im=Image.new('RGB',(32,32),'red')
@@ -148,6 +171,79 @@ for ext in ['bmp','tiff','ico']: im.save(os.path.join(sys.argv[1],'convert.'+ext
     assert.equal(r.images[0].mimeType, 'image/png');
     assert.match(V.extractToolImages(r)[0], /^data:image\/png;base64,/);
   }
+});
+
+test('native FBX returns scene rows, stable revisions and deterministic geometry previews', {
+  skip: process.platform !== 'win32' || !fs.existsSync(path.join(app, '../resources/native-fbx/ruyi-fbx-inspect.exe')),
+}, async () => {
+  const fixture = '; FBX 7.4.0 project file\n' + String.raw`
+FBXHeaderExtension: {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+}
+GlobalSettings: {
+    Version: 1000
+    Properties70: {
+        P: "UpAxis", "int", "Integer", "",1
+        P: "UpAxisSign", "int", "Integer", "",1
+        P: "UnitScaleFactor", "double", "Number", "",1
+    }
+}
+Objects: {
+    Geometry: 1, "Geometry::Shape", "Mesh" {
+        GeometryVersion: 124
+        Vertices: *9 { a: 0,0,0,10,0,0,0,20,5 }
+        PolygonVertexIndex: *3 { a: 0,1,-3 }
+    }
+    Model: 2, "Model::Previewable", "Mesh" {
+        Version: 232
+    }
+}
+Connections: {
+    C: "OO",1,2
+    C: "OO",2,0
+}
+`;
+  const file = path.join(ws, 'scene.fbx');
+  fs.writeFileSync(file, fixture);
+  const first = await read({ path: 'scene.fbx', limit: 1 });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(first.counts.meshes, 1);
+  assert.equal(first.nextOffset, 1);
+  const second = await read({ path: 'scene.fbx', offset: first.nextOffset });
+  assert.equal(second.mediaRevision, first.mediaRevision);
+  assert.equal(second.rows[0].name, 'Previewable');
+  assert.equal(second.rows[0].triangles, 1);
+  const previews = { path: 'scene.fbx', as: 'image' };
+  const visual = await read(previews);
+  assert.equal(visual.ok, true, JSON.stringify(visual));
+  assert.deepEqual(visual.views, ['x-y', 'x-z', 'z-y']);
+  assert.equal(V.extractToolImages(visual).length, 3);
+  assert.deepEqual(V.extractToolImages(await read(previews)), V.extractToolImages(visual));
+  fs.writeFileSync(file, 'invalid file');
+  assert.equal((await read({ path: 'scene.fbx' })).code, 'fbx_parse_failed');
+});
+
+test('native subtitle read extracts a bounded WebVTT window without running the video worker', {
+  skip: !process.env.FFMPEG_BINARY,
+}, async () => {
+  const src = path.join(ws, 'synthetic.srt'), target = path.join(ws, 'caption-fixture.mkv');
+  fs.writeFileSync(src, '1\n00:00:00,500 --> 00:00:01,000\nFIRST_CAPTION\n\n2\n00:00:03,000 --> 00:00:04,000\nLATER_CAPTION\n');
+  const ffmpeg = process.env.FFMPEG_BINARY;
+  const r = cp.spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=32x32:d=5', '-i', src,
+    '-c:v', 'ffv1', '-c:s', 'srt', '-t', '5', target], { encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  const args = { path: 'caption-fixture.mkv', as: 'text', subtitleStream: 0, subtitleDurationSeconds: 2 };
+  const first = await read(args);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.match(first.content, /FIRST_CAPTION/);
+  assert.doesNotMatch(first.content, /LATER_CAPTION/);
+  assert.equal(first.timestampsRelativeToStart, true);
+  const next = await read({ ...args, startSeconds: 2 });
+  assert.equal(next.mediaRevision, first.mediaRevision);
+  assert.match(next.content, /LATER_CAPTION/);
+  assert.doesNotMatch(next.content, /FIRST_CAPTION/);
+  assert.equal((await read(args)).content, first.content);
 });
 
 test('actual native image result encodes as Responses input_image and Anthropic base64 image', async () => {
@@ -207,9 +303,12 @@ test('native MCP returns real image content blocks, with base64 stripped from JS
 });
 
 test('main and subagent tool loops send pixels after tool replies; non-vision never sends base64 text', async () => {
+  const files = ['pic.png', 'renamed.dat', 'loop3.png', 'loop4.png'];
+  for (const name of files.slice(2)) fs.writeFileSync(path.join(ws, name), png);
   const fake = await startFakeProvider({ handler(req) {
-    if (!req.stream || req.messages.some(m => m.role === 'tool')) return textFrames('done');
-    return toolCallFrames('file_read', { path: path.join(ws, 'pic.png') }, 'read_pixels');
+    const replies = req.messages.filter(m => m.role === 'tool').length;
+    if (!req.stream || replies === files.length) return textFrames('done');
+    return toolCallFrames('file_read', { path: path.join(ws, files[replies]) }, 'read_pixels_' + replies);
   } });
   try {
     for (const vision of [true, false]) {
@@ -220,19 +319,19 @@ test('main and subagent tool loops send pixels after tool replies; non-vision ne
       const before = fake.requests.length;
       const main = await srv.runSessionTurn({ sessionId: session.id, message: 'Read pic.png', cwd: ws, source: 'http', onEvent() {} });
       assert.equal(main.result.ok, true, JSON.stringify(main.result));
-      const mainReq = fake.requests.slice(before).find(q => q.messages.some(m => m.role === 'tool'));
+      const mainReq = fake.requests.slice(before).find(q => q.messages.filter(m => m.role === 'tool').length === files.length);
       assert.ok(mainReq);
       const subBefore = fake.requests.length;
       const sub = await srv.runSubAgentCore({ parentSession: { id: session.id, cwd: ws }, provider, config: cfg, task: 'Read pic.png',
-        toolTier: 'read', maxIters: 3, onEvent() {}, subagentId: 'test-vision-sub', depth: 1 });
+        toolTier: 'read', maxIters: 6, onEvent() {}, subagentId: 'test-vision-sub', depth: 1 });
       assert.equal(sub.ok, true, JSON.stringify(sub));
-      const subReq = fake.requests.slice(subBefore).find(q => q.messages.some(m => m.role === 'tool'));
+      const subReq = fake.requests.slice(subBefore).find(q => q.messages.filter(m => m.role === 'tool').length === files.length);
       assert.ok(subReq);
       for (const req of [mainReq, subReq]) {
         const toolIndex = req.messages.findIndex(m => m.role === 'tool');
         assert.ok(!req.messages[toolIndex].content.includes(png.toString('base64')));
         const imageParts = req.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url') : []);
-        assert.equal(imageParts.length, vision ? 1 : 0);
+        assert.equal(imageParts.length, vision ? files.length : 0);
         if (vision) assert.equal(req.messages[toolIndex + 1].role, 'user');
         else assert.match(req.messages[toolIndex].content, /model has no vision/);
       }

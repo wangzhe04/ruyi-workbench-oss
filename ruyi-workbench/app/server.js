@@ -23,7 +23,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.1.0-rc.10';
+const VERSION = '3.1.0-rc.11';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -4283,6 +4283,28 @@ try {
 
 // 浏览器目标的合法模式(normalizeConfig 清洗与 mcp_configure set-browser 的入口校验共用一份,别再各抄一个数组)。
 const BROWSER_AUTOMATION_MODES = ['system', 'managed', 'custom', 'cdp', 'bundled'];
+
+function normalizeVisionHistoryBudgetMiB(value) {
+  if (!(typeof value === 'number' || typeof value === 'string' && value.trim())) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(8, Math.min(96, Math.round(number))) : undefined;
+}
+function providerVisionHistoryBudgetBytes(provider) {
+  const configured = normalizeVisionHistoryBudgetMiB(provider?.visionHistoryBudgetMiB);
+  if (configured !== undefined) return configured * 1048576;
+  // Keep enough room for text, tools, and model-specific limits. An
+  // unclassified fallback may receive the same body after a primary fails.
+  const bases = [provider?.baseUrl, ...(provider?.extraBaseUrls || [])];
+  const budgets = bases.map(base => {
+    try {
+      const { origin } = new URL(base);
+      if (origin === 'https://api.openai.com') return 96;
+      if (origin === 'https://api.anthropic.com') return 80;
+    } catch { /* same conservative default as unknown gateways */ }
+    return 24;
+  });
+  return Math.min(...budgets) * 1048576;
+}
 
 function defaultConfig() {
   return {
@@ -8913,7 +8935,7 @@ const CredentialVault = ((cryptoApi) => {
       const legacy = typeof raw.version === 'string' && /^(?:1\.6\.[567]|2\.(?:[04]\.[01]|[123578]\.0|6\.[012])|3\.0\.[012])$/.test(raw.version);
       // Some mixed configs carry a candidate version. Only compare the two known
       // nonempty structured duplicates there. Downgrade repairs stay legacy-only.
-      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.(?:[1-9]|10)$/.test(raw.version);
+      const candidate = typeof raw.version === 'string' && /^3\.1\.0-rc\.(?:[1-9]|1[01])$/.test(raw.version);
       if (!Array.isArray(raw.credentialRefsV1?.slots) || (!legacy && !candidate)) return hydrate(raw, state, key, report);
       const edits = [], duplicates = [];
       let repaired = false;
@@ -28699,11 +28721,12 @@ const VisualPipeline = (() => {
   //   (2) tool SCREENSHOTS surfaced by a bridged desktop tool (extractToolImages + the tool-loop tail).
   // Both obey the pairing/continuity铁律: an image is ONLY ever added inside a `role:'user'` message, and a
   // tool screenshot's user message is appended AFTER the whole tool batch closes (never wedged in a block).
-  // HISTORY保图≤2 (pruneOldImages) bounds visual-history膨胀 by demoting the OLDEST image parts to text.
   const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;   // attachment extensions we send as image parts
   const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
   const IMAGE_ATTACH_MAX = 5 * 1024 * 1024;   // ≤5MB/张; larger → text占位 (avoid history膨胀 / request bloat)
-  const HISTORY_IMAGE_KEEP = 2;               // 保图≤2: at most this many image_url parts survive in history
+  // Cap inline image payload, measured as encoded wire bytes. The regular context
+  // estimator accounts for visual tokens separately from these transport bytes.
+  const DEFAULT_IMAGE_WIRE_BUDGET = 24 * 1024 * 1024;
 
   function attachmentMime(name) {
     const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
@@ -28861,33 +28884,39 @@ const VisualPipeline = (() => {
     }
     return clone;
   }
-  // 保图≤2 (§0.9-S7): after injecting a new image message, walk providerHistory and demote the OLDEST
-  // image_url parts down to a text占位 so at most HISTORY_IMAGE_KEEP(2) survive. We ONLY rewrite parts INSIDE a
-  // user message's content array — we NEVER delete a message, so the pairing铁律 (every tool_call_id answered)
-  // is untouched. Idempotent: an already-demoted slot is a plain text part and no longer counts as an image.
-  // Returns the number of images demoted this pass (0 = under the cap). Mirrors evaporateHistory's cache-safety
-  // note: this rewrites old content, so it runs when new images land or their request confirms delivery.
-  // preserveFrom protects images that have not reached a model request yet. Once that request
-  // succeeds, call without the boundary to apply the normal retained-history budget.
-  function pruneOldImages(history, preserveFrom = Infinity) {
-    if (!Array.isArray(history)) return 0;
-    // Collect every (messageIndex, partIndex) that is currently an image_url part, oldest-first.
-    const slots = [];
-    for (let mi = 0; mi < history.length; mi++) {
-      const c = history[mi] && history[mi].content;
-      if (!Array.isArray(c)) continue;
-      for (let pi = 0; pi < c.length; pi++) {
-        const p = c[pi];
-        if (p && (p.type === 'image_url' || p.image_url || p.type === 'image')) slots.push([mi, pi]);
+  // Enforce the retained payload budget when new images arrive. Preserve pixel
+  // parts until space is needed so retries and later text requests reuse the
+  // same prompt prefix. Never split assistant/tool pairs or omit an unsent batch.
+  function pruneOldImages(history, batchStart, budget = DEFAULT_IMAGE_WIRE_BUDGET) {
+    if (!Array.isArray(history) || batchStart !== null && !Number.isInteger(batchStart)) return 0;
+    const reconcile = batchStart === null;
+    if (reconcile) batchStart = history.length;
+    const older = [];
+    let used = 0, incoming = 0;
+    for (let index = 0; index < history.length; index++) {
+      const message = history[index];
+      if (!Array.isArray(message?.content)) continue;
+      for (const [partIndex, part] of message.content.entries()) {
+        const url = typeof part?.image_url === 'string' ? part.image_url : part?.image_url?.url;
+        const data = url || part?.source?.data;
+        if (typeof data !== 'string' || !data) continue;
+        if (part.type !== 'image' && !url) continue;
+        // Base64 and the URI header are ASCII. No decode or payload copy needed.
+        const bytes = data.length;
+        used += bytes;
+        if (index >= batchStart) incoming += bytes;
+        else older.push({ message, partIndex, bytes });
       }
     }
-    if (slots.length <= HISTORY_IMAGE_KEEP) return 0;
-    const demoteCount = slots.length - HISTORY_IMAGE_KEEP;
+    if ((!incoming && !reconcile) || used <= budget) return 0;
+    // Leave room for subsequent visual batches when space is exhausted.
+    // Small appends can then reuse the same prefix across several requests.
+    const target = Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
     let demoted = 0;
-    for (let k = 0; k < demoteCount; k++) {
-      const [mi, pi] = slots[k];
-      if (mi >= preserveFrom) break;
-      history[mi].content[pi] = { type: 'text', text: `[截图已淘汰:${k + 1}]` };
+    for (const { message, partIndex, bytes } of older) {
+      if (used <= target) break;
+      message.content[partIndex] = { type: 'text', text: '[早期图片因历史载荷达到预算而省略，可按原来源重新读取。]' };
+      used -= bytes;
       demoted++;
     }
     return demoted;
@@ -38467,7 +38496,9 @@ function sanitizeProvider(raw) {
   // AND a currency is present; otherwise dropped (the ledger then records tokens with cost null). ADDITIVE +
   // optional: a provider without pricing round-trips byte-identical (no spurious config rewrite).
   const pricing = normalizePricing(raw.pricing);
+  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB);
   return {
+    ...(visionHistoryBudgetMiB === undefined ? {} : { visionHistoryBudgetMiB }),
     id,
     label: str(raw.label, 80).trim() || id,
     type: 'openai-compat',
@@ -58770,7 +58801,7 @@ async function drainSteerQueue(reg, session, onEvent) {
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
-  if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart);
+  if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   await saveSession(session);
   return items.length;
 }
@@ -60555,7 +60586,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     try {
       const call = await callModel();
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError) VisualPipeline.pruneOldImages(subHistory);
       if (!call.httpError && call.text && String(call.text).trim()) {
         resultText += call.text;
         subErr = '';
@@ -60673,7 +60703,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
       // the final call is folded again here so the classification below sees a uniform httpError.
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError) VisualPipeline.pruneOldImages(subHistory);
       if (call.httpError) {
         // 第32波: 首次传输/超时失败后,若已有检查点,自动恢复续跑(不重做已完成工具调用)
         if (!mediaEndpoint && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
@@ -61034,7 +61063,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           const imageBatchStart = subHistory.length;
           subHistory.push(...subToolImages);
-          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart);
+          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
         }
         const previousLimit = iterations.limit;
         if (iterations.extend(iter + 1)) {
@@ -64932,6 +64961,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // since S5, so this doesn't force a rewrite). vision=false keeps the historical string (pure-text injection
   // via buildAttachmentPrompt) — a text-only model can't see images, so we never bloat its request with them.
   const visionOn = provider && provider.vision === true;
+  const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
   // 61-A3:模型原先不知道现在几点 —— 06 的环境说明为保前缀缓存刻意不放时间戳。时间改成随这条 user 消息【落历史】:
   // 历史只追加、落盘后字节不变,前缀缓存零损失(易变层贴在首条 user 前、尾部临时注入下一回合就消失,两处都会让缓存断);
   // 跨天续聊时每轮的时间线也都在。只进 providerHistory:session.messages(界面)与 fullPrompt(分包意图、自检判据)不带。
@@ -64953,8 +64983,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
     const imageBatchStart = session.providerHistory.length;
     session.providerHistory.push({ role: 'user', content: parts, ...(messageMeta ? { meta: messageMeta } : {}) });
-    VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart);
+    VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
   } else {
+    // A lower budget selected in Settings can recover a rejected session even
+    // when the next user message is text. In-budget history remains untouched.
+    if (visionOn) VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
     session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
   }
   // 122-§2.4:起跑这一存也要落盘前合并 —— 用户「开线程后立刻派回合,再点开始任务」时,start 会落在
@@ -65018,7 +65051,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer pushes plain user text here (cap 3) while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], vision: provider && provider.vision === true,
+    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -66255,7 +66288,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }).finally(preparedToolMedia.clear);
       if (sent.aborted) { aborted = true; ok = false; break; }
       const call = sent.result;
-      if (!call.httpError && !call.transportError) VisualPipeline.pruneOldImages(session.providerHistory);
       const llmMs = Date.now() - tLlm0;
       if (toolSchemaChanged && econOn) {
         try {
@@ -67044,8 +67076,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // v0.9-S7 视觉回路: FLUSH the batch's queued tool screenshots NOW — the whole tool block is closed
         // (every role:'tool' reply pushed above), so appending user image messages here honors the连续性铁律
         // (assistant.tool_calls → all role:'tool' → user image[…]). Each becomes ONE user message with a text
-        // note + image_url part(s); a `tool_image` event lets the UI show a thumbnail (加法, optional). After
-        // the batch is sent once, pruneOldImages enforces 保图≤2. Unsent images stay protected. Skipped when
+        // note + image_url part(s). Enforce the retained payload budget once as
+        // the new batch is appended. Unsent images stay protected. Skipped when
         // aborted (a partial/broken batch must not gain a trailing user message that could dangle).
         if (!aborted && !steerAborted && pendingToolImages.length) {
           const imageBatchStart = session.providerHistory.length;
@@ -67053,7 +67085,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             session.providerHistory.push({ role: 'user', content: pim.parts });
             onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
           }
-          VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart);
+          VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
         }
         await preparedToolMedia.finishBatch(!aborted && !loopAborted && !steerAborted);
         if (aborted) break;
@@ -79148,6 +79180,7 @@ const FileVisualIo = (() => {
   const cp = require('child_process');
   const cryptoModule = require('crypto');
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const MAX_BATCH_IMAGE_WIRE_BYTES = 12 * 1024 * 1024;
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
   const DOCUMENT_EXT = /\.(pdf|docx|docm|dotx|pptx|pptm|xlsx|xlsm|odt|ods|odp)$/i;
@@ -79163,8 +79196,8 @@ const FileVisualIo = (() => {
     return {
       offset: clamp(args.offset, 0, 0, 10000000), limit: clamp(args.limit, 40000, 2, 50000),
       includeImages: args.includeImages !== false,
-      imageOffset: clamp(args.imageOffset, 0, 0, 100000), imageLimit: clamp(args.imageLimit, 2, 1, 2),
-      pageOffset: clamp(args.pageOffset, 1, 1, 100000), pageLimit: clamp(args.pageLimit, 2, 1, 2),
+      imageOffset: clamp(args.imageOffset, 0, 0, 100000), imageLimit: clamp(args.imageLimit, 4, 1, 24),
+      pageOffset: clamp(args.pageOffset, 1, 1, 100000), pageLimit: clamp(args.pageLimit, 4, 1, 24),
     };
   }
   function mime(buf) {
@@ -79234,7 +79267,8 @@ const FileVisualIo = (() => {
     candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
-        cp.execFile(exe, [...pre, '-I', '-X', 'utf8', helperPath, p, JSON.stringify(options(args))],
+        // Leave package-pinned Python bytecode untouched after ordinary reads.
+        cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify(options(args))],
           { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
       });
@@ -79260,7 +79294,8 @@ const FileVisualIo = (() => {
     if (!Buffer.isBuffer(bytes) || !bytes.length) return invalid();
     if (bytes.length > MAX_FILE_BYTES) return refuse('document_projection_limit', 'Split the document into smaller clean copies.');
     if (typeof MediaImageHooks === 'undefined' || typeof MediaImageHooks.runLocalMediaHelper !== 'function') return unavailable();
-    const { pageOffset, pageLimit } = options(args);
+    const { pageOffset } = options(args);
+    const pageLimit = clamp(args.pageLimit, 2, 1, 2);
     const visual = args.as === 'image';
     const opts = { pageOffset, pageLimit, visual, ownerStub: paths.win32.basename(p).startsWith('~$') };
     if (visual && ext !== '.pdf' && mediaPolicy?.config.personal === true) opts.maskOfficeEmails = true;
@@ -79307,25 +79342,32 @@ const FileVisualIo = (() => {
   // Only explicitly requested Markdown/HTML images are followed. Every local link gets the caller's guard.
   async function linkedImages(p, content, args, guard) {
     if (args.includeImages !== true || !/\.(md|markdown|html?|xhtml)$/i.test(p)) return {};
-    const refs = [];
+    const refs = new Set();
     const re = /!\[[^\]\n]*\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+["'][^\n]*?["'])?\s*\)|<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
     let m;
-    while ((m = re.exec(content)) && refs.length < 1000) refs.push(m[1] || m[2] || m[3]);
-    const unique = [...new Set(refs)], opt = options(args), images = [], imageWarnings = [];
-    const selected = unique.slice(opt.imageOffset, opt.imageOffset + opt.imageLimit);
-    for (const ref of selected) {
+    while ((m = re.exec(content))) refs.add(m[1] || m[2] || m[3]);
+    const unique = [...refs], opt = options(args), images = [], imageWarnings = [];
+    const end = Math.min(unique.length, opt.imageOffset + opt.imageLimit);
+    let index = opt.imageOffset, imageBytes = 0;
+    for (; index < end; index++) {
+      const ref = unique[index];
       try {
         if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\\\\)/i.test(ref)) { imageWarnings.push({ source: ref.slice(0, 200), code: 'non_local_image', hint: 'Download remote images with http_download, then file_read the saved path.' }); continue; }
         const target = paths.resolve(paths.dirname(p), decodeURIComponent(ref.replace(/[?#].*$/, '')));
         const g = await guard(target);
         if (!g.ok) { imageWarnings.push({ source: ref, code: g.code || 'not-allowed' }); continue; }
         const r = await image(target, args);
-        if (r && r.images) images.push({ ...r.images[0], source: ref });
-        else imageWarnings.push({ source: ref, code: 'unsupported_image', hint: 'Read this image path directly to convert it.' });
+        const sample = r?.images?.[0];
+        if (sample) {
+          if (imageBytes + sample.data.length > MAX_BATCH_IMAGE_WIRE_BYTES) break;
+          images.push({ ...sample, source: ref });
+          imageBytes += sample.data.length;
+        } else imageWarnings.push({ source: ref, code: 'unsupported_image', hint: 'Read this image path directly to convert it.' });
       } catch (e) { imageWarnings.push({ source: ref, code: e.code || 'image_read_failed' }); }
     }
     return { images, imageWarnings, totalImages: unique.length,
-      ...(opt.imageOffset + selected.length < unique.length ? { nextImageOffset: opt.imageOffset + selected.length } : {}) };
+      ...(index < unique.length ? { nextImageOffset: index } : {}),
+      ...(index < end ? { imageBudgetReached: true } : {}) };
   }
   return Object.freeze({ kind, image, document, protectedDocument, linkedImages });
 })();
@@ -79343,12 +79385,17 @@ const MediaInspection = (() => {
     ['.mp4', 'mov'], ['.m4v', 'mov'], ['.mov', 'mov'],
     ['.mkv', 'matroska'], ['.webm', 'matroska'], ['.avi', 'avi'],
   ]);
+  const MAX_VIDEO_FRAMES = 24;
+  const MAX_VIDEO_START_SECONDS = 86400;
+  const MAX_VIDEO_INTERVAL_SECONDS = 30;
+  const MAX_VIDEO_TARGET_MS = (MAX_VIDEO_START_SECONDS + (MAX_VIDEO_FRAMES - 1) * MAX_VIDEO_INTERVAL_SECONDS) * 1000;
   const VIDEO_FAILURES = Object.freeze({
     video_format_unsupported: 'Use a local MP4, M4V, MOV, MKV, WebM or AVI video file.',
-    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–4, and intervalSeconds 0.25–30.',
-    video_source_invalid: 'Use a nonempty local video file of at most 50 MiB.',
+    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30.',
+    video_source_invalid: 'Use a nonempty local video file of at most 128 MiB.',
     video_decoder_unavailable: 'The verified offline video decoder is unavailable.',
     video_decode_failed: 'The local decoder could not read this video track.',
+    video_duration_unavailable: 'The video duration could not be estimated. Specify startSeconds and intervalSeconds to read a time window.',
     video_no_frames: 'No video frame was decoded in the requested time window.',
     video_timestamp_invalid: 'The decoder could not establish a usable video timeline.',
     video_limits_exceeded: 'The video exceeds the local frame decoding limits.',
@@ -79357,23 +79404,24 @@ const MediaInspection = (() => {
   const isVideoPath = file => VIDEO_FORMATS.has(nodePath.extname(file).toLowerCase());
 
   function videoTargets({ startSeconds = 0, frameCount = 3, intervalSeconds = 1 }) {
-    if (!Number.isFinite(startSeconds) || startSeconds < 0 || startSeconds > 86400
-      || !Number.isInteger(frameCount) || frameCount < 1 || frameCount > 4
-      || !Number.isFinite(intervalSeconds) || intervalSeconds < 0.25 || intervalSeconds > 30) return null;
+    if (!Number.isFinite(startSeconds) || startSeconds < 0 || startSeconds > MAX_VIDEO_START_SECONDS
+      || !Number.isInteger(frameCount) || frameCount < 1 || frameCount > MAX_VIDEO_FRAMES
+      || !Number.isFinite(intervalSeconds) || intervalSeconds < 0.25 || intervalSeconds > MAX_VIDEO_INTERVAL_SECONDS) return null;
     const start = Math.round(startSeconds * 1000), step = Math.round(intervalSeconds * 1000);
     return Array.from({ length: frameCount }, (_, index) => start + index * step);
   }
 
-  function isVideoFramePng(data) {
+  function isVideoFrame(data, encoding) {
     if (typeof data !== 'string' || data.length > Math.ceil(4 * 1024 * 1024 / 3) * 4
       || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return false;
     const bytes = Buffer.from(data, 'base64');
     try {
-      if (bytes.length < 33 || bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== data
-        || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(8) !== 13
-        || bytes.toString('ascii', 12, 16) !== 'IHDR') return false;
-      const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
-      return width >= 1 && width <= 960 && height >= 1 && height <= 960;
+      if (bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== data) return false;
+      const format = encoding === 'jpeg' ? bytes[0] === 255 && bytes[1] === 216
+        : bytes.length >= 33 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+          && bytes.readUInt32BE(8) === 13 && bytes.toString('ascii', 12, 16) === 'IHDR';
+      const size = format && VisualPipeline.imageSizeFromBuffer(bytes);
+      return !!size && size.width >= 1 && size.width <= 960 && size.height >= 1 && size.height <= 960;
     } finally { bytes.fill(0); }
   }
 
@@ -79382,53 +79430,205 @@ const MediaInspection = (() => {
   async function videoFrames(file, args = {}, signal, bytes) {
     const format = VIDEO_FORMATS.get(nodePath.extname(file).toLowerCase());
     if (!format) return videoFailure('video_format_unsupported');
-    const targets = videoTargets(args);
-    if (!targets) return videoFailure('video_options_invalid');
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 50 * 1024 * 1024) return videoFailure('video_source_invalid');
+    const visual = args.as === 'image' || args.as === undefined;
+    const useOverview = !visual || args.videoMode === 'overview' || (args.as === 'image' && !args.videoMode &&
+      args.startSeconds === undefined && args.intervalSeconds === undefined && args.frameCount === undefined);
+    const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
+    const count = args.frameCount ?? (args.protectedVideo ? 4 : 12);
+    const encoding = useOverview && visual && !args.protectedVideo ? 'jpeg' : 'png';
+    if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoFailure('video_options_invalid');
+    const request = useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
+    if (!request) return videoFailure('video_options_invalid');
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) return videoFailure('video_source_invalid');
     signal?.throwIfAborted();
+    if (args.subtitleStream !== undefined) return videoSubtitles(format, args, bytes, signal);
     if (typeof MediaImageHooks === 'undefined' || typeof MediaImageHooks.runLocalMediaHelper !== 'function') {
       return videoFailure('video_decoder_unavailable');
     }
     const whitelist = format === 'matroska' ? 'matroska,webm' : format;
     const captureOptions = `protocol_whitelist;ruyi-no-external-io|format_whitelist;${whitelist}|input_format;${format}|max_pixels;8294400`
       + (format === 'mov' ? '|enable_drefs;0|use_absolute_path;0' : '');
-    const result = await MediaImageHooks.runLocalMediaHelper('native-video-read.py', [format, JSON.stringify(targets)], bytes, {
+    const result = await MediaImageHooks.runLocalMediaHelper('native-video-read.py', [format, JSON.stringify(request)], bytes, {
       signal, timeoutMs: 30000, maxBytes: 18 * 1024 * 1024,
       env: { OPENCV_FFMPEG_CAPTURE_OPTIONS: captureOptions, OPENCV_LOG_LEVEL: 'SILENT' },
     });
     signal?.throwIfAborted();
     if (result?.ok === false && Object.hasOwn(VIDEO_FAILURES, result.code)) return videoFailure(result.code);
-    if (result?.ok !== true || !Array.isArray(result.frames) || !result.frames.length
-      || result.frames.length > targets.length || !result.frames.every((frame, index) => frame?.requestedMs === targets[index]
+    const targets = useOverview ? result?.targets : request;
+    const pendingVisual = visual && (!Array.isArray(result?.frames) || !result.frames.length);
+    if (result?.ok !== true || !Array.isArray(targets) || targets.length > maxFrames || pendingVisual
+      || !Array.isArray(result.frames) || result.frames.length > targets.length
+      || !targets.every((value, i) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_VIDEO_TARGET_MS && (!i || value > targets[i - 1]))
+      || !result.frames.every((frame, index) => targets.includes(frame?.requestedMs)
+        && (!index || frame.requestedMs > result.frames[index - 1].requestedMs)
         && Number.isSafeInteger(frame.timestampMs) && frame.timestampMs >= frame.requestedMs
-        && frame.timestampMs <= frame.requestedMs + 5000 && (index === 0 || frame.timestampMs > result.frames[index - 1].timestampMs)
-        && isVideoFramePng(frame.png))) return videoFailure('video_decode_failed');
+        && frame.timestampMs <= frame.requestedMs + 5000 && (!index || frame.timestampMs > result.frames[index - 1].timestampMs)
+        && isVideoFrame(frame[encoding], encoding))) return videoFailure('video_decode_failed');
     const requestedSeconds = targets.map(value => value / 1000);
     const sampledSeconds = result.frames.map(frame => frame.timestampMs / 1000);
-    const missedSeconds = requestedSeconds.slice(sampledSeconds.length);
+    const observed = new Set(result.frames.map(frame => frame.requestedMs));
+    const missedSeconds = targets.filter(value => !observed.has(value)).map(value => value / 1000);
     const coverage = { requestedSeconds, sampledSeconds, missedSeconds, fullVideo: false,
       audioIncluded: false, subtitlesIncluded: false, containerMetadataIncluded: false };
-    const content = `Video stills at decoded timestamps ${sampledSeconds.join(', ')} seconds. Only the returned frames were sampled.`
-      + (missedSeconds.length ? ` No frame was returned for requested times ${missedSeconds.join(', ')} seconds.` : '')
-      + ' Audio, subtitle tracks and container metadata were excluded.';
-    return { ok: true, mode: 'video', content, coverage,
-      images: result.frames.map((frame, index) => ({ name: `frame-${index + 1}.png`, mimeType: 'image/png', data: frame.png })) };
+    const content = (sampledSeconds.length
+      ? 'Video stills at decoded timestamps ' + sampledSeconds.join(', ') + ' seconds. Only the returned frames were sampled.'
+      : 'Video track metadata. Use as:image and videoMode:overview for representative stills.')
+      + (missedSeconds.length ? ' No frame was returned for requested times ' + missedSeconds.join(', ') + ' seconds.' : '')
+      + ' Audio, subtitle tracks and container tags were excluded.';
+    const metadata = result.metadata;
+    const video = metadata && Number.isSafeInteger(metadata.width) && metadata.width > 0
+      && Number.isSafeInteger(metadata.height) && metadata.height > 0 && metadata.width * metadata.height <= 8294400
+      ? { width: metadata.width, height: metadata.height,
+        estimatedFps: Number.isFinite(metadata.estimatedFps) && metadata.estimatedFps > 0 && metadata.estimatedFps <= 240 ? metadata.estimatedFps : null,
+        estimatedDurationMs: Number.isSafeInteger(metadata.estimatedDurationMs) && metadata.estimatedDurationMs > 0 &&
+          metadata.estimatedDurationMs <= 86400000 ? metadata.estimatedDurationMs : null } : null;
+    if (useOverview && (!video || (visual ? targets.length > count : targets.length !== 0))) return videoFailure('video_decode_failed');
+    const trackIndex = args.includeTrackInfo === true
+      ? args.protectedVideo ? { status: 'privacy_restricted' } : await videoTrackIndex(format, bytes, signal)
+      : null;
+    return { ok: true, mode: 'video', content, coverage, ...(video ? { video } : {}),
+      ...(trackIndex ? { trackIndex } : {}),
+      ...(result.budgetReached ? { imageBudgetReached: true, nextStartSeconds: missedSeconds[0] } : {}),
+      images: result.frames.map((frame, index) => ({ name: 'frame-' + (index + 1) + '.png', mimeType: 'image/' + encoding, data: frame[encoding] })) };
+  }
+
+  async function videoTrackIndex(format, bytes, signal) {
+    const probe = await locate('ffprobe');
+    if (!probe.available) return { status: 'dependency_missing', hint: probe.hint };
+    signal?.throwIfAborted();
+    const mov = format === 'mov' ? ['-enable_drefs', '0', '-use_absolute_path', '0'] : [];
+    const result = await run(probe.path, ['-v', 'error', '-protocol_whitelist', 'pipe', '-f', format, ...mov,
+      '-show_entries', 'stream=index,codec_type,codec_name,width,height,channels:chapter=start_time,end_time',
+      '-of', 'json', 'pipe:0'], { input: bytes, signal, timeoutMs: 10000, maxStdout: 128 * 1024 });
+    signal?.throwIfAborted();
+    if (!result.ok) return { status: 'unavailable' };
+    try {
+      const index = JSON.parse(result.stdout);
+      const supported = new Set(['video', 'audio', 'subtitle']);
+      const tracks = (Array.isArray(index.streams) ? index.streams : []).filter(row => row && supported.has(row.codec_type)
+        && Number.isSafeInteger(row.index) && row.index >= 0);
+      const chapters = (Array.isArray(index.chapters) ? index.chapters : []).map(row => ({
+        startSeconds: finite(row?.start_time), endSeconds: finite(row?.end_time),
+      })).filter(row => row.startSeconds !== null && row.startSeconds >= 0 && row.endSeconds > row.startSeconds);
+      let subtitleOrdinal = 0;
+      return { status: 'ready', truncated: tracks.length > 128 || chapters.length > 128,
+        tracks: tracks.slice(0, 128).map(row => ({ index: row.index, kind: row.codec_type,
+          ...(row.codec_type === 'subtitle' ? { subtitleOrdinal: subtitleOrdinal++ } : {}),
+          ...(/^[a-z0-9_]{1,40}$/i.test(row.codec_name) ? { codec: row.codec_name } : {}),
+          ...(Number.isSafeInteger(row.channels) && row.channels > 0 ? { channels: row.channels } : {}) })),
+        chapters: chapters.slice(0, 128) };
+    } catch { return { status: 'unavailable' }; }
+  }
+
+  async function videoSubtitles(format, args, bytes, signal) {
+    const stream = args.subtitleStream;
+    const start = args.startSeconds ?? 0;
+    const duration = args.subtitleDurationSeconds ?? 120;
+    if (args.protectedVideo) return { ok: false, code: 'privacy.media_not_supported',
+      hint: 'Use a separate text subtitle file for protected reads.' };
+    if (args.as === 'image' || !Number.isInteger(stream) || stream < 0 || stream > 63
+      || !Number.isFinite(start) || start < 0 || start > 86400
+      || !Number.isFinite(duration) || duration < 1 || duration > 600) {
+      return { ok: false, code: 'video_options_invalid', hint: 'Use as:text with subtitleStream 0–63 and subtitleDurationSeconds 1–600.' };
+    }
+    const ffmpeg = await locate('ffmpeg');
+    if (!ffmpeg.available) return { ok: false, code: 'dependency_missing', hint: ffmpeg.hint };
+    const mov = format === 'mov' ? ['-enable_drefs', '0', '-use_absolute_path', '0'] : [];
+    const result = await run(ffmpeg.path, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'pipe', '-f', format,
+      ...mov, '-i', 'pipe:0', '-ss', String(start), '-t', String(duration), '-map', '0:s:' + stream,
+      '-map_metadata', '-1', '-map_chapters', '-1', '-f', 'webvtt', 'pipe:1'],
+      { input: bytes, signal, timeoutMs: 20000, maxStdout: 48000 });
+    signal?.throwIfAborted();
+    if (!result.ok || !result.stdout.startsWith('WEBVTT')) return { ok: false, code: 'video_subtitles_unavailable',
+      hint: 'Check the stream ordinal, choose a text subtitle track, or request a shorter window.' };
+    return { ok: true, mode: 'video-subtitles', format: 'webvtt', subtitleStream: stream,
+      startSeconds: start, windowSeconds: duration, timestampsRelativeToStart: true,
+      content: result.stdout.replace(/\\r\\n/g, '\\n').trimEnd() + '\\n' };
+  }
+
+  function encodeFbxPreview(hex) {
+    const side = 256;
+    if (typeof hex !== 'string' || hex.length !== side * side * 2 || !/^[a-f0-9]+$/.test(hex)) throw Error('invalid preview');
+    const pixels = Buffer.from(hex, 'hex'), scanlines = Buffer.alloc(side * (side + 1));
+    for (let row = 0; row < side; row++) pixels.copy(scanlines, row * (side + 1) + 1, row * side, (row + 1) * side);
+    function chunk(type, data) {
+      const buffer = Buffer.alloc(12 + data.length);
+      buffer.writeUInt32BE(data.length);
+      buffer.write(type, 4, 'ascii');
+      data.copy(buffer, 8);
+      buffer.writeUInt32BE(crc32(buffer.subarray(4, 8 + data.length)), 8 + data.length);
+      return buffer;
+    }
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(side);
+    header.writeUInt32BE(side, 4);
+    header[8] = 8;
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+      chunk('IDAT', require('zlib').deflateSync(scanlines)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+  }
+
+  async function inspectFbx(args, bytes, signal) {
+    const section = args.fbxSection ?? 'nodes';
+    const offset = args.offset ?? 0, limit = args.limit ?? 24;
+    const node = args.fbxNodeId ?? 0, animation = args.fbxAnimationId ?? 0, time = args.fbxTimeSeconds ?? 0;
+    if (!['nodes', 'animations', 'materials', 'textures'].includes(section)
+      || !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000
+      || !Number.isSafeInteger(limit) || limit < 1
+      || ![node, animation].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff)
+      || !Number.isFinite(time) || Math.abs(time) > 86400) return { ok: false, code: 'fbx_options_invalid' };
+    const exe = nodePath.join(externalRoot(), 'resources', 'native-fbx', 'ruyi-fbx-inspect.exe');
+    const available = process.platform === 'win32' && await io.lstat(exe).then(stat => stat.isFile(), () => false);
+    if (!available) return { ok: false, code: 'fbx_reader_unavailable', hint: 'Use a Windows package with the offline FBX reader, or build it with tools/build-fbx.ps1.' };
+    const visual = args.as === 'image';
+    const result = await run(exe, [section, offset, Math.min(limit, 64), visual ? 'preview' : 'summary', node, animation, time].map(String),
+      { input: bytes, signal, timeoutMs: 25000, maxStdout: 1024 * 1024 });
+    signal?.throwIfAborted();
+    if (!result.ok) return { ok: false, code: result.timedOut ? 'fbx_read_timeout' : 'fbx_read_failed' };
+    try {
+      const { previews, ...scene } = JSON.parse(result.stdout);
+      if (scene.ok !== true) return { ok: false, code: ['fbx_parse_failed', 'fbx_source_invalid', 'fbx_budget_exceeded',
+        'fbx_animation_range'].includes(scene.code) ? scene.code : 'fbx_read_failed' };
+      const views = ['x-y', 'x-z', 'z-y'];
+      if (visual && (!Array.isArray(previews) || previews.length !== views.length)) {
+        return { ok: false, code: 'fbx_preview_unavailable', hint: 'The selected scene or node has no previewable mesh vertices. Read the scene as text.' };
+      }
+      const images = visual ? previews.map((view, i) => ({ name: views[i] + '.png', mimeType: 'image/png', data: encodeFbxPreview(view) })) : [];
+      return { ...scene, mode: 'fbx', section, offset, ...(node ? { boundsNodeId: node } : {}),
+        ...(animation ? { localPose: { animationId: animation, timeSeconds: time } } : {}),
+        ...(visual ? { views, images } : {}),
+        content: visual ? 'Orthographic wireframe previews in the source axes, at rest, with up to 150000 edges per view. No materials, skin deformation, or external files were rendered.'
+          : 'FBX scene inspection. Texture entries describe references; external files were not opened. Use fbxSection and nextOffset to continue.' };
+    } catch { return { ok: false, code: 'fbx_read_failed' }; }
   }
 
   function run(command, argv, options = {}) {
     return new Promise(resolve => {
-      let stdout = '', stderr = '', finished = false, timedOut = false;
+      let stdout = '', stderr = '', finished = false, timedOut = false, outputExceeded = false;
       let child;
       const done = (code, error) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
-        resolve({ ok: code === 0 && !timedOut, code, timedOut, stdout, stderr, ...(error ? { error: String(error.message || error) } : {}) });
+        options.signal?.removeEventListener('abort', abort);
+        resolve({ ok: code === 0 && !timedOut && !outputExceeded, code, timedOut, stdout, stderr, ...(error ? { error: String(error.message || error) } : {}) });
       };
-      const timer = setTimeout(() => { timedOut = true; if (child) child.kill(); }, options.timeoutMs || 5000);
+      const abort = () => child?.kill();
+      const timer = setTimeout(() => { timedOut = true; abort(); }, options.timeoutMs || 5000);
       try {
         child = childProcess.spawn(command, argv, { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
-        child.stdout.on('data', b => { stdout = (stdout + b.toString()).slice(-262144); });
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', text => {
+          if (options.maxStdout) {
+            if (stdout.length + text.length > options.maxStdout) {
+              outputExceeded = true;
+              abort();
+              return;
+            }
+            stdout += text;
+          } else stdout = (stdout + text).slice(-262144);
+        });
+        options.signal?.addEventListener('abort', abort, { once: true });
+        if (options.signal?.aborted) abort();
         child.stderr.on('data', b => {
           const fragment = b.toString();
           stderr = (stderr + fragment).slice(-32768);
@@ -79473,7 +79673,7 @@ const MediaInspection = (() => {
       const python = await locate('python', refresh);
       if (python.available) {
         // Locate the wheel's bundled binary without asking imageio to download anything.
-        const result = await run(python.path, ['-I', '-c', 'import importlib.util,pathlib,json; s=importlib.util.find_spec("imageio_ffmpeg"); print(json.dumps([str(p) for p in (pathlib.Path(s.origin).parent/"binaries").glob("ffmpeg-*") if p.is_file()] if s else []))']);
+        const result = await run(python.path, ['-I', '-B', '-c', 'import importlib.util,pathlib,json; s=importlib.util.find_spec("imageio_ffmpeg"); print(json.dumps([str(p) for p in (pathlib.Path(s.origin).parent/"binaries").glob("ffmpeg-*") if p.is_file()] if s else []))']);
         try { executablePaths = await candidates(JSON.parse(result.stdout.trim())); } catch { /* absent wheel */ }
       }
     }
@@ -79629,7 +79829,7 @@ const MediaInspection = (() => {
       nearClipThresholdDbfs: -0.1, listeningPerformed: false,
       note: 'Objective signal analysis, not listening. Near-clip windows flag sample peaks at or above -0.1 dBFS; they do not prove audible distortion. Use file_read on visual evidence and user playback for subjective review.' };
   }
-  return { dependencies, locate, checkSyntax, inspectAudio, audioCollector, isVideoPath, videoFrames };
+  return { dependencies, locate, checkSyntax, inspectAudio, audioCollector, isVideoPath, videoFrames, inspectFbx };
 })();
 
 // 文件族只读工具默认根(修复:旧实现统一回退 process.cwd()=服务器启动目录,与系统 workspace
@@ -81101,8 +81301,6 @@ async function readNativeMedia(file, kind, args, ctx, protectedRead) {
     return { ok: false, code: 'not_text', hint: 'Use file_read with as:"image" to receive a locally protected image. Image text extraction is not supported.' };
   }
   const visual = kind === 'image' || args.as === 'image';
-  if (kind === 'video' && !visual) return { ok: false, code: 'video_image_required',
-    hint: 'Use file_read with as:"image" to sample video frames. Set startSeconds, frameCount and intervalSeconds for the range you need.' };
   const wire = typeof ToolPreparedMedia === 'undefined' ? null : ToolPreparedMedia;
   const route = protectedRead && visual ? wire?.route(ctx) : null;
   if (protectedRead && visual && !route) return { ok: false, code: 'privacy.media_not_supported',
@@ -81120,14 +81318,16 @@ async function readNativeMedia(file, kind, args, ctx, protectedRead) {
           ? { ok: false, code: 'file_too_large', hint: 'Resize or compress a copy to at most 4 MiB before reading it.' }
           : { ok: true, mode: 'image', content: 'Locally protected image attached. Original filename, path and metadata withheld.',
             images: [{ name: 'image.png', mimeType: 'image/png', data: bytes.toString('base64') }] }
-        : kind === 'video' ? await MediaInspection.videoFrames(file, args, signal, bytes)
+        : kind === 'fbx' ? await MediaInspection.inspectFbx(args, bytes, signal)
+        : kind === 'video' ? await MediaInspection.videoFrames(file, { ...args, as: args.as || 'auto', protectedVideo: protectedRead }, signal, bytes)
           : await FileVisualIo.protectedDocument(file, args, helper, signal, bytes, policy);
       policy?.assert(); source.assert();
+      if (value.ok && !protectedRead && (kind === 'video' || kind === 'fbx')) value.mediaRevision = source.revision;
       return { value, source };
-    }));
+    }, ['video', 'fbx'].includes(kind) ? { maxBytes: 128 * 1024 * 1024 } : undefined));
     const { images, ...result } = value;
     if (!result.ok || !visual) return { result };
-    if (!Array.isArray(images) || images.length < 1 || images.length > 4) throw Object.assign(Error('Invalid media projection'), { code: 'privacy.image_render_invalid' });
+    if (!Array.isArray(images) || images.length < 1 || images.length > (kind === 'video' && !protectedRead ? 24 : 4)) throw Object.assign(Error('Invalid media projection'), { code: 'privacy.image_render_invalid' });
     if (!protectedRead) return { result: { ...result, images } };
     const pages = images.map(item => ({ name: item.name, bytes: Buffer.from(item.data, 'base64') }));
     return { result, pages, source };
@@ -81210,7 +81410,8 @@ const FILE_TOOL_HANDLERS = {
       let visualKind;
       try {
         visualKind = typeof MediaInspection !== 'undefined' && MediaInspection.isVideoPath?.(p) ? 'video' : await FileVisualIo.kind(p, privacyTextRead);
-        if (visualKind === 'video' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
+        if (!visualKind && /\.fbx$/i.test(p)) visualKind = 'fbx';
+        if (visualKind === 'video' || visualKind === 'fbx' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
           return await readNativeMedia(p, visualKind, args, ctx, privacyTextRead);
         }
         // Future media kinds stay refused until they have an explicit protected
@@ -83992,7 +84193,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_read',
-    description: 'Read local text, images, PDF, Office/ODF and video. Privacy mode defaults to document text. With native vision and verified Windows Full, as:image can send protected PDF pages, reflowed Office previews or sampled video stills.',
+    description: 'Read local text, images, PDF, Office/ODF, video and FBX scenes. Privacy mode defaults to document text. With native vision and verified Windows Full, as:image can send protected PDF pages, reflowed Office previews or sampled video stills.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84005,12 +84206,20 @@ const MCP_TOOLS = [
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk|latin1; default auto' },
         annotate_non_ascii: { type: 'boolean', description: 'show non-ASCII as <U+XXXX>' },
         includeImages: { type: 'boolean', description: 'Default true for images/docs; opt in for Markdown/HTML local links. No remote fetch.' },
-        imageOffset: { type: 'integer', minimum: 0, description: '0-based media/link index; nextImageOffset to continue' },
-        imageLimit: { type: 'integer', minimum: 1, maximum: 2, description: 'default/max 2 images' },
+        imageOffset: { type: 'integer', minimum: 0, description: '0-based media/link index; use nextImageOffset with the same text window to continue' },
+        imageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'default 4, max 24 embedded or linked images; large payloads can return a shorter batch' },
         pageOffset: { type: 'integer', minimum: 1, description: 'PDF page, 1-based; nextPageOffset to continue' },
-        pageLimit: { type: 'integer', minimum: 1, maximum: 2, description: 'default/max 2 PDF pages; offset is within this window' },
+        pageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'default 4, max 24 PDF pages (2 in privacy mode); offset is within this window' },
+        fbxSection: { type: 'string', enum: ['nodes', 'animations', 'materials', 'textures'], description: 'FBX table; use offset/limit for pages, up to 64 rows' },
+        fbxNodeId: { type: 'integer', minimum: 1, description: 'Restrict FBX preview and bounds to this scene node' },
+        fbxAnimationId: { type: 'integer', minimum: 1, description: 'Animation from the FBX animations table; samples local node transforms' },
+        fbxTimeSeconds: { type: 'number', description: 'Sample time within the selected FBX animation' },
+        subtitleStream: { type: 'integer', minimum: 0, maximum: 63, description: 'Video text subtitle ordinal, from includeTrackInfo; returns WebVTT for a time window' },
+        subtitleDurationSeconds: { type: 'number', minimum: 1, maximum: 600, description: 'Subtitle window length, default 120 seconds' },
+        includeTrackInfo: { type: 'boolean', description: 'Video stream types, codecs and chapter ranges via local ffprobe, when available outside privacy mode' },
+        videoMode: { type: 'string', enum: ['window', 'overview'], description: 'overview samples across the estimated duration; window uses startSeconds and intervalSeconds' },
         startSeconds: { type: 'number', minimum: 0, maximum: 86400, description: 'Video start (s), default 0' },
-        frameCount: { type: 'integer', minimum: 1, maximum: 4, description: 'Video frames, default 3' },
+        frameCount: { type: 'integer', minimum: 1, maximum: 24, description: 'Video frames, default 3 full-quality PNGs in a time window or 12 compact stills for overview; privacy mode max 4' },
         intervalSeconds: { type: 'number', minimum: 0.25, maximum: 30, description: 'Video spacing (s), default 1' },
       },
       required: ['path'],
@@ -125408,8 +125617,8 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': 'ecdcd7957f3554c75d4904ff70ed1757086b2ee6eb445fb0903fc9cab45ba495',
-    'native-video-read.py': '91cbfce6403de135c72908e9f8e0ea900d720c5d9c36bcad980084d936f82ab9',
+    'native-file-read.py': 'cbb3276cf95ce01bd999c5f4e61f31b1bb3c55c181e5dc33aad39093605fafd6',
+    'native-video-read.py': '3da788988a8fb3e1db51fff8073efe6ee1e8b3ef5bcacdc40a054855f8c762ec',
   });
   const localPythonStartupHashes = Object.freeze({
     'Lib/site-packages/distutils-precedence.pth': '2638ce9e2500e572a5e0de7faed6661eb569d1b696fcba07b0dd223da5f5d224',
@@ -125475,13 +125684,13 @@ const MediaImageHost = (() => {
       if (before.size > 16n * 1024n || hash(fs.readFileSync(file)) !== sha256 || !same(before, pin(file))) fail('worker_changed');
     }
   }
-  async function readLocalMediaFile(file, signal, read, { expectedStat } = {}) {
+  async function readLocalMediaFile(file, signal, read, { expectedStat, maxBytes = LOCAL_SOURCE_LIMIT } = {}) {
     const assertSignal = () => { if (signal?.aborted) fail('cancelled'); };
     assertSignal(); assertAncestors(path.dirname(file));
     const original = fs.lstatSync(file, { bigint: true });
     if (!original.isFile() || original.isSymbolicLink() || original.nlink !== 1n) fail('source_invalid');
     if (expectedStat && !same(original, expectedStat)) fail('source_changed');
-    if (original.size < 1n || original.size > BigInt(LOCAL_SOURCE_LIMIT)) fail('source_limit');
+    if (original.size < 1n || original.size > BigInt(maxBytes)) fail('source_limit');
     const assert = () => {
       assertSignal(); assertAncestors(path.dirname(file));
       const current = fs.lstatSync(file, { bigint: true });
@@ -125571,7 +125780,7 @@ const MediaImageHost = (() => {
   async function runLocalMediaHelper(name, argv, bytes, { signal, timeoutMs, maxBytes, env = {} } = {}) {
     if (process.platform !== 'win32' || !Object.hasOwn(localHelperHashes, name)) fail('runtime_unavailable');
     if (!Array.isArray(argv) || argv.length > 4 || argv.some(value => typeof value !== 'string' || value.length > 4096 || value.includes('\0'))
-      || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > LOCAL_SOURCE_LIMIT
+      || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > (name === 'native-video-read.py' ? 128 * 1024 * 1024 : LOCAL_SOURCE_LIMIT)
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000
       || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 24 * 1024 * 1024) fail('worker_input');
     if (signal?.aborted) fail('cancelled');

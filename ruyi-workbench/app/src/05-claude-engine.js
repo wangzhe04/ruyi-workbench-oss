@@ -1432,7 +1432,9 @@ function sanitizeProvider(raw) {
   // AND a currency is present; otherwise dropped (the ledger then records tokens with cost null). ADDITIVE +
   // optional: a provider without pricing round-trips byte-identical (no spurious config rewrite).
   const pricing = normalizePricing(raw.pricing);
+  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB);
   return {
+    ...(visionHistoryBudgetMiB === undefined ? {} : { visionHistoryBudgetMiB }),
     id,
     label: str(raw.label, 80).trim() || id,
     type: 'openai-compat',
