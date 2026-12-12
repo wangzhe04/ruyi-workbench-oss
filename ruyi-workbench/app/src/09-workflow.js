@@ -53,13 +53,22 @@ function resolveAgentMailAddress(input, sessionId, ownRunId) {
     value[key] = args[key]?.trim() || undefined;
   }
   const action = args.action ?? 'send';
-  if (!['send', 'status', 'list'].includes(action)) return { ok: false, error: 'unknown mail action' };
+  if (!['send', 'broadcast', 'status', 'list'].includes(action)) return { ok: false, error: 'unknown mail action' };
   const runs = new Set([value.runId, value.group].filter(Boolean));
   const nodes = new Set([value.targetNodeKey, value.nodeId, value.target].filter(Boolean));
   if (runs.size > 1 || nodes.size > 1) return { ok: false, reason: 'mixed_targets',
     error: '同一地址里的运行或节点 ID 不一致。用 action:list 查询后，填同一行的 runId 和 targetNodeKey。' };
   const runId = value.runId || value.group, targetNodeKey = value.targetNodeKey || value.nodeId || value.target;
   let targetSessionId = value.targetSessionId;
+  if (action === 'broadcast') {
+    if (targetSessionId || targetNodeKey || (!ownRunId && !runId)) return { ok: false, reason: 'mixed_targets',
+      error: '群发只支持本组节点。主会话须指定 runId，可选 targetNodeKeys，不能混用单发地址。' };
+    const targets = args.targetNodeKeys;
+    if (targets !== undefined && (!Array.isArray(targets) || !targets.length || targets.length > AGENT_LIMITS.nodes ||
+        targets.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id.trim()) || id.trim() === 'parent'))) {
+      return { ok: false, reason: 'invalid_address', error: 'targetNodeKeys 必须是非空的组内节点 ID 数组，不包含 parent。' };
+    }
+  } else if (args.targetNodeKeys != null) return { ok: false, reason: 'mixed_targets', error: 'targetNodeKeys 仅用于 broadcast。' };
   if (ownRunId && ((runId && runId !== ownRunId) || (targetSessionId && targetSessionId !== sessionId))) {
     return { ok: false, reason: 'target_scope', error: '子节点只可给本组节点或 parent 发信。用 action:list 查看本组的收件人。' };
   }
@@ -163,7 +172,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       delete n.modelStartedAt; delete n.wrapUpRequestedAt; delete n.wrapUpDeadlineAt; delete n.wrapUpForcedAt; delete n.wrapUpForcedReason;
     }
     run.status = 'running'; run.completedAt = null; run.resumedAt = nowIso();
-    run.concurrency = Math.min(8, Math.max(1, Number(config.subagentMaxConcurrent) || run.concurrency || 2));
+    run.concurrency = Math.min(AGENT_LIMITS.concurrency, Math.max(1, Number(config.subagentMaxConcurrent) || run.concurrency || AGENT_LIMITS.defaultConcurrency));
     // 团队模式 v2: resume 时补齐任务池/邮箱字段(旧 run JSON 无这些键)。poolPolicy 保留持久值,缺失才回退 config。
     if (!Array.isArray(run.taskPool)) run.taskPool = [];
     if (!Array.isArray(run.messages)) run.messages = [];
@@ -188,7 +197,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   } else {
     runId = safeSessionId(runIdOverride) || makeId('run');
     await agentRunEventsJournal(parentSession.id, runId).preflight();
-    const limit = Math.min(64, Math.max(0, Number(maxNodes) || 0));
+    const limit = Math.min(AGENT_LIMITS.nodes, Math.max(0, Number(maxNodes) || 0));
     if (!Array.isArray(rawNodes) || !rawNodes.length) return { ok: false, error: 'nodes 必须是非空数组', startedCount: 0 };
     // 第23波: 现在 in-turn orchestrate 与 persisted DAG launch 两条路径的 limit 都 = agentWorkflowMaxNodes(节点数上限),
     // 口径统一(此前 in-turn 误用 subagentMaxPerTurn 那个 ad-hoc 扇出预算,导致内置模板被卡)。limit=0 仍视为禁编排。
@@ -249,9 +258,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     // 团队模式 v2 (A2): 落定任务池策略——launch 入参优先,否则 config 默认;非法值回退 manual。auto cap 取 config。
     const rp0 = String(poolPolicyParam || config.agentTaskPoolPolicy || '').trim();
     const resolvedPoolPolicy = ['manual', 'auto-capped', 'off'].includes(rp0) ? rp0 : 'manual';
-    const resolvedAutoCap = Number.isFinite(Number(config.agentTaskPoolAutoCap)) ? Math.min(16, Math.max(0, Math.round(Number(config.agentTaskPoolAutoCap)))) : 3;
+    const resolvedAutoCap = Number.isFinite(Number(config.agentTaskPoolAutoCap)) ? Math.min(AGENT_LIMITS.proposals, Math.max(0, Math.round(Number(config.agentTaskPoolAutoCap)))) : 3;
     const runProvider = defaultRoute.engine === 'openai' ? defaultRoute.provider : provider;
-    run = { schemaVersion: 4, id: runId, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, providerId: runProvider && runProvider.id || '', status: 'running', createdAt: nowIso(), updatedAt: nowIso(), concurrency: Math.min(8, Math.max(1, Number(config.subagentMaxConcurrent) || 2)), taskPool: [], messages: [], poolPolicy: resolvedPoolPolicy, poolAutoCap: resolvedAutoCap,
+    run = { schemaVersion: 4, id: runId, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, providerId: runProvider && runProvider.id || '', status: 'running', createdAt: nowIso(), updatedAt: nowIso(), concurrency: Math.min(AGENT_LIMITS.concurrency, Math.max(1, Number(config.subagentMaxConcurrent) || AGENT_LIMITS.defaultConcurrency)), taskPool: [], messages: [], poolPolicy: resolvedPoolPolicy, poolAutoCap: resolvedAutoCap,
       // R1 对抗轮修:工作流真实工作目录写入 run,供 runWorkspaceHash 做按工作区隔离(此前 run 无 cwd,
       // hash 恒等于服务器进程启动目录,跨工作区引用不拒,fail-open)。与 wfCwd 同源(normalizeCwd)。
       cwd: normalizeCwd(parentSession.cwd, config.defaultWorkspace),
@@ -506,7 +515,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 包裹并降级为拒绝结果——池/邮箱任何失败绝不冒泡到调度循环。
   const poolPolicy = ['manual', 'auto-capped', 'off'].includes(run.poolPolicy) ? run.poolPolicy : 'manual';
   const wfCwd = normalizeCwd(parentSession.cwd, config.defaultWorkspace);
-  const sharedFilesForNode = createAgentWorkspaceChanges(await realpathForContainment(wfCwd));
+  const agentWorkspace = joinAgentWorkspace(parentSession, await realpathForContainment(wfCwd), runId);
   // 工作流节点按各自 task 做轻量记忆预检；不再把整次 run 的同一份索引无差别塞给所有节点。
   const proposeTaskImpl = async (proposerId, args) => {
     try {
@@ -555,7 +564,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const address = resolveAgentMailAddress(args, run.sessionId, run.id);
       if (!address.ok) return address;
       args = address.args;
-      if (args && args.action === 'list') return { ok: true, snapshot: true, runs: [agentRunRoster(run, true)], note: 'Snapshot only; queued nodes can receive queued mail. Sending rechecks eligibility; idle parent mail waits for its next model call.' };
+      if (args && args.action === 'list') return { ok: true, snapshot: true, runs: [agentRunRoster(run, true, args.offset)], note: 'Snapshot only; queued nodes can receive queued mail. Sending rechecks eligibility; idle parent mail waits for its next model call.' };
       if (args && args.action === 'status') return await ownAgentMessageReceipt(run, senderId, args.messageId);
       if (AGENT_RUN_TERMINAL.has(run.status)) return { ok: false, status: 'undeliverable', reason: 'run_unavailable',
         error: '该运行已结束。用 action:list 查看仍可收件的节点，或为已结束的任务另行续派。' };
@@ -563,18 +572,44 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       if (!Array.isArray(run.messages)) run.messages = [];
       const target = String(args && (args.targetNodeKey != null ? args.targetNodeKey : args.target) || '').trim().slice(0, 64);
       const text = String(args && (args.message != null ? args.message : args.text) || '').trim().slice(0, MAIL_TEXT_MAX);
-      if (!target) return { ok: false, error: 'targetNodeKey 不能为空' };
       if (!text) return { ok: false, error: 'message 不能为空' };
-      if (target === senderId) return { ok: false, error: '不能给自己发送消息' };
+      const senderLimit = Math.max(MAIL_PER_SENDER_MAX, run.nodes.length);
       const bySender = run.messages.filter(m => m.sender === senderId).length;
-      if (bySender >= MAIL_PER_SENDER_MAX) return { ok: false, error: `你的发送已达上限(每节点每次运行 ${MAIL_PER_SENDER_MAX} 条)` };
+      const enqueue = entry => {
+        let q = runtime.mailQueues.get(entry.target);
+        if (!q) { q = []; runtime.mailQueues.set(entry.target, q); }
+        q.push({ sender: senderId, text, entry });
+        return q.length;
+      };
+      const reserve = target => {
+        const entry = { id: makeId('msg').replace('_', '-'), sender: senderId, target, text, deliveredAt: null, dropped: false, createdAt: nowIso() };
+        run.messages.push(entry);
+        return entry;
+      };
+      if (args.action === 'broadcast') {
+        const targets = args.targetNodeKeys ? [...new Set(args.targetNodeKeys.map(id => id.trim()))] : run.nodes.map(n => n.id);
+        const queued = [], skipped = [];
+        for (const nodeId of targets) {
+          if (nodeId === senderId || nodeId === 'parent') continue;
+          const eligibility = nodeDeliveryEligibility(run, nodeId, { mail: true });
+          const reason = !eligibility.ok ? eligibility.reason : bySender + queued.length >= senderLimit ? 'sender_limit'
+            : run.messages.length >= MAIL_GLOBAL_MAX ? 'run_limit' : '';
+          if (reason) { skipped.push({ nodeId, reason }); continue; }
+          const entry = reserve(nodeId);
+          enqueue(entry);
+          queued.push({ nodeId, messageId: entry.id });
+        }
+        if (queued.length) throttledSaveRun();
+        return { ok: queued.length > 0, status: !queued.length ? 'undeliverable' : skipped.length ? 'partial' : 'queued',
+          delivered: false, queued, skipped, note: '仅表示入队，逐条用 status 查询投递结果。' };
+      }
+      if (!target) return { ok: false, error: 'targetNodeKey 不能为空' };
+      if (target === senderId) return { ok: false, error: '不能给自己发送消息' };
+      if (bySender >= senderLimit) return { ok: false, reason: 'sender_limit', error: `你的发送已达上限(每节点每次运行 ${senderLimit} 条)` };
       if (run.messages.length >= MAIL_GLOBAL_MAX) return { ok: false, error: `本次运行消息总数已达上限(${MAIL_GLOBAL_MAX} 条)` };
       const elig = target === 'parent' ? { ok: true } : nodeDeliveryEligibility(run, target, { mail: true });
       if (elig.reason === 'not_found') return { ok: false, error: `目标节点不存在: ${target}` };
-      // 团队模式 v2 (P3-5): run.messages 存完整正文(已按 MAIL_TEXT_MAX=2000 截断;全局 24×2KB 可忽略),UI/里程碑侧
-      // 各自展示时再截断(里程碑截 50,见 recordAgentNodeProgress)。
-      const entry = { id: makeId('msg').replace('_', '-'), sender: senderId, target, text, deliveredAt: null, dropped: false, createdAt: nowIso() };
-      run.messages.push(entry);
+      const entry = reserve(target);
       if (target === 'parent') {
         let queued;
         try { queued = EventStreamHooks.notifyAgentMessage && await EventStreamHooks.notifyAgentMessage({ sessionId: run.sessionId, sourceSessionId: run.sessionId, runId, nodeId: senderId, messageId: entry.id, text }); }
@@ -588,11 +623,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         return { ok: !!queued, messageId: entry.id, status: queued ? 'queued' : 'undeliverable', delivered: false, note: queued ? '已入队，主会话下次模型调用前投递；空闲时不会自动唤醒。' : '主会话无法接收消息。' };
       }
       if (!elig.ok) { entry.dropped = true; entry.dropReason = elig.reason; entry.droppedAt = nowIso(); try { throttledSaveRun(); } catch {} return { ok: true, messageId: entry.id, status: 'undeliverable', reason: elig.reason, delivered: false, note: '目标已结束或无法接收消息(单发/确定性节点),消息将被丢弃。' }; }
-      let q = runtime.mailQueues.get(target); if (!q) { q = []; runtime.mailQueues.set(target, q); }
-      if (q.length >= MAIL_QUEUE_MAX) { entry.dropped = true; entry.dropReason = 'mailbox_full'; entry.droppedAt = nowIso(); try { throttledSaveRun(); } catch {} return { ok: true, messageId: entry.id, status: 'undeliverable', reason: 'mailbox_full', delivered: false, note: `目标邮箱已满(${MAIL_QUEUE_MAX} 条待投递),本条将被丢弃。` }; }
-      q.push({ sender: senderId, text, entry });
+      const queued = enqueue(entry);
       try { throttledSaveRun(); } catch {}
-      return { ok: true, messageId: entry.id, status: 'queued', delivered: false, queued: q.length, note: '已入队,目标下一次调用前投递;若目标已结束/被跳过则丢弃。' };
+      return { ok: true, messageId: entry.id, status: 'queued', delivered: false, queued, note: '已入队,目标下一次调用前投递;若目标已结束/被跳过则丢弃。' };
     } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
   };
   runtime.sendToAgent = args => sendToAgentImpl('parent', args);
@@ -948,7 +981,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               parentSession: agentSession, provider: subProvider, config, engine: node.engine || 'openai',
               task: isolated ? `${effectiveTask}\n\n你正在隔离的 Git worktree 中工作。只修改当前工作目录，不要操作原工作区；完成后系统会生成待用户手动应用的提交。` : effectiveTask,
               displayTask: node.task, agentKey: node.id,
-              workspaceFiles: isolated ? undefined : sharedFilesForNode(node.id),
+              workspaceFiles: isolated ? undefined : agentWorkspace.files(node.id),
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: node.model,
               onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride, runId,
               memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd },
@@ -1251,7 +1284,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 终稿写失败时结果仍应回给调用方(onComplete/回合),磁盘状态由降级横幅兜底
   onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, succeeded: nodes.length - failed.length, failed: failed.length });
   if (typeof onComplete === 'function') await onComplete(run).catch(() => {});
-  } finally { clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
+  } finally { agentWorkspace.release(); clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {
     ok: run.status === 'succeeded', runId, status: run.status, startedCount,
     results: nodes.map(n => ({ id: n.id, status: n.status, result: n.result, ...(n.resultTruncated ? { resultTruncated: true, originalChars: n.originalChars } : {}), structuredResult: n.structuredResult, confidence: n.confidence, gateVerdict: n.gateVerdict || '', gateResult: n.gateResult || null, error: n.error, errorClass: n.errorClass || '', dependsOn: n.dependsOn, dependencyPolicy: n.dependencyPolicy || 'all_success', role: n.roleId || '', engine: n.engine || 'openai', attempts: n.attempts, minSuccessfulToolCalls: n.minSuccessfulToolCalls || 0, toolEvidence: n.toolEvidence || null, condition: n.condition, skipReason: n.skipReason || '', loopIteration: n.loopIteration, noProgressCount: n.noProgressCount, loopStopReason: n.loopStopReason || '', jsonRepaired: n.jsonRepaired || false })),
@@ -1670,7 +1703,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   config = config || await readConfig();
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceMember = await ThreadWorkspace.membership(session, workingDir);
-  const workspaceFiles = ThreadWorkspace.fileReceipts(workspaceMember);
+  const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
+  let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
   const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}`;
@@ -1985,7 +2019,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   if (initialTools.some(t => t.function && t.function.name === 'orchestrate_agents')) {
     volatileExtras += await buildModelHint(config, provider); // 引擎分组:provider 供 openai 组模型
     // 代理模式 v2:后台规则 + 信封契约(只改这段子代理/后台文字)。
-    parallelRules = '\n\n代理并行规则：当主线还有不依赖代理结果的工作可做时，orchestrate_agents 设置 background:true 立即拿到 runId 继续主线；代理完成后交付信封会自动注入一次（也可 wait_agents 收件，可省略 runIds）；届时本对话若已空闲，工作台会自己起一个新回合把信封送来，所以主线做完就可以结束本回合（告诉用户代理还在后台跑），不必空等。只有必须立刻取得结果时才同步等待。你收到的只是信封（每节点摘要与产物路径），需要全文时用 agent_result({runId, nodeId?})。单个代理直接写顶层 {task, role?, toolTier?, background?}。send_to_agent({action:"list",runId?}) 查询本会话活组或指定组的节点实时资格；queued 表示可排队，名单不保证随后送达。消息是参考通信，不会重启终态节点；明确续派用 orchestrate_agents({followup:{previousRunId,previousNodeId,task}}) 新建独立 run。任务池默认 off；显式 poolPolicy:"manual" 仅开放待审批提案，审批物化仍受原发起回合预算约束，不会自动扩展。';
+    parallelRules = '\n\n代理并行规则：当主线还有不依赖代理结果的工作可做时，orchestrate_agents 设置 background:true 立即拿到 runId 继续主线；代理完成后交付信封会自动注入一次（也可 wait_agents 收件，可省略 runIds）；届时本对话若已空闲，工作台会自己起一个新回合把信封送来，所以主线做完就可以结束本回合（告诉用户代理还在后台跑），不必空等。只有必须立刻取得结果时才同步等待。你收到的只是信封（每节点摘要与产物路径），需要全文时用 agent_result({runId, nodeId?})。单个代理直接写顶层 {task, role?, toolTier?, background?}。send_to_agent({action:"list",runId?}) 查询本会话活组或指定组的节点实时资格；queued 表示可排队，名单不保证随后送达。协作任务放在同一组，按文件拆分 resources，有依赖时用 dependsOn。跨节点同步接口或阻塞信息可用 send_to_agent({action:"broadcast",runId,targetNodeKeys?,message})，省略名单则发全组。消息是参考通信，不会重启终态节点；明确续派用 orchestrate_agents({followup:{previousRunId,previousNodeId,task}}) 新建独立 run。任务池默认 off；显式 poolPolicy:"manual" 仅开放待审批提案，审批物化仍受原发起回合预算约束，不会自动扩展。';
     volatileExtras += parallelRules;
   }
   catalogReferences = parallelRules ? volatileExtras.slice(0, -parallelRules.length) : volatileExtras;
@@ -2860,8 +2894,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       await refreshMemoryPromptScope();
       const call = await preparedToolMedia.send(async assertRequest => {
         const changes = await ThreadWorkspace.view(workspaceMember);
-        const body = await buildRequestBody(ThreadWorkspace.notice(changes));
-        const guard = changes ? () => { changes.assert(); assertRequest?.(); } : assertRequest;
+        const updates = await parentFiles.read(workspaceScope);
+        const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
+          JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
+        const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'));
+        const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         requestProvider = cand.provider;
         return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
@@ -2904,6 +2941,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
 
   try {
+    agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
+    parentFiles = agentWorkspace.files('parent');
+    workspaceFiles = parentWorkspaceReceipts(parentFiles, ThreadWorkspace.fileReceipts(workspaceMember), workspaceScope);
     // Only the trusted first launch carries this plan. Later messages/boot never reconstruct it from
     // brief.steps: an interrupted attempt has an unknown result and requires an explicit run action.
     if (delegationPlan && session.turnSeq === 1 && reg.state === 'running' && !ctrl.signal.aborted) {
@@ -3522,7 +3562,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               else if (args.action === 'list') {
                 if (args.runId != null) {
                   const record = await readAgentRunRecord(session.id, args.runId);
-                  resultObj = record ? { ok: true, snapshot: true, runs: [agentRunRoster(record.run)] } : { ok: false, reason: 'run_not_found', error: 'run not found in current session' };
+                  resultObj = record ? { ok: true, snapshot: true, runs: [agentRunRoster(record.run, false, args.offset)] } : { ok: false, reason: 'run_not_found', error: 'run not found in current session' };
                 } else resultObj = { ok: true, snapshot: true, runs: [...activeAgentRuns.values()]
                   .filter(r => r.run.sessionId === session.id && !AGENT_RUN_TERMINAL.has(r.run.status)).map(r => agentRunRoster(r.run)) };
               } else if (args.action === 'status') {
@@ -3538,7 +3578,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 const target = targetId ? await loadSession(targetId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }) : null;
                 const reason = !targetId ? 'invalid_session_id' : !target ? 'session_not_found'
                   : target.id === session.id ? 'self_target' : target.kind === 'steward' ? 'unsupported_session'
-                  : !text ? 'empty_message' : crossSessionMailCount >= MAIL_PER_SENDER_MAX ? 'sender_limit' : '';
+                  : !text ? 'empty_message' : crossSessionMailCount >= CROSS_SESSION_MAIL_MAX ? 'sender_limit' : '';
                 if (reason) resultObj = { ok: false, status: 'undeliverable', reason, error: reason };
                 else {
                   const messageId = makeId('msg').replace('_', '-');
@@ -3973,6 +4013,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       };
     }
   } finally {
+    agentWorkspace?.release();
     clearInterval(watchdog);
     await preparedToolMedia.close().catch(error => {
       if (ok && !aborted) { ok = false; errorMsg = error.message; privacyFailureInfo = { code: error.code }; }

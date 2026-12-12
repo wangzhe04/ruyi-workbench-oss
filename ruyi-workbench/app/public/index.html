@@ -1210,13 +1210,13 @@
               <div class="field-grid settings-expert-only">
                 <div class="field-block">
                   <label for="cfgSubagentMaxConcurrent" data-i18n="settings.advanced.subagentConcurrency">子代理每阶段并发数</label>
-                  <input id="cfgSubagentMaxConcurrent" type="number" min="1" max="8" step="1" placeholder="8" />
-                  <p class="field-help muted" data-i18n="settings.advanced.subagentConcurrency.hint">同一阶段可同时运行的子代理数，范围 1–8（默认 8，上限）。</p>
+                  <input id="cfgSubagentMaxConcurrent" type="number" min="1" max="64" step="1" placeholder="16" />
+                  <p class="field-help muted" data-i18n="settings.advanced.subagentConcurrency.hint">每个工作流最多同时运行 1–64 个子代理，默认 16。并发越高，对模型接口的请求越密集。</p>
                 </div>
                 <div class="field-block">
                   <label for="cfgSubagentMaxPerTurn" data-i18n="settings.advanced.subagentPerTurn">子代理每回合总数</label>
-                  <input id="cfgSubagentMaxPerTurn" type="number" min="0" max="32" step="1" placeholder="32" />
-                  <p class="field-help muted" data-i18n="settings.advanced.subagentPerTurn.hint">单次对话回合内经 orchestrate_agents 累计启动的代理节点数上限；设为 0 可关闭代理。</p>
+                  <input id="cfgSubagentMaxPerTurn" type="number" min="0" max="256" step="1" placeholder="64" />
+                  <p class="field-help muted" data-i18n="settings.advanced.subagentPerTurn.hint">单次对话回合累计可启动 0–256 个代理节点，默认 64。设为 0 可关闭回合内派遣。</p>
                 </div>
               </div>
               <div class="field-row">
@@ -1229,8 +1229,8 @@
               <div class="field-grid">
                 <div class="field-block">
                   <label for="cfgAgentWorkflowMaxNodes" data-i18n="settings.advanced.workflowMaxNodes">Agent 工作流节点数上限</label>
-                  <input id="cfgAgentWorkflowMaxNodes" type="number" min="1" max="64" step="1" placeholder="48" />
-                  <p class="field-help muted" data-i18n="settings.advanced.workflowMaxNodes.hint">持久化 DAG 工作流（图形编辑器/模板）单次运行最多多少个节点，范围 1–64（默认 48）。与上面的“每回合总数”是两个独立预算。</p>
+                  <input id="cfgAgentWorkflowMaxNodes" type="number" min="1" max="256" step="1" placeholder="128" />
+                  <p class="field-help muted" data-i18n="settings.advanced.workflowMaxNodes.hint">单个工作流可包含 1–256 个节点，默认 128，包含任务池追加的节点。对话中发起的工作流还受每回合总数限制。</p>
                 </div>
                 <div class="field-block">
                   <label for="cfgAgentNodeWrapUpMinutes" data-i18n="settings.advanced.agentNodeWrapUp">节点自动收尾（分钟）</label>

@@ -99,7 +99,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     id: 'setcatTaskPool', tab: 'limits', titleKey: 'settings.catalog.taskPool.title', hintKey: 'settings.catalog.taskPool.hint',
     fields: [
       { key: 'agentTaskPoolPolicy', type: 'select', options: ['manual', 'auto-capped', 'off'], optionKeyPrefix: 'settings.catalog.taskPool.', fallback: 'manual' },
-      { key: 'agentTaskPoolAutoCap', type: 'number', min: 0, max: 16, fallback: 3, dependsOn: { key: 'agentTaskPoolPolicy', equals: 'auto-capped' } },
+      { key: 'agentTaskPoolAutoCap', type: 'number', min: 0, max: 64, fallback: 3, dependsOn: { key: 'agentTaskPoolPolicy', equals: 'auto-capped' } },
       { key: 'agentAutoModelTiering', type: 'toggle', fallback: false },
     ],
   },

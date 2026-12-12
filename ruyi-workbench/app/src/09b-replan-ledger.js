@@ -43,7 +43,7 @@ function recordNodeContinuation(node, evt) {
 // 节点未声明 replan=true 时不生成;run.replanPatches 默认 []。审批/应用/回滚是后续切片。
 const REPLAN_TRIGGER_TYPES = new Set(['node_failed', 'gate_rejected', 'evidence_gap', 'stall', 'resource_conflict']);
 const REPLAN_CHANGE_OPS = new Set(['add_node', 'remove_node', 'rewire', 'change_tier', 'change_engine', 'change_role', 'inherit_evidence', 'drop_evidence']);
-const REPLAN_PATCH_MAX = 8; // 每 run 提案上限(对齐 taskPool POOL_MAX_TOTAL,防提案洪水)
+const REPLAN_PATCH_MAX = 8; // 每 run 提案上限(防提案洪水)
 
 function validateReplanPatch(run, patch) {
   if (!patch || typeof patch !== 'object') return { ok: false, error: 'patch 必须是对象' };

@@ -184,13 +184,15 @@ const BROWSER ={ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site', 
     // 修:in-turn orchestrate 的 maxNodes 用 agentWorkflowMaxNodes,不再用 subagentTurnCap(=subagentMaxPerTurn)
     ok(!/maxNodes: subagentTurnCap - subagentTotal/.test(src), 'BUG 修: 回合内 orchestrate 不再用 subagentTurnCap(=subagentMaxPerTurn)做节点数上限');
     ok((src.match(/maxNodes: Math\.max\(0, Number\(config\.agentWorkflowMaxNodes\)/g) || []).length >= 2, 'BUG 修: in-turn 与 launch 两条 orchestrate 路径都用 agentWorkflowMaxNodes 作节点上限(口径统一,内置模板不再被卡)');
-    // 迁移:旧默认 4 → 32(带 flag);deliberate 低值不动;clamp 上限 64;默认 agentWorkflowMaxNodes=48
+    // 迁移:旧默认 4 → 32(带 flag);deliberate 低值不动;配置的上限及默认值
     const legacy = mod.normalizeConfig({ subagentMaxPerTurn: 4, agentWorkflowMaxNodes: 32 }).config;
     ok(legacy.subagentMaxPerTurn === 32 && legacy.subagentBudgetMigrated === true, '迁移: 存量 subagentMaxPerTurn=4(旧默认)→ 32 + 置 migrated 标记');
     ok(mod.normalizeConfig({ subagentMaxPerTurn: 2 }).config.subagentMaxPerTurn === 2, '迁移: 用户显式低值(2)不被误迁(仅迁恰为旧默认 4 的)');
     ok(mod.normalizeConfig({ subagentMaxPerTurn: 4, subagentBudgetMigrated: true }).config.subagentMaxPerTurn === 4, '迁移: 置位后显式 4 被尊重(不重复迁)');
-    ok(mod.normalizeConfig({ agentWorkflowMaxNodes: 100, subagentMaxPerTurn: 100 }).config.agentWorkflowMaxNodes === 64, '上限放宽: 节点数 clamp 上限 32→64');
-    ok(mod.defaultConfig().agentWorkflowMaxNodes === 48, '默认 agentWorkflowMaxNodes 调高至 48');
+    const high = mod.normalizeConfig({ agentWorkflowMaxNodes: 999, subagentMaxPerTurn: 999, subagentMaxConcurrent: 999, agentTaskPoolAutoCap: 999 }).config;
+    ok(high.agentWorkflowMaxNodes === 256 && high.subagentMaxPerTurn === 256 && high.subagentMaxConcurrent === 64 && high.agentTaskPoolAutoCap === 64, 'DAG, turn, parallel and pool budgets have independent caps');
+    const defaults = mod.defaultConfig();
+    ok(defaults.agentWorkflowMaxNodes === 128 && defaults.subagentMaxConcurrent === 16 && defaults.subagentMaxPerTurn === 64, 'defaults allow larger teams');
   }
 
   // ---- 新增节点角色 + 模板拓宽(角色引用必须都在角色库内) ----

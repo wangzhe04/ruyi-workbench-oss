@@ -10,6 +10,11 @@
 // 产物字节级可复现(build --check 校验),运行时零依赖单文件,气隙可审。
 // ─────────────────────────────────────────────────────────────────────────────
 
+const AGENT_LIMITS = Object.freeze({
+  concurrency: 64, perTurn: 256, nodes: 256, proposals: 64,
+  defaultConcurrency: 16, defaultPerTurn: 64, defaultNodes: 128,
+});
+
 const http = require('http');
 const fs = require('fs');
 const fsp = require('fs/promises');

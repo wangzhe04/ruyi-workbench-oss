@@ -403,10 +403,9 @@ function defaultConfig() {
     // Sub-agent orchestration limits. maxConcurrent controls one parallel stage; maxPerTurn controls all
     // stages combined (an ad hoc spawn_agent/orchestrate_agents fan-out WITHIN one chat turn — NOT the
     // same budget as a persisted Agent 工作流 DAG's node count, see agentWorkflowMaxNodes below).
-    // 0 total disables spawn_agent entirely. v1.4.4: defaults raised to the top of each clamp range
-    // (subagentMaxConcurrent 1..8, subagentMaxPerTurn 0..32) — most real workflows were hitting these.
-    subagentMaxConcurrent: 8,
-    subagentMaxPerTurn: 32,
+    // Zero disables in-turn delegation. Existing explicit budgets remain in effect.
+    subagentMaxConcurrent: AGENT_LIMITS.defaultConcurrency,
+    subagentMaxPerTurn: AGENT_LIMITS.defaultPerTurn,
     // 后台代理(orchestrate_agents{background:true})跑完时主回合已经结束 → 工作台自己起一个回合把交付信封送给模型
     // (10 scheduleAgentWake)。false = 旧行为:信封等用户下一句话时才随回合开头送达。
     agentAutoWake: true,
@@ -510,20 +509,15 @@ function defaultConfig() {
     // clamp [1,240]。它【只】换掉决定窗口的长度,不改判定 —— 到时仍然是拒(29 号文 §10 红线二:
     // 无人值守遇 ask 绝不自动放行),本次记 needs_you,用户回来「立即运行」重跑。
     schedulerAskWaitMinutes: 30,
-    // v1.4.4: max nodes a persisted Agent 工作流 DAG may have (both a fresh /api/agent-workflow/launch and
-    // a resumed run). Previously the fresh-launch path wrongly reused subagentMaxPerTurn (a per-CHAT-TURN
-    // ad hoc fan-out budget) as the DAG's node-count ceiling — a 4-node default rejected any real pipeline
-    // with 5+ nodes outright, while resuming the SAME run used a hardcoded 32. 第23波起 Clamp 1..64、默认 48
-    // (64 is also the hard systemic cap in runAgentWorkflow's own `.slice(0, 64)` and the orchestrate_agents
-    // schema's maxItems — 第36波(v1.7) 三方对齐, 此前注释与 schema 仍写 32 是漂移)。
-    agentWorkflowMaxNodes: 48,
+    // A workflow has a separate node budget, including materialized proposals.
+    agentWorkflowMaxNodes: AGENT_LIMITS.defaultNodes,
     // Long-running model nodes receive one bounded "wrap up now" instruction after this duration. Separate
     // workflow heartbeats keep the parent turn informed while the node works. 0 disables automatic wrap-up.
     // 出厂 30 分钟(修前 8 分钟:到点催收尾、再 2 分钟墙钟一到就杀,单个子代理实际只有 10 分钟)。催收尾之后节点只在
     // 「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
     agentNodeWrapUpMs: 0,
     // 团队模式 v2 (A2): 共享任务池审批策略。manual=UI 运行卡逐条批准(默认);auto-capped=自动批准直到 poolAutoCap
-    // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes(上限 64)复检(见 materializePoolItem)。
+    // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes复检(见 materializePoolItem)。
     agentTaskPoolPolicy: 'manual',
     agentTaskPoolAutoCap: 3,
     // Global role overrides/custom roles. Built-ins are merged at read time; project roles live in
@@ -1400,7 +1394,7 @@ function normalizeConfig(raw, opts = {}) {
   }
   {
     const sc = Number(config.subagentMaxConcurrent);
-    const clamped = Number.isFinite(sc) ? Math.min(8, Math.max(1, Math.round(sc))) : 8;
+    const clamped = Number.isFinite(sc) ? Math.min(AGENT_LIMITS.concurrency, Math.max(1, Math.round(sc))) : AGENT_LIMITS.defaultConcurrency;
     if (clamped !== config.subagentMaxConcurrent) { config.subagentMaxConcurrent = clamped; changed = true; }
   }
   {
@@ -1409,7 +1403,7 @@ function normalizeConfig(raw, opts = {}) {
     // 扇出/编排被卡在 4)。仅迁移【恰为旧默认 4】的值;显式设成别的低值(1/2/3)视为用户有意,不动。flag 防重复迁移
     // (置位后用户再设 4 会被尊重)。上限从 32 放宽到 64。
     if (config.subagentBudgetMigrated !== true && sm === 4) sm = 32;
-    const clamped = Number.isFinite(sm) ? Math.min(64, Math.max(0, Math.round(sm))) : 32;
+    const clamped = Number.isFinite(sm) ? Math.min(AGENT_LIMITS.perTurn, Math.max(0, Math.round(sm))) : AGENT_LIMITS.defaultPerTurn;
     if (clamped !== config.subagentMaxPerTurn) { config.subagentMaxPerTurn = clamped; changed = true; }
   }
   if (config.subagentBudgetMigrated !== true) { config.subagentBudgetMigrated = true; changed = true; }
@@ -1599,7 +1593,7 @@ function normalizeConfig(raw, opts = {}) {
   // v1.4.4: agentWorkflowMaxNodes — persisted Agent 工作流 DAG node-count ceiling (see defaultConfig())。第23波上限 32→64。
   {
     const am = Number(config.agentWorkflowMaxNodes);
-    const clamped = Number.isFinite(am) ? Math.min(64, Math.max(1, Math.round(am))) : 48;
+    const clamped = Number.isFinite(am) ? Math.min(AGENT_LIMITS.nodes, Math.max(1, Math.round(am))) : AGENT_LIMITS.defaultNodes;
     if (clamped !== config.agentWorkflowMaxNodes) { config.agentWorkflowMaxNodes = clamped; changed = true; }
   }
   {
@@ -1608,7 +1602,7 @@ function normalizeConfig(raw, opts = {}) {
     const normPp = ['manual', 'auto-capped', 'off'].includes(pp) ? pp : 'manual';
     if (normPp !== config.agentTaskPoolPolicy) { config.agentTaskPoolPolicy = normPp; changed = true; }
     const cap = Number(config.agentTaskPoolAutoCap);
-    const capN = Number.isFinite(cap) ? Math.min(16, Math.max(0, Math.round(cap))) : 3;
+    const capN = Number.isFinite(cap) ? Math.min(AGENT_LIMITS.proposals, Math.max(0, Math.round(cap))) : 3;
     if (capN !== config.agentTaskPoolAutoCap) { config.agentTaskPoolAutoCap = capN; changed = true; }
   }
   {

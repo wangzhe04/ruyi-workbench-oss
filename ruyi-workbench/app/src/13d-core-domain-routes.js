@@ -551,7 +551,7 @@ function missionRunGraph(src, live) {
         roleId: String(node && (node.roleId || node.role) || ''),
         roleLabel: clipMissionRunText(node && node.roleLabel, 80),
         task: clipMissionRunText(node && node.task, 520),
-        dependsOn: Array.isArray(node && node.dependsOn) ? node.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, 64) : [],
+        dependsOn: Array.isArray(node && node.dependsOn) ? node.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, AGENT_LIMITS.nodes) : [],
         engine: String(node && node.engine || ''), model: clipMissionRunText(node && node.model, 100),
         progress: clipMissionRunText(progress && progress.text, 220),
         startedAt: String(node && node.startedAt || ''), completedAt: String(node && node.completedAt || ''),
@@ -567,7 +567,7 @@ function missionRunGraph(src, live) {
         id: String(item.id || ''), status: 'proposed', proposedBy: String(item.proposedBy || ''),
         task: clipMissionRunText(item.task, 520), reason: clipMissionRunText(item.reason, 220),
         roleId: String(item.roleId || ''),
-        dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, 64) : [],
+        dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, AGENT_LIMITS.nodes) : [],
       })),
   };
 }

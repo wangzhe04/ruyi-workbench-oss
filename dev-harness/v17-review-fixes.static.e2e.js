@@ -9,7 +9,7 @@
 //                                        (processCommandLine → image:node+cmdline)。
 //   S4 desktop_screenshot 越界写      —— 模型给定的 outputPath 过 guardFileToolPath 写闸。
 //   S5 uiMode 回退漂移               —— 非法值回退与 defaultConfig 对齐 'simple'(不再 'pro')。
-//   S6 orchestrate maxItems 漂移     —— schema 与实现(slice 0,64)/clamp(1..64)三方对齐 64。
+//   S6 orchestrate maxItems 漂移     —— schema 与调度和存储共享 AGENT_LIMITS.nodes。
 //   S7 D6 主动检索指引名存实亡        —— 自适应装载下按「目录可用」(toolRequirementsMet)判定,
 //                                        不再按「首批 schema 已 offer」。
 //   S8 ACC 护栏/审计/布局            —— capture/desktop_extra 输出路径 protected 护栏、audit 值脱敏、
@@ -54,8 +54,10 @@ ok(/guardFileToolPath\(outPathRaw, ctx, \{ tool: 'desktop_screenshot', write: tr
 ok(/config\.uiMode : 'simple'/.test(server), "S5: uiMode 非法值回退 'simple'");
 ok(!/config\.uiMode : 'pro'/.test(server), "S5: 回退 'pro' 绝迹");
 
-// ── S6: orchestrate maxItems 三方对齐 64 ────────────────────────────────────
-ok(/type: 'array', minItems: 1, maxItems: 64,/.test(server), 'S6: orchestrate_agents schema maxItems=64');
+// ── S6: orchestrate maxItems 三方对齐 ────────────────────────────────────
+const dagCap = /maxItems: (\d+), description: 'DAG nodes/.exec(server);
+const runtimeCap = /const AGENT_LIMITS = Object.freeze\(\{\s*concurrency: \d+, perTurn: \d+, nodes: (\d+)/.exec(server);
+ok(dagCap && runtimeCap && dagCap[1] === runtimeCap[1], 'S6: orchestrate_agents schema matches shared DAG ceiling');
 ok(!/maxItems: 32/.test(server), 'S6: schema maxItems:32 绝迹');
 
 // ── S7: D6 目录可用口径 ─────────────────────────────────────────────────────

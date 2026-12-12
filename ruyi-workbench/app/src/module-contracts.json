@@ -6,6 +6,7 @@
       "file": "00-boot.js",
       "layer": "bootstrap",
       "provides": [
+        "AGENT_LIMITS",
         "APP_NAME",
         "ASR_MAX_BODY_BYTES",
         "BOOT_ROOT_PREFERENCE_DIR",
@@ -668,6 +669,13 @@
         "writeToChild"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "agentCliHomes",
@@ -6957,6 +6965,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "APP_NAME",
           "kinds": [
             "read"
@@ -8820,8 +8835,11 @@
         "drainResourceWaiters",
         "groupHoldsLease",
         "inferToolResources",
+        "joinAgentWorkspace",
+        "liveAgentWorkspaces",
         "normalizeAgentResource",
         "normalizeAgentResources",
+        "parentWorkspaceReceipts",
         "preferWorkflowResource",
         "releaseResourceLease",
         "remapAgentResources",
@@ -9168,6 +9186,7 @@
         "CLAUDE_SUBAGENT_TIER_DENY",
         "CLAUDE_SUBAGENT_TIER_RANK",
         "CLAUDE_SUBAGENT_TIER_TOOLS",
+        "CROSS_SESSION_MAIL_MAX",
         "DESKTOP_MCP_SERVER_ID",
         "FAILOVER_CONNECT_CODES",
         "FAILOVER_HTTP_STATUSES",
@@ -9306,6 +9325,13 @@
         "withToolArgSkeletons"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "apiFailure",
@@ -10130,6 +10156,13 @@
         "workflowValueAt"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "appendUsageLedger",
@@ -11228,6 +11261,13 @@
         "waitForAgentRunResults"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "appendUsageLedger",
@@ -12336,13 +12376,6 @@
         },
         {
           "provider": "06g-resource-leases.js",
-          "symbol": "createAgentWorkspaceChanges",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
           "symbol": "inferToolResources",
           "kinds": [
             "call"
@@ -12350,7 +12383,21 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "joinAgentWorkspace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "normalizeAgentResources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "parentWorkspaceReceipts",
           "kinds": [
             "call"
           ]
@@ -12483,6 +12530,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "CROSS_SESSION_MAIL_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "drainSteerQueue",
           "kinds": [
             "call"
@@ -12568,13 +12622,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "MAIL_PER_SENDER_MAX",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "MAIL_QUEUE_MAX",
           "kinds": [
             "read"
           ]
@@ -16849,6 +16896,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
@@ -19473,6 +19527,13 @@
         "sessionSearchScope"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "apiFailure",

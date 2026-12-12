@@ -70,6 +70,11 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(env.nodes[0].artifacts[0] === 'C:/out/0.txt' && env.usage.toolCalls === 24 && env.usage.tokens.input === 100 && env.usage.costUsd === 0.01 && env.usage.durationMs === 8500, '② artifacts/usage 齐全');
   ok(/agent_result\(\{runId, nodeId\}\)/.test(env.more), '② more 指向 agent_result(多节点带 nodeId)');
   ok(JSON.stringify(env).length < 16000, '② 12 节点 × 40k 字全文的信封 < 16KB');
+  const wide = srv.buildAgentRunEnvelope({ ...big, nodes: Array.from({length:256}, (_, i) => ({
+    ...big.nodes[i % 12], id:'wide'+i, status:i===145?'failed':'succeeded', artifacts:['a'.repeat(230)],
+  })) });
+  ok(wide.compact && wide.nodes.length === 256 && wide.nodes[145].nodeId === 'wide145' &&
+    wide.nodes[145].status === 'failed' && JSON.stringify(wide).length < 40000, 'large fan-in keeps every outcome, including failures in the middle');
   const cut = srv.cutAtSentence('一句话。第二句话很长很长很长很长很长很长很长。第三句。', 25); // 27 字原文,25 上限 → 在第 23 字的句号后截
   ok(cut === '一句话。第二句话很长很长很长很长很长很长很长。…', '② cutAtSentence 在句末截 + 省略号(' + cut + ')');
   ok(srv.cutAtSentence('一句话。' + '长'.repeat(40), 30).length === 31 && srv.cutAtSentence('一句话。' + '长'.repeat(40), 30).endsWith('…'), '② 句末切点太靠前(<60%)时硬切 + 省略号');

@@ -12,12 +12,27 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-coordination-'));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let sequence = [], seqId = 0, releaseKeeper;
 const held = new Promise(r => { releaseKeeper = r; });
+const activeTeam = new Set(), informed = new Set();
+let childBroadcast, parentBroadcast, barrierExpired = false;
 function toolResult(messages, id) { const m = messages.find(m => m.tool_call_id === id); return m ? JSON.parse(m.content) : null; }
 async function handler(req) {
   const sys = String((req.messages.find(m => m.role === 'system') || {}).content || '');
   const user = req.messages.find(m => m.role === 'user');
   if (sys.includes('子任务执行体')) {
     const task = String(user && user.content || '');
+    const worker = task.match(/LARGE_TEAM_(\d+)\b/)?.[1];
+    if (worker !== undefined) {
+      activeTeam.add(worker);
+      const end = Date.now() + 20000;
+      while (Date.now() < end && (activeTeam.size < 16 || !parentBroadcast || (worker !== '0' && !childBroadcast))) await wait(25);
+      if (activeTeam.size < 16 || !parentBroadcast) barrierExpired = true;
+      if (worker === '0') {
+        childBroadcast = toolResult(req.messages, 'child_broadcast');
+        if (!childBroadcast) return toolCallFrames('send_to_agent', {action:'broadcast',message:'INTERFACE_READY'}, 'child_broadcast');
+      }
+      if (req.messages.some(m => m.role === 'user' && String(m.content).includes('[节点 w0 消息] INTERFACE_READY'))) informed.add(worker);
+      return textFrames('worker done');
+    }
     if (task.includes('KEEP_COORDINATION')) { await held; return textFrames('keeper complete'); }
     if (task.includes('PROPOSE_COORDINATION')) {
       const steps = [
@@ -153,7 +168,15 @@ async function main() {
     const [historic, deadSend] = await chat(sid, [['send_to_agent', { action: 'list', runId }], ['send_to_agent', { runId, targetNodeKey: 'keeper', message: 'do more' }]]);
     ok(!historic.runs[0].live && historic.runs[0].nodes.every(n => !n.canReceive) && !deadSend.ok, 'historical roster and final send check cannot resurrect terminal peers');
     process.env.RUYI_HOME = home;
-    const api = loadServerInternals(['activeAgentRuns', 'materializePoolItem', 'agentRunCapabilities', 'agentRunRoster', 'nodeDeliveryEligibility', 'defaultConfig', 'resolveOrchestrateFollowup']);
+    const api = loadServerInternals(['activeAgentRuns', 'materializePoolItem', 'agentRunCapabilities', 'agentRunRoster', 'nodeDeliveryEligibility', 'defaultConfig', 'resolveOrchestrateFollowup', 'normalizeAgentWorkflow', 'computeSchedulerStep']);
+    const wideNodes = Array.from({length:256}, (_,i) => ({id:'item'+i, task:'independent'}));
+    const wide = api.normalizeAgentWorkflow({id:'wide',title:'wide',nodes:wideNodes});
+    const nextPage = api.agentRunRoster(wide,false,16);
+    ok(wide.nodes.length === 256 && nextPage.nodes[0].nodeId === 'item16' && nextPage.nextOffset === 32 &&
+      nextPage.capabilities.nodes.length === 16 && !api.normalizeAgentWorkflow({id:'large',title:'large',nodes:[...wideNodes,{id:'extra',task:'extra'}]}),
+      'workflow storage accepts 256 nodes, rejects 257 and pages the live directory consistently');
+    const ready = api.computeSchedulerStep(wide.nodes.map(n => ({...n,status:'queued'})),{concurrency:64,isTerminal:()=>false});
+    ok(ready.toDispatch.length === 64, 'a full-size workflow can dispatch 64 ready nodes in one step');
     const restored = { id: 'run_abc123', sessionId: sid, cwd: home, poolPolicy: 'manual', originTurnAgentCap: 3, nodes: [{ id: 'old', engine: 'openai', toolTier: 'read', status: 'succeeded' }] };
     api.activeAgentRuns.set(restored.id, { run: restored });
     const item = { id: 'pool-restored', task: 'new', proposedBy: 'old' };
@@ -178,6 +201,28 @@ async function main() {
     settling.nodes[0].completedAt = new Date().toISOString();
     const settled = await api.resolveOrchestrateFollowup(settlingArgs, { id: sid }, home);
     ok(String(unsettled.error).includes('node_finalizing') && !settled.error, 'live succeeded node must finish finalization before its result can seed a followup');
+    await post('/api/config', { subagentMaxPerTurn: 80, subagentMaxConcurrent: 16, agentWorkflowMaxNodes: 100 });
+    const large = Array.from({length:16}, (_,i) => ({id:'w'+i, task:'LARGE_TEAM_'+i, toolTier:'read'}));
+    const [start] = await chat(sid, [['orchestrate_agents', {background:true, nodes:large}]]);
+    const team = start.runId;
+    const simultaneous = await poll(team, r => activeTeam.size === 16 && r.nodes.every(n => n.status === 'running'));
+    ok(simultaneous.concurrency === 16 && !barrierExpired, '16 distinct provider calls overlap before any worker is allowed to return');
+    const [foreignBroadcast] = await chat(other, [['send_to_agent', {action:'broadcast',runId:team,message:'FOREIGN'}]]);
+    const [emptyGroup, mixedGroup, subset, snapshot] = await chat(sid, [
+      ['send_to_agent',{action:'broadcast',runId:team,targetNodeKeys:[],message:'EMPTY'}],
+      ['send_to_agent',{action:'broadcast',runId:team,targetSessionId:other,message:'MIXED'}],
+      ['send_to_agent',{action:'broadcast',runId:team,targetNodeKeys:['w1',' w1 ','w2','missing'],message:'PARENT_REFERENCE'}],
+      ['send_to_agent',{action:'list',runId:team}],
+    ]);
+    parentBroadcast = true;
+    ok(!foreignBroadcast.ok && !emptyGroup.ok && !mixedGroup.ok, 'foreign, empty and ambiguous groups cannot accidentally fan out');
+    ok(subset.status === 'partial' && subset.queued.length === 2 && subset.skipped[0].reason === 'not_found' &&
+      snapshot.runs[0].nodes.filter(n => n.workspace === 'shared' && n.pendingMail === 1).length === 2, 'deduplicated subset reports actual admissions and roster queue counts');
+    const finished = await poll(team, r => r.status === 'succeeded');
+    ok(!barrierExpired && childBroadcast?.queued?.length === 15 && informed.size === 15 && !informed.has('0') &&
+      finished.messages.length === 17 && finished.messages.every(m => m.deliveredAt), 'child broadcast reaches each peer once at a model boundary without echoing');
+    const [receipt] = await chat(sid, [['send_to_agent',{action:'status',runId:team,messageId:subset.queued[0].messageId}]]);
+    ok(receipt.status === 'delivered', 'individual broadcast receipt is available after completion');
     const runList = async () => (await (await fetch(base + `/api/agent-runs?sessionId=${sid}`, { headers })).json()).runs;
     const beforeDisabled = (await runList()).length;
     await post('/api/config', { subagentMaxPerTurn: 0 });
@@ -185,6 +230,7 @@ async function main() {
     ok(!disabled.ok && disabled.reason === 'agent_delegation_disabled' && disabled.startedCount === 0 && (await runList()).length === beforeDisabled, 'zero configured agent budget rejects hidden provider launch without creating a run');
     api.activeAgentRuns.clear();
   } finally {
+    parentBroadcast = childBroadcast = true;
     releaseKeeper();
     if (proc) await killOwnTree(proc);
     if (fake) await fake.close();

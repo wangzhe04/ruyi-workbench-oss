@@ -14,14 +14,14 @@ const ok = (value, label) => { if (value) console.log('PASS ' + label); else { f
   fs.mkdirSync(PROJECT, { recursive: true });
   try {
     const initial = await server.getAgentWorkflows(PROJECT);
-    const readers = Array.from({ length: 20 }, (_, i) => ({ id: 'read' + i, task: 'inspect' }));
+    const readers = Array.from({ length: 255 }, (_, i) => ({ id: 'read' + i, task: 'inspect' }));
     const merge = { id: 'merge', task: 'review', context: 'x'.repeat(5100) + 'END', dependsOn: readers.map(r => r.id) };
     const wide = { id: 'wide', title: 'Fan in', nodes: [...readers, merge] };
     await server.saveAgentWorkflow('personal', PROJECT, wide);
     const saved = (await server.getAgentWorkflows(PROJECT)).find(w => w.id === 'wide').nodes.at(-1);
-    ok(saved.dependsOn.join() === merge.dependsOn.join() && saved.context === merge.context, 'saved workflow keeps all twenty input edges and the full node context');
-    const oversized = Array.from({ length: 65 }, (_, i) => ({ id: 'step' + i, task: 'read' }));
-    ok(!await server.saveAgentWorkflow('personal', PROJECT, { ...wide, nodes: oversized }), 'a 65-node template cannot silently replace a saved workflow with its first 64 nodes');
+    ok(saved.dependsOn.join() === merge.dependsOn.join() && saved.context === merge.context, 'saved workflow keeps all 255 input edges and the full node context');
+    const oversized = Array.from({ length: 257 }, (_, i) => ({ id: 'step' + i, task: 'read' }));
+    ok(!await server.saveAgentWorkflow('personal', PROJECT, { ...wide, nodes: oversized }), 'a 257-node template cannot silently replace a saved workflow with its first 256 nodes');
     await server.deleteAgentWorkflow('personal', PROJECT, wide.id);
     ok(initial.some(x => x.id === 'debate-and-judge') && initial.some(x => x.id === 'implement-review-fix-test'), 'built-in debate and implementation templates are available');
     const codeFlow = initial.find(x => x.id === 'implement-review-fix-test');

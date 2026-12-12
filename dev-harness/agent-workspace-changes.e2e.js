@@ -31,8 +31,39 @@ async function main() {
   const entered = new Set(), patchEntered = new Map(), received = new Map(), reports = [], ordinary = new Set(), ordinaryIds = new Map();
   let changedByA = false, otherCommitted = false;
   let retryWithCurrentText = false;
+  const shared = { ready: false, written: false, childConflict: false, parentConflict: false };
   const fake = await startFakeProvider({async handler(r) {
     const task = r.messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
+    const results = r.messages.filter(m => m.role === 'tool');
+    if (task.includes('ACROSS-RUNS-WRITER')) {
+      if (!results.length) {
+        await until('second run starts', () => shared.ready);
+        return toolCallFrames('file_write',{path:'across.txt',content:'first run'},'write_across');
+      }
+      shared.written = JSON.parse(results.at(-1).content).ok;
+      return textFrames('done');
+    }
+    if (task.includes('ACROSS-RUNS-PEER')) {
+      shared.ready = true;
+      if (!results.length) {
+        await until('first run wrote', () => shared.written);
+        return toolCallFrames('file_write',{path:'across.txt',content:'stale peer'},'write_peer');
+      }
+      shared.childConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && task.includes('across.txt');
+      return textFrames('done');
+    }
+    if (task.includes('ACROSS-RUNS-PARENT')) {
+      if (results.length < 2) {
+        const tag = results.length ? 'PEER' : 'WRITER';
+        return toolCallFrames('orchestrate_agents',{background:true,nodes:[{id:'same',task:'ACROSS-RUNS-'+tag,toolTier:'edit'}]},'start_'+tag);
+      }
+      if (results.length === 2) {
+        await until('simultaneous child write', () => shared.written);
+        return toolCallFrames('file_write',{path:'across.txt',content:'stale parent'},'write_parent');
+      }
+      shared.parentConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && task.includes('同会话代理的文件变更') && task.includes('across.txt');
+      return textFrames('done');
+    }
     const thread = ['THREAD-ONE','THREAD-TWO','THREAD-ALONE','UNDO-FIRST','UNDO-SECOND','UNDO-LEGACY','UNDO-CHAIN'].find(tag => task.includes(tag));
     if (thread?.startsWith('UNDO-')) {
       const count = r.messages.filter(m=>m.role==='tool').length;
@@ -181,6 +212,15 @@ async function main() {
       assert.equal(state.status,expectedStatus,JSON.stringify(state.nodes.map(n => [n.id,n.status,n.error])));
       return state;
     }
+    const parentId = (await api('/api/sessions',{title:'two background runs',cwd:project})).session.id;
+    const response = await fetch('http://127.0.0.1:'+port+'/api/chat/stream',{method:'POST',headers:{
+      'content-type':'application/json','x-wcw-token':runtime.token},body:JSON.stringify({sessionId:parentId,cwd:project,
+      message:'ACROSS-RUNS-PARENT'}),signal:AbortSignal.timeout(45000)});
+    const stream = await response.text();
+    assert.ok(shared.parentConflict,stream.slice(-1500));
+    await until('other child rejected stale write', () => shared.childConflict);
+    t.ok(fs.readFileSync(path.join(project,'across.txt'),'utf8') === 'first run',
+      'parent and second background run see the change and cannot overwrite it even with identical node ids');
     await run([{id:'left',task:'LEFT-NODE',toolTier:'edit',resources:['file:left.txt']},
       {id:'right',task:'RIGHT-NODE',toolTier:'edit',resources:['file:right.txt']}]);
     t.ok(entered.size === 2 && ['left','right'].every(n => fs.readFileSync(path.join(project,n+'.txt'),'utf8') === 'private-file-content-marker'),

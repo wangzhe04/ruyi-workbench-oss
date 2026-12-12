@@ -26,7 +26,9 @@ async function chain(t){
  c.poolWorkspace=f.head.cwd;
  c.getPromptPack=()=>({toolProtocol:{contextBudget:'test context policy'}});
  vm.runInContext([constBlock(runs,'AGENT_RESULT_ARCHIVE_MAX'),functionBlock(runs,'agentResultBoundary'),functionBlock(runs,'archiveAgentNodeResult')].join('\n'),c);
- vm.runInContext(functionBlock(read('06g-resource-leases.js'),'createAgentWorkspaceChanges')+'\nconst sharedFilesForNode=createAgentWorkspaceChanges(poolWorkspace);',c);
+ const leases=read('06g-resource-leases.js');
+ vm.runInContext([constBlock(leases,'liveAgentWorkspaces'),functionBlock(leases,'createAgentWorkspaceChanges'),
+  functionBlock(leases,'joinAgentWorkspace'),'const agentWorkspace=joinAgentWorkspace(parentSession,poolWorkspace,runId);'].join('\n'),c);
  vm.runInContext(step+'\n'+terminal+'\n'+nodeBody+';\nfunction dispatchOriginal(node){'+dispatch+'\nreturn runNode(node);}\nglobalThis.poolScheduler={runNode,dispatchOriginal,computeSchedulerStep,terminal};',c);
  const original=c.poolScheduler.runNode(origin);original.catch(()=>{});await Promise.race([ready,original.then(()=>{throw Error(JSON.stringify({origin,trace}));})]);a.equal(model.held.has('pool'),true);a.equal(run.taskPool.length,1);
  let dispatched=0;

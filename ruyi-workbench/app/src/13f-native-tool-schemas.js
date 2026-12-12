@@ -1517,7 +1517,7 @@ const MCP_TOOLS = [
       type: 'object',
       properties: {
         nodes: {
-          type: 'array', minItems: 1, maxItems: 64, description: 'DAG nodes; not with task',
+          type: 'array', minItems: 1, maxItems: 256, description: 'DAG nodes; not with task',
           items: {
             type: 'object',
             properties: {

@@ -234,7 +234,49 @@ function preferWorkflowResource(runId, cwd) {
 }
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
 
-// One live workflow, one shared CWD. Only native file-operation receipts identify
+// Share native receipts while the parent turn or any of its workflows is alive.
+// Node ids are only unique within one run. Separate sessions in the same directory
+// still need an explicit ThreadWorkspace grant to exchange notices.
+const liveAgentWorkspaces = new Map();
+function joinAgentWorkspace(session, physical, runId) {
+  const root = process.platform === 'win32' ? physical.toLowerCase() : physical;
+  const key = JSON.stringify([session.id, session.createdAt, root]);
+  let group = liveAgentWorkspaces.get(key);
+  if (!group) {
+    group = { owners: 0, forNode: createAgentWorkspaceChanges(physical) };
+    liveAgentWorkspaces.set(key, group);
+  }
+  group.owners++;
+  let released = false;
+  return {
+    files: node => group.forNode(node, { runId }),
+    release() {
+      if (released) return;
+      released = true;
+      if (--group.owners === 0) liveAgentWorkspaces.delete(key);
+    },
+  };
+}
+
+// The parent participates in two independent groups. A full read must be
+// current in both groups, including when one changes while the read is in flight.
+function parentWorkspaceReceipts(local, threads, scope) {
+  return {
+    before: (tool, paths) => local.before(tool, paths) || threads?.before(tool, paths),
+    version: () => [local.version(), threads?.version()],
+    readFile(file, [version, threadVersion], missing, complete) {
+      local.readFile(file, version, missing, complete);
+      threads?.readFile(file, threadVersion, missing, complete);
+    },
+    observe(result, paths) {
+      local.observe(result, paths, scope);
+      threads?.observe(result, paths);
+    },
+    changedSinceRead: file => local.changedSinceRead(file),
+  };
+}
+
+// Only native file-operation receipts identify
 // a writer; a repository diff cannot distinguish a sibling node from the user.
 function createAgentWorkspaceChanges(cwd) {
   const latest = new Map(), events = [];
@@ -247,13 +289,14 @@ function createAgentWorkspaceChanges(cwd) {
     return path.relative(cwd, absolute).split(path.sep).join('/');
   }
   const key = file => process.platform === 'win32' ? file.toLowerCase() : file;
-  return function forNode(node, { fromNow = false } = {}) {
+  return function forNode(name, { fromNow = false, runId = '' } = {}) {
+    const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : 0;
     let cursor = joinedAt, revoked = false;
     function changed(file, op, scope) {
       const name = relative(file);
       if (!name) return;
-      const change = { seq: ++sequence, node, op, path: name, scope };
+      const change = { seq: ++sequence, node, runId, op, path: name, scope };
       latest.set(key(name), { seq: sequence, node, op, readers: new Map() });
       events.push(change);
       if (events.length > historyLimit) events.shift();
@@ -316,7 +359,8 @@ function createAgentWorkspaceChanges(cwd) {
         const rows = [];
         let size = 0;
         for (const item of batch.slice().reverse()) {
-          const row = { node: item.node, op: item.op, path: workspaceChangeDisplayPath(item.path) };
+          const sameRun = item.runId && item.runId === runId;
+          const row = { node: sameRun ? item.node.slice(runId.length + 1) : item.node, op: item.op, path: workspaceChangeDisplayPath(item.path) };
           const bytes = Buffer.byteLength(JSON.stringify(row));
           if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(row.path) || bytes > 512 || size + bytes > 3000 || rows.length >= 16) {
             missed = true;

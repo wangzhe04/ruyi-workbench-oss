@@ -611,7 +611,7 @@ async function handleApi(req, res, pathname) {
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
     if (!draft && Array.isArray(body?.workflow?.nodes)) {
       const submitted = body.workflow.nodes;
-      if (submitted.length > 64) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 64 个节点，请拆分后再保存。', 400));
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
       const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
       if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
     }

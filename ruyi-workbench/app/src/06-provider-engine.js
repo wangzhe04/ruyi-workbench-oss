@@ -2347,7 +2347,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
   }
   if (offeredNames.has('orchestrate_agents')) {
-    const concurrent = Math.max(1, Number(config && config.subagentMaxConcurrent) || 2);
+    const concurrent = Math.max(1, Number(config && config.subagentMaxConcurrent) || AGENT_LIMITS.defaultConcurrency);
     const total = Math.max(0, Number(config && config.subagentMaxPerTurn) || 0);
     add('turn', getPromptPack(config && config.locale).capability.subagentConcurrency({ concurrent, total }));
     add('rules', getPromptPack(config && config.locale).capability.subagentOrchestrate);

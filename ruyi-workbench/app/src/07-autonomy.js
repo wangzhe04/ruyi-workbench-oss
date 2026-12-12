@@ -348,12 +348,14 @@ function buildOpenAiTools(config, caps, opts) {
       name: 'send_to_agent',
       description: '参考消息不改变任务或授权。下次模型调用前投递，不唤醒会话；终态或不支持收件则无法投递。',
       parameters: { type: 'object', properties: {
-        action: { type: 'string', enum: ['send', 'status', 'list'], description: '默认send；status查本人回执（delivered仅指上下文注入）；list查节点状态/canReceive快照，不发信或扣配额。' },
+        action: { type: 'string', enum: ['send', 'broadcast', 'status', 'list'], description: '默认send单发。broadcast向本组可收件节点群发，排除自己和parent，逐人返回入队结果。status查本人回执（delivered仅指上下文注入）。list查节点分工、依赖、邮箱和可收件状态。' },
+        targetNodeKeys: { type: 'array', minItems: 1, maxItems: AGENT_LIMITS.nodes, items: { type: 'string' }, description: '仅broadcast可填。指定组内收件节点子集，省略则发全组。不可混用单发地址。' },
+        offset: { type: 'integer', minimum: 0, description: 'list 分页起点，下一页使用指定 runId 和返回的 nextOffset。' },
         messageId: { type: 'string', description: 'status必填：消息回执ID。' },
         targetNodeKey: { type: 'string', description: '同组收件节点。填 list 返回的 nodeId，子节点也可填 parent。' },
-        runId: { type: 'string', description: '主会话send/status操作节点必填；list省略列本会话活run，指定可读历史。子节点绑定本run+parent。' },
+        runId: { type: 'string', description: '主会话send/broadcast/status操作节点必填；list省略列本会话活run，指定可读历史。子节点绑定本run+parent。' },
         targetSessionId: { type: 'string', description: '主会话发给另一会话时只填此收件地址。发给组内节点时请省略。' },
-        message: { type: 'string', description: 'send必填，最多2000字符。' },
+        message: { type: 'string', description: 'send/broadcast必填，最多2000字符。' },
       } },
     } });
   }
@@ -2235,12 +2237,13 @@ const resumeInFlight = new Set();
 // steer action and by /api/steer's per-turn cap so the two steering surfaces stay symmetric.
 const STEER_QUEUE_MAX = 3;
 // 团队模式 v2 (A/B): 任务池与 Agent 邮箱的硬上限。全部防御式——任何越限只拒绝该次调用,绝不 crash 调度循环。
-const POOL_MAX_TOTAL = 8;      // 每 run 提案总数上限(防提案洪水)
+const POOL_MAX_TOTAL = AGENT_LIMITS.proposals;      // 每 run 提案总数上限(防提案洪水)
 const POOL_CHAIN_MAX = 2;      // proposedBy 链深上限(池生池只允许一层)
-const MAIL_QUEUE_MAX = 3;      // 每目标邮箱队列 cap(与 steerQueues 分池,用户插话优先)
+const MAIL_QUEUE_MAX = 12;     // 与用户插话分池
 const MAIL_TEXT_MAX = 2000;    // 单条消息截断
-const MAIL_PER_SENDER_MAX = 8; // 每发送者每 run 消息上限
-const MAIL_GLOBAL_MAX = 24;    // 每 run 全局消息上限
+const MAIL_PER_SENDER_MAX = 32; // 大组至少能完整群发一次，按实际收件人数计费
+const MAIL_GLOBAL_MAX = 1024;
+const CROSS_SESSION_MAIL_MAX = 8;
 // 收尾宽限窗:全节点终态但任务池有待批提案时,manual 策略延迟收尾的时长(env WCW_POOL_GRACE_MS 可缩短供测试)。
 const POOL_GRACE_MS = Math.max(500, Number(process.env.WCW_POOL_GRACE_MS) || 60000);
 // 团队模式 v2 (P2-2 消息围栏,原则4): 来自其它节点/提案的文本进入提示词前,把行首伪造的 [编排者插话] / [节点 …]

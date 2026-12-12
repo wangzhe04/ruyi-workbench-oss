@@ -869,7 +869,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const sys = appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
-    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).join(', ')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。可给可接收节点或 parent 发送参考消息；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + baseSys,
+    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + baseSys,
     config,
     0,
     task,
@@ -1300,7 +1300,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           } else if (tc.name === 'send_to_agent') {
             try { resultObj = (typeof sendToAgent === 'function') ? await sendToAgent(args) : { ok: false, error: 'Agent 邮箱在当前上下文不可用' }; }
             catch (e) { resultObj = { ok: false, error: (e && e.message) || String(e) }; }
-            if (resultObj && resultObj.ok) onEvent({ type: 'subagent_mail_out', subagentId, target: String(args && (args.targetNodeKey != null ? args.targetNodeKey : args.target) || ''), text: String(args && (args.message != null ? args.message : args.text) || '') });
+            if (resultObj?.ok && !['list', 'status'].includes(args?.action)) onEvent({ type: 'subagent_mail_out', subagentId,
+              target: args.action === 'broadcast' ? '群发 ' + resultObj.queued.length + ' 个节点' : String(args.targetNodeKey || args.nodeId || args.target || ''),
+              text: String(args.message ?? args.text ?? '') });
           } else if (MEMORY_WRITE_TOOL_NAMES.has(tc.name)) {
             // #15 double-guard:记忆写工具不 offer 给子代理(候选槽是父会话唯一的一个);模型凭记忆硬调也拒,口径同禁嵌套那一支。
             resultObj = { ok: false, error: '子代理不能提议或修订工作台记忆(候选槽属于主线程);请把值得长期记住的结论写进最终报告,由主线程决定是否提议' };
@@ -2134,7 +2136,7 @@ function normalizeAgentWorkflow(raw, opts = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
   const title = String(raw.title || '').trim().slice(0, 120);
-  if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > 64) return null;
+  if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > AGENT_LIMITS.nodes) return null;
   const ids = new Set(); const nodes = [];
   for (const item of raw.nodes) {
     const nodeId = String(item && item.id || '').trim();
@@ -2740,9 +2742,9 @@ function summarizeAgentWorkflowRun(run, opts = {}) {
 // {nodeId, agentKey, role, status, summary(按句截断)、artifacts、error?}/usage/more。不带 toolEvidence、progressLog、
 // gate 细节(压成一句 gateNote);有 outputSchema 的 structuredResult 带但限长。全文用 agent_result 取。
 const AGENT_ENVELOPE_NODE_SUMMARY_MAX = 1500;   // 单节点 summary 上限(字符)
-const AGENT_ENVELOPE_TOTAL_SUMMARY_MAX = 9000;  // 全部节点 summary 之和上限;超出按节点均摊收缩(下限 200)
+const AGENT_ENVELOPE_TOTAL_SUMMARY_MAX = 9000;  // 全部节点均摊，另计省略号
 const AGENT_ENVELOPE_STRUCTURED_MAX = 2000;     // 单节点 structuredResult JSON 上限
-const AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX = 4000; // 全部节点 structuredResult 之和上限;超出按节点均摊收缩(下限 300)
+const AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX = 4000; // 全部节点均摊预览
 const AGENT_ENVELOPE_ERROR_MAX = 400;
 const AGENT_RESULT_DEFAULT_CHARS = 12000;
 const AGENT_RESULT_MAX_CHARS = 40000;
@@ -2795,8 +2797,8 @@ async function ownAgentMessageReceipt(run, sender, messageId) {
 }
 function buildAgentRunEnvelope(run, opts = {}) {
   const nodes = Array.isArray(run && run.nodes) ? run.nodes : [];
-  const perNodeCap = Math.max(200, Math.min(AGENT_ENVELOPE_NODE_SUMMARY_MAX, nodes.length ? Math.floor(AGENT_ENVELOPE_TOTAL_SUMMARY_MAX / nodes.length) : AGENT_ENVELOPE_NODE_SUMMARY_MAX));
-  const perNodeStructuredCap = Math.max(300, Math.min(AGENT_ENVELOPE_STRUCTURED_MAX, nodes.length ? Math.floor(AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX / nodes.length) : AGENT_ENVELOPE_STRUCTURED_MAX));
+  const perNodeCap = Math.min(AGENT_ENVELOPE_NODE_SUMMARY_MAX, Math.floor(AGENT_ENVELOPE_TOTAL_SUMMARY_MAX / (nodes.length || 1)));
+  const perNodeStructuredCap = Math.min(AGENT_ENVELOPE_STRUCTURED_MAX, Math.floor(AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX / (nodes.length || 1)));
   let toolCalls = 0;
   const startedAt = Date.parse(String(run && run.createdAt || '')) || 0;
   const endedAt = Date.parse(String(run && run.completedAt || '')) || (run && run.status === 'running' ? Date.now() : startedAt);
@@ -2841,6 +2843,18 @@ function buildAgentRunEnvelope(run, opts = {}) {
   if (run && run.background) env.background = true;
   if (run && run.error) env.error = String(run.error).slice(0, AGENT_ENVELOPE_ERROR_MAX);
   if (opts.note) env.note = String(opts.note);
+  // Preserve every id and outcome even when a large fan-in would otherwise
+  // truncate the middle of the tool result. Full details remain in agent_result.
+  const encoded = JSON.stringify(env);
+  if (encoded.length > toolResultCharCap(encoded)) {
+    env.compact = true;
+    env.nodes = rows.map(({ nodeId, status, summary, degraded }) =>
+      ({ nodeId, status, summary, ...(degraded ? { degraded } : {}) }));
+    const compact = JSON.stringify(env);
+    if (compact.length > toolResultCharCap(compact)) {
+      for (const row of env.nodes) delete row.summary;
+    }
+  }
   return env;
 }
 // 读一个 run(优先进程内活对象,再磁盘),限定在本会话目录 —— 与 waitForAgentRunResults 同一条归属纪律。
@@ -2885,6 +2899,8 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
     else out.structuredResultOmitted = true;
   }
   if (node.error) out.error = String(node.error).slice(0, 4000);
+  const artifacts = agentEnvelopeArtifacts(node);
+  if (artifacts.length) out.artifacts = artifacts;
   // CJK 和转义字符可能使整页 JSON 超出模型工具结果预算，先缩页再给游标，避免二次截断吞掉中间内容。
   let end = Math.min(full.length, start + Math.floor(cap));
   for (;;) {
@@ -3023,22 +3039,32 @@ function agentRunCapabilities(run) {
       return { nodeId: n.id, engine: n.engine || 'openai', sendToolAvailable: toolAvailable && registered.send === true, proposalToolAvailable: toolAvailable && registered.propose === true, canReceive: elig.ok, reason: elig.reason };
     }) };
 }
-function agentRunRoster(run, includeParent = false) {
+function agentRunRoster(run, includeParent = false, offset = 0) {
   const capabilities = agentRunCapabilities(run);
-  const rows = (run.nodes || []).map(n => { const capability = capabilities.nodes.find(c => c.nodeId === n.id);
-    return { runId: run.id, group: run.id, nodeId: n.id, parent: 'parent', status: n.status, engine: n.engine || 'openai', canReceive: capability.canReceive, reason: capability.reason };
+  const start = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
+  const nodes = run.nodes || [], end = start + 16;
+  const queues = capabilities.live && activeAgentRuns.get(run.id).mailQueues;
+  capabilities.nodes = capabilities.nodes.slice(start, end);
+  const rows = nodes.slice(start, end).map((n, index) => {
+    const capability = capabilities.nodes[index], deps = n.dependsOn || [];
+    return { runId: run.id, group: run.id, nodeId: n.id, parent: 'parent', status: n.status, engine: n.engine || 'openai',
+      roleId: n.roleId || '', toolTier: n.toolTier, workspace: n.isolationMode === 'worktree' ? 'worktree' : 'shared',
+      dependsOn: deps.slice(0, 8), dependencyCount: deps.length, pendingMail: queues?.get?.(n.id)?.length || 0,
+      canReceive: capability.canReceive, reason: capability.reason };
   });
   if (includeParent) {
     const runtime = activeAgentRuns.get(run.id);
     const canReceive = capabilities.live && !runtime.closing && !runtime.stopRequested && !(runtime.ctrl && runtime.ctrl.signal.aborted) && !!EventStreamHooks.notifyAgentMessage;
     rows.push({ runId: run.id, group: run.id, nodeId: 'parent', status: 'session', engine: run.parentEngine || 'openai', canReceive, reason: canReceive ? 'next_model_boundary' : capabilities.live ? 'run_closing' : 'run_not_live' });
   }
-  return { runId: run.id, status: run.status, live: capabilities.live, paused: capabilities.live && activeAgentRuns.get(run.id).paused === true, capabilities, nodes: rows };
+  return { runId: run.id, status: run.status, live: capabilities.live, paused: capabilities.live && activeAgentRuns.get(run.id).paused === true,
+    totalNodes: nodes.length, nextOffset: end < nodes.length ? end : null, capabilities, nodes: rows };
 }
 function nodeDeliveryEligibility(run, nodeId, opts = {}) {
   const node = (Array.isArray(run.nodes) ? run.nodes : []).find(n => n.id === nodeId);
   if (!node) return { ok: false, reason: 'not_found', node: null };
   if (opts.mail === true) {
+    if (node.wait) return { ok: false, reason: 'wait_node', node };
     const live = activeAgentRuns.get(run.id);
     if (!live || live.run !== run || AGENT_RUN_TERMINAL.has(run.status)) return { ok: false, reason: 'run_not_live', node };
     if (live.closing || live.stopRequested || (live.ctrl && live.ctrl.signal.aborted)) return { ok: false, reason: 'run_closing', node };
@@ -3058,9 +3084,9 @@ function materializePoolItem(run, item, opts = {}) {
     const nodes = Array.isArray(run.nodes) ? run.nodes : [];
     const rawTask = String(item && item.task || '').trim();
     if (!rawTask) return { ok: false, error: '提案任务为空' };
-    // 团队模式 v2 (P3-7): 节点数上限复检用配置值(Math.min(64, config)),与 launch 检查同名来源 agentWorkflowMaxNodes;
+    // 团队模式 v2 (P3-7): 节点数上限复检用配置值(Math.min(AGENT_LIMITS.nodes, config)),与 launch 检查同名来源 agentWorkflowMaxNodes;
     // 硬顶 64(第36波(v1.7) 修注释漂移, 此前写 32)。opts.config 缺失(如角色库不可用时以空库物化的降级路径)回退 48。
-    const maxNodes = Math.min(64, Number(opts.config && opts.config.agentWorkflowMaxNodes) || 48);
+    const maxNodes = Math.min(AGENT_LIMITS.nodes, Number(opts.config && opts.config.agentWorkflowMaxNodes) || AGENT_LIMITS.defaultNodes);
     if (nodes.length >= maxNodes) return { ok: false, error: `工作流节点已达上限(${maxNodes}),无法追加该任务` };
     if (nodes.some(n => n.id === item.id)) return { ok: false, error: '节点 id 已存在' };
     // 团队模式 v2 (P2-2): 物化节点 task 前置溯源标注 + 围栏声明,并中和提案正文行首伪造前缀(提案文本由别的子代理撰写,不可信)。
@@ -3117,7 +3143,8 @@ function materializePoolItem(run, item, opts = {}) {
 // 返回:{ toBlock:[{id,blockers[]}], toSkip:[{id}], toDispatch:[id...], allTerminal:bool, cycleDead:bool }。
 function computeSchedulerStep(nodes, opts) {
   const { inFlightIds = [], concurrency = 1, isTerminal, failureContinues, evalCondition, isWaitNode } = opts || {};
-  const byId = id => nodes.find(n => n.id === id);
+  const index = new Map(nodes.map(n => [n.id, n]));
+  const byId = id => index.get(id);
   const term = n => !!(n && isTerminal(n));
   const isWait = n => (typeof isWaitNode === 'function') ? !!isWaitNode(n) : false; // 第28e波:wait_for 节点谓词
   const inFlight = new Set(inFlightIds);
