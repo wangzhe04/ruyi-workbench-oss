@@ -240,7 +240,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_read',
-    description: 'Read local text, images, PDF, Office/ODF, video and FBX scenes. Privacy mode defaults to document text. With native vision and verified Windows Full, as:image can send protected PDF pages, reflowed Office previews or sampled video stills.',
+    description: 'Read local text, images, PDF, Office/ODF, audio, video and FBX scenes. For listening or video understanding use auto without sampling parameters. Compatible models receive the original recording outside privacy mode. Fallback: as:image for video stills, audio_transcribe for speech, audio_inspect for measurements. Privacy mode defaults to document text. With native vision and verified Windows Full, as:image can send protected PDF pages, reflowed Office previews or sampled video stills.',
     inputSchema: {
       type: 'object',
       properties: {

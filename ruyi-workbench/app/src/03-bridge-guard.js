@@ -1718,7 +1718,7 @@ function buildAttachmentPrompt(attachments) {
       const protectedPrompt = MediaImageHooks.attachmentPrompt(file);
       if (protectedPrompt !== null) { lines.push(protectedPrompt); continue; }
     }
-    lines.push(`- ${file.name || path.basename(file.path)}: ${file.path}`);
+    lines.push(`- ${file.name || path.basename(file.path)}: ${file.path || '[sealed attachment]'}`);
     if (file.textPreview) {
       lines.push('  <preview>');
       lines.push(fence(file.textPreview));

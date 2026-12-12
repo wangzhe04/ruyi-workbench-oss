@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 146 | 4533 | 4500 | 976 | 67 | 0 | 1 |
+| 146 | 4538 | 4503 | 977 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -67,9 +67,9 @@
 | 49 | `04-permission-runtime.js` | foundation | 212 | 56 | 13 |
 | 50 | `04-desktop-shell.js` | foundation | 1 | 10 | 3 |
 | 51 | `04f-toolbox-services.js` | foundation | 26 | 14 | 3 |
-| 52 | `04h-provider-http.js` | foundation | 17 | 2 | 2 |
+| 52 | `04h-provider-http.js` | foundation | 18 | 2 | 2 |
 | 53 | `04i-provider-anthropic.js` | foundation | 59 | 1 | 1 |
-| 54 | `04i-provider-wire.js` | foundation | 37 | 19 | 2 |
+| 54 | `04i-provider-wire.js` | foundation | 40 | 20 | 2 |
 | 55 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 56 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
 | 57 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
@@ -98,7 +98,7 @@
 | 80 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 81 | `09-workflow.js` | orchestration | 32 | 300 | 29 |
 | 82 | `09c-thread-relay.js` | orchestration | 1 | 48 | 13 |
-| 83 | `10-context-governance.js` | orchestration | 248 | 139 | 25 |
+| 83 | `10-context-governance.js` | orchestration | 249 | 140 | 25 |
 | 84 | `11-native-tools.js` | tools | 143 | 51 | 9 |
 | 85 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 86 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
@@ -153,7 +153,7 @@
 | 135 | `13bb-media-derived-store.js` | unclassified | 1 | 2 | 2 |
 | 136 | `13bc-media-image-processor.js` | unclassified | 1 | 0 | 0 |
 | 137 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 138 | `13be-media-image-host.js` | unclassified | 1 | 31 | 14 |
+| 138 | `13be-media-image-host.js` | unclassified | 1 | 32 | 15 |
 | 139 | `13aq-work-data-native-adapters.js` | unclassified | 1 | 20 | 15 |
 | 140 | `13ar-work-data-verifier-entry.js` | unclassified | 1 | 3 | 2 |
 | 141 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
@@ -301,7 +301,7 @@
 | `04h-provider-http.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04h-provider-http.js` | `03c-model-dispatch-context.js` | backward | `ModelDispatchContext` |
 | `04i-provider-anthropic.js` | `04h-provider-http.js` | backward | `providerBaseWithV1` |
-| `04i-provider-wire.js` | `04h-provider-http.js` | backward | `providerApiBase`, `providerBaseWithV1`, `providerCompletionUrl`, `providerRequestHeaders` |
+| `04i-provider-wire.js` | `04h-provider-http.js` | backward | `providerApiBase`, `providerBaseWithV1`, `providerCompletionUrl`, `providerRequestHeaders`, `providerUploadVideo` |
 | `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicApiBase`, `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `applyAnthropicEffort`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicUsage` |
 | `04j-voice-learn.js` | `04j-hanzi-pinyin.js` | backward | `HanziPinyin` |
 | `04j-voice-learn.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
@@ -505,7 +505,7 @@
 | `09c-thread-relay.js` | `09-workflow.js` | backward | `launchPersistedAgentRun`, `waitForAgentRunResults` |
 | `09d-token-estimation.js` | `07-autonomy.js` | backward | `estimateToolSchemaTokens` |
 | `09d-token-estimation.js` | `10-context-governance.js` | forward | `ESTIMATION_RULES` |
-| `10-context-governance.js` | `00-boot.js` | backward | `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `SemanticFailurePolicy`, `SemanticRuntimeHooks`, `SessionExecutionHooks`, `ThreadRelayHooks`, `URL`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `apiSessionIdInvalid`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fs`, `fsp`, `makeId`, `nowIso`, `path`, `paths`, `zlib` |
+| `10-context-governance.js` | `00-boot.js` | backward | `EventStreamHooks`, `InternalMcpHooks`, `MediaImageHooks`, `ObservationRecoveryHooks`, `SemanticFailurePolicy`, `SemanticRuntimeHooks`, `SessionExecutionHooks`, `ThreadRelayHooks`, `URL`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `apiSessionIdInvalid`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fs`, `fsp`, `makeId`, `nowIso`, `path`, `paths`, `zlib` |
 | `10-context-governance.js` | `01-config.js` | backward | `DurableJsonStore`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `configReadGeneration`, `endProvisionalCliPaths`, `readConfig`, `readJsonBody`, `runWithProvisionalCliPaths`, `safeSessionId`, `send` |
 | `10-context-governance.js` | `01c-runtime-flags.js` | backward | `evaporateBudgetBoundaryEnabled`, `historyReadDedupEnabled`, `observationRecallEnabled`, `reseedReattachFilesEnabled`, `reseedTailUnitsEnabled`, `sessionNotesEnabled`, `sessionNotesInjectEnabled`, `sessionNotesMergeEnabled`, `summaryEntityCheckEnabled`, `summaryFactTableCap`, `summaryFactTableEnabled`, `summaryPromptI18nEnabled`, `summaryRefineEnabled`, `summarySingleShotEnabled` |
 | `10-context-governance.js` | `01e-permission-modes.js` | backward | `permissionModeFrom`, `resolvePermissionMode` |
@@ -830,6 +830,7 @@
 | `13be-media-image-host.js` | `04h-provider-http.js` | backward | `ProviderMediaHooks` |
 | `13be-media-image-host.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
 | `13be-media-image-host.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider` |
+| `13be-media-image-host.js` | `11d-media-inspection.js` | backward | `MediaInspection` |
 | `13be-media-image-host.js` | `13ba-media-image-contract.js` | backward | `MediaImageContract` |
 | `13be-media-image-host.js` | `13bb-media-derived-store.js` | backward | `MediaDerivedStore` |
 | `13be-media-image-host.js` | `13bc-media-image-processor.js` | backward | `MediaImageProcessor` |

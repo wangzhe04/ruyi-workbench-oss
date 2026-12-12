@@ -1331,7 +1331,7 @@ const CLAUDE_ENDPOINT_PRESETS = [
 // 环境能力矩阵】(PLAYBOOK_REQUIRES: network/desktopMcp/vision —— 这台机器有什么)是【两个正交
 // 取值域】,仅仅同名 caps。两处白名单【不许互相引用】,asr-config-ui.static.e2e.js 钉死这条隔离。
 // 清洗口径:非字符串/空白/白名单外一律静默丢弃,去重,保序;空结果由调用方「可加不加」不落字段。
-const PROVIDER_MODEL_CAPS = new Set(['asr', 'embedding', 'asr-stream']);   // 130:asr-stream = 流式识别(有会话的 HTTP,只给麦克风用)
+const PROVIDER_MODEL_CAPS = new Set(['asr', 'embedding', 'asr-stream', 'audio-input', 'video-input', 'no-audio-input', 'no-video-input']);
 function providerModelCaps(rawCaps) {
   if (!Array.isArray(rawCaps)) return [];
   const out = [];

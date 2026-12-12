@@ -1576,6 +1576,21 @@ const FILE_TOOL_HANDLERS = {
       let visualKind;
       try {
         visualKind = typeof MediaInspection !== 'undefined' && MediaInspection.isVideoPath?.(p) ? 'video' : await FileVisualIo.kind(p, privacyTextRead);
+        if (!privacyTextRead && (visualKind === 'video' || !visualKind && /\.(wav|mp3|m4a|ogg|flac|aac|opus)$/i.test(p))) {
+          const recording = typeof ToolPreparedMedia !== 'undefined' && await ToolPreparedMedia.readRecording?.(ctx, p, args,
+            async (signal, consume, maxBytes) => {
+              await privacyInspectLocalPath(p, signal, true);
+              return privacyLocalIo(p, false, () => MediaImageHooks.readLocalMediaFile(p, signal, consume, { maxBytes }));
+            });
+          if (recording) return recording;
+          if (!visualKind) return { ok: false, code: 'audio_input_unavailable',
+            hint: 'Use audio_transcribe for speech or audio_inspect for objective measurements. No listening was performed.' };
+          // A plain read on image-capable models gets stills. Explicit auto/text,
+          // subtitle and track requests keep RC.11's metadata-only behavior.
+          if (!args.as && ctx?.provider?.vision === true && args.includeImages !== false && args.subtitleStream == null && !args.includeTrackInfo) {
+            args = { ...args, as: 'image' };
+          }
+        }
         if (!visualKind && /\.fbx$/i.test(p)) visualKind = 'fbx';
         if (visualKind === 'video' || visualKind === 'fbx' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
           return await readNativeMedia(p, visualKind, args, ctx, privacyTextRead);

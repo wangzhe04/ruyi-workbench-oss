@@ -29,6 +29,7 @@ const { PROVIDER_WIRE_PROTOCOLS, normalizeProviderApiStyle, providerWireProtocol
 const loadFrontend = () => import(pathToFileURL(path.join(app, 'public', 'js', 'provider-api-styles.js')).href);
 
 const MEMBERS = {
+  nativeMedia: 'function',
   id: 'string', displayLabel: 'string', serverWebSearch: 'boolean', outputTokensField: 'string',
   endpointBase: 'function', completionUrl: 'function', modelsUrl: 'function', requestHeaders: 'function',
   encodeMessages: 'function', applyEffort: 'function', applyTemperature: 'function', applyTools: 'function', encodeQuick: 'function',

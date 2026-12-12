@@ -13,7 +13,8 @@ WorkDataAttachmentUploadHooks.sealUpload = async function sealUpload(body) {
   const id = 'file_' + require('node:crypto').randomBytes(8).toString('hex');
   const runtime = sealedOriginalUploadRuntime();
   await runtime.seal({ id, kind: 'original', logicalName: safeName, mime, data: bytes });
-  const audioLike = /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(safeName);
+  const webmVideo = /\.webm$/i.test(safeName) && (mime === 'video/webm' || /^data:video\/webm[;,]/i.test(body.data));
+  const audioLike = !webmVideo && /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(safeName);
   const imageLike = /\.(png|jpe?g|gif|webp|bmp)$/i.test(safeName);
   return Object.freeze({ id, name: safeName, size: bytes.length, createdAt: nowIso(), sealed: true,
     ...(audioLike ? { kind: 'audio' } : {}), ...(imageLike ? { kind: 'image' } : {}) });

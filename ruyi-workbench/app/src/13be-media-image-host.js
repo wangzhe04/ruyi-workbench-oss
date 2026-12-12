@@ -250,14 +250,13 @@ const MediaImageHost = (() => {
       });
     } finally { localHelperActive = false; }
   }
-  async function sourceFor({ id, name }, sessionId, scopeOwner, encrypted, signal) {
+  async function sourceFor({ id, name }, sessionId, scopeOwner, encrypted, signal, sourceLimit = MediaImageContract.LIMITS.sourceBytes) {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string'
       || !name || name.length > 200 || name !== path.win32.basename(name) || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) fail('source_invalid');
     const root = path.resolve(paths.uploads);
     if (encrypted) {
       if (sealedSourceCleanupUnknown) fail('source_cleanup_unknown');
       if (typeof WorkDataAttachmentUploadHooks.captureImageSource !== 'function') fail('source_invalid');
-      const sourceLimit = MediaImageContract.LIMITS.sourceBytes;
       let lease;
       try { lease = await WorkDataAttachmentUploadHooks.captureImageSource({ id, name, signal, sourceLimit }); }
       catch (error) {
@@ -292,7 +291,7 @@ const MediaImageHost = (() => {
     const file = path.join(root, id, name), directory = path.dirname(file);
     assertAncestors(directory);
     const visible = fs.lstatSync(file, { bigint: true });
-    if (!visible.isFile() || visible.isSymbolicLink() || visible.nlink !== 1n || visible.size < 1n || visible.size > BigInt(MediaImageContract.LIMITS.sourceBytes)) fail('source_invalid');
+    if (!visible.isFile() || visible.isSymbolicLink() || visible.nlink !== 1n || visible.size < 1n || visible.size > BigInt(sourceLimit)) fail('source_invalid');
     const handle = await fsp.open(file, 'r'); let released = false, bytes;
     const assert = () => {
       scopeOwner.assert();
@@ -557,7 +556,22 @@ const MediaImageHost = (() => {
   PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
   Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment });
-  Object.assign(MediaImageHooks, { attachmentPrompt, prepareRenderedPages, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
+  // Reopen by trusted upload identity only. Never follow an attachment's client-supplied path.
+  async function readRecording(input, sessionId, config, signal, limit, consume) {
+    if (!/^file_[a-f0-9]{16}$/.test(input.id)) fail('source_invalid');
+    const owner = service.beginScope(sessionId);
+    let source;
+    try {
+      source = await sourceFor(input, sessionId, owner, config.workDataEncryptionV1 === true, signal, limit);
+      source.assert();
+      return consume(source.snapshot.bytes);
+    } finally {
+      try { await source?.release(); }
+      catch (error) { throw owner.retainCleanup(source, undefined, false, error); }
+      finally { owner.release(); }
+    }
+  }
+  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareRenderedPages, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
     availability, handleApiRoutes, helperMayStillRun, assertSealedSteerReference,
     revokeScope: sessionId => service.revokeScope(sessionId) });
   return Object.freeze({ prepare });

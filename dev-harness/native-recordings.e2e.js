@@ -1,0 +1,146 @@
+'use strict';
+require('./lib/self-isolate-home');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { createRunner } = require('./lib/harness');
+const { startFakeProvider } = require('./lib/fake-openai-provider');
+const { loadServerInternals } = require('./lib/server-internals');
+const t = createRunner('NATIVE RECORDINGS'), { ok } = t;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-recordings-'));
+const home = path.join(root, 'home'), cwd = path.join(root, 'work');
+fs.mkdirSync(home); fs.mkdirSync(cwd);
+Object.assign(process.env, { RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, WCW_TEST_LOCAL_PROVIDER_ANCHOR: '1' });
+const app = loadServerInternals(['runSessionTurn', 'runSubAgentCore', 'readConfig', 'loadSession', 'createSession', 'makeAttachmentRecord',
+  'MediaImageHooks', 'providerWireProtocol', 'PrivacyGateway', 'ToolPreparedMedia', 'silentWav16k']);
+const audio = app.silentWav16k(50), video = Buffer.from('\x00\x00\x00\x18ftypmp42synthetic-video-bytes');
+const encoded = audio.toString('base64'), upload = (name, bytes) => app.makeAttachmentRecord({ name, data: bytes.toString('base64') });
+const answer = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Synthetic reply.' }] };
+const requests = [], files = [], deletes = [], events = [], errors = [];
+const parts = body => (body.input || body.messages).flatMap(m => Array.isArray(m.content) ? m.content : []);
+const part = (body, type) => parts(body).find(p => p.type === type);
+let mode, fake, samples = 0;
+async function turn(provider, attachments) {
+  mode = provider.id;
+  requests.length = 0;
+  events.length = 0;
+  const session = await app.createSession({ title: 'Synthetic recording', cwd,
+    engineRoute: { engine: 'openai', providerId: provider.id, model: provider.model } });
+  const { result } = await app.runSessionTurn({ sessionId: session.id, cwd, source: 'http', attachments,
+    message: 'Describe the recording.', onEvent: e => events.push(e) });
+  ok(result.ok, mode + ' turn completes ' + (result.error || ''));
+  const history = await app.loadSession(session.id);
+  const saved = JSON.stringify([events, history]);
+  ok(!saved.includes(encoded) && !saved.includes('file-hosted-') && !saved.includes(video.toString('base64')), mode + ' media stays outside events and stored history');
+}
+(async () => {
+  try {
+    fake = await startFakeProvider({ handler(req) { if (req.stream) requests.push(req.body); return 'Synthetic reply.'; },
+      async fallback(req, res) {
+        const send = (status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); };
+        try {
+          if (req.method === 'HEAD') return send(200, {});
+          if (req.method === 'DELETE') { deletes.push(req.url); return send(200, { deleted: true }); }
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          const raw = Buffer.concat(chunks);
+          if (req.url === '/v1/files') {
+            files.push({ headers: req.headers, raw });
+            if (mode === 'missing') return send(404, {});
+            return send(200, { id: 'file-hosted-' + files.length });
+          }
+          if (req.url !== '/v1/responses') return send(404, {});
+          const body = JSON.parse(raw);
+          if (body.stream) {
+            requests.push(body);
+            if (mode === 'reject' && part(body, 'input_video_reference')) return send(400, { error: { message: 'Unsupported tool video_read' } });
+            if (mode === 'reject' && part(body, 'input_audio')) return send(422, { error: { message: 'Unknown input_audio' } });
+            if (['tool','child'].includes(mode) && requests.length === 1) return send(200, { status: 'completed',
+              output: ['clip.mp4', 'sound.wav'].map((file, i) => ({ type: 'function_call', name: 'file_read',
+                arguments: JSON.stringify({ path: file }), call_id: 'read_' + i })) });
+          }
+          send(200, { status: 'completed', output: [answer] });
+        } catch (error) { errors.push(error); send(500, {}); }
+      },
+    });
+    const model = 'gpt-6.3-astra';
+    const providers = ['astra','tool','reject','missing','off','future','legacy'].map(id => ({
+      id, baseUrl: fake.url + '/v1', apiKey: 'synthetic', model, apiStyle: 'responses', vision: ['reject','missing'].includes(id),
+      ...(id === 'off' && { models: [{ id: model, caps: ['no-audio-input','no-video-input'] }] }),
+      ...(id === 'future' && { apiStyle: 'chat', model: 'future-model', models: [{ id: 'future-model', caps: ['video-input','audio-input'] }] }),
+      ...(id === 'legacy' && { model: 'gpt-6.2-astra', vision: true }),
+    }));
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ defaultWorkspace: cwd, workspaces: [{ path: cwd, read: true, write: true }],
+      activeProvider: 'astra', providers, permissionMode: 'bypass', toolLoadingMode: 'full', includeWorkbenchMcp: false,
+      allowDesktopTools: false, autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [] }));
+    fs.writeFileSync(path.join(cwd, 'clip.mp4'), video);
+    fs.writeFileSync(path.join(cwd, 'sound.wav'), audio);
+    const attachments = [await upload('sample.mp4', video), await upload('sample.wav', audio)];
+    app.MediaImageHooks.sampleVideo = async (_, opts, signal, bytes) => {
+      samples++;
+      ok(bytes.equals(video) && opts.videoMode === 'overview', 'fallback samples the same video snapshot');
+      return { ok: true, content: 'Stills only.', images: [{ mimeType: 'image/jpeg', data: 'YWJj' }] };
+    };
+    await turn(providers[0], attachments);
+    ok(files.length === 1 && files[0].raw.includes(video) && files[0].raw.includes('user_data') &&
+      files[0].raw.includes('expires_after[seconds]') && files[0].headers.authorization === 'Bearer synthetic' &&
+      !files[0].raw.includes('sample.mp4'), 'authenticated, expiring original video with generic filename');
+    ok(requests.length === 1 && part(requests[0], 'input_video_reference')?.file_id === 'file-hosted-1' &&
+      requests[0].tools.some(tool => tool.type === 'video_read' && tool.execution === 'server') &&
+      part(requests[0], 'input_audio')?.audio_url === 'data:audio/wav;base64,' + encoded &&
+      !part(requests[0], 'input_image') && !samples, 'Astra receives the recording and original audio without local sampling');
+    ok(deletes[0] === '/v1/files/file-hosted-1', 'turn cleanup deletes hosted video');
+    await turn(providers[1], []);
+    ok(requests.length === 2 && part(requests[1], 'input_video_reference') && part(requests[1], 'input_audio') &&
+      requests[1].input.slice(-3, -1).every(item => item.type === 'function_call_output') && !samples, 'file_read sends recordings after a complete parallel tool batch');
+    await turn(providers[2], attachments);
+    ok(requests.length === 3 && part(requests[1], 'input_audio') && !part(requests[2], 'input_audio') &&
+      part(requests[2], 'input_image') && requests[2].tools.some(tool => tool.name === 'file_read') &&
+      !requests[2].tools.some(tool => tool.type === 'video_read') && samples === 1, 'rejection downgrades one modality at a time, retaining local tools and fallback frames');
+    await turn(providers[3], attachments);
+    ok(requests.length === 1 && part(requests[0], 'input_image') && part(requests[0], 'input_audio') && samples === 2, 'missing Files endpoint falls back before model request');
+    const count = files.length;
+    await turn(providers[4], attachments);
+    ok(!part(requests[0], 'input_audio') && !part(requests[0], 'input_video_reference') && files.length === count, 'model opt-out wins over auto detection');
+    await turn(providers[5], attachments);
+    ok(part(requests[0], 'input_audio')?.input_audio.data === encoded && part(requests[0], 'video_url')?.video_url.url.endsWith(video.toString('base64')), 'opt-in Chat adapter handles future models');
+    await turn(providers[6], attachments);
+    ok(!part(requests[0], 'input_audio') && files.length === count && deletes.length === 3 && part(requests[0], 'input_image') &&
+      samples === 3, 'image-only model gets stills without any original upload');
+    const webm = type => app.makeAttachmentRecord({ name: 'x.webm', data: 'data:' + type + '/webm;base64,AAAA' });
+    ok((await webm('video')).kind !== 'audio' && (await webm('audio')).kind === 'audio', 'WebM video skips speech recognition while audio keeps it');
+    mode = 'child';
+    requests.length = 0;
+    const config = await app.readConfig();
+    const parentSession = await app.createSession({ title: 'Child recording', cwd });
+    const sub = await app.runSubAgentCore({ parentSession, provider: providers[6], model, config, task: 'Read both recordings.',
+      toolTier: 'read', maxIters: 4, onEvent() {}, subagentId: 'recordings-child', depth: 1 });
+    ok(sub.ok && requests.length === 2 && part(requests[1], 'input_video_reference') && part(requests[1], 'input_audio') &&
+      deletes.length === 4, 'subagent uses its actual model and cleans up the upload');
+    const provider = providers[0], wire = app.providerWireProtocol(provider);
+    const chatUrl = wire.completionUrl(provider.baseUrl), headers = wire.requestHeaders(provider);
+    const create = () => app.ToolPreparedMedia.create({ provider, config, wire, model, sessionId: parentSession.id, turnSeq: 4,
+      headers, endpoint: () => chatUrl });
+    const media = create(), before = files.length;
+    try {
+      await media.recordings.attachments([attachments[0]]);
+      const project = () => media.recordings.prepare({ input: [] }, { chatUrl, headers });
+      await project(); await project();
+      ok(files.length === before + 1, 'tool continuations reuse one hosted file within a turn');
+      const guarded = media.bind({ provider, sessionId: parentSession.id, turnSeq: 4 });
+      for (const args of [{ as: 'image' }, { as: 'text' }, { frameCount: 1 }, { subtitleStream: 0 }, { includeTrackInfo: true }]) {
+        const result = await app.ToolPreparedMedia.readRecording(guarded, 'clip.mp4', args, () => t.fail('unexpected original read'));
+        ok(result === null, 'explicit local read stays local ' + JSON.stringify(args));
+      }
+      app.PrivacyGateway.configure({ privacyModeV1: 'basic', privacyRulesV1: [], providers: [] });
+      let blocked;
+      try { await project(); } catch (error) { blocked = error.code; }
+      ok(blocked === 'privacy.policy_changed', 'privacy switch blocks replay even when media has already been prepared');
+    } finally { await media.close(); }
+    ok(deletes.length === 5, 'cleanup runs after policy change');
+    ok(!errors.length && !fake.errors.length, 'fake provider observed no errors');
+  } catch (error) { t.fail(String(error.stack || error)); }
+  finally {
+    await fake?.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    t.done({ exit: true });
+  }
+})();

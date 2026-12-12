@@ -881,6 +881,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(privacyHistoryOwner, []);
   const headers = wire.requestHeaders(provider, { model: subModel });
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
+    wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
     headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
@@ -1063,6 +1064,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     // check immediately before fetch; the notice never enters history or compaction.
     const expired = Error('workspace notice expired before dispatch');
     const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
+      recordings: preparedToolMedia.recordings,
       ctrl, onEvent: () => {}, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
       allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
         mediaGuard?.();

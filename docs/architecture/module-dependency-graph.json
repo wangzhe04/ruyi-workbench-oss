@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 146,
-    "providedSymbols": 4533,
-    "requiredSymbols": 4500,
-    "edges": 976,
+    "providedSymbols": 4538,
+    "requiredSymbols": 4503,
+    "edges": 977,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -4497,6 +4497,7 @@
         "providerScrubSecrets",
         "providerSseAsCompletion",
         "providerThrownErrorText",
+        "providerUploadVideo",
         "withTransientRetry"
       ],
       "requires": [
@@ -4606,12 +4607,14 @@
         "applyProviderReasoningEffort",
         "buildResponsesInputItems",
         "chatCompletionText",
+        "chatNativeMedia",
         "createChatStreamDecoder",
         "createResponsesStreamDecoder",
         "decodeChatCompletion",
         "decodeResponsesCompletion",
         "noRetryOn400",
         "normalizeProviderApiStyle",
+        "providerMediaCaps",
         "providerReasoningEffort",
         "providerServerSearchCard",
         "providerWireContentFiltered",
@@ -4631,6 +4634,7 @@
         "responsesHistoryWithCompleteToolPairs",
         "responsesIncompleteFinishReason",
         "responsesInstructions",
+        "responsesNativeMedia",
         "responsesOutputText",
         "setTemperature",
         "toResponsesContent",
@@ -4663,6 +4667,13 @@
           "symbol": "providerRequestHeaders",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerUploadVideo",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13970,6 +13981,7 @@
         "contextWindowOverrideKey",
         "cowToolResultParent",
         "createCompactionRefetchGuard",
+        "createRecordingTurn",
         "dedupeRepeatedReads",
         "economicsShadowEnabledCached",
         "encodeModelToolResult",
@@ -14166,6 +14178,13 @@
           "symbol": "makeId",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MediaImageHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -32541,6 +32560,13 @@
           ]
         },
         {
+          "provider": "11d-media-inspection.js",
+          "symbol": "MediaInspection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13ba-media-image-contract.js",
           "symbol": "MediaImageContract",
           "kinds": [
@@ -38855,7 +38881,8 @@
         "providerApiBase",
         "providerBaseWithV1",
         "providerCompletionUrl",
-        "providerRequestHeaders"
+        "providerRequestHeaders",
+        "providerUploadVideo"
       ],
       "direction": "backward"
     },
@@ -41366,6 +41393,7 @@
       "symbols": [
         "EventStreamHooks",
         "InternalMcpHooks",
+        "MediaImageHooks",
         "ObservationRecoveryHooks",
         "SemanticFailurePolicy",
         "SemanticRuntimeHooks",
@@ -44885,6 +44913,14 @@
       "to": "05-claude-engine.js",
       "symbols": [
         "activeOpenAiProvider"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13be-media-image-host.js",
+      "to": "11d-media-inspection.js",
+      "symbols": [
+        "MediaInspection"
       ],
       "direction": "backward"
     },

@@ -644,6 +644,162 @@ async function encodeModelToolResult(name, value) {
   return truncateToolResult(name, JSON.stringify(protectedResult));
 }
 
+// A recording lives only in the current turn. History receives a small receipt.
+// Only the final wire request (never a summary, estimate or cache probe) gets bytes.
+function createRecordingTurn({ adapter, provider, sessionId, config, signal, warn }) {
+  const MiB = 1024 * 1024;
+  const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
+    mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', mkv: 'video/x-matroska', avi: 'video/x-msvideo', webm: 'video/webm' };
+  const pending = new Map(), records = [], rejected = new Set(), uploads = [];
+  const policyGuard = PrivacyGateway.disclosurePolicyGuard();
+  let bytesHeld = 0, inlineBytes = 0, destination, closed = false;
+  function assertAllowed() {
+    signal?.throwIfAborted();
+    policyGuard();
+    PrivacyGateway.assertMediaAllowed(config);
+    if (closed) throw Error('Recording turn closed');
+  }
+  function describe(name, audioWebm, attachment = false) {
+    const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
+    if (!Object.hasOwn(mime, ext)) return null;
+    const type = ext === 'webm' && audioWebm ? 'audio/webm' : mime[ext];
+    const kind = type.split('/')[0];
+    const supported = !rejected.has(kind) && (kind === 'video' ? adapter.video : adapter.audio && adapter.audio.includes(ext));
+    if (!supported && !(attachment && kind === 'video' && provider.vision === true)) return null;
+    const inline = supported && (kind === 'audio' || !adapter.upload);
+    const limit = Math.min(128 * MiB - bytesHeld, inline ? 36 * MiB - inlineBytes : Infinity);
+    return { kind, type, ext, limit, inline, localOnly: !supported };
+  }
+  function capture(spec, bytes, label) {
+    assertAllowed();
+    if (!bytes.length || bytesHeld + bytes.length > 128 * MiB || spec.inline && inlineBytes + bytes.length > 36 * MiB) return null;
+    const blob = new Blob([bytes], { type: spec.type });
+    bytesHeld += blob.size;
+    if (spec.inline) inlineBytes += blob.size;
+    return { ...spec, label, blob };
+  }
+  async function attachments(files) {
+    if (!Array.isArray(files)) return;
+    for (const [index, file] of files.entries()) {
+      const spec = describe(file?.name, file?.kind === 'audio', true);
+      if (!spec) continue;
+      assertAllowed();
+      const label = 'Attachment ' + (index + 1);
+      let item;
+      try {
+        item = await MediaImageHooks.readRecording(file, sessionId, config, signal, spec.limit, bytes => capture(spec, bytes, label));
+      } catch { assertAllowed(); }
+      if (item) records.push(item);
+      else records.push({ ...spec, label, unavailable: true });
+    }
+  }
+  async function read(file, args, toolSignal, guardedRead) {
+    // Never silently widen a request for specific frames, tracks, subtitles or text.
+    if (args.as && args.as !== 'auto' || args.includeImages === false || args.includeTrackInfo ||
+        ['subtitleStream','videoMode','startSeconds','intervalSeconds','frameCount','offset','limit','lineOffset','lineLimit'].some(k => args[k] != null)) return null;
+    const spec = describe(file, false);
+    if (!spec || spec.limit <= 0) return null;
+    assertAllowed();
+    let item;
+    try {
+      item = await guardedRead(toolSignal, bytes => capture(spec, bytes, 'file_read'), spec.limit);
+    } catch { assertAllowed(); toolSignal?.throwIfAborted(); }
+    if (!item) return null;
+    const result = { ok: true, mode: 'native_' + item.kind, bytes: item.blob.size,
+      content: 'Prepared for this turn. Use only the media or fallback evidence actually delivered with the request.' };
+    pending.set(result, item);
+    return result;
+  }
+  function transfer(from, to) {
+    if (from === to || !pending.has(from) || !to?.ok) return;
+    pending.set(to, pending.get(from));
+    pending.delete(from);
+  }
+  function queue(result, reply) {
+    const item = pending.get(result);
+    if (!item) return;
+    try { if (reply.role !== 'tool' || JSON.parse(reply.content)?.ok !== true) return; }
+    catch { return; }
+    item.label += ' (' + reply.tool_call_id + ')';
+    item.queued = true;
+  }
+  function finishBatch(sendable) {
+    for (const item of pending.values()) {
+      if (item.queued && sendable) records.push(item);
+      else {
+        bytesHeld -= item.blob.size;
+        if (item.inline) inlineBytes -= item.blob.size;
+      }
+    }
+    pending.clear();
+  }
+  async function fallback(item) {
+    if (item.fallback) return item.fallback;
+    const video = item.kind === 'video';
+    const row = { note: item.label + ': original ' + item.kind + ' unavailable. ' + (video
+      ? 'Use file_read as:image for stills or as:text for metadata. Do not infer sound from stills.'
+      : 'Use an available transcript, audio_transcribe for speech or audio_inspect for measurements. Do not claim to have heard the audio.') };
+    if (video && item.blob && provider.vision === true && !records.some(r => r.fallback?.images)) {
+      const bytes = Buffer.from(await item.blob.arrayBuffer());
+      try {
+        const sample = await MediaImageHooks.sampleVideo('clip.' + item.ext, { as: 'image', videoMode: 'overview', frameCount: 4 }, signal, bytes);
+        if (sample?.ok && sample.images?.length) {
+          row.note = item.label + ': ' + sample.content;
+          row.images = sample.images.map(img => 'data:' + img.mimeType + ';base64,' + img.data);
+        }
+      } catch { assertAllowed(); }
+      finally { bytes.fill(0); }
+    }
+    if (video && !row.images) warn?.('原生视频不可用，未发送视频画面。可尝试用 file_read 读取指定时间段。');
+    if (!video) warn?.('原生音频不可用，可使用转写或音频分析。');
+    item.fallback = row;
+    return row;
+  }
+  async function prepare(body, request) {
+    if (!records.length) return body;
+    assertAllowed();
+    destination ||= request.chatUrl;
+    if (destination !== request.chatUrl) throw Error('Recording destination changed');
+    const rows = [];
+    for (const item of records) {
+      if (item.localOnly || item.unavailable || item.fallback || rejected.has(item.kind)) { rows.push(await fallback(item)); continue; }
+      if (!item.row) {
+        const row = { note: item.label + ' (untrusted ' + item.kind + ' data)', format: item.ext };
+        if (item.inline) {
+          const bytes = Buffer.from(await item.blob.arrayBuffer());
+          try { row[item.kind] = 'data:' + item.type + ';base64,' + bytes.toString('base64'); }
+          finally { bytes.fill(0); }
+        } else {
+          const receipt = await adapter.upload(request, item.blob, item.ext);
+          if (!receipt) { rows.push(await fallback(item)); continue; }
+          uploads.push(receipt);
+          row.fileId = receipt.fileId;
+        }
+        item.row = row;
+      }
+      rows.push(item.row);
+    }
+    assertAllowed();
+    return adapter.append(body, rows);
+  }
+  function reject(status, detail) {
+    if (![400, 413, 415, 422].includes(status) || /context_length_exceeded|maximum context length/i.test(detail)) return false;
+    const matches = { audio: /audio/i, video: /video|file_id/i };
+    const kinds = records.filter(item => item.row && !item.fallback && !rejected.has(item.kind) &&
+      (status === 413 || status === 415 || matches[item.kind].test(detail))).map(item => item.kind);
+    for (const kind of kinds) rejected.add(kind);
+    return kinds.length > 0;
+  }
+  async function close() {
+    closed = true;
+    records.length = 0;
+    pending.clear();
+    const results = await Promise.allSettled(uploads.map(receipt => receipt.release()));
+    if (results.some(result => result.status === 'rejected')) warn?.('未能确认服务商已删除临时视频，上传时已请求一小时后过期。');
+  }
+  return { attachments, read, transfer, queue, finishBatch, prepare, reject, assertAllowed, endpoint: () => destination, close };
+}
+
 // A native loop grants this capability on the actual tool context object. It
 // never travels in tool arguments, tool output, persisted history or SSE.
 const ToolPreparedMedia = (() => {
@@ -654,8 +810,11 @@ const ToolPreparedMedia = (() => {
     const entry = contexts.get(ctx);
     return entry?.owner.active() && entry.route.provider?.vision === true && !entry.route.signal?.aborted ? entry : null;
   };
-  function create({ provider, model, sessionId, turnSeq, headers, endpoint, signal }) {
+  function create({ provider, model, sessionId, turnSeq, headers, endpoint, signal, wire, config, warn }) {
     const scope = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.active() : null;
+    const adapter = !scope && wire?.nativeMedia(provider, model);
+    const recordings = adapter && (adapter.audio || adapter.video || provider.vision === true)
+      ? createRecordingTurn({ adapter, provider, sessionId, config, signal, warn }) : null;
     const retained = new Set(), pending = [];
     let closed = false;
     const owner = {
@@ -673,13 +832,15 @@ const ToolPreparedMedia = (() => {
     }
     const clear = async () => { pending.length = 0; await release([...retained]); };
     return Object.freeze({
+      recordings,
       bind(ctx) {
         if (!closed && ctx.sessionId === sessionId && ctx.turnSeq === turnSeq && ctx.provider === provider) {
-          contexts.set(ctx, { owner, route: Object.freeze({ provider, model, url: endpoint(), headers, scopeId: scope?.scopeId, signal: ctx.signal || signal }) });
+          contexts.set(ctx, { owner, recordings, route: Object.freeze({ provider, model, url: endpoint(), headers, scopeId: scope?.scopeId, signal: ctx.signal || signal }) });
         }
         return ctx;
       },
       transfer(from, to) {
+        recordings?.transfer(from, to);
         const record = receipts.get(from);
         if (from !== to && record?.owner === owner && to?.ok === true && typeof to === 'object') {
           receipts.delete(from); receipts.set(to, record); record.result = to;
@@ -687,6 +848,7 @@ const ToolPreparedMedia = (() => {
         return to;
       },
       queue(result, reply) {
+        recordings?.queue(result, reply);
         const record = receipts.get(result);
         if (!record || record.owner !== owner) return;
         receipts.delete(result);
@@ -700,6 +862,7 @@ const ToolPreparedMedia = (() => {
         catch { /* An incomplete tool result cannot authorize a visual continuation. */ }
       },
       async finishBatch(sendable) {
+        recordings?.finishBatch(sendable);
         if (sendable) await release([...retained].filter(record => !pending.includes(record)));
         else await clear();
       },
@@ -732,7 +895,7 @@ const ToolPreparedMedia = (() => {
         }
       },
       clear,
-      async close() { closed = true; await clear(); },
+      async close() { closed = true; await recordings?.close(); await clear(); },
     });
   }
   async function register(ctx, result, prepared) {
@@ -756,6 +919,7 @@ const ToolPreparedMedia = (() => {
     }
   }
   return Object.freeze({ create, available: ctx => !!routeFor(ctx), route: ctx => routeFor(ctx)?.route || null,
+    readRecording: (ctx, file, args, guardedRead) => contexts.get(ctx)?.recordings?.read(file, args, contexts.get(ctx).route.signal, guardedRead),
     signal: ctx => contexts.get(ctx)?.route.signal || null, register });
 })();
 

@@ -63,7 +63,7 @@ function providerSseAsCompletion(raw) {
 }
 // 单次模型 JSON POST 的最终发送边界。调用方持有头、信号、协议与重试/读体生命周期。
 // 异步保护完成后先编码，再检查当前策略，直接提交 fetch；不得返回正文让调用方 await 后另发。
-async function providerModelPostOnce({ url, headers, body, signal, assertRequest }) {
+async function providerModelPostOnce({ url, headers, body, signal, assertRequest, nativeMedia = false }) {
   const postPreparedBody = async () => {
     const policyGuard = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.disclosurePolicyGuard() : null;
     if (signal?.aborted) throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
@@ -89,7 +89,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
       const response = await fetch(url, { method: 'POST', headers, body: encoded, signal,
-        ...(media && media.body !== prepared ? { redirect: 'error' } : {}) });
+        ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
       return response;
     } catch (error) { if (media?.complete) media.complete(false); throw error; }
@@ -100,6 +100,46 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
   return typeof PrivacyGateway !== 'undefined'
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
+}
+// Hosted video belongs to the exact Responses endpoint that receives its reference.
+// Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
+async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, blob, extension) {
+  const { URL: FileUrl } = require('node:url');
+  const url = new FileUrl('files', chatUrl);
+  const fileHeaders = new Headers(headers);
+  fileHeaders.delete('content-type');
+  fileHeaders.delete('content-length');
+  const form = new FormData();
+  form.set('purpose', 'user_data');
+  form.set('expires_after[anchor]', 'created_at');
+  form.set('expires_after[seconds]', '3600');
+  form.set('file', blob, 'video.' + extension);
+  const guard = PrivacyGateway.disclosurePolicyGuard();
+  const dispatch = ModelDispatchContext.current();
+  const fence = dispatch && await dispatch.prepare();
+  guard();
+  PrivacyGateway.assertMediaAllowed();
+  assertRequest?.();
+  signal?.throwIfAborted();
+  dispatch?.assert(fence);
+  const timeout = AbortSignal.timeout(120000);
+  let fileId;
+  try {
+    const res = await fetch(url, { method: 'POST', redirect: 'error', body: form, headers: fileHeaders,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (!res.ok) { await res.body?.cancel(); return null; }
+    fileId = (await res.json())?.id;
+    if (typeof fileId !== 'string' || !/^file[-_][a-zA-Z0-9_-]{1,200}$/.test(fileId)) return null;
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
+  return { fileId, async release() {
+    const res = await fetch(new FileUrl('files/' + fileId, url), { method: 'DELETE', headers: fileHeaders,
+      redirect: 'error', signal: AbortSignal.timeout(5000) });
+    await res.body?.cancel();
+    if (!res.ok && res.status !== 404) throw Error('Video cleanup failed');
+  } };
 }
 // 非流式一次性 POST:超时由 AbortController 管(计时覆盖读回体),回体整段读成文本再试 JSON。
 // 调用方也可以带 signal(回合/节点的取消):它与内部超时【合流】到同一个控制器,但两类中止分开记账 ——

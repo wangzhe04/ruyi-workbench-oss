@@ -309,6 +309,14 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 
 The Full offline package includes a verified CPython 3.12 runtime, wheel-only dependencies and a matching Chromium, so the target machine needs neither Python nor network access.
 
+#### Video and audio understanding
+
+Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a recording or ask the model to read a workspace file with `file_read`. Other compatible models can opt in separately for each input under **Native media inputs by model**.
+
+- **Original recordings go to the selected provider.** Responses accepts inline WAV, MP3, M4A, OGG and audio WebM attachments. Videos use the same provider’s Files API and hosted `video_read`. Ruyi reuses the upload during the turn, requests deletion at the end and asks for one-hour expiry on upload. Configured speech transcription for attachments still runs independently.
+- Compatible Chat Completions endpoints can opt in to `input_audio` (WAV or MP3) or `video_url` (data URLs). Ruyi limits recordings to 128 MiB per turn, including up to 36 MiB of inline media before encoding. Provider format and duration limits also apply.
+- Privacy mode blocks original recordings. Fallbacks include `file_read` with `as: "image"` for video stills, `audio_inspect` for levels and `audio_transcribe` for speech where permitted. Stills require image vision and a local decoder. Explicit frame, subtitle or track requests keep using the local reader.
+
 ### 7. Voice input
 
 - **Text as you speak**: every time you pause, the sentence you just said is transcribed into the composer while the microphone keeps recording; each sentence is finalised when you finish it. **Nothing is sent automatically.**

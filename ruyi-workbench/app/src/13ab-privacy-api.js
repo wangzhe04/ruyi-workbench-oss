@@ -151,7 +151,7 @@ const PrivacyTextExports = (() => {
       if (++nodes > 50000 || depth > 32) fail('privacy.export_source_limit');
       if (typeof item === 'string') return /^data:[^,]+;base64,/i.test(item) || item.length >= 128 && /^[A-Za-z0-9+/=\r\n]+$/.test(item);
       if (!item || typeof item !== 'object') return false;
-      if (['image', 'audio', 'video', 'document', 'image_url', 'input_image', 'input_audio', 'input_file', 'base64'].includes(item.type)) return true;
+      if (['image', 'audio', 'video', 'document', 'image_url', 'input_image', 'input_audio', 'input_video_reference', 'video_url', 'input_file', 'base64'].includes(item.type)) return true;
       if (Array.isArray(item.imageAttachments) && item.imageAttachments.length) return true;
       if (typeof item.mimeType === 'string' && !/^(?:text\/|application\/(?:json|xml))/.test(item.mimeType)) return true;
       if (Object.entries(item).some(([key, value]) => /^(?:blob|image_base64|audio_base64|video_base64|base64|b64|screenshot_base64)$/i.test(key) && typeof value === 'string' && value.length > 0)) return true;

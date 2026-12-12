@@ -767,7 +767,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       if (protocolDeclaration && declarations.has(pointer) && !explicitFields.has(pointer) && !(yield* schemaHasValues(item))) return;
       fail('typed_sensitive');
     }
-    const mediaShape = item => ['image', 'audio', 'video', 'document', 'input_image', 'input_audio', 'input_file'].includes(item.type) || (item.type === 'resource' && (item.resource?.blob || item.resource?.mimeType && !/^(?:text\/|application\/(?:json|xml))/.test(item.resource.mimeType))) || item.type === 'base64' && item.media_type || typeof item.mimeType === 'string' && /^(?:image|audio|video)\//.test(item.mimeType);
+    const mediaShape = item => ['image', 'audio', 'video', 'document', 'input_image', 'input_audio', 'input_video_reference', 'video_url', 'input_file'].includes(item.type) || (item.type === 'resource' && (item.resource?.blob || item.resource?.mimeType && !/^(?:text\/|application\/(?:json|xml))/.test(item.resource.mimeType))) || item.type === 'base64' && item.media_type || typeof item.mimeType === 'string' && /^(?:image|audio|video)\//.test(item.mimeType);
     // Validate JSON, then edit lexical spans only. Never round-trip source files through JS Number/JSON.stringify.
     function* protectJson(source, initialDepth, proof, allowReferences = false, parsedRoot) {
       yield { bytes: Buffer.byteLength(source) };

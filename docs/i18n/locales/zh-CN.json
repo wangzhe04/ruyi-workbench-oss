@@ -1021,6 +1021,8 @@
   "provider.contextSource.probe": "接口探测",
   "provider.contextSource.table": "内置表",
   "provider.contextSource.unknown": "未知",
+  "provider.visionHistoryBudget": "视觉历史预算（MiB）",
+  "provider.visionHistoryBudget.help": "适用于编码后的图片、FBX 预览和视频帧。留空自动选择：OpenAI 官方直连 96、Claude API 官方直连 80、其他端点 24。可按端点的请求限制设置为 8–96。",
   "provider.contextWindow": "上下文窗口",
   "provider.defaultModel": "默认",
   "provider.deleteConfirm": "删除 Provider「{{name}}」？其 API 密钥将一并移除",
@@ -1065,6 +1067,13 @@
   "provider.testing": "测试中…",
   "provider.toggleApiKeyVisibility": "显示/隐藏密钥",
   "provider.vision": "支持视觉（能看图/截图）",
+  "provider.media.model": "按模型设置原生媒体输入",
+  "provider.media.audio-input": "音频输入",
+  "provider.media.video-input": "视频输入",
+  "provider.media.auto": "自动识别",
+  "provider.media.on": "启用",
+  "provider.media.off": "关闭",
+  "provider.media.help": "Responses 下自动识别 GPT-6.3 Astra。启用后，附件和 file_read 自动读取的原文件会发送给当前服务商。Responses 视频通过 Files 上传，回合结束后请求删除。Chat 兼容端点需支持 input_audio 或 video_url。隐私模式下不发送原始音视频。",
   "session.bulkCleanup": "清理历史",
   "session.bulkCleanup.action.one": "清理 {{count}} 条线程",
   "session.bulkCleanup.action.other": "清理 {{count}} 条线程",
@@ -2625,7 +2634,9 @@
   "common.aboutPrefix": "约 ",
   "status.failed": "✗ 失败",
   "ctx.auto": "自动",
-  "ctx.customLimit": "自定义上限（Enter 生效）",
+  "ctx.customLimit": "自定义上限，如 500k 或 1M",
+  "ctx.invalidLimit": "请输入 8,000 到 2,000,000 之间的整数，可用 k 或 M。",
+  "ctx.sourceLabel.learned": "按上次超限估算",
   "ctx.meter.aria": "上下文用量（点击查看、设置上限或立即压缩）",
   "ctx.compact.label": "压缩模型",
   "ctx.compact.defaultProvider": "默认（当前对话用的模型）",
@@ -2693,6 +2704,7 @@
   "mcp.needVision": "需要视觉模型(当前引擎未开启视觉)",
   "role.openaiModel": "OpenAI 模型",
   "role.claudeModel": "Claude 模型",
+  "role.inheritBudget": "跟随默认",
   "role.openaiIter": "OpenAI 迭代",
   "role.claudeRounds": "Claude 轮次",
   "role.openaiTools": "OpenAI 工具白名单",
@@ -3865,7 +3877,7 @@
   ,"settings.catalog.agentAutoModelTiering": "按工作量自动选模型"
   ,"settings.catalog.agentAutoModelTiering.hint": "工作流节点没指定模型时，读资料的用快档、动手改的用强档。"
   ,"settings.catalog.memoryRelevanceMaxV1": "每回合带几条相关记忆"
-  ,"settings.catalog.memoryRelevanceMaxV1.hint": "按当前话题检索出来、附进提示词的记忆条数。"
+  ,"settings.catalog.memoryRelevanceMaxV1.hint": "默认最多 64 条，实际数量取决于匹配结果和索引字数预算。设为 0 可关闭相关记忆自动注入。"
   ,"settings.catalog.coreMemoryMaxItemsV1": "核心记忆最多几条"
   ,"settings.catalog.coreMemoryMaxItemsV1.hint": "标成「核心」的记忆每回合都会带上。"
   ,"settings.catalog.coreMemoryCharBudgetV1": "核心记忆字数上限"

@@ -33,7 +33,8 @@ async function makeAttachmentRecord(input) {
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
-  const audioLike = /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(safeName);
+  const webmVideo = /\.webm$/i.test(safeName) && /^data:video\/webm[;,]/i.test(input.data);
+  const audioLike = !webmVideo && /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(safeName);
   // v1.9:图片附件打 kind:'image'(与 audio 同模具,空不落字段)——上传路由凭它触发图片预处理
   // (OCR 文本兜底 / 超限压缩派生件,见 13b maybeOcrImageAttachment / maybeCompressImageAttachment)。
   const imageLike = /\.(png|jpe?g|gif|webp|bmp)$/i.test(safeName);

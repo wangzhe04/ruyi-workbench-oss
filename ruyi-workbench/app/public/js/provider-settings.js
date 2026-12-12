@@ -2077,8 +2077,10 @@ function providerCard(p, idx) {
     const on = isAnthropic() ? thinkingSel.value !== 'off' : rc.checked;
     effortSel.disabled = !on; effortLbl.classList.toggle('is-disabled', !on);
   };
+  const mediaBox = el('div', 'field-block');
   const syncAnthropicVisibility = () => {
     const anth = isAnthropic();
+    mediaBox.hidden = anth;
     anthropicBox.style.display = anth ? '' : 'none';
     fbLbl.style.display = isAnthropicOfficialUrl(p.baseUrl) ? '' : 'none';
     // Anthropic 协议:思考只认上面那一个选择;语音转写(协议 / 地址)是 OpenAI 形端点的能力,Anthropic 端点没有。
@@ -2090,7 +2092,7 @@ function providerCard(p, idx) {
     syncEffortEnabled();
   };
 
-  cap.append(reason, effortLbl, visionLbl, serverSearchLbl, asrLbl, extraGrid);
+  cap.append(reason, effortLbl, visionLbl, serverSearchLbl, asrLbl, extraGrid, mediaBox);
 
   const b2 = el('div', 'field-block'); b2.append(el('label', '', 'Base URL'));
   const bi = el('input'); bi.type = 'text'; bi.dataset.provField = 'baseUrl'; bi.value = p.baseUrl || '';
@@ -2148,12 +2150,63 @@ function providerCard(p, idx) {
   if (keyOptional) kb.append(el('p', 'field-help muted prov-key-optional', t('provider.apiKeyOptionalHint')));
   const mb = el('div', 'field-block'); mb.append(el('label', '', t('provider.model')));
   const mi = el('select');
+  // Edit one model's input capabilities without changing the conversation route.
+  const mediaModel = el('select');
+  mediaModel.dataset.provField = 'mediaModel';
+  const mediaGrid = el('div', 'field-grid');
+  const mediaFields = ['audio-input', 'video-input'].map(tag => {
+    const label = el('label', 'field-block', t('provider.media.' + tag));
+    const input = el('select');
+    input.dataset.provField = tag;
+    for (const mode of ['auto', 'on', 'off']) {
+      const option = el('option', '', t('provider.media.' + mode));
+      option.value = mode;
+      input.append(option);
+    }
+    input.onchange = () => {
+      const id = mediaModel.value;
+      if (!id) return;
+      const list = p.models ||= [];
+      const index = list.findIndex(m => (typeof m === 'string' ? m : m.id) === id);
+      const row = typeof list[index] === 'object' ? { ...list[index] } : { id, label: id };
+      const caps = (row.caps || []).filter(v => v !== tag && v !== 'no-' + tag);
+      if (input.value !== 'auto') caps.push(input.value === 'on' ? tag : 'no-' + tag);
+      if (caps.length) row.caps = caps; else delete row.caps;
+      if (index >= 0) list[index] = row; else list.push(row);
+    };
+    label.append(input);
+    mediaGrid.append(label);
+    return { input, tag };
+  });
+  const syncMediaFields = () => {
+    const tags = p.models?.find(m => m.id === mediaModel.value)?.caps || [];
+    for (const { input, tag } of mediaFields) {
+      input.disabled = !mediaModel.value;
+      input.value = tags.includes('no-' + tag) ? 'off' : tags.includes(tag) ? 'on' : 'auto';
+    }
+  };
+  const refreshMediaModels = (selected = mediaModel.value || p.model) => {
+    mediaModel.replaceChildren();
+    for (const { id } of providerModels(p)) {
+      const option = el('option', '', id);
+      option.value = id;
+      mediaModel.append(option);
+      if (id === selected) mediaModel.value = id;
+    }
+    syncMediaFields();
+  };
+  mediaModel.onchange = syncMediaFields;
+  const mediaLabel = el('label', '', t('provider.media.model'));
+  mediaLabel.append(mediaModel);
+  mediaBox.append(mediaLabel, mediaGrid, el('p', 'field-help muted', t('provider.media.help')));
+  refreshMediaModels();
   bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
+    refreshMediaModels();
     modChip.textContent = tCount('provider.modelCount', providerModels(p).length);
     if (document.activeElement !== modelListI) modelListI.value = providerModels(p).map(m => m.id).join('\n');
     if (!listDirty) listBaseline = providerModels(p).map(m => m.id);
   } });
-  mi.onchange = () => { p.model = mi.value; };
+  mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); };
   mb.append(mi); grid.append(kb, mb);
 
   // A provider can be used even when its /models endpoint is unavailable or incomplete. Keep a manual list
@@ -2195,6 +2248,7 @@ function providerCard(p, idx) {
     p.hiddenModels = p.hiddenModels.filter(v => !seen.has(String(v || '').trim()));
     if (!p.hiddenModels.length) delete p.hiddenModels;
     if (!p.model && models.length) p.model = models[0].id;
+    refreshMediaModels();
     listDirty = false;
     refreshModelSelects();
     mi.value = p.model || '';

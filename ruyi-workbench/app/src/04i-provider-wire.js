@@ -596,8 +596,52 @@ const reasoningContentField = call => (call && call.reasoning ? { reasoning_cont
 const noRetryOn400 = () => null;
 const setTemperature = (body, temperature) => { if (temperature !== undefined) body.temperature = temperature; return body; };
 const PROVIDER_WIRE_DEFAULT = 'chat';
+// Media permissions follow the actual model (including a subagent override).
+// Vision, speech transcription and accepting original recordings are independent.
+function providerMediaCaps(provider, model, defaults) {
+  const tags = provider.models?.find(row => row?.id === model)?.caps || [];
+  const enabled = kind => !tags.includes('no-' + kind + '-input') && (defaults || tags.includes(kind + '-input'));
+  return { audio: enabled('audio'), video: enabled('video') };
+}
+function responsesNativeMedia(provider, model) {
+  const astra = /^(?:openai\/)?gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/i.test(model);
+  const caps = providerMediaCaps(provider, model, astra);
+  return {
+    audio: caps.audio && ['wav', 'mp3', 'm4a', 'ogg', 'webm'],
+    video: caps.video, upload: providerUploadVideo,
+    append(body, rows) {
+      const content = [];
+      for (const { note, audio, fileId, images } of rows) {
+        content.push({ type: 'input_text', text: note });
+        if (audio) content.push({ type: 'input_audio', audio_url: audio });
+        if (fileId) content.push({ type: 'input_video_reference', execution: 'server', file_id: fileId });
+        for (const url of images || []) content.push({ type: 'input_image', image_url: url });
+      }
+      const next = { ...body, input: [...body.input, { role: 'user', content }] };
+      if (rows.some(row => row.fileId)) next.tools = [...(body.tools || []), { type: 'video_read', execution: 'server' }];
+      return next;
+    },
+  };
+}
+function chatNativeMedia(provider, model) {
+  const caps = providerMediaCaps(provider, model, false);
+  return {
+    audio: caps.audio && ['mp3', 'wav'], video: caps.video,
+    append(body, rows) {
+      const content = [];
+      for (const { note, audio, format, video, images } of rows) {
+        content.push({ type: 'text', text: note });
+        if (audio) content.push({ type: 'input_audio', input_audio: { format, data: audio.slice(audio.indexOf(',') + 1) } });
+        if (video) content.push({ type: 'video_url', video_url: { url: video } });
+        for (const url of images || []) content.push({ type: 'image_url', image_url: { url } });
+      }
+      return { ...body, messages: [...body.messages, { role: 'user', content }] };
+    },
+  };
+}
 const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   chat: Object.freeze({
+    nativeMedia: chatNativeMedia,
     retryBeforeToolsOn400: noRetryOn400,
     preferVolatileTail: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
@@ -634,6 +678,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryOn400: noRetryOn400,
   }),
   responses: Object.freeze({
+    nativeMedia: responsesNativeMedia,
     retryBeforeToolsOn400: noRetryOn400,
     preferVolatileTail: () => false,
     id: 'responses', displayLabel: 'Responses API',
@@ -671,6 +716,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   }),
   // 批 2:Anthropic Messages(官方与兼容网关)。编解码见 04i-provider-anthropic.js;这里只接线:配对自愈、makeId / redact 钩子。
   anthropic: Object.freeze({
+    nativeMedia: () => null,
     retryBeforeToolsOn400: anthropicCacheRetryBodyOn400,
     id: 'anthropic', displayLabel: 'Anthropic Messages',
     preferVolatileTail: model => anthropicModelTraits(model).claude,

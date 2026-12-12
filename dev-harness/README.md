@@ -1,5 +1,7 @@
 # dev-harness —— 如意 Ruyi 后端契约验证脚手架
 
+运行 `node dev-harness/native-recordings.e2e.js` 可通过本机模拟端点检查原生音视频附件、主对话和子代理的 `file_read`、按模型开关、拒收降级、隐私切换与临时文件清理。抽帧用合成返回值，解码器测试另见 `unit/media-video-sampling.test.js` 与 `protected-document-video.e2e.js`。
+
 历史一次性迁移和临时复现见 [归档清册](archive/README.md)；这些文件不是当前测试或维护入口。
 
 3.1 新增隐私边界的可行性实验统一放在 [privacy-m1](privacy-m1/README.md)：外发清册、Windows CLI 隔离和本地媒体。它们有独立依赖与证据，不将缺组件或尚未打通的 CLI 闭环计入普通离线回归通过数。
