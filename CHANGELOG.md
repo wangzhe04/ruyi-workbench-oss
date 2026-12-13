@@ -1,6 +1,10 @@
 # 发行说明 · Changelog
 
-> 2026-10-30 development checkpoint: image helper uncertainty now reaches shared maintenance checks and retains ownership conservatively. 图片辅助进程的未知状态已接入共享维护检查，保守保留所有权。This is an unreleased scoped change; version remains 3.0.1. 进度与剩余范围见 [当前交接](docs/optimization-plan/98-3.1-current-handoff-20261030.md)。
+## [3.1.0-preview.1](docs/release-notes/v3.1.0-preview.1.md) · Windows x64 · 2026-12-13
+
+- 按模型选择原生音视频输入。增强共享工作区的多代理协作，改善三种协议的长任务缓存复用和成本统计。
+- 修复 Windows 备份清点期间的访问时间变化，并修复超长记忆读取工具名导致的预算误判。
+- Native media routing, shared-workspace coordination, prompt cache reuse and Windows backup fixes. See the preview notes for known cross-language search and memory limitations.
 
 本文件记录面向用户的重要发行变化，不替代完整的 Git 提交历史。版本遵循 `ruyi-workbench/package.json`。
 This file records user-facing release highlights; it does not replace the complete Git history. Versions follow `ruyi-workbench/package.json`.

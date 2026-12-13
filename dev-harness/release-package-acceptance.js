@@ -52,7 +52,11 @@ async function stop(child) {
 }
 async function run(command, argv, options, label, timeout = 180000) {
   const started = Date.now(), child = spawn(command, argv, options); let output = '';
-  child.stdout.on('data', data => output += data); child.stderr.on('data', data => output += data);
+  child.stdout.on('data', data => {
+    output += data;
+    if (label.endsWith('-core-journeys')) process.stdout.write(data);
+  });
+  child.stderr.on('data', data => output += data);
   let timedOut = false, timer;
   const code = await Promise.race([
     new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); }),
@@ -448,7 +452,9 @@ async function journeys(bundle, variant) {
   const runtimeFiles = ['app/server.js', 'app/src/manifest.json'];
   const before = runtimeFiles.map(file => hash(path.join(bundle, file)));
   await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(bundle, 'app/build.js'), '--check'], { cwd: bundle, env }, variant + '-hard-freshness');
-  const output = await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(harness, 'run-all.js'), ...cases],
+  const parallelism = args['journey-parallel'] || '1';
+  if (!/^[1-4]$/.test(parallelism)) throw new Error('Expected --journey-parallel 1 through 4');
+  const output = await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(harness, 'run-all.js'), ...cases, '--parallel', parallelism],
     { cwd: root, env }, variant + '-core-journeys', 1200000);
   check(output.includes('# 汇总: ' + cases.length + ' pass / 0 fail') && !/\b[1-9]\d* flaky\b/.test(output), variant + ': all ' + cases.length + ' packaged core journeys pass without retry');
   const mixedOutput = path.join(root, 'mixed-input-validation');
