@@ -71,7 +71,7 @@ async function turn(sessionId, { timeoutMs = 20000, extraBody = {}, onStarted } 
   if (onStarted) onStarted();
   await Promise.race([p.catch(e => events.push({ type: 'thrown', error: String(e && e.message || e) })), sleep(timeoutMs)]);
   const hit = arrivals.find(a => a.marker === marker);
-  return { ms: hit ? hit.at - t0 : null, reached: !!hit, firstUser: hit ? hit.firstUser : '', tools: hit ? hit.tools : [], meta: events.find(e => e.type === 'meta') || null,
+  return { ms: hit ? hit.at - t0 : null, reached: !!hit, lastUser: hit?.lastUser || '', firstUser: hit ? hit.firstUser : '', tools: hit ? hit.tools : [], meta: events.find(e => e.type === 'meta') || null,
     errors: events.filter(e => e.type === 'error' || e.type === 'thrown').map(e => String(e.error || '')), events };
 }
 async function newSession() { return (await srv.createSession({ title: 'latency', cwd: work })).id; }
@@ -84,7 +84,7 @@ before(async () => {
       const marker = (text.match(/tsl-\d+-tsl/) || [''])[0];
       const userText = m => (Array.isArray(m.content) ? m.content.map(x => x && x.text || '').join('') : String(m.content || ''));
       const firstUser = (req.messages || []).find(m => m && m.role === 'user');
-      if (marker && !arrivals.some(a => a.marker === marker)) arrivals.push({ marker, at: Date.now(), firstUser: firstUser ? userText(firstUser) : '', tools: (req.tools || []).map(x => x && x.function && x.function.name).filter(Boolean) });
+      if (marker && !arrivals.some(a => a.marker === marker)) arrivals.push({ marker, at: Date.now(), lastUser: text, firstUser: firstUser ? userText(firstUser) : '', tools: (req.tools || []).map(x => x && x.function && x.function.name).filter(Boolean) });
     }
     return [...textFrames('ok'), usageFrame(5, 1)];
   } });
@@ -156,27 +156,28 @@ test('[G] 按会话冻结能力快照:冷启动的临时矩阵在完整矩阵落
   const sid = await newSession();
   const t1 = await turn(sid);   // 冷缓存:锚点 3 s 才超时,这一回合拿到临时矩阵(联网未知)
   assert.equal(t1.reached, true);
-  assert.ok(capLine(t1.firstUser).includes('联网状态未知'), capLine(t1.firstUser));
+  assert.ok(capLine(t1.lastUser).includes('联网状态未知'), capLine(t1.lastUser));
   for (let i = 0; i < 60 && !srv.peekCapabilities(); i++) await sleep(100);   // 后台探测落定(离线)
   assert.equal(srv.peekCapabilities().network.online, false);
   // 升级一次:下一个回合边界换上完整矩阵(不等 60 s)。
   const t2 = await turn(sid);
-  assert.ok(capLine(t2.firstUser).includes('离线'), `临时矩阵在下一回合升级为完整矩阵:${capLine(t2.firstUser)}`);
+  assert.ok(capLine(t2.lastUser).includes('离线'), `临时矩阵在下一回合升级为完整矩阵:${capLine(t2.lastUser)}`);
   const t3 = await turn(sid);
+  assert.equal(capLine(t2.firstUser), '', '默认布局不把能力状态写入已完成的回合');
   assert.equal(t2.firstUser, t3.firstUser, '升级之后第二、第三回合的首条 user 逐字节相同');
   // 工具可用性与能力行出自同一份快照。
   assert.deepEqual(t2.tools, t3.tools);
   // 升级只有一次:全局矩阵再变(这里直接换成「在线」的一份),这条会话照旧冻结。
   ev('_capCache = { at: Date.now(), ttl: 60000, value: { ..._capCache.value, network: { online: true, checkedAt: new Date().toISOString() } } }');
   const t4 = await turn(sid);
-  assert.equal(capLine(t4.firstUser), capLine(t3.firstUser), '升级过一次之后不再升级,冻结到满 60 s');
+  assert.equal(capLine(t4.lastUser), capLine(t3.lastUser), '升级过一次之后不再升级,冻结到满 60 s');
   // 新会话拿当前那份(在线)。
   const other = await turn(await newSession());
-  assert.ok(capLine(other.firstUser).includes('在线'), capLine(other.firstUser));
+  assert.ok(capLine(other.lastUser).includes('在线'), capLine(other.lastUser));
   // 这条会话的快照满 60 s 后换成新的。
   ev(`_capSessionSnapshots.get(${JSON.stringify(sid)}).at -= 61000`);
   const t5 = await turn(sid);
-  assert.ok(capLine(t5.firstUser).includes('在线'), capLine(t5.firstUser));
+  assert.ok(capLine(t5.lastUser).includes('在线'), capLine(t5.lastUser));
   // 冻结不放宽权限:当前 config 关掉的工具(allowCommandTools:false 去掉 shell 类)即便快照没变也当回合就不给。
   writeConfig({ capabilityProbeUrl: hole.url, enableToolRequiresProbe: true, allowCommandTools: false });
   const t6 = await turn(sid);
@@ -185,8 +186,8 @@ test('[G] 按会话冻结能力快照:冷启动的临时矩阵在完整矩阵落
   writeConfig();
 });
 
-test('[G4] 冷启动会话 ≥4 回合、完整矩阵在中途任一点落定:首条 user 全程至多变一次、只从临时变完整,变之后相邻回合逐字节相同', async () => {
-  writeConfig({ capabilityProbeUrl: hole.url });
+test('[G4] 旧布局冷启动会话 ≥4 回合、完整矩阵在中途任一点落定:首条 user 全程至多变一次、只从临时变完整,变之后相邻回合逐字节相同', async () => {
+  writeConfig({ runtimeVolatileTailLayoutV1: false, capabilityProbeUrl: hole.url });
   const saved = ev('probeAny');
   let landAll = () => {};
   try {

@@ -55,9 +55,9 @@ async function turn(sessionId) {
   const before0 = requests.length;
   await srv.runSessionTurn({ sessionId, message: 'hi', cwd: work, source: 'http', onEvent: e => events.push(e) });
   const req = requests.slice(before0).find(r => r.stream);
-  const first = req ? (req.messages || []).find(m => m && m.role === 'user') : null;
-  const firstText = first ? (Array.isArray(first.content) ? first.content.map(x => x && x.text || '').join('') : String(first.content || '')) : '';
-  return { meta: events.find(e => e.type === 'meta') || null, capLine: capLine(firstText) };
+  const last = req ? (req.messages || []).findLast(m => m && m.role === 'user') : null;
+  const lastText = last ? (Array.isArray(last.content) ? last.content.map(x => x && x.text || '').join('') : String(last.content || '')) : '';
+  return { meta: events.find(e => e.type === 'meta') || null, capLine: capLine(lastText) };
 }
 
 before(async () => {

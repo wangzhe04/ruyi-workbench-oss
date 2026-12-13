@@ -47,8 +47,15 @@ const ids = entries => entries.map(entry => entry.id).sort().join(',');
     const budget = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, budgetConfig);
     const render = entries => srv.__test.buildMemoryPromptSection(entries, 'openai', budgetConfig, null, { part: 'related' });
     ok(budget.status.semantic?.status === 'budget' && encodeCalls === beforeBudget && render(budget.entries) === render(baseline.entries), 'character budget boundaries preserve the exact baseline prompt and avoid encoding');
-    const reader = srv.__test.setMemoryReader(() => 'mcp__' + 'x'.repeat(100000) + '__workbench_memory_read');
-    try { ok(!srv.__test.memorySemanticBudgetSafe(baseline.entries, { ...config, workDataEncryptionV1: true }), 'encrypted CLI reader names are included in the character budget safety check'); }
+    const reader = srv.__test.setMemoryReader(() => 'mcp__local__workbench_memory_read');
+    try {
+      const encrypted = { ...config, workDataEncryptionV1: true };
+      ok(srv.__test.memorySemanticBudgetSafe(baseline.entries, encrypted), 'an ordinary encrypted CLI reader with room for every row is admissible');
+      for (const length of [20000, 100000]) {
+        srv.__test.setMemoryReader(() => 'mcp__' + 'x'.repeat(length) + '__workbench_memory_read');
+        ok(!srv.__test.memorySemanticBudgetSafe(baseline.entries, encrypted), 'encrypted CLI reader must fit even when the renderer omits the entire section, length ' + length);
+      }
+    }
     finally { srv.__test.setMemoryReader(reader); }
     const beforeFixed = encodeCalls;
     const fixed = await srv.__test.resolveMemoryPreflight({ ...session, memoriesExplicit: true, memories: [{ id: 'alpha-one', scope: 'project' }] }, cwd, 'alpha', null, config);

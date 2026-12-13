@@ -2411,7 +2411,9 @@ function memorySemanticBudgetSafe(entries, config, requiredCount = entries.lengt
       if (typeof readTool !== 'string' || !readTool) return false;
     }
     const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
-    if (rendered.length + truncationLength > cap || rendered.includes(pack.memoryTruncated)) return false;
+    // The renderer returns no related section when even its header and
+    // truncation notice cannot fit. An empty result never proves rows fit.
+    if (!rendered || rendered.length + truncationLength > cap || rendered.includes(pack.memoryTruncated)) return false;
   }
   return true;
 }

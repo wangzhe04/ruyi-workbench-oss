@@ -139,6 +139,10 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const provider = { id: 'claude', label: 'Claude(假)', type: 'openai-compat', apiStyle: 'anthropic', baseUrl: fake.url + '/anthropic', apiKey: 'sk-ant-fake-key', model: MODEL, models: [{ id: MODEL, label: MODEL }, { id: 'REF_MODEL_A', label: 'REF_MODEL_A' }] };
     fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
       configSchema: 12, permissionMode: 'bypass', defaultWorkspace: WORK, stewardThreadBriefV1: false, toolLoadingMode: 'full',
+      // Hold the tool set fixed for the byte-for-byte system prefix check.
+      // Slow ACC discovery and snapshot promotion have dedicated integration tests.
+      autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false },
+      enableMcpDropIn: false, toolbox: { autoDiscover: false },
       providers: [provider], activeProvider: 'claude', extraModels: ['catalog-seed'],
     }));
     const port = await getFreePort();
