@@ -6,6 +6,9 @@ test('translated snippets retain the requested value, role, identity and polarit
   const search=vm.runInNewContext(actual('06ha-semantic-retrieval.js')+'\nSemanticRetrieval.windowPolicy.sessionSearch;', {require});
   for(const [query,yes,no] of [
     ['How long is the warranty?', '质保期限是三年。','售价为三百元。'],
+    ['How much is the Japanese course?', '日语课程收费五百元。','德语课程收费五百元。'],
+    ['每次授课多久？', 'A lesson takes an hour.', 'A lesson is scheduled every two hours.'],
+    ['Who wrote the annual report?', '年报由小李编写。','年报由小李打印。'],
     ['How many books can we order?', '每次最多订五本书。', '这本书有五张插图。'],
     ['How many hours does X-19 run?', 'X-19 运行六小时。','X-18 运行六小时。'],
     ['How many days for "Nimbus"?', 'Nimbus 需要十四天。','Atlas 需要十四天。'],

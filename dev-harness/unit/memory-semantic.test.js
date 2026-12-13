@@ -6,6 +6,27 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06hc-memory-semantic.js'), 'utf8');
 const factory = vm.runInNewContext(source + '\nMemorySemanticRecall;', { MemorySemanticHooks: {} });
+test('borderline memory requires both topic and requested fact in one visible assertion', () => {
+  const scorer = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06ha-semantic-retrieval.js'), 'utf8');
+  const compile = vm.runInNewContext(scorer + '\nSemanticRetrieval.windowPolicy.automaticMemoryEvidence;', { require });
+  const supports = compile('How often do we create a database backup?');
+  const check = (description, name = 'Notes') => supports({name, description}, true);
+  assert.equal(check('数据库备份每周进行一次。'),true);
+  assert.equal(check('数据库每周进行巡检。'),false);
+  assert.equal(check('数据库备份已经启用。每周发送通知。'),false);
+  assert.equal(check('每周进行一次。','数据库备份'),false);
+  assert.equal(check('数据库备份每月一次？'),false);
+  assert.equal(check('x'.repeat(160) + '数据库备份每周执行一次。'),false);
+  assert.equal(compile('How often is it done?')({description:'每周运行。'}, true),false);
+  assert.equal(compile('How often is the magazine sent?')({name:'Newsletter',description:'Sent every Monday.'}),false);
+  assert.equal(compile('How long does servicing take?')({description:'每隔两个月做一次保养。'}),false);
+  assert.equal(compile('How long does servicing take?')({description:'每隔两个月保养一次，每次半小时。'}),true);
+  const trays = compile('工作台有几个托盘？');
+  assert.equal(trays({description:'A tray holds twelve parts.'}),false);
+  assert.equal(trays({description:'The workbench has two metal trays.'}),true);
+  assert.equal(compile('How much is lunch?')({description:'午餐每份十五元。'}),true);
+  assert.equal(compile('How much is lunch?')({description:'早餐每份十五元。'}),false);
+});
 test('short questions bind qualifiers and units to the visible answer, without turning adverbial when into a date', () => {
   const scorer = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06ha-semantic-retrieval.js'), 'utf8');
   const compile = vm.runInNewContext(scorer + '\nSemanticRetrieval.windowPolicy.automaticMemoryEvidence;', { require });

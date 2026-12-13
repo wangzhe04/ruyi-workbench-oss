@@ -6,8 +6,10 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const args = process.argv.slice(2);
 assert.ok(args.length && !(args.length % 2), 'supply paired session and memory reports');
-const fixture = crypto.createHash('sha256').update(fs.readFileSync(require.resolve('./bilingual-check.cjs'))).digest('hex');
 const reports = args.map(file => JSON.parse(fs.readFileSync(file,'utf8')));
+const file = reports[0].split === 'unseen' ? './preview2-unseen.cjs'
+  : ['calibration','evaluation'].includes(reports[0].split) ? './preview2-pairs.cjs' : './bilingual-check.cjs';
+const fixture = crypto.createHash('sha256').update(fs.readFileSync(require.resolve(file))).digest('hex');
 const {serverSha256, model} = reports[0];
 const splits = {};
 for (let i=0; i<reports.length; i+=2) {

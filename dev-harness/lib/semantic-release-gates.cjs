@@ -130,7 +130,8 @@ function check(root, { force = false } = {}) {
   const bindings = data.bindings;
   const source = Array.isArray(bindings) ? bindings.find(item => item?.path === serverPath) : null;
   let acceptedExceptions = [];
-  const preview = version === '3.1.0-preview.1';
+  // Every preview requires its own versioned decision, regression and both ZIPs.
+  const preview = version === '3.1.0-preview.1' || version === '3.1.0-preview.2';
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'

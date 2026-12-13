@@ -1,5 +1,24 @@
 # 中英会话检索与自动记忆回归
 
+## Preview 2 复测
+
+与下文的第一轮结果分开统计。优化前的基线为 1c16f3c2。最终版本在原 216 题上保持跨语言搜索首位命中 72/72，跨语言正确记忆进入提示词由 69/72 提高到 71/72。上次错误补入简报的两个问题均修正。36 条和 128 条记忆库各重放 151 个问题，正例命中分别保持 72/83、71/83，各库没有新增错误语义补入。默认规则与关键词仍能引入无关条目。
+
+本次另设三组新题。以下是每组 24 道跨语言题的命中数和 24 道无答案题的错误带入数。完整记录含同语言对照、失误编号和报告摘要，见 [Preview 2 实测记录](../../../docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/bilingual-checks.json)。
+
+| 组别 | 搜索首项正确 | 记忆命中 | 无答案时记忆误带 |
+| --- | ---: | ---: | ---: |
+| calibration 开发 | 20 → 24 | 20 → 23 | 6 → 0 |
+| evaluation 初测 | 19 → 22 | 19 → 22 | 3 → 3 |
+| evaluation 修正后重跑 | 19 → 24 | 19 → 24 | 3 → 0 |
+| unseen 最终独立样本 | 20 → 23 | 22 → 23 | 7 → 7 |
+
+前两组用于排查近义对象、容器与内容物、金额与时间单位混淆。独立组在候选 a41755cb 冻结后编写。随后由额外单测发现分词器拆开“托盘”等复合词，修正后用发布构建复测。独立题没有用于调参。独立组中的不同船型、方位和水果品种仍可能混淆。旧题修正没有带来可验证的独立组误报下降。
+
+使用下文命令时，第三组把两处 `--transfer` 换成 `--unseen`。第一组换成 `--preview2`，第二组换成 `--preview2 --evaluation`。对旧版和候选分别使用同一版量具，保持各自的应用源码、运行目录和 server.js 一致。使用新的输出路径，分别运行汇总器。
+
+## Preview 1 之后的第一轮优化
+
 2026-12-13，Windows x64。基线为 3.1 Preview 1 的 30468b2d。候选在另一份解压目录中替换了构建后的应用代码。两端使用同一份随包 EmbeddingGemma 2 Q4 CPU 模型，未调用在线翻译、远程模型或额外的推理步骤。
 
 会话搜索通过加密会话、增强隐私投影和 UI 搜索路径取前五项。自动记忆使用 product 臂，执行真实发送前召回，按最终渲染的提示词计数。三组各有 24 个短文档，每个文档配一个跨语言问题、一个同语言对照和一个资料无法回答的邻近问题。两种语言各占一半。
@@ -32,7 +51,7 @@
 ```powershell
 & "$root/runtime/node/node.exe" dev-harness/semantic/sr2-product-evaluation.cjs bilingual $root "$prefix-s.json" --transfer
 & "$root/runtime/node/node.exe" dev-harness/semantic/auto-recall-eval.cjs "$root/app/server.js" "$prefix-m.json" 24 --arm-set product --bilingual --transfer
-node dev-harness/semantic/bilingual-summary.cjs "$prefix-s.json" "$prefix-m.json"
+node dev-harness/bench/bilingual/bilingual-summary.cjs "$prefix-s.json" "$prefix-m.json"
 ```
 
 汇总器允许按组追加成对的报告路径，并检查模型、构建、样本和覆盖率。旧样本运行 auto-recall-eval.cjs 时将 24 换成 36 或 128，保留 --arm-set product，去掉 --bilingual 和分组参数。

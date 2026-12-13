@@ -271,9 +271,8 @@ const MemorySemanticRecall = (() => {
     // 无人值守发送可补入的候选（尚未做参照核验）：已准入、与最高准入分相差不超过 0.035、不在本轮名单里（命中或规则补位）。
     function additionCandidates(baseline, admitted) {
       const listed = new Set(baseline.entries.map(host.key));
-      const best = Math.max(-Infinity, ...Array.from(admitted.values(), row => row.semanticScore));
       return Array.from(admitted.values())
-        .filter(row => row.semanticScore >= best - 0.035 && !listed.has(host.key(row.entry)))
+        .filter(row => !listed.has(host.key(row.entry)))
         .sort((a, b) => b.semanticScore - a.semanticScore || host.key(a.entry).localeCompare(host.key(b.entry)));
     }
     // 查询对 32 条中性参照的平均余弦。参照向量只取缓存（maxEncodeDocuments:0），查询向量本轮刚编过、按 scopeId 命中缓存。
@@ -418,9 +417,9 @@ const MemorySemanticRecall = (() => {
             const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
             let merged;
             const supports = additionsOn && SemanticRetrieval.windowPolicy.automaticMemoryEvidence(query);
-            const evidenceFor = entry => {
+            const evidenceFor = (entry, corroborate = false) => {
               const description = host.searchText?.(entry, 'description');
-              return typeof description === 'string' ? supports({id:entry.id, name:entry.name, description}) : null;
+              return typeof description === 'string' ? supports({id:entry.id, name:entry.name, description}, corroborate) : null;
             };
             // On complete, opt-in header searches also verify incidental
             // keyword matches for short questions. Keep rules, exact IDs,
@@ -443,7 +442,13 @@ const MemorySemanticRecall = (() => {
                 additionStatus = referenceStatus === 'partial' ? 'reference-unavailable' : 'reference-' + referenceStatus;
                 if (['partial', 'timeout', 'loading'].includes(referenceStatus)) kickPrewarm(context, selected);
               } else {
-                const aboveMargin = candidates.filter(row => row.semanticScore - reference >= REFERENCE_MARGIN);
+                // The top three already passed the original-window cosine floor.
+                // Keep the normal lead and reference margins unless the visible
+                // description states both the topic and the answer in one sentence.
+                const best = Math.max(...Array.from(bestByKey.values(), row => row.semanticScore));
+                const aboveMargin = candidates.filter(row =>
+                  (row.semanticScore >= best - .035 && row.semanticScore - reference >= REFERENCE_MARGIN)
+                  || (row.semanticScore - reference >= .08 && evidenceFor(row.entry, true)));
                 additionStatus = aboveMargin.length ? 'missing-fact-evidence' : 'below-reference-margin';
                 for (const row of aboveMargin) {
                   if (!evidenceFor(row.entry)) continue;
@@ -467,7 +472,7 @@ const MemorySemanticRecall = (() => {
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
               // A full list of genuine baseline matches has no room for the addition.
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v4'}} : {}),
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-corroborated008-v5'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }

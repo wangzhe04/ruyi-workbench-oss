@@ -13,7 +13,9 @@ require('../lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const crypto = require('node:crypto'), Module = require('node:module'), assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
-const corpusFile = process.argv.includes('--bilingual') ? './bilingual-check.cjs' : './auto-recall-dev-corpus.cjs';
+const corpusFile = process.argv.includes('--unseen') ? '../bench/bilingual/preview2-unseen.cjs'
+  : process.argv.includes('--preview2') ? '../bench/bilingual/preview2-pairs.cjs'
+  : process.argv.includes('--bilingual') ? '../bench/bilingual/bilingual-check.cjs' : './auto-recall-dev-corpus.cjs';
 const corpus = require(corpusFile);
 const { anchors } = require('./admission-dev-corpus.cjs');
 const evidence = require('./admission-source-evidence.cjs');

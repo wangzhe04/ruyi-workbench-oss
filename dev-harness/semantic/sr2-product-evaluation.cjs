@@ -93,9 +93,11 @@ async function main() {
       report.fixtureSha256 = full.corpusHash;
       corpus = full.prepare(full.readFrozen(holdout, full.corpusHash), full.readFrozen(auditFile, full.auditHash));
     } else if (mode === 'bilingual') {
-      corpus = require('./bilingual-check.cjs');
+      const file = process.argv.includes('--unseen') ? '../bench/bilingual/preview2-unseen.cjs'
+        : process.argv.includes('--preview2') ? '../bench/bilingual/preview2-pairs.cjs' : '../bench/bilingual/bilingual-check.cjs';
+      corpus = require(file);
       report.split = corpus.split;
-      report.fixtureSha256 = sha(fs.readFileSync(require.resolve('./bilingual-check.cjs')));
+      report.fixtureSha256 = sha(fs.readFileSync(require.resolve(file)));
     } else if(mode.startsWith('quality')){
       assert.equal(sha(fs.readFileSync(holdout)),fixtureHash);
       report.fixtureSha256=fixtureHash;

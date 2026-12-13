@@ -1,0 +1,545 @@
+{
+  "schema": 1,
+  "base": "1c16f3c2a22f48b9fb91895a3108205cfd09eedc",
+  "scope": "Windows CPU. Calibration was used for tuning. Evaluation exposed additional failures subsequently addressed. Only unseen was authored and run after the first unseen candidate was frozen. The shipping build fixed ICU segmentation based on a separate tray unit test. All 72 unseen questions returned identical ordered session IDs and rendered memory IDs. Independent of tuning, synthetic and authored in-house. No historical release holdout reused.",
+  "stages": {
+    "base": {
+      "serverSha256": "4d859ee3ae5ad9648f7f72cb2539a2b541a165c7695f3c9e0210718effffb9a6",
+      "calibration": {
+        "fixture": "001141d88c8eacf8fc78143acc2c6a1619ee354b0f7f98c96b2602ed74442b53",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 20,
+            "sessionHit": 20,
+            "sessionNoise": 5,
+            "memoryHit": 20,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 22,
+            "sessionHit": 22,
+            "sessionNoise": 4,
+            "memoryHit": 21,
+            "memoryNoise": 4,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 10,
+            "memoryHit": 0,
+            "memoryNoise": 6,
+            "wrongAdditions": 5
+          }
+        },
+        "misses": [
+          "session/p207-0",
+          "session/p209-0",
+          "memory/p209-0",
+          "session/p216-0",
+          "memory/p216-0",
+          "session/p216-1",
+          "memory/p216-1",
+          "session/p218-0",
+          "memory/p218-0",
+          "session/p218-1",
+          "memory/p218-1",
+          "memory/p223-0",
+          "memory/p223-1"
+        ],
+        "irrelevant": [
+          "session/p201-0/p202",
+          "session/p201-1/p202",
+          "memory/p201-1/p202",
+          "session/p201-2/p209",
+          "session/p202-0/p201",
+          "session/p202-1/p201",
+          "memory/p202-1/p201",
+          "session/p202-2/p201",
+          "session/p202-2/p202",
+          "memory/p202-2/p201",
+          "session/p203-2/p203",
+          "memory/p203-2/p203",
+          "memory/p207-2/p207",
+          "session/p210-2/p210",
+          "session/p211-2/p203",
+          "session/p213-0/p214",
+          "session/p213-1/p214",
+          "memory/p213-1/p214",
+          "session/p213-2/p214",
+          "session/p213-2/p213",
+          "session/p214-0/p213",
+          "session/p214-1/p213",
+          "memory/p214-1/p213",
+          "session/p215-0/p209",
+          "session/p215-2/p203",
+          "session/p219-2/p206",
+          "memory/p219-2/p206",
+          "session/p220-2/p220",
+          "memory/p220-2/p220",
+          "session/p222-2/p222",
+          "memory/p222-2/p222"
+        ],
+        "reportsSha256": [
+          "f47090eec27c15e029406762482e0b88e28138b918189e4848901a3d98353182",
+          "647b924cd8363fa64edfd3d3587fbe680f4996b9578e73c695f7c72630e61115"
+        ]
+      },
+      "evaluation": {
+        "fixture": "001141d88c8eacf8fc78143acc2c6a1619ee354b0f7f98c96b2602ed74442b53",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 19,
+            "sessionHit": 19,
+            "sessionNoise": 2,
+            "memoryHit": 19,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 22,
+            "sessionHit": 22,
+            "sessionNoise": 3,
+            "memoryHit": 23,
+            "memoryNoise": 3,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 3,
+            "memoryHit": 0,
+            "memoryNoise": 3,
+            "wrongAdditions": 3
+          }
+        },
+        "misses": [
+          "session/p201-0",
+          "memory/p201-0",
+          "session/p202-0",
+          "memory/p202-0",
+          "session/p211-0",
+          "session/p214-0",
+          "memory/p214-0",
+          "session/p215-0",
+          "memory/p215-0",
+          "session/p215-1",
+          "memory/p215-1",
+          "memory/p218-0",
+          "session/p223-1"
+        ],
+        "irrelevant": [
+          "session/p201-1/p202",
+          "memory/p201-1/p202",
+          "session/p202-1/p201",
+          "memory/p202-1/p201",
+          "session/p212-0/p217",
+          "memory/p212-2/p217",
+          "session/p214-1/p215",
+          "memory/p214-1/p215",
+          "session/p215-0/p205",
+          "session/p218-2/p221",
+          "session/p218-2/p218",
+          "memory/p218-2/p221",
+          "session/p220-2/p220",
+          "memory/p220-2/p220",
+          "session/p222-2/p222",
+          "session/p222-2/p207"
+        ],
+        "reportsSha256": [
+          "afd2c75fcd4b8947f0bdab7b28b3e9c5c1c6e7ba12fcf481916a6b91b2c8e7f3",
+          "9e041d9492f8356e2fb540ed12a5ddb2f5717660f8c0c03cc0176e90af4ca06e"
+        ]
+      },
+      "unseen": {
+        "fixture": "2858e4dde3ba558f3cef8985392fa5694a0b5078da621378cb3dabfaf3cf4d80",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 20,
+            "sessionHit": 20,
+            "sessionNoise": 5,
+            "memoryHit": 22,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 20,
+            "sessionHit": 20,
+            "sessionNoise": 2,
+            "memoryHit": 22,
+            "memoryNoise": 2,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 7,
+            "memoryHit": 0,
+            "memoryNoise": 7,
+            "wrongAdditions": 7
+          }
+        },
+        "misses": [
+          "session/u303-1",
+          "session/u307-1",
+          "session/u308-0",
+          "session/u310-0",
+          "session/u321-0",
+          "memory/u321-0",
+          "session/u321-1",
+          "memory/u321-1",
+          "session/u323-0",
+          "memory/u323-0",
+          "session/u323-1",
+          "memory/u323-1"
+        ],
+        "irrelevant": [
+          "session/u302-0/u303",
+          "session/u302-1/u303",
+          "memory/u302-1/u303",
+          "session/u303-0/u302",
+          "memory/u303-1/u302",
+          "session/u304-2/u304",
+          "memory/u304-2/u304",
+          "session/u306-2/u306",
+          "memory/u306-2/u306",
+          "session/u309-2/u309",
+          "memory/u309-2/u309",
+          "session/u312-0/u324",
+          "session/u314-0/u309",
+          "memory/u314-2/u314",
+          "session/u316-0/u315",
+          "session/u317-2/u317",
+          "session/u317-2/u311",
+          "memory/u317-2/u317",
+          "session/u318-2/u318",
+          "memory/u318-2/u318",
+          "session/u322-1/u324",
+          "session/u323-2/u304",
+          "session/u324-2/u324",
+          "memory/u324-2/u324"
+        ],
+        "reportsSha256": [
+          "776ff7a4c0a54ee3b07901d8b06b7bc6560244c25d4526af1ca8d7f9b8f39f44",
+          "85bb2d53be071c98edc42ac089c35a098c4d4e17488225b212138abc6b636312"
+        ]
+      }
+    },
+    "intermediate": {
+      "serverSha256": "2a5894ef51b610c5347fe6283d47103d1a5a85815598f57e73f966f77f1acaea",
+      "evaluation": {
+        "fixture": "001141d88c8eacf8fc78143acc2c6a1619ee354b0f7f98c96b2602ed74442b53",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 22,
+            "sessionHit": 22,
+            "sessionNoise": 3,
+            "memoryHit": 22,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 23,
+            "sessionHit": 23,
+            "sessionNoise": 4,
+            "memoryHit": 24,
+            "memoryNoise": 4,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 2,
+            "memoryHit": 0,
+            "memoryNoise": 3,
+            "wrongAdditions": 3
+          }
+        },
+        "misses": [
+          "session/p201-0",
+          "memory/p201-0",
+          "session/p202-0",
+          "memory/p202-0",
+          "session/p223-1"
+        ],
+        "irrelevant": [
+          "session/p201-1/p202",
+          "memory/p201-1/p202",
+          "session/p202-1/p201",
+          "memory/p202-1/p201",
+          "session/p210-0/p214",
+          "session/p212-0/p217",
+          "memory/p212-2/p217",
+          "session/p214-1/p215",
+          "memory/p214-1/p215",
+          "session/p215-0/p205",
+          "session/p215-1/p214",
+          "memory/p215-1/p214",
+          "session/p218-2/p221",
+          "session/p218-2/p218",
+          "memory/p218-2/p221",
+          "session/p220-2/p220",
+          "memory/p220-2/p220"
+        ],
+        "reportsSha256": [
+          "33992efa3529cea3d4196295a17fad357fd0beba81808d8e3393a73b1e4bbb70",
+          "49df301f1ecc3585d51bd25926a4405afebb0d87e5c8f3964e613873c982d0c5"
+        ]
+      }
+    },
+    "firstUnseen": {
+      "serverSha256": "a41755cb4a9b461549ab16a1a4462597a3aae00ec361500b7cdd2dd1dac04be0",
+      "unseen": {
+        "fixture": "2858e4dde3ba558f3cef8985392fa5694a0b5078da621378cb3dabfaf3cf4d80",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 23,
+            "sessionHit": 23,
+            "sessionNoise": 5,
+            "memoryHit": 23,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 21,
+            "sessionHit": 21,
+            "sessionNoise": 2,
+            "memoryHit": 23,
+            "memoryNoise": 2,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 7,
+            "memoryHit": 0,
+            "memoryNoise": 7,
+            "wrongAdditions": 7
+          }
+        },
+        "misses": [
+          "session/u303-1",
+          "session/u307-1",
+          "session/u321-0",
+          "memory/u321-0",
+          "session/u321-1",
+          "memory/u321-1"
+        ],
+        "irrelevant": [
+          "session/u302-0/u303",
+          "session/u302-1/u303",
+          "memory/u302-1/u303",
+          "session/u303-0/u302",
+          "memory/u303-1/u302",
+          "session/u304-2/u304",
+          "memory/u304-2/u304",
+          "session/u306-2/u306",
+          "memory/u306-2/u306",
+          "session/u309-2/u309",
+          "memory/u309-2/u309",
+          "session/u312-0/u324",
+          "session/u314-0/u309",
+          "memory/u314-2/u314",
+          "session/u316-0/u315",
+          "session/u317-2/u317",
+          "session/u317-2/u311",
+          "memory/u317-2/u317",
+          "session/u318-2/u318",
+          "memory/u318-2/u318",
+          "session/u322-1/u324",
+          "session/u323-2/u304",
+          "session/u324-2/u324",
+          "memory/u324-2/u324"
+        ],
+        "reportsSha256": [
+          "9c11f27fc009710ab0463a7f69eb18c21442f75cdd270bfa2536f309a884cd8f",
+          "f9f7d413d75f10afe0cfa344dd2b782aa135ab4e8484251e50264e66fca08047"
+        ]
+      }
+    },
+    "candidate": {
+      "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+      "calibration": {
+        "fixture": "001141d88c8eacf8fc78143acc2c6a1619ee354b0f7f98c96b2602ed74442b53",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 24,
+            "sessionHit": 24,
+            "sessionNoise": 0,
+            "memoryHit": 23,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 24,
+            "sessionHit": 24,
+            "sessionNoise": 0,
+            "memoryHit": 24,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 1,
+            "memoryHit": 0,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          }
+        },
+        "misses": [
+          "memory/p223-0"
+        ],
+        "irrelevant": [
+          "session/p215-2/p203"
+        ],
+        "reportsSha256": [
+          "45c7973748519d83e6af063bf20de66ec1660bc987363d62bc0043b3b6a2c360",
+          "e61df6640060b1986cbce72812cedc2ee449ea7db16ce1d9c80a31faec97c582"
+        ]
+      },
+      "evaluation": {
+        "fixture": "001141d88c8eacf8fc78143acc2c6a1619ee354b0f7f98c96b2602ed74442b53",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 24,
+            "sessionHit": 24,
+            "sessionNoise": 3,
+            "memoryHit": 24,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 23,
+            "sessionHit": 23,
+            "sessionNoise": 0,
+            "memoryHit": 24,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 1,
+            "memoryHit": 0,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          }
+        },
+        "misses": [
+          "session/p223-1"
+        ],
+        "irrelevant": [
+          "session/p210-0/p214",
+          "session/p212-0/p217",
+          "session/p215-0/p205",
+          "session/p218-2/p218"
+        ],
+        "reportsSha256": [
+          "a4e115ba43702a20bb3a6c390c306c08c55ee922598ba958449dbd7e8c84bd8c",
+          "67e054cd8eefab2b8ee2659526ee11b2864f1a6b3f1b03faa93a66a8db553afe"
+        ]
+      },
+      "unseen": {
+        "fixture": "2858e4dde3ba558f3cef8985392fa5694a0b5078da621378cb3dabfaf3cf4d80",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 23,
+            "sessionHit": 23,
+            "sessionNoise": 5,
+            "memoryHit": 23,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 21,
+            "sessionHit": 21,
+            "sessionNoise": 2,
+            "memoryHit": 23,
+            "memoryNoise": 2,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 7,
+            "memoryHit": 0,
+            "memoryNoise": 7,
+            "wrongAdditions": 7
+          }
+        },
+        "misses": [
+          "session/u303-1",
+          "session/u307-1",
+          "session/u321-0",
+          "memory/u321-0",
+          "session/u321-1",
+          "memory/u321-1"
+        ],
+        "irrelevant": [
+          "session/u302-0/u303",
+          "session/u302-1/u303",
+          "memory/u302-1/u303",
+          "session/u303-0/u302",
+          "memory/u303-1/u302",
+          "session/u304-2/u304",
+          "memory/u304-2/u304",
+          "session/u306-2/u306",
+          "memory/u306-2/u306",
+          "session/u309-2/u309",
+          "memory/u309-2/u309",
+          "session/u312-0/u324",
+          "session/u314-0/u309",
+          "memory/u314-2/u314",
+          "session/u316-0/u315",
+          "session/u317-2/u317",
+          "session/u317-2/u311",
+          "memory/u317-2/u317",
+          "session/u318-2/u318",
+          "memory/u318-2/u318",
+          "session/u322-1/u324",
+          "session/u323-2/u304",
+          "session/u324-2/u324",
+          "memory/u324-2/u324"
+        ],
+        "reportsSha256": [
+          "c30dbc9c456f679e5a12721630aaa635fd88bbae4a0ef692fd1af0181d96f8d7",
+          "0d6b01af6df1416739f1644a33e97b6beff2ce71f5afcdea28ac0f05007f530f"
+        ]
+      }
+    }
+  }
+}

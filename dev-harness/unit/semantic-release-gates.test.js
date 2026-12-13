@@ -60,6 +60,9 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
       unit: passed, static: passed, syntax: passed, e2e: passed })),
   } };
   save(); assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  saveVersion('3.1.0-preview.2');
+  assert.throws(() => check(root), /exception is invalid/);
+  saveVersion(preview);
   qualification.packages.full.zipSha256 = '0'.repeat(64);
   data.currentWork.finalWindowsCandidate.packageQualification = write('preview-package.json', JSON.stringify(qualification));
   save(); assert.throws(() => check(root), /SR8 preview/);
