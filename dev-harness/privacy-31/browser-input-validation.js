@@ -18,10 +18,10 @@ const TOKEN = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(work, name, limit = 45000) { const end = Date.now() + limit; do { if (await work()) return; await sleep(40); } while (Date.now() < end); throw Error('timeout_' + name); }
 // Independent, reviewed tier contract. Do not derive expected secrecy from detector output.
-const CATALOG_COUNT = 45;
+const CATALOG_COUNT = 46;
 const BASIC = new Set(['credential.gitlab','credential.npm','credential.pypi','credential.huggingface','credential.google-api','credential.google-oauth','credential.stripe','credential.sendgrid','credential.slack-webhook','credential.discord-webhook','credential.teams-webhook','credential.aws-temporary-id','credential.azure-sas','credential.signed-query','credential.redis-auth','credential.sql-password','credential.xml-secret','credential.docker-auth','credential.ssh-password','credential.otp','credential.recovery-code','credential.wallet-private','credential.integration-secret','personal.payment-security']);
 const PERSONAL = new Set(['personal.cn-landline','personal.international-phone','personal.passport-labelled','personal.social-security','personal.driver-license','personal.tax-id','personal.bank-account','personal.birth-date','personal.contact-name','personal.address','personal.health-record','personal.diagnosis','personal.payment-expiry','personal.vehicle','personal.work-identifier','personal.profile-url']);
-const TECHNICAL = new Set(['technical.ipv4','technical.mac','technical.windows-user-path','technical.posix-user-path']);
+const TECHNICAL = new Set(['technical.ipv4','technical.ipv6','technical.mac','technical.windows-user-path','technical.posix-user-path']);
 const CONFIDENTIAL = new Set(['internal.classified-line']);
 function corpus() {
   const rows = createCorpus('browser-input-proof-v2').map(row => ({ ...row, tier: BASIC.has(row.id) ? 'basic' : PERSONAL.has(row.id) ? 'personal' : TECHNICAL.has(row.id) ? 'technical' : CONFIDENTIAL.has(row.id) ? 'confidential' : null }));
@@ -121,7 +121,7 @@ async function main() {
     } });
   await fx.setLens('classic');
   const settings = await fx.request('GET', '/api/privacy/settings');
-  check(settings.json.catalog.length === CATALOG_COUNT && settings.json.catalog.every(rule => rows.some(row => row.id === rule.id)), 'static 45-rule tier table covers the actual executable catalog');
+  check(settings.json.catalog.length === CATALOG_COUNT && settings.json.catalog.every(rule => rows.some(row => row.id === rule.id)), 'static 46-rule tier table covers the actual executable catalog');
   async function sendGroup(mode, technical, steward = false, draft = false) {
     const label = (steward ? 'steward-' : '') + mode + '-' + String(technical);
     const encryption = mode !== 'off' || (await fx.request('GET','/api/privacy/settings')).json.encryption === true;
