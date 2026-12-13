@@ -1,28 +1,28 @@
 {
   "schema": 1,
-  "startedAt": "2026-12-13T15:51:17.973Z",
+  "startedAt": "2026-12-13T16:43:07.249Z",
   "platform": "win32",
   "node": "v24.14.1",
   "complete": true,
   "packages": {
     "slim": {
-      "zipSha256": "9a1e6232974270cd5805ccbddcbffad9eea74845f9453647f105a6f6a568e503",
-      "zipBytes": 255306177,
+      "zipSha256": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7",
+      "zipBytes": 255310733,
       "entries": 1117,
       "version": "3.1.0-preview.2",
-      "exeSha256": "5d9d19386f35c27d4b35798d5072c981f59c369671ec4e50d84917ba4b659d78",
-      "desktopExeSha256": "21c57e59da85baee9e9d4610373c0ca62eb5f905b5785ed72ca0a6be3d521144",
+      "exeSha256": "a751277c8f413a2295212573030cf4ddde1e507f17953e09e361eef236575d3c",
+      "desktopExeSha256": "cc9309a4a7ace5ef1e12e2448876779a03751c0d0a01991bffe1741c7ff9ec13",
       "privacyChecks": 1436,
       "privacyDomSends": 15,
       "providerRequests": 47
     },
     "full": {
-      "zipSha256": "f6b57f8fd47c91465f6a095cfa6df38d1f1a023c79471969299ddef118759b79",
-      "zipBytes": 1171904981,
+      "zipSha256": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
+      "zipBytes": 1171909760,
       "entries": 21316,
       "version": "3.1.0-preview.2",
-      "exeSha256": "873d45ee331f478912a455b173938c2d216cfa6cd493c33e7fff88c87138aa60",
-      "desktopExeSha256": "21c57e59da85baee9e9d4610373c0ca62eb5f905b5785ed72ca0a6be3d521144",
+      "exeSha256": "98ffae8103da7f530d9de225f1fe9185e9cf71e870b0387ce4e4a9355bc2bccc",
+      "desktopExeSha256": "2cddd1838acdc43d5f508cf76259bcb4b7bf24c29a9d95b5a8eebec0032f3275",
       "privacyChecks": 1436,
       "privacyDomSends": 15,
       "providerRequests": 47
@@ -50,7 +50,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 1522,
+      "ms": 1318,
       "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
@@ -114,7 +114,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 13266,
+      "ms": 10867,
       "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
@@ -170,7 +170,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 214,
+      "ms": 202,
       "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
@@ -182,7 +182,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 186,
+      "ms": 132,
       "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
@@ -760,7 +760,7 @@
     {
       "label": "slim-node: encrypted recovery artifact",
       "passed": true,
-      "sha256": "fb3787faca285105a8288868aff3e5c215cf1bd65ad95f97fd5ebe66d2f36d18"
+      "sha256": "5d8182f6270b09af9821fd040fc9790969db3056bbf03333839f3835158389b2"
     },
     {
       "label": "slim-exe: truly fresh data root",
@@ -1293,7 +1293,7 @@
     {
       "label": "slim-exe: encrypted recovery artifact",
       "passed": true,
-      "sha256": "e17529aef08af2e8248eb039dcb4a762dc5e801f97f0e857576a755fc189c4ca"
+      "sha256": "396314d059fe8d0116a6e44250332b682a225cfb77f5e77e11e3309689cac366"
     },
     {
       "label": "packaged exe starts in isolated home",
@@ -1460,7 +1460,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 2377,
+      "ms": 2421,
       "logSha256": "93d1fc697b9ce9a627a871b17d07c5852cc4b59243e94c3334aafd9be5a20501"
     },
     {
@@ -1472,8 +1472,8 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 212358,
-      "logSha256": "49896f1f172903b92c7bed63573d7b3319a3a0936ff8100d5eb54d6298b87028"
+      "ms": 214833,
+      "logSha256": "4575f74ac3a6ec9d59230b9be23802032659e3e133ee0a0888213e965b80901e"
     },
     {
       "label": "slim-core-journeys",
@@ -1488,7 +1488,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 18182,
+      "ms": 16276,
       "logSha256": "a2f5a2e2e418b2c8e9c166a5c38083dc796fb165e9073d4039cf03637dbcec76"
     },
     {
@@ -2034,7 +2034,7 @@
     {
       "label": "full-node: encrypted recovery artifact",
       "passed": true,
-      "sha256": "63a628e2a38ab44aa76c8aedc97fe0a73f62fa4ae03779dbadb0147e6fc5bc34"
+      "sha256": "29a5d4e4e87e91cec4c5620ae0007bad770c9709a2f8f2202fde15fcf27fe8d1"
     },
     {
       "label": "full-exe: truly fresh data root",
@@ -2567,7 +2567,7 @@
     {
       "label": "full-exe: encrypted recovery artifact",
       "passed": true,
-      "sha256": "72061f71dc0076a5696b2244630acc5075782ae1851a27688c1c238c733a4454"
+      "sha256": "61765e5d4949a89ef0318ff2c41c7c5ecf20b9c508a6db6e2af573640126b7f0"
     },
     {
       "label": "packaged exe starts in isolated home",
@@ -2734,7 +2734,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 2781,
+      "ms": 3077,
       "logSha256": "93d1fc697b9ce9a627a871b17d07c5852cc4b59243e94c3334aafd9be5a20501"
     },
     {
@@ -2746,8 +2746,8 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 209397,
-      "logSha256": "1dd5166fc233ff281957ab4514ff5fb05277a6e7e2d0ba343aa1b695caa71474"
+      "ms": 201501,
+      "logSha256": "9d8993e5598eedb2f47bb919d59f735520080cf1331efe1b57126a3993bb6ae4"
     },
     {
       "label": "full-core-journeys",
@@ -2762,7 +2762,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 15994,
+      "ms": 16601,
       "logSha256": "a2f5a2e2e418b2c8e9c166a5c38083dc796fb165e9073d4039cf03637dbcec76"
     },
     {
@@ -2810,8 +2810,8 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 115799,
-      "logSha256": "84e9e6482ee457574b217a7bf1c1d3e8e7bcb4c7738b640c3ee7aade84f41d7b"
+      "ms": 136424,
+      "logSha256": "5fb0c4c6eb3bc541886d419510e0068722db4d9fb1a296394e431355c41dec78"
     },
     {
       "label": "full-integrity-and-imports",
@@ -2822,8 +2822,8 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 32049,
-      "logSha256": "529805500139e33e71cb51a3a097228ea6941c82a74736fda4fea1a9fe895b50"
+      "ms": 30938,
+      "logSha256": "2151a1b2e78d9b766944ad3c4834b2de384c578a8c55919c3ee8d199efacc3ee"
     },
     {
       "label": "full-first-ensure",
@@ -2842,8 +2842,8 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 2103,
-      "logSha256": "d0f0c7c8d8a8927e81c2e6c7beb8f2a39709454d67a2a1370b154bc9e240786f"
+      "ms": 2073,
+      "logSha256": "8f59348bc0c12bb66f806fec0b16cbca369364319691ff5b04992cf12cc8ccb4"
     },
     {
       "label": "full-second-ensure",
@@ -2858,8 +2858,8 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 1112,
-      "logSha256": "a3647e7fb1a3db090f8850174d38ac3f77b83f237df1d62f8ac07dc6b9ad7791"
+      "ms": 1102,
+      "logSha256": "a2bc74a4e80cd248dcb22cbf953a564551e55ee12c54436639abf601041ab2d6"
     },
     {
       "label": "full-installed-imports",
@@ -2886,7 +2886,7 @@
       "passed": true,
       "exitCode": 0,
       "timedOut": false,
-      "ms": 5886,
+      "ms": 5843,
       "logSha256": "ca830b80028781d8659db4391a4b0e2198ed2c5d2193acd54e656fe148a7b660"
     },
     {
@@ -2898,7 +2898,7 @@
       "passed": true
     }
   ],
-  "sourceBaseRevision": "6edd1dd4590c35b89eeb3ab69816edf2ff4a14a9",
+  "sourceBaseRevision": "d766131feeba478ff445fa9d4897dec067b99153",
   "baseline": {
     "ref": "v3.0.1",
     "revision": "a014d30dde6fb140211ebaec9c96d8d23afd3503",
@@ -2910,16 +2910,16 @@
   "acceptanceHarnessSha256": "02118e351dc148fc2eb4f2f72c26bdb92006c584be4a4fa0b6a6ce54d8613b3a",
   "releaseChecksSha256": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
   "applicationVersion": "3.1.0-preview.2",
-  "sourceAppSha256": "9e0b9194da5cdaa2fcf5bd920fa5c2b81545bb2ec70a33f2a9c3a9725ddd5877",
+  "sourceAppSha256": "2acd67e5e5adfc8bb3585de944c2af59112cd03fb575e724dc2660b3c6c6b59b",
   "fullInstall": {
-    "installStateSha256": "dd093cd8cf368c8958a343283d60db51db3a6b86109c9bbba65018379b25937b",
+    "installStateSha256": "90ede812c591ba1e1f6fd7d3333c1bf8bc9978d15ebfb9d43ad0330148664190",
     "isolated": true,
     "mcpStdioPassed": true,
     "idempotent": true
   },
-  "finishedAt": "2026-12-13T16:05:06.918Z",
+  "finishedAt": "2026-12-13T16:56:48.760Z",
   "failures": 0,
-  "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+  "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
   "privacyBrowserValidation": {
     "path": "dev-harness/privacy-31/browser-input-validation.js",
     "sha256": "30e51d77ea59cb82380163c7086f57004941db13ac8fe06c8bac464ab4fb3f42"

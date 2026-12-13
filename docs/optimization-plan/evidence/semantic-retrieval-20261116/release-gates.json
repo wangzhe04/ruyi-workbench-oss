@@ -12,26 +12,26 @@
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-          "sha256": "89474e06e58e5981847364b2e22e25a57679002b9ef6687aa9820e37c71bed0e"
+          "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "2710b8fdac276c30db8bb7aca1a2c038166032961a3b31d40a1c078a9e16b7b5"
+          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "fd3ca3dd6aae270462d979e020133a4587c7834bc737962ab81ecc75f7d8bbc1"
+          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
         }
       ],
       "notes": "Fresh isolated Windows x64 homes, both extracted archives with their own Node and real offline embedding worker. Existing host VC++ runtime. No clean VM or interactive desktop sign-off claimed.",
       "currentCandidate": {
         "version": "3.1.0-preview.2",
-        "products": "6edd1dd4590c35b89eeb3ab69816edf2ff4a14a9",
-        "productTree": "bfbf982a98eb57e72311f12da010c2d34411754d",
-        "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+        "products": "d766131feeba478ff445fa9d4897dec067b99153",
+        "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
+        "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
         "packages": {
-          "full": "f6b57f8fd47c91465f6a095cfa6df38d1f1a023c79471969299ddef118759b79",
-          "slim": "9a1e6232974270cd5805ccbddcbffad9eea74845f9453647f105a6f6a568e503"
+          "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
+          "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
         }
       },
       "historicalProductDecision": {
@@ -919,15 +919,15 @@
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-          "sha256": "89474e06e58e5981847364b2e22e25a57679002b9ef6687aa9820e37c71bed0e"
+          "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "2710b8fdac276c30db8bb7aca1a2c038166032961a3b31d40a1c078a9e16b7b5"
+          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "fd3ca3dd6aae270462d979e020133a4587c7834bc737962ab81ecc75f7d8bbc1"
+          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
         }
       ],
       "previousQualification": {
@@ -978,12 +978,12 @@
       },
       "currentCandidate": {
         "version": "3.1.0-preview.2",
-        "products": "6edd1dd4590c35b89eeb3ab69816edf2ff4a14a9",
-        "productTree": "bfbf982a98eb57e72311f12da010c2d34411754d",
-        "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+        "products": "d766131feeba478ff445fa9d4897dec067b99153",
+        "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
+        "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
         "packages": {
-          "full": "f6b57f8fd47c91465f6a095cfa6df38d1f1a023c79471969299ddef118759b79",
-          "slim": "9a1e6232974270cd5805ccbddcbffad9eea74845f9453647f105a6f6a568e503"
+          "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
+          "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
         }
       }
     },
@@ -994,19 +994,19 @@
       "evidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-          "sha256": "89474e06e58e5981847364b2e22e25a57679002b9ef6687aa9820e37c71bed0e"
+          "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "2710b8fdac276c30db8bb7aca1a2c038166032961a3b31d40a1c078a9e16b7b5"
+          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "fd3ca3dd6aae270462d979e020133a4587c7834bc737962ab81ecc75f7d8bbc1"
+          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/regression.json",
-          "sha256": "bfd0c49abb03e028fd960035e9d913b7fedc79dc80b48e1ffcaa0d9d25683cde"
+          "sha256": "2a3630ca480f66018c7689bb8734b82ea68959d8f4fe55d6edd7ba62f9ee9b74"
         }
       ],
       "notes": "Preview 2 product tree and both archives bound to the package report, real semantic smoke tests and regression report. Regression scope and built-in unit skips are recorded. No prior waiver used.",
@@ -1106,12 +1106,12 @@
       ],
       "currentCandidate": {
         "version": "3.1.0-preview.2",
-        "products": "6edd1dd4590c35b89eeb3ab69816edf2ff4a14a9",
-        "productTree": "bfbf982a98eb57e72311f12da010c2d34411754d",
-        "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+        "products": "d766131feeba478ff445fa9d4897dec067b99153",
+        "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
+        "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
         "packages": {
-          "full": "f6b57f8fd47c91465f6a095cfa6df38d1f1a023c79471969299ddef118759b79",
-          "slim": "9a1e6232974270cd5805ccbddcbffad9eea74845f9453647f105a6f6a568e503"
+          "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
+          "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
         }
       },
       "previousQualification": {
@@ -1201,7 +1201,7 @@
     }
   ],
   "implementationStatus": "WINDOWS_X64_PREVIEW2_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
-  "updatedAt": "2026-12-13T16:21:42.397Z",
+  "updatedAt": "2026-12-13T16:56:52.968Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -2017,7 +2017,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/06ha-semantic-retrieval.js",
-      "sha256": "3f43b5f697363a568cbda9ae317f9a5ad3fb68e37f78fc54d7a24380a5bc9fea"
+      "sha256": "a361019c3a18c7ce69b10fe69e313b5fcc2c03b501370c56069a126f95342d20"
     },
     {
       "path": "ruyi-workbench/app/src/06hb-semantic-runtime.js",
@@ -2025,7 +2025,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/06hc-memory-semantic.js",
-      "sha256": "5fa7921b2aedd76a207c60c86cfc20b0378d721e006a92f5cbe5a799c9b9459d"
+      "sha256": "d81cb048066b587fe9ec87b508093f74103d75f660c7d77da0dedb16284f4856"
     },
     {
       "path": "ruyi-workbench/app/src/06i-steward-core.js",
@@ -2149,7 +2149,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/13ap-session-fulltext-index.js",
-      "sha256": "60cc018e7dcf1885ad56f9630553488a801d40d2f944f59f1f066cccf71b04a5"
+      "sha256": "ffe2f7c41c629fdc38a84e05bd2264d8bb1aa9271b4a0590802fd8320ef0e427"
     },
     {
       "path": "ruyi-workbench/app/src/13aq-work-data-native-adapters.js",
@@ -2321,7 +2321,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/manifest.json",
-      "sha256": "802032a54ea7fe1ff6697226df765fe641f4de59baca8c3c11f5301e1b219d5d"
+      "sha256": "71d04c9ec7fc2200ca1161fba8105f6c6587ed5882e2b97a3fc3d01165c82f61"
     },
     {
       "path": "ruyi-workbench/app/src/module-contracts.json",
@@ -2997,7 +2997,7 @@
     },
     {
       "path": "ruyi-workbench/app/server.js",
-      "sha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10"
+      "sha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0"
     },
     {
       "path": "ruyi-workbench/app/public/js/conversation-file-links.js",
@@ -5482,15 +5482,15 @@
     },
     "finalWindowsCandidate": {
       "version": "3.1.0-preview.2",
-      "products": "6edd1dd4590c35b89eeb3ab69816edf2ff4a14a9",
-      "productTree": "bfbf982a98eb57e72311f12da010c2d34411754d",
+      "products": "d766131feeba478ff445fa9d4897dec067b99153",
+      "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
       "packageQualification": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-        "sha256": "89474e06e58e5981847364b2e22e25a57679002b9ef6687aa9820e37c71bed0e"
+        "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
       },
       "regression": {
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/regression.json",
-        "sha256": "bfd0c49abb03e028fd960035e9d913b7fedc79dc80b48e1ffcaa0d9d25683cde"
+        "sha256": "2a3630ca480f66018c7689bb8734b82ea68959d8f4fe55d6edd7ba62f9ee9b74"
       },
       "sr1": "pass",
       "sr7": "pass",
@@ -5498,11 +5498,11 @@
       "smokes": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "2710b8fdac276c30db8bb7aca1a2c038166032961a3b31d40a1c078a9e16b7b5"
+          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
         },
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "fd3ca3dd6aae270462d979e020133a4587c7834bc737962ab81ecc75f7d8bbc1"
+          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
         }
       ]
     },
@@ -5636,6 +5636,6 @@
   "currentStatus": "WINDOWS_X64_PREVIEW2_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
   "releaseException": {
     "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/known-limitations.json",
-    "sha256": "a2d3db543472a6b3a8826154bff01565bf5d859c847c07ec6412ae7f19276b64"
+    "sha256": "cec041b1fba2d0c2351d49f0301f6d0028afa49adebabfb8d434b454d6f4d39b"
   }
 }

@@ -1,75 +1,17 @@
 {
   "schema": 1,
   "version": "3.1.0-preview.2",
-  "candidateCommit": "6edd1dd4590c35b89eeb3ab69816edf2ff4a14a9",
-  "productTree": "bfbf982a98eb57e72311f12da010c2d34411754d",
-  "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+  "candidateCommit": "d766131feeba478ff445fa9d4897dec067b99153",
+  "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
+  "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
   "unit": {
-    "tests": 6327,
+    "tests": 6330,
     "suites": 193,
-    "pass": 6295,
+    "pass": 6298,
     "fail": 0,
     "cancelled": 0,
     "skipped": 32,
     "todo": 0
-  },
-  "testConfig": {
-    "harnessFix": "021c620b32e427f66264eb98224e1cd1a22675c0",
-    "file": {
-      "path": "dev-harness/unit/provider-turn-failure-surface.test.js",
-      "sha256": "808c38c4c5ed2ab5e140b0c183c4e86f058ea8b3d3a284925daab7613ec4a432"
-    },
-    "priorRuns": [
-      {
-        "tests": 6327,
-        "suites": 193,
-        "pass": 6294,
-        "fail": 1,
-        "cancelled": 0,
-        "skipped": 32,
-        "todo": 0
-      },
-      {
-        "tests": 6327,
-        "suites": 193,
-        "pass": 6294,
-        "fail": 1,
-        "cancelled": 0,
-        "skipped": 32,
-        "todo": 0
-      }
-    ],
-    "finding": "Both prior full runs failed only T10. Repeated probes reproduced a request sent to the previous local fake endpoint after raw fixture config overwrites. The test now awaits mutateConfig and also checks that the intended server received a streaming request. No shipped code changes.",
-    "diagnostic": "Temporary diagnostic copy, repeating T9 and T10 sixteen times in each of three processes, including request tracing. Separate from unit totals.",
-    "diagnosticRuns": [
-      {
-        "tests": 42,
-        "suites": 0,
-        "pass": 42,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0,
-        "todo": 0
-      },
-      {
-        "tests": 42,
-        "suites": 0,
-        "pass": 42,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0,
-        "todo": 0
-      },
-      {
-        "tests": 42,
-        "suites": 0,
-        "pass": 42,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0,
-        "todo": 0
-      }
-    ]
   },
   "static": {
     "pass": 100,
@@ -201,18 +143,19 @@
   },
   "bilingual": {
     "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/bilingual-checks.json",
-    "sha256": "4cb462ad19ee18ba61ab5b4f929361e5b8557d5d7b322721ab5d9181c99fc568"
+    "sha256": "78edb9c4946b2408cf8081ed6700a0bf4311edf43b71820b4684655b940cad2b"
   },
+  "indexTiming": {
+    "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/index-timing.json",
+    "sha256": "fd98d5d23bbfa2d6d83a93afb58edeacb25f39ac0a56599163e37434448173ab"
+  },
+  "priorCandidateRegression": "cd0f1d63",
+  "priorFixtureResolution": "The earlier provider T10 configuration fixture fix is included. This fresh full run is for the later indexing build.",
   "logDigests": [
-    "3d7c7818df6e5b8cd23d3a5e4648f3960301dbdea62eead47976d1fc27edf168",
-    "a5051a31bbdbc13f81e10f5f4fee722a94957102c6d770bab927b43784dce787",
-    "eb7c8ee3cfe892c7c41024c399cfb31ade94954a966bdbe6a448243e42400e70",
-    "fdd0530773427f12f89df4f1ab9965fc5940fc25bd1d6f37b56cb0e2f9d3c90c",
-    "56509a9e3a484f63c95bb2bdf80f109633383d1c6745a2d513cc64d7e0efe7bc",
-    "fa17757b138ad05d2369ae9e5543546e95ecec722d4957d4962c4f4bf3a16daf",
-    "9f7a2ba7a9668e2f41b95dbd907f80b61145de34fad70b21f54c15ede535599a",
-    "25f717deb441e0b4d3f3386399137caab02990466286e180f31d7b1b889d25fa",
-    "6668337f6dde2b7cf393a6c26c9f89a896e17de8d778ac785dda1addb2910942"
+    "39a88033495d7f0792074468ed7bbc9a5eb92609e70f5020bc52353f2bd8fe4f",
+    "12e52dee828e1c6c8efca2e50b3aa1e244f9959c5b6477c50c4fcfafcf7d2405",
+    "b0e01fbf7931b5f62e3e07bf861165b26113f66a0050181ce625a24f9226bfe2",
+    "fdd0530773427f12f89df4f1ab9965fc5940fc25bd1d6f37b56cb0e2f9d3c90c"
   ],
   "scope": "Windows x64. Full unit run after the source commit. Static checks, selected integration tests, both actual ZIPs and local Gemma 2. Built-in skips excluded. No paid model calls or clean Windows VM."
 }

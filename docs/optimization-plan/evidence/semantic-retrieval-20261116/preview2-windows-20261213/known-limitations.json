@@ -9,10 +9,10 @@
     "SR2",
     "SR5"
   ],
-  "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+  "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
   "packages": {
-    "full": "f6b57f8fd47c91465f6a095cfa6df38d1f1a023c79471969299ddef118759b79",
-    "slim": "9a1e6232974270cd5805ccbddcbffad9eea74845f9453647f105a6f6a568e503"
+    "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
+    "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
   },
   "basis": "Approved for Windows 3.1 Preview 2 only, subject to successful regression and both package checks and disclosure. The synthetic evaluation showed better recall but no reduction in unsupported memory on the independent set. Historical SR2 and SR5 failures are retained."
 }

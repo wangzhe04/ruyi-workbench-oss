@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "base": "1c16f3c2a22f48b9fb91895a3108205cfd09eedc",
-  "scope": "Windows CPU. Calibration was used for tuning. Evaluation exposed additional failures subsequently addressed. Only unseen was authored and run after the first unseen candidate was frozen. The shipping build fixed ICU segmentation based on a separate tray unit test. All 72 unseen questions returned identical ordered session IDs and rendered memory IDs. Independent of tuning, synthetic and authored in-house. No historical release holdout reused.",
+  "scope": "Windows CPU. Calibration was used for tuning. Evaluation exposed additional failures subsequently addressed. Only unseen was authored and run after the first unseen candidate was frozen. The shipping build fixed ICU segmentation based on a separate tray unit test. All 72 unseen questions returned identical ordered session IDs and rendered memory IDs. Independent of tuning, synthetic and authored in-house. No historical release holdout reused. The subsequent index optimization was retested on all 72 unseen queries. All ordered session and shown memory IDs match beforeIndexOptimization. Development split results belong to that earlier build.",
   "stages": {
     "base": {
       "serverSha256": "4d859ee3ae5ad9648f7f72cb2539a2b541a165c7695f3c9e0210718effffb9a6",
@@ -378,7 +378,7 @@
         ]
       }
     },
-    "candidate": {
+    "beforeIndexOptimization": {
       "serverSha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
       "calibration": {
         "fixture": "001141d88c8eacf8fc78143acc2c6a1619ee354b0f7f98c96b2602ed74442b53",
@@ -538,6 +538,80 @@
         "reportsSha256": [
           "c30dbc9c456f679e5a12721630aaa635fd88bbae4a0ef692fd1af0181d96f8d7",
           "0d6b01af6df1416739f1644a33e97b6beff2ce71f5afcdea28ac0f05007f530f"
+        ]
+      }
+    },
+    "candidate": {
+      "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+      "unseen": {
+        "fixture": "2858e4dde3ba558f3cef8985392fa5694a0b5078da621378cb3dabfaf3cf4d80",
+        "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "summary": {
+          "cross": {
+            "n": 24,
+            "sessionTop1": 23,
+            "sessionHit": 23,
+            "sessionNoise": 5,
+            "memoryHit": 23,
+            "memoryNoise": 0,
+            "wrongAdditions": 0
+          },
+          "control": {
+            "n": 24,
+            "sessionTop1": 21,
+            "sessionHit": 21,
+            "sessionNoise": 2,
+            "memoryHit": 23,
+            "memoryNoise": 2,
+            "wrongAdditions": 0
+          },
+          "near": {
+            "n": 24,
+            "sessionTop1": 0,
+            "sessionHit": 0,
+            "sessionNoise": 7,
+            "memoryHit": 0,
+            "memoryNoise": 7,
+            "wrongAdditions": 7
+          }
+        },
+        "misses": [
+          "session/u303-1",
+          "session/u307-1",
+          "session/u321-0",
+          "memory/u321-0",
+          "session/u321-1",
+          "memory/u321-1"
+        ],
+        "irrelevant": [
+          "session/u302-0/u303",
+          "session/u302-1/u303",
+          "memory/u302-1/u303",
+          "session/u303-0/u302",
+          "memory/u303-1/u302",
+          "session/u304-2/u304",
+          "memory/u304-2/u304",
+          "session/u306-2/u306",
+          "memory/u306-2/u306",
+          "session/u309-2/u309",
+          "memory/u309-2/u309",
+          "session/u312-0/u324",
+          "session/u314-0/u309",
+          "memory/u314-2/u314",
+          "session/u316-0/u315",
+          "session/u317-2/u317",
+          "session/u317-2/u311",
+          "memory/u317-2/u317",
+          "session/u318-2/u318",
+          "memory/u318-2/u318",
+          "session/u322-1/u324",
+          "session/u323-2/u304",
+          "session/u324-2/u324",
+          "memory/u324-2/u324"
+        ],
+        "reportsSha256": [
+          "18b9bbbbec9e089de3de6854c5c6ecd3f59322300bfc5879cf36725be93b1d50",
+          "aa599723070a45518646284aff9803ba120b46f65b708a8c9aa1fb564ea0a4b6"
         ]
       }
     }
