@@ -417,7 +417,24 @@ const MemorySemanticRecall = (() => {
             let addition = null, additionStatus = additionsOn ? 'none' : undefined;
             const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
             let merged;
-            const candidates = additionsOn ? additionCandidates(automaticBaseline, bestByKey) : [];
+            const supports = additionsOn && SemanticRetrieval.windowPolicy.automaticMemoryEvidence(query);
+            const evidenceFor = entry => {
+              const description = host.searchText?.(entry, 'description');
+              return typeof description === 'string' ? supports({id:entry.id, name:entry.name, description}) : null;
+            };
+            // On complete, opt-in header searches also verify incidental
+            // keyword matches for short questions. Keep rules, exact IDs,
+            // unscored entries and all degraded paths on the original policy.
+            let verifiedBaseline = automaticBaseline;
+            if (additionsOn && query.length <= 256 && /[?？]\s*$/.test(query)) {
+              const entries = automaticBaseline.entries.filter(entry => {
+                if (!['reference','lesson'].includes(entry.type) || scoreOf(entry) === -2 || query.includes(entry.id)) return true;
+                if (d.weakAccepted.get(fields.get(host.key(entry))) === false) return false;
+                return evidenceFor(entry) !== false;
+              });
+              verifiedBaseline = {...automaticBaseline, entries};
+            }
+            const candidates = additionsOn ? additionCandidates(verifiedBaseline, bestByKey) : [];
             if (candidates.length) {
               const { reference, status: referenceStatus } = await referenceScore(query, scopeId, deadline, context);
               if (!Number.isFinite(reference)) {
@@ -427,32 +444,30 @@ const MemorySemanticRecall = (() => {
                 if (['partial', 'timeout', 'loading'].includes(referenceStatus)) kickPrewarm(context, selected);
               } else {
                 const aboveMargin = candidates.filter(row => row.semanticScore - reference >= REFERENCE_MARGIN);
-                const supports = SemanticRetrieval.windowPolicy.automaticMemoryEvidence(query);
                 additionStatus = aboveMargin.length ? 'missing-fact-evidence' : 'below-reference-margin';
                 for (const row of aboveMargin) {
-                  const description = host.searchText?.(row.entry, 'description');
-                  if (typeof description !== 'string' || !supports({id:row.entry.id, name:row.entry.name, description})) continue;
-                  const proposed = mergeAutomatic(automaticBaseline, row.entry, scoreOf, limit);
-                  const relation = proposed.semanticOnlyMatches && context.additionRelationStatus?.(automaticBaseline, proposed, row.entry);
+                  if (!evidenceFor(row.entry)) continue;
+                  const proposed = mergeAutomatic(verifiedBaseline, row.entry, scoreOf, limit);
+                  const relation = proposed.semanticOnlyMatches && context.additionRelationStatus?.(verifiedBaseline, proposed, row.entry);
                   if (relation) { additionStatus = relation; continue; }
                   addition = row.entry; additionStatus = 'added'; merged = proposed; break;
                 }
               }
             }
             await context.check?.('finish'); request.read();
-            merged ??= mergeAutomatic(automaticBaseline, null, scoreOf, limit);
+            merged ??= mergeAutomatic(verifiedBaseline, null, scoreOf, limit);
             const fits = selection => !host.budgetSafe || host.budgetSafe(selection.entries, config,
               context.ruleFillsStayLast?.(selection.rankingKeys) ? selection.rankingKeys.length : selection.entries.length);
             if (!fits(merged)) {
               // 补入项让记忆段超出预算时只放弃这一条，保留重排；不补也超预算才整轮退回基线。
               if (!addition) return fallback('budget');
-              merged = mergeAutomatic(automaticBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
+              merged = mergeAutomatic(verifiedBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
               if (!fits(merged)) return fallback('budget');
             }
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
               // A full list of genuine baseline matches has no room for the addition.
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v3'}} : {}),
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-facts-v4'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }

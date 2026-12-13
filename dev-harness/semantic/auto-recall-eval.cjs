@@ -13,7 +13,8 @@ require('../lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const crypto = require('node:crypto'), Module = require('node:module'), assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
-const corpus = require('./auto-recall-dev-corpus.cjs');
+const corpusFile = process.argv.includes('--bilingual') ? './bilingual-check.cjs' : './auto-recall-dev-corpus.cjs';
+const corpus = require(corpusFile);
 const { anchors } = require('./admission-dev-corpus.cjs');
 const evidence = require('./admission-source-evidence.cjs');
 
@@ -220,7 +221,8 @@ async function main() {
     }
     const report = {
       kind: '152-auto-semantic-recall-dev', createdAt: new Date().toISOString(), size,
-      serverSha256: sha(source), corpusSha256: sha(fs.readFileSync(require.resolve('./auto-recall-dev-corpus.cjs'))),
+      ...(corpus.split ? {split:corpus.split} : {}),
+      serverSha256: sha(source), corpusSha256: sha(fs.readFileSync(require.resolve(corpusFile))),
       harnessSha256: sha(fs.readFileSync(__filename)), model: runtime.descriptor().modelFingerprint,
       node: process.version, availableParallelism: os.availableParallelism(),
       armSet, parameters: { floor: FLOOR, referenceMargin: REFERENCE_MARGIN, nominations: NOMINATIONS, sourceRule: 'relation-local', limit: 8 },

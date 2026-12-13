@@ -2,6 +2,23 @@
 // Real encrypted-source/index/UI/PG consumers, synthetic768 encoder only.
 // No model assets, quality fixture, or blind dataset is loaded by this file.
 const {test}=require('node:test'),a=require('node:assert/strict'),vm=require('node:vm'),{fixture,actual}=require('../lib/fulltext-consumer-fixture');
+test('translated snippets retain the requested value, role, identity and polarity',()=>{
+  const search=vm.runInNewContext(actual('06ha-semantic-retrieval.js')+'\nSemanticRetrieval.windowPolicy.sessionSearch;', {require});
+  for(const [query,yes,no] of [
+    ['How long is the warranty?', '质保期限是三年。','售价为三百元。'],
+    ['How many books can we order?', '每次最多订五本书。', '这本书有五张插图。'],
+    ['How many hours does X-19 run?', 'X-19 运行六小时。','X-18 运行六小时。'],
+    ['How many days for "Nimbus"?', 'Nimbus 需要十四天。','Atlas 需要十四天。'],
+    ['How many days for shipping?', '发货需要十五天。','发货不是十五天。'],
+    ['每个团队有几人？','Each team has eleven people.', 'Each team has eleven days.'],
+    ['图书借阅要多少钱？','Borrowing books costs 10 dollars.', 'Borrowing books takes 10 minutes.'],
+    ['How long is the workshop?', 'The workshop lasts three hours.', 'Lunch lasts three hours.']
+  ]){
+    const accepts=search.accepts(query);
+    a.equal(accepts(yes),true,query);
+    a.equal(accepts(no),false,query);
+  }
+});
 // 152 L4: Gemma sessions now get background-encoded vectors. Cases that measure request-time encoding budgets
 // pass {background:false}: the background encoder is refused (as a busy worker would) and the request starts cold.
 async function setup(t,options={}){

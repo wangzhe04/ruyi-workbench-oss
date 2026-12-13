@@ -14,7 +14,7 @@ const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fixtureHash = '63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3';
 const topics = ['delivery schedule','garden watering','inventory records','camera lenses','building insulation','railway routes','book lending','weather station','office supplies','bicycle repair'];
 async function main() {
-  assert.ok(['smoke','performance','sustained','hot','quality','quality-warm','quality-full','freeze'].includes(mode));
+  assert.ok(['smoke','performance','sustained','hot','quality','quality-warm','quality-full','freeze','bilingual'].includes(mode));
   const fullQuality = mode === 'quality-full';
   const contrast = auditFile === '--dev-source-contrast';
   if (contrast) assert.equal(mode, 'quality-warm', 'source contrast only supports the consumed development corpus');
@@ -92,6 +92,10 @@ async function main() {
     if (fullQuality) {
       report.fixtureSha256 = full.corpusHash;
       corpus = full.prepare(full.readFrozen(holdout, full.corpusHash), full.readFrozen(auditFile, full.auditHash));
+    } else if (mode === 'bilingual') {
+      corpus = require('./bilingual-check.cjs');
+      report.split = corpus.split;
+      report.fixtureSha256 = sha(fs.readFileSync(require.resolve('./bilingual-check.cjs')));
     } else if(mode.startsWith('quality')){
       assert.equal(sha(fs.readFileSync(holdout)),fixtureHash);
       report.fixtureSha256=fixtureHash;
@@ -170,6 +174,7 @@ async function main() {
       if (sourceContrast) {
         metrics.sourceContrast = {hits:sourceContrast.length,rank:sourceContrast.findIndex(id=>q.relevant?.includes(id))+1};
       }
+      if (mode === 'bilingual') Object.assign(label, {id:q.id,dir:q.dir,top});
       report.samples.push({...label,...metrics,group:q.group,kind:q.kind,hits:top.length,rank});
       save();
     }

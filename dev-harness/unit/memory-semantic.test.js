@@ -6,6 +6,30 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06hc-memory-semantic.js'), 'utf8');
 const factory = vm.runInNewContext(source + '\nMemorySemanticRecall;', { MemorySemanticHooks: {} });
+test('short questions bind qualifiers and units to the visible answer, without turning adverbial when into a date', () => {
+  const scorer = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06ha-semantic-retrieval.js'), 'utf8');
+  const compile = vm.runInNewContext(scorer + '\nSemanticRetrieval.windowPolicy.automaticMemoryEvidence;', { require });
+  for (const [question, yes, no] of [
+    ['Is my daughter allergic to dairy?', '女儿对牛奶过敏。', '儿子对牛奶过敏。'],
+    ['When does the staging server restart?', '预发环境每周四重启。', '生产服务器每周四重启。'],
+    ['哥哥几点出发？', 'My brother departs at 9 am.', 'My sister departs at 9 am.'],
+    ['How many days is the rental?', '租期为七天。', '租期为七小时。'],
+    ['How many hours will it take?', '大约三个小时。', '大约三个月。'],
+    ['How often are payments due?', '每个月缴纳一次。', '三个月后到期。'],
+    ['咖啡馆周几营业？', 'Open on Saturdays and Sundays.', 'Open at 8 am.'],
+    ['When is the festival?', '每年农历八月十五。', '节日庆典在广场举行。'],
+    ['Where is the training?', '培训安排在三楼会议室。', '培训安排在周二下午。'],
+    ['What should I wear when cycling?', '骑车要戴头盔。', '骑车要戴什么？'],
+    ['木箱里有几把扳手？', 'The crate contains four wrenches.', 'Shipping takes four days.'],
+  ]) {
+    const allows = compile(question);
+    assert.equal(allows({name:'Notes',description:yes}), true, question);
+    assert.equal(allows({name:'Notes',description:no}), false, question);
+  }
+  const allergy = compile('Is my daughter allergic to dairy?');
+  assert.equal(allergy({name:"Son's allergies",description:'Allergic to milk.'}), false);
+  assert.equal(allergy({name:'Family',description:'My daughter plays tennis. My son is allergic to dairy.'}), false);
+});
 test('automatic additions require the requested value in the visible bilingual header', () => {
   const scorer = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06ha-semantic-retrieval.js'), 'utf8');
   const supports = vm.runInNewContext(scorer + '\nSemanticRetrieval.windowPolicy.automaticMemoryEvidence;', { require });

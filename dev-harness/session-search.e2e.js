@@ -26,8 +26,10 @@ const WB = packaged ? fs.realpathSync(process.argv[packageArg + 1]) : path.resol
 const packagedExe = packaged && process.argv.includes('--package-exe');
 const node = packagedExe ? path.join(WB, 'Ruyi.exe') : packaged ? path.join(WB, 'runtime', 'node', 'node.exe') : process.execPath;
 const serverArgs = packagedExe ? ['serve'] : [path.join(WB, 'app', 'server.js')];
-const HOME = path.join(os.tmpdir(), 'ruyi-session-search-e2e');
-const HOME_OFF = path.join(os.tmpdir(), 'ruyi-session-search-e2e-off');
+// Source and packaged checks may run concurrently. Each owns its own homes.
+const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-session-search-'));
+const HOME = path.join(runRoot, 'on');
+const HOME_OFF = path.join(runRoot, 'off');
 const PORT = await getFreePort();
 const PORT_OFF = await getFreePort();
 
@@ -118,7 +120,6 @@ const SESSIONS = [
 ];
 
 function seed(home) {
-  fs.rmSync(home, { recursive: true, force: true });
   fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     configSchema: 6, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false,
@@ -204,8 +205,8 @@ try {
     const constrained = await scoredSearch('等待多少分钟');
     const natural = await scoredSearch('我之前聊过哪个话题？');
     ok(semanticComplete(canary) && policy === 'embeddinggemma2-global-eligible-k1-cos070-window-v1'
-        && semanticComplete(constrained) && constrained.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v3-reference-v1'
-        && semanticComplete(natural) && natural.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v3-reference-v1',
+        && semanticComplete(constrained) && constrained.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v4-reference-v1'
+        && semanticComplete(natural) && natural.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v4-reference-v1',
       `解压包使用 EmbeddingGemma 2 的完整索引和检索策略（${policy}）`);
   }
   const offline = sourceBound && !requireCompleteSemantic;
@@ -376,6 +377,7 @@ try {
   kill(serverOff);
   let terminalTimer; const terminal = await Promise.race([Promise.all([serverDone, serverOffDone]).then(() => true), new Promise(resolve => { terminalTimer = setTimeout(() => resolve(false), 5000); })]); clearTimeout(terminalTimer);
   ok(terminal, 'L1 两个owned服务均实际exit+close后结束,有界5s且不将cleanup当成功');
+  if (terminal) fs.rmSync(runRoot, { recursive: true, force: true, maxRetries: 3 });
 }
 
 console.log(`SESSION SEARCH E2E: ${failed ? 'FAIL (' + failed + ')' : 'ALL PASS'}`);
