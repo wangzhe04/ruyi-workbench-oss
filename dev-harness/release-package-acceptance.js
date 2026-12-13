@@ -14,7 +14,16 @@ const { startFakeProvider, textFrames, toolCallFrames, usageFrame } = require('.
 const { releaseEnvironment: environment } = require('./lib/release-checks');
 const t = createRunner('RELEASE PACKAGE ACCEPTANCE');
 const check = (condition, label) => { record(label, { passed: Boolean(condition) }); if (!t.ok(condition, label)) throw new Error(label); };
-const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+// Hash the Full archive without keeping the entire ZIP in the Node process.
+const hash = file => {
+  const digest = crypto.createHash('sha256');
+  const buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, Math.max(1, fs.statSync(file).size)));
+  const fd = fs.openSync(file, 'r');
+  try {
+    for (let n; (n = fs.readSync(fd, buffer)) > 0;) digest.update(buffer.subarray(0, n));
+    return digest.digest('hex');
+  } finally { fs.closeSync(fd); }
+};
 function treeHash(root) {
   const files = [];
   function walk(dir) { for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
@@ -387,7 +396,7 @@ async function extract(zip, variant) {
     const runtimePrefix = 'mcp/ai-computer-control/python_embed/Lib/site-packages/ai_computer_control/';
     check(!entries.some(name => name.replace(/\\/g, '/').startsWith(runtimePrefix) && /(?:\/__pycache__(?:\/|$)|\.pyc$)/i.test(name)), 'Full actual ZIP excludes stale bytecode from the synchronized ACC runtime');
   }
-  await run('tar.exe', ['-xf', zip, '-C', dest], {}, variant + '-extract');
+  await run('tar.exe', ['-xf', zip, '-C', dest], {}, variant + '-extract', 600000);
   const files = ['app/server.js', 'app/src/manifest.json', 'app/public/index.html', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe', 'Start-Workbench.cmd', 'package.json'];
   check(files.every(file => fs.existsSync(path.join(dest, file))), variant + ': actual ZIP contains all launch modes');
   check(hash(path.join(dest, 'app/server.js')) === hash(path.join(ROOT, 'ruyi-workbench/app/server.js')), variant + ': generated server matches candidate bytes');
@@ -523,7 +532,8 @@ async function installedMcp(python, module, env) {
     report.applicationVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'ruyi-workbench/package.json'), 'utf8')).version;
     const expectedNativeTools = JSON.parse(fs.readFileSync(path.join(ROOT, 'facts.json'), 'utf8')).nativeTools;
     check(Number.isInteger(expectedNativeTools) && expectedNativeTools > 0, 'candidate tool registry count comes from the generated facts');
-    report.sourceAppSha256 = treeHash(path.join(ROOT, 'ruyi-workbench/app')); save();
+    report.sourceAppSha256 = treeHash(path.join(ROOT, 'ruyi-workbench/app'));
+    report.previewServerHash = hash(path.join(ROOT, 'ruyi-workbench/app/server.js')); save();
     fake = await startFakeProvider({ handler(req) { if (privacyScenario) return privateProviderResponse(req); if (!req.messages.some(m => m.role === 'tool')) return toolCallFrames('file_write', { path: targetFile, content: 'PACKAGE_ACCEPTANCE_OK\n' }, 'qa_write'); return [...textFrames('PACKAGE_ACCEPTANCE_OK'), usageFrame(8, 4)]; } });
     const bundles = {};
     for (const variant of ['slim', 'full']) bundles[variant] = await extract(path.resolve(args[variant]), variant);

@@ -81,6 +81,27 @@ function sr8WaiverAccepted(receipt, version, serverSha256, candidate, readReceip
     && skippedUnit.every((row, i) => typeof row?.file === 'string' && typeof row.name === 'string'
       && row.file === receipt.skipped.unit[i]?.file && row.name === receipt.skipped.unit[i]?.name);
 }
+// Preview 1 has its own decision and must actually qualify both archives.
+// The RC1 regression waiver cannot be reused, even for the same product tree.
+function previewQualified(decision, candidate, readReceipt) {
+  const packages = readReceipt(candidate?.packageQualification);
+  const regression = readReceipt(candidate?.regression);
+  const digest = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+  return decision?.kind === 'semantic-preview-release-exception'
+    && packages?.applicationVersion === decision.version && packages.complete === true
+    && packages.failures === 0 && packages.fullInstall?.mcpStdioPassed === true
+    && packages.fullInstall.idempotent === true
+    && packages.serverSha256 === decision.serverSha256 && regression?.serverSha256 === decision.serverSha256
+    && /^[a-f0-9]{40}$/.test(candidate.products) && packages.sourceBaseRevision === candidate.products
+    && regression.candidateCommit === candidate.products
+    && ['unit', 'static', 'e2e', 'syntax'].every(key => Number.isInteger(regression[key]?.pass)
+      && regression[key].pass > 0 && regression[key].fail === 0)
+    && ['slim', 'full'].every(variant => {
+      const row = packages.packages?.[variant];
+      return row?.version === decision.version && digest(row.zipSha256)
+        && row.zipSha256 === decision.packages?.[variant];
+    }) && decision.packages.slim !== decision.packages.full;
+}
 function check(root, { force = false } = {}) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/package.json'), 'utf8')).version;
   const match = /^(\d+)\.(\d+)\./.exec(version);
@@ -109,16 +130,20 @@ function check(root, { force = false } = {}) {
   const bindings = data.bindings;
   const source = Array.isArray(bindings) ? bindings.find(item => item?.path === serverPath) : null;
   let acceptedExceptions = [];
+  const preview = version === '3.1.0-preview.1';
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
-    if (/^3\.1\.0-rc\.[1-9]\d*$/.test(version) && receipt?.schema === 1
-      && receipt.kind === 'semantic-rc-release-exception' && receipt.version === version
+    const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'
+      : /^3\.1\.0-rc\.[1-9]\d*$/.test(version) && receipt?.kind === 'semantic-rc-release-exception';
+    if (scopeMatches && receipt.schema === 1 && receipt.version === version
       && receipt.scope === 'windows-x64-slim-and-full'
       && receipt.decision === 'maintainer-accepted-known-limitations'
       && Array.isArray(receipt.gates) && receipt.gates.length === 2 && receipt.gates.includes('SR2') && receipt.gates.includes('SR5')
       && verify(source) && receipt.serverSha256 === source.sha256) {
       acceptedExceptions = receipt.gates;
     } else errors.push('semantic release exception is invalid for this candidate');
+    if (preview && !previewQualified(receipt, data.currentWork?.finalWindowsCandidate, readReceipt))
+      errors.push('SR8 preview package or regression evidence is missing or changed');
   }
   const waivedGates = [];
   for (const id of required) {

@@ -40,6 +40,30 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
   }));
   save();
   assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  const rcDecision = data.releaseException;
+  const preview = '3.1.0-preview.1', previewServerHash = data.bindings[0].sha256;
+  saveVersion(preview);
+  assert.throws(() => check(root), /exception is invalid/);
+  const previewPackages = { slim: 'e'.repeat(64), full: 'f'.repeat(64) };
+  data.releaseException = write('preview.json', JSON.stringify({
+    schema: 1, kind: 'semantic-preview-release-exception', version: preview, scope: 'windows-x64-slim-and-full',
+    decision: 'maintainer-accepted-known-limitations', gates: ['SR2', 'SR5'], serverSha256: previewServerHash, packages: previewPackages,
+  }));
+  save(); assert.throws(() => check(root), /SR8 preview/);
+  const products = 'd'.repeat(40), passed = { pass: 1, fail: 0 };
+  const qualification = { applicationVersion: preview, complete: true, failures: 0, serverSha256: previewServerHash,
+    sourceBaseRevision: products, fullInstall: { mcpStdioPassed: true, idempotent: true },
+    packages: Object.fromEntries(Object.entries(previewPackages).map(([variant, zipSha256]) => [variant, { version: preview, zipSha256 }])) };
+  data.currentWork = { finalWindowsCandidate: { products,
+    packageQualification: write('preview-package.json', JSON.stringify(qualification)),
+    regression: write('preview-tests.json', JSON.stringify({ candidateCommit: products, serverSha256: previewServerHash,
+      unit: passed, static: passed, syntax: passed, e2e: passed })),
+  } };
+  save(); assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  qualification.packages.full.zipSha256 = '0'.repeat(64);
+  data.currentWork.finalWindowsCandidate.packageQualification = write('preview-package.json', JSON.stringify(qualification));
+  save(); assert.throws(() => check(root), /SR8 preview/);
+  saveVersion(version); data.releaseException = rcDecision;
   data.gates[7].status = 'pending';
   save(); assert.throws(() => check(root), /SR8 is not accepted/);
 
