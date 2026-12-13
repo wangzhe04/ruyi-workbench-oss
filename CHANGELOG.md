@@ -1,7 +1,8 @@
 # 发行说明 · Changelog
 
-## [3.1.0-preview.2](docs/release-notes/v3.1.0-preview.2.md) · Windows x64 · 2026-12-13
+## [3.1.0-preview.2](docs/release-notes/v3.1.0-preview.2.md) · Windows x64 · 2026-12-14
 
+- 复用内容校验一致的旧会话索引，优化空闲时批量建库、相同片段编码与记忆预热。
 - 改进中英文会话检索和自动记忆的事实核对，识别时长、周期、数量、人物及相近对象。保留无模型时的原有回退路径。
 - 在独立的 72 题测试中，跨语言搜索首位命中提高，无答案时自动记忆误带率仍为 7/24。详见发行说明。
 - Improved bilingual search and automatic memory selection. Related information may still appear when no record answers a question.

@@ -262,9 +262,9 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       return scored;
     }
     // 152 L2: encode documents ahead of any query, into the same cache rows score() reads. Nothing is scored or
-    // disclosed here; resolveTexts/beforeEncode keep the caller's source checks before every single-text batch.
+    // disclosed here; resolveTexts/beforeEncode keep the caller's source checks before every bounded batch.
     // Background callers do not queue behind foreground work (maxWaitMs:0) and come back later on 'busy'.
-    async function prime(docs,{documentScopeId,identities=[],owners=[],signal,deadline=Infinity,maxEncodeDocuments=512,resolveTexts,beforeEncode,priority='background',maxWaitMs=0,gapMs=0}={}){
+    async function prime(docs,{documentScopeId,identities=[],owners=[],signal,deadline=Infinity,maxEncodeDocuments=512,resolveTexts,beforeEncode,priority='background',maxWaitMs=0,gapMs=0,batchSize=1}={}){
       let generation=cacheGeneration;
       const aborted=()=>{if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;};
       const out=(status,extra={})=>({status,total:Array.isArray(docs)?docs.length:0,cached:0,encoded:0,...extra});
@@ -281,22 +281,31 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       const keys=docs.map((text,n)=>key(documentScopeId,model,['document',identities[n],text]));
       const missing=[];for(let n=0;n<keys.length;n++)if(!documents.has(keys[n]))missing.push(n);
       let status='ready',encoded=0;
-      for(const n of missing.slice(0,Math.max(0,Math.min(documentLimit,Math.floor(Number(maxEncodeDocuments)||0))))){
+      const pending=missing.slice(0,Math.max(0,Math.min(documentLimit,Math.floor(Number(maxEncodeDocuments)||0))));
+      for(let at=0;at<pending.length;){
+        // Keep a background lease short enough for foreground queries to interleave.
+        let count=Math.min(pending.length-at,4,Math.max(1,Math.floor(Number(batchSize)||1)));
+        while(count>1&&!(runtime.estimateEncodingBudget?.('document',count)<=150))count--;
+        const batch=pending.slice(at,at+count);at+=count;
         if(encoded && gapMs>0)await new Promise(resolve=>setTimeout(resolve,gapMs));
         aborted();if(Date.now()>=deadline){status='timeout';break;}
-        const texts=typeof resolveTexts==='function'?await resolveTexts([n]):[docs[n]];aborted();
-        if(!Array.isArray(texts)||texts.length!==1||texts[0]!==null&&typeof texts[0]!=='string')throw Error('semantic.invalid_source');
+        const texts=typeof resolveTexts==='function'?await resolveTexts(batch):batch.map(n=>docs[n]);aborted();
+        if(!Array.isArray(texts)||texts.length!==count||texts.some(text=>text!==null&&typeof text!=='string'))throw Error('semantic.invalid_source');
         if(generation!==cacheGeneration)return out('unavailable');
-        if(typeof texts[0]!=='string'||!texts[0].length||texts[0].length>8192){status='partial';continue;}
+        if(texts.some(text=>!text||text.length>8192)){status='partial';continue;}
         const result=await runtime.encode(texts,{role:'document',scopeId:documentScopeId,signal,priority,maxWaitMs,deadline:Math.min(deadline,Date.now()+2000),budgetMs:2000,beforeEncode});
         aborted();if(generation!==cacheGeneration)return out('unavailable');
         if(!result?.ok){if(['unavailable','disabled','timeout','overloaded'].includes(result?.reason)){status=result.reason==='overloaded'?'busy':result.reason;break;}throw Error('semantic.encode_failed');}
         const validated=gemma?codecProof.verify(result,{texts,role:'document',scopeId:documentScopeId,modelFingerprint:model}):result;
-        if(validated.modelFingerprint!==model||!Array.isArray(validated.vectors)||validated.vectors.length!==1||!vector(validated.vectors[0])||gemma&&validated.vectors[0].length!==768)throw Error('semantic.invalid_vectors');
-        if(validated.truncated?.[0]){status='truncated';continue;}
-        documents.delete(keys[n]);documents.set(keys[n],{vector:validated.vectors[0].slice(),encodedText:texts[0],owner:typeof owners[n]==='string'?owners[n]:null});
-        while(documents.size>documentLimit)documents.delete(documents.keys().next().value);
-        encoded++;
+        if(validated.modelFingerprint!==model||!Array.isArray(validated.vectors)||validated.vectors.length!==count||
+           validated.vectors.some(v=>!vector(v)||gemma&&v.length!==768))throw Error('semantic.invalid_vectors');
+        for(let i=0;i<count;i++){
+          const n=batch[i];
+          if(validated.truncated?.[i]){status='truncated';continue;}
+          documents.delete(keys[n]);documents.set(keys[n],{vector:validated.vectors[i].slice(),encodedText:texts[i],owner:typeof owners[n]==='string'?owners[n]:null});
+          while(documents.size>documentLimit)documents.delete(documents.keys().next().value);
+          encoded++;
+        }
       }
       if(generation!==cacheGeneration)return out('unavailable');
       if(token){let current=null;try{current=codecProof.snapshot(model);}catch{current=null;}if(current!==token)return out('unavailable');}

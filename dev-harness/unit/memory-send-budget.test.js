@@ -374,3 +374,15 @@ test('a work-data key that locks before the background send prevents inference',
   a.equal(d.f.calls.length, 0);
   a.equal(d.prewarm.pending(), 0);
 });
+
+test('background memory batches honor the lease estimate and check every source before publishing', async () => {
+  const f=setup({msPerText:1}),entries=headers(11),memory=recall(f,entries);
+  f.c.testRuntime.estimateEncodingBudget=(_role,n)=>n*60;
+  const revoked=Error('changed');
+  await a.rejects(memory.prime(entries,{batchSize:4,check:async batch=>{if(batch.includes(entries[3]))throw revoked;}}),error=>error===revoked);
+  a.equal(docCalls(f),2);
+  const result=await memory.prime(entries,{batchSize:4});
+  a.equal(result.cached,11);a.equal(result.encoded,9);
+  a.deepEqual(f.calls.map(call=>call.texts.length),[2,2,2,2,2,1]);
+  a.equal((await memory.prime(entries,{batchSize:4})).encoded,0);
+});

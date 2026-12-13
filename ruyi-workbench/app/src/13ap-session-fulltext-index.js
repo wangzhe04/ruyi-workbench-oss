@@ -452,6 +452,20 @@ const SessionFullTextIndex = ((io,p,c) => {
       let names;try{names=await io.readdir(pathFor(null,''),{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return;throw error;}
       for(const name of names){check();if(name.name==='state.json'&&name.isFile()&&!name.isSymbolicLink())continue;if(!name.isDirectory()||name.isSymbolicLink()||!valid(name.name))throw fail('owned_namespace_changed');if(!catalog.includes(name.name))await purge(name.name,check);}
     }
+    // Copy/restore can change inode and timestamps without changing the source.
+    // Only a verified full source scan can rebind an old generation to a new epoch.
+    async function reusableShards(sid,prior,check){
+      let chunks=0;
+      for(const ref of prior.shards){
+        check();
+        const shard=await read(sid,prior.generation+'.'+ref.ordinal+'.json',SHARD_BYTES);
+        if(!shard||shard.schema!==SCHEMA||shard.sessionId!==sid||shard.generation!==prior.generation||
+           shard.ordinal!==ref.ordinal||!Array.isArray(shard.rows)||shard.rows.length!==ref.records||
+           hash(JSON.stringify(shard))!==ref.sha256)return false;
+        chunks+=shard.rows.length;
+      }
+      return chunks===prior.chunks;
+    }
     async function build(sid,check=checkPaused,options={}){
       check();const before=await host.epoch(sid);if(!HEX.test(before||''))return false;
       const prior=await currentManifest(sid);
@@ -473,6 +487,20 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(preview.requiresEncryption&&policy!==true)throw fail('source_policy_conflict');
       if(await host.epoch(sid)!==before)throw fail('source_changed');
       if(prior?.epoch===before&&compatible(prior)&&prior.attachmentRevision===attachmentRevision&&!attachmentRetryDue(prior))return false;
+      if(prior&&compatible(prior)&&prior.epoch!==before&&prior.attachments===0&&prior.messages===preview.count&&
+         prior.sourceRevision===preview.revision&&await reusableShards(sid,prior,check)){
+        const commit=async()=>{
+          check();
+          if(options.background)await backgroundRevoked();
+          if(await host.epoch(sid)!==before)throw fail('source_changed');
+          const finish=beginMutation();
+          try{await write(sid,'manifest.json',{...prior,epoch:before},MANIFEST_BYTES,policy,check);}
+          finally{finish();}
+        };
+        if(options.deferCommit){options.deferCommit({commit,abort:async()=>{}});return 'deferred';}
+        if(options.background)await exclusive(commit);else await commit();
+        return true;
+      }
       const generation=c.randomBytes(16).toString('hex'),shards=[],owned=[],observedAttachments=attachmentWitness(),buildBudget=attachmentBudget();
       let rows=[],bytes=0,messages=0,attachments=0,attachmentsIndexed=0,attachmentsDeferred=false,chunks=0,turn=0,turnBasis='legacy-inferred',committed=false,deferred=false,sliceYieldAt=Date.now()+16;
       const flush=async()=>{if(!rows.length)return;check();const ordinal=shards.length,name=generation+'.'+ordinal+'.json',value={schema:SCHEMA,sessionId:sid,generation,ordinal,rows},text=JSON.stringify(value);if(Buffer.byteLength(text)>SHARD_BYTES)throw fail('capacity');
@@ -1136,12 +1164,36 @@ const SessionFullTextIndex = ((io,p,c) => {
         for(const sid of [...st.priority]){checkPaused();st.priority.delete(sid);if(present.has(sid))await step(sid);if(Date.now()>=sliceEnd){await flush();return {again:true,delay:BACKGROUND_GAP_MS};}}
         while(lexical.cursor<catalog.length){
           checkPaused();
-          const sid=catalog[lexical.cursor++];
-          if(lexical.passFull||st.checked.get(sid)!==host.sourceSequence(sid)||st.skipped.has(sid))await step(sid);
+          // Bound speculative I/O. Only independent sessions overlap; publication
+          // remains exclusive. Drain every lane before handling pause or yield.
+          // Tiny libraries and retries stay serial to isolate slow-source budgets.
+          const width=catalog.length<=4||st.skipped.size||readers||readersWaiting||st.urgent||hostBusy()||st.priority.size?1:4;
+          const group=[];
+          while(group.length<width&&lexical.cursor<catalog.length){
+            if(lexical.cursor%128===127&&Date.now()>=sliceEnd)break;
+            const sid=catalog[lexical.cursor++];
+            if(lexical.passFull||st.checked.get(sid)!==host.sourceSequence(sid)||st.skipped.has(sid))group.push(sid);
+          }
+          if(group.length===1)await step(group[0]);
+          else if(group.length){
+            const jobs=await Promise.allSettled(group.map(visit));
+            const failedJob=jobs.find(row=>row.status==='rejected');
+            if(failedJob){
+              for(const sid of group)st.priority.add(sid);
+              throw failedJob.reason;
+            }
+            // A blocking source can consume the wall clock budget of all lanes.
+            // Recheck those sessions individually instead of penalizing its peers.
+            const timedOut=group.filter(sid=>st.skipped.get(sid)?.code==='budget');
+            if(timedOut.length>1)for(const sid of timedOut){
+              st.skipped.delete(sid);st.priority.add(sid);
+            }
+            await flush(pending.length>=128);
+          }
           if(Date.now()>=sliceEnd)break;
         }
         await flush();
-        if(lexical.cursor>=catalog.length){lexical.cursor=0;lexical.done=true;lexical.serial=lexical.passSerial;if(lexical.built||lexical.failed)st.encode.done=false;return {again:true,delay:BACKGROUND_GAP_MS};}
+        if(lexical.cursor>=catalog.length){lexical.cursor=0;lexical.done=!st.priority.size;lexical.serial=lexical.passSerial;if(lexical.built||lexical.failed)st.encode.done=false;return {again:true,delay:BACKGROUND_GAP_MS};}
         return {again:true,delay:BACKGROUND_GAP_MS};
       }catch(error){if(error===backgroundYield)return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{for(const job of pending.splice(0)){st.checked.delete(job.sid);await job.abort().catch(()=>{});}building=false;if(st.state==='building')st.state='idle';await state(paused?'paused':'idle');}
@@ -1168,7 +1220,15 @@ const SessionFullTextIndex = ((io,p,c) => {
         for(const part of sources(row))for(const item of wantedRows)if(item.source===part.field&&item.revision===revision&&item.end<=part.text.length)originals.set(item.key,part.text.slice(item.start,item.end));},{check:checkPaused});
       if(!proof||proof.epoch!==epoch||host.sourceSequence(sid)!==sequence)return 'skip';
       const revoked=async()=>{const policy=await backgroundRevoked();if(policy.semantic!==true)throw encodeRevoked;if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');};
-      const todo=missing.filter(row=>{const text=originals.get(row.key);return typeof text==='string'&&text.length>0&&text.length<=8192;}),fresh=new Map(),freshTexts=new Map();let outcome='done',dims=null;
+      // A repeated message still owns its own window and source evidence. Only
+      // share the native inference within this verified session and model.
+      const groups=new Map(),todo=[],fresh=new Map(),freshTexts=new Map();let outcome='done',dims=null;
+      for(const row of missing){
+        const text=originals.get(row.key);
+        if(typeof text!=='string'||!text.length||text.length>8192)continue;
+        if(!groups.has(text)){groups.set(text,[]);todo.push(row);}
+        groups.get(text).push(row.key);
+      }
       for(let offset=0;offset<todo.length;){
         if(fresh.size&&(Date.now()>=sliceEnd||readers>0&&!st.urgent)||yieldRequested()||priorityReaders>0&&!st.urgent){outcome='partial';break;}
         await revoked();
@@ -1180,7 +1240,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const result=await host.encoder.encode(texts,{role:'document',scopeId:BACKGROUND_SCOPE,priority:'background',maxWaitMs:0,budgetMs,deadline:Date.now()+budgetMs,minimumBudgetMs,beforeEncode:async()=>{checkPaused();if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');}});
         if(!result?.ok){st.encode.stall=String(result?.reason||'unavailable');outcome=fresh.size?'partial':'stop';break;}
         if(result.modelFingerprint!==model||!Array.isArray(result.vectors)||result.vectors.length!==texts.length){st.encode.stall='model_changed';return 'stop';}
-        batch.forEach((row,n)=>{const vector=result.vectors[n];if(result.truncated?.[n]||!Array.isArray(vector)||!vector.length||vector.length>8192||!vector.every(Number.isFinite)||!vector.some(x=>x!==0))return;if(dims===null)dims=vector.length;if(vector.length===dims){fresh.set(row.key,Float32Array.from(vector));freshTexts.set(row.key,hash(texts[n]));}});
+        batch.forEach((row,n)=>{const vector=result.vectors[n];if(result.truncated?.[n]||!Array.isArray(vector)||!vector.length||vector.length>8192||!vector.every(Number.isFinite)||!vector.some(x=>x!==0))return;if(dims===null)dims=vector.length;if(vector.length===dims){const encoded=Float32Array.from(vector),sha=hash(texts[n]);for(const key of groups.get(texts[n])){fresh.set(key,encoded);freshTexts.set(key,sha);}}});
         offset+=count;
         // 4A 二审 (e):批与批之间空出 50 ms,前台(查询编码、记忆重排)每 25 ms 一次的重试能插进来。
         if(offset<todo.length)await pauseBriefly(BACKGROUND_ENCODE_GAP_MS);

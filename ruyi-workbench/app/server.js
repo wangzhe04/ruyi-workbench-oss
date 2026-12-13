@@ -48057,9 +48057,9 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       return scored;
     }
     // 152 L2: encode documents ahead of any query, into the same cache rows score() reads. Nothing is scored or
-    // disclosed here; resolveTexts/beforeEncode keep the caller's source checks before every single-text batch.
+    // disclosed here; resolveTexts/beforeEncode keep the caller's source checks before every bounded batch.
     // Background callers do not queue behind foreground work (maxWaitMs:0) and come back later on 'busy'.
-    async function prime(docs,{documentScopeId,identities=[],owners=[],signal,deadline=Infinity,maxEncodeDocuments=512,resolveTexts,beforeEncode,priority='background',maxWaitMs=0,gapMs=0}={}){
+    async function prime(docs,{documentScopeId,identities=[],owners=[],signal,deadline=Infinity,maxEncodeDocuments=512,resolveTexts,beforeEncode,priority='background',maxWaitMs=0,gapMs=0,batchSize=1}={}){
       let generation=cacheGeneration;
       const aborted=()=>{if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;};
       const out=(status,extra={})=>({status,total:Array.isArray(docs)?docs.length:0,cached:0,encoded:0,...extra});
@@ -48076,22 +48076,31 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       const keys=docs.map((text,n)=>key(documentScopeId,model,['document',identities[n],text]));
       const missing=[];for(let n=0;n<keys.length;n++)if(!documents.has(keys[n]))missing.push(n);
       let status='ready',encoded=0;
-      for(const n of missing.slice(0,Math.max(0,Math.min(documentLimit,Math.floor(Number(maxEncodeDocuments)||0))))){
+      const pending=missing.slice(0,Math.max(0,Math.min(documentLimit,Math.floor(Number(maxEncodeDocuments)||0))));
+      for(let at=0;at<pending.length;){
+        // Keep a background lease short enough for foreground queries to interleave.
+        let count=Math.min(pending.length-at,4,Math.max(1,Math.floor(Number(batchSize)||1)));
+        while(count>1&&!(runtime.estimateEncodingBudget?.('document',count)<=150))count--;
+        const batch=pending.slice(at,at+count);at+=count;
         if(encoded && gapMs>0)await new Promise(resolve=>setTimeout(resolve,gapMs));
         aborted();if(Date.now()>=deadline){status='timeout';break;}
-        const texts=typeof resolveTexts==='function'?await resolveTexts([n]):[docs[n]];aborted();
-        if(!Array.isArray(texts)||texts.length!==1||texts[0]!==null&&typeof texts[0]!=='string')throw Error('semantic.invalid_source');
+        const texts=typeof resolveTexts==='function'?await resolveTexts(batch):batch.map(n=>docs[n]);aborted();
+        if(!Array.isArray(texts)||texts.length!==count||texts.some(text=>text!==null&&typeof text!=='string'))throw Error('semantic.invalid_source');
         if(generation!==cacheGeneration)return out('unavailable');
-        if(typeof texts[0]!=='string'||!texts[0].length||texts[0].length>8192){status='partial';continue;}
+        if(texts.some(text=>!text||text.length>8192)){status='partial';continue;}
         const result=await runtime.encode(texts,{role:'document',scopeId:documentScopeId,signal,priority,maxWaitMs,deadline:Math.min(deadline,Date.now()+2000),budgetMs:2000,beforeEncode});
         aborted();if(generation!==cacheGeneration)return out('unavailable');
         if(!result?.ok){if(['unavailable','disabled','timeout','overloaded'].includes(result?.reason)){status=result.reason==='overloaded'?'busy':result.reason;break;}throw Error('semantic.encode_failed');}
         const validated=gemma?codecProof.verify(result,{texts,role:'document',scopeId:documentScopeId,modelFingerprint:model}):result;
-        if(validated.modelFingerprint!==model||!Array.isArray(validated.vectors)||validated.vectors.length!==1||!vector(validated.vectors[0])||gemma&&validated.vectors[0].length!==768)throw Error('semantic.invalid_vectors');
-        if(validated.truncated?.[0]){status='truncated';continue;}
-        documents.delete(keys[n]);documents.set(keys[n],{vector:validated.vectors[0].slice(),encodedText:texts[0],owner:typeof owners[n]==='string'?owners[n]:null});
-        while(documents.size>documentLimit)documents.delete(documents.keys().next().value);
-        encoded++;
+        if(validated.modelFingerprint!==model||!Array.isArray(validated.vectors)||validated.vectors.length!==count||
+           validated.vectors.some(v=>!vector(v)||gemma&&v.length!==768))throw Error('semantic.invalid_vectors');
+        for(let i=0;i<count;i++){
+          const n=batch[i];
+          if(validated.truncated?.[i]){status='truncated';continue;}
+          documents.delete(keys[n]);documents.set(keys[n],{vector:validated.vectors[i].slice(),encodedText:texts[i],owner:typeof owners[n]==='string'?owners[n]:null});
+          while(documents.size>documentLimit)documents.delete(documents.keys().next().value);
+          encoded++;
+        }
       }
       if(generation!==cacheGeneration)return out('unavailable');
       if(token){let current=null;try{current=codecProof.snapshot(model);}catch{current=null;}if(current!==token)return out('unavailable');}
@@ -54910,7 +54919,7 @@ const MemorySemanticRecall = (() => {
         const input = request.inputs();
         let sources = [];
         return await host.prime(input.docs, { documentScopeId: HEADER_SCOPE, identities: input.identities, owners: headerOwners(request, input, entriesByField),
-          signal: options.signal, deadline: options.deadline, maxEncodeDocuments: fragmentLimit, gapMs: options.gapMs,
+          signal: options.signal, deadline: options.deadline, maxEncodeDocuments: fragmentLimit, gapMs: options.gapMs, batchSize: options.batchSize,
           resolveTexts: async batch => { sources = batch.map(n => entriesByField.get(request.fieldAt(n))); await options.check?.(sources); return batch.map(n => input.docs[n]); },
           beforeEncode: () => options.check?.(sources) });
       } finally { request.dispose(); }
@@ -54941,7 +54950,7 @@ const MemorySemanticRecall = (() => {
       const useGemma = typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined' && SemanticRuntimeTransportProof.method() !== null;
       if (typeof host.prime !== 'function' || !useGemma) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
       return host.prime(MEMORY_SEMANTIC_REFERENCE_ANCHORS, { documentScopeId: REFERENCE_SCOPE, identities: REFERENCE_IDENTITIES,
-        signal: options.signal, deadline: options.deadline, maxEncodeDocuments: MEMORY_SEMANTIC_REFERENCE_ANCHORS.length, gapMs: options.gapMs });
+        signal: options.signal, deadline: options.deadline, maxEncodeDocuments: MEMORY_SEMANTIC_REFERENCE_ANCHORS.length, gapMs: options.gapMs, batchSize: options.batchSize });
     }
     // addition：本轮通过参照核验的那一条（至多一条），没有则为 null —— 此时结果与只重排完全相同。
     function mergeAutomatic(baseline, addition, scoreOf, limit) {
@@ -55187,10 +55196,10 @@ const memoryHeaderPrewarm = (() => {
       if (authority && await memoryBodyAuthority() !== authority || !await memoryEntriesUnchanged(batch, stats)) throw stale;
     };
     let result;
-    try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 50, deadline: Date.now() + 120000 }); }
+    try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 }); }
     catch (error) { if (error === stale) return 0; throw error; }
     // 打开纯语义补入时，记忆头编完再顺带编 32 条参照（常量文本，只编一次，之后命中缓存）。
-    if (result.status === 'ready' && typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config)) result = await memorySemanticRecall.primeReference({ gapMs: 50, deadline: Date.now() + 120000 });
+    if (result.status === 'ready' && typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config)) result = await memorySemanticRecall.primeReference({ gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 });
     return result.status === 'ready' ? null : Object.hasOwn(RETRY_MS, result.status) ? RETRY_MS[result.status] : null;
   }
   // null requests all live headers; undefined means no queued request.
@@ -123867,6 +123876,20 @@ const SessionFullTextIndex = ((io,p,c) => {
       let names;try{names=await io.readdir(pathFor(null,''),{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return;throw error;}
       for(const name of names){check();if(name.name==='state.json'&&name.isFile()&&!name.isSymbolicLink())continue;if(!name.isDirectory()||name.isSymbolicLink()||!valid(name.name))throw fail('owned_namespace_changed');if(!catalog.includes(name.name))await purge(name.name,check);}
     }
+    // Copy/restore can change inode and timestamps without changing the source.
+    // Only a verified full source scan can rebind an old generation to a new epoch.
+    async function reusableShards(sid,prior,check){
+      let chunks=0;
+      for(const ref of prior.shards){
+        check();
+        const shard=await read(sid,prior.generation+'.'+ref.ordinal+'.json',SHARD_BYTES);
+        if(!shard||shard.schema!==SCHEMA||shard.sessionId!==sid||shard.generation!==prior.generation||
+           shard.ordinal!==ref.ordinal||!Array.isArray(shard.rows)||shard.rows.length!==ref.records||
+           hash(JSON.stringify(shard))!==ref.sha256)return false;
+        chunks+=shard.rows.length;
+      }
+      return chunks===prior.chunks;
+    }
     async function build(sid,check=checkPaused,options={}){
       check();const before=await host.epoch(sid);if(!HEX.test(before||''))return false;
       const prior=await currentManifest(sid);
@@ -123888,6 +123911,20 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(preview.requiresEncryption&&policy!==true)throw fail('source_policy_conflict');
       if(await host.epoch(sid)!==before)throw fail('source_changed');
       if(prior?.epoch===before&&compatible(prior)&&prior.attachmentRevision===attachmentRevision&&!attachmentRetryDue(prior))return false;
+      if(prior&&compatible(prior)&&prior.epoch!==before&&prior.attachments===0&&prior.messages===preview.count&&
+         prior.sourceRevision===preview.revision&&await reusableShards(sid,prior,check)){
+        const commit=async()=>{
+          check();
+          if(options.background)await backgroundRevoked();
+          if(await host.epoch(sid)!==before)throw fail('source_changed');
+          const finish=beginMutation();
+          try{await write(sid,'manifest.json',{...prior,epoch:before},MANIFEST_BYTES,policy,check);}
+          finally{finish();}
+        };
+        if(options.deferCommit){options.deferCommit({commit,abort:async()=>{}});return 'deferred';}
+        if(options.background)await exclusive(commit);else await commit();
+        return true;
+      }
       const generation=c.randomBytes(16).toString('hex'),shards=[],owned=[],observedAttachments=attachmentWitness(),buildBudget=attachmentBudget();
       let rows=[],bytes=0,messages=0,attachments=0,attachmentsIndexed=0,attachmentsDeferred=false,chunks=0,turn=0,turnBasis='legacy-inferred',committed=false,deferred=false,sliceYieldAt=Date.now()+16;
       const flush=async()=>{if(!rows.length)return;check();const ordinal=shards.length,name=generation+'.'+ordinal+'.json',value={schema:SCHEMA,sessionId:sid,generation,ordinal,rows},text=JSON.stringify(value);if(Buffer.byteLength(text)>SHARD_BYTES)throw fail('capacity');
@@ -124551,12 +124588,36 @@ const SessionFullTextIndex = ((io,p,c) => {
         for(const sid of [...st.priority]){checkPaused();st.priority.delete(sid);if(present.has(sid))await step(sid);if(Date.now()>=sliceEnd){await flush();return {again:true,delay:BACKGROUND_GAP_MS};}}
         while(lexical.cursor<catalog.length){
           checkPaused();
-          const sid=catalog[lexical.cursor++];
-          if(lexical.passFull||st.checked.get(sid)!==host.sourceSequence(sid)||st.skipped.has(sid))await step(sid);
+          // Bound speculative I/O. Only independent sessions overlap; publication
+          // remains exclusive. Drain every lane before handling pause or yield.
+          // Tiny libraries and retries stay serial to isolate slow-source budgets.
+          const width=catalog.length<=4||st.skipped.size||readers||readersWaiting||st.urgent||hostBusy()||st.priority.size?1:4;
+          const group=[];
+          while(group.length<width&&lexical.cursor<catalog.length){
+            if(lexical.cursor%128===127&&Date.now()>=sliceEnd)break;
+            const sid=catalog[lexical.cursor++];
+            if(lexical.passFull||st.checked.get(sid)!==host.sourceSequence(sid)||st.skipped.has(sid))group.push(sid);
+          }
+          if(group.length===1)await step(group[0]);
+          else if(group.length){
+            const jobs=await Promise.allSettled(group.map(visit));
+            const failedJob=jobs.find(row=>row.status==='rejected');
+            if(failedJob){
+              for(const sid of group)st.priority.add(sid);
+              throw failedJob.reason;
+            }
+            // A blocking source can consume the wall clock budget of all lanes.
+            // Recheck those sessions individually instead of penalizing its peers.
+            const timedOut=group.filter(sid=>st.skipped.get(sid)?.code==='budget');
+            if(timedOut.length>1)for(const sid of timedOut){
+              st.skipped.delete(sid);st.priority.add(sid);
+            }
+            await flush(pending.length>=128);
+          }
           if(Date.now()>=sliceEnd)break;
         }
         await flush();
-        if(lexical.cursor>=catalog.length){lexical.cursor=0;lexical.done=true;lexical.serial=lexical.passSerial;if(lexical.built||lexical.failed)st.encode.done=false;return {again:true,delay:BACKGROUND_GAP_MS};}
+        if(lexical.cursor>=catalog.length){lexical.cursor=0;lexical.done=!st.priority.size;lexical.serial=lexical.passSerial;if(lexical.built||lexical.failed)st.encode.done=false;return {again:true,delay:BACKGROUND_GAP_MS};}
         return {again:true,delay:BACKGROUND_GAP_MS};
       }catch(error){if(error===backgroundYield)return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{for(const job of pending.splice(0)){st.checked.delete(job.sid);await job.abort().catch(()=>{});}building=false;if(st.state==='building')st.state='idle';await state(paused?'paused':'idle');}
@@ -124583,7 +124644,15 @@ const SessionFullTextIndex = ((io,p,c) => {
         for(const part of sources(row))for(const item of wantedRows)if(item.source===part.field&&item.revision===revision&&item.end<=part.text.length)originals.set(item.key,part.text.slice(item.start,item.end));},{check:checkPaused});
       if(!proof||proof.epoch!==epoch||host.sourceSequence(sid)!==sequence)return 'skip';
       const revoked=async()=>{const policy=await backgroundRevoked();if(policy.semantic!==true)throw encodeRevoked;if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');};
-      const todo=missing.filter(row=>{const text=originals.get(row.key);return typeof text==='string'&&text.length>0&&text.length<=8192;}),fresh=new Map(),freshTexts=new Map();let outcome='done',dims=null;
+      // A repeated message still owns its own window and source evidence. Only
+      // share the native inference within this verified session and model.
+      const groups=new Map(),todo=[],fresh=new Map(),freshTexts=new Map();let outcome='done',dims=null;
+      for(const row of missing){
+        const text=originals.get(row.key);
+        if(typeof text!=='string'||!text.length||text.length>8192)continue;
+        if(!groups.has(text)){groups.set(text,[]);todo.push(row);}
+        groups.get(text).push(row.key);
+      }
       for(let offset=0;offset<todo.length;){
         if(fresh.size&&(Date.now()>=sliceEnd||readers>0&&!st.urgent)||yieldRequested()||priorityReaders>0&&!st.urgent){outcome='partial';break;}
         await revoked();
@@ -124595,7 +124664,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const result=await host.encoder.encode(texts,{role:'document',scopeId:BACKGROUND_SCOPE,priority:'background',maxWaitMs:0,budgetMs,deadline:Date.now()+budgetMs,minimumBudgetMs,beforeEncode:async()=>{checkPaused();if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');}});
         if(!result?.ok){st.encode.stall=String(result?.reason||'unavailable');outcome=fresh.size?'partial':'stop';break;}
         if(result.modelFingerprint!==model||!Array.isArray(result.vectors)||result.vectors.length!==texts.length){st.encode.stall='model_changed';return 'stop';}
-        batch.forEach((row,n)=>{const vector=result.vectors[n];if(result.truncated?.[n]||!Array.isArray(vector)||!vector.length||vector.length>8192||!vector.every(Number.isFinite)||!vector.some(x=>x!==0))return;if(dims===null)dims=vector.length;if(vector.length===dims){fresh.set(row.key,Float32Array.from(vector));freshTexts.set(row.key,hash(texts[n]));}});
+        batch.forEach((row,n)=>{const vector=result.vectors[n];if(result.truncated?.[n]||!Array.isArray(vector)||!vector.length||vector.length>8192||!vector.every(Number.isFinite)||!vector.some(x=>x!==0))return;if(dims===null)dims=vector.length;if(vector.length===dims){const encoded=Float32Array.from(vector),sha=hash(texts[n]);for(const key of groups.get(texts[n])){fresh.set(key,encoded);freshTexts.set(key,sha);}}});
         offset+=count;
         // 4A 二审 (e):批与批之间空出 50 ms,前台(查询编码、记忆重排)每 25 ms 一次的重试能插进来。
         if(offset<todo.length)await pauseBriefly(BACKGROUND_ENCODE_GAP_MS);

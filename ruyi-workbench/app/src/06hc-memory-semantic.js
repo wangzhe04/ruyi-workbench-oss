@@ -263,7 +263,7 @@ const MemorySemanticRecall = (() => {
         const input = request.inputs();
         let sources = [];
         return await host.prime(input.docs, { documentScopeId: HEADER_SCOPE, identities: input.identities, owners: headerOwners(request, input, entriesByField),
-          signal: options.signal, deadline: options.deadline, maxEncodeDocuments: fragmentLimit, gapMs: options.gapMs,
+          signal: options.signal, deadline: options.deadline, maxEncodeDocuments: fragmentLimit, gapMs: options.gapMs, batchSize: options.batchSize,
           resolveTexts: async batch => { sources = batch.map(n => entriesByField.get(request.fieldAt(n))); await options.check?.(sources); return batch.map(n => input.docs[n]); },
           beforeEncode: () => options.check?.(sources) });
       } finally { request.dispose(); }
@@ -294,7 +294,7 @@ const MemorySemanticRecall = (() => {
       const useGemma = typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined' && SemanticRuntimeTransportProof.method() !== null;
       if (typeof host.prime !== 'function' || !useGemma) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
       return host.prime(MEMORY_SEMANTIC_REFERENCE_ANCHORS, { documentScopeId: REFERENCE_SCOPE, identities: REFERENCE_IDENTITIES,
-        signal: options.signal, deadline: options.deadline, maxEncodeDocuments: MEMORY_SEMANTIC_REFERENCE_ANCHORS.length, gapMs: options.gapMs });
+        signal: options.signal, deadline: options.deadline, maxEncodeDocuments: MEMORY_SEMANTIC_REFERENCE_ANCHORS.length, gapMs: options.gapMs, batchSize: options.batchSize });
     }
     // addition：本轮通过参照核验的那一条（至多一条），没有则为 null —— 此时结果与只重排完全相同。
     function mergeAutomatic(baseline, addition, scoreOf, limit) {
@@ -540,10 +540,10 @@ const memoryHeaderPrewarm = (() => {
       if (authority && await memoryBodyAuthority() !== authority || !await memoryEntriesUnchanged(batch, stats)) throw stale;
     };
     let result;
-    try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 50, deadline: Date.now() + 120000 }); }
+    try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 }); }
     catch (error) { if (error === stale) return 0; throw error; }
     // 打开纯语义补入时，记忆头编完再顺带编 32 条参照（常量文本，只编一次，之后命中缓存）。
-    if (result.status === 'ready' && typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config)) result = await memorySemanticRecall.primeReference({ gapMs: 50, deadline: Date.now() + 120000 });
+    if (result.status === 'ready' && typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config)) result = await memorySemanticRecall.primeReference({ gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 });
     return result.status === 'ready' ? null : Object.hasOwn(RETRY_MS, result.status) ? RETRY_MS[result.status] : null;
   }
   // null requests all live headers; undefined means no queued request.

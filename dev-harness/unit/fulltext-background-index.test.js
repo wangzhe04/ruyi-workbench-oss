@@ -63,9 +63,10 @@ test('[G2] a session over its budget is skipped and marked; later sessions still
   let slow = true;
   // BIG 的正文读一次「耗时」31 s(虚拟钟),超过首轮 30 s 预算。
   f.scan(async id => { if (id === 'BIG' && slow) clock.advance(31000); });
+  await f.put('D1', [{role:'user',id:'d1',content:'needle'}]);
   const index = create(f, { policy: { index: true, semantic: false } });
   index.backgroundKick(); await settle(index);
-  a.deepEqual(manifests(f).sort(), ['A1', 'C1', 'C2'], 'sessions after the oversized one are not blocked');
+  a.deepEqual(manifests(f).sort(), ['A1', 'C1', 'C2', 'D1'], 'sessions after the oversized one are not blocked');
   const partial = await index.search('needle', null, 30);
   a.equal(partial.coverage.background.skippedSessions, 1);
   a.deepEqual([...partial.coverage.background.skipped], ['budget']);
@@ -73,7 +74,7 @@ test('[G2] a session over its budget is skipped and marked; later sessions still
   a.equal(index.backgroundComplete(), false);
   slow = false; clock.advance(61000);
   await settle(index);
-  a.deepEqual(manifests(f).sort(), ['A1', 'BIG', 'C1', 'C2'], 'the skipped session is retried after its backoff and built');
+  a.deepEqual(manifests(f).sort(), ['A1', 'BIG', 'C1', 'C2', 'D1'], 'the skipped session is retried after its backoff and built');
   const complete = await index.search('needle', null, 30);
   a.equal(complete.coverage.complete, true);
   a.equal(complete.coverage.background.skippedSessions, 0);
@@ -576,4 +577,38 @@ test('a new query scans each reopened Gemma body as often as an in-memory query'
   a.ok(hot >= 2, 'each source was verified');
   a.equal(cold, hot, 'persisted-vector backfill provides the body proofs used by final verification');
   a.equal(documents, 2, 'both searches used the persisted vectors');
+});
+
+test('restore with changed timestamps reuses verified shards, but edited bodies rebuild', async t => {
+  const f=await fixture(); t.after(()=>f.close());
+  const rows=Array.from({length:12},(_,i)=>({id:'m'+i,role:'user',content:'重复的会话窗口'}));
+  await f.put('REUSE',rows);
+  const encoder=runtime(), build=async()=>{const index=create(f,{encoder});index.backgroundKick();await settle(index);a.ok(index.backgroundComplete());};
+  const dir=path.join(indexDir(f),'REUSE'), get=async()=>JSON.parse(await fsp.readFile(path.join(dir,'manifest.json')));
+  await build();
+  const initial=await get(), vectors=await fsp.readFile(path.join(dir,'vectors.json'));
+  a.equal(encoder.calls.documents,1);
+  a.equal(Object.keys(JSON.parse(vectors).entries).length,rows.length);
+  const file=path.join(f.sessions,'REUSE.messages.ndjson');
+  await fsp.utimes(file,new Date(0),new Date(0));
+  await build();
+  const restored=await get();
+  a.notEqual(restored.epoch,initial.epoch);
+  a.equal(restored.generation,initial.generation);
+  a.deepEqual(await fsp.readFile(path.join(dir,'vectors.json')),vectors);
+  a.equal(encoder.calls.documents,1);
+  rows[2].content='修改的会话窗口';
+  await f.put('REUSE',rows);
+  await build();
+  a.notEqual((await get()).generation,initial.generation);
+  a.equal(encoder.calls.documents,2);
+});
+
+test('idle indexing overlaps independent sessions with bounded concurrency and drains before return', async t => {
+  const f=await fixture(); t.after(()=>f.close());
+  for(let i=0;i<13;i++)await f.put('B'+i,[{id:'m',role:'user',content:'并行建立索引'}]);
+  let active=0, peak=0;
+  f.scan(async()=>{peak=Math.max(peak,++active);await sleep(5);active--;});
+  const index=create(f,{vectors:false});index.backgroundKick();await settle(index);
+  a.ok(peak>1&&peak<=4);a.equal(active,0);a.equal(manifests(f).length,13);
 });
