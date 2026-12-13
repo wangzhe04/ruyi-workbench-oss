@@ -28,7 +28,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.1.0-rc.11';
+const VERSION = '3.1.0-preview.1';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -899,17 +899,16 @@ function normalizePricing(raw) {
     ...(modelRows.length ? { models: modelRows } : {}),
   };
 }
-function cachedInputTokensFromUsage(usage) {
-  if (!usage || typeof usage !== 'object') return 0;
-  const details = usage.prompt_tokens_details || usage.input_tokens_details || {};
+function cachedInputTokensFromUsage(usage, missing = 0) {
+  if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = details.cached_tokens != null ? details.cached_tokens
-    : details.cache_read_input_tokens != null ? details.cache_read_input_tokens
-      : usage.cache_read_input_tokens != null ? usage.cache_read_input_tokens
-        : usage.cached_tokens != null ? usage.cached_tokens : usage.prompt_cache_hit_tokens;
+  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
+    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
+    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+  return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
 }
 // Cached input is part of input tokens for OpenAI-compatible usage frames. Charge the non-cached remainder at
 // inputPerM and cached tokens at cachedInputPerM; when the cache price is unset, conservatively use inputPerM.

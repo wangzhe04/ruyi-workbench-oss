@@ -182,6 +182,18 @@ test('[cache layers] typed split keeps exact legacy assembly and puts project/sk
   assert.ok(!/PRIVATE PROJECT|PRIVATE SKILL|PRIVATE MISSION/.test(split.rules));
 });
 
+test('[cache] large batches keep the preceding request end within the four-breakpoint budget', () => {
+  const calls = Array.from({ length: 16 }, (_, i) => ({ id: 't' + i, type: 'function', function: { name: 'file_read', arguments: '{}' } }));
+  const messages = [{ role:'system', content:'SYSTEM' }, { role:'user', content:'task\n\nCURRENT' },
+    { role:'assistant', content:'', tool_calls:calls }, ...calls.map(t => ({ role:'tool', tool_call_id:t.id, content:'done' }))];
+  const request = wire.encodeMessages({ messages, stream:true, model:'claude-sonnet-5-5', hasTools:true, provider:GATEWAY,
+    cacheUserPrefix:'task', cachePrompt:{references:'REFERENCE'} });
+  const marked = [...request.system, ...request.messages.flatMap(m => m.content)].filter(b => b.cache_control);
+  assert.equal(marked.length, 4);
+  assert.deepEqual(marked.slice(0,3).map(b => b.text), ['SYSTEM','task','\n\nCURRENT']);
+  assert.equal(marked.at(-1).tool_use_id, 't15');
+});
+
 test('[cache] 网关明确拒收 cache_control 才移除断点；保持思考、工具及正文', () => {
   const body = wire.encodeMessages({ model: 'claude-sonnet-5-5', messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'U' }], stream: true, provider: GATEWAY });
   const original = JSON.stringify(body);
@@ -205,6 +217,8 @@ test('[usage] observed standard warm/cold buckets are counted once and normaliza
   assert.equal(normalized.total_tokens, 5430);
   assert.equal(normalized.prompt_tokens_details.cached_tokens, 5424);
   assert.equal(wire.normalizeUsage(normalized), normalized);
+  assert.equal(wire.normalizeUsage({ input_tokens: 100 }).prompt_tokens_details, undefined, 'absent counter stays unknown');
+  assert.equal(wire.normalizeUsage({ input_tokens: 100, cache_read_input_tokens: 0 }).prompt_tokens_details.cached_tokens, 0);
   assert.equal(wire.normalizeUsage({ input_tokens: 5426, cache_read_input_tokens: 0, output_tokens: 4 }).prompt_tokens, 5426, 'same prompt without breakpoints has the same total');
   assert.equal(warm.prompt_tokens, undefined, 'raw upstream counters remain unchanged');
 });

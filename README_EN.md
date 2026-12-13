@@ -86,7 +86,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from 144 ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **121 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **675 e2e cases** (668 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 578 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **676 e2e cases** (669 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 578 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -209,7 +209,7 @@ All tools are implemented with Node built-ins (zero dependencies), with separate
 | Reading files | `file_read` · `file_list` · `file_search` · `glob` · `project_snapshot` · `audio_transcribe` |
 | Writing files (checkpointed) | `file_write` · `file_edit` · `file_delete` · `file_move` · `file_copy` · `checkpoint_list` (read-only: which changes can be undone and which you already undid; only you can undo, in the UI, and the model gets a one-line notice on its next turn) |
 | Archives | `archive_zip` · `archive_unzip` (Zip-Slip safe) |
-| Terminal and scripts | `powershell_run` · `script_run` (temporary PowerShell / Python / Node scripts) · persistent terminals `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list` |
+| Terminal and scripts | `powershell_run` · `script_run` (temporary PowerShell / Python / Node scripts) · persistent terminals `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list`. Each thread defaults to six terminals, configurable from 1–24, with a workbench limit of 32. |
 | Desktop and Office hand-off | `desktop_screenshot` · `keyboard_send_keys` · `office_open` |
 | Web | `web_search` · `web_fetch` · `http_request` · `http_download` · `browser_open` |
 | Code and projects | `git_status` / `git_diff` / `git_log` / `git_commit` · `dependency_inventory` · `code_review_scan` · `frontend_audit` · `claude_md_audit` · `docs_search` · `codebase_symbol_search` · `debug_hypothesis` · `data_profile` |
@@ -349,7 +349,13 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 
 ### 12. Long sessions and context
 
-- **Context meter**: the thread header shows used / maximum tokens live; the window is probed automatically and can be pinned by hand.
+Click the context meter in the thread header to see cache reads for the turn. The percentage uses total input tokens from calls that reported cache reads. The meter itself shows the context used by the most recent call.
+
+New configurations place changing instructions at the end of the latest message. Existing configurations keep their setting under “Put volatile content last”. With “Append-only tool schemas” enabled, each thread remembers the tool order for its eight most recent combinations of provider, endpoint, protocol and model. Returning to a route checks tool availability again. Chat Completions, Responses and Anthropic Messages each build their own requests. Actual cache reuse depends on the provider.
+
+- **The context meter** shows token usage and the window limit for the current thread. Leave the field blank in the meter or provider settings for automatic detection, or enter the model’s actual limit from 8,000 to 10,000,000 tokens. Both fields accept values such as `128K` and `3.5M`.
+- **Large file reads** by provider-backed agents and subagents scale with the confirmed window and batch size. Text pages default to at most 100,000 characters, or up to 200,000 with an explicit `limit`. When only the model name is available, the default stays at 40,000 with a cap of 50,000. The model can resume at `nextOffset`.
+- **Parallel reads** default to eight independent reads at a time in a batch. Results keep their original order and reads never jump ahead of writes. Search for “Parallel reads” in settings to choose 1–32. Existing settings are preserved.
 - **Tiered compaction**: past a threshold, old tool results are evaporated first, then summarised; summaries carry entity checks and a fact table, and recently read files are re-attached after a reseed. You can name a dedicated compaction model or compact manually. Manual compaction runs in the same order as automatic compaction: snapshot first, then fold old tool results (free, and the originals stay recoverable); if that is enough it stops at the first level, and only if it is not does it summarise. A summary is followed by an index of "tool calls already made", and `observation_recall` can fetch the originals by that index.
 - **Observation shrinking with on-demand recall**: large tool outputs shrink to summaries in context, and the model recalls the byte-identical original with `observation_recall` when needed; repeated reads within the history are de-duplicated.
 - **Session notes**: the key points of long jobs are kept as external notes and re-injected after compaction, so the latest stretch is never lost.

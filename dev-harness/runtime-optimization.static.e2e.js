@@ -61,11 +61,11 @@ ok(/function toolTimeBudgetEnabled\(config\)/.test(src) && /function toolTimeBud
 ok(/toolAbort\.abort\('tool_time_budget'\)/.test(src), 'S 13a-t 硬终态复用 toolAbort 杀树路径(不造第二套控制器)');
 ok(/signal\.reason === 'tool_time_budget'/.test(src) && /budgetKilled: true/.test(src), 'S 13a-t 04 中断原因感知(仅新原因走专用文案,旧原因逐字节不变)');
 ok(/kind: 'tool_byte_budget_shadow'/.test(src), 'S 13a-t 字节轴只计数不改写(20-C1 High 未解除)');
-// 106 #1 G1/G2: 前缀缓存布局修复 —— G1 保持默认关,G2 经真实 DeepSeek A/B 门后默认开。
-ok(/runtimeVolatileTailLayoutV1: false/.test(src) && /runtimeAppendOnlyToolSchemasV1: true/.test(src), 'S #1 G1 默认关闭、G2 真实 provider 门后默认开启');
+// 106 #1 G1/G2: 前缀缓存布局修复 —— 默认尾部布局，工具只追加。
+ok(/runtimeVolatileTailLayoutV1: true/.test(src) && /runtimeAppendOnlyToolSchemasV1: true/.test(src), 'S #1 默认使用尾部布局和追加式工具顺序');
 ok(/function volatileTailLayoutEnabled\(config\)/.test(src) && /function appendOnlyToolSchemasEnabled\(config\)/.test(src), 'S #1 两开关唯一判定点存在');
 ok(/if \(turnVolatile && volatileTail\) appendPromptToLastUserMessage\(msgs, turnVolatile\)/.test(src), 'S G1 尾部布局复用 appendPromptToLastUserMessage(与 recall/notes 同位)');
-ok(/const buildBodyWithLayout = async \(withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = ''\) =>/.test(src)
+ok(/const buildBodyWithLayout = async \(withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint\) =>/.test(src)
   && /const altJson = JSON\.stringify\(await buildBodyWithLayout\(useTools, altLayout\)\)/.test(src),
   'S G1 shadow 双布局构建只用于计量，默认不带受保护媒体和工作区通知');
 ok(/econLog\('layout_shadow',/.test(src) && /stablePrefixCharsSent/.test(src) && /stablePrefixCharsAlt/.test(src), 'S G1 layout_shadow 事件含双布局 stablePrefixChars(E4 §7.3)');
@@ -186,21 +186,20 @@ ok(/toolEconomicsShadowV1: true/.test(src), 'E0 economics shadow defaults true (
 ok(/econLog\('model_call_started'/.test(src) && /econLog\('model_call_completed'/.test(src), 'E0 model_call started/completed events wired');
 ok(/econLog\('assistant_tool_batch'/.test(src), 'E0 assistant_tool_batch event wired');
 ok(/econLog\('tool_call_completed'/.test(src) && /econLog\('tool_phase_completed'/.test(src), 'E0 tool_call/tool_phase completed events wired');
-ok(/ECON_EVENT_CAP = 400/.test(src) && /econSampledIter = iter => iter < ECON_SAMPLE_FULL_ITERS/.test(src), 'E0 sampling + per-turn event cap present');
+ok(/ECON_EVENT_CAP = 400/.test(src) && /econSampledIter = iter => econOn && \(iter < ECON_SAMPLE_FULL_ITERS/.test(src), 'E0 sampling + per-turn event cap present');
 ok(/providerResponseId/.test(src), 'E0 provider response id surfaced from stream layer');
 ok(/usageSource: usageCalls > usageSnapshot\.calls \? 'provider' : 'estimated'/.test(src), 'E0 usage source distinguishes provider-reported vs estimated');
 ok(/assistantBatchId: activeProviderBatchId, toolCallId: tc\.id/.test(src), 'E0 tool_call_completed carries the three-layer link');
 ok(!/toolEconomicsShadowV1: false/.test(src), 'E0 economics shadow is not an opt-in-only flag');
 
 console.log('\n── [E2] bounded read scheduler wiring (21) ──');
-ok(/boundedReadSchedulerV1: false/.test(src), 'E2 active scheduler defaults false');
-ok(/boundedReadConcurrencyV1: 4/.test(src), 'E2 default concurrency 4');
+ok(/boundedReadSchedulerV1: true/.test(src), 'E2 active scheduler defaults true');
+ok(/boundedReadConcurrencyV1: 8/.test(src), 'E2 default concurrency 8');
 ok(/config\.boundedReadSchedulerV1 === true/.test(src), 'E2 strict boolean gate in the tool loop');
-// N9:宽度从「整批」改为「只读岛」(整批全是只读时岛 = 整批,公式不变),变量名随之是 islandCalls。
-ok(/Math\.min\(8, Math\.max\(4, (?:localToolCalls|islandCalls)\.length\)\)/.test(src), 'E2 concurrency formula = min(8, max(4, width)) (decision B)');
+ok(src.includes('usePool ? config.boundedReadConcurrencyV1 : 8') && src.includes('parallelWorkers = Math.min(width, limit)'), 'E2 honors configured concurrency for every batch width');
 ok(/strategy: poolStrategy/.test(src) && /'pool_read'/.test(src), 'E2 phase event exposes pool_read strategy');
 ok(/queueWaitMs/.test(src), 'E2 resource-queue wait measured');
-ok(!/boundedReadSchedulerV1: true/.test(src), 'E2 active flag is not defaulted on');
+ok(src.includes('maxConcurrency: parallelWorkers'), 'E2 phase telemetry uses the actual worker count');
 
 console.log('\n── [E5] meta-tool convergence wiring (21) ──');
 ok(/metaToolHintsV1: false/.test(src), 'E5 meta hints default false');

@@ -46,6 +46,18 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
   const procs = [];
 
   // ── (a) 直接单元 ──────────────────────────────────────────────────────────────────────────────────
+  const largeCatalog = Array.from({length:1050}, (_, i) => 'route-' + i);
+  const savedConfig = srv.normalizeConfig({providers:[{id:'wide',model:'route-1049',baseUrl:'https://example.invalid/v1',contextWindow:4000000,
+    models:[...largeCatalog,{id:'manual',caps:['video-input']}],hiddenModels:largeCatalog.slice(0,300)}]}).config;
+  const wide = savedConfig.providers[0];
+  ok(wide.contextWindow === 4000000 && wide.models.length === 1000 && wide.models.some(m => m.id === wide.model)
+    && wide.models.at(-1).caps.includes('video-input') && wide.hiddenModels.length === 300, 'large catalog retains selected model, capabilities and removals');
+  ok(['contextLength','contextWindow','maxContextLength','inputTokenLimit','input_token_limit','maxInputTokens'].every(k =>
+    srv.extractContextLength({context_length:false,[k]:'4194304'}) === 4194304), 'alternate model metadata fields yield a real input window');
+  ok(srv.extractContextLength({context_length:32000,maxInputTokens:1000000}) === 32000 &&
+    srv.extractContextLength({inputTokenLimit:true,max_output_tokens:64000}) === undefined,'preserve metadata priority and ignore output-only limits');
+  const high = srv.normalizeConfig({boundedReadConcurrencyV1:100,shellSessionMax:100}).config;
+  ok(high.boundedReadConcurrencyV1 === 32 && high.shellSessionMax === 24 && savedConfig.shellSessionMax === 6, 'configured read and shell limits are bounded');
   ok(srv.contextWindowFromTable('deepseek-v4') === 1000000, '(unit) table: deepseek-v4 → 1000000');
   ok(srv.contextWindowFromTable('DeepSeek-Chat') === 1000000, '(unit) table: deepseek(其余) → 1000000 (大小写不敏感)');
   ok(srv.contextWindowFromTable('mimo-v2.5') === 1000000 && srv.contextWindowFromTable('xiaomi/mimo-v2.5-pro') === 1000000

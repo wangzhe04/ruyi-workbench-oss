@@ -10,7 +10,7 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 
 import { api, apiErrorInfo } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath } from './util.js';
-import { canonicalJson, rebaseProvidersDraft } from './util.js';   // W6：服务商草稿的三方合并（修「草稿过期会回滚」）
+import { canonicalJson, rebaseProvidersDraft, parseContextWindow } from './util.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
@@ -1814,6 +1814,12 @@ async function saveInstantSetting(entry) {
 // 「设为新任务默认」、管家改配置、另一个标签页）改 providers 时不一定经过本页的 saveConfigPartial，不对齐就会把它们回滚。
 // 对齐是三方合并：用户在卡片上改过的字段留用户的，没改过的跟最新值走。成功后草稿按落盘值重新播种、保存条回到干净。
 async function saveSettings() {
+  const invalidWindow = $('providersList')?.querySelector?.('[data-prov-field="contextWindow"][aria-invalid="true"]');
+  if (invalidWindow) {
+    toast(t('ctx.invalidLimit'), 'err');
+    invalidWindow.focus();
+    return false;
+  }
   if (state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
     try {
       const fresh = await api('/api/status');
@@ -2261,7 +2267,14 @@ function providerCard(p, idx) {
   const cwB = el('div', 'field-block'); cwB.append(el('label', '', t('provider.contextWindow')));
   const cwi = el('input'); cwi.type = 'text'; cwi.value = (p.contextWindow === 0 || p.contextWindow) ? String(p.contextWindow) : '';
   cwi.placeholder = t('provider.autoDetect');
-  cwi.oninput = () => { const v = cwi.value.trim(); if (v === '') { delete p.contextWindow; } else { const n = Math.round(Number(v)); p.contextWindow = Number.isFinite(n) ? n : ''; } };
+  cwi.dataset.provField = 'contextWindow';
+  cwi.setAttribute('aria-label', t('provider.contextWindow'));
+  cwi.oninput = () => {
+    const n = parseContextWindow(cwi.value);
+    cwi.setAttribute('aria-invalid', String(!Number.isFinite(n)));
+    if (n === 0) delete p.contextWindow;
+    else if (Number.isFinite(n)) p.contextWindow = n;
+  };
   cwB.append(cwi);
   cwB.append(contextResolvedHint(p));
 

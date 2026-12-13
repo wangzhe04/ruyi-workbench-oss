@@ -897,7 +897,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     // paired tool results nor durable history and cannot grant new tool rights.
     if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
     if (includePreparedMedia) preparedToolMedia.append(messages);
-    const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: sys, serverItems: subServerToolItems, provider, hasTools: useTools });
+    const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: sys, serverItems: subServerToolItems, provider, hasTools: useTools,
+      cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
+      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp);
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
@@ -1221,6 +1223,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // 不能让本批还没答的 call_1 漏补配对。
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const subBatchHistStart = subHistory.length;
+        const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
         const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
@@ -1430,7 +1433,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey });
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -1477,7 +1480,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
           }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax) };
           subHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }

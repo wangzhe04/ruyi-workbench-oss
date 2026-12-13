@@ -1,6 +1,6 @@
 require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自隔离，防 fake-mcp 夹具经 claude mcp add-json／Kimi 同步漏进真机 ~/.claude.json 与 ~/.kimi-code/mcp.json（见 lib 头注）
 // E2E: 21-E2a bounded read worker pool. Drives a REAL workbench turn against the offline fake provider.
-//  - switch ON + 12 pure reads  -> strategy=pool_read, maxConcurrency=8, pairing closed
+//  - switch ON + 12 pure reads  -> strategy=pool_read, maxConcurrency=4, pairing closed
 //  - switch OFF + 12 pure reads -> strategy=serial (>8 falls back to serial, legacy behavior)
 //  - mixed read+edit+read       -> strategy=serial (islands are E2b; E2a must not touch mixed batches)
 'use strict';
@@ -51,11 +51,10 @@ function readLogs(home) {
     .flatMap(f => fs.readFileSync(path.join(home, 'logs', f), 'utf8').split(/\r?\n/).filter(Boolean).map(line => { try { return JSON.parse(line); } catch { return null; } })).filter(Boolean);
 }
 
-async function runCase(label, { schedulerOn, mixed }) {
+async function runCase(label, { schedulerOn, mixed, n = 12, concurrency = 4 }) {
   const HOME = path.join(os.tmpdir(), `ruyi-pool-${process.pid}-${Math.random().toString(36).slice(2, 8)}`);
   fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true });
   const [fakePort, wbPort] = await getFreePorts(2);
-  const n = 12;
   const files = Array.from({ length: n }, (_, i) => path.join(HOME, `f${i}.txt`));
   files.forEach((f, i) => fs.writeFileSync(f, `DATA_${i}`));
   const parallel = mixed
@@ -68,7 +67,7 @@ async function runCase(label, { schedulerOn, mixed }) {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 10, version: '2.5.0', permissionMode: 'bypass', toolLoadingMode: 'full',
     runtimeOptimizationShadowV1: true, runtimeToolRetrievalV1: false, runtimeFailureTelemetryV1: false,
-    boundedReadSchedulerV1: schedulerOn, boundedReadConcurrencyV1: 4,
+    boundedReadSchedulerV1: schedulerOn, boundedReadConcurrencyV1: concurrency,
     defaultWorkspace: HOME, desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
     externalMcpServers: [], bridgeExternalToolsToProvider: false,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${fakePort}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
@@ -98,13 +97,17 @@ async function runCase(label, { schedulerOn, mixed }) {
     ok(on.tools.length === on.n && on.tools.every(t => t.status === 'completed'), 'pool-on: all 12 read calls executed and completed');
     const phase = on.phases.find(p => p.strategy === 'pool_read');
     ok(!!phase, 'pool-on: tool_phase strategy=pool_read present');
-    ok(phase && phase.maxConcurrency === 8, 'pool-on: maxConcurrency capped at 8 (min(8,max(4,12)))');
+    ok(phase && phase.maxConcurrency === 4, 'pool-on: uses configured cap of four');
     ok(phase && phase.criticalPathMs >= 0 && phase.criticalPathMs <= phase.serialEstimateMs && phase.queueWaitMs >= 0, 'pool-on: criticalPath<=serialEstimate and queueWaitMs present');
     ok(!on.phases.some(p => p.strategy === 'serial'), 'pool-on: no serial phase for the pure-read batch');
     const startedIds = new Set(on.started.map(r => r.modelCallId));
     ok(on.completed.every(r => startedIds.has(r.modelCallId)), 'pool-on: model-call pairing closed');
     ok(on.tools.every(t => t.assistantBatchId === on.phases[0].assistantBatchId), 'pool-on: all tool calls share the batch id');
 
+    for (const [n,concurrency] of [[6,2],[12,1],[16,12]]) {
+      const item = await runCase('pool-configured',{schedulerOn:true, mixed:false, n, concurrency});
+      ok(item.tools.length === n && item.phases.some(p => p.maxConcurrency === concurrency), 'read concurrency ' + concurrency + ' for width ' + n);
+    }
     const off = await runCase('pool-off', { schedulerOn: false, mixed: false });
     ok(off.tools.length === off.n, 'pool-off: all 12 read calls executed (serial)');
     ok(off.phases.every(p => p.strategy === 'serial'), 'pool-off: >8 pure read falls back to serial (legacy behavior)');

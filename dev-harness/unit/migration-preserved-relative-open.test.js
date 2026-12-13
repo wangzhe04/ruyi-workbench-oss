@@ -52,7 +52,7 @@ test('first census proves closure through the original owned handle', () => {
 test('directory, readonly and named DATA streams retain exact access and sharing', () => {
   const open = block('static SafeFileHandle OpenPreserved(');
   const start = open.indexOf('bool directory = ');
-  const end = open.indexOf('actual = OpenPreservedHandle(parent, name, path, access, share);', start);
+  const end = open.indexOf('actual = OpenCaptureHandle(parent, name, path, access, share);', start);
   assert.ok(start >= 0 && end > start, 'classify the captured object and pass both masks to the real open');
   const declarations = open.slice(start, end)
     .replace(/\b(?:bool|uint) /g, 'let ')

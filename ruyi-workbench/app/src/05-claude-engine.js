@@ -1358,13 +1358,20 @@ function sanitizeProvider(raw) {
       return { id: String(m.id || '').trim(), label: String(m.label || m.id || '').trim(), ...(caps.length ? { caps } : {}) };
     }).filter(m => m && m.id)
     : [];
-  // 2026-09-20（用户真机）：清单上限 100。修前是「前 100 条」—— 百炼一刷新就是满 100 条，设置页「添加语音识别模型」
-  // 追加在末尾的那一条（带 caps:['asr']）当场被截掉：选择器永远没有候选，用户看到的就是「保存了又消失」。
-  // 超限时先留带能力标记的条目（它们是用户亲手标的，不是发现来的名字），再按原顺序补满；没超限顺序一字不动。
-  if (models.length > 100) {
-    const marked = models.filter(m => m.caps);
-    const rest = models.filter(m => !m.caps).slice(0, Math.max(0, 100 - marked.length));
-    const keep = new Set([...marked.slice(0, 100), ...rest]);
+  // Keep the selected route and explicit capability flags even when a gateway
+  // returns more candidates than we persist. Preserve the catalog's display order.
+  const modelLimit = 1000;
+  if (models.length > modelLimit) {
+    const selected = models.find(m => m.id === str(raw.model, 120).trim());
+    const keep = new Set(selected ? [selected] : []);
+    for (const m of models) {
+      if (keep.size === modelLimit) break;
+      if (m.caps) keep.add(m);
+    }
+    for (const m of models) {
+      if (keep.size === modelLimit) break;
+      keep.add(m);
+    }
     models.splice(0, models.length, ...models.filter(m => keep.has(m)));
   }
   // 模型候选「已移除」名单（provider 级）：线程头模型菜单行尾那枚「×」删一行 = 在这里记下那个 id。
@@ -1372,7 +1379,7 @@ function sanitizeProvider(raw) {
   // 刚删掉的那一行原样还回来，删除就成了只活一次画面的装饰。
   // 与 pricing 同款「可加不加」：空名单不落字段，存量 config.json 逐字节零漂移。
   const hiddenModels = Array.isArray(raw.hiddenModels)
-    ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, 100)
+    ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, modelLimit)
     : [];
   // 107-S2 最后一道闸(与 S0b 给 externalMcpServers 加的 mcpSecretValueOrCleared 同一个模具):走到
   // sanitize 还带着掩码前缀的值不是真值 —— 能还原的上面已经还原了,正常写口更会被 maskedSecretConflicts
@@ -1388,11 +1395,11 @@ function sanitizeProvider(raw) {
   if (raw.temperature !== '' && raw.temperature != null && Number.isFinite(Number(raw.temperature))) {
     temperature = Math.min(2, Math.max(0, Number(raw.temperature)));
   }
-  // v0.8-S5: contextWindow (model window size in tokens). Clamp 8000..2000000; '' when unset so the
+  // v0.8-S5: contextWindow (model window size in tokens). Clamp 8000..10000000; '' when unset so the
   // runtime falls back to CONTEXT_WINDOW_FALLBACK (1000000). A garbage value must never disable compaction.
   let contextWindow = '';
   if (raw.contextWindow !== '' && raw.contextWindow != null && Number.isFinite(Number(raw.contextWindow))) {
-    contextWindow = Math.round(Math.min(2000000, Math.max(8000, Number(raw.contextWindow))));
+    contextWindow = Math.round(Math.min(10000000, Math.max(8000, Number(raw.contextWindow))));
   }
   // v1.0-S6 (B1): extraBaseUrls — optional 备用端点 for provider failover. Cleanse to a string array:
   // trim each, drop empties, length-cap 400 (same as baseUrl), dedupe (case-sensitive — a URL's path can

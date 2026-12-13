@@ -86,7 +86,7 @@
 |---|---|
 | **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的 144 个有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端采用原生 ES 模块，无框架、无构建。 |
 | **123 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
-| **8 套模板 · 10 种角色 · 675 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色；仓库里有 675 项 e2e（默认回归收录 668 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 578 组 unit suite 与 25 组 ACC smoke；Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
+| **8 套模板 · 10 种角色 · 676 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色；仓库里有 676 项 e2e（默认回归收录 669 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 578 组 unit suite 与 25 组 ACC smoke；Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
 
 > 原名 **Win Claude Workbench**，自 v0.8 起更名**如意 Ruyi**：项目名去掉 "Claude" 一是规避商标风险，二是旧提示词曾让 provider 模型自称「我是 Claude」。「如意」取「称心如意、如你所愿」之意，图标为青花如意云纹。
 
@@ -209,7 +209,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 | 文件读取 | `file_read` · `file_list` · `file_search` · `glob` · `project_snapshot` · `audio_transcribe` |
 | 文件写入（进检查点） | `file_write` · `file_edit` · `file_delete` · `file_move` · `file_copy` · `checkpoint_list`（只读：哪些改动可撤销、哪些已被你撤销；撤销只能由你在界面操作，你撤销后下一轮模型会收到一行告知） |
 | 压缩包 | `archive_zip` · `archive_unzip`（防 Zip-Slip） |
-| 终端与脚本 | `powershell_run` · `script_run`（PowerShell / Python / Node 临时脚本）· 持久终端 `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list` |
+| 终端与脚本 | `powershell_run` · `script_run`（PowerShell / Python / Node 临时脚本）· 持久终端 `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list`。每个线程默认可运行 6 个终端，可设为 1–24 个。整个工作台最多 32 个。 |
 | 桌面与 Office 交接 | `desktop_screenshot` · `keyboard_send_keys` · `office_open` |
 | 联网 | `web_search` · `web_fetch` · `http_request` · `http_download` · `browser_open` |
 | 代码与项目 | `git_status` / `git_diff` / `git_log` / `git_commit` · `dependency_inventory` · `code_review_scan` · `frontend_audit` · `claude_md_audit` · `docs_search` · `codebase_symbol_search` · `debug_hypothesis` · `data_profile` |
@@ -351,7 +351,13 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 ### 12. 长会话与上下文
 
-- **上下文电量表**：线程头实时显示已用 / 上限 token，窗口自动探测，也可以手动锁定。
+点击线程顶部的上下文电量表，可以查看本轮服务商报告的缓存读取量和占比。占比按有缓存读数的请求累计输入 token 计算，未报告的请求不计入。电量表本身显示最近一次请求占用的上下文。
+
+新配置默认将每轮变化的提示放在最新消息末尾。已有配置保留原选择，可在设置中搜索「易变内容放在提示词末尾」。开启「工具定义只追加不改写」后，每个线程按服务商、端点、协议和模型记住最近 8 条线路的工具顺序。切回时重新检查工具可用性。Chat Completions、Responses 和 Anthropic Messages 各自生成请求，实际命中由服务商决定。
+
+- **上下文电量表**显示当前线程已用的 token 和窗口上限。在电量表或服务商设置中留空可自动探测，也可按模型的实际规格输入 8,000 到 10,000,000 之间的整数，支持 `128K`、`3.5M` 等写法。
+- **读取大文件**时，兼容接口的主代理与子代理按已确认的窗口和同批请求数调整文本页大小。单次默认最多 10 万字符，显式指定 `limit` 最多 20 万。只有模型名称可供推断时，仍按默认 4 万、最多 5 万读取。遇到截断，模型可用 `nextOffset` 续读。
+- **并发读取**默认每批同时处理 8 个独立的只读请求，并按原顺序返回。设置中搜索「同时读取数」可选 1–32。写入前后的读取不会跨过写入操作。已有配置沿用原值。
 - **分级压缩**：超过阈值先「蒸发」旧的工具结果，再做摘要；摘要带实体校验与事实表，重播种后重新附上最近读过的文件。可以指定一个通用压缩模型，也可以手动「压缩」。手动压缩与自动压缩同序：先存快照，再折叠旧工具结果（免费，原件可回读），够用就停在第一级，不够才做摘要；摘要之后会附一份「已执行的工具调用」索引，`observation_recall` 能按索引取回原件。
 - **观察结果缩减与按需回读**：大段工具输出在上下文里缩成摘要，模型需要时用 `observation_recall` 逐字节回读原件；历史内的重复读取去重。
 - **会话笔记**：长任务的要点外置成笔记，压缩后回注，不会把刚才那段丢掉。

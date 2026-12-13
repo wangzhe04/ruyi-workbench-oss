@@ -63,6 +63,7 @@ function fixture(t, afterInput = () => {}) {
     fs, path, crypto: { createHash: hash, randomBytes: crypto.randomBytes }, Buffer, AbortSignal, TextDecoder, setTimeout, clearTimeout,
     require: load, process: { platform: 'win32', env: {} }, externalRoot: () => root,
     PrivacyGateway: { setHost() {} }, MediaImageService: { create: () => ({}) }, WorkDataMaintenanceHooks: {},
+    MediaInspection: { videoFrames() { throw Error('unexpected video sampling'); } },
     MediaImageHooks: hooks, ProviderMediaHooks: {}, VisualMediaHooks: {},
   });
   const run = () => hooks.runLocalMediaHelper('native-video-read.py', ['matroska'], Buffer.from('synthetic input'), {

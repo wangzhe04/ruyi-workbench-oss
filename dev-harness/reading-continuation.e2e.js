@@ -70,7 +70,7 @@ try {
   config = { defaultWorkspace: ws, workspaces: [{ path: ws, read: true, write: true }], permissionMode: 'bypass', toolLoadingMode: 'full',
     includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
     allowDesktopTools: false, stewardEnabledV1: true, stewardReadBudgetChars: 48000, runtimeObservationReducerV1: true, runtimeObservationRecallV1: true,
-    activeProvider: 'fake', providers: [{ id: 'fake', baseUrl: fake.url, apiKey: 'test', model: 'fake-model' }], subagentMaxPerTurn: 0 };
+    activeProvider: 'fake', providers: [{ id: 'fake', baseUrl: fake.url, apiKey: 'test', model: 'fake-model', contextWindow: 1000000 }], subagentMaxPerTurn: 0 };
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
   const pages = []; let offset = 0;
   for (let i = 0; i < 30; i++) {
@@ -146,6 +146,39 @@ try {
   const proxyMsg = fake.requests.slice(proxyBefore).flatMap(req => req.messages || []).findLast(msg => msg.role === 'tool' && msg.tool_call_id === 'read_page');
   const proxyFile = proxyMsg && JSON.parse(proxyMsg.content);
   ok(proxyTurn.result.ok && proxyFile && proxyFile.content === fileText.slice(proxyFile.offset, proxyFile.nextOffset), 'proxy file read preserves the complete continuous source window');
+  const longText = ('长页😀 "字段" \\路径\n').repeat(24000), largeFile = path.join(ws, 'long-page.txt');
+  fs.writeFileSync(largeFile, longText);
+  const largeSession = await srv.createSession({ title: '长窗口文件读取', cwd: ws });
+  const widePages = [];
+  let start = 0;
+  for (let i = 0; i < 6; i++) {
+    readCallId = 'long_page_' + i;
+    const args = {path:largeFile, offset:start, limit:250000};
+    requestTool = i % 2 ? 'tool_invoke_read' : 'file_read';
+    requestArgs = i % 2 ? { name:'file_read', arguments:args } : args;
+    const before = fake.requests.length;
+    const turn = await srv.runSessionTurn({sessionId:largeSession.id, message:'长文档第' + i + '页', cwd:ws, source:'http', onEvent(){}});
+    const msg = fake.requests.slice(before).flatMap(r => r.messages || []).find(m => m.tool_call_id === readCallId);
+    if (!turn.result.ok || !msg) throw new Error('missing wide page ' + i);
+    const page = JSON.parse(msg.content);
+    widePages.push(page);
+    if (page.nextOffset === undefined) break;
+    start = page.nextOffset;
+  }
+  ok(widePages.length > 1 && widePages[0].content.length > 100000 && widePages.every(p => p.limitMax === 200000 && noBrokenSurrogate(p.content)) &&
+    widePages.map(p => p.content).join('') === longText, 'large-window direct and proxied reads preserve every escaped character across page boundaries');
+  requestTool = 'file_read';
+  requestArgs = {path:largeFile};
+  for (const [contextWindow, expectedLength] of [[1000000,100000],[64000,40000],[undefined,40000]]) {
+    readCallId = 'window_' + contextWindow;
+    const before = fake.requests.length;
+    const agent = await srv.runSubAgentCore({parentSession:parent,provider:{...config.providers[0], contextWindow},config,task:'read a page',toolTier:'read',maxIters:4,onEvent(){},subagentId:readCallId,depth:1});
+    const msg = fake.requests.slice(before).flatMap(r => r.messages || []).find(m => m.tool_call_id === readCallId);
+    const page = msg && JSON.parse(msg.content);
+    ok(agent.ok && page && page.content.length >= expectedLength - 1 && page.content.length <= expectedLength &&
+      page.content === longText.slice(0, page.nextOffset), 'same-session agent page and cache respect window ' + contextWindow);
+  }
+  readCallId = 'read_page';
   const delivered = await srv.createSession({ title: '交付文本分页', cwd: ws });
   delivered.mission = { result: { status: 'complete', artifacts: [{ path: file, kind: 'file', turnSeq: 1 }] } }; await srv.saveSession(delivered);
   const artifactPage = await srv.toolCall('steward_thread_artifact_read', { sessionId: delivered.id, path: file, offset: 12000 }, { session: { ...steward, turnSeq: 140 } });

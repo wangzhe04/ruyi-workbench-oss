@@ -28,7 +28,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.1.0-rc.11';
+const VERSION = '3.1.0-preview.1';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -899,17 +899,16 @@ function normalizePricing(raw) {
     ...(modelRows.length ? { models: modelRows } : {}),
   };
 }
-function cachedInputTokensFromUsage(usage) {
-  if (!usage || typeof usage !== 'object') return 0;
-  const details = usage.prompt_tokens_details || usage.input_tokens_details || {};
+function cachedInputTokensFromUsage(usage, missing = 0) {
+  if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = details.cached_tokens != null ? details.cached_tokens
-    : details.cache_read_input_tokens != null ? details.cache_read_input_tokens
-      : usage.cache_read_input_tokens != null ? usage.cache_read_input_tokens
-        : usage.cached_tokens != null ? usage.cached_tokens : usage.prompt_cache_hit_tokens;
+  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
+    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
+    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+  return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
 }
 // Cached input is part of input tokens for OpenAI-compatible usage frames. Charge the non-cached remainder at
 // inputPerM and cached tokens at cachedInputPerM; when the cache price is unset, conservatively use inputPerM.
@@ -4550,12 +4549,8 @@ function defaultConfig() {
     // 13a-t 字节轴【只计数,不改写】:interruptible 工具的 stdout+stderr 超过本阈值时落一条脱敏
     // 计数事件,供校准未来的截断预算;20-C1 三个 High 阻断解除前不做任何结果引用改写。0 = 不计数。
     toolByteBudgetShadowBytesV1: 0,
-    // 106 #1 G1: 易变层尾部布局(21-E4 §7.1)—— 开时 turnVolatile 从「前插历史首条 user」改为
-    // 「追加当前最新 user 尾部」(与 recall/notes 注入同位)。前插布局下易变内容跨回合变化会让
-    // 前缀缓存从 messages[1] 起全断(探针证实逐字节敏感、纪律差 ~9× 费用);尾部布局跨回合只
-    // 追加不重写。默认关,E4 §7.3 shadow 计量 + 质量非劣验收后才谈 flip;显式 false/缺省 =
-    // 请求体与现状逐字节一致。
-    runtimeVolatileTailLayoutV1: false,
+    // Keep transient prompt data off the oldest user message. Explicit false retains the legacy layout.
+    runtimeVolatileTailLayoutV1: true,
     // 106 #1 G2: tools schema 冻结+只追加(21-E4 §7.2)—— DeepSeek v4-pro Responses 真实 A/B
     // cached-input 提升约 23.9pp、质量 4/4，故默认开；显式 false 仍回退现状。会话首个回合冻结 schema 顺序,之后
     // tool_load/pack 重分类引入的新工具只追加尾部,既有条目不因分类变化重排或移除(探针 S5:
@@ -4613,10 +4608,9 @@ function defaultConfig() {
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
     // tool_phase_completed),不改 prompt/调度/history。默认开但带采样与每回合事件上限;false 则零事件。
     toolEconomicsShadowV1: true,
-    // 21-E2: 有界只读批次调度器 —— >8 纯 read 批用 worker pool 限流并发,混合批提取只读并行岛。
-    // 主动开关默认 false;并发 clamp 1..8(决策点 B: 并发 = min(8, max(4, batchWidth)),≤8 保留现状全量)。
-    boundedReadSchedulerV1: false,
-    boundedReadConcurrencyV1: 4,
+    // Only prefetch safe reads before the first write or other barrier.
+    boundedReadSchedulerV1: true,
+    boundedReadConcurrencyV1: 8,
     // 21-E5: 元工具链收敛 —— tool_search 紧凑调用提示(requiredArgs/callHint/state)、todo_write 内容
     // 去重(unchanged 语义)、discoverySeq 链路关联。默认 false(行为零变化);false 时只有 E0 账本照常,
     // 不加 hint 字段、todo 重复写入照常。discoverySeq 观测字段跟随 toolEconomicsShadowV1。
@@ -4640,9 +4634,9 @@ function defaultConfig() {
     // v0.8-S0: per-tool permission-tier overrides for BRIDGED (external/desktop MCP) tools, keyed by the
     // UNPREFIXED tool name. Merges over BRIDGED_TOOL_TIERS defaults. Values: 'read' | 'edit' | 'exec'.
     bridgedToolTiers: {},
-    // v0.8-S2: max concurrent persistent shell sessions (shell_start). Clamped 1..8 in normalizeConfig.
+    // v0.8-S2: max concurrent persistent shell sessions (shell_start). Clamped 1..24 in normalizeConfig.
     // Sessions live ONLY in the serve process (provider engine); the MCP child path returns a guiding error.
-    shellSessionMax: 3,
+    shellSessionMax: 6,
     // v0.8-S4b B3: persistent fine-grained allow rules for NATIVE tools, {toolName:'allow'}. Consulted by
     // the provider tool loop BEFORE prompting (a gate:'ask' that matches → allow). normalizeConfig cleanses
     // this HARD: only tools whose native tier is 'read' or 'edit' survive — exec/desktop tools can NEVER be
@@ -5463,9 +5457,9 @@ function normalizeConfig(raw, opts = {}) {
     const nc = Number.isFinite(n) ? (n <= 0 ? 0 : Math.min(2000, Math.round(n))) : 200;
     if (nc !== config.execResultCacheMaxEntriesV1) { config.execResultCacheMaxEntriesV1 = nc; changed = true; }
   }
-  { // 21-E2: bounded read concurrency — JSON number, clamp 1..8.
+  { // 21-E2: bounded read concurrency — JSON number, clamp 1..32.
     const n = Number(config.boundedReadConcurrencyV1);
-    const clamped = Number.isFinite(n) ? Math.min(8, Math.max(1, Math.round(n))) : 4;
+    const clamped = Number.isFinite(n) ? Math.min(32, Math.max(1, Math.round(n))) : base.boundedReadConcurrencyV1;
     if (clamped !== config.boundedReadConcurrencyV1) { config.boundedReadConcurrencyV1 = clamped; changed = true; }
   }
   {
@@ -5494,11 +5488,9 @@ function normalizeConfig(raw, opts = {}) {
     if (JSON.stringify(clean) !== JSON.stringify(config.bridgedToolTiers)) { config.bridgedToolTiers = clean; changed = true; }
     else config.bridgedToolTiers = clean;
   }
-  // v0.8-S2: shellSessionMax — concurrency cap for persistent shell sessions. Clamp 1..8; a non-numeric
-  // value must never disable the cap (defaults to 3).
   {
     const sm = Number(config.shellSessionMax);
-    const clamped = Number.isFinite(sm) ? Math.min(8, Math.max(1, Math.round(sm))) : 3;
+    const clamped = Number.isFinite(sm) ? Math.min(24, Math.max(1, Math.round(sm))) : base.shellSessionMax;
     if (clamped !== config.shellSessionMax) { config.shellSessionMax = clamped; changed = true; }
   }
   // v0.8-S4b: toolAllowRules — {nativeToolName:'allow'} persistent fine-grained allowlist. HARD cleanse:
@@ -5535,7 +5527,7 @@ function normalizeConfig(raw, opts = {}) {
         if (!Array.isArray(route) || route.length !== 3 || !['agent', 'openai'].includes(route[0])
           || route.some(v => typeof v !== 'string' || v.length > 400) || !route[1]) continue;
         if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue;
-        clean[JSON.stringify(route)] = value === 0 ? 0 : Math.round(Math.min(2000000, Math.max(8000, value)));
+        clean[JSON.stringify(route)] = value === 0 ? 0 : Math.round(Math.min(10000000, Math.max(8000, value)));
       }
     }
     if (JSON.stringify(raw) !== JSON.stringify(clean)) changed = true;
@@ -34265,7 +34257,7 @@ function anthropicMaxTokensCapFromError(errText) {
   const n = m ? Number(m[1]) : 0;
   return n >= 256 ? n : 0;
 }
-function encodeAnthropicMessages({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt }) {
+function encodeAnthropicMessages({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, omitCacheMarkers }) {
   const list = Array.isArray(messages) ? messages : [];
   const hasLead = Boolean(list[0] && (list[0].role === 'system' || list[0].role === 'developer'));
   const lead = hasLead ? String(list[0].content || '') : '';
@@ -34276,7 +34268,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   const body = { model, max_tokens: anthropicMaxTokensFor(provider, model, wantedMax) };
   // 只有主流式回合具备协议400降级；一次性非流式摘要/起草保持原请求形状。
   const cache = stream === true && anthropicModelTraits(model).claude;
-  if (system.trim()) body.system = cache ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
+  if (system.trim()) body.system = cache && !omitCacheMarkers ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (cache && cachePrompt && typeof cachePrompt.rules === 'string' && cachePrompt.rules.trim()) {
     if (!Array.isArray(body.system)) body.system = [];
     body.system.push({ type: 'text', text: cachePrompt.rules });
@@ -34300,8 +34292,15 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
     // URL image parts include protected-media capability references. Their exact shape must survive
     // privacy projection/delivery; cache a surrounding text/result boundary instead of annotating the URL.
     const eligible = block => block && (['text', 'tool_result'].includes(block.type) || block.type === 'image' && block.source?.type === 'base64');
-    const candidates = [referenceBlock || (previous && previous.content.find(eligible)), eligible(stableUserBlock) ? stableUserBlock : (last && last.content.find(eligible)), last && last.content.findLast(eligible)];
-    for (const block of new Set(candidates.filter(eligible))) block.cache_control = { type: 'ephemeral' };
+    // A large parallel batch can put the preceding request's last block outside
+    // Claude's 20-block lookback. Keep that exact boundary in the fourth slot.
+    const priorEnd = previous?.content.findLast(eligible);
+    const lastIndex = body.messages.lastIndexOf(last);
+    const batchSize = last?.content.some(block => block.type === 'tool_result')
+      ? last.content.length + (body.messages[lastIndex - 1]?.content.length || 0) : 0;
+    const historyBoundary = batchSize >= 20 && priorEnd ? priorEnd : referenceBlock || priorEnd;
+    const candidates = [historyBoundary, eligible(stableUserBlock) ? stableUserBlock : (last && last.content.find(eligible)), last && last.content.findLast(eligible)];
+    if (!omitCacheMarkers) for (const block of new Set(candidates.filter(eligible))) block.cache_control = { type: 'ephemeral' };
   }
   const thinking = anthropicThinkingFor(provider, model, body.max_tokens);
   if (thinking) body.thinking = thinking;
@@ -34372,7 +34371,8 @@ function normalizeAnthropicUsage(usage) {
   const input = count(usage.input_tokens), read = count(usage.cache_read_input_tokens), created = count(usage.cache_creation_input_tokens);
   const output = count(usage.output_tokens);
   const prompt = input + read + created;
-  return { ...usage, prompt_tokens: prompt, completion_tokens: output, total_tokens: prompt + output, prompt_tokens_details: { cached_tokens: read } };
+  return { ...usage, prompt_tokens: prompt, completion_tokens: output, total_tokens: prompt + output,
+    ...(usage.cache_read_input_tokens != null ? { prompt_tokens_details: { cached_tokens: read } } : {}) };
 }
 // stop_reason → 另两种协议的 finishReason 口径。
 function anthropicFinishReason(stopReason) {
@@ -35205,6 +35205,74 @@ function providerServerSearchCard(stc) {
 // ── 登记表 ────────────────────────────────────────────────────────────────────────────────────────────
 const reasoningContentField = call => (call && call.reasoning ? { reasoning_content: call.reasoning } : {});
 const noRetryOn400 = () => null;
+
+// A strict gateway should cost at most one compatibility attempt per route per
+// cooldown. Only an explicit rejection of a field we actually sent qualifies.
+const cacheHintRejections = new Map();
+function cacheHintRoute(endpoint, model) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([endpoint, model])).digest('hex');
+}
+function cacheHintsRejected(endpoint, model) {
+  if (!endpoint) return false;
+  const key = cacheHintRoute(endpoint, model);
+  if (cacheHintRejections.get(key) > Date.now()) return true;
+  cacheHintRejections.delete(key);
+  return false;
+}
+function rememberCacheRejection(url, model) {
+  if (!url) return;
+  cacheHintRejections.set(cacheHintRoute(url, model), Date.now() + 15 * 60 * 1000);
+  if (cacheHintRejections.size > 128) cacheHintRejections.delete(cacheHintRejections.keys().next().value);
+}
+function openAiPromptHints(body, endpoint, prefix, scope) {
+  if (!body.stream || !endpoint || cacheHintsRejected(endpoint, body.model)) return body;
+  // Check the actual failover destination. Do not infer gateway support from a model alias.
+  try { if (new globalThis.URL(endpoint).origin !== 'https://api.openai.com') return body; } catch { return body; }
+  if (/^(?:gpt-4(?:o|\.1)|gpt-5(?:\.[0-5])?|o[134])(?:-|$)/i.test(body.model) && scope) {
+    body.prompt_cache_key = cacheHintRoute(scope, body.model);
+  }
+  // Newer models route automatically. Preserve the actual user text as a
+  // reusable block before per-turn data, alongside the implicit end marker.
+  if (!body.input || !/^gpt-(?:5\.[6-9]|[6-9](?:\.\d+)?)(?:-|$)/i.test(body.model)) return body;
+  const users = body.input.filter(item => item?.type === 'message' && item.role === 'user');
+  const parts = users.at(-1)?.content;
+  if (!Array.isArray(parts)) return body;
+  let boundary = -1;
+  if (typeof prefix === 'string' && prefix.trim() && parts.length === 1 && parts[0]?.type === 'input_text'
+    && parts[0].text.startsWith(prefix + '\n\n')) {
+    const suffix = parts[0].text.slice(prefix.length);
+    parts.splice(0, 1, { type: 'input_text', text: prefix }, { type: 'input_text', text: suffix });
+    boundary = 0;
+  } else if (Array.isArray(prefix) && prefix.length && prefix.length < parts.length
+    && prefix.every((p, i) => p?.type === 'text' && p.text === parts[i]?.text)) boundary = prefix.length - 1;
+  if (boundary < 0) return body;
+  parts[boundary].prompt_cache_breakpoint = { mode: 'explicit' };
+  const previous = users.at(-2)?.content?.at(-1);
+  if (previous?.type === 'input_text' && previous.text.trim()) previous.prompt_cache_breakpoint = { mode: 'explicit' };
+  return body;
+}
+function retryWithoutOpenAiHints(body, error, ctx) {
+  if (!body || !/unknown|unsupported|not supported|unrecognized|not permitted|not allowed|extra inputs/i.test(error)) return null;
+  if (body.prompt_cache_key && /prompt_cache_key/i.test(error)) {
+    const { prompt_cache_key, ...plain } = body;
+    rememberCacheRejection(ctx?.url, body.model);
+    return plain;
+  }
+  if (!Array.isArray(body.input) || !/prompt_cache_breakpoint/i.test(error)) return null;
+  let changed = false;
+  const input = body.input.map(item => {
+    if (item?.role !== 'user' || !Array.isArray(item.content)) return item;
+    return { ...item, content: item.content.map(part => {
+      if (!part?.prompt_cache_breakpoint) return part;
+      changed = true;
+      const { prompt_cache_breakpoint, ...plain } = part;
+      return plain;
+    }) };
+  });
+  if (!changed) return null;
+  rememberCacheRejection(ctx?.url, body.model);
+  return { ...body, input };
+}
 const setTemperature = (body, temperature) => { if (temperature !== undefined) body.temperature = temperature; return body; };
 const PROVIDER_WIRE_DEFAULT = 'chat';
 // Media permissions follow the actual model (including a subagent override).
@@ -35253,7 +35321,7 @@ function chatNativeMedia(provider, model) {
 const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   chat: Object.freeze({
     nativeMedia: chatNativeMedia,
-    retryBeforeToolsOn400: noRetryOn400,
+    retryBeforeToolsOn400: retryWithoutOpenAiHints,
     preferVolatileTail: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
@@ -35261,7 +35329,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, false),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream }) => {
+    encodeMessages: ({ model, messages, stream, cacheEndpoint, cacheScope }) => {
       // Signed replay blocks and message provenance belong to internal history only.
       // Switching protocols must preserve chat/tool history without sending this
       // private metadata to strict OpenAI-compatible servers.
@@ -35272,7 +35340,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
         return chatMessage;
       });
       return stream
-        ? { model, messages: wireMessages, stream, stream_options: { include_usage: true } }
+        ? openAiPromptHints({ model, messages: wireMessages, stream, stream_options: { include_usage: true } }, cacheEndpoint, null, cacheScope)
         : { model, messages: wireMessages, stream };
     },
     applyEffort: (body, effort) => { if (effort) body.reasoning_effort = effort; return body; },
@@ -35290,7 +35358,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   }),
   responses: Object.freeze({
     nativeMedia: responsesNativeMedia,
-    retryBeforeToolsOn400: noRetryOn400,
+    retryBeforeToolsOn400: retryWithoutOpenAiHints,
     preferVolatileTail: () => false,
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
@@ -35299,14 +35367,14 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, true),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem }) => ({
+    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope }) => openAiPromptHints({
       model,
       instructions: typeof instructions === 'string' ? instructions : responsesInstructions(messages, foldSystem === true),
       // v1.8: server-side tool items (web_search_call) are appended to `input` AFTER the translated history —
       // DeepSeek restores the search results server-side and the model continues on the next call.
       input: [...buildResponsesInputItems(messages), ...(Array.isArray(serverItems) ? serverItems : [])],
       stream,
-    }),
+    }, cacheEndpoint, cacheUserPrefix, cacheScope),
     applyEffort: (body, effort) => { if (effort) body.reasoning = { effort }; return body; },
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —
@@ -35328,7 +35396,11 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   // 批 2:Anthropic Messages(官方与兼容网关)。编解码见 04i-provider-anthropic.js;这里只接线:配对自愈、makeId / redact 钩子。
   anthropic: Object.freeze({
     nativeMedia: () => null,
-    retryBeforeToolsOn400: anthropicCacheRetryBodyOn400,
+    retryBeforeToolsOn400: (body, error, ctx) => {
+      const plain = anthropicCacheRetryBodyOn400(body, error);
+      if (plain) rememberCacheRejection(ctx?.url, body.model);
+      return plain;
+    },
     id: 'anthropic', displayLabel: 'Anthropic Messages',
     preferVolatileTail: model => anthropicModelTraits(model).claude,
     serverWebSearch: false, // 批 3 映射 web_search_20260209
@@ -35336,8 +35408,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: anthropicMessagesUrl,
     modelsUrl: anthropicModelsUrl,
     requestHeaders: anthropicRequestHeaders,
-    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt }) => encodeAnthropicMessages({
-      model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt,
+    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint }) => encodeAnthropicMessages({
+      model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, omitCacheMarkers: cacheHintsRejected(cacheEndpoint, model),
       // 与 Responses 同一个配对自愈:tool_use 必须紧跟 tool_result,缺了补合成结果(只改副本)。
       messages: responsesHistoryWithCompleteToolPairs(messages).history,
     }),
@@ -38508,13 +38580,20 @@ function sanitizeProvider(raw) {
       return { id: String(m.id || '').trim(), label: String(m.label || m.id || '').trim(), ...(caps.length ? { caps } : {}) };
     }).filter(m => m && m.id)
     : [];
-  // 2026-09-20（用户真机）：清单上限 100。修前是「前 100 条」—— 百炼一刷新就是满 100 条，设置页「添加语音识别模型」
-  // 追加在末尾的那一条（带 caps:['asr']）当场被截掉：选择器永远没有候选，用户看到的就是「保存了又消失」。
-  // 超限时先留带能力标记的条目（它们是用户亲手标的，不是发现来的名字），再按原顺序补满；没超限顺序一字不动。
-  if (models.length > 100) {
-    const marked = models.filter(m => m.caps);
-    const rest = models.filter(m => !m.caps).slice(0, Math.max(0, 100 - marked.length));
-    const keep = new Set([...marked.slice(0, 100), ...rest]);
+  // Keep the selected route and explicit capability flags even when a gateway
+  // returns more candidates than we persist. Preserve the catalog's display order.
+  const modelLimit = 1000;
+  if (models.length > modelLimit) {
+    const selected = models.find(m => m.id === str(raw.model, 120).trim());
+    const keep = new Set(selected ? [selected] : []);
+    for (const m of models) {
+      if (keep.size === modelLimit) break;
+      if (m.caps) keep.add(m);
+    }
+    for (const m of models) {
+      if (keep.size === modelLimit) break;
+      keep.add(m);
+    }
     models.splice(0, models.length, ...models.filter(m => keep.has(m)));
   }
   // 模型候选「已移除」名单（provider 级）：线程头模型菜单行尾那枚「×」删一行 = 在这里记下那个 id。
@@ -38522,7 +38601,7 @@ function sanitizeProvider(raw) {
   // 刚删掉的那一行原样还回来，删除就成了只活一次画面的装饰。
   // 与 pricing 同款「可加不加」：空名单不落字段，存量 config.json 逐字节零漂移。
   const hiddenModels = Array.isArray(raw.hiddenModels)
-    ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, 100)
+    ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, modelLimit)
     : [];
   // 107-S2 最后一道闸(与 S0b 给 externalMcpServers 加的 mcpSecretValueOrCleared 同一个模具):走到
   // sanitize 还带着掩码前缀的值不是真值 —— 能还原的上面已经还原了,正常写口更会被 maskedSecretConflicts
@@ -38538,11 +38617,11 @@ function sanitizeProvider(raw) {
   if (raw.temperature !== '' && raw.temperature != null && Number.isFinite(Number(raw.temperature))) {
     temperature = Math.min(2, Math.max(0, Number(raw.temperature)));
   }
-  // v0.8-S5: contextWindow (model window size in tokens). Clamp 8000..2000000; '' when unset so the
+  // v0.8-S5: contextWindow (model window size in tokens). Clamp 8000..10000000; '' when unset so the
   // runtime falls back to CONTEXT_WINDOW_FALLBACK (1000000). A garbage value must never disable compaction.
   let contextWindow = '';
   if (raw.contextWindow !== '' && raw.contextWindow != null && Number.isFinite(Number(raw.contextWindow))) {
-    contextWindow = Math.round(Math.min(2000000, Math.max(8000, Number(raw.contextWindow))));
+    contextWindow = Math.round(Math.min(10000000, Math.max(8000, Number(raw.contextWindow))));
   }
   // v1.0-S6 (B1): extraBaseUrls — optional 备用端点 for provider failover. Cleanse to a string array:
   // trim each, drop empties, length-cap 400 (same as baseUrl), dedupe (case-sensitive — a URL's path can
@@ -56831,13 +56910,14 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000) {
     const models = data
       .map(m => {
         if (typeof m === 'string') return { id: m, label: m };
+        if (!m || typeof m !== 'object') return null;
         const id = String(m.id || m.model || '').trim();
         const out = { id, label: id };
         const ctx = extractContextLength(m);
         if (ctx) out.contextLength = ctx;
         return out;
       })
-      .filter(m => m.id);
+      .filter(m => m?.id);
     // Ollama's OpenAI-compatible /v1/models omits context length, while its native /api/show reports
     // `<architecture>.context_length`. Probe the same configured origin (no new host) so local compactors
     // budget against their real window instead of the generic 64K fallback.
@@ -58211,7 +58291,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   }
   // 106 #1 G2: 冻结仅在有会话权属的主循环启用(freezeKey = session.id);子代理/一次性调用不传,
   // 保持现状逐字节一致。
-  const freeze = (appendOnlyToolSchemasEnabled(config) && typeof freezeKey === 'string' && freezeKey) ? toolSchemaFreezeFor(freezeKey) : null;
+  const freeze = (appendOnlyToolSchemasEnabled(config) && typeof freezeKey === 'string' && freezeKey) ? toolSchemaFreezeFor(opts?.freezeRoute ? JSON.stringify([freezeKey, opts.freezeRoute]) : freezeKey) : null;
   // 2026-10:会话工具表跨重启。冻结表只在进程内存里,重启(或被 LRU 挤掉)后会话退回只按这一句话分包 —— 漏装的包要中途补,
   // 每补一次提供方的前缀缓存就整段失效;工具表顺序也和重启前不同,缓存哪怕没过期也接不上。这里在进程内冻结表还是空的时候,
   // 用会话头上记下的表(opts.restoredNames,由 09 每次变化后写回 session.toolSchemaNames)按原顺序恢复;目录里已经没有的名字
@@ -60625,7 +60705,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     // paired tool results nor durable history and cannot grant new tool rights.
     if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
     if (includePreparedMedia) preparedToolMedia.append(messages);
-    const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: sys, serverItems: subServerToolItems, provider, hasTools: useTools });
+    const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: sys, serverItems: subServerToolItems, provider, hasTools: useTools,
+      cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
+      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp);
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
@@ -60949,6 +61031,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // 不能让本批还没答的 call_1 漏补配对。
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const subBatchHistStart = subHistory.length;
+        const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
         const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
@@ -61158,7 +61241,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey });
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -61205,7 +61288,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
           }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax) };
           subHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
@@ -65016,17 +65099,25 @@ function planParallelReadIsland(calls, isSafeRead, isRefused) {
 // 106 #1 (21-E4 §7.3): 布局 shadow —— 采样调用上同时构建 current/candidate 两种易变层布局的
 // 请求体(candidate 不发送),各自与「同会话上一次同布局」求公共前缀长度,落 layout_shadow 事件。
 // 证据用途:跨回合 stablePrefixChars 对比是 G1 flip 判据之一(配合 provider 实报 cachedInputTokens)。
-// 进程内 Map 不持久化,上限 20 会话(每条存两个序列化体,典型 ~400KB/会话),淘汰最久未用。
+// Store only bounded block digests, never copies of prompts, attachments or credentials.
 const layoutShadowPrevBySessionMap = new Map();
 // 2026-10:每个会话上一次【实际发出】的工具名序列(跨回合)。工具表一变,下一发的前缀缓存基本整段失效 —— 变了就在那一发
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
 const toolSchemaNamesSentBySession = new Map();
-function commonPrefixChars(a, b) {
-  const n = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
-  return i;
+function sampleLayoutPrefix(previous, layout, json) {
+  const hashes = [], prior = previous[layout] || [];
+  let matched = 0;
+  // Lower bound in characters for diagnostics only. Limit work even for multi-MB recordings.
+  for (let i = 0; i < Math.min(json.length, 1048576);) {
+    const end = Math.min(json.length, i + (i < 4096 ? 256 : 4096));
+    const digest = crypto.createHash('sha256').update(json.slice(i, end), 'utf16le').digest('hex');
+    if (matched === i && prior[hashes.length] === digest) matched = end;
+    hashes.push(digest);
+    i = end;
+  }
+  previous[layout] = hashes;
+  return matched;
 }
 
 // 空回复提示(runOpenAiTurn 的「正常结束、没有文字也没有工具调用」)。按 config.locale 选语言 —— 直接问 06b 的
@@ -65358,10 +65449,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // createToolLoadingState 内部(目录里有 steward 包就把它置为活跃),本调用点逐字节不变。
   // 2026-10:session.toolSchemaNames = 会话工具表(冻结表)的落盘副本,重启后由 createToolLoadingState 原序恢复;
   // 每次表变了(回合开头 / tool_load / 代理自动装载)就写回会话头,随本回合的 saveSession 落盘。可选字段,老会话没有就是空。
-  const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, { restoredNames: session.toolSchemaNames, desktopOverride: sessionDesktopOverride });
+  // A new route starts from the current task, not every tool ever loaded on a different
+  // protocol. On return, restore order only. The live catalog still gates every schema.
+  const freezeRoute = crypto.createHash('sha256').update(JSON.stringify([provider.id, base, apiStyle, model])).digest('hex');
+  const routeScope = JSON.stringify([session.id, freezeRoute]);
+  const routes = Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.slice(0, 8) : [];
+  const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
+  const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
+    freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
+  });
   const syncSessionToolSchemaNames = () => {
     const names = toolLoading.frozenNames();
-    if (names && JSON.stringify(names) !== JSON.stringify(session.toolSchemaNames)) session.toolSchemaNames = names;
+    if (!names) return;
+    session.toolSchemaNames = names; // active route for compaction estimates and older builds
+    session.toolSchemaRoutes = [{ key: freezeRoute, names }, ...routes
+      .filter(row => typeof row?.key === 'string' && /^[a-f0-9]{64}$/.test(row.key) && row.key !== freezeRoute)
+      .slice(0, 7).map(row => ({ key: row.key, names: sanitizeToolSchemaNames(row.names) }))];
   };
   const initialTools = toolLoading.current();
   syncSessionToolSchemaNames();
@@ -65597,11 +65700,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
   const observationReferenceCache = new Map();
-  const buildBody = withTools => buildBodyWithLayout(withTools, undefined);
   // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
   // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为「追加当前最新 user 尾部」(appendPromptToLastUserMessage,与 recall/notes 同位)。
-  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '') => {
+  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint) => {
     const volatileTail = layoutOverride ? layoutOverride === 'tail' : useVolatileTail;
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
@@ -65661,18 +65763,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // is applied. Appending normal assistant/tool replies preserves it; edits
       // to mission/notes/recall/scratchpad, tools or earlier tool results do not.
       // Shadow layouts are candidates, so they cannot change the real baseline.
-      const fingerprint = history => crypto.createHash('sha256').update(JSON.stringify({
-        rules: cachePrompt.rules, references: cachePrompt.references,
-        messages: history, tools: hasTools ? loadedTools : [],
-      })).digest('hex');
-      const nextFingerprint = fingerprint(msgs);
-      if (cachePromptPrefix && (msgs.length < cachePromptPrefix.messageCount
-        || cachePromptPrefix.fingerprint !== (msgs.length === cachePromptPrefix.messageCount
-          ? nextFingerprint : fingerprint(msgs.slice(0, cachePromptPrefix.messageCount))))) cachePrompt.replayThinking = false;
-      cachePromptPrefix = { messageCount: msgs.length, fingerprint: nextFingerprint };
+      // Check the old prefix while hashing the new request once. Each message
+      // is framed separately so we don't materialize a second copy of history.
+      const hash = crypto.createHash('sha256').update(JSON.stringify([
+        cachePrompt.rules, cachePrompt.references, hasTools ? loadedTools : [],
+      ]));
+      if (cachePromptPrefix && msgs.length < cachePromptPrefix.messageCount) cachePrompt.replayThinking = false;
+      for (let i = 0; i < msgs.length; i++) {
+        hash.update('\n').update(JSON.stringify(msgs[i]) ?? 'null');
+        if (i + 1 === cachePromptPrefix?.messageCount && hash.copy().digest('hex') !== cachePromptPrefix.fingerprint) {
+          cachePrompt.replayThinking = false;
+        }
+      }
+      cachePromptPrefix = { messageCount: msgs.length, fingerprint: hash.digest('hex') };
     }
     const cacheUserPrefix = viewHistory.findLast(m => m && m.role === 'user')?.content;
-    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cachePrompt });
+    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
     wire.applyTemperature(b, temp);
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
@@ -65773,7 +65879,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let econDropped = 0;           // 被每回台上限拒掉的明细事件条数(如实进总量事件,不得静默吞掉)
   let activeModelCallId = '';
   let econBatchToolMs = [];                // 本批各工具真实耗时(串行批=各工具执行耗时,并行批=预执行耗时)
-  const econSampledIter = iter => iter < ECON_SAMPLE_FULL_ITERS || iter % 4 === 0;
+  const econSampledIter = iter => econOn && (iter < ECON_SAMPLE_FULL_ITERS || iter % 4 === 0);
   const econLog = (kind, fields) => {
     if (!econOn) return false;
     if (econTurnEvents >= ECON_EVENT_CAP) { econDropped += 1; return false; }
@@ -65917,7 +66023,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // already-queued user instruction is consumed at the next normal iteration boundary.
   const toolHeartbeatMs = Math.max(250, Number(process.env.WCW_TOOL_HEARTBEAT_MS)
     || Math.min(15000, Math.max(1000, Math.floor(idleLimitMs / 3))));
-  // shell_poll:waitMs 长轮询(≤30s)循环里看 ctx.signal,必须可被插话 / 停止打断,否则排队的插话要等满 30s。
+  // shell_poll 的长轮询必须能被插话和停止打断。
   const INTERRUPTIBLE_NATIVE_TOOLS = new Set(['powershell_run', 'script_run', 'shell_poll']);
   const awaitProviderTool = async (tc, runner, interruptible = false) => {
     if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
@@ -66042,6 +66148,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // The `usage` event/message fields keep their names (input/output_tokens) — this is a correctness fix,
   // not a protocol change; only `calls` is additive.
   const turnUsage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 };
+  // Independent of per-iteration sampling. Missing provider counters are unknown,
+  // not cache misses. A write is not a discounted read.
+  const cacheUsage = { calls: 0, input: 0, read: 0, writes: 0, writeReports: 0 };
   let usageCalls = 0;
   const markUsage = u => {
     if (!u || typeof u !== 'object') return;
@@ -66049,7 +66158,18 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
     const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
-    const cachedInTok = Math.min(inTok, cachedInputTokensFromUsage(u));
+    const readCount = cachedInputTokensFromUsage(u, null);
+    const cachedInTok = Math.min(inTok, readCount ?? 0);
+    const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
+    if (inTok > 0 && Number.isFinite(inTok) && readCount != null) {
+      cacheUsage.calls++;
+      cacheUsage.input += inTok;
+      cacheUsage.read += cachedInTok;
+      if (writeCount != null && Number.isFinite(Number(writeCount)) && Number(writeCount) >= 0) {
+        cacheUsage.writeReports++;
+        cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
+      }
+    }
     const total = Number(u.total_tokens || 0) || (inTok + outTok);
     turnUsage.input_tokens += inTok;
     turnUsage.output_tokens += outTok;
@@ -66058,6 +66178,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     noteEstimateSample(requestProvider, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
     usageObj = {
       usage: { input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens, cached_input_tokens: turnUsage.cached_input_tokens },
+      cacheUsage: { ...cacheUsage },
       contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     };
@@ -66289,7 +66410,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const updates = await parentFiles.read(workspaceScope);
         const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
           JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
-        const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'));
+        const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), assertRequest ? undefined : cand.chatUrl);
         const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         requestProvider = cand.provider;
         return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch,
@@ -66444,43 +66565,50 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       });
       const econThisIter = econSampledIter(iter);
       activeModelCallId = econThisIter ? makeId('mc') : '';
-      const econBody = econThisIter ? await buildBody(useTools) : null;
-      econTotals.modelCallAttempts += 1; // 不抽样:到达发出点的每次真实调用(重试/压缩后重试各自计一次)
-      if (econThisIter) {
-        econBatchToolMs = [];
-        const econBodyJson = econBody ? JSON.stringify(econBody) : '';
-        if (econLog('model_call_started', {
-          modelCallId: activeModelCallId, iter, apiStyle,
-          toolSchemaFingerprint: econSchemaFingerprint(),
-          historyBytes: econBodyJson ? Buffer.byteLength(econBodyJson, 'utf8') : 0,
-          estimatedInputTokens: estBeforeCall,
-        })) econTotals.modelCallsLogged += 1;
-        // 106 #1 G1 shadow(E4 §7.3): 同请求双布局 stablePrefixChars,candidate 只计量不发送。
+      econTotals.modelCallAttempts += 1;
+      // Compare layouts only on turn entry. Never render a second candidate for each
+      // tool step, or let diagnostics advance the actual signed-thinking baseline.
+      const sentLayout = useVolatileTail ? 'tail' : 'first';
+      const altLayout = useVolatileTail ? 'first' : 'tail';
+      let alternative, sampled = false;
+      if (econThisIter && iter === 0 && estBeforeCall <= 256000 && !preparedToolMedia.endpoint()) {
         try {
-          const sentLayout = useVolatileTail ? 'tail' : 'first';
-          const altLayout = sentLayout === 'tail' ? 'first' : 'tail';
           const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout));
-          let prev = layoutShadowPrevBySessionMap.get(session.id);
-          if (!prev) {
-            prev = { first: '', tail: '' };
-            layoutShadowPrevBySessionMap.set(session.id, prev);
-            if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
-          }
-          const stableSent = commonPrefixChars(econBodyJson, prev[sentLayout] || '');
-          const stableAlt = commonPrefixChars(altJson, prev[altLayout] || '');
-          prev[sentLayout] = econBodyJson; prev[altLayout] = altJson;
-          econLog('layout_shadow', {
-            modelCallId: activeModelCallId, iter, sentLayout,
-            totalCharsSent: econBodyJson.length, stablePrefixCharsSent: stableSent,
-            totalCharsAlt: altJson.length, stablePrefixCharsAlt: stableAlt,
-          });
-        } catch { /* shadow 绝不阻断 */ }
+          const prev = layoutShadowPrevBySessionMap.get(routeScope) || {};
+          alternative = { prev, length: altJson.length, matched: sampleLayoutPrefix(prev, altLayout, altJson) };
+        } catch { /* diagnostics must not block the actual request */ }
       }
+      const requestBody = async (workspaceNotice, endpoint) => {
+        const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint);
+        if (econThisIter && !sampled) {
+          sampled = true;
+          econBatchToolMs = [];
+          try {
+            const json = JSON.stringify(body);
+            if (econLog('model_call_started', {
+              modelCallId: activeModelCallId, iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
+              historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estBeforeCall,
+            })) econTotals.modelCallsLogged += 1;
+            if (alternative && !workspaceNotice) {
+              const matched = sampleLayoutPrefix(alternative.prev, sentLayout, json);
+              layoutShadowPrevBySessionMap.delete(routeScope);
+              layoutShadowPrevBySessionMap.set(routeScope, alternative.prev);
+              if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
+              econLog('layout_shadow', {
+                modelCallId: activeModelCallId, iter, apiStyle, sentLayout, lowerBound: true,
+                totalCharsSent: json.length, stablePrefixCharsSent: matched,
+                totalCharsAlt: alternative.length, stablePrefixCharsAlt: alternative.matched,
+              });
+            }
+          } catch { /* diagnostics never affect dispatch */ }
+        }
+        return body;
+      };
       const usageSnapshot = { input: turnUsage.input_tokens, output: turnUsage.output_tokens, cached: turnUsage.cached_input_tokens, calls: usageCalls };
       const sentToolNames = useTools ? toolLoading.current().map(t => t && t.function && t.function.name).filter(Boolean) : [];
-      const prevSentToolNames = toolSchemaNamesSentBySession.get(session.id);
-      toolSchemaNamesSentBySession.delete(session.id);
-      toolSchemaNamesSentBySession.set(session.id, sentToolNames);
+      const prevSentToolNames = toolSchemaNamesSentBySession.get(routeScope);
+      toolSchemaNamesSentBySession.delete(routeScope);
+      toolSchemaNamesSentBySession.set(routeScope, sentToolNames);
       if (toolSchemaNamesSentBySession.size > 200) toolSchemaNamesSentBySession.delete(toolSchemaNamesSentBySession.keys().next().value);
       const toolSchemaChanged = Array.isArray(prevSentToolNames) && prevSentToolNames.join('\n') !== sentToolNames.join('\n');
       const tLlm0 = Date.now(); // hb360 C2: 每轮耗时分解(LLM 流式 vs 工具执行),效率观测点
@@ -66500,7 +66628,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => streamWithFailover(workspaceNotice => buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice), mediaEndpoint),
+        attempt: () => streamWithFailover(requestBody, mediaEndpoint),
         classify: c => (providerCallIsTransient(c) ? 'retry' : 'done'),
         onRetry: (c, n) => {
           econTotals.modelCallAttempts += 1;
@@ -66528,7 +66656,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       if (econThisIter) {
         econLog('model_call_completed', {
-          modelCallId: activeModelCallId, providerResponseId: call.providerResponseId || '',
+          modelCallId: activeModelCallId, apiStyle, providerResponseId: call.providerResponseId || '',
           usageSource: usageCalls > usageSnapshot.calls ? 'provider' : 'estimated',
           inputTokens: turnUsage.input_tokens - usageSnapshot.input,
           outputTokens: turnUsage.output_tokens - usageSnapshot.output,
@@ -66714,6 +66842,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide).map(canonicalToolInvokeCall)   // 写歪的代理壳先还原(见该函数头注)
           .map(tc => retierToolInvokeCall(tc, toolLoading.catalog, bridgedRoute, config));                      // 61-B2:代理档低报只升不降地改道
         const outputLimited = providerWireOutputLimited(call.finishReason);
+        const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
         const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
         const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
           ok: false, argsInvalid: true,
@@ -66744,17 +66873,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // hb360 C1: read-tier 并行批 —— 整批全部是【原生只读工具】(无桥接/控制面/spawn/todo/mission/
         // 交互类)时入口并发预执行(单线程事件循环下的 I/O 并发),结果按 id 存表;下方串行循环走到通用
         // 分发时直接取预执行结果,事件/历史/hook/配对顺序与串行路径【逐字节一致】。
-        // 21-E2 (boundedReadSchedulerV1): 宽度 ≤8 保持现状全量并发(决策 B 逐字节等价);开关开启时
-        //   >8 纯 read 批升级为有界 worker pool(并发 = min(8, max(4, width))),不再整体回退串行。
+        // Honor the configured worker count on small and large batches alike. When disabled,
+        // preserve the legacy fast path for up to eight independent reads.
         // 安全约束:① 预扫描 loop-guard 签名序列,命中 LOOP_ABORT_AT 不并行(让串行路径照常拒绝,
         //    不白跑将被拒的调用);② read tier 恒 auto-allow(无权限弹窗/grant 消耗时序问题);
         //    ③ loopWarning/语义指纹在下方取结果后按原顺序照常应用。任一条件不满足 → null → 走原串行。
         let parallelReadResults = null;
-        let poolStrategy = null;   // 21-E2: 'parallel'(≤8 全量) | 'pool_read'(>8 有界并发) | null
-        let parallelIslandWidth = 0; // N9: 并发预执行的只读岛宽度(0 = 无岛/串行)
+        let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
+          const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
           const isSafeRead = tc => Boolean(tc && tc.name && !PARALLEL_UNSAFE.has(tc.name)
             && unwrapProxiedControlCall(tc) === tc   // 代理到引擎特判工具的调用不预执行(串行循环里会被解开成直调)
             && !resolveBridge(bridgedRoute, tc.name) && nativeToolTier(tc.name) === 'read'
@@ -66769,56 +66897,34 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             else if (s0 === simSig) simCount += 1; else { simSig = s0; simCount = 1; }
             if (simCount >= LOOP_ABORT_AT && !loopAbortExempt(b0) && !loopWarnOnly(b0)) { loopTrip = true; break; }
           }
-          const withinLegacyWidth = islandCalls.length <= 8;
-          const usePool = config.boundedReadSchedulerV1 === true; // 21-E2: 主动开关,>8 才触发 pool 分支
-          if (islandCalls.length >= 2 && !loopTrip && (withinLegacyWidth || usePool)) {
-            parallelIslandWidth = islandCalls.length;
+          const usePool = config.boundedReadSchedulerV1 === true;
+          const width = islandCalls.length;
+          const limit = usePool ? config.boundedReadConcurrencyV1 : 8;
+          if (width >= 2 && limit > 1 && !loopTrip && (usePool || width <= 8)) {
+            parallelWorkers = Math.min(width, limit);
+            poolStrategy = width > parallelWorkers ? 'pool_read' : 'parallel';
             parallelReadResults = new Map();
-            poolStrategy = withinLegacyWidth ? 'parallel' : 'pool_read';
-            if (withinLegacyWidth) {
-              // 现状全量并发路径(逐字节等价,仅供 E1 埋点延续)
-              await Promise.all(islandCalls.map(async tc => {
+            let poolNext = 0;
+            await Promise.all(Array.from({ length: parallelWorkers }, async () => {
+              while (poolNext < width) {
+                const tc = islandCalls[poolNext++];
                 let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-                let res, lease = '';
-                if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 并行预执行真实起点
+                let res, lease = '', tWait0 = Date.now();
+                if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
                 try {
                   const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
                   lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
+                  poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
                 finally { releaseResourceLease(lease); }
-                parallelReadResults.set(tc.id, res);
-              }));
-            } else {
-              // 21-E2: >8 纯 read —— 有界 worker pool。worker 数 = min(width, min(8, max(4, width))),
-              // 提交顺序推进(完成顺序可乱),结果仍按 id 存表,下方按原顺序消费 → 配对/历史顺序不变。
-              const poolWorkers = Math.min(islandCalls.length, Math.min(8, Math.max(4, islandCalls.length)));
-              let poolNext = 0;
-              await Promise.all(Array.from({ length: poolWorkers }, async () => {
-                while (poolNext < islandCalls.length) {
-                  const tc = islandCalls[poolNext++];
-                  let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-                  let res, lease = '', tWait0 = Date.now();
-                  if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
-                  try {
-                    const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
-                    lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
-                    poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
-                    res = await awaitProviderTool(
-                      tc,
-                      signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
-                      INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
-                    );
-                  } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
-                  finally { releaseResourceLease(lease); }
-                  parallelReadResults.set(tc.id, res);
-                }
-              }));
-            }
+                parallelReadResults.set(tc, res);
+              }
+            }));
           }
         }
         // 本批已应答的 id 只看【本批】的记录:toolCalls 是整回合的,服务商跨迭代复用 id(call_1 每轮都有)时,
@@ -67165,8 +67271,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 }
               } else {
                 // hb360 C1: read-tier 并行批命中 → 直接取预执行结果(等价于原 toolCall 路径,见上方并行块)
-                if (parallelReadResults && parallelReadResults.has(tc.id)) {
-                  resultObj = parallelReadResults.get(tc.id);
+                if (parallelReadResults && parallelReadResults.has(tc)) {
+                  resultObj = parallelReadResults.get(tc);
                 } else {
                 // v0.8-S4a: pass the live checkpoint-journal context so file_write/file_edit/file_delete
                 // record a `before` snapshot under this session's current turnSeq (serve process path).
@@ -67180,7 +67286,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name) || (tc.name.startsWith('tool_invoke_') && INTERRUPTIBLE_NATIVE_TOOLS.has(String(args && args.name || ''))),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -67267,8 +67373,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。
             toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj, 'no-vision');
           }
-          // v0.8-S5: tiered truncation — file_read keeps head+tail, others flat 60KB (truncateToolResult).
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax) };
           session.providerHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           markToolProgress(tc, resultObj, iter);
@@ -67326,11 +67431,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const econSum = econBatchToolMs.reduce((s, v) => s + v, 0);
           if (econLog('tool_phase_completed', {
             assistantBatchId: activeProviderBatchId,
-            // 21-E2: strategy 扩展 pool_read(>8 有界并发)/pool_island(混合批岛, E2b); 旧并行批保持 'parallel'。
-            strategy: poolStrategy || ((parallelReadResults && parallelReadResults.size) ? 'parallel' : 'serial'),
-            maxConcurrency: poolStrategy === 'pool_read'
-              ? Math.min(parallelIslandWidth, Math.min(8, Math.max(4, parallelIslandWidth)))
-              : ((parallelReadResults && parallelReadResults.size) ? parallelIslandWidth : 1),
+            strategy: poolStrategy || 'serial',
+            maxConcurrency: parallelWorkers,
             toolsMs: econToolsMs,
             criticalPathMs: econMax,
             serialEstimateMs: econSum,
@@ -67618,6 +67720,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       logEvent({
         kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
         engine: 'openai', apiStyle, provider: provider.id, model,
+        cacheUsage: { ...cacheUsage, usageCalls,
+          route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
         modelCallAttempts: econTotals.modelCallAttempts,
         modelCallsLogged: econTotals.modelCallsLogged,
         toolActions: econTotals.toolActions,
@@ -68122,7 +68226,7 @@ Object.assign(ThreadRelayHooks, { admit: ThreadRelay.admit, execute: ThreadRelay
 
 // ── v1.0.2-S2: 上下文窗口三级自适应 ─────────────────────────────────────────────────────────────────
 // 用户痛点:DeepSeek 有 1M 窗却被当 64K 用。解析链(优先级从高到低):
-//   1. 手动:provider.contextWindow(sanitizeProvider 已清洗, 8000..2000000)—— 保留最高优先;
+//   1. 手动:provider.contextWindow(sanitizeProvider 已清洗, 8000..10000000)—— 保留最高优先;
 //   2. 探测:fetchOpenAiModels 从上游 /v1/models 条目提取 context_length 类字段, 存入 CTX_PROBE_CACHE
 //      (键 provider+model, TTL 10 分钟), providerContextWindow 解析激活模型时查此缓存;
 //   3. 名称对照表(子串匹配, 小写, 保守取值);
@@ -68220,7 +68324,7 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
       { match: 'haiku', tokens: 200000 },
       { match: 'claude', tokens: 200000 },
     ],
-    contextLengthKeys: ['context_length', 'max_context_length', 'context_window', 'max_model_len', 'max_input_tokens'],
+    contextLengthKeys: ['context_length', 'max_context_length', 'context_window', 'max_model_len', 'max_input_tokens', 'contextLength', 'contextWindow', 'maxContextLength', 'inputTokenLimit', 'input_token_limit', 'maxInputTokens'],
     overflow: {
       statuses: [400, 413, 422],
       statusOnly: [413],
@@ -68320,8 +68424,9 @@ const ESTIMATION_RULES = CONTEXT_GOVERNANCE_RULES.estimation;
 function extractContextLength(rawModelEntry) {
   if (!rawModelEntry || typeof rawModelEntry !== 'object') return undefined;
   for (const k of CTX_LENGTH_KEYS) {
+    if (!['number', 'string'].includes(typeof rawModelEntry[k])) continue;
     const v = Number(rawModelEntry[k]);
-    if (Number.isFinite(v) && v > 0) return Math.round(v);
+    if (Number.isSafeInteger(Math.round(v)) && v >= 1) return Math.round(v);
   }
   return undefined;
 }
@@ -68731,14 +68836,18 @@ function isContinuableReadResult(serialized) {
 }
 // >>TOOL-RESULT-SHRINK END
 
-function truncateToolResult(name, jsonStr) {
+function truncateToolResult(name, jsonStr, textReadMax = 0) {
   let s = String(jsonStr == null ? '' : jsonStr);
   const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s);
   // MCP serializes with indentation; compact the envelope before applying the page budget.
   if (paged) s = JSON.stringify(JSON.parse(s));
   // file_read 自己按 40K 字符分页并给 nextOffset:CJK 收紧会把一个默认页(40K 汉字)从中间挖掉,而模型会直接从 nextOffset 续读、
   // 永远补不上那个洞 —— 所以 file_read 用不收紧的平口径上限(40K 页 + JSON 壳远小于 60K)。
-  const cap = name === 'file_read' || paged ? TOOL_RESULT_CAP : toolResultCharCap(s);
+  const textRead = name === 'file_read' || name === 'tool_invoke_read';
+  // A larger source page must survive serialization intact, or nextOffset skips
+  // the chunk discarded by the generic tool-result budget.
+  const cap = textRead && textReadMax > 50000 ? textReadMax + 10000
+    : name === 'file_read' || paged ? TOOL_RESULT_CAP : toolResultCharCap(s);
   if (s.length <= cap) return s;
   // A2: 先试图片字段压缩(整体替换,不切中间)。
   const trimmed = s.replace(IMG_B64_TRIM_RE, (match, pre, b64) => {
@@ -68760,10 +68869,12 @@ function truncateToolResult(name, jsonStr) {
 }
 
 // 模型历史只编码受保护的完整结果；扫描与映射落盘完成后才收缩，保留已执行但结果扣留的回执。
-async function encodeModelToolResult(name, value) {
+async function encodeModelToolResult(name, value, textReadMax = 0) {
   if (typeof ManagedMcp !== 'undefined') value = ManagedMcp.drain(value);
   const protectedResult = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(value) : value;
-  return truncateToolResult(name, JSON.stringify(protectedResult));
+  const page = protectedResult?.ok && typeof protectedResult.content === 'string' &&
+    (Number.isFinite(protectedResult.offset) || protectedResult.mode === 'lines');
+  return truncateToolResult(name, JSON.stringify(protectedResult), page ? textReadMax : 0);
 }
 
 // A recording lives only in the current turn. History receives a small receipt.
@@ -71158,13 +71269,24 @@ function contextWindowOverrideKey(engine, routeId, model) {
 
 function configuredConversationWindow(config, engine, routeId, model) {
   const value = Number(config && config.contextWindowOverrides && config.contextWindowOverrides[contextWindowOverrideKey(engine, routeId, model)]);
-  return Number.isFinite(value) && value >= 8000 && value <= 2000000 ? Math.round(value) : 0;
+  return Number.isFinite(value) && value >= 8000 && value <= 10000000 ? Math.round(value) : 0;
 }
 
 function providerConversationContextWindow(config, provider, model) {
   const activeModel = String(model || provider && provider.model || '').trim();
   const manual = configuredConversationWindow(config, 'openai', provider && provider.id, activeModel);
   return manual || providerContextWindow(provider, activeModel);
+}
+
+// A guessed model name (including the 1M fallback) cannot justify a larger page.
+// Split the allowance across the whole batch, even when reads run sequentially.
+function modelTextReadMax(config, provider, model, width) {
+  if (!provider || width < 1) return 50000;
+  const manual = configuredConversationWindow(config, 'openai', provider.id, model);
+  const resolved = resolveContextWindow(provider, model);
+  if (!manual && !['manual', 'probe'].includes(resolved.source)) return 50000;
+  const tokens = providerConversationContextWindow(config, provider, model);
+  return Math.max(50000, Math.min(200000, Math.floor(tokens / (5 * width))));
 }
 
 // 代理模式 v2(56 号文 §1②):工作流节点的上下文窗口。Claude 引擎节点与主会话同一条链 —— 手填(conversation
@@ -73440,7 +73562,7 @@ function shellSliceFrom(sess, cursor) {
 const SHELL_OUTPUT_DEFAULT_CHARS = 16000;
 const SHELL_OUTPUT_MIN_CHARS = 500;
 const SHELL_OUTPUT_MAX_CHARS = 30000;
-const SHELL_POLL_WAIT_MAX_MS = 30000;
+const SHELL_POLL_WAIT_MAX_MS = 120000;
 function shellOutputCap(args) {
   const n = Number(args && args.maxChars);
   if (!Number.isFinite(n) || n <= 0) return SHELL_OUTPUT_DEFAULT_CHARS;
@@ -73486,10 +73608,10 @@ function powershellUnavailable(extra = {}) {
 function powershellMissingOr(result, hint) {
   return result && result.commandNotFound ? powershellUnavailable(hint ? { hint } : {}) : result;
 }
-// 持久 shell 的数量上限。cap(config.shellSessionMax,默认 3)是【每个会话】的:shell_list / shell_kill 本来就只看得见、管得了本会话开的
+// 持久 shell 的数量上限。cap(config.shellSessionMax,默认 6)是【每个会话】的:shell_list / shell_kill 本来就只看得见、管得了本会话开的
 // (见 shellVisibleTo),修前上限却是全进程共用的 —— 会话 B 被「已达上限 3」拒绝,自己的 shell_list 却是空的、也杀不掉 A 开的。
 // 全局另设一个安全上限(防止多会话 / 多子代理合起来把机器的进程撑爆),它与每会话上限取大者。
-const SHELL_GLOBAL_MAX = 12;
+const SHELL_GLOBAL_MAX = 32;
 // -EncodedCommand 把命令按 UTF-16LE 再 Base64,体积约 2.67 倍;Windows 命令行总长上限 32767 字符(Linux 单个参数 128KB 的 E2BIG)。
 // 编码后超过这个值直接给人话,不让 CreateProcess 抛「文件名或扩展名太长」。≈ 12000 字符的命令。
 const SHELL_ENCODED_COMMAND_MAX = 32000;
@@ -73497,7 +73619,7 @@ const SHELL_ENCODED_COMMAND_MAX = 32000;
 // Spawn a persistent powershell child. Returns { ok, shellId, name, cwd } or { ok:false, error, hint }.
 // 异步:要等到子进程【真的起来了】(spawn 事件)才回 ok —— 没有 powershell.exe 时 spawn 的 ENOENT 是异步 error 事件,修前回 ok:true 却是个死会话。
 async function shellStart(args, config, ctx = {}) {
-  const max = (config && Number.isFinite(config.shellSessionMax)) ? config.shellSessionMax : 3;
+  const max = (config && Number.isFinite(config.shellSessionMax)) ? config.shellSessionMax : 6;
   // The cap counts LIVE sessions only. Exited (running:false) sessions stay in the Map so their output
   // tail remains pollable — that's their value — but they must not eat concurrency slots (a naturally
   // exited shell would otherwise block new starts with a confusing "limit reached").
@@ -73687,9 +73809,10 @@ async function shellSend(args, ctx) {
   if (sess.mode === 'background') return { ok: false, error: '后台命令不接受输入;用 shell_poll 读取结果或 shell_kill 取消' };
   sess.lastUsedAt = Date.now();
   const startCursor = shellEndOffset(sess);
-  const timeoutMs = Math.min(120000, Math.max(1000, Number(args.timeoutMs || 10000)));
+  const timeoutMs = Math.min(120000, Math.max(1000, Number(args.timeoutMs) || 10000));
+  const input = shellInputForPowerShell(args.input ?? '');
   if (sess.running && sess.child.stdin && sess.child.stdin.writable) {
-    try { sess.child.stdin.write(shellInputForPowerShell(args.input != null ? args.input : '') + '\n'); }
+    try { sess.child.stdin.write(input + '\n'); }
     catch (e) { return { ok: false, error: `写入失败: ${e && e.message ? e.message : e}` }; }
   } else if (!sess.running) {
     // Child already exited — still return whatever fresh output exists, but flag not-running.
@@ -73706,8 +73829,17 @@ async function shellSend(args, ctx) {
     const nowLen = shellEndOffset(sess);
     if (nowLen !== lastLen) { lastLen = nowLen; stableSince = Date.now(); }
     if (!sess.running) { settled = 'exit'; break; }
-    if (Date.now() - stableSince >= 300 && nowLen > startCursor) { settled = 'quiet'; break; } // grew then went quiet
-    if (nowLen === startCursor && Date.now() - sentAt >= Math.min(5000, timeoutMs)) {
+    if (ctx?.signal?.aborted) break;
+    const graceExpired = Date.now() - sentAt >= Math.min(5000, timeoutMs);
+    if (Date.now() - stableSince >= 300 && nowLen > startCursor) {
+      // A cold ConsoleHost can echo the command well before the first output.
+      // Give that echo the same grace as an empty buffer, within the caller's deadline.
+      const output = shellSliceFrom(sess, startCursor).output.trim();
+      const echoOnly = output === input.trim() || (/^PS [^\r\n]*>/.test(output) &&
+        (output.endsWith('>') && !output.includes('\n') || output.endsWith('> ' + input.trim())));
+      if (!echoOnly || graceExpired) { settled = echoOnly ? 'timeout' : 'quiet'; break; }
+    }
+    if (nowLen === startCursor && graceExpired) {
       // No output at all within a settle window (e.g. a command that prints nothing) — don't hang.
       settled = 'silent';
       break;
@@ -73731,7 +73863,7 @@ function shellSendResult(sess, slice, args, settled) {
 }
 
 // shell_poll {shellId, cursor?, maxChars?, waitMs?}。返回键序:ok/running/exitCode/timedOut/mode/cursor 在前,output 最后(NE-2)。
-// waitMs(≤30s):长轮询 —— 当前没有可返回的新输出且作业还在跑时,等到有新输出或进程退出再返回;省得模型每隔几秒烧一整轮 LLM 去轮询。
+// waitMs(≤120s):长轮询，输出、退出或取消时提前返回。
 async function shellPoll(args, ctx) {
   const shellId = String(args.shellId || '');
   const sess = shellLookup(shellId, ctx);
@@ -81453,9 +81585,8 @@ function fileToolFsFailure(e, p, extra) {
   const env = FileTextIo.fsErrorEnvelope(e, p);
   return env ? { ...env, ...(extra || {}) } : null;
 }
-// F4:file_read 的体积预算。模型侧(10 truncateToolResult)对序列化后 > TOOL_RESULT_CAP(60000)的 file_read 结果只留
-// 头 40000 + 尾 8000,中间静默丢掉而工具自己还回 truncated:false。这里让【内容序列化后】≤ 预算(给信封/non_ascii 留 8K),
-// 于是模型看到的就是工具返回的全部,截断时给 nextOffset/nextLine 让它接着读。默认 40000 字符(中文/代码序列化后一般 <50K)。
+// Standard text pages reserve 8K for metadata. The provider loop can grant a
+// larger page together with the matching model-side serialization budget.
 const FILE_EDIT_MAX_BYTES = 50 * 1024 * 1024;   // file_edit 整文件进内存的体积上限(先 stat 判,不先读)
 const FILE_READ_CHAR_DEFAULT = 40000;
 const FILE_READ_CHAR_MAX = 50000;
@@ -81846,8 +81977,10 @@ const FILE_TOOL_HANDLERS = {
       // Linked images have independent versions/permissions; never serve a parent-only cache hit.
       // Off-mode entries may contain truncated text or diagnostic source copies. Never reuse
       // or store those view objects inside a privacy scope, even for a complete character read.
+      const pageMax = Math.max(FILE_READ_CHAR_MAX, Math.min(200000, Number(ctx?.textReadMax) || 0));
       const cctx = privacyTextRead || args.includeImages === true ? null : execCacheContext('file_read', args, ctx, p);
       if (cctx) {
+        if (pageMax > FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;
         const hit = await execCacheLookup(cctx);
         if (hit) return hit;
       }
@@ -81883,14 +82016,15 @@ const FILE_TOOL_HANDLERS = {
       const limitNum = Math.floor(Number(args.limit));
       // 至少 2:limit:1 落在增补平面字符(emoji / 生僻汉字,占 2 个 UTF-16 单元)上时窗口收尾会把代理对劈开、被收回成空串,
       // 同样得到「内容为空 + nextOffset 不变」的死循环。
-      let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : FILE_READ_CHAR_DEFAULT;
-      const limitClamped = limit > FILE_READ_CHAR_MAX;
-      if (limitClamped) limit = FILE_READ_CHAR_MAX;
+      const defaultLimit = Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
+      let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : defaultLimit;
+      const limitClamped = limit > pageMax;
+      if (limitClamped) limit = pageMax;
       let w;
       try {
         w = await privacyReadTextWindow(p, st, {
           encoding: encReq.enc, mode: hasLineParams ? 'lines' : 'chars', offset: start, limit, lineOffset, lineLimit,
-          jsonBudget: FILE_READ_JSON_BUDGET, xform: annotateFlag ? accAnnotateNonAscii : null,
+          jsonBudget: FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX, xform: annotateFlag ? accAnnotateNonAscii : null,
           // 2026-10 走查(R2):前 8KB 含 NUL 的(无 BOM)一律当二进制拒绝,不再只管无扩展名文件 —— 修前 .dat/.log/改了后缀的
           // 容器文件回 ok:true + 乱码。带 UTF-16 BOM 的文本不受影响(readTextWindow 里 BOM 优先);无 BOM 的 UTF-16 传 encoding 即可。
           refuseNul: true,
@@ -81929,7 +82063,7 @@ const FILE_TOOL_HANDLERS = {
         truncated: w.truncated, ...(w.truncated ? { nextOffset: w.nextOffset } : {}),
         ...(w.truncated && w.totalChars != null ? { remainingChars: w.totalChars - w.nextOffset } : {}),
         ...(w.truncated ? { hint: `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
-        ...(limitClamped ? { limitClamped: true, limitMax: FILE_READ_CHAR_MAX } : {}),
+        ...(limitClamped ? { limitClamped: true, limitMax: pageMax } : {}),
         ...encFields, sourceLineEnding: w.eol, contentLineEnding: detectTextLineEnding(w.content), ...(na && na.total ? { non_ascii: na } : {}) };
       privacySourceMark(result, ['/content'], privacySourceViews.get(w));
       if (cctx) await execCacheStore(cctx, result);
@@ -82930,7 +83064,7 @@ const SHELL_TOOL_HANDLERS = {
       if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
       const badCwd = await execCwdProblem(g.cwd);
       if (badCwd) return badCwd;
-      const cfg = await readConfig().catch(() => ({ shellSessionMax: 3 }));
+      const cfg = await readConfig().catch(() => ({ shellSessionMax: 6 }));
       // 107-S0(45 号文 §9.6 发现 3):shell 起在闸判过的那个目录(显式 cwd → 回合工作目录 → 会话 cwd → defaultWorkspace
       // → 家目录),不再缺省落家目录。
       return shellStart({ ...args, cwd: g.cwd }, cfg, ctx);
@@ -84381,7 +84515,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'code_check',
-    description: 'Parse-only syntax check for local JS/MJS/CJS, Python or JSON (max 1MB). Optional content validates a candidate without writing. Never executes the source. file_write/file_edit validateSyntax:true checks before mutation.',
+    description: 'Parse JS/MJS/CJS, Python or JSON ≤1MB without execution. Supply content to check without writing. file_write/file_edit support validateSyntax:true.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path'] },
   },
   {
@@ -84562,7 +84696,7 @@ const MCP_TOOLS = [
         shellId: { type: 'string', description: 'id from shell_start' },
         cursor: { type: 'number', description: 'omit/0 = latest; else previous cursor or omittedFrom' },
         maxChars: { type: 'number', description: 'default 16000, 500..30000' },
-        waitMs: { type: 'number', description: 'long-poll for new output/exit, max 30000' },
+        waitMs: { type: 'number', description: 'long-poll for new output/exit, max 120000 ms. Use a longer wait for quiet background jobs.' },
       },
       required: ['shellId'],
     },
@@ -84597,21 +84731,21 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_read',
-    description: 'Read local text, images, PDF, Office/ODF, audio, video and FBX scenes. For listening or video understanding use auto without sampling parameters. Compatible models receive the original recording outside privacy mode. Fallback: as:image for video stills, audio_transcribe for speech, audio_inspect for measurements. Privacy mode defaults to document text. With native vision and verified Windows Full, as:image can send protected PDF pages, reflowed Office previews or sampled video stills.',
+    description: 'Read text, images, PDF, Office/ODF, FBX, audio or video. Use auto without sampling for original recordings on compatible models outside privacy mode. Fallbacks include as:image stills, audio_transcribe for speech and audio_inspect for metrics. Privacy defaults to text. Native vision on verified Windows Full supports protected PDF, reflowed Office and video stills via as:image.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'absolute or workspace-relative' },
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
-        limit: { type: 'number', description: 'chars, default 40000, max 50000' },
+        limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
         lineOffset: { type: 'number', description: '1-based starting line' },
         lineLimit: { type: 'number', description: 'default 2000 lines' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk|latin1; default auto' },
         annotate_non_ascii: { type: 'boolean', description: 'show non-ASCII as <U+XXXX>' },
-        includeImages: { type: 'boolean', description: 'Default true for images/docs; opt in for Markdown/HTML local links. No remote fetch.' },
-        imageOffset: { type: 'integer', minimum: 0, description: '0-based media/link index; use nextImageOffset with the same text window to continue' },
-        imageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'default 4, max 24 embedded or linked images; large payloads can return a shorter batch' },
+        includeImages: { type: 'boolean', description: 'On for images/docs. Opt in for local Markdown/HTML links.' },
+        imageOffset: { type: 'integer', minimum: 0, description: '0-based. Resume at nextImageOffset in same text window' },
+        imageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'Default 4. Large images may shorten batch' },
         pageOffset: { type: 'integer', minimum: 1, description: 'PDF page, 1-based; nextPageOffset to continue' },
         pageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'default 4, max 24 PDF pages (2 in privacy mode); offset is within this window' },
         fbxSection: { type: 'string', enum: ['nodes', 'animations', 'materials', 'textures'], description: 'FBX table; use offset/limit for pages, up to 64 rows' },
@@ -84620,7 +84754,7 @@ const MCP_TOOLS = [
         fbxTimeSeconds: { type: 'number', description: 'Sample time within the selected FBX animation' },
         subtitleStream: { type: 'integer', minimum: 0, maximum: 63, description: 'Video text subtitle ordinal, from includeTrackInfo; returns WebVTT for a time window' },
         subtitleDurationSeconds: { type: 'number', minimum: 1, maximum: 600, description: 'Subtitle window length, default 120 seconds' },
-        includeTrackInfo: { type: 'boolean', description: 'Video stream types, codecs and chapter ranges via local ffprobe, when available outside privacy mode' },
+        includeTrackInfo: { type: 'boolean', description: 'Local ffprobe streams/codecs/chapters outside privacy mode' },
         videoMode: { type: 'string', enum: ['window', 'overview'], description: 'overview samples across the estimated duration; window uses startSeconds and intervalSeconds' },
         startSeconds: { type: 'number', minimum: 0, maximum: 86400, description: 'Video start (s), default 0' },
         frameCount: { type: 'integer', minimum: 1, maximum: 24, description: 'Video frames, default 3 full-quality PNGs in a time window or 12 compact stills for overview; privacy mode max 4' },
@@ -84767,7 +84901,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_list',
-    description: 'List files/folders under a directory (recursive, breadth-first; defaults maxFiles 500, maxDepth 8; root defaults to the workspace): {root, files:[{relativePath,type,size}]}, join onto root (absolute:true adds absolute paths). Recursive mode prunes dependency/build/cache folders (node_modules, dist, build, …; see prunedDirs; includeIgnored:true enters them, ignoreDirs adds more); recursive:false lists one directory. truncated:true comes with a hint on how to narrow',
+    description: 'List relativePath/type/size under root, breadth-first (500 entries, depth 8). recursive:false lists one level. Dependency/build/cache dirs appear in prunedDirs unless includeIgnored:true. Check hint if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84785,7 +84919,7 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Regex search (per line, case-insensitive by default) in files under a directory (default: workspace; caps maxResults 200, maxFiles 5000; depth unlimited unless maxDepth). Hidden (dot) files/folders are skipped unless includeHidden:true or the glob names them; dependency/build/cache folders (node_modules, dist, build, out, target, coverage, …) are skipped unless includeIgnored:true or the glob/root names them (the skipped ones are listed in prunedDirs; ignoreDirs adds more). Binary files and files over maxFileBytes (default 20MB) are skipped (skippedLargeFiles). truncated:true = cap hit or scan stopped early (see hint). A miss is conclusive only when truncated is absent and prunedDirs holds nothing you need.',
+      description: 'Per-line regex, case-insensitive by default (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or enabled by includeHidden/includeIgnored. Skips binary and oversized files (>20MB by default). Check truncated, hint, prunedDirs and skippedLargeFiles before concluding no match.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -84808,7 +84942,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'glob',
-    description: 'Find files by glob (** crosses dirs, * within a segment, ? one char; matched against the path relative to root, so "*.md" = top level only, "**/*.md" = everywhere). Returns {root, files:[{relativePath, mtime}]} newest first (root defaults to the workspace; maxResults 500, maxDepth 12; absolute:true adds absolute paths). Skips dependency/build/cache folders (see prunedDirs; includeIgnored:true, ignoreDirs). truncated:true + hint when more matched or the tree was too large to finish',
+    description: 'Match relative paths (*.md at root, **/*.md anywhere, ? one character). Returns relativePath/mtime newest first (500 files, depth 12). Check prunedDirs for dependency/build/cache exclusions and hint if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84885,7 +85019,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'project_snapshot',
-    description: 'Compact project tree, breadth-first (root defaults to the workspace; maxFiles 300, maxDepth 4): {root, files:[{relativePath,type,size}]}. Dependency/build/cache folders are pruned (prunedDirs; includeIgnored:true, ignoreDirs, absolute:true as in file_list). truncated:true + hint when capped.',
+    description: 'Breadth-first tree like file_list (300 entries, depth 4). Check prunedDirs for ignored folders and hint if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84956,7 +85090,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'dependency_inventory',
-    description: 'List dependency manifests/lockfiles in root (package.json, requirements*.txt, pyproject, Cargo.toml, go.mod, pom.xml, *.csproj, Gemfile, uv.lock, .nvmrc, …) without installing; package.json also scripts/deps/engines. Root only; if none, nestedManifests lists one level down.',
+    description: 'Read root manifests and lockfiles without installing. Includes package.json scripts/deps/engines. If absent, nestedManifests lists one level down.',
     inputSchema: {
       type: 'object',
       properties: { root: { type: 'string' } },
@@ -84988,7 +85122,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'docs_search',
-    description: 'Regex search (case-insensitive) in project docs only (.md .mdx .markdown .txt .rst .adoc .org; for code use file_search), README/CHANGELOG first, then docs/. Auto-decodes UTF-8/BOM/UTF-16/GBK; retries as literal text if the regex finds nothing. Returns {matches:[{relativePath,line,text}], scannedFiles}; truncated:true + hint when capped.',
+    description: 'Case-insensitive regex in docs (Markdown, txt, rst, adoc, org). README/CHANGELOG then docs/. Retries literal on miss. Auto UTF-8/BOM/UTF-16/GBK. Returns relativePath/line/text and scannedFiles. See hint if truncated. For code use file_search.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -85006,7 +85140,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'codebase_symbol_search',
-    description: "Find where a symbol is defined and referenced (file:line evidence, grouped by file). Lexical word-boundary scan, not AST/type-aware; symbol matched literally. Hits carry relativePath (absolute:true adds path); hint when no definition found or capped.",
+    description: 'Find definitions/references by literal word boundary (lexical only). Returns lines grouped by relativePath. See hint on missing definition or cap.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -85026,7 +85160,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'debug_hypothesis',
-    description: "Stateless hypothesis ledger for elimination-method debugging; pass the previous call's ledger back every time. init(hypotheses[]); test(hypothesisId,result,evidence) (a refuted hypothesis stays refuted); conclude(hypothesisId) locks the root cause (supported only; warns if alternatives remain; then no new supporting evidence for others); reopen unlocks it; status = stats + duplicate/contradiction warnings. Skip when the bug is obvious.",
+    description: 'For complex bugs pass back the ledger each call. init(hypotheses[]), test(hypothesisId,result,evidence), conclude(hypothesisId) locks a supported cause until reopen. Refutations persist. status flags duplicates and contradictions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -85042,7 +85176,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'data_profile',
-    description: 'Read-only profile of a text data file (CSV/TSV/JSON/JSONL/log): row/column counts, per-column type, null/unique counts, numeric stats + IQR outliers, samples (max 200 columns). Use instead of eyeballing big files with file_read. Heuristic types/outliers. Bounded prefix (8MB; JSON arrays 16MB): truncatedInput:true = counts cover the prefix; sampled:true = fewer rows than exist. GBK/UTF-16 auto-decoded; binary files (xlsx, pdf, ...) refused.',
+    description: 'Profile CSV/TSV/JSON/JSONL/log (auto GBK/UTF-16, no binary). Rows, ≤200 columns, inferred types, null/unique counts, stats, IQR outliers and samples. truncatedInput means prefix counts (8MB, JSON arrays 16MB). sampled means a row subset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -85095,7 +85229,7 @@ const MCP_TOOLS = [
   // loopback. It is hidden from sub-agents and standalone MCP sessions because neither owns the chat UI.
   {
     name: 'request_user_input',
-    description: 'Pause and ask the user 1-3 concise questions in the workbench UI; it returns structured answers, so continue only after it returns. Prefer 2-5 concrete, mutually exclusive options (recommended first, label suffixed (Recommended)); choice questions get an Other typed fallback by default. Use text-only mode only when options cannot represent the answer.',
+    description: 'Ask 1-3 questions and wait for structured answers. Prefer 2-5 exclusive choices with the recommended first, suffixed (Recommended). Other accepts text by default. Use text-only for open questions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -107458,7 +107592,8 @@ public static class RuyiSkillCapsule {
   static bool BoundaryChild(Node parent,string child,string relative) {
     if(BoundaryRel==null||!String.Equals(relative,BoundaryRel,StringComparison.Ordinal))return false;
     if(BoundaryHandle!=null||Id(parent.Handle)!=BoundaryParents[2])Reject("boundary_parent_changed");
-    BoundaryHandle=OpenCandidateDirectoryRelative(parent.Handle,System.IO.Path.GetFileName(child),0x00100180u,3,1);
+    string name=System.IO.Path.GetFileName(child);
+    BoundaryHandle=CaptureLookup(parent.Handle,()=>OpenCandidateDirectoryRelative(parent.Handle,name,0x00100180u,3,1));
     PreserveHandleTimes(BoundaryHandle);
     CheckCandidateDirectory(BoundaryHandle,BoundaryPath,BoundaryId);return true;
   }
@@ -107519,6 +107654,40 @@ public static class RuyiSkillCapsule {
   static bool SamePreservedBasic(Basic a, Basic b) {
     return a.Creation == b.Creation && a.Access == b.Access && a.Write == b.Write && a.Change == b.Change && a.Attr == b.Attr;
   }
+  // NTFS can advance a directory's Access during a relative child open, even
+  // with -1 on the directory handle. Only cover the synchronous lookup itself,
+  // never the walk. An explicit metadata write also changes ChangeTime.
+  static void CheckParentLookup(SafeFileHandle parent, Basic before, long start, long end) {
+    Basic after=BasicOf(parent);
+    if(SamePreservedBasic(before,after))return;
+    if((before.Attr & 0x10u)==0 || before.Attr!=after.Attr || before.Creation!=after.Creation ||
+       before.Write!=after.Write || before.Change!=after.Change || before.Access>=after.Access ||
+       after.Access<start || after.Access>end || before.Access<=0)Reject("metadata_changed");
+    IntPtr value=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Basic)));
+    try {
+      // Write only Access on the original pinned handle. Never restore a
+      // stale Basic record over a concurrent change, even on the failure path.
+      Marshal.StructureToPtr(new Basic {Access=before.Access,Change=-1},value,false);
+      if(!SamePreservedBasic(after,BasicOf(parent)))Reject("metadata_changed");
+      Check(SetFileInformationByHandle(parent,0,value,(uint)Marshal.SizeOf(typeof(Basic))));
+    } finally {Marshal.FreeHGlobal(value);}
+    PreserveHandleTimes(parent);
+    if(!SamePreservedBasic(before,BasicOf(parent)))Reject("metadata_changed");
+  }
+  static SafeFileHandle OpenCaptureHandle(SafeFileHandle parent,string name,string path,uint access,uint share) {
+    if(parent==null)return OpenPreservedHandle(null,name,path,access,share);
+    return CaptureLookup(parent,()=>OpenPreservedRelative(parent,name,access,share));
+  }
+  static SafeFileHandle CaptureLookup(SafeFileHandle parent,Func<SafeFileHandle> open) {
+    Basic before=BasicOf(parent);
+    SafeFileHandle child=null;
+    try {
+      long start=DateTime.UtcNow.ToFileTimeUtc();
+      try {child=open();}
+      finally {CheckParentLookup(parent,before,start,DateTime.UtcNow.ToFileTimeUtc());}
+      SafeFileHandle result=child;child=null;return result;
+    } finally {if(child!=null)ClosePreservedTemporary(child);}
+  }
   static bool RetiringPortableStage = false;
   static bool RetiringCommittedSource = false;
   static SafeFileHandle OpenPreserved(SafeFileHandle parent, string name, string path, bool dataStream, out bool writable) {
@@ -107534,7 +107703,7 @@ public static class RuyiSkillCapsule {
           Reject("entry_set_changed");
       }
       // Classify on a time-preserving handle so there is no pathname metadata read.
-      metadata = OpenPreservedHandle(parent, name, path, 0x00100180u, 7);
+      metadata = OpenCaptureHandle(parent, name, path, 0x00100180u, 7);
       PreserveHandleTimes(metadata);
       string expectedId = Id(metadata);
       Basic before = BasicOf(metadata);
@@ -107552,7 +107721,7 @@ public static class RuyiSkillCapsule {
         share=directory?0u:1u;
         writable=false;
       }
-      actual = OpenPreservedHandle(parent, name, path, access, share);
+      actual = OpenCaptureHandle(parent, name, path, access, share);
       PreserveHandleTimes(actual);
       if (Id(actual) != expectedId || !SamePreservedBasic(before, BasicOf(actual)) || !SamePreservedBasic(before, BasicOf(metadata)))
         Reject("source_changed");
@@ -108548,10 +108717,8 @@ public static class RuyiSkillCapsule {
       Step=prior;
     } finally {Marshal.FreeHGlobal(value);Marshal.FreeHGlobal(iosb);}
   }
-  // A read-only capture must never rewrite Basic metadata: doing so can
-  // re-enable a delayed access-time update when the directory handle closes,
-  // and can also mask a concurrent writer. Keep every captured field in the
-  // proof and reject a difference on the already held handles.
+  // Verification never repairs a difference. Include every captured field
+  // in the proof, including the original Access of each parent directory.
   static void VerifyCapturedBasicUnchanged(List<Node> nodes) {
     foreach(Node node in nodes) { Beat();
       List<string> times = new List<string>(); foreach(object raw in (IEnumerable)node.Entry["times"]) times.Add(Str(raw));

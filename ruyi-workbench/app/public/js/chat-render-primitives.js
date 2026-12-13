@@ -958,7 +958,7 @@ export function createChatRenderPrimitives(deps = {}) {
     return JSON.stringify([route.engine, route.providerId || route.agentCliType, String(model ?? route.model).trim()]);
   }
   function clampContextWindow(n) {
-    return Number.isFinite(n) && n > 0 ? Math.round(Math.min(2000000, Math.max(8000, n))) : 0;
+    return Number.isFinite(n) && n > 0 ? Math.round(Math.min(10000000, Math.max(8000, n))) : 0;
   }
   function ctxWindowManual(model) {
     const overrides = state.config?.contextWindowOverrides || {};
@@ -1174,7 +1174,11 @@ export function createChatRenderPrimitives(deps = {}) {
       ? t('ctx.tooltip.locked', { win: win.toLocaleString(uiLocale) })
       : t('ctx.tooltip.srcAuto', { src: srcLabel }) + (srcLabel === t('ctx.sourceLabel.guessed') ? ' ' + t('ctx.tooltip.srcGuessed') : '');
     box.title = (plain ? t('ctx.plain.hint') + '\n' : '') + t('ctx.tooltip.summary', { n: n.toLocaleString(uiLocale), win: win.toLocaleString(uiLocale) }) + '\n' +
-      t('ctx.tooltip.usageLine', { input: g.input_tokens || 0, cacheRead: g.cache_read_input_tokens || 0, cacheWrite: g.cache_creation_input_tokens || 0, output: g.output_tokens || 0 }) + '\n' + srcHint;
+      t('ctx.tooltip.usageLine', {
+        input: g.input_tokens || 0, output: g.output_tokens || 0,
+        cacheRead: u.cacheUsage ? (u.cacheUsage.calls ? u.cacheUsage.read : '—') : g.cached_input_tokens ?? g.cache_read_input_tokens ?? '—',
+        cacheWrite: u.cacheUsage?.writeReports ? u.cacheUsage.writes : g.cache_creation_input_tokens ?? '—',
+      }) + '\n' + srcHint;
     box.classList.remove('hidden');
   }
   function updateContextMeter() { renderContextMeter(state.shownUsage || latestUsage(state.currentSession)); }

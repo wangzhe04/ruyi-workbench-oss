@@ -224,7 +224,8 @@ test('config normalization bounds and validates persisted overrides; Auto zero s
     '["wrong","claude","x"]': 1000000, '["agent","claude",42]': 1000000,
     '["agent","claude","negative"]': -1, '["agent","claude","string"]': '1000000',
   } });
-  assert.deepEqual(config.contextWindowOverrides, { [a]: 8000, [b]: 2000000, [c]: 0 });
+  assert.deepEqual(config.contextWindowOverrides, { [a]: 8000, [b]: 3000000, [c]: 0 });
+  assert.equal(srv.normalizeConfig({ contextWindowOverrides: { [a]: 12000000 } }).config.contextWindowOverrides[a], 10000000);
   const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [key('agent', 'claude', String(i)), 1000000]));
   assert.equal(Object.keys(srv.normalizeConfig({ contextWindowOverrides: many }).config.contextWindowOverrides).length, 200);
 });

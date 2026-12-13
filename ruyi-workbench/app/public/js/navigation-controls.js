@@ -6,7 +6,7 @@ import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, toast, chatProviders } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, toast, chatProviders } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
@@ -494,6 +494,15 @@ function openContextPopover() {
     barIn.style.width = Math.max(0, Math.min(100, pct)) + '%';
     if (pct >= 90) barIn.style.background = 'var(--danger)'; else if (pct >= 70) barIn.style.background = 'var(--warn)'; else barIn.style.background = 'var(--ok)';
     bar.appendChild(barIn); wrap.appendChild(bar);
+    // Cache reads cover the entire turn, whereas the meter shows the last call.
+    // Count only measured inputs. A gateway may omit counters on some requests.
+    const cache = u?.cacheUsage;
+    if (!u?.estimated && cache?.input > 0 && cache.read >= 0 && cache.read <= cache.input) {
+      const ratio = Math.round(1000 * cache.read / cache.input) / 10;
+      wrap.appendChild(el('div', 'ctx-pop-cache muted', t('ctx.pop.cacheRead', {
+        read: fmtTokens(cache.read), input: fmtTokens(cache.input), pct: ratio, calls: cache.calls,
+      })));
+    }
     wrap.appendChild(el('div', 'ctx-pop-src muted', `${t('ctx.currentModel', {model: currentModelId() || t('common.default')})} · ${t('ctx.limitSource', {src: srcLabel})}`));
     // v1.4.1: 端点未报告真实上限时(名称推测),明确提示可能不准 + 手动锁定仅对当前模型生效。
     if (manual <= 0 && srcLabel === t('ctx.sourceLabel.guessed')) {
@@ -503,7 +512,7 @@ function openContextPopover() {
     const chips = el('div', 'ctx-chips');
     // Keep 200K: it is a real advertised limit (not a rounded 256K). Add binary 256K and a useful 512K
     // midpoint rather than making users jump directly from 200K to 1M.
-    const presets = [['64K', 65536], ['128K', 131072], ['200K', 200000], ['256K', 262144], ['512K', 524288], ['1M', 1000000], [t('ctx.auto'), 0]];
+    const presets = [['64K', 65536], ['128K', 131072], ['200K', 200000], ['256K', 262144], ['512K', 524288], ['1M', 1000000], ['2M', 2000000], ['4M', 4000000], ['10M', 10000000], [t('ctx.auto'), 0]];
     const applyWin = async n => {
       try { await setCtxWindowManual(n); updateContextMeter(); close(); }
       catch (e) { toast(apiErrText(e), 'err'); }
@@ -519,12 +528,8 @@ function openContextPopover() {
     custom.value = manual > 0 ? String(manual) : '';
     custom.setAttribute('aria-label', t('ctx.customLimit'));
     const applyCustom = () => {
-      const value = custom.value.trim().replace(/[,，]/g, '');
-      if (!value) return applyWin(0);
-      const match = /^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value);
-      const scale = { '': 1, k: 1000, m: 1000000 };
-      const n = match ? Number(match[1]) * scale[match[2].toLowerCase()] : NaN;
-      if (!Number.isInteger(n) || n < 8000 || n > 2000000) {
+      const n = parseContextWindow(custom.value);
+      if (!Number.isFinite(n)) {
         toast(t('ctx.invalidLimit'), 'err'); custom.focus(); return;
       }
       return applyWin(n);

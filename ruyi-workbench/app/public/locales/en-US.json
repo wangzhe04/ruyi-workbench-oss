@@ -339,6 +339,7 @@
   "ctx.pop.model": "Current model: {{model}} · Limit source: {{src}}",
   "ctx.pop.placeholder": "Custom limit (Enter to apply)",
   "ctx.pop.usage": "Used {{used}} / limit {{limit}} · {{pct}}%",
+  "ctx.pop.cacheRead": "Cache reads across {{calls}} reporting calls this turn · {{read}} / {{input}} ({{pct}}%)",
   "ctx.pop.usageUnknown": "Limit {{limit}} (no usage data yet)",
   "ctx.sourceLabel.configFixed": "Config fixed",
   "ctx.sourceLabel.guessed": "Guessed by name",
@@ -1014,7 +1015,7 @@
   "provider.customHeaders": "Custom HTTP headers (one per line, Name: value; sent on every request to this provider; overrides built-in headers if names collide)",
   "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "Configure API key",
-  "provider.contextAutoHint": "Leave blank to auto-detect. Switch this engine to the current engine to see the active value and source here.",
+  "provider.contextAutoHint": "Leave blank for automatic detection or enter 8,000 to 10,000,000 tokens, such as 128K or 3.5M. Switch to this engine to see the active value and source.",
   "provider.contextResolved": "Active: {{value}} (source: {{source}})",
   "provider.contextSource.fallback": "Conservative default",
   "provider.contextSource.manual": "Manual",
@@ -1154,7 +1155,7 @@
   "settings.advanced.subagentConcurrency": "Subagent concurrency per stage",
   "settings.advanced.subagentConcurrency.hint": "Each workflow can run 1–64 subagents at once. The default is 16. Higher concurrency sends more simultaneous requests to the provider.",
   "settings.advanced.subagentPerTurn": "Subagents per turn",
-  "settings.advanced.subagentPerTurn.hint": "One turn can start 0–256 agent nodes in total. The default is 64. Set 0 to disable delegation during chat.",
+  "settings.advanced.subagentPerTurn.hint": "One turn can start 0–256 agent nodes in total. The default is 64. Set 0 to disable delegation in threads.",
   "settings.advanced.agentAutoWake": "Wake the conversation when background agents finish",
   "settings.advanced.agentAutoWake.hint": "When the model hands work to background agents and ends its turn, the Workbench starts a new turn once they finish so the model can continue with the results. Off: results are delivered with your next message.",
   "settings.advanced.subagentPreferredModel": "Sub-agent model",
@@ -1174,7 +1175,7 @@
   "settings.advanced.summarySingleShotMax.hint": "Summaries whose estimate stays under this cap go in one call; larger ones are chunked automatically. A 32K single shot measured 40–51s (22-S0 baseline) against a 180s remote summary timeout — the 64K tier hugs that line and risks wasted calls on slow models. Applies only while the experimental summary single-shot preference switch is on.",
   "settings.advanced.version": "Version",
   "settings.advanced.workflowMaxNodes": "Maximum Agent workflow nodes",
-  "settings.advanced.workflowMaxNodes.hint": "A workflow can contain 1–256 nodes including additions from its task pool. The default is 128. Workflows launched in chat also count toward the per-turn limit.",
+  "settings.advanced.workflowMaxNodes.hint": "A workflow can contain 1–256 nodes including additions from its task pool. The default is 128. Workflows launched from a thread also count toward the per-turn limit.",
   "settings.advanced.agentNodeWrapUp": "Auto wrap-up per node (minutes)",
   "settings.advanced.agentNodeWrapUp.hint": "Default 0: long tasks are not asked to stop based on elapsed time. A positive value requests wrap-up at that point, then stops only that node after a quiet grace period or about twice the configured duration. Idle timeouts, explicit stops and user budgets remain effective.",
   "settings.agentRoles.add": "+ Custom role",
@@ -2635,7 +2636,7 @@
   "status.failed": "✗ Failed",
   "ctx.auto": "Auto",
   "ctx.customLimit": "Custom limit, e.g. 500k or 1M",
-  "ctx.invalidLimit": "Enter a whole number from 8,000 to 2,000,000. You can use k or M.",
+  "ctx.invalidLimit": "Enter a whole number from 8,000 to 10,000,000. You can use k or M.",
   "ctx.sourceLabel.learned": "Estimated after a request exceeded the limit",
   "ctx.meter.aria": "Context usage (open to view, set the limit or compact now)",
   "ctx.compact.label": "Compaction model",
@@ -3869,7 +3870,7 @@
   ,"settings.catalog.autoCompactThreshold": "Auto-compact at"
   ,"settings.catalog.autoCompactThreshold.hint": "When the conversation fills this share of the context window, earlier content is compacted into a summary."
   ,"settings.catalog.shellSessionMax": "Persistent shells"
-  ,"settings.catalog.shellSessionMax.hint": "How many PowerShell windows the model may keep open."
+  ,"settings.catalog.shellSessionMax.hint": "Each thread can run 1–24 persistent shells. The default is 6, with a total of 32 across the workbench."
   ,"settings.catalog.agentTaskPoolPolicy": "Approval for new tasks"
   ,"settings.catalog.agentTaskPoolPolicy.hint": "\"Ask me every time\" is safest; \"don't allow\" restricts a workflow to its initial plan."
   ,"settings.catalog.agentTaskPoolAutoCap": "Auto-approve cap"
@@ -3949,17 +3950,17 @@
   ,"settings.catalog.runtimeToolRetrievalV1": "Retrieve tool definitions on demand"
   ,"settings.catalog.runtimeToolRetrievalV1.hint": "With many tools, only the relevant tool definitions are given to the model."
   ,"settings.catalog.runtimeAppendOnlyToolSchemasV1": "Append-only tool schemas"
-  ,"settings.catalog.runtimeAppendOnlyToolSchemasV1.hint": "Improves prompt-cache hit rates."
+  ,"settings.catalog.runtimeAppendOnlyToolSchemasV1.hint": "Remember tool order by provider, protocol and model. Restore only tools still available when you switch back."
   ,"settings.catalog.runtimeVolatileTailLayoutV1": "Put volatile content last"
-  ,"settings.catalog.runtimeVolatileTailLayoutV1.hint": "Places frequently changing content last so the rest hits the prompt cache."
+  ,"settings.catalog.runtimeVolatileTailLayoutV1.hint": "Place changing instructions at the end of the latest message to preserve the history prefix. On by default for new configurations."
   ,"settings.catalog.runtimeExecResultCacheV1": "Cache read results"
   ,"settings.catalog.runtimeExecResultCacheV1.hint": "Repeated reads of the same file in a thread reuse the cached result."
   ,"settings.catalog.execResultCacheMaxEntriesV1": "Cache entries per thread"
   ,"settings.catalog.execResultCacheMaxEntriesV1.hint": "0 = no cache."
   ,"settings.catalog.boundedReadSchedulerV1": "Throttle parallel reads"
-  ,"settings.catalog.boundedReadSchedulerV1.hint": "Batches reads when many files are requested at once."
+  ,"settings.catalog.boundedReadSchedulerV1.hint": "Run independent reads concurrently and return results in request order. When off, batches larger than 8 run serially."
   ,"settings.catalog.boundedReadConcurrencyV1": "Parallel reads"
-  ,"settings.catalog.boundedReadConcurrencyV1.hint": "How many files each batch reads at once."
+  ,"settings.catalog.boundedReadConcurrencyV1.hint": "Run 1–32 reads at a time per batch. The default is 8. Set 1 to read sequentially."
   ,"settings.catalog.metaToolHintsV1": "Compact tool-search hints"
   ,"settings.catalog.metaToolHintsV1.hint": "Shorter tool-search hints and deduplicated to-do lists."
   ,"settings.catalog.actionArgumentModelViewV1": "Slim action arguments in history"

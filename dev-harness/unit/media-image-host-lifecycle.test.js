@@ -28,6 +28,7 @@ function fixture(boundary,{deleted=false,recreated=false,maintenanceRefuses=fals
     MediaDerivedStore:{create:({authority})=>{let value;return{async put(input){const captured=await authority.capture(input.sourceId);authority.assert(captured);value={...input,bytes:Buffer.from(input.bytes),captured};return{id:'mimg_'+('0'.repeat(32))};},async read(){const bytes=Buffer.from(value.bytes);return{bytes,manifest:value.manifest,assert:()=>authority.assert(value.captured),release:()=>bytes.fill(0)};},async remove(){value?.bytes.fill(0);value=null;},async dispose(){value?.bytes.fill(0);value=null;}};}},
     MediaImageProcessor:{async create(){processorCreates++;await checkpoint('processorOwner');return processor;},isOwner:owner=>owner===processor},
     activeOpenAiProvider:()=>({vision:true,model:'synthetic',baseUrl:'https://model.invalid'}),providerWireProtocol:()=>({completionUrl:x=>x,requestHeaders:()=>({'X-Tenant':'synthetic'})}),
+    MediaInspection:{videoFrames(){throw Error('unexpected video sampling');}},
     ProviderMediaHooks:{},MediaImageHooks:hooks};
   const core=['01i-privacy-rules.js','01h-privacy-core.js','13ba-media-image-contract.js'].map(name=>fs.readFileSync(p.join(root,name),'utf8')).join('\n');
   const sourceNames=['04-visual-pipeline.js','13bd-media-image-service.js','13be-media-image-host.js'];

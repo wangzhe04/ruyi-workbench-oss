@@ -124,7 +124,7 @@ function postStream(port, payload) {
     // (b) cross-turn survival via the token-gated HTTP surface (same serve process, new "turn").
     const pollRes = await tool(WB_PORT, token, 'shell_poll', { shellId: 's1', cursor: 0 });
     ok(pollRes.result && pollRes.result.ok === true && pollRes.result.running === true, '(b) shell_poll after turn: running:true (cross-turn survival)');
-    const echo = await tool(WB_PORT, token, 'shell_send', { shellId: 's1', input: 'echo ALIVE_MARKER_2' });
+    const echo = await tool(WB_PORT, token, 'shell_send', { shellId: 's1', input: "Start-Sleep -Milliseconds 700; Write-Output ('ALIVE_' + 'MARKER_2')" });
     ok(echo.result && echo.result.ok === true && String(echo.result.output || '').includes('ALIVE_MARKER_2'), '(b) shell_send echoes NEW marker (session alive across turn + UI-token通路)');
 
     // (c) concurrency cap: cap=3 → s2,s3 ok, s4 errors with 上限.

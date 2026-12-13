@@ -313,7 +313,7 @@ function anthropicMaxTokensCapFromError(errText) {
   const n = m ? Number(m[1]) : 0;
   return n >= 256 ? n : 0;
 }
-function encodeAnthropicMessages({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt }) {
+function encodeAnthropicMessages({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, omitCacheMarkers }) {
   const list = Array.isArray(messages) ? messages : [];
   const hasLead = Boolean(list[0] && (list[0].role === 'system' || list[0].role === 'developer'));
   const lead = hasLead ? String(list[0].content || '') : '';
@@ -324,7 +324,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   const body = { model, max_tokens: anthropicMaxTokensFor(provider, model, wantedMax) };
   // 只有主流式回合具备协议400降级；一次性非流式摘要/起草保持原请求形状。
   const cache = stream === true && anthropicModelTraits(model).claude;
-  if (system.trim()) body.system = cache ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
+  if (system.trim()) body.system = cache && !omitCacheMarkers ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (cache && cachePrompt && typeof cachePrompt.rules === 'string' && cachePrompt.rules.trim()) {
     if (!Array.isArray(body.system)) body.system = [];
     body.system.push({ type: 'text', text: cachePrompt.rules });
@@ -348,8 +348,15 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
     // URL image parts include protected-media capability references. Their exact shape must survive
     // privacy projection/delivery; cache a surrounding text/result boundary instead of annotating the URL.
     const eligible = block => block && (['text', 'tool_result'].includes(block.type) || block.type === 'image' && block.source?.type === 'base64');
-    const candidates = [referenceBlock || (previous && previous.content.find(eligible)), eligible(stableUserBlock) ? stableUserBlock : (last && last.content.find(eligible)), last && last.content.findLast(eligible)];
-    for (const block of new Set(candidates.filter(eligible))) block.cache_control = { type: 'ephemeral' };
+    // A large parallel batch can put the preceding request's last block outside
+    // Claude's 20-block lookback. Keep that exact boundary in the fourth slot.
+    const priorEnd = previous?.content.findLast(eligible);
+    const lastIndex = body.messages.lastIndexOf(last);
+    const batchSize = last?.content.some(block => block.type === 'tool_result')
+      ? last.content.length + (body.messages[lastIndex - 1]?.content.length || 0) : 0;
+    const historyBoundary = batchSize >= 20 && priorEnd ? priorEnd : referenceBlock || priorEnd;
+    const candidates = [historyBoundary, eligible(stableUserBlock) ? stableUserBlock : (last && last.content.find(eligible)), last && last.content.findLast(eligible)];
+    if (!omitCacheMarkers) for (const block of new Set(candidates.filter(eligible))) block.cache_control = { type: 'ephemeral' };
   }
   const thinking = anthropicThinkingFor(provider, model, body.max_tokens);
   if (thinking) body.thinking = thinking;
@@ -420,7 +427,8 @@ function normalizeAnthropicUsage(usage) {
   const input = count(usage.input_tokens), read = count(usage.cache_read_input_tokens), created = count(usage.cache_creation_input_tokens);
   const output = count(usage.output_tokens);
   const prompt = input + read + created;
-  return { ...usage, prompt_tokens: prompt, completion_tokens: output, total_tokens: prompt + output, prompt_tokens_details: { cached_tokens: read } };
+  return { ...usage, prompt_tokens: prompt, completion_tokens: output, total_tokens: prompt + output,
+    ...(usage.cache_read_input_tokens != null ? { prompt_tokens_details: { cached_tokens: read } } : {}) };
 }
 // stop_reason → 另两种协议的 finishReason 口径。
 function anthropicFinishReason(stopReason) {

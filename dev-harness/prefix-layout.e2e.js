@@ -81,7 +81,7 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
 (async () => {
   // ═══ [U] 开关三态 + G2 冻结纯函数 ═══
   console.log('── [U] #1 开关三态与 schema 冻结契约 ──');
-  ok(srv.volatileTailLayoutEnabled(srv.defaultConfig()) === false && srv.appendOnlyToolSchemasEnabled(srv.defaultConfig()) === true, 'U1 G1 默认关闭、G2 真实 provider 门后默认开启');
+  ok(srv.volatileTailLayoutEnabled(srv.defaultConfig()) === true && srv.appendOnlyToolSchemasEnabled(srv.defaultConfig()) === true, 'U1 默认使用尾部布局和追加式工具顺序');
   ok(srv.volatileTailLayoutEnabled({ runtimeVolatileTailLayoutV1: true }) === true && srv.appendOnlyToolSchemasEnabled({ runtimeAppendOnlyToolSchemasV1: true }) === true, 'U2 显式 true 各自生效');
   const cfgStr = srv.normalizeConfig({ runtimeVolatileTailLayoutV1: 'true', runtimeAppendOnlyToolSchemasV1: 'true' }).config;
   ok(srv.volatileTailLayoutEnabled(cfgStr) === false && srv.appendOnlyToolSchemasEnabled(cfgStr) === false, 'U3 字符串 "true" 洗回 false(严格布尔)');
@@ -126,7 +126,7 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
   const M1 = '第一轮:随便聊聊即可';
   const M2 = '第二轮:继续聊聊';
   { // A: 开关关 —— volatile 前插历史首条 user(现状基线)
-    const A = await launchStack('a', {});
+    const A = await launchStack('a', { runtimeVolatileTailLayoutV1: false });
     ok(A.healthy, 'E0a workbench A listening on :' + A.WB_PORT);
     try {
       const ev1 = await postStream(A.WB_PORT, { message: M1 });
@@ -149,7 +149,7 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
     } finally { await A.cleanup(); }
   }
   { // B: 开关开 —— 首条 user 逐字节不动,volatile 追加最新 user 尾部
-    const B = await launchStack('b', { runtimeVolatileTailLayoutV1: true });
+    const B = await launchStack('b', {});
     ok(B.healthy, 'E0b workbench B listening on :' + B.WB_PORT);
     try {
       const ev1 = await postStream(B.WB_PORT, { message: M1 });

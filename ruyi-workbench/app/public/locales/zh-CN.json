@@ -339,6 +339,7 @@
   "ctx.pop.model": "当前模型：{{model}} · 上限来源：{{src}}",
   "ctx.pop.placeholder": "自定义上限（Enter 生效）",
   "ctx.pop.usage": "已用 {{used}} / 上限 {{limit}} · {{pct}}%",
+  "ctx.pop.cacheRead": "本轮 {{calls}} 次有记录的调用中，缓存读取 {{read}} / {{input}}（{{pct}}%）",
   "ctx.pop.usageUnknown": "上限 {{limit}}（暂无用量数据）",
   "ctx.sourceLabel.configFixed": "设置固定",
   "ctx.sourceLabel.guessed": "按名称推测",
@@ -1014,7 +1015,7 @@
   "provider.customHeaders": "自定义请求头（每行一个，名称: 值；每次请求此服务商都会带上；同名会覆盖内置头）",
   "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "配置 API 密钥",
-  "provider.contextAutoHint": "留空自动检测。把此引擎切为当前引擎后，这里会显示实际生效值与来源。",
+  "provider.contextAutoHint": "留空自动检测，也可输入 128K、3.5M 等数值，范围为 8,000 至 10,000,000。切换到此引擎后可查看生效值与来源。",
   "provider.contextResolved": "当前生效：{{value}}（来源：{{source}}）",
   "provider.contextSource.fallback": "保守默认",
   "provider.contextSource.manual": "手动",
@@ -1148,7 +1149,7 @@
   "settings.advanced": "高级",
   "settings.advanced.dataDirectory": "数据目录",
   "settings.advanced.maxToolIterations": "工具调用起始轮数",
-  "settings.advanced.maxToolIterations.hint": "兼容模型的普通任务可设 1–200 轮，默认 100 轮。长任务和团队模式主会话从 200 轮开始。主、子 Agent 持续取得进展时，每次增加 50 轮，没有固定总上限。节点或自定义角色指定的上限仍生效。",
+  "settings.advanced.maxToolIterations.hint": "兼容模型的普通任务可设 1–200 轮，默认 100 轮。长任务和团队模式主线程从 200 轮开始。主、子 Agent 持续取得进展时，每次增加 50 轮，没有固定总上限。节点或自定义角色指定的上限仍生效。",
   "settings.advanced.openDataDirectory": "打开数据目录",
   "settings.advanced.savedValue": "已保存：{{value}}",
   "settings.advanced.subagentConcurrency": "子代理每阶段并发数",
@@ -2635,7 +2636,7 @@
   "status.failed": "✗ 失败",
   "ctx.auto": "自动",
   "ctx.customLimit": "自定义上限，如 500k 或 1M",
-  "ctx.invalidLimit": "请输入 8,000 到 2,000,000 之间的整数，可用 k 或 M。",
+  "ctx.invalidLimit": "请输入 8,000 到 10,000,000 之间的整数，可用 k 或 M。",
   "ctx.sourceLabel.learned": "按上次超限估算",
   "ctx.meter.aria": "上下文用量（点击查看、设置上限或立即压缩）",
   "ctx.compact.label": "压缩模型",
@@ -3869,7 +3870,7 @@
   ,"settings.catalog.autoCompactThreshold": "上下文用到多少自动压缩"
   ,"settings.catalog.autoCompactThreshold.hint": "对话占满上下文窗口的这个比例时，自动把早期内容压缩成摘要。"
   ,"settings.catalog.shellSessionMax": "同时保持的命令行窗口"
-  ,"settings.catalog.shellSessionMax.hint": "模型可以常开的 PowerShell 窗口数。"
+  ,"settings.catalog.shellSessionMax.hint": "每个线程可同时运行 1–24 个持久终端，默认 6 个。整个工作台最多同时运行 32 个。"
   ,"settings.catalog.agentTaskPoolPolicy": "新任务要不要你批"
   ,"settings.catalog.agentTaskPoolPolicy.hint": "「每条都问我」最稳；「不允许加任务」会让工作流只做开工时排好的事。"
   ,"settings.catalog.agentTaskPoolAutoCap": "自动批准上限"
@@ -3949,17 +3950,17 @@
   ,"settings.catalog.runtimeToolRetrievalV1": "按需检索工具定义"
   ,"settings.catalog.runtimeToolRetrievalV1.hint": "工具很多时只把相关的工具定义交给模型。"
   ,"settings.catalog.runtimeAppendOnlyToolSchemasV1": "工具定义只追加不改写"
-  ,"settings.catalog.runtimeAppendOnlyToolSchemasV1.hint": "让提示词缓存更容易命中。"
+  ,"settings.catalog.runtimeAppendOnlyToolSchemasV1.hint": "按服务商、协议和模型分别记住工具顺序。切回时仅恢复当前仍可用的工具。"
   ,"settings.catalog.runtimeVolatileTailLayoutV1": "易变内容放在提示词末尾"
-  ,"settings.catalog.runtimeVolatileTailLayoutV1.hint": "常变的内容放在提示词最后，前面部分更容易命中缓存。"
+  ,"settings.catalog.runtimeVolatileTailLayoutV1.hint": "把每轮变化的提示放在最新消息末尾，保留历史前缀。新配置默认开启。"
   ,"settings.catalog.runtimeExecResultCacheV1": "缓存读取结果"
   ,"settings.catalog.runtimeExecResultCacheV1.hint": "同一线程里重复读同一文件直接用缓存。"
   ,"settings.catalog.execResultCacheMaxEntriesV1": "每条线程缓存几条"
   ,"settings.catalog.execResultCacheMaxEntriesV1.hint": "0 = 不缓存。"
   ,"settings.catalog.boundedReadSchedulerV1": "并发读取限流"
-  ,"settings.catalog.boundedReadSchedulerV1.hint": "一次要读很多文件时分批进行。"
+  ,"settings.catalog.boundedReadSchedulerV1.hint": "按下方并发数执行互不依赖的只读调用，按请求顺序返回结果。关闭后，超过 8 个的读取批次会串行执行。"
   ,"settings.catalog.boundedReadConcurrencyV1": "同时读取数"
-  ,"settings.catalog.boundedReadConcurrencyV1.hint": "分批读取时每批同时读几个。"
+  ,"settings.catalog.boundedReadConcurrencyV1.hint": "每批最多同时执行 1–32 个只读调用，默认 8 个。设为 1 可按顺序读取。"
   ,"settings.catalog.metaToolHintsV1": "精简工具搜索提示"
   ,"settings.catalog.metaToolHintsV1.hint": "工具搜索的提示写得更短，待办列表去重。"
   ,"settings.catalog.actionArgumentModelViewV1": "精简历史里的动作参数"

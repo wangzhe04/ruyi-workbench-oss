@@ -137,6 +137,18 @@ export function fmtTime(iso) {
     return f.format(d);
   } catch { return ''; }
 }
+// The model meter and provider settings accept the same window notation.
+export function parseContextWindow(input) {
+  const value = String(input ?? '').trim();
+  if (!value) return 0;
+  const match = /^((?:\d+|\d{1,3}(?:[,，]\d{3})+)(?:\.\d+)?)\s*([km]?)$/i.exec(value);
+  if (!match) return NaN;
+  const scale = { '': 1, k: 1000, m: 1000000 };
+  const n = Number(match[1].replace(/[,，]/g, '')) * scale[match[2].toLowerCase()];
+  const rounded = Math.round(n);
+  return Math.abs(n - rounded) < 1e-8 && rounded >= 8000 && rounded <= 10000000 ? rounded : NaN;
+}
+
 // token 数人类可读(K/M,尾零裁剪)。ctx-meter 与各处读数共用。
 export function fmtTokens(n) {
   if (!Number.isFinite(n)) return '?';

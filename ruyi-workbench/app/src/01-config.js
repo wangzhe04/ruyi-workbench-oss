@@ -262,12 +262,8 @@ function defaultConfig() {
     // 13a-t 字节轴【只计数,不改写】:interruptible 工具的 stdout+stderr 超过本阈值时落一条脱敏
     // 计数事件,供校准未来的截断预算;20-C1 三个 High 阻断解除前不做任何结果引用改写。0 = 不计数。
     toolByteBudgetShadowBytesV1: 0,
-    // 106 #1 G1: 易变层尾部布局(21-E4 §7.1)—— 开时 turnVolatile 从「前插历史首条 user」改为
-    // 「追加当前最新 user 尾部」(与 recall/notes 注入同位)。前插布局下易变内容跨回合变化会让
-    // 前缀缓存从 messages[1] 起全断(探针证实逐字节敏感、纪律差 ~9× 费用);尾部布局跨回合只
-    // 追加不重写。默认关,E4 §7.3 shadow 计量 + 质量非劣验收后才谈 flip;显式 false/缺省 =
-    // 请求体与现状逐字节一致。
-    runtimeVolatileTailLayoutV1: false,
+    // Keep transient prompt data off the oldest user message. Explicit false retains the legacy layout.
+    runtimeVolatileTailLayoutV1: true,
     // 106 #1 G2: tools schema 冻结+只追加(21-E4 §7.2)—— DeepSeek v4-pro Responses 真实 A/B
     // cached-input 提升约 23.9pp、质量 4/4，故默认开；显式 false 仍回退现状。会话首个回合冻结 schema 顺序,之后
     // tool_load/pack 重分类引入的新工具只追加尾部,既有条目不因分类变化重排或移除(探针 S5:
@@ -325,10 +321,9 @@ function defaultConfig() {
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
     // tool_phase_completed),不改 prompt/调度/history。默认开但带采样与每回合事件上限;false 则零事件。
     toolEconomicsShadowV1: true,
-    // 21-E2: 有界只读批次调度器 —— >8 纯 read 批用 worker pool 限流并发,混合批提取只读并行岛。
-    // 主动开关默认 false;并发 clamp 1..8(决策点 B: 并发 = min(8, max(4, batchWidth)),≤8 保留现状全量)。
-    boundedReadSchedulerV1: false,
-    boundedReadConcurrencyV1: 4,
+    // Only prefetch safe reads before the first write or other barrier.
+    boundedReadSchedulerV1: true,
+    boundedReadConcurrencyV1: 8,
     // 21-E5: 元工具链收敛 —— tool_search 紧凑调用提示(requiredArgs/callHint/state)、todo_write 内容
     // 去重(unchanged 语义)、discoverySeq 链路关联。默认 false(行为零变化);false 时只有 E0 账本照常,
     // 不加 hint 字段、todo 重复写入照常。discoverySeq 观测字段跟随 toolEconomicsShadowV1。
@@ -352,9 +347,9 @@ function defaultConfig() {
     // v0.8-S0: per-tool permission-tier overrides for BRIDGED (external/desktop MCP) tools, keyed by the
     // UNPREFIXED tool name. Merges over BRIDGED_TOOL_TIERS defaults. Values: 'read' | 'edit' | 'exec'.
     bridgedToolTiers: {},
-    // v0.8-S2: max concurrent persistent shell sessions (shell_start). Clamped 1..8 in normalizeConfig.
+    // v0.8-S2: max concurrent persistent shell sessions (shell_start). Clamped 1..24 in normalizeConfig.
     // Sessions live ONLY in the serve process (provider engine); the MCP child path returns a guiding error.
-    shellSessionMax: 3,
+    shellSessionMax: 6,
     // v0.8-S4b B3: persistent fine-grained allow rules for NATIVE tools, {toolName:'allow'}. Consulted by
     // the provider tool loop BEFORE prompting (a gate:'ask' that matches → allow). normalizeConfig cleanses
     // this HARD: only tools whose native tier is 'read' or 'edit' survive — exec/desktop tools can NEVER be
@@ -1175,9 +1170,9 @@ function normalizeConfig(raw, opts = {}) {
     const nc = Number.isFinite(n) ? (n <= 0 ? 0 : Math.min(2000, Math.round(n))) : 200;
     if (nc !== config.execResultCacheMaxEntriesV1) { config.execResultCacheMaxEntriesV1 = nc; changed = true; }
   }
-  { // 21-E2: bounded read concurrency — JSON number, clamp 1..8.
+  { // 21-E2: bounded read concurrency — JSON number, clamp 1..32.
     const n = Number(config.boundedReadConcurrencyV1);
-    const clamped = Number.isFinite(n) ? Math.min(8, Math.max(1, Math.round(n))) : 4;
+    const clamped = Number.isFinite(n) ? Math.min(32, Math.max(1, Math.round(n))) : base.boundedReadConcurrencyV1;
     if (clamped !== config.boundedReadConcurrencyV1) { config.boundedReadConcurrencyV1 = clamped; changed = true; }
   }
   {
@@ -1206,11 +1201,9 @@ function normalizeConfig(raw, opts = {}) {
     if (JSON.stringify(clean) !== JSON.stringify(config.bridgedToolTiers)) { config.bridgedToolTiers = clean; changed = true; }
     else config.bridgedToolTiers = clean;
   }
-  // v0.8-S2: shellSessionMax — concurrency cap for persistent shell sessions. Clamp 1..8; a non-numeric
-  // value must never disable the cap (defaults to 3).
   {
     const sm = Number(config.shellSessionMax);
-    const clamped = Number.isFinite(sm) ? Math.min(8, Math.max(1, Math.round(sm))) : 3;
+    const clamped = Number.isFinite(sm) ? Math.min(24, Math.max(1, Math.round(sm))) : base.shellSessionMax;
     if (clamped !== config.shellSessionMax) { config.shellSessionMax = clamped; changed = true; }
   }
   // v0.8-S4b: toolAllowRules — {nativeToolName:'allow'} persistent fine-grained allowlist. HARD cleanse:
@@ -1247,7 +1240,7 @@ function normalizeConfig(raw, opts = {}) {
         if (!Array.isArray(route) || route.length !== 3 || !['agent', 'openai'].includes(route[0])
           || route.some(v => typeof v !== 'string' || v.length > 400) || !route[1]) continue;
         if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue;
-        clean[JSON.stringify(route)] = value === 0 ? 0 : Math.round(Math.min(2000000, Math.max(8000, value)));
+        clean[JSON.stringify(route)] = value === 0 ? 0 : Math.round(Math.min(10000000, Math.max(8000, value)));
       }
     }
     if (JSON.stringify(raw) !== JSON.stringify(clean)) changed = true;

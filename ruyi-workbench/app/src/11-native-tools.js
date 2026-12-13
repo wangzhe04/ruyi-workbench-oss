@@ -374,7 +374,7 @@ function shellSliceFrom(sess, cursor) {
 const SHELL_OUTPUT_DEFAULT_CHARS = 16000;
 const SHELL_OUTPUT_MIN_CHARS = 500;
 const SHELL_OUTPUT_MAX_CHARS = 30000;
-const SHELL_POLL_WAIT_MAX_MS = 30000;
+const SHELL_POLL_WAIT_MAX_MS = 120000;
 function shellOutputCap(args) {
   const n = Number(args && args.maxChars);
   if (!Number.isFinite(n) || n <= 0) return SHELL_OUTPUT_DEFAULT_CHARS;
@@ -420,10 +420,10 @@ function powershellUnavailable(extra = {}) {
 function powershellMissingOr(result, hint) {
   return result && result.commandNotFound ? powershellUnavailable(hint ? { hint } : {}) : result;
 }
-// 持久 shell 的数量上限。cap(config.shellSessionMax,默认 3)是【每个会话】的:shell_list / shell_kill 本来就只看得见、管得了本会话开的
+// 持久 shell 的数量上限。cap(config.shellSessionMax,默认 6)是【每个会话】的:shell_list / shell_kill 本来就只看得见、管得了本会话开的
 // (见 shellVisibleTo),修前上限却是全进程共用的 —— 会话 B 被「已达上限 3」拒绝,自己的 shell_list 却是空的、也杀不掉 A 开的。
 // 全局另设一个安全上限(防止多会话 / 多子代理合起来把机器的进程撑爆),它与每会话上限取大者。
-const SHELL_GLOBAL_MAX = 12;
+const SHELL_GLOBAL_MAX = 32;
 // -EncodedCommand 把命令按 UTF-16LE 再 Base64,体积约 2.67 倍;Windows 命令行总长上限 32767 字符(Linux 单个参数 128KB 的 E2BIG)。
 // 编码后超过这个值直接给人话,不让 CreateProcess 抛「文件名或扩展名太长」。≈ 12000 字符的命令。
 const SHELL_ENCODED_COMMAND_MAX = 32000;
@@ -431,7 +431,7 @@ const SHELL_ENCODED_COMMAND_MAX = 32000;
 // Spawn a persistent powershell child. Returns { ok, shellId, name, cwd } or { ok:false, error, hint }.
 // 异步:要等到子进程【真的起来了】(spawn 事件)才回 ok —— 没有 powershell.exe 时 spawn 的 ENOENT 是异步 error 事件,修前回 ok:true 却是个死会话。
 async function shellStart(args, config, ctx = {}) {
-  const max = (config && Number.isFinite(config.shellSessionMax)) ? config.shellSessionMax : 3;
+  const max = (config && Number.isFinite(config.shellSessionMax)) ? config.shellSessionMax : 6;
   // The cap counts LIVE sessions only. Exited (running:false) sessions stay in the Map so their output
   // tail remains pollable — that's their value — but they must not eat concurrency slots (a naturally
   // exited shell would otherwise block new starts with a confusing "limit reached").
@@ -621,9 +621,10 @@ async function shellSend(args, ctx) {
   if (sess.mode === 'background') return { ok: false, error: '后台命令不接受输入;用 shell_poll 读取结果或 shell_kill 取消' };
   sess.lastUsedAt = Date.now();
   const startCursor = shellEndOffset(sess);
-  const timeoutMs = Math.min(120000, Math.max(1000, Number(args.timeoutMs || 10000)));
+  const timeoutMs = Math.min(120000, Math.max(1000, Number(args.timeoutMs) || 10000));
+  const input = shellInputForPowerShell(args.input ?? '');
   if (sess.running && sess.child.stdin && sess.child.stdin.writable) {
-    try { sess.child.stdin.write(shellInputForPowerShell(args.input != null ? args.input : '') + '\n'); }
+    try { sess.child.stdin.write(input + '\n'); }
     catch (e) { return { ok: false, error: `写入失败: ${e && e.message ? e.message : e}` }; }
   } else if (!sess.running) {
     // Child already exited — still return whatever fresh output exists, but flag not-running.
@@ -640,8 +641,17 @@ async function shellSend(args, ctx) {
     const nowLen = shellEndOffset(sess);
     if (nowLen !== lastLen) { lastLen = nowLen; stableSince = Date.now(); }
     if (!sess.running) { settled = 'exit'; break; }
-    if (Date.now() - stableSince >= 300 && nowLen > startCursor) { settled = 'quiet'; break; } // grew then went quiet
-    if (nowLen === startCursor && Date.now() - sentAt >= Math.min(5000, timeoutMs)) {
+    if (ctx?.signal?.aborted) break;
+    const graceExpired = Date.now() - sentAt >= Math.min(5000, timeoutMs);
+    if (Date.now() - stableSince >= 300 && nowLen > startCursor) {
+      // A cold ConsoleHost can echo the command well before the first output.
+      // Give that echo the same grace as an empty buffer, within the caller's deadline.
+      const output = shellSliceFrom(sess, startCursor).output.trim();
+      const echoOnly = output === input.trim() || (/^PS [^\r\n]*>/.test(output) &&
+        (output.endsWith('>') && !output.includes('\n') || output.endsWith('> ' + input.trim())));
+      if (!echoOnly || graceExpired) { settled = echoOnly ? 'timeout' : 'quiet'; break; }
+    }
+    if (nowLen === startCursor && graceExpired) {
       // No output at all within a settle window (e.g. a command that prints nothing) — don't hang.
       settled = 'silent';
       break;
@@ -665,7 +675,7 @@ function shellSendResult(sess, slice, args, settled) {
 }
 
 // shell_poll {shellId, cursor?, maxChars?, waitMs?}。返回键序:ok/running/exitCode/timedOut/mode/cursor 在前,output 最后(NE-2)。
-// waitMs(≤30s):长轮询 —— 当前没有可返回的新输出且作业还在跑时,等到有新输出或进程退出再返回;省得模型每隔几秒烧一整轮 LLM 去轮询。
+// waitMs(≤120s):长轮询，输出、退出或取消时提前返回。
 async function shellPoll(args, ctx) {
   const shellId = String(args.shellId || '');
   const sess = shellLookup(shellId, ctx);

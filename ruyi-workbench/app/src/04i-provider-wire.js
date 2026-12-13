@@ -594,6 +594,74 @@ function providerServerSearchCard(stc) {
 // ── 登记表 ────────────────────────────────────────────────────────────────────────────────────────────
 const reasoningContentField = call => (call && call.reasoning ? { reasoning_content: call.reasoning } : {});
 const noRetryOn400 = () => null;
+
+// A strict gateway should cost at most one compatibility attempt per route per
+// cooldown. Only an explicit rejection of a field we actually sent qualifies.
+const cacheHintRejections = new Map();
+function cacheHintRoute(endpoint, model) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([endpoint, model])).digest('hex');
+}
+function cacheHintsRejected(endpoint, model) {
+  if (!endpoint) return false;
+  const key = cacheHintRoute(endpoint, model);
+  if (cacheHintRejections.get(key) > Date.now()) return true;
+  cacheHintRejections.delete(key);
+  return false;
+}
+function rememberCacheRejection(url, model) {
+  if (!url) return;
+  cacheHintRejections.set(cacheHintRoute(url, model), Date.now() + 15 * 60 * 1000);
+  if (cacheHintRejections.size > 128) cacheHintRejections.delete(cacheHintRejections.keys().next().value);
+}
+function openAiPromptHints(body, endpoint, prefix, scope) {
+  if (!body.stream || !endpoint || cacheHintsRejected(endpoint, body.model)) return body;
+  // Check the actual failover destination. Do not infer gateway support from a model alias.
+  try { if (new globalThis.URL(endpoint).origin !== 'https://api.openai.com') return body; } catch { return body; }
+  if (/^(?:gpt-4(?:o|\.1)|gpt-5(?:\.[0-5])?|o[134])(?:-|$)/i.test(body.model) && scope) {
+    body.prompt_cache_key = cacheHintRoute(scope, body.model);
+  }
+  // Newer models route automatically. Preserve the actual user text as a
+  // reusable block before per-turn data, alongside the implicit end marker.
+  if (!body.input || !/^gpt-(?:5\.[6-9]|[6-9](?:\.\d+)?)(?:-|$)/i.test(body.model)) return body;
+  const users = body.input.filter(item => item?.type === 'message' && item.role === 'user');
+  const parts = users.at(-1)?.content;
+  if (!Array.isArray(parts)) return body;
+  let boundary = -1;
+  if (typeof prefix === 'string' && prefix.trim() && parts.length === 1 && parts[0]?.type === 'input_text'
+    && parts[0].text.startsWith(prefix + '\n\n')) {
+    const suffix = parts[0].text.slice(prefix.length);
+    parts.splice(0, 1, { type: 'input_text', text: prefix }, { type: 'input_text', text: suffix });
+    boundary = 0;
+  } else if (Array.isArray(prefix) && prefix.length && prefix.length < parts.length
+    && prefix.every((p, i) => p?.type === 'text' && p.text === parts[i]?.text)) boundary = prefix.length - 1;
+  if (boundary < 0) return body;
+  parts[boundary].prompt_cache_breakpoint = { mode: 'explicit' };
+  const previous = users.at(-2)?.content?.at(-1);
+  if (previous?.type === 'input_text' && previous.text.trim()) previous.prompt_cache_breakpoint = { mode: 'explicit' };
+  return body;
+}
+function retryWithoutOpenAiHints(body, error, ctx) {
+  if (!body || !/unknown|unsupported|not supported|unrecognized|not permitted|not allowed|extra inputs/i.test(error)) return null;
+  if (body.prompt_cache_key && /prompt_cache_key/i.test(error)) {
+    const { prompt_cache_key, ...plain } = body;
+    rememberCacheRejection(ctx?.url, body.model);
+    return plain;
+  }
+  if (!Array.isArray(body.input) || !/prompt_cache_breakpoint/i.test(error)) return null;
+  let changed = false;
+  const input = body.input.map(item => {
+    if (item?.role !== 'user' || !Array.isArray(item.content)) return item;
+    return { ...item, content: item.content.map(part => {
+      if (!part?.prompt_cache_breakpoint) return part;
+      changed = true;
+      const { prompt_cache_breakpoint, ...plain } = part;
+      return plain;
+    }) };
+  });
+  if (!changed) return null;
+  rememberCacheRejection(ctx?.url, body.model);
+  return { ...body, input };
+}
 const setTemperature = (body, temperature) => { if (temperature !== undefined) body.temperature = temperature; return body; };
 const PROVIDER_WIRE_DEFAULT = 'chat';
 // Media permissions follow the actual model (including a subagent override).
@@ -642,7 +710,7 @@ function chatNativeMedia(provider, model) {
 const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   chat: Object.freeze({
     nativeMedia: chatNativeMedia,
-    retryBeforeToolsOn400: noRetryOn400,
+    retryBeforeToolsOn400: retryWithoutOpenAiHints,
     preferVolatileTail: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
@@ -650,7 +718,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, false),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream }) => {
+    encodeMessages: ({ model, messages, stream, cacheEndpoint, cacheScope }) => {
       // Signed replay blocks and message provenance belong to internal history only.
       // Switching protocols must preserve chat/tool history without sending this
       // private metadata to strict OpenAI-compatible servers.
@@ -661,7 +729,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
         return chatMessage;
       });
       return stream
-        ? { model, messages: wireMessages, stream, stream_options: { include_usage: true } }
+        ? openAiPromptHints({ model, messages: wireMessages, stream, stream_options: { include_usage: true } }, cacheEndpoint, null, cacheScope)
         : { model, messages: wireMessages, stream };
     },
     applyEffort: (body, effort) => { if (effort) body.reasoning_effort = effort; return body; },
@@ -679,7 +747,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   }),
   responses: Object.freeze({
     nativeMedia: responsesNativeMedia,
-    retryBeforeToolsOn400: noRetryOn400,
+    retryBeforeToolsOn400: retryWithoutOpenAiHints,
     preferVolatileTail: () => false,
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
@@ -688,14 +756,14 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, true),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem }) => ({
+    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope }) => openAiPromptHints({
       model,
       instructions: typeof instructions === 'string' ? instructions : responsesInstructions(messages, foldSystem === true),
       // v1.8: server-side tool items (web_search_call) are appended to `input` AFTER the translated history —
       // DeepSeek restores the search results server-side and the model continues on the next call.
       input: [...buildResponsesInputItems(messages), ...(Array.isArray(serverItems) ? serverItems : [])],
       stream,
-    }),
+    }, cacheEndpoint, cacheUserPrefix, cacheScope),
     applyEffort: (body, effort) => { if (effort) body.reasoning = { effort }; return body; },
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —
@@ -717,7 +785,11 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   // 批 2:Anthropic Messages(官方与兼容网关)。编解码见 04i-provider-anthropic.js;这里只接线:配对自愈、makeId / redact 钩子。
   anthropic: Object.freeze({
     nativeMedia: () => null,
-    retryBeforeToolsOn400: anthropicCacheRetryBodyOn400,
+    retryBeforeToolsOn400: (body, error, ctx) => {
+      const plain = anthropicCacheRetryBodyOn400(body, error);
+      if (plain) rememberCacheRejection(ctx?.url, body.model);
+      return plain;
+    },
     id: 'anthropic', displayLabel: 'Anthropic Messages',
     preferVolatileTail: model => anthropicModelTraits(model).claude,
     serverWebSearch: false, // 批 3 映射 web_search_20260209
@@ -725,8 +797,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: anthropicMessagesUrl,
     modelsUrl: anthropicModelsUrl,
     requestHeaders: anthropicRequestHeaders,
-    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt }) => encodeAnthropicMessages({
-      model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt,
+    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint }) => encodeAnthropicMessages({
+      model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, omitCacheMarkers: cacheHintsRejected(cacheEndpoint, model),
       // 与 Responses 同一个配对自愈:tool_use 必须紧跟 tool_result,缺了补合成结果(只改副本)。
       messages: responsesHistoryWithCompleteToolPairs(messages).history,
     }),

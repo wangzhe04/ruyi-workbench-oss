@@ -132,9 +132,21 @@
             }
           }
         } else if (scenario == "repeat-ads") {
+          // A stale access time makes NTFS lookup updates observable. Check
+          // the containing directory again after all census handles close.
+          StudySetAccessTime(dir);
+          Basic original;
+          using (var probe=CreateFile(NativePath(dir),0x00100180u,7,IntPtr.Zero,3,0x02200000u,IntPtr.Zero)) {
+            PreserveHandleTimes(probe);
+            original=BasicOf(probe);
+          }
           for (int pass = 0; pass < 2; pass++) {
             var census = Dict(CapturePreservedCensusFirst(args));
             RequireStudy((int)census["closedHandles"] == 4, "incorrect_closed_handle_count");
+            using (var probe=CreateFile(NativePath(dir),0x00100180u,7,IntPtr.Zero,3,0x02200000u,IntPtr.Zero)) {
+              PreserveHandleTimes(probe);
+              RequireStudy(SamePreservedBasic(original,BasicOf(probe)), "lookup_changed_parent_metadata");
+            }
           }
         } else {
           CapturePreserved(args);

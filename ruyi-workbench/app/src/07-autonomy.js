@@ -23,13 +23,14 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000) {
     const models = data
       .map(m => {
         if (typeof m === 'string') return { id: m, label: m };
+        if (!m || typeof m !== 'object') return null;
         const id = String(m.id || m.model || '').trim();
         const out = { id, label: id };
         const ctx = extractContextLength(m);
         if (ctx) out.contextLength = ctx;
         return out;
       })
-      .filter(m => m.id);
+      .filter(m => m?.id);
     // Ollama's OpenAI-compatible /v1/models omits context length, while its native /api/show reports
     // `<architecture>.context_length`. Probe the same configured origin (no new host) so local compactors
     // budget against their real window instead of the generic 64K fallback.
@@ -1403,7 +1404,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   }
   // 106 #1 G2: 冻结仅在有会话权属的主循环启用(freezeKey = session.id);子代理/一次性调用不传,
   // 保持现状逐字节一致。
-  const freeze = (appendOnlyToolSchemasEnabled(config) && typeof freezeKey === 'string' && freezeKey) ? toolSchemaFreezeFor(freezeKey) : null;
+  const freeze = (appendOnlyToolSchemasEnabled(config) && typeof freezeKey === 'string' && freezeKey) ? toolSchemaFreezeFor(opts?.freezeRoute ? JSON.stringify([freezeKey, opts.freezeRoute]) : freezeKey) : null;
   // 2026-10:会话工具表跨重启。冻结表只在进程内存里,重启(或被 LRU 挤掉)后会话退回只按这一句话分包 —— 漏装的包要中途补,
   // 每补一次提供方的前缀缓存就整段失效;工具表顺序也和重启前不同,缓存哪怕没过期也接不上。这里在进程内冻结表还是空的时候,
   // 用会话头上记下的表(opts.restoredNames,由 09 每次变化后写回 session.toolSchemaNames)按原顺序恢复;目录里已经没有的名字

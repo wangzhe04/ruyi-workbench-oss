@@ -28,6 +28,39 @@ const srv = require(path.join(app, 'server.js'));
 const { PROVIDER_WIRE_PROTOCOLS, normalizeProviderApiStyle, providerWireProtocol, providerRequestHeaders } = srv;
 const loadFrontend = () => import(pathToFileURL(path.join(app, 'public', 'js', 'provider-api-styles.js')).href);
 
+test('official routing and stable user boundaries follow the actual endpoint and model', () => {
+  const { chat, responses } = PROVIDER_WIRE_PROTOCOLS;
+  const url = 'https://api.openai.com/v1/responses';
+  const args = { model: 'gpt-6.3-astra', stream: true, cacheEndpoint: url, cacheScope: 'private-scope',
+    cacheUserPrefix: 'stable request', messages: [{role:'user',content:'prior'}, {role:'assistant',content:'answer'},
+      {role:'user',content:'stable request\n\nchanging state'}] };
+  const before = JSON.stringify(args);
+  const body = responses.encodeMessages(args);
+  const parts = body.input.at(-1).content;
+  assert.deepEqual(parts[0].prompt_cache_breakpoint, {mode:'explicit'});
+  assert.ok(body.input[0].content[0].prompt_cache_breakpoint);
+  assert.ok(!parts[1].prompt_cache_breakpoint && !body.prompt_cache_options && !body.prompt_cache_key);
+  assert.equal(parts.map(p => p.text).join(''), args.messages.at(-1).content);
+  assert.equal(JSON.stringify(args), before);
+  for (const cacheEndpoint of [undefined,'http://api.openai.com/v1/responses','https://api.openai.com.example.org/v1/responses']) {
+    assert.ok(!JSON.stringify(responses.encodeMessages({...args, cacheEndpoint})).includes('prompt_cache_'));
+  }
+  for (const wire of [chat,responses]) {
+    const old = {...args, model:'gpt-4.1', cacheEndpoint: wire.completionUrl('https://api.openai.com/v1')};
+    const key = wire.encodeMessages(old).prompt_cache_key;
+    assert.match(key, /^[0-9a-f]{64}$/);
+    assert.equal(wire.encodeMessages({...old, messages: [...old.messages,{role:'user',content:'another turn'}]}).prompt_cache_key, key);
+    assert.notEqual(wire.encodeMessages({...old, cacheScope:'different'}).prompt_cache_key, key);
+    assert.ok(!wire.encodeMessages({...old, stream:false}).prompt_cache_key);
+  }
+  assert.equal(responses.retryBeforeToolsOn400(body,'context length exceeded', {url}), null);
+  const plain = responses.retryBeforeToolsOn400(body,'unsupported prompt_cache_breakpoint', {url});
+  assert.ok(!JSON.stringify(plain).includes('prompt_cache_breakpoint'));
+  assert.equal(plain.input.at(-1).content.map(p => p.text).join(''), args.messages.at(-1).content);
+  assert.ok(!JSON.stringify(responses.encodeMessages(args)).includes('prompt_cache_breakpoint'));
+  assert.ok(JSON.stringify(responses.encodeMessages({...args,model:'gpt-6.2-astra'})).includes('prompt_cache_breakpoint'));
+});
+
 const MEMBERS = {
   nativeMedia: 'function',
   id: 'string', displayLabel: 'string', serverWebSearch: 'boolean', outputTokensField: 'string',

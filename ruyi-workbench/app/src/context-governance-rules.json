@@ -349,7 +349,13 @@
     "max_context_length",
     "context_window",
     "max_model_len",
-    "max_input_tokens"
+    "max_input_tokens",
+    "contextLength",
+    "contextWindow",
+    "maxContextLength",
+    "inputTokenLimit",
+    "input_token_limit",
+    "maxInputTokens"
   ],
   "overflow": {
     "statuses": [

@@ -11,7 +11,26 @@ function pinnedNativeMethod(native, marker, sha256, label) {
   return block;
 }
 
+function removeCaptureLookup(native) {
+  // Invert only the parent lookup guard and verify the entire pre-fix helper.
+  const start = native.indexOf("  // NTFS can advance a directory's Access");
+  const end = native.indexOf('  static bool RetiringPortableStage', start);
+  assert.ok(start > 0 && end > start);
+  native = (native.slice(0, start) + native.slice(end))
+    .replaceAll('OpenCaptureHandle(', 'OpenPreservedHandle(')
+    .replace('    string name=System.IO.Path.GetFileName(child);\n    BoundaryHandle=CaptureLookup(parent.Handle,()=>OpenCandidateDirectoryRelative(parent.Handle,name,0x00100180u,3,1));',
+      '    BoundaryHandle=OpenCandidateDirectoryRelative(parent.Handle,System.IO.Path.GetFileName(child),0x00100180u,3,1);')
+    .replace('  // Verification never repairs a difference. Include every captured field\n  // in the proof, including the original Access of each parent directory.',
+      ['  // A read-only capture must never rewrite Basic metadata: doing so can',
+       '  // re-enable a delayed access-time update when the directory handle closes,',
+       '  // and can also mask a concurrent writer. Keep every captured field in the',
+       '  // proof and reject a difference on the already held handles.'].join('\n'));
+  assert.equal(createHash('sha256').update(native).digest('hex'), 'b156aa064351e7a6845ba6a7dc06022354bc0f21f03683b0fe545db0fa292f16');
+  return native;
+}
+
 function removeReadOnlyShadowReader(native) {
+  native = removeCaptureLookup(native);
   // Undo the read-only admission added before committed retirement. Keep all
   // previous method and whole-native digests below as independent anchors.
   for (const [current, previous] of [

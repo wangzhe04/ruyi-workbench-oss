@@ -92,7 +92,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     id: 'setcatContext', tab: 'limits', titleKey: 'settings.catalog.context.title',
     fields: [
       { key: 'autoCompactThreshold', type: 'number', scale: PCT, min: 50, max: 95, unitKey: 'settings.catalog.unit.percent', fallback: 0.95 },
-      { key: 'shellSessionMax', type: 'number', min: 1, max: 8, fallback: 3 },
+      { key: 'shellSessionMax', type: 'number', min: 1, max: 24, fallback: 6 },
     ],
   },
   {
@@ -194,11 +194,11 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'runtimeEstimateBucketsV1', type: 'toggle', fallback: true },
       { key: 'runtimeToolRetrievalV1', type: 'toggle', fallback: false },
       { key: 'runtimeAppendOnlyToolSchemasV1', type: 'toggle', fallback: true },
-      { key: 'runtimeVolatileTailLayoutV1', type: 'toggle', fallback: false },
+      { key: 'runtimeVolatileTailLayoutV1', type: 'toggle', fallback: true },
       { key: 'runtimeExecResultCacheV1', type: 'toggle', fallback: true },
       { key: 'execResultCacheMaxEntriesV1', type: 'number', min: 0, max: 2000, fallback: 200, dependsOn: { key: 'runtimeExecResultCacheV1', equals: true } },
-      { key: 'boundedReadSchedulerV1', type: 'toggle', fallback: false },
-      { key: 'boundedReadConcurrencyV1', type: 'number', min: 1, max: 8, fallback: 4, dependsOn: { key: 'boundedReadSchedulerV1', equals: true } },
+      { key: 'boundedReadSchedulerV1', type: 'toggle', fallback: true },
+      { key: 'boundedReadConcurrencyV1', type: 'number', min: 1, max: 32, fallback: 8, dependsOn: { key: 'boundedReadSchedulerV1', equals: true } },
       { key: 'metaToolHintsV1', type: 'toggle', fallback: false },
       { key: 'actionArgumentModelViewV1', type: 'toggle', fallback: false },
     ],

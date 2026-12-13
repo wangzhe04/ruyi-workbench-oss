@@ -1230,9 +1230,8 @@ function fileToolFsFailure(e, p, extra) {
   const env = FileTextIo.fsErrorEnvelope(e, p);
   return env ? { ...env, ...(extra || {}) } : null;
 }
-// F4:file_read 的体积预算。模型侧(10 truncateToolResult)对序列化后 > TOOL_RESULT_CAP(60000)的 file_read 结果只留
-// 头 40000 + 尾 8000,中间静默丢掉而工具自己还回 truncated:false。这里让【内容序列化后】≤ 预算(给信封/non_ascii 留 8K),
-// 于是模型看到的就是工具返回的全部,截断时给 nextOffset/nextLine 让它接着读。默认 40000 字符(中文/代码序列化后一般 <50K)。
+// Standard text pages reserve 8K for metadata. The provider loop can grant a
+// larger page together with the matching model-side serialization budget.
 const FILE_EDIT_MAX_BYTES = 50 * 1024 * 1024;   // file_edit 整文件进内存的体积上限(先 stat 判,不先读)
 const FILE_READ_CHAR_DEFAULT = 40000;
 const FILE_READ_CHAR_MAX = 50000;
@@ -1623,8 +1622,10 @@ const FILE_TOOL_HANDLERS = {
       // Linked images have independent versions/permissions; never serve a parent-only cache hit.
       // Off-mode entries may contain truncated text or diagnostic source copies. Never reuse
       // or store those view objects inside a privacy scope, even for a complete character read.
+      const pageMax = Math.max(FILE_READ_CHAR_MAX, Math.min(200000, Number(ctx?.textReadMax) || 0));
       const cctx = privacyTextRead || args.includeImages === true ? null : execCacheContext('file_read', args, ctx, p);
       if (cctx) {
+        if (pageMax > FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;
         const hit = await execCacheLookup(cctx);
         if (hit) return hit;
       }
@@ -1660,14 +1661,15 @@ const FILE_TOOL_HANDLERS = {
       const limitNum = Math.floor(Number(args.limit));
       // 至少 2:limit:1 落在增补平面字符(emoji / 生僻汉字,占 2 个 UTF-16 单元)上时窗口收尾会把代理对劈开、被收回成空串,
       // 同样得到「内容为空 + nextOffset 不变」的死循环。
-      let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : FILE_READ_CHAR_DEFAULT;
-      const limitClamped = limit > FILE_READ_CHAR_MAX;
-      if (limitClamped) limit = FILE_READ_CHAR_MAX;
+      const defaultLimit = Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
+      let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : defaultLimit;
+      const limitClamped = limit > pageMax;
+      if (limitClamped) limit = pageMax;
       let w;
       try {
         w = await privacyReadTextWindow(p, st, {
           encoding: encReq.enc, mode: hasLineParams ? 'lines' : 'chars', offset: start, limit, lineOffset, lineLimit,
-          jsonBudget: FILE_READ_JSON_BUDGET, xform: annotateFlag ? accAnnotateNonAscii : null,
+          jsonBudget: FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX, xform: annotateFlag ? accAnnotateNonAscii : null,
           // 2026-10 走查(R2):前 8KB 含 NUL 的(无 BOM)一律当二进制拒绝,不再只管无扩展名文件 —— 修前 .dat/.log/改了后缀的
           // 容器文件回 ok:true + 乱码。带 UTF-16 BOM 的文本不受影响(readTextWindow 里 BOM 优先);无 BOM 的 UTF-16 传 encoding 即可。
           refuseNul: true,
@@ -1706,7 +1708,7 @@ const FILE_TOOL_HANDLERS = {
         truncated: w.truncated, ...(w.truncated ? { nextOffset: w.nextOffset } : {}),
         ...(w.truncated && w.totalChars != null ? { remainingChars: w.totalChars - w.nextOffset } : {}),
         ...(w.truncated ? { hint: `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
-        ...(limitClamped ? { limitClamped: true, limitMax: FILE_READ_CHAR_MAX } : {}),
+        ...(limitClamped ? { limitClamped: true, limitMax: pageMax } : {}),
         ...encFields, sourceLineEnding: w.eol, contentLineEnding: detectTextLineEnding(w.content), ...(na && na.total ? { non_ascii: na } : {}) };
       privacySourceMark(result, ['/content'], privacySourceViews.get(w));
       if (cctx) await execCacheStore(cctx, result);
@@ -2707,7 +2709,7 @@ const SHELL_TOOL_HANDLERS = {
       if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
       const badCwd = await execCwdProblem(g.cwd);
       if (badCwd) return badCwd;
-      const cfg = await readConfig().catch(() => ({ shellSessionMax: 3 }));
+      const cfg = await readConfig().catch(() => ({ shellSessionMax: 6 }));
       // 107-S0(45 号文 §9.6 发现 3):shell 起在闸判过的那个目录(显式 cwd → 回合工作目录 → 会话 cwd → defaultWorkspace
       // → 家目录),不再缺省落家目录。
       return shellStart({ ...args, cwd: g.cwd }, cfg, ctx);

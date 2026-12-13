@@ -89,7 +89,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // c0b1faa74a18f20857bbb5937e74a8819532a37da674b6ca36fd642be2b604fd。将新规则中的 hidden 改为 visible 后，D51 与 F3 均报错。
 // 3.1 RC 续钉(前值 d8e7d45a…):workspace.css 仅新增 .ar-blocking-reason，长冲突路径和拒绝原因可换行。
 // 算法自证:代入 961369c5 的该层精确命中前值，改坏换行规则时 D51 与 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '9bab46de66ef8b861ffcefa446b8a33245451934edaf8bf08740b05185d6f56d';
+// RC.10 (b333eae0) adds link menu styling, scopes link color to href, and contains scroll.
+// Restoring the three changed layers from 80940dd5 reproduces 9bab46de…
+const LEGACY_STYLES_SHA256 = '6d25809eaff3079d850f548c37c6c151baf29eedf9acae43ef1d1c43765c3d9c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

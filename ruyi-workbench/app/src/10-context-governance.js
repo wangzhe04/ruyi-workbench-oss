@@ -1,6 +1,6 @@
 // ── v1.0.2-S2: 上下文窗口三级自适应 ─────────────────────────────────────────────────────────────────
 // 用户痛点:DeepSeek 有 1M 窗却被当 64K 用。解析链(优先级从高到低):
-//   1. 手动:provider.contextWindow(sanitizeProvider 已清洗, 8000..2000000)—— 保留最高优先;
+//   1. 手动:provider.contextWindow(sanitizeProvider 已清洗, 8000..10000000)—— 保留最高优先;
 //   2. 探测:fetchOpenAiModels 从上游 /v1/models 条目提取 context_length 类字段, 存入 CTX_PROBE_CACHE
 //      (键 provider+model, TTL 10 分钟), providerContextWindow 解析激活模型时查此缓存;
 //   3. 名称对照表(子串匹配, 小写, 保守取值);
@@ -98,7 +98,7 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
       { match: 'haiku', tokens: 200000 },
       { match: 'claude', tokens: 200000 },
     ],
-    contextLengthKeys: ['context_length', 'max_context_length', 'context_window', 'max_model_len', 'max_input_tokens'],
+    contextLengthKeys: ['context_length', 'max_context_length', 'context_window', 'max_model_len', 'max_input_tokens', 'contextLength', 'contextWindow', 'maxContextLength', 'inputTokenLimit', 'input_token_limit', 'maxInputTokens'],
     overflow: {
       statuses: [400, 413, 422],
       statusOnly: [413],
@@ -198,8 +198,9 @@ const ESTIMATION_RULES = CONTEXT_GOVERNANCE_RULES.estimation;
 function extractContextLength(rawModelEntry) {
   if (!rawModelEntry || typeof rawModelEntry !== 'object') return undefined;
   for (const k of CTX_LENGTH_KEYS) {
+    if (!['number', 'string'].includes(typeof rawModelEntry[k])) continue;
     const v = Number(rawModelEntry[k]);
-    if (Number.isFinite(v) && v > 0) return Math.round(v);
+    if (Number.isSafeInteger(Math.round(v)) && v >= 1) return Math.round(v);
   }
   return undefined;
 }
@@ -609,14 +610,18 @@ function isContinuableReadResult(serialized) {
 }
 // >>TOOL-RESULT-SHRINK END
 
-function truncateToolResult(name, jsonStr) {
+function truncateToolResult(name, jsonStr, textReadMax = 0) {
   let s = String(jsonStr == null ? '' : jsonStr);
   const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s);
   // MCP serializes with indentation; compact the envelope before applying the page budget.
   if (paged) s = JSON.stringify(JSON.parse(s));
   // file_read 自己按 40K 字符分页并给 nextOffset:CJK 收紧会把一个默认页(40K 汉字)从中间挖掉,而模型会直接从 nextOffset 续读、
   // 永远补不上那个洞 —— 所以 file_read 用不收紧的平口径上限(40K 页 + JSON 壳远小于 60K)。
-  const cap = name === 'file_read' || paged ? TOOL_RESULT_CAP : toolResultCharCap(s);
+  const textRead = name === 'file_read' || name === 'tool_invoke_read';
+  // A larger source page must survive serialization intact, or nextOffset skips
+  // the chunk discarded by the generic tool-result budget.
+  const cap = textRead && textReadMax > 50000 ? textReadMax + 10000
+    : name === 'file_read' || paged ? TOOL_RESULT_CAP : toolResultCharCap(s);
   if (s.length <= cap) return s;
   // A2: 先试图片字段压缩(整体替换,不切中间)。
   const trimmed = s.replace(IMG_B64_TRIM_RE, (match, pre, b64) => {
@@ -638,10 +643,12 @@ function truncateToolResult(name, jsonStr) {
 }
 
 // 模型历史只编码受保护的完整结果；扫描与映射落盘完成后才收缩，保留已执行但结果扣留的回执。
-async function encodeModelToolResult(name, value) {
+async function encodeModelToolResult(name, value, textReadMax = 0) {
   if (typeof ManagedMcp !== 'undefined') value = ManagedMcp.drain(value);
   const protectedResult = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(value) : value;
-  return truncateToolResult(name, JSON.stringify(protectedResult));
+  const page = protectedResult?.ok && typeof protectedResult.content === 'string' &&
+    (Number.isFinite(protectedResult.offset) || protectedResult.mode === 'lines');
+  return truncateToolResult(name, JSON.stringify(protectedResult), page ? textReadMax : 0);
 }
 
 // A recording lives only in the current turn. History receives a small receipt.
@@ -3036,13 +3043,24 @@ function contextWindowOverrideKey(engine, routeId, model) {
 
 function configuredConversationWindow(config, engine, routeId, model) {
   const value = Number(config && config.contextWindowOverrides && config.contextWindowOverrides[contextWindowOverrideKey(engine, routeId, model)]);
-  return Number.isFinite(value) && value >= 8000 && value <= 2000000 ? Math.round(value) : 0;
+  return Number.isFinite(value) && value >= 8000 && value <= 10000000 ? Math.round(value) : 0;
 }
 
 function providerConversationContextWindow(config, provider, model) {
   const activeModel = String(model || provider && provider.model || '').trim();
   const manual = configuredConversationWindow(config, 'openai', provider && provider.id, activeModel);
   return manual || providerContextWindow(provider, activeModel);
+}
+
+// A guessed model name (including the 1M fallback) cannot justify a larger page.
+// Split the allowance across the whole batch, even when reads run sequentially.
+function modelTextReadMax(config, provider, model, width) {
+  if (!provider || width < 1) return 50000;
+  const manual = configuredConversationWindow(config, 'openai', provider.id, model);
+  const resolved = resolveContextWindow(provider, model);
+  if (!manual && !['manual', 'probe'].includes(resolved.source)) return 50000;
+  const tokens = providerConversationContextWindow(config, provider, model);
+  return Math.max(50000, Math.min(200000, Math.floor(tokens / (5 * width))));
 }
 
 // 代理模式 v2(56 号文 §1②):工作流节点的上下文窗口。Claude 引擎节点与主会话同一条链 —— 手填(conversation

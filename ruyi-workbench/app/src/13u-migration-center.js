@@ -806,7 +806,8 @@ public static class RuyiSkillCapsule {
   static bool BoundaryChild(Node parent,string child,string relative) {
     if(BoundaryRel==null||!String.Equals(relative,BoundaryRel,StringComparison.Ordinal))return false;
     if(BoundaryHandle!=null||Id(parent.Handle)!=BoundaryParents[2])Reject("boundary_parent_changed");
-    BoundaryHandle=OpenCandidateDirectoryRelative(parent.Handle,System.IO.Path.GetFileName(child),0x00100180u,3,1);
+    string name=System.IO.Path.GetFileName(child);
+    BoundaryHandle=CaptureLookup(parent.Handle,()=>OpenCandidateDirectoryRelative(parent.Handle,name,0x00100180u,3,1));
     PreserveHandleTimes(BoundaryHandle);
     CheckCandidateDirectory(BoundaryHandle,BoundaryPath,BoundaryId);return true;
   }
@@ -867,6 +868,40 @@ public static class RuyiSkillCapsule {
   static bool SamePreservedBasic(Basic a, Basic b) {
     return a.Creation == b.Creation && a.Access == b.Access && a.Write == b.Write && a.Change == b.Change && a.Attr == b.Attr;
   }
+  // NTFS can advance a directory's Access during a relative child open, even
+  // with -1 on the directory handle. Only cover the synchronous lookup itself,
+  // never the walk. An explicit metadata write also changes ChangeTime.
+  static void CheckParentLookup(SafeFileHandle parent, Basic before, long start, long end) {
+    Basic after=BasicOf(parent);
+    if(SamePreservedBasic(before,after))return;
+    if((before.Attr & 0x10u)==0 || before.Attr!=after.Attr || before.Creation!=after.Creation ||
+       before.Write!=after.Write || before.Change!=after.Change || before.Access>=after.Access ||
+       after.Access<start || after.Access>end || before.Access<=0)Reject("metadata_changed");
+    IntPtr value=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Basic)));
+    try {
+      // Write only Access on the original pinned handle. Never restore a
+      // stale Basic record over a concurrent change, even on the failure path.
+      Marshal.StructureToPtr(new Basic {Access=before.Access,Change=-1},value,false);
+      if(!SamePreservedBasic(after,BasicOf(parent)))Reject("metadata_changed");
+      Check(SetFileInformationByHandle(parent,0,value,(uint)Marshal.SizeOf(typeof(Basic))));
+    } finally {Marshal.FreeHGlobal(value);}
+    PreserveHandleTimes(parent);
+    if(!SamePreservedBasic(before,BasicOf(parent)))Reject("metadata_changed");
+  }
+  static SafeFileHandle OpenCaptureHandle(SafeFileHandle parent,string name,string path,uint access,uint share) {
+    if(parent==null)return OpenPreservedHandle(null,name,path,access,share);
+    return CaptureLookup(parent,()=>OpenPreservedRelative(parent,name,access,share));
+  }
+  static SafeFileHandle CaptureLookup(SafeFileHandle parent,Func<SafeFileHandle> open) {
+    Basic before=BasicOf(parent);
+    SafeFileHandle child=null;
+    try {
+      long start=DateTime.UtcNow.ToFileTimeUtc();
+      try {child=open();}
+      finally {CheckParentLookup(parent,before,start,DateTime.UtcNow.ToFileTimeUtc());}
+      SafeFileHandle result=child;child=null;return result;
+    } finally {if(child!=null)ClosePreservedTemporary(child);}
+  }
   static bool RetiringPortableStage = false;
   static bool RetiringCommittedSource = false;
   static SafeFileHandle OpenPreserved(SafeFileHandle parent, string name, string path, bool dataStream, out bool writable) {
@@ -882,7 +917,7 @@ public static class RuyiSkillCapsule {
           Reject("entry_set_changed");
       }
       // Classify on a time-preserving handle so there is no pathname metadata read.
-      metadata = OpenPreservedHandle(parent, name, path, 0x00100180u, 7);
+      metadata = OpenCaptureHandle(parent, name, path, 0x00100180u, 7);
       PreserveHandleTimes(metadata);
       string expectedId = Id(metadata);
       Basic before = BasicOf(metadata);
@@ -900,7 +935,7 @@ public static class RuyiSkillCapsule {
         share=directory?0u:1u;
         writable=false;
       }
-      actual = OpenPreservedHandle(parent, name, path, access, share);
+      actual = OpenCaptureHandle(parent, name, path, access, share);
       PreserveHandleTimes(actual);
       if (Id(actual) != expectedId || !SamePreservedBasic(before, BasicOf(actual)) || !SamePreservedBasic(before, BasicOf(metadata)))
         Reject("source_changed");
@@ -1896,10 +1931,8 @@ public static class RuyiSkillCapsule {
       Step=prior;
     } finally {Marshal.FreeHGlobal(value);Marshal.FreeHGlobal(iosb);}
   }
-  // A read-only capture must never rewrite Basic metadata: doing so can
-  // re-enable a delayed access-time update when the directory handle closes,
-  // and can also mask a concurrent writer. Keep every captured field in the
-  // proof and reject a difference on the already held handles.
+  // Verification never repairs a difference. Include every captured field
+  // in the proof, including the original Access of each parent directory.
   static void VerifyCapturedBasicUnchanged(List<Node> nodes) {
     foreach(Node node in nodes) { Beat();
       List<string> times = new List<string>(); foreach(object raw in (IEnumerable)node.Entry["times"]) times.Add(Str(raw));

@@ -190,6 +190,8 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const usage = ev1.filter(e => e.type === 'usage').pop();
     ok(usage && usage.usage && usage.usage.input_tokens === (20 + 300 + 40) + (25 + 300) && usage.usage.cached_input_tokens === 600 && usage.usage.output_tokens === 18,
       'M4 用量按 Anthropic 口径归一(input+cache_read+cache_creation;' + JSON.stringify(usage && usage.usage) + ')');
+    ok(usage?.cacheUsage?.calls === 2 && usage.cacheUsage.input === 685 && usage.cacheUsage.read === 600 &&
+      usage.cacheUsage.writeReports === 2 && usage.cacheUsage.writes === 40, 'M4a 本轮缓存读取、写入和总输入分开累计，不重复计费');
     ok((ev1.find(e => e.type === 'result') || {}).ok === true, 'M4 回合成功');
     // 会话存储 v2:providerHistory 在 sessions/<id>.provider.ndjson 旁车里,一行一条消息
     const providerFile = path.join(HOME, 'sessions', sessionId + '.provider.ndjson');
@@ -229,6 +231,7 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const beforeRef = fake.requests.length;
     const evRef = await chatStream(port, { sessionId, cwd: WORK, message: 'REFERENCE_CHANGE 检查代理编排 orchestrate_agents 的角色与模型目录，验证引用实时失效，只用 file_read 读取文件' }, headers);
     const refRequests = fake.requests.slice(beforeRef);
+    ok(refRequests.every(r => !cacheBlocks(r.body).length), 'M7c 端点明确拒绝后，后续工具循环保留内容并跳过不兼容的缓存标记');
     ok(refRequests.length === 3 && (evRef.find(e => e.type === 'result') || {}).ok === true, 'M11 引用变化的真实三发工具循环成功，无400重试');
     ok(allText(refRequests[0]).includes('REFERENCE_A') && !allText(refRequests[1]).includes('REFERENCE_A') && allText(refRequests[1]).includes('REFERENCE_B')
       && !allText(refRequests[2]).includes('REFERENCE_A') && !allText(refRequests[2]).includes('REFERENCE_B'), 'M11 改写与删除项目引用在下次请求立即生效');

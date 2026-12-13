@@ -150,7 +150,7 @@ ok(/!session\.messages\?\.length && !liveForSession && !liveTurnVisible\(\)/.tes
 
 /* ─── E 零新请求 ───────────────────────────────────────────────────────────── */
 const openSessionBody = functionBlock(experience, 'openSession');
-ok(openSessionBody.includes('const res = await api(`/api/sessions/${encodeURIComponent(id)}`);')
+ok(openSessionBody.includes('const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);')
   && openSessionBody.includes('captureLiveTurn(id, res, executionRead);')
   && openSessionBody.includes('executionRead !== sessionExecutionReadSeq'),
   'E1 活文本跟着 openSession 同一发既有 GET 回来，读取代数阻止旧进程信封盖新事实');
@@ -169,9 +169,11 @@ ok(stopTurnBody.includes('if (!ownsReceipt()) return;')
 // 不是第二条轮询；反向：去掉那一笔标记（pushLiveTurn 里 currentChangedWhileAway = true）→ action-feedback R7 红。
 // 134 重钉 3 → 4：第四处是 bindLiveEventStream 里 background.completed 的完成回执 —— 后台命令/子代理跑完那一刻
 // 整份重读一次，把台账合并进来的那条 system 消息画上。同样只在推送到达时走一次，不是轮询；未绑定当前线程的直接返回。
-ok(count(experienceCode, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(id\)\}`\)/g) === 4
+const transcriptReads = count(experienceCode, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(id\)\}\?view=transcript`\)/g);
+const fullReads = count(experienceCode, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(id\)\}`\)/g);
+ok(transcriptReads === 2 && fullReads === 2
   && /async function reloadCurrentSessionAfterAway\(\)/.test(experienceCode),
-  `E4 只有 openSession、那一拍、切回工作台重读、后台完成回执这四处会去取会话(实测 ${count(experienceCode, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(id\)\}`\)/g)} 处)`);
+  `E4 打开线程和切回工作台读取 transcript，轮询和后台完成各读取一次完整线程（实测 ${transcriptReads} + ${fullReads}）`);
 
 /* ─── F 样式层 ─────────────────────────────────────────────────────────────── */
 for (const sel of ['.live-turn-body', '.live-turn-tool']) {

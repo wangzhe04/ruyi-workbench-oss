@@ -24,7 +24,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'code_check',
-    description: 'Parse-only syntax check for local JS/MJS/CJS, Python or JSON (max 1MB). Optional content validates a candidate without writing. Never executes the source. file_write/file_edit validateSyntax:true checks before mutation.',
+    description: 'Parse JS/MJS/CJS, Python or JSON ≤1MB without execution. Supply content to check without writing. file_write/file_edit support validateSyntax:true.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path'] },
   },
   {
@@ -205,7 +205,7 @@ const MCP_TOOLS = [
         shellId: { type: 'string', description: 'id from shell_start' },
         cursor: { type: 'number', description: 'omit/0 = latest; else previous cursor or omittedFrom' },
         maxChars: { type: 'number', description: 'default 16000, 500..30000' },
-        waitMs: { type: 'number', description: 'long-poll for new output/exit, max 30000' },
+        waitMs: { type: 'number', description: 'long-poll for new output/exit, max 120000 ms. Use a longer wait for quiet background jobs.' },
       },
       required: ['shellId'],
     },
@@ -240,21 +240,21 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_read',
-    description: 'Read local text, images, PDF, Office/ODF, audio, video and FBX scenes. For listening or video understanding use auto without sampling parameters. Compatible models receive the original recording outside privacy mode. Fallback: as:image for video stills, audio_transcribe for speech, audio_inspect for measurements. Privacy mode defaults to document text. With native vision and verified Windows Full, as:image can send protected PDF pages, reflowed Office previews or sampled video stills.',
+    description: 'Read text, images, PDF, Office/ODF, FBX, audio or video. Use auto without sampling for original recordings on compatible models outside privacy mode. Fallbacks include as:image stills, audio_transcribe for speech and audio_inspect for metrics. Privacy defaults to text. Native vision on verified Windows Full supports protected PDF, reflowed Office and video stills via as:image.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'absolute or workspace-relative' },
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
-        limit: { type: 'number', description: 'chars, default 40000, max 50000' },
+        limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
         lineOffset: { type: 'number', description: '1-based starting line' },
         lineLimit: { type: 'number', description: 'default 2000 lines' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk|latin1; default auto' },
         annotate_non_ascii: { type: 'boolean', description: 'show non-ASCII as <U+XXXX>' },
-        includeImages: { type: 'boolean', description: 'Default true for images/docs; opt in for Markdown/HTML local links. No remote fetch.' },
-        imageOffset: { type: 'integer', minimum: 0, description: '0-based media/link index; use nextImageOffset with the same text window to continue' },
-        imageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'default 4, max 24 embedded or linked images; large payloads can return a shorter batch' },
+        includeImages: { type: 'boolean', description: 'On for images/docs. Opt in for local Markdown/HTML links.' },
+        imageOffset: { type: 'integer', minimum: 0, description: '0-based. Resume at nextImageOffset in same text window' },
+        imageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'Default 4. Large images may shorten batch' },
         pageOffset: { type: 'integer', minimum: 1, description: 'PDF page, 1-based; nextPageOffset to continue' },
         pageLimit: { type: 'integer', minimum: 1, maximum: 24, description: 'default 4, max 24 PDF pages (2 in privacy mode); offset is within this window' },
         fbxSection: { type: 'string', enum: ['nodes', 'animations', 'materials', 'textures'], description: 'FBX table; use offset/limit for pages, up to 64 rows' },
@@ -263,7 +263,7 @@ const MCP_TOOLS = [
         fbxTimeSeconds: { type: 'number', description: 'Sample time within the selected FBX animation' },
         subtitleStream: { type: 'integer', minimum: 0, maximum: 63, description: 'Video text subtitle ordinal, from includeTrackInfo; returns WebVTT for a time window' },
         subtitleDurationSeconds: { type: 'number', minimum: 1, maximum: 600, description: 'Subtitle window length, default 120 seconds' },
-        includeTrackInfo: { type: 'boolean', description: 'Video stream types, codecs and chapter ranges via local ffprobe, when available outside privacy mode' },
+        includeTrackInfo: { type: 'boolean', description: 'Local ffprobe streams/codecs/chapters outside privacy mode' },
         videoMode: { type: 'string', enum: ['window', 'overview'], description: 'overview samples across the estimated duration; window uses startSeconds and intervalSeconds' },
         startSeconds: { type: 'number', minimum: 0, maximum: 86400, description: 'Video start (s), default 0' },
         frameCount: { type: 'integer', minimum: 1, maximum: 24, description: 'Video frames, default 3 full-quality PNGs in a time window or 12 compact stills for overview; privacy mode max 4' },
@@ -410,7 +410,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_list',
-    description: 'List files/folders under a directory (recursive, breadth-first; defaults maxFiles 500, maxDepth 8; root defaults to the workspace): {root, files:[{relativePath,type,size}]}, join onto root (absolute:true adds absolute paths). Recursive mode prunes dependency/build/cache folders (node_modules, dist, build, …; see prunedDirs; includeIgnored:true enters them, ignoreDirs adds more); recursive:false lists one directory. truncated:true comes with a hint on how to narrow',
+    description: 'List relativePath/type/size under root, breadth-first (500 entries, depth 8). recursive:false lists one level. Dependency/build/cache dirs appear in prunedDirs unless includeIgnored:true. Check hint if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -428,7 +428,7 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Regex search (per line, case-insensitive by default) in files under a directory (default: workspace; caps maxResults 200, maxFiles 5000; depth unlimited unless maxDepth). Hidden (dot) files/folders are skipped unless includeHidden:true or the glob names them; dependency/build/cache folders (node_modules, dist, build, out, target, coverage, …) are skipped unless includeIgnored:true or the glob/root names them (the skipped ones are listed in prunedDirs; ignoreDirs adds more). Binary files and files over maxFileBytes (default 20MB) are skipped (skippedLargeFiles). truncated:true = cap hit or scan stopped early (see hint). A miss is conclusive only when truncated is absent and prunedDirs holds nothing you need.',
+      description: 'Per-line regex, case-insensitive by default (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or enabled by includeHidden/includeIgnored. Skips binary and oversized files (>20MB by default). Check truncated, hint, prunedDirs and skippedLargeFiles before concluding no match.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -451,7 +451,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'glob',
-    description: 'Find files by glob (** crosses dirs, * within a segment, ? one char; matched against the path relative to root, so "*.md" = top level only, "**/*.md" = everywhere). Returns {root, files:[{relativePath, mtime}]} newest first (root defaults to the workspace; maxResults 500, maxDepth 12; absolute:true adds absolute paths). Skips dependency/build/cache folders (see prunedDirs; includeIgnored:true, ignoreDirs). truncated:true + hint when more matched or the tree was too large to finish',
+    description: 'Match relative paths (*.md at root, **/*.md anywhere, ? one character). Returns relativePath/mtime newest first (500 files, depth 12). Check prunedDirs for dependency/build/cache exclusions and hint if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -528,7 +528,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'project_snapshot',
-    description: 'Compact project tree, breadth-first (root defaults to the workspace; maxFiles 300, maxDepth 4): {root, files:[{relativePath,type,size}]}. Dependency/build/cache folders are pruned (prunedDirs; includeIgnored:true, ignoreDirs, absolute:true as in file_list). truncated:true + hint when capped.',
+    description: 'Breadth-first tree like file_list (300 entries, depth 4). Check prunedDirs for ignored folders and hint if truncated.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -599,7 +599,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'dependency_inventory',
-    description: 'List dependency manifests/lockfiles in root (package.json, requirements*.txt, pyproject, Cargo.toml, go.mod, pom.xml, *.csproj, Gemfile, uv.lock, .nvmrc, …) without installing; package.json also scripts/deps/engines. Root only; if none, nestedManifests lists one level down.',
+    description: 'Read root manifests and lockfiles without installing. Includes package.json scripts/deps/engines. If absent, nestedManifests lists one level down.',
     inputSchema: {
       type: 'object',
       properties: { root: { type: 'string' } },
@@ -631,7 +631,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'docs_search',
-    description: 'Regex search (case-insensitive) in project docs only (.md .mdx .markdown .txt .rst .adoc .org; for code use file_search), README/CHANGELOG first, then docs/. Auto-decodes UTF-8/BOM/UTF-16/GBK; retries as literal text if the regex finds nothing. Returns {matches:[{relativePath,line,text}], scannedFiles}; truncated:true + hint when capped.',
+    description: 'Case-insensitive regex in docs (Markdown, txt, rst, adoc, org). README/CHANGELOG then docs/. Retries literal on miss. Auto UTF-8/BOM/UTF-16/GBK. Returns relativePath/line/text and scannedFiles. See hint if truncated. For code use file_search.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -649,7 +649,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'codebase_symbol_search',
-    description: "Find where a symbol is defined and referenced (file:line evidence, grouped by file). Lexical word-boundary scan, not AST/type-aware; symbol matched literally. Hits carry relativePath (absolute:true adds path); hint when no definition found or capped.",
+    description: 'Find definitions/references by literal word boundary (lexical only). Returns lines grouped by relativePath. See hint on missing definition or cap.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -669,7 +669,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'debug_hypothesis',
-    description: "Stateless hypothesis ledger for elimination-method debugging; pass the previous call's ledger back every time. init(hypotheses[]); test(hypothesisId,result,evidence) (a refuted hypothesis stays refuted); conclude(hypothesisId) locks the root cause (supported only; warns if alternatives remain; then no new supporting evidence for others); reopen unlocks it; status = stats + duplicate/contradiction warnings. Skip when the bug is obvious.",
+    description: 'For complex bugs pass back the ledger each call. init(hypotheses[]), test(hypothesisId,result,evidence), conclude(hypothesisId) locks a supported cause until reopen. Refutations persist. status flags duplicates and contradictions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -685,7 +685,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'data_profile',
-    description: 'Read-only profile of a text data file (CSV/TSV/JSON/JSONL/log): row/column counts, per-column type, null/unique counts, numeric stats + IQR outliers, samples (max 200 columns). Use instead of eyeballing big files with file_read. Heuristic types/outliers. Bounded prefix (8MB; JSON arrays 16MB): truncatedInput:true = counts cover the prefix; sampled:true = fewer rows than exist. GBK/UTF-16 auto-decoded; binary files (xlsx, pdf, ...) refused.',
+    description: 'Profile CSV/TSV/JSON/JSONL/log (auto GBK/UTF-16, no binary). Rows, ≤200 columns, inferred types, null/unique counts, stats, IQR outliers and samples. truncatedInput means prefix counts (8MB, JSON arrays 16MB). sampled means a row subset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -738,7 +738,7 @@ const MCP_TOOLS = [
   // loopback. It is hidden from sub-agents and standalone MCP sessions because neither owns the chat UI.
   {
     name: 'request_user_input',
-    description: 'Pause and ask the user 1-3 concise questions in the workbench UI; it returns structured answers, so continue only after it returns. Prefer 2-5 concrete, mutually exclusive options (recommended first, label suffixed (Recommended)); choice questions get an Other typed fallback by default. Use text-only mode only when options cannot represent the answer.',
+    description: 'Ask 1-3 questions and wait for structured answers. Prefer 2-5 exclusive choices with the recommended first, suffixed (Recommended). Other accepts text by default. Use text-only for open questions.',
     inputSchema: {
       type: 'object',
       properties: {

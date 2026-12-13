@@ -26,6 +26,9 @@ function seed({home, work}) {
     history.push({role, content:content+' local tool output'.repeat(220)});
   }
   Object.assign(messages.at(-1), {
+    usage: { contextEngine:'openai', contextProviderId:'fake', contextModel:'fake-model', contextTokens:32000,
+      usage:{input_tokens:80000, output_tokens:500, cached_input_tokens:60000},
+      cacheUsage:{calls:3, input:75000, read:60000, writes:2500, writeReports:1} },
     thinking: 'expanded detail\n'.repeat(36),
     content: '[drive](C:/Work/Test.md) [local](file:///C:/Work/Test%20File.md) [relative](docs/missing.md#L12) [web](https://example.invalid/) [same](?example) [domain](www.example.test) [loopback](localhost:8000)',
   });
@@ -93,6 +96,8 @@ function seed({home, work}) {
     assert.deepEqual(geometry, {y:0,top:0,root:'none',feed:'contain'});
     await meter();
     assert.match(await ev("document.querySelector('.ctx-pop-usage').textContent"),/479k/i);
+    assert.match(await ev("document.querySelector('.ctx-pop-cache').textContent"),/60k.*75k.*80%/i);
+    assert.match(await ev("document.querySelector('#contextMeter').title"),/60000.*2500/);
     assert.match(await ev("document.querySelector('.ctx-pop-src').textContent"),/按上次超限估算/);
     await ev("[...document.querySelectorAll('.ctx-chip')].find(x=>x.textContent==='1M').click()");
     await saved(1000000);
@@ -106,13 +111,13 @@ function seed({home, work}) {
     await ev("[...document.querySelectorAll('.ctx-chip')].find(x=>x.textContent==='自动').click()");
     await saved(479000);
     await meter();
-    await ev("document.querySelector('.ctx-custom').value='2M';[...document.querySelectorAll('.ctx-chip')].find(x=>x.textContent==='应用').click()");
-    await saved(2000000);
+    await ev("document.querySelector('.ctx-custom').value='3.5M';[...document.querySelectorAll('.ctx-chip')].find(x=>x.textContent==='应用').click()");
+    await saved(3500000);
     await ev("const prompt=document.querySelector('#promptInput'); prompt.value='Continue the synthetic fixture'; prompt.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#sendBtn').click()");
     await check("performance.getEntriesByType('resource').some(e=>e.name.includes('"+route+"?fromIndex='))");
     const afterTurn = (await read('?view=transcript')).data.session;
     assert.equal(afterTurn.messages.at(-1).role,'assistant');
-    assert.equal(afterTurn.messages.at(-1).usage.contextWindow,2000000);
+    assert.equal(afterTurn.messages.at(-1).usage.contextWindow,3500000);
     assert.ok(afterTurn.messages.length > count);
     console.log('LONG CONTEXT BROWSER: ALL PASS');
   } finally { await fx.close(); }

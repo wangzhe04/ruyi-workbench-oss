@@ -4494,6 +4494,9 @@
         "ProviderWireHooks",
         "applyProviderReasoningEffort",
         "buildResponsesInputItems",
+        "cacheHintRejections",
+        "cacheHintRoute",
+        "cacheHintsRejected",
         "chatCompletionText",
         "chatNativeMedia",
         "createChatStreamDecoder",
@@ -4502,6 +4505,7 @@
         "decodeResponsesCompletion",
         "noRetryOn400",
         "normalizeProviderApiStyle",
+        "openAiPromptHints",
         "providerMediaCaps",
         "providerReasoningEffort",
         "providerServerSearchCard",
@@ -4518,12 +4522,14 @@
         "providerWireStreamErrorText",
         "providerWireToolCallsFromSlots",
         "reasoningContentField",
+        "rememberCacheRejection",
         "responsesFailedText",
         "responsesHistoryWithCompleteToolPairs",
         "responsesIncompleteFinishReason",
         "responsesInstructions",
         "responsesNativeMedia",
         "responsesOutputText",
+        "retryWithoutOpenAiHints",
         "setTemperature",
         "toResponsesContent",
         "toResponsesTools"
@@ -4575,7 +4581,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicCacheRetryBodyOn400",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -11076,6 +11082,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "modelTextReadMax",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "noteWindowOvershoot",
           "kinds": [
             "call"
@@ -11238,7 +11251,6 @@
         "agentNodeTimeLimits",
         "appendDisplayMessagesToProviderHistory",
         "canonicalToolInvokeCall",
-        "commonPrefixChars",
         "deliverAgentRunEnvelope",
         "emptyReplyNotice",
         "launchPersistedAgentRun",
@@ -11252,6 +11264,7 @@
         "retierToolInvokeCall",
         "runAgentWorkflow",
         "runOpenAiTurn",
+        "sampleLayoutPrefix",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
         "toolSchemaNamesSentBySession",
@@ -12712,6 +12725,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "sanitizeToolSchemaNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "toolDisabledByPolicy",
           "kinds": [
             "call"
@@ -13274,6 +13294,13 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "maybeWriteSessionNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "modelTextReadMax",
           "kinds": [
             "call"
           ]
@@ -13884,6 +13911,7 @@
         "mergeSessionNotes",
         "mergeSessionNotesLines",
         "mergeSummaryTaskEvidence",
+        "modelTextReadMax",
         "noteEstimateSample",
         "noteWindowOvershoot",
         "observationCandidateKey",

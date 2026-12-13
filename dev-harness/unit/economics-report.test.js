@@ -73,6 +73,19 @@ ok(r.cacheStability.fingerprintFlipTurns === 1 && r.cacheStability.stableTurnCou
 // 只读纪律: 报告只含元数据(name/bytes/distributions), 不含 rawArgs/result 原文
 ok(!JSON.stringify(r).includes('rawArgs'), 'report never serializes raw arguments');
 
+const reading = (apiStyle, route, input, read) => ({
+  kind: 'econ_call_totals', apiStyle, cacheUsage: { route, input, read, writes: 0, writeReports: 0, calls: input ? 1 : 0, usageCalls: 1 },
+});
+const grouped = summarizeEconomicsEvents([
+  reading('chat', 'return', 900, 800), reading('chat', 'return', 100, 0), reading('chat', 'return', 0, 0),
+  reading('responses', 'switch', 0, 0), reading('anthropic', 'same', 200, 50),
+  { kind:'model_call_completed', apiStyle:'chat', usageSource:'estimated', inputTokens:10000 },
+]).cacheStability.byProtocolAndRoute;
+ok(grouped.length === 3 && grouped[0].cachedInputShare === 0.8 && grouped[0].usageCalls === 3 && grouped[0].calls === 2,
+  'route cache ratios use measured token totals and include zero hits only when reported');
+ok(grouped[1].cachedInputShare === null && grouped[2].cachedInputShare === 0.25 && grouped[2].writes === null,
+  'missing counters remain unknown and routes stay isolated');
+
 console.log('');
 if (fail) { console.log(`ECONOMICS-REPORT UNIT: FAIL (${fail})`); process.exit(1); }
 console.log('ECONOMICS-REPORT UNIT: ALL PASS');

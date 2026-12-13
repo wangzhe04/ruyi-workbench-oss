@@ -82,9 +82,8 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   const src13 = fs.readFileSync(path.join(APP, 'src', '13-http-router.js'), 'utf8');
   assert.ok(src13.includes('if (Array.isArray(caps) && caps.length) o.caps = caps.slice();') && src13.includes('add(m.id, m.label, m.contextLength, m.caps);'),
     '13: GET /api/models 合并时把配置里那条的 caps 带出去');
-  // 第四条（用户真机的直接原因）：清单上限 100，百炼一刷新就满；追加在末尾的语音模型被「前 100 条」当场截掉。
-  assert.ok(src05.includes('const marked = models.filter(m => m.caps);') && src05.includes('if (models.length > 100) {'),
-    '05: 模型清单超限时先留带能力标记的条目（不是前 100 条）');
+  assert.ok(src05.includes('if (m.caps) keep.add(m);') && src05.includes('new Set(selected ? [selected] : [])'),
+    '05: retain the selected model and explicit capabilities when the catalog overflows');
   assert.ok(providersJs.includes('publishProviderModels(provider, fresh, state.providersDraft || [])'), '前端: 刷新清单折回 state.config 时保留 caps');
   assert.ok(providersJs.includes('p.models = keepModelCaps(models, p.models);'), '前端: 手动模型清单改动时保留 caps');
   // 2026-09-21（用户真机，第五条）：折回的是「名字清单」，手填的语音模型（百炼清单里没有的名字）不在里面 —— 修前 keepModelCaps

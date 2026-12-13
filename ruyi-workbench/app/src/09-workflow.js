@@ -1624,17 +1624,25 @@ function planParallelReadIsland(calls, isSafeRead, isRefused) {
 // 106 #1 (21-E4 §7.3): 布局 shadow —— 采样调用上同时构建 current/candidate 两种易变层布局的
 // 请求体(candidate 不发送),各自与「同会话上一次同布局」求公共前缀长度,落 layout_shadow 事件。
 // 证据用途:跨回合 stablePrefixChars 对比是 G1 flip 判据之一(配合 provider 实报 cachedInputTokens)。
-// 进程内 Map 不持久化,上限 20 会话(每条存两个序列化体,典型 ~400KB/会话),淘汰最久未用。
+// Store only bounded block digests, never copies of prompts, attachments or credentials.
 const layoutShadowPrevBySessionMap = new Map();
 // 2026-10:每个会话上一次【实际发出】的工具名序列(跨回合)。工具表一变,下一发的前缀缓存基本整段失效 —— 变了就在那一发
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
 const toolSchemaNamesSentBySession = new Map();
-function commonPrefixChars(a, b) {
-  const n = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
-  return i;
+function sampleLayoutPrefix(previous, layout, json) {
+  const hashes = [], prior = previous[layout] || [];
+  let matched = 0;
+  // Lower bound in characters for diagnostics only. Limit work even for multi-MB recordings.
+  for (let i = 0; i < Math.min(json.length, 1048576);) {
+    const end = Math.min(json.length, i + (i < 4096 ? 256 : 4096));
+    const digest = crypto.createHash('sha256').update(json.slice(i, end), 'utf16le').digest('hex');
+    if (matched === i && prior[hashes.length] === digest) matched = end;
+    hashes.push(digest);
+    i = end;
+  }
+  previous[layout] = hashes;
+  return matched;
 }
 
 // 空回复提示(runOpenAiTurn 的「正常结束、没有文字也没有工具调用」)。按 config.locale 选语言 —— 直接问 06b 的
@@ -1966,10 +1974,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // createToolLoadingState 内部(目录里有 steward 包就把它置为活跃),本调用点逐字节不变。
   // 2026-10:session.toolSchemaNames = 会话工具表(冻结表)的落盘副本,重启后由 createToolLoadingState 原序恢复;
   // 每次表变了(回合开头 / tool_load / 代理自动装载)就写回会话头,随本回合的 saveSession 落盘。可选字段,老会话没有就是空。
-  const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, { restoredNames: session.toolSchemaNames, desktopOverride: sessionDesktopOverride });
+  // A new route starts from the current task, not every tool ever loaded on a different
+  // protocol. On return, restore order only. The live catalog still gates every schema.
+  const freezeRoute = crypto.createHash('sha256').update(JSON.stringify([provider.id, base, apiStyle, model])).digest('hex');
+  const routeScope = JSON.stringify([session.id, freezeRoute]);
+  const routes = Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.slice(0, 8) : [];
+  const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
+  const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
+    freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
+  });
   const syncSessionToolSchemaNames = () => {
     const names = toolLoading.frozenNames();
-    if (names && JSON.stringify(names) !== JSON.stringify(session.toolSchemaNames)) session.toolSchemaNames = names;
+    if (!names) return;
+    session.toolSchemaNames = names; // active route for compaction estimates and older builds
+    session.toolSchemaRoutes = [{ key: freezeRoute, names }, ...routes
+      .filter(row => typeof row?.key === 'string' && /^[a-f0-9]{64}$/.test(row.key) && row.key !== freezeRoute)
+      .slice(0, 7).map(row => ({ key: row.key, names: sanitizeToolSchemaNames(row.names) }))];
   };
   const initialTools = toolLoading.current();
   syncSessionToolSchemaNames();
@@ -2205,11 +2225,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
   const observationReferenceCache = new Map();
-  const buildBody = withTools => buildBodyWithLayout(withTools, undefined);
   // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
   // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为「追加当前最新 user 尾部」(appendPromptToLastUserMessage,与 recall/notes 同位)。
-  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '') => {
+  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint) => {
     const volatileTail = layoutOverride ? layoutOverride === 'tail' : useVolatileTail;
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
@@ -2269,18 +2288,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // is applied. Appending normal assistant/tool replies preserves it; edits
       // to mission/notes/recall/scratchpad, tools or earlier tool results do not.
       // Shadow layouts are candidates, so they cannot change the real baseline.
-      const fingerprint = history => crypto.createHash('sha256').update(JSON.stringify({
-        rules: cachePrompt.rules, references: cachePrompt.references,
-        messages: history, tools: hasTools ? loadedTools : [],
-      })).digest('hex');
-      const nextFingerprint = fingerprint(msgs);
-      if (cachePromptPrefix && (msgs.length < cachePromptPrefix.messageCount
-        || cachePromptPrefix.fingerprint !== (msgs.length === cachePromptPrefix.messageCount
-          ? nextFingerprint : fingerprint(msgs.slice(0, cachePromptPrefix.messageCount))))) cachePrompt.replayThinking = false;
-      cachePromptPrefix = { messageCount: msgs.length, fingerprint: nextFingerprint };
+      // Check the old prefix while hashing the new request once. Each message
+      // is framed separately so we don't materialize a second copy of history.
+      const hash = crypto.createHash('sha256').update(JSON.stringify([
+        cachePrompt.rules, cachePrompt.references, hasTools ? loadedTools : [],
+      ]));
+      if (cachePromptPrefix && msgs.length < cachePromptPrefix.messageCount) cachePrompt.replayThinking = false;
+      for (let i = 0; i < msgs.length; i++) {
+        hash.update('\n').update(JSON.stringify(msgs[i]) ?? 'null');
+        if (i + 1 === cachePromptPrefix?.messageCount && hash.copy().digest('hex') !== cachePromptPrefix.fingerprint) {
+          cachePrompt.replayThinking = false;
+        }
+      }
+      cachePromptPrefix = { messageCount: msgs.length, fingerprint: hash.digest('hex') };
     }
     const cacheUserPrefix = viewHistory.findLast(m => m && m.role === 'user')?.content;
-    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cachePrompt });
+    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
     wire.applyTemperature(b, temp);
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
@@ -2381,7 +2404,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let econDropped = 0;           // 被每回台上限拒掉的明细事件条数(如实进总量事件,不得静默吞掉)
   let activeModelCallId = '';
   let econBatchToolMs = [];                // 本批各工具真实耗时(串行批=各工具执行耗时,并行批=预执行耗时)
-  const econSampledIter = iter => iter < ECON_SAMPLE_FULL_ITERS || iter % 4 === 0;
+  const econSampledIter = iter => econOn && (iter < ECON_SAMPLE_FULL_ITERS || iter % 4 === 0);
   const econLog = (kind, fields) => {
     if (!econOn) return false;
     if (econTurnEvents >= ECON_EVENT_CAP) { econDropped += 1; return false; }
@@ -2525,7 +2548,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // already-queued user instruction is consumed at the next normal iteration boundary.
   const toolHeartbeatMs = Math.max(250, Number(process.env.WCW_TOOL_HEARTBEAT_MS)
     || Math.min(15000, Math.max(1000, Math.floor(idleLimitMs / 3))));
-  // shell_poll:waitMs 长轮询(≤30s)循环里看 ctx.signal,必须可被插话 / 停止打断,否则排队的插话要等满 30s。
+  // shell_poll 的长轮询必须能被插话和停止打断。
   const INTERRUPTIBLE_NATIVE_TOOLS = new Set(['powershell_run', 'script_run', 'shell_poll']);
   const awaitProviderTool = async (tc, runner, interruptible = false) => {
     if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
@@ -2650,6 +2673,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // The `usage` event/message fields keep their names (input/output_tokens) — this is a correctness fix,
   // not a protocol change; only `calls` is additive.
   const turnUsage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 };
+  // Independent of per-iteration sampling. Missing provider counters are unknown,
+  // not cache misses. A write is not a discounted read.
+  const cacheUsage = { calls: 0, input: 0, read: 0, writes: 0, writeReports: 0 };
   let usageCalls = 0;
   const markUsage = u => {
     if (!u || typeof u !== 'object') return;
@@ -2657,7 +2683,18 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
     const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
-    const cachedInTok = Math.min(inTok, cachedInputTokensFromUsage(u));
+    const readCount = cachedInputTokensFromUsage(u, null);
+    const cachedInTok = Math.min(inTok, readCount ?? 0);
+    const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
+    if (inTok > 0 && Number.isFinite(inTok) && readCount != null) {
+      cacheUsage.calls++;
+      cacheUsage.input += inTok;
+      cacheUsage.read += cachedInTok;
+      if (writeCount != null && Number.isFinite(Number(writeCount)) && Number(writeCount) >= 0) {
+        cacheUsage.writeReports++;
+        cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
+      }
+    }
     const total = Number(u.total_tokens || 0) || (inTok + outTok);
     turnUsage.input_tokens += inTok;
     turnUsage.output_tokens += outTok;
@@ -2666,6 +2703,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     noteEstimateSample(requestProvider, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
     usageObj = {
       usage: { input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens, cached_input_tokens: turnUsage.cached_input_tokens },
+      cacheUsage: { ...cacheUsage },
       contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     };
@@ -2897,7 +2935,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const updates = await parentFiles.read(workspaceScope);
         const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
           JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
-        const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'));
+        const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), assertRequest ? undefined : cand.chatUrl);
         const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         requestProvider = cand.provider;
         return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch,
@@ -3052,43 +3090,50 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       });
       const econThisIter = econSampledIter(iter);
       activeModelCallId = econThisIter ? makeId('mc') : '';
-      const econBody = econThisIter ? await buildBody(useTools) : null;
-      econTotals.modelCallAttempts += 1; // 不抽样:到达发出点的每次真实调用(重试/压缩后重试各自计一次)
-      if (econThisIter) {
-        econBatchToolMs = [];
-        const econBodyJson = econBody ? JSON.stringify(econBody) : '';
-        if (econLog('model_call_started', {
-          modelCallId: activeModelCallId, iter, apiStyle,
-          toolSchemaFingerprint: econSchemaFingerprint(),
-          historyBytes: econBodyJson ? Buffer.byteLength(econBodyJson, 'utf8') : 0,
-          estimatedInputTokens: estBeforeCall,
-        })) econTotals.modelCallsLogged += 1;
-        // 106 #1 G1 shadow(E4 §7.3): 同请求双布局 stablePrefixChars,candidate 只计量不发送。
+      econTotals.modelCallAttempts += 1;
+      // Compare layouts only on turn entry. Never render a second candidate for each
+      // tool step, or let diagnostics advance the actual signed-thinking baseline.
+      const sentLayout = useVolatileTail ? 'tail' : 'first';
+      const altLayout = useVolatileTail ? 'first' : 'tail';
+      let alternative, sampled = false;
+      if (econThisIter && iter === 0 && estBeforeCall <= 256000 && !preparedToolMedia.endpoint()) {
         try {
-          const sentLayout = useVolatileTail ? 'tail' : 'first';
-          const altLayout = sentLayout === 'tail' ? 'first' : 'tail';
           const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout));
-          let prev = layoutShadowPrevBySessionMap.get(session.id);
-          if (!prev) {
-            prev = { first: '', tail: '' };
-            layoutShadowPrevBySessionMap.set(session.id, prev);
-            if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
-          }
-          const stableSent = commonPrefixChars(econBodyJson, prev[sentLayout] || '');
-          const stableAlt = commonPrefixChars(altJson, prev[altLayout] || '');
-          prev[sentLayout] = econBodyJson; prev[altLayout] = altJson;
-          econLog('layout_shadow', {
-            modelCallId: activeModelCallId, iter, sentLayout,
-            totalCharsSent: econBodyJson.length, stablePrefixCharsSent: stableSent,
-            totalCharsAlt: altJson.length, stablePrefixCharsAlt: stableAlt,
-          });
-        } catch { /* shadow 绝不阻断 */ }
+          const prev = layoutShadowPrevBySessionMap.get(routeScope) || {};
+          alternative = { prev, length: altJson.length, matched: sampleLayoutPrefix(prev, altLayout, altJson) };
+        } catch { /* diagnostics must not block the actual request */ }
       }
+      const requestBody = async (workspaceNotice, endpoint) => {
+        const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint);
+        if (econThisIter && !sampled) {
+          sampled = true;
+          econBatchToolMs = [];
+          try {
+            const json = JSON.stringify(body);
+            if (econLog('model_call_started', {
+              modelCallId: activeModelCallId, iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
+              historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estBeforeCall,
+            })) econTotals.modelCallsLogged += 1;
+            if (alternative && !workspaceNotice) {
+              const matched = sampleLayoutPrefix(alternative.prev, sentLayout, json);
+              layoutShadowPrevBySessionMap.delete(routeScope);
+              layoutShadowPrevBySessionMap.set(routeScope, alternative.prev);
+              if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
+              econLog('layout_shadow', {
+                modelCallId: activeModelCallId, iter, apiStyle, sentLayout, lowerBound: true,
+                totalCharsSent: json.length, stablePrefixCharsSent: matched,
+                totalCharsAlt: alternative.length, stablePrefixCharsAlt: alternative.matched,
+              });
+            }
+          } catch { /* diagnostics never affect dispatch */ }
+        }
+        return body;
+      };
       const usageSnapshot = { input: turnUsage.input_tokens, output: turnUsage.output_tokens, cached: turnUsage.cached_input_tokens, calls: usageCalls };
       const sentToolNames = useTools ? toolLoading.current().map(t => t && t.function && t.function.name).filter(Boolean) : [];
-      const prevSentToolNames = toolSchemaNamesSentBySession.get(session.id);
-      toolSchemaNamesSentBySession.delete(session.id);
-      toolSchemaNamesSentBySession.set(session.id, sentToolNames);
+      const prevSentToolNames = toolSchemaNamesSentBySession.get(routeScope);
+      toolSchemaNamesSentBySession.delete(routeScope);
+      toolSchemaNamesSentBySession.set(routeScope, sentToolNames);
       if (toolSchemaNamesSentBySession.size > 200) toolSchemaNamesSentBySession.delete(toolSchemaNamesSentBySession.keys().next().value);
       const toolSchemaChanged = Array.isArray(prevSentToolNames) && prevSentToolNames.join('\n') !== sentToolNames.join('\n');
       const tLlm0 = Date.now(); // hb360 C2: 每轮耗时分解(LLM 流式 vs 工具执行),效率观测点
@@ -3108,7 +3153,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => streamWithFailover(workspaceNotice => buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice), mediaEndpoint),
+        attempt: () => streamWithFailover(requestBody, mediaEndpoint),
         classify: c => (providerCallIsTransient(c) ? 'retry' : 'done'),
         onRetry: (c, n) => {
           econTotals.modelCallAttempts += 1;
@@ -3136,7 +3181,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       if (econThisIter) {
         econLog('model_call_completed', {
-          modelCallId: activeModelCallId, providerResponseId: call.providerResponseId || '',
+          modelCallId: activeModelCallId, apiStyle, providerResponseId: call.providerResponseId || '',
           usageSource: usageCalls > usageSnapshot.calls ? 'provider' : 'estimated',
           inputTokens: turnUsage.input_tokens - usageSnapshot.input,
           outputTokens: turnUsage.output_tokens - usageSnapshot.output,
@@ -3322,6 +3367,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide).map(canonicalToolInvokeCall)   // 写歪的代理壳先还原(见该函数头注)
           .map(tc => retierToolInvokeCall(tc, toolLoading.catalog, bridgedRoute, config));                      // 61-B2:代理档低报只升不降地改道
         const outputLimited = providerWireOutputLimited(call.finishReason);
+        const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
         const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
         const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
           ok: false, argsInvalid: true,
@@ -3352,17 +3398,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // hb360 C1: read-tier 并行批 —— 整批全部是【原生只读工具】(无桥接/控制面/spawn/todo/mission/
         // 交互类)时入口并发预执行(单线程事件循环下的 I/O 并发),结果按 id 存表;下方串行循环走到通用
         // 分发时直接取预执行结果,事件/历史/hook/配对顺序与串行路径【逐字节一致】。
-        // 21-E2 (boundedReadSchedulerV1): 宽度 ≤8 保持现状全量并发(决策 B 逐字节等价);开关开启时
-        //   >8 纯 read 批升级为有界 worker pool(并发 = min(8, max(4, width))),不再整体回退串行。
+        // Honor the configured worker count on small and large batches alike. When disabled,
+        // preserve the legacy fast path for up to eight independent reads.
         // 安全约束:① 预扫描 loop-guard 签名序列,命中 LOOP_ABORT_AT 不并行(让串行路径照常拒绝,
         //    不白跑将被拒的调用);② read tier 恒 auto-allow(无权限弹窗/grant 消耗时序问题);
         //    ③ loopWarning/语义指纹在下方取结果后按原顺序照常应用。任一条件不满足 → null → 走原串行。
         let parallelReadResults = null;
-        let poolStrategy = null;   // 21-E2: 'parallel'(≤8 全量) | 'pool_read'(>8 有界并发) | null
-        let parallelIslandWidth = 0; // N9: 并发预执行的只读岛宽度(0 = 无岛/串行)
+        let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
+          const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
           const isSafeRead = tc => Boolean(tc && tc.name && !PARALLEL_UNSAFE.has(tc.name)
             && unwrapProxiedControlCall(tc) === tc   // 代理到引擎特判工具的调用不预执行(串行循环里会被解开成直调)
             && !resolveBridge(bridgedRoute, tc.name) && nativeToolTier(tc.name) === 'read'
@@ -3377,56 +3422,34 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             else if (s0 === simSig) simCount += 1; else { simSig = s0; simCount = 1; }
             if (simCount >= LOOP_ABORT_AT && !loopAbortExempt(b0) && !loopWarnOnly(b0)) { loopTrip = true; break; }
           }
-          const withinLegacyWidth = islandCalls.length <= 8;
-          const usePool = config.boundedReadSchedulerV1 === true; // 21-E2: 主动开关,>8 才触发 pool 分支
-          if (islandCalls.length >= 2 && !loopTrip && (withinLegacyWidth || usePool)) {
-            parallelIslandWidth = islandCalls.length;
+          const usePool = config.boundedReadSchedulerV1 === true;
+          const width = islandCalls.length;
+          const limit = usePool ? config.boundedReadConcurrencyV1 : 8;
+          if (width >= 2 && limit > 1 && !loopTrip && (usePool || width <= 8)) {
+            parallelWorkers = Math.min(width, limit);
+            poolStrategy = width > parallelWorkers ? 'pool_read' : 'parallel';
             parallelReadResults = new Map();
-            poolStrategy = withinLegacyWidth ? 'parallel' : 'pool_read';
-            if (withinLegacyWidth) {
-              // 现状全量并发路径(逐字节等价,仅供 E1 埋点延续)
-              await Promise.all(islandCalls.map(async tc => {
+            let poolNext = 0;
+            await Promise.all(Array.from({ length: parallelWorkers }, async () => {
+              while (poolNext < width) {
+                const tc = islandCalls[poolNext++];
                 let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-                let res, lease = '';
-                if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 并行预执行真实起点
+                let res, lease = '', tWait0 = Date.now();
+                if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
                 try {
                   const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
                   lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
+                  poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
                 finally { releaseResourceLease(lease); }
-                parallelReadResults.set(tc.id, res);
-              }));
-            } else {
-              // 21-E2: >8 纯 read —— 有界 worker pool。worker 数 = min(width, min(8, max(4, width))),
-              // 提交顺序推进(完成顺序可乱),结果仍按 id 存表,下方按原顺序消费 → 配对/历史顺序不变。
-              const poolWorkers = Math.min(islandCalls.length, Math.min(8, Math.max(4, islandCalls.length)));
-              let poolNext = 0;
-              await Promise.all(Array.from({ length: poolWorkers }, async () => {
-                while (poolNext < islandCalls.length) {
-                  const tc = islandCalls[poolNext++];
-                  let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-                  let res, lease = '', tWait0 = Date.now();
-                  if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
-                  try {
-                    const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
-                    lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
-                    poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
-                    res = await awaitProviderTool(
-                      tc,
-                      signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, workspaceFiles })),
-                      INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
-                    );
-                  } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
-                  finally { releaseResourceLease(lease); }
-                  parallelReadResults.set(tc.id, res);
-                }
-              }));
-            }
+                parallelReadResults.set(tc, res);
+              }
+            }));
           }
         }
         // 本批已应答的 id 只看【本批】的记录:toolCalls 是整回合的,服务商跨迭代复用 id(call_1 每轮都有)时,
@@ -3773,8 +3796,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 }
               } else {
                 // hb360 C1: read-tier 并行批命中 → 直接取预执行结果(等价于原 toolCall 路径,见上方并行块)
-                if (parallelReadResults && parallelReadResults.has(tc.id)) {
-                  resultObj = parallelReadResults.get(tc.id);
+                if (parallelReadResults && parallelReadResults.has(tc)) {
+                  resultObj = parallelReadResults.get(tc);
                 } else {
                 // v0.8-S4a: pass the live checkpoint-journal context so file_write/file_edit/file_delete
                 // record a `before` snapshot under this session's current turnSeq (serve process path).
@@ -3788,7 +3811,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name) || (tc.name.startsWith('tool_invoke_') && INTERRUPTIBLE_NATIVE_TOOLS.has(String(args && args.name || ''))),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -3875,8 +3898,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。
             toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj, 'no-vision');
           }
-          // v0.8-S5: tiered truncation — file_read keeps head+tail, others flat 60KB (truncateToolResult).
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax) };
           session.providerHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           markToolProgress(tc, resultObj, iter);
@@ -3934,11 +3956,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const econSum = econBatchToolMs.reduce((s, v) => s + v, 0);
           if (econLog('tool_phase_completed', {
             assistantBatchId: activeProviderBatchId,
-            // 21-E2: strategy 扩展 pool_read(>8 有界并发)/pool_island(混合批岛, E2b); 旧并行批保持 'parallel'。
-            strategy: poolStrategy || ((parallelReadResults && parallelReadResults.size) ? 'parallel' : 'serial'),
-            maxConcurrency: poolStrategy === 'pool_read'
-              ? Math.min(parallelIslandWidth, Math.min(8, Math.max(4, parallelIslandWidth)))
-              : ((parallelReadResults && parallelReadResults.size) ? parallelIslandWidth : 1),
+            strategy: poolStrategy || 'serial',
+            maxConcurrency: parallelWorkers,
             toolsMs: econToolsMs,
             criticalPathMs: econMax,
             serialEstimateMs: econSum,
@@ -4226,6 +4245,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       logEvent({
         kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
         engine: 'openai', apiStyle, provider: provider.id, model,
+        cacheUsage: { ...cacheUsage, usageCalls,
+          route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
         modelCallAttempts: econTotals.modelCallAttempts,
         modelCallsLogged: econTotals.modelCallsLogged,
         toolActions: econTotals.toolActions,
