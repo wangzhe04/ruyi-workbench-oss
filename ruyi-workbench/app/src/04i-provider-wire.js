@@ -613,7 +613,7 @@ function rememberCacheRejection(url, model) {
   cacheHintRejections.set(cacheHintRoute(url, model), Date.now() + 15 * 60 * 1000);
   if (cacheHintRejections.size > 128) cacheHintRejections.delete(cacheHintRejections.keys().next().value);
 }
-function openAiPromptHints(body, endpoint, prefix, scope) {
+function openAiPromptHints(body, endpoint, prefix, scope, userOffset = 0) {
   if (!body.stream || !endpoint || cacheHintsRejected(endpoint, body.model)) return body;
   // Check the actual failover destination. Do not infer gateway support from a model alias.
   try { if (new globalThis.URL(endpoint).origin !== 'https://api.openai.com') return body; } catch { return body; }
@@ -624,7 +624,8 @@ function openAiPromptHints(body, endpoint, prefix, scope) {
   // reusable block before per-turn data, alongside the implicit end marker.
   if (!body.input || !/^gpt-(?:5\.[6-9]|[6-9](?:\.\d+)?)(?:-|$)/i.test(body.model)) return body;
   const users = body.input.filter(item => item?.type === 'message' && item.role === 'user');
-  const parts = users.at(-1)?.content;
+  const position = users.length - 1 - userOffset;
+  const parts = users[position]?.content;
   if (!Array.isArray(parts)) return body;
   let boundary = -1;
   if (typeof prefix === 'string' && prefix.trim() && parts.length === 1 && parts[0]?.type === 'input_text'
@@ -632,11 +633,17 @@ function openAiPromptHints(body, endpoint, prefix, scope) {
     const suffix = parts[0].text.slice(prefix.length);
     parts.splice(0, 1, { type: 'input_text', text: prefix }, { type: 'input_text', text: suffix });
     boundary = 0;
-  } else if (Array.isArray(prefix) && prefix.length && prefix.length < parts.length
-    && prefix.every((p, i) => p?.type === 'text' && p.text === parts[i]?.text)) boundary = prefix.length - 1;
+  } else if (Array.isArray(prefix) && prefix.length && prefix.length < parts.length) {
+    // Keep images in place. Only annotate a verified text block, never a URL or protected reference.
+    const original = toResponsesContent(prefix);
+    if (original.length === prefix.length && original.every((p,i) => p.type === parts[i]?.type &&
+        (p.type === 'input_text' ? p.text === parts[i].text : p.image_url === parts[i].image_url))) {
+      boundary = original.findLastIndex(p => p.type === 'input_text' && p.text.trim());
+    }
+  }
   if (boundary < 0) return body;
   parts[boundary].prompt_cache_breakpoint = { mode: 'explicit' };
-  const previous = users.at(-2)?.content?.at(-1);
+  const previous = users[position - 1]?.content?.findLast(p => p?.type === 'input_text' && p.text.trim());
   if (previous?.type === 'input_text' && previous.text.trim()) previous.prompt_cache_breakpoint = { mode: 'explicit' };
   return body;
 }
@@ -671,22 +678,58 @@ function providerMediaCaps(provider, model, defaults) {
   const enabled = kind => !tags.includes('no-' + kind + '-input') && (defaults || tags.includes(kind + '-input'));
   return { audio: enabled('audio'), video: enabled('video') };
 }
+// One turn owns these offsets. They refer to the encoded history without recordings, so a new
+// tool result or steer never moves media already sent. Keep only a digest of each boundary.
+function placeRecordingBatches(items, rows, placements, encode) {
+  const digest = end => {
+    const { createHash } = require('node:crypto');
+    // Avoid constructing a second multi-MB JSON string for an image-heavy boundary.
+    const json = JSON.stringify(items[end-1] ?? null, (_, value) =>
+      typeof value === 'string' && value.length > 8192
+        ? { sha256: createHash('sha256').update(value).digest('hex') } : value);
+    return createHash('sha256').update(json).digest('hex');
+  };
+  let count = 0, start = 0;
+  for (const group of placements) {
+    const next = items[group.end];
+    if (group.end > items.length || next?.role === 'tool' || next?.type === 'function_call_output' ||
+        digest(group.end) !== group.digest) {
+      // Rebase the invalid suffix on compaction, edits or tool-pair repair.
+      placements.length = count;
+      break;
+    }
+    start = group.until;
+    count++;
+  }
+  if (start < rows.length) placements.push({ end: items.length, digest: digest(items.length), start, until: rows.length });
+  const result = [];
+  let cursor = 0;
+  for (const { end, start, until } of placements) {
+    while (cursor < end) result.push(items[cursor++]);
+    result.push({ role: 'user', content: encode(rows.slice(start, until)) });
+  }
+  while (cursor < items.length) result.push(items[cursor++]);
+  return result;
+}
 function responsesNativeMedia(provider, model) {
   const astra = /^(?:openai\/)?gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/i.test(model);
   const caps = providerMediaCaps(provider, model, astra);
   return {
     audio: caps.audio && ['wav', 'mp3', 'm4a', 'ogg', 'webm'],
     video: caps.video, upload: providerUploadVideo,
-    append(body, rows) {
-      const content = [];
-      for (const { note, audio, fileId, images } of rows) {
-        content.push({ type: 'input_text', text: note });
-        if (audio) content.push({ type: 'input_audio', audio_url: audio });
-        if (fileId) content.push({ type: 'input_video_reference', execution: 'server', file_id: fileId });
-        for (const url of images || []) content.push({ type: 'input_image', image_url: url });
-      }
-      const next = { ...body, input: [...body.input, { role: 'user', content }] };
-      if (rows.some(row => row.fileId)) next.tools = [...(body.tools || []), { type: 'video_read', execution: 'server' }];
+    append(body, rows, placements = []) {
+      const input = placeRecordingBatches(body.input, rows, placements, batch => {
+        const content = [];
+        for (const { note, audio, fileId, images } of batch) {
+          content.push({ type: 'input_text', text: note });
+          if (audio) content.push({ type: 'input_audio', audio_url: audio });
+          if (fileId) content.push({ type: 'input_video_reference', execution: 'server', file_id: fileId });
+          for (const url of images || []) content.push({ type: 'input_image', image_url: url });
+        }
+        return content;
+      });
+      const next = { ...body, input };
+      if (rows.some(row => row.fileId) && !body.tools?.some(tool => tool.type === 'video_read')) next.tools = [...(body.tools || []), { type: 'video_read', execution: 'server' }];
       return next;
     },
   };
@@ -695,15 +738,18 @@ function chatNativeMedia(provider, model) {
   const caps = providerMediaCaps(provider, model, false);
   return {
     audio: caps.audio && ['mp3', 'wav'], video: caps.video,
-    append(body, rows) {
-      const content = [];
-      for (const { note, audio, format, video, images } of rows) {
-        content.push({ type: 'text', text: note });
-        if (audio) content.push({ type: 'input_audio', input_audio: { format, data: audio.slice(audio.indexOf(',') + 1) } });
-        if (video) content.push({ type: 'video_url', video_url: { url: video } });
-        for (const url of images || []) content.push({ type: 'image_url', image_url: { url } });
-      }
-      return { ...body, messages: [...body.messages, { role: 'user', content }] };
+    append(body, rows, placements = []) {
+      const messages = placeRecordingBatches(body.messages, rows, placements, batch => {
+        const content = [];
+        for (const { note, audio, format, video, images } of batch) {
+          content.push({ type: 'text', text: note });
+          if (audio) content.push({ type: 'input_audio', input_audio: { format, data: audio.slice(audio.indexOf(',') + 1) } });
+          if (video) content.push({ type: 'video_url', video_url: { url: video } });
+          for (const url of images || []) content.push({ type: 'image_url', image_url: { url } });
+        }
+        return content;
+      });
+      return { ...body, messages };
     },
   };
 }
@@ -756,14 +802,14 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, true),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope }) => openAiPromptHints({
+    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope, cacheUserOffset }) => openAiPromptHints({
       model,
       instructions: typeof instructions === 'string' ? instructions : responsesInstructions(messages, foldSystem === true),
       // v1.8: server-side tool items (web_search_call) are appended to `input` AFTER the translated history —
       // DeepSeek restores the search results server-side and the model continues on the next call.
       input: [...buildResponsesInputItems(messages), ...(Array.isArray(serverItems) ? serverItems : [])],
       stream,
-    }, cacheEndpoint, cacheUserPrefix, cacheScope),
+    }, cacheEndpoint, cacheUserPrefix, cacheScope, cacheUserOffset),
     applyEffort: (body, effort) => { if (effort) body.reasoning = { effort }; return body; },
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —

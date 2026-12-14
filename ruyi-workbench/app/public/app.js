@@ -19,6 +19,7 @@ import { getLocale, initI18n, setLocale, t, tCount } from './js/i18n.js';
 import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageRenderSignature, normalizeTurnSegments, restoreScrollAnchor, turnToolAnchorId } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
+import { mountReference } from './js/reference-player.js';
 import { createFileBrowserDomain } from './js/file-browser.js';
 import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
@@ -101,6 +102,7 @@ const {
   renderFilePreviewInto,
 } = createFileBrowserDomain({
   apiErrText,
+  attachReference: attachReferenceFrame,
   currentWorkspace: () => currentWorkspace(),
   renderMarkdown: text => renderMarkdown(text),
   highlightIn: container => highlightIn(container),
@@ -227,6 +229,10 @@ const {
   fillStewardSettings: () => stewardShellGuard?.fillStewardSettings(), // 117e：设置页「管家」页签随 config 回填
 });
 
+function attachReferenceFrame(file, sessionId) {
+  if (sessionId && sessionId !== state.currentSession?.id) return;
+  return uploadFiles([file]);
+}
 const { renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
@@ -263,6 +269,7 @@ const {
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
+  mountReference: (host, path, sessionId, lazy, motion) => mountReference(host, path, sessionId, lazy, attachReferenceFrame, motion),
   fetchAttachmentImage: att => attachmentImageUrl(att), // N11: 落盘截图走既有 /api/upload/content(带鉴权头 fetch → objectURL)
   apiErrText,
   agentCliMeta,

@@ -86,3 +86,5 @@ dev-harness/bench-voice/manifest.json
 dev-harness/bench-voice/pmanifest.json
 dev-harness/bench-voice/scores.json
 dev-harness/bench-voice/pscores.json
+/ruyi-workbench/RuyiTower.exe
+/ruyi-workbench/Ruyi/TowerWebView/

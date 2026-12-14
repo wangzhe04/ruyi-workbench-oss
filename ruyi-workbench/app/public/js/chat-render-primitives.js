@@ -5,6 +5,7 @@
 // 且结果未显式标记失败(success/ok !== false)时,返回该图片的绝对路径;否则返回 null。
 const TOOL_IMAGE_TOOL_NAMES = new Set([
   'chart_image',
+  'media_generate',
   'desktop_screenshot',
   'window_screenshot',
   'screenshot',
@@ -173,6 +174,7 @@ export function createChatRenderPrimitives(deps = {}) {
     marked,
     // 109b: 图片超过预览上限(image-toobig)时,「在侧栏预览」按钮的落点,由组合根注入(打开工具面板 +
     // 切到文件页签 + renderFilePreviewInto)。缺省空实现,按钮点了也不报错,只是静默无动作。
+    mountReference = () => {},
     openFilePreview = () => {},
     refreshPlaybooks,
     refreshSessions,
@@ -737,7 +739,11 @@ export function createChatRenderPrimitives(deps = {}) {
   async function renderToolImageInto(host, name, result) {
     if (!host || host.dataset.tiDone === '1') return;
     host.dataset.tiDone = '1';
-    const filePath = detectToolImagePath(name, result);
+    if (result?.ok && result.kind !== 'image' && typeof result.output_path === 'string' && (['media_generate', 'motion_build'].includes(stripBridgedToolPrefix(name)) || (name === 'tool_invoke_exec' && ['video', 'sound', 'speech'].includes(result.kind)))) {
+      mountReference(host, result.output_path, state?.currentSession?.id, true, result.summary);
+      return;
+    }
+    const filePath = detectToolImagePath(name === 'tool_invoke_exec' && result?.kind === 'image' ? 'media_generate' : name, result);
     if (!filePath) return;
     let preview;
     try { preview = await fetchFilePreview(filePath); } catch { return; }

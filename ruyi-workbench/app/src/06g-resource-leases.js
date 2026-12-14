@@ -416,7 +416,9 @@ function inferToolResources(name, args, bridge, cwd, tier) {
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
-  const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download']);
+  const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate']);
+  if (name === 'motion_build') { add('file:' + input.path, 'read'); add('workspace:' + input.dest, 'write'); }
+  if (name === 'motion_search') add('workspace:' + (input.path || 'motions'), 'read');
   if (exactReadNames.has(name)) add(`file:${input.path || input.root || input.cwd || cwd}`, 'read');
   if (treeReadNames.has(name)) add(`workspace:${input.path || input.root || input.cwd || cwd}`, 'read');
   if (writeNames.has(name)) {

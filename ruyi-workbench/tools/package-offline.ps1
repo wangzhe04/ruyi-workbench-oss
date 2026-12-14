@@ -287,7 +287,7 @@ if (Test-Path $desktopBuilder) {
     throw "Desktop shell build failed; refusing to package a previous executable: $_"
   }
 }
-foreach ($desktopFile in @("RuyiDesktop.exe", "WebView2Loader.dll")) {
+foreach ($desktopFile in @("RuyiDesktop.exe", "RuyiTower.exe", "RuyiTower-Private.cmd", "WebView2Loader.dll")) {
   $desktopSrc = Join-Path $root $desktopFile
   if (Test-Path $desktopSrc) { Copy-Item $desktopSrc (Join-Path $stage $desktopFile) -Force }
 }

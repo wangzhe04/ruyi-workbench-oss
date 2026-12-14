@@ -39,3 +39,4 @@ if ($LASTEXITCODE -ne 0) { throw "csc build failed (exit $LASTEXITCODE)" }
 Copy-Item -LiteralPath $loaderSrc -Destination $loaderDst -Force
 Write-Host "[Ruyi] Built: $outExe"
 Write-Host "[Ruyi] Copied: $loaderDst"
+& (Join-Path $desktopDir 'build-tower.ps1')

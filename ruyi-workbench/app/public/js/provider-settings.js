@@ -878,6 +878,7 @@ function fillSettings() {
   populateProviderPresets();
   // 114a: 「语音识别」选择器随 config 重渲染(有可语音识别模型才出现;纯读 state.config,不碰 providers 草稿)。
   // 与 117j 管家旁路同款保护:这里抛错不该带走后面的草稿播种与 renderProviders()。
+  renderMediaGeneration();
   try { renderAsrSettings(); }
   catch (error) { console.warn('[asr] renderAsrSettings failed', error); }
   try { renderAsrFixAssignRow(); }   // W6：模型分配 · 句尾改错那一行（同一层旁路保护）
@@ -1403,6 +1404,142 @@ function renderAsrLexicon(host) {
   if (asrLexiconRelabel) asrLexiconRelabel();
   if (!asrLexiconDirty && asrLexiconLoad) void asrLexiconLoad();
 }
+function mediaProtocolFor(kind, provider, model, protocol) {
+  if (kind === 'speech' || kind === 'sound') return kind;
+  if (kind === 'video' && /(?:^|-)(?:i2v|r2v|v2v|edit|motion-control|humanactor|omni|o1|vision-video)(?:-|$)|^minimax-video-v2\.3-fast$/i.test(model)) return 'needsInput';
+  if (protocol) return protocol;
+  const url = provider?.baseUrl || '';
+  if (/^https:\/\/generativelanguage\.googleapis\.com(?:\/|$)/i.test(url)) return 'gemini';
+  if (kind === 'video') {
+    if (/^https:\/\/tokenhub\.tencentmaas\.com(?:\/|$)/i.test(url)) return 'tokenhub';
+    if (/^https:\/\/ark\.[a-z0-9-]+\.volces\.com(?:\/|$)/i.test(url)) return 'ark';
+    if (/^wan\d/i.test(model) || (/^https:\/\/[\w.-]+\.(?:aliyuncs|aliyun)\.com(?:\/|$)/i.test(url) && /^(wan|happyhorse)/i.test(model))) return 'wan';
+  }
+  if (kind === 'image' && /^(gpt-image|dall-e)/i.test(model)) return 'images';
+  // A catalog entry alone is insufficient evidence that a gateway can return media over chat.
+  if (/veo[-.]|nano[-_ ]?banana|gemini.*image|seedance|happyhorse|kling|wan-v|vidu-video|pixverse-video|minimax-video|hy-video/i.test(model)) return 'choose';
+  return provider?.apiStyle && ['chat','responses'].includes(provider.apiStyle) ? provider.apiStyle : 'chat';
+}
+
+function renderMediaGeneration() {
+  const host = $('mediaGenerationRows'), save = $('saveMediaGeneration');
+  if (!host || !save) return;
+  const providers = (state.config?.providers || []).filter(p => p.type === 'openai-compat');
+  const controls = [];
+  const key = (kind, provider, model) => JSON.stringify([kind, provider, model]);
+  const profiles = new Map((state.config?.mediaProtocolProfiles || []).map(p => [key(p.kind,p.providerId,p.model),p]));
+  const remember = (kind, providerId, model, protocol) => {
+    if (!providerId || !model) return;
+    const id = key(kind,providerId,model);
+    profiles.delete(id);
+    if (protocol) profiles.set(id,{kind,providerId,model,protocol});
+  };
+  host.replaceChildren();
+  for (const [kind, example, label, match, adapters] of [
+    ['video', 'veo-3.1-fast-generate', t('media.wan'), /veo|sora|wan[.-]?[v\d]|t2v|i2v|r2v|happyhorse|kling|seedance|video|视频/i, ['tower-web', 'tower', 'gemini', 'ark', 'wan', 'tokenhub', 'videos', 'chat', 'responses']],
+    ['image', 'gemini-nano-banana-2.1', t('media.image'), /image|banana|flux|dall-e|seedream|t2i|生图/i, ['tower-web', 'tower', 'gemini', 'images', 'chat', 'responses']],
+    ['speech', 'gpt-4o-mini-tts', t('media.speech'), /tts|speech|voice|语音/i, []],
+    ['sound', 'eleven_text_to_sound_v2', t('media.sound'), /sound|sfx|音效/i, []],
+  ]) {
+    const current = state.config?.mediaGeneration?.[kind];
+    const row = el('div', 'model-assign-row'), pick = el('div', 'model-assign-pick');
+    row.dataset.mediaKind = kind;
+    const provider = el('select'), model = el('select'), manual = el('input'), protocol = el('select');
+    provider.setAttribute('aria-label', label);
+    model.setAttribute('aria-label', label + ' · ' + t('media.model'));
+    manual.setAttribute('aria-label', label + ' · ' + t('media.manual'));
+    protocol.setAttribute('aria-label', label + ' · ' + t('media.protocol'));
+    const autoLimit = el('select');
+    autoLimit.setAttribute('aria-label',label+' · '+t('media.towerApproval'));
+    autoLimit.add(new Option(t('media.towerManual'),'0'));
+    for (const count of [1,2,3,5]) autoLimit.add(new Option(t('media.towerAuto',{count}),String(count)));
+    autoLimit.style.gridColumn = '1 / -1';
+    autoLimit.title = t('media.towerAutoHint');
+    fillProviderSelect(provider, { providers, value: current?.providerId, follow: t('media.off') });
+    manual.placeholder = example;
+    manual.maxLength = 160;
+    const names = { 'tower-web': t('media.towerWeb'), tower: t('media.towerApi'), chat: 'Chat Completions', responses: 'Responses', gemini: 'Gemini API', images: '/images/generations', videos: '/videos', wan: 'DashScope · Wan / HappyHorse', ark: 'Ark · Seedance', tokenhub: 'Tencent TokenHub', choose: t('media.choose'), needsInput: t('media.needsInput') };
+    for (const key of ['', ...adapters]) protocol.add(new Option(names[key] || t('media.auto'), key));
+    const selected = () => providers.find(p => p.id === provider.value);
+    const profileRows = () => [...profiles.values()].filter(p => p.kind === kind && p.providerId === provider.value);
+    const models = () => {
+      const list = providerModels(selected());
+      for (const entry of profileRows()) {
+        if (!list.some(m => m.id === entry.model) && !selected()?.hiddenModels?.includes(entry.model)) list.push({id:entry.model,label:entry.model});
+      }
+      const rank = m => mediaProtocolFor(kind, selected(), m.id) === 'needsInput' ? 2 : match.test(m.id) ? 0 : 1;
+      return list.sort((a,b) => rank(a) - rank(b)).map(m => {
+        const saved = profiles.get(key(kind,provider.value,m.id));
+        const note = rank(m) === 2 ? names.needsInput : saved ? names[saved.protocol] : '';
+        return note ? {...m, label:m.label + ' · ' + note} : m;
+      });
+    };
+    const chosen = () => model.value || manual.value.trim();
+    const sync = () => {
+      model.disabled = protocol.disabled = !provider.value;
+      manual.hidden = !provider.value || !!model.value;
+      const tower = /^(?:https:\/\/tower-ai(?:-private)?\.yottastudios\.com(?::443)?|http:\/\/tower-ai-private\.yottastudios\.com(?::80)?)(?:\/|$)/i.test(selected()?.baseUrl || '');
+      for (const option of protocol.options) {
+        if (option.value.startsWith('tower')) option.hidden = option.disabled = !tower;
+      }
+      if (!tower && protocol.value.startsWith('tower')) protocol.value = '';
+      autoLimit.hidden = !tower || protocol.value !== 'tower-web';
+      autoLimit.disabled = autoLimit.hidden;
+      if (autoLimit.hidden) autoLimit.value = '0';
+      const mode = mediaProtocolFor(kind,selected(),chosen());
+      protocol.options[0].text = provider.value && chosen() && adapters.length
+        ? (mode === 'choose' || mode === 'needsInput' ? names[mode] : t('media.auto') + ' · ' + names[mode])
+        : t('media.auto');
+    };
+    const restore = () => {
+      protocol.value = profiles.get(key(kind,provider.value,chosen()))?.protocol || '';
+      autoLimit.value = current?.providerId === provider.value && current?.model === chosen() ? String(current.autoLimit || 0) : '0';
+      sync();
+    };
+    const fill = saved => {
+      bindModelSelect(model, { models, value: saved?.model || '', emptyLabel: () => t('media.manual'), onRefresh: sync });
+      manual.value = '';
+      restore();
+    };
+    provider.onchange = () => fill(provider.value === current?.providerId ? current : null);
+    manual.oninput = model.onchange = restore;
+    protocol.onchange = () => {
+      remember(kind,provider.value,chosen(),protocol.value);
+      autoLimit.value = '0';
+      sync();
+    };
+    fill(current);
+    controls.push({ kind, provider, model, manual, protocol, autoLimit });
+    pick.append(provider, model, manual);
+    if (adapters.length) pick.append(protocol, autoLimit);
+    row.append(el('div', 'model-assign-label', label), pick);
+    host.appendChild(row);
+  }
+  save.onclick = async () => {
+    const mediaGeneration = {};
+    for (const { kind, provider, model, manual, protocol, autoLimit } of controls) {
+      if (!provider.value) continue;
+      const id = model.value || manual.value.trim();
+      if (!id || id.length > 160) { (model.value ? model : manual).focus(); toast(t('media.modelRequired'), 'err'); return; }
+      const selected = providers.find(p => p.id === provider.value);
+      const mode = mediaProtocolFor(kind,selected,id,protocol.value);
+      if (mode === 'choose' || mode === 'needsInput') {
+        (mode === 'choose' ? protocol : model).focus(); toast(t(mode === 'choose' ? 'media.choose' : 'media.needsInput'), 'err'); return;
+      }
+      remember(kind,provider.value,id,protocol.value);
+      mediaGeneration[kind] = { providerId: provider.value, model: id, ...(protocol.value ? {protocol:protocol.value} : {}),
+        ...(protocol.value === 'tower-web' && !autoLimit.disabled && Number(autoLimit.value) ? {autoLimit:Number(autoLimit.value)} : {}) };
+    }
+    save.disabled = true;
+    try {
+      if (await saveConfigPartial({ mediaGeneration, mediaProtocolProfiles:[...profiles.values()] })) {
+        renderMediaGeneration();
+        toast(t('media.saved'), 'ok');
+      }
+    } finally { save.disabled = false; }
+  };
+}
+
 function renderAsrSettings() {
   // 2026-10 设置补全：语音识别有了自己的页签 #stab-voice（修前追加在服务商页最底下，被服务商卡片淹没）。
   const host = $('stab-voice') || $('stab-providers');
@@ -1496,7 +1633,7 @@ function renderToolboxSettings() {
       if (!okSaved) toggle.checked = !toggle.checked;
     };
     const provides = c.provides || [];
-    const kind = provides.includes('mcp') ? t('settings.toolbox.kind.mcp')
+    const kind = provides.includes('motion') ? t('settings.toolbox.kind.motion') : provides.includes('mcp') ? t('settings.toolbox.kind.mcp')
       : (provides.includes('asr') ? t('settings.toolbox.kind.asr') : (provides.includes('asr-stream') ? t('settings.toolbox.kind.asrStream') : t('settings.toolbox.kind.service')));
     const name = el('span', 'toolbox-name', (c.name || c.id) + (c.version ? ' · ' + c.version : ''));
     const meta = el('span', 'toolbox-meta muted', kind + ' · ' + t(TOOLBOX_STATE_KEYS[c.state] || 'settings.toolbox.state.starting'));

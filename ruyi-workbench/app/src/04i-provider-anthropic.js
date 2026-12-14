@@ -239,6 +239,10 @@ function anthropicMessagesFromHistory(history, model, hasTools, cacheUserPrefix,
   const list = Array.isArray(history) ? history : [];
   let lastUser = -1;
   for (let i = list.length - 1; i >= 0; i--) { if (list[i] && list[i].role === 'user') { lastUser = i; break; } }
+  // The prompt boundary follows the request that started this turn. Signed thinking still
+  // uses the actual last user, including steers and tool screenshots.
+  const anchor = cacheOptions?.userIndex;
+  const stableIndex = Number.isInteger(anchor) && list[anchor]?.role === 'user' ? anchor : lastUser;
   const out = [];
   const push = (role, blocks) => {
     if (!blocks.length) return;
@@ -264,9 +268,9 @@ function anthropicMessagesFromHistory(history, model, hasTools, cacheUserPrefix,
       return;
     }
     // 临时提示不落历史：给原用户正文保留独立块，下一回合移走提示后仍能命中该边界。
-    const splitPrefix = i === lastUser && typeof cacheUserPrefix === 'string' && cacheUserPrefix.trim()
+    const splitPrefix = i === stableIndex && typeof cacheUserPrefix === 'string' && cacheUserPrefix.trim()
       && typeof m.content === 'string' && m.content.startsWith(cacheUserPrefix + '\n\n');
-    const splitParts = i === lastUser && Array.isArray(cacheUserPrefix) && Array.isArray(m.content)
+    const splitParts = i === stableIndex && Array.isArray(cacheUserPrefix) && Array.isArray(m.content)
       && cacheUserPrefix.length && cacheUserPrefix.every((part, index) => m.content[index] === part);
     let stable = null, blocks;
     if (splitPrefix) {
@@ -279,7 +283,7 @@ function anthropicMessagesFromHistory(history, model, hasTools, cacheUserPrefix,
       blocks = [...prefix, ...anthropicUserBlocks(m.content.slice(cacheUserPrefix.length))];
     } else {
       blocks = anthropicUserBlocks(m.content);
-      if (i === lastUser) stable = blocks.findLast(b => b.type === 'text' || b.type === 'image');
+      if (i === stableIndex) stable = blocks.findLast(b => b.type === 'text' || b.type === 'image');
     }
     if (stable && cacheOptions && typeof cacheOptions.captureStableUser === 'function') cacheOptions.captureStableUser(stable);
     push('user', blocks); // user 与未知角色都当 user
@@ -331,7 +335,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   }
   let stableUserBlock = null;
   body.messages = anthropicMessagesFromHistory(rest, model, hasTools === true, cache ? cacheUserPrefix : undefined,
-    cache ? { replayThinking: !(cachePrompt && cachePrompt.replayThinking === false), captureStableUser: block => { stableUserBlock = block; } } : undefined);
+    cache ? { userIndex: cachePrompt?.userIndex, replayThinking: !(cachePrompt && cachePrompt.replayThinking === false), captureStableUser: block => { stableUserBlock = block; } } : undefined);
   if (cache) {
     // Four boundaries: base system, current user-data reference prefix, actual stable user content, request tail.
     // References are rebuilt from current sources, never persisted or promoted into system instructions.

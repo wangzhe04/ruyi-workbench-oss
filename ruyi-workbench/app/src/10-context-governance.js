@@ -658,6 +658,7 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
   const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
     mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', mkv: 'video/x-matroska', avi: 'video/x-msvideo', webm: 'video/webm' };
   const pending = new Map(), records = [], rejected = new Set(), uploads = [];
+  const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
   let bytesHeld = 0, inlineBytes = 0, destination, closed = false;
   function assertAllowed() {
@@ -787,7 +788,7 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
       rows.push(item.row);
     }
     assertAllowed();
-    return adapter.append(body, rows);
+    return adapter.append(body, rows, placements);
   }
   function reject(status, detail) {
     if (![400, 413, 415, 422].includes(status) || /context_length_exceeded|maximum context length/i.test(detail)) return false;
@@ -800,6 +801,7 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
   async function close() {
     closed = true;
     records.length = 0;
+    placements.length = 0;
     pending.clear();
     const results = await Promise.allSettled(uploads.map(receipt => receipt.release()));
     if (results.some(result => result.status === 'rejected')) warn?.('未能确认服务商已删除临时视频，上传时已请求一小时后过期。');
@@ -1300,7 +1302,7 @@ function protectedObservation(toolName, message) {
   if (message && (message.pinned || message.evidenceRef || message.protected)) return 'explicit';
   if (/"ok"\s*:\s*false|"error"\s*:\s*"[^"\r\n]+|"errors"\s*:\s*\[(?!\s*\])|verification.{0,20}fail|quality.{0,12}gate|验证失败|校验失败/i.test(content)) return 'failure_evidence';
   if (/"op"\s*:\s*"(create|modify|delete|move|copy)"|checkpoint|journal/i.test(content)) return 'change_evidence';
-  if (/(^|__)(file_(write|edit|delete|move|copy)|git_commit|http_download|archive_(zip|unzip))$/i.test(String(toolName || ''))) return 'mutating_tool';
+  if (/(^|__)(file_(write|edit|delete|move|copy)|git_commit|http_download|media_generate|motion_build|archive_(zip|unzip))$/i.test(String(toolName || ''))) return 'mutating_tool';
   return '';
 }
 

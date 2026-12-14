@@ -763,7 +763,7 @@ const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_re
 // `browser_` 前缀整族、名字里带 `__` 的一律算(原生引擎的桥接 MCP 恒为 `<serverId>__<工具名>`,CLI 恒为
 // `mcp__<server>__<工具名>` —— 外部服务器返回什么内容工作台管不着,按最坏情况算)。
 const STEWARD_TAINT_TOOL_NAMES = Object.freeze([
-  'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe',
+  'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe', 'media_generate',
 ]);
 // 十道闸的机器名,顺序即判定顺序(信封 details.blockedBy 取其一;单测按这张表逐条造反例)。
 // 107-S1 ②③ 新增的两道【排在 scan_limit 之后】:它们判的是摊平后的命令文本,而「扫没扫全」正是

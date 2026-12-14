@@ -131,7 +131,7 @@ function adaptiveMetaToolSchemas(includeInvoke = false) {
 // 审计 N4:allowCommandTools / allowDesktopTools 不只是「不 offer」—— 分发点也按同一判据拒绝(bypass/auto 下 gate 恒 allow,
 // 光藏 schema 拦不住模型直接吐出的 script_run)。offer 面(buildOpenAiTools)与分发面(09 主循环 / 08 子代理 / 12 toolCall)共用本函数。
 // 返回空串 = 放行;否则是给模型看的中文原因。desktopOverride 语义同 buildOpenAiTools(null = 跟随全局)。
-const NATIVE_COMMAND_TOOL_NAMES = new Set(['powershell_run', 'script_run', 'shell_start', 'shell_send', 'shell_poll', 'shell_kill', 'shell_list']);
+const NATIVE_COMMAND_TOOL_NAMES = new Set(['motion_build', 'powershell_run', 'script_run', 'shell_start', 'shell_send', 'shell_poll', 'shell_kill', 'shell_list']);
 const NATIVE_DESKTOP_TOOL_NAMES = new Set(['desktop_screenshot', 'keyboard_send_keys']);
 // 桌面闸的唯一判法(原生与桥接共用):会话级覆盖 desktopOverride 非 null 时以它为准,否则跟随全局 allowDesktopTools。
 function desktopToolsDisabledReason(cfg, desktopOverride) {
@@ -141,6 +141,9 @@ function desktopToolsDisabledReason(cfg, desktopOverride) {
 }
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return 'motion-reference=off';
+  if (['motion_search', 'motion_build', 'media_generate'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
+  if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
   if (NATIVE_DESKTOP_TOOL_NAMES.has(name)) return desktopToolsDisabledReason(cfg, desktopOverride);
   return '';
@@ -456,7 +459,7 @@ const NATIVE_TOOL_TIER = {
   powershell_run: 'exec', script_run: 'exec', keyboard_send_keys: 'exec', browser_open: 'exec', office_open: 'exec',
   desktop_screenshot: 'exec', http_request: 'exec',
   // 127-114c③(26 号文 §3):读本地音频后出网转写 —— 用户文件内容离开本进程,与「文件出网」同档 exec。
-  audio_transcribe: 'exec',
+  motion_build: 'exec', motion_search: 'read', media_generate: 'exec', audio_transcribe: 'exec',
   audio_inspect: 'read', media_probe: 'read', code_check: 'read', acceptance_report: 'edit',
   orchestrate_agents: 'exec', // 代理模式 v2:委派子代理是最高特权的原生动作 → exec 档(旧 spawn_agent 已并入)
   spawn_agent: 'exec', // 137 集成:兼容口仍在注册表(旧模型调它 → MCP 子进程翻译成单节点 orchestrate),档位必须与 orchestrate_agents 同为 exec,不能因缺声明落到低档
@@ -596,7 +599,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   thread_title_update: 'core',
   list_tools: 'core', tool_search: 'core', tool_load: 'core', tool_invoke_read: 'core', tool_invoke_edit: 'core', tool_invoke_exec: 'core',
   file_read: 'files_read', file_list: 'files_read', file_search: 'files_read', glob: 'files_read', project_snapshot: 'files_read',
-  audio_transcribe: 'files_read', // 127-114c③:读本地音频文件转写,目录归 files_read(tier 仍是 exec)
+  motion_build: 'files_write', motion_search: 'files_read', media_generate: 'web', audio_transcribe: 'files_read', // 127-114c③:读本地音频文件转写,目录归 files_read(tier 仍是 exec)
   audio_inspect: 'files_read', media_probe: 'files_read', code_check: 'files_read', acceptance_report: 'files_write',
   file_write: 'files_write', file_edit: 'files_write', file_delete: 'files_write', file_move: 'files_write', file_copy: 'files_write',
   // C4:检查点清单归 files_write 而不是 core / files_read —— 它回答的是「刚才那些写操作哪些能撤」,只有手里有写类工具时才有用,
@@ -656,6 +659,9 @@ function toolPackForName(name, bridgedRoute) {
 // deterministic fields derived from name, description and JSON Schema parameters.
 const TOOL_RETRIEVAL_HINTS = Object.freeze({
   file_read: { capabilities: ['workspace.file.read', 'image.view', 'document.read', 'video.sample'], aliases: ['读取文件', '查看文件', '读文件', '读取图片', '查看图像', '看图', '视觉输入', '读取文档', '读取PDF', '视频抽帧', '看视频', '听音频', 'read workspace file', 'read image', 'view image', 'view image vision', 'vision', 'video frames', 'sample video', 'watch video', 'listen to audio'] },
+  motion_build: { capabilities: ['motion.retarget', 'workspace.file.write'], aliases: ['视频姿态', '重定向', '骨骼动画', 'K动画', '参考动作', 'Blender', 'motion capture', 'Kimodo'] },
+  motion_search: { capabilities: ['motion.search', 'workspace.file.read'], aliases: ['动作库', '动作检索', '复用动作', 'motion library'] },
+  media_generate: { capabilities: ['video.generate', 'audio.generate', 'speech.synthesize', 'workspace.file.write'], aliases: ['生成视频', '文生视频', '参考视频', '建模参考', 'K动画', '生成音频', '语音合成', '音效', 'generate video', 'sound effects', 'text to speech'] },
   audio_inspect: { capabilities: ['audio.inspect', 'audio.loudness', 'audio.waveform'], aliases: ['音频验收', '音频分析', '响度', '削波', 'audio inspect', 'audio levels', 'LUFS'] },
   media_probe: { capabilities: ['media.dependencies.inspect'], aliases: ['依赖探测', '媒体工具链', 'ffmpeg', 'ffprobe', 'chrome', 'ffmpeg ffprobe chrome', 'media dependencies'] },
   code_check: { capabilities: ['code.syntax.check'], aliases: ['语法检查', '代码体检', '写盘前语法检查', 'syntax check', 'validate code'] },
@@ -1084,7 +1090,7 @@ function searchToolCatalog(catalog, args, config, opts) {
   // Ordinary file/tool queries still honor runtimeToolRetrievalV1 (including shadow-only comparisons).
   const mediaQuery = ['读取图片', '查看图像', '看图', '视觉输入', '读取文档', '读取PDF', 'read image', 'view image', 'view image vision', 'vision']
     .some(alias => normalizeToolSearchText(alias) === q);
-  const workflowQuery = ['audio_inspect', 'media_probe', 'code_check', 'acceptance_report', 'shell_start', 'shell_poll', 'shell_kill']
+  const workflowQuery = ['motion_search', 'motion_build', 'media_generate', 'audio_inspect', 'media_probe', 'code_check', 'acceptance_report', 'shell_start', 'shell_poll', 'shell_kill']
     .some(name => TOOL_RETRIEVAL_HINTS[name].aliases.some(alias => normalizeToolSearchText(alias) === q));
   if (q && (mediaQuery || workflowQuery)) opts = { ...(opts || {}), forceV1: true };
   // 先分区再给骨架:full 骨架的 3 个名额先给未遮蔽项(被遮蔽的桥接项已挪到后面)。
@@ -1094,7 +1100,7 @@ function searchToolCatalog(catalog, args, config, opts) {
       if (/^shell_(?:start|send|poll|kill|list)$/.test(match.name)) match.availability = 'Native provider turns only; CLI/MCP engines use their own background-command tools.';
     }
     if (args && args.view === 'matrix') result.capabilityMatrix = result.matches.map(m => ({ tool: m.name, pack: m.pack, tier: m.tier,
-      modality: m.name === 'file_read' ? 'text/image/document' : /^audio_/.test(m.name) ? 'audio' : /^shell_/.test(m.name) ? 'background process' : m.name === 'code_check' ? 'code' : m.name === 'acceptance_report' ? 'verification' : 'other',
+      modality: m.name.startsWith('motion_') ? 'motion' : m.name === 'media_generate' ? 'video/audio' : m.name === 'file_read' ? 'text/image/document' : /^audio_/.test(m.name) ? 'audio' : /^shell_/.test(m.name) ? 'background process' : m.name === 'code_check' ? 'code' : m.name === 'acceptance_report' ? 'verification' : 'other',
       ...(m.availability ? { availability: m.availability } : {}) }));
   }
   if (result && Array.isArray(result.matches) && !result.matches.length && String(args && args.query || '').trim()) return { ...result, note: TOOL_SEARCH_EMPTY_NOTE };
@@ -1402,6 +1408,14 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     const item = catalog.find(x => x && x.name === n);
     if (item && !item.bridged) { activeNames.add(n); reasonOf.set(n, 'starter'); }
   }
+  if (!full && /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || ''))) {
+    for (const n of ['motion_build', 'motion_search', 'file_read']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
+  }
+  // Load generation and inspection together for reference work, without adding the whole web pack.
+  if (!full && catalog.some(x => !x.bridged && x.name === 'media_generate')
+      && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
+    for (const n of ['media_generate', 'file_read', 'audio_inspect']) activeNames.add(n);
+  }
   // 106 #1 G2: 冻结仅在有会话权属的主循环启用(freezeKey = session.id);子代理/一次性调用不传,
   // 保持现状逐字节一致。
   const freeze = (appendOnlyToolSchemasEnabled(config) && typeof freezeKey === 'string' && freezeKey) ? toolSchemaFreezeFor(opts?.freezeRoute ? JSON.stringify([freezeKey, opts.freezeRoute]) : freezeKey) : null;
@@ -1634,6 +1648,7 @@ function nativeToolGate(mode, tier, toolName, input) {
   if (mode === 'plan' || mode === 'dontAsk') return 'block';
   // v1.4.3: 'auto' mode — AI risk-classifier decides. In the native engine we approximate:
   // allow edit-tier (low-risk, reversible) and prompt for exec-tier.
+  if (toolName === 'media_generate' && !input?.taskId) return 'ask';
   if (mode === 'auto' && tier === 'edit') return payloadAsk;
   if (mode === 'acceptEdits' && tier === 'edit') return payloadAsk;
   if (mode === 'auto') {

@@ -357,8 +357,8 @@ function toolboxStatusView(config) {
     const off = tb.autoDiscover === false || disabled.has(c.id);
     return {
       id: c.id, kind: c.kind, name: c.name, version: c.version, enabled: !off,
-      provides: c.kind === 'service' ? c.provides.map(p => p.type) : ['mcp'],
-      state: off ? 'disabled' : (c.kind === 'mcp' ? 'registered' : (entry ? entry.state : 'idle')),
+      provides: c.kind === 'service' ? c.provides.map(p => p.type) : [c.kind === 'worker' ? 'motion' : 'mcp'],
+      state: off ? 'disabled' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
       ...(c.kind === 'service' ? { port: entry ? entry.port : c.service.port, owned: Boolean(entry && entry.owned) } : {}),
       ...(entry && entry.error ? { error: entry.error, stderrTail: redact(entry.stderrTail).slice(-600) } : {}),
     };

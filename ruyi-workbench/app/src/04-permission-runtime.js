@@ -2165,7 +2165,8 @@ function sanitizeToolboxComponent(raw, fileId) {
   if (!raw || typeof raw !== 'object' || raw.schema !== 1) return { error: 'schema' };
   const id = String(raw.id || '');
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || id !== fileId) return { error: 'id' };
-  const kind = raw.kind === 'service' || raw.kind === 'mcp' ? raw.kind : '';
+  const worker = id === 'motion-reference' && raw.kind === 'worker' && raw.protocol === 'ruyi.motion.v1';
+  const kind = worker || raw.kind === 'service' || raw.kind === 'mcp' ? raw.kind : '';
   if (!kind) return { error: 'kind' };
   const run = raw.run && typeof raw.run === 'object' ? raw.run : null;
   const command = run && typeof run.command === 'string' ? run.command.trim() : '';
@@ -2189,6 +2190,7 @@ function sanitizeToolboxComponent(raw, fileId) {
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
   };
+  if (worker) return { component: { ...out, protocol: raw.protocol } };
   if (kind === 'mcp') {
     const transport = raw.mcp && typeof raw.mcp === 'object' ? String(raw.mcp.transport || 'stdio') : 'stdio';
     if (transport !== 'stdio') return { error: 'mcp.transport' };

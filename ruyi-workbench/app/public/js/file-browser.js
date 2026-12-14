@@ -4,6 +4,7 @@
 //
 // 模块持有目录懒加载、文件 @ 提及和多格式预览。Markdown 渲染、高亮、工具调用与
 // 当前工作区解析由组合根注入；HTML 产物继续使用空 sandbox iframe 隔离。
+import { canPlayReference, mountReference } from './reference-player.js';
 import { state } from './state.js';
 import { $, autoGrow, bindKeyboardClick, el, fileBasename, fmtBytes, parseCsv } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
@@ -33,6 +34,7 @@ export function fileTreeFailureText(error, apiErrText = fallbackApiErrText) {
 export function createFileBrowserDomain({
   apiErrText = fallbackApiErrText,
   currentWorkspace = () => '',
+  attachReference = null,
   renderMarkdown = () => '',
   highlightIn = () => {},
   runTool = async () => {},
@@ -210,6 +212,11 @@ export function createFileBrowserDomain({
     box.appendChild(body);
     const sessionId = options.sessionId || (state.currentSession && state.currentSession.id);
     try {
+      if (!options.load && canPlayReference(fullPath)) {
+        body.textContent = '';
+        mountReference(body, fullPath, sessionId, false, attachReference);
+        return;
+      }
       const query = '?path=' + encodeURIComponent(fullPath)
         + (sessionId ? '&sessionId=' + encodeURIComponent(sessionId) : '');
       const result = typeof options.load === 'function' ? await options.load() : await api('/api/file/preview' + query);

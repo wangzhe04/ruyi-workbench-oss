@@ -13,6 +13,8 @@ const API_ERROR_I18N = {
   'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
+  'file.playback_format': 'media.decode',
+  'file.playback_size': 'media.size',
   'file.path_required': 'error.api.pathRequired',
   'file.path_not_absolute': 'error.api.pathNotAbsolute',
   'request.field_required': 'error.api.fieldRequired',

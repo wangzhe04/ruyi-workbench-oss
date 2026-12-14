@@ -1818,6 +1818,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (visionOn) VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
     session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
   }
+  // Pin transient layers to this turn's request, not a later tool screenshot or steer.
+  // No history fields, retained image buffers or cross-turn cache of user data.
+  const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
   // 122-§2.4:起跑这一存也要落盘前合并 —— 用户「开线程后立刻派回合,再点开始任务」时,start 会落在
   // 「路由把会话读进内存」与这一存之间;这一存若照内存原样写,刚落盘的账本当场没了,回合收尾再怎么
   // 合并也无从恢复(磁盘上已经没有那本账)。合并在写链内做,与路由那一存的先后两个方向都不丢。
@@ -2227,8 +2230,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const observationReferenceCache = new Map();
   // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
   // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
-  // 改为「追加当前最新 user 尾部」(appendPromptToLastUserMessage,与 recall/notes 同位)。
-  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint) => {
+  // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
+  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors) => {
     const volatileTail = layoutOverride ? layoutOverride === 'tail' : useVolatileTail;
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
@@ -2253,10 +2256,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 请求体(58 号批 1):消息视图(volatile 布局、recall、session notes)只构建一份,协议差异只剩登记表的
     // encodeMessages / applyTools —— chat 发 messages(+stream_options),Responses 发 instructions + input 项
     // (v1.8:服务端工具项 serverToolItems 接在翻译后的历史之后,DeepSeek 在服务端恢复搜索结果)。
-    const msgs = [{ role: 'system', content: sys }, ...viewHistory];
+    // Locate the original user in raw history, but read every byte from the current projected view.
+    // Compaction can remove the anchor. Rebase on a surviving user without restoring pruned history.
+    let anchorIndex = -1;
+    if (volatileTail && anchors && session.providerHistory.length === viewHistory.length) {
+      anchorIndex = session.providerHistory.findLastIndex((entry, i) =>
+        entry?.role === 'user' && anchors.has(entry) && viewHistory[i]?.role === 'user');
+      if (anchorIndex < 0) {
+        anchorIndex = viewHistory.findLastIndex(entry => entry?.role === 'user');
+        if (!layoutOverride && session.providerHistory[anchorIndex]?.role === 'user') anchors.add(session.providerHistory[anchorIndex]);
+      }
+    }
+    const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;
+    const msgs = [{ role: 'system', content: sys }, ...viewHistory.slice(0,limit)];
     // 51d C1b 现状(开关关): volatile 前插历史第一条 user,不持久化(每回合动态)。Do not assume
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
-    // another shape. 106 #1 G1(开关开): 追加当前最新 user 尾部 —— 跨回合不重写既有消息,前缀缓存不再从
+    // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
     // messages[1] 断裂;同一回合内两种布局都稳定(volatile 每回合只构建一次)。
     if (turnVolatile && volatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile && !volatileTail) {
@@ -2279,6 +2294,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     appendRecallPrompt(msgs, viewHistory);
     if (notesView) appendPromptToLastUserMessage(msgs, notesView); // 105d-A: 贴最后一条 user,非持久
     if (scratchpadView) appendPromptToLastUserMessage(msgs, scratchpadView); // C2: 会话草稿本快照,贴在最末(缓存账见 refreshScratchpadPrompt 头注)
+    // Keep assistant calls, their complete result batches and subsequent user input in wire order.
+    let cacheUserOffset = 0;
+    for (let i = limit; i < viewHistory.length; i++) {
+      if (viewHistory[i]?.role === 'user') cacheUserOffset++;
+      msgs.push(viewHistory[i]);
+    }
     if (includePreparedMedia) preparedToolMedia.append(msgs);
     if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
     const loadedTools = toolLoading.current();
@@ -2302,8 +2323,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       cachePromptPrefix = { messageCount: msgs.length, fingerprint: hash.digest('hex') };
     }
-    const cacheUserPrefix = viewHistory.findLast(m => m && m.role === 'user')?.content;
-    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
+    const cacheUserPrefix = (anchorIndex < 0 ? viewHistory.findLast(m => m?.role === 'user') : viewHistory[anchorIndex])?.content;
+    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
     wire.applyTemperature(b, temp);
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
@@ -3098,13 +3119,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let alternative, sampled = false;
       if (econThisIter && iter === 0 && estBeforeCall <= 256000 && !preparedToolMedia.endpoint()) {
         try {
-          const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout));
+          const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout, false, '', undefined, turnPromptAnchors));
           const prev = layoutShadowPrevBySessionMap.get(routeScope) || {};
           alternative = { prev, length: altJson.length, matched: sampleLayoutPrefix(prev, altLayout, altJson) };
         } catch { /* diagnostics must not block the actual request */ }
       }
       const requestBody = async (workspaceNotice, endpoint) => {
-        const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint);
+        const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
         if (econThisIter && !sampled) {
           sampled = true;
           econBatchToolMs = [];

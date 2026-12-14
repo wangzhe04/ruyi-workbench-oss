@@ -75,6 +75,18 @@ test('[cache] Claude 显式断点覆盖稳定系统与历史，临时提示前�
 });
 
 
+test('[cache layers] a later steer leaves the original text and runtime boundary intact', () => {
+  const messages = [{role:'system',content:'system'},{role:'user',content:'request\n\nturn state'}];
+  const args = {model:'claude-sonnet-5-5',stream:true,provider:GATEWAY,cacheUserPrefix:'request',cachePrompt:{userIndex:0},messages};
+  const before = wire.encodeMessages(args);
+  messages.push({role:'assistant',content:'reply'},{role:'user',content:'steer'});
+  const after = wire.encodeMessages(args);
+  assert.deepEqual(after.messages[0],before.messages[0]);
+  assert.deepEqual(after.messages[0].content.map(b=>b.text),['request','\n\nturn state']);
+  assert.equal(after.messages.at(-1).content[0].text,'steer');
+  assert.ok([...(after.system || []), ...after.messages.flatMap(m=>m.content)].filter(p=>p.cache_control).length<=4);
+});
+
 test('[cache layers] typed rules/reference data keep user boundaries, fences, images and history intact', () => {
   const prefix = [{ type: 'text', text: 'ACTUAL USER' }, { type: 'image_url', image_url: SCREEN }];
   const messages = [{ role: 'system', content: 'BASE' }, { role: 'user', content: [...prefix, { type: 'text', text: 'TURN STATE' }] }];

@@ -186,6 +186,8 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
     register('bad-schema', { schema: 99 });
     register('bad-missing', { run: { command: path.join(FAKE_DIR, 'no-such.exe') } });
     // H 一个 MCP 类组件(命令存在即可:断言的是「进了清单」,不真去连它)
+    register('motion-reference', { kind: 'worker', protocol: 'ruyi.motion.v1' });
+    register('other-worker', { kind: 'worker', protocol: 'ruyi.motion.v1' });
     register('fake-mcp', { kind: 'mcp', name: '假 MCP 组件', mcp: { transport: 'stdio' }, service: undefined, provides: undefined, run: { args: [path.join(FAKE_DIR, 'mcp-stub.js')] } });
 
     /* ── A 发现并拉起 ── */
@@ -283,9 +285,11 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
     /* ── G 坏登记 / H MCP ── */
     const st1 = await status();
     const ids = ((st1.toolbox && st1.toolbox.components) || []).map(c => c.id).sort();
-    ok(JSON.stringify(ids) === JSON.stringify(['fake-asr', 'fake-mcp', 'fake-stream']), `G1 四份坏登记(相对路径／id 与文件名不符／不认识的 schema／命令不存在)一律当没装(实得组件 ${JSON.stringify(ids)})`);
+    ok(JSON.stringify(ids) === JSON.stringify(['fake-asr', 'fake-mcp', 'fake-stream', 'motion-reference']), `G1 四份坏登记(相对路径／id 与文件名不符／不认识的 schema／命令不存在)一律当没装(实得组件 ${JSON.stringify(ids)})`);
     ok(envFiles().length === 1, `G2 坏登记一个都没被执行(组件进程只起过 ${envFiles().length} 个;流式假组件不写 env 文件)`);
     const mcpIds = (st1.mcpServers || st1.externalMcp || []).map(s => s.id);
+    const motion = component(st1, 'motion-reference');
+    ok(motion?.state === 'registered' && motion.provides.includes('motion') && !motion.port && !idsK.includes('toolbox-motion-reference'), 'Worker is registered without service or provider');
     const mcpView = component(st1, 'fake-mcp');
     ok(Boolean(mcpView) && mcpView.kind === 'mcp' && mcpView.state === 'registered', `H1 MCP 类组件出现在组件清单里(实得 ${JSON.stringify(mcpView)})`);
     const mcpList = await reqRaw('GET', '/api/mcp/connectors', null, { 'x-wcw-token': TOKEN });

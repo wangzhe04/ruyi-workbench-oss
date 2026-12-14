@@ -60,6 +60,7 @@ const PAYLOAD_FILES = [
   'app/public/js/mermaid-postprocess.js',
   'app/public/js/settings-operations.js',
   'app/public/js/file-browser.js',
+  'app/public/js/reference-player.js',
   'app/public/js/artifact-changes.js',
   'app/public/js/operations-observability.js',
   'app/public/js/workbench.js',
@@ -217,6 +218,8 @@ const PAYLOAD_FILES = [
   // The launcher prefers the native shell. Overlay releases must ship both files together so a native
   // hotfix (for example per-monitor DPI recovery) reaches existing offline installations as well.
   'RuyiDesktop.exe',
+  'RuyiTower.exe',
+  'RuyiTower-Private.cmd',
   'WebView2Loader.dll',
   'resources/scripts/install-workbench.ps1',
   'resources/kimi-acp-compat-register.mjs',

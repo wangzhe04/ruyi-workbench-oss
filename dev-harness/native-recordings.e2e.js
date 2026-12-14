@@ -10,20 +10,21 @@ const home = path.join(root, 'home'), cwd = path.join(root, 'work');
 fs.mkdirSync(home); fs.mkdirSync(cwd);
 Object.assign(process.env, { RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, WCW_TEST_LOCAL_PROVIDER_ANCHOR: '1' });
 const app = loadServerInternals(['runSessionTurn', 'runSubAgentCore', 'readConfig', 'loadSession', 'createSession', 'makeAttachmentRecord',
-  'MediaImageHooks', 'providerWireProtocol', 'PrivacyGateway', 'ToolPreparedMedia', 'silentWav16k']);
+  'MediaImageHooks', 'steerSessionCore', 'providerWireProtocol', 'PrivacyGateway', 'ToolPreparedMedia', 'silentWav16k']);
 const audio = app.silentWav16k(50), video = Buffer.from('\x00\x00\x00\x18ftypmp42synthetic-video-bytes');
 const encoded = audio.toString('base64'), upload = (name, bytes) => app.makeAttachmentRecord({ name, data: bytes.toString('base64') });
 const answer = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Synthetic reply.' }] };
 const requests = [], files = [], deletes = [], events = [], errors = [];
 const parts = body => (body.input || body.messages).flatMap(m => Array.isArray(m.content) ? m.content : []);
 const part = (body, type) => parts(body).find(p => p.type === type);
-let mode, fake, samples = 0;
+let mode, fake, mixedSession, steerAttachment, samples = 0;
 async function turn(provider, attachments) {
   mode = provider.id;
   requests.length = 0;
   events.length = 0;
   const session = await app.createSession({ title: 'Synthetic recording', cwd,
     engineRoute: { engine: 'openai', providerId: provider.id, model: provider.model } });
+  if (mode === 'mixed') mixedSession = session.id;
   const { result } = await app.runSessionTurn({ sessionId: session.id, cwd, source: 'http', attachments,
     message: 'Describe the recording.', onEvent: e => events.push(e) });
   ok(result.ok, mode + ' turn completes ' + (result.error || ''));
@@ -51,6 +52,17 @@ async function turn(provider, attachments) {
           const body = JSON.parse(raw);
           if (body.stream) {
             requests.push(body);
+            if (mode === 'mixed' && requests.length <= 3) {
+              const step = requests.length;
+              if (step === 2) {
+                const received = await app.steerSessionCore({sessionId:mixedSession, text:'Keep the handle visible',
+                  mode:'queue', attachments:[steerAttachment]});
+                ok(received.body?.ok === true, 'queued visual steer during a model call');
+              }
+              return send(200,{status:'completed',output:(step===1 ? ['sound.wav','note.txt'] : ['note.txt']).map((file,i)=>({
+                type:'function_call',name:'file_read',arguments:JSON.stringify({path:file}),call_id:'mix_'+step+'_'+i
+              }))});
+            }
             if (mode === 'reject' && part(body, 'input_video_reference')) return send(400, { error: { message: 'Unsupported tool video_read' } });
             if (mode === 'reject' && part(body, 'input_audio')) return send(422, { error: { message: 'Unknown input_audio' } });
             if (['tool','child'].includes(mode) && requests.length === 1) return send(200, { status: 'completed',
@@ -62,8 +74,8 @@ async function turn(provider, attachments) {
       },
     });
     const model = 'gpt-6.3-astra';
-    const providers = ['astra','tool','reject','missing','off','future','legacy'].map(id => ({
-      id, baseUrl: fake.url + '/v1', apiKey: 'synthetic', model, apiStyle: 'responses', vision: ['reject','missing'].includes(id),
+    const providers = ['astra','tool','reject','missing','off','future','legacy','mixed'].map(id => ({
+      id, baseUrl: fake.url + '/v1', apiKey: 'synthetic', model, apiStyle: 'responses', vision: ['reject','missing','mixed'].includes(id),
       ...(id === 'off' && { models: [{ id: model, caps: ['no-audio-input','no-video-input'] }] }),
       ...(id === 'future' && { apiStyle: 'chat', model: 'future-model', models: [{ id: 'future-model', caps: ['video-input','audio-input'] }] }),
       ...(id === 'legacy' && { model: 'gpt-6.2-astra', vision: true }),
@@ -115,6 +127,26 @@ async function turn(provider, attachments) {
       toolTier: 'read', maxIters: 4, onEvent() {}, subagentId: 'recordings-child', depth: 1 });
     ok(sub.ok && requests.length === 2 && part(requests[1], 'input_video_reference') && part(requests[1], 'input_audio') &&
       deletes.length === 4, 'subagent uses its actual model and cleans up the upload');
+    fs.writeFileSync(path.join(cwd,'note.txt'), 'Original observation.');
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    steerAttachment = await upload('handle.png', pixel);
+    await turn(providers.at(-1), [attachments[0],await upload('pot.png',pixel)]);
+    ok(requests.length === 4,'mixed request and three continuations');
+    for (let i=1;i<requests.length;i++) {
+      const prior=requests[i-1].input, next=requests[i].input;
+      let n=0;
+      while (n<prior.length && JSON.stringify(prior[n])===JSON.stringify(next[n])) n++;
+      const size=items=>Buffer.byteLength(JSON.stringify(items).slice(0,-1));
+      console.log('mixed prefix',i,n+'/'+prior.length,'items',n?size(prior.slice(0,n)):0,'of',size(prior),'bytes');
+      ok(n===prior.length, 'mixed input is append-only at step '+i);
+      ok(JSON.stringify(requests[i-1].tools)===JSON.stringify(requests[i].tools),'stable tool schemas '+i);
+    }
+    const last = requests.at(-1);
+    ok(parts(last).filter(p=>p.type==='input_image').length===2 && parts(last).filter(p=>p.type==='input_video_reference').length===1 &&
+       parts(last).filter(p=>p.type==='input_audio').length===1 && JSON.stringify(last.input).split('Keep the handle visible').length===2,
+       'two images, original video, audio tool result and steer each have a single place');
+    ok(requests[1].input.slice(-3,-1).every(x=>x.type==='function_call_output') &&
+      last.tools.filter(x=>x.type==='video_read').length===1,'parallel tool results remain adjacent and native tool is unique');
     const provider = providers[0], wire = app.providerWireProtocol(provider);
     const chatUrl = wire.completionUrl(provider.baseUrl), headers = wire.requestHeaders(provider);
     const create = () => app.ToolPreparedMedia.create({ provider, config, wire, model, sessionId: parentSession.id, turnSeq: 4,
@@ -135,7 +167,7 @@ async function turn(provider, attachments) {
       try { await project(); } catch (error) { blocked = error.code; }
       ok(blocked === 'privacy.policy_changed', 'privacy switch blocks replay even when media has already been prepared');
     } finally { await media.close(); }
-    ok(deletes.length === 5, 'cleanup runs after policy change');
+    ok(deletes.length === 6, 'cleanup runs after policy change');
     ok(!errors.length && !fake.errors.length, 'fake provider observed no errors');
   } catch (error) { t.fail(String(error.stack || error)); }
   finally {

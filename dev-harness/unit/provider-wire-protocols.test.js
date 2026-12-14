@@ -28,6 +28,42 @@ const srv = require(path.join(app, 'server.js'));
 const { PROVIDER_WIRE_PROTOCOLS, normalizeProviderApiStyle, providerWireProtocol, providerRequestHeaders } = srv;
 const loadFrontend = () => import(pathToFileURL(path.join(app, 'public', 'js', 'provider-api-styles.js')).href);
 
+test('mixed Responses input keeps the original text boundary after a visual steer', () => {
+  const wire = PROVIDER_WIRE_PROTOCOLS.responses;
+  const prefix = [{type:'text',text:'turn'}, {type:'image_url',image_url:{url:'data:image/png;base64,YWJj'}}];
+  const messages = [{role:'user',content:[...prefix,{type:'text',text:'local state'}]}];
+  const args = {model:'gpt-6.3-astra',stream:true,cacheEndpoint:'https://api.openai.com/v1/responses',cacheUserPrefix:prefix,messages};
+  const initial = wire.encodeMessages(args);
+  messages.push({role:'assistant',content:'answer'},{role:'user',content:'steer'});
+  const next = wire.encodeMessages({...args, cacheUserOffset:1});
+  assert.deepEqual(initial.input,next.input.slice(0,1));
+  const parts = next.input[0].content;
+  assert.ok(parts[0].prompt_cache_breakpoint);
+  assert.ok(!parts[1].prompt_cache_breakpoint && !parts[2].prompt_cache_breakpoint);
+  assert.equal(next.input.at(-1).content[0].text,'steer');
+  assert.ok(!JSON.stringify(messages).includes('prompt_cache_breakpoint'));
+});
+
+test('Chat recording batches keep positions and rebase when tool pairing or history changes', () => {
+  const adapter = PROVIDER_WIRE_PROTOCOLS.chat.nativeMedia({},'chat');
+  const rows = [{note:'original',video:'data:video/mp4;base64,YWJj'}], slots = [];
+  const messages = [{role:'user',content:'start'}];
+  const initial = adapter.append({messages},rows,slots);
+  messages.push({role:'assistant',tool_calls:[{id:'t'}]}, {role:'tool',tool_call_id:'t',content:'reply'});
+  rows.push({note:'later',audio:'data:audio/wav;base64,YWJj',format:'wav'});
+  const second = adapter.append({messages},rows,slots);
+  assert.deepEqual(second.messages.slice(0,2),initial.messages);
+  assert.equal(second.messages.at(-1).content[1].type,'input_audio');
+  messages.push({role:'tool',tool_call_id:'u',content:'repaired'});
+  const repaired = adapter.append({messages},rows,slots);
+  assert.equal(repaired.messages.at(-2).tool_call_id,'u');
+  const compact = adapter.append({messages:[{role:'user',content:'new summary'}]},rows,slots);
+  assert.equal(compact.messages.length,2);
+  assert.deepEqual(compact.messages[1].content.filter(p=>p.type==='text').map(p=>p.text),['original','later']);
+  assert.ok(!JSON.stringify(slots).includes('YWJj'));
+  assert.equal(messages.length,4);
+});
+
 test('official routing and stable user boundaries follow the actual endpoint and model', () => {
   const { chat, responses } = PROVIDER_WIRE_PROTOCOLS;
   const url = 'https://api.openai.com/v1/responses';

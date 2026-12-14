@@ -1517,6 +1517,7 @@ function fileToolPrivacySourceOptions(ctx, tool) {
     if (!gate.ok) throw Object.assign(new Error('Privacy source access was refused.'), { code: 'privacy.source_access_denied' });
   } };
 }
+let motionSemanticRetrieval;
 const FILE_TOOL_HANDLERS = {
   acceptance_report: { paths: 'both', guardNote: '', handler: async (args, ctx) => {
     if (!args.path || !args.title || !Array.isArray(args.checks) || !args.checks.length || args.checks.length > 50) return { ok: false, code: 'invalid_report', error: 'Provide path, title and 1..50 checks.' };
@@ -1542,6 +1543,159 @@ const FILE_TOOL_HANDLERS = {
       provenance: 'Statuses/conclusions are supplied by the caller, not independently verified. Evidence paths and file metadata were checked at report creation; files may later change.' };
     const output = await toolCall('file_write', { path: args.path, content: JSON.stringify(report, null, 2) + '\n' }, ctx);
     return output.ok ? { ...output, report } : output;
+  } },
+  motion_search: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
+    const config = await readConfig();
+    const check = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    PrivacyGateway.assertMediaAllowed(config);
+    const root = await fileToolWorkspaceDir(ctx);
+    const library = await resolveFileToolPath(args.path || 'motions', ctx);
+    const allowed = async file => {
+      const guard = await guardFileToolPath(file, { ...ctx, config }, { tool: 'motion_search', write: false });
+      return guard.ok && pathWithinRoot(file, root) && pathWithinRoot(await realpathForContainment(file), await realpathForContainment(root));
+    };
+    if (!await allowed(library)) return { ok: false, error: 'Use a readable workspace folder.' };
+    return MotionReference.search(args.query, library, { allowed, check, rank: async (texts, docs) => {
+      const semantic = motionSemanticRetrieval ||= SemanticRetrieval.create(SemanticRuntimeHooks);
+      try {
+        return await semantic.score(args.query, texts, { scopeId: 'motion:' + (ctx?.sessionId || root), signal: ctx?.signal,
+          identities: docs.map(doc => [doc.motion]), purpose: 'rerank', waitForCompletion: true,
+          maxEncodeDocuments: 16, deadline: Date.now() + 3000, beforeEncode: check });
+      } catch (error) {
+        check();
+        if (String(error?.code || '').startsWith('privacy.')) throw error;
+        return { status: 'unavailable' };
+      }
+    } });
+  } },
+  motion_build: { paths: 'both', guardNote: '', handler: async (args, ctx) => {
+    const config = await readConfig();
+    PrivacyGateway.assertMediaAllowed(config);
+    const component = enabledToolboxComponents(config).find(c => c.kind === 'worker' && c.id === 'motion-reference');
+    if (!component || config.allowCommandTools === false) return { ok: false, code: 'motion.disabled', error: 'Enable the motion-reference toolbox worker and command tools.' };
+    const source = await resolveFileToolPath(args.path, ctx), dest = await resolveFileToolPath(args.dest, ctx);
+    const root = await fileToolWorkspaceDir(ctx);
+    const check = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    const verify = async () => {
+      for (const file of [source, dest]) {
+        const guard = await guardFileToolPath(file, { ...ctx, config }, { tool: 'motion_build', write: file === dest });
+        if (!guard.ok) return guard;
+        if (/[:\0]/.test(file.replace(/^[A-Za-z]:[\\/]/, '')) || !pathWithinRoot(file, root)
+            || !pathWithinRoot(await realpathForContainment(file), await realpathForContainment(root))) {
+          return { ok: false, code: 'not-allowed', error: 'Use workspace paths.' };
+        }
+      }
+      try { await fsp.lstat(dest); return { ok: false, code: 'EEXIST', error: 'Choose a new motion folder.' }; }
+      catch (e) { if (e.code !== 'ENOENT') return describeFsWriteError(e, dest); }
+      if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+      return null;
+    };
+    const denied = await verify();
+    if (denied) return denied;
+    return MotionReference.build(args, { source, run: component.run, check, signal: ctx?.signal, kill: killChildTree,
+      audit: (action, pid, code) => logEvent({ kind: 'toolbox_worker', id: component.id, action, pid, code, command: path.basename(component.run.command) }),
+      publish: async (files, summary) => {
+        const entries = Object.entries(files).map(([name, data]) => ({ file: path.join(dest, name), data }));
+        return withNativeFileChange(ctx, 'motion_build', entries.map(e => e.file), async function publishMotion() {
+          const refused = await verify();
+          if (refused) return refused;
+          const jctx = await journalSessionCtx(ctx);
+          let created = false;
+          try {
+            check();
+            await fsp.mkdir(path.dirname(dest), { recursive: true });
+            await fsp.mkdir(dest);
+            created = true;
+            for (const entry of entries) {
+              const guard = await guardFileToolPath(entry.file, { ...ctx, config }, { tool: 'motion_build', write: true });
+              if (!guard.ok || !pathWithinRoot(await realpathForContainment(entry.file), await realpathForContainment(root))) throw Error('motion.output_denied');
+              entry.jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'motion_build', entry.file, 'create', null, journalBytesImage(entry.data));
+              check();
+              const handle = await fsp.open(entry.file, 'wx', 0o600);
+              entry.created = true;
+              try { await handle.writeFile(entry.data); } finally { await handle.close(); }
+            }
+          } catch (error) {
+            for (const entry of entries) {
+              if (entry.created) await fsp.unlink(entry.file).catch(() => {});
+              if (entry.jr) await fileToolDropPhantom(jctx, 'motion_build', entry.file, entry.jr);
+            }
+            if (created) await fsp.rmdir(dest).catch(() => {});
+            if (ctx?.signal?.aborted || String(error?.code || '').startsWith('privacy.')) throw error;
+            return describeFsWriteError(error, dest);
+          }
+          const journals = entries.map(e => e.jr);
+          const warn = journals.map(journalCheckpointWarn).find(Boolean) || await confirmFileCheckpoints(journals);
+          return { ok: true, op: 'create', kind: 'video', path: dest, output_path: path.join(dest, 'review.mp4'),
+            blend: path.join(dest, 'animation.blend'), motion: path.join(dest, 'motion.json'), report: path.join(dest, 'report.json'),
+            summary, ...(warn ? { checkpointWarn: warn } : {}) };
+        });
+      } });
+  } },
+  media_generate: { paths: 'write', guardNote: '', handler: async (args, ctx) => {
+    const config = await readConfig();
+    PrivacyGateway.assertMediaAllowed(config);
+    const route = config.mediaGeneration?.[args.kind];
+    const provider = resolveProvider(config, route?.providerId);
+    const base = providerBaseWithV1(provider?.baseUrl);
+    if (!route?.model || !base) return { ok: false, code: 'media.not_configured', error: 'Configure this kind under Settings > Model assignment > Media generation.' };
+    if (route.protocol === 'tower-web' && config.allowCommandTools === false) {
+      return {ok:false, code:'media.web_disabled', error:'Tower Web requires the RuyiTower desktop helper and command tools.'};
+    }
+    const ext = args.kind === 'video' ? '.mp4' : args.kind === 'image' ? '.png' : '.mp3';
+    if (path.extname(args.dest).toLowerCase() !== ext || /[:\0]/.test(args.dest.replace(/^[A-Za-z]:[\\/]/, ''))) {
+      return { ok: false, code: 'media.invalid_dest', error: 'Use a new workspace file ending in ' + ext };
+    }
+    const requested = await resolveFileToolPath(args.dest, ctx);
+    const root = await fileToolWorkspaceDir(ctx);
+    const check = async dest => {
+      const guard = await guardFileToolPath(dest, { ...ctx, config }, { tool: 'media_generate', write: true });
+      if (!guard.ok) return guard;
+      if (!pathWithinRoot(dest, root) || !pathWithinRoot(await realpathForContainment(dest), await realpathForContainment(root))) {
+        return { ok: false, code: 'not-allowed', error: 'Use a file inside the current workspace.' };
+      }
+      try { await fsp.lstat(dest); return { ok: false, code: 'EEXIST', error: 'Choose a new destination.' }; }
+      catch (e) { if (e.code !== 'ENOENT') return describeFsWriteError(e, dest); }
+      return null;
+    };
+    const refusal = await check(requested);
+    if (refusal) return refusal;
+    const assertAllowed = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    return MediaGeneration.generate(args, {
+      provider, model: route.model, protocol: route.protocol, base, signal: ctx?.signal, assertAllowed, getAsset: httpGetGuarded,
+      autoLimit: route.autoLimit, turn: ctx?.mainTurn === true ? ctx.session : null,
+      initialRoute: ctx?.config?.mediaGeneration?.[args.kind],
+      save: async (data, extension) => {
+        const dest = extension && extension !== ext ? requested.slice(0, -ext.length) + extension : requested;
+        const refusal = await check(dest);
+        if (refusal) return refusal;
+        return withNativeFileChange(ctx, 'media_generate', [dest], async function publishGeneratedMedia() {
+          const refused = await check(dest);
+          if (refused) return refused;
+          if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+          const jctx = await journalSessionCtx(ctx);
+          const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'media_generate', dest, 'create', null, journalBytesImage(data));
+          // Publish the complete file without ever replacing a competing writer's output.
+          const tmp = dest + '.' + crypto.randomUUID() + '.part';
+          let created = false;
+          try {
+            assertAllowed();
+            await fsp.mkdir(path.dirname(dest), { recursive: true });
+            const handle = await fsp.open(tmp, 'wx', 0o600);
+            created = true;
+            try { await handle.writeFile(data); } finally { await handle.close(); }
+            assertAllowed();
+            await fsp.link(tmp, dest);
+          } catch (e) {
+            await fileToolDropPhantom(jctx, 'media_generate', dest, jr);
+            if (String(e?.code || '').startsWith('privacy.') || ctx?.signal?.aborted) throw e;
+            return describeFsWriteError(e, dest);
+          } finally { if (created) await fsp.unlink(tmp).catch(() => {}); }
+          const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
+          return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
+        });
+      },
+    });
   } },
   media_probe: { paths: null, guardNote: 'Read-only executable/version discovery; no installation or browser launch', handler: async args => MediaInspection.dependencies(args.refresh === true) },
   audio_inspect: { paths: 'read', guardNote: '', handler: async (args, ctx) => {

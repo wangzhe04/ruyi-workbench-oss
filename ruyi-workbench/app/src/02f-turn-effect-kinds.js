@@ -38,7 +38,7 @@ const TURN_SUMMARY_KNOWN_TOOLS = new Set([
   'desktop_screenshot', 'keyboard_send_keys', 'permission_prompt',
   // v1.1-W2 (T1): 新五工具是内建可撤销工具(journal 驱动) —— 归入 KNOWN 集合,故 claude 引擎不会把它们误计为「命令」。
   // 它们产生的 journal 条目由 buildTurnSummary 的 journalEntries 叠加为 filesChanged(revertible:true)。
-  'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download',
+  'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'motion_build', 'motion_search',
 ]);
 // ── 第72波(EC-E 切片三):不可逆操作正向账 ─────────────────────────────────────────────────
 // toolIsRevertible 是名字级承诺 + journal 缺位这个负信号;exec/desktop/network 类操作天然不在变更清单,
@@ -53,9 +53,9 @@ const TURN_SUMMARY_KNOWN_TOOLS = new Set([
 // 注意:exec 命令【结果失败也记账】(ok:false)——命令已跑,副作用可能已发生;与文件工具「失败=未改动」不同。
 const IRREVERSIBLE_NATIVE_KIND = {
   powershell_run: 'exec', script_run: 'exec', shell_start: 'exec', shell_send: 'exec', shell_kill: 'exec',
-  git_commit: 'exec', mcp_configure: 'exec',
+  motion_build: 'exec', git_commit: 'exec', mcp_configure: 'exec',
   keyboard_send_keys: 'desktop', browser_open: 'desktop', office_open: 'desktop', desktop_screenshot: 'desktop',
-  http_request: 'network',
+  http_request: 'network', media_generate: 'network',
 };
 // 桥接(exec 默认)里的已知副作用族 → kind;未列出的桥接 exec 工具不记账(见上「不谎称账全」)。
 const IRREVERSIBLE_BRIDGED_KIND = {

@@ -118,6 +118,8 @@ function defaultConfig() {
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
     // 不 bump(45 号文 §6.1 对 26 号文的显式改判:无旧值要改写,读回空串即「未配置」)。
+    mediaGeneration: {},
+    mediaProtocolProfiles: [],
     asrProviderId: '',
     asrModel: '',
     // 130(51 号文):实时识别(流式小模型,边说边出字)。与上面那对同口径:两个都非空才算「已配置」;
@@ -992,6 +994,41 @@ function normalizeConfig(raw, opts = {}) {
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
     config.activeProvider = ''; changed = true;
+  }
+  // Generation is opt-in. A missing endpoint never falls back to the chat provider.
+  {
+    const routes = {}, profiles = new Map();
+    const protocols = { video: ['chat','responses','gemini','videos','wan','ark','tokenhub','tower','tower-web'], image: ['chat','responses','gemini','images','tower','tower-web'] };
+    const valid = (item, kind) => {
+      const model = typeof item?.model === 'string' ? item.model.trim() : '';
+      if (!model || model.length > 160 || !config.providers.some(p => p?.type === 'openai-compat' && p.id === item.providerId)) return;
+      if (item.protocol && !protocols[kind]?.includes(item.protocol)) return;
+      return { providerId: item.providerId, model, ...(item.protocol ? { protocol: item.protocol } : {}) };
+    };
+    const remember = (kind, item) => {
+      const key = JSON.stringify([kind, item.providerId, item.model]);
+      profiles.delete(key);
+      if (item.protocol) profiles.set(key, { kind, ...item });
+    };
+    // Presets retain only protocol names, never a second copy of credentials or endpoint URLs.
+    if (Array.isArray(config.mediaProtocolProfiles)) {
+      for (const saved of config.mediaProtocolProfiles.slice(-256)) {
+        if (!['video','image'].includes(saved?.kind)) continue;
+        const item = valid(saved, saved.kind);
+        if (item) remember(saved.kind, item);
+      }
+    }
+    for (const kind of ['video', 'image', 'speech', 'sound']) {
+      const item = valid(config.mediaGeneration?.[kind], kind);
+      if (!item) continue;
+      // Automatic billing is an explicit grant for the active Tower route only, never a reusable model preset.
+      const limit = config.mediaGeneration[kind].autoLimit;
+      routes[kind] = item.protocol === 'tower-web' && [1,2,3,5].includes(limit) ? {...item, autoLimit:limit} : item;
+      remember(kind, item);
+    }
+    const saved = [...profiles.values()].slice(-256);
+    if (JSON.stringify(config.mediaProtocolProfiles) !== JSON.stringify(saved)) { config.mediaProtocolProfiles = saved; changed = true; }
+    if (JSON.stringify(config.mediaGeneration) !== JSON.stringify(routes)) { config.mediaGeneration = routes; changed = true; }
   }
   // 114a(45 号文 §7): asrProviderId/asrModel —— 与 compactProviderId 同口径(下方 :914-925 那段):
   // 字符串形状消毒(trim + 截 400);指向的 provider 没了就清成「未配置」(两个都空 = 麦克风不可见),

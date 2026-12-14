@@ -46,7 +46,12 @@ test('all privacy modes retain native schemas and execute source views through t
     for (const name of names) {
       assert.ok(Object.hasOwn(app.TOOL_HANDLERS, name));
       const invalid = await app.toolCall(name, null, ctx(policy));
-      assert.equal(invalid.code, 'invalid-arguments');
+      // Optional motion workers are unavailable in every private mode, before argument validation.
+      assert.equal(invalid.code, name === 'motion_build' ? 'tool-disabled' : 'invalid-arguments', name);
+      if (name === 'motion_build') {
+        const attempt = await app.toolCall(name, { path: 'clip.mp4', dest: 'motions/test' }, ctx(policy));
+        assert.equal(attempt.code, 'tool-disabled');
+      }
     }
     for (const [name, args] of [['file_search', { root: work, pattern: 'patientCode', context: 1 }], ['data_profile', { path: target }], ['project_snapshot', { root: work }]]) {
       const result = await app.PrivacyGateway.toolResult(await app.toolCall(name, args, ctx(policy)));

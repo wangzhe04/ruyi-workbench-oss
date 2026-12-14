@@ -4506,6 +4506,7 @@
         "noRetryOn400",
         "normalizeProviderApiStyle",
         "openAiPromptHints",
+        "placeRecordingBatches",
         "providerMediaCaps",
         "providerReasoningEffort",
         "providerServerSearchCard",
@@ -9742,6 +9743,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "captureInterventionConsumer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "enabledToolboxComponents",
           "kinds": [
             "call"
           ]
@@ -15556,6 +15564,44 @@
       ]
     },
     {
+      "file": "11e-media-generation.js",
+      "layer": "tools",
+      "provides": [
+        "MediaGeneration"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "11f-motion-reference.js",
+      "layer": "tools",
+      "provides": [
+        "MotionReference"
+      ],
+      "requires": []
+    },
+    {
       "file": "12-tool-dispatch.js",
       "layer": "tools",
       "provides": [
@@ -15617,6 +15663,7 @@
         "invokeAdaptiveMcpTool",
         "journalCheckpointWarn",
         "mcpCatalogForContext",
+        "motionSemanticRetrieval",
         "naClassify",
         "naIsCjkish",
         "normalizeTextLineEndings",
@@ -15751,6 +15798,13 @@
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SemanticRuntimeHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -16262,9 +16316,23 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "enabledToolboxComponents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "getBridgedClient",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "killChildTree",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -16310,6 +16378,13 @@
           ]
         },
         {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerBaseWithV1",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
@@ -16326,6 +16401,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "resolveAsrProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "resolveProvider",
           "kinds": [
             "call"
           ]
@@ -16454,6 +16536,13 @@
           "symbol": "readWorkbenchMemory",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06ha-semantic-retrieval.js",
+          "symbol": "SemanticRetrieval",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -16817,6 +16906,20 @@
         {
           "provider": "11d-media-inspection.js",
           "symbol": "MediaInspection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11e-media-generation.js",
+          "symbol": "MediaGeneration",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11f-motion-reference.js",
+          "symbol": "MotionReference",
           "kinds": [
             "read"
           ]
