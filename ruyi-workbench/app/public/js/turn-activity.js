@@ -246,6 +246,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'agent_resource': {
+        if (evt.background === true) break;
         // 112b: 等锁。waiting 带 blockers(谁占着),acquired/released 解除。
         const key = evt.waitId || evt.subagentId || 'turn';
         if (evt.state === 'waiting') {
@@ -445,12 +446,15 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
     const activeTool = tools.length ? tools[tools.length - 1] : null;
     const pending = [...state.pending.values()];
     const subagents = [...state.subagents.entries()].map(([id, value]) => ({ id, ...value }));
-    const runningSubagents = subagents.filter(item => item.state === 'start' || item.state === 'retry').length;
+    const waitingIds = new Set([...state.resourceWaits.values()].map(wait => wait.subagentId).filter(Boolean));
+    const runningSubagents = subagents.filter(item => !waitingIds.has(item.id) && (item.state === 'start' || item.state === 'retry')).length;
+    const partialWait = state.turnActive && state.workflow && runningSubagents > 0 && waitingIds.size > 0
+      && [...state.resourceWaits.values()].every(wait => wait.subagentId);
 
     let phase = 'idle';
     if (pending.length) phase = 'waiting_you';
     else if (state.compact) phase = 'compacting';
-    else if (state.resourceWaits.size) phase = 'waiting_resource';
+    else if (state.resourceWaits.size && !partialWait) phase = 'waiting_resource';
     else if (state.turnActive && state.workflow) phase = 'orchestrating';
     else if (state.turnActive && activeTool) phase = 'calling_tool';
     else if (state.turnActive) phase = 'thinking';
@@ -473,6 +477,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       workflow: state.workflow ? { ...state.workflow } : null,
       subagents,
       runningSubagents,
+      waitingSubagents: waitingIds.size,
       context: state.context ? { ...state.context } : null,
       notices: state.notices.map(item => ({ ...item })),
       ended: state.ended ? { ...state.ended } : null,
@@ -515,7 +520,8 @@ export function describeTurnActivity(snapshot, t) {
       : translate('turnActivity.waiting.resource', { p1: resources });
   } else if (phase === 'orchestrating') {
     const workflow = snapshot.workflow || {};
-    action = translate('turnActivity.orchestrating.detail', {
+    action = translate(snapshot.waitingSubagents ? 'turnActivity.orchestrating.partialWait' : 'turnActivity.orchestrating.detail', {
+      p3: snapshot.waitingSubagents || 0,
       p1: snapshot.runningSubagents || 0,
       p2: workflow.nodeCount || snapshot.subagents.length || 0,
     });

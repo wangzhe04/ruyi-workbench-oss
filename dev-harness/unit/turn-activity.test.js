@@ -100,6 +100,27 @@ describe('turn-activity: 阶段判定', () => {
     assert.equal(activity.snapshot().resourceWait, null);
   });
 
+  it('keeps active crew members visible, ignores detached waits and distinguishes a fully parked crew', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity();
+    activity.consume({type:'meta'});
+    activity.consume({type:'agent_resource',background:true,state:'waiting',subagentId:'other'});
+    assert.equal(activity.snapshot().phase,'thinking');
+    activity.consume({type:'agent_workflow',state:'start',id:'crew',nodeCount:3});
+    for (const id of ['a','b']) activity.consume({type:'subagent',state:'start',id});
+    const wait = {type:'agent_resource',state:'waiting',subagentId:'a',waitId:'tool-a',resources:['file:shared']};
+    activity.consume(wait);
+    activity.consume({...wait,waitId:'another'});
+    assert.equal(activity.snapshot().phase,'orchestrating');
+    assert.equal(activity.snapshot().runningSubagents,1);
+    assert.equal(activity.snapshot().waitingSubagents,1);
+    activity.consume({type:'subagent',state:'end',id:'b'});
+    assert.equal(activity.snapshot().phase,'waiting_resource');
+    for (const waitId of ['tool-a','another']) activity.consume({...wait,waitId,state:'acquired'});
+    assert.equal(activity.snapshot().phase,'orchestrating');
+    assert.equal(activity.snapshot().waitingSubagents,0);
+  });
+
   it('settles parallel tool waits independently and displays the actual blocking group', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity();

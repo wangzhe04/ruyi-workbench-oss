@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4558,
-    "requiredSymbols": 4528,
+    "providedSymbols": 4560,
+    "requiredSymbols": 4530,
     "edges": 983,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -9011,6 +9011,7 @@
         "bridgedDesktopLeaseMode",
         "canonicalResourcePath",
         "createAgentWorkspaceChanges",
+        "createWorkflowResourcePool",
         "drainResourceWaiters",
         "groupHoldsLease",
         "inferToolResources",
@@ -9026,6 +9027,7 @@
         "resourceLeases",
         "resourcePathContains",
         "resourceWaiters",
+        "workflowNodeResourceSpecs",
         "wouldDeadlock"
       ],
       "requires": [
@@ -10975,6 +10977,13 @@
           ]
         },
         {
+          "provider": "06g-resource-leases.js",
+          "symbol": "workflowNodeResourceSpecs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
           "kinds": [
@@ -12577,6 +12586,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireToolResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "createWorkflowResourcePool",
           "kinds": [
             "call"
           ]
@@ -40836,7 +40852,8 @@
         "inferToolResources",
         "normalizeAgentResource",
         "normalizeAgentResources",
-        "releaseResourceLease"
+        "releaseResourceLease",
+        "workflowNodeResourceSpecs"
       ],
       "direction": "backward"
     },
@@ -41250,6 +41267,7 @@
       "to": "06g-resource-leases.js",
       "symbols": [
         "acquireToolResourceLease",
+        "createWorkflowResourcePool",
         "inferToolResources",
         "joinAgentWorkspace",
         "normalizeAgentResources",

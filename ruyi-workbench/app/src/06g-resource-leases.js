@@ -101,6 +101,53 @@ function groupHoldsLease(group) {
   for (const [, lease] of resourceLeases) if (lease.group === group) return true;
   return false;
 }
+// A workflow slot pays for active work. Parked promises retain their node id
+// and must reacquire a slot atomically with a lease before resuming execution.
+function createWorkflowResourcePool(concurrency) {
+  const limit = Math.max(1, Math.floor(Number(concurrency) || 1));
+  let active = 0, parked = 0, changed = false, listener;
+  function wake() {
+    if (!listener) { changed = true; return; }
+    const { resolve } = listener;
+    listener = null;
+    resolve();
+  }
+  function next() {
+    if (changed) { changed = false; return Promise.resolve(); }
+    if (!listener) {
+      const entry = {};
+      entry.promise = new Promise(resolve => { entry.resolve = resolve; });
+      listener = entry;
+    }
+    return listener.promise;
+  }
+  function admit() {
+    if (active >= limit) return null;
+    active++;
+    let state = 'active';
+    return {
+      park() {
+        if (state !== 'active') return;
+        state = 'parked'; active--; parked++; wake();
+      },
+      resume() {
+        if (state === 'active') return true;
+        if (state !== 'parked' || active >= limit) return false;
+        state = 'active'; active++; parked--; wake();
+        return true;
+      },
+      finish() {
+        if (state === 'finished') return;
+        if (state === 'active') active--; else parked--;
+        state = 'finished';
+        if (parked) drainResourceWaiters();
+        wake();
+      },
+    };
+  }
+  return { admit, next, wake, available: () => limit - active, parked: () => parked };
+}
+
 function drainResourceWaiters() {
   for (let i = 0; i < resourceWaiters.length;) {
     const waiter = resourceWaiters[i];
@@ -111,7 +158,9 @@ function drainResourceWaiters() {
     const earlierConflict = !groupHoldsLease(waiter.group)
       && resourceWaiters.slice(0, i).some(earlier => waiter.resources.some(a => earlier.resources.some(b => agentResourcesConflict(a, b))));
     if (earlierConflict || resourceBlockers(waiter.group, waiter.resources).length) { i += 1; continue; }
+    if (waiter.slot && !waiter.slot.resume()) { i++; continue; }
     resourceWaiters.splice(i, 1);
+    if (waiter.expired) { waiter.reject(waiter.expired); continue; }
     const token = makeId('lease');
     resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso() });
     waiter.resolve(token);
@@ -149,7 +198,8 @@ function wouldDeadlock(group, specs) {
   }
   return false;
 }
-async function acquireResourceLease(group, resources, signal, onWait, timeoutMs) {
+async function acquireResourceLease(group, resources, signal, onWait, timeoutMs, slot) {
+  if (slot && signal?.aborted) throw Object.assign(new Error('resource wait aborted'), { name:'AbortError' });
   const specs = Array.isArray(resources) ? resources : [];
   if (!specs.length) return '';
   const blockers = resourceBlockers(group, specs);
@@ -177,7 +227,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
       if (timer) clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
     };
-    const waiter = { group, resources: specs, signal, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const waiter = { group, resources: specs, signal, slot, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
     const remove = error => {
       const i = resourceWaiters.indexOf(waiter);
       if (i < 0) return;
@@ -187,17 +237,27 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
     };
     const abort = () => remove(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' }));
     resourceWaiters.push(waiter);
+    slot?.park();
     if (Number.isFinite(limit) && limit > 0) {
-      timer = setTimeout(() => remove(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
-        { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' })), limit);
+      timer = setTimeout(() => {
+        const error = Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
+          { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' });
+        if (!slot) return remove(error);
+        // Unblock file users now. A caught tool error may lead to another
+        // model call, so resume the error continuation under the cap.
+        waiter.resources = [];
+        waiter.expired = error;
+        drainResourceWaiters();
+      }, limit);
       if (timer && timer.unref) timer.unref();
     }
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
+    else if (slot) drainResourceWaiters();
   });
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
-async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}) {
+async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot) {
   let waitId;
   const emit = (state, blockers) => {
     try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: resources.map(r => r.label), blockers }); }
@@ -207,7 +267,7 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
     const token = await acquireResourceLease(group, resources, signal, blockers => {
       waitId = makeId('wait');
       emit('waiting', blockers);
-    });
+    }, undefined, slot);
     if (waitId) emit('acquired');
     return token;
   } catch (error) {
@@ -216,20 +276,35 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
   }
 }
 
+// CLI nodes can bypass native tool dispatch. Cover the actual working directory
+// for the lifetime of the child process, including isolated worktrees.
+function workflowNodeResourceSpecs(node, cwd) {
+  const specs = normalizeAgentResources(node.resources, cwd);
+  if (node.engine === 'claude') {
+    const root = normalizeAgentResource('workspace:' + cwd, cwd);
+    if (root && !specs.some(r => r.key === root.key && r.mode === 'write')) specs.push(root);
+  }
+  return specs;
+}
+
 // Give scarce dispatch slots to ready nodes that can run together. The actual lease
 // queue still decides ownership, including FIFO order among conflicting requests.
 function preferWorkflowResource(runId, cwd) {
   const reserved = [];
   return node => {
-    const specs = normalizeAgentResources(node.resources, cwd).filter(spec =>
+    const specs = workflowNodeResourceSpecs(node, cwd).filter(spec =>
       node.isolationMode !== 'worktree' || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
     if (!specs.length) return true;
     const overlaps = other => specs.some(a => other.some(b => agentResourcesConflict(a, b)));
+    // Coalesce only requests covered by this run's existing wait. Unrelated
+    // resources need their own waiter, otherwise an unlock in another run
+    // would never wake this scheduler.
+    const sameQueue = resourceWaiters.some(w => w.group.startsWith(runId + ':') && overlaps(w.resources));
     const busy = overlaps(reserved) || resourceBlockers(runId + ':' + node.id, specs).length > 0
       || resourceWaiters.some(waiter => overlaps(waiter.resources));
     // Reserve earlier declarations even when deferred so later readers do not pass a waiting writer.
     reserved.push(...specs);
-    return !busy;
+    return sameQueue ? 'already-waiting' : !busy;
   };
 }
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }

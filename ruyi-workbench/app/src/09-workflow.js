@@ -546,7 +546,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         const autoUsed = run.taskPool.filter(p => p !== item && p.decidedBy === 'auto' && p.status === 'materialized').length;
         if (autoUsed < cap) {
           const mat = materializePoolItem(run, item, { roleLibrary, cwd: wfCwd, config, provider, proxyModelsCache }); // 第30波:传 provider 供 model 白名单/tier 校验
-          if (mat.ok) { item.status = 'materialized'; item.decidedBy = 'auto'; item.decidedAt = nowIso(); item.resultNodeId = mat.node.id; try { runtime.poolGraceArmed = true; } catch {} appendAgentRunEvent(run, { type: 'run_pool', data: { action: 'materialized', poolId: item.id, by: 'auto' } }); }
+          if (mat.ok) { runtime.wakeScheduler?.(); item.status = 'materialized'; item.decidedBy = 'auto'; item.decidedAt = nowIso(); item.resultNodeId = mat.node.id; try { runtime.poolGraceArmed = true; } catch {} appendAgentRunEvent(run, { type: 'run_pool', data: { action: 'materialized', poolId: item.id, by: 'auto' } }); }
           else { item.materializeError = String(mat.error || '').slice(0, 2000); }
         }
       }
@@ -648,7 +648,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   //  ③ 重排节点防双派发(旧 flight 尾部落盘未完时其 status 已是 queued)+ finally 删除带身份守卫,
   //    否则旧 flight 的 finally 会删掉新 flight 的登记,并发槽泄漏 + 二次误诊。
   const inFlight = new Map();   // nodeId -> 在飞 promise(已各自 .catch,race 永不抛)
-  const raceInFlight = () => Promise.race([...inFlight.values()]);
+  const resourcePool = createWorkflowResourcePool(run.concurrency);
+  runtime.wakeScheduler = resourcePool.wake;
+  // Wake on settlement, parking, resumed leases or accepted pool tasks.
+  // Coalesce changes across save awaits without racing every promise each time.
+  const raceInFlight = resourcePool.next;
   // 第28e波:可中断 sleep(复刻 pool-grace 8769-8775)—— 只剩 waiting 节点无在飞时,给循环一个定时 tick(避免 busy-spin),
   // 且可被 Stop/父 abort 立即打断(保证停止响应)。waitPollMs:取当前 waiting 节点 pollMs 的最小值(clamp 500..60000)。
   const abortableSleep = ms => new Promise(resolve => {
@@ -768,6 +772,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     // B8: rejected 前序不算失败(reducer 内已处理);condition 不满足→skipped;dependsOn 全终态才判 block/skip。
     const step = computeSchedulerStep(nodes, {
       inFlightIds: [...inFlight.keys()], concurrency: run.concurrency,
+      availableSlots: resourcePool.available(),
       preferResource: preferWorkflowResource(runId, normalizeCwd(parentSession.cwd, config.defaultWorkspace)),
       isTerminal: terminal, failureContinues, evalCondition: evaluateWorkflowCondition,
       isWaitNode: n => !!(n && n.wait), // 第28e波:wait_for 节点单列 toArm(不占并发槽)
@@ -837,7 +842,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         }
       } catch { /* 静默降级:生成失败不阻断,approve 仍诚实拒绝空 changes */ }
     };
-    const runNode = async node => {
+    const runNode = async (node, resourceSlot) => {
       const depNodes = node.dependsOn.map(dep => nodes.find(n => n.id === dep)).filter(Boolean);
       // 第28波(§28c):预算化上游上下文,取代旧 12000/dep + 32000 定长截断。预算=下游模型窗口的 35%(上游份额);
       // 逐依赖降级(全文→摘要→截断),放得下就给全文(judge/verify 类下游不丢证据)。Claude 引擎节点绕过 provider 手动窗口。
@@ -1005,7 +1010,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               // 有 outputSchema 或 gate 需要模型输出结构化裁决（非 vote/dedupe，那两种是确定性短路，见上）时，
               // effectiveSchema 已经把两种情况合一；插话文本追加一句提醒，防止模型把插话当自由格式对话而忘了收尾仍要出严格 JSON。
               steerReminder: effectiveSchema ? '\n（注意：最终输出仍必须只有符合原任务 JSON Schema 的严格 JSON）' : '',
-              resources: effectiveResources, resourceGroup: `${runId}:${node.id}`,
+              resources: effectiveResources, resourceSlot, resourceGroup: `${runId}:${node.id}`,
               roleDefinition: node.roleSnapshot || (node.roleId ? roleLibrary.get(node.roleId) : null),
               onResourceWait: (resources, blockers) => { node.status = 'waiting_resource'; node.waitingForResources = resources.map(r => r.label); node.resourceBlockers = blockers; saveAgentRun(run).catch(() => {}); },
               onResourceAcquired: resources => { node.status = 'running'; node.waitingForResources = []; node.resourceBlockers = []; node.acquiredResources = resources.map(r => r.label); saveAgentRun(run).catch(() => {}); },
@@ -1208,6 +1213,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     let dispatched = 0;
     for (const id of step.toDispatch) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
+      // A waiter may have resumed while saving an armed timer above.
+      const resourceSlot = resourcePool.admit();
+      if (!resourceSlot) break;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
       delete node.noProgressAborted;
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
@@ -1217,13 +1225,16 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       startedCount += 1; dispatched += 1;
       appendAgentRunEvent(run, { type: 'node_start', nodeId: node.id, attemptId: node.attempts }); // 25.3
       let flight;
-      flight = runNode(node).catch(e => {
+      flight = runNode(node, resourceSlot).catch(e => {
         // 26a 对抗轮: 池级兜底不静默 —— runNode 内层 try 之外的抛(onEvent/提示词组装)会把节点卡死在
         // 'running' 并在下一轮被误诊成环;钉在节点上 + 落事件,留取证。
         if (!terminal(node)) { node.status = 'failed'; node.error = '调度器兜底异常: ' + String((e && e.message) || e).slice(0, 500); node.errorClass = 'scheduler_error'; node.completedAt = nowIso(); }
         appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status: node.status, errorClass: node.errorClass || '', poolCatch: true } });
         saveAgentRun(run).catch(() => {});
-      }).finally(() => { if (inFlight.get(node.id) === flight) inFlight.delete(node.id); });   // 26a 铁律③: 身份守卫删除
+      }).finally(() => {
+        if (inFlight.get(node.id) === flight) inFlight.delete(node.id);
+        resourceSlot.finish();
+      });   // 26a 铁律③: 身份守卫删除
       inFlight.set(node.id, flight);
     }
     if (dispatched) {

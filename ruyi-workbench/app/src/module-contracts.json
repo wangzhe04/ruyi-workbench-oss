@@ -8851,6 +8851,7 @@
         "bridgedDesktopLeaseMode",
         "canonicalResourcePath",
         "createAgentWorkspaceChanges",
+        "createWorkflowResourcePool",
         "drainResourceWaiters",
         "groupHoldsLease",
         "inferToolResources",
@@ -8866,6 +8867,7 @@
         "resourceLeases",
         "resourcePathContains",
         "resourceWaiters",
+        "workflowNodeResourceSpecs",
         "wouldDeadlock"
       ],
       "requires": [
@@ -10807,6 +10809,13 @@
           ]
         },
         {
+          "provider": "06g-resource-leases.js",
+          "symbol": "workflowNodeResourceSpecs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
           "kinds": [
@@ -12403,6 +12412,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireToolResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "createWorkflowResourcePool",
           "kinds": [
             "call"
           ]

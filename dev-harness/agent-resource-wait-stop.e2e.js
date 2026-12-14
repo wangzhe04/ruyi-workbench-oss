@@ -50,10 +50,17 @@ async function waitFor(fn, tries = 60, gap = 150) {
   let wb = null;
   let port = 0;
   const hdr = {};
+  let crewHold;
   const fake = await startFakeProvider({
     async handler(r) {
       const text = userTextOf(r.messages);
       if (isSub(r.messages)) {
+        if (text.includes('CREW-GATE')) { await crewHold; return textFrames('released'); }
+        const job = text.match(/CREW-(\d+)-(\d+)-(\d+)/);
+        if (job && !r.messages.some(m=>m.role==='tool')) {
+          if (+job[3]<2) return toolCallFrames('file_read',{path:'crew-guard.txt'},'read_'+job[3]);
+          return toolCallFrames('file_write',{path:job[0]+'.txt',content:job[0]},'write_'+job[3]);
+        }
         if (text.includes('HOLDER-LONG')) {
           // 持有者:流式慢慢吐字,12 s 里一直有进展。
           r.open();
@@ -98,6 +105,48 @@ async function waitFor(fn, tries = 60, gap = 150) {
     /* ═════════ W2 父回合被停止 → run 记 stopped ═════════ */
     await start();
     const sid2 = (await api('POST', '/api/sessions', { title: 'parent-stop', cwd: HOME })).body.session.id;
+    // W3: all initial slots wait inside tools. Three teams share one file but
+    // still need to produce their own outputs, including a dependent node.
+    const gateSession = (await api('POST','/api/sessions',{title:'gate',cwd:HOME})).body.session.id;
+    const parents = await Promise.all([0,1,2].map(async i =>
+      (await api('POST','/api/sessions',{title:'crew-'+i,cwd:HOME})).body.session.id));
+    const launch = async (sid,nodes) => {
+      const result = await api('POST','/api/agent-workflow/launch',{token:hdr['x-wcw-token'],sessionId:sid,async:true,nodes});
+      if (!result.body?.accepted) throw Error('crew launch failed '+result.status+' '+result.body?.error);
+      return result.body.runId;
+    };
+    const finish = (sid,id) => waitFor(async () => {
+      const run = await getRun(sid,id);
+      return run && settled(run.status) && run;
+    }, 160, 100);
+    fs.writeFileSync(path.join(HOME,'crew-guard.txt'),'shared');
+    for (let round = 0; round < 3; round++) {
+      let unlock;
+      crewHold = new Promise(resolve => { unlock = resolve; });
+      const holder = await launch(gateSession,[{id:'gate',task:'CREW-GATE',resources:['file:crew-guard.txt']}]);
+      let ids;
+      try {
+        const acquired = await waitFor(async () => (await getRun(gateSession,holder))?.nodes[0]?.acquiredResources?.length);
+        ok(!!acquired, 'W3 round '+round+' gate holds the shared file');
+        ids = await Promise.all(parents.map((sid,team)=> launch(sid,Array.from({length:6},(_,i)=>({
+          id:'job'+i, task:'CREW-'+round+'-'+team+'-'+i, toolTier:i<2?'read':'edit', dependsOn:i===5?['job4']:[]
+        })))));
+        const parallel = await waitFor(async () => {
+          const runs = await Promise.all(ids.map((id,i)=>getRun(parents[i],id)));
+          return runs.every(run=>run?.nodes?.length===6 && run.nodes.slice(0,2).every(n=>n.status==='waiting_resource')
+            && run.nodes.slice(2).every(n=>n.status==='succeeded'));
+        }, 80, 100);
+        ok(!!parallel, 'W3 round '+round+' twelve independent writes done while six readers are still parked');
+        ok(parents.every((_,t)=>[2,3,4,5].every(i=>{
+          const name='CREW-'+round+'-'+t+'-'+i;
+          return fs.existsSync(path.join(HOME,name+'.txt')) && fs.readFileSync(path.join(HOME,name+'.txt'),'utf8').trim()===name;
+        })), 'W3 outputs have the correct owner and contents');
+      } finally { unlock(); }
+      const results = await Promise.all([finish(gateSession,holder),...ids.map((id,i)=>finish(parents[i],id))]);
+      ok(results.every(run=>run?.status==='succeeded' && run.nodes.every(n=>n.attempts===1 && !n.waitingForResources?.length && !n.resourceBlockers?.length)),
+        'W3 round '+round+' all waiters resumed once and all queues drained');
+    }
+
     let chatEnded = false;
     const data = JSON.stringify({ sessionId: sid2, message: 'W2-GO', cwd: HOME });
     const chat = http.request({ host: '127.0.0.1', port, path: '/api/chat/stream', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...hdr } }, res => { res.resume(); res.on('end', () => { chatEnded = true; }); });

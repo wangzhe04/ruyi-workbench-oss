@@ -46427,7 +46427,7 @@ const PROMPT_ZH = {
     line: ({ netStr, deskN, gitStr, rgStr }) => `当前能力：${netStr}；桌面操控工具 ${deskN} 个；${gitStr}；${rgStr}。`,
     subagentConcurrency: ({ concurrent, total }) => `子代理编排：orchestrate_agents 是唯一的代理启动入口。一个 run 内最多 ${concurrent} 个节点并行，本回合累计最多启动 ${total} 个节点。有依赖的任务写在同一次调用的 nodes 里用 dependsOn 表达（前序结论会自动注入下游节点上下文），不要拆成多次调用手工串联。你收到的是交付信封（runId、每节点 status/summary/artifacts、usage），不是全文；需要全文用 agent_result。`,
     subagentOrchestrate: '若完整依赖图在开始时已知，一次调用 orchestrate_agents 提交全部节点；运行时会自动并行就绪节点、等待依赖并持久化进度。单个独立子任务直接写顶层 {task, role?, toolTier?, background?}。',
-    subagentResources: '用 resources 声明共用资源。同一工作区的独立文件任务可并行，例如分别声明 file:src/a.js 和 file:src/b.js。改动可能遍及目录的命令或 CLI 节点声明 workspace:目录。只读共享加 read: 前缀，桌面、浏览器和 Office 文档按 desktop、browser:default 和 office:文件声明。同一文件有先后依赖时用 dependsOn。冲突时先重读，保留同伴改动，无法安全合并就报告。逐节点核对交付，partial/failed 不得报为全部完成。',
+    subagentResources: '先给各节点划分互不覆盖的输出文件或子目录。resources 会锁住整个节点执行期，仅在跨多步必须独占时声明。普通文件操作由工具自动加锁，避免给所有节点声明相同的工作区根目录。同一工作区的独立文件任务可并行，例如分别声明 file:src/a.js 和 file:src/b.js。改动可能遍及目录的命令或 CLI 节点声明 workspace:目录。只读共享加 read: 前缀，桌面、浏览器和 Office 文档按 desktop、browser:default 和 office:文件声明。同一文件有先后依赖时用 dependsOn。冲突时先重读，保留同伴改动，无法安全合并就报告。逐节点核对交付，partial/failed 不得报为全部完成。',
     subagentPreferred: ({ provider, model }) => `子代理默认端点与模型：${provider}${model ? ' / ' + model : ''}。优先保留工作流节点或角色指定的端点与模型，其余交给运行时选择。仅在用户或任务明确要求时覆盖。`,
     unavailable: ({ list }) => '当前不可用：' + list + '。',
     // 108c: offeredNames 含 workbench_self_status 时注入。自身版本／安装位置／端口／当前设置这类问题不要凭记忆回答，
@@ -46818,7 +46818,7 @@ const PROMPT_EN = {
     line: ({ netStr, deskN, gitStr, rgStr }) => `Current capabilities: ${netStr}; ${deskN} desktop-control tools; ${gitStr}; ${rgStr}.`,
     subagentConcurrency: ({ concurrent, total }) => `Sub-agent orchestration: orchestrate_agents is the only agent launch tool. At most ${concurrent} nodes run in parallel within one run, and at most ${total} nodes may be started in this turn. Express dependent tasks as nodes with dependsOn inside ONE call (upstream conclusions are auto-injected into downstream node context) instead of chaining separate calls by hand. You receive a delivery envelope (runId, per-node status/summary/artifacts, usage), not full text; use agent_result for the full output.`,
     subagentOrchestrate: 'If the full dependency graph is known upfront, submit all nodes in a single orchestrate_agents call; the runtime auto-parallels ready nodes, waits for dependencies, and persists progress. For one independent subtask just pass top-level {task, role?, toolTier?, background?}.',
-    subagentResources: 'Declare shared resources. Independent file tasks in one workspace can run concurrently with declarations such as file:src/a.js and file:src/b.js. Declare workspace:<directory> for shell or CLI nodes that can modify a whole directory. Prefix shared reads with read: and use desktop, browser:default or office:<file> as appropriate. Use dependsOn for ordered edits to the same file. On conflict, re-read and preserve peer changes. Report conflicts you cannot safely merge. Check each node’s delivery and never report partial/failed as complete.',
+    subagentResources: 'Give each node disjoint output files or subdirectories. Resources are held for the entire node. Declare only resources requiring multi-step coordination. File tools lock automatically. Avoid reserving the same workspace root on every node. Independent file tasks in one workspace can run concurrently with declarations such as file:src/a.js and file:src/b.js. Declare workspace:<directory> for shell or CLI nodes that can modify a whole directory. Prefix shared reads with read: and use desktop, browser:default or office:<file> as appropriate. Use dependsOn for ordered edits to the same file. On conflict, re-read and preserve peer changes. Report conflicts you cannot safely merge. Check each node’s delivery and never report partial/failed as complete.',
     subagentPreferred: ({ provider, model }) => `Sub-agent default endpoint and model: ${provider}${model ? ' / ' + model : ''}. Preserve endpoints and models pinned by workflow nodes or roles. Let the runtime select the rest. Override only when explicitly required by the user or task.`,
     unavailable: ({ list }) => 'Currently unavailable: ' + list + '.',
     // 108c: injected when offeredNames has workbench_self_status.
@@ -56008,6 +56008,53 @@ function groupHoldsLease(group) {
   for (const [, lease] of resourceLeases) if (lease.group === group) return true;
   return false;
 }
+// A workflow slot pays for active work. Parked promises retain their node id
+// and must reacquire a slot atomically with a lease before resuming execution.
+function createWorkflowResourcePool(concurrency) {
+  const limit = Math.max(1, Math.floor(Number(concurrency) || 1));
+  let active = 0, parked = 0, changed = false, listener;
+  function wake() {
+    if (!listener) { changed = true; return; }
+    const { resolve } = listener;
+    listener = null;
+    resolve();
+  }
+  function next() {
+    if (changed) { changed = false; return Promise.resolve(); }
+    if (!listener) {
+      const entry = {};
+      entry.promise = new Promise(resolve => { entry.resolve = resolve; });
+      listener = entry;
+    }
+    return listener.promise;
+  }
+  function admit() {
+    if (active >= limit) return null;
+    active++;
+    let state = 'active';
+    return {
+      park() {
+        if (state !== 'active') return;
+        state = 'parked'; active--; parked++; wake();
+      },
+      resume() {
+        if (state === 'active') return true;
+        if (state !== 'parked' || active >= limit) return false;
+        state = 'active'; active++; parked--; wake();
+        return true;
+      },
+      finish() {
+        if (state === 'finished') return;
+        if (state === 'active') active--; else parked--;
+        state = 'finished';
+        if (parked) drainResourceWaiters();
+        wake();
+      },
+    };
+  }
+  return { admit, next, wake, available: () => limit - active, parked: () => parked };
+}
+
 function drainResourceWaiters() {
   for (let i = 0; i < resourceWaiters.length;) {
     const waiter = resourceWaiters[i];
@@ -56018,7 +56065,9 @@ function drainResourceWaiters() {
     const earlierConflict = !groupHoldsLease(waiter.group)
       && resourceWaiters.slice(0, i).some(earlier => waiter.resources.some(a => earlier.resources.some(b => agentResourcesConflict(a, b))));
     if (earlierConflict || resourceBlockers(waiter.group, waiter.resources).length) { i += 1; continue; }
+    if (waiter.slot && !waiter.slot.resume()) { i++; continue; }
     resourceWaiters.splice(i, 1);
+    if (waiter.expired) { waiter.reject(waiter.expired); continue; }
     const token = makeId('lease');
     resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso() });
     waiter.resolve(token);
@@ -56056,7 +56105,8 @@ function wouldDeadlock(group, specs) {
   }
   return false;
 }
-async function acquireResourceLease(group, resources, signal, onWait, timeoutMs) {
+async function acquireResourceLease(group, resources, signal, onWait, timeoutMs, slot) {
+  if (slot && signal?.aborted) throw Object.assign(new Error('resource wait aborted'), { name:'AbortError' });
   const specs = Array.isArray(resources) ? resources : [];
   if (!specs.length) return '';
   const blockers = resourceBlockers(group, specs);
@@ -56084,7 +56134,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
       if (timer) clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
     };
-    const waiter = { group, resources: specs, signal, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const waiter = { group, resources: specs, signal, slot, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
     const remove = error => {
       const i = resourceWaiters.indexOf(waiter);
       if (i < 0) return;
@@ -56094,17 +56144,27 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
     };
     const abort = () => remove(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' }));
     resourceWaiters.push(waiter);
+    slot?.park();
     if (Number.isFinite(limit) && limit > 0) {
-      timer = setTimeout(() => remove(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
-        { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' })), limit);
+      timer = setTimeout(() => {
+        const error = Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
+          { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' });
+        if (!slot) return remove(error);
+        // Unblock file users now. A caught tool error may lead to another
+        // model call, so resume the error continuation under the cap.
+        waiter.resources = [];
+        waiter.expired = error;
+        drainResourceWaiters();
+      }, limit);
       if (timer && timer.unref) timer.unref();
     }
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
+    else if (slot) drainResourceWaiters();
   });
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
-async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}) {
+async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot) {
   let waitId;
   const emit = (state, blockers) => {
     try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: resources.map(r => r.label), blockers }); }
@@ -56114,7 +56174,7 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
     const token = await acquireResourceLease(group, resources, signal, blockers => {
       waitId = makeId('wait');
       emit('waiting', blockers);
-    });
+    }, undefined, slot);
     if (waitId) emit('acquired');
     return token;
   } catch (error) {
@@ -56123,20 +56183,35 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
   }
 }
 
+// CLI nodes can bypass native tool dispatch. Cover the actual working directory
+// for the lifetime of the child process, including isolated worktrees.
+function workflowNodeResourceSpecs(node, cwd) {
+  const specs = normalizeAgentResources(node.resources, cwd);
+  if (node.engine === 'claude') {
+    const root = normalizeAgentResource('workspace:' + cwd, cwd);
+    if (root && !specs.some(r => r.key === root.key && r.mode === 'write')) specs.push(root);
+  }
+  return specs;
+}
+
 // Give scarce dispatch slots to ready nodes that can run together. The actual lease
 // queue still decides ownership, including FIFO order among conflicting requests.
 function preferWorkflowResource(runId, cwd) {
   const reserved = [];
   return node => {
-    const specs = normalizeAgentResources(node.resources, cwd).filter(spec =>
+    const specs = workflowNodeResourceSpecs(node, cwd).filter(spec =>
       node.isolationMode !== 'worktree' || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
     if (!specs.length) return true;
     const overlaps = other => specs.some(a => other.some(b => agentResourcesConflict(a, b)));
+    // Coalesce only requests covered by this run's existing wait. Unrelated
+    // resources need their own waiter, otherwise an unlock in another run
+    // would never wake this scheduler.
+    const sameQueue = resourceWaiters.some(w => w.group.startsWith(runId + ':') && overlaps(w.resources));
     const busy = overlaps(reserved) || resourceBlockers(runId + ':' + node.id, specs).length > 0
       || resourceWaiters.some(waiter => overlaps(waiter.resources));
     // Reserve earlier declarations even when deferred so later readers do not pass a waiting writer.
     reserved.push(...specs);
-    return !busy;
+    return sameQueue ? 'already-waiting' : !busy;
   };
 }
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
@@ -61011,7 +61086,7 @@ async function requestDelegationPermission(session, config, name, args, tier, on
   if (signal) { signal.addEventListener('abort', cancel, { once: true }); if (signal.aborted) cancel(); }
   try { return await decision; } finally { if (signal) signal.removeEventListener('abort', cancel); }
 }
-async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles }, lifecycle) {
+async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
   // A3-fix: 子代理初始化(首次 getCapabilities 可达 10s+、collectBridgedTools、readProjectMemory)期间不发任何
@@ -61669,7 +61744,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   try {
                     startToolBeat();
                     const toolResources = inferToolResources(tc.name, args, bridge, workingDir, ntier);
-                    toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey });
+                    toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                     recheckDelegationPermission();
                     checkpoint = await journalBridgedWrite(tc.name, args, parentSession, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
@@ -61687,7 +61762,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               try {
                 startToolBeat();
                 const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier);
-                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey });
+                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
                 resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
@@ -61837,7 +61912,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
 
 async function runSubAgent(opts) {
   const workingDir = normalizeCwd(opts.parentSession.cwd, opts.config.defaultWorkspace);
-  const resources = normalizeAgentResources(opts.resources, workingDir);
+  const resources = workflowNodeResourceSpecs(opts, workingDir);
   const group = String(opts.resourceGroup || opts.subagentId || makeId('agent'));
   let lease = '';
   let releaseAttribution;
@@ -61850,7 +61925,7 @@ async function runSubAgent(opts) {
     lease = await acquireResourceLease(group, resources, opts.ctrl && opts.ctrl.signal, blockers => {
       if (typeof opts.onResourceWait === 'function') opts.onResourceWait(resources, blockers);
       if (typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'waiting', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label), blockers });
-    }, 0);
+    }, 0, opts.resourceSlot);
     if (typeof opts.onResourceAcquired === 'function') opts.onResourceAcquired(resources);
     if (resources.length && typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'acquired', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label) });
     // engine: 'claude' runs the node through the real Claude CLI (runClaudeSubAgentOnce) instead of the
@@ -63426,11 +63501,13 @@ function computeSchedulerStep(nodes, opts) {
   // ── 派发选择:补位到并发上限,跳过已在飞(铁律③)。第28e波:就绪的 wait_for 节点单列 toArm ——【不占并发槽】(timer 模式
   //    可能挂数小时,占槽会毒化并发池),由外壳 arm 为 waiting 态后交 poll 块轮询,绝不进 runNode/子代理(零 token)。──
   const toDispatch = [], toArm = [], deferred = [];
-  let slots = concurrency - inFlight.size;
+  let slots = opts.availableSlots ?? (concurrency - inFlight.size);
   for (const node of ready) {
     if (isWait(node)) { toArm.push(node.id); continue; }   // wait 节点:单列武装,不消耗 slot
     if (slots <= 0 || inFlight.has(node.id)) continue;      // 派发满位/已在飞 → 跳过(不 break,后续 wait 节点仍要武装)
-    if (opts.preferResource && !opts.preferResource(node)) { deferred.push(node.id); continue; }
+    const preference = opts.preferResource ? opts.preferResource(node) : true;
+    if (preference === 'already-waiting' && inFlight.size) continue;
+    if (preference !== true) { deferred.push(node.id); continue; }
     toDispatch.push(node.id); slots--;
   }
   // When every remaining candidate conflicts, enqueue in original order and wait normally.
@@ -64470,7 +64547,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         const autoUsed = run.taskPool.filter(p => p !== item && p.decidedBy === 'auto' && p.status === 'materialized').length;
         if (autoUsed < cap) {
           const mat = materializePoolItem(run, item, { roleLibrary, cwd: wfCwd, config, provider, proxyModelsCache }); // 第30波:传 provider 供 model 白名单/tier 校验
-          if (mat.ok) { item.status = 'materialized'; item.decidedBy = 'auto'; item.decidedAt = nowIso(); item.resultNodeId = mat.node.id; try { runtime.poolGraceArmed = true; } catch {} appendAgentRunEvent(run, { type: 'run_pool', data: { action: 'materialized', poolId: item.id, by: 'auto' } }); }
+          if (mat.ok) { runtime.wakeScheduler?.(); item.status = 'materialized'; item.decidedBy = 'auto'; item.decidedAt = nowIso(); item.resultNodeId = mat.node.id; try { runtime.poolGraceArmed = true; } catch {} appendAgentRunEvent(run, { type: 'run_pool', data: { action: 'materialized', poolId: item.id, by: 'auto' } }); }
           else { item.materializeError = String(mat.error || '').slice(0, 2000); }
         }
       }
@@ -64572,7 +64649,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   //  ③ 重排节点防双派发(旧 flight 尾部落盘未完时其 status 已是 queued)+ finally 删除带身份守卫,
   //    否则旧 flight 的 finally 会删掉新 flight 的登记,并发槽泄漏 + 二次误诊。
   const inFlight = new Map();   // nodeId -> 在飞 promise(已各自 .catch,race 永不抛)
-  const raceInFlight = () => Promise.race([...inFlight.values()]);
+  const resourcePool = createWorkflowResourcePool(run.concurrency);
+  runtime.wakeScheduler = resourcePool.wake;
+  // Wake on settlement, parking, resumed leases or accepted pool tasks.
+  // Coalesce changes across save awaits without racing every promise each time.
+  const raceInFlight = resourcePool.next;
   // 第28e波:可中断 sleep(复刻 pool-grace 8769-8775)—— 只剩 waiting 节点无在飞时,给循环一个定时 tick(避免 busy-spin),
   // 且可被 Stop/父 abort 立即打断(保证停止响应)。waitPollMs:取当前 waiting 节点 pollMs 的最小值(clamp 500..60000)。
   const abortableSleep = ms => new Promise(resolve => {
@@ -64692,6 +64773,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     // B8: rejected 前序不算失败(reducer 内已处理);condition 不满足→skipped;dependsOn 全终态才判 block/skip。
     const step = computeSchedulerStep(nodes, {
       inFlightIds: [...inFlight.keys()], concurrency: run.concurrency,
+      availableSlots: resourcePool.available(),
       preferResource: preferWorkflowResource(runId, normalizeCwd(parentSession.cwd, config.defaultWorkspace)),
       isTerminal: terminal, failureContinues, evalCondition: evaluateWorkflowCondition,
       isWaitNode: n => !!(n && n.wait), // 第28e波:wait_for 节点单列 toArm(不占并发槽)
@@ -64761,7 +64843,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         }
       } catch { /* 静默降级:生成失败不阻断,approve 仍诚实拒绝空 changes */ }
     };
-    const runNode = async node => {
+    const runNode = async (node, resourceSlot) => {
       const depNodes = node.dependsOn.map(dep => nodes.find(n => n.id === dep)).filter(Boolean);
       // 第28波(§28c):预算化上游上下文,取代旧 12000/dep + 32000 定长截断。预算=下游模型窗口的 35%(上游份额);
       // 逐依赖降级(全文→摘要→截断),放得下就给全文(judge/verify 类下游不丢证据)。Claude 引擎节点绕过 provider 手动窗口。
@@ -64929,7 +65011,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               // 有 outputSchema 或 gate 需要模型输出结构化裁决（非 vote/dedupe，那两种是确定性短路，见上）时，
               // effectiveSchema 已经把两种情况合一；插话文本追加一句提醒，防止模型把插话当自由格式对话而忘了收尾仍要出严格 JSON。
               steerReminder: effectiveSchema ? '\n（注意：最终输出仍必须只有符合原任务 JSON Schema 的严格 JSON）' : '',
-              resources: effectiveResources, resourceGroup: `${runId}:${node.id}`,
+              resources: effectiveResources, resourceSlot, resourceGroup: `${runId}:${node.id}`,
               roleDefinition: node.roleSnapshot || (node.roleId ? roleLibrary.get(node.roleId) : null),
               onResourceWait: (resources, blockers) => { node.status = 'waiting_resource'; node.waitingForResources = resources.map(r => r.label); node.resourceBlockers = blockers; saveAgentRun(run).catch(() => {}); },
               onResourceAcquired: resources => { node.status = 'running'; node.waitingForResources = []; node.resourceBlockers = []; node.acquiredResources = resources.map(r => r.label); saveAgentRun(run).catch(() => {}); },
@@ -65132,6 +65214,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     let dispatched = 0;
     for (const id of step.toDispatch) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
+      // A waiter may have resumed while saving an armed timer above.
+      const resourceSlot = resourcePool.admit();
+      if (!resourceSlot) break;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
       delete node.noProgressAborted;
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
@@ -65141,13 +65226,16 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       startedCount += 1; dispatched += 1;
       appendAgentRunEvent(run, { type: 'node_start', nodeId: node.id, attemptId: node.attempts }); // 25.3
       let flight;
-      flight = runNode(node).catch(e => {
+      flight = runNode(node, resourceSlot).catch(e => {
         // 26a 对抗轮: 池级兜底不静默 —— runNode 内层 try 之外的抛(onEvent/提示词组装)会把节点卡死在
         // 'running' 并在下一轮被误诊成环;钉在节点上 + 落事件,留取证。
         if (!terminal(node)) { node.status = 'failed'; node.error = '调度器兜底异常: ' + String((e && e.message) || e).slice(0, 500); node.errorClass = 'scheduler_error'; node.completedAt = nowIso(); }
         appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status: node.status, errorClass: node.errorClass || '', poolCatch: true } });
         saveAgentRun(run).catch(() => {});
-      }).finally(() => { if (inFlight.get(node.id) === flight) inFlight.delete(node.id); });   // 26a 铁律③: 身份守卫删除
+      }).finally(() => {
+        if (inFlight.get(node.id) === flight) inFlight.delete(node.id);
+        resourceSlot.finish();
+      });   // 26a 铁律③: 身份守卫删除
       inFlight.set(node.id, flight);
     }
     if (dispatched) {
@@ -73201,10 +73289,10 @@ async function runSessionTurn(input) {
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
     if (config.stewardEnabledV1 === true && session.kind !== 'steward' && typeof StewardHooks.acquireTurnSlot === 'function') {
       stewardSlot = await StewardHooks.acquireTurnSlot({
-        // Only the built-in provider dispatch routes every regular tool through
-        // resource leases. CLI, relay and team workflows keep the coarse lock.
-        toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && body.agentTeam !== true
-          && source !== 'thread_relay' && !body.delegationPlan,
+        // Team coordinators use the same tool leases as regular provider turns.
+        // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
+        // turns and thread relay admission retain the exclusive arbiter path.
+        toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
         sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit,
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
@@ -87390,7 +87478,7 @@ const MCP_TOOLS = [
               toolTier: { type: 'string', enum: ['read', 'edit', 'exec'] },
               maxIters: { type: 'number', description: 'Optional fixed iteration limit. Omit for automatic progress-based extensions on provider nodes. Respect explicit user limits.' },
               model: { type: 'string', description: 'optional explicit model override for THIS node. Omit by default so the runtime can validate and use the configured sub-agent preferred endpoint/model, then fall back to the current conversation endpoint/model. Set only when the user/task requires a different model; it must match the node engine.' },
-              resources: { type: 'array', items: { type: 'string' }, description: 'exclusive resources required by this node; use read: prefix for shared access' },
+              resources: { type: 'array', items: { type: 'string' }, description: 'Optional whole-node leases. File tools lock automatically. Prefer separate outputs and file:<path> over reserving the workspace root. Use read: for shared access.' },
               isolation: { type: 'string', enum: ['none', 'worktree'], description: 'worktree: run this node in a detached Git worktree and keep its commit for explicit user application (never auto-merged)' },
               outputSchema: { type: 'object', description: 'optional JSON Schema for this node final JSON value; invalid JSON/schema fails the node. Fields that may be unavailable must allow null, e.g. type:["integer","null"].' },
               context: { type: 'string', description: 'node-level context injected ONLY into this node (after the run-wide context): per-node specifics such as a structure summary, a concrete fragment or an artifact list. Max 32000 chars.' },
@@ -93167,6 +93255,7 @@ async function decideIntervention(command = {}, humanWitness) {
       const mat = materializePoolItem(live.run, item, { roleLibrary, cwd, config, proxyModelsCache });
       if (!mat.ok) return { ok: false, reason: mat.reason || 'pool_materialize_failed', message: mat.error || '' };
       item.status = 'materialized'; item.decidedBy = String(command.decidedBy || 'user'); item.decidedAt = nowIso(); item.resultNodeId = mat.node.id;
+      live.wakeScheduler?.();
       bumpRunIntervention(live.run, 'pool_approve');
       appendAgentRunEvent(live.run, { type: 'run_pool', data: { action: 'materialized', poolId: interventionId, by: String(command.decidedBy || 'user'), nodeId: mat.node.id } });
       try { live.poolGraceArmed = true; } catch {}

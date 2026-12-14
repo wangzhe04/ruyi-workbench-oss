@@ -4505,10 +4505,10 @@ async function runSessionTurn(input) {
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
     if (config.stewardEnabledV1 === true && session.kind !== 'steward' && typeof StewardHooks.acquireTurnSlot === 'function') {
       stewardSlot = await StewardHooks.acquireTurnSlot({
-        // Only the built-in provider dispatch routes every regular tool through
-        // resource leases. CLI, relay and team workflows keep the coarse lock.
-        toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && body.agentTeam !== true
-          && source !== 'thread_relay' && !body.delegationPlan,
+        // Team coordinators use the same tool leases as regular provider turns.
+        // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
+        // turns and thread relay admission retain the exclusive arbiter path.
+        toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
         sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit,
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch

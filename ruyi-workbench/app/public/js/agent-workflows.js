@@ -676,11 +676,12 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
         body.appendChild(g);
       }
       // ── 资源锁 chip（§2.3）：等待中高亮 blocker。 ──
-      if (Array.isArray(node.resources) && node.resources.length) {
-        const waitingSet = new Set(Array.isArray(node.waitingForResources) ? node.waitingForResources : []);
+      const waitingSet = new Set(Array.isArray(node.waitingForResources) ? node.waitingForResources : []);
+      const shownResources = waitingSet.size ? [...waitingSet] : node.resources;
+      if (Array.isArray(shownResources) && shownResources.length) {
         const resourceRow = el('div', 'agent-node-resources');
         resourceRow.appendChild(el('span', 'agent-resource-label', disp === 'waiting_resource' ? t('workflow.resource.waiting') : t('workflow.resource.label')));
-        for (const resource of node.resources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, resource));
+        for (const resource of shownResources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, resource));
         body.appendChild(resourceRow);
       }
       if (Array.isArray(node.resourceBlockers) && node.resourceBlockers.length) body.appendChild(el('div', 'agent-resource-wait', `${t('workflow.resourceBlocked',{groups:node.resourceBlockers.map(b=>b.group).join(', ')})}`));

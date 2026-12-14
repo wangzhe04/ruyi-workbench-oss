@@ -1709,6 +1709,7 @@ async function decideIntervention(command = {}, humanWitness) {
       const mat = materializePoolItem(live.run, item, { roleLibrary, cwd, config, proxyModelsCache });
       if (!mat.ok) return { ok: false, reason: mat.reason || 'pool_materialize_failed', message: mat.error || '' };
       item.status = 'materialized'; item.decidedBy = String(command.decidedBy || 'user'); item.decidedAt = nowIso(); item.resultNodeId = mat.node.id;
+      live.wakeScheduler?.();
       bumpRunIntervention(live.run, 'pool_approve');
       appendAgentRunEvent(live.run, { type: 'run_pool', data: { action: 'materialized', poolId: interventionId, by: String(command.decidedBy || 'user'), nodeId: mat.node.id } });
       try { live.poolGraceArmed = true; } catch {}

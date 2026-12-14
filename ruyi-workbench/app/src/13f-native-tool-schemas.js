@@ -1565,7 +1565,7 @@ const MCP_TOOLS = [
               toolTier: { type: 'string', enum: ['read', 'edit', 'exec'] },
               maxIters: { type: 'number', description: 'Optional fixed iteration limit. Omit for automatic progress-based extensions on provider nodes. Respect explicit user limits.' },
               model: { type: 'string', description: 'optional explicit model override for THIS node. Omit by default so the runtime can validate and use the configured sub-agent preferred endpoint/model, then fall back to the current conversation endpoint/model. Set only when the user/task requires a different model; it must match the node engine.' },
-              resources: { type: 'array', items: { type: 'string' }, description: 'exclusive resources required by this node; use read: prefix for shared access' },
+              resources: { type: 'array', items: { type: 'string' }, description: 'Optional whole-node leases. File tools lock automatically. Prefer separate outputs and file:<path> over reserving the workspace root. Use read: for shared access.' },
               isolation: { type: 'string', enum: ['none', 'worktree'], description: 'worktree: run this node in a detached Git worktree and keep its commit for explicit user application (never auto-merged)' },
               outputSchema: { type: 'object', description: 'optional JSON Schema for this node final JSON value; invalid JSON/schema fails the node. Fields that may be unavailable must allow null, e.g. type:["integer","null"].' },
               context: { type: 'string', description: 'node-level context injected ONLY into this node (after the run-wide context): per-node specifics such as a structure summary, a concrete fragment or an artifact list. Max 32000 chars.' },
