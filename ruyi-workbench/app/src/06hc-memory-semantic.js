@@ -155,12 +155,34 @@ const MemorySemanticRecall = (() => {
           encodedFragments:encoded,admissionEvaluated:admissionEvaluated||!!prior?.policyId,complete,
           ...(key && !complete && nextOffset<registry.length && scored.status!=='disabled' ? {canContinue:true,continuation:'repeat-same-query-and-scope'} : {})}});
     }
+    // One resident worker serves all sessions. Reserve bounded queue time only for
+    // overlapping sends. A caller-supplied absolute deadline always takes precedence.
+    let activeSends = 0;
+    function semanticQuery(text) {
+      // Gemma refuses >512 tokens. Keep the full text for lexical recall and only
+      // reorder existing matches when the semantic query is a head/tail excerpt.
+      if (text.length <= 480) return text;
+      const dense = (text.match(/[^\x00-\x7f]/g) || []).length;
+      if (text.length <= 1500 && (text.length - dense) * .30 + dense * .95 <= 460) return text;
+      const chars = Array.from(text);
+      return (chars.slice(0, 168).join('') + '\n…\n' + chars.slice(-192).join('')).trim();
+    }
     async function rank(registry, query, limit, config, context = {}) {
       const baseline = host.fallback(registry, query, limit, config);
-      if (limit > 0 && query && query.length <= 8192 && registry.length && config?.semanticRetrievalV1 !== false && host.enabled(config)
+      if (limit > 0 && typeof query === 'string' && query.trim() && registry.length && config?.semanticRetrievalV1 !== false && host.enabled(config)
           && typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined'
           && SemanticRuntimeTransportProof.method() !== null) {
-        return search(registry, query, limit, config, context, baseline);
+        const excerpt = semanticQuery(query);
+        const queued = Math.max(activeSends++, (context.scanPressure || 0) - 1);
+        try {
+          if (queued && !Number.isFinite(context.deadline)) {
+            const cap = typeof MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS : 1200;
+            const start = Number.isFinite(context.sendStartedAt) ? context.sendStartedAt : Date.now();
+            context = { ...context, deadline:start + Math.min(cap, queryBudgetMs(excerpt) + queued * 125) };
+          }
+          if (excerpt !== query) context = { ...context, fullQuery:query };
+          return await search(registry, excerpt, limit, config, context, baseline);
+        } finally { activeSends--; }
       }
       context = { ...context, check: failures.guard(context.check) };
       await context.check?.('start');
@@ -313,8 +335,10 @@ const MemorySemanticRecall = (() => {
     }
     async function search(registry, query, limit, config, context = {}, automaticBaseline = null) {
       context = { ...context, check: failures.guard(context.check) };
-      const lexical=host.lexical(registry,query),baseline=lexical.slice(0,limit);
-      const additionsOn = !!automaticBaseline && automaticAdditions(config);
+      // The full-library lexical pass already ran in host.fallback. Only the
+      // selected header pool participates in semantic evidence verification.
+      const lexical=host.lexical(automaticBaseline ? registry.slice(0, 128) : registry,context.fullQuery || query),baseline=lexical.slice(0,limit);
+      const additionsOn = !!automaticBaseline && !context.fullQuery && automaticAdditions(config);
       const result=(rows,status,extra={})=>{
         if (automaticBaseline) {
           const fallback = deferredRecall(status, 'existing-recall');
@@ -465,12 +489,33 @@ const MemorySemanticRecall = (() => {
               context.ruleFillsStayLast?.(selection.rankingKeys) ? selection.rankingKeys.length : selection.entries.length);
             if (!fits(merged)) {
               // 补入项让记忆段超出预算时只放弃这一条，保留重排；不补也超预算才整轮退回基线。
-              if (!addition) return fallback('budget');
-              merged = mergeAutomatic(verifiedBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
-              if (!fits(merged)) return fallback('budget');
+              if (addition) {
+                merged = mergeAutomatic(verifiedBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
+              }
+              if (!fits(merged)) {
+                // A dense match set (up to 64 by default) may fail the worst-case
+                // relation label budget. Only permute rows guaranteed to fit, keep
+                // the original membership, supersession order and tail unchanged.
+                const rows = automaticBaseline.entries;
+                let lo = 0, hi = rows.length;
+                while (lo < hi) {
+                  const n = Math.ceil((lo + hi) / 2);
+                  if (host.budgetSafe(rows, config, n)) lo = n;
+                  else hi = n - 1;
+                }
+                const prefix = rows.slice(0, lo).filter(e => !automaticBaseline.fillKeys.has(host.key(e)) && scoreOf(e) !== -2);
+                const rankingKeys = prefix.map(host.key);
+                if (prefix.length < 2 || !context.ruleFillsStayLast?.(rankingKeys)) return fallback('budget');
+                const sorted = prefix.slice().sort((a,b) => scoreOf(b) - scoreOf(a));
+                const included = new Set(prefix);
+                let index = 0;
+                merged = { ...automaticBaseline, baselineEntries:rows, rankingKeys, semanticOnlyMatches:0,
+                  entries:rows.map(e => included.has(e) ? sorted[index++] : e), budgetLimited:true };
+              }
             }
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
+              ...(context.fullQuery ? {queryExcerpt:true} : {}), ...(merged.budgetLimited ? {budgetLimited:true} : {}),
               // A full list of genuine baseline matches has no room for the addition.
               semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-corroborated008-v5'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
@@ -514,6 +559,20 @@ function memoryRetrievalScorer() {
 // 忙就稍后再来(后台优先级、不在 worker 租约上排队)。每编一条之前核对库与配置没变,变了就按新库重来。
 // 只把向量放进进程内缓存(与请求内编码同一行),不打分、不披露;语义关闭或库读不出(含工作数据锁定)时收工。
 const memoryHeaderPrewarm = (() => {
+  // Opening a project normally precedes the first send. Coalesce session refreshes
+  // per project. Real misses and writes bypass this hint throttle.
+  const opened = new Map();
+  function open(session) {
+    const cwd = session?.cwd;
+    if (!cwd || typeof cwd !== 'string' || session.memoriesExplicit === true || session.kind === 'steward'
+        || SemanticRuntimeTransportProof.method() === null) return;
+    const key = projectKeyForCwd(cwd), now = Date.now();
+    if (running.has(key) || now - (opened.get(key) || 0) < 60000) return;
+    opened.delete(key);
+    if (opened.size >= 64) opened.delete(opened.keys().next().value);
+    opened.set(key, now);
+    schedule(cwd, null);
+  }
   const running = new Map(), RETRY_MS = { busy: 400, timeout: 400, loading: 2000, partial: 2000 }, MAX_PASSES = 60;
   const stale = Object.freeze({ memoryHeaderPrewarmStale: true });
   // entries:发送路径刚挑出的那一份(已按会话排除、核心与原生 CLI 过滤)。没给时按库里未过期的条目。
@@ -529,7 +588,17 @@ const memoryHeaderPrewarm = (() => {
       // 只编仍在库里、版本未变的那几条;库在此之后再变由 check 截住。
       const live = new Map(registry.map(entry => [memoryRetrievalKey(entry), entry]));
       registry = entries.map(entry => live.get(memoryRetrievalKey(entry))).filter(entry => entry && !memoryIsExpired(entry, now));
-    } else registry = registry.filter(entry => !memoryIsExpired(entry, now));
+    } else {
+      registry = registry.filter(entry => !memoryIsExpired(entry, now));
+      // Align the first 128 with the actual send pool. Active core rows are
+      // injected separately and would otherwise displace the last headers.
+      const candidates = registry.filter(entry => entry.core);
+      if (candidates.length) {
+        const state = await resolveCoreMemoryState(cwd, candidates, config);
+        const core = new Set(state.active.map(memoryRetrievalKey));
+        registry = registry.filter(entry => !core.has(memoryRetrievalKey(entry)));
+      }
+    }
     const check = async (batch = []) => {
       const current = await memorySnapshotToken(cwd, { usage: false });
       if (current.library !== token.library || current.config !== token.config || batch.some(entry => memoryIsExpired(entry, Date.now()))) throw stale;
@@ -586,7 +655,7 @@ const memoryHeaderPrewarm = (() => {
     };
     state.timer = setTimeout(step, debounce ? 2000 : 0); state.timer.unref?.();
   }
-  return Object.freeze({ schedule, pending: () => running.size });
+  return Object.freeze({ open, schedule, pending: () => running.size });
 })();
-Object.assign(MemorySemanticHooks, { changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
+Object.assign(MemorySemanticHooks, { opened: memoryHeaderPrewarm.open, changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
 if(typeof SemanticPolicyConsumers!=='undefined')SemanticPolicyConsumers.add('memory');

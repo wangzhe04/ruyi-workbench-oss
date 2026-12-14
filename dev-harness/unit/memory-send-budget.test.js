@@ -57,6 +57,7 @@ test('L1 send-time recall answers within its budget with the keyword baseline wh
   const r = await recall(f, entries).rank(entries, 'question', 8, {}, { scopeId: 'memory:s1:p', check: async () => {}, deadline: Date.now() + 400 });
   const elapsed = Date.now() - began;
   a.equal(docCalls(f), 0, 'cold sends leave all document encoding to prewarm');
+  a.equal(f.calls.length, 0, 'a missing header must not occupy a query slot');
   a.ok(elapsed <= 500, `send preflight took ${elapsed} ms`);
   a.deepEqual(Array.from(r.entries, e => e.id), ['m0', 'm1', 'm2']);
   a.notEqual(r.semantic.status, 'reranked');
@@ -199,6 +200,28 @@ test('L2 a second session in the same project reuses the header vectors (no docu
   a.ok(f.calls.filter(call => call.role === 'document').every(call => call.scopeId === 'memory-headers'));
 });
 
+test('oversize automatic queries preserve full lexical recall and use an excerpt only for reordering', async () => {
+  const f = setup({msPerText:1}), entries = headers(12);
+  const seen = [];
+  const memory = f.api.MemorySemanticRecall.create({
+    fallback: (rows, text) => { seen.push(text); return { entries:rows.slice(0,3), fillKeys:new Set() }; },
+    lexical: (rows, text) => { seen.push(text); return rows.slice(0,3).map(entry => ({entry,shared:1,score:1})); },
+    enabled: () => true, budgetSafe: () => true, key:e=>e.id, text:e=>e.text, searchText:e=>e.text,
+    descriptor:f.c.testRuntime.descriptor, score:f.api.score, prime:f.api.prime,
+  });
+  f.c.memoryAutoSemanticAdditionsEnabled = () => true;
+  await memory.prime(entries);
+  const query = 'start ' + '中文测试😀'.repeat(2000) + ' end';
+  const result = await memory.rank(entries, query, 8, {}, sendContext('memory:long'));
+  a.deepEqual(seen, [query,query]);
+  a.equal(result.semantic.queryExcerpt,true);
+  a.equal(result.semantic.automaticCandidates,false);
+  a.equal(result.semantic.status,'reranked');
+  const sent = f.calls.find(row=>row.role==='query').texts[0];
+  a.ok(sent.startsWith('start') && sent.endsWith('end') && sent.length < 512);
+  a.ok(sent.isWellFormed());
+});
+
 test('L6 warm automatic ranking checks the complete header batch on both sides of the ranking', async () => {
   const f = setup({msPerText:1}), entries = headers(12), memory = recall(f, entries);
   await memory.prime(entries);
@@ -277,6 +300,19 @@ function driver({ entries, config = { semanticRetrievalV1: true, runtimeMemoryVe
   return { f, prewarm, settle, bump: () => { library = 'v' + Math.random(); },
     edit(entry) { live.set(entry.id, entry); fileStamps.set(entry.id, (fileStamps.get(entry.id) || 0) + 1); } };
 }
+
+test('opening a project warms it once, skipping disabled and fixed sessions', async () => {
+  const d = driver({ entries:headers(6) });
+  d.prewarm.open({cwd:'C:/p',memoriesExplicit:true});
+  d.prewarm.open({cwd:'C:/p',kind:'steward'});
+  a.equal(d.prewarm.pending(),0);
+  for(let i=0;i<16;i++) d.prewarm.open({cwd:'C:/p'});
+  a.equal(d.prewarm.pending(),1);
+  await d.settle();
+  a.equal(docCalls(d.f),6);
+  d.prewarm.open({cwd:'C:/p'});
+  a.equal(d.prewarm.pending(),0);
+});
 
 test('prewarm encodes exactly the entries the send path selected, and nothing when semantic recall is off', async () => {
   const entries = headers(6), d = driver({ entries });

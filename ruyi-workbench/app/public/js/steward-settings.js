@@ -1304,6 +1304,7 @@ export function createStewardSettingsDomain({
       const visitIdle = byId('cfgStewardVisitIdle'); if (visitIdle) visitIdle.value = String(Number(c.stewardVisitIdleMinutes || 60));
       const turns = byId('cfgStewardMaxTurnsPerHour'); if (turns) turns.value = String(Number(c.stewardMaxTurnsPerHour || 12));
       const cost = byId('cfgStewardMaxCostPerDay'); if (cost) cost.value = String(Number(c.stewardMaxCostPerDay ?? 5));
+      const shared = byId('cfgStewardWorkspaceParallel'); if (shared) shared.checked = c.stewardWorkspaceParallelV1 === true;
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 50));
@@ -1418,6 +1419,10 @@ export function createStewardSettingsDomain({
     onChange('cfgStewardMaxTurnsPerHour', event => saveConfig({ stewardMaxTurnsPerHour: num(event.target, 12) }));
     onChange('cfgStewardMaxCostPerDay', event => saveConfig({ stewardMaxCostPerDay: num(event.target, 5) }));
     // 128f-⑫（审计 F）：存成功之后页内广播一帧 —— 左栏头上那个「同时最多 N 条」读的是仲裁面，不是这份配置。
+    onChange('cfgStewardWorkspaceParallel', async event => {
+      const input = event.target;
+      if (!await saveConfig({ stewardWorkspaceParallelV1: input.checked })) input.checked = config().stewardWorkspaceParallelV1 === true;
+    });
     onChange('cfgStewardMaxParallelThreads', async event => {
       const saved = await saveConfig({ stewardMaxParallelThreads: num(event.target, 5) });
       if (saved && settingsEventStream && typeof settingsEventStream.publishLocal === 'function') settingsEventStream.publishLocal('steward.arbiter.changed', {});

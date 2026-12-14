@@ -4783,6 +4783,7 @@ function defaultConfig() {
     // 与 stewardMaxTurnsPerHour / stewardMaxCostPerDay 的区别:那两个只管【管家自己】的回合与开销
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
+    stewardWorkspaceParallelV1: true, // Provider tools take resource leases. CLI turns retain the exclusive directory slot.
     stewardGlobalMaxTurnsPerHour: 120,
     stewardGlobalMaxCostPerDay: 50,
     // 第 123 波 M1(37 号文 §3.2/§3.4;设计权威 29 号文 §4「开关」):定时任务调度器总开关。
@@ -5877,6 +5878,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第 116 波 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的三个全局闸。夹取口径与上面 116a 的
   // 各键一致(非有限数回该键自身默认;整数键取整,金额键保留小数)。
   {
+    if (typeof config.stewardWorkspaceParallelV1 !== 'boolean') { config.stewardWorkspaceParallelV1 = false; changed = true; }
     const n = Number(config.stewardMaxParallelThreads);
     const clamped = Number.isFinite(n) ? Math.min(32, Math.max(1, Math.round(n))) : 5;
     if (clamped !== config.stewardMaxParallelThreads) { config.stewardMaxParallelThreads = clamped; changed = true; }
@@ -48029,6 +48031,11 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       // If one measured encode exceeds the usual grace, reserve its measured
       // cost for this request. The source owner keeps time for final validation.
       const needsDocuments=cachedDocuments.some(row=>!row);
+      // Automatic header admission requires complete coverage. Spending a query slot
+      // on a known miss only delays prewarming and other sessions' ready queries.
+      if (waitForSend && maxEncodeDocuments === 0 && needsDocuments && docScope === 'memory-headers') {
+        return { ...empty('partial'), coverage:{ cached:cachedDocuments.filter(Boolean).length, total:docs.length, complete:false } };
+      }
       if(finishDeadline>deadline && (!q||needsDocuments)){
         const singleCost=(q?0:minimumBudget('query',1,false,[query]))+
           (needsDocuments?sourceReserveMs+minimumBudget('document',1):0);
@@ -51507,11 +51514,14 @@ async function writeMemoryMeta(dir, cwd) {
 // 「mtime+size」——文件被改过就一定变,不改就一定不变;readdir 每轮照做(新增/删除必须立刻可见),
 // 省掉的只是「内容没变的文件重新读一遍」。结果集与未加缓存时逐字节相同。
 const MEMORY_HEAD_CACHE = new Map(); // file -> { key, entry }
-const MEMORY_HEAD_CACHE_MAX = 2000;
+const MEMORY_HEAD_CACHE_MAX = 8192;
 // 150 号文 S3:目录读的 stat 与(未命中时的)读/解封按有界并发跑,结果仍按 readdir 原序组装,与串行逐字节相同。
 const MEMORY_DIR_IO_CONCURRENCY = 8;
 // 150 号文 S2:每个注册表条目读到时的文件身份(size:mtime:ctime:ino),预检/显式检索末尾只对即将披露的文件重新 stat 比对。
 const MEMORY_ENTRY_STAT = new WeakMap();
+// A live registry must retain its own authenticated metadata even after FIFO eviction.
+// Weak keys keep it off JSON / prompt surfaces and release it with the entry.
+const MEMORY_ENTRY_HEADER = new WeakMap();
 // 进程内写世代:记忆库(<id>.md 的写/删/迁移、_relations.json)与用量账各一个。每次落盘之前与之后各加一(失败也加),
 // 快照令牌里带着它,所以进程内任何一次写都必然让令牌变 —— 不依赖文件系统时间戳的粒度。meta.json 不进注册表,
 // 不推世代(它的原子写照样推目录 mtime,最多让下一次回验多走一次完整重读)。
@@ -51649,15 +51659,15 @@ async function readMemoryDir(dir, scope, shared = null) {
       if (!racy) MEMORY_ENTRY_STAT.set(entry, cacheKey + ':' + statIdentity);
       else if (row.racyHash) MEMORY_ENTRY_STAT.set(entry, 'racy:' + row.racyHash);
       // 简单 FIFO 上限:记忆库不会大到需要 LRU,但无界 Map 在长跑进程里迟早是个泄漏。
-      if (MEMORY_HEAD_CACHE.size >= MEMORY_HEAD_CACHE_MAX) {
+      if (!MEMORY_HEAD_CACHE.has(file) && MEMORY_HEAD_CACHE.size >= MEMORY_HEAD_CACHE_MAX) {
         const oldest = MEMORY_HEAD_CACHE.keys().next();
         if (!oldest.done) MEMORY_HEAD_CACHE.delete(oldest.value);
       }
       // Keep explicit header fields separate from the legacy display fallback
       // that derives a description from the first body paragraph.
       const semanticHeaderText=memorySemanticHeaderText(id,fm,type);
-      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, semanticHeaderText,
-        hasExplicitDescription: Boolean(fm.description), trusted: !racy });
+      MEMORY_ENTRY_HEADER.set(entry, { semanticHeaderText, description: fm.description ? entry.description : '' });
+      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
     }
   }
   return out;
@@ -53807,6 +53817,12 @@ async function resolveCoreMemoryState(cwd, registry, config = null) {
   const all = enriched.map(entry => ({ ...entry,
     coreStatus: entry.expired && entry.core ? 'expired' : (activeKeys.has(entry.scope + ':' + entry.id) ? 'active' : (standbyKeys.has(entry.scope + ':' + entry.id) ? 'standby' : 'library')),
   }));
+  // Explicit search uses the enriched display rows. Forward authenticated
+  // metadata only to the matching local copy, never via a path lookup.
+  all.forEach((row, n) => {
+    const header = MEMORY_ENTRY_HEADER.get(memories[n]);
+    if (header) MEMORY_ENTRY_HEADER.set(row, header);
+  });
   return {
     all,
     active: all.filter(entry => entry.coreStatus === 'active'),
@@ -54356,10 +54372,9 @@ function memoryRetrievalText(entry) {
   return [entry.id, entry.name, entry.description, entry.coreSummary, entry.type].filter(Boolean).join(' ');
 }
 function memoryExplicitRetrievalText(entry, field) {
-  const cached=MEMORY_HEAD_CACHE.get(entry?.file);
-  if (!cached || cached.key !== entry.memoryVersion || cached.entry.id !== entry.id || cached.entry.scope !== entry.scope) return null;
-  if (field === 'description') return cached.hasExplicitDescription ? cached.entry.description : '';
-  return cached.semanticHeaderText;
+  const header = MEMORY_ENTRY_HEADER.get(entry);
+  if (!header) return null;
+  return field === 'description' ? header.description : header.semanticHeaderText;
 }
 function memoryRetrievalKey(entry) {
   return `${entry.scope}:${entry.id}`;
@@ -54373,9 +54388,19 @@ const MEMORY_FUSION_TYPE_BONUS = 0.0004;
 
 // 性能批 C1:记忆召回的语料缓存(每条用户消息都会召回一次;记忆库不变时不再逐条重新分词)。
 let memoryRecallCorpusCache = null;
-function memoryRecallCorpus(documents) {
-  if (!memoryRecallCorpusCache) memoryRecallCorpusCache = createRetrievalCorpusCache();
-  return memoryRecallCorpusCache(documents);
+function memoryRecallCorpus(documents, projectFile) {
+  // Keep two hot projects independent. Reusing a single corpus made alternating
+  // projects with the same memory ids rebuild every document on every turn.
+  if (!memoryRecallCorpusCache) memoryRecallCorpusCache = new Map();
+  const key = projectFile ? path.dirname(projectFile) : '';
+  let build = memoryRecallCorpusCache.get(key);
+  if (build) memoryRecallCorpusCache.delete(key);
+  else {
+    if (memoryRecallCorpusCache.size >= 2) memoryRecallCorpusCache.delete(memoryRecallCorpusCache.keys().next().value);
+    build = createRetrievalCorpusCache();
+  }
+  memoryRecallCorpusCache.set(key, build);
+  return build(documents);
 }
 
 // 向量层只当【重排器】,不当准入:候选集 = 词法命中(含编辑距离 ≤1 的拼写漂移)∪「向量独有但高分」的条目。
@@ -54402,7 +54427,8 @@ function rankMemoriesFusedDetailed(registry, query, limit = MEMORY_RELEVANCE_MAX
   const lexicalRanking = lexicalScored.filter(row => row.shared > 0).map(row => memoryRetrievalKey(row.entry));
   const lexicalFallback = lexicalScored.filter(row => !(row.shared > 0)).map(row => memoryRetrievalKey(row.entry));
   // 性能批 C1:语料走缓存(文档没变不重新分词;结果与逐次全量重算逐位相同,见 unit/retrieval-corpus-cache)
-  const corpus = memoryRecallCorpus(entries.map(entry => ({ id: memoryRetrievalKey(entry), text: memoryRetrievalText(entry) })));
+  const corpus = memoryRecallCorpus(entries.map(entry => ({ id: memoryRetrievalKey(entry), text: memoryRetrievalText(entry) })),
+    entries.find(entry => entry.scope === 'project')?.file);
   const vectorRows = rankRetrievalCorpus(corpus, query);
   const vectorTop = vectorRows.length ? vectorRows[0].score : 0;
   const lexicalSet = new Set(lexicalRanking);
@@ -54511,6 +54537,53 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
   return eligible;
 }
 
+// Batch only callers that arrive BEFORE the directory read starts. No caller can
+// join a stale read or reuse its contents later. Eligibility, authority checks,
+// query vectors, usage and disclosure stay local to each turn.
+const memoryReadsStarting = new Map();
+// Limit simultaneous large CPU scans so that pending worker replies, validation
+// and cancellation get event-loop time between batches. No lock on writes.
+const memoryScanSlots = (() => {
+  const queue = [];
+  let active = 0;
+  function release() {
+    if (queue.length) queue.shift()();
+    else active--;
+  }
+  async function enter(signal) {
+    if (active < 4) { active++; return release; }
+    if (queue.length >= 32) return null;
+    return new Promise((resolve, reject) => {
+      function leave() {
+        const index = queue.indexOf(ready);
+        if (index >= 0) queue.splice(index, 1);
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+      }
+      function abort() { leave(); reject(Object.assign(Error('memory_semantic.aborted'), {name:'AbortError',code:'ABORT_ERR'})); }
+      function ready() { leave(); resolve(release); }
+      const timer = setTimeout(() => { leave(); resolve(null); }, 2400);
+      queue.push(ready);
+      signal?.addEventListener('abort', abort, {once:true});
+      if (signal?.aborted) abort();
+    });
+  }
+  return {enter, pressure: () => active + queue.length};
+})();
+function loadSendMemoryRegistry(cwd, token, config) {
+  if (!token || !token.libraryTrusted || !token.configTrusted || config?.workDataEncryptionV1 === true
+      || (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config))) return loadMemoryRegistry(cwd);
+  const key = JSON.stringify([cwd, token.library, token.config]);
+  if (!memoryReadsStarting.has(key)) {
+    const batch = new Promise(resolve => setTimeout(resolve, 4)).then(() => {
+      memoryReadsStarting.delete(key);
+      return loadMemoryRegistry(cwd);
+    });
+    memoryReadsStarting.set(key, batch);
+  }
+  return memoryReadsStarting.get(key);
+}
+
 // resolveMemoryPreflight:每条用户消息的工作台记忆预检。默认模式只扫描 global + 当前项目的元数据并按配置上限取相关项；
 // 显式模式沿用固定选择，显式空数组表示本会话关闭。无匹配也返回 checked=true 的状态供提示/UI 展示。
 // {id,scope} 锁定:scope 不匹配(启用时 project、现只剩 global 同 id)→ 跳过;文件消失(幽灵)→ 跳过。P3-3:project
@@ -54525,16 +54598,18 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   let registry = [];
   // 150 号文 S2:默认检索模式的回验基线令牌必须在读注册表【之前】取;固定选择不做语义回验,不取。
   const snapshotBase = session && session.memoriesExplicit === true ? null : await memorySnapshotToken(cwd);
-  try { registry = await loadMemoryRegistry(cwd); } catch (error) {
+  try { registry = await loadSendMemoryRegistry(cwd, snapshotBase, config); } catch (error) {
     if (memoryBodyIsWorkDataError(error)) throw error;
     return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
   }
+  const releaseScan = snapshotBase && registry.length >= 512 && !options.memoryStaleRecompute
+    ? await memoryScanSlots.enter(options.signal) : null;
+  try {
   // 容量五旋钮都要读配置，所以在函数头就解一次（调用方传了就不重复读盘）。
   const effectiveConfig = config || await readConfig().catch(() => null);
   const explicit = !!(session && session.memoriesExplicit === true);
   const exclusions = explicit ? new Set() : memoryExclusionSet(session, cwd);
-  const sel = effectiveMemorySelection(session, registry, cwd);
-  if (explicit && !sel.length) {
+  if (explicit && !effectiveMemorySelection(session, registry, cwd).length) {
     return { entries: [], coreEntries: [], status: { mode: 'disabled', enabled: false, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
   }
   const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
@@ -54545,7 +54620,10 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     eligible.length = 0;
     eligible.push(...kept);
   }
-  const coreState = await resolveCoreMemoryState(cwd, eligible, effectiveConfig);
+  // Usage writes from other turns invalidate the core seat calculation. Only
+  // core candidates can compete for those seats, regardless of library size.
+  const activeCore = rows => resolveCoreMemoryState(cwd, rows.filter(e => e.core), effectiveConfig);
+  const coreState = await activeCore(eligible);
   const coreEntries = coreState.active;
   const coreKeys = new Set(coreEntries.map(e => e.scope + ':' + e.id));
   // hunt2-mcp:相关记忆在【去掉已激活核心之后】的候选里排 Top-N。修前先在含核心的全集里取 Top-N、再滤核心,
@@ -54589,7 +54667,10 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     const revision = rows => JSON.stringify(rows.map(entry => [memoryRetrievalKey(entry), entry, memoryIsExpired(entry)]));
     const coreRevision = active => JSON.stringify(active.map(entry => [memoryRetrievalKey(entry), memoryCoreLine(entry)]).sort((a, b) => a[0].localeCompare(b[0])));
     const initialCore = coreRevision(coreEntries);
-    const initialRevision = revision(registry), initialEligible = revision(eligible);
+    // All eligible rows are drawn from the registry checked above. Only their
+    // ordered keys need separate verification.
+    const eligibleRevision = rows => JSON.stringify(rows.map(memoryRetrievalKey));
+    const initialRevision = revision(registry), initialEligible = eligibleRevision(eligible);
     let edgeVersion, snapshotSupersededBy, configVersion;
     const configRevision = value => JSON.stringify(Object.fromEntries(Object.entries(value || {}).filter(([key]) => /memory|privacy|permission|workDataEncryption|semanticRetrieval/i.test(key))));
     // 150 号文 S2:回验 = 廉价令牌比对 + 只在令牌变了时的权威重读。基线令牌在函数头、读注册表【之前】取(snapshotBase),
@@ -54606,8 +54687,8 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       const current = await loadMemoryRegistry(cwd); assertCurrent();
       const currentEligible = eligibleMemoryEntries(session, current, cwd, effectiveConfig);
       if (nativeCli) { const kept = filterMemoryForNativeCli(currentEligible, nativeCli); currentEligible.length = 0; currentEligible.push(...kept); }
-      if (revision(current) !== initialRevision || revision(currentEligible) !== initialEligible) stale();
-      const currentCore = await resolveCoreMemoryState(cwd, currentEligible, effectiveConfig); assertCurrent();
+      if (revision(current) !== initialRevision || eligibleRevision(currentEligible) !== initialEligible) stale();
+      const currentCore = await activeCore(currentEligible); assertCurrent();
       if (coreRevision(currentCore.active) !== initialCore) stale();
       const edges = JSON.stringify(await readConfirmedSupersedeEdges(cwd)); assertCurrent();
       if (edgeVersion !== edges) stale();
@@ -54640,7 +54721,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       if (snapshot.library === null || token.library !== snapshot.library || !token.libraryTrusted || Date.now() >= snapshot.boundary) {
         await verifyLibrary(token); verified = true;
       } else if (token.usage !== snapshot.usage || !token.usageTrusted) {
-        const currentCore = await resolveCoreMemoryState(cwd, eligible, effectiveConfig); assertCurrent();
+        const currentCore = await activeCore(eligible); assertCurrent();
         if (coreRevision(currentCore.active) !== initialCore) stale();
         snapshot.usage = token.usage;
       }
@@ -54685,7 +54766,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
               const before = memoryApplySupersessions(baseline.entries, coreEntries, snapshotSupersededBy);
               return before.some(entry => !baseline.fillKeys.has(memoryRetrievalKey(entry)) && !after.has(memoryRetrievalKey(entry))) ? 'would-supersede-match' : null;
             },
-            sendStartedAt: Date.now(), cwd })
+            sendStartedAt: Date.now(), cwd, scanPressure: releaseScan ? memoryScanSlots.pressure() : 0 })
         : rankMemoriesForRecallDetailed(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig);
     } catch (error) {
       if (error?.code !== 'memory_semantic.stale') throw error;
@@ -54739,6 +54820,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       ...(semanticStatus ? { semantic: semanticStatus } : {}),
     },
   };
+  } finally { releaseScan?.(); }
 }
 
 
@@ -54900,12 +54982,34 @@ const MemorySemanticRecall = (() => {
           encodedFragments:encoded,admissionEvaluated:admissionEvaluated||!!prior?.policyId,complete,
           ...(key && !complete && nextOffset<registry.length && scored.status!=='disabled' ? {canContinue:true,continuation:'repeat-same-query-and-scope'} : {})}});
     }
+    // One resident worker serves all sessions. Reserve bounded queue time only for
+    // overlapping sends. A caller-supplied absolute deadline always takes precedence.
+    let activeSends = 0;
+    function semanticQuery(text) {
+      // Gemma refuses >512 tokens. Keep the full text for lexical recall and only
+      // reorder existing matches when the semantic query is a head/tail excerpt.
+      if (text.length <= 480) return text;
+      const dense = (text.match(/[^\x00-\x7f]/g) || []).length;
+      if (text.length <= 1500 && (text.length - dense) * .30 + dense * .95 <= 460) return text;
+      const chars = Array.from(text);
+      return (chars.slice(0, 168).join('') + '\n…\n' + chars.slice(-192).join('')).trim();
+    }
     async function rank(registry, query, limit, config, context = {}) {
       const baseline = host.fallback(registry, query, limit, config);
-      if (limit > 0 && query && query.length <= 8192 && registry.length && config?.semanticRetrievalV1 !== false && host.enabled(config)
+      if (limit > 0 && typeof query === 'string' && query.trim() && registry.length && config?.semanticRetrievalV1 !== false && host.enabled(config)
           && typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined'
           && SemanticRuntimeTransportProof.method() !== null) {
-        return search(registry, query, limit, config, context, baseline);
+        const excerpt = semanticQuery(query);
+        const queued = Math.max(activeSends++, (context.scanPressure || 0) - 1);
+        try {
+          if (queued && !Number.isFinite(context.deadline)) {
+            const cap = typeof MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS : 1200;
+            const start = Number.isFinite(context.sendStartedAt) ? context.sendStartedAt : Date.now();
+            context = { ...context, deadline:start + Math.min(cap, queryBudgetMs(excerpt) + queued * 125) };
+          }
+          if (excerpt !== query) context = { ...context, fullQuery:query };
+          return await search(registry, excerpt, limit, config, context, baseline);
+        } finally { activeSends--; }
       }
       context = { ...context, check: failures.guard(context.check) };
       await context.check?.('start');
@@ -55058,8 +55162,10 @@ const MemorySemanticRecall = (() => {
     }
     async function search(registry, query, limit, config, context = {}, automaticBaseline = null) {
       context = { ...context, check: failures.guard(context.check) };
-      const lexical=host.lexical(registry,query),baseline=lexical.slice(0,limit);
-      const additionsOn = !!automaticBaseline && automaticAdditions(config);
+      // The full-library lexical pass already ran in host.fallback. Only the
+      // selected header pool participates in semantic evidence verification.
+      const lexical=host.lexical(automaticBaseline ? registry.slice(0, 128) : registry,context.fullQuery || query),baseline=lexical.slice(0,limit);
+      const additionsOn = !!automaticBaseline && !context.fullQuery && automaticAdditions(config);
       const result=(rows,status,extra={})=>{
         if (automaticBaseline) {
           const fallback = deferredRecall(status, 'existing-recall');
@@ -55210,12 +55316,33 @@ const MemorySemanticRecall = (() => {
               context.ruleFillsStayLast?.(selection.rankingKeys) ? selection.rankingKeys.length : selection.entries.length);
             if (!fits(merged)) {
               // 补入项让记忆段超出预算时只放弃这一条，保留重排；不补也超预算才整轮退回基线。
-              if (!addition) return fallback('budget');
-              merged = mergeAutomatic(verifiedBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
-              if (!fits(merged)) return fallback('budget');
+              if (addition) {
+                merged = mergeAutomatic(verifiedBaseline, null, scoreOf, limit); addition = null; additionStatus = 'budget';
+              }
+              if (!fits(merged)) {
+                // A dense match set (up to 64 by default) may fail the worst-case
+                // relation label budget. Only permute rows guaranteed to fit, keep
+                // the original membership, supersession order and tail unchanged.
+                const rows = automaticBaseline.entries;
+                let lo = 0, hi = rows.length;
+                while (lo < hi) {
+                  const n = Math.ceil((lo + hi) / 2);
+                  if (host.budgetSafe(rows, config, n)) lo = n;
+                  else hi = n - 1;
+                }
+                const prefix = rows.slice(0, lo).filter(e => !automaticBaseline.fillKeys.has(host.key(e)) && scoreOf(e) !== -2);
+                const rankingKeys = prefix.map(host.key);
+                if (prefix.length < 2 || !context.ruleFillsStayLast?.(rankingKeys)) return fallback('budget');
+                const sorted = prefix.slice().sort((a,b) => scoreOf(b) - scoreOf(a));
+                const included = new Set(prefix);
+                let index = 0;
+                merged = { ...automaticBaseline, baselineEntries:rows, rankingKeys, semanticOnlyMatches:0,
+                  entries:rows.map(e => included.has(e) ? sorted[index++] : e), budgetLimited:true };
+              }
             }
             return { ...merged, semantic:{status:'reranked',mode:additionsOn?'hybrid-header-search':'rerank-only',automaticCandidates:additionsOn,
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
+              ...(context.fullQuery ? {queryExcerpt:true} : {}), ...(merged.budgetLimited ? {budgetLimited:true} : {}),
               // A full list of genuine baseline matches has no room for the addition.
               semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-corroborated008-v5'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
@@ -55259,6 +55386,20 @@ function memoryRetrievalScorer() {
 // 忙就稍后再来(后台优先级、不在 worker 租约上排队)。每编一条之前核对库与配置没变,变了就按新库重来。
 // 只把向量放进进程内缓存(与请求内编码同一行),不打分、不披露;语义关闭或库读不出(含工作数据锁定)时收工。
 const memoryHeaderPrewarm = (() => {
+  // Opening a project normally precedes the first send. Coalesce session refreshes
+  // per project. Real misses and writes bypass this hint throttle.
+  const opened = new Map();
+  function open(session) {
+    const cwd = session?.cwd;
+    if (!cwd || typeof cwd !== 'string' || session.memoriesExplicit === true || session.kind === 'steward'
+        || SemanticRuntimeTransportProof.method() === null) return;
+    const key = projectKeyForCwd(cwd), now = Date.now();
+    if (running.has(key) || now - (opened.get(key) || 0) < 60000) return;
+    opened.delete(key);
+    if (opened.size >= 64) opened.delete(opened.keys().next().value);
+    opened.set(key, now);
+    schedule(cwd, null);
+  }
   const running = new Map(), RETRY_MS = { busy: 400, timeout: 400, loading: 2000, partial: 2000 }, MAX_PASSES = 60;
   const stale = Object.freeze({ memoryHeaderPrewarmStale: true });
   // entries:发送路径刚挑出的那一份(已按会话排除、核心与原生 CLI 过滤)。没给时按库里未过期的条目。
@@ -55274,7 +55415,17 @@ const memoryHeaderPrewarm = (() => {
       // 只编仍在库里、版本未变的那几条;库在此之后再变由 check 截住。
       const live = new Map(registry.map(entry => [memoryRetrievalKey(entry), entry]));
       registry = entries.map(entry => live.get(memoryRetrievalKey(entry))).filter(entry => entry && !memoryIsExpired(entry, now));
-    } else registry = registry.filter(entry => !memoryIsExpired(entry, now));
+    } else {
+      registry = registry.filter(entry => !memoryIsExpired(entry, now));
+      // Align the first 128 with the actual send pool. Active core rows are
+      // injected separately and would otherwise displace the last headers.
+      const candidates = registry.filter(entry => entry.core);
+      if (candidates.length) {
+        const state = await resolveCoreMemoryState(cwd, candidates, config);
+        const core = new Set(state.active.map(memoryRetrievalKey));
+        registry = registry.filter(entry => !core.has(memoryRetrievalKey(entry)));
+      }
+    }
     const check = async (batch = []) => {
       const current = await memorySnapshotToken(cwd, { usage: false });
       if (current.library !== token.library || current.config !== token.config || batch.some(entry => memoryIsExpired(entry, Date.now()))) throw stale;
@@ -55331,9 +55482,9 @@ const memoryHeaderPrewarm = (() => {
     };
     state.timer = setTimeout(step, debounce ? 2000 : 0); state.timer.unref?.();
   }
-  return Object.freeze({ schedule, pending: () => running.size });
+  return Object.freeze({ open, schedule, pending: () => running.size });
 })();
-Object.assign(MemorySemanticHooks, { changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
+Object.assign(MemorySemanticHooks, { opened: memoryHeaderPrewarm.open, changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
 if(typeof SemanticPolicyConsumers!=='undefined')SemanticPolicyConsumers.add('memory');
 
 // 第26波b: buildMissionPromptSection(mission, engine) —— <mission-ledger> 围栏,注入目标/里程碑进度/约束,
@@ -56168,6 +56319,13 @@ function bridgedDesktopLeaseMode(bare, input) {
 function inferToolResources(name, args, bridge, cwd, tier) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
+  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name) && typeof input.name === 'string'
+      && !input.name.startsWith('tool_invoke_') && !input.name.includes('__') && input.arguments && typeof input.arguments === 'object') {
+    const target = input.name;
+    if (['file_read','file_edit','file_write','file_delete','file_move','file_copy','file_list','file_search','archive_zip','archive_unzip','http_download','media_generate','motion_build'].includes(target)) {
+      return inferToolResources(target, input.arguments, null, cwd, tier);
+    }
+  }
   const specs = [];
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
@@ -56194,7 +56352,19 @@ function inferToolResources(name, args, bridge, cwd, tier) {
       addPath(item?.to, 'write');
     }
   }
-  if (name === 'shell_start' || name === 'git_commit') add(`workspace:${input.cwd || cwd}`, 'write');
+  if (name === 'archive_zip') {
+    for (const src of Array.isArray(input.paths) ? input.paths : []) if (typeof src === 'string') add('workspace:' + src, 'read');
+  }
+  if (name === 'archive_unzip') {
+    if (input.src) add('file:' + input.src, 'read');
+    if (input.list !== true && input.destDir) add('workspace:' + input.destDir, 'write');
+  }
+  // Shell and script contents cannot be classified reliably. Reserve both roots
+  // for the invocation, not for all the model streaming and thinking around it.
+  if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
+    add('workspace:' + cwd, 'write');
+    if (input.cwd) add('workspace:' + input.cwd, 'write');
+  }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {
     const p = input.path || input.file || input.input_path || input.output_path;
@@ -56211,6 +56381,12 @@ function inferToolResources(name, args, bridge, cwd, tier) {
   if (deskMode) add('desktop', deskMode);
   if (bridge) {
     for (const target of collectBridgedWriteTargets(bridge.toolName, input)) add(`file:${target.path}`, 'write');
+  }
+  // Unknown mutating proxies and tools without a path fail closed. Fully
+  // scoped desktop, browser, file and office calls keep their own leases.
+  if (!specs.length && (tier === 'edit' || tier === 'exec') &&
+      !['shell_list','shell_poll','shell_kill','http_request','audio_transcribe','scratchpad_write','ask_user','request_user_input'].includes(name)) {
+    add('workspace:' + cwd, 'write');
   }
   const seen = new Set(); return specs.filter(s => !seen.has(`${s.mode}:${s.key}`) && seen.add(`${s.mode}:${s.key}`));
 }
@@ -73019,11 +73195,16 @@ async function runSessionTurn(input) {
     } else {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
+    const provider = activeOpenAiProvider(config);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
     if (config.stewardEnabledV1 === true && session.kind !== 'steward' && typeof StewardHooks.acquireTurnSlot === 'function') {
       stewardSlot = await StewardHooks.acquireTurnSlot({
+        // Only the built-in provider dispatch routes every regular tool through
+        // resource leases. CLI, relay and team workflows keep the coarse lock.
+        toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && body.agentTeam !== true
+          && source !== 'thread_relay' && !body.delegationPlan,
         sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit,
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
@@ -73034,7 +73215,6 @@ async function runSessionTurn(input) {
     }
     assertSessionExecutionOwner(session.id, settleEntry);
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
-    const provider = activeOpenAiProvider(config);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
       throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);
@@ -91459,7 +91639,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
     // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
     // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    return send(res, json({ ok: true, session: await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' }) }));
+    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
+    MemorySemanticHooks.opened?.(session);
+    return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'Invalid workbench token', 403));
@@ -91584,7 +91766,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
       if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
-        const liveParts = sessionEnvelopeLiveParts(id);
+        MemorySemanticHooks.opened?.(session);
+      const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
@@ -101495,20 +101678,20 @@ async function stewardArbiterBudget(config) {
 
 // 这条线程现在被什么挡着 —— 返回 06i waitReasonFor 认的 ctx 形状,或 null(可以跑了)。
 // 判定顺序即优先级(§3.1 116h「原因单一性」):锁 > 预算 > 并发位。needs_you 在更上游就短路了。
-// ② 同一个工作文件夹的写互斥(纯同步)。**本切片一律按「写」处理**:一个回合会不会写文件在开始时
-// 无法预知(模型还没说话),按只读乐观放行的代价是两条线程真的一起改同一棵树。只读回合的识别与放宽
-// 留后续波。抽成独立函数是 116-3 P1-12 要的:队列溢出的逃生舱也要单独问它一次(见 stewardAcquireTurnSlot)。
+// 同目录仅在双方都由内置工具租约保护时并行。CLI、团队、不同路径别名与关闭并行的回合
+// 依旧独占目录。已排队的独占回合会挡住后到的共享回合，防止连续读任务饿死写者。
 function stewardArbiterCwdLock(entry) {
+  const shares = other => entry.sharedRoot && entry.sharedRoot === other.sharedRoot;
   for (const run of stewardArbiter.running.values()) {
     if (run.sessionId === entry.sessionId) continue;   // 同一条线程的两个回合由既有 supersede 语义管
-    if (run.cwdKey !== entry.cwdKey) continue;
+    if (run.cwdKey !== entry.cwdKey || shares(run)) continue;
     return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey };
   }
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
     if (row.cancelled || row.sessionId === entry.sessionId) continue;
-    if (row.cwdKey === entry.cwdKey) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey };
+    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey };
   }
   return null;
 }
@@ -101564,7 +101747,7 @@ function stewardArbiterGrant(entry) {
   if (entry.executionOwner && turnSettlers.get(entry.sessionId) === entry.executionOwner) entry.executionOwner.phase = 'starting';
   const token = `slot_${++stewardArbiter.seq}`;
   const startedAt = Date.now();
-  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, startedAt, execution: entry.execution || null });
+  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
   stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
@@ -101819,6 +102002,8 @@ async function stewardAcquireTurnSlot(input) {
   }
   const entry = {
     sessionId, execution, executionOwner: opts.executionOwner || null,
+    sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
+      ? path.resolve(opts.cwd) : '',
     title: stewardSanitizeText(opts.title || ''),
     cwdKey: stewardArbiterCwdKey(opts.cwd),
     enqueuedAt: Date.now(),

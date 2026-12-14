@@ -4499,11 +4499,16 @@ async function runSessionTurn(input) {
     } else {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
+    const provider = activeOpenAiProvider(config);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
     if (config.stewardEnabledV1 === true && session.kind !== 'steward' && typeof StewardHooks.acquireTurnSlot === 'function') {
       stewardSlot = await StewardHooks.acquireTurnSlot({
+        // Only the built-in provider dispatch routes every regular tool through
+        // resource leases. CLI, relay and team workflows keep the coarse lock.
+        toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && body.agentTeam !== true
+          && source !== 'thread_relay' && !body.delegationPlan,
         sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit,
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
@@ -4514,7 +4519,6 @@ async function runSessionTurn(input) {
     }
     assertSessionExecutionOwner(session.id, settleEntry);
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
-    const provider = activeOpenAiProvider(config);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
       throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);

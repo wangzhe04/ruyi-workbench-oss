@@ -412,6 +412,13 @@ function bridgedDesktopLeaseMode(bare, input) {
 function inferToolResources(name, args, bridge, cwd, tier) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
+  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name) && typeof input.name === 'string'
+      && !input.name.startsWith('tool_invoke_') && !input.name.includes('__') && input.arguments && typeof input.arguments === 'object') {
+    const target = input.name;
+    if (['file_read','file_edit','file_write','file_delete','file_move','file_copy','file_list','file_search','archive_zip','archive_unzip','http_download','media_generate','motion_build'].includes(target)) {
+      return inferToolResources(target, input.arguments, null, cwd, tier);
+    }
+  }
   const specs = [];
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
@@ -438,7 +445,19 @@ function inferToolResources(name, args, bridge, cwd, tier) {
       addPath(item?.to, 'write');
     }
   }
-  if (name === 'shell_start' || name === 'git_commit') add(`workspace:${input.cwd || cwd}`, 'write');
+  if (name === 'archive_zip') {
+    for (const src of Array.isArray(input.paths) ? input.paths : []) if (typeof src === 'string') add('workspace:' + src, 'read');
+  }
+  if (name === 'archive_unzip') {
+    if (input.src) add('file:' + input.src, 'read');
+    if (input.list !== true && input.destDir) add('workspace:' + input.destDir, 'write');
+  }
+  // Shell and script contents cannot be classified reliably. Reserve both roots
+  // for the invocation, not for all the model streaming and thinking around it.
+  if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
+    add('workspace:' + cwd, 'write');
+    if (input.cwd) add('workspace:' + input.cwd, 'write');
+  }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {
     const p = input.path || input.file || input.input_path || input.output_path;
@@ -455,6 +474,12 @@ function inferToolResources(name, args, bridge, cwd, tier) {
   if (deskMode) add('desktop', deskMode);
   if (bridge) {
     for (const target of collectBridgedWriteTargets(bridge.toolName, input)) add(`file:${target.path}`, 'write');
+  }
+  // Unknown mutating proxies and tools without a path fail closed. Fully
+  // scoped desktop, browser, file and office calls keep their own leases.
+  if (!specs.length && (tier === 'edit' || tier === 'exec') &&
+      !['shell_list','shell_poll','shell_kill','http_request','audio_transcribe','scratchpad_write','ask_user','request_user_input'].includes(name)) {
+    add('workspace:' + cwd, 'write');
   }
   const seen = new Set(); return specs.filter(s => !seen.has(`${s.mode}:${s.key}`) && seen.add(`${s.mode}:${s.key}`));
 }

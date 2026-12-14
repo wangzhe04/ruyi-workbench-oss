@@ -269,6 +269,17 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       ok(after.body.hour.turns >= 6, `② 小时窗口记满了这些回合(实测 ${after.body.hour.turns})`);
     }
 
+    // Default managed turns share a workspace but still consume a slot each.
+    {
+      const ids = await Promise.all([1,2,3,4].map(n=>newSession('parallel-'+n, cwds.shared)));
+      const s = sampler(WP, hdr);
+      const runs = await Promise.all(ids.map(sessionId=>stream(WP, {sessionId, message:'只读并发',cwd:cwds.shared}, hdr)));
+      await s.stop();
+      ok(runs.every(r=>r.events.some(e=>e.type==='result' && e.ok)), '同工作区四个 Provider 回合全部完成');
+      ok(Math.max(...s.frames.map(f=>f.running.length)) === 2, '同工作区实际并行且遵守两席上限');
+      ok(!s.frames.some(f=>f.queue.some(r=>r.wait?.reason==='lock')), '同工作区 Provider 不在模型调用前等写锁');
+    }
+    await setConfig({stewardWorkspaceParallelV1:false});
     /* ═════════ ③(同 cwd 写互斥)═════════ */
     await setConfig({ stewardMaxParallelThreads: 8 });   // 把并发位撑开,证明第二条等的是【锁】不是位子
     {

@@ -3330,6 +3330,8 @@
   ,"settings.steward.visitIdle": "Idle time that starts a new visit (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
   ,"settings.steward.maxCostPerDay": "Steward spend per day (USD)"
+  ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"
+  ,"settings.steward.workspaceParallelHint": "Separate files can be processed in parallel. Conflicting writes and scripts still queue. CLI and team turns retain exclusive access. Turn this off to queue new turns by workspace."
   ,"settings.steward.maxParallelThreads": "Threads running at once"
   ,"settings.steward.globalMaxTurnsPerHour": "Turns per hour across all threads"
   ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads (USD)"

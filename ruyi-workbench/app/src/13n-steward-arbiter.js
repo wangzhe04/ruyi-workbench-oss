@@ -192,20 +192,20 @@ async function stewardArbiterBudget(config) {
 
 // 这条线程现在被什么挡着 —— 返回 06i waitReasonFor 认的 ctx 形状,或 null(可以跑了)。
 // 判定顺序即优先级(§3.1 116h「原因单一性」):锁 > 预算 > 并发位。needs_you 在更上游就短路了。
-// ② 同一个工作文件夹的写互斥(纯同步)。**本切片一律按「写」处理**:一个回合会不会写文件在开始时
-// 无法预知(模型还没说话),按只读乐观放行的代价是两条线程真的一起改同一棵树。只读回合的识别与放宽
-// 留后续波。抽成独立函数是 116-3 P1-12 要的:队列溢出的逃生舱也要单独问它一次(见 stewardAcquireTurnSlot)。
+// 同目录仅在双方都由内置工具租约保护时并行。CLI、团队、不同路径别名与关闭并行的回合
+// 依旧独占目录。已排队的独占回合会挡住后到的共享回合，防止连续读任务饿死写者。
 function stewardArbiterCwdLock(entry) {
+  const shares = other => entry.sharedRoot && entry.sharedRoot === other.sharedRoot;
   for (const run of stewardArbiter.running.values()) {
     if (run.sessionId === entry.sessionId) continue;   // 同一条线程的两个回合由既有 supersede 语义管
-    if (run.cwdKey !== entry.cwdKey) continue;
+    if (run.cwdKey !== entry.cwdKey || shares(run)) continue;
     return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey };
   }
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
     if (row.cancelled || row.sessionId === entry.sessionId) continue;
-    if (row.cwdKey === entry.cwdKey) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey };
+    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey };
   }
   return null;
 }
@@ -261,7 +261,7 @@ function stewardArbiterGrant(entry) {
   if (entry.executionOwner && turnSettlers.get(entry.sessionId) === entry.executionOwner) entry.executionOwner.phase = 'starting';
   const token = `slot_${++stewardArbiter.seq}`;
   const startedAt = Date.now();
-  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, startedAt, execution: entry.execution || null });
+  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
   stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
@@ -516,6 +516,8 @@ async function stewardAcquireTurnSlot(input) {
   }
   const entry = {
     sessionId, execution, executionOwner: opts.executionOwner || null,
+    sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
+      ? path.resolve(opts.cwd) : '',
     title: stewardSanitizeText(opts.title || ''),
     cwdKey: stewardArbiterCwdKey(opts.cwd),
     enqueuedAt: Date.now(),

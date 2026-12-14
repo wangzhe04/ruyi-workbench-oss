@@ -58,6 +58,24 @@ function ok(condition, label) {
   const shell = inferToolResources('shell_start', { cwd }, null, cwd, 'exec');
   ok(shell.some(r => r.type === 'workspace' && r.mode === 'write'), 'shell execution locks its workspace');
 
+  const write = name => inferToolResources('file_write', {path:name}, null, cwd, 'edit');
+  const read = name => inferToolResources('file_read', {path:name}, null, cwd, 'read');
+  const clashes = (a,b) => a.some(x=>b.some(y=>agentResourcesConflict(x,y)));
+  const proxyWrite = inferToolResources('tool_invoke_edit', {name:'file_edit',arguments:{path:'a'}}, null, cwd, 'edit');
+  ok(clashes(proxyWrite, read('a')) && !clashes(proxyWrite, write('b')), 'proxy calls acquire the concrete file lease');
+  for (const name of ['powershell_run','script_run','shell_send']) {
+    ok(clashes(inferToolResources(name, {}, null, cwd, 'exec'), write('a')), name+' reserves the workspace');
+  }
+  const archive = inferToolResources('archive_unzip', {src:'in.zip',destDir:'out'}, null,cwd,'edit');
+  ok(clashes(archive, write('out/file')) && !clashes(archive, write('other/file')), 'archive output protects descendants only');
+  const owners = await Promise.all(Array.from({length:32}, (_,n)=>acquireResourceLease('writer-'+n,write('f'+n))));
+  const ctrl = new AbortController();
+  const waiting = acquireResourceLease('another-writer', write('f1'),ctrl.signal).then(()=>false, e=>e.name==='AbortError');
+  const independent = await acquireResourceLease('elsewhere',read('another'));
+  ctrl.abort();
+  ok(await waiting && !!independent, '32 independent writers progress while a same-file waiter can cancel');
+  owners.forEach(releaseResourceLease);
+  releaseResourceLease(independent);
   const exclusive = normalizeAgentResources(['desktop'], cwd);
   const first = await acquireResourceLease('agent-a', exclusive);
   let secondAcquired = false;

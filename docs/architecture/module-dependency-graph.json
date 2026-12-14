@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4554,
-    "requiredSymbols": 4526,
+    "providedSymbols": 4558,
+    "requiredSymbols": 4528,
     "edges": 983,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -7978,6 +7978,7 @@
         "AGENT_INSTRUCTION_SCAN_VERSION",
         "CORE_MEMORY_SUMMARY_CAP",
         "MEMORY_DIR_IO_CONCURRENCY",
+        "MEMORY_ENTRY_HEADER",
         "MEMORY_ENTRY_STAT",
         "MEMORY_EXCLUSION_MAX",
         "MEMORY_FUSION_SCOPE_BONUS",
@@ -8053,6 +8054,7 @@
         "listMemoryRelations",
         "listWorkbenchMemories",
         "loadMemoryRegistry",
+        "loadSendMemoryRegistry",
         "memoryApplySupersessions",
         "memoryAutoGlobalAllowed",
         "memoryBatchItemKey",
@@ -8097,6 +8099,7 @@
         "memoryProposalStateStore",
         "memoryProposalTargetsAllowed",
         "memoryProposeAlreadyPendingResult",
+        "memoryReadsStarting",
         "memoryRecallCorpus",
         "memoryRecallCorpusCache",
         "memoryRecallLimit",
@@ -8107,6 +8110,7 @@
         "memoryRetrievalKey",
         "memoryRetrievalText",
         "memoryReviewDue",
+        "memoryScanSlots",
         "memorySearchTerms",
         "memorySelectionSignature",
         "memorySemanticBudgetSafe",
@@ -8670,7 +8674,8 @@
           "provider": "06d-memory-domain.js",
           "symbol": "memoryRetrievalKey",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -8718,6 +8723,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "rankRelevantMemoriesScored",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "resolveCoreMemoryState",
           "kinds": [
             "call"
           ]
@@ -19935,6 +19947,13 @@
           "symbol": "makeId",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MemorySemanticHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40233,7 +40252,8 @@
         "memoryStatBaseline",
         "projectKeyForCwd",
         "rankMemoriesForRecallDetailed",
-        "rankRelevantMemoriesScored"
+        "rankRelevantMemoriesScored",
+        "resolveCoreMemoryState"
       ],
       "direction": "backward"
     },
@@ -45257,6 +45277,7 @@
         "AGENT_LIMITS",
         "CliBusinessHooks",
         "EventStreamHooks",
+        "MemorySemanticHooks",
         "ProxyModelHooks",
         "RUYI_EVENTS",
         "SessionFullTextHooks",

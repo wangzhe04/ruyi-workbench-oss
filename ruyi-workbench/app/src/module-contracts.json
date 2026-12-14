@@ -7826,6 +7826,7 @@
         "AGENT_INSTRUCTION_SCAN_VERSION",
         "CORE_MEMORY_SUMMARY_CAP",
         "MEMORY_DIR_IO_CONCURRENCY",
+        "MEMORY_ENTRY_HEADER",
         "MEMORY_ENTRY_STAT",
         "MEMORY_EXCLUSION_MAX",
         "MEMORY_FUSION_SCOPE_BONUS",
@@ -7901,6 +7902,7 @@
         "listMemoryRelations",
         "listWorkbenchMemories",
         "loadMemoryRegistry",
+        "loadSendMemoryRegistry",
         "memoryApplySupersessions",
         "memoryAutoGlobalAllowed",
         "memoryBatchItemKey",
@@ -7945,6 +7947,7 @@
         "memoryProposalStateStore",
         "memoryProposalTargetsAllowed",
         "memoryProposeAlreadyPendingResult",
+        "memoryReadsStarting",
         "memoryRecallCorpus",
         "memoryRecallCorpusCache",
         "memoryRecallLimit",
@@ -7955,6 +7958,7 @@
         "memoryRetrievalKey",
         "memoryRetrievalText",
         "memoryReviewDue",
+        "memoryScanSlots",
         "memorySearchTerms",
         "memorySelectionSignature",
         "memorySemanticBudgetSafe",
@@ -8516,7 +8520,8 @@
           "provider": "06d-memory-domain.js",
           "symbol": "memoryRetrievalKey",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -8564,6 +8569,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "rankRelevantMemoriesScored",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "resolveCoreMemoryState",
           "kinds": [
             "call"
           ]
@@ -19733,6 +19745,13 @@
           "symbol": "makeId",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MemorySemanticHooks",
+          "kinds": [
+            "read"
           ]
         },
         {

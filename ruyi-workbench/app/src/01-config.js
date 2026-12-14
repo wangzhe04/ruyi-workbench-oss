@@ -496,6 +496,7 @@ function defaultConfig() {
     // 与 stewardMaxTurnsPerHour / stewardMaxCostPerDay 的区别:那两个只管【管家自己】的回合与开销
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
+    stewardWorkspaceParallelV1: true, // Provider tools take resource leases. CLI turns retain the exclusive directory slot.
     stewardGlobalMaxTurnsPerHour: 120,
     stewardGlobalMaxCostPerDay: 50,
     // 第 123 波 M1(37 号文 §3.2/§3.4;设计权威 29 号文 §4「开关」):定时任务调度器总开关。
@@ -1590,6 +1591,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第 116 波 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的三个全局闸。夹取口径与上面 116a 的
   // 各键一致(非有限数回该键自身默认;整数键取整,金额键保留小数)。
   {
+    if (typeof config.stewardWorkspaceParallelV1 !== 'boolean') { config.stewardWorkspaceParallelV1 = false; changed = true; }
     const n = Number(config.stewardMaxParallelThreads);
     const clamped = Number.isFinite(n) ? Math.min(32, Math.max(1, Math.round(n))) : 5;
     if (clamped !== config.stewardMaxParallelThreads) { config.stewardMaxParallelThreads = clamped; changed = true; }

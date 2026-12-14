@@ -145,6 +145,11 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       // If one measured encode exceeds the usual grace, reserve its measured
       // cost for this request. The source owner keeps time for final validation.
       const needsDocuments=cachedDocuments.some(row=>!row);
+      // Automatic header admission requires complete coverage. Spending a query slot
+      // on a known miss only delays prewarming and other sessions' ready queries.
+      if (waitForSend && maxEncodeDocuments === 0 && needsDocuments && docScope === 'memory-headers') {
+        return { ...empty('partial'), coverage:{ cached:cachedDocuments.filter(Boolean).length, total:docs.length, complete:false } };
+      }
       if(finishDeadline>deadline && (!q||needsDocuments)){
         const singleCost=(q?0:minimumBudget('query',1,false,[query]))+
           (needsDocuments?sourceReserveMs+minimumBudget('document',1):0);

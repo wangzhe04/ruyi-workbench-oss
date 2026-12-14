@@ -181,7 +181,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
     // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
     // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    return send(res, json({ ok: true, session: await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' }) }));
+    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
+    MemorySemanticHooks.opened?.(session);
+    return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'Invalid workbench token', 403));
@@ -306,7 +308,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
       if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
-        const liveParts = sessionEnvelopeLiveParts(id);
+        MemorySemanticHooks.opened?.(session);
+      const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;

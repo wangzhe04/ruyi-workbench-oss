@@ -12,8 +12,8 @@ function fixture() {
   const io = { ...fsp, open: async (...args) => { state.opens++; return fsp.open(...args); } };
   const store = vm.runInNewContext(constBlock(read('01p-work-data-store.js'), 'WorkDataStore') + '\nWorkDataStore;', { require, Buffer, WorkDataCrypto: fx.crypto, WorkDataChunks: fx.chunks });
   store.Hooks.keys = { snapshot: async () => { state.acquires++; if (state.missing) throw Object.assign(new Error('missing'), { code: 'work_data_key.absent' }); const key = Buffer.from(state.key); return { key, instanceId: state.instanceId, release: () => { state.releases++; key.fill(0); } }; } };
-  const functions = ['memoryMapLimit', 'memoryRegistryShared', 'memoryStatIsRacy', 'fmVal', 'memoryGlobalDir', 'projectKeyForCwd', 'memoryProjectDir', 'fmBool', 'cleanMemoryDate', 'memoryBodyScope', 'memoryBodyStore', 'memoryBodyAuthority', 'memorySemanticHeaderText', 'readMemoryDir', 'readMemoryItem', 'saveMemory', 'migrateMemory', 'renderAgentInstructionMemory', 'writeAgentInstructionEntries', 'inspectAgentInstructionEntries'];
-  const context = { require, Buffer, crypto, path, process, fsp: io, WorkDataStore: store, paths: { memory: dir }, SKILL_ID_RE: /^[A-Za-z0-9_-]{1,64}$/, MEMORY_TYPES: new Set(['preference','convention','lesson','reference']), MEMORY_HEAD_CACHE: new Map(), MEMORY_HEAD_CACHE_MAX: 2000, MEMORY_ENTRY_STAT: new WeakMap(), MEMORY_DIR_IO_CONCURRENCY: 8, memoryLibraryWriteGeneration: 0, MEMORY_SNAPSHOT_RACY_MS: 0, MEMORY_METADATA_READ_CAP: 16 * 1024, CORE_MEMORY_SUMMARY_CAP: 520,
+  const functions = ['memoryMapLimit', 'memoryRegistryShared', 'memoryStatIsRacy', 'fmVal', 'memoryGlobalDir', 'projectKeyForCwd', 'memoryProjectDir', 'fmBool', 'cleanMemoryDate', 'memoryBodyScope', 'memoryBodyStore', 'memoryBodyAuthority', 'memorySemanticHeaderText', 'memoryExplicitRetrievalText', 'readMemoryDir', 'readMemoryItem', 'saveMemory', 'migrateMemory', 'renderAgentInstructionMemory', 'writeAgentInstructionEntries', 'inspectAgentInstructionEntries'];
+  const context = { require, Buffer, crypto, path, process, fsp: io, WorkDataStore: store, paths: { memory: dir }, SKILL_ID_RE: /^[A-Za-z0-9_-]{1,64}$/, MEMORY_TYPES: new Set(['preference','convention','lesson','reference']), MEMORY_HEAD_CACHE: new Map(), MEMORY_HEAD_CACHE_MAX: 2000, MEMORY_ENTRY_STAT: new WeakMap(), MEMORY_ENTRY_HEADER:new WeakMap(), MEMORY_DIR_IO_CONCURRENCY: 8, memoryLibraryWriteGeneration: 0, MEMORY_SNAPSHOT_RACY_MS: 0, MEMORY_METADATA_READ_CAP: 16 * 1024, CORE_MEMORY_SUMMARY_CAP: 520,
     memoryBodyIsWorkDataError: error => String(error?.code || '').startsWith('work_data'), readConfig: async () => ({ workDataEncryptionV1: state.enabled }), nowIso: () => '2026-10-23T00:00:00.000Z', makeId: () => 'mem_synthetic', writeMemoryMeta: async () => {}, mutateMemoryUsageState: async callback => callback({}), planAgentInstructionEntries: () => state.plan, sha256Hex: text => crypto.createHash('sha256').update(text).digest('hex'),
     atomicWriteJson: async (...args) => { state.writes++; if (state.failWrite) throw state.failWrite; return fx.atomicWriteJson(...args); },
   };
@@ -37,6 +37,19 @@ function setFileReadTime(f, offsetMs, ...ids) {
   f.context.Date = class extends Date { static now() { return nowMs; } };
   return nowMs;
 }
+
+test('live registries keep explicit headers across eviction without exposing body-derived descriptions', async () => {
+  const f = fixture();
+  f.context.MEMORY_HEAD_CACHE_MAX = 1;
+  await f.saveMemory(input('first'), f.dir);
+  fs.writeFileSync(f.file('second'), '---\nname: Second\n---\nPRIVATE BODY');
+  const rows = await f.readMemoryDir(f.memoryGlobalDir(), 'global');
+  assert.equal(f.context.MEMORY_HEAD_CACHE.size, 1);
+  for (const row of rows.values()) assert.ok(f.memoryExplicitRetrievalText(row).includes(row.id));
+  assert.equal(f.memoryExplicitRetrievalText(rows.get('second'), 'description'), '');
+  assert.doesNotMatch(f.memoryExplicitRetrievalText(rows.get('second')), /PRIVATE/);
+  assert.equal(f.memoryExplicitRetrievalText({...rows.get('first')}), null);
+});
 
 test('OFF keeps generated Markdown bytes, prior metadata and warm header memo with zero key access', async () => {
   const f=fixture(); await f.saveMemory(input(), f.dir); const original=fs.readFileSync(f.file('one'),'utf8');
