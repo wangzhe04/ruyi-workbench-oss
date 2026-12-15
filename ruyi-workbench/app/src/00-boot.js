@@ -57,6 +57,7 @@ const CheckpointDiffReviews = (() => {
 const ProxyModelHooks = {};
 const DeliveryHooks = {};
 const MediaImageHooks = {};
+const RuyiHyperLink = {};
 const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};

@@ -66,17 +66,89 @@ def timestamp_ms(cv2, capture):
     return round(value)
 
 
+def indexed_request(request):
+    fields = {'firstFrame', 'endFrame', 'overviewCount', 'encoding'}
+    if (set(request) != fields or request['encoding'] not in ('png', 'jpeg')
+            or any(type(request[key]) is not int for key in fields - {'encoding'})):
+        raise VideoRefusal('video_options_invalid')
+    start, end, count = request['firstFrame'], request['endFrame'], request['overviewCount']
+    if not (0 <= start < end <= MAX_GRABS and 0 <= count <= 24 - (end - start)):
+        raise VideoRefusal('video_options_invalid')
+    return start, end, count
+
+
+def frame_timestamp_us(cv2, capture, previous):
+    # Keep decoder precision. Do not infer timestamps by dividing a frame
+    # number by nominal FPS, which breaks on variable-rate tracks.
+    ms = capture.get(cv2.CAP_PROP_POS_MSEC)
+    if not math.isfinite(ms) or not 0 <= ms <= 86_400_000:
+        raise VideoRefusal('video_timestamp_invalid')
+    us = round(ms * 1000)
+    if us <= previous:
+        raise VideoRefusal('video_timestamp_invalid')
+    return us
+
+
+def index_timeline(cv2, video, params):
+    # Overview frames require a decoded count, not the container's estimate.
+    # Reserve half the grab budget for the second pass over the same bytes.
+    timestamps = []
+    with cv2.VideoCapture(io.BytesIO(video), cv2.CAP_FFMPEG, params) as capture:
+        if not capture.isOpened() or capture.getBackendName() != 'FFMPEG':
+            raise VideoRefusal('video_decode_failed')
+        if not 1 <= capture.get(cv2.CAP_PROP_FRAME_WIDTH) * capture.get(cv2.CAP_PROP_FRAME_HEIGHT) <= MAX_PIXELS:
+            raise VideoRefusal('video_limits_exceeded')
+        while capture.grab():
+            if len(timestamps) >= MAX_GRABS // 2:
+                raise VideoRefusal('video_limits_exceeded')
+            timestamps.append(frame_timestamp_us(cv2, capture, timestamps[-1] if timestamps else -1))
+    return timestamps
+
+
+def sample_indexed(cv2, capture, metadata, spec, encoding, timeline):
+    start, end, count = spec
+    targets = set(range(start, end))
+    if count:
+        if len(timeline) < end:
+            raise VideoRefusal('video_no_frames')
+        targets.update(i * len(timeline) // count for i in range(count))
+    frames, image_bytes, previous = [], 0, -1
+    # A seek can land on a neighbouring keyframe. Sequential decoding keeps
+    # indices exact, including when PTS spacing changes. Check for a second
+    # frame even when selecting just frame zero to reject attached cover art.
+    for index in range(max(2, max(targets) + 1)):
+        if not capture.grab():
+            raise VideoRefusal('video_no_frames')
+        timestamp = frame_timestamp_us(cv2, capture, previous)
+        if count and (index >= len(timeline) or timestamp != timeline[index]):
+            raise VideoRefusal('video_timestamp_invalid')
+        previous = timestamp
+        if index not in targets:
+            continue
+        ok, frame = capture.retrieve()
+        if not ok or frame is None:
+            raise VideoRefusal('video_decode_failed')
+        encoded = encode_frame(cv2, frame, encoding)
+        image_bytes += len(encoded)
+        if image_bytes > MAX_TOTAL_PNG_WIRE:
+            raise VideoRefusal('video_limits_exceeded')
+        frames.append({'frameIndex': index, 'timestampUs': timestamp, encoding: encoded})
+    return {'metadata': metadata, 'frames': frames, 'indexedCount': len(timeline) if count else None}
+
+
 def sample_frames(cv2, video, request):
-    overview = isinstance(request, dict)
+    indexed = indexed_request(request) if isinstance(request, dict) and 'firstFrame' in request else None
+    overview = isinstance(request, dict) and not indexed
     if overview and (set(request) not in ({'count'}, {'count', 'encoding'}) or type(request['count']) is not int
                      or not 0 <= request['count'] <= 24 or request.get('encoding', 'png') not in ('png', 'jpeg')):
         raise VideoRefusal('video_options_invalid')
-    targets = None if overview else read_targets(json.dumps(request))
+    targets = None if overview or indexed else read_targets(json.dumps(request))
     params = [cv2.CAP_PROP_N_THREADS, 1,
               cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
               cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000]
     # Custom seekable AVIO supplies the sole input. The allowlisted demuxer has
     # no filename and all secondary protocols are denied at open.
+    timeline = index_timeline(cv2, video, params) if indexed and indexed[2] else None
     with cv2.VideoCapture(io.BytesIO(video), cv2.CAP_FFMPEG, params) as capture:
         if not capture.isOpened() or capture.getBackendName() != 'FFMPEG':
             raise VideoRefusal('video_decode_failed')
@@ -90,6 +162,8 @@ def sample_frames(cv2, video, request):
         duration = round(1000 * total / fps) if has_fps and math.isfinite(total) and 0 < total <= 100_000_000 else None
         metadata = {'width': round(width), 'height': round(height), 'estimatedFps': fps if has_fps else None,
                     'estimatedDurationMs': duration if duration is None or duration <= 86_400_000 else None}
+        if indexed:
+            return sample_indexed(cv2, capture, metadata, indexed, request['encoding'], timeline)
         if overview:
             return sample_overview(cv2, capture, metadata, request['count'], request.get('encoding', 'png'))
         frames = []

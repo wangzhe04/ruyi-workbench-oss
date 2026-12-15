@@ -3784,7 +3784,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                           try {
                             if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                            const result = await client.callTool(bridge.toolName, args, undefined, { signal });
+                            const result = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, args, {
+                              session, config, workingDir, signal,
+                              canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier('kimodo_status', cfg, {})],
+                              recheck: async () => {
+                                if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
+                              }
+                            }) : await client.callTool(bridge.toolName, args, undefined, { signal });
                             recordThreadResource(session, 'mcpServers', bridge.serverId, result);
                             await checkpoint?.complete(result);
                             return result;
@@ -3859,7 +3865,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // session's allowed workspace roots (guardDownloadDest → guardFileToolPath write guard).
                 let toolLease = '';
                 try {
-                  const toolResources = inferToolResources(tc.name, args, null, workingDir, tier);
+                  const toolResources = inferToolResources(tc.name, args, null, workingDir, tier, config);
                   toolLease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
                   resultObj = await awaitProviderTool(
                     tc,

@@ -141,8 +141,9 @@ function desktopToolsDisabledReason(cfg, desktopOverride) {
 }
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
+  if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
   if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return 'motion-reference=off';
-  if (['motion_search', 'motion_build', 'media_generate'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
+  if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
   if (NATIVE_DESKTOP_TOOL_NAMES.has(name)) return desktopToolsDisabledReason(cfg, desktopOverride);
@@ -459,6 +460,7 @@ const NATIVE_TOOL_TIER = {
   powershell_run: 'exec', script_run: 'exec', keyboard_send_keys: 'exec', browser_open: 'exec', office_open: 'exec',
   desktop_screenshot: 'exec', http_request: 'exec',
   // 127-114c③(26 号文 §3):读本地音频后出网转写 —— 用户文件内容离开本进程,与「文件出网」同档 exec。
+  hyperlink: 'read', hyperlink_select: 'edit',
   motion_build: 'exec', motion_search: 'read', media_generate: 'exec', audio_transcribe: 'exec',
   audio_inspect: 'read', media_probe: 'read', code_check: 'read', acceptance_report: 'edit',
   orchestrate_agents: 'exec', // 代理模式 v2:委派子代理是最高特权的原生动作 → exec 档(旧 spawn_agent 已并入)
@@ -599,6 +601,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   thread_title_update: 'core',
   list_tools: 'core', tool_search: 'core', tool_load: 'core', tool_invoke_read: 'core', tool_invoke_edit: 'core', tool_invoke_exec: 'core',
   file_read: 'files_read', file_list: 'files_read', file_search: 'files_read', glob: 'files_read', project_snapshot: 'files_read',
+  hyperlink: 'files_read', hyperlink_select: 'files_write',
   motion_build: 'files_write', motion_search: 'files_read', media_generate: 'web', audio_transcribe: 'files_read', // 127-114c③:读本地音频文件转写,目录归 files_read(tier 仍是 exec)
   audio_inspect: 'files_read', media_probe: 'files_read', code_check: 'files_read', acceptance_report: 'files_write',
   file_write: 'files_write', file_edit: 'files_write', file_delete: 'files_write', file_move: 'files_write', file_copy: 'files_write',
@@ -660,6 +663,8 @@ function toolPackForName(name, bridgedRoute) {
 const TOOL_RETRIEVAL_HINTS = Object.freeze({
   file_read: { capabilities: ['workspace.file.read', 'image.view', 'document.read', 'video.sample'], aliases: ['读取文件', '查看文件', '读文件', '读取图片', '查看图像', '看图', '视觉输入', '读取文档', '读取PDF', '视频抽帧', '看视频', '听音频', 'read workspace file', 'read image', 'view image', 'view image vision', 'vision', 'video frames', 'sample video', 'watch video', 'listen to audio'] },
   motion_build: { capabilities: ['motion.retarget', 'workspace.file.write'], aliases: ['视频姿态', '重定向', '骨骼动画', 'K动画', '参考动作', 'Blender', 'motion capture', 'Kimodo'] },
+  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录'] },
+  hyperlink_select: { capabilities: ['toolbox.select'], aliases: ['选择版本', '选择候选', 'select candidate'] },
   motion_search: { capabilities: ['motion.search', 'workspace.file.read'], aliases: ['动作库', '动作检索', '复用动作', 'motion library'] },
   media_generate: { capabilities: ['video.generate', 'audio.generate', 'speech.synthesize', 'workspace.file.write'], aliases: ['生成视频', '文生视频', '参考视频', '建模参考', 'K动画', '生成音频', '语音合成', '音效', 'generate video', 'sound effects', 'text to speech'] },
   audio_inspect: { capabilities: ['audio.inspect', 'audio.loudness', 'audio.waveform'], aliases: ['音频验收', '音频分析', '响度', '削波', 'audio inspect', 'audio levels', 'LUFS'] },
@@ -1409,7 +1414,8 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (item && !item.bridged) { activeNames.add(n); reasonOf.set(n, 'starter'); }
   }
   if (!full && /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || ''))) {
-    for (const n of ['motion_build', 'motion_search', 'file_read']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
+    for (const item of catalog) if (item.bridged && /^toolbox_kimodo__(kimodo_info|motion_compose)$/.test(item.name)) activeNames.add(item.name);
+    for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   }
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && catalog.some(x => !x.bridged && x.name === 'media_generate')

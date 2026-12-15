@@ -706,7 +706,7 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
   async function read(file, args, toolSignal, guardedRead) {
     // Never silently widen a request for specific frames, tracks, subtitles or text.
     if (args.as && args.as !== 'auto' || args.includeImages === false || args.includeTrackInfo ||
-        ['subtitleStream','videoMode','startSeconds','intervalSeconds','frameCount','offset','limit','lineOffset','lineLimit'].some(k => args[k] != null)) return null;
+        ['subtitleStream','videoMode','startSeconds','intervalSeconds','frameCount','firstFrame','endFrame','overviewCount','offset','limit','lineOffset','lineLimit'].some(k => args[k] != null)) return null;
     const spec = describe(file, false);
     if (!spec || spec.limit <= 0) return null;
     assertAllowed();

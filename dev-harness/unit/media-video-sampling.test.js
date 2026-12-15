@@ -94,3 +94,53 @@ test('maximum frame window accepts the full requested timeline at the largest al
   assert.equal(r.ok, true);
   assert.equal(r.coverage.missedSeconds.at(-1), 87090);
 });
+
+const selection = { as: 'image', videoMode: 'frames', firstFrame: 1, endFrame: 3, overviewCount: 2, protectedVideo: true };
+const indexed = () => ({
+  ok: true, indexedCount: 6, metadata: { width: 32, height: 32, estimatedFps: 30, title: 'private label' },
+  frames: [0, 33333, 100000, 133333].map((timestampUs, frameIndex) => ({ frameIndex, timestampUs, png })),
+});
+
+test('HyperLink video exposes ordered decoder timestamps, never a nominal FPS reconstruction', async () => {
+  const api = load(async (_, argv) => {
+    assert.deepEqual(JSON.parse(argv[1]), { firstFrame: 1, endFrame: 3, overviewCount: 2, encoding: 'png' });
+    return indexed();
+  });
+  const r = await api.videoFrames('secret.avi', selection, undefined, media);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.coverage.sampledFrames, [0, 1, 2, 3]);
+  assert.deepEqual(r.coverage.sampledSeconds, [0, 0.033333, 0.1, 0.133333]);
+  assert.deepEqual(r.rlink.range, [1, 3]);
+  assert.equal(r.rlink.schema, 'ruyi.hyperlink.v1');
+  assert.deepEqual(r.rlink.timestampUs, [0, 33333, 100000, 133333]);
+  assert.equal(r.images.length, 4);
+  assert.doesNotMatch(JSON.stringify(r), /secret|private label/);
+});
+
+test('HyperLink frame ranges must be explicit, bounded and unambiguous', async () => {
+  const api = load(() => assert.fail('invalid ranges must not start the decoder'));
+  for (const patch of [
+    { as: 'auto' }, { as: undefined }, { includeImages: false }, { videoMode: 'window' }, { videoMode: undefined },
+    { firstFrame: -1 }, { firstFrame: 0.5 }, { firstFrame: 3 }, { endFrame: '3' }, { endFrame: 0 },
+    { firstFrame: 11999, endFrame: 12001 }, { overviewCount: -1 }, { overviewCount: 3 }, { overviewCount: null },
+    { startSeconds: 0 }, { intervalSeconds: 0.5 }, { frameCount: 4 }, { subtitleStream: 0 }, { includeTrackInfo: true },
+    { protectedVideo: false, firstFrame: 48, endFrame: 72 },
+  ]) {
+    assert.equal((await api.videoFrames('test.avi', { ...selection, ...patch }, undefined, media)).code,
+      'video_options_invalid', JSON.stringify(patch));
+  }
+});
+
+test('HyperLink rejects missing, additional, out-of-order or invalid frames without partial release', async () => {
+  for (const mutate of [
+    r => r.frames.pop(), r => r.frames.push(r.frames[0]), r => r.frames.reverse(),
+    r => { r.frames[0].png = 'invalid'; }, r => { r.frames[2].timestampUs = r.frames[1].timestampUs; },
+    r => { r.frames[2].timestampUs = -1; }, r => { r.frames[3].frameIndex++; },
+    r => { r.indexedCount = 6001; }, r => { r.budgetReached = true; },
+  ]) {
+    const api = load(async () => { const r = indexed(); mutate(r); return r; });
+    const result = await api.videoFrames('test.avi', selection, undefined, media);
+    assert.equal(result.code, 'video_decode_failed');
+    assert.equal(result.images, undefined);
+  }
+});

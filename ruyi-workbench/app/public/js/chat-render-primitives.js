@@ -53,6 +53,42 @@ function resultImageDataUri(key, v) {
     : v.startsWith('UklGR') ? 'image/webp' : v.startsWith('Qk') ? 'image/bmp' : '';
   return mime && /^[A-Za-z0-9+/=\s]+$/.test(v) ? `data:${mime};base64,${v}` : '';
 }
+// Workbench receipts are data. Never make returned file names executable links,
+// and never treat a tool's successful RPC as a verified external delivery.
+export function hyperlinkSummary(name, result, t) {
+  const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
+  if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
+      !['motion','asr','reference','video'].includes(link.profile) ||
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose))$/.test(name)) return [];
+  const labels = [];
+  if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
+    labels.push(t('hyperlink.frames', {count: link.frameIndices.length}));
+  } else if (link.profile === 'asr') {
+    labels.push(link.timeline?.precision === 'chunk' && Array.isArray(link.timeline.segments)
+      ? t('hyperlink.asr', {count:Number.isSafeInteger(link.timeline.count) ? link.timeline.count : link.timeline.segments.length}) : t('hyperlink.noTiming'));
+  } else if (result.pending) {
+    labels.push(t('hyperlink.pending'));
+  } else if (link.state === 'done' && Array.isArray(link.artifacts)) {
+    const master = link.artifacts.find(a => a?.type === 'motion.clip' && a.role === 'master');
+    if (Number.isSafeInteger(master?.joints) && Number.isSafeInteger(master.frames)) {
+      labels.push(t('hyperlink.motion', {joints:master.joints,frames:master.frames}));
+      if (master.fidelity === 'contains_estimated_pose') labels.push(t('hyperlink.estimated'));
+    } else if (link.artifacts.some(a=>a?.type === 'motion.proxy')) labels.push(t('hyperlink.proxy'));
+    if (link.legacy) labels.push(t('hyperlink.legacy'));
+    if (Array.isArray(link.seams)) for (const seam of link.seams.slice(0,4)) {
+      if (Number.isSafeInteger(seam?.startFrame) && Number.isSafeInteger(seam.endExclusive)) {
+        labels.push(t('hyperlink.seam', {first:seam.startFrame, last:seam.endExclusive-1}));
+      }
+    }
+    if (link.delivery === 'ue_package_only') labels.push(t('hyperlink.package'));
+    if (Array.isArray(link.checks) && link.checks.some(c=>c?.name === 'seam_sliding' && c.status === 'inconclusive')) {
+      labels.push(t('hyperlink.contact'));
+    }
+  }
+  if (labels.length && result.cached) labels.unshift(t('hyperlink.snapshot'));
+  return labels;
+}
+
 export function toolResultRichParts(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const texts = [], images = [], meta = {};
@@ -842,11 +878,24 @@ export function createChatRenderPrimitives(deps = {}) {
       && (result.ok === false || result.isError === true || result.type === 'error' || result.resultUnavailable === true
         || result.errorInfo && typeof result.errorInfo === 'object' || result.error && typeof result.error === 'object');
     if (privacyErrorResult && privacyFailure(result)) { const card = privacyFailureCard(result); if (card) { resPre.textContent = ''; resPre.copyText = () => card.textContent; resPre.classList.add('tc-result-rich'); resPre.appendChild(card); return; } }
+    const receipt = hyperlinkSummary(name, result, t);
     const parts = toolResultRichParts(result);
+    if (receipt.length && !parts) {
+      resPre.textContent = '';
+      resPre.copyText = () => safeStringify(result);
+      resPre.classList.add('tc-result-rich');
+      const details = el('details', 'tc-rlink');
+      details.appendChild(el('summary', '', 'HyperLink · ' + receipt.join(' · ')));
+      if (name === 'audio_transcribe') details.open = true;
+      details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
+      resPre.appendChild(details);
+      return;
+    }
     resPre.classList.toggle('tc-result-rich', Boolean(parts));
     resPre.copyText = parts ? () => safeStringify(result) : undefined;
     if (!parts) { resPre.textContent = safeStringify(result); return; }
     resPre.textContent = '';
+    if (receipt.length) resPre.appendChild(el('div', 'tc-res-key', 'HyperLink · ' + receipt.join(' · ')));
     if (Object.keys(parts.meta).length) resPre.appendChild(el('div', 'tc-res-meta', safeStringify(parts.meta)));
     for (const img of parts.images) resPre.appendChild(resultImageBlock(img));
     for (const tx of parts.texts) resPre.appendChild(resultTextBlock(tx.key, tx.text));

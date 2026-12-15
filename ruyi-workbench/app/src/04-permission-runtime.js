@@ -1110,6 +1110,10 @@ function mcpToolAllowed(entry, name) {
 // tools/call 结果归一(两个客户端同一份)。修前:文本是 JSON 数组时被展开成 {"0":…,"1":…};
 // 工具自带的 ok:true 会盖掉协议层 isError:true(失败被报成成功)。现在数组放进 items,ok 取两者的「与」。
 function normalizeMcpToolResult(res) {
+  // An interim result is never evidence of a completed tool call.
+  if (res?.resultType && res.resultType !== 'complete') {
+    return { ok: false, code: 'mcp.interim_result', error: 'This client cannot resolve the requested MCP continuation.' };
+  }
   const isError = !!(res && res.isError);
   const blocks = (res && Array.isArray(res.content)) ? res.content : [];
   // 审计 N6:MCP 标准 content 是多块(text / image / resource / audio…)。修前只取第一个 text 块,其余静默丢弃;
@@ -1153,6 +1157,18 @@ function normalizeMcpToolResult(res) {
     if (extraText && base.extraText === undefined) base.extraText = extraText;
     return base;
   };
+  if (res && Object.hasOwn(res, 'structuredContent')) {
+    const data = res.structuredContent;
+    const textData = textOut ? safeJsonParse(textOut, undefined) : undefined;
+    const record = data !== null && typeof data === 'object' && !Array.isArray(data);
+    if (record && textData && typeof textData === 'object' &&
+        ['ok', 'state', 'status', 'id', 'taskId'].some(k => Object.hasOwn(data, k) && Object.hasOwn(textData, k) && data[k] !== textData[k])) {
+      return { ok: false, code: 'mcp.result_conflict', error: 'MCP status fields disagree. Check the original operation before retrying.' };
+    }
+    if (textOut && textData === undefined) extraText = texts.join('\n');
+    const payload = record ? data : Array.isArray(data) ? { items: data } : { structuredContent: data };
+    return withExtras({ ...payload, ok: !isError && payload.ok !== false && textData?.ok !== false });
+  }
   if (textOut) {
     // Prefer the text content; parse it as JSON when it is JSON (desktop MCP returns {ok,...}).
     const parsed = safeJsonParse(textOut, undefined);
@@ -1627,7 +1643,7 @@ class McpStdioClient {
 
     try {
       const init = await this._rpc('initialize', {
-        protocolVersion: '2024-11-05',
+        protocolVersion: this.toolboxKimodo && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
         capabilities: {},
         clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 客户端标识名与 server id 一致
       }, mcpStartupRpcMs(this, 8000));
@@ -2853,6 +2869,7 @@ async function getMcpClient(entry) {
   const gen = (mcpClientGen.get(entry.id) || 0);
   const p = (async () => {
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
+    if (entry._toolbox === 'kimodo') client.toolboxKimodo = true;
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();
@@ -3136,12 +3153,16 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // Never overwrite an already-claimed name (defensive; prefixes make collisions unlikely).
       if (route[bridgedName]) continue;
       route[bridgedName] = { serverId: entry.id, toolName: t.name };
+      const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
+        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','kimodo_status'].includes(t.name);
+      const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
       tools.push({
         type: 'function',
         function: {
           name: bridgedName,
-          description: t.description || t.name,
-          parameters: (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} },
+          description: (t.description || t.name) + (tracked ? ' Ruyi HyperLink waits on submit. Check state before polling. Resume pending jobs by id via kimodo_status with rlinkWait. Never resubmit. Use hyperlink to inspect or plan verified edits.' : ''),
+          parameters: tracked ? { ...parameters, properties: { ...parameters.properties,
+            rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } } : parameters,
         },
       });
     }

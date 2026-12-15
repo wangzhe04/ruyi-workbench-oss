@@ -17,7 +17,7 @@ const MediaInspection = (() => {
   const MAX_VIDEO_TARGET_MS = (MAX_VIDEO_START_SECONDS + (MAX_VIDEO_FRAMES - 1) * MAX_VIDEO_INTERVAL_SECONDS) * 1000;
   const VIDEO_FAILURES = Object.freeze({
     video_format_unsupported: 'Use a local MP4, M4V, MOV, MKV, WebM or AVI video file.',
-    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30.',
+    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30. For videoMode:frames use as:image with firstFrame and exclusive endFrame only, plus optional overviewCount (24 total, 4 protected).',
     video_source_invalid: 'Use a nonempty local video file of at most 128 MiB.',
     video_decoder_unavailable: 'The verified offline video decoder is unavailable.',
     video_decode_failed: 'The local decoder could not read this video track.',
@@ -51,19 +51,71 @@ const MediaInspection = (() => {
     } finally { bytes.fill(0); }
   }
 
+  function indexedVideoRequest(args, maxFrames, encoding) {
+    const { firstFrame, endFrame, overviewCount = 0 } = args;
+    if (args.as !== 'image' || args.includeImages === false || args.includeTrackInfo
+      || ['startSeconds', 'intervalSeconds', 'frameCount', 'subtitleStream'].some(key => args[key] !== undefined)
+      || !Number.isSafeInteger(firstFrame) || !Number.isSafeInteger(endFrame) || !Number.isSafeInteger(overviewCount)
+      || firstFrame < 0 || firstFrame >= endFrame || endFrame > 12000 || overviewCount < 0
+      || endFrame - firstFrame + overviewCount > maxFrames) return null;
+    return { firstFrame, endFrame, overviewCount, encoding };
+  }
+
+  // Only release the requested indices, never a partial window or an
+  // approximate neighbour. Reconstruct the expected union independently.
+  function indexedVideoResult(result, request, video) {
+    const { firstFrame, endFrame, overviewCount, encoding } = request;
+    const indexedCount = result?.indexedCount;
+    if (result?.ok !== true || !video || !Array.isArray(result.frames) || result.budgetReached
+      || (overviewCount ? !Number.isSafeInteger(indexedCount) || indexedCount < Math.max(2, endFrame) || indexedCount > 6000
+        : indexedCount !== null)) return videoFailure('video_decode_failed');
+    const indices = new Set(Array.from({ length: endFrame - firstFrame }, (_, i) => firstFrame + i));
+    for (let i = 0; i < overviewCount; i++) indices.add(Math.floor(i * indexedCount / overviewCount));
+    const sampledFrames = [...indices].sort((a, b) => a - b);
+    if (result.frames.length !== sampledFrames.length || !result.frames.every((frame, i) =>
+      frame?.frameIndex === sampledFrames[i] && Number.isSafeInteger(frame.timestampUs)
+      && frame.timestampUs >= 0 && frame.timestampUs <= 86400000000
+      && (!i || frame.timestampUs > result.frames[i - 1].timestampUs)
+      && isVideoFrame(frame[encoding], encoding))) return videoFailure('video_decode_failed');
+    const timestampUs = result.frames.map(frame => frame.timestampUs);
+    const coverage = { firstFrame, endFrame, overviewCount, indexedCount, sampledFrames,
+      sampledSeconds: timestampUs.map(value => value / 1000000), fullVideo: false, audioIncluded: false,
+      subtitlesIncluded: false, containerMetadataIncluded: false };
+    const rlink = { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills',
+      range: [firstFrame, endFrame], frameIndices: sampledFrames, timestampUs, clock: 'decoder',
+      checks: [{ name: 'frame_selection', status: 'passed' }] };
+    return { ok: true, mode: 'video', video, coverage, rlink,
+      content: 'Stills in decoded frame order (zero-based): ' + sampledFrames.join(', ')
+        + '. Selection verified locally. Audio, subtitles and container tags excluded.',
+      images: result.frames.map(frame => ({ name: 'frame-' + frame.frameIndex + (encoding === 'jpeg' ? '.jpg' : '.png'),
+        mimeType: 'image/' + encoding, data: frame[encoding] })) };
+  }
+
+  function videoMetadata(metadata) {
+    return metadata && Number.isSafeInteger(metadata.width) && metadata.width > 0
+      && Number.isSafeInteger(metadata.height) && metadata.height > 0 && metadata.width * metadata.height <= 8294400
+      ? { width: metadata.width, height: metadata.height,
+        estimatedFps: Number.isFinite(metadata.estimatedFps) && metadata.estimatedFps > 0 && metadata.estimatedFps <= 240 ? metadata.estimatedFps : null,
+        estimatedDurationMs: Number.isSafeInteger(metadata.estimatedDurationMs) && metadata.estimatedDurationMs > 0 &&
+          metadata.estimatedDurationMs <= 86400000 ? metadata.estimatedDurationMs : null } : null;
+  }
+
   // The caller supplies an authorized, bounded snapshot. Only its bytes and the
   // selected demuxer reach the verified worker, never the source path.
   async function videoFrames(file, args = {}, signal, bytes) {
     const format = VIDEO_FORMATS.get(nodePath.extname(file).toLowerCase());
     if (!format) return videoFailure('video_format_unsupported');
+    const indexed = args.videoMode === 'frames';
+    if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoFailure('video_options_invalid');
     const visual = args.as === 'image' || args.as === undefined;
     const useOverview = !visual || args.videoMode === 'overview' || (args.as === 'image' && !args.videoMode &&
       args.startSeconds === undefined && args.intervalSeconds === undefined && args.frameCount === undefined);
     const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
     const count = args.frameCount ?? (args.protectedVideo ? 4 : 12);
-    const encoding = useOverview && visual && !args.protectedVideo ? 'jpeg' : 'png';
+    const encoding = (useOverview || indexed) && visual && !args.protectedVideo ? 'jpeg' : 'png';
     if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoFailure('video_options_invalid');
-    const request = useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
+    const request = indexed ? indexedVideoRequest(args, maxFrames, encoding)
+      : useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
     if (!request) return videoFailure('video_options_invalid');
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) return videoFailure('video_source_invalid');
     signal?.throwIfAborted();
@@ -80,6 +132,8 @@ const MediaInspection = (() => {
     });
     signal?.throwIfAborted();
     if (result?.ok === false && Object.hasOwn(VIDEO_FAILURES, result.code)) return videoFailure(result.code);
+    const video = videoMetadata(result?.metadata);
+    if (indexed) return indexedVideoResult(result, request, video);
     const targets = useOverview ? result?.targets : request;
     const pendingVisual = visual && (!Array.isArray(result?.frames) || !result.frames.length);
     if (result?.ok !== true || !Array.isArray(targets) || targets.length > maxFrames || pendingVisual
@@ -101,13 +155,6 @@ const MediaInspection = (() => {
       : 'Video track metadata. Use as:image and videoMode:overview for representative stills.')
       + (missedSeconds.length ? ' No frame was returned for requested times ' + missedSeconds.join(', ') + ' seconds.' : '')
       + ' Audio, subtitle tracks and container tags were excluded.';
-    const metadata = result.metadata;
-    const video = metadata && Number.isSafeInteger(metadata.width) && metadata.width > 0
-      && Number.isSafeInteger(metadata.height) && metadata.height > 0 && metadata.width * metadata.height <= 8294400
-      ? { width: metadata.width, height: metadata.height,
-        estimatedFps: Number.isFinite(metadata.estimatedFps) && metadata.estimatedFps > 0 && metadata.estimatedFps <= 240 ? metadata.estimatedFps : null,
-        estimatedDurationMs: Number.isSafeInteger(metadata.estimatedDurationMs) && metadata.estimatedDurationMs > 0 &&
-          metadata.estimatedDurationMs <= 86400000 ? metadata.estimatedDurationMs : null } : null;
     if (useOverview && (!video || (visual ? targets.length > count : targets.length !== 0))) return videoFailure('video_decode_failed');
     const trackIndex = args.includeTrackInfo === true
       ? args.protectedVideo ? { status: 'privacy_restricted' } : await videoTrackIndex(format, bytes, signal)

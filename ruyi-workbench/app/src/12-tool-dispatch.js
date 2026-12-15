@@ -340,7 +340,10 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     try {
       if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
-      const res = await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
+      const res = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
+        ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
+        canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier('kimodo_status', cfg, {})),
+      }) : await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
       if (session?.resourceUsage) recordThreadResource(session, 'mcpServers', bridge.serverId, res);
       await checkpoint?.complete(res);
       return withToolArgsGuide(res, targetSchema, true);
@@ -1546,6 +1549,10 @@ const FILE_TOOL_HANDLERS = {
     const output = await toolCall('file_write', { path: args.path, content: JSON.stringify(report, null, 2) + '\n' }, ctx);
     return output.ok ? { ...output, report } : output;
   } },
+  hyperlink: { paths: null, guardNote: 'Bounded receipt IDs within the current project. No user paths.', handler: async (args, ctx) =>
+    RuyiHyperLink.inspect(args, ctx, await readConfig()) },
+  hyperlink_select: { paths: null, guardNote: 'Project selection metadata only. No user paths.', handler: async (args, ctx) =>
+    RuyiHyperLink.inspect(args, ctx, await readConfig(), true) },
   motion_search: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
     const config = await readConfig();
     const check = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
@@ -1628,7 +1635,8 @@ const FILE_TOOL_HANDLERS = {
           }
           const journals = entries.map(e => e.jr);
           const warn = journals.map(journalCheckpointWarn).find(Boolean) || await confirmFileCheckpoints(journals);
-          return { ok: true, op: 'create', kind: 'video', path: dest, output_path: path.join(dest, 'review.mp4'),
+          const rlink = await RuyiHyperLink.reference(files, summary, ctx, config);
+          return { ok: true, ...(rlink ? { rlink } : {}), op: 'create', kind: 'video', path: dest, output_path: path.join(dest, 'review.mp4'),
             blend: path.join(dest, 'animation.blend'), motion: path.join(dest, 'motion.json'), report: path.join(dest, 'report.json'),
             summary, ...(warn ? { checkpointWarn: warn } : {}) };
         });
@@ -1731,6 +1739,10 @@ const FILE_TOOL_HANDLERS = {
       let visualKind;
       try {
         visualKind = typeof MediaInspection !== 'undefined' && MediaInspection.isVideoPath?.(p) ? 'video' : await FileVisualIo.kind(p, privacyTextRead);
+        if ((args.videoMode === 'frames' || ['firstFrame','endFrame','overviewCount'].some(k => args[k] !== undefined)) &&
+            (visualKind !== 'video' || args.as !== 'image')) {
+          return { ok: false, code: 'video_options_invalid', error: 'Frame selection requires a video and as:image.' };
+        }
         if (!privacyTextRead && (visualKind === 'video' || !visualKind && /\.(wav|mp3|m4a|ogg|flac|aac|opus)$/i.test(p))) {
           const recording = typeof ToolPreparedMedia !== 'undefined' && await ToolPreparedMedia.readRecording?.(ctx, p, args,
             async (signal, consume, maxBytes) => {
@@ -3260,9 +3272,10 @@ const CODE_TOOL_HANDLERS = {
       const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', flac: 'audio/flac' }[(ext && ext[1]) || ''] || 'application/octet-stream';
       const language = String(args.language || '').trim().slice(0, 40);
       const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:语音词库里的个人词当提示
-      const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: path.basename(p), language, prompt });
+      const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: path.basename(p), language, prompt, hyperlink: true });
       if (result.failure) return { ok: false, error: result.failure.message, code: result.failure.code };
-      return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true };
+      const rlink = result.rlink && await RuyiHyperLink.capture(result.rlink, ctx, config);
+      return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
   } },
   data_profile: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       const p = await resolveFileToolPath(args.path, ctx);

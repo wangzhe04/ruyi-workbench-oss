@@ -127,6 +127,7 @@
 /* N11: 工具结果富渲染。结果框(.tc-result-rich)里是多行文本块 + 截图缩略图 + 其余键的紧凑 JSON,
    不再是一行转义的 "\n"。外层 <pre> 改成普通流式容器,每个文本块自己限高滚动,展开后放宽。token 化配色。 */
 .tool-card pre.tc-result-rich { white-space: normal; max-height: none; overflow: visible; padding: 0; background: transparent; }
+.tool-card .tc-rlink summary { cursor: pointer; white-space: normal; line-height: 1.65; padding: 6px 0; font-weight: 500; }
 .tool-card .tc-res-meta { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 6px; padding: 9px 11px; margin: 0 0 6px; font-family: var(--mono); font-size: var(--fs-sm); max-height: 260px; overflow: auto; }
 .tool-card .tc-res-block { margin: 0 0 6px; }
 .tool-card .tc-res-key { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0 3px; font-family: var(--font, inherit); }

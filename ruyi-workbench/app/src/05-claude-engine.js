@@ -2343,23 +2343,101 @@ function asrDashscopeNativeText(parsed) {
   }
   return parsed.output ? asrChatContentText(parsed.output) : null;
 }
+// HyperLink v1: only a live local Toolbox ASR service may supply a receipt.
+// Verify the exact bytes that crossed the boundary. Never relay arbitrary fields,
+// paths, or claims of word-level accuracy from a provider to an agent.
+// Validate PCM durations independently when a complete little-endian RIFF
+// layout is present. Compressed inputs retain component-reported timing.
+function hyperlinkPcmDuration(audio) {
+  if (!Buffer.isBuffer(audio) || audio.length < 44 || audio.toString('ascii', 0, 4) !== 'RIFF' ||
+      audio.toString('ascii', 8, 12) !== 'WAVE' || audio.readUInt32LE(4) !== audio.length - 8) return null;
+  let rate = 0, size = 0;
+  for (let at = 12; at + 8 <= audio.length;) {
+    const id = audio.toString('ascii', at, at+4), length = audio.readUInt32LE(at+4);
+    at += 8;
+    if (at + length > audio.length) return null;
+    if (id === 'fmt ') {
+      if (rate || length < 16 || audio.readUInt16LE(at) !== 1) return null;
+      const channels = audio.readUInt16LE(at+2), bits = audio.readUInt16LE(at+14);
+      const stride = audio.readUInt16LE(at+12);
+      rate = audio.readUInt32LE(at+4) * stride;
+      if (!rate || channels * bits !== stride * 8 || rate !== audio.readUInt32LE(at+8)) return null;
+    }
+    if (id === 'data') size += length;
+    at += length + length % 2;
+  }
+  return rate && size ? Math.round(1000 * size / rate) : null;
+}
+function asrHyperlinkReceipt(wire, audio, text) {
+  const transcript = Buffer.from(text, 'utf8');
+  const item = (type, role, data) => ({ type, role, bytes: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') });
+  const source = item('audio', 'source', audio), artifact = item('transcript', 'master', transcript);
+  const receipt = {
+    schema: 'ruyi.hyperlink.v1', profile: 'asr', sources: [source], artifacts: [artifact],
+    origin: wire === undefined ? 'legacy' : 'invalid',
+    timeline: { unit: 'ms', precision: 'unavailable', durationMs: null, segments: [] },
+    checks: [
+      { name: 'receipt_integrity', status: wire === undefined ? 'not_checked' : 'failed' },
+      { name: 'chunk_coverage', status: 'not_checked' },
+      { name: 'word_alignment', status: 'not_checked' },
+    ],
+  };
+  const matches = (list, expected) => Array.isArray(list) && list.length === 1 &&
+    Object.keys(expected).every(key => list[0]?.[key] === expected[key]);
+  if (wire?.schema !== receipt.schema || wire.profile !== receipt.profile ||
+      !matches(wire.sources, source) || !matches(wire.artifacts, artifact)) return receipt;
+  const { unit, precision, durationMs, segments } = wire.timeline || {};
+  const measured = hyperlinkPcmDuration(audio);
+  if (measured !== null && Math.abs(measured - durationMs) > 2) return receipt;
+  if (unit !== 'ms' || !Number.isSafeInteger(durationMs) || durationMs < 0 ||
+      !Array.isArray(segments) || segments.length > 128 || durationMs > 86400000 ||
+      (segments.length ? precision !== 'chunk' : precision !== 'unavailable')) return receipt;
+  let t = 0, offset = 0;
+  const verified = [];
+  const boundary = i => i === transcript.length || (transcript[i] & 0xc0) !== 0x80;
+  for (const segment of segments) {
+    const { startMs, endMs, startByte, endByte } = segment || {};
+    if (![startMs, endMs, startByte, endByte].every(Number.isSafeInteger) ||
+        startMs !== t || endMs <= startMs || endMs > durationMs ||
+        !(startByte === offset || (startByte === offset + 1 && transcript[offset] === 32)) ||
+        endByte < startByte || endByte > transcript.length || !boundary(startByte) || !boundary(endByte)) return receipt;
+    verified.push({ startMs, endMs, startByte, endByte });
+    t = endMs; offset = endByte;
+  }
+  if (verified.length && (t !== durationMs || offset !== transcript.length)) return receipt;
+  receipt.origin = 'component';
+  receipt.durationSource = measured === null ? 'component' : 'pcm';
+  receipt.timeline = { unit, precision, durationMs, segments: verified };
+  if (typeof wire.resolvedModel === 'string' && /^qwen3-asr-\d{1,3}(?:\.\d{1,3})?b$/.test(wire.resolvedModel)) receipt.resolvedModel = wire.resolvedModel;
+  receipt.checks[0].status = 'passed';
+  if (verified.length) receipt.checks[1].status = 'passed';
+  return receipt;
+}
+
 // 107-A1(46 号文 §5 A1;45 号文 §9.6.3 真机实测):两种出站协议共用这一支。协议只决定三件事 ——
 // 打哪个路径、请求体长什么样、回体的文本/usage 从哪个字段读。端点解析、鉴权头、120s 超时、
 // 回体 8KB 上限、错误体【先脱敏再裁 1000】、三个错误码、kind:'aux'/note:'asr' 记账全部只有一份:
 // 抄第二份迟早分叉(一边补了脱敏一边没补)。
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup }) {
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
   // 语音识别指着的是 ruyi-toolbox 的本地组件、而它这会儿没在跑(崩了／上次没起来)→ 就地再起一次(04f)。
   // 非 toolbox 的服务商这一行立即返回;起来之后端口若变了,配置已被改写,所以重取一次 provider。
+  let rlink = false;
   if (String(provider.id || '').startsWith('toolbox-')) {
     if (typeof ToolboxHooks.ensureForProvider === 'function') await ToolboxHooks.ensureForProvider(provider.id);
-    const fresh = resolveProvider(await readConfig(), provider.id);
+    const current = await readConfig();
+    const fresh = resolveProvider(current, provider.id);
     if (fresh) provider = fresh;
+    if (fresh && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0') {
+      const local = ToolboxHooks.statusView?.(current)?.components?.find(c =>
+        c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
+      rlink = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+    }
   }
   const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);
   if (!base) return { failure: { code: 'asr.not_configured', params: {}, message: '语音识别端点 baseUrl 为空', status: 409 } };
@@ -2370,6 +2448,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   // 失败码、上游状态、走的哪种协议、哪家哪个模型、音频字节数、耗时;上游错误体只留脱敏后的前 200 字。
   // protocol 同时进失败信封的 params:前端据此把「404 + Whisper 形」说成「接口类型选错了」,而不是一句「稍后再试」。
   const protocol = dashscopeNative ? 'dashscope-native' : (chatAudio ? 'chat-audio' : 'transcriptions');
+  rlink = rlink && protocol === 'transcriptions';
   const failed = (failure, detail) => {
     failure.params = { ...(failure.params || {}), protocol };
     logEvent({ kind: 'asr_transcribe_failed', code: failure.code, upstreamStatus: failure.params.status || 0, protocol, provider: provider.id, model: asrModel, bytes: audio ? audio.length : 0, durationMs: Date.now() - t0, ...(warmup ? { warmup: true } : {}), ...(detail ? { detail: String(detail).slice(0, 200) } : {}) });
@@ -2378,6 +2457,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   const t0 = Date.now();
   const headers = { ...(provider.extraHeaders || {}) };
   if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   let target = '', payload = null;
   if (dashscopeNative) {
     // 同 chat-audio 一样用 input_audio data URI(mime 原样);提示词不带(原生口的这条路不认),语言给 language_hints。
@@ -2420,7 +2500,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   // against the current process policy, with no await or stale config before fetch.
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000) });
+    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -2486,5 +2566,6 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     estimated: !hasUsage, kind: 'aux', note: 'asr',
   });
   logEvent({ kind: 'asr_transcribe_ok', protocol, provider: provider.id, model: asrModel, bytes: audio.length, textLen: text.length, durationMs });
-  return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: !hasUsage };
+  return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: !hasUsage,
+    ...(rlink ? { rlink: asrHyperlinkReceipt(parsed.rlink, audio, text) } : {}) };
 }

@@ -830,6 +830,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r ? r.toolName : n, config)] ?? 2) <= rank[tier]; });
   }
   const allows = (name, bridge) => {
+    if (bridge && role?.mcpServers?.length && !role.mcpServers.includes(bridge.serverId)) return false;
     const list = role && Array.isArray(role.openaiTools) ? role.openaiTools : [];
     if (!list.length || list.includes('*')) return true;
     const bare = bridge ? bridge.toolName : name;
@@ -845,6 +846,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   }
   bridged.tools = bridged.tools.filter(t => allows(t.function && t.function.name, bridged.route[t.function && t.function.name]));
   const bridgedRoute = bridged.route;
+  const rlinkMotionDenied = !bridged.tools.some(t => {
+    const route = bridgedRoute[t.function?.name];
+    return route?.serverId === 'toolbox-kimodo' && route.toolName === 'kimodo_status';
+  });
   // O6 (hb360): 子代理 bridged 按 classifyToolPacks(task) 激活包过滤,减少注入(full 模式不过滤)。
   // 子代理无 adaptive 元工具(noAdaptiveMeta),bridged 仍直接注入让模型直接调,仅按任务相关性裁剪 --
   // 避免 read 级研究子代理带上一堆与任务无关的桥接 schema。
@@ -1432,7 +1437,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     checkpoint = await journalBridgedWrite(tc.name, args, parentSession, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal });
-                    resultObj = await client.callTool(bridge.toolName, args);
+                    resultObj = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, args, {
+                      session: parentSession, config, workingDir, signal: ctrl?.signal, recheck: recheckDelegationPermission,
+                      canPoll: (cfg = config) => !rlinkMotionDenied && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier('kimodo_status', cfg, {})]
+                    }) : await client.callTool(bridge.toolName, args);
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
                     await checkpoint?.complete(resultObj);
                   } catch (e) { resultObj = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
@@ -1445,11 +1453,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               let toolLease = '';
               try {
                 startToolBeat();
-                const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier);
+                const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier, config);
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -2483,7 +2491,7 @@ function agentResultBoundary(text, index) {
 }
 // 对抗轮 P3:含【两引擎】写族工具名 —— OpenAI 引擎原生名 + Claude CLI 原生名(Write/Edit/MultiEdit/NotebookEdit)。
 // 此前只列 OpenAI 名,Claude 引擎节点的 artifacts 恒空(续点 step.tool 直取 evt.name,不做引擎归一)。Bash 无法可靠归类,不列。
-const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'motion_build', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'motion_build', 'hyperlink_select', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // 节点跑完后派生四分:summary(精简结论,下游默认吃它)· evidence(结构化证据 findings)· artifacts(写族工具动过的
 // 产物引用,best-effort 自续点步骤)· rawTranscript(=node.result 全文,完整留档,【不】默认灌下游)。纯函数,幂等。
 function deriveNodeOutputs(node) {

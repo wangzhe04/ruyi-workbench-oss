@@ -1,9 +1,6 @@
 'use strict';
 
 const size = 32;
-const fps = 4;
-const audioRate = 8000;
-const samplesPerFrame = audioRate / fps;
 const frameBytes = size * size * 3;
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255]];
 const audioCanary = 'SYNTHETIC_AUDIO_DO_NOT_SEND';
@@ -34,12 +31,14 @@ function streamHeader(type, format, rate, length, bytes, sampleSize) {
 
 // Independent, deterministic RIFF fixture. Each timestamp maps to a distinct
 // solid video frame, interleaved with an unrelated audio track and a title tag.
-function makeVideoFixture() {
+function makeVideoFixture({ fps = 4, palette = colors, audioRate = 8000 } = {}) {
+  const samplesPerFrame = audioRate / fps;
+  if (!Number.isSafeInteger(samplesPerFrame)) throw new Error('Choose an integer audio sample count per frame');
   const header = Buffer.alloc(56);
   header.writeUInt32LE(1_000_000 / fps, 0);
   header.writeUInt32LE((frameBytes + samplesPerFrame) * fps, 4);
   header.writeUInt32LE(0x100, 12); // interleaved
-  header.writeUInt32LE(colors.length, 16);
+  header.writeUInt32LE(palette.length, 16);
   header.writeUInt32LE(2, 24);
   header.writeUInt32LE(frameBytes, 28);
   header.writeUInt32LE(size, 32);
@@ -62,10 +61,10 @@ function makeVideoFixture() {
   pcm.writeUInt16LE(8, 14);
 
   const tracks = list('hdrl', chunk('avih', header),
-    list('strl', streamHeader('vids', 'DIB ', fps, colors.length, frameBytes, 0), chunk('strf', bitmap)),
-    list('strl', streamHeader('auds', '', audioRate, colors.length * samplesPerFrame, samplesPerFrame, 1), chunk('strf', pcm)));
+    list('strl', streamHeader('vids', 'DIB ', fps, palette.length, frameBytes, 0), chunk('strf', bitmap)),
+    list('strl', streamHeader('auds', '', audioRate, palette.length * samplesPerFrame, samplesPerFrame, 1), chunk('strf', pcm)));
   const audio = Buffer.alloc(samplesPerFrame, audioCanary);
-  const frames = colors.flatMap(([red, green, blue]) => [chunk('00db', Buffer.alloc(frameBytes, Buffer.from([blue, green, red]))), chunk('01wb', audio)]);
+  const frames = palette.flatMap(([red, green, blue]) => [chunk('00db', Buffer.alloc(frameBytes, Buffer.from([blue, green, red]))), chunk('01wb', audio)]);
   const tags = list('INFO', chunk('INAM', Buffer.from(metadataCanary + '\0')));
   return chunk('RIFF', Buffer.concat([Buffer.from('AVI '), tracks, tags, list('movi', ...frames)]));
 }

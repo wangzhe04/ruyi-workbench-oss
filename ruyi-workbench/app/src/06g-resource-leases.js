@@ -38,6 +38,7 @@ function normalizeAgentResource(value, cwd) {
   const colon = raw.indexOf(':');
   if (colon < 0) { type = raw.toLowerCase(); }
   else { type = raw.slice(0, colon).toLowerCase(); target = raw.slice(colon + 1); }
+  if (type === 'toolbox-compute' && !target) return { type, target: 'local', mode, key: 'toolbox-compute', label: 'toolbox-compute' };
   if (type === 'desktop') return { type, target: 'global', mode, key: 'desktop', label: 'desktop' };
   if (type === 'browser') {
     target = String(target || 'default').trim().toLowerCase() || 'default';
@@ -484,14 +485,14 @@ function bridgedDesktopLeaseMode(bare, input) {
   if (ACC_NON_DESKTOP_TOOLS.has(bare)) return '';
   return /click|mouse|keyboard|hotkey|ocr|screen|window|desktop|type|press|scroll|drag/.test(bare) ? 'write' : '';   // 表外(第三方 MCP):旧口径
 }
-function inferToolResources(name, args, bridge, cwd, tier) {
+function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
   if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name) && typeof input.name === 'string'
       && !input.name.startsWith('tool_invoke_') && !input.name.includes('__') && input.arguments && typeof input.arguments === 'object') {
     const target = input.name;
-    if (['file_read','file_edit','file_write','file_delete','file_move','file_copy','file_list','file_search','archive_zip','archive_unzip','http_download','media_generate','motion_build'].includes(target)) {
-      return inferToolResources(target, input.arguments, null, cwd, tier);
+    if (['file_read','file_edit','file_write','file_delete','file_move','file_copy','file_list','file_search','archive_zip','archive_unzip','http_download','media_generate','motion_build','audio_transcribe'].includes(target)) {
+      return inferToolResources(target, input.arguments, null, cwd, tier, config);
     }
   }
   const specs = [];
@@ -499,6 +500,14 @@ function inferToolResources(name, args, bridge, cwd, tier) {
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
   const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate']);
+  // Serialize heavy local calls across independent agent groups. Backend locks
+  // still protect detached jobs, other processes and the standalone editor.
+  if (process.env.RUYI_HYPERLINK !== '0' && (name === 'motion_build' ||
+      (name === 'audio_transcribe' && config?.asrProviderId === 'toolbox-asr-shim') ||
+      (bridge?.serverId === 'toolbox-kimodo' && /^(kimodo_(generate|review|convert|score)|motion_compose)$/.test(bare)))) {
+    add('toolbox-compute', 'write');
+  }
+  if (name === 'audio_transcribe' && input.path) add('file:' + input.path, 'read');
   if (name === 'motion_build') { add('file:' + input.path, 'read'); add('workspace:' + input.dest, 'write'); }
   if (name === 'motion_search') add('workspace:' + (input.path || 'motions'), 'read');
   if (exactReadNames.has(name)) add(`file:${input.path || input.root || input.cwd || cwd}`, 'read');

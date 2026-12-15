@@ -379,6 +379,10 @@ async function main() {
       { args: { path: 'sample.pdf', as: 'image', pageLimit: 1 }, bytes: pdf, label: 'PDF page', visual: true, mask: true },
       { args: { path: 'sample.avi', as: 'image', startSeconds: 0.25, frameCount: 2, intervalSeconds: 0.5 }, bytes: video, label: 'video samples', visual: true },
       ...(full ? [
+        { args: { path: 'sample.avi', as: 'image', videoMode: 'frames', firstFrame: 1, endFrame: 3, overviewCount: 2 },
+          bytes: video, label: 'HyperLink protected frame window', visual: true, expectedIndices: [0, 1, 2, 3] },
+        { args: { path: 'sample.avi', as: 'image', videoMode: 'frames', firstFrame: 0, endFrame: 5 },
+          bytes: video, label: 'HyperLink protected frame limit', refusal: 'video_options_invalid' },
         { args: { path: 'sample.docx' }, bytes: docx, label: 'DOCX text', text: 'Quarterly contact ' },
         { args: { path: 'sample.docx', as: 'image' }, bytes: docx, label: 'DOCX reflow preview / subagent', visual: true, subagent: true, projection: 'office-content-preview', publicLine: 'Quarterly contact' },
         { args: { path: 'wide-token.docx', as: 'image' }, label: 'unrenderable Office token',
@@ -420,7 +424,12 @@ async function main() {
         assert.equal(receipt.code, plan.refusal);
         if (plan.layer) assert.ok(receipt.found?.includes(plan.layer));
       } else assert.equal(receipt.ok, true, plan.label + ': ' + JSON.stringify(receipt));
-      assert.equal(sent.length, plan.visual ? plan.args.frameCount || 1 : 0);
+      assert.equal(sent.length, plan.visual ? plan.expectedIndices?.length || plan.args.frameCount || 1 : 0);
+      if (plan.expectedIndices) {
+        assert.deepEqual(receipt.rlink.frameIndices, plan.expectedIndices);
+        assert.deepEqual(receipt.rlink.timestampUs, plan.expectedIndices.map(i => i * 250000));
+        sent.forEach((url, i) => assertVideoFrame(url, colors[plan.expectedIndices[i]]));
+      }
       if (plan.visual) {
         assert.equal(new Set(sent).size, sent.length, 'sampled pixels distinguish the requested frames');
         for (const url of sent) assert.match(url, /^data:image\/png;base64,iVBORw0KGgo/);
@@ -495,6 +504,26 @@ async function main() {
         }
       }
       runner.ok(true, 'video overview reaches the tail, and later evidence retains earlier image blocks exactly');
+      const palette = Array.from({ length: 108 }, (_, i) => [i * 2, 255 - i, 15]);
+      const clip = makeVideoFixture({ fps: 30, audioRate: 24000, palette });
+      await fs.writeFile(path.join(workspace, 'seam.avi'), clip);
+      plan = { args: { path: 'seam.avi', as: 'image', videoMode: 'frames', firstFrame: 48, endFrame: 60, overviewCount: 4 } };
+      iteration = 0;
+      const before = fake.requests.length;
+      const seamSession = await app.createSession({ title: 'HyperLink seam', cwd: workspace,
+        engineRoute: { engine: 'openai', providerId: provider.id, model: provider.model } });
+      const seam = await app.runSessionTurn({ sessionId: seamSession.id, message: 'Inspect the seam.', cwd: workspace, source: 'http', onEvent() {} });
+      assert.equal(seam.result.ok, true);
+      const rounds = fake.requests.slice(before).filter(request => request.stream).map(request => JSON.parse(request.raw));
+      const report = JSON.parse(rounds[1].messages.filter(row => row.role === 'tool').at(-1).content);
+      const selected = [0, 27, ...Array.from({ length: 12 }, (_, i) => 48 + i), 81];
+      assert.equal(report.ok, true, JSON.stringify(report));
+      assert.deepEqual(report.rlink.frameIndices, selected);
+      assert.deepEqual(report.rlink.timestampUs, selected.map(i => Math.round(i * 1000000 / 30)));
+      assert.equal(images(rounds[1]).length, selected.length);
+      assert.ok(images(rounds[1]).every(url => url.startsWith('data:image/jpeg;base64,')));
+      assert.ok(!JSON.stringify(rounds).includes(clip.toString('base64')));
+      runner.ok(true, 'HyperLink sends all 12 indexed seam frames plus distinct overview frames in timeline order');
     }
   } catch (error) {
     failure = error;

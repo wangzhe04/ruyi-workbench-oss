@@ -31,7 +31,7 @@ const MediaImageHost = (() => {
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
     'native-file-read.py': 'cbb3276cf95ce01bd999c5f4e61f31b1bb3c55c181e5dc33aad39093605fafd6',
-    'native-video-read.py': '3da788988a8fb3e1db51fff8073efe6ee1e8b3ef5bcacdc40a054855f8c762ec',
+    'native-video-read.py': '7b48a75f37979ce1b7005a765fdb45a507147d24932bd27efe6a7908adc2093e',
   });
   const localPythonStartupHashes = Object.freeze({
     'Lib/site-packages/distutils-precedence.pth': '2638ce9e2500e572a5e0de7faed6661eb569d1b696fcba07b0dd223da5f5d224',

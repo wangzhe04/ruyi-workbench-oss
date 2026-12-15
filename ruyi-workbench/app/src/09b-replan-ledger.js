@@ -29,7 +29,9 @@ function recordNodeContinuation(node, evt) {
   } else {
     const step = c.pending[evtId] || { tool: '?', argsHash: '', argsPreview: '' };
     delete c.pending[evtId];
-    step.ok = evt.isError !== true;
+    // A successful submission is not evidence that the underlying job finished.
+    const pending = evt.content?.rlink?.schema === 'ruyi.hyperlink.v1' && evt.content?.pending === true;
+    step.ok = evt.isError !== true && !pending;
     let digest = ''; try { digest = typeof evt.content === 'string' ? evt.content : JSON.stringify(evt.content); } catch { digest = ''; }
     step.resultDigest = flat(digest).slice(0, 160);
     c.steps.push(step);
