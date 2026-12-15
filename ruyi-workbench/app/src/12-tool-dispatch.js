@@ -1734,14 +1734,29 @@ const FILE_TOOL_HANDLERS = {
       const privacyTextRead = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_read', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      if (args.hyperlinkAsset === true) {
+        try {
+          const cfg = await readConfig();
+          return await privacyLocalIo(p, false, () => RuyiHyperLink.asset(p, ctx, cfg));
+        } catch { return { ok:false, code:'rlink.asset', error:'Cannot register this local asset.' }; }
+      }
       // Native pixels/documents use the same provider image channel as MCP screenshots.
       // Always guard the source before probing bytes or starting a read-only parser.
       let visualKind;
       try {
         visualKind = typeof MediaInspection !== 'undefined' && MediaInspection.isVideoPath?.(p) ? 'video' : await FileVisualIo.kind(p, privacyTextRead);
-        if ((args.videoMode === 'frames' || ['firstFrame','endFrame','overviewCount'].some(k => args[k] !== undefined)) &&
+        if ((['frames','adaptive'].includes(args.videoMode) || ['firstFrame','endFrame','overviewCount','priorityRanges'].some(k => args[k] !== undefined)) &&
             (visualKind !== 'video' || args.as !== 'image')) {
           return { ok: false, code: 'video_options_invalid', error: 'Frame selection requires a video and as:image.' };
+        }
+        const nativeVideo = args.videoMode === 'native';
+        if (nativeVideo) {
+          if (visualKind !== 'video' || args.as !== undefined && args.as !== 'auto'
+              || Object.keys(args).some(key => !['path','as','videoMode'].includes(key))) {
+            return { ok: false, code: 'video_options_invalid', error: 'Native video requires only path, as:auto and videoMode:native.' };
+          }
+          if (privacyTextRead) return { ok: false, code: 'privacy.media_not_supported',
+            hint: 'Original video is unavailable in privacy mode. Use as:image with videoMode:adaptive for protected stills.' };
         }
         if (!privacyTextRead && (visualKind === 'video' || !visualKind && /\.(wav|mp3|m4a|ogg|flac|aac|opus)$/i.test(p))) {
           const recording = typeof ToolPreparedMedia !== 'undefined' && await ToolPreparedMedia.readRecording?.(ctx, p, args,
@@ -1750,6 +1765,11 @@ const FILE_TOOL_HANDLERS = {
               return privacyLocalIo(p, false, () => MediaImageHooks.readLocalMediaFile(p, signal, consume, { maxBytes }));
             });
           if (recording) return recording;
+          if (nativeVideo) {
+            if (ctx?.provider?.vision !== true) return { ok: false, code: 'video_input_unavailable',
+              hint: 'Original input requires per-model video input enabled and an available native route. Read metadata with as:text.' };
+            args = { ...args, as: 'image', videoMode: 'adaptive', frameCount: 4 };
+          }
           if (!visualKind) return { ok: false, code: 'audio_input_unavailable',
             hint: 'Use audio_transcribe for speech or audio_inspect for objective measurements. No listening was performed.' };
           // A plain read on image-capable models gets stills. Explicit auto/text,

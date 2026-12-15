@@ -9,7 +9,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-recordings-'));
 const home = path.join(root, 'home'), cwd = path.join(root, 'work');
 fs.mkdirSync(home); fs.mkdirSync(cwd);
 Object.assign(process.env, { RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, WCW_TEST_LOCAL_PROVIDER_ANCHOR: '1' });
-const app = loadServerInternals(['runSessionTurn', 'runSubAgentCore', 'readConfig', 'loadSession', 'createSession', 'makeAttachmentRecord',
+const app = loadServerInternals(['runSessionTurn', 'runSubAgentCore', 'readConfig', 'mutateConfig', 'loadSession', 'createSession', 'makeAttachmentRecord',
   'MediaImageHooks', 'steerSessionCore', 'providerWireProtocol', 'PrivacyGateway', 'ToolPreparedMedia', 'silentWav16k']);
 const audio = app.silentWav16k(50), video = Buffer.from('\x00\x00\x00\x18ftypmp42synthetic-video-bytes');
 const encoded = audio.toString('base64'), upload = (name, bytes) => app.makeAttachmentRecord({ name, data: bytes.toString('base64') });
@@ -46,6 +46,9 @@ async function turn(provider, attachments) {
           if (req.url === '/v1/files') {
             files.push({ headers: req.headers, raw });
             if (mode === 'missing') return send(404, {});
+            if (mode === 'revoke-upload') await app.mutateConfig(value => {
+              value.providers.find(p => p.id === 'tool').models[0].caps = ['no-video-input'];
+            });
             return send(200, { id: 'file-hosted-' + files.length });
           }
           if (req.url !== '/v1/responses') return send(404, {});
@@ -63,7 +66,7 @@ async function turn(provider, attachments) {
                 type:'function_call',name:'file_read',arguments:JSON.stringify({path:file}),call_id:'mix_'+step+'_'+i
               }))});
             }
-            if (mode === 'reject' && part(body, 'input_video_reference')) return send(400, { error: { message: 'Unsupported tool video_read' } });
+            if (['reject','file-reject'].includes(mode) && part(body, 'input_video_reference')) return send(400, { error: { message: 'Unsupported tool video_read' } });
             if (mode === 'reject' && part(body, 'input_audio')) return send(422, { error: { message: 'Unknown input_audio' } });
             if (['tool','child'].includes(mode) && requests.length === 1) return send(200, { status: 'completed',
               output: ['clip.mp4', 'sound.wav'].map((file, i) => ({ type: 'function_call', name: 'file_read',
@@ -76,6 +79,7 @@ async function turn(provider, attachments) {
     const model = 'gpt-6.3-astra';
     const providers = ['astra','tool','reject','missing','off','future','legacy','mixed'].map(id => ({
       id, baseUrl: fake.url + '/v1', apiKey: 'synthetic', model, apiStyle: 'responses', vision: ['reject','missing','mixed'].includes(id),
+      ...(['tool','legacy'].includes(id) && { models: [{ id: model, caps: ['video-input'] }] }),
       ...(id === 'off' && { models: [{ id: model, caps: ['no-audio-input','no-video-input'] }] }),
       ...(id === 'future' && { apiStyle: 'chat', model: 'future-model', models: [{ id: 'future-model', caps: ['video-input','audio-input'] }] }),
       ...(id === 'legacy' && { model: 'gpt-6.2-astra', vision: true }),
@@ -88,7 +92,7 @@ async function turn(provider, attachments) {
     const attachments = [await upload('sample.mp4', video), await upload('sample.wav', audio)];
     app.MediaImageHooks.sampleVideo = async (_, opts, signal, bytes) => {
       samples++;
-      ok(bytes.equals(video) && opts.videoMode === 'overview', 'fallback samples the same video snapshot');
+      ok(bytes.equals(video) && opts.videoMode === (mode === 'file-reject' ? 'adaptive' : 'overview'), 'fallback samples the same video snapshot');
       return { ok: true, content: 'Stills only.', images: [{ mimeType: 'image/jpeg', data: 'YWJj' }] };
     };
     await turn(providers[0], attachments);
@@ -147,10 +151,80 @@ async function turn(provider, attachments) {
        'two images, original video, audio tool result and steer each have a single place');
     ok(requests[1].input.slice(-3,-1).every(x=>x.type==='function_call_output') &&
       last.tools.filter(x=>x.type==='video_read').length===1,'parallel tool results remain adjacent and native tool is unique');
-    const provider = providers[0], wire = app.providerWireProtocol(provider);
+    // Detecting a video-capable model is insufficient to share a workspace
+    // original. A tag on a different model also must not grant access.
+    for (const p of [providers[0], providers[4], providers[6]]) {
+      const current = p.model;
+      const media = app.ToolPreparedMedia.create({ provider: p, config, wire: app.providerWireProtocol(p), model: current,
+        sessionId: parentSession.id, turnSeq: 4, endpoint: () => p.baseUrl });
+      try {
+        const ctx = media.bind({ provider: p, sessionId: parentSession.id, turnSeq: 4 });
+        for (const args of [{}, { as: 'auto' }, { as: 'auto', videoMode: 'native' }]) {
+          const value = await app.ToolPreparedMedia.readRecording(ctx, 'clip.mp4', args, () => {
+            t.fail('non-opted-in original read'); return null;
+          });
+          ok(!value, 'no original without active model permission ' + p.id + ' ' + JSON.stringify(args));
+        }
+      } finally { await media.close(); }
+    }
+    const provider = providers[1], wire = app.providerWireProtocol(provider);
     const chatUrl = wire.completionUrl(provider.baseUrl), headers = wire.requestHeaders(provider);
     const create = () => app.ToolPreparedMedia.create({ provider, config, wire, model, sessionId: parentSession.id, turnSeq: 4,
       headers, endpoint: () => chatUrl });
+    const prepareOriginal = async media => {
+      const ctx = media.bind({ provider, sessionId: parentSession.id, turnSeq: 4 });
+      const result = await app.ToolPreparedMedia.readRecording(ctx, 'clip.mp4', { as: 'auto', videoMode: 'native' },
+        (_signal, consume) => consume(video));
+      ok(result.rlink.status === 'prepared' && result.rlink.coverage === 'unknown', 'preparation is not evidence of inspection');
+      media.queue(result, { role: 'tool', content: JSON.stringify(result), tool_call_id: 'clip' });
+      await media.finishBatch(true);
+    };
+    const previousCount = files.length;
+    for (const action of ['reroute','model','both','revoke']) {
+      const probe = create();
+      try {
+        await prepareOriginal(probe);
+        if (action === 'both') await app.mutateConfig(value => {
+          value.providers.find(p => p.id === provider.id).baseUrl = provider.baseUrl + '/redirected';
+        });
+        if (action === 'revoke') await app.mutateConfig(value => {
+          value.providers.find(p => p.id === provider.id).models[0].caps = ['no-video-input'];
+        });
+        const url = action === 'both' ? wire.completionUrl(provider.baseUrl + '/redirected') : action === 'reroute' ? chatUrl + '/other' : chatUrl;
+        const body = await probe.recordings.prepare({ input: [], model: action === 'model' ? 'different-model' : model }, { chatUrl: url, headers });
+        ok(files.length === previousCount && !part(body, 'input_video_reference') && JSON.stringify(body).includes('video withheld'),
+          'no upload after ' + action + ' between local preparation and request');
+      } finally {
+        await probe.close();
+        if (action === 'both') await app.mutateConfig(value => {
+          value.providers.find(p => p.id === provider.id).baseUrl = provider.baseUrl;
+        });
+      }
+    }
+    await app.mutateConfig(value => { value.providers.find(p => p.id === provider.id).models[0].caps = ['video-input']; });
+    mode = 'revoke-upload';
+    const revokeMedia = create();
+    try {
+      await prepareOriginal(revokeMedia);
+      const body = await revokeMedia.recordings.prepare({ input: [], model }, { chatUrl, headers });
+      ok(files.length === previousCount + 1 && !part(body, 'input_video_reference') && JSON.stringify(body).includes('video withheld'),
+        'revocation inside upload withholds the file reference');
+    } finally { await revokeMedia.close(); }
+    ok(deletes.at(-1) === '/v1/files/file-hosted-' + files.length, 'revoked hosted upload still released');
+    await app.mutateConfig(value => { value.providers.find(p => p.id === provider.id).models[0].caps = ['video-input']; });
+    mode = 'file-reject';
+    const rejectMedia = create();
+    try {
+      provider.vision = true;
+      await prepareOriginal(rejectMedia);
+      const project = () => rejectMedia.recordings.prepare({ input: [] }, { chatUrl, headers });
+      const first = await project();
+      ok(part(first, 'input_video_reference') && rejectMedia.recordings.reject(415, 'video unsupported'), 'reject hosted video');
+      const second = await project();
+      ok(!part(second, 'input_video_reference') && part(second, 'input_image') && files.length === previousCount + 2,
+        'retry carries adaptive stills without another upload');
+    } finally { await rejectMedia.close(); }
+    mode = 'tool';
     const media = create(), before = files.length;
     try {
       await media.recordings.attachments([attachments[0]]);
@@ -158,7 +232,8 @@ async function turn(provider, attachments) {
       await project(); await project();
       ok(files.length === before + 1, 'tool continuations reuse one hosted file within a turn');
       const guarded = media.bind({ provider, sessionId: parentSession.id, turnSeq: 4 });
-      for (const args of [{ as: 'image' }, { as: 'text' }, { frameCount: 1 }, { subtitleStream: 0 }, { includeTrackInfo: true }]) {
+      for (const args of [{ as: 'image' }, { as: 'text' }, { frameCount: 1 }, { subtitleStream: 0 }, { includeTrackInfo: true },
+        { priorityRanges: [] }, { videoMode: 'adaptive' }, { videoMode: 'native', frameCount: 2 }]) {
         const result = await app.ToolPreparedMedia.readRecording(guarded, 'clip.mp4', args, () => t.fail('unexpected original read'));
         ok(result === null, 'explicit local read stays local ' + JSON.stringify(args));
       }
@@ -167,7 +242,7 @@ async function turn(provider, attachments) {
       try { await project(); } catch (error) { blocked = error.code; }
       ok(blocked === 'privacy.policy_changed', 'privacy switch blocks replay even when media has already been prepared');
     } finally { await media.close(); }
-    ok(deletes.length === 6, 'cleanup runs after policy change');
+    ok(deletes.length === 8, 'cleanup runs after rejection and policy change');
     ok(!errors.length && !fake.errors.length, 'fake provider observed no errors');
   } catch (error) { t.fail(String(error.stack || error)); }
   finally {

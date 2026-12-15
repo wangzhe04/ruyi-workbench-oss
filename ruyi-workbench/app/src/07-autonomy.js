@@ -532,6 +532,7 @@ const BRIDGED_NOT_READ = new Set(['get_environment_variable']);
 // 档位至少是 edit;再带 allow_protected:true 就是 exec。只抬不降,用户覆盖表也压不下这道地板。
 // args 缺省(目录/清单等不看入参的调用方)= 修前口径。args 可以是对象或 JSON 字符串。
 function bridgedCallTierFloor(unprefixedName, args) {
+  if (unprefixedName === 'motion_editor_import') return 'exec';
   let a = args;
   if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = null; } }
   if (!a || typeof a !== 'object' || Array.isArray(a)) return '';
@@ -552,6 +553,7 @@ function bridgedToolTier(unprefixedName, config, args) {
   return floor && rank[floor] > rank[base] ? floor : base;
 }
 function bridgedToolTierByName(unprefixedName, config) {
+  if (unprefixedName === 'motion_editor_import') return 'exec';
   const overrides = (config && config.bridgedToolTiers && typeof config.bridgedToolTiers === 'object') ? config.bridgedToolTiers : {};
   const ov = overrides[unprefixedName];
   if (ov === 'read' || ov === 'edit' || ov === 'exec') return ov;

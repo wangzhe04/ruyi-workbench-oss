@@ -23,6 +23,15 @@ test('summary uses localized labels, preserves uncertainty and does not render a
     assert(lines.includes(labels['hyperlink.contact']));
     assert(lines.some(l=>l.includes('48')&&l.includes('59')));
     assert(!lines.join('').includes('<untrusted>'));
+    const revised=hyperlinkSummary('hyperlink',{ok:true,receipt:{...rlink,quality:{passed:true,attempts:[{},{}]},
+      replaceRange:{generatedFrames:30,preservedFrames:78}}},t);
+    assert(revised.some(s=>s.includes('30')&&s.includes('78')));
+    assert(revised.some(s=>s.includes('2')));
+    const editor=hyperlinkSummary('toolbox_kimodo__motion_editor_import',{ok:true,rlink:{...rlink,
+      delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:85,asset:'<script>'}}},t);
+    assert(editor.some(s=>s.includes('85'))&&!editor.join('').includes('<script>'));
+    const graph=hyperlinkSummary('hyperlink',{ok:true,schema,nodeCount:6,edgeCount:9},t);
+    assert(graph[0].includes('6')&&graph[0].includes('9'));
     assert.equal(hyperlinkSummary('unrelated',{ok:true,rlink},t).length,0);
     assert.equal(hyperlinkSummary('audio_transcribe',{ok:true,rlink:{schema,profile:'asr',timeline:{precision:'unavailable'}}},t)[0],labels['hyperlink.noTiming']);
   }

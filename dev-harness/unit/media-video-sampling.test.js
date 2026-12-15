@@ -12,6 +12,62 @@ const load = runLocalMediaHelper => new Function('require', 'MediaImageHooks', v
   require, { runLocalMediaHelper });
 const media = Buffer.from('synthetic source bytes');
 
+const adaptive = { as: 'image', videoMode: 'adaptive', frameCount: 3, protectedVideo: true,
+  priorityRanges: [{ startMs: 99, endMs: 101 }, { startMs: 101, endMs: 200 }] };
+const adaptiveOutput = () => ({ ok: true, indexedCount: 6, lastTimestampUs: 250000,
+  metadata: { width: 32, height: 32, estimatedFps: 40, title: 'secret' },
+  frames: [
+    { frameIndex: 0, timestampUs: 0, changePermille: 0, reason: 'context', png, label: 'secret' },
+    { frameIndex: 1, timestampUs: 100000, changePermille: 26, reason: 'priority', png },
+    { frameIndex: 4, timestampUs: 200000, changePermille: 148, reason: 'change', png },
+  ] });
+
+test('adaptive coverage follows delivered VFR timestamps and ignores decoder prose', async () => {
+  const api = load(async (_, argv) => {
+    assert.deepEqual(JSON.parse(argv[1]), { count: 3, encoding: 'png', priorityRanges: [[99,101],[101,200]] });
+    return adaptiveOutput();
+  });
+  const value = await api.videoFrames('secret.avi', adaptive, undefined, media);
+  assert.deepEqual(value.rlink.frameIndices, [0,1,4]);
+  assert.deepEqual(value.coverage.sampledSeconds, [0,0.1,0.2]);
+  assert.deepEqual(value.rlink.priorityCoverage.map(r => r.sampledFrames), [[1],[]]);
+  assert.equal(value.coverage.missedPriorityCount, 1);
+  assert.equal(value.coverage.fullVideo, false);
+  assert.equal(value.coverage.audioIncluded, false);
+  assert.equal(value.rlink.sourceSha256, undefined);
+  assert.doesNotMatch(JSON.stringify(value), /secret/);
+});
+
+test('adaptive requests must be explicitly visual, disjoint from other modes and inside the budget', async () => {
+  const api = load(() => assert.fail('invalid adaptive request reached decoder'));
+  for (const patch of [
+    { as: undefined }, { as: 'auto' }, { includeImages: false }, { includeTrackInfo: true }, { subtitleStream: 0 },
+    { videoMode: 'overview' }, { videoMode: 'frames' }, { videoMode: 'native' }, { startSeconds: 0 }, { intervalSeconds: 1 },
+    { frameCount: 5 }, { firstFrame: 0 }, { endFrame: 4 }, { overviewCount: 1 },
+    { priorityRanges: null }, { priorityRanges: 'text' }, { priorityRanges: [null] },
+    { priorityRanges: Array(9).fill({ startMs: 0, endMs: 2 }) },
+    ...[{ startMs: 1, endMs: 1 }, { startMs: -1, endMs: 40 }, { startMs: '1', endMs: 4 },
+      { startMs: 0, endMs: 86400001 }, { startMs: 0, endMs: 5, secret: 'private' }].map(item => ({ priorityRanges: [item] })),
+  ]) {
+    const result = await api.videoFrames('clip.mp4', { ...adaptive, ...patch }, undefined, media);
+    assert.equal(result.code, 'video_options_invalid', JSON.stringify(patch));
+  }
+});
+
+test('adaptive response rejects forged priority, bounds, ordering and content scores', async () => {
+  for (const mutate of [
+    r => { r.indexedCount = 6001; }, r => { r.lastTimestampUs = 130000; }, r => { r.frames[0].png = media.toString('base64'); },
+    r => { r.frames[0].reason = 'secret'; }, r => { r.frames[0].changePermille = 1; }, r => { r.frames[2].changePermille = 1; },
+    r => { r.frames[1].timestampUs = 20000; }, r => { r.frames[2].frameIndex = 5; }, r => { r.frames[2].timestampUs = 100000; },
+    r => { r.frames.reverse(); }, r => { r.frames.push(r.frames[1]); }, r => { r.frames[1].changePermille = 1001; },
+  ]) {
+    const api = load(async () => { const r = adaptiveOutput(); mutate(r); return r; });
+    const result = await api.videoFrames('test.avi', adaptive, undefined, media);
+    assert.equal(result.code, 'video_decode_failed');
+    assert.equal(result.images, undefined);
+  }
+});
+
 test('video sampling sends one bounded byte snapshot and fixed local decoder options', async () => {
   const api = load(async (helper, argv, input, limits) => {
     assert.equal(helper, 'native-video-read.py');

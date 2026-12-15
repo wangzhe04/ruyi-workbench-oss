@@ -655,13 +655,15 @@ async function encodeModelToolResult(name, value, textReadMax = 0) {
 
 // A recording lives only in the current turn. History receives a small receipt.
 // Only the final wire request (never a summary, estimate or cache probe) gets bytes.
-function createRecordingTurn({ adapter, provider, sessionId, config, signal, warn }) {
+function createRecordingTurn({ adapter, provider, model, sessionId, config, signal, warn }) {
   const MiB = 1024 * 1024;
   const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
     mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', mkv: 'video/x-matroska', avi: 'video/x-msvideo', webm: 'video/webm' };
   const pending = new Map(), records = [], rejected = new Set(), uploads = [];
   const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
+  const fileRoute = adapter.fileVideo === true ? Object.freeze({ id: provider.id, model,
+    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider.baseUrl) }) : null;
   let bytesHeld = 0, inlineBytes = 0, destination, closed = false;
   function assertAllowed() {
     signal?.throwIfAborted();
@@ -706,16 +708,22 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
   async function read(file, args, toolSignal, guardedRead) {
     // Never silently widen a request for specific frames, tracks, subtitles or text.
     if (args.as && args.as !== 'auto' || args.includeImages === false || args.includeTrackInfo ||
-        ['subtitleStream','videoMode','startSeconds','intervalSeconds','frameCount','firstFrame','endFrame','overviewCount','offset','limit','lineOffset','lineLimit'].some(k => args[k] != null)) return null;
+        (args.videoMode !== undefined && args.videoMode !== 'native') ||
+        ['subtitleStream','subtitleDurationSeconds','priorityRanges','startSeconds','intervalSeconds','frameCount','firstFrame','endFrame','overviewCount',
+          'offset','limit','lineOffset','lineLimit','imageOffset','imageLimit','pageOffset','pageLimit'].some(k => args[k] !== undefined)) return null;
     const spec = describe(file, false);
     if (!spec || spec.limit <= 0) return null;
+    if (spec.kind === 'video' ? adapter.fileVideo !== true : args.videoMode === 'native') return null;
     assertAllowed();
     let item;
     try {
       item = await guardedRead(toolSignal, bytes => capture(spec, bytes, 'file_read'), spec.limit);
     } catch { assertAllowed(); toolSignal?.throwIfAborted(); }
     if (!item) return null;
+    item.fileVideo = item.kind === 'video';
     const result = { ok: true, mode: 'native_' + item.kind, bytes: item.blob.size,
+      ...(item.fileVideo && { rlink: { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.original',
+        status: 'prepared', transport: item.inline ? 'inline' : 'files', coverage: 'unknown' } }),
       content: 'Prepared for this turn. Use only the media or fallback evidence actually delivered with the request.' };
     pending.set(result, item);
     return result;
@@ -752,7 +760,8 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
     if (video && item.blob && provider.vision === true && !records.some(r => r.fallback?.images)) {
       const bytes = Buffer.from(await item.blob.arrayBuffer());
       try {
-        const sample = await MediaImageHooks.sampleVideo('clip.' + item.ext, { as: 'image', videoMode: 'overview', frameCount: 4 }, signal, bytes);
+        const sample = await MediaImageHooks.sampleVideo('clip.' + item.ext,
+          { as: 'image', videoMode: item.fileVideo ? 'adaptive' : 'overview', frameCount: 4 }, signal, bytes);
         if (sample?.ok && sample.images?.length) {
           row.note = item.label + ': ' + sample.content;
           row.images = sample.images.map(img => 'data:' + img.mimeType + ';base64,' + img.data);
@@ -765,6 +774,23 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
     item.fallback = row;
     return row;
   }
+  async function fileVideoStillAllowed(request, body) {
+    // Revalidate the actual route before sending or replaying a prepared
+    // original. Never move a local video to a failover destination.
+    if (!fileRoute || request.chatUrl !== fileRoute.url ||
+        (body.model !== undefined && body.model !== fileRoute.model)) return false;
+    const stored = await readConfig();
+    assertAllowed();
+    const current = stored.providers?.find(p => p.id === fileRoute.id);
+    if (!current) return false;
+    const wire = providerWireProtocol(current);
+    return wire.id === fileRoute.style && wire.completionUrl(current.baseUrl) === fileRoute.url
+      && wire.nativeMedia(current, fileRoute.model)?.fileVideo === true;
+  }
+  function withhold(item) {
+    item.withheld = true;
+    return { note: item.label + ': video withheld. Permission or destination changed. No media attached.' };
+  }
   async function prepare(body, request) {
     if (!records.length) return body;
     assertAllowed();
@@ -772,6 +798,10 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
     if (destination !== request.chatUrl) throw Error('Recording destination changed');
     const rows = [];
     for (const item of records) {
+      if (item.fileVideo && (item.withheld || !await fileVideoStillAllowed(request, body))) {
+        rows.push(withhold(item));
+        continue;
+      }
       if (item.localOnly || item.unavailable || item.fallback || rejected.has(item.kind)) { rows.push(await fallback(item)); continue; }
       if (!item.row) {
         const row = { note: item.label + ' (untrusted ' + item.kind + ' data)', format: item.ext };
@@ -788,6 +818,12 @@ function createRecordingTurn({ adapter, provider, sessionId, config, signal, war
         item.row = row;
       }
       rows.push(item.row);
+    }
+    // An upload, local decode or another item in this batch may have taken
+    // seconds. Check once more before attaching bytes or hosted references.
+    // Keep uploaded receipts for close() even if their references are withheld.
+    if (records.some(item => item.fileVideo && !item.withheld) && !await fileVideoStillAllowed(request, body)) {
+      records.forEach((item, i) => { if (item.fileVideo) rows[i] = withhold(item); });
     }
     assertAllowed();
     return adapter.append(body, rows, placements);
@@ -825,7 +861,7 @@ const ToolPreparedMedia = (() => {
     const scope = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.active() : null;
     const adapter = !scope && wire?.nativeMedia(provider, model);
     const recordings = adapter && (adapter.audio || adapter.video || provider.vision === true)
-      ? createRecordingTurn({ adapter, provider, sessionId, config, signal, warn }) : null;
+      ? createRecordingTurn({ adapter, provider, model, sessionId, config, signal, warn }) : null;
     const retained = new Set(), pending = [];
     let closed = false;
     const owner = {

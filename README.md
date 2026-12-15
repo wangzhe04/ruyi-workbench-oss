@@ -1,5 +1,7 @@
 # 如意 Ruyi · 本地 AI 工作台
 
+[Ruyi HyperLink 1.0.0](docs/architecture/ruyi-hyperlink.md) · [Windows x64](https://github.com/wangzhe04/ruyi-toolbox/releases/tag/hyperlink-v1.0.0)
+
 <img src="docs/branding/ruyi-mark.svg" alt="如意 Ruyi" width="72" align="right" />
 
 **简体中文** · [English](README_EN.md)

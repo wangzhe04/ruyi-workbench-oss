@@ -192,3 +192,70 @@ test('typed receipts require real hash evidence and scalar type and role fields'
     assert.equal((await status(value)).ok,false);
   }
 });
+
+test('localized replacement skips disjoint outputs, replays hash-bound parents and excludes the patch itself',async()=>{
+  const base=complete('58'.repeat(16),'4'.repeat(64));
+  const orig=base.rlink.artifacts[0];
+  orig.fidelity='generated';
+  const ref=(await status(base)).rlink.artifacts[0].ref;
+  const query=(args)=>link.inspect(args,ctx,config);
+  const p=await query({action:'patch',ref,startFrame:20,endFrame:32,prompt:'Wave slowly.'});
+  assert.equal(p.arguments.segments[0].seconds,1);
+  assert.equal(p.arguments.expectedSources[orig.path],orig.sha256);
+  const span={source:orig.path,startFrame:20,endFrame:32,generatedFrames:12,preservedFrames:48};
+  const sourceHashes={[orig.path]:orig.sha256};
+  const replacement=complete('59'.repeat(16),'5'.repeat(64));
+  Object.assign(replacement.rlink,{replaceRange:span,sources:[orig.path],sourceHashes});
+  replacement.rlink.checks.push({name:'outside_unchanged',status:'passed'});
+  const next=(await status(replacement)).rlink.artifacts[0].ref;
+  const cut=async(id,start,end)=>{
+    const value=complete(id.repeat(16));
+    value.rlink.artifacts[0].frames=end-start;
+    Object.assign(value.rlink,{operation:'motion_compose',settings:{unreal:false,blender:false,alignHeading:false},
+      sources:[orig.path],sourceHashes,timeline:{ranges:[{source:orig.path,sourceStart:start,sourceEnd:end,sourceFps:30,startFrame:0,endExclusive:end-start}]}});
+    return (await status(value)).rlink.run;
+  };
+  const skipped=await cut('60',0,20), hit=await cut('61',31,50), alsoSkipped=await cut('62',32,40);
+  const args={action:'rebuild',ref,replacement:next};
+  const plan=await query(args);
+  assert.deepEqual(plan.reused.sort(),[skipped,alsoSkipped].sort());
+  assert.equal(plan.tasks.length,1);
+  const task=plan.tasks[0];
+  assert.equal(task.run,hit);
+  assert.equal(task.arguments.clips[0].source,replacement.files[0]);
+  assert.equal(task.arguments.expectedFrames,19);
+  assert.equal(task.arguments.blender,false);
+  assert.equal(task.arguments.idempotencyKey,(await query(args)).tasks[0].arguments.idempotencyKey);
+  assert.equal((await query({...args,startFrame:21,endFrame:31})).ok,false);
+  assert.equal((await query({action:'impact',ref,run:skipped})).ok,false);
+  assert.equal((await link.inspect(args,denied,config)).ok,false);
+  await status(complete(base.id,'6'.repeat(64)));
+  assert.equal((await query(args)).ok,false);
+  const graph=await query({action:'graph',run:hit});
+  assert(graph.nodes.some(n=>n.state==='invalid'));
+});
+
+test('timeline, subtitle and source scope enforce permissions and exclude arbitrary text',async()=>{
+  const register=async(name,text)=>{
+    const file=path.join(project,name);
+    fs.writeFileSync(file,text);
+    return link.asset(file,ctx,config);
+  };
+  const sub=await register('x.srt','1\n00:00:00,500 --> 00:00:00,900\ninternal transcript');
+  assert.equal(sub.ok,true);
+  assert.equal((await register('y.srt','00:00:00,500-->00:00:00,900')).ok,false);
+  const preview=await register('test.mp4','mock media');
+  const [a,b]=[sub,preview].map(x=>x.rlink.artifacts[0].ref);
+  const save={run:sub.rlink.run,digest:sub.rlink.digest,track:'sub',expectedRevision:0,
+    layers:[{ref:a,atMs:100},{ref:b,atMs:100,inMs:100,outMs:1000,dependsOn:[0]},{event:'beat',atMs:950}]};
+  const invalid=await link.inspect({...save,layers:[...save.layers,{event:'beat',atMs:999,dependsOn:[5]}]},ctx,config,true);
+  assert.equal(invalid.ok,false);
+  assert.equal((await link.inspect(save,ctx,config,true)).ref,a);
+  const q={action:'timeline',track:'sub',startMs:550,endMs:1000};
+  const tl=await link.inspect(q,ctx,config);
+  assert.equal(tl.tracks[0].cues[0].startMs,600);
+  assert.equal(tl.tracks[1].file_read.priorityRanges[0].endMs,1000);
+  assert(!JSON.stringify(tl).includes('internal transcript'));
+  for(const scope of [{...ctx,workingDir:other},{...ctx,config:{...config,workDataEncryptionV1:true}}])
+    assert.equal((await link.inspect(q,scope,scope.config)).ok,false);
+});

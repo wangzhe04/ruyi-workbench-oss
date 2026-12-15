@@ -56,10 +56,18 @@ function resultImageDataUri(key, v) {
 // Workbench receipts are data. Never make returned file names executable links,
 // and never treat a tool's successful RPC as a verified external delivery.
 export function hyperlinkSummary(name, result, t) {
+  if (name==='hyperlink' && result?.ok===true && result.schema==='ruyi.hyperlink.v1') {
+    if (Number.isSafeInteger(result.nodeCount) && Number.isSafeInteger(result.edgeCount))
+      return [t('hyperlink.graph',{nodes:result.nodeCount,edges:result.edgeCount})];
+    if (Array.isArray(result.tracks) && Number.isSafeInteger(result.durationMs))
+      return [t('hyperlink.timeline',{count:result.tracks.length,ms:result.durationMs})];
+    if (Array.isArray(result.tasks) && Array.isArray(result.reused))
+      return [t('hyperlink.rebuild',{count:result.tasks.length,reused:result.reused.length})];
+  }
   const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
   if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
-      !['motion','asr','reference','video'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose))$/.test(name)) return [];
+      !['motion','asr','reference','video','asset'].includes(link.profile) ||
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(t('hyperlink.frames', {count: link.frameIndices.length}));
@@ -80,6 +88,13 @@ export function hyperlinkSummary(name, result, t) {
         labels.push(t('hyperlink.seam', {first:seam.startFrame, last:seam.endExclusive-1}));
       }
     }
+    if (link.profile==='asset') labels.push(t('hyperlink.asset'));
+    if (link.delivery==='editor_asset_reloaded' && link.editor?.reloaded===true && Number.isSafeInteger(link.editor.tracks))
+      labels.push(t('hyperlink.editor',{tracks:link.editor.tracks}));
+    if (link.quality?.passed===true && Array.isArray(link.quality.attempts))
+      labels.push(t('hyperlink.quality',{count:link.quality.attempts.length}));
+    if (Number.isSafeInteger(link.replaceRange?.generatedFrames) && Number.isSafeInteger(link.replaceRange?.preservedFrames))
+      labels.push(t('hyperlink.patch',{count:link.replaceRange.generatedFrames,preserved:link.replaceRange.preservedFrames}));
     if (link.delivery === 'ue_package_only') labels.push(t('hyperlink.package'));
     if (Array.isArray(link.checks) && link.checks.some(c=>c?.name === 'seam_sliding' && c.status === 'inconclusive')) {
       labels.push(t('hyperlink.contact'));

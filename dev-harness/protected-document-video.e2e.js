@@ -383,6 +383,10 @@ async function main() {
           bytes: video, label: 'HyperLink protected frame window', visual: true, expectedIndices: [0, 1, 2, 3] },
         { args: { path: 'sample.avi', as: 'image', videoMode: 'frames', firstFrame: 0, endFrame: 5 },
           bytes: video, label: 'HyperLink protected frame limit', refusal: 'video_options_invalid' },
+        { args: { path: 'sample.avi', as: 'image', videoMode: 'adaptive', priorityRanges: [{ startMs: 250, endMs: 500 }] },
+          bytes: video, label: 'HyperLink protected priority and cut', visual: true, expectedIndices: [0, 1, 3, 5] },
+        { args: { path: 'sample.avi', as: 'auto', videoMode: 'native' },
+          bytes: video, label: 'HyperLink protected original refused', refusal: 'privacy.media_not_supported' },
         { args: { path: 'sample.docx' }, bytes: docx, label: 'DOCX text', text: 'Quarterly contact ' },
         { args: { path: 'sample.docx', as: 'image' }, bytes: docx, label: 'DOCX reflow preview / subagent', visual: true, subagent: true, projection: 'office-content-preview', publicLine: 'Quarterly contact' },
         { args: { path: 'wide-token.docx', as: 'image' }, label: 'unrenderable Office token',
@@ -428,6 +432,8 @@ async function main() {
       if (plan.expectedIndices) {
         assert.deepEqual(receipt.rlink.frameIndices, plan.expectedIndices);
         assert.deepEqual(receipt.rlink.timestampUs, plan.expectedIndices.map(i => i * 250000));
+        assert.equal(receipt.rlink.sourceSha256, undefined);
+        if (plan.args.videoMode === 'adaptive') assert.deepEqual(receipt.rlink.priorityCoverage[0].sampledFrames, [1]);
         sent.forEach((url, i) => assertVideoFrame(url, colors[plan.expectedIndices[i]]));
       }
       if (plan.visual) {
@@ -524,6 +530,54 @@ async function main() {
       assert.ok(images(rounds[1]).every(url => url.startsWith('data:image/jpeg;base64,')));
       assert.ok(!JSON.stringify(rounds).includes(clip.toString('base64')));
       runner.ok(true, 'HyperLink sends all 12 indexed seam frames plus distinct overview frames in timeline order');
+      const scene = makeVideoFixture({ fps: 30, audioRate: 24000, palette: palette.map((_, i) => i < 53 ? colors[0] : colors[1]) });
+      const flat = makeVideoFixture({ fps: 30, audioRate: 24000, palette: palette.map(() => colors[0]) });
+      for (const [title, source, args] of [
+        ['scene', scene, { as: 'image', videoMode: 'adaptive', frameCount: 12, priorityRanges: [{ startMs: 200, endMs: 250 }, { startMs: 9000, endMs: 9100 }] }],
+        ['flat', flat, { as: 'image', videoMode: 'adaptive', frameCount: 12 }],
+        ['fallback', scene, { as: 'auto', videoMode: 'native' }],
+        ['native', scene, { as: 'auto', videoMode: 'native' }],
+      ]) {
+        const pathName = title + '.avi';
+        await fs.writeFile(path.join(workspace, pathName), source);
+        if (title === 'native') await app.mutateConfig(value => {
+          value.providers.find(p => p.id === provider.id).models = [{ id: provider.model, caps: ['video-input'] }];
+        });
+        plan = { args: { path: pathName, ...args } };
+        iteration = 0;
+        const begin = fake.requests.length;
+        const turn = await app.createSession({ title, cwd: workspace,
+          engineRoute: { engine: 'openai', providerId: provider.id, model: provider.model } });
+        const run = await app.runSessionTurn({ sessionId: turn.id, message: 'Inspect this clip.', cwd: workspace, source: 'http', onEvent() {} });
+        assert.equal(run.result.ok, true);
+        const calls = fake.requests.slice(begin).filter(request => request.stream).map(request => JSON.parse(request.raw));
+        const receipt = JSON.parse(calls[1].messages.filter(row => row.role === 'tool').at(-1).content);
+        assert.equal(receipt.ok, true, JSON.stringify(receipt));
+        const raw = source.toString('base64');
+        assert.ok(!JSON.stringify(await app.loadSession(turn.id)).includes(raw));
+        if (title === 'native') {
+          assert.equal(receipt.rlink.type, 'video.original');
+          assert.equal(receipt.rlink.status, 'prepared');
+          const parts = calls[1].messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
+          assert.equal(parts.find(p => p.type === 'video_url')?.video_url.url, 'data:video/x-msvideo;base64,' + raw);
+          assert.equal(images(calls[1]).length, 0);
+        } else {
+          assert.ok(!JSON.stringify(calls).includes(raw));
+          assert.equal(receipt.rlink.strategy, 'adaptive');
+          assert.equal(receipt.rlink.sourceSha256, require('node:crypto').createHash('sha256').update(source).digest('hex'));
+          assert.equal(images(calls[1]).length, receipt.rlink.frameIndices.length);
+          if (title === 'flat') assert.deepEqual(receipt.rlink.frameIndices, [0, 107]);
+          else {
+            assert.ok(receipt.rlink.frameIndices.includes(53), 'detect a sudden cut between evenly spaced samples');
+            if (title === 'fallback') assert.ok(receipt.rlink.frameIndices.length <= 4);
+            else {
+              assert.deepEqual(receipt.rlink.priorityCoverage[0].sampledFrames, [6, 7]);
+              assert.equal(receipt.coverage.missedPriorityCount, 1);
+            }
+          }
+        }
+        runner.ok(true, 'HyperLink ' + title + ' checks authorized wire payload and evidence against actual video');
+      }
     }
   } catch (error) {
     failure = error;

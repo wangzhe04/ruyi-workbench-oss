@@ -14,6 +14,8 @@ MAX_SIDE = 960
 MAX_GRABS = 12_000
 MAX_DRIFT_MS = 5_000
 MAX_TOTAL_PNG_WIRE = 16 * 1024 * 1024
+MOTION_PERMILLE = 4
+CUT_PERMILLE = 140
 
 
 class VideoRefusal(Exception):
@@ -89,10 +91,87 @@ def frame_timestamp_us(cv2, capture, previous):
     return us
 
 
-def index_timeline(cv2, video, params):
+def adaptive_request(request):
+    fields = {'priorityRanges', 'count', 'encoding'}
+    if (set(request) != fields or request['encoding'] not in ('png', 'jpeg')
+            or type(request['count']) is not int or not 1 <= request['count'] <= 24
+            or not isinstance(request['priorityRanges'], list) or len(request['priorityRanges']) > 8):
+        raise VideoRefusal('video_options_invalid')
+    windows = []
+    for pair in request['priorityRanges']:
+        if (not isinstance(pair, list) or len(pair) != 2 or any(type(t) is not int for t in pair)
+                or not 0 <= pair[0] < pair[1] <= 86_400_000):
+            raise VideoRefusal('video_options_invalid')
+        windows.append((pair[0] * 1000, pair[1] * 1000))
+    return windows
+
+
+def choose_adaptive(timestamps, changes, windows, limit):
+    # Scores are composite pixel change in thousandths. They indicate likely cuts
+    # and movement, not an assessment of semantic significance or quality.
+    n = len(timestamps)
+    if n < 2:
+        raise VideoRefusal('video_no_frames')
+    hits = [[i for i, t in enumerate(timestamps) if start <= t < end] for start, end in windows]
+    cuts = sorted((i for i, value in enumerate(changes) if value >= CUT_PERMILLE),
+                  key=lambda i: -changes[i])
+    moving = sum(1 for value in changes if value >= MOTION_PERMILLE)
+    # Low motion clips need few images. Places of interest get the first
+    # share of the budget and add capacity even in a static recording.
+    seconds = (timestamps[-1] - timestamps[0]) / 1_000_000
+    demand = 2 + min(6, int(seconds / 10)) + min(6, math.ceil(6 * moving / n))
+    demand += 2 * len(cuts) + sum(min(3, len(group)) for group in hits)
+    budget = min(n, limit, demand)
+    selected = {}
+
+    def add(i, reason):
+        if len(selected) < budget:
+            selected.setdefault(i, reason)
+
+    # First cover as many priority windows as budget allows, including any
+    # requested intersection. An empty interval must never claim a nearby hit.
+    for group, (start, end) in zip(hits, windows):
+        if group and not any(i in selected for i in group):
+            add(max(group, key=lambda i: (changes[i], -abs(2 * timestamps[i] - start - end))), 'priority')
+    if cuts:
+        add(cuts[0], 'change')
+    elif budget == 1:
+        add(max(range(n), key=lambda i: (changes[i], -abs(n - 1 - 2 * i))), 'context')
+    add(0, 'context')
+    add(n - 1, 'context')
+    for group in hits:
+        if group:
+            add(group[0], 'priority')
+            add(group[-1], 'priority')
+    # Keep both sides of high-contrast cuts. Suppress adjacent peaks from
+    # the same transition to avoid spending all slots on a single flash.
+    peaks = []
+    for i in cuts:
+        if len(selected) >= budget:
+            break
+        if all(abs(timestamps[j] - timestamps[i]) >= 150000 for j in peaks):
+            peaks.append(i)
+            add(i, 'change')
+            add(i - 1, 'before_change')
+    # Fill remaining slots by time distance weighted by local motion.
+    # Maintain a nearest-neighbour distance for O(limit * n) work.
+    distance = [timestamps[-1] + 1] * n
+    newly_added = list(selected)
+    while len(selected) < budget:
+        for i in newly_added:
+            t = timestamps[i]
+            distance = [min(d, abs(t - ts)) for d, ts in zip(distance, timestamps)]
+        best = max(range(n), key=lambda i: distance[i] * (30 + min(100, changes[i])))
+        add(best, 'motion' if changes[best] >= MOTION_PERMILLE else 'context')
+        newly_added = [best]
+    return selected
+
+
+def index_timeline(cv2, video, params, changes=None):
     # Overview frames require a decoded count, not the container's estimate.
     # Reserve half the grab budget for the second pass over the same bytes.
     timestamps = []
+    thumb = None
     with cv2.VideoCapture(io.BytesIO(video), cv2.CAP_FFMPEG, params) as capture:
         if not capture.isOpened() or capture.getBackendName() != 'FFMPEG':
             raise VideoRefusal('video_decode_failed')
@@ -102,16 +181,37 @@ def index_timeline(cv2, video, params):
             if len(timestamps) >= MAX_GRABS // 2:
                 raise VideoRefusal('video_limits_exceeded')
             timestamps.append(frame_timestamp_us(cv2, capture, timestamps[-1] if timestamps else -1))
+            if changes is not None:
+                ok, frame = capture.retrieve()
+                if not ok or frame is None:
+                    raise VideoRefusal('video_decode_failed')
+                if not 1 <= frame.shape[0] * frame.shape[1] <= MAX_PIXELS:
+                    raise VideoRefusal('video_limits_exceeded')
+                previous = thumb
+                thumb = cv2.resize(frame, (48, 27), interpolation=cv2.INTER_AREA)
+                score = 0
+                if previous is not None:
+                    # Preserve small actors moving on a static stage. A global
+                    # mean alone can miss a whole gesture in a motion preview.
+                    delta = cv2.absdiff(thumb, previous)
+                    global_change = sum(cv2.mean(delta)[:3]) / 765
+                    tiles = cv2.resize(delta, (8, 3), interpolation=cv2.INTER_AREA)
+                    peak = cv2.minMaxLoc(cv2.cvtColor(tiles, cv2.COLOR_BGR2GRAY))[1] / 255
+                    score = (global_change + peak) / 2
+                changes.append(round(score * 1000))
     return timestamps
 
 
-def sample_indexed(cv2, capture, metadata, spec, encoding, timeline):
-    start, end, count = spec
-    targets = set(range(start, end))
-    if count:
-        if len(timeline) < end:
-            raise VideoRefusal('video_no_frames')
-        targets.update(i * len(timeline) // count for i in range(count))
+def sample_indexed(cv2, capture, metadata, spec, encoding, timeline, selection=None, changes=None):
+    if selection is None:
+        start, end, count = spec
+        targets = set(range(start, end))
+        if count:
+            if len(timeline) < end:
+                raise VideoRefusal('video_no_frames')
+            targets.update(i * len(timeline) // count for i in range(count))
+    else:
+        targets = selection
     frames, image_bytes, previous = [], 0, -1
     # A seek can land on a neighbouring keyframe. Sequential decoding keeps
     # indices exact, including when PTS spacing changes. Check for a second
@@ -120,7 +220,7 @@ def sample_indexed(cv2, capture, metadata, spec, encoding, timeline):
         if not capture.grab():
             raise VideoRefusal('video_no_frames')
         timestamp = frame_timestamp_us(cv2, capture, previous)
-        if count and (index >= len(timeline) or timestamp != timeline[index]):
+        if timeline is not None and (index >= len(timeline) or timestamp != timeline[index]):
             raise VideoRefusal('video_timestamp_invalid')
         previous = timestamp
         if index not in targets:
@@ -133,22 +233,30 @@ def sample_indexed(cv2, capture, metadata, spec, encoding, timeline):
         if image_bytes > MAX_TOTAL_PNG_WIRE:
             raise VideoRefusal('video_limits_exceeded')
         frames.append({'frameIndex': index, 'timestampUs': timestamp, encoding: encoded})
-    return {'metadata': metadata, 'frames': frames, 'indexedCount': len(timeline) if count else None}
+        if selection is not None:
+            frames[-1].update(reason=selection[index], changePermille=changes[index])
+    result = {'metadata': metadata, 'frames': frames, 'indexedCount': len(timeline) if timeline is not None else None}
+    if selection is not None:
+        result['lastTimestampUs'] = timeline[-1]
+    return result
 
 
 def sample_frames(cv2, video, request):
     indexed = indexed_request(request) if isinstance(request, dict) and 'firstFrame' in request else None
-    overview = isinstance(request, dict) and not indexed
+    adaptive = isinstance(request, dict) and 'priorityRanges' in request
+    windows = adaptive_request(request) if adaptive else None
+    overview = isinstance(request, dict) and not indexed and not adaptive
     if overview and (set(request) not in ({'count'}, {'count', 'encoding'}) or type(request['count']) is not int
                      or not 0 <= request['count'] <= 24 or request.get('encoding', 'png') not in ('png', 'jpeg')):
         raise VideoRefusal('video_options_invalid')
-    targets = None if overview or indexed else read_targets(json.dumps(request))
+    targets = None if isinstance(request, dict) else read_targets(json.dumps(request))
     params = [cv2.CAP_PROP_N_THREADS, 1,
               cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
               cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000]
     # Custom seekable AVIO supplies the sole input. The allowlisted demuxer has
     # no filename and all secondary protocols are denied at open.
-    timeline = index_timeline(cv2, video, params) if indexed and indexed[2] else None
+    changes = [] if adaptive else None
+    timeline = index_timeline(cv2, video, params, changes) if adaptive or (indexed and indexed[2]) else None
     with cv2.VideoCapture(io.BytesIO(video), cv2.CAP_FFMPEG, params) as capture:
         if not capture.isOpened() or capture.getBackendName() != 'FFMPEG':
             raise VideoRefusal('video_decode_failed')
@@ -162,8 +270,9 @@ def sample_frames(cv2, video, request):
         duration = round(1000 * total / fps) if has_fps and math.isfinite(total) and 0 < total <= 100_000_000 else None
         metadata = {'width': round(width), 'height': round(height), 'estimatedFps': fps if has_fps else None,
                     'estimatedDurationMs': duration if duration is None or duration <= 86_400_000 else None}
-        if indexed:
-            return sample_indexed(cv2, capture, metadata, indexed, request['encoding'], timeline)
+        if indexed or adaptive:
+            selected = choose_adaptive(timeline, changes, windows, request['count']) if adaptive else None
+            return sample_indexed(cv2, capture, metadata, indexed, request['encoding'], timeline, selected, changes)
         if overview:
             return sample_overview(cv2, capture, metadata, request['count'], request.get('encoding', 'png'))
         frames = []

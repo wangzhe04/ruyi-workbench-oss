@@ -676,7 +676,10 @@ const PROVIDER_WIRE_DEFAULT = 'chat';
 function providerMediaCaps(provider, model, defaults) {
   const tags = provider.models?.find(row => row?.id === model)?.caps || [];
   const enabled = kind => !tags.includes('no-' + kind + '-input') && (defaults || tags.includes(kind + '-input'));
-  return { audio: enabled('audio'), video: enabled('video') };
+  // Detecting a model's input type is not consent to upload arbitrary local
+  // files. Only a per-model opt-in can enable originals from file_read.
+  return { audio: enabled('audio'), video: enabled('video'),
+    fileVideo: Array.isArray(tags) && tags.includes('video-input') && !tags.includes('no-video-input') };
 }
 // One turn owns these offsets. They refer to the encoded history without recordings, so a new
 // tool result or steer never moves media already sent. Keep only a digest of each boundary.
@@ -716,7 +719,7 @@ function responsesNativeMedia(provider, model) {
   const caps = providerMediaCaps(provider, model, astra);
   return {
     audio: caps.audio && ['wav', 'mp3', 'm4a', 'ogg', 'webm'],
-    video: caps.video, upload: providerUploadVideo,
+    video: caps.video, fileVideo: caps.fileVideo, upload: providerUploadVideo,
     append(body, rows, placements = []) {
       const input = placeRecordingBatches(body.input, rows, placements, batch => {
         const content = [];
@@ -737,7 +740,7 @@ function responsesNativeMedia(provider, model) {
 function chatNativeMedia(provider, model) {
   const caps = providerMediaCaps(provider, model, false);
   return {
-    audio: caps.audio && ['mp3', 'wav'], video: caps.video,
+    audio: caps.audio && ['mp3', 'wav'], video: caps.video, fileVideo: caps.fileVideo,
     append(body, rows, placements = []) {
       const messages = placeRecordingBatches(body.messages, rows, placements, batch => {
         const content = [];

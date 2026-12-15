@@ -3,7 +3,7 @@
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import']);
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const token = /^[a-z][a-z0-9_.-]{0,47}$/;
@@ -21,6 +21,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   const motionIdentity = entry => short(mcpEntryFingerprint(entry));
   function scopeFor(profile, config, ctx) {
+    if (profile === 'asset') return short('workspace-media-v1');
     if (profile === 'motion') {
       const entry = entryFor(config, ctx);
       return entry && mcpToolAllowed(entry, 'kimodo_status') ? motionIdentity(entry) : '';
@@ -65,7 +66,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       if (old?.state === 'invalid') return old;
       if (old?.state === 'done' && (['invalid','failed','cancelled'].includes(item.state) || item.state === 'done' && item.digest !== old.digest)) {
-        item = { ...old, state: 'invalid', artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
+        item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'failed', 'cancelled'].includes(old.state)) return old;
       if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId) return old;
       item.created = old?.created || Date.now();
@@ -100,6 +101,7 @@ Object.assign(RuyiHyperLink, (() => {
       digest: sha(JSON.stringify(artifacts)) };
     if (Array.isArray(link.sources)) item.sources = link.sources.slice(0, 128)
       .map(s => safePath(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
+    if (link.profile==='asset' && link.timeline) item.timeline=link.timeline;
     if (link.profile === 'asr' && link.timeline) {
       item.legacy = link.origin === 'legacy';
       item.durationSource = link.durationSource === 'pcm' ? 'pcm' : 'component';
@@ -112,6 +114,11 @@ Object.assign(RuyiHyperLink, (() => {
         .filter(s => bounded(s?.startMs, 86400000) && bounded(s?.endMs, 86400000) && s.startMs < s.endMs)
         .map(s => ({ startMs: s.startMs, endMs: s.endMs, ...(bounded(s.startByte, 1e8) && bounded(s.endByte, 1e8)
           ? { startByte: s.startByte, endByte: s.endByte } : {}) }));
+    }
+    if (link.profile==='motion' && link.sourceHashes) {
+      // Retain hashes of inbox inputs without storing their filenames.
+      const inputs=Object.entries(link.sourceHashes).filter(([key,val])=>!safePath(key) && digestPattern.test(val)).map(([,val])=>val);
+      item.sources=[...new Set([...(item.sources||[]),...inputs])].slice(0,128);
     }
     if (link.profile === 'motion' && Array.isArray(link.timeline?.ranges)) {
       item.timeline = { unit: 'frames', fps: 30, ranges: link.timeline.ranges.slice(0,24).map(x => ({
@@ -132,7 +139,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (checks.some(c => c.status === 'failed' || c.status === 'invalid')) item.state = 'invalid';
     return item;
   }
-  function view({ identity, ...row }) { return row; }
+  function view({ identity, invalidated, ...row }) { return row; }
   async function capture(link, ctx, config) {
     if (!enabled(config) || link?.schema !== schema) return undefined;
     try {
@@ -283,12 +290,44 @@ Object.assign(RuyiHyperLink, (() => {
       if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
         digestPattern.test(link.sourceHashes[p])).map(p => [p, link.sourceHashes[p]]));
       row.delivery = row.artifacts.some(a => a.type === 'unreal.bundle') ? 'ue_package_only' : 'engine_output';
+      if (row.operation === 'motion_editor_import') {
+        const {engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded} = link.editor || {};
+        if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
+            name==='motion_editor_import' && (project!==args.project || args.source!==row.sources[0] || args.expectedSources?.[args.source]!==row.sourceHashes[args.source]) ||
+            reloaded!==true || !['ue','blender','godot'].includes(engine) || asset!=='Ruyi_'+id ||
+            typeof project!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(project) ||
+            !bounded(frames,3600) || frames<3 || fps!==30 || !bounded(tracks,1024) || !tracks ||
+            !digestPattern.test(revision) || !digestPattern.test(sha256) || !bounded(bytes,2**40) || !bytes ||
+            !Array.isArray(sampledFrames) || !sampledFrames.length || sampledFrames.length>12 ||
+            !sampledFrames.every(i=>bounded(i,frames-1)) || !row.checks.some(c=>c.name==='editor_asset_reload' && c.status==='passed') ||
+            row.artifacts.length!==1 || row.artifacts[0].type!=='editor.report') row.state='invalid';
+        else {
+          row.editor={engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded};
+          row.delivery='editor_asset_reloaded';
+        }
+      }
+      if (row.operation === 'motion_compose' && link.settings) {
+        row.settings={};
+        for (const k of ['alignHeading','stabilizeFeet','unreal','blender']) if(typeof link.settings[k]==='boolean') row.settings[k]=link.settings[k];
+        if(['travel','inPlace','pelvis'].includes(link.settings.rootMotion)) row.settings.rootMotion=link.settings.rootMotion;
+      }
+      if (row.operation==='kimodo_generate' && link.replaceRange) {
+        const {source,startFrame,endFrame,generatedFrames,preservedFrames}=link.replaceRange;
+        if (safePath(source) && row.sourceHashes?.[source] && bounded(startFrame,9599) && bounded(endFrame,9600) &&
+            endFrame>startFrame && endFrame-startFrame===generatedFrames && bounded(preservedFrames,9600) &&
+            row.artifacts.some(a=>a.role==='master' && a.frames===generatedFrames+preservedFrames && a.frames>=endFrame) &&
+            row.checks.some(c=>c.name==='outside_unchanged' && c.status==='passed'))
+          row.replaceRange={source,startFrame,endFrame,generatedFrames,preservedFrames};
+        else row.state='invalid';
+      }
+      if (link.quality) row.quality=qualityView(link.quality);
     } else {
       const state = result.code === 'motion.artifact_changed' || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
       row = { ...base(id), state };
       if (lastStage) row.stage = lastStage;
     }
+    if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality);
     const received = row.state;
     row = await save(row);
     if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
@@ -297,6 +336,15 @@ Object.assign(RuyiHyperLink, (() => {
     if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
     return { ...result, ok: row.state === 'done' || pending, rlink,
       ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
+  }
+  function qualityView(data) {
+    const metrics = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs'];
+    const values = obj => Object.fromEntries(metrics.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
+    if (!Array.isArray(data.attempts) || data.attempts.length>4) return undefined;
+    return {passed:data.passed===true,limits:values(data.limits),attempts:data.attempts.map(x=>({
+      passed:x?.passed===true,seed:bounded(x?.seed,4294967295)?x.seed:null,
+      metrics:Array.isArray(x?.metrics)?x.metrics.slice(0,8).map(values):[]
+    }))};
   }
   function proposal(args, selected) {
     if (!Array.isArray(args.clips) || args.clips.length < 1 || args.clips.length > 24) return problem('clips', 'Supply 1–24 master clip references.');
@@ -330,13 +378,301 @@ Object.assign(RuyiHyperLink, (() => {
       fidelity: [...new Set([...selected.values()].map(a => a.fidelity || 'untracked'))],
       constraints: ['source_hashes', 'duration'], unchecked: ['hand_pose', 'foot_sliding', 'ue_asset_reload'] };
   }
+  // file_read has already applied its normal path and role guards. Hash a
+  // bounded local snapshot. Never store file names, subtitles or raw bytes.
+  async function asset(file, ctx, config) {
+    if (!enabled(config) || config.workDataEncryptionV1) return problem('disabled', 'Local asset receipts disabled.');
+    const type = /\.(mp4|mov|mkv|webm|avi)$/i.test(file) ? 'video' :
+      /\.(wav|mp3|m4a|flac|ogg|aac|opus)$/i.test(file) ? 'audio' :
+      /\.(srt|vtt)$/i.test(file) ? 'subtitle' : /\.(npz|bvh|fbx|glb|blend)$/i.test(file) ? 'animation' : null;
+    if (!type) return problem('type','Use a supported motion, video, audio or SRT/VTT file.');
+    const real = await fsp.realpath(file);
+    const rel = path.relative(await fsp.realpath(ctx.workingDir || ctx.session.cwd),real);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return problem('scope','Use a file in this project.');
+    const hash = crypto.createHash('sha256'), buffers = [];
+    const fp = await fsp.open(real,'r');
+    let bytes = 0;
+    try {
+      const first = await fp.stat(), limit = type === 'subtitle' ? 2097152 : 2**31;
+      if (!first.isFile() || first.nlink !== 1 || !first.size || first.size > limit) return problem('size','Use a single ordinary file within the size limit.');
+      const buf = Buffer.alloc(256*1024);
+      while (bytes < first.size) {
+        ctx.signal?.throwIfAborted();
+        const n = (await fp.read(buf,0,Math.min(first.size-bytes,buf.length),bytes)).bytesRead;
+        if (!n) break;
+        bytes += n;
+        hash.update(buf.subarray(0,n));
+        if (type === 'subtitle') buffers.push(Buffer.from(buf.subarray(0,n)));
+      }
+      const last = await fp.stat();
+      if (first.mtimeMs !== last.mtimeMs || last.size !== bytes || bytes !== first.size) return problem('changed','Source changed during registration.');
+    } finally { await fp.close(); }
+    const link = {schema,profile:'asset',artifacts:[{type,role:'source',bytes,sha256:hash.digest('hex')}],
+      checks:[{name:'content_hash',status:'passed'}]};
+    if (type === 'subtitle') {
+      const cues = [];
+      const stamp = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/;
+      const ms = m => ((Number(m[1]||0)*60+Number(m[2]))*60+Number(m[3]))*1000+Number(m[4]);
+      for (const line of Buffer.concat(buffers).toString('utf8').split(/\r?\n/)) {
+        const parts = line.trim().split(/\s+/);
+        if (parts[1] !== '-->') {
+          if (line.includes('-->')) return problem('subtitle','Invalid subtitle timing separator.');
+          continue;
+        }
+        const a = stamp.exec(parts[0]), b = stamp.exec(parts[2]);
+        if (!a || !b || ms(a)>=ms(b) || ms(b)>86400000 || cues.length>=1024) return problem('subtitle','Invalid subtitle timing or more than 1024 cues.');
+        cues.push({startMs:ms(a),endMs:ms(b)});
+      }
+      if (!cues.length) return problem('subtitle','No SRT or WebVTT cues.');
+      link.timeline = {unit:'ms',segments:cues,durationMs:Math.max(...cues.map(c=>c.endMs))};
+    }
+    const latest = await readConfig();
+    if (!enabled(latest) || latest.workDataEncryptionV1) return problem('changed','Project access changed.');
+    const rlink = await capture(link, ctx, latest);
+    return rlink?.run ? { ok:true, rlink, contentReadByModel:false } : problem('unavailable','Asset was not recorded.');
+  }
+  const parseRef = ref => typeof ref === 'string' && /^rlink:([a-f0-9]{32}):(\d{1,3})$/.exec(ref);
+  async function resolveRef(lookup, ref) {
+    const m = parseRef(ref);
+    if (!m) return null;
+    const row = await lookup(m[1]);
+    const a = row?.artifacts?.[Number(m?.[2])];
+    return row?.state === 'done' && !row.legacy && a?.ref === ref && a.sha256 ? { row, a } : null;
+  }
+  // One project clock, in integer milliseconds. Frames/cues are projected
+  // directly from the source clock, never by summing rounded frame times.
+  const maxMs = 86400000;
+  async function timeline(layers, lookup, args, saving=false) {
+    if (!Array.isArray(layers) || !layers.length || layers.length>48) return problem('layers','Supply 1–48 timeline layers.');
+    const tracks = [], events = [], markers = [], priorities = [];
+    let durationMs = 0;
+    for (const [index,l] of layers.entries()) {
+      if (!l || !bounded(l.atMs,maxMs-1) || l.lane!==undefined && (typeof l.lane!=='string' || !token.test(l.lane))) return problem('layer','Invalid lane or time.');
+      const lane = l.lane || 'main';
+      if (typeof l.event === 'string' && token.test(l.event) && !l.ref && l.inMs===undefined && l.outMs===undefined && l.dependsOn===undefined) {
+        events.push({index,lane,event:l.event,atMs:l.atMs});
+        markers.push({lane,event:l.event,atMs:l.atMs});
+        durationMs=Math.max(durationMs,l.atMs+1);
+        continue;
+      }
+      const found = !l.event && await resolveRef(lookup,l.ref);
+      if (!found) return problem('stale','A timeline layer is unavailable or changed.');
+      const {row,a} = found;
+      const timed = a.fps && a.frames;
+      const known = timed ? Math.ceil(a.frames*1000/a.fps) : row.timeline?.durationMs;
+      const start = l.inMs ?? 0, end = l.outMs ?? known;
+      if (!bounded(start,maxMs) || !bounded(end,known ?? maxMs) || end<=start || l.atMs+end-start>maxMs)
+        return problem('timing','Specify valid inMs/outMs, including an explicit end for sources without measured duration.');
+      const item = {ref:l.ref,lane,atMs:l.atMs,inMs:start,outMs:end};
+      if (l.dependsOn!==undefined) {
+        // Only earlier media layers may be parents. Dependencies describe
+        // editorial intent in this revision, never proven producer provenance.
+        if (!Array.isArray(l.dependsOn) || l.dependsOn.length>8 || new Set(l.dependsOn).size!==l.dependsOn.length ||
+            !l.dependsOn.every(i=>bounded(i,index-1)&&markers[i]?.ref)) return problem('dependency','Use indices of earlier media layers.');
+        item.dependsOn = l.dependsOn;
+      }
+      markers.push(item);
+      const endMs=l.atMs+end-start;
+      durationMs=Math.max(durationMs,endMs);
+      tracks.push({...item,index,endMs,type:a.type,precision:timed?'frame':row.timeline?.precision || (known?'cue':'declared'),a,row});
+    }
+    if (saving) return {ok:true,layers:markers,durationMs};
+    const start = args.startMs ?? 0, end = args.endMs ?? durationMs;
+    if (!bounded(start,durationMs)||!bounded(end,durationMs)||start>=end) return problem('range','Use a valid timeline window.');
+    const visible = [];
+    for (const {row,a,...item} of tracks) {
+      if (item.endMs<=start || item.atMs>=end) continue;
+      const offset = item.atMs-item.inMs;
+      const from = Math.max(start,item.atMs)-offset, to = Math.min(end,item.endMs)-offset;
+      const intersects = x=>x.startMs<to && x.endMs>from;
+      const projectTime = x=>({...x,startMs:Math.max(from,x.startMs)+offset,endMs:Math.min(to,x.endMs)+offset});
+      const view = {...item,sourceWindowMs:[from,to],sha256:a.sha256};
+      if (a.fps && a.frames) {
+        view.fps=a.fps;
+        view.sourceFrames=[Math.floor(from*a.fps/1000),Math.min(a.frames,Math.ceil(to*a.fps/1000))];
+      }
+      if (a.role==='master' && row.seams?.length) {
+        view.seams=row.seams.map(s=>({startMs:Math.floor(s.startFrame*1000/30),endMs:Math.ceil(s.endExclusive*1000/30)}))
+          .filter(intersects).map(projectTime);
+        priorities.push(...view.seams);
+      }
+      if (row.timeline?.segments) {
+        const cues = row.timeline.segments.map((x,i)=>({...x,index:i})).filter(intersects);
+        view.cues = cues.slice(0,32).map(x=>({...projectTime(x),sourceStartMs:x.startMs,sourceEndMs:x.endMs}));
+        view.cueCount = cues.length;
+        view.partial = cues.length>32;
+        // ASR byte ranges remain whole decoder chunks even for a clipped window.
+        if (row.profile==='asr') view.audioSha256=row.sources[0];
+      }
+      visible.push(view);
+    }
+    const points=events.filter(e=>e.atMs>=start&&e.atMs<end);
+    for (const e of points) priorities.push({startMs:Math.max(start,e.atMs-100),endMs:Math.min(end,e.atMs+101)});
+    for (const v of visible.filter(v=>v.type==='video')) {
+      const offset=v.atMs-v.inMs, [lo,hi]=v.sourceWindowMs;
+      const ranges=priorities.map(p=>({startMs:Math.max(lo,p.startMs-offset),endMs:Math.min(hi,p.endMs-offset)})).filter(p=>p.startMs<p.endMs);
+      v.file_read={as:'image',videoMode:'adaptive',frameCount:12,priorityRanges:ranges.length?ranges.slice(0,8):[{startMs:lo,endMs:hi}]};
+      v.priorityPartial=ranges.length>8;
+    }
+    return {ok:true,schema,unit:'ms',endExclusive:true,durationMs,window:[start,end],tracks:visible,events:points,
+      note:'Layer times are editorial. Verify the source hash when reading media. ASR byte ranges describe full chunks.'};
+  }
+  function patchPlan(args, item) {
+    const a = item?.a;
+    const startFrame=args.startFrame, endFrame=args.endFrame, n=endFrame-startFrame;
+    if (item?.row?.profile!=='motion' || a.type!=='motion.clip' || a.role!=='master' || !safePath(a.path) || a.fps!==30 ||
+        !['generated','native_skeleton','retargeted'].includes(a.fidelity)) return problem('precision','Use a full, verified engine master.');
+    if (!bounded(startFrame,a.frames) || !bounded(endFrame,a.frames) || n<4 || n>300 || ![22,34,77].includes(a.joints))
+      return problem('range','Use a 4–300 frame interval on a supported 30 fps generator skeleton.');
+    if (typeof args.prompt!=='string' || !args.prompt.trim() || args.prompt.length>512) return problem('prompt','Supply an English replacement prompt.');
+    const model = ({22:'Kimodo-SMPLX-RP-v1',34:'Kimodo-G1-RP-v1',77:'Kimodo-SOMA-RP-v1.2'})[a.joints];
+    const request = {model,segments:[{text:args.prompt,seconds:Math.min(10,Math.max(1,(n+0.001)/30))}],
+      replaceRange:{source:a.path,startFrame,endFrame,blendFrames:Math.min(6,Math.floor(n/2))},
+      expectedSources:{[a.path]:a.sha256},quality:args.quality??{attempts:2,peakRotationDegrees:120}};
+    return {ok:true,schema,mode:'proposal',executed:false,tool:'kimodo_generate',arguments:request,
+      unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
+  }
+  async function dependencyView(args, dir, names, lookup, visible, ctx) {
+    const origin = args.ref ? await resolveRef(lookup,args.ref) : null;
+    const focus = origin?.row || await lookup(args.run);
+    if (!focus || args.ref && !origin || args.run && args.run!==focus.run) return problem('not_found','Use a visible project receipt.');
+    const rows = new Map(), byPath = new Map(), byHash = new Map(), edges=[], tracks=new Map();
+    const add = (from,to,kind,ref,extra={})=>{ if(from!==to) edges.push({from,to,kind,ref,...extra}); };
+    for (const name of names) {
+      ctx.signal?.throwIfAborted();
+      if (/^[a-f0-9]{32}\.json$/.test(name)) {
+        const row = await lookup(name.slice(0,32));
+        if (!row) continue;
+        rows.set(row.run,row);
+        for (const a of row.invalidated||row.artifacts||[]) {
+          if (!a.sha256) continue;
+          if (a.path) byPath.set(a.path,{row,a});
+          if (row.profile==='asset') {
+            if (!byHash.has(a.sha256)) byHash.set(a.sha256,[]);
+            byHash.get(a.sha256).push({row,a});
+          }
+        }
+      } else {
+        const m=/^track-([a-f0-9]{64})-(\d{1,9})\.json$/.exec(name);
+        if (m && Number(m[2])>(tracks.get(m[1])?.revision||0)) tracks.set(m[1],{name,revision:Number(m[2])});
+      }
+    }
+    for (const row of rows.values()) {
+      for (const src of row.sources||[]) {
+        const digest=row.sourceHashes?.[src]||src;
+        const entry=byPath.get(src);
+        if (entry && entry.a.sha256===digest) {
+          const spans = row.timeline?.ranges?.filter(r=>r.source===src);
+          add(entry.row.run,row.run,'input',entry.a.ref,spans?.length?{spans}:{});
+        }
+        for (const match of byHash.get(digest)||[]) {
+          if (row.profile!=='asr' || match.a.type==='audio') add(match.row.run,row.run,'matching_content',match.a.ref);
+        }
+      }
+    }
+    for (const [hash,t] of tracks) {
+      const head=await read(dir,t.name);
+      if (!visible(head) || !rows.has(head.run)) continue;
+      const selection='track:'+hash.slice(0,32)+':'+t.revision;
+      const layers=head.layers||[];
+      const ids=layers.map(l=>parseRef(l.ref)?.[1]);
+      if (layers.some((l,i)=>l.ref && !rows.has(ids[i]))) continue;
+      add(head.run,selection,'selected',head.ref);
+      for (const [index,l] of layers.entries()) {
+        if (!ids[index]) continue;
+        add(ids[index],selection,'placed',l.ref,{atMs:l.atMs,inMs:l.inMs,outMs:l.outMs});
+        for (const p of l.dependsOn||[]) if (ids[p]) add(ids[p],ids[index],'editorial',layers[p].ref,{selection,targetRef:l.ref});
+      }
+    }
+    const byFrom=new Map(), byTo=new Map();
+    for(const e of edges) {
+      if(!byFrom.has(e.from)) byFrom.set(e.from,[]);
+      if(!byTo.has(e.to)) byTo.set(e.to,[]);
+      byFrom.get(e.from).push(e); byTo.get(e.to).push(e);
+    }
+    const interval=args.startFrame!==undefined || args.endFrame!==undefined;
+    if (interval && (!origin?.a?.fps || !bounded(args.startFrame,origin.a.frames) || !bounded(args.endFrame,origin.a.frames) ||
+        args.endFrame<=args.startFrame)) return problem('range','Supply a framed source ref and a valid half-open edit.');
+    const linked=new Set(), skipped=new Set();
+    function walk(down) {
+      const seen=new Set([focus.run]), queue=[focus.run];
+      for (let i=0;i<queue.length;i++) {
+        const run=queue[i];
+        for (const e of (down?byFrom:byTo).get(run)||[]) {
+          const next=down?e.to:e.from;
+          if (down && origin && run===focus.run) {
+            if (e.ref && e.ref!==origin.a.ref) continue;
+            if (interval && e.spans && e.spans.every(s=>s.sourceStart>=args.endFrame || s.sourceEnd<=args.startFrame)) {
+              skipped.add(next); continue;
+            }
+          }
+          linked.add(e);
+          if (!seen.has(next)) {seen.add(next);queue.push(next);}
+        }
+      }
+      return queue.slice(1);
+    }
+    const descendants=walk(true), ancestors=args.action==='graph'?walk(false):[];
+    const found=new Set([focus.run,...descendants,...ancestors]);
+    const nodes=[...found].map(run=>{
+      const r=rows.get(run);
+      return r?{run,profile:r.profile,operation:r.operation,state:r.state,editor:r.editor?.engine}:{run,profile:'selection'};
+    });
+    if (args.action==='rebuild') {
+      const replacement=await resolveRef(lookup,args.replacement);
+      const old=origin?.a, fresh=replacement?.a;
+      if (!old || !fresh || !old.path || !fresh.path || old.role!=='master' || fresh.role!=='master' ||
+          old.type!=='motion.clip'||fresh.type!==old.type||old.joints!==fresh.joints||old.frames!==fresh.frames||
+          old.fps!==30||fresh.fps!==30) return problem('replacement','Use two matched full skeleton master refs.');
+      // Skipping work needs producer evidence, never trust an asserted edit window.
+      const edit=replacement.row.replaceRange;
+      const verified=edit?.source===old.path && replacement.row.sourceHashes?.[old.path]===old.sha256;
+      if (interval && !(verified && args.startFrame<=edit.startFrame && args.endFrame>=edit.endFrame))
+        return problem('range','Use the producer-verified replacement range or omit it.');
+      const tasks=[],reused=[];
+      for(const to of new Set((byFrom.get(focus.run)||[]).filter(e=>e.kind==='input'&&e.ref===old.ref).map(e=>e.to))) {
+        const row=rows.get(to);
+        const ranges=row.timeline?.ranges;
+        if (fresh.sha256===old.sha256 || verified && ranges?.some(r=>r.source===old.path) &&
+            ranges.filter(r=>r.source===old.path).every(r=>r.sourceEnd<=edit.startFrame || r.sourceStart>=edit.endFrame)) {
+          reused.push(to); continue;
+        }
+        if (to===replacement.row.run) continue;
+        if (row.operation!=='motion_compose' || !row.settings || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
+          tasks.push({run:to,action:'review',operation:row.operation});continue;
+        }
+        const clips=[], selected=new Map();
+        for (const [i,r] of ranges.entries()) {
+          const current=byPath.get(r.source);
+          const input=r.source===old.path?replacement:current;
+          if (input?.row?.state!=='done'||!current||current.a.sha256!==row.sourceHashes?.[r.source]) return problem('stale','Refresh upstream receipts.');
+          selected.set(input.a.ref,input.a);
+          clips.push({ref:input.a.ref,startFrame:r.sourceStart,endFrame:r.sourceEnd,...(i?{blendFrames:ranges[i-1].endExclusive-r.startFrame}:{})});
+        }
+        const plan=proposal({clips,expectedFrames:row.artifacts.find(a=>a.role==='master')?.frames,...row.settings},selected);
+        if(!plan.ok) return plan;
+        const request={...plan.arguments,...row.settings};
+        request.idempotencyKey=short(JSON.stringify(['incremental/v1',path.basename(dir),to,request]));
+        tasks.push({run:to,action:'recompose',tool:plan.tool,arguments:request});
+      }
+      return {ok:true,schema,executed:false,verifiedWindow:verified?edit:undefined,tasks,reused,
+        note:'Run ready tasks via normal tool permissions. Repeat with each new output. Editor imports require a fresh authorized revision.'};
+    }
+    const offset=bounded(args.offset,1e6)?args.offset:0;
+    return {ok:true,schema,cached:true,focus:focus.run,nodes:nodes.slice(offset,offset+80),edges:[...linked].slice(offset,offset+80),
+      nodeCount:nodes.length,edgeCount:linked.size,offset,partial:Math.max(nodes.length,linked.size)>offset+80,
+      downstream:descendants.slice(offset,offset+80),upstream:ancestors.slice(offset,offset+80),reusable:[...skipped].filter(x=>!found.has(x)).slice(offset,offset+80),
+      note:'Input edges match recorded SHA-256. Editorial edges are user-declared. Impact is conservative beyond the first edit. Recheck before writing.'};
+  }
+
+
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
-    const identities = new Map(['motion','reference','asr'].map(p => [p, scopeFor(p, config, ctx)]));
+    const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     if (!select && args.action === 'capabilities') return { ok: true, schema, persistence: !config.workDataEncryptionV1,
-      profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
-      motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE package, no automatic import' } };
+      projectActions:['graph','impact','timeline','patch','rebuild'], localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
+      motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
     if (config.workDataEncryptionV1) return problem('protected', 'HyperLink receipt history is disabled for encrypted work data.');
     try {
       const dir = await project(ctx);
@@ -374,7 +710,9 @@ Object.assign(RuyiHyperLink, (() => {
         }
         return proposal(args, selected);
       }
-      if (select || args.action === 'selected') {
+      if (!select && ['graph','impact','rebuild'].includes(args.action)) return await dependencyView(args,dir,names,lookup,visible,ctx);
+      if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
+      if (select || ['selected','timeline'].includes(args.action)) {
         if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
         const revision = names.reduce((n,f) => f.startsWith(prefix) && /^\d{1,9}\.json$/.test(f.slice(prefix.length))
@@ -384,10 +722,16 @@ Object.assign(RuyiHyperLink, (() => {
         const head = requested && await read(dir, prefix + requested + '.json');
         if (requested && !head) return missing();
         if (head && !visible(head)) return missing();
+        if (!select && args.action==='timeline') {
+          if (!head?.layers) return problem('timeline','This revision has no timeline. Save layers with hyperlink_select.');
+          const primary=await lookup(head.run);
+          if (!primary || primary.digest!==head.digest || primary.state!=='done') return problem('stale','Primary selection changed.');
+          return {...await timeline(head.layers,lookup,args),revision:requested,latestRevision:revision};
+        }
         if (!select) {
           const current = head && await lookup(head.run);
           return { ok: true, schema, revision: requested, latestRevision: revision, run: head?.run, ref: head?.ref,
-            state: current?.state, digest: current?.digest };
+            state: current?.state, digest: current?.digest, layers:head?.layers?.length };
         }
         if (args.expectedRevision !== revision) return problem('conflict', 'Selection changed. Read the selected revision before retrying.', {revision});
         const item = await lookup(args.run);
@@ -396,13 +740,21 @@ Object.assign(RuyiHyperLink, (() => {
         const masters = item.artifacts.filter(a => a.role === 'master');
         if ((args.ref !== undefined && !item.artifacts.some(a => a.ref === args.ref)) ||
             (args.ref === undefined && masters.length > 1)) return problem('candidate', 'Select a specific ref from this run.');
-        const ref = args.ref ?? masters[0]?.ref;
+        const ref = args.ref ?? masters[0]?.ref ?? (item.artifacts.length===1 ? item.artifacts[0].ref : undefined);
+        if (!ref) return problem('candidate','Select an explicit artifact ref.');
+        let layers;
+        if (args.layers!==undefined) {
+          const plan=await timeline(args.layers,lookup,{},true);
+          if (!plan.ok) return plan;
+          layers=plan.layers;
+          if (!ref || !layers.some(l=>l.ref===ref)) return problem('anchor','Include the selected ref in the timeline.');
+        }
         // Immutable head history. Atomic create-if-absent across processes.
         const dest = path.join(dir, prefix + (revision+1) + '.json');
         const temp = path.join(dir, crypto.randomBytes(16).toString('hex') + '.tmp');
         const { run, profile, identity, digest } = item;
         ctx.signal?.throwIfAborted();
-        await fsp.writeFile(temp, JSON.stringify({schema,run,profile,identity,digest,ref}), {flag:'wx',mode:0o600});
+        await fsp.writeFile(temp, JSON.stringify({schema,run,profile,identity,digest,ref,layers}), {flag:'wx',mode:0o600});
         try { await fsp.link(temp, dest); }
         catch (e) { if (e.code === 'EEXIST') return problem('conflict', 'Selection already advanced.'); throw e; }
         finally { await fsp.unlink(temp).catch(()=>{}); }
@@ -438,5 +790,5 @@ Object.assign(RuyiHyperLink, (() => {
       return problem('action','Unknown operation.');
     } catch { return problem('unavailable','Project receipt storage unavailable.'); }
   }
-  return { call, inspect, capture, reference };
+  return { call, inspect, capture, reference, asset };
 })());

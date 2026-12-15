@@ -17,14 +17,14 @@ const MediaInspection = (() => {
   const MAX_VIDEO_TARGET_MS = (MAX_VIDEO_START_SECONDS + (MAX_VIDEO_FRAMES - 1) * MAX_VIDEO_INTERVAL_SECONDS) * 1000;
   const VIDEO_FAILURES = Object.freeze({
     video_format_unsupported: 'Use a local MP4, M4V, MOV, MKV, WebM or AVI video file.',
-    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30. For videoMode:frames use as:image with firstFrame and exclusive endFrame only, plus optional overviewCount (24 total, 4 protected).',
+    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30. For videoMode:frames use as:image with firstFrame and exclusive endFrame only, plus optional overviewCount (24 total, 4 protected). For adaptive use as:image with optional frameCount and up to 8 priorityRanges in milliseconds.',
     video_source_invalid: 'Use a nonempty local video file of at most 128 MiB.',
     video_decoder_unavailable: 'The verified offline video decoder is unavailable.',
     video_decode_failed: 'The local decoder could not read this video track.',
     video_duration_unavailable: 'The video duration could not be estimated. Specify startSeconds and intervalSeconds to read a time window.',
     video_no_frames: 'No video frame was decoded in the requested time window.',
     video_timestamp_invalid: 'The decoder could not establish a usable video timeline.',
-    video_limits_exceeded: 'The video exceeds the local frame decoding limits.',
+    video_limits_exceeded: 'The video exceeds the local frame decoding limits. Adaptive scans at most 6000 frames. Request a window or an overview instead.',
   });
   const videoFailure = code => ({ ok: false, code, error: VIDEO_FAILURES[code] });
   const isVideoPath = file => VIDEO_FORMATS.has(nodePath.extname(file).toLowerCase());
@@ -59,6 +59,62 @@ const MediaInspection = (() => {
       || firstFrame < 0 || firstFrame >= endFrame || endFrame > 12000 || overviewCount < 0
       || endFrame - firstFrame + overviewCount > maxFrames) return null;
     return { firstFrame, endFrame, overviewCount, encoding };
+  }
+
+  function adaptiveVideoRequest(args, count, encoding) {
+    const { priorityRanges = [] } = args;
+    if (args.as !== 'image' || args.includeImages === false || args.includeTrackInfo
+      || ['startSeconds','intervalSeconds','subtitleStream','subtitleDurationSeconds'].some(k => args[k] !== undefined)
+      || !Array.isArray(priorityRanges) || priorityRanges.length > 8) return null;
+    const windows = [];
+    for (const range of priorityRanges) {
+      if (!range || Array.isArray(range) || Object.keys(range).length !== 2
+        || !Number.isSafeInteger(range.startMs) || !Number.isSafeInteger(range.endMs)
+        || range.startMs < 0 || range.endMs <= range.startMs || range.endMs > MAX_VIDEO_START_SECONDS * 1000) return null;
+      windows.push([range.startMs, range.endMs]);
+    }
+    return { priorityRanges: windows, count, encoding };
+  }
+
+  function adaptiveVideoResult(result, request, video) {
+    const { count, encoding, priorityRanges } = request;
+    const { indexedCount, lastTimestampUs, frames } = result || {};
+    if (result?.ok !== true || !video || !Number.isSafeInteger(indexedCount) || indexedCount < 2 || indexedCount > 6000
+      || !Number.isSafeInteger(lastTimestampUs) || lastTimestampUs <= 0 || lastTimestampUs > 86400000000
+      || !Array.isArray(frames) || !frames.length || frames.length > count || result.budgetReached) return videoFailure('video_decode_failed');
+    const sampledFrames = [], timestampUs = [], decisions = [];
+    for (const frame of frames) {
+      if (!frame) return videoFailure('video_decode_failed');
+      const { frameIndex, timestampUs: t, reason, changePermille } = frame;
+      if (!Number.isSafeInteger(frameIndex) || frameIndex < 0 || frameIndex >= indexedCount
+        || !Number.isSafeInteger(t) || t < 0 || t > lastTimestampUs || (t === lastTimestampUs) !== (frameIndex === indexedCount - 1)
+        || (sampledFrames.length && (frameIndex <= sampledFrames.at(-1) || t <= timestampUs.at(-1)))
+        || !Number.isSafeInteger(changePermille) || changePermille < 0 || changePermille > 1000
+        || (frameIndex === 0 && changePermille !== 0)
+        || !['priority','context','motion','change','before_change'].includes(reason)
+        || (reason === 'priority' && !priorityRanges.some(([a,b]) => a * 1000 <= t && t < b * 1000))
+        || (reason === 'change' && changePermille < 140) || (reason === 'motion' && changePermille < 4)
+        || !isVideoFrame(frame[encoding], encoding)) return videoFailure('video_decode_failed');
+      sampledFrames.push(frameIndex);
+      timestampUs.push(t);
+      decisions.push({ frameIndex, reason, changePermille });
+    }
+    // Derive coverage locally from delivered PTS. The first-pass visual scan
+    // never counts as a model observation, even if it inspected every frame.
+    const priorityCoverage = priorityRanges.map(([startMs, endMs]) => ({ startMs, endMs,
+      sampledFrames: sampledFrames.filter((_,i) => startMs * 1000 <= timestampUs[i] && timestampUs[i] < endMs * 1000) }));
+    const missed = priorityCoverage.filter(row => !row.sampledFrames.length).length;
+    const sampledSeconds = timestampUs.map(t => t / 1000000);
+    const coverage = { indexedCount, lastTimestampUs, frameBudget: count, sampledFrames, sampledSeconds, decisions,
+      missedPriorityCount: missed, fullVideo: false, audioIncluded: false, subtitlesIncluded: false, containerMetadataIncluded: false };
+    const rlink = { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills', strategy: 'adaptive',
+      clock: 'decoder', frameIndices: sampledFrames, timestampUs, priorityCoverage,
+      checks: [{ name: 'frame_selection', status: 'passed' }] };
+    return { ok: true, mode: 'video', video, coverage, rlink,
+      content: 'Adaptive stills only at ' + sampledSeconds.join(', ') + ' seconds. '
+        + missed + ' priority windows without a still. No evidence between samples, no audio, subtitles or container tags.',
+      images: frames.map(frame => ({ name: 'frame-' + frame.frameIndex + (encoding === 'jpeg' ? '.jpg' : '.png'),
+        mimeType: 'image/' + encoding, data: frame[encoding] })) };
   }
 
   // Only release the requested indices, never a partial window or an
@@ -105,16 +161,18 @@ const MediaInspection = (() => {
   async function videoFrames(file, args = {}, signal, bytes) {
     const format = VIDEO_FORMATS.get(nodePath.extname(file).toLowerCase());
     if (!format) return videoFailure('video_format_unsupported');
-    const indexed = args.videoMode === 'frames';
+    const indexed = args.videoMode === 'frames', adaptive = args.videoMode === 'adaptive';
+    if (args.videoMode === 'native' || (!adaptive && args.priorityRanges !== undefined)) return videoFailure('video_options_invalid');
     if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoFailure('video_options_invalid');
     const visual = args.as === 'image' || args.as === undefined;
     const useOverview = !visual || args.videoMode === 'overview' || (args.as === 'image' && !args.videoMode &&
       args.startSeconds === undefined && args.intervalSeconds === undefined && args.frameCount === undefined);
     const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
     const count = args.frameCount ?? (args.protectedVideo ? 4 : 12);
-    const encoding = (useOverview || indexed) && visual && !args.protectedVideo ? 'jpeg' : 'png';
+    const encoding = (useOverview || indexed || adaptive) && visual && !args.protectedVideo ? 'jpeg' : 'png';
     if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoFailure('video_options_invalid');
     const request = indexed ? indexedVideoRequest(args, maxFrames, encoding)
+      : adaptive ? adaptiveVideoRequest(args, count, encoding)
       : useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
     if (!request) return videoFailure('video_options_invalid');
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) return videoFailure('video_source_invalid');
@@ -133,7 +191,11 @@ const MediaInspection = (() => {
     signal?.throwIfAborted();
     if (result?.ok === false && Object.hasOwn(VIDEO_FAILURES, result.code)) return videoFailure(result.code);
     const video = videoMetadata(result?.metadata);
-    if (indexed) return indexedVideoResult(result, request, video);
+    if (indexed || adaptive) {
+      const view = indexed ? indexedVideoResult(result, request, video) : adaptiveVideoResult(result, request, video);
+      if (view.ok && !args.protectedVideo) view.rlink.sourceSha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+      return view;
+    }
     const targets = useOverview ? result?.targets : request;
     const pendingVisual = visual && (!Array.isArray(result?.frames) || !result.frames.length);
     if (result?.ok !== true || !Array.isArray(targets) || targets.length > maxFrames || pendingVisual

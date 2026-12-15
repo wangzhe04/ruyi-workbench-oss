@@ -107,9 +107,41 @@ async function main(){
     const observe=check(await inspect('observe',{run}));
     assert.equal(observe.file_read.firstFrame,48);
     const selection={track:'take',expectedRevision:0,run,digest:done.rlink.digest,ref:done.rlink.artifacts.find(a=>a.role==='master').ref};
+    // Local file_read in asset mode never needs a model or a network.
+    fs.writeFileSync(path.join(cwd,'test.vtt'),'WEBVTT\n\n00:01.100 --> 00:01.400\nnot for storage\n');
+    const subtitle=check(await app.toolCall('file_read',{path:'test.vtt',hyperlinkAsset:true},ctx)).rlink;
+    assert.equal(subtitle.artifacts[0].type,'subtitle');
+    assert(!JSON.stringify(subtitle).includes('not for storage'));
+    const {ref:captions}=subtitle.artifacts[0];
+    const layers=[{ref:captions,atMs:500,lane:'cc'}, {ref:selection.ref,atMs:0,dependsOn:[0]},
+      {event:'beat',atMs:1700}];
+    assert.equal((await app.toolCall('hyperlink_select',{...selection,layers:[{...layers[1],dependsOn:[0]}]},ctx)).code,'rlink.dependency');
+    selection.layers=layers;
     const selections=await Promise.all([1,2].map(()=>app.toolCall('hyperlink_select',selection,ctx)));
     assert.equal(selections.filter(s=>s.ok).length,1,JSON.stringify(selections));
     assert(selections.some(s=>s.code==='rlink.conflict'));
+    const timeline=check(await inspect('timeline',{track:'take',startMs:1600,endMs:1900}));
+    assert.equal(timeline.events[0].event,'beat');
+    assert.deepEqual(timeline.tracks[1].sourceFrames,[48,57]);
+    assert.equal(timeline.tracks[0].cues[0].startMs,1600);
+    assert.equal(timeline.tracks[1].seams[0].endMs,1900);
+    const graph=check(await inspect('impact',{ref:captions}));
+    assert(graph.edges.some(e=>e.kind==='editorial' && e.to===run));
+    if(process.argv[4] && live) {
+      const current=check(await inspect('graph',{run}));
+      assert(current.upstream.includes(reply.rlink.run));
+      const patch=check(await inspect('patch',{ref:refs[0].ref,startFrame:15,endFrame:45,prompt:'A person waves at a friend.'}));
+      assert.equal(patch.arguments.expectedSources[patch.arguments.replaceRange.source],reply.rlink.artifacts.find(a=>a.ref===refs[0].ref).sha256);
+      const alt=check(await mcp('kimodo_status',{id:process.argv[4]})).rlink;
+      const replacement=alt.artifacts.find(a=>a.role==='master').ref;
+      const plan2=check(await inspect('rebuild',{ref:refs[0].ref,replacement}));
+      const task=plan2.tasks.find(s=>s.run===run);
+      assert.equal(task.action,'recompose');
+      const rebuilt=check(await mcp(task.tool,task.arguments));
+      assert.equal(rebuilt.rlink.artifacts.find(a=>a.role==='master').frames,108);
+      assert(rebuilt.rlink.sources.includes(task.arguments.clips[0].source));
+      console.log('PASS real incremental replay',rebuilt.id);
+    }
     if(!live){
       const submitted=check(await mcp('motion_compose',{...plan.arguments,rlinkWait:0}));
       assert.equal(submitted.pending,true);
@@ -124,6 +156,7 @@ async function main(){
     ctx.session.id='rlink-another';
     const current=check(await inspect('selected',{track:'take'}));
     assert.equal(current.run,run);
+    assert.equal(check(await inspect('timeline',{track:'take'})).tracks[0].type,'subtitle');
     assert.equal(current.revision,1);
     assert.equal(current.ref,selection.ref);
     const previous={track:'take',expectedRevision:1,run:reply.rlink.run,digest:reply.rlink.digest,ref:refs[1].ref};
