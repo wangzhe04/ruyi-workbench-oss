@@ -556,6 +556,38 @@ export function createChatStaticRenderer(deps = {}) {
     try { backdrop.focus(); } catch { /* ignore */ }
   }
 
+  // Only Provider markers have this estimate and retention contract. Keep native measurements,
+  // external model/reset notices and older plain-text records intact. Never read a model summary.
+  function compactRecord(msg) {
+    if (msg.source !== 'compact'
+        || !['auto', 'provider-manual'].includes(msg.compactKind)) return null;
+    const meta = msg.compactMeta;
+    const positive = n => Number.isSafeInteger(n) && n > 0;
+    if (!positive(meta?.beforeTokens) || !positive(meta.afterTokens)
+        || (!positive(meta.evaporated) && meta.reseeded !== true)) return null;
+    const details = el('details', 'turn-record compact-record');
+    const heading = msg.compactKind === 'auto' ? 'chat.compactRecord.auto' : 'chat.compactRecord.manual';
+    const uiLocale = document.documentElement.lang || undefined;
+    details.appendChild(el('summary', 'turn-record-head', t(heading, {
+      before: meta.beforeTokens.toLocaleString(uiLocale), after: meta.afterTokens.toLocaleString(uiLocale),
+    })));
+    const body = el('div', 'turn-record-body');
+    const add = text => body.appendChild(el('div', 'field-help', text));
+    if (positive(meta.passes) && meta.passes > 1) add(t('chat.compactRecord.passes', { count: meta.passes }));
+    if (positive(meta.evaporated)) add(tCount('chat.compactRecord.folded', meta.evaporated));
+    if (meta.reseeded === true) {
+      add(t('chat.compactRecord.summary'));
+      if (positive(meta.retainedInstructions)) add(tCount('chat.compactRecord.instructions', meta.retainedInstructions));
+      if (positive(meta.retainedToolCalls)) add(tCount('chat.compactRecord.tools', meta.retainedToolCalls));
+    }
+    if ((meta.todosDone === 0 || positive(meta.todosDone)) && (meta.todosOpen === 0 || positive(meta.todosOpen))
+        && (meta.todosDone || meta.todosOpen)) {
+      add(t('chat.compactRecord.tasks', { done: meta.todosDone, open: meta.todosOpen }));
+    }
+    details.appendChild(body);
+    return details;
+  }
+
   function renderStaticMessage(msg, messageKey, renderSignature, options = {}) {
     const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) && !options.running ? {
       sessionId: options.sessionId, messageIndex: options.messageIndex,
@@ -597,7 +629,9 @@ export function createChatStaticRenderer(deps = {}) {
       const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;
       if (attachmentStrip) main.appendChild(attachmentStrip);
       const content = String(msg.content || '');
-      if (content || !attachmentStrip) {
+      const record = msg.role === 'system' ? compactRecord(msg) : null;
+      if (record) main.appendChild(record);
+      else if (content || !attachmentStrip) {
         const bubble = el('div', 'bubble');
         if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
           bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content);

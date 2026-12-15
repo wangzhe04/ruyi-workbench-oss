@@ -1953,7 +1953,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 116f: 管家不持有任何桥接工具(ACC 桌面/Office/浏览器/外部 MCP 都是「动世界」)。这里【不采集】而不是
   // 采集后过滤:采集会为此拉起 MCP 子进程,而管家回合可能每 15 秒被收件箱唤醒一次。
   // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
-  const resourceUsage = startThreadResourceUsage(session);
+  const resourceUsage = startThreadResourceUsage(session, message);
   const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
   const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
   // 117z-E2 提交①(§11.21.3):会话级桌面覆盖在这里进注册层。null(绝大多数会话)= 跟随全局
@@ -2071,9 +2071,19 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // Keep this final: dynamic role/workflow/model/plan layers may be in Chinese, but must not decide
   // the language of an English (or otherwise non-Chinese) user conversation.
-  const resourceNote = resourceUsage ? '\n\n' + threadResourceInstruction(session) : '';
-  volatileExtras = appendTurnPolicies(volatileExtras + resourceNote, config, agentTeam, 0, false, promptTaskContext);
-  const turnPolicyExtras = appendTurnPolicies((planMode ? '\n\n' + getPromptPack(config && config.locale).planMode : '') + resourceNote, config, agentTeam, 0, false, promptTaskContext);
+  const beforeResourcePolicy = volatileExtras;
+  let turnPolicyExtras, currentResourceNote;
+  function refreshResourcePolicy() {
+    const resourceNote = resourceUsage ? threadResourceInstruction(session) : '';
+    if (resourceNote === currentResourceNote) return false;
+    currentResourceNote = resourceNote;
+    const suffix = resourceNote ? '\n\n' + resourceNote : '';
+    volatileExtras = beforeResourcePolicy + suffix;
+    volatileExtras = appendTurnPolicies(volatileExtras, config, agentTeam, 0, false, promptTaskContext);
+    turnPolicyExtras = appendTurnPolicies((planMode ? '\n\n' + getPromptPack(config && config.locale).planMode : '') + suffix, config, agentTeam, 0, false, promptTaskContext);
+    return true;
+  }
+  refreshResourcePolicy();
   // 51d C1b: 易变层前缀(每回合动态,buildBody 注入第一条 user 消息[经 findIndex 动态定位],不持久化避 854 参数未初始化)
   // 108b: Playbook 精简索引只在主回合注入(子代理不与用户对话,08 走 buildProviderSystemPrompt 不传该参数)。
   // 直接调 06 的 loadAllPlaybooks(后向边)而不是再跑一次 loadSkillRegistry: 后者为了拿 pb: 条目会连技能四源
@@ -2190,6 +2200,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   //     刷新注入块:否则每写一次末条 user 就变一次,本回合已累积的工具往返整段重新按未缓存计。模型在本回合里看得到自己那次
   //     写入的工具结果(结果里带当前 key 清单),块头也写明了「本回合后来的写入结果更新、优先」。
   //   · 预算口径同 session notes:在 buildBody 内追加,不进 budgetPrompt(整块 ≤ 约 5K 字符)。
+  const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
   const scratchpadOffered = !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write');
   let scratchpadPrompt = '';
   const refreshScratchpadPrompt = async phase => {
@@ -2398,6 +2409,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
   const serverToolItems = [];
   let ok = true, errorMsg = '', aborted = false;
+  let incompleteReason = '';
   let privacyFailureInfo = null;
   const toolCalls = [];                 // for the display message (session.messages)
   // 本回合与会话历史里【已经用过】的 tool_call id。有的服务商每次迭代都从 call_1 起编(甚至同一批里重复):同 id 的第二次 tool_use
@@ -3059,6 +3071,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (await drainSteerQueue(reg, session, onEvent)) await preparedToolMedia.clear();
       if (EventStreamHooks.drainBackgroundJobs) await EventStreamHooks.drainBackgroundJobs(session);
       await refreshMemoryPromptScope();
+      // 已核验的调用不能在压缩后再次变成待执行项。仅当核验结果变化时重建本回合提示。
+      if (resourceUsage && refreshResourcePolicy()) renderPromptLayers();
       await refreshCachePromptScope();
       // v0.8-S5: two-level auto-compaction runs at the iteration boundary, BEFORE this API call, so the
       // request we are about to send fits the window. It mutates session.providerHistory in place (which
@@ -3069,7 +3083,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         : failoverCandidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
       requestProvider = expected?.provider || provider;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered})) {
         touch();
         await refreshScratchpadPrompt('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
@@ -3243,6 +3257,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
           let precompactGuard=null;const forced = await runForcedOverflowCompaction({
             history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider: requestProvider, model, config,
+            canRecall: useTools && recallOffered,
             snapshot: async()=>{const history=session.providerHistory;precompactGuard=await observationCommitBeforeCompact(session,history,config,executionOwner,ctrl&&ctrl.signal,turnSaveOpts);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
             onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
             summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'context_overflow_retry' },
@@ -3260,7 +3275,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             const afterForced = estimateHistoryTokens([{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
-              kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true,
+              kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
               beforeTokens: estBeforeCall, afterTokens: afterForced,
               note: '服务端判定上下文超限(HTTP 400),已重建摘要并重试。',
             });
@@ -4058,7 +4073,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 空回复(正常结束、没有文字也没有工具调用):修前回合就这么静悄悄地结束,界面上只剩一个空气泡,用户分不清是
       // 还在跑、出错了还是模型真的什么都没说。给一句看得见的提示 —— 同上面「输出上限」那句,只进显示正文、不进
       // providerHistory(历史里不塞一条伪造的 assistant,下一回合的请求照旧合法)。命中输出上限的那种已经有自己的提示。
-      if (!String(call.text || '').trim() && !providerWireOutputLimited(call.finishReason) && !answerContextExceeded && !answerContentFiltered) {
+      // 保留普通聊天的 ok 语义。只在真正收尾时标记，插话或自检后得到的完整回答照常成功。
+      incompleteReason = answerContentFiltered ? 'content_filter' : answerContextExceeded ? 'context_exceeded'
+        : providerWireOutputLimited(call.finishReason) ? 'output_limit' : !String(call.text || '').trim() ? 'empty_reply' : '';
+      if (incompleteReason === 'empty_reply') {
         const note = emptyReplyNotice(config && config.locale, Boolean(assistantText.trim()));
         assistantText += note; onEvent({ type: 'assistant_delta', text: note });
         try { logEvent({ kind: 'provider_empty_reply', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, finishReason: call.finishReason || '', hadReasoning: Boolean(call.reasoning) }); } catch { /* telemetry must never break a turn */ }
@@ -4131,7 +4149,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // A clean or user-initiated stop carries no errorClass. The枚举 table is ERROR_CLASSES (exported).
   // (分类先于落盘助手消息算:失败段要带着它写进 segments。)
   const resourceGap = pendingThreadResources(resourceUsage);
-  if (ok && !aborted && !planRejected && resourceGap) {
+  const resourceFailure = ok && !aborted && !planRejected && !!resourceGap;
+  if (resourceFailure) {
     ok = false;
     errorMsg = '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
@@ -4229,7 +4248,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
   // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
-  session.summary = sessionAutoSummary(lastIterationText || finalText) || session.summary || '';   // 150 P6:不截半个代号
+  session.summary = sessionAutoSummary(resourceFailure ? failureNote : lastIterationText || finalText) || session.summary || '';   // 150 P6:不截半个代号
   // P2-3: a mid-turn POST /api/session/skills wrote the new enable set to DISK (and updated reg.session in place);
   // re-read it before the final save so the turn's stale in-memory copy can't clobber a mid-turn skill toggle.
   // P2-3(记忆): 同款回读 session.memories + memoriesExplicit —— 免得回合边缘窗口用户「全部停用」被陈旧内存副本回滚,
@@ -4315,7 +4334,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // v1.0 收官安全加固:result 错误经 redact + 剥 URL userinfo 再回显(与显示路径一致);transportError 原文
   // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
-  onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass, ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
+  onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
+    ...(ok && !wasStopped && !turnSuperseded && incompleteReason ? { incompleteReason } : {}),
+    ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
 // 110-4b: token 估算与分桶簇(fmtTokensServer/CJK_RE/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。

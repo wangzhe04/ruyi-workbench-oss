@@ -892,7 +892,8 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
     }
     selection[key] = [...new Set(raw.map(id => id.trim()))];
   }
-  const catalog = await StewardHooks.planResources(args, config, cwdPick, selection);
+  const plan = await StewardHooks.planResources(args, config, cwdPick, selection);
+  if (plan?.fail) return plan.fail;
   if (selection.requiredSkills?.length) selection.skills = [...new Set([...(selection.skills || []), ...selection.requiredSkills])];
   const requiredMcp = selection.requiredMcpServers || [];
   if (selection.skills?.length > 8 || requiredMcp.length > 32) return stewardFail('invalid_request', '指定的资源数量超出上限，请拆分任务');
@@ -914,7 +915,7 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
   }
   let records = [];
   if (selection.skills?.length) {
-    const registry = catalog || await loadSkillRegistry(stewardSkillWorkspace(cwdPick, config), config);
+    const registry = plan?.registry || await loadSkillRegistry(stewardSkillWorkspace(cwdPick, config), config);
     const desktopExcluded = selection.mcpServers && !selection.mcpServers.includes(DESKTOP_MCP_SERVER_ID);
     const usable = registry.filter(e => e.available !== false && !(desktopExcluded && e.requires?.includes('desktopMcp')));
     records = sessionSkillRecords(usable, selection.skills);

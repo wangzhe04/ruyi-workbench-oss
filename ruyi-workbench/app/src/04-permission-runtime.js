@@ -3048,19 +3048,29 @@ async function collectBridgedToolsForTurn(config) {
   promise.catch(() => null);
   return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : { tools: [], route: {} };
 }
-// 只核对管家交办首轮。调用记录来自实际分发点，不接受模型声明、目录查询或同名工具作证。
-function startThreadResourceUsage(session) {
-  if (session.createdBy !== 'steward' || session.turnSeq !== 1) return null;
+// 核对管家首轮与明确的续办指令。只延续未满足的要求，普通追问不重复执行原委托。
+function startThreadResourceUsage(session, message) {
+  if (session.createdBy !== 'steward') return null;
+  if (session.turnSeq !== 1) {
+    const usage = session.resourceUsage;
+    const resume = /^(?:请)?(?:继续(?:补做|执行|完成|上次任务|上次的任务|之前的任务)?|接着做|重试|补做|continue|retry|resume)[。.!！]?$/i;
+    const request = String(message || '').trim();
+    if (!resume.test(request) || !pendingThreadResources(usage)) return null;
+    // 另起话题后，「继续」指向最近一轮。只有明确补做原任务才恢复更早的要求。
+    if (session.turnSeq !== (usage.turnSeq ?? 1) + 1 && !/补做|上次|之前/.test(request)) return null;
+    usage.turnSeq = session.turnSeq;
+    return usage;
+  }
   const plan = session.stewardQuick || session.brief;
   if (!plan) return null;
   const { skills = [], mcpServers = [], requiredSkills = [], requiredMcpServers = [], preferredMcpServers = [] } = plan;
   if (![skills, mcpServers, requiredSkills, requiredMcpServers, preferredMcpServers].some(a => Array.isArray(a) && a.length)) return null;
-  const usage = { requiredSkills, requiredMcpServers, skills: [], mcpServers: [] };
+  const usage = { turnSeq: session.turnSeq, requiredSkills, requiredMcpServers, skills: [], mcpServers: [] };
   session.resourceUsage = usage;
   return usage;
 }
 function recordThreadResource(session, kind, id, result) {
-  if (session?.turnSeq !== 1 || !session.resourceUsage || result?.ok !== true || result.isError || result.error) return;
+  if (!session?.resourceUsage || session.turnSeq !== session.resourceUsage.turnSeq || result?.ok !== true || result.isError || result.error) return;
   const used = session.resourceUsage[kind];
   if (Array.isArray(used) && id && !used.includes(id)) used.push(id);
 }
@@ -3071,7 +3081,7 @@ function pendingThreadResources(usage) {
   return [skills.length ? '技能 ' + JSON.stringify(skills) : '', servers.length ? 'MCP ' + JSON.stringify(servers) : ''].filter(Boolean).join('，');
 }
 function threadResourceInstruction(session) {
-  if (session.turnSeq !== 1 || !session.resourceUsage) return '';
+  if (!session.resourceUsage || session.turnSeq !== session.resourceUsage.turnSeq) return '';
   const plan = session.stewardQuick || session.brief;
   const missing = pendingThreadResources(session.resourceUsage);
   const preferred = plan?.preferredMcpServers;

@@ -793,6 +793,8 @@ function schedulerTurnOutcome(result, options = {}) {
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
+  // 已正常收到服务商响应，但没有完整答复。任务记录和会话收尾共用此判据，不能静默报成功。
+  else if (inner?.incompleteReason) { outcome = 'failed'; error = String(inner.incompleteReason); }
   else outcome = 'succeeded';
   return { outcome, error, patch: {
     seq: Math.max(0, Number(result?.turnSeq) || 0), ok: outcome === 'succeeded',

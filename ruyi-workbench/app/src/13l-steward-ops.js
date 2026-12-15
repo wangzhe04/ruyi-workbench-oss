@@ -984,32 +984,52 @@ StewardHooks.resourceHints = async function resourceHints(task, config) {
 
 // 模型负责理解语义。这里仅为明确的名字和高置信的唯一匹配兜底，避免强制使用普通关键词命中项。
 function stewardResourceMatch(rows, task, kind, fields) {
-  const required = new Set(), excluded = new Set();
-  const clauses = task.split(/[，,。；;！!\n]/);
-  const marker = kind === 'skills' ? '(?:技能|skills?)' : 'mcp';
+  const required = new Set(), excluded = new Set(), only = new Set();
+  const mcp = kind === 'mcpServers';
+  const names = new Map();
   for (const row of rows) {
-    const aliases = new Set([row.id, fields(row)[0]]);
-    for (const alias of aliases) {
-      const name = String(alias || '').trim().toLowerCase().normalize('NFKC');
-      if (!name || name.length > 100 || !task.includes(name)) continue;
-      const literal = name.replace(/[.*+?^${}()[\]\\]/g, '\\$&');
-      const use = new RegExp('(?:使用|调用|启用|用|通过|\\buse|\\busing)\\s*[「“\x60$]?\\s*(?:' + marker + '\\s*[:：]?\\s*)?' + literal + '(?![a-z0-9_.-])', 'i');
-      for (const clause of clauses) {
-        if (!clause.includes(name)) continue;
-        if (/(?:不(?:要|必|用|准|能|可)|无需|禁止|别|禁用|排除|without|avoid|not use|don.t use)/i.test(clause)) excluded.add(row.id);
-        else if (use.test(clause) && !/(?:举例|例如|比如|可以用|能否|是否|还是|或者|如果|可选|prefer|example|\bor\b)/i.test(clause)) required.add(row.id);
-      }
+    for (const value of [row.id, fields(row)[0]]) {
+      const alias = String(value || '').trim().normalize('NFKC').toLowerCase();
+      if (!alias || alias.length > 100 || !task.includes(alias)) continue;
+      if (!names.has(alias)) names.set(alias, new Set());
+      names.get(alias).add(row.id);
     }
   }
-  // 明确写成“调用 xxx MCP / 使用 xxx 技能”的未知 id 也必须交给校验，不能因目录里找不到就消失。
-  for (const clause of clauses) {
-    if (/(?:不要|不必|不用|无需|禁止|别用|禁用|举例|例如|比如|能否|是否|还是|或者|如果|可选|without|avoid|not use|don.t use|example)/i.test(clause)) continue;
-    const qualified = /(?:使用|调用|启用|用|通过|\buse|\busing)\s*[$\x60「“]?([a-z0-9][a-z0-9_.-]{1,63})[\x60」”]?\s*(技能|skills?\b|mcp\b)/gi;
-    for (const [, id, type] of clause.matchAll(qualified)) {
-      if ((type.toLowerCase() === 'mcp') !== (kind === 'mcpServers')) { required.delete(id); continue; }
-      if (/^(?:a|an|the|this|that|any|one|some|my|our|your|its|available|appropriate|relevant|suitable|existing|default|all|no)$/i.test(id)) continue;
-      const known = rows.filter(row => [row.id, fields(row)[0]].some(s => String(s || '').toLowerCase() === id));
-      if (!known.length) required.add(id);
+  const aliases = [...names.keys()].sort((a, b) => b.length - a.length);
+  let none = false;
+  // 逐个用法判断否定和仅限范围。「用 X 查询不要改数据」不否定 X，列举、二选一不设硬要求。
+  const verbs = /(?:(?:不要|不想|不需要|不准|不能|不得|不可(?:以)?|禁止|无需|不必|勿|别|不允许|不)(?:再|去|直接)?|只允许|只能|只|仅限于|仅限|仅)?(?:使用|调用|启用|用|通过)|禁用|排除|仅限|\b(?:do not use|not use|don't use|never use|without|avoid|only use|use only|use|using)\b/gi;
+  for (const clause of task.split(/[，,。；;！!\n]/)) {
+    const actions = [...clause.matchAll(verbs)];
+    for (const [i, action] of actions.entries()) {
+      const verb = action[0];
+      const omit = /^(?:不|禁止|无需|勿|别|禁用|排除|without|avoid|do not|not use|don't|never)/.test(verb);
+      if (/(?:举例|例如|比如|能否|是否|如果|可选|prefer|example)/i.test(clause.slice(0, action.index))) continue;
+      if (!omit && /(?:可以用|还是|或|\bor\b)/i.test(clause)) continue;
+      const exclusive = /^(?:只|仅|only|use only)/.test(verb);
+      const tail = clause.slice(action.index + verb.length, actions[i + 1]?.index).trim().replace(/\.$/, '');
+      const group = omit && tail.match(/^(?:(?:任何|所有|全部|外部|桥接|any|all)\s*)*(mcps?|技能|skills?)(?![a-z0-9_.-])\s*[:：]?\s*[$\x60「“"]?\s*/i);
+      if (group && group[1].startsWith('mcp') === mcp && !aliases.some(a => tail.slice(group[0].length).startsWith(a))) {
+        none = true;
+        continue;
+      }
+      // 支持「使用 ledger MCP 和 other MCP」和「只用 MCP: ledger」。
+      for (const part of tail.split(/\s*(?:、|和|以及|与|或者?|\band\b|\bor\b)\s*/i)) {
+        const prefix = part.match(/^(技能|skills?|mcp)(?![a-z0-9_.-])\s*[:：]?\s*/i);
+        const rest = part.slice(prefix?.[0].length || 0).replace(/^[$\x60「“"]\s*/, '');
+        const alias = aliases.find(a => rest.startsWith(a) && !/^[a-z0-9_.-]/.test(rest.slice(a.length)));
+        const unknown = !alias && rest.match(/^([a-z0-9][a-z0-9_.-]{1,63})[\x60」”"]?\s*(技能|skills?\b|mcp\b)/i);
+        const type = prefix?.[1] || unknown?.[2] || (alias && rest.slice(alias.length).match(/^[\x60」”"]?\s*(技能|skills?\b|mcp\b)/i)?.[1]);
+        if (type && (type === 'mcp') !== mcp) continue;
+        if (unknown && /^(?:an|the|this|that|any|one|some|my|our|your|its|available|appropriate|relevant|suitable|existing|default|all|no)$/.test(unknown[1])) continue;
+        const ids = alias ? [...names.get(alias)] : unknown ? [unknown[1]] : [];
+        if (ids.length !== 1) continue;
+        if (omit) excluded.add(ids[0]);
+        else {
+          required.add(ids[0]);
+          if (exclusive) only.add(ids[0]);
+        }
+      }
     }
   }
   const candidates = rows.filter(row => !excluded.has(row.id) && row.available !== false);
@@ -1021,7 +1041,7 @@ function stewardResourceMatch(rows, task, kind, fields) {
     || top.matched[0] === top.id && top.id.length >= 3 && task.includes(top.id.toLowerCase()));
   const clear = strong && (!second || second.matched.length < top.matched.length);
   const negative = /不用|无需|不要|禁用|禁止|别用|without|avoid|not use|don.t use/.test(task);
-  return { required: [...required].filter(id => !excluded.has(id)), suggested: clear && !negative ? top.id : '' };
+  return { required: [...required], excluded, only, none, suggested: clear && !negative ? top.id : '' };
 }
 
 StewardHooks.planResources = async function planResources(args, config, pick, selection) {
@@ -1038,9 +1058,26 @@ StewardHooks.planResources = async function planResources(args, config, pick, se
   for (const [key, match] of [['requiredSkills', skillMatch], ['requiredMcpServers', mcpMatch]]) {
     if (match.required.length) selection[key] = [...new Set([...(selection[key] || []), ...match.required])];
   }
-  if (!selection.skills && !selection.requiredSkills?.length && skillMatch.suggested) selection.skills = [skillMatch.suggested];
+  // 语言约束只能缩小作用域。模型额外指定了被排除的必用项时，交由创建前的冲突检查拒绝。
+  const allowSkill = id => !skillMatch.none && !skillMatch.excluded.has(id) && (!skillMatch.only.size || skillMatch.only.has(id));
+  if (selection.requiredSkills?.some(id => !allowSkill(id))) {
+    return { fail: stewardFail('invalid_request', '必用技能与本次交办的限制冲突，请核对技能范围', { reason: 'skill_scope_conflict' }) };
+  }
+  // 新线程会继承常驻技能。遇到冲突先说明，不能为了单次交办修改用户的全局设置。
+  const resident = (config.residentSkills || []).find(item => !allowSkill(item.id || item)
+    && skills.some(row => row.available !== false && row.id === (item.id || item) && (!item.source || row.source === item.source)));
+  if (resident) return { fail: stewardFail('invalid_request', '本次交办排除了常驻技能，请先在设置中停用该技能或调整交办要求', {
+    reason: 'skill_scope_conflict', skill: resident.id || resident,
+  }) };
+  if (selection.skills) selection.skills = selection.skills.filter(allowSkill);
+  if (mcpMatch.none) selection.mcpServers = [];
+  else if (mcpMatch.excluded.size || mcpMatch.only.size) {
+    const base = selection.mcpServers || (mcpMatch.only.size ? [...mcpMatch.only] : [...enabled.keys()]);
+    selection.mcpServers = base.filter(id => !mcpMatch.excluded.has(id) && (!mcpMatch.only.size || mcpMatch.only.has(id)));
+  }
+  if (!selection.skills && !selection.requiredSkills?.length && skillMatch.suggested && allowSkill(skillMatch.suggested)) selection.skills = [skillMatch.suggested];
   if (!selection.mcpServers && !selection.requiredMcpServers?.length && mcpMatch.suggested) selection.preferredMcpServers = [mcpMatch.suggested];
-  return registry;
+  return { registry };
 };
 
 // 24) steward_skills —— 技能注册表的只读清单(给 steward_skill_toggle 用的那份 id)。

@@ -49,6 +49,19 @@ test('同一压缩集原位合并:行数不增,起点保留,计数累计', () =>
   assert.match(m3.content, /105K→约 91\.6K（估算）/);
 });
 
+test('合并压缩记录只展示最新待办计数，不带入原文', () => {
+  const session = { messages: [], todos: [{ status: 'done' }, { status: 'in_progress', text: 'PRIVATE' }, { status: 'pending' }] };
+  const opts = { kind: 'auto', label: '自动压缩', beforeTokens: 90000, afterTokens: 60000 };
+  const marker = upsertCompactMarker(session, opts);
+  assert.equal(marker.compactMeta.todosDone, 1);
+  assert.equal(marker.compactMeta.todosOpen, 2);
+  assert.doesNotMatch(JSON.stringify(marker), /PRIVATE/);
+  session.todos = [];
+  upsertCompactMarker(session, opts);
+  assert.equal(marker.compactMeta.todosOpen, undefined);
+  assert.equal(marker.compactMeta.todosDone, undefined);
+});
+
 test('对话行闭环压缩集:user/assistant 之后才允许开新行', () => {
   const session = { messages: [msg(0, 'user', { content: 'x' })] };
   const m1 = upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated: 30, saved: 25000, beforeTokens: 90000, afterTokens: 60000 });
@@ -118,6 +131,7 @@ function autoCompactHarness(estimates, { overhead = 3000, failures = new Map() }
   const ctx = {
     providerConversationContextWindow: () => 131072,
     CompactionPlan: {
+      ...srv.CompactionPlan,
       create: ({ config }) => ({ window: 131072, budget: (Number(config && config.autoCompactThreshold) || 0.8) * 131072 }),
       reseed: () => [],
     },

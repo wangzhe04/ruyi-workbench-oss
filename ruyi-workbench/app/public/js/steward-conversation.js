@@ -1011,6 +1011,13 @@ export function createStewardConversation({
     return Boolean(act) && (act.kind === 'open_thread' || act.kind === 'external_bot_setup');
   }
 
+  function uncertainLaunch(tool, result) {
+    return (tool === 'steward_thread_new' || tool === 'steward_quick_ask') && result?.ok === false
+      && result.reason === 'launch_unconfirmed' && result.created === true && typeof result.sessionId === 'string' && !!result.sessionId;
+  }
+  function launchLink(sessionId) {
+    return button('steward-act', t('stewardShell.chat.openThread'), () => openThread(sessionId));
+  }
   async function runAct(act, actsRow, btn, onSettled) {
     if (!act || typeof act !== 'object') return;
     act = captureStopAct(act); // Freeze the observed target before the asynchronous confirmation.
@@ -1053,6 +1060,12 @@ export function createStewardConversation({
         // A lost receipt may follow a successful write: do not invite duplicates.
         // 导航（open_thread）不写任何东西，没有「重复执行」可言 —— 按 117v-V1 ② 保持可点，让用户再试一次。
         if (btn) { if (isNavigationAct(act)) btn.disabled = false; else { btn.disabled = true; btn.classList.remove(STEWARD_PRIMARY_CLASS); } }
+        return;
+      }
+      if (uncertainLaunch(act.tool, result)) {
+        // 会话已写入，原派发按钮不能再发一次请求，用户仍可反复打开它核对。
+        showActProblem(actsRow, t('stewardShell.chat.launchUnconfirmed'));
+        if (btn) btn.replaceWith(launchLink(result.sessionId));
         return;
       }
       if (result && result.ok === false && (!stopReceipt || stopReceipt.outcome !== 'noop')) {
@@ -1801,6 +1814,7 @@ export function createStewardConversation({
   }
   function receiptText(row, state) {
     const result = row.result;
+    if (uncertainLaunch(row.tool, result)) return t('stewardShell.chat.launchUnconfirmed');
     if (settingsReceiptOf(result)) return settingsReceiptText(result.receipt, t);
     // 三态各自的那半句。failed 那一档仍然把后端的错误人话原样带出来（诚实优先，不归一成一句）。
     const stateText = row.tool === 'steward_thread_stop' ? stewardStopReceiptText(stewardStopReceiptOf(result), t)
@@ -1834,6 +1848,7 @@ export function createStewardConversation({
       line.dataset.receipt = 'action';
       line.dataset.receiptState = receipt.state;
       if (receipt.stopOutcome) line.dataset.stopOutcome = receipt.stopOutcome;
+      if (uncertainLaunch(action?.tool, action?.result)) line.append(' ', launchLink(action.result.sessionId));
       row.appendChild(line);
     }
     return receipts.length;

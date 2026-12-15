@@ -329,6 +329,25 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
     fs.mkdirSync(extra, { recursive: true });
     ok(await setValue('#workspaceAddInput', extra, 'input') && await click('#workspaceAddBtn') && Boolean(await waitConfig(x => (x.workspaces || []).some(w => String(w.path).toLowerCase() === extra.toLowerCase()))), 'W6g 绝对路径照常添加');
 
+    // 权限保存失败，控件和内存都要恢复，下次改别项时不能顺带提交这次勾选。
+    ok(Boolean(await fx.waitForEval(`document.querySelector('#workspacePermList .ws-perm-row:last-child input:not(:disabled)') && !document.getElementById('workspaceAddBtn').disabled`)), 'W6h 工作区权限已可编辑');
+    await ev(`(() => {
+      window.__permBefore = JSON.stringify(window.state.config.workspaces);
+      const original = window.fetch;
+      window.fetch = function (url, init) {
+        if (String(url).includes('/api/config') && init?.method === 'POST' && String(init.body).includes('workspaces')) {
+          window.fetch = original;
+          window.__permFailed = true;
+          return Promise.resolve(new Response(JSON.stringify({ok:false,error:{message:'Save refused'}}), {status:503,headers:{'content-type':'application/json'}}));
+        }
+        return original.apply(this, arguments);
+      };
+      document.querySelector('#workspacePermList .ws-perm-row:last-child input').click();
+      return true;
+    })()`);
+    ok(Boolean(await fx.waitForEval(`window.__permFailed && document.querySelector('#workspacePermList .ws-perm-row:last-child input:enabled')?.checked &&
+      JSON.stringify(window.state.config.workspaces) === window.__permBefore`, 100)), 'W6i 权限写入失败后勾选回退且内存保持原值');
+
     /* ═════════ W15 改月度预算 → 用量面板重拉 ═════════ */
     await ev(`(() => { const b = document.querySelector('.tool-tabs button[data-tab="usage"]'); if (b) b.click(); return true; })()`);
     ok(Boolean(await fx.waitForEval(`(() => { const p = document.getElementById('usagePanel'); return p && p.textContent.includes('50') ? 1 : null; })()`, 150)), 'W15a 用量面板按预算 50 画出了进度');

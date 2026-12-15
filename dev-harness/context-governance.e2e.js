@@ -23,7 +23,7 @@ ok(!/\.join\('\\n\\n'\)\.slice\(0, 32000\)/.test(src), 'S §28c 旧 join.slice(0
 ok(/deriveNodeOutputs\(node\);/.test(src), 'S §28b runNode 完成调 deriveNodeOutputs');
 ok(/function deriveNodeOutputs\(node\)/.test(src) && /node\.summary =/.test(src) && /node\.evidence =/.test(src) && /node\.artifacts =/.test(src), 'S §28b deriveNodeOutputs 产 summary/evidence/artifacts');
 // §28a:子代理循环边界压缩;Claude 引擎不引入。
-ok(/await maybeCompactSubHistory\(\{ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl\.signal \}\)/.test(src), 'S §28a runSubAgentCore 循环边界调 maybeCompactSubHistory(带隐私历史来源、tools、runId、滞回水位和中止信号)');
+ok(/await maybeCompactSubHistory\(\{ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl\.signal, canRecall: useTools && recallOffered \}\)/.test(src), 'S §28a runSubAgentCore 循环边界调 maybeCompactSubHistory(带隐私历史来源、tools、runId、滞回水位和中止信号)');
 ok(/subHistory\.splice\(0, subHistory\.length, \.\.\.r\.reseeded\)/.test(src) && /subHistory\.splice\(0, subHistory\.length, \.\.\.forced\.reseeded\)/.test(src), 'S §28a L2 重播种(自动 / 强压两条路)都用【原地 splice】(const 闭包安全)');
 {
   const claudeOnce = (src.match(/async function runClaudeSubAgentOnce\([\s\S]*?\nasync function runSubAgentCore\(/) || [''])[0];
@@ -152,21 +152,9 @@ const maybeCompactSubHistory = new Function(
 )(providerContextWindow, estimateHistoryTokens, calibratedEstimate, evaporateHistory, providerSummaryCall, recentTurnsBoundary, recordCompactUsage, resolveCompactionProvider, 16000, CompactionPlan, evaporateBudgetBoundaryEnabled, historyReadDedupEnabled, reseedTailUnitsEnabled, repairProviderHistoryPairing, () => {}, CONTEXT_GOVERNANCE_RULES, new Map(), 10 * 60 * 1000, buildCompactionToolIndex, require(SERVER).sessionObjectIsStale);
 
 // ============ A2: truncateToolResult 的 base64 图片字段专用处理(防 60KB 平切切坏图) ============
-// 抽真 truncateToolResult + IMG_B64_TRIM_RE(保真);TOOL_RESULT_CAP / FILE_READ_* 注入常量。
-const trm = src.match(/const IMG_B64_TRIM_RE = ([^\n]+);/);
-const tm = src.match(/function truncateToolResult\(name, jsonStr\) \{\n[\s\S]*?\n\}/);
-ok(!!trm && !!tm, 'A2 源抽取 truncateToolResult + IMG_B64_TRIM_RE');
-const IMG_B64_TRIM_RE = trm ? eval('(' + trm[1] + ')') : null;
-// N2:truncateToolResult 改为结构感知后依赖 10 里 TOOL-RESULT-SHRINK 区间(纯函数+常量)与 09d 的 CJK 计数/估算公式 ——
-// 区间整段随函数一起抽出并跑(区间自带 4 个常量,故不再注入 TOOL_RESULT_CAP 等)。
-const shrinkRegion = src.slice(src.indexOf('// <<TOOL-RESULT-SHRINK BEGIN'), src.indexOf('// >>TOOL-RESULT-SHRINK END'));
-ok(shrinkRegion.length > 500, 'A2 源抽取 TOOL-RESULT-SHRINK 区间');
-const cjkFn = src.match(/function countCjkCodeUnits\(str\) \{\n[\s\S]*?\n\}/);
-const tokFn = src.match(/function tokensFromTextCounts\(ascii, cjk, bucket\) \{\n[\s\S]*?\n\}/);
-const truncateToolResult = new Function(
-  'ESTIMATION_RULES',
-  cjkFn[0] + '\n' + tokFn[0] + '\n' + shrinkRegion + '\n' + tm[0] + '\nreturn truncateToolResult;'
-)({ factors: { json: 3.6, code: 3.6 } });
+// 直接调用实际函数，分页和多模态截断使用同一份生产依赖。
+const { truncateToolResult, IMG_B64_TRIM_RE } = require('./lib/server-internals').loadServerInternals(['truncateToolResult', 'IMG_B64_TRIM_RE']);
+ok(typeof truncateToolResult === 'function' && IMG_B64_TRIM_RE instanceof RegExp, 'A2 生产截断函数与图片匹配规则已加载');
 
 const cfg = { autoCompactThreshold: 0.8 }; // budget = 0.8 × 1000 = 800 token
 const prov = { id: '__context_governance_fixture__', model: 'm', contextWindow: 1000 };

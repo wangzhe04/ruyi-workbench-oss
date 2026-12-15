@@ -198,13 +198,16 @@ test('provider trigger consumes main-model override, not the summarizer window',
   assert.equal(srv.providerContextWindow(summary.provider, summary.model), 131072);
   assert.equal(provider.contextWindow, 65536, 'does not mutate provider or summary budgets');
   const events = [];
+  let estimates = 0;
   const run = vm.runInNewContext(`${extract('runAutoCompaction')}\n${extract('maybeAutoCompact')}\nmaybeAutoCompact`, {
     providerConversationContextWindow: srv.providerConversationContextWindow,
     providerContextWindow: srv.providerContextWindow,
-    calibratedEstimate: () => 241000,
+    CompactionPlan: srv.CompactionPlan,
+    calibratedEstimate: () => { estimates++; return 241000; },
     writeHistorySnapshot: () => assert.fail('under-budget turns must not start compaction'),
   });
   assert.equal(await run({ providerHistory: [{ role: 'user', content: 'history' }] }, provider, '', config, e => events.push(e), provider.model), false);
+  assert.equal(estimates, 1);
   assert.deepEqual(events, []);
 });
 

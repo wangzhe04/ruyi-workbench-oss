@@ -51,6 +51,15 @@ const t = createRunner('MEDIA GENERATION BROWSER'), { ok } = t;
           if (!opt || opt.disabled !== (id === 'studio') || opt.hidden !== (id === 'studio')) throw Error('Tower provider visibility');
         }
       }
+      const manual = document.querySelector('[data-media-kind="video"] input');
+      const mode = document.querySelectorAll('[data-media-kind="video"] select')[2];
+      mode.value = 'responses'; mode.dispatchEvent(new Event('change'));
+      manual.value = 'new-video-id'; manual.dispatchEvent(new Event('input'));
+      if (mode.value !== 'responses') throw Error('Lost protocol while typing a manual model');
+      sel.value = 'tower'; sel.dispatchEvent(new Event('change'));
+      if (manual.value || mode.value) throw Error('Cross-provider draft leak');
+      sel.value = 'studio'; sel.dispatchEvent(new Event('change'));
+      if (manual.value !== 'new-video-id' || mode.value !== 'responses') throw Error('Manual route lost after comparing providers');
       const video = document.querySelectorAll('[data-media-kind="video"] select');
       const image = document.querySelectorAll('[data-media-kind="image"] select');
       image[0].value='studio'; image[0].dispatchEvent(new Event('change'));

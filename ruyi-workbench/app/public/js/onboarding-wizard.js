@@ -933,8 +933,15 @@ export function createOnboardingWizardDomain({
       const usePath = async () => {
         const raw = String(pathInput.value || '').trim().replace(/^["'“‘](.*)["'”’]$/, '$1').trim();
         if (!raw) { pathInput.focus && pathInput.focus(); return; }
-        await setWorkspacePath(raw);
-        if (String(asObject(state.config).defaultWorkspace || '') === raw) { wiz.workspaceError = ''; wiz.workspacePath = ''; }
+        if (useBtn.disabled) return;
+        useBtn.disabled = true;
+        const original = pathInput.value;
+        const result = await setWorkspacePath(raw);
+        if (result?.ok === false) wiz.workspaceError = result.error || t('common.unknown');
+        else if (result?.ok || sameFolder(asObject(state.config).defaultWorkspace, raw)) {
+          wiz.workspaceError = '';
+          if (wiz.workspacePath === original) wiz.workspacePath = '';
+        }
         render();
       };
       useBtn.onclick = usePath;
@@ -955,8 +962,10 @@ export function createOnboardingWizardDomain({
           dedicated.disabled = true;
           try {
             const r = await api('/api/workspace/dedicated', { method: 'POST', body: '{}' });
-            if (r && r.ok && r.path) await setWorkspacePath(String(r.path));
-            else wiz.workspaceError = errorMessageOf(r) || t('common.unknown');
+            if (r && r.ok && r.path) {
+              const saved = await setWorkspacePath(String(r.path));
+              wiz.workspaceError = saved?.ok === false ? saved.error || t('common.unknown') : '';
+            } else wiz.workspaceError = errorMessageOf(r) || t('common.unknown');
           } catch (error) { wiz.workspaceError = apiErrText(error); }
           render();
         };

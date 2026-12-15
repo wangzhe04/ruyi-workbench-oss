@@ -105,6 +105,12 @@ async function startFake() {
           return textFrames('', { finish: 'content_filter' });
         case 'T6B':
           return textFrames('回答到一半', { finish: 'context_exceeded' });
+        case 'T6C': return textFrames('', { finish: 'stop' });
+        case 'T6D': return textFrames('片段', { finish: 'length' });
+        case 'T6E': return { status: 401, json: { error: { message: 'Unauthorized' } } };
+        case 'T6F':
+          if (n === 1) return textFrames('准备下一步');
+          return { status: 403, json: { error: { message: 'Forbidden' } } };
         case 'T7':
           if (n === 1) return { status: 429, json: { error: { message: 'rate limited', type: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } };
           return textFrames('限流后成功');
@@ -215,11 +221,44 @@ test('[T6] content_filter / 上下文窗口满了:各给各的提示,不再是�
   assert.match(ma.content, /内容安全策略/);
   assert.doesNotMatch(ma.content, /空回复|输出上限/);
   assert.equal(resultOf(a.events).ok, true);
+  assert.equal(resultOf(a.events).incompleteReason, 'content_filter');
   const b = await turn('T6B');
   const sb = await b.done();
   const mb = lastAssistant(sb);
   assert.match(mb.content, /^回答到一半\n\n\[上下文窗口已满/);
   assert.doesNotMatch(mb.content, /达到模型输出上限/, '窗口满了发「继续」只会让窗口更满,不能建议它');
+  assert.equal(resultOf(b.events).incompleteReason, 'context_exceeded');
+});
+
+test('[T6c] 空回复和截断保留正常对话结果，同时为自动化标记缺失的最终答复', async () => {
+  for (const [tag, reason] of [['T6C', 'empty_reply'], ['T6D', 'output_limit']]) {
+    const t = await turn(tag);
+    const report = await t.p;
+    assert.equal(report.result.ok, true);
+    assert.equal(report.result.incompleteReason, reason);
+    assert.equal(resultOf(t.events).incompleteReason, reason);
+  }
+});
+
+test('[T6e] 首轮或自动续跑遇到认证失败，暂停并保留账本，不重复消耗预算', async () => {
+  for (const [tag, allowed] of [['T6E', 0], ['T6F', 1]]) {
+    const session = await createSession({ title: tag, cwd: root });
+    session.mission = {
+      goal: 'test', autoMode: 'until-done',
+      milestones: [{ id: 'm', desc: 'finish', status: 'pending', check: null, evidence: '' }],
+      budget: { maxAutoTurns: 3, maxTokens: 0 }, spent: { autoTurns: 0, tokens: 0 }, stall: { lastDigest: '', sameCount: 0 },
+    };
+    await srv.saveSession(session);
+    const events = [];
+    const report = await runSessionTurn({ sessionId: session.id, message: 'SCN-' + tag, cwd: root, source: 'http', onEvent: e => events.push(e) });
+    const saved = await loadSession(session.id);
+    assert.equal(report.result.errorClass, 'provider_misconfigured');
+    assert.equal(saved.mission.autoMode, 'supervised');
+    assert.equal(saved.mission.spent.autoTurns, allowed);
+    assert.equal(saved.mission.milestones[0].status, 'pending');
+    assert.equal(scnRequests(tag).length, allowed + 1);
+    assert.ok(events.some(e => e.type === 'mission' && e.state === 'stuck' && /设置|Settings/.test(e.reason)));
+  }
 });
 
 test('[T7] 429 带 Retry-After:退避至少等它(修前固定 0.5/1/2 s,限流窗口没过就把重试用光)', async () => {

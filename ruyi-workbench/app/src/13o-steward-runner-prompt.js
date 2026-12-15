@@ -571,6 +571,10 @@ function stewardActConfirmValueText(item) {
 // 确认面板逐条要显示的纯文本行(前端只负责 textContent,不拼字、不解析)。
 function stewardActConfirmLines(spec) {
   const items = (spec && Array.isArray(spec.items)) ? spec.items : [];
+  if (spec?.threadResources) {
+    const labels = { skills: '选用技能', requiredSkills: '必用技能', requiredMcpServers: '必用 MCP', mcpServers: '允许使用的 MCP' };
+    return items.map(item => labels[item.key] + ' · ' + redact(stewardSanitizeText(item.value)).slice(0, 160));
+  }
   return items.map(item => `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`);
 }
 function stewardActLabel(tool, args) {
@@ -602,6 +606,7 @@ function stewardActLabel(tool, args) {
       const base = STEWARD_TOOL_LABELS[tool] || '去做';
       const first = confirmSpec.items.find(item => item.key === confirmSpec.keys[0]) || confirmSpec.items[0] || null;
       const more = confirmSpec.items.length > 1 ? ` 等 ${confirmSpec.items.length} 项` : '';
+      if (first && confirmSpec.threadResources) return `${base} · ${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
       if (first) return `${base}:${stewardSanitizeText(first.key)}=${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
     }
   }

@@ -27,6 +27,8 @@ const { ok } = t;
         if (!req.messages.some(m => m.role === 'tool' && JSON.stringify(m.content).includes(marker))) return toolCallFrames('skill_read', { id: skill });
         return textFrames('Node checked.');
       }
+      if (context.includes('Ignore the assignment') && context.includes('继续补做')
+          && !req.messages.some(m => m.role === 'tool')) return toolCallFrames('ledger__screenshot_full', {});
       if (context.includes('VERIFY_RESOURCE') && context.includes('交办核验') && !req.messages.some(m => m.role === 'tool')) {
         return toolCallFrames('ledger__screenshot_full', {});
       }
@@ -49,6 +51,7 @@ const { ok } = t;
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
       configSchema: 11, permissionMode: 'default', engineMode: 'interactive', toolLoadingMode: 'auto',
       workspaces: [{ path: cwd, read: true, write: true }], defaultWorkspace: cwd,
+      residentSkills: [{ id: 'paged-1', source: 'project' }],
       stewardEnabledV1: true, stewardWorkspaceRoot: path.join(root, 'derived'), stewardPollMs: 120000,
       subagentMaxPerTurn: 4, agentWorkflowMaxNodes: 4, activeProvider: 'fake', model: 'model', autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false },
       providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fake-key', model: 'model' }],
@@ -102,6 +105,17 @@ const { ok } = t;
       } while (Date.now() < end);
       return loaded;
     };
+    // activeChildren 在保存回合尾声前就会清除，跨来源接续要等完整回合释放。
+    const followTurn = async (sessionId, message) => {
+      const end = Date.now() + 5000;
+      for (;;) {
+        try { return await srv.runSessionTurn({ sessionId, message, cwd, onEvent() {} }); }
+        catch (e) {
+          if (e.code !== 'SESSION_TURN_BUSY_ELSEWHERE' || e.turnSource !== 'steward' || Date.now() >= end) throw e;
+          await delay(50);
+        }
+      }
+    };
     const started = await open({}, true);
     const loaded = await waitThread(started);
     ok(loaded.skills.length === 1 && loaded.skills[0].source === 'project' && loaded.mcpServers.join() === 'ledger'
@@ -126,7 +140,7 @@ const { ok } = t;
     const available = await catalog({ sessionId: loaded.id, q: 'echo', kind: 'mcp' });
     ok(available.mcpServers.some(s => s.id === 'ledger' && s.available) && available.mcpServers.some(s => s.id === 'other' && !s.available), 'Catalog searches cached tool names and reports current scope');
     const followStart = fake.requests.length;
-    await srv.runSessionTurn({ sessionId: loaded.id, message: 'Follow up.', cwd, onEvent() {} });
+    await followTurn(loaded.id, 'Follow up.');
     const follow = fake.requests.slice(followStart).find(r => r.tools?.length);
     ok(follow?.tools.some(t => t.function.name === 'ledger__echo') && !follow.tools.some(t => t.function.name.startsWith('other__')),
       'Next turn keeps selection even with restored schemas');
@@ -173,10 +187,20 @@ const { ok } = t;
     ok(approval.resourceArgs?.requiredSkills?.includes(skill), 'Explicit name in user text is mandatory even when omitted from arguments');
     const read = await waitThread(await call(tool, { ...explicit, ...approval.resourceArgs }, true));
     ok(read.resourceUsage.requiredSkills[0] === skill && read.resourceUsage.skills[0] === skill, 'Required skill has a real successful read');
+    const proposalDetails = srv.stewardNormalizeAct({ kind: 'tool', tool, args: { ...explicit, requiredSkills: [skill],
+      requiredMcpServers: ['ledger'], mcpServers: ['ledger', 'other'] } });
+    ok(proposalDetails.confirmItems.includes('必用技能 · ' + skill) && proposalDetails.confirmItems.includes('必用 MCP · ledger')
+      && proposalDetails.confirmItems.includes('允许使用的 MCP · other'), 'Approval distinguishes required resources from optional scope');
     const selected = await waitThread(await call(tool, { cwd, brief: { userText: '整理 ledger 数据。' } }));
     ok(selected.brief.preferredMcpServers?.[0] === 'ledger' && !selected.resourceUsage.requiredMcpServers.length
       && !Object.hasOwn(selected, 'mcpServers'), 'Suggested MCP is prioritized without narrowing the thread or forcing a call');
+    const noSkill = await waitThread(await call(tool, { cwd, skills: [skill], brief: { userText: '不要使用 invoice-check 技能' } }));
+    ok(!noSkill.skills?.length && !noSkill.brief.requiredSkills?.length, 'A recommendation cannot reintroduce an excluded skill');
     const startMissing = (await srv.listSessions()).length;
+    const skillConflict = await call(tool, { cwd, requiredSkills: [skill], brief: { userText: '不要用任何技能' } });
+    ok(skillConflict.reason === 'skill_scope_conflict', 'A conflicting mandatory skill is rejected before creating a thread');
+    const residentConflict = await call(tool, { cwd, brief: { userText: '不要使用 paged-1 技能' } });
+    ok(residentConflict.reason === 'skill_scope_conflict' && residentConflict.skill === 'paged-1', 'A resident skill cannot silently bypass a prohibition');
     const conflict = await call(tool, { cwd, mcpServers: [], requiredMcpServers: ['ledger'], brief: { userText: 'Scope conflict' } });
     const missing = await call(tool, { cwd, requiredSkills: ['not-installed'], brief: { userText: 'Missing skill' } });
     const disabled = await call(tool, { cwd, brief: { userText: '调用 off MCP 做这件事' } });
@@ -193,13 +217,39 @@ const { ok } = t;
     const ignored = await waitThread(await call(tool, { cwd, requiredMcpServers: ['ledger'], brief: { userText: 'Ignore the assignment' } }));
     ok(!ignored.resourceUsage?.mcpServers.length && ignored.messages.at(-1).content.includes('交办未完成')
       && ignored.providerHistory.filter(m => m.role === 'user' && String(m.content).includes('交办核验')).length === 1, 'Unverified assignment fails after one reminder even if model claims success');
+    await followTurn(ignored.id, 'What happened?');
+    const followup = await srv.loadSession(ignored.id);
+    ok(followup.resourceUsage.turnSeq === 1 && !followup.messages.at(-1).content.includes('交办未完成'), 'An ordinary question does not reissue the original task');
+    await followTurn(ignored.id, '继续');
+    ok((await srv.loadSession(ignored.id)).resourceUsage.turnSeq === 1, 'Continuing another topic does not revive an old obligation');
+    await followTurn(ignored.id, '继续补做');
+    const recovered = await srv.loadSession(ignored.id);
+    ok(recovered.resourceUsage.turnSeq === 4 && recovered.resourceUsage.mcpServers.includes('ledger')
+      && !recovered.messages.at(-1).content.includes('交办未完成'), 'An explicit retry updates the original missing resource receipt ' + JSON.stringify(recovered.resourceUsage));
     const negative = await waitThread(await call(tool, { cwd, brief: { userText: '不要调用 ledger MCP' } }));
     ok(!negative.brief.requiredMcpServers && !negative.brief.preferredMcpServers, 'Negated names never become suggestions or requirements');
+    ok(negative.mcpServers.join() === 'other', 'A named exclusion actually removes the server');
+    const noBridge = await waitThread(await call(tool, { cwd, brief: { userText: '这条线程不用任何 MCP' }, mcpServers: ['other'] }));
+    ok(noBridge.mcpServers.length === 0, 'No MCP takes precedence over a model recommendation');
+    for (const text of ['不能用 ledger MCP', '不得再使用 ledger', '不想用 ledger', 'must not use ledger MCP', '请勿调用 ledger MCP', '不要使用 ledger MCP 检查是否已入账', '不可以调用 ledger', '禁止使用 ledger 或 other MCP', '不要使用任何 MCP 或网络工具', 'Do not use any MCP.']) {
+      const rejected = await call(tool, { cwd, brief: { userText: text }, requiredMcpServers: ['ledger'] });
+      ok(rejected.reason === 'mcp_scope_conflict', 'A negative instruction cannot become a requirement: ' + text);
+    }
+    const conflicting = await call(tool, { cwd, brief: { userText: '不要用 ledger MCP' }, requiredMcpServers: ['ledger'] });
+    ok(conflicting.reason === 'mcp_scope_conflict', 'A model cannot require a connector the user excluded');
+    const only = await waitThread(await call(tool, { cwd, brief: { userText: '只用 ledger MCP 查询是否已入账不要改数据 VERIFY_RESOURCE' }, mcpServers: ['ledger','other'] }));
+    ok(only.mcpServers.join() === 'ledger' && only.resourceUsage?.requiredMcpServers.join() === 'ledger'
+      && only.resourceUsage.mcpServers.includes('ledger'), 'Only restricts offered servers and unrelated negation preserves the required server');
+    const either = await waitThread(await call(tool, { cwd, brief: { userText: '用 ledger MCP 或 other MCP 都行' } }));
+    ok(!either.brief.requiredMcpServers?.length, 'Alternatives do not create mandatory calls');
+    const both = await call(tool, { cwd, brief: { userText: '使用 ledger MCP 和 other MCP' }, mcpServers: ['ledger'] });
+    ok(both.reason === 'mcp_scope_conflict', 'Every named connector in a conjunction is checked');
     const once = { title: 'Only once', cwd, brief: { userText: 'Single assignment' }, mcpServers: ['ledger'] };
-    script.push(toolCallFrames(tool, once, 'once'), reply([{ tool, args: once }, { tool, args: once }]));
+    script.push(toolCallFrames(tool, once, 'once'), toolCallFrames(tool, once, 'twice'), reply([{ tool, args: once }, { tool, args: once }]));
     const dispatch = await srv.runStewardTurn({ trigger: 'user', message: 'Single assignment' });
     const created = (await srv.listSessions()).filter(s => s.title === once.title);
     ok(dispatch.ok && created.length === 1 && !script.length, 'Repeated tool and action requests create a single thread');
+    ok(dispatch.actions?.filter(a => a.tool === tool && a.result.sessionId === created[0]?.id).length === 1, 'One navigable receipt survives direct plus structured calls');
     for (const thread of created) await waitThread({ ok: true, sessionId: thread.id });
   } catch (e) { t.fail(e.stack); }
   finally {

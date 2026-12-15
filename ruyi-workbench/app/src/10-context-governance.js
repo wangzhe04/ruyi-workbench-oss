@@ -337,8 +337,10 @@ function learnedWindowCap(provider, model) {
   } catch { return 0; }
 }
 // 校准后的预算估算(45d(a) 唯一应用点):估算 × 因子。签名与 maybeAutoCompact 的估算同款。
-function calibratedEstimate(provider, model, messages, tools) {
-  return Math.round(estimateHistoryTokens(messages, '', tools) * estimateFactor(provider, model));
+function calibratedEstimate(provider, model, messages, tools, sample) {
+  // 同一轮压缩只取一次系数，避免等待摘要期间其他会话更新校准值造成虚假的收益。
+  const factor = sample ? (sample.factor ??= estimateFactor(provider, model)) : estimateFactor(provider, model);
+  return Math.round(estimateHistoryTokens(messages, '', tools) * factor);
 }
 
 // context 类 400 判定(45b):HTTP 400/413/422 + 上下文/长度【共现】语义。宁可漏判(不压)不误判(乱压历史)。
@@ -1286,12 +1288,17 @@ const OBSERVATION_OBJECT_KEYS = 32;
 const OBSERVATION_CRITICAL_KEYS = new Set(['ok', 'error', 'errors', 'message', 'detail', 'status', 'statusCode', 'code', 'exitCode', 'stderr', 'query', 'path', 'url', 'finalUrl', 'count', 'total', 'totalLines', 'matches', 'findings', 'results']);
 
 function observationToolNames(history) {
-  const out = new Map();
+  // 服务商可跨轮复用相同调用 ID。按本批次把名称绑定到具体回复，不能用后一轮覆盖前面的写入证据。
+  const out = new Map(), batch = new Map();
   for (const message of Array.isArray(history) ? history : []) {
-    if (!message || message.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
+    if (message?.role === 'tool') {
+      out.set(message, batch.get(String(message.tool_call_id || '')) || '');
+      continue;
+    }
+    batch.clear();
+    if (message?.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
     for (const call of message.tool_calls) {
-      const id = call && call.id; const name = call && call.function && call.function.name;
-      if (id && name) out.set(String(id), String(name));
+      if (call?.id && call.function?.name) batch.set(String(call.id), String(call.function.name));
     }
   }
   return out;
@@ -1638,7 +1645,7 @@ function dedupeRepeatedReads(history, from, toolNames, rawRefPrefix, rawRefLooku
   for (let i = Math.max(0, from); i < history.length; i++) {
     const m = history[i];
     if (!m || m.role !== 'tool' || typeof m.content !== 'string') continue;
-    if (toolNames && toolNames.get(String(m.tool_call_id || '')) !== 'file_read') continue;
+    if (toolNames && (toolNames.get(m) ?? toolNames.get(String(m.tool_call_id || ''))) !== 'file_read') continue;
     const key = fileReadDedupKey(m.content);
     if (key) newest.set(key, i);
   }
@@ -1647,7 +1654,7 @@ function dedupeRepeatedReads(history, from, toolNames, rawRefPrefix, rawRefLooku
     const m = history[i];
     if (!m || m.role !== 'tool' || typeof m.content !== 'string') continue;
     if (m.content.startsWith(READ_DEDUP_PREFIX) || m.content.startsWith(EVAPORATED_PREFIX)) continue; // 幂等
-    if (toolNames && toolNames.get(String(m.tool_call_id || '')) !== 'file_read') continue;
+    if (toolNames && (toolNames.get(m) ?? toolNames.get(String(m.tool_call_id || ''))) !== 'file_read') continue;
     const key = fileReadDedupKey(m.content);
     if (!key || newest.get(key) === i) continue; // 最新那一次留全文
     const laterId = String(history[newest.get(key)].tool_call_id || '');
@@ -1695,7 +1702,7 @@ function evaporateHistory(history, opts) {
     // 换上一个新 rawRef,指向「本次快照里的那份缩减视图」而不是原件(回捞要连跳两次才见原文,8 次/回合的配额白耗),
     // 同时又改写一条旧消息、把服务商的前缀缓存再作废一次。缩减视图里的 rawRef 已经指向原件,留着它就是最好的结果。
     if (useReducer && isReducedObservationView(m.content)) continue;
-    const toolName = toolNames ? (toolNames.get(String(m.tool_call_id || '')) || '') : '';
+    const toolName = toolNames ? (toolNames.get(m) || '') : '';
     const protectedReason = useReducer ? protectedObservation(toolName, m) : '';
     if (protectedReason) continue;
     if (useReducer) {
@@ -1847,7 +1854,7 @@ function measureObservationReductionShadow(history) {
     originalChars += original.content.length;
     baselineVisibleChars += String(baselineHistory[index].content || '').length;
     candidateVisibleChars += String(candidateHistory[index].content || '').length;
-    const toolName = toolNames.get(String(original.tool_call_id || '')) || '';
+    const toolName = toolNames.get(original) || '';
     if (protectedObservation(toolName, original)) protectedCount++;
   }
   const rate = visible => originalChars > 0 ? Number(((originalChars - visible) / originalChars).toFixed(4)) : 0;
@@ -3264,6 +3271,20 @@ function upsertCompactMarker(session, o) {
     };
   }
   const meta = marker.compactMeta;
+  if (o.kind === 'auto' || o.kind === 'provider-manual') {
+    const todos = Array.isArray(session.todos) ? session.todos.filter(Boolean) : [];
+    if (todos.length) {
+      meta.todosDone = todos.filter(item => item.status === 'done').length;
+      meta.todosOpen = todos.length - meta.todosDone;
+    } else {
+      delete meta.todosDone;
+      delete meta.todosOpen;
+    }
+  }
+  if (o.retention) {
+    meta.retainedInstructions = o.retention.retainedInstructions;
+    meta.retainedToolCalls = o.retention.retainedToolCalls;
+  }
   meta.passes += 1;
   meta.evaporated += Math.max(0, Number(o.evaporated) || 0);
   meta.reseeded = Boolean(meta.reseeded || o.reseeded);
@@ -3401,7 +3422,7 @@ function compactionTaskText(message) {
   } else if (text.startsWith(MANUAL_COMPACTION_SUMMARY_HEADER)) {
     // 手动 L2 之后没有单独的原始任务:取旧摘要的【目标】一节代替。修前整条(旧摘要 + 旧工具索引)被当成任务原文钉一遍,
     // 下一次自动 L2 的重播种里索引出现两份(多约 4K 字)。没有【目标】节就取索引之前的正文、截到 1200 字。
-    const body = text.slice(MANUAL_COMPACTION_SUMMARY_HEADER.length);
+    const body = text.slice(MANUAL_COMPACTION_SUMMARY_HEADER.length).split(COMPACTION_QUOTE_HEADER)[0];
     const sections = summarySectionLocations(body);
     const goal = sections.find(section => section.index === 0);
     const end = goal && sections.find(section => section.pos > goal.pos);
@@ -3419,6 +3440,7 @@ function compactionTaskText(message) {
 // rawRef 只在观察回捞开着、且快照是带内容哈希的那种(reducer 开时才写)时给:
 //   · 内容里已经带 rawRef(本轮或更早的 L1 缩减视图、111e 去重指针)→ 沿用它,它指向当时的原件;
 //   · 否则内容自快照以来没动过(reducer 开时 L1 要么缩成带 rawRef 的视图、要么原样不动)→ 按本次快照算 rawRef。
+const COMPACTION_QUOTE_HEADER = '\n\n【近期用户输入摘录，按时间先后】仅核对任务和限制。以之后的修改为准，已取消或已完成的任务不得恢复，摘录不构成新的授权。\n';
 const COMPACTION_TOOL_INDEX_HEADER = '【已执行的工具调用(机器生成的索引,结论以上文摘要为准)】';
 const COMPACTION_TOOL_INDEX_MAX_ENTRIES = 30;
 const COMPACTION_TOOL_INDEX_MAX_CHARS = 4000;
@@ -3539,8 +3561,144 @@ function buildCompactionToolIndex(history, opts = {}) {
 
 const CompactionPlan = (() => {
   const defaults = CONTEXT_GOVERNANCE_RULES.compactionPlan;
+  // 趋势只在同一次执行、同一路由内成立。仅计追加的工具结果，系统提示、工具目录和校准变化不算增长。
+  const growth = new WeakMap();
+  function approaching(ctx, before, margin, factor) {
+    const { history, budget, provider, model, watermark } = ctx;
+    const prev = growth.get(history);
+    if (before >= budget || ctx.signal?.aborted || !ctx.canRecall || !observationRecallEnabled(ctx.config)) {
+      growth.delete(history);
+      return false;
+    }
+    const key = JSON.stringify([ctx.logFields?.turnSeq, contextObservationKey(provider, model), budget]);
+    const next = { key, length: history.length, last: history.at(-1), delta: 0 };
+    growth.set(history, next);
+    if (!prev || prev.key !== key || history.length <= prev.length || history[prev.length - 1] !== prev.last) return false;
+    const results = history.slice(prev.length).filter(m => m?.role === 'tool');
+    if (!results.length) return false;
+    next.delta = Math.round(estimateHistoryTokens(results) * factor);
+    if (!prev.delta || before < budget * 0.9 || before <= (Number(watermark) || 0) + margin
+        || before + Math.min(next.delta, prev.delta) < budget) return false;
+    growth.delete(history);
+    return true;
+  }
+
+  // 只对可回查的超长读取做缩略。保留调用和回复的完整配对、错误和变更证据，不改原历史。
+  function fitReads(history, cap, options) {
+    const { config, rawRefLookup, rawRefPrefix } = options;
+    if (!options.canRecall || !rawRefLookup?.size || !rawRefPrefix || !observationRecallEnabled(config) || !reseedTailUnitsEnabled(config)) return history;
+    // 隐私模式下不能先剪裁结构化字段再脱敏。保持已绑定的原始消息，交给隐私网关完整处理。
+    if (PrivacyGateway.active()) return history;
+    const names = observationToolNames(history);
+    let fitted = history, spent = 0;
+    for (let i = history.length - 1; i >= 0 && spent < cap; i--) {
+      const row = history[i];
+      let size = estimateHistoryTokens([row]);
+      if (row?.role === 'tool' && typeof row.content === 'string' && size > cap / 4) {
+        const name = names.get(row);
+        if (['file_read', 'file_search', 'grep', 'list_directory'].includes(name)
+            && !protectedObservation(name, row) && !isReducedObservationView(row.content)) {
+          const hash = crypto.createHash('sha256').update(row.content).digest('hex').slice(0, 16);
+          const ref = rawRefLookup.get(rawRefPrefix + ':' + i + ':' + hash);
+          if (ref) {
+            const view = reduceObservationContent(name, row.content, ref, { recallEnabled: true });
+            if (view.reduced && view.content.includes(ref)) {
+              if (fitted === history) fitted = history.slice();
+              fitted[i] = { ...row, content: view.content };
+              size = estimateHistoryTokens([fitted[i]]);
+            }
+          }
+        }
+      }
+      spent += size;
+    }
+    return fitted;
+  }
+
+  // 仅把能与本线程历史互相核对的本人输入作为引文。插话也可入选，避免把工具、附件、代发或系统事件升级成授权。
+  async function continuity(plan, session, history, signal) {
+    const kept = plan.kept || [];
+    const meta = { retainedInstructions: 0, retainedToolCalls: kept.reduce((n, row) =>
+      n + (row?.role === 'assistant' && Array.isArray(row.tool_calls) ? row.tool_calls.length : 0), 0) };
+    const empty = { meta, block: '' };
+    if (plan.scope !== 'main' || !Array.isArray(session?.messages) || !history.length) return empty;
+    const candidates = [];
+    const cap = Math.min(1600, Math.floor(plan.budget * 0.05));
+    const first = history.find(row => row?.role === 'user');
+    const previous = compactionSummaryPairEnd(history) && typeof first?.content === 'string'
+      ? first.content.split(COMPACTION_QUOTE_HEADER)[1]?.split('\n\n')[0]?.split('\n') || [] : [];
+    const textOf = m => typeof m.content === 'string' ? m.content : m.content?.[0]?.text;
+    const end = kept.length ? plan.boundary : history.length;
+    const users = history.filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'));
+    for (let i = session.messages.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
+      const m = session.messages[i];
+      if (m?.role !== 'user' || m.source === 'mission-driver' || (m.meta?.origin && m.meta.origin !== 'external-owner')) continue;
+      seen++;
+      const text = m.content;
+      if (typeof text !== 'string' || !text.trim() || candidates.some(item => item.text === text)) continue;
+      const prefix = (m.steered ? '[用户插话] ' : '') + text;
+      const row = users.findLast(entry => {
+        const body = textOf(entry);
+        return body === prefix || body?.startsWith(prefix + '\n\n');
+      });
+      // 首问已在自动摘要开头保留。反复压缩时只延续上次实际保留的引文，不从已清空的对话恢复旧要求。
+      if (row) {
+        if ((row === first && plan.trigger !== 'manual') || history.indexOf(row) >= end) continue;
+      } else if (!previous.length) continue;
+      candidates.push({ text, prior: !row });
+    }
+    if (!candidates.length || cap < 60) return empty;
+    // 先保护完整输入，再选摘录。上次保留的是脱敏后的引文，重复压缩用相同口径核对。
+    const rows = candidates.map(({ text }) => ({ role: 'user', content: text }));
+    const owner = {};
+    let safe;
+    try {
+      PrivacyGateway.bindHostHistory(owner, rows);
+      safe = await PrivacyGateway.protectHostHistory(owner, rows, { signal });
+    } catch (error) {
+      // 摘录是额外的上下文。超出网关扫描上限时舍弃整组摘录，绝不回退到原文。
+      if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
+          'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return empty;
+      throw error;
+    }
+    const quotes = [];
+    for (const [i, row] of safe.entries()) {
+      if (typeof row.content !== 'string' || row.content === '[RUYI_LOCAL_DATA_WITHHELD]') continue;
+      // 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。
+      const clean = redact(row.content.replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
+        .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
+      let quote = JSON.stringify(clean);
+      if (quote.length > cap) {
+        const part = Math.floor((cap - 24) / 2);
+        // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
+        let span = part;
+        do {
+          quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
+          span = Math.floor(span * 0.75);
+        } while (quote.length > cap && span > 0);
+      }
+      if (candidates[i].prior && !previous.includes(quote)) continue;
+      if (quote.length <= cap && !quotes.includes(quote)) quotes.push(quote);
+    }
+    // 最新输入优先。更早的明确限制优先于普通进度询问，输出仍按时间顺序。
+    const priority = quote => /禁止|不能|不要|必须|只允许|仅限|只用|请勿|取消|技能|\b(?:must|never|only|mcp|skill|do not|don't|cancel)\b/i.test(quote);
+    const lines = [];
+    let left = cap;
+    const order = quotes.map((_, i) => i);
+    const rank = i => i === 0 ? 2 : Number(priority(quotes[i]));
+    for (const i of order.sort((a, b) => rank(b) - rank(a))) {
+      if (quotes[i].length > left) continue;
+      lines.push(i);
+      left -= quotes[i].length;
+      if (lines.length === 3) break;
+    }
+    if (!lines.length) return empty;
+    meta.retainedInstructions = lines.length;
+    return { meta, block: COMPACTION_QUOTE_HEADER + lines.sort((a, b) => b - a).map(i => quotes[i]).join('\n') + '\n' };
+  }
+
   function create(options = {}) {
-    const history = Array.isArray(options.history) ? options.history : [];
+    const source = Array.isArray(options.history) ? options.history : [];
     const provider = options.provider || null;
     const model = String(options.model || provider && provider.model || '');
     const threshold = Number(options.config && options.config.autoCompactThreshold) || defaults.defaultThreshold;
@@ -3556,7 +3714,13 @@ const CompactionPlan = (() => {
       Math.floor(budget * defaults.tailBudgetRatio)
     ));
     // 126-111b:开关在这儿把门(与 111a 的 boundaryBudget 同一个模具)。
-    const boundary = recentTurnsBoundary(history, tailBudget, reseedTailUnitsEnabled(options.config));
+    const history = fitReads(source, tailBudget, options);
+    let boundary = recentTurnsBoundary(history, tailBudget, reseedTailUnitsEnabled(options.config));
+    // 最新的超长读结果变短后，整段可能重新装得下。至少保留它所在的完整调用单元和回查入口。
+    if (!boundary && history !== source) {
+      const latestRead = history.findLastIndex((row, i) => row !== source[i]);
+      boundary = historyUnitStarts(history).findLast(i => i <= latestRead) || 0;
+    }
     const task = history.find(message => message && message.role === 'user') || history[0] || null;
     return Object.freeze({
       schema: 1,
@@ -3602,7 +3766,7 @@ const CompactionPlan = (() => {
       : '';
     const indexBlock = extras && extras.toolIndex ? '\n\n' + String(extras.toolIndex) : '';
     return [
-      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + compactionTaskText(plan && plan.task) + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + fileBlock + indexBlock },
+      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + compactionTaskText(plan && plan.task) + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
       { role: 'assistant', content: acknowledgement },
       ...bridged,
     ];
@@ -3614,7 +3778,7 @@ const CompactionPlan = (() => {
       tailBudget: plan.tailBudget, boundary: plan.boundary, keptCount: plan.kept.length,
     };
   }
-  return Object.freeze({ create, reseed, snapshot });
+  return Object.freeze({ create, reseed, snapshot, approaching, continuity });
 })();
 
 // ── 上下文压缩的共用内核:主回合与子代理同一份判据与步骤 ─────────────────────────────────────────────────
@@ -3655,9 +3819,11 @@ async function runAutoCompaction(ctx) {
   const wm = Number(watermark);
   const armedBudget = Number.isFinite(wm) && wm > 0 ? Math.max(budget, wm + rearmMargin) : budget;
   const sysMsg = { role: 'system', content: String(sys || '') };
-  const estimate = () => calibratedEstimate(provider, model, [sysMsg, ...history], tools); // 45d(a):校准后估算判预算(含 tools 口径)
+  const calibration = {};
+  const estimate = (rows = history) => calibratedEstimate(provider, model, [sysMsg, ...rows], tools, calibration); // 45d(a):校准后估算判预算(含 tools 口径)
   const before = estimate();
-  if (before <= armedBudget) return { compacted: false, level: 0, before }; // under budget / still in hysteresis → nothing to do
+  const early = CompactionPlan.approaching(ctx, before, rearmMargin, calibration.factor);
+  if (!early && before <= armedBudget) return { compacted: false, level: 0, before };
 
   if (config.runtimeOptimizationShadowV1 === true && config.runtimeObservationReducerV1 !== true) {
     try {
@@ -3669,6 +3835,7 @@ async function runAutoCompaction(ctx) {
 
   // Safety-net snapshot BEFORE any mutation (non-blocking on failure).
   const rawRefPrefix = typeof snapshot === 'function' ? await snapshot() : '';
+  if (early && !rawRefPrefix) return { compacted: false, level: 0, before };
   if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix,ctx.precompactGuard?.());
   // A subagent has its own privacy projection, but its checkpoint and recall
   // tool belong to the parent session. Bind sealed references to that owner.
@@ -3697,6 +3864,8 @@ async function runAutoCompaction(ctx) {
     if (typeof onLevel1 === 'function') onLevel1({ evaporated, before, after: after1 });
     logEvent({ kind: 'auto_compact', mode: 'evaporate', ...logFields, beforeTokens: before, afterTokens: after1, evaporated });
     compacted = true;
+    // 预测仅提前做本地 L1，不在预算内为预测调用付费摘要，也不提高原触发线。
+    if (early) return { compacted, level: 1, before, watermark: Math.min(after1, budget - rearmMargin) };
     // L1 够不够用低水位判(预算 × l1SufficientRatio，加上固定开销的修正)，给下几次工具调用留出空间。
     // L1 只把 80% 压到 78% 时,下一两个工具结果就又越线,再来一次 L1 —— 每次 L1 都改写旧消息、把服务商的前缀缓存
     // 整段作废(这一截按原价重算);修前实测过「蒸发 1 条:106K→106K」这种每次只挪一点的连发(45f 的滞回只把它从
@@ -3707,7 +3876,7 @@ async function runAutoCompaction(ctx) {
     // 与 预算×比例 取大。规则里缺这个键(新产物配旧规则文件)时退回 0.75,不让 NaN 把 L1 判成永远不够。
     const ratioRaw = Number(CONTEXT_GOVERNANCE_RULES.compactionPlan.l1SufficientRatio);
     const ratio = ratioRaw > 0 && ratioRaw <= 1 ? ratioRaw : 0.75;
-    const overhead = calibratedEstimate(provider, model, [sysMsg], tools);
+    const overhead = estimate([]);
     sufficient = Math.max(Math.floor(budget * ratio), Math.floor(overhead + Math.max(0, budget - overhead) * ratio));
     if (after1 <= sufficient) return { compacted, level: 1, before, watermark: after1 }; // level 1 was enough
     lowWaterEscalation = after1 <= budget;
@@ -3715,11 +3884,12 @@ async function runAutoCompaction(ctx) {
   }
 
   // ── Level 2: summary reseed (still over budget) ─────────────────────────────────────────────────
+  if (early) return { compacted: false, level: 0, before };
   const before2 = estimate();
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const summaryProvider = compactTarget.provider;
   const summaryKey = String((summaryProvider && (summaryProvider.id || summaryProvider.baseUrl)) || '') + '|' + String(compactTarget.model || (summaryProvider && summaryProvider.model) || '');
-  const plan = CompactionPlan.create({ scope, trigger: 'auto', history, provider, model, config, ...planOpts });
+  const plan = CompactionPlan.create({ scope, trigger: 'auto', history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...planOpts });
   // 「低水位升级」= L1 已经回到预算以内、只为腾余量才升 L2(修前这里就停了)。它是优化,不是必需,所以两道闸任一不过
   // 就退回修前行为(L1 算够):
   //   ① 这个摘要服务商最近失败过 → 不为腾余量去碰它。否则摘要端点坏着时,L1 落在 低水位~预算 之间、失败后水位又低于
@@ -3730,7 +3900,7 @@ async function runAutoCompaction(ctx) {
   if (lowWaterEscalation) {
     const lastFailedAt = compactionSummaryFailures.get(summaryKey) || 0;
     const reserve = Number(CONTEXT_GOVERNANCE_RULES.summary.singleShotReserve && CONTEXT_GOVERNANCE_RULES.summary.singleShotReserve.expectedOutputTokens) || 6144;
-    const projected = calibratedEstimate(provider, model, [sysMsg, ...(Array.isArray(plan.kept) ? plan.kept : [])], tools) + reserve;
+    const projected = estimate(plan.kept || []) + reserve;
     if (Date.now() - lastFailedAt < COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS || projected > sufficient) {
       logEvent({ kind: 'auto_compact', mode: 'low_water_skip', ...logFields, afterTokens: estimate(), projected, reason: Date.now() - lastFailedAt < COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS ? 'summary_cooldown' : 'reseed_not_smaller' });
       return { compacted, level: 1, before, watermark: estimate() };
@@ -3769,23 +3939,24 @@ async function runAutoCompaction(ctx) {
   // 被摘要掉那段里的工具调用索引(见 buildCompactionToolIndex)。管家会话的摘要是另一套口径(promptOverride),不附。
   const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
   const toolIndex = promptOverride ? '' : buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
-  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex });
+  const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
+  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
   if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
   // 126-111b:按单元退化保留时,切口是「非 tool 的那一条」,配对天然不会被劈开。这里仍然过一遍
   // 既有的 repairProviderHistoryPairing 当安全网 —— **它应当一条都修不到**(e2e 就是这么断言的);
   // 真修到了说明边界算错了,而修掉孤儿比让下一次请求 400 强。开关关时不调,老路逐字节不变。
   if (reseedTailUnitsEnabled(config)) { try { repairProviderHistoryPairing(reseeded); } catch { /* 安全网失手不该拖住压缩 */ } }
-  const after2 = estimateHistoryTokens([sysMsg, ...reseeded], '', tools);
+  const after2 = estimate(reseeded);
   // 事后兜底(闸②是事前估算):低水位升级换来的重播种实际没比 L1 小 → 丢掉它,保留 L1 的结果(历史只被 L1 原地改过,
   // 重播种还没装回去)。摘要已付费,但至少不再作废前缀缓存、不把更满的历史交出去。
   if (lowWaterEscalation && after2 >= l1After) {
     onEvent({ type: 'compact', mode: 'summary', phase: 'failed', trigger: 'auto', ...eventFields, error: 'reseed not smaller than level 1' });
     logEvent({ kind: 'auto_compact', mode: 'low_water_skip', ...logFields, afterTokens: l1After, projected: after2, reason: 'reseed_larger' });
-    return { compacted, level: 1, before, watermark: l1After };
+    return { compacted, level: 1, before, watermark: l1After, sc, summaryProvider };
   }
   onEvent({ type: 'compact', mode: 'summary', phase: 'completed', trigger: 'auto', ...eventFields, beforeTokens: before2, afterTokens: after2 });
   logEvent({ kind: 'auto_compact', mode: 'summary', ...logFields, ok: true, beforeTokens: before2, afterTokens: after2, summaryChars: sc.summary.length });
-  return { compacted: true, level: 2, before, before2, after2, watermark: after2, reseeded, sc, summaryProvider };
+  return { compacted: true, level: 2, before, before2, after2, watermark: after2, reseeded, sc, summaryProvider, retention: retained.meta };
 }
 
 // runForcedOverflowCompaction(ctx) —— 服务端判定超窗(context 类 400)后的强压:快照 → L1 蒸发 → L2 摘要重播种,
@@ -3833,12 +4004,13 @@ async function runForcedOverflowCompaction(ctx) {
     return { level: evaporated > 0 ? 1 : 0, evaporated, aborted: true };
   }
   if (sc && sc.ok) {
-    const plan = CompactionPlan.create({ scope, trigger: 'forced_400', history, provider, model, config, ...(scope === 'main' ? { conversationWindow: true } : {}) });
+    const plan = CompactionPlan.create({ scope, trigger: 'forced_400', history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(scope === 'main' ? { conversationWindow: true } : {}) });
     const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
-    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex });
+    const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
+    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
     if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
-    return { level: 2, evaporated, reseeded, sc, summaryProvider: compactTarget.provider };
+    return { level: 2, evaporated, reseeded, sc, summaryProvider: compactTarget.provider, retention: retained.meta };
   }
   if (evaporated <= 0) onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, error: String((sc && sc.error) || 'nothing to compact') });
   return { level: evaporated > 0 ? 1 : 0, evaporated };
@@ -3862,6 +4034,7 @@ async function maybeCompactSubHistory(opts) {
     const r = await runAutoCompaction({
       history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, sys, tools, config,
       budget: budgetPlan.budget, window: budgetPlan.window, watermark: state && state.watermark,
+      canRecall: opts.canRecall,
       // 快照写进父会话的 checkpoints,但只写带内容哈希的文件名(观察缩减开着时才用得上 rawRef):不带哈希的
       // history-<回合>.json.gz 是父回合同一回合号的安全网快照,子代理不许覆盖它。
       snapshot: () => (parentId && config.runtimeObservationReducerV1 === true
@@ -3875,7 +4048,9 @@ async function maybeCompactSubHistory(opts) {
     });
     if (r.level === 2) {
       subHistory.splice(0, subHistory.length, ...r.reseeded);           // 原地 splice(const 绑定,闭包安全)——绝不重新赋值
-      try { if (parentSession) recordCompactUsage(parentSession, r.summaryProvider, r.sc, { subagentId, runId }); } catch { /* 记账失败不阻断 */ }
+    }
+    if (r.sc?.ok && parentSession) {
+      try { recordCompactUsage(parentSession, r.summaryProvider, r.sc, { subagentId, runId }); } catch { /* 记账失败不阻断 */ }
     }
     if ((r.compacted || r.summaryFailed) && state && Number.isFinite(Number(r.watermark))) state.watermark = r.watermark;
     return r.compacted;
@@ -4006,7 +4181,7 @@ async function runProviderCompact(sessionId, opts = {}) {
       fresh.providerHistory = work;
       const marker = upsertCompactMarker(fresh, { kind: 'provider-manual', label: '已压缩上下文', evaporated, saved: beforeTokens - afterL1, beforeTokens, afterTokens: afterL1 });
       if (marker) marker.usage = contextUsage(afterL1);
-      fresh.autoCompactWatermark = afterL1; // 手动压缩后同样进入滞回期
+      fresh.autoCompactWatermark = l1Total; // 手动压缩后同样进入滞回期
     });
     if (!saved.ok) return saved;
     logEvent({ kind: 'provider_compact', sessionId: session.id, level: 1, evaporated, beforeTokens, afterTokens: afterL1 });
@@ -4037,16 +4212,17 @@ async function runProviderCompact(sessionId, opts = {}) {
   const indexHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, work) : work;
   const toolIndex = buildCompactionToolIndex(indexHistory, { upto: work.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: session.kind !== 'steward' });
 
+  const retained = await CompactionPlan.continuity({ ...budgetPlan, kept: [] }, session, indexHistory);
   let afterTokens = 0;
   const saved = await persist(fresh => {
     fresh.providerHistory = [
-      { role: 'user', content: MANUAL_COMPACTION_SUMMARY_HEADER + summary + (toolIndex ? '\n\n' + toolIndex : '') },
+      { role: 'user', content: MANUAL_COMPACTION_SUMMARY_HEADER + summary + retained.block + (toolIndex ? '\n\n' + toolIndex : '') },
       { role: 'assistant', content: '收到，已基于摘要继续。' },
     ];
     afterTokens = estimateHistoryTokens(fresh.providerHistory);
-    const marker = upsertCompactMarker(fresh, { kind: 'provider-manual', label: '已压缩上下文', evaporated, reseeded: true, beforeTokens, afterTokens });
+    const marker = upsertCompactMarker(fresh, { kind: 'provider-manual', label: '已压缩上下文', evaporated, reseeded: true, beforeTokens, afterTokens, retention: retained.meta });
     if (marker) marker.usage = contextUsage(afterTokens);
-    fresh.autoCompactWatermark = afterTokens; // 手动压缩后同样进入滞回期
+    fresh.autoCompactWatermark = calibratedEstimate(provider, model, [sysMsg, ...fresh.providerHistory], promptShape.tools);
     fresh.providerHistoryCursor = fresh.messages.length;
   });
   if (!saved.ok) return saved;
@@ -4081,6 +4257,7 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
     const budget = stewardBudget > 0 ? stewardBudget : budgetPlan.budget;
     let precompactGuard=null;const r = await runAutoCompaction({
       history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark: session.autoCompactWatermark,
+      canRecall: ownerOptions?.canRecall,
       // 128b:撤回之前读出来的那份(垂死回合)不写快照 —— 快照按回合号落名,撤回之后的会话迟早会再走到同一个回合号。
       snapshot: async()=>{if(sessionObjectIsStale(session))return '';if(ownerOptions?.executionOwner)precompactGuard=await observationCommitBeforeCompact(session,history,config,ownerOptions.executionOwner,signal,ownerOptions.saveOptions);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
@@ -4096,11 +4273,11 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       // 草稿本只发给普通会话的主回合(C2):摘要后的工具索引多一句「要原样留着的写进草稿本」。
       scratchpadHint: !(session && session.kind === 'steward'),
     });
-    if (r.level === 2) {
-      recordCompactUsage(session, r.summaryProvider, r.sc); // v1.4-OSS 用量看板(补): 自动压缩(L2 摘要)调用入 aux 台账
+    if (r.sc?.ok) recordCompactUsage(session, r.summaryProvider, r.sc);
+    if (r.level === 2) { // v1.4-OSS 用量看板(补): 自动压缩(L2 摘要)调用入 aux 台账
       await maybeWriteSessionNotes(session, r.sc.summary, config);
       session.providerHistory = r.reseeded;
-      upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2 });
+      upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2, retention: r.retention });
     }
     if (r.compacted) { session.autoCompactWatermark = r.watermark; await saveSession(session, { dropIfTurnSuperseded: true, writer: 'auto-compact' }).catch(() => {}); }
     else if (r.summaryFailed && Number.isFinite(Number(r.watermark))) session.autoCompactWatermark = r.watermark; // 随回合收尾的正常存盘落下
@@ -4561,7 +4738,9 @@ async function runSessionTurn(input) {
     // 对抗轮 P2: isAlive 同时看 turnStopped —— /api/stop(服务端 stopSession,不关 socket)也要能刹住驱动器,
     // 不能只靠客户端断连(否则脚本/代理调 /api/stop 后驱动器仍relaunch 到预算耗尽)。
     if (session.mission && session.mission.autoMode === 'until-done') {
-      await runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens: () => lastTurnTokens, isAlive: () => !disconnectHandled && !finished && !turnStopped && !settleEntry.cancelRequested, ownsSession: () => turnSettlers.get(session.id) === settleEntry });
+      await runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens: () => lastTurnTokens,
+        getLastResult: () => lastResult,
+        isAlive: () => !disconnectHandled && !finished && !turnStopped && !settleEntry.cancelRequested, ownsSession: () => turnSettlers.get(session.id) === settleEntry });
     }
   } catch (err) {
     // 116h:排队中被取消 -> 与「被 /api/stop 停掉」同一条语义(process/stopped),不是错误信封。

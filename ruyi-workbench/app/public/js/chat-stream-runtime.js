@@ -1026,6 +1026,8 @@ export function createChatStreamRuntime(deps = {}) {
     if (sameSelection()) renderSteerQueue();
   };
 
+  // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
+  const pendingSteers = new Set();
   async function steerPrompt(overrideText, options = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
@@ -1037,9 +1039,12 @@ export function createChatStreamRuntime(deps = {}) {
     const selectionSeq = sessionSelectionSeq();
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === selectionSeq;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
+    const delivery = $('steerDeliveryMode');
+    const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
+    const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
+    if (pendingSteers.has(pendingKey)) return;
+    pendingSteers.add(pendingKey);
     try {
-      const delivery = $('steerDeliveryMode');
-      const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
       await prepareProtectedImages(sentAttachments, sessionId);
       if (!sameSelection()) return;
       const text = rawText || t('chat.attachmentOnly', {
@@ -1092,6 +1097,7 @@ export function createChatStreamRuntime(deps = {}) {
         toast(t('toast.steerInjected'), 'ok');
       }
     } catch (e) { if (sameSelection()) toast(t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
+    finally { pendingSteers.delete(pendingKey); }
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the

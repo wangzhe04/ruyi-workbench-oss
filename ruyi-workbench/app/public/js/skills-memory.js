@@ -214,9 +214,30 @@ function skillMatchesQuery(entry, query) {
   const fields = [skillDisplayName(entry), skillDisplayDescription(entry), entry?.name, entry?.description, entry?.id];
   return fields.some(value => String(value || '').toLowerCase().includes(query));
 }
-// P3-5: 技能开关串行化 —— 模块级单飞 promise 链(并发点击按序落盘,避免读改写竞态覆盖)+ 在途 id 集合(禁用对应行开关)。
-let skillToggleChain = Promise.resolve();
-const skillTogglePending = new Set();
+// 同一线程的开关按点击顺序读改写。切走时尚未发出的操作不迁移到新线程，已发出的也不重画别的项目。
+function createToggleQueue(render, projectKey = () => '') {
+  const queues = new Map();
+  const target = () => JSON.stringify([state.currentSession?.id, currentWorkspace(), projectKey()]);
+  function enqueue(key, run) {
+    const owner = target();
+    const queue = queues.get(owner) || { tail: Promise.resolve(), pending: new Set() };
+    if (queue.pending.has(key)) return;
+    queues.set(owner, queue);
+    queue.pending.add(key);
+    render();
+    queue.tail = queue.tail.then(async () => {
+      if (owner !== target()) { toast(t('session.threadBatch.changed')); return; }
+      const message = await run(state.currentSession);
+      if (message && owner === target()) toast(message);
+    }).finally(() => {
+      queue.pending.delete(key);
+      if (!queue.pending.size) queues.delete(owner);
+      if (owner === target()) render();
+    }).catch(e => toast(apiErrText(e), 'err'));
+  }
+  return { enqueue, pending: key => queues.get(target())?.pending.has(key) };
+}
+const skillToggles = createToggleQueue(() => { renderSkillList(); updateSkillBadge(); });
 // P2-2: session.skills 元素为 {id, source}(或旧裸字符串);统一取出 id 列表。
 function enabledSkillIds() {
   const arr = (state.currentSession && Array.isArray(state.currentSession.skills)) ? state.currentSession.skills : [];
@@ -406,7 +427,7 @@ function buildSkillRow(s, i, enabled, resident) {
   const sessionOn = enabled.has(s.id);
   const residentOn = resident.has(s.id);
   const on = sessionOn || residentOn;
-  const pending = skillTogglePending.has(s.id); // P3-5: 该行有在途请求 → 开关禁用 + 显示「…」
+  const pending = skillToggles.pending(s.id);
   const it = el('div', `skill-item sk-card${on ? ' on' : ''}${i === skillIndex ? ' sel' : ''}${unavailable ? ' unavailable' : ''}`);
   const head = el('div', 'sk-card-h');
   head.appendChild(skillCardIco('skill', s));
@@ -424,12 +445,12 @@ function buildSkillRow(s, i, enabled, resident) {
     detail.onclick = e => { e.stopPropagation(); openSkillDetail(s); };
     foot.appendChild(detail);
   }
-  const toggle = el('button', 'skill-toggle' + (sessionOn ? ' on' : ''), unavailable ? t('skills.unavailable') : (pending ? '…' : (sessionOn ? t('skills.enabledForSession') : t('skills.enableForSession'))));
-  if (unavailable || pending) toggle.disabled = true;
+  const toggle = el('button', 'skill-toggle' + (sessionOn ? ' on' : ''), pending ? '…' : sessionOn ? t('skills.enabledForSession') : unavailable ? t('skills.unavailable') : t('skills.enableForSession'));
+  toggle.disabled = pending || (unavailable && !sessionOn);
   toggle.onclick = e => { e.stopPropagation(); toggleSkill(s); };
   foot.appendChild(toggle);
   const keep = el('button', 'skill-toggle resident' + (residentOn ? ' on' : ''), residentOn ? t('skills.resident') : t('skills.keepResident'));
-  if (unavailable) keep.disabled = true;
+  keep.disabled = unavailable && !residentOn;
   keep.onclick = e => { e.stopPropagation(); toggleResidentSkill(s); };
   foot.appendChild(keep);
   // v2.5: 用户技能可删(快速删除 + 确认摩擦)。仅 source==='user' 显示;builtin/project/claude-code 不显示删除键。
@@ -442,7 +463,7 @@ function buildSkillRow(s, i, enabled, resident) {
   }
   it.appendChild(foot);
   it.onmouseenter = () => { skillIndex = i; updateSkillSel(); };
-  it.onclick = () => { if (!unavailable && !pending) toggleSkill(s); };
+  it.onclick = () => { if (!toggle.disabled) toggleSkill(s); };
   return it;
 }
 
@@ -521,11 +542,12 @@ async function confirmDeleteSkill(entry, { afterDelete = null } = {}) {
 const RESIDENT_SKILL_MAX = 8; // 常驻技能上限(设置页「技能与模板」的开关锁也读它)
 let residentSkillTogglePending = false;
 async function toggleResidentSkill(entry) {
-  if (residentSkillTogglePending || entry.available === false) return;
+  if (residentSkillTogglePending) return;
   const current = residentSkillEntries();
   const on = current.some(x => (typeof x === 'string' ? x : x && x.id) === entry.id);
   let next = current.filter(x => (typeof x === 'string' ? x : x && x.id) !== entry.id);
   if (!on) {
+    if (entry.available === false) return;
     if (next.length >= RESIDENT_SKILL_MAX) { toast(t('skills.toast.maxResident', { count: RESIDENT_SKILL_MAX }), 'err'); return; }
     next.push({ id: entry.id, source: entry.source || '' });
   }
@@ -585,25 +607,14 @@ function buildPlaybookRow(s, i) {
   return it;
 }
 // 启用/停用一个技能:更新 session.skills 并 POST 落盘。上限 8;不可用技能拒启用。
-// P3-5: 串行化 —— 接到模块级单飞链尾,并把该 id 记为在途(禁用其开关),避免快速连点产生读改写竞态/覆盖。
 function toggleSkill(entry) {
-  const session = state.currentSession;
-  if (!session) { toast(t('skills.toast.selectSession'), 'err'); return; }
-  if (entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return; }
-  if (skillTogglePending.has(entry.id)) return; // 该行已有在途请求 → 忽略重复点击
-  skillTogglePending.add(entry.id);
-  renderSkillList(); // 立刻反映 disabled 态
-  skillToggleChain = skillToggleChain.then(() => doToggleSkill(entry)).catch(() => {}).then(() => {
-    skillTogglePending.delete(entry.id);
-    renderSkillList();
-    updateSkillBadge();
-  });
+  if (!state.currentSession) { toast(t('skills.toast.selectSession'), 'err'); return; }
+  skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
 }
-async function doToggleSkill(entry) {
-  const session = state.currentSession;
-  if (!session) return;
+async function doToggleSkill(entry, session) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)
   const on = cur.includes(entry.id);
+  if (!on && entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return; }
   let next;
   if (on) next = cur.filter(x => x !== entry.id);
   else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return; } next = cur.concat(entry.id); }
@@ -611,7 +622,7 @@ async function doToggleSkill(entry) {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(id => ({ id, source: '' }));
     const name = skillDisplayName(entry);
-    toast(on ? t('skills.toast.disabled', { name }) : t('skills.toast.enabled', { name }));
+    return on ? t('skills.toast.disabled', { name }) : t('skills.toast.enabled', { name });
   } catch (e) { toast(t('skills.toast.updateFailed', { reason: apiErrText(e) }), 'err'); }
 }
 // composer 技能按钮的数量徽标(已启用技能数)。会话切换/启用变更时刷新。
@@ -658,8 +669,7 @@ let memoryCurrentProjectKey = '';
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
 let memoryToolboxFilter = 'all';
-let memoryToggleChain = Promise.resolve();
-const memoryTogglePending = new Set();
+const memoryToggles = createToggleQueue(renderMemoryViews, () => memoryCurrentProjectKey);
 // 会话有效候选集:显式设置过 → 固定选择；否则项目 + 全局全部参与元数据检索，再扣除会话排除项。
 function enabledMemoryKeySet() {
   const session = state.currentSession;
@@ -880,7 +890,7 @@ async function updateMemoryMetadata(memory, patch, button) {
 function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
   const on = enabled.has(key);
-  const pending = memoryTogglePending.has(key);
+  const pending = memoryToggles.pending(key);
   // P3-3: 已启用但会话锁定的 projectKey 与当前项目组不符 → 服务端实际会跳过注入,给用户一个失配提示。
   let stale = false;
   if (on && m.scope === 'project' && memoryCurrentProjectKey) {
@@ -940,20 +950,10 @@ function buildOtherProjectRow(p) {
   return it;
 }
 function toggleMemory(m) {
-  const session = state.currentSession;
-  if (!session) { toast(t("toast.needSession"), 'err'); return; }
-  const key = m.scope + ':' + m.id;
-  if (memoryTogglePending.has(key)) return;
-  memoryTogglePending.add(key);
-  renderMemoryViews();
-  memoryToggleChain = memoryToggleChain.then(() => doToggleMemory(m)).catch(() => {}).then(() => {
-    memoryTogglePending.delete(key);
-    renderMemoryViews();
-  });
+  if (!state.currentSession) { toast(t("toast.needSession"), 'err'); return; }
+  memoryToggles.enqueue(m.scope + ':' + m.id, session => doToggleMemory(m, session));
 }
-async function doToggleMemory(m) {
-  const session = state.currentSession;
-  if (!session) return;
+async function doToggleMemory(m, session) {
   const enabled = enabledMemoryKeySet();
   const key = m.scope + ':' + m.id;
   if (session.memoriesExplicit !== true) {
@@ -966,7 +966,7 @@ async function doToggleMemory(m) {
       session.memories = [];
       session.memoriesExplicit = false;
       session.memoryExclusions = (r && Array.isArray(r.memoryExclusions)) ? r.memoryExclusions : nextExcluded;
-      toast(enabled.has(key) ? t('memory.toast.excluded', { name: m.name || m.id }) : t('memory.toast.included', { name: m.name || m.id }));
+      return enabled.has(key) ? t('memory.toast.excluded', { name: m.name || m.id }) : t('memory.toast.included', { name: m.name || m.id });
     } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); }
     return;
   }
@@ -981,7 +981,7 @@ async function doToggleMemory(m) {
     session.memories = (r && Array.isArray(r.memories)) ? r.memories : next;
     session.memoriesExplicit = true;
     session.memoryExclusions = [];
-    toast(enabled.has(key) ? t('memory.toast.disabled', { name: m.name || m.id }) : t('memory.toast.enabled', { name: m.name || m.id }));
+    return enabled.has(key) ? t('memory.toast.disabled', { name: m.name || m.id }) : t('memory.toast.enabled', { name: m.name || m.id });
   } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); }
 }
 async function disableMemoryForSession(btn) {

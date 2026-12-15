@@ -40,12 +40,15 @@ const optionalLoop = bracedBlock(boSrc, 'for (const rel of OPTIONAL_PAYLOAD_FILE
 ok(/if \(!fs\.existsSync\(src\)\) \{[^\n]*continue; \}/.test(optionalLoop) && !/process\.exit/.test(optionalLoop),
   '109a 打包器对可选载荷做存在性跳过而非报错');
 
-// ② 每条载荷在磁盘存在。桌面壳两件是 Windows 上 build-desktop.ps1 的编译/拷贝产物(release-dryrun ①.5 先编译
-// 再装配),源码树里本来就没有 —— 修前的字面量正则只认 app/|resources/|tools/ 开头,把它俩静默漏在判据外;
-// 现在显式登记,且根目录下只许出现这两件(再多一件没登记的根目录条目 = 红)。
-const DESKTOP_BUILD_OUTPUTS = ['RuyiDesktop.exe', 'WebView2Loader.dll'];
+// ② 桌面构建负责生成两个程序并复制 WebView2。私密启动脚本必须在源码树中实际存在。
+const DESKTOP_BUILD_OUTPUTS = ['RuyiDesktop.exe', 'RuyiTower.exe', 'WebView2Loader.dll'];
+const expectedRoot = [...DESKTOP_BUILD_OUTPUTS, 'RuyiTower-Private.cmd'];
 const rootLevel = [...payload].filter(f => !/^(app|resources|tools)\//.test(f));
-ok(rootLevel.every(f => DESKTOP_BUILD_OUTPUTS.includes(f)), '② 根目录载荷只有桌面壳两件编译产物' + (rootLevel.length ? '(实得 ' + rootLevel.join(', ') + ')' : ''));
+ok(rootLevel.length === expectedRoot.length && expectedRoot.every(f => payload.has(f)),
+  '② 根目录载荷与桌面程序、运行库及启动脚本一致 (实得 ' + rootLevel.join(', ') + ')');
+const desktop = file => fs.readFileSync(path.join(ROOT, 'desktop', file), 'utf8');
+ok(desktop('build-desktop.ps1').includes('build-tower.ps1') && desktop('build-tower.ps1').includes("'RuyiTower.exe'"),
+  '② 桌面构建负责生成 RuyiTower.exe');
 const missingOnDisk = [...payload].filter(f => !DESKTOP_BUILD_OUTPUTS.includes(f) && !fs.existsSync(path.join(ROOT, f)));
 ok(missingOnDisk.length === 0, '② 载荷表每条在磁盘存在' + (missingOnDisk.length ? '(缺: ' + missingOnDisk.join(', ') + ')' : ''));
 

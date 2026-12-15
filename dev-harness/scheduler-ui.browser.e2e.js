@@ -390,6 +390,27 @@ try {
   })()`);
   ok(Boolean(b5) && b5.fetches === 1 && b5.hidden === true && b5.rows === 0, `B5 快速点两下「最近几次」→ 面板保持收起，晚到的结果不把它重新打开（实得 ${JSON.stringify(b5)}）`);
 
+  // 给已收起的记录面板注入不同的失败结果，检查提示能区分原因且不直出内部错误码。
+  const reasons = {"empty_reply":"emptyReply","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","provider_misconfigured":"providerConfig"};
+  await cdp.evaluate(`(() => {
+    const orig = window.fetch;
+    const runs = ${JSON.stringify(Object.keys(reasons))}.map(error => ({ error, outcome: 'failed' }));
+    window.fetch = function(url, opts) {
+      if (!String(url).includes('/runs?')) return orig.apply(this, arguments);
+      window.fetch = orig;
+      return Promise.resolve(new Response(JSON.stringify({ ok: true, runs }), { headers: { 'content-type': 'application/json' } }));
+    };
+    const row = document.querySelector('#cfgStewardSchedule .steward-schedule-row[data-task-id="${firstId}"]');
+    [...row.querySelectorAll('.steward-schedule-act')].find(node => node.textContent === ${JSON.stringify(zh['settings.steward.schedule.runs'])}).click();
+    return true;
+  })()`);
+  const details = await waitForEval(cdp, `(() => {
+    const rows = [...document.querySelectorAll('#cfgStewardSchedule .steward-schedule-row[data-task-id="${firstId}"] .steward-schedule-run')];
+    return rows.length === ${Object.keys(reasons).length} ? rows.map(row => row.textContent) : null;
+  })()`);
+  ok(Boolean(details) && Object.entries(reasons).every(([code, name], i) =>
+    details[i].includes(zh['settings.steward.schedule.recovery.' + name]) && !details[i].includes(code)), 'B6 运行记录区分空回复、两类长度限制、内容过滤和服务商配置错误');
+
   /* ═════════ C/D 崩溃后的 unknown 与错过之后的补跑 ═════════ */
   // 两条新任务：U 用来造 J11（登记之后进程死掉），L 用来造 J10（错过一个时点之后重启补跑）。
   // **两个时点必须排在「后到的那条」(T0+120 分)之前**：本件第一版把它们放在 200／300 分，

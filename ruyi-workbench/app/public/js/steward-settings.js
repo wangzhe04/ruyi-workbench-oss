@@ -855,6 +855,21 @@ export function createStewardSettingsDomain({
     return { text: modeText ? `${outcomeText} · ${modeText}` : outcomeText, outcome, mode };
   }
 
+  function scheduleRecoveryKey(error) {
+    switch (error) {
+      case 'empty_reply': return 'settings.steward.schedule.recovery.emptyReply';
+      case 'output_limit': return 'settings.steward.schedule.recovery.outputLimit';
+      case 'context_exceeded': return 'settings.steward.schedule.recovery.contextExceeded';
+      case 'content_filter': return 'settings.steward.schedule.recovery.contentFiltered';
+      case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
+    }
+    if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
+    if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
+    if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
+    if (/interrupted/.test(error)) return 'settings.steward.schedule.recovery.unknown';
+    return 'settings.steward.schedule.recovery.failedRun';
+  }
+
   function scheduleRunRow(run) {
     const item = el('li', 'steward-schedule-run');
     const firedAt = Date.parse(String(run.firedAt || run.dueAt || ''));
@@ -867,7 +882,7 @@ export function createStewardSettingsDomain({
     item.appendChild(chip);
     if (run.snapshot?.payload?.kind === 'playbook') item.appendChild(el('span', 'field-help muted', run.snapshot.payload.template.title));
     if (run.error) {
-      const key = /target_session_not_found/.test(run.error) ? 'settings.steward.schedule.recovery.targetMissing' : /target_busy/.test(run.error) ? 'settings.steward.schedule.recovery.targetBusy' : /permission_denied/.test(run.error) ? 'settings.steward.schedule.recovery.approval' : /interrupted/.test(run.error) ? 'settings.steward.schedule.recovery.unknown' : 'settings.steward.schedule.recovery.failedRun';
+      const key = scheduleRecoveryKey(run.error);
       item.appendChild(el('span', 'field-help muted', t(key)));
     }
     if (run.sessionId) {

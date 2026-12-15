@@ -2409,6 +2409,12 @@
   "workspace.recent": "最近用过",
   "workspace.select": "选择工作文件夹",
   "workspace.switch": "切换",
+  "workspace.switch.sessionOnly": "这条线程已切换到 {{directory}}，但工作区设置保存失败。请重试。",
+  "workspace.switch.notSaved": "未能保存工作文件夹 {{directory}}，请重试。",
+  "workspace.switch.targetChanged": "当前线程已切换，请为新线程重新选择文件夹。",
+  "threadHead.steward.noteTooLong": "监工委托最多 200 字。请缩短后再开启，原草稿已保留。",
+  "stewardShell.chat.launchUnconfirmed": "线程已创建，启动状态待确认。可在原线程核对进度，无需重复创建。",
+  "stewardShell.compose.imagePrivacy": "隐私保护已开启。请到工作台的目标线程添加并确认图片，或移除图片后继续发送。",
   "workspace.switch.failed": "切换工作目录失败：{{reason}}",
   "workspace.switch.success": "工作目录已切换到 {{directory}}",
   "workspace.switchTitle": "切换工作文件夹",
@@ -2519,6 +2525,17 @@
   "chat.compactApplied": "摘要已应用…",
   "chat.compactAppliedCount": "摘要已应用，折叠 {{count}} 条记录…",
   "chat.compactCompleted": "🗜 自动压缩已完成：{{before}} → {{after}}",
+  "chat.compactRecord.auto": "自动压缩 · 约 {{before}} → {{after}} tokens",
+  "chat.compactRecord.manual": "手动压缩 · 约 {{before}} → {{after}} tokens",
+  "chat.compactRecord.passes": "共压缩 {{count}} 次",
+  "chat.compactRecord.folded.one": "已折叠 {{count}} 条较早的工具结果",
+  "chat.compactRecord.folded.other": "已折叠 {{count}} 条较早的工具结果",
+  "chat.compactRecord.tasks": "压缩时的待办 · 已完成 {{done}} 项，未完成 {{open}} 项",
+  "chat.compactRecord.summary": "已将前文整理为摘要",
+  "chat.compactRecord.instructions.one": "单独保留了 {{count}} 条历史要求",
+  "chat.compactRecord.instructions.other": "单独保留了 {{count}} 条历史要求",
+  "chat.compactRecord.tools.one": "保留了最近的 {{count}} 次工具调用",
+  "chat.compactRecord.tools.other": "保留了最近的 {{count}} 次工具调用",
   "chat.compactFailed": "自动压缩未完成：{{error}}",
   "chat.compactUnknownError": "未知错误",
   "status.stopped": "已停止",
@@ -3331,7 +3348,7 @@
   ,"settings.steward.visitIdle": "多久没动算一次新到访（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
   ,"settings.steward.maxCostPerDay": "管家每天最多花（USD）"
-  ,"settings.steward.workspaceParallel": "允许同一工作区的服务商会话并行"
+  ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"
   ,"settings.steward.workspaceParallelHint": "独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。"
   ,"settings.steward.maxParallelThreads": "同时最多跑几条线程"
   ,"settings.steward.globalMaxTurnsPerHour": "全部线程每小时最多几个回合"
@@ -4888,6 +4905,11 @@
   ,"settings.steward.schedule.form.zoneInvalid": "请选择有效的时区，例如 Asia/Shanghai 或 America/New_York。"
   ,"settings.steward.schedule.payload.playbook": "按保存的做法执行"
   ,"settings.steward.schedule.recovery.approval": "请在待办清单中核对权限。确认模板不会扩大后续执行权限。"
+  ,"settings.steward.schedule.recovery.emptyReply": "模型没有返回正文。请先打开线程核对已执行的操作，再决定是否重试。"
+  ,"settings.steward.schedule.recovery.outputLimit": "回复达到了输出上限。请查看已有结果，再缩小任务范围或分步执行。"
+  ,"settings.steward.schedule.recovery.contextExceeded": "输入超出了模型的上下文长度。请缩短任务说明或减少参考材料。"
+  ,"settings.steward.schedule.recovery.contentFiltered": "服务商过滤了回复。请检查任务说明和参考材料。"
+  ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "目标线程正忙，本次已跳过。下一次按计划执行。"
   ,"settings.steward.schedule.recovery.targetMissing": "目标线程已不存在。编辑任务选择另一条线程；本次不会改在别处运行。"

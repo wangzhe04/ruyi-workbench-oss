@@ -58,7 +58,9 @@ ok(!/config\.uiMode : 'pro'/.test(server), "S5: 回退 'pro' 绝迹");
 const dagCap = /maxItems: (\d+), description: 'DAG nodes/.exec(server);
 const runtimeCap = /const AGENT_LIMITS = Object.freeze\(\{\s*concurrency: \d+, perTurn: \d+, nodes: (\d+)/.exec(server);
 ok(dagCap && runtimeCap && dagCap[1] === runtimeCap[1], 'S6: orchestrate_agents schema matches shared DAG ceiling');
-ok(!/maxItems: 32/.test(server), 'S6: schema maxItems:32 绝迹');
+// MCP 服务器清单有自己的 32 项限制。直接验证引擎真正使用的 DAG 节点上限。
+const offeredCap = require(SERVER).nativeToolSchema('orchestrate_agents').properties.nodes.maxItems;
+ok(offeredCap !== 32 && offeredCap === Number(runtimeCap?.[1]), 'S6: 运行时 DAG schema 沿用共享上限，未回退到 32 个节点');
 
 // ── S7: D6 目录可用口径 ─────────────────────────────────────────────────────
 ok(/toolRequirementsMet\('web_search', caps, false, config\)/.test(server), 'S7: D6 按 TOOL_REQUIRES 目录可用判定');

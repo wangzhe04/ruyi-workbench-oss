@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4577,
-    "requiredSymbols": 4554,
+    "providedSymbols": 4580,
+    "requiredSymbols": 4557,
     "edges": 987,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -8878,6 +8878,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -14035,6 +14042,7 @@
         "AGENT_WAKE_SOURCE",
         "COMPACTION_HISTORY_PREFIX",
         "COMPACTION_PATH_ARG_KEYS",
+        "COMPACTION_QUOTE_HEADER",
         "COMPACTION_RAWREF_PATTERN",
         "COMPACTION_REFETCH_LIMITS",
         "COMPACTION_REFETCH_REFUSED",
@@ -24378,6 +24386,8 @@
         "stewardArgTypeProblems",
         "stewardAuthorizeExternalContext",
         "stewardCtxIsSteward",
+        "stewardDirectLaunch",
+        "stewardDirectLaunches",
         "stewardExternalContexts",
         "stewardExternalOwnerDirected",
         "stewardImplBotSetup",
@@ -24430,6 +24440,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configCanonicalJson",
           "kinds": [
             "call"
           ]
@@ -26941,6 +26958,13 @@
         {
           "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterWait",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardActLabel",
           "kinds": [
             "call"
           ]
@@ -40302,6 +40326,7 @@
       "from": "06e-mission-domain.js",
       "to": "06b-prompt-registry.js",
       "symbols": [
+        "PROMPT_EN",
         "getPromptPack"
       ],
       "direction": "backward"
@@ -45863,6 +45888,7 @@
       "from": "13g-steward.js",
       "to": "01-config.js",
       "symbols": [
+        "configCanonicalJson",
         "readConfig",
         "readJsonBody",
         "send",
@@ -47666,6 +47692,7 @@
       "from": "13q-steward-runner-turn.js",
       "to": "13o-steward-runner-prompt.js",
       "symbols": [
+        "stewardActLabel",
         "stewardParseReply",
         "stewardThreadDigestRows"
       ],

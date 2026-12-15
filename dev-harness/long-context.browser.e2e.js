@@ -8,6 +8,18 @@ const { startBrowserFixture } = require('./lib/browser-fixture');
 const id = 'long-context-fixture';
 const route = '/api/sessions/' + id;
 const count = 1600;
+const compactions = [
+  { content:'Legacy compaction', source:'compact' },
+  { content:'Kimi measured usage', source:'compact', compactKind:'kimi', compactMeta:{beforeTokens:78000,afterTokens:15000,passes:1} },
+  { content:'Manual', source:'compact', compactKind:'provider-manual', compactMeta:{
+    beforeTokens:86200,afterTokens:60450,passes:1,evaporated:5,reseeded:false,
+  } },
+  { content:'Auto', source:'compact', compactKind:'auto', compactMeta:{
+    beforeTokens:110200,afterTokens:32400,passes:2,evaporated:3,reseeded:true,retainedInstructions:2,retainedToolCalls:1,todosDone:3,todosOpen:2,
+    summary:'PRIVATE_SUMMARY', goal:'PRIVATE_GOAL',
+  } },
+];
+const messageCount = count + compactions.length;
 function seed({home, work}) {
   const sessions = path.join(home, 'sessions');
   fs.mkdirSync(sessions, {recursive:true});
@@ -32,8 +44,9 @@ function seed({home, work}) {
     thinking: 'expanded detail\n'.repeat(36),
     content: '[drive](C:/Work/Test.md) [local](file:///C:/Work/Test%20File.md) [relative](docs/missing.md#L12) [web](https://example.invalid/) [same](?example) [domain](www.example.test) [loopback](localhost:8000)',
   });
+  messages.splice(-2, 0, ...compactions.map(row=>({ role:'system', createdAt:at, ...row })));
   fs.writeFileSync(path.join(sessions,id+'.json'), JSON.stringify({id, title:'Long context fixture', cwd:work,
-    engineRoute:{engine:'openai', providerId:'fake', model:'fake-model'}, storageVersion:2, createdAt:at, updatedAt:at, turnSeq:count/2, messageCount:count, providerHistoryCount:count, messages:[], providerHistory:[]}));
+    engineRoute:{engine:'openai', providerId:'fake', model:'fake-model'}, storageVersion:2, createdAt:at, updatedAt:at, turnSeq:count/2, messageCount, providerHistoryCount:count, messages:[], providerHistory:[]}));
   for (const [suffix,rows] of [['messages',messages],['provider',history]]) {
     fs.writeFileSync(path.join(sessions,id+'.'+suffix+'.ndjson'),rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
   }
@@ -72,10 +85,25 @@ function seed({home, work}) {
     assert.equal(visible.data.session.providerHistory,undefined);
     assert.equal(full.data.session.providerHistory.length,count);
     assert.ok(visible.bytes < full.bytes/4);
-    const delta=await read('?fromIndex='+count+'&prefixStamp='+encodeURIComponent(visible.data.messagesStamp));
-    assert.equal(delta.data.messagesFrom,count);
+    const delta=await read('?fromIndex='+messageCount+'&prefixStamp='+encodeURIComponent(visible.data.messagesStamp));
+    assert.equal(delta.data.messagesFrom,messageCount);
     assert.deepEqual(delta.data.session.messages,[]);
-    console.log('transcript '+JSON.stringify({messages:count, fullBytes:full.bytes, transcriptBytes:visible.bytes, timings}));
+    console.log('transcript '+JSON.stringify({messages:messageCount, fullBytes:full.bytes, transcriptBytes:visible.bytes, timings}));
+    const records = "document.querySelectorAll('#messages details.compact-record')";
+    await check(records + '.length === 2');
+    assert.deepEqual(await ev("Array.from(document.querySelectorAll('#messages .system .bubble'),b=>b.textContent)"),
+      ['Legacy compaction','Kimi measured usage']);
+    assert.deepEqual(await ev("Array.from("+records+",r=>[r.open,r.querySelector('summary').textContent])"),
+      [[false,'手动压缩 · 约 86,200 → 60,450 tokens'],[false,'自动压缩 · 约 110,200 → 32,400 tokens']]);
+    assert.equal(await ev(records+"[0].querySelector('.turn-record-body').textContent"),'已折叠 5 条较早的工具结果');
+    await ev(records+"[1].querySelector('summary').focus()");
+    await fx.enter();
+    await check(records+"[1].open");
+    assert.deepEqual(await ev("Array.from("+records+"[1].querySelectorAll('.turn-record-body > div'),r=>r.innerText)"),
+      ['共压缩 2 次','已折叠 3 条较早的工具结果','已将前文整理为摘要','单独保留了 2 条历史要求','保留了最近的 1 次工具调用','压缩时的待办 · 已完成 3 项，未完成 2 项']);
+    assert.doesNotMatch(await ev(records+"[1].outerHTML"), /PRIVATE_/);
+    await ev(records+"[1].querySelector('summary').click()");
+    await check('!'+records+"[1].open");
     const buttons = '#messages .chat-file-link';
     assert.deepEqual(await ev("Array.from(document.querySelectorAll('" + buttons + "'),b=>b.dataset.filePath)"),
       ['C:/Work/Test.md','C:/Work/Test File.md','docs/missing.md']);
@@ -118,7 +146,7 @@ function seed({home, work}) {
     const afterTurn = (await read('?view=transcript')).data.session;
     assert.equal(afterTurn.messages.at(-1).role,'assistant');
     assert.equal(afterTurn.messages.at(-1).usage.contextWindow,3500000);
-    assert.ok(afterTurn.messages.length > count);
+    assert.ok(afterTurn.messages.length > messageCount);
     console.log('LONG CONTEXT BROWSER: ALL PASS');
   } finally { await fx.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

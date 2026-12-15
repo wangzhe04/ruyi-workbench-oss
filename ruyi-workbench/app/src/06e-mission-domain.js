@@ -37,14 +37,18 @@ function buildMissionPromptSection(mission, engine, config) {
 // HTTP 响应流】上自动续跑,直到:①全部里程碑 done(mission_complete);②预算耗尽(archive-pause,非报错);
 // ③停滞(digest K 轮不变 → 降 supervised + mission_stuck 卡片)。红线:驱动器不放宽任何权限(exec 弹窗照旧等人/
 // 超时,权限门在各引擎内部,驱动器够不着也不试图绕);自动回合全额记账(runOpenAiTurn 内 appendUsageLedger 照常)。
-async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, isAlive, ownsSession }) {
+async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession }) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const allDone = () => (session.mission.milestones.length > 0 && session.mission.milestones.every(m => m.status === 'done'));
   // 每轮:跑机器验收(自动标 done)→ 判完成/预算/停滞 → 决定停或续。
   for (let guard = 0; guard < 100; guard++) {   // guard 只是死循环兜底,真正上限是 maxAutoTurns
     const m = session.mission;
     if (!m || m.autoMode !== 'until-done') return;
-    if (!isAlive()) {   // 用户断开/停止 → 立即收手
+    const alive = isAlive();
+    const result = getLastResult?.();
+    // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
+    const blocked = alive && result?.ok === false && result.errorClass === 'provider_misconfigured' && !allDone();
+    if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
       // 于是这条线程在看板上永远是 running,「继续」按钮也因 already_running 灰着。
@@ -52,11 +56,16 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
       // turnSettlers 条目还在):被同来源的新回合 superseded 时,新回合手里那份才是权威,这里整份存盘会
       // 盖掉它刚写的消息。陈旧(撤回之后)的对象同理不存。
       const owned = typeof ownsSession === 'function' ? ownsSession() : true;
-      if (owned && !sessionObjectIsStale(session)) {
+      if (owned && !result?.superseded && !sessionObjectIsStale(session)) {
         m.autoMode = 'supervised'; m.updatedAt = nowIso();
         await saveSession(session).catch(() => {});
-        logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: 'not_alive' });
-        emit({ type: 'mission', mission: m });
+        logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
+        if (blocked) {
+          const reason = getPromptPack(config?.locale) === PROMPT_EN
+            ? 'Automatic progress paused. Check the provider URL, model and API key in Settings, then resume.'
+            : '自动推进已暂停。请在设置中检查模型服务商的地址、模型和密钥，修正后再继续。';
+          emit({ type: 'mission', mission: m, state: 'stuck', reason });
+        } else emit({ type: 'mission', mission: m });
       }
       return;
     }

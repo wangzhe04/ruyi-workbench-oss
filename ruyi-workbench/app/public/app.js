@@ -53,6 +53,7 @@ import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; // 135c:线程内后台任务条
 import { confirmDanger } from './js/confirm-panel.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
+import { isProtectedImage } from './js/protected-image-state.js';
 import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
 import { bindNotifySettings } from './js/notify-policy.js'; // 121-K1
 import { bindRailPocket } from './js/rail-pocket.js'; // 121-K7：左栏栏底的口袋（§2.3 末段）
@@ -471,7 +472,7 @@ const {
   apiErrText,
   fillSettings: () => fillSettings(), // 118b: 补上 openModal('settingsModal') 里一直缺的注入(原为自由标识符,每次开设置都抛错)
   buildModal: (...args) => buildModal(...args), // 118d: 帮助菜单的应用内日志面板
-  newSession: () => newSession(),
+  newSession: startFromRail,
   runTool: (...args) => runTool(...args),
   stopTurn: () => stopTurn(),
   exportSession: format => exportSession(format),
@@ -775,20 +776,25 @@ function chooseWorkspaceMatch(name, matches) {
 // directories → fingerprint → resolve. Mixed drops handle both, independently. Falls back to the plain
 // file list when the entry API is unavailable (older/edge browsers).
 async function handleDrop(e) {
+  // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
+  const attach = document.documentElement.getAttribute('data-shell-mode') === 'steward' ? stewardShellDomain.composer.addFiles : uploadFiles;
   const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
-  const getEntry = it => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null);
-  const entries = items.map(getEntry).filter(Boolean);
+  const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
   if (!entries.length) {
     // No entry API → treat everything as files (legacy behavior).
-    if (e.dataTransfer?.files?.length) uploadFiles([...e.dataTransfer.files]);
+    if (e.dataTransfer?.files?.length) void attach([...e.dataTransfer.files]);
     return;
   }
-  const fileEntries = entries.filter(en => en.isFile);
-  const dirEntries = entries.filter(en => en.isDirectory);
-  // Files → attachments (read each entry's File object).
+  const fileEntries = entries.filter(({ entry }) => entry.isFile);
+  const dirEntries = entries.map(({ entry }) => entry).filter(en => en.isDirectory);
+  // 先同步取 File，让托盘在用户下一次按发送前标记上传中；老宿主保留条目回退。
   if (fileEntries.length) {
-    const files = await Promise.all(fileEntries.map(en => new Promise(res => en.file(res, () => res(null)))));
-    uploadFiles(files.filter(Boolean));
+    const files = fileEntries.map(({ item }) => item.getAsFile?.());
+    if (files.every(Boolean)) void attach(files);
+    else {
+      const loaded = await Promise.all(fileEntries.map(({ entry }, i) => files[i] || new Promise(res => entry.file(res, () => res(null)))));
+      void attach(loaded.filter(Boolean));
+    }
   }
   // Directories → resolve each (usually one; multiple dropped dirs each get their own confirm).
   for (const dir of dirEntries) {
@@ -918,6 +924,7 @@ const { applyShellMode, openInWorkbench, bindShellModeControl } = shellModeContr
 
 // 117a：管家壳（第三种壳模式，默认关）。只组合模式与容器骨架；avatar/对话/递话/抽屉/看板归 117b–h。
 const stewardShellDomain = createStewardShellDomain({
+  isProtectedImage,
   api,
   state,
   t,
@@ -1091,14 +1098,16 @@ function bindEvents() {
     if (e.key === '/' && ta.value === '') { e.preventDefault(); openSkillPanel(); }
   });
   $('fileInput').addEventListener('change', e => { uploadFiles([...e.target.files]); e.target.value = ''; });
-  ta.addEventListener('paste', e => {
+  function pasteImages(e, attach) {
     const imgs = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/'));
     // 从 Excel / PPT / 网页复制时剪贴板里【同时】有文字和一张渲染出来的图:用户要的是文字。修前只要有图就整个拦下当附件、
     // 文字丢了。有 text/plain 就不拦截(浏览器照常粘文字);只有没文字时才把图片当附件。
     let hasText = false;
     try { hasText = String(e.clipboardData?.getData('text/plain') || '').trim() !== ''; } catch { hasText = false; }
-    if (imgs.length && !hasText) { e.preventDefault(); uploadFiles(imgs.map(i => i.getAsFile()).filter(Boolean)); }
-  });
+    if (imgs.length && !hasText) { e.preventDefault(); void attach(imgs.map(i => i.getAsFile()).filter(Boolean)); }
+  }
+  ta.addEventListener('paste', e => pasteImages(e, uploadFiles));
+  $('stewardComposerInput')?.addEventListener('paste', e => pasteImages(e, stewardShellDomain.composer.addFiles));
 
   // full-window dropzone
   const shell = document.body;
@@ -1162,7 +1171,7 @@ function bindEvents() {
   };
   window.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); newSession(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
     // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合。
     else if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
       const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];

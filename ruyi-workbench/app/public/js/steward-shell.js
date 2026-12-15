@@ -74,6 +74,7 @@ export function stewardEnabledInConfig(config) {
 }
 
 export function createStewardShellDomain({
+  isProtectedImage,
   // api / closeSettings / now 在 117a 全程未被调用：按 preview-shell 的注入形状先把口子留好，
   // 117c 起的管家对话（取数、切壳后关设置、消息时间戳）直接接在这三个上，不必再动组合根。
   api = async () => null,
@@ -461,7 +462,7 @@ export function createStewardShellDomain({
   });
   // 128h-J03:焦点＝右栏抽屉此刻那一条。drawer 在下面才建 —— 这里是个闭包,输入时才调(那时早已就位;
   // 真在建好之前被调到会抛 TDZ,composer 那一侧 try/catch 当「没有焦点」)。
-  const composer = createStewardComposer({ api, state, t, isStewardMode, conversation,
+  const composer = createStewardComposer({ api, state, t, isStewardMode, conversation, isProtectedImage,
     focusThreadId: () => (drawer && typeof drawer.currentSessionId === 'function' ? drawer.currentSessionId() : '') });
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。

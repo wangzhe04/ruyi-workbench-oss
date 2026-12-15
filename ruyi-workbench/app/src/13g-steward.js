@@ -278,6 +278,26 @@ const STEWARD_DECISION_TOOLS = new Set([
   'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
 ]);
+// 同一管家回合重复直调时复用首次创建的回执。以真实会话对象隔离，不跨回合、按钮或失败重试。
+const stewardDirectLaunches = new WeakMap();
+async function stewardDirectLaunch(tool, args, ctx, execute) {
+  const session = ctx.session;
+  let turn = stewardDirectLaunches.get(session);
+  if (!turn || turn.seq !== session.turnSeq) {
+    turn = { seq: session.turnSeq, requests: new Map() };
+    stewardDirectLaunches.set(session, turn);
+  }
+  const key = configCanonicalJson([tool, args]);
+  if (turn.requests.has(key)) return turn.requests.get(key);
+  const request = execute();
+  turn.requests.set(key, request);
+  let result;
+  try { result = await request; return result; }
+  finally {
+    if (!result?.sessionId || !(result.ok || result.reason === 'launch_unconfirmed')) turn.requests.delete(key);
+  }
+}
+
 function stewardToolHandler(toolName, impl) {
   return async (args, ctx) => {
     let config = null;
@@ -307,6 +327,9 @@ function stewardToolHandler(toolName, impl) {
         }
       }
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
+      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask')) {
+        return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
+      }
       return toolName==='steward_threads_search' ? await SessionFullTextHooks.withModel(turnCtx,toolName,null,()=>impl(clean,turnCtx,config)) : await impl(clean, turnCtx, config);
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);

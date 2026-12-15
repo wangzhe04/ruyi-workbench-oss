@@ -2046,7 +2046,7 @@
   "media.sheet": "Attach 3×3 sheet",
   "media.captureError": "Could not capture the frame. Wait for the video to load and try again.",
   "media.settings": "Reference images, video and audio",
-  "media.notice": "Save a generation protocol per provider and model. Switching models restores the saved protocol and leaves chat settings unchanged. Text-to-video models appear first. Confirm gateway support before generating. Charges may apply.",
+  "media.notice": "Save a generation protocol per provider and model. Switching models restores the saved protocol and leaves conversation settings unchanged. Text-to-video models appear first. Confirm gateway support before generating. Charges may apply.",
   "media.towerApproval": "Tower generation approval",
   "media.towerManual": "Confirm each submission in Tower",
   "media.towerAuto": "Submit automatically · up to {{count}} per turn (may incur charges)",
@@ -2409,6 +2409,12 @@
   "workspace.recent": "Recent",
   "workspace.select": "Choose workspace folder",
   "workspace.switch": "Switch",
+  "workspace.switch.sessionOnly": "This thread switched to {{directory}}, but workspace settings could not be saved. Please retry.",
+  "workspace.switch.notSaved": "Could not save {{directory}} as the working folder. Please retry.",
+  "workspace.switch.targetChanged": "The active thread changed. Choose the folder again for the new thread.",
+  "threadHead.steward.noteTooLong": "Watch instructions can be up to 200 characters. Your draft is still here. Shorten it and try again.",
+  "stewardShell.chat.launchUnconfirmed": "Thread created. Start not yet confirmed. Open the thread to check before creating another.",
+  "stewardShell.compose.imagePrivacy": "Privacy protection is on. Add and review images in the target Workbench thread, or remove them here to send this message.",
   "workspace.switch.failed": "Could not change workspace: {{reason}}",
   "workspace.switch.success": "Workspace changed to {{directory}}",
   "workspace.switchTitle": "Switch workspace",
@@ -2519,6 +2525,17 @@
   "chat.compactApplied": "Summary applied…",
   "chat.compactAppliedCount": "Summary applied, folded {{count}} records…",
   "chat.compactCompleted": "🗜 Auto-compaction complete: {{before}} → {{after}}",
+  "chat.compactRecord.auto": "Auto-compaction · ≈ {{before}} → {{after}} tokens",
+  "chat.compactRecord.manual": "Manual compaction · ≈ {{before}} → {{after}} tokens",
+  "chat.compactRecord.passes": "{{count}} compaction passes",
+  "chat.compactRecord.folded.one": "Folded {{count}} earlier tool result",
+  "chat.compactRecord.folded.other": "Folded {{count}} earlier tool results",
+  "chat.compactRecord.tasks": "Tasks at compaction · {{done}} done, {{open}} open",
+  "chat.compactRecord.summary": "Summarized earlier messages",
+  "chat.compactRecord.instructions.one": "Kept {{count}} earlier instruction separately",
+  "chat.compactRecord.instructions.other": "Kept {{count}} earlier instructions separately",
+  "chat.compactRecord.tools.one": "Kept {{count}} recent tool call",
+  "chat.compactRecord.tools.other": "Kept the last {{count}} tool calls",
   "chat.compactFailed": "Auto-compaction incomplete: {{error}}",
   "chat.compactUnknownError": "Unknown error",
   "status.stopped": "Stopped",
@@ -4888,6 +4905,11 @@
   ,"settings.steward.schedule.form.zoneInvalid": "Choose a valid time zone, such as Asia/Shanghai or America/New_York."
   ,"settings.steward.schedule.payload.playbook": "Run a saved Playbook"
   ,"settings.steward.schedule.recovery.approval": "Review permissions in the pending list. Approving a Playbook does not grant future permissions."
+  ,"settings.steward.schedule.recovery.emptyReply": "The model returned no text. Open the thread and check which actions ran before retrying."
+  ,"settings.steward.schedule.recovery.outputLimit": "The reply reached the output limit. Review the partial result, then narrow the task or split it into steps."
+  ,"settings.steward.schedule.recovery.contextExceeded": "The input exceeded the context limit. Shorten the instructions or include less reference material."
+  ,"settings.steward.schedule.recovery.contentFiltered": "The provider filtered the reply. Review the instructions and reference material."
+  ,"settings.steward.schedule.recovery.providerConfig": "Check the provider URL, model and API key in Settings before running again."
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
   ,"settings.steward.schedule.recovery.targetBusy": "The destination was busy, so this run was skipped. The next scheduled time is unchanged."
   ,"settings.steward.schedule.recovery.targetMissing": "The destination thread is missing. Edit the schedule to choose another thread."

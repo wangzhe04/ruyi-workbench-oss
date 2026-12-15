@@ -868,9 +868,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     } catch { subMemoryCore = []; subMemoryConflicts = null; }
   }
   const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
-  const resourceInstruction = threadResourceInstruction(parentSession);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
-  const sys = appendResponseLanguagePolicy(
+  const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
     (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '') + baseSys,
     config,
@@ -878,6 +877,16 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     task,
   );
 
+  let resourceInstruction = threadResourceInstruction(parentSession);
+  let sys = systemForResources(resourceInstruction);
+  const recallOffered = ownTools.some(t => t.function?.name === 'observation_recall');
+  const refreshResourceInstruction = () => {
+    const remaining = threadResourceInstruction(parentSession);
+    if (remaining !== resourceInstruction) {
+      resourceInstruction = remaining;
+      sys = systemForResources(remaining);
+    }
+  };
   const subHistory = [{ role: 'user', content: String(task || '') }];
   const privacyHistoryOwner = {};
   // The delegated task and later steers are new inputs, never historical user data.
@@ -1004,6 +1013,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // LOOP_* 对称),只把右侧字面量改成引用共享常量 —— 判定逻辑(subHistory/subagentId/scope 等差异)不合并。
   const SUB_LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, SUB_LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, SUB_LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(与主回合 LOOP_RECOVERY_MAX 对称)
   const runFinalizerWithoutTools = async () => {
+    refreshResourceInstruction();
     const hadTools = useTools;
     useTools = false;
     subHistory.push({
@@ -1094,10 +1104,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       workspaceNotice = null;
       const receivedChanges = await receiveWorkspaceChanges();
       if (drainInbox() || receivedChanges) await preparedToolMedia.clear();
+      refreshResourceInstruction();
       // 第28波(§28a):迭代边界两级自动压缩(与主回合共用 10 runAutoCompaction)。steer/mail drain 之后插入 → 新注入消息计入预算并作为
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal });
+      else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -1168,6 +1179,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
           const forced = await runForcedOverflowCompaction({
             history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, config,
+            canRecall: useTools && recallOffered,
             snapshot: () => (parentId && config.runtimeObservationReducerV1 === true
               ? writeHistorySnapshot(parentId, parentSession.turnSeq, subHistory, true).catch(() => '')
               : ''),

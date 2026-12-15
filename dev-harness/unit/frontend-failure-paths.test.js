@@ -369,6 +369,82 @@ test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；
   hint.remove(); button.remove(); list.remove();
 });
 
+for (const kind of ['skills', 'memories']) {
+  test(`排队的 ${kind} 开关不串到另一条线程，另一条线程的同名开关也不必排队`, async ctx => {
+    const { state } = await load('state.js');
+    const { createSkillsMemoryDomain } = await load('skills-memory.js');
+    const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession.cwd });
+    const skill = kind === 'skills';
+    const search = document.mount('input', 'skillSearch');
+    const list = document.mount('div', skill ? 'skillList' : 'memoryList');
+    const open = skill ? domain.openSkillPanel : domain.openMemoryPanel;
+    const rows = ['one', 'two'].map(id => ({ id, name: id, scope: 'project', kind: 'skill', source: 'project' }));
+    const gate = deferred(), posts = [];
+    const oldSession = state.currentSession;
+    ctx.after(() => { gate.resolve({ ok: true }); search.remove(); list.remove(); state.currentSession = oldSession; });
+    apiHandler = (url, options = {}) => {
+      if (!url.endsWith('/api/session/' + kind)) return { ok: true, [kind]: rows, projectKey: state.currentSession.cwd };
+      posts.push(JSON.parse(options.body));
+      return posts.length === 1 ? gate.promise : { ok: true };
+    };
+    const toggles = () => list.querySelectorAll('.skill-toggle:not(.resident)');
+    state.currentSession = { id: 'a', cwd: 'project-a' };
+    await open();
+    toggles()[0].click();
+    toggles()[1].click();
+    await flush();
+    assert.deepEqual(posts.map(p => p.sessionId), ['a']);
+    state.currentSession = { id: 'b', cwd: 'project-b' };
+    await open();
+    assert.equal(toggles()[0].disabled, false);
+    toggles()[0].click();
+    await flush();
+    assert.deepEqual(posts.map(p => p.sessionId), ['a', 'b']);
+    clearToasts();
+    gate.resolve({ ok: true });
+    await flush();
+    assert.deepEqual(posts.map(p => p.sessionId), ['a', 'b']);
+    const { t } = await load('i18n.js');
+    assert.deepEqual(toasts().map(item => item.text), [t('session.threadBatch.changed')]);
+    if (skill) assert.deepEqual(posts[1].skills, ['one']);
+    else assert.deepEqual(posts[1].memoryExclusions, [{ scope: 'project', id: 'one', projectKey: 'project-b' }]);
+  });
+}
+
+test('技能库可关闭已经启用但依赖失效的线程与常驻技能，不得重新开启', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const oldSession = state.currentSession, oldConfig = state.config;
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
+  ctx.after(() => { search.remove(); list.remove(); state.currentSession = oldSession; state.config = oldConfig; });
+  const entry = { id: 'offline', name: 'Offline', kind: 'skill', source: 'project', available: false };
+  state.currentSession = { id: 'session', skills: [entry.id] };
+  state.config = { residentSkills: [entry.id] };
+  const changes = [];
+  const domain = createSkillsMemoryDomain({ saveConfigPartial: async patch => {
+    changes.push(patch); Object.assign(state.config, patch); return true;
+  } });
+  apiHandler = (url, options) => {
+    if (url.endsWith('/api/session/skills')) { changes.push(JSON.parse(options.body)); return { ok: true, skills: [] }; }
+    return { ok: true, skills: [entry] };
+  };
+  await domain.openSkillPanel();
+  const sessionToggle = () => list.querySelector('.skill-toggle:not(.resident)');
+  const residentToggle = () => list.querySelector('.skill-toggle.resident');
+  assert.equal(sessionToggle().disabled, false);
+  assert.equal(residentToggle().disabled, false);
+  sessionToggle().click();
+  await flush();
+  residentToggle().click();
+  await flush();
+  assert.equal(sessionToggle().disabled, true);
+  assert.equal(residentToggle().disabled, true);
+  domain.pickSkill(0);
+  await domain.settingsSkillsApi.toggleResidentSkill(entry);
+  await flush();
+  assert.deepEqual(changes, [{ sessionId: 'session', skills: [] }, { residentSkills: [] }]);
+});
+
 // ── ① 记忆编辑 + ⑪ 大编辑器的「没存的改动」确认 ─────────────────────────────────────────────────
 // 2.0 的组合根给各域注入的 buildModal 是 interaction-prompts.js 那一层（title, body, foot, onCancel, opts），
 // 实现是 modal.js 的 buildModal —— 这里用同一个形状把真的 modal.js 接进去。
@@ -874,12 +950,10 @@ test('运行读取：同会话旧响应和换会话迟到失败都不能污染�
 });
 
 // ── ⑨ 设置 → 工作区：删掉唯一一行 ─────────────────────────────────────────────────────────────
-// 删除按钮的处理器是 renderWorkspacePerms 里的一行内联接线（splice → syncPrimaryInput → 存 workspacePatch()），
-// 工厂不导出它；这里把那两个真函数原样切出来，在同一个上下文里按那一行的顺序跑。
+// 按真实的点击处理器生成候选清单，只有写入成功之后才发布到界面。
 test('⑨ 工作区清单删到空：主工作区框跟着清空，补丁里不再把旧路径塞回去', () => {
   const src = readJs('provider-settings.js');
   const rmLine = sliceBlock(src, "rm.addEventListener('click',", '\n');
-  assert.match(rmLine, /splice\(i, 1\);\s*syncPrimaryInput\(\);[\s\S]*saveWorkspaces\(\)/, '删除 = splice → syncPrimaryInput → saveWorkspaces（存的是 workspacePatch()）');
   const primary = { value: 'D:\\work\\only', tagName: 'INPUT' };
   const ctx = {
     state: { config: { workspaces: [{ path: 'D:\\work\\only', read: true, write: true, execute: true }], allowOutsideWorkspace: false } },
@@ -888,12 +962,30 @@ test('⑨ 工作区清单删到空：主工作区框跟着清空，补丁里不�
   };
   vm.createContext(ctx);
   vm.runInContext(`${functionBlock(src, 'syncPrimaryInput')}\n${functionBlock(src, 'workspacePatch')}\nthis.syncPrimaryInput = syncPrimaryInput; this.workspacePatch = workspacePatch;`, ctx);
-  ctx.state.config.workspaces.splice(0, 1);
+  ctx.ws = ctx.state.config.workspaces;
+  ctx.i = 0;
+  ctx.rm = { addEventListener: (_, fn) => fn() };
+  ctx.saveWorkspaces = patch => { ctx.patch = patch; };
+  vm.runInContext(rmLine, ctx);
+  const patch = ctx.patch;
+  assert.equal(ctx.state.config.workspaces.length, 1, '等待保存时不发布候选清单');
+  ctx.state.config.workspaces = patch.workspaces;
   ctx.syncPrimaryInput();
-  const patch = ctx.workspacePatch();
   assert.equal(primary.value, '', '主工作区框清空');
   assert.deepEqual(JSON.parse(JSON.stringify(patch.workspaces)), [], '清单真的空了（修前旧路径被当成主工作区塞回来）');
   assert.equal(patch.defaultWorkspace, '');
+});
+
+test('⑨ 同一目录换斜杠或尾分隔符时保留权限与备注', async () => {
+  const { workspaceKey } = await load('util.js');
+  const restricted = { path: 'D:\\work\\only', read: true, write: false, execute: false, note: '只读' };
+  const state = { config: { workspaces: [{ path: 'D:\\other' }, restricted] } };
+  const patch = vm.runInNewContext(`(${functionBlock(readJs('provider-settings.js'), 'workspacePatch')})()`, {
+    state, workspaceKey, $: () => ({ value: 'd:/work/only/' }),
+  });
+  assert.equal(patch.defaultWorkspace, restricted.path);
+  assert.equal(patch.workspaces.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(patch.workspaces[0])), restricted);
 });
 
 // ── ⑫ 读数 ────────────────────────────────────────────────────────────────────────────────────

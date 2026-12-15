@@ -947,7 +947,8 @@ function buildStewardBrief(brief, selection = {}) {
   // 只展示服务端已校验的分配结果，沿用可展开的交办要点。权限和实际可用性仍由工具面决定。
   if (selection.requiredSkills?.length) pushOne('必须读取并遵循的技能', selection.requiredSkills.join('、'));
   if (selection.requiredMcpServers?.length) pushOne('必须实际调用的 MCP', selection.requiredMcpServers.join('、'));
-  if (selection.skills?.length) pushOne('优先使用的技能', selection.skills.join('、'));
+  const preferredSkills = selection.skills?.filter(id => !selection.requiredSkills?.includes(id));
+  if (preferredSkills?.length) pushOne('优先使用的技能', preferredSkills.join('、'));
   if (Array.isArray(selection.mcpServers)) {
     pushOne('可用的桥接 MCP 范围', selection.mcpServers.length ? JSON.stringify(selection.mcpServers) : '本线程不使用桥接 MCP');
   }
@@ -1908,9 +1909,12 @@ function stewardActConfirmSpec(tool, args) {
     const skills = [...new Set([...(Array.isArray(a.skills) ? a.skills : []), ...(Array.isArray(a.requiredSkills) ? a.requiredSkills : [])])];
     if (!skills.length) return null;
     const items = skills.slice(0, 8).map(value => ({ key: a.requiredSkills?.includes?.(value) ? 'requiredSkills' : 'skills', value, tier: 'confirm' }));
-    if (Array.isArray(a.requiredMcpServers)) items.push({ key: 'requiredMcpServers', value: a.requiredMcpServers, tier: 'confirm' });
-    if (Array.isArray(a.mcpServers)) items.push({ key: 'mcpServers', value: a.mcpServers, tier: 'confirm' });
-    return { keys: ['skills'], items };
+    for (const key of ['requiredMcpServers', 'mcpServers']) {
+      if (!Array.isArray(a[key])) continue;
+      for (const value of new Set(a[key].slice(0, 32))) items.push({ key, value, tier: 'confirm' });
+      if (key === 'mcpServers' && !a[key].length) items.push({ key, value: '不使用桥接 MCP', tier: 'confirm' });
+    }
+    return { keys: ['skills'], items, threadResources: true };
   }
   if (name === 'steward_skill_toggle') {
     const skills = Array.isArray(a.skills) ? a.skills : null;

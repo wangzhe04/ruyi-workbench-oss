@@ -375,7 +375,16 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 127 波 2-quater B2:回合里工具直调的代批补进回执(上面已取出)。顺序按事情发生的先后:自理(模型之前)→
   // 回合里的工具调用 → 回合结束后执行的结构化 actions。没有代批时 delegationRows 为空,executed 与修前逐元素相同。
   const delegationRows = stewardMergeDelegationReceipts(selfServe.executed.concat(actionRows), delegationCalls, delegationTitleOf);
-  const executed = selfServe.executed.concat(settingReceipts, delegationRows, actionRows);
+  // 直调创建也需要可导航的回执。只投影实际创建的线程，不把委托原文再写进摘要。
+  const launched = new Map();
+  for (const { tool, result } of directReceipts) {
+    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask') && result?.sessionId
+        && (result.ok === true || result.reason === 'launch_unconfirmed')) {
+      const { ok, sessionId, missionId, kind, reason, created, error, undoRef } = result;
+      launched.set(sessionId, { tool, label: stewardActLabel(tool, {}), result: { ok, sessionId, missionId, kind, reason, created, error, undoRef } });
+    }
+  }
+  const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows);
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
   const acts = stewardDowngradeActions(executed, parsedReply.acts, directReceipts);

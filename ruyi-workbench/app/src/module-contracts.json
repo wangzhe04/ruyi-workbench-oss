@@ -8722,6 +8722,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -13857,6 +13864,7 @@
         "AGENT_WAKE_SOURCE",
         "COMPACTION_HISTORY_PREFIX",
         "COMPACTION_PATH_ARG_KEYS",
+        "COMPACTION_QUOTE_HEADER",
         "COMPACTION_RAWREF_PATTERN",
         "COMPACTION_REFETCH_LIMITS",
         "COMPACTION_REFETCH_REFUSED",
@@ -24162,6 +24170,8 @@
         "stewardArgTypeProblems",
         "stewardAuthorizeExternalContext",
         "stewardCtxIsSteward",
+        "stewardDirectLaunch",
+        "stewardDirectLaunches",
         "stewardExternalContexts",
         "stewardExternalOwnerDirected",
         "stewardImplBotSetup",
@@ -24214,6 +24224,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configCanonicalJson",
           "kinds": [
             "call"
           ]
@@ -26715,6 +26732,13 @@
         {
           "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterWait",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardActLabel",
           "kinds": [
             "call"
           ]

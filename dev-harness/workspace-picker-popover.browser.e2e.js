@@ -35,6 +35,7 @@ const { ok } = t;
     const pasted = path.join(fx.root, 'pasted-folder');
     for (const d of [alpha, report, site, old, pasted]) fs.mkdirSync(d, { recursive: true });
     const workspaces = [alpha, report, site].map(p => ({ path: p, read: true, write: true, execute: true }));
+    workspaces[0].note = '保留备注';
     const saved = await fx.request('POST', '/api/config', { workspaces, defaultWorkspace: alpha, recentWorkspaces: [site, old, alpha] });
     ok(Boolean(saved && saved.status === 200), `P0 预置三个常用工作区与一条只在「最近用过」里的文件夹（HTTP ${saved && saved.status}）`);
     await fx.evaluate('location.reload(), true');
@@ -103,6 +104,7 @@ const { ok } = t;
     })()`, 200);
     ok(Boolean(moved) && moved.open && moved.paths[0] === report, `P3 「下移」就地调整优先级、弹层不关（实测 ${JSON.stringify(moved)}）`);
 
+    ok(await fx.evaluate("window.state.config.workspaces[1]?.note === '保留备注'"), 'P3 调整优先级保留工作区备注');
     // P5：粘贴非绝对路径。
     await fx.evaluate(`(() => { const i = document.querySelector('.wp-pop-input'); i.focus(); i.value = 'not-a-path'; return true; })()`);
     await fx.enter();
@@ -126,8 +128,26 @@ const { ok } = t;
       `P6 「浏览文件夹」把当前工作文件夹与标题交给原生选择器（实测 ${JSON.stringify({ body, current })}）`);
     ok(!(await fx.evaluate(`Boolean(document.querySelector('.popover .wp-pop'))`)), 'P6 点「浏览」后弹层收起（让位给系统对话框）');
 
+    // 拒绝保存时不能发布候选配置，也不能丢掉用户刚粘贴的路径。
+    ok(Boolean(await open()), 'P6b 打开弹层验证保存失败');
+    await fx.evaluate(`(() => {
+      window.__wsBefore = JSON.stringify(window.state.config.workspaces);
+      const orig = window.fetch;
+      window.fetch = function (url, init) {
+        if (String(url).includes('/api/config') && init?.method === 'POST' && String(init.body).includes('recentWorkspaces')) {
+          window.fetch = orig;
+          return Promise.resolve(new Response(JSON.stringify({ok:false,error:{message:'Save refused'}}), {status:503,headers:{'content-type':'application/json'}}));
+        }
+        return orig.apply(this, arguments);
+      };
+      const i = document.querySelector('.wp-pop-input'); i.value = ${JSON.stringify(pasted)}; i.focus(); return true;
+    })()`);
+    await fx.enter();
+    ok(Boolean(await fx.waitForEval(`document.querySelector('.wp-pop-err')?.hidden === false &&
+      document.querySelector('.wp-pop-input')?.value === ${JSON.stringify(pasted)} &&
+      JSON.stringify(window.state.config.workspaces) === window.__wsBefore`, 120)), 'P6b 保存失败后保留路径与原常用配置，用户可以重试');
     // P7：粘贴合法绝对路径（带一对包裹引号，与资源管理器「复制文件地址」同形）。
-    ok(Boolean(await open()), 'P7 再次打开弹层');
+    ok(Boolean(await fx.evaluate(`document.querySelector('.wp-pop-input') && true`)), 'P7 失败后弹层仍可用');
     await fx.evaluate(`(() => { const i = document.querySelector('.wp-pop-input'); i.focus(); i.value = ${JSON.stringify('"' + pasted + '"')}; return true; })()`);
     await fx.enter();
     const switched = await fx.waitForEval(`(() => {
@@ -137,6 +157,7 @@ const { ok } = t;
     })()`, 300);
     const switchDiagnostic = switched || await fx.evaluate(`({ open: Boolean(document.querySelector('.popover .wp-pop')), active: document.activeElement && document.activeElement.className, cwd: window.state.currentSession && window.state.currentSession.cwd, defaultWorkspace: window.state.config.defaultWorkspace, pickBodies: window.__pickBodies })`);
     ok(Boolean(switched), `P7 合法路径回车 → 弹层收起、工作文件夹换成它（实测 ${JSON.stringify(switchDiagnostic)}）`);
+    ok(await fx.evaluate("window.state.config.workspaces.some(w => w.note === '保留备注')"), 'P7 选择新目录保留原工作区备注');
     ok(fx.exceptions.length === 0, `P8 全程无页面异常（实测 ${JSON.stringify(fx.exceptions.slice(0, 3))}）`);
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));

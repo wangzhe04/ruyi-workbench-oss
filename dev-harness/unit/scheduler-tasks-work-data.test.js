@@ -324,6 +324,28 @@ test('key revocation after running journal publication blocks the actual model t
   assert.equal(rows.at(-1).phase, 'running'); assert.equal(rows.filter(row => row.phase === 'registered').length, 1); assert.equal(rows.filter(row => row.phase === 'reconciled').length, 0);
   assert.equal(fs.existsSync(f.file + '.corrupt'), false);
 });
+test('scheduled incomplete answers remain visible as failures in the turn receipt and fire history', async () => {
+  for (const incompleteReason of ['content_filter', 'context_exceeded', 'empty_reply', 'output_limit']) {
+    const f = fixture(), task = await f.prepare(false, 'prompt');
+    const report = { ok: true, turnSeq: 1, result: { ok: true, incompleteReason } };
+    f.state.onTurn = () => report;
+    assert.equal((await f.schedulerRunNow(task)).outcome, 'failed');
+    assert.equal(task.state.lastResult, 'failed');
+    assert.equal(f.state.turns, 1);
+    assert.equal(f.state.meta.stewardLastTurn.ok, false);
+    assert.equal(f.state.meta.stewardLastTurn.errorClass, incompleteReason);
+    const latest = (await f.schedulerReadFireRows()).at(-1);
+    assert.equal(latest.outcome, 'failed');
+    assert.equal(latest.error, incompleteReason);
+    const classify = f.context.schedulerTurnOutcome;
+    assert.equal(classify(report, { quiet: true }).patch.quiet, undefined);
+    assert.equal(classify(report, { permissionDenied: 1 }).outcome, 'needs_you');
+    assert.equal(classify(report, { queueTimedOut: true }).outcome, 'skipped');
+    assert.equal(classify(report, { timedOut: true }).error, 'timeout');
+    assert.equal(classify({ ok: true, stopped: true }).error, 'stopped');
+    assert.equal(classify({ ok: true, result: { ok: true } }, { quiet: true }).patch.quiet, true);
+  }
+});
 test('preturn waits for a concurrent failed payload PATCH and sends only the committed model message', async () => {
   const f = fixture(); const task = await f.prepare(true, 'prompt'), originalText = task.payload.text;
   const write = f.context.atomicWriteJson; let reached, release, failedPatch;

@@ -99,6 +99,8 @@ function postStream(port, payload) {
     const phBefore = (before && before.session && before.session.providerHistory) || [];
     ok(phBefore.length >= 2, 'providerHistory grew before compact (len=' + phBefore.length + ')');
 
+    const revision = '只检查前端，禁止改动文件。请核对 ledger MCP。';
+    await postStream(WB_PORT, { message: revision, sessionId: sid });
     // Compact.
     const cr = await postJson(WB_PORT, '/api/provider/compact', { sessionId: sid });
     ok(cr && cr.ok === true, 'compact returns {ok:true} (err=' + (cr && cr.error) + ')');
@@ -132,6 +134,9 @@ function postStream(port, payload) {
     ok(last && last.role === 'system', 'last message role === "system" (got ' + (last && last.role) + ')');
     ok(last && /已压缩/.test(last.content || ''), 'system message contains 「已压缩」 ("' + (last && (last.content || '').slice(0, 30)) + '")');
 
+    ok(ph[0]?.content.includes(revision) && last.compactMeta?.retainedInstructions >= 1,
+      '手动压缩保留用户后续限制，压缩记录标明实际保留的条数');
+    ok(!JSON.stringify(last.compactMeta).includes(revision), '压缩记录没有原文');
     // Follow-up turn after compaction: engine must still work.
     const events2 = await postStream(WB_PORT, { message: 'continue please', sessionId: sid });
     const text2 = events2.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
