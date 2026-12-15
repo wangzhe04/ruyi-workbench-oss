@@ -261,9 +261,9 @@ async function policySessionFor(ctx) {
   if (!sid) return null;
   try { return (await loadSession(sid)) || null; } catch { return null; }
 }
-async function policyDesktopOverrideFor(ctx) {
+async function adaptiveSessionOptions(ctx) {
   const session = await policySessionFor(ctx);
-  return session ? sessionDesktopToolsOf(session) : null;
+  return { session, desktopOverride: sessionDesktopToolsOf(session) };
 }
 function mcpCatalogForContext(catalog, ctx) {
   return typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)
@@ -281,8 +281,9 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   if (!nativeToolAvailableInContext(targetName)) return ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' });
   if (isControlPlaneToolName(targetName)) return { ok: false, error: 'control-plane tools cannot be invoked through a proxy' };
   const config = await readConfig();
-  const desktopOverride = await policyDesktopOverrideFor(ctx);
-  const { bridged, catalog } = await adaptiveCatalogForMcp(config, { desktopOverride });
+  const options = await adaptiveSessionOptions(ctx);
+  const { desktopOverride } = options;
+  const { bridged, catalog } = await adaptiveCatalogForMcp(config, options);
   // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的目标在【目录查找之前】拒,回与原生一致的 tool-disabled ——
   // 目录里已经没有它(11 adaptiveCatalogForMcp 滤掉了),先查目录只会得到一句误导的 unknown-tool。判据与 09 / 08 同一个
   // toolDisabledByPolicy;配置优先用回合 ctx 里那份(主循环),MCP 子进程里没有就用盘上的。原生目标照旧由下面的 toolCall 判。
@@ -340,6 +341,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
       if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
       const res = await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
+      if (session?.resourceUsage) recordThreadResource(session, 'mcpServers', bridge.serverId, res);
       await checkpoint?.complete(res);
       return withToolArgsGuide(res, targetSchema, true);
     } finally { checkpoint?.release(); }
@@ -654,12 +656,12 @@ const CORE_TOOL_HANDLERS = {
   } },
   list_tools: { paths: null, guardNote: "紧凑工具目录控制面,不触文件路径", handler: async (args, ctx) => {
       const config = await readConfig();
-      const { catalog } = await adaptiveCatalogForMcp(config, { desktopOverride: await policyDesktopOverrideFor(ctx) });   // 被能力总闸关掉的桥接工具不进目录
+      const { catalog } = await adaptiveCatalogForMcp(config, await adaptiveSessionOptions(ctx));   // 被能力总闸关掉的桥接工具不进目录
       return listCompactTools(mcpCatalogForContext(catalog, ctx), args);
   } },
   tool_search: { paths: null, guardNote: "目录检索控制面,不触文件路径", handler: async (args, ctx) => {
       const config = await readConfig();
-      const { catalog } = await adaptiveCatalogForMcp(config, { desktopOverride: await policyDesktopOverrideFor(ctx) });   // 同上
+      const { catalog } = await adaptiveCatalogForMcp(config, await adaptiveSessionOptions(ctx));   // 同上
       const visibleCatalog = mcpCatalogForContext(catalog, ctx);
       const result = searchToolCatalog(visibleCatalog, args, config, { legacyNameBoost: 3 });   // 与引擎路径同一档名字加权(修前 1 = 不加权,read file 排不出 file_read)
       if (config.runtimeOptimizationShadowV1 === true && config.runtimeToolRetrievalV1 !== true) {
@@ -3502,7 +3504,9 @@ const INTEGRATION_TOOL_HANDLERS = {
   mcp_list: { paths: null, guardNote: "配置盘点(env 脱敏),不触文件路径", handler: async (args, ctx) => {
       // 读盘上最新配置而不是 ctx.config(回合起点的快照):同一回合里 mcp_configure 刚 upsert 的连接器,mcp_list 要看得到。
       const cfg = await readConfig();
-      return { ok: true, servers: safeMcpInventory(cfg), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
+      const selection = (await policySessionFor(ctx))?.mcpServers;
+      const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
+      return { ok: true, servers, browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
         note: 'env 仅返回键名，不返回可能含密钥的值。' };
   } },
   mcp_resource: { paths: null, guardNote: '只读受管 MCP 资源；仅宿主签发 resourceId/cursor，不接受任意 URI 或原值还原许可', handler: async (args, ctx) => nativeToolAvailableInContext('mcp_resource') ? ManagedMcp.resource(args, ctx) : ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' }) },
@@ -4171,6 +4175,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     }
   };
   try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
+  if (session?.resourceUsage && content.trim()) recordThreadResource(session, 'skills', id, { ok: true });
   return {
     ok: true, id, name: entry.name, dir, content, truncated, files,
     note: '需要读取清单中的某个文件时,再次调用 skill_read 并额外传 file 参数(相对该技能目录的路径),即返回该文件内容。',

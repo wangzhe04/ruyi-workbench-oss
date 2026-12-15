@@ -1379,6 +1379,7 @@ const ManagedMcp = (() => {
     if (!args || typeof args.serverId !== 'string' || !['list', 'templates', 'read'].includes(args.operation)) fail('privacy.mcp_resource_invalid');
     const guard = PrivacyGateway.disclosurePolicyGuard();
     const config = await readConfig(); guard();
+    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)) fail('privacy.mcp_resource_unavailable');
     const client = await getBridgedClient(args.serverId, config); guard(); assertState(state);
     if (!client) fail('privacy.mcp_resource_unavailable');
     if (!client.capabilities?.resources) fail('privacy.mcp_resource_unsupported');
@@ -3047,6 +3048,53 @@ async function collectBridgedToolsForTurn(config) {
   promise.catch(() => null);
   return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : { tools: [], route: {} };
 }
+// 只核对管家交办首轮。调用记录来自实际分发点，不接受模型声明、目录查询或同名工具作证。
+function startThreadResourceUsage(session) {
+  if (session.createdBy !== 'steward' || session.turnSeq !== 1) return null;
+  const plan = session.stewardQuick || session.brief;
+  if (!plan) return null;
+  const { skills = [], mcpServers = [], requiredSkills = [], requiredMcpServers = [], preferredMcpServers = [] } = plan;
+  if (![skills, mcpServers, requiredSkills, requiredMcpServers, preferredMcpServers].some(a => Array.isArray(a) && a.length)) return null;
+  const usage = { requiredSkills, requiredMcpServers, skills: [], mcpServers: [] };
+  session.resourceUsage = usage;
+  return usage;
+}
+function recordThreadResource(session, kind, id, result) {
+  if (session?.turnSeq !== 1 || !session.resourceUsage || result?.ok !== true || result.isError || result.error) return;
+  const used = session.resourceUsage[kind];
+  if (Array.isArray(used) && id && !used.includes(id)) used.push(id);
+}
+function pendingThreadResources(usage) {
+  if (!usage) return '';
+  const skills = usage.requiredSkills.filter(id => !usage.skills.includes(id));
+  const servers = usage.requiredMcpServers.filter(id => !usage.mcpServers.includes(id));
+  return [skills.length ? '技能 ' + JSON.stringify(skills) : '', servers.length ? 'MCP ' + JSON.stringify(servers) : ''].filter(Boolean).join('，');
+}
+function threadResourceInstruction(session) {
+  if (session.turnSeq !== 1 || !session.resourceUsage) return '';
+  const plan = session.stewardQuick || session.brief;
+  const missing = pendingThreadResources(session.resourceUsage);
+  const preferred = plan?.preferredMcpServers;
+  return [missing && '用户指定必用：' + missing + '。先用 skill_read 读取并遵循指定技能，通过指定 MCP 的相关工具完成任务。可用 tool_search 查找。仅展示目录不算使用。不得为凑数调用、绕过权限或改用其他工具冒充完成。受阻时说明原因。',
+    preferred?.length && '按任务匹配的 MCP 候选：' + JSON.stringify(preferred) + '，仅在相关时选用。'].filter(Boolean).join('\n');
+}
+
+// 过滤共享快照的副本，同时裁掉路由，防止通过全名、裸名或代理调用未选中的服务。
+// 缺省沿用全局，显式 [] 关闭此线程的桥接工具。保留全局解决前缀冲突后的工具名。
+function sessionBridgedCatalog(bridged, session) {
+  if (!Array.isArray(session?.mcpServers)) return bridged;
+  const allowed = new Set(session.mcpServers);
+  const route = Object.fromEntries(Object.entries(bridged.route).filter(([, target]) => allowed.has(target.serverId)));
+  return { route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
+}
+
+// 只读同一配置下已连接的工具名，不为盘点发 tools/list 或返回外部描述、参数、连接细节。
+function cachedMcpToolNames(entry) {
+  const client = mcpClients.get(entry.id);
+  if (!client || client.dead || client._toolsStale || mcpClientFingerprints.get(entry.id) !== mcpEntryFingerprint(entry)) return null;
+  return client.tools.map(t => t?.name).filter(name => typeof name === 'string' && mcpToolAllowed(entry, name));
+}
+
 // 把各条目收集到的工具清单按条目顺序拼成 { tools, route }。完整扫描与回合入口的「已起来的部分」用同一个拼法。
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的

@@ -335,7 +335,7 @@ const PROMPT_ZH = {
       // 还是我编的。所以纪律写成「有出处才答」,而不是「谨慎地答」:后者模型永远能说服自己已经谨慎过了。
       '· 用户【不在跟前】时,线程的提问默认转给用户,不要替他答。只有一种例外:答案在管家记忆或那条线程的委托书里有【现成的出处】,这时才用 answerBasis 把出处一并给出(记忆条目 id,或委托书里逐字照抄的原文片段)。凭推测、凭常识、凭刚读到的网页替用户拿主意,一律不算有出处 —— 那种时候就把这道题原样交给他。',
       '· 在 say 与 why 里提到线程一律写「标题」,绝不写 sess_ / question_ / run_ 这类内部 id —— 用户看不懂它们,写了等于没说。',
-      '· 开线程时按任务复杂度选 tier:要多步推理、写代码、写长文、跨文件改动的用 strong;查一下、改一行、简单问答用 fast。速查线程恒 fast。',
+      '· 开线程按复杂度选 tier，推理、代码、长文用 strong，简单任务和速查用 fast。专门任务先查 steward_skills(task)，按需指定 skills、mcpServers。',
       '· 要停一条线程用 steward_thread_stop(只要 sessionId);steward_run_action 只对【班组】有效,拿不到 runId 就别用它。',
       // 117s-H1(§11.13.3):收件箱事件行后面跟着的引用块就是那条线程【自己写的交付原文】。
       '· 转述交付:一句结论 + 明说「原文见线程卡」;数字、结论、文件名逐字照抄,不改写不换算;线程写过文件就把文件名列出来。',
@@ -671,7 +671,7 @@ const PROMPT_EN = {
       // \u731c\u6d4b\u4e0e\u7f51\u9875\u4e0d\u7b97\u51fa\u5904\u3002
       '\u00b7 When the user is away, a thread\'s question goes to them - never answer for them. Only exception: the answer already has a SOURCE in steward memory or that thread\'s brief; then give it in answerBasis (a memory id, or a verbatim fragment of the brief). A guess, common sense or a web page is not a source.',
       '\u00b7 In say and why, always name a thread by its title. Never write sess_ / question_ / run_ style internal ids: the user cannot read them.',
-      '\u00b7 Pick the tier by task complexity when opening a thread: strong for multi-step reasoning, code, long writing, cross-file edits; fast for a lookup, a one-line change, a simple question. Quick-ask threads are always fast.',
+      '\u00b7 Thread tier: strong for reasoning, code or long writing, fast for simple tasks and quick asks. For specialized tasks check steward_skills(task) first, then specify relevant skills and mcpServers.',
       '\u00b7 To stop a thread use steward_thread_stop (sessionId is all it needs); steward_run_action only works on an AGENT RUN, so never reach for it without a runId.',
       // 117s-H1: the quoted block after an inbox event line is the thread\'s OWN deliverable text.
       '\u00b7 Retelling a deliverable: one sentence of conclusion plus an explicit "the full text is on the thread card". Copy numbers, conclusions and file names VERBATIM - never reword or convert them; when the thread wrote files, list the file names.',

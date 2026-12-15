@@ -5903,7 +5903,7 @@ async function adaptiveCatalogForMcp(config, opts) {
     .filter(t => !isStewardToolName(t.name) || stewardSession) // 116c: 管家工具只进管家会话的目录
     .map(t => ({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } }));
   let bridged = { tools: [], route: {} };
-  try { bridged = await collectBridgedTools(config); } catch { /* native-only catalog is still useful */ }
+  try { bridged = sessionBridgedCatalog(await collectBridgedTools(config), opts?.session); } catch { /* native-only catalog is still useful */ }
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools(+ opts.desktopOverride,调用方按会话取)关掉的内置
   // 桌面 MCP 工具不进 list_tools / tool_search / 代理的目录。route 原样交回:12 invokeAdaptiveMcpTool 先按它认出被关的目标、回 tool-disabled。
   const desktopOverride = (opts && opts.desktopOverride != null) ? opts.desktopOverride : null;

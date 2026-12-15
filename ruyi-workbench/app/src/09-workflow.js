@@ -1953,6 +1953,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 116f: 管家不持有任何桥接工具(ACC 桌面/Office/浏览器/外部 MCP 都是「动世界」)。这里【不采集】而不是
   // 采集后过滤:采集会为此拉起 MCP 子进程,而管家回合可能每 15 秒被收件箱唤醒一次。
   // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
+  const resourceUsage = startThreadResourceUsage(session);
+  const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
   const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
   // 117z-E2 提交①(§11.21.3):会话级桌面覆盖在这里进注册层。null(绝大多数会话)= 跟随全局
   // allowDesktopTools = 修前逐字行为。管家会话自己永远走不到这条支路的「true」那一边:它的 kind
@@ -1963,7 +1965,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // Done ONCE per turn (not per iteration). route maps bridgedName -> {serverId,toolName}.
   let bridged = { tools: [], route: {} };
   if (bridgedPending) {
-    try { bridged = await bridgedPending; } catch { bridged = { tools: [], route: {} }; }
+    try { bridged = sessionBridgedCatalog(await bridgedPending, session); } catch { bridged = { tools: [], route: {} }; }
   }
   // 2026-10 能力总闸补桥接面:allowCommandTools / allowDesktopTools(+ 会话级 desktopTools)关掉的内置桌面 MCP 工具不进工具面,
   // 与上面 ownTools 对原生工具的滤法同一个会话覆盖口径。只滤 tools,route 原样留着:模型硬调被关掉的名字时分发面靠它认出来、
@@ -1996,6 +1998,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
   const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
     freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
+    priorityMcp: resourcePlan?.requiredMcpServers?.length ? resourcePlan.requiredMcpServers : resourcePlan?.preferredMcpServers,
+    selectedMcp: Array.isArray(session.mcpServers), selectedSkills: !!(session.brief?.skills?.length || session.stewardQuick?.skills?.length),
   });
   const syncSessionToolSchemaNames = () => {
     const names = toolLoading.frozenNames();
@@ -2067,8 +2071,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // Keep this final: dynamic role/workflow/model/plan layers may be in Chinese, but must not decide
   // the language of an English (or otherwise non-Chinese) user conversation.
-  volatileExtras = appendTurnPolicies(volatileExtras, config, agentTeam, 0, false, promptTaskContext);
-  const turnPolicyExtras = appendTurnPolicies(planMode ? '\n\n' + getPromptPack(config && config.locale).planMode : '', config, agentTeam, 0, false, promptTaskContext);
+  const resourceNote = resourceUsage ? '\n\n' + threadResourceInstruction(session) : '';
+  volatileExtras = appendTurnPolicies(volatileExtras + resourceNote, config, agentTeam, 0, false, promptTaskContext);
+  const turnPolicyExtras = appendTurnPolicies((planMode ? '\n\n' + getPromptPack(config && config.locale).planMode : '') + resourceNote, config, agentTeam, 0, false, promptTaskContext);
   // 51d C1b: 易变层前缀(每回合动态,buildBody 注入第一条 user 消息[经 findIndex 动态定位],不持久化避 854 参数未初始化)
   // 108b: Playbook 精简索引只在主回合注入(子代理不与用户对话,08 走 buildProviderSystemPrompt 不传该参数)。
   // 直接调 06 的 loadAllPlaybooks(后向边)而不是再跑一次 loadSkillRegistry: 后者为了拿 pb: 条目会连技能四源
@@ -2081,7 +2086,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 普通回合,而不是回合直接失败。
   let stewardPrompt = null;
   if (isStewardTurn && typeof StewardHooks.buildSystemPrompt === 'function') {
-    try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir }); } catch { stewardPrompt = null; }
+    try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
   }
   if (stewardPrompt && typeof stewardPrompt.stable === 'string' && stewardPrompt.stable) sys = stewardPrompt.stable;
   // #9: 随每条消息变化的那一半记忆(检索回执 + 相关索引)不再前插首条 user —— 召回一变,首条 user 就变,provider 的前缀缓存从 messages[1]
@@ -2773,6 +2778,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // SELF-CONTAINED message (distinct from the 「已达工具调用上限」 iteration-cap message above). Lives with
   // the turn (declared here, not module-level) so counters never leak across turns.
   let loopSig = null, loopCount = 0, loopAborted = false, steerAborted = false, loopRecoveryAttempts = 0;
+  let resourceReminderSent = false;
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
   // P2-14: 数值单一事实源见 07-autonomy.js 的 LOOP_GUARD_LIMITS(与 08-agent-runs.js 的 SUB_LOOP_* 对称)。
   const LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(注入恢复指令+重置签名计数,最多 N 轮,仍死循环才硬停)
@@ -3764,6 +3770,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                             if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                             const result = await client.callTool(bridge.toolName, args, undefined, { signal });
+                            recordThreadResource(session, 'mcpServers', bridge.serverId, result);
                             await checkpoint?.complete(result);
                             return result;
                           } finally { checkpoint?.release(); }
@@ -4017,6 +4024,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const note = '\n\n[回复被服务商的内容安全策略拦截,可能不完整或为空;可以换个说法,或换个模型再试]';
         assistantText += note; onEvent({ type: 'assistant_delta', text: note });
       }
+      const missingResources = pendingThreadResources(resourceUsage);
+      if (missingResources && !resourceReminderSent && !delegationPlan && !answerContentFiltered && !answerContextExceeded
+          && !providerWireOutputLimited(call.finishReason) && !toolCalls.some(tc => tc.result?.ok === false)) {
+        resourceReminderSent = true;
+        session.providerHistory.push({ role: 'user', content: '【交办核验】尚无成功使用记录：' + missingResources +
+          '。请在权限和任务范围内实际使用并据此核对结果。不得重复已执行的操作，遇到拒绝或不可用时停下说明，不得声称已完成。' });
+        separateNextIterationText();
+        continue;
+      }
       // O3 (hb360): 产物类任务完成前自检 -- 对照任务要求逐项核对产物覆盖/数值自洽,漏项补全(只跑一次)。
       // 标 073(漏 gap 类别)/077(大小写当重复)/091(金额归位)/092(drift 标识错) 类「框架对、细节失守」。
       if (!selfCheckDone && toolCalls.length > 0 && /生成|输出|创建|写出|列出|csv|报告|清单|manifest|核对|修复|审计|对账|reconciliation|report|list|generate/i.test(fullPrompt)) {
@@ -4114,6 +4130,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // level failure (fetch/DNS/ECONN/timeout in errorMsg) → network_down; any other HTTP error → provider_error / tool_error.
   // A clean or user-initiated stop carries no errorClass. The枚举 table is ERROR_CLASSES (exported).
   // (分类先于落盘助手消息算:失败段要带着它写进 segments。)
+  const resourceGap = pendingThreadResources(resourceUsage);
+  if (ok && !aborted && !planRejected && resourceGap) {
+    ok = false;
+    errorMsg = '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
+  }
   let errorClass;
   if (planRejected) errorClass = 'plan_rejected'; // v0.9-S5: user rejected the plan (no tool ran; normal completion)
   else if (loopAborted) errorClass = 'tool_loop'; // v0.8-S7: repeated-call guard (distinct from idle/network/tool_error)

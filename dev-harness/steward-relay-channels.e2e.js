@@ -140,6 +140,7 @@ function writeConfig(patch) {
     stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0,
     stewardProviderId: 'fake', stewardModel: 'fake-model',
     stewardThreadBriefV1: false,
+    stewardWorkspaceParallelV1: false, // J 段需要同目录独占，验证排队时递话被拒绝。
     providers: [
       { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: base, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] },
       { id: 'fast-ep', label: 'Fast', type: 'openai-compat', baseUrl: base, apiKey: 'k', model: 'fast-model', models: [{ id: 'fast-model', label: 'Fast' }] },

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4560,
-    "requiredSymbols": 4530,
-    "edges": 983,
+    "providedSymbols": 4577,
+    "requiredSymbols": 4554,
+    "edges": 987,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3740,6 +3740,7 @@
         "buildClaudeRecoveryHistory",
         "buildMcpConnectorInventory",
         "cachedBridgedCatalog",
+        "cachedMcpToolNames",
         "captureInterventionConsumer",
         "classifyMcpError",
         "claudeProviderTailSince",
@@ -3823,6 +3824,7 @@
         "pendingPermissions",
         "pendingPlans",
         "pendingQuestions",
+        "pendingThreadResources",
         "permissionWaitMs",
         "probeMcpConnector",
         "promptDeadlineIsReal",
@@ -3831,6 +3833,7 @@
         "readWorkbenchLogFile",
         "reconcileMcpEntryFingerprint",
         "recordSessionExecutionOwner",
+        "recordThreadResource",
         "recoverWorkbenchAudit",
         "redact",
         "registerInterventionConsumer",
@@ -3855,6 +3858,7 @@
         "scanMcpDropIns",
         "scanMcpSources",
         "scanToolboxComponents",
+        "sessionBridgedCatalog",
         "sessionExecutionCheck",
         "sessionExecutionCheckRewind",
         "sessionExecutionEvictionGeneration",
@@ -3862,9 +3866,11 @@
         "sessionExecutionSnapshot",
         "sessionLastExecutions",
         "splitMcpArgsString",
+        "startThreadResourceUsage",
         "stopSession",
         "subscribeActiveChildEvents",
         "tailLinesFromBuffer",
+        "threadResourceInstruction",
         "toolboxComponentsDir",
         "turnOutcomePending",
         "turnSettlers",
@@ -10789,6 +10795,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "recordThreadResource",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "redact",
           "kinds": [
             "call"
@@ -10804,6 +10817,20 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "runAutomaticInterventionDecision",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionBridgedCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "threadResourceInstruction",
           "kinds": [
             "call"
           ]
@@ -12193,7 +12220,21 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "pendingThreadResources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "permissionWaitMs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "recordThreadResource",
           "kinds": [
             "call"
           ]
@@ -12235,7 +12276,28 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "sessionBridgedCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "startThreadResourceUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "stopSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "threadResourceInstruction",
           "kinds": [
             "call"
           ]
@@ -15852,6 +15914,7 @@
         "accAnnotateNonAscii",
         "accCpCategory",
         "accCpName",
+        "adaptiveSessionOptions",
         "buildFileEditMiss",
         "buildNonAsciiReport",
         "buildWorkbenchSelfStatus",
@@ -15890,7 +15953,6 @@
         "observationRecallError",
         "observationRecallQuotaTake",
         "planPrivacyToolDisclosure",
-        "policyDesktopOverrideFor",
         "policySessionFor",
         "privacyLocalCleanup",
         "readNativeMedia",
@@ -16571,6 +16633,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "recordThreadResource",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "resolveBridge",
           "kinds": [
             "call"
@@ -17154,6 +17223,7 @@
       "provides": [
         "MCP_TOOLS",
         "PROVIDER_SESSION_TOOL_SCHEMAS",
+        "STEWARD_THREAD_RESOURCE_FIELDS",
         "THREAD_BATCH_PROPOSAL_SCHEMA"
       ],
       "requires": [
@@ -17232,6 +17302,7 @@
         "semanticRuntimeHostPorts",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
         "singleByteRange",
@@ -22221,6 +22292,7 @@
         "stewardCanonWorkspacePath",
         "stewardClaimDerivedWorkspace",
         "stewardContinueAttachments",
+        "stewardCreateThreadSession",
         "stewardDelegationSteps",
         "stewardDeriveThreadCwd",
         "stewardDeriveWorkspaceDir",
@@ -22261,11 +22333,14 @@
         "stewardResolveThreadCwd",
         "stewardSeatedByUser",
         "stewardSeatedFail",
+        "stewardSkillWorkspace",
         "stewardThreadDisplayTitle",
+        "stewardThreadResources",
         "stewardToolCallLine",
         "stewardToolCallVerdict",
         "stewardTriggerOf",
         "stewardUnattendedByModel",
+        "stewardUnconfirmedLaunch",
         "stewardUserDirected",
         "stewardValidateCwd",
         "stewardWorkspaceNameOf",
@@ -22349,6 +22424,13 @@
           "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "ensureDesktopMcpWarm",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -22599,6 +22681,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -22871,6 +22960,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromCard",
           "kinds": [
             "call"
@@ -22926,8 +23022,22 @@
           ]
         },
         {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "10-context-governance.js",
           "symbol": "runSessionTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "sessionSkillRecords",
           "kinds": [
             "call"
           ]
@@ -23235,6 +23345,9 @@
         "STEWARD_RUN_ADVANCING",
         "STEWARD_RUN_TIGHTENING",
         "STEWARD_SECRET_FILE_RE",
+        "planResources",
+        "requireSkillConfirmation",
+        "resourceHints",
         "stewardAddUsageRow",
         "stewardDecideAttempted",
         "stewardDecideAttempts",
@@ -23272,7 +23385,9 @@
         "stewardIsSecretFilePath",
         "stewardNoteDecideAttempt",
         "stewardQuoteInSource",
+        "stewardRankResources",
         "stewardReadRunSnapshot",
+        "stewardResourceMatch",
         "stewardRunResumeTier",
         "stewardSettingScope",
         "stewardSettingsReceipt",
@@ -23395,6 +23510,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
@@ -23417,7 +23539,28 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "buildMcpConnectorInventory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "cachedMcpToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -23502,6 +23645,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryProposalLooksSensitive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06h-retrieval-index.js",
+          "symbol": "retrievalTerms",
           "kinds": [
             "call"
           ]
@@ -23655,6 +23805,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardMayAct",
           "kinds": [
             "call"
@@ -23763,6 +23920,13 @@
           "symbol": "activeAgentRuns",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "bridgedToolDisabledByPolicy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -24138,6 +24302,20 @@
         },
         {
           "provider": "13k-steward-threads.js",
+          "symbol": "stewardMissionExists",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardResolveThreadCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
           "symbol": "stewardSeatedByUser",
           "kinds": [
             "call"
@@ -24146,6 +24324,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardSeatedFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardSkillWorkspace",
           "kinds": [
             "call"
           ]
@@ -40784,9 +40969,12 @@
         "logEvent",
         "pendingPermissions",
         "permissionWaitMs",
+        "recordThreadResource",
         "redact",
         "resolveBridge",
-        "runAutomaticInterventionDecision"
+        "runAutomaticInterventionDecision",
+        "sessionBridgedCatalog",
+        "threadResourceInstruction"
       ],
       "direction": "backward"
     },
@@ -41140,13 +41328,18 @@
         "installActiveChildEventFanout",
         "lastAssistantEngine",
         "logEvent",
+        "pendingThreadResources",
         "permissionWaitMs",
+        "recordThreadResource",
         "redact",
         "registerSessionExecutionChild",
         "requestUserQuestion",
         "resolveBridge",
         "revalidateSessionExecutionPermission",
+        "sessionBridgedCatalog",
+        "startThreadResourceUsage",
         "stopSession",
+        "threadResourceInstruction",
         "turnSettlers"
       ],
       "direction": "backward"
@@ -42277,6 +42470,7 @@
         "getBridgedClient",
         "killChildTree",
         "logEvent",
+        "recordThreadResource",
         "resolveBridge",
         "resolveExternalMcpServers",
         "revalidateSessionExecutionPermission",
@@ -46204,6 +46398,7 @@
       "from": "13k-steward-threads.js",
       "to": "01-config.js",
       "symbols": [
+        "ensureDesktopMcpWarm",
         "mutateConfig",
         "normalizeWorkspacePathString",
         "readConfig",
@@ -46289,6 +46484,7 @@
         "activeChildren",
         "logEvent",
         "redact",
+        "resolveExternalMcpServers",
         "sanitizeFsSegmentName",
         "sessionExecutionSnapshot"
       ],
@@ -46355,6 +46551,7 @@
         "stewardSanitizeText",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
+        "stewardThreadEngineRoute",
         "stewardThreadStateFromCard",
         "stewardThreadStateFromHead",
         "stewardTurnTaint",
@@ -46368,9 +46565,25 @@
     },
     {
       "from": "13k-steward-threads.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "DESKTOP_MCP_SERVER_ID"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k-steward-threads.js",
       "to": "10-context-governance.js",
       "symbols": [
         "runSessionTurn"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k-steward-threads.js",
+      "to": "13-http-router.js",
+      "symbols": [
+        "sessionSkillRecords"
       ],
       "direction": "backward"
     },
@@ -46496,6 +46709,14 @@
     },
     {
       "from": "13l-steward-ops.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "sessionDesktopToolsOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13l-steward-ops.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "pathWithinRoot",
@@ -46515,7 +46736,10 @@
       "from": "13l-steward-ops.js",
       "to": "04-permission-runtime.js",
       "symbols": [
-        "redact"
+        "buildMcpConnectorInventory",
+        "cachedMcpToolNames",
+        "redact",
+        "resolveExternalMcpServers"
       ],
       "direction": "backward"
     },
@@ -46554,6 +46778,14 @@
     },
     {
       "from": "13l-steward-ops.js",
+      "to": "06h-retrieval-index.js",
+      "symbols": [
+        "retrievalTerms"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13l-steward-ops.js",
       "to": "06i-steward-core.js",
       "symbols": [
         "STEWARD_CATALOG_DESC_CHARS",
@@ -46565,6 +46797,7 @@
         "STEWARD_NOTIFY_KINDS",
         "STEWARD_NOTIFY_TEXT_CHARS",
         "STEWARD_SESSION_ID",
+        "StewardHooks",
         "isStewardToolName",
         "stewardAutoAskIndirect",
         "stewardAutoAskScanIncomplete",
@@ -46600,6 +46833,7 @@
       "to": "07-autonomy.js",
       "symbols": [
         "activeAgentRuns",
+        "bridgedToolDisabledByPolicy",
         "httpRequestInternalTargetReason",
         "readAgentRunSnapshot",
         "webPayloadReason"
@@ -46716,8 +46950,11 @@
         "stewardExemptPendingSummary",
         "stewardKnownWorkspaces",
         "stewardLiveTurnPermissionMode",
+        "stewardMissionExists",
+        "stewardResolveThreadCwd",
         "stewardSeatedByUser",
         "stewardSeatedFail",
+        "stewardSkillWorkspace",
         "stewardToolCallLine",
         "stewardToolCallVerdict",
         "stewardUserDirected",

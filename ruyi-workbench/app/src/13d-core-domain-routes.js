@@ -308,10 +308,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
       if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
-        MemorySemanticHooks.opened?.(session);
-      const liveParts = sessionEnvelopeLiveParts(id);
+        const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
+          MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
           const count = (n, list) => (Number.isInteger(n) ? n : (Array.isArray(list) ? list.length : 0));
@@ -346,6 +346,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           if (!session) return notFound();
         }
       }
+      MemorySemanticHooks.opened?.(session);
       // v0.8-S0 A6: surface whether the last turn dangles (arrested mid-flight) so the UI can offer resume.
       // 运行中豁免:活回合/活 agent run 在跑时,providerHistory 尾部恰好就是 detectDanglingTurn
       // 判悬挂的形状(user 尾/tool 尾/未答 tool_calls)——切到还在正常跑的会话不能弹「未正常结束」

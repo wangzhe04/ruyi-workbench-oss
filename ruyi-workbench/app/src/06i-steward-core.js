@@ -931,7 +931,7 @@ function stewardPlaybookMissingInputs(pb, values) {
 //   ③ 补充整体 ≤1200 字,超出截断并就地标注;
 //   ④ 没有任何补充时不吐围栏(原话逐字 === 整条消息)。
 // 返回 { text, userText, supplement, truncated, memoryIds } —— supplement 供 sessionMeta.brief 分开落盘。
-function buildStewardBrief(brief) {
+function buildStewardBrief(brief, selection = {}) {
   const b = (brief && typeof brief === 'object') ? brief : {};
   const userText = b.userText == null ? '' : String(b.userText);
   const clipItem = value => stewardSanitizeBlock(value).replace(/\n+/g, ' ').trim().slice(0, STEWARD_BRIEF_LIMITS.itemChars);
@@ -944,6 +944,13 @@ function buildStewardBrief(brief) {
     const rows = (Array.isArray(value) ? value : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems);
     if (rows.length) lines.push(label + '：\n' + rows.map(r => '- ' + r).join('\n'));
   };
+  // 只展示服务端已校验的分配结果，沿用可展开的交办要点。权限和实际可用性仍由工具面决定。
+  if (selection.requiredSkills?.length) pushOne('必须读取并遵循的技能', selection.requiredSkills.join('、'));
+  if (selection.requiredMcpServers?.length) pushOne('必须实际调用的 MCP', selection.requiredMcpServers.join('、'));
+  if (selection.skills?.length) pushOne('优先使用的技能', selection.skills.join('、'));
+  if (Array.isArray(selection.mcpServers)) {
+    pushOne('可用的桥接 MCP 范围', selection.mcpServers.length ? JSON.stringify(selection.mcpServers) : '本线程不使用桥接 MCP');
+  }
   pushOne('目标', b.goal);
   pushList('验收项', b.acceptance);
   pushList('相关文件与上下文', b.context);
@@ -1698,6 +1705,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'kimiPath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
+  'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
@@ -1895,6 +1903,14 @@ function stewardActConfirmSpec(tool, args) {
     const items = Object.keys(patch).slice(0, 32).map(key => ({ key, value: patch[key], tier: stewardConfigTierFor(key) }));
     const keys = items.filter(item => item.tier === 'confirm').map(item => item.key);
     return keys.length ? { keys, items } : null;
+  }
+  if (name === 'steward_thread_new' || name === 'steward_quick_ask') {
+    const skills = [...new Set([...(Array.isArray(a.skills) ? a.skills : []), ...(Array.isArray(a.requiredSkills) ? a.requiredSkills : [])])];
+    if (!skills.length) return null;
+    const items = skills.slice(0, 8).map(value => ({ key: a.requiredSkills?.includes?.(value) ? 'requiredSkills' : 'skills', value, tier: 'confirm' }));
+    if (Array.isArray(a.requiredMcpServers)) items.push({ key: 'requiredMcpServers', value: a.requiredMcpServers, tier: 'confirm' });
+    if (Array.isArray(a.mcpServers)) items.push({ key: 'mcpServers', value: a.mcpServers, tier: 'confirm' });
+    return { keys: ['skills'], items };
   }
   if (name === 'steward_skill_toggle') {
     const skills = Array.isArray(a.skills) ? a.skills : null;
@@ -2303,7 +2319,7 @@ function prerouteText(q, index, memory, opts) {
 // 13g 的 stewardToolHandler 在进实现前把 args 里任何同名字段剥掉(模型自称「用户按了」不算数)。
 // 读它的地方只有三处(117z-E2 之前是两处):
 //   ① steward_config_set 的「须确认」判定(13l);
-//   ② steward_skill_toggle 的「须确认」判定(13l);
+//   ② steward_skill_toggle、steward_thread_new、steward_quick_ask 启用技能共用的「须确认」判定(13l);
 //   ③ 117z-E2(§11.21.3):steward_thread_permission 的 `capabilities.desktop === true` ——
 //      给一条线程【开】桌面权限是这个工具上唯一的放宽方向,它恒 propose_required(含 auto 档),
 //      只有用户亲手按下那枚按钮的那一次能穿过去。收紧方向(desktop:false)与档位轴的收紧一样

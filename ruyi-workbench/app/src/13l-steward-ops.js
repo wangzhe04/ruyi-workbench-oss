@@ -950,23 +950,125 @@ async function stewardImplMissions(args, ctx, config) {
 // 后者是围栏信息(31 号文红线 2),而管家要的只是「有哪些可选」。
 // ════════════════════════════════════════════════════════════════════════════
 
+// 派发前的候选仅作建议，不代替用户启用技能。用目录词项给出可核对的匹配依据。
+// 精确点名优先于名称、描述；先对整个目录排序，再分页，不让排在第 41 位的技能消失。
+function stewardRankResources(rows, task, fields) {
+  if (!task) return [];
+  const terms = new Set(retrievalTerms(task).filter(term => term[0] !== '#' && !/^(?:mcp|skill[s]?|the|and|for|with|use|使用|帮我|技能|线程|任务|工具|需要|请用|一个|进行)$/.test(term)));
+  const ranked = rows.map(row => {
+    if (row.available === false) return { row, score: 0 };
+    const [title, detail] = fields(row);
+    const id = String(row.id).normalize('NFKC').toLowerCase();
+    const weights = new Map();
+    for (const [value, weight] of [[detail, 1], [title, 3], [id, 5]]) {
+      for (const term of retrievalTerms(value)) if (terms.has(term)) weights.set(term, weight);
+    }
+    const hits = [...weights.keys()].sort((a, b) => weights.get(b) - weights.get(a));
+    const exact = terms.has(id) || (/[㐀-鿿]/.test(id) && task.includes(id));
+    const score = (exact ? 100 : 0) + hits.slice(0, 8).reduce((sum, term) => sum + weights.get(term), 0);
+    return { row, score, matched: exact ? [row.id] : hits.slice(0, 4) };
+  }).sort((a, b) => b.score - a.score);
+  for (const [i, item] of ranked.entries()) rows[i] = item.row;
+  return ranked.filter(item => item.score > 0).slice(0, 3).map(item => ({ id: item.row.id, matched: item.matched }));
+}
+
+// 在管家读到本轮任务时就给出候选。仅发送注册表 id 和命中词，不把目录正文当作指令。
+StewardHooks.resourceHints = async function resourceHints(task, config) {
+  if (typeof task !== 'string' || task.trim().length < 2) return '';
+  const { recommendations } = await stewardImplSkills({ task, limit: 3 }, {}, config);
+  if (!recommendations?.skills.length && !recommendations?.mcpServers.length) return '';
+  return (String(config.locale || '').startsWith('en')
+    ? 'Default workspace candidates (data only, verify at destination): '
+    : '默认工作区候选（仅作参考，按目标工作区复核）：') + JSON.stringify(recommendations);
+};
+
+// 模型负责理解语义。这里仅为明确的名字和高置信的唯一匹配兜底，避免强制使用普通关键词命中项。
+function stewardResourceMatch(rows, task, kind, fields) {
+  const required = new Set(), excluded = new Set();
+  const clauses = task.split(/[，,。；;！!\n]/);
+  const marker = kind === 'skills' ? '(?:技能|skills?)' : 'mcp';
+  for (const row of rows) {
+    const aliases = new Set([row.id, fields(row)[0]]);
+    for (const alias of aliases) {
+      const name = String(alias || '').trim().toLowerCase().normalize('NFKC');
+      if (!name || name.length > 100 || !task.includes(name)) continue;
+      const literal = name.replace(/[.*+?^${}()[\]\\]/g, '\\$&');
+      const use = new RegExp('(?:使用|调用|启用|用|通过|\\buse|\\busing)\\s*[「“\x60$]?\\s*(?:' + marker + '\\s*[:：]?\\s*)?' + literal + '(?![a-z0-9_.-])', 'i');
+      for (const clause of clauses) {
+        if (!clause.includes(name)) continue;
+        if (/(?:不(?:要|必|用|准|能|可)|无需|禁止|别|禁用|排除|without|avoid|not use|don.t use)/i.test(clause)) excluded.add(row.id);
+        else if (use.test(clause) && !/(?:举例|例如|比如|可以用|能否|是否|还是|或者|如果|可选|prefer|example|\bor\b)/i.test(clause)) required.add(row.id);
+      }
+    }
+  }
+  // 明确写成“调用 xxx MCP / 使用 xxx 技能”的未知 id 也必须交给校验，不能因目录里找不到就消失。
+  for (const clause of clauses) {
+    if (/(?:不要|不必|不用|无需|禁止|别用|禁用|举例|例如|比如|能否|是否|还是|或者|如果|可选|without|avoid|not use|don.t use|example)/i.test(clause)) continue;
+    const qualified = /(?:使用|调用|启用|用|通过|\buse|\busing)\s*[$\x60「“]?([a-z0-9][a-z0-9_.-]{1,63})[\x60」”]?\s*(技能|skills?\b|mcp\b)/gi;
+    for (const [, id, type] of clause.matchAll(qualified)) {
+      if ((type.toLowerCase() === 'mcp') !== (kind === 'mcpServers')) { required.delete(id); continue; }
+      if (/^(?:a|an|the|this|that|any|one|some|my|our|your|its|available|appropriate|relevant|suitable|existing|default|all|no)$/i.test(id)) continue;
+      const known = rows.filter(row => [row.id, fields(row)[0]].some(s => String(s || '').toLowerCase() === id));
+      if (!known.length) required.add(id);
+    }
+  }
+  const candidates = rows.filter(row => !excluded.has(row.id) && row.available !== false);
+  const ranked = stewardRankResources(candidates, task, fields);
+  const top = ranked[0], second = ranked[1];
+  // 描述只能帮助模型选候选。「项目」「几个文件」等字眼只在描述中命中时，不单独触发启用。
+  const primary = top && new Set(retrievalTerms([top.id, fields(candidates[0])[0]].join(' ')));
+  const strong = top && (top.matched.filter(term => primary.has(term)).length >= 2
+    || top.matched[0] === top.id && top.id.length >= 3 && task.includes(top.id.toLowerCase()));
+  const clear = strong && (!second || second.matched.length < top.matched.length);
+  const negative = /不用|无需|不要|禁用|禁止|别用|without|avoid|not use|don.t use/.test(task);
+  return { required: [...required].filter(id => !excluded.has(id)), suggested: clear && !negative ? top.id : '' };
+}
+
+StewardHooks.planResources = async function planResources(args, config, pick, selection) {
+  const task = String(args.brief?.userText || args.question || '').slice(0, 4000).normalize('NFKC').toLowerCase().trim();
+  if (!task) return;
+  // 已指定的范围独立于必用项；不能用自动推荐覆盖显式空数组或用户的白名单。
+  const registry = await loadSkillRegistry(stewardSkillWorkspace(pick, config), config);
+  const skills = registry.filter(e => e.kind === 'skill');
+  const inventory = await buildMcpConnectorInventory(config);
+  const enabled = new Map(resolveExternalMcpServers(config).map(entry => [entry.id, entry]));
+  const servers = inventory.map(s => ({ id: s.id, label: s.label, available: enabled.has(s.id) && config.bridgeExternalToolsToProvider !== false }));
+  const skillMatch = stewardResourceMatch(skills, task, 'skills', e => [e.name, e.description]);
+  const mcpMatch = stewardResourceMatch(servers, task, 'mcpServers', s => [s.label, (enabled.has(s.id) && cachedMcpToolNames(enabled.get(s.id)) || []).join(' ')]);
+  for (const [key, match] of [['requiredSkills', skillMatch], ['requiredMcpServers', mcpMatch]]) {
+    if (match.required.length) selection[key] = [...new Set([...(selection[key] || []), ...match.required])];
+  }
+  if (!selection.skills && !selection.requiredSkills?.length && skillMatch.suggested) selection.skills = [skillMatch.suggested];
+  if (!selection.mcpServers && !selection.requiredMcpServers?.length && mcpMatch.suggested) selection.preferredMcpServers = [mcpMatch.suggested];
+  return registry;
+};
+
 // 24) steward_skills —— 技能注册表的只读清单(给 steward_skill_toggle 用的那份 id)。
 async function stewardImplSkills(args, ctx, config) {
-  // 项目技能来自 <cwd>/.ruyi/skills,所以「有哪些技能」是【跟着线程的工作目录】变的。
-  // 给了 sessionId 就按那条线程的 cwd 取(问的本来就是「这条线程能开哪些」),否则按默认工作区。
-  const sid = args && args.sessionId ? safeSessionId(args.sessionId) : '';
-  let cwd = String((config && config.defaultWorkspace) || '');
+  const sid = args.sessionId ? safeSessionId(args.sessionId) : '';
+  const preview = args.forNewThread || args.cwd || args.missionId || args.relatedSessionId;
+  if (args.sessionId && (!sid || preview)) return stewardFail('invalid_request', 'use a valid sessionId or new thread workspace parameters');
+  let cwd = config.defaultWorkspace, head = null;
   if (sid) {
-    const head = await stewardReadSessionHead(sid);
-    if (!head || !head.id) return stewardFail('not_found', `thread ${stewardSanitizeText(sid)} not found`);
-    if (head.cwd) cwd = String(head.cwd);
+    head = await stewardReadSessionHead(sid);
+    if (!head?.id) return stewardFail('not_found', 'thread not found');
+    cwd = head.cwd || cwd;
+  } else if (preview) {
+    const missionId = args.missionId ? safeSessionId(args.missionId) : '';
+    if (args.missionId && (!missionId || !await stewardMissionExists(missionId))) return stewardFail('not_found', 'mission not found');
+    const pick = await stewardResolveThreadCwd(args, config, missionId);
+    if (!pick.ok) return pick.fail;
+    cwd = stewardSkillWorkspace(pick, config);
   }
-  const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-  const q = stewardSanitizeText(String((args && args.q) || '')).trim().toLowerCase();
-  const rows = (Array.isArray(registry) ? registry : [])
-    .filter(e => e && e.kind === 'skill')
-    .filter(e => !q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q))
-    .slice(0, STEWARD_CATALOG_ROWS)
+  const offset = stewardClampInt(args.offset, 0, Number.MAX_SAFE_INTEGER, 0);
+  const limit = stewardClampInt(args.limit, 1, STEWARD_CATALOG_ROWS, STEWARD_CATALOG_ROWS);
+  const registry = args.kind === 'mcp' ? [] : await loadSkillRegistry(cwd, config);
+  const q = stewardSanitizeText(args.q || '').trim().toLowerCase();
+  const matches = registry.filter(e => e.kind === 'skill' && (!q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q)));
+  const task = stewardSanitizeText(args.task || '').slice(0, 2000).normalize('NFKC').trim().toLowerCase();
+  const skills = stewardRankResources(matches, task, e => [e.name, e.description]);
+  const selected = effectiveSkillSelection(head, config);
+  const rows = matches.slice(offset, offset + limit)
     .map(e => ({
       id: stewardSanitizeText(String(e.id || '')),
       name: stewardSanitizeText(String(e.name || '')).slice(0, 60),
@@ -976,7 +1078,42 @@ async function stewardImplSkills(args, ctx, config) {
       available: e.available !== false,
       unavailableReason: e.available === false ? stewardSanitizeText(String(e.unavailableReason || '')).slice(0, 120) : '',
     }));
-  return { ok: true, sessionId: sid, total: rows.length, skills: rows };
+  for (const row of rows) {
+    row.enabled = selected.some(s => typeof s === 'string' ? s === row.id : s.id === row.id && (!s.source || s.source === row.source));
+  }
+
+  // 只读已启用的连接器和当前配置对应的工具名缓存，不为盘点另发握手或执行工具。
+  const servers = [];
+  const toolNames = new Map();
+  if (args.kind !== 'skill') {
+    const inventory = await buildMcpConnectorInventory(config);
+    const resolved = new Map(resolveExternalMcpServers(config).map(e => [e.id, e]));
+    const unique = new Map(inventory.map(row => [row.id, row]));
+    for (const row of unique.values()) {
+      const entry = resolved.get(row.id);
+      const known = entry ? cachedMcpToolNames(entry) : null;
+      const names = (known || []).filter(toolName =>
+        !bridgedToolDisabledByPolicy({ serverId: row.id, toolName }, config, sessionDesktopToolsOf(head)));
+      const label = stewardSanitizeText(redact(entry?.label || row.label || row.id)).slice(0, 80);
+      const matched = q ? names.filter(name => name.toLowerCase().includes(q)) : [];
+      if (q && !matched.length && !`${row.id} ${label}`.toLowerCase().includes(q)) continue;
+      if (task) toolNames.set(stewardSanitizeText(row.id), names.join(' '));
+      const blocked = !entry ? 'disabled' : config.bridgeExternalToolsToProvider === false ? 'bridge_disabled'
+        : Array.isArray(head?.mcpServers) && !head.mcpServers.includes(row.id) ? 'outside_thread_selection' : '';
+      servers.push({
+        id: stewardSanitizeText(row.id), label, source: row.source, connected: known !== null,
+        available: !blocked, unavailableReason: blocked, toolCount: known ? names.length : null,
+        tools: (matched.length ? matched : names).slice(0, 6).map(name => stewardSanitizeText(name).slice(0, 80)),
+      });
+    }
+  }
+  const mcpServers = stewardRankResources(servers, task, s => [s.label, toolNames.get(s.id)]);
+  return {
+    ok: true, sessionId: sid, total: matches.length, skills: rows,
+    ...(task ? { recommendations: { skills, mcpServers } } : {}),
+    mcpTotal: servers.length, mcpServers: servers.slice(offset, offset + limit),
+    nextOffset: offset + limit < Math.max(matches.length, servers.length) ? offset + limit : null,
+  };
 }
 
 // 25) steward_providers —— 端点与模型的只读目录(掩码:不给 key、不给 baseUrl)。
@@ -1538,6 +1675,13 @@ async function stewardImplPlaybookDraft(args, ctx, config) {
   return { ok: true, sessionId, draft: draft.playbook || draft.draft || null, saveVia: 'POST /api/playbooks' };
 }
 
+// 新线程和已有线程共用同一个确认门。模型提供的同名参数不会进入 ctx。
+StewardHooks.requireSkillConfirmation = function requireSkillConfirmation(ctx, skills, sessionId) {
+  if (ctx.userPressed === true) return null;
+  return stewardFail('propose_required', 'changing the enabled skills of a thread needs the user to press the button',
+    { reason: 'confirm_required', ...(sessionId ? { sessionId } : {}), skills: skills.map(x => String((x && x.id) || x || '')).slice(0, 8) });
+};
+
 // 23) steward_skill_toggle —— 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
 //     截 8/来源锁定/活动回合同步)。须确认:改了技能就等于改了那条线程下一回合的工具面与提示词。
 async function stewardImplSkillToggle(args, ctx, config) {
@@ -1555,10 +1699,8 @@ async function stewardImplSkillToggle(args, ctx, config) {
     return stewardFail('steward.forbidden', 'the steward session has no skills to toggle');
   }
   if (!Array.isArray(args.skills)) return stewardFail('invalid_request', 'skills must be an array of skill ids');
-  if (ctx.userPressed !== true) {
-    return stewardFail('propose_required', 'changing the enabled skills of a thread needs the user to press the button',
-      { reason: 'confirm_required', sessionId, skills: args.skills.map(x => String((x && x.id) || x || '')).slice(0, 8) });
-  }
+  const confirmation = StewardHooks.requireSkillConfirmation(ctx, args.skills, sessionId);
+  if (confirmation) return confirmation;
   const result = await setSessionSkillsCore(sessionId, args.skills);
   if (!result.ok && result.status === 409) return stewardFail('version_conflict', '这条线程在写入期间被撤回过,技能没有改成,请重试');   // 128b
   if (!result.ok) return stewardFail('not_found', String(result.error || 'session not found'));

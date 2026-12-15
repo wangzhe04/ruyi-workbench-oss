@@ -197,6 +197,21 @@ async function consumeStartError() {
   };
 }
 
+// 两个入口都锁定注册表解析出的来源，绝不信任来参的 source。
+function sessionSkillRecords(registry, skills) {
+  const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
+  const cleaned = [];
+  for (const raw of (Array.isArray(skills) ? skills : [])) {
+    const id = String((raw && typeof raw === 'object') ? (raw.id || '') : (raw || '')).trim();
+    const entry = byId.get(id);
+    if (!entry) continue;
+    byId.delete(id);
+    cleaned.push({ id, source: entry.source || '' });
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned;
+}
+
 // 第 116 波 116-2e:POST /api/session/skills 的核心,零行为抽出为 setSessionSkillsCore。
 // 为什么抽:`steward_skill_toggle`(§3.5「内容管理」行)必须与路由【共用同一段判据】—— 校验 id 在
 // 注册表里存在且 kind==='skill'、去重、截 8、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
@@ -209,17 +224,7 @@ async function setSessionSkillsCore(sessionId, skills) {
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-  const byIdReg = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
-  const cleaned = [];
-  const seen = new Set();
-  for (const raw of (Array.isArray(skills) ? skills : [])) {
-    const id = String((raw && typeof raw === 'object') ? (raw.id || '') : (raw || '')).trim(); // 兼容前端传 id 或 {id,source}
-    const e = byIdReg.get(id);
-    if (!e || seen.has(id)) continue; // 只收注册表里存在的技能 id;去重
-    seen.add(id);
-    cleaned.push({ id, source: e.source || '' }); // P2-2: 从注册表带上 source 落盘 —— 锁定「启用当时的来源」,解析时据此防调包
-    if (cleaned.length >= 8) break; // 上限 8
-  }
+  const cleaned = sessionSkillRecords(registry, skills);
   // 128b:落盘走 mutateSession —— 撤回插在 load 与 save 之间时,在新读的副本上重放这一改动,而不是被闸静默丢掉、
   // 照样回 ok:true(cleaned 只依赖 cwd 与注册表,撤回不改 cwd,重放安全)。
   let written;

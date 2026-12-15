@@ -4087,7 +4087,7 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
 // (role.mcpServers) the config is narrowed to just those server ids, mirroring the OpenAI subagent path's
 // own rule (runSubAgentCore): an explicit mcpServers list restricts which bridged servers a node can reach;
 // leaving it unset/empty means "everything the workbench has configured" for exec-tier nodes.
-async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds) {
+async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds, threadServers) {
   const configPath = await generateSessionMcpConfig(subagentId, mode, Object.keys(TOOL_PACK_DESCRIPTIONS));
   try {
     const raw = JSON.parse(await fsp.readFile(configPath, 'utf8'));
@@ -4100,8 +4100,14 @@ async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds) {
       const allowed = new Set(allowedServerIds.map(canonicalRuyiMcpServerId)); // 3.0:未经清洗的角色(.md 前言)里的旧 id 也认
       raw.mcpServers = Object.fromEntries(Object.entries(raw.mcpServers || {}).filter(([id]) => allowed.has(id)));
     }
+    if (Array.isArray(threadServers)) {
+      raw.mcpServers = Object.fromEntries(Object.entries(raw.mcpServers || {})
+        .filter(([id]) => id === RUYI_MCP_SERVER_ID || threadServers.includes(id)));
+    }
     await atomicWriteJson(configPath, raw);
-  } catch { /* best-effort — fall through with the unfiltered config rather than fail the node */ }
+  } catch (error) {
+    if (Array.isArray(threadServers)) throw error; // 不得回退到未按线程裁剪的配置。
+  }
   return configPath;
 }
 

@@ -182,8 +182,7 @@ async function stewardResolveThreadCwd(stewardResolveArgs, stewardResolveConfig,
   if (cwdCheck.cwd !== undefined) {
     // 如意自己开的那个文件夹被人删了:原地建回来(路径是工作台自己派生、自己登记的;13t 的定时任务同一做法)。
     // 用户的工作区不替他建 —— 那是他的地盘,修前也不查。
-    if (cwdCheck.owned) await fsp.mkdir(cwdCheck.cwd, { recursive: true }).catch(() => {});
-    return { ok: true, cwd: cwdCheck.cwd, source: 'explicit', relatedSessionId: relatedId };
+    return { ok: true, cwd: cwdCheck.cwd, owned: cwdCheck.owned, source: 'explicit', relatedSessionId: relatedId };
   }
   // ② 事项容器记着的工作区。
   if (stewardResolveMissionId) {
@@ -559,6 +558,9 @@ async function stewardImplThreadStatus(args, ctx, config) {
     // steward_thread_new 的 cwd;ruyiOwned = 如意自己开的文件夹)。缺 cwd 时为 null。只加字段。
     relatedThreads: threadRelatedThreads(head, await listSessions()),
     workspace: stewardWorkspaceNameOf(head.cwd, config),
+    skills: Array.isArray(head.skills) ? head.skills.map(s => s?.id || s) : [],
+    ...(Array.isArray(head.mcpServers) ? { mcpServers: head.mcpServers } : {}),
+    ...(head.resourceUsage ? { resourceUsage: head.resourceUsage } : {}),
     kind: stewardDisplayKind(head),
     state: derived.state,
     stateLabel: derived.label,
@@ -801,6 +803,13 @@ function stewardLaunchTurn(input, tool) {
   return promise;
 }
 
+// 回合结束仍没有本次执行的登记事件时，保留已建会话供核对，不把创建成功说成已开跑。
+function stewardUnconfirmedLaunch(session) {
+  return stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
+    reason: 'launch_unconfirmed', sessionId: session.id, title: session.title, created: true,
+  });
+}
+
 // ── 116-3 P0-2(对抗审查:线程族三工具在三条路径上都没有接入权限门)────────────────────────
 // 触发面判定。`ctx.trigger` 由回合运行器的三个执行点显式给:
 //   · 模型在结构化回复里声明的 actions —— 透传本回合的 'user' | 'inbox';
@@ -868,6 +877,78 @@ function stewardDelegationSteps(raw, args, config) {
   }
   return { steps };
 }
+// 新派生的空目录没有项目技能。预览和创建都在分配目录、会话之前解析。
+function stewardSkillWorkspace(pick, config) {
+  return pick.cwd ?? (stewardCanonWorkspacePath(config.stewardWorkspaceRoot) ? '' : config.defaultWorkspace);
+}
+
+async function stewardThreadResources(args, ctx, config, cwdPick) {
+  const selection = {};
+  for (const [key, max] of [['skills', 8], ['mcpServers', 32], ['requiredSkills', 8], ['requiredMcpServers', 32]]) {
+    const raw = args[key];
+    if (raw === undefined) continue;
+    if (!Array.isArray(raw) || raw.length > max || raw.some(id => typeof id !== 'string' || !id.trim())) {
+      return stewardFail('invalid_request', key + ' requires up to ' + max + ' non-empty ids');
+    }
+    selection[key] = [...new Set(raw.map(id => id.trim()))];
+  }
+  const catalog = await StewardHooks.planResources(args, config, cwdPick, selection);
+  if (selection.requiredSkills?.length) selection.skills = [...new Set([...(selection.skills || []), ...selection.requiredSkills])];
+  const requiredMcp = selection.requiredMcpServers || [];
+  if (selection.skills?.length > 8 || requiredMcp.length > 32) return stewardFail('invalid_request', '指定的资源数量超出上限，请拆分任务');
+  if (selection.mcpServers && requiredMcp.some(id => !selection.mcpServers.includes(id))) {
+    return stewardFail('invalid_request', '指定 MCP 不在允许范围内，不能静默替换或放宽限制', { reason: 'mcp_scope_conflict' });
+  }
+  if (selection.mcpServers || requiredMcp.length || selection.requiredSkills?.length) {
+    if (!stewardOpenAiFallback(config) && !stewardThreadEngineRoute(args.tier, config).found) {
+      return stewardFail('invalid_request', 'MCP selection requires a provider thread');
+    }
+    const servers = selection.mcpServers || requiredMcp;
+    if (servers.length) {
+      if (config.bridgeExternalToolsToProvider === false) return stewardFail('invalid_request', 'MCP bridge disabled', { reason: 'mcp_bridge_disabled' });
+      await ensureDesktopMcpWarm(config);
+      const enabled = new Set(resolveExternalMcpServers(config).map(entry => entry.id));
+      const missing = servers.filter(id => !enabled.has(id));
+      if (missing.length) return stewardFail('invalid_request', 'MCP 不存在或未启用，请用 steward_skills 核对', { reason: 'mcp_unavailable', missing });
+    }
+  }
+  let records = [];
+  if (selection.skills?.length) {
+    const registry = catalog || await loadSkillRegistry(stewardSkillWorkspace(cwdPick, config), config);
+    const desktopExcluded = selection.mcpServers && !selection.mcpServers.includes(DESKTOP_MCP_SERVER_ID);
+    const usable = registry.filter(e => e.available !== false && !(desktopExcluded && e.requires?.includes('desktopMcp')));
+    records = sessionSkillRecords(usable, selection.skills);
+    const missing = selection.skills.filter(id => !records.some(e => e.id === id));
+    if (missing.length) return stewardFail('invalid_request', '目标工作区没有这些可用技能，请用 steward_skills 核对', { reason: 'skill_unavailable', missing });
+    const resident = effectiveSkillSelection(null, config);
+    const extra = records.filter(e => !resident.some(s => typeof s === 'string' ? s === e.id : s.id === e.id && (!s.source || s.source === e.source)));
+    const shown = [...(args.skills || []), ...(args.requiredSkills || [])];
+    const confirmedCtx = extra.every(e => shown.includes(e.id)) ? ctx : {};
+    const confirmation = extra.length && StewardHooks.requireSkillConfirmation(confirmedCtx, selection.skills);
+    if (confirmation) return { ...confirmation, resourceArgs: { skills: selection.skills,
+      ...(selection.requiredSkills ? { requiredSkills: selection.requiredSkills } : {}),
+      ...(requiredMcp.length ? { requiredMcpServers: requiredMcp } : {}) } };
+  }
+  return { ok: true, selection, records };
+}
+
+// 普通交办和速查共用同一条创建路径。资源、工作区和配额通过校验后才建目录。
+// origin 在首次写盘时固定。派生工作区需要真实会话 id，和技能、桥接范围一起随下一次 saveSession 落盘。
+async function stewardCreateThreadSession(pick, config, resources, title, workspaceTitle) {
+  if (pick.owned) await fsp.mkdir(pick.cwd, { recursive: true }).catch(() => {});
+  const session = await createSession({ title, cwd: pick.cwd, origin: 'steward' });
+  let cwdSource = pick.source;
+  if (pick.cwd === undefined) {
+    const derived = await stewardDeriveThreadCwd(workspaceTitle, session.id, config);
+    if (derived) session.cwd = derived;
+    else cwdSource = 'default';
+  }
+  if (pick.relatedSessionId) session.relatedSessionId = pick.relatedSessionId;
+  if (resources.records.length) session.skills = resources.records;
+  if (resources.selection.mcpServers) session.mcpServers = resources.selection.mcpServers;
+  return { session, cwdSource };
+}
+
 async function stewardImplThreadNew(args, ctx, config) {
   const brief = (args.brief && typeof args.brief === 'object') ? args.brief : null;
   if (!brief || !String(brief.userText || '').trim()) {
@@ -925,9 +1006,6 @@ async function stewardImplThreadNew(args, ctx, config) {
     }
     pbResolved = { id: pb.id, title: pb.title, text: stewardAssemblePlaybookPrompt(pb, pbAsk.inputs) };
   }
-  const composed = buildStewardBrief(pbResolved
-    ? { ...brief, playbookId: pbResolved.id, playbookTitle: pbResolved.title, playbookText: pbResolved.text }
-    : brief);
   const requestedMissionId = args.missionId ? safeSessionId(args.missionId) : '';
   if (args.missionId && !requestedMissionId) return stewardFail('invalid_request', 'invalid missionId');
   // 第二轮工具走查(F14):missionId 格式合法但【根本没有这个事项】时,修前照样把新线程挂到它名下 —— 凭空造出一个
@@ -942,25 +1020,14 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 之前:拒的是「开线程」,不是「开完再回滚」。
   const cwdPick = await stewardResolveThreadCwd(args, config, requestedMissionId);
   if (!cwdPick.ok) return cwdPick.fail;
-
-  const session = await createSession({
-    title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined,   // 150 审查 2
-    cwd: cwdPick.cwd,
-    // 121-K3(§4.1 来源三值):出身在 createSession 那一次写死。与下面的 createdBy 是两个字段、
-    // 一个事实的两面 —— createdBy 是权限判据(桌面权限只开给管家自己开的线程),origin 是展示与
-    // 索引口径(界面上的来源图形)。不合并成一个:前者是布尔语义的闸,后者要三值。
-    origin: 'steward',
-  });
-  // 选择顺序第 ④ 步:在 Ruyi 根下派生子工作区,登记进如意自己那张表(不进常用工作区)。写在 createSession
-  // 之后是为了拿到真线程 id(标题为空时 slug 要回落到它),改的是内存副本,跟着下面那一次 saveSession
-  // 一起落盘,零额外写。派生不成(根不可用/撞名试满/写失败)就保持 createSession 刚落的回落值。
-  let cwdSource = cwdPick.source;
-  if (cwdPick.cwd === undefined) {
-    const derivedCwd = await stewardDeriveThreadCwd(args.title, session.id, config);
-    if (derivedCwd) session.cwd = derivedCwd;
-    else cwdSource = 'default';
-  }
-  if (cwdPick.relatedSessionId) session.relatedSessionId = cwdPick.relatedSessionId;
+  const resources = await stewardThreadResources(args, ctx, config, cwdPick);
+  if (!resources.ok) return resources;
+  const { selection } = resources;
+  const composed = buildStewardBrief(pbResolved
+    ? { ...brief, playbookId: pbResolved.id, playbookTitle: pbResolved.title, playbookText: pbResolved.text }
+    : brief, selection);
+  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources,
+    args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined, args.title);
   if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
   session.kind = 'mission';                                   // 线程 = 任务线程(不是速问)
   session.launchedBy = 'steward';                             // 116-4:收件箱第四源的「管家关心」标
@@ -990,6 +1057,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     // 那个字段的老语义是「建议线程参考的 id」(一行文字,没人加载它);现在两种来源都落到同一格,
     // 界面与事后对账不必分辨是「参考过」还是「跑过」的 id —— 真跑过的那一次另有决策账本作证。
     playbookId: pbResolved ? pbResolved.id : String(brief.playbookId || ''),
+    ...selection,
     ...(delegation.steps ? { steps: delegation.steps } : {}),
   };
   // 117l D7:按任务复杂度选档(缺省 strong)—— 写在 saveSession 之前,跟着同一次落盘走,零额外写。
@@ -1024,6 +1092,7 @@ async function stewardImplThreadNew(args, ctx, config) {
       // W7:目录是怎么选出来的(explicit/mission/related/mission_thread/new/default)——行动流水事后
       // 答得出「为什么这条线程开在这儿」。只记来源不记全路径(决策日志也进管家的上下文)。
       cwdSource,
+      ...selection,
       ...(delegation.steps ? { steps: delegation.steps.length } : {}),
       // 129h:跑过 playbook 的那一次,行动流水要看得出来是【哪一个】、正文有多长 ——
       // 「管家自己起了一条线程」与「管家按你存下的那个流程起了一条线程」是两件事。
@@ -1035,10 +1104,12 @@ async function stewardImplThreadNew(args, ctx, config) {
     undoRef,
     basis: { memoryIds: composed.memoryIds, ...(pbResolved ? { playbookId: pbResolved.id } : {}) },
   });
+  if (!registration) return stewardUnconfirmedLaunch(session);
   return {
     ok: true, sessionId: session.id, missionId: sessionMissionId(session), title: session.title,
     // W7:开在哪个工作区(名字,不给全路径)、为什么开在那儿。
     workspace: (stewardWorkspaceNameOf(session.cwd, config) || { name: '' }).name, cwdSource,
+    ...selection,
     briefTruncated: composed.truncated, tier: tiered.tier, engine: tiered.engine, undoRef,
     ...(delegation.steps ? { delegation: { kind: 'ordered_steps', steps: delegation.steps, coordinatorSessionId: session.id, status: 'accepted' } } : {}),
     ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}),
@@ -1694,24 +1765,14 @@ async function stewardImplQuickAsk(args, ctx, config) {
   // 所以没有事项那两步)。排在配额之前:参数不合法不该烧掉本回合的速查名额。
   const quickCwdPick = await stewardResolveThreadCwd(args, config, '');
   if (!quickCwdPick.ok) return quickCwdPick.fail;
+  const resources = await stewardThreadResources({ ...args, tier: 'fast' }, ctx, config, quickCwdPick);
+  if (!resources.ok) return resources;
+  const { selection } = resources;
   if (!stewardTurnQuotaTake('quick_ask', ctx, STEWARD_QUICK_ASKS_PER_TURN)) {
     return stewardFail('quota_exceeded', `at most ${STEWARD_QUICK_ASKS_PER_TURN} quick-ask threads per steward turn; do not retry - answer with what you already know or tell the user`);
   }
-  const session = await createSession({
-    title: sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX),   // 150 审查 2:速问原话可上千字
-    cwd: quickCwdPick.cwd,
-    origin: 'steward',   // 121-K3:速查线程也是管家开的(与 thread_new 同一口径,见那里的注释)
-  });
-  // 选择顺序第 ④ 步:与 thread_new 同一口径。速查线程的「标题」就是问题原话的前 N 个字,slug 自己会
-  // 截到 64;答完就收工的线程也照样给它一个自己的目录(它可能下载了东西)—— 登记在如意自己那张表里,
-  // 不进用户的常用工作区。
-  let quickCwdSource = quickCwdPick.source;
-  if (quickCwdPick.cwd === undefined) {
-    const quickDerivedCwd = await stewardDeriveThreadCwd(question, session.id, config);
-    if (quickDerivedCwd) session.cwd = quickDerivedCwd;
-    else quickCwdSource = 'default';
-  }
-  if (quickCwdPick.relatedSessionId) session.relatedSessionId = quickCwdPick.relatedSessionId;
+  const { session, cwdSource: quickCwdSource } = await stewardCreateThreadSession(quickCwdPick, config, resources,
+    sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX), question);
   session.kind = STEWARD_QUICK_KIND;
   // 116-5a:速查线程建出来时 title 是【问题原话的前 N 个字】,那不是「人给的名字」而恰恰是本波要
   // 替换掉的东西。createSession 会因为它非占位而标上 titleSource:'user',这里清掉 —— 否则这条线程
@@ -1729,6 +1790,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
   session.stewardQuick = {
     schema: 1,
     askedAt: nowIso(),
+    ...selection,
     question,
     stewardTurnKey: String(stewardTurnKeyOf(ctx)),
     closedAt: null,
@@ -1753,15 +1815,16 @@ async function stewardImplQuickAsk(args, ctx, config) {
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
     tool: 'steward_quick_ask',
-    args: { chars: question.length, tier: quickTier.tier, cwdSource: quickCwdSource },
+    args: { chars: question.length, tier: quickTier.tier, cwdSource: quickCwdSource, ...selection },
     targetSessionId: session.id,
     permissionMode: stewardThreadPermissionMode(session, config),
     mayAct: 'auto',
     undoRef,
     basis: stewardBasisOf(args),
   });
+  if (!registration) return stewardUnconfirmedLaunch(session);
   return {
-    ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
+    ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, ...selection, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
     workspace: (stewardWorkspaceNameOf(session.cwd, config) || { name: '' }).name, cwdSource: quickCwdSource,   // W7:同 thread_new
   };
 }

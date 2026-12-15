@@ -47,7 +47,7 @@ const KEPT_CONFIG = new Map([
     .map(name => ['dev-harness/semantic/' + name, 'Maintained SR6 release-qualification fixture for privacy and cross-process restore.']),
   // Maintained evaluation entry points added after the historical archive was frozen.
   ...['gemma-session-timeout.cjs', 'sr2-encoder-comparison.cjs', 'sr2-product-evaluation.cjs', 'sr2-product-summary.cjs', 'sr2-full-corpus.cjs', 'sr2-full-corpus.test.cjs',
-    'admission-dev-corpus.cjs', 'admission-replay.cjs', 'admission-source-evidence.cjs', 'gemma-library-counts.cjs', 'gemma-memory-latency.cjs', 'gemma-worker-qualification.cjs',
+    'admission-dev-corpus.cjs', 'admission-replay.cjs', 'admission-source-evidence.cjs', 'gemma-library-counts.cjs', 'gemma-memory-latency.cjs', 'gemma-memory-contention.cjs', 'gemma-worker-qualification.cjs',
     'gemma-stored-restart.cjs', 'independent-admission-once.cjs', 'gemma-soft-timeout-breaker.cjs', 'gemma-send-length-budget.cjs',
     'auto-recall-dev-corpus.cjs', 'auto-recall-eval.cjs', 'auto-recall-summary.cjs', 'auto-recall-pairwise.cjs', 'auto-recall-pairwise-replay.cjs', 'auto-recall-verify-races.cjs', 'auto-recall-local-replay.cjs'].map(file => ['dev-harness/semantic/' + file, 'Current offline evaluation harness']),
   // Keep the paths used by the December 2 development receipts and their replay commands.

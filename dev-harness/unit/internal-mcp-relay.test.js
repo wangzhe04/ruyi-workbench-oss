@@ -140,7 +140,7 @@ test('actual typed proxy and toolCall refuse CLI resource even with a live provi
  await f.request(g.token,rpc('file_read'));assert.ok(issued);
  const catalog=[{function:{name:'mcp_resource'}},{function:{name:'file_read'}}];
  // Exercise the real discovery handlers inside a still-live exact request context.
- f.context.adaptiveCatalogForMcp=async()=>({catalog});f.context.policyDesktopOverrideFor=async()=>null;
+ f.context.adaptiveCatalogForMcp=async()=>({catalog});f.context.adaptiveSessionOptions=async()=>({session:null,desktopOverride:null});
  f.context.listCompactTools=rows=>({tools:rows.map(row=>row.function.name)});f.context.searchToolCatalog=rows=>({matches:rows.map(row=>row.function.name)});
  const discovery=Object.fromEntries(['list_tools','tool_search'].map(name=>{const block=bracedBlock(read('12-tool-dispatch.js'),name+': ');return[name,vm.runInContext('('+block.slice(block.indexOf('{'))+')',f.context).handler];}));
  f.context.TOOL_HANDLERS.file_read.handler=async(args,ctx)=>{issued=ctx;
@@ -340,7 +340,7 @@ test('real bridged adaptive dispatch rechecks exact owner before checkpoint and 
  for(const cut of ['checkpoint','external']){
   const f=fixture(),g=f.acquire(),gate=deferred(),entered=deferred();let checkpoints=0,calls=0;
   const bridge={serverId:'external',toolName:'write'},item={name:'external_write',tier:'edit',tool:{function:{parameters:{}}}};
-  Object.assign(f.context,{isControlPlaneToolName:()=>false,policyDesktopOverrideFor:async()=>null,adaptiveCatalogForMcp:async()=>({bridged:{route:{}},catalog:[item]}),resolveBridge:()=>bridge,
+  Object.assign(f.context,{isControlPlaneToolName:()=>false,adaptiveSessionOptions:async()=>({session:null,desktopOverride:null}),adaptiveCatalogForMcp:async()=>({bridged:{route:{}},catalog:[item]}),resolveBridge:()=>bridge,
     toolDisabledByPolicy:()=>'',bridgedToolTier:()=> 'edit',toolInvokeTierCovers:()=>true,toolArgsMissingRequired:()=>[],getBridgedClient:async()=>({callTool:async()=>{calls++;return{ok:true};}}),
     bridgedOfficeScriptGate:()=>null,bridgedWriteRelativePathArg:()=>null,bridgedReadPathGate:async()=>{if(cut==='checkpoint'){entered.resolve();await gate.promise;}return null;},journalBridgedWrite:async()=>{checkpoints++;},
     withToolArgsGuide:value=>value,PrivacyGateway:{assertSupported:()=>{},revalidateExecution:async(name,args)=>{if(cut==='external'){entered.resolve();await gate.promise;}return args;}}});

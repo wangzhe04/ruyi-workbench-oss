@@ -104,7 +104,7 @@ async function stewardSelfServeAllows(tool, args, config, trigger, ctx) {
 }
 
 // 每条动作按目标权限独立执行；不因同批线程多就把剩余动作转交用户。
-async function stewardExecuteActions(actions, session, config, trigger, priorTargets, externalActor) {
+async function stewardExecuteActions(actions, session, config, trigger, priorTargets, externalActor, directReceipts = []) {
   const out = [];
   const touched = new Set((Array.isArray(priorTargets) ? priorTargets : []).filter(Boolean));
   for (const action of actions) {
@@ -132,6 +132,11 @@ async function stewardExecuteActions(actions, session, config, trigger, priorTar
       out.push({ tool, label, args, result: stewardFail('propose_required', gate.reason, { reason: 'self_serve_off' }) });
       continue;
     }
+    // 一次回复可能既直调工具，又把同一委托重复写进 actions。仅对同回合、参数完全相同、
+    // 已有创建回执的开线程请求去重。不同工作区、技能或任务仍可并行。
+    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask')
+        && [...directReceipts, ...out].some(row => row.tool === tool && row.result?.sessionId
+          && (row.result.ok || row.result.reason === 'launch_unconfirmed') && configValueEquals(row.args, args))) continue;
     if (target) touched.add(target);
     let result;
     try {
@@ -158,9 +163,18 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
   const receipts = executed.concat(priorReceipts);
   const settled = act => act.kind === 'tool' && receipts.some(row =>
     row && row.tool === act.tool && configValueEquals(row.args || {}, act.args || {})
-    && row.result && (row.result.ok === true || ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key'].includes(row.result.error)));
+    && row.result && (row.result.ok === true || row.result.reason === 'launch_unconfirmed' || ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key'].includes(row.result.error)));
   const next = acts.filter(act => !settled(act));
-  for (const row of executed) {
+  // 直调请求也可能触发技能确认。即使模型漏了 acts，仍保留可执行的原始提议。
+  const confirmations = priorReceipts.filter(row => (row?.tool === 'steward_thread_new' || row?.tool === 'steward_quick_ask')
+    && row.result?.reason === 'confirm_required' && (row.result?.resourceArgs || row.args?.skills?.length));
+  for (let row of executed.concat(confirmations)) {
+    if (row.result?.resourceArgs && ['steward_thread_new', 'steward_quick_ask'].includes(row.tool)) {
+      const updated = { ...row.args, ...row.result.resourceArgs };
+      const existing = next.findIndex(a => a.tool === row.tool && configValueEquals(a.args, row.args));
+      if (existing >= 0) next.splice(existing, 1);
+      row = { ...row, args: updated };
+    }
     if (next.length >= STEWARD_ACTS_MAX) break;
     const result = row && row.result;
     if (!result || result.ok !== false || result.error !== 'propose_required') continue;

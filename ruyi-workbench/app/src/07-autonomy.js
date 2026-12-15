@@ -316,7 +316,7 @@ function buildOpenAiTools(config, caps, opts) {
   // MCP 子进程侧靠 /api/agent-workflow/wait|result 回环,两面同一份 schema。
   // v1 技能体系: skill_read(provider 引擎, read tier)—— 仅在本会话有启用技能时注册(offer 条件由调用方传
   // opts.skillsEnabled 决定,仿代理工具的 enable 门)。不入 MCP_TOOLS(否则会泄漏给 Claude CLI 且恒开)。
-  // 子代理不传 skillsEnabled → 不注册。dispatch 在 toolCall 的 'skill_read' 分支;tier 在 NATIVE_TOOL_TIER。
+  // 管家明确分配技能时，服务商子任务也按角色权限提供该工具。dispatch 在 toolCall 的 'skill_read' 分支;tier 在 NATIVE_TOOL_TIER。
   if (opts && opts.skillsEnabled) {
     out.push({ type: 'function', function: {
       name: 'skill_read',
@@ -1415,6 +1415,12 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   if (!full && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
     for (const n of ['media_generate', 'file_read', 'audio_inspect']) activeNames.add(n);
+  }
+  // 显式交办的小工具集首轮可用。大型连接器仍走搜索与按名加载，避免一次塞进上百份 schema。
+  if (!full && opts?.selectedSkills) activeNames.add('skill_read');
+  if (!full && (opts?.selectedMcp || opts?.priorityMcp?.length)) {
+    const selected = catalog.filter(x => x.bridged && (opts.selectedMcp || opts.priorityMcp.includes(bridgedRoute?.[x.name]?.serverId)));
+    if (selected.length <= 8) for (const item of selected) activeNames.add(item.name);
   }
   // 106 #1 G2: 冻结仅在有会话权属的主循环启用(freezeKey = session.id);子代理/一次性调用不传,
   // 保持现状逐字节一致。
@@ -2661,7 +2667,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // workbench has configured (generateAgentNodeMcpConfig mirrors generateSessionMcpConfig, keyed by subagentId).
   const roleMcpServers = (role && role.mcpServers) || [];
   const nodeFullMcpPath = (tier === 'exec' && !grant.capped && (config.workDataEncryptionV1 !== true || config.includeWorkbenchMcp))
-    ? await generateAgentNodeMcpConfig(subagentId, config.mcpCommandMode, roleMcpServers) : '';
+    ? await generateAgentNodeMcpConfig(subagentId, config.mcpCommandMode, roleMcpServers, parentSession?.mcpServers) : '';
   const mcpConfigPath = config.workDataEncryptionV1 === true
     ? path.join(paths.generated, `workbench.memory-mcp.${subagentId}.json`) : nodeFullMcpPath;
   if (mcpConfigPath) args.push('--mcp-config', mcpConfigPath);

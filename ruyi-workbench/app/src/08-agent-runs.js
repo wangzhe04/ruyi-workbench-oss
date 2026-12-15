@@ -814,12 +814,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 117z-E2 提交①(§11.21.3):子代理没有「这一条线程」的会话头 —— 它跑在父回合的执行链里,自己
   // 不是一条会话。desktopOverride 显式传 null = 跟随全局 allowDesktopTools = 修前逐字行为。写成
   // 显式的 null 而不是省略,是为了让「子代理这一面【没有】会话级桌面覆盖」这件事在源码里可读可查。
-  let ownTools = buildOpenAiTools(config, caps, { tierFilter: tier, noAgentTools: true, noMemoryWriteTools: true, proposeTaskEnabled, sendToAgentEnabled, noAdaptiveMeta: true, desktopOverride: null });
+  const delegatedSkills = parentSession.brief?.skills?.length || parentSession.stewardQuick?.skills?.length
+    ? await resolveEnabledSkillEntries(parentSession, config, normalizeCwd(parentSession.cwd, config.defaultWorkspace), caps) : [];
+  let ownTools = buildOpenAiTools(config, caps, { skillsEnabled: delegatedSkills.length > 0, tierFilter: tier, noAgentTools: true, noMemoryWriteTools: true, proposeTaskEnabled, sendToAgentEnabled, noAdaptiveMeta: true, desktopOverride: null });
   // 第22波(开放子代理工具面): 桥接(外部/桌面 MCP)工具按 BRIDGED_TOOL_TIERS 分级参与所有层级——原先 read/edit
   // 一刀切不挂桥接面,read 级研究/审查类子代理连 ACC 的只读族(截图/OCR/查找/检查)都拿不到。现按 bridgedToolTier
   // (含 config.bridgedToolTiers 用户覆盖)过滤:read 只带桥接 read 级,edit 加 edit 级,exec 全量(行为不变)。
   let bridged = { tools: [], route: {} };
-  try { bridged = await collectBridgedTools(config); } catch { bridged = { tools: [], route: {} }; }
+  try { bridged = sessionBridgedCatalog(await collectBridgedTools(config), parentSession); } catch { bridged = { tools: [], route: {} }; }
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
   bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
@@ -846,7 +848,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // O6 (hb360): 子代理 bridged 按 classifyToolPacks(task) 激活包过滤,减少注入(full 模式不过滤)。
   // 子代理无 adaptive 元工具(noAdaptiveMeta),bridged 仍直接注入让模型直接调,仅按任务相关性裁剪 --
   // 避免 read 级研究子代理带上一堆与任务无关的桥接 schema。
-  const subActivePacks = (config && config.toolLoadingMode === 'full') ? null : new Set(classifyToolPacks(String(task || ''), null));
+  const subActivePacks = (config && config.toolLoadingMode === 'full') || Array.isArray(parentSession.mcpServers) ? null : new Set(classifyToolPacks(String(task || ''), null));
   const filteredBridged = subActivePacks ? bridged.tools.filter(t => subActivePacks.has(toolPackForName(t.function && t.function.name, bridgedRoute))) : bridged.tools;
   const tools = ownTools.concat(filteredBridged);
   if (typeof onToolsReady === 'function') onToolsReady({ send: tools.some(t => t.function.name === 'send_to_agent'), propose: tools.some(t => t.function.name === 'propose_task') });
@@ -865,11 +867,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       subMemoryConflicts = (snap && snap.conflicts) || null;
     } catch { subMemoryCore = []; subMemoryConflicts = null; }
   }
-  const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, undefined, subMemoryCore, undefined, subMemoryConflicts);
+  const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
+  const resourceInstruction = threadResourceInstruction(parentSession);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const sys = appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
-    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + baseSys,
+    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '') + baseSys,
     config,
     0,
     task,
@@ -1418,6 +1421,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     recheckDelegationPermission();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal });
                     resultObj = await client.callTool(bridge.toolName, args);
+                    recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
                     await checkpoint?.complete(resultObj);
                   } catch (e) { resultObj = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
                   finally { checkpoint?.release(); stopToolBeat(); releaseResourceLease(toolLease); }
