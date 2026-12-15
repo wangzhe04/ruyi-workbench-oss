@@ -15,7 +15,7 @@ const source = fs.readFileSync(path.join(appRoot, 'app/src/13be-media-image-host
 const startupHashes = vm.runInNewContext(constBlock(source, 'localPythonStartupHashes') + '\nlocalPythonStartupHashes;');
 const site = 'python_embed/Lib/site-packages';
 
-function fixture(t, afterInput = () => {}) {
+function fixture(t, afterInput = () => {}, verifyMediaArtifacts = async () => {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'ruyi-python-startup-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const runtime = path.join(root, 'mcp/ai-computer-control');
@@ -49,7 +49,7 @@ function fixture(t, afterInput = () => {}) {
   };
   const load = name => {
     if (name === 'node:child_process') return { spawn };
-    if (name === '../tools/verify-media-artifacts.cjs') return { verifyMediaArtifacts: async () => {} };
+    if (name === '../tools/verify-media-artifacts.cjs') return { verifyMediaArtifacts };
     return require(name);
   };
   // Use synthetic startup files to keep this test independent of Full packaging.
@@ -66,13 +66,40 @@ function fixture(t, afterInput = () => {}) {
     MediaInspection: { videoFrames() { throw Error('unexpected video sampling'); } },
     MediaImageHooks: hooks, ProviderMediaHooks: {}, VisualMediaHooks: {},
   });
-  const run = () => hooks.runLocalMediaHelper('native-video-read.py', ['matroska'], Buffer.from('synthetic input'), {
-    timeoutMs: 1000, maxBytes: 1024, env: {
+  const run = signal => hooks.runLocalMediaHelper('native-video-read.py', ['matroska'], Buffer.from('synthetic input'), {
+    signal, timeoutMs: 1000, maxBytes: 1024, env: {
       OPENCV_FFMPEG_CAPTURE_OPTIONS: 'protocol_whitelist;ruyi-no-external-io|format_whitelist;matroska,webm|input_format;matroska|max_pixels;8294400',
     },
   });
   return { executable, spawns, write, run };
 }
+
+test('cold inventory gets a bounded budget on both checks, separate from decoding', async t => {
+  const deadlines = new Map();
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const timer = timeout(ms);
+    deadlines.set(timer, ms);
+    return timer;
+  });
+  const checks = [];
+  const f = fixture(t, undefined, async (_, __, { signal }) => checks.push(deadlines.get(signal)));
+  assert.equal((await f.run()).ok, true);
+  assert.deepEqual(checks, [90000, 90000]);
+});
+
+test('caller cancellation still interrupts cold verification before worker launch', async t => {
+  const controller = new AbortController();
+  let observed = false;
+  const f = fixture(t, undefined, async (_, __, { signal }) => {
+    controller.abort();
+    observed = signal.aborted;
+    signal.throwIfAborted();
+  });
+  await assert.rejects(f.run(controller.signal), { code: 'privacy.image_cancelled' });
+  assert.equal(observed, true);
+  assert.equal(f.spawns.length, 0);
+});
 
 test('locked startup paths preserve worker launch and bypass existing bytecode caches', async t => {
   const f = fixture(t);

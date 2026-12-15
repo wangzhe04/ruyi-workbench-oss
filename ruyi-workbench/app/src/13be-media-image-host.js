@@ -218,7 +218,10 @@ const MediaImageHost = (() => {
             const before = [pin(executable), pin(helper)];
             if (expected && expected.some((stat, index) => !same(stat, before[index]))) fail('worker_changed');
             const { verifyMediaArtifacts } = require('../tools/verify-media-artifacts.cjs');
-            const bound = signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000);
+            // A cold Full install must open 4,987 files. Keep this deadline separate
+            // from the decoder budget, and still honor caller cancellation immediately.
+            const deadline = AbortSignal.timeout(90000);
+            const bound = signal ? AbortSignal.any([signal, deadline]) : deadline;
             await verifyMediaArtifacts(runtime, sources, { signal: bound });
             if (before[1].size > 1024n * 1024n || hash(fs.readFileSync(helper)) !== localHelperHashes[name]
               || !same(before[0], pin(executable)) || !same(before[1], pin(helper))) fail('worker_changed');
