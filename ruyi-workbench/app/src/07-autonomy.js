@@ -904,7 +904,9 @@ function classifyToolPacks(message, attachments, config) {
   if (/(思考|推理|分析|对比|决策|规划|方案|权衡|think|reason|analy|compare|decide|plan|strateg)/i.test(s)) add('thinking');
   // 3.1 Ruyi HyperLink:说到 HyperLink / rlink / 时间轴 / 选候选时装 hyperlink 包;启用了 Kimodo、ASR shim 或动作参考组件时
   // 随文件读写一起装(与修前放在文件包里时一致)。默认安装的普通文件回合不带(tool-schema-budget N8-C)。
-  if (/(hyperlink|rlink|时间轴|素材版本|动作比较|转写记录|选择候选|select candidate)/i.test(s)) add('hyperlink');
+  // Wording alone must name HyperLink itself: bare "hyperlink" is an ordinary HTML/Office word, "rlink" sits inside
+  // routerLink/userLink, and 时间轴 is also a UI component. Anchor on the product name, its record nouns, or rlink as a word.
+  if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|select candidate)/i.test(s)) add('hyperlink');
   if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
   return [...packs];
 }
