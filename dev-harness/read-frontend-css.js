@@ -79,15 +79,16 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// SR8 窄框工具抽屉打开时，views/migration.css 暂时隐藏首启迁移卡。将该层换回修改前的字节可复现旧摘要
-// c0b1faa74a18f20857bbb5937e74a8819532a37da674b6ca36fd642be2b604fd。将新规则中的 hidden 改为 visible 后，D51 与 F3 均报错。
 // 3.1 RC 续钉(前值 d8e7d45a…):workspace.css 仅新增 .ar-blocking-reason，长冲突路径和拒绝原因可换行。
 // 算法自证:代入 961369c5 的该层精确命中前值，改坏换行规则时 D51 与 F3 均拒绝。
 // RC.10 (b333eae0) adds link menu styling, scopes link color to href, and contains scroll.
 // Restoring the three changed layers from 80940dd5 reproduces 9bab46de…
 // 参考素材播放器在 states/chat-live.css 增加窄屏工具栏、视频和循环选中态。恢复 HEAD 该层复现 6d25809e…。
 // 改变播放器的高度上限会同时触发 D51 和 F3。
-const LEGACY_STYLES_SHA256 = 'bc4031677185b5f474aee1ae4c536d479dc336a1472edfd2e3ecda6dc46caeb5';
+// 3.1 HyperLink 续钉(前值 bc403167…):仅 states/chat-live.css 追加一条 .tool-card .tc-rlink summary(工具卡里 HyperLink 回执摘要行
+// 可点开、可换行),其余各层逐字未动。算法自证:只把该层的内存读取替回 bfde437e 字节时精确复现 bc4031677185b5f4…;
+// 反向检查:内存里把该规则的 cursor:pointer 改成 default 得到 a1c6cd8d…,D51 与 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '19919bb3899454ab2afe4038e9a2546bd197540f7e1f669fc5b2ddf94045d131';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

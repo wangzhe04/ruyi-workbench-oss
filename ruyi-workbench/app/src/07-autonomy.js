@@ -139,6 +139,13 @@ function desktopToolsDisabledReason(cfg, desktopOverride) {
   if (allowDesk) return '';
   return desktopOverride === false ? 'desktopTools=false (this session)' : 'allowDesktopTools=false';
 }
+// HyperLink 不设组件闸:回执既来自这三个 Toolbox 组件(04k 的 motion / asr / reference 作用域),也来自 file_read
+// hyperlinkAsset(asset 作用域,不需要任何组件)。所以 hyperlink / hyperlink_select 在每个安装上都进目录、都能分发;
+// 只是不随文件包自动注入 —— 它们住按需的 hyperlink 包(classifyToolPacks),启用下面任一组件时随文件读写一起装。
+const HYPERLINK_TOOLBOX_COMPONENTS = Object.freeze([['mcp', 'kimodo'], ['service', 'asr-shim'], ['worker', 'motion-reference']]);
+function hyperlinkComponentEnabled(config) {
+  return enabledToolboxComponents(config || {}).some(c => HYPERLINK_TOOLBOX_COMPONENTS.some(([kind, id]) => c.kind === kind && c.id === id));
+}
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
@@ -576,7 +583,8 @@ const TOOL_PACK_DESCRIPTIONS = Object.freeze({
   agents: 'sub-agents and workflow orchestration',
   skills: 'list installed skills and Playbooks, read enabled skill instructions and Playbook steps',
   integrations: 'inspect and configure MCP connectors and browser targets',
-  memory: 'Workbench Memory maintenance: propose relations between memories, revise a confirmed memory, revoke a relation (plus external memory_save/read/list/delete)',
+  hyperlink: 'Ruyi HyperLink receipts, media timelines and project track selection',
+  memory:'Workbench Memory maintenance: propose relations between memories, revise a confirmed memory, revoke a relation (plus external memory_save/read/list/delete)',
   thinking: 'step-by-step reasoning chains and sequential thinking',
   // 116c: 管家专属包。只对 kind==='steward' 的会话 offer(四个 offer 面各自门控),普通会话永不进入。
   steward: 'workbench steward: observe threads, delegate work, decide pending items and keep steward memory',
@@ -603,7 +611,9 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   thread_title_update: 'core',
   list_tools: 'core', tool_search: 'core', tool_load: 'core', tool_invoke_read: 'core', tool_invoke_edit: 'core', tool_invoke_exec: 'core',
   file_read: 'files_read', file_list: 'files_read', file_search: 'files_read', glob: 'files_read', project_snapshot: 'files_read',
-  hyperlink: 'files_read', hyperlink_select: 'files_write',
+  // 3.1 Ruyi HyperLink:两件合计约 3.5K 字符,归按需的 hyperlink 包而不是文件包 —— 修前它们跟着每个读/改文件的回合走。
+  // 装载条件见 classifyToolPacks;没装时 tool_search / tool_load / tool_invoke_* 照常可达(file_read hyperlinkAsset 的后续)。
+  hyperlink: 'hyperlink', hyperlink_select: 'hyperlink',
   motion_build: 'files_write', motion_search: 'files_read', media_generate: 'web', audio_transcribe: 'files_read', // 127-114c③:读本地音频文件转写,目录归 files_read(tier 仍是 exec)
   audio_inspect: 'files_read', media_probe: 'files_read', code_check: 'files_read', acceptance_report: 'files_write',
   file_write: 'files_write', file_edit: 'files_write', file_delete: 'files_write', file_move: 'files_write', file_copy: 'files_write',
@@ -835,7 +845,8 @@ function retrievalHintForTool(name, pack, bridgedToolName) {
   };
 }
 
-function classifyToolPacks(message, attachments) {
+// config 可选:给了才判「启用了能产生 HyperLink 回执的 Toolbox 组件」(读一次 2s 缓存的组件登记);不给就只按这句话分包。
+function classifyToolPacks(message, attachments, config) {
   const s = String(message || '').toLowerCase();
   const packs = new Set(['core']);
   const add = (...xs) => xs.forEach(x => packs.add(x));
@@ -866,6 +877,10 @@ function classifyToolPacks(message, attachments) {
   if (/(上次|接着|另一个线程|其他聊天|其它聊天|聊天记录|对话历史|previous chat|another thread|chat history|continue.*thread)/i.test(s)) add('memory');
   if (/(记住|记忆|以后别忘|修订记忆|更正记忆|过时|关系边|remember|memorize|memory|memories|recall|outdated|supersede|contradict)/i.test(s)) add('memory');
   if (/(思考|推理|分析|对比|决策|规划|方案|权衡|think|reason|analy|compare|decide|plan|strateg)/i.test(s)) add('thinking');
+  // 3.1 Ruyi HyperLink:说到 HyperLink / rlink / 时间轴 / 选候选时装 hyperlink 包;启用了 Kimodo、ASR shim 或动作参考组件时
+  // 随文件读写一起装(与修前放在文件包里时一致)。默认安装的普通文件回合不带(tool-schema-budget N8-C)。
+  if (/(hyperlink|rlink|时间轴|素材版本|动作比较|转写记录|选择候选|select candidate)/i.test(s)) add('hyperlink');
+  if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
   return [...packs];
 }
 
@@ -1401,7 +1416,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   const desktopOverride = (opts && opts.desktopOverride != null) ? opts.desktopOverride : null;
   const catalog = buildToolCatalog(dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride), bridgedRoute, config);
   const full = config && config.toolLoadingMode === 'full';
-  const activePacks = new Set(full ? Object.keys(TOOL_PACK_DESCRIPTIONS) : classifyToolPacks(message, attachments));
+  const activePacks = new Set(full ? Object.keys(TOOL_PACK_DESCRIPTIONS) : classifyToolPacks(message, attachments, config));
   // 116f: 目录里出现 steward 包 = 这是管家会话(四个 offer 面已经保证普通会话的目录里永远没有它们)。
   // 管家的工具面就是固定的 17 个,意图分类对它没有意义,而 classifyToolPacks 永远不会路由到 steward 包
   // —— 不置活跃的话管家在多数回合会一个工具都拿不到。auto 模式下这条就是管家的「按需装载豁免」。

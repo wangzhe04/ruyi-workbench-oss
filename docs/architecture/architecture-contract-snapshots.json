@@ -431,13 +431,13 @@
       "auto",
       "bypass"
     ],
-    "nativeToolCount": 128,
+    "nativeToolCount": 130,
     "tierCounts": {
-      "edit": 27,
+      "edit": 28,
       "exec": 26,
-      "read": 75
+      "read": 76
     },
-    "tierMapSha256": "2ab19aa3ca532132a5e022dec4d5aebe1c4d16ec46af0ee2ee3e1832ef42fcec"
+    "tierMapSha256": "25843aaa1f76295f55ba04cf965aeb8a0c77d345c513dd9851b32b7bbcd4d8a9"
   },
   "persistence": {
     "durableJsonStoreApi": [

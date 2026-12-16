@@ -46,7 +46,7 @@ function fixture() {
   });
 }
 if (process.argv[2] === '--fixture') fixture();
-else main().catch(e=>{ console.error(e); process.exitCode=1; });
+else main().then(()=>console.log('RUYI HYPERLINK E2E: ALL PASS')).catch(e=>{ console.error(e); process.exitCode=1; });
 async function main(){
   const {releaseEnvironment}=require('./lib/release-checks');
   const {loadServerInternals}=require('./lib/server-internals');

@@ -38247,7 +38247,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       if (config.includePartialMessages) args.push('--include-partial-messages');
       if (config.betaInterleavedThinking) args.push('--betas', 'interleaved-thinking');
       if (config.includeWorkbenchMcp) {
-        const claudeToolPacks = classifyToolPacks(basePrompt, attachments);
+        const claudeToolPacks = classifyToolPacks(basePrompt, attachments, config);
         // 会话级 desktopTools 一并交过去:full 模式直挂的 ACC 按这条线程的桌面闸裁剪(01 desktopMcpPolicyEnv)。
         args.push('--mcp-config', await generateSessionMcpConfig(session.id, config.mcpCommandMode, claudeToolPacks, { desktopOverride: sessionDesktopToolsOf(session), internalMcpGrant }));
         // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
@@ -38587,7 +38587,7 @@ async function runClaudeTurn({
   const interactive = adapter.interactive(config);
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
-  const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments) });
+  const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
   const memoryCliGrant = config.workDataEncryptionV1 === true && (!config.includeWorkbenchMcp || adapter.memoryMcpViaLifecycle)
     ? await MemoryCliHooks.create({ session, executionOwner, config }) : null;
   const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath: memoryCliGrant?.configPath, internalMcpGrant });
@@ -58538,6 +58538,13 @@ function desktopToolsDisabledReason(cfg, desktopOverride) {
   if (allowDesk) return '';
   return desktopOverride === false ? 'desktopTools=false (this session)' : 'allowDesktopTools=false';
 }
+// HyperLink 不设组件闸:回执既来自这三个 Toolbox 组件(04k 的 motion / asr / reference 作用域),也来自 file_read
+// hyperlinkAsset(asset 作用域,不需要任何组件)。所以 hyperlink / hyperlink_select 在每个安装上都进目录、都能分发;
+// 只是不随文件包自动注入 —— 它们住按需的 hyperlink 包(classifyToolPacks),启用下面任一组件时随文件读写一起装。
+const HYPERLINK_TOOLBOX_COMPONENTS = Object.freeze([['mcp', 'kimodo'], ['service', 'asr-shim'], ['worker', 'motion-reference']]);
+function hyperlinkComponentEnabled(config) {
+  return enabledToolboxComponents(config || {}).some(c => HYPERLINK_TOOLBOX_COMPONENTS.some(([kind, id]) => c.kind === kind && c.id === id));
+}
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
@@ -58975,7 +58982,8 @@ const TOOL_PACK_DESCRIPTIONS = Object.freeze({
   agents: 'sub-agents and workflow orchestration',
   skills: 'list installed skills and Playbooks, read enabled skill instructions and Playbook steps',
   integrations: 'inspect and configure MCP connectors and browser targets',
-  memory: 'Workbench Memory maintenance: propose relations between memories, revise a confirmed memory, revoke a relation (plus external memory_save/read/list/delete)',
+  hyperlink: 'Ruyi HyperLink receipts, media timelines and project track selection',
+  memory:'Workbench Memory maintenance: propose relations between memories, revise a confirmed memory, revoke a relation (plus external memory_save/read/list/delete)',
   thinking: 'step-by-step reasoning chains and sequential thinking',
   // 116c: 管家专属包。只对 kind==='steward' 的会话 offer(四个 offer 面各自门控),普通会话永不进入。
   steward: 'workbench steward: observe threads, delegate work, decide pending items and keep steward memory',
@@ -59002,7 +59010,9 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   thread_title_update: 'core',
   list_tools: 'core', tool_search: 'core', tool_load: 'core', tool_invoke_read: 'core', tool_invoke_edit: 'core', tool_invoke_exec: 'core',
   file_read: 'files_read', file_list: 'files_read', file_search: 'files_read', glob: 'files_read', project_snapshot: 'files_read',
-  hyperlink: 'files_read', hyperlink_select: 'files_write',
+  // 3.1 Ruyi HyperLink:两件合计约 3.5K 字符,归按需的 hyperlink 包而不是文件包 —— 修前它们跟着每个读/改文件的回合走。
+  // 装载条件见 classifyToolPacks;没装时 tool_search / tool_load / tool_invoke_* 照常可达(file_read hyperlinkAsset 的后续)。
+  hyperlink: 'hyperlink', hyperlink_select: 'hyperlink',
   motion_build: 'files_write', motion_search: 'files_read', media_generate: 'web', audio_transcribe: 'files_read', // 127-114c③:读本地音频文件转写,目录归 files_read(tier 仍是 exec)
   audio_inspect: 'files_read', media_probe: 'files_read', code_check: 'files_read', acceptance_report: 'files_write',
   file_write: 'files_write', file_edit: 'files_write', file_delete: 'files_write', file_move: 'files_write', file_copy: 'files_write',
@@ -59234,7 +59244,8 @@ function retrievalHintForTool(name, pack, bridgedToolName) {
   };
 }
 
-function classifyToolPacks(message, attachments) {
+// config 可选:给了才判「启用了能产生 HyperLink 回执的 Toolbox 组件」(读一次 2s 缓存的组件登记);不给就只按这句话分包。
+function classifyToolPacks(message, attachments, config) {
   const s = String(message || '').toLowerCase();
   const packs = new Set(['core']);
   const add = (...xs) => xs.forEach(x => packs.add(x));
@@ -59265,6 +59276,10 @@ function classifyToolPacks(message, attachments) {
   if (/(上次|接着|另一个线程|其他聊天|其它聊天|聊天记录|对话历史|previous chat|another thread|chat history|continue.*thread)/i.test(s)) add('memory');
   if (/(记住|记忆|以后别忘|修订记忆|更正记忆|过时|关系边|remember|memorize|memory|memories|recall|outdated|supersede|contradict)/i.test(s)) add('memory');
   if (/(思考|推理|分析|对比|决策|规划|方案|权衡|think|reason|analy|compare|decide|plan|strateg)/i.test(s)) add('thinking');
+  // 3.1 Ruyi HyperLink:说到 HyperLink / rlink / 时间轴 / 选候选时装 hyperlink 包;启用了 Kimodo、ASR shim 或动作参考组件时
+  // 随文件读写一起装(与修前放在文件包里时一致)。默认安装的普通文件回合不带(tool-schema-budget N8-C)。
+  if (/(hyperlink|rlink|时间轴|素材版本|动作比较|转写记录|选择候选|select candidate)/i.test(s)) add('hyperlink');
+  if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
   return [...packs];
 }
 
@@ -59800,7 +59815,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   const desktopOverride = (opts && opts.desktopOverride != null) ? opts.desktopOverride : null;
   const catalog = buildToolCatalog(dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride), bridgedRoute, config);
   const full = config && config.toolLoadingMode === 'full';
-  const activePacks = new Set(full ? Object.keys(TOOL_PACK_DESCRIPTIONS) : classifyToolPacks(message, attachments));
+  const activePacks = new Set(full ? Object.keys(TOOL_PACK_DESCRIPTIONS) : classifyToolPacks(message, attachments, config));
   // 116f: 目录里出现 steward 包 = 这是管家会话(四个 offer 面已经保证普通会话的目录里永远没有它们)。
   // 管家的工具面就是固定的 17 个,意图分类对它没有意义,而 classifyToolPacks 永远不会路由到 steward 包
   // —— 不置活跃的话管家在多数回合会一个工具都拿不到。auto 模式下这条就是管家的「按需装载豁免」。
@@ -87397,26 +87412,26 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Ruyi HyperLink. List project receipts, inspect a run, compare two runs, read the selected revision, plan evidence for a seam (observe), or prepare motion_compose arguments from verified master refs (compose). graph/impact: dependencies by run or ref, optional frame interval. timeline: query aligned track/interval. patch: propose regenerating a master ref window with a prompt. rebuild: propose only affected direct edits for ref and replacement. Register local media with file_read hyperlinkAsset. Cached receipts are historical. Recheck with kimodo_status. Plans never execute. Never infer UE import or visual quality from export success.',
+    description: 'Ruyi HyperLink project receipts. list, inspect or compare runs; selected: a track\'s revision; observe: evidence plan for a seam; compose: motion_compose args from verified master refs; graph/impact: dependencies by run or ref; timeline: aligned tracks; patch/rebuild: plans to regenerate a ref window or only affected edits. Plans never execute. Cached receipts are historical; recheck with kimodo_status. Export success proves neither UE import nor visual quality.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
       profile: { type: 'string', enum: ['motion','reference','asr','asset'] }, offset: { type: 'integer', minimum: 0 },
-      run: { type: 'string', description: 'Receipt run ID for inspect, compare or observe' },
-      other: { type: 'string', description: 'Second run ID for compare' },
+      run: { type: 'string' },
+      other: { type: 'string', description: 'compare: second run' },
       ref:{type:'string'},replacement:{type:'string'},startFrame:{type:'integer',minimum:0},endFrame:{type:'integer',minimum:1},
       prompt:{type:'string',maxLength:512},quality:{type:'object',additionalProperties:false,properties:{
         attempts:{type:'integer',minimum:1,maximum:4},peakRotationDegrees:{type:'number',minimum:0,maximum:180},
         maxRootStepMetres:{type:'number',minimum:0,maximum:10},maxContactStepMetres:{type:'number',minimum:0,maximum:5}
       }},
-      track: { type: 'string', description: 'Project selection name for selected' },
-      revision: { type: 'integer', minimum: 1, description: 'Optional historical selection number. Latest by default.' },
-      startMs: { type: 'integer', minimum: 0, description:'ASR observe range start in ms' },
-      endMs: { type: 'integer', minimum: 1, description:'ASR observe range end, exclusive' },
+      track: { type: 'string' },
+      revision: { type: 'integer', minimum: 1, description: 'Default latest' },
+      startMs: { type: 'integer', minimum: 0, description:'ASR observe' },
+      endMs: { type: 'integer', minimum: 1, description:'Exclusive' },
       seam: { type: 'integer', minimum: 0 }, expectedFrames: { type:'integer', minimum:3, maximum:3600 },
       unreal: { type:'boolean' }, stabilizeFeet: { type:'boolean' },
       clips: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', additionalProperties: false,
         required: ['ref'], properties: {
-          ref: { type:'string', description:'rlink:<run>:<index> from a motion.clip master' },
+          ref: { type:'string', description:'rlink:<run>:<index> of a motion.clip master' },
           startFrame: { type:'integer', minimum:0 }, endFrame: { type:'integer', minimum:3, description:'Exclusive' },
           blendFrames: { type:'integer', minimum:3, maximum:120 }
         } } }
@@ -87424,16 +87439,16 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink_select',
-    description: 'Select a completed Ruyi HyperLink candidate in this project. Changes selection only. Read hyperlink selected before replacing a version. No media or external project writes.',
+    description: 'Select a completed HyperLink candidate for a project track. Read hyperlink selected first. Writes only the selection, never media or editor projects.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
-      ref: { type:'string', description:'Artifact within the run. Required for multiple masters.' },
-      layers:{type:'array',minItems:1,maxItems:48,description:'Optional timeline snapshot including selected ref. Every layer uses project atMs and a ref (with source inMs/outMs) or an event identifier. dependsOn uses earlier media layer indices.',
+      ref: { type:'string', description:'Required if the run has several masters' },
+      layers:{type:'array',minItems:1,maxItems:48,description:'Optional timeline snapshot incl. the selected ref. Layer: project atMs plus a ref (source inMs/outMs) or an event; dependsOn: earlier media layer indices.',
         items:{type:'object',additionalProperties:false,required:['atMs'],properties:{
           lane:{type:'string'},event:{type:'string'},ref:{type:'string'},atMs:{type:'integer',minimum:0},inMs:{type:'integer',minimum:0},outMs:{type:'integer',minimum:1},
           dependsOn:{type:'array',maxItems:8,items:{type:'integer',minimum:0}}
         }}},
-      run: { type:'string' }, digest: { type:'string', description:'Digest from the inspected receipt' }
+      run: { type:'string' }, digest: { type:'string', description:'From the inspected receipt' }
     } },
   },
   {
@@ -87694,7 +87709,7 @@ const MCP_TOOLS = [
       type: 'object',
       properties: {
         path: { type: 'string', description: 'absolute or workspace-relative' },
-        hyperlinkAsset: {type:'boolean', description:'Local only. Register video/audio/animation or parse SRT/VTT cue times for a HyperLink timeline. Returns a content ref, no model upload. Replaces normal file reading.'},
+        hyperlinkAsset: {type:'boolean', description:'Register local video/audio/animation or SRT/VTT cues as a HyperLink ref instead of reading; no upload.'},
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
         limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
@@ -87714,15 +87729,15 @@ const MCP_TOOLS = [
         subtitleStream: { type: 'integer', minimum: 0, maximum: 63, description: 'Video text subtitle ordinal, from includeTrackInfo; returns WebVTT for a time window' },
         subtitleDurationSeconds: { type: 'number', minimum: 1, maximum: 600, description: 'Subtitle window length, default 120 seconds' },
         includeTrackInfo: { type: 'boolean', description: 'Local ffprobe streams/codecs/chapters outside privacy mode' },
-        videoMode: { type: 'string', enum: ['window', 'overview', 'frames', 'adaptive', 'native'], description: 'overview samples duration. window uses seconds. as:image frames uses a zero-based half-open range plus overviewCount (24 total, 4 protected). as:image adaptive prioritizes key intervals and visual changes within frameCount. native with as:auto only sends the whole file including sound and metadata if enabled for this model, else stills if supported. Check actual evidence.' },
-        priorityRanges: { type: 'array', maxItems: 8, description: 'Adaptive only. Preferred millisecond intervals [startMs,endMs) in priority order, not a crop. Context frames may be outside.',
+        videoMode: { type: 'string', enum: ['window', 'overview', 'frames', 'adaptive', 'native'], description: 'overview: whole clip. as:image frames: exact frame range. as:image adaptive: priorityRanges and scene changes within frameCount. as:auto native: whole file with sound only if enabled for this model, else stills if supported. Check returned evidence.' },
+        priorityRanges: { type: 'array', maxItems: 8, description: 'adaptive: ms ranges to favor, most important first; not a crop',
           items: { type: 'object', additionalProperties: false, required: ['startMs','endMs'], properties: {
             startMs: { type: 'integer', minimum: 0, maximum: 86399999 },
             endMs: { type: 'integer', minimum: 1, maximum: 86400000 },
           } } },
         firstFrame: { type: 'integer', minimum: 0, maximum: 11999 },
-        endFrame: { type: 'integer', minimum: 1, maximum: 12000, description: 'Exclusive end of the exact frame window' },
-        overviewCount: { type: 'integer', minimum: 0, maximum: 24 },
+        endFrame: { type: 'integer', minimum: 1, maximum: 12000, description: 'Exclusive' },
+        overviewCount: { type: 'integer', minimum: 0, maximum: 24, description: 'frames: extra spread stills; 24 total, privacy mode 4' },
         startSeconds: { type: 'number', minimum: 0, maximum: 86400, description: 'Video start (s), default 0' },
         frameCount: { type: 'integer', minimum: 1, maximum: 24, description: 'Video frames, default 3 full-quality PNGs in a time window or 12 compact stills for overview; privacy mode max 4' },
         intervalSeconds: { type: 'number', minimum: 0.25, maximum: 30, description: 'Video spacing (s), default 1' },

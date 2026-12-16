@@ -99,4 +99,4 @@ async function main() {
   }
 }
 
-main().catch(e=>{ console.error(e); process.exitCode=1; });
+main().then(()=>console.log('RUYI HYPERLINK EDITORS E2E: ALL PASS')).catch(e=>{ console.error(e); process.exitCode=1; });

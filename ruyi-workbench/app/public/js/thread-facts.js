@@ -275,7 +275,7 @@ export function stewardWaitText(wait, translate) {
 // 其余几类（question／plan／pool）的原话来自模型或用户，不在此列。纯函数，translate 由调用方递进来。
 const ASK_PERMISSION_VERB_KEYS = Object.freeze({
   file_write: 'tools.verb.file_write', file_edit: 'tools.verb.file_edit', file_delete: 'tools.verb.file_delete',
-  file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy', http_download: 'tools.verb.http_download', media_generate: 'tools.verb.media_generate', motion_build: 'tools.verb.motion_build', motion_search: 'tools.verb.motion_search',
+  file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy', http_download: 'tools.verb.http_download', media_generate: 'tools.verb.media_generate', motion_build: 'tools.verb.motion_build', motion_search: 'tools.verb.motion_search', hyperlink: 'tools.verb.hyperlink', hyperlink_select: 'tools.verb.hyperlink_select',
   powershell_run: 'tools.verb.exec_command', script_run: 'tools.verb.exec_command',
 });
 export function stewardAskText(asks, translate) {

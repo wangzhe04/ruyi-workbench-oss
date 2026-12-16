@@ -368,7 +368,7 @@ const TOOL_VERB_MAP = {
   audio_inspect: 'tools.verb.audio_inspect', media_probe: 'tools.verb.media_probe',
   code_check: 'tools.verb.code_check', acceptance_report: 'tools.verb.acceptance_report',
   file_edit: 'tools.verb.file_edit', file_write: 'tools.verb.file_write', file_delete: 'tools.verb.file_delete',
-  file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy', archive_zip: 'tools.verb.archive_zip', archive_unzip: 'tools.verb.archive_unzip', http_download: 'tools.verb.http_download', media_generate: 'tools.verb.media_generate', motion_build: 'tools.verb.motion_build', motion_search: 'tools.verb.motion_search',
+  file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy', archive_zip: 'tools.verb.archive_zip', archive_unzip: 'tools.verb.archive_unzip', http_download: 'tools.verb.http_download', media_generate: 'tools.verb.media_generate', motion_build: 'tools.verb.motion_build', motion_search: 'tools.verb.motion_search', hyperlink: 'tools.verb.hyperlink', hyperlink_select: 'tools.verb.hyperlink_select',
   powershell_run: 'tools.verb.exec_command', script_run: 'tools.verb.exec_command',
   desktop_screenshot: 'tools.verb.desktop_screenshot', keyboard_send_keys: 'tools.verb.keyboard_send_keys', http_request: 'tools.verb.http_request',
   git_status: 'tools.verb.git_status', git_diff: 'tools.verb.git_diff', git_log: 'tools.verb.git_log', git_commit: 'tools.verb.git_commit',

@@ -10,6 +10,8 @@
 
 ### Agent 工具
 
+`hyperlink` 和 `hyperlink_select` 属于按需装载的 `hyperlink` 工具包，普通的读写文件回合不携带它们的说明。用户提到 HyperLink、rlink、时间轴或选择候选时自动装载。启用 Motion Engine（Kimodo）、ASR shim 或动作参考组件中的任意一个后，涉及文件读写的回合也会装载。其他时候 Agent 可通过 `tool_search`、`tool_load` 或 `tool_invoke_*` 代理调用。`file_read` 的 `hyperlinkAsset` 登记素材不需要任何组件，所以默认安装同样可以使用这两个工具。Claude Code 和 Kimi Code 会话的工具清单按每回合消息套用同一分包规则，`toolLoadingMode` 为 `full` 时全部列出。设置 `RUYI_HYPERLINK=0` 或关闭 Toolbox 自动发现后，所有入口都会拒绝调用。模型服务商引擎同时不再提供这两个工具，Claude Code 和 Kimi Code 的工具清单仍会列出它们。
+
 | 调用 | 行为 |
 |---|---|
 | `hyperlink {action:"capabilities"}` | 检查当前登记和会话允许的类型。运行时模型、资源和约束请继续使用 `kimodo_info` |

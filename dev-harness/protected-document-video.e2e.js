@@ -533,7 +533,7 @@ async function main() {
       const scene = makeVideoFixture({ fps: 30, audioRate: 24000, palette: palette.map((_, i) => i < 53 ? colors[0] : colors[1]) });
       const flat = makeVideoFixture({ fps: 30, audioRate: 24000, palette: palette.map(() => colors[0]) });
       for (const [title, source, args] of [
-        ['scene', scene, { as: 'image', videoMode: 'adaptive', frameCount: 12, priorityRanges: [{ startMs: 200, endMs: 250 }, { startMs: 9000, endMs: 9100 }] }],
+        ['scene', scene, { as: 'image', videoMode: 'adaptive', frameCount: 12, priorityRanges: [{ startMs: 200, endMs: 250 }, { startMs: 9 * 1000, endMs: 9 * 1000 + 100 }] }],
         ['flat', flat, { as: 'image', videoMode: 'adaptive', frameCount: 12 }],
         ['fallback', scene, { as: 'auto', videoMode: 'native' }],
         ['native', scene, { as: 'auto', videoMode: 'native' }],

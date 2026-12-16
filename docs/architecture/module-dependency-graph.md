@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 149 | 4583 | 4575 | 991 | 67 | 0 | 1 |
+| 149 | 4585 | 4575 | 991 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -93,7 +93,7 @@
 | 75 | `06g-resource-leases.js` | engine | 29 | 9 | 4 |
 | 76 | `06j-scheduler-core.js` | engine | 47 | 0 | 0 |
 | 77 | `06k-config-patch.js` | engine | 1 | 26 | 8 |
-| 78 | `07-autonomy.js` | orchestration | 159 | 98 | 21 |
+| 78 | `07-autonomy.js` | orchestration | 161 | 98 | 21 |
 | 79 | `08-agent-runs.js` | orchestration | 141 | 145 | 26 |
 | 80 | `09b-replan-ledger.js` | orchestration | 7 | 4 | 1 |
 | 81 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
