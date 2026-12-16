@@ -1609,7 +1609,7 @@ async function runSubAgent(opts) {
     lease = await acquireResourceLease(group, resources, opts.ctrl && opts.ctrl.signal, blockers => {
       if (typeof opts.onResourceWait === 'function') opts.onResourceWait(resources, blockers);
       if (typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'waiting', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label), blockers });
-    }, 0, opts.resourceSlot);
+    }, 0, opts.resourceSlot, { lifetime: true });   // held while the node parks on its own tool waits: strict FIFO
     if (typeof opts.onResourceAcquired === 'function') opts.onResourceAcquired(resources);
     if (resources.length && typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'acquired', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label) });
     // engine: 'claude' runs the node through the real Claude CLI (runClaudeSubAgentOnce) instead of the

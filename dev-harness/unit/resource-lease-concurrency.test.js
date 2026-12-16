@@ -1,0 +1,445 @@
+'use strict';
+// 3.1 正式版前的并发收口(f8ce8123「同目录服务商回合并行」与 75d47dd2「等资源时让出运行名额」带出的四处缺陷 + 一处丢唤醒)。
+// 真源码、临时 HOME,原语直调(不起服务、不要 provider)。每条都先在修前产物上红过(RUYI_TEST_SERVER_JS 指到修前 server.js 可复验)。
+//
+//   [X1] 跨会话的旧版整份覆盖被静默接受:回执只在同一会话(主回合 + 它的节点)或显式 ThreadWorkspace 组内互通。
+//        线程 A 读 x、线程 B 改 x、A 拿读到的旧内容 file_write x → 修前 ok:true、B 的修改丢了。现在每个原生工具参与者
+//        同时记进一份进程级回执(按物理路径:realpath 认目录联接,Windows 不分大小写),A 的整份覆盖被拒为
+//        workspace_file_changed;跨会话仍不互发变更通知(只做冲突判定,不披露路径)。
+//        复核补漏:A 先用 file_edit 在 B 的改动上合并一处、再拿最初读到的内容整份覆盖,修前 A 自己的回执盖掉了 B 的,
+//        覆盖照样 ok:true(同一班组两个节点之间也一样,早于 f8ce8123)。现在合并不算读过 B 的改动,要完整重读才放行。
+//        回执按回合/运行计:上一回合读的内容不受保护,跨回合要靠工作区协作组(成员资格跨回合保留),这里钉住协作组确实兜得住。
+//   [X2] 主回合等工具租约期间没有心跳、被空闲看门狗中止:经真实聊天入口的验收在 thread-workspace-concurrency.e2e.js。
+//   [X3] 无路径兜底锁过宽:没有路径参数的 edit/exec 原生工具一律拿 workspace:<cwd> 写锁,管家的 steward_thread_stop
+//        会排在它要停的那个脚本后面。现在只有未分类的原生工具、代理与桥接工具兜底;操作工作台自身状态的工具不占工作区。
+//   [X4] 只差运行名额的等待成员挡住空闲资源:它的资源已空、只是班组没有空位,却仍排在队里挡住别的会话的工具调用。
+//        现在它不再挡短暂的工具调用;被越过之后改为占下一个空位守住队位(不被饿死),整段节点租约仍按先来后到。
+//        排在它后面、没人持有资源的整段租约请求(如 CLI 成员的整目录锁)同样不挡短暂调用,免得一个班组的名额短缺传给所有线程。
+//        复核补漏:不带运行名额的整段租约请求(重规划审查、claude 引擎的委派代理声明整个目录)入队时没人替它算这个标记,
+//        要等某次无关的释放触发排队重算;现在入队即算。
+//   [X5] 调度环 race(next(), sleep) 里 sleep 先到时 next() 的监听被丢下,之后的 wake() 只唤醒那个孤儿、不记 changed,
+//        保存期间发生的 park 就丢了。现在 wake() 一律记下变化。
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-lease-concurrency-'));
+for (const key of ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME']) process.env[key] = path.join(root, 'data');
+process.env.HOME = process.env.USERPROFILE = path.join(root, 'home');
+process.env.APPDATA = path.join(root, 'appdata');
+process.env.LOCALAPPDATA = path.join(root, 'localappdata');
+for (const dir of ['data', 'home', 'appdata', 'localappdata', 'proj/sub']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* a file still open on Windows; tmp cleanup is best effort */ } });
+
+const I = require('../lib/server-internals').loadServerInternals([
+  'toolCall', 'readConfig', 'realpathForContainment', 'joinAgentWorkspace', 'parentWorkspaceReceipts',
+  'inferToolResources', 'nativeToolTier', 'MCP_TOOLS',
+  'acquireResourceLease', 'acquireToolResourceLease', 'releaseResourceLease', 'normalizeAgentResources',
+  'createWorkflowResourcePool', 'resourceWaiters', 'resourceLeases', 'ThreadWorkspace',
+], { withEval: true });
+// Introduced by the fix. Read through the same module instance so the file also runs (and fails) against a
+// pre-fix server.js named by RUYI_TEST_SERVER_JS.
+const sharedWrites = () => I.__eval('typeof sharedWorkspaceWrites === "undefined" ? undefined : sharedWorkspaceWrites');
+const WORKSPACE_FREE = I.__eval('typeof WORKSPACE_FREE_NATIVE_TOOLS === "undefined" ? new Set() : WORKSPACE_FREE_NATIVE_TOOLS');
+
+const proj = path.join(root, 'proj');
+const res = (...raw) => I.normalizeAgentResources(raw, proj);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function track(promise) {
+  const state = { settled: false, token: '', error: null };
+  state.done = promise.then(token => { state.settled = true; state.token = token; return token; }, error => { state.settled = true; state.error = error; return ''; });
+  return state;
+}
+
+// One main turn of one session, wired the way 09 runOpenAiTurn wires it: its own session group plus the
+// session's ThreadWorkspace grant (none unless it joined a group), every call under the turn's tool lease.
+async function startTurn(id, cwd, createdAt = '2026-12-15T00:00:00.000Z') {
+  const config = await I.readConfig();
+  const workspace = I.joinAgentWorkspace({ id, createdAt }, await I.realpathForContainment(cwd));
+  const member = await I.ThreadWorkspace.membership({ id, createdAt, cwd }, cwd);
+  const files = I.parentWorkspaceReceipts(workspace.files('parent'), I.ThreadWorkspace.fileReceipts(member), id);
+  const call = async (name, args) => {
+    const resources = I.inferToolResources(name, args, null, cwd, I.nativeToolTier(name));
+    const lease = await I.acquireToolResourceLease('turn:' + id + ':1', resources, null, null);
+    try { return await I.toolCall(name, args, { sessionId: id, session: { id, cwd }, config, workingDir: cwd, workspaceFiles: files, mainTurn: true }); }
+    finally { I.releaseResourceLease(lease); }
+  };
+  return { call, workspace, release: () => workspace.release() };
+}
+
+test('[X1] another thread\'s edit is not overwritten by a whole-file write prepared from an earlier read', async () => {
+  const file = path.join(proj, 'shared.txt');
+  fs.writeFileSync(file, 'alpha\nbeta\n');
+  const a = await startTurn('sess_x1_a', proj), b = await startTurn('sess_x1_b', proj);
+  try {
+    assert.equal((await a.call('file_read', { path: 'shared.txt' })).ok, true);
+    assert.equal((await b.call('file_edit', { path: 'shared.txt', oldText: 'beta', newText: 'BETA-by-B' })).ok, true);
+    const stale = await a.call('file_write', { path: 'shared.txt', content: 'alpha-by-A\nbeta\n' });
+    assert.equal(stale.ok, false, 'stale overwrite must not report success (before: ok:true)');
+    assert.equal(stale.code, 'workspace_file_changed');
+    assert.equal(fs.readFileSync(file, 'utf8'), 'alpha\nBETA-by-B\n', 'B\'s edit survives');
+    // Partial edits still merge, and a complete fresh read lets A replace the current version.
+    assert.equal((await a.call('file_edit', { path: 'shared.txt', oldText: 'alpha', newText: 'alpha-by-A' })).ok, true);
+    assert.equal((await b.call('file_read', { path: 'shared.txt' })).ok, true);
+    assert.equal((await b.call('file_write', { path: 'shared.txt', content: 'merged\n' })).ok, true);
+    // Delete and move of a file another thread changed also require a fresh read.
+    assert.equal((await a.call('file_delete', { path: 'shared.txt' })).code, 'workspace_file_changed');
+    assert.equal(fs.readFileSync(file, 'utf8'), 'merged\n');
+  } finally { a.release(); b.release(); }
+});
+
+test('[X1] nested folders, path aliases and crew members of other sessions observe each other', async () => {
+  const sub = path.join(proj, 'sub');
+  fs.writeFileSync(path.join(sub, 'nested.txt'), 'v0');
+  // A thread rooted in proj/sub and one rooted in proj share the tree without sharing a cwd.
+  const outer = await startTurn('sess_x1_outer', proj), inner = await startTurn('sess_x1_inner', sub);
+  // A crew member of a third session, in an alias of proj (upper case on Windows, where paths are case-insensitive).
+  const alias = process.platform === 'win32' ? proj.toUpperCase() : proj;
+  const crewRun = I.joinAgentWorkspace({ id: 'sess_x1_crew', createdAt: 't' }, await I.realpathForContainment(alias), 'run_x1');
+  const config = await I.readConfig();
+  const crewCall = (name, args) => I.toolCall(name, args, { sessionId: 'sess_x1_crew', session: { id: 'sess_x1_crew', cwd: alias }, config, workingDir: alias, workspaceFiles: crewRun.files('writer') });
+  try {
+    assert.equal((await outer.call('file_read', { path: 'sub/nested.txt' })).ok, true);
+    assert.equal((await inner.call('file_write', { path: 'nested.txt', content: 'v1-inner' })).ok, true, 'inner never read it but joined before any peer write');
+    assert.equal((await outer.call('file_write', { path: 'sub/nested.txt', content: 'v1-outer' })).code, 'workspace_file_changed');
+    assert.equal((await crewCall('file_write', { path: 'sub/nested.txt', content: 'v1-crew' })).code, 'workspace_file_changed', 'a crew member of another session is covered too');
+    assert.equal(fs.readFileSync(path.join(sub, 'nested.txt'), 'utf8'), 'v1-inner');
+    // Change notices stay inside a session: the crew member is not told what another session wrote.
+    assert.equal(crewRun.files('reader').pending(), false);
+  } finally { outer.release(); inner.release(); crewRun.release(); }
+});
+
+test('[X1] a thread working through a directory junction shares receipts with one using the real path', async () => {
+  const link = path.join(root, 'proj-link');
+  fs.symlinkSync(proj, link, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.writeFileSync(path.join(proj, 'linked.txt'), 'v0');
+  const direct = await startTurn('sess_x1_direct', proj), viaLink = await startTurn('sess_x1_link', link);
+  try {
+    assert.equal((await direct.call('file_read', { path: 'linked.txt' })).ok, true);
+    assert.equal((await viaLink.call('file_edit', { path: 'linked.txt', oldText: 'v0', newText: 'v1-link' })).ok, true);
+    assert.equal((await direct.call('file_write', { path: 'linked.txt', content: 'v1-direct' })).code, 'workspace_file_changed');
+    assert.equal(fs.readFileSync(path.join(proj, 'linked.txt'), 'utf8'), 'v1-link');
+  } finally {
+    direct.release(); viaLink.release();
+    try { fs.unlinkSync(link); } catch { /* removed with the temp root in after() */ }
+  }
+});
+
+test('[X1] writes made before a turn began are not conflicts, and receipts are pruned when turns end', async () => {
+  fs.writeFileSync(path.join(proj, 'before.txt'), 'v0');
+  const early = await startTurn('sess_x1_early', proj);
+  assert.equal((await early.call('file_write', { path: 'before.txt', content: 'v1' })).ok, true);
+  const late = await startTurn('sess_x1_late', proj);
+  try {
+    assert.equal((await late.call('file_write', { path: 'before.txt', content: 'v2' })).ok, true, 'a write older than this turn is not a concurrent change');
+    early.release();
+    assert.ok(sharedWrites()?.forNode, 'receipts stay while a turn is alive');
+  } finally { early.release(); late.release(); }
+  assert.equal(sharedWrites()?.forNode, null, 'no receipts are retained once every turn has ended');
+  assert.equal(sharedWrites().joined.size, 0);
+});
+
+test('[X1] merging an edit over another thread\'s change does not license a whole-file write from the earlier read', async () => {
+  const file = path.join(proj, 'merge.txt');
+  fs.writeFileSync(file, 'one\ntwo\nthree\n');
+  const c = await startTurn('sess_x1_merge_c', proj), d = await startTurn('sess_x1_merge_d', proj);
+  try {
+    assert.equal((await c.call('file_read', { path: 'merge.txt' })).ok, true);
+    assert.equal((await d.call('file_edit', { path: 'merge.txt', oldText: 'three', newText: 'THREE-by-D' })).ok, true);
+    assert.equal((await c.call('file_edit', { path: 'merge.txt', oldText: 'one', newText: 'ONE-by-C' })).ok, true, 'the patch still merges');
+    const stale = await c.call('file_write', { path: 'merge.txt', content: 'ONE-by-C\ntwo-by-C\nthree\n' });
+    assert.equal(stale.ok, false, 'its own merge did not show it D\'s change (before: ok:true, D\'s edit lost)');
+    assert.equal(stale.code, 'workspace_file_changed');
+    assert.equal(fs.readFileSync(file, 'utf8'), 'ONE-by-C\ntwo\nTHREE-by-D\n');
+    // A second merge keeps the mark; a complete read clears it.
+    assert.equal((await c.call('file_edit', { path: 'merge.txt', oldText: 'two', newText: 'two-by-C' })).ok, true);
+    assert.equal((await c.call('file_write', { path: 'merge.txt', content: 'stale\n' })).code, 'workspace_file_changed');
+    assert.equal((await c.call('file_read', { path: 'merge.txt' })).ok, true);
+    assert.equal((await c.call('file_write', { path: 'merge.txt', content: 'ONE-by-C\ntwo-by-C\nTHREE-by-D\nfour\n' })).ok, true);
+    // D never read C's version, so it still has to read before replacing it.
+    assert.equal((await d.call('file_write', { path: 'merge.txt', content: 'stale-by-D\n' })).code, 'workspace_file_changed');
+    assert.equal(fs.readFileSync(file, 'utf8'), 'ONE-by-C\ntwo-by-C\nTHREE-by-D\nfour\n');
+  } finally { c.release(); d.release(); }
+});
+
+test('[X1] the same holds between two members of one crew', async () => {
+  // Within one session this predates the parallel-turn change; the session group and the process-wide
+  // receipts share one tracker implementation, so both now keep the mark.
+  const file = path.join(proj, 'crew-merge.txt');
+  fs.writeFileSync(file, 'one\ntwo\nthree\n');
+  const config = await I.readConfig();
+  const run = I.joinAgentWorkspace({ id: 'sess_x1_crew_merge', createdAt: 't' }, await I.realpathForContainment(proj), 'run_merge');
+  const n1 = run.files('n1'), n2 = run.files('n2');
+  const call = (files, name, args) => I.toolCall(name, args, { sessionId: 'sess_x1_crew_merge', session: { id: 'sess_x1_crew_merge', cwd: proj }, config, workingDir: proj, workspaceFiles: files });
+  try {
+    assert.equal((await call(n1, 'file_read', { path: 'crew-merge.txt' })).ok, true);
+    assert.equal((await call(n2, 'file_edit', { path: 'crew-merge.txt', oldText: 'three', newText: 'THREE-by-n2' })).ok, true);
+    assert.equal((await call(n1, 'file_edit', { path: 'crew-merge.txt', oldText: 'one', newText: 'ONE-by-n1' })).ok, true);
+    assert.equal((await call(n1, 'file_write', { path: 'crew-merge.txt', content: 'ONE-by-n1\ntwo-by-n1\nthree\n' })).code, 'workspace_file_changed');
+    assert.equal(fs.readFileSync(file, 'utf8'), 'ONE-by-n1\ntwo\nTHREE-by-n2\n');
+  } finally { run.release(); }
+});
+
+test('[X1] a read from an earlier turn is covered once both threads share a workspace collaboration group', async () => {
+  // Process-wide receipts answer for writes made since the current turn or run began, so a read from an
+  // earlier turn is not protected by them (docs/AGENT-CREW-PARALLEL.md). Group membership outlives the turn.
+  const file = path.join(proj, 'turns.txt');
+  fs.writeFileSync(file, 'one\ntwo\n');
+  const createdAt = '2026-12-15T00:00:00.000Z';
+  const heads = ['sess_x1_turn_a', 'sess_x1_turn_b'].map(id => ({ id, createdAt, cwd: proj }));
+  for (const head of heads) assert.equal(I.ThreadWorkspace.join(head, 'turns'), true);
+  try {
+    let a = await startTurn('sess_x1_turn_a', proj, createdAt);
+    const b = await startTurn('sess_x1_turn_b', proj, createdAt);
+    try {
+      assert.equal((await a.call('file_read', { path: 'turns.txt' })).ok, true);
+      a.release();                                // thread A's turn ends with a question to the user
+      assert.equal((await b.call('file_edit', { path: 'turns.txt', oldText: 'two', newText: 'TWO-by-B' })).ok, true);
+      a = await startTurn('sess_x1_turn_a', proj, createdAt);   // the user answers; A's next turn
+      assert.equal((await a.call('file_write', { path: 'turns.txt', content: 'ONE-by-A\ntwo\n' })).code, 'workspace_file_changed');
+      assert.equal(fs.readFileSync(file, 'utf8'), 'one\nTWO-by-B\n');
+    } finally { a.release(); b.release(); }
+  } finally { for (const head of heads) I.ThreadWorkspace.leave(head.id); }
+});
+
+// Every native tool that can change something. A tool missing here is a new tool: give it a precise lease
+// rule in 06g inferToolResources or, if it only touches the workbench's own state, add it to
+// WORKSPACE_FREE_NATIVE_TOOLS — do not let it fall into the whole-workspace fallback by accident.
+const SCRIPT_TOOLS = ['powershell_run', 'script_run', 'shell_start', 'shell_send', 'git_commit'];
+const PATH_ARGS = {
+  file_write: { path: 'a.txt' }, file_edit: { path: 'a.txt' }, file_delete: { path: 'a.txt' },
+  file_move: { from: 'a.txt', to: 'b.txt' }, file_copy: { from: 'a.txt', to: 'b.txt' },
+  archive_zip: { paths: ['src'], dest: 'out.zip' }, archive_unzip: { src: 'in.zip', destDir: 'out' },
+  http_download: { url: 'https://example.invalid/x', dest: 'x.bin' }, media_generate: { kind: 'image', dest: 'x.png' },
+  acceptance_report: { path: 'report.json', title: 't', checks: [] }, motion_build: { path: 'clip.mp4', dest: 'motions' },
+  office_open: { path: 'a.xlsx' },
+};
+const DEVICE_TOOLS = { browser_open: 'browser', keyboard_send_keys: 'desktop', desktop_screenshot: 'desktop' };
+const PROXIES = ['tool_invoke_edit', 'tool_invoke_exec'];
+
+test('[X3] every native edit/exec tool is classified; workbench-state tools take no workspace lease', () => {
+  const cwd = path.join(root, 'home');
+  const wholeWrite = specs => specs.some(s => s.type === 'workspace' && s.mode === 'write' && s.target === cwd);
+  const unclassified = [];
+  for (const tool of I.MCP_TOOLS) {
+    const name = tool.name, tier = I.nativeToolTier(name);
+    if (tier === 'read') continue;
+    if (WORKSPACE_FREE.has(name)) {
+      assert.deepEqual(I.inferToolResources(name, { sessionId: 'sess_any', path: 'a.txt' }, null, cwd, tier), [], name + ' must not lock the workspace');
+    } else if (SCRIPT_TOOLS.includes(name)) {
+      assert.ok(wholeWrite(I.inferToolResources(name, {}, null, cwd, tier)), name + ' reserves the workspace it runs in');
+    } else if (Object.hasOwn(PATH_ARGS, name)) {
+      const specs = I.inferToolResources(name, PATH_ARGS[name], null, cwd, tier);
+      assert.ok(specs.length && !wholeWrite(specs), name + ' locks only the paths it names: ' + JSON.stringify(specs.map(s => s.label)));
+    } else if (Object.hasOwn(DEVICE_TOOLS, name)) {
+      assert.deepEqual(I.inferToolResources(name, { url: 'https://example.invalid', keys: 'a' }, null, cwd, tier).map(s => s.type), [DEVICE_TOOLS[name]]);
+    } else if (PROXIES.includes(name)) {
+      assert.ok(wholeWrite(I.inferToolResources(name, { name: 'unknown_target', arguments: {} }, null, cwd, tier)), name + ' with an unknown target fails closed');
+    } else unclassified.push(name + '(' + tier + ')');
+  }
+  assert.deepEqual(unclassified, [], 'classify new native edit/exec tools');
+  for (const name of ['steward_thread_stop', 'steward_run_action', 'steward_decide', 'steward_thread_continue', 'steward_quick_ask', 'steward_memory_write', 'steward_memory_search', 'mcp_configure']) {
+    assert.ok(WORKSPACE_FREE.has(name), name);
+  }
+  // Proxies take their target's lease; unknown native targets and bridged tools still fail closed.
+  assert.deepEqual(I.inferToolResources('tool_invoke_exec', { name: 'steward_thread_stop', arguments: { sessionId: 's' } }, null, cwd, 'exec'), []);
+  const proxiedScript = I.inferToolResources('tool_invoke_exec', { name: 'powershell_run', arguments: { cwd: path.join(root, 'proj') } }, null, cwd, 'exec');
+  assert.ok(wholeWrite(proxiedScript) && proxiedScript.some(s => s.type === 'workspace' && s.target === path.join(root, 'proj')));
+  assert.ok(wholeWrite(I.inferToolResources('mcp__ext__mutate', {}, { serverId: 'ext', toolName: 'mutate' }, cwd, 'exec')), 'bridged tools without a path fail closed');
+  assert.ok(wholeWrite(I.inferToolResources('not_a_registered_tool', {}, null, cwd, 'exec')), 'unregistered native names fail closed');
+});
+
+test('[X3] steward_thread_stop is not queued behind a script in a home-directory thread', async () => {
+  const home = path.join(root, 'home'), dataRoot = path.join(home, '.ruyi-workbench');
+  const script = await I.acquireResourceLease('turn:homeThread:3', I.inferToolResources('powershell_run', { script: 'Start-Sleep 600' }, null, home, 'exec'));
+  try {
+    for (const name of ['steward_thread_stop', 'steward_run_action', 'steward_thread_continue']) {
+      const stop = track(I.acquireToolResourceLease('turn:steward:9', I.inferToolResources(name, { sessionId: 'homeThread' }, null, dataRoot, I.nativeToolTier(name)), null, null));
+      await sleep(20);
+      assert.equal(stop.settled, true, name + ' waited behind the thread script (before: blocked until the script ended)');
+      I.releaseResourceLease(stop.token);
+    }
+  } finally { I.releaseResourceLease(script); }
+});
+
+test('[X4] a crew member that only lacks a slot does not hold an idle file against other threads', async () => {
+  const pool = I.createWorkflowResourcePool(1);
+  const holder = await I.acquireResourceLease('turn:other:1', res('file:shared.json'));
+  const a = pool.admit();
+  const crew = track(I.acquireResourceLease('crew:a', res('file:shared.json'), null, null, undefined, a));
+  await sleep(5);
+  const b = pool.admit();                     // the freed slot goes to another member of the crew
+  assert.ok(b);
+  I.releaseResourceLease(holder);             // shared.json is now idle; crew:a still has no slot
+  await sleep(5);
+  assert.equal(crew.settled, false);
+  const user = track(I.acquireToolResourceLease('turn:user:7', res('file:shared.json'), null, null));
+  await sleep(20);
+  assert.equal(user.settled, true, 'a tool call on an idle file does not wait for an unrelated crew member (before: until b finished)');
+  // No starvation: once a slot frees while the passer holds the file, the crew member takes it and keeps its place.
+  b.finish();
+  await sleep(5);
+  assert.equal(pool.available(), 0, 'the passed-over member holds the next free slot');
+  assert.equal(pool.admit(), null, 'no new member is dispatched past it');
+  const later = track(I.acquireToolResourceLease('turn:user:8', res('file:shared.json'), null, null));
+  I.releaseResourceLease(user.token);
+  await crew.done;
+  assert.ok(crew.token, 'granted as soon as the brief call released');
+  await sleep(5);
+  assert.equal(later.settled, false, 'requests that arrived after it was back in line wait behind it');
+  I.releaseResourceLease(crew.token);
+  await later.done;
+  I.releaseResourceLease(later.token);
+  a.finish();
+  assert.equal(pool.available(), 1);
+  assert.equal(I.resourceWaiters.length, 0);
+  assert.equal(I.resourceLeases.size, 0);
+});
+
+test('[X4] lifetime leases keep strict order behind a member that only lacks a slot', async () => {
+  const pool = I.createWorkflowResourcePool(1);
+  const holder = await I.acquireResourceLease('turn:other:2', res('file:plan.md'));
+  const a = pool.admit();
+  const crew = track(I.acquireResourceLease('crew:lifetime-a', res('file:plan.md'), null, null, 0, a));
+  await sleep(5);
+  const b = pool.admit();
+  I.releaseResourceLease(holder);
+  // Another crew's node-level declaration is held for that node's whole run: it must not slip in front.
+  const node = track(I.acquireResourceLease('crew2:node', res('file:plan.md'), null, null, 0, undefined, { lifetime: true }));
+  await sleep(20);
+  assert.equal(node.settled, false, 'a lifetime lease does not pass the waiting member');
+  b.finish();
+  await crew.done;
+  assert.ok(crew.token);
+  I.releaseResourceLease(crew.token);
+  await node.done;
+  assert.ok(node.token);
+  I.releaseResourceLease(node.token);
+  a.finish();
+  assert.equal(I.resourceWaiters.length, 0);
+});
+
+test('[X4] a lifetime request queued only behind a slot-only member does not hold an idle file against other threads', async () => {
+  // Crew 1 is full; its member waits for a brief hold on report.md. Crew 2's CLI member then asks for the
+  // file for its whole run and queues behind it. Once the brief hold ends nobody holds report.md, yet
+  // before this fix a thread's file_read waited behind crew 2's request until crew 1 freed a slot.
+  const crew1 = I.createWorkflowResourcePool(1), crew2 = I.createWorkflowResourcePool(1);
+  const holder = await I.acquireResourceLease('turn:other:4', res('file:report.md'));
+  const a1 = crew1.admit();
+  const member = track(I.acquireResourceLease('crew1:member', res('file:report.md'), null, null, 0, a1));
+  await sleep(5);
+  const b1 = crew1.admit();
+  const w = crew2.admit();
+  const cli = track(I.acquireResourceLease('crew2:cli', res('file:report.md'), null, null, 0, w, { lifetime: true }));
+  await sleep(5);
+  I.releaseResourceLease(holder);
+  await sleep(5);
+  assert.equal(member.settled || cli.settled, false);
+  const user = track(I.acquireToolResourceLease('turn:user:9', res('read:file:report.md'), null, null));
+  await sleep(20);
+  assert.equal(user.settled, true, 'a read of an idle file does not wait for crew 1\'s slot (before: until b1 finished)');
+  // Lifetime requests still keep their order behind both.
+  const later = track(I.acquireResourceLease('crew3:node', res('file:report.md'), null, null, 0, undefined, { lifetime: true }));
+  await sleep(5);
+  b1.finish();                               // crew 1's member takes the slot while the read holds the file
+  await sleep(5);
+  assert.equal(crew1.available(), 0);
+  I.releaseResourceLease(user.token);
+  await member.done;
+  assert.ok(member.token);
+  await sleep(5);
+  assert.equal(cli.settled || later.settled, false, 'crew 2 and crew 3 wait for the member ahead of them');
+  I.releaseResourceLease(member.token);
+  a1.finish();
+  await cli.done;
+  assert.ok(cli.token);
+  await sleep(5);
+  assert.equal(later.settled, false);
+  I.releaseResourceLease(cli.token);
+  w.finish();
+  await later.done;
+  I.releaseResourceLease(later.token);
+  assert.equal(I.resourceWaiters.length, 0);
+  assert.equal(I.resourceLeases.size, 0);
+});
+
+test('[X4] a lifetime request without a slot that queues only behind a slot-only member is marked at once', async () => {
+  // A replan review or a delegated agent with the claude engine declares its whole directory for its whole
+  // run and has no workflow slot. Nothing drained the queue when it arrived, so before this fix a thread's
+  // read of an idle file under that directory waited until some unrelated release happened to re-run it.
+  const pool = I.createWorkflowResourcePool(1);
+  const ctrl = new AbortController(), userCtrl = new AbortController();
+  const holder = await I.acquireResourceLease('turn:other:5', res('file:queued.txt'));
+  const a = pool.admit();
+  const member = track(I.acquireResourceLease('crew:noslot-a', res('file:queued.txt'), ctrl.signal, null, 0, a));
+  await sleep(5);
+  const b = pool.admit();
+  I.releaseResourceLease(holder);             // queued.txt is idle; crew:noslot-a only lacks a slot
+  await sleep(5);
+  const review = track(I.acquireResourceLease('review:noslot', res('workspace:' + proj), ctrl.signal, null, 0, undefined, { lifetime: true }));
+  await sleep(5);
+  const user = track(I.acquireToolResourceLease('turn:user:10', res('read:file:idle.txt'), userCtrl.signal, null));
+  try {
+    await sleep(20);
+    assert.equal(user.settled, true, 'a read of an idle file does not wait for an unrelated release (before: it did)');
+    assert.equal(review.settled, false, 'the review keeps its place behind the member');
+    I.releaseResourceLease(user.token);
+    b.finish();
+    await member.done;
+    assert.ok(member.token);
+    await sleep(5);
+    assert.equal(review.settled, false);
+    I.releaseResourceLease(member.token);
+    a.finish();
+    await review.done;
+    assert.ok(review.token);
+    I.releaseResourceLease(review.token);
+    assert.equal(I.resourceWaiters.length, 0);
+    assert.equal(I.resourceLeases.size, 0);
+  } finally {
+    // On failure, leave nothing queued over the project for the tests that follow.
+    userCtrl.abort(); ctrl.abort();
+    await Promise.all([user.done, member.done, review.done]);
+    for (const state of [user, member, review]) I.releaseResourceLease(state.token);
+    b.finish(); a.finish();
+  }
+});
+
+test('[X4] a passed-over member blocked by a lifetime holder stays parked (no slot held while it waits)', async () => {
+  const pool = I.createWorkflowResourcePool(1);
+  const other = await I.acquireResourceLease('crew3:node', res('file:anchor.txt'), null, null, 0, undefined, { lifetime: true });
+  const holder = await I.acquireResourceLease('turn:other:3', res('file:lock.txt'));
+  const a = pool.admit();
+  const crew = track(I.acquireResourceLease('crew:parked-a', res('file:lock.txt'), null, null, 0, a));
+  await sleep(5);
+  const b = pool.admit();
+  I.releaseResourceLease(holder);           // crew:parked-a is now ready but slot-only
+  await sleep(5);
+  // A group that already holds a lease is never queued; here it takes lock.txt for the rest of its run.
+  const nested = await I.acquireResourceLease('crew3:node', res('file:lock.txt'), null, null, 0, undefined, { lifetime: true });
+  b.finish();
+  await sleep(5);
+  assert.equal(pool.available(), 1, 'it does not sit on the only slot while a lifetime holder keeps the file');
+  assert.equal(crew.settled, false);
+  I.releaseResourceLease(nested); I.releaseResourceLease(other);
+  await crew.done;
+  assert.ok(crew.token);
+  I.releaseResourceLease(crew.token);
+  a.finish();
+  assert.equal(I.resourceWaiters.length, 0);
+});
+
+test('[X5] a park during the scheduler\'s save is not lost when a poll tick won the previous race', async () => {
+  const pool = I.createWorkflowResourcePool(2);
+  const a = pool.admit();
+  await Promise.race([pool.next(), sleep(20)]);     // the poll tick wins; next()'s listener is left behind
+  a.park();                                          // a member parks while the loop awaits saveAgentRun
+  const woke = await Promise.race([pool.next().then(() => true), sleep(300).then(() => false)]);
+  assert.equal(woke, true, 'the next wait observes the park (before: slept through it)');
+  // A consumed wake-up costs at most one extra pass; the loop then waits again.
+  const settledNow = await Promise.race([pool.next().then(() => true), sleep(50).then(() => false)]);
+  assert.equal(settledNow, false);
+  a.finish();
+});
