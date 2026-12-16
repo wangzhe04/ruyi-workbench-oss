@@ -10,7 +10,7 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 
 import { api, apiErrorInfo } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
-import { canonicalJson, rebaseProvidersDraft, parseContextWindow } from './util.js';
+import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
@@ -188,6 +188,7 @@ async function refreshStatus() {
   onEngineConfigChanged();
   updateEngineDependentUI();
   if (configWritesInFlight === 0) fillSettings();
+  announceConfigChanged('status');   // 走查 P0：依赖 config 的读面（管家「先接一个模型」闸）听这一个事件重判
   renderStatusLine();
   renderStartNotice(); // 118c: 启动提示条(上次启动失败 / 本次改用端口)
   renderDoctor();
@@ -652,6 +653,9 @@ async function saveConfigPartial(patch) {
     // 全局写口、删模型行、主模型、语音识别……都经这里，所以草稿在这一处统一对齐一次，不再逐个写口各补一段。
     syncProvidersDraft(state.config.providers);
     flashSettingsSaved();
+    // 走查 P0：设置页存服务商（以及任何经这里的写口）之后，管家「先接一个模型」那道闸要跟着放开 ——
+    // 不靠后面那一趟 refreshStatus 碰巧跑到 fillSettings（写口在飞时它会被跳过）。
+    announceConfigChanged('save');
     return true;
   } catch (e) {
     // 107-S2（46 号文 §5 ⑦b M5）：服务端拒绝了这一次保存，因为某条 Provider 的地址变了、而密钥框里
@@ -1727,9 +1731,8 @@ function renderWorkspacePerms() {
   ws.forEach((w, i) => {
     const row = el('div', 'ws-perm-row');
     row.append(el('span', 'ws-perm-idx', String(i + 1)));
-    const pathEl = el('span', 'ws-perm-path', String(w.path || ''));
-    pathEl.title = String(w.path || '');
-    row.append(pathEl);
+    // 走查 P1：长路径从【中间】省略，最后一级文件夹名永远完整（修前从尾部截断，同一父目录下的两行看起来一字不差）。
+    row.append(pathMiddleEllipsis(String(w.path || ''), 'ws-perm-path'));
     for (const k of ['read', 'write', 'execute']) {
       const lab = el('label', 'check ws-perm-check');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = w[k] !== false;

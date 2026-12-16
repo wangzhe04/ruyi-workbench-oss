@@ -5,7 +5,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta, workspaceKey } from './util.js';
+import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
@@ -128,11 +128,14 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
-  setWorkspacePath: dir => setWorkspace(dir, { alsoDefault: true }),
+  // 走查 P1：向导可以多带一个 replaceHomeDefault（换成专用文件夹时拿掉首跑自动带进来、没人碰过的「整个用户目录」那一行）。
+  setWorkspacePath: (dir, opts) => setWorkspace(dir, { ...(opts || {}), alsoDefault: true }),
   openSettings: tab => { openModal('settingsModal'); switchSettingsTab(tab || 'basic', true); },
   openPlaybook: playbook => openPlaybookModal(playbook),
   openHelpViewer: (...args) => openHelpViewer(...args), // 118a-fix: 完成页「打开手册」走应用内阅读器
-  onConfigChanged: () => { updateEngineDependentUI(); renderWorkspacePicker(); },
+  // 走查 P0：除了工作台这两面，还要告诉所有依赖 config 的读面「配置换新了」—— 管家「先接一个模型」那道闸就听这一个事件
+  // （修前只刷这两面；走完向导时视角本来就是管家，那道闸没人叫醒，输入框一直灰到手动刷新）。
+  onConfigChanged: () => { updateEngineDependentUI(); renderWorkspacePicker(); announceConfigChanged('onboarding'); },
   // 121-K7（34 号文 §8.4「完成页落在管家视角」）：走完向导切回管家。转注入组合根那一个
   // applyShellMode（js/shell-mode.js 仍是 data-shell-mode 的唯一写者，这里只是把它递下去）。
   onFinished: () => applyShellMode('steward'),

@@ -2507,6 +2507,11 @@ export function createStewardConversation({
   // 每次 config 刷新 steward-shell 的 syncConversation 都先调一次 syncEngineGate：接上了就把「已到访」复位，
   // 紧接着那一句 ensureVisit 重新到访（ensureVisit／resetConversation 两个函数体一字不动，I7／I9 锁）。
   let engineGated = false;
+  // 走查 P0：闸上画的是哪一种卡 —— 'connect'＝「先接一个模型」（一个 OpenAI 兼容端点都没有）／'openai'＝已经有一个、只是主模型走
+  // 命令行（「让管家用 X」）。闸关着、理由却变了（设置页刚加了一个端点、主模型仍是命令行）时要重画那张卡，不能留着一张
+  // 「先接一个模型」把人引回向导。修前这件事靠「已到访」门碰巧还开着；配置换新的事件多叫醒一拍之后那扇门会关上，所以显式记下来比。
+  let engineGateKind = '';
+  const currentEngineGateKind = () => (firstOpenAiProvider() ? 'openai' : 'connect');
   function syncEngineGate() {
     // 服务端洗过的 config 恒带 providers 数组；没有这一项＝config 还没到（或宿主只给了一份最小 config）→ 不知道，就不挡
     // （挡错了比不挡更糟：输入框被锁死。真没模型时服务端那句兜底照样说人话）。
@@ -2523,10 +2528,17 @@ export function createStewardConversation({
     if (send) send.disabled = !ready;
     if (ready && engineGated) { engineGated = false; entered = false; }   // 接上了：下面那一拍重新到访
     if (!ready && entered && !engineGated) entered = false;   // 代码走查 C15：看着的时候掉线 → 下一拍重进，画「先接模型」卡（engineGated 随之置上，接上后才会重新到访）
+    if (!ready && engineGated && engineGateKind !== currentEngineGateKind()) entered = false;   // 走查 P0：闸还关着但理由变了 → 下一拍重画那张卡
     return ready;
   }
   function renderEngineGate() {
     engineGated = true;
+    engineGateKind = currentEngineGateKind();
+    // 这一拍的到访就是画这张卡：画完即「已到访」。enterVisit 开头那一句 syncEngineGate 还拿着画之前的状态（上一种卡、
+    // 或 C15 那条「看着的时候掉线」），会把 entered 顺手拨回 false —— 不在这里拨正，下一个配置事件就会 clearFeed 再画一遍，
+    // 把「改用 X」按钮失败时 showActProblem 写进卡里的那句原因一并抹掉（审查发现）。
+    // 卡片随后该不该重画只看 syncEngineGate：接上了（engineGated 复位）或理由变了（engineGateKind 不同）才拨回 false。
+    entered = true;
     clearFeed();
     // 已经有一个 OpenAI 兼容端点、只是主模型走命令行：沿用既有那一支（「让管家用 X」一键改）。
     if (firstOpenAiProvider()) {

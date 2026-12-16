@@ -9,7 +9,7 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
-import { toast } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示
+import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
 // steward-chips.js 那一份 —— 本文件两者都不再自带。121-K1（34 号文 §8.2）：那份定义随交办台退役
@@ -576,6 +576,15 @@ export function createStewardShellDomain({
     if (isStewardMode()) conversation.ensureVisit();
     else { conversation.resetConversation(); composer.resetComposer(); }
   }
+  // 走查 P0：配置换新（util.js 的 CONFIG_CHANGED_EVENT —— 向导一步一存、设置页保存服务商、/api/status 重拉）就重判
+  // 「先接一个模型」那道闸；接上了且人在管家视角，就重新到访（画首跑那条自我介绍，不再挂着「我还没接上能用的模型」）。
+  // 修前这一拍只挂在 data-shell-mode 的属性变化上：从管家首页点「接一个模型」走完向导，视角本来就是管家，属性不变、
+  // 观察者不响，输入框一直灰着，再点那张卡还会从第一步重开向导，只有手动刷新页面才好。
+  // 不复用 syncConversation：不在管家视角时它会收摊（清草稿、停录音），配置变一下不该有这种副作用。
+  function syncConversationOnConfig() {
+    conversation.syncEngineGate();
+    if (isStewardMode()) conversation.ensureVisit();
+  }
 
   // 150 U8：首屏定形闸（判据与样式见 css/views/steward-shell.css 的 [data-boot] 头注）。两样都到了才摘：
   //   ① 看板第一拍 refreshBoard 收尾（第一批行已画、右栏已按焦点定宽 —— board.firstRefresh）；
@@ -655,6 +664,7 @@ export function createStewardShellDomain({
       new MutationObserver(syncConversation)
         .observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
     }
+    if (globalThis.document) globalThis.document.addEventListener(CONFIG_CHANGED_EVENT, syncConversationOnConfig);   // 走查 P0：见 syncConversationOnConfig 头注
     armStewardBoot();                     // 150 U8：首屏定形闸（看板与对话流都在上面绑好之后再起）
     return isStewardMode() ? 'steward' : 'classic';
   }

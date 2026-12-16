@@ -52,6 +52,64 @@ export function isRuyiOwnedWorkspace(pathValue, { dataRoot = '', dataRootAliases
 export function visibleFavoriteWorkspaces(rows, ctx) {
   return (Array.isArray(rows) ? rows : []).filter(row => row && String(row.path || '') && !isRuyiOwnedWorkspace(row.path, ctx));
 }
+// 首跑向导「选一个工作文件夹」（走查 P1）：当前默认工作区是不是首跑时自动带进来、用户一下都没碰过的「整个用户目录」。
+// 几条全满足才算：
+//   ① 还在【头一回】走向导：config.onboarding 既没有 completedAt、也没有 skipped（走完／「以后再说」都会写这条记录，
+//      与 onboarding-wizard.js 的 shouldShowOnboarding 同一个记录判据）；
+//   ② 用户一个文件夹都还没亲手选过：recentWorkspaces 为空（setWorkspace 每选一次都记进去，【只有】它写这个键）；
+//   ③ 一条线程都还没有：sessions（＝state.sessions，GET /api/sessions 已滤掉管家会话）必须是【空数组】；
+//      不是数组＝不知道，按「有」算；
+//   ④ 排第一（＝当前默认）且就是 homeDir；读／写／执行仍是出厂的全开、没写备注。
+// ①②③ 合起来就是 shouldShowOnboarding／isFirstRun 认的那个「首跑」（没记录、没选过文件夹、没有线程）。
+// 任何一条不满足都当作用户自己的那一行，一个字都不动。①②③ 是两轮审查补上的：设置页「工作区权限」把整个用户目录加回来、
+// 设回默认时不写 recentWorkspaces、也不留备注，那一行在 ④ 看来与首跑那一行一模一样 —— 只靠 ④，向导重开（例如删了服务商后
+// 从管家「接一个模型」卡进来）再选一次文件夹就会把用户亲手加回来的那一行又删掉。有了 ①②：首跑那一轮选过文件夹（recent 非空）
+// 或走完／跳过过向导（记录在），之后清单里的家目录一律当作用户的。③ 管的是从更早的版本升上来的老用户：那时还没有向导记录、
+// 也从没用选择器挑过文件夹，家目录那一行是 to:10 迁移种的，可他们一直在里面干活（线程都在）—— 这一行已经是他们在用的，不动。
+// 代价只是保守：跳过向导、或已经开过线程、日后再回来换专用文件夹的人，出厂那一行不再自动拿掉（照旧留着，可在设置里自己删），绝不误删。
+// 返回那一行或 null。只给向导「换成专用文件夹」那一刻用（把它从清单里拿掉），不是安全判据。路径比较用 workspaceKey。
+export function untouchedHomeWorkspace(config, homeDir, sessions) {
+  const home = workspaceKey(String(homeDir || '').trim());
+  if (!home) return null;
+  const c = config && typeof config === 'object' ? config : {};
+  const record = c.onboarding && typeof c.onboarding === 'object' ? c.onboarding : {};
+  if (record.completedAt || record.skipped === true) return null;
+  if (Array.isArray(c.recentWorkspaces) && c.recentWorkspaces.some(p => String(p || '').trim())) return null;
+  if (!Array.isArray(sessions) || sessions.length > 0) return null;
+  const first = Array.isArray(c.workspaces) ? c.workspaces[0] : null;
+  if (!first || typeof first !== 'object' || workspaceKey(String(first.path || '').trim()) !== home) return null;
+  if (workspaceKey(String(c.defaultWorkspace || '').trim()) !== home) return null;
+  if (first.read === false || first.write === false || first.execute === false) return null;
+  if (typeof first.note === 'string' && first.note.trim()) return null;
+  return first;
+}
+// 长路径「中间省略」（走查 P1）：前段放不下就被省略号吃掉，最后一级文件夹名（连同它前面那个分隔符）永远完整。
+// 修前设置页的工作区清单从【尾部】截断 —— 同一个父目录下的两个工作区看起来一字不差。切分是纯函数 splitPathTail；
+// pathMiddleEllipsis 落成两段 span（样式住 css/views/workspace.css 的 .path-mid），textContent 仍是完整路径，title 也是。
+export function splitPathTail(pathValue) {
+  const full = String(pathValue == null ? '' : pathValue);
+  const body = full.replace(/[\\/]+$/, '');
+  const cut = Math.max(body.lastIndexOf('\\'), body.lastIndexOf('/'));
+  if (cut <= 0) return { head: '', tail: full };
+  return { head: full.slice(0, cut), tail: full.slice(cut) };
+}
+export function pathMiddleEllipsis(pathValue, cls = '') {
+  const full = String(pathValue == null ? '' : pathValue);
+  const { head, tail } = splitPathTail(full);
+  const box = el('span', 'path-mid' + (cls ? ' ' + cls : ''));
+  box.title = full;
+  if (head) box.append(el('span', 'path-mid-head', head));
+  box.append(el('span', 'path-mid-tail', tail));
+  return box;
+}
+// 配置换新了（任一写口拿回服务端的 config、向导一步一存、/api/status 重拉之后）。依赖 config 的读面听这【一个】事件重判，
+// 不再指望别的信号碰巧到来 —— 走查 P0：向导存完服务商只刷了工作台那两面；管家「先接一个模型」那道闸挂在 data-shell-mode
+// 的属性变化上，而走完向导时视角本来就是管家（属性没变、观察者不响），输入框一直灰到手动刷新页面。
+export const CONFIG_CHANGED_EVENT = 'ruyi:config-changed';
+export function announceConfigChanged(source = '') {
+  try { globalThis.document?.dispatchEvent(new CustomEvent(CONFIG_CHANGED_EVENT, { detail: { source: String(source || '') } })); }
+  catch { /* 无 document／CustomEvent 的宿主（单测）不派 */ }
+}
 
 // 工作文件夹路径的两个纯判定（原在 workspace-preferences.js，设置页「添加/默认工作文件夹」要同一口径所以搬到这里）。
 // v1.0.2 返修:Windows「复制文件地址」会给路径包上双引号("C:\path"),部分终端复制还带单引号/全角引号——

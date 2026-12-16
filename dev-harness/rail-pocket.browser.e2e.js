@@ -747,14 +747,18 @@ try {
   await step();   // 语言 → 引擎
   await step();   // 引擎 → 密钥
   await step();   // 密钥（skipStep）→ 管家模型
-  const onSteward = await wizardCdp.evaluate(`(() => {
-    const input = document.getElementById('onboardStewardModel');
+  // 2026-12 走查 P2：默认「跟随」时不露模型名框；点「另挑一个」才出现（修前两张卡下面常驻一个可编辑的框）。
+  const onSteward = await wizardCdp.evaluate(`(async () => {
     const cards = [...document.querySelectorAll('.onboard-wiz-steward .onboard-wiz-card')];
-    return { hasStep: Boolean(document.querySelector('.onboard-wiz-steward')), input: Boolean(input), cards: cards.length,
+    const before = Boolean(document.getElementById('onboardStewardModel'));
+    if (cards[1]) cards[1].click();
+    await new Promise(r => setTimeout(r, 200));
+    return { hasStep: Boolean(document.querySelector('.onboard-wiz-steward')), inputWhileFollow: before,
+      input: Boolean(document.getElementById('onboardStewardModel')), cards: cards.length,
       title: (document.querySelector('.onboard-wiz-step-title') || {}).textContent || '' };
   })()`);
-  ok(Boolean(onSteward) && onSteward.hasStep && onSteward.input && onSteward.cards === 2,
-    `I4 第 4 步就是「管家用哪个模型」（两张卡 ＋ 模型名框；实测 ${JSON.stringify(onSteward)}）`);
+  ok(Boolean(onSteward) && onSteward.hasStep && onSteward.inputWhileFollow === false && onSteward.input && onSteward.cards === 2,
+    `I4 第 4 步就是「管家用哪个模型」（两张卡；选着「跟随」时没有模型名框，点「另挑一个」才露出来；实测 ${JSON.stringify(onSteward)}）`);
   await wizardCdp.evaluate(`(async () => {
     const input = document.getElementById('onboardStewardModel');
     input.value = 'wizard-cheap-model';
