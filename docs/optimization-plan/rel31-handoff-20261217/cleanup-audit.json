@@ -1,0 +1,1649 @@
+[
+ {
+  "family": "p1-phase2",
+  "classification": {
+   "items": [
+    {
+     "name": "codex/151-p1-portable",
+     "kind": "branch",
+     "verdict": "superseded",
+     "uniqueWork": "2 commits not in BASE: 1e9df5a2e (archive-only Undo that rebuilds an encrypted skill backup from archive bytes: migrationCapsuleMaterializeArchive / migrationCapsuleRestoreArchive / migrationArchiveRestore* in 13u-migration-center.js, plus 2 Windows unit tests in migration-skill-backups-work-data.test.js) and d1c59f78d (plan doc §8.9 progress note). None of this code is in BASE. BASE has its own implementation of the same feature.",
+     "evidence": "Merge-base is 9a9cf068, the same parent as BASE commit bc5ee425 'feat: use encrypted archives for skill backups and migration recovery' (2026-11-24). That commit reimplemented the same P1 feature another way: undoFormat 'archive-v1', migrationArchiveOnly and migrationRestoreArchiveCopy with a nonce/proof intent.archiveRestore at 13u lines 3766-3845 and 4009. BASE tests cover the same behaviour: unit 'ON archive undo reconstructs paths and exact bytes beyond MAX_PATH', and the e2e assertions 'cold reconstruction uses archive and intent alone…' and 'archive-only undo resumes <cut> and acknowledges the same restored tree'. BASE plan doc §8.10/§8.11 records this as the P1 implementation. §8.20 says the SR6 work first stacked on this P1 line (0f629e51) was moved onto bc5ee425, quote: '保留 §8.13 的备份实现'. The branch's own doc note d1c59f78 is replaced by BASE §8.9–8.13. git cherry marks both commits '+' (no patch-equivalent in BASE), which fits a parallel rewrite, not lost work. This branch's commits are a strict prefix of codex/151-p1-skill-backup."
+    },
+    {
+     "name": "codex/151-p1-encryption-transition",
+     "kind": "branch",
+     "verdict": "superseded",
+     "uniqueWork": "3 commits: the 2 portable commits plus 5b554c93a (archive-only skill backups survive full portable restore; work-data-portable.test.js test 'archive-only skill backups survive full restore and retain eligible, edited and gone Undo outcomes', fixture tweaks in work-data-portable-fixture.js / migration-backup-representation-fixture.js, 13u changes). Despite the branch name, the encryption-mode conversion commit is not on this branch. It exists only as this worktree's uncommitted diff and as commit 39bddc229 on codex/151-p1-writer.",
+     "evidence": "BASE bc5ee425 adds full-root portable export and restore of object-less archive backups: 13u line 6746 'const archiveOnly = !input.dirs.has(portableFold(objects))', with the original-row flag archiveOnly:true at line 6762. BASE plan §8.12 says '整根导出和恢复支持没有 objects 的加密档，恢复后的数据根可以再次导出'. BASE tests 'typed history full portable restore preserves authenticated raw carrier…' and 'actual enable -> complete portable export -> plain shadow -> new generation cold read…' cover the same ground. This is the same parallel P1 line from 9a9cf068 that bc5ee425 replaced (see §8.20). Its commits are a prefix of codex/151-p1-skill-backup."
+    },
+    {
+     "name": "codex/151-p1-writer",
+     "kind": "branch",
+     "verdict": "superseded",
+     "uniqueWork": "4 commits: the 3 above plus 39bddc229. That commit converts archive-only skill backups across encryption modes (+285 lines in 13u) and adds 5 tests in migration-backup-representation.test.js: archive-only encryption round trip, interrupted-publication recovery in both directions, completed Undo terminal across modes, plaintext retirement resume, archive-derived plain backup re-enable.",
+     "evidence": "BASE bc5ee425 handles archive-only conversion in the representation migration. 13u lines 5821-5879 contain 'archiveOnly = await migrationArchiveOnly(source)' and oldType 'archive', and line 7019 has 'if(value.originals.some(row=>!row.archiveOnly)) requireConversionNative'. BASE plan §8.12 describes encrypted→plain rebuild, cancel and commit, and export→restore→re-export. BASE tests 'terminal history converts both modes without re-instantiating historical IDs…', 'plain -> real sealed archive/intent -> cancellation restores the same original objects and exact bytes' and 'conversion interruption at every simulated write/move boundary…' cover the same behaviour with BASE's own design. The commits are a prefix of codex/151-p1-skill-backup."
+    },
+    {
+     "name": "codex/151-p1-skill-backup",
+     "kind": "branch",
+     "verdict": "superseded",
+     "uniqueWork": "Tip of the whole P1 chain, 5 commits from merge-base 9a9cf068. It adds 0f629e51c (production copy writes new encrypted skill backups with no objects container: migrationCapsulePrepareArchive, migrationArchiveFlush, migrationArchivePublishRetired, migrationRecoverArchivePublication, migrationRetireSkillTree; e2e case in migration-skill-backups-work-data.e2e.js; unit 'production copy writes an archive-only backup and normal Undo restores the archived bytes'; plan doc §8.12). None of these symbols exist in BASE.",
+     "evidence": "BASE bc5ee425 writes new encrypted skill backups as marker + archive + intent with undoFormat:'archive-v1' and archiveUpdate (13u line 3955), with no per-slot objects. Its e2e asserts the backup dir is exactly ['.ruyi-capsule-v1','archive','intent'] (line 222) and that 'ON archive and durable intent seal through real DPAPI…'. BASE §8.12–8.13 is the closing record for P1 ('按 §8.13 收口' in the P1 row of the BASE plan table). BASE §8.14 names this tip: '§8.14–8.19 记录专项分支 0f629e51..c2a2ae83 上的验证'. §8.20 then rebased those SR6 commits onto bc5ee425, quote: '保留 §8.13 的备份实现'. So the maintainers dropped this implementation on purpose. The commits stay reachable from the codex/151-sr6-* branches and origin/codex/151-sr6-cli-abnormal, so deleting this ref loses nothing those branches don't already hold."
+    },
+    {
+     "name": "codex/151-p1-native-proof-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Its one commit, d5a612104 'test: preserve exact native and representation baselines across P1 retirement' (5 dev-harness files: fixtures/pre-p1-portable-stage-retirement.txt, lib/preserved-relative-open-inverse.js, unit/migration-preserved-relative-open.test.js, unit/skill-capsule-alias-batch.test.js, unit/work-data-bound-directory-native-path.test.js), matches BASE commit e5d1355f 'test: restore byte-exact P1 historical checks and native access coverage'. The +/- lines of the dev-harness diff are identical. e5d1355f only adds a plan-doc §8.24 note. The fixture blob 1908f5b4 is identical in BASE, and the other files have evolved further in BASE since. git cherry shows '+' only because of the extra doc hunk in the BASE commit. No other ref contains it."
+    },
+    {
+     "name": "codex/151-phase2-load",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "0 commits ahead of BASE. Its tip 5ec62e3b 'docs: 151 handover after phases 3-5 (pause point)' is an ancestor of codex/ruyi-hyperlink. Its only extra content is the uncommitted worktree diff, judged separately below."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-portable",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "6 modified files, no untracked files. The uncommitted diff is byte-identical (+/- lines) to commit 5b554c93a, the next commit in the chain, for migration-backup-representation-fixture.js, work-data-portable-fixture.js, work-data-portable.test.js and 13u-migration-center.js. The other 2 files are generated: server.js and manifest.json. File mtimes 2026-11-21 00:37–00:43 come before 5b554c93a was committed at 00:46. This is a leftover draft of work already committed on codex/151-p1-encryption-transition.",
+     "evidence": "Diff comparison: wt hash == commit hash for all 4 source/test files. 5b554c93a itself is superseded by BASE bc5ee425 (see codex/151-p1-encryption-transition). Removing this worktree needs 'git worktree remove --force' because it is dirty. Nothing would be lost."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-encryption-transition",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "5 modified files, no untracked files. The uncommitted diff is byte-identical to commit 39bddc229 'convert archive-only skill backups across encryption modes' (on codex/151-p1-writer) for migration-backup-representation.test.js, work-data-portable.test.js and 13u-migration-center.js. The other 2 files are generated: server.js and manifest.json. File mtimes 00:52–00:59 come before the commit at 01:00:24.",
+     "evidence": "Diff hashes match exactly. 39bddc229 is superseded by BASE bc5ee425's archive-only conversion (13u lines 5821-5879 and 7019, BASE plan §8.12). The worktree is dirty, so removal needs --force. Nothing would be lost."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-writer",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "5 modified files, no untracked files. The uncommitted diff is byte-identical to commit 0f629e51c 'publish new encrypted skill backups without object capsules' (on codex/151-p1-skill-backup) for migration-skill-backups-work-data.e2e.js, migration-backup-representation.test.js and 13u-migration-center.js. Only the generated server.js differs slightly (169 vs 176 changed lines, a stale build), as does manifest.json. File mtimes 01:07–01:09 come before the commit at 01:13:40.",
+     "evidence": "Diff hashes match exactly for all non-generated files. 0f629e51c is superseded by BASE bc5ee425 (archive-v1 writer, plan §8.12–8.13, §8.20 '保留 §8.13 的备份实现'). The worktree is dirty, so removal needs --force. Nothing would be lost."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-skill-backup",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none. Clean checkout of codex/151-p1-skill-backup at 0f629e51, with 0 porcelain lines.",
+     "evidence": "No uncommitted changes. The branch it holds is superseded by BASE bc5ee425 (see codex/151-p1-skill-backup). It can be removed with a plain 'git worktree remove'."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-phase2-load-20261120",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "9 modified files on top of 5ec62e3b, no untracked files. This is an earlier draft of BASE commit acc554f5 'fix: improve phase 2 session search under semantic load' (2026-11-21 00:09). Four files have byte-identical diffs to acc554f5: 13ap-session-fulltext-index.js, semantic-failure-degrade.test.js, semantic-gemma2-consumers.test.js and turn-start-latency.test.js. Three files are older, narrower versions of what BASE has: rail-session-search.browser.e2e.js (the draft has only the S15 model-loading probe, while BASE generalizes it to S15 plus an S16 partial-coverage probe), session-search-state.js (the draft's loadingModel condition was replaced in BASE by waitingForIndex), and session-search-state.test.js (BASE adds partial-progress and preview-empty assertions). The rest is generated: server.js and manifest.json.",
+     "evidence": "acc554f5 is in BASE, and 5ec62e3b is its ancestor. The diff comparison shows SAME for 4 files and, for 3 files, a BASE version that is a superset. Dirty-file mtimes run from 2026-11-20 23:07 to 23:56, all before acc554f5 was committed at 2026-11-21 00:09. The worktree holds no newer edits. Removal needs --force. Nothing would be lost."
+    }
+   ]
+  },
+  "verification": {
+   "checks": [
+    {
+     "name": "codex/151-p1-portable",
+     "agree": true,
+     "reasoning": "Checked. Both commits (1e9df5a2e, d1c59f78d) show '+' in git cherry and descend from 9a9cf068, which is also the parent of BASE bc5ee425. The P1 symbols they add (migrationCapsuleMaterializeArchive, migrationCapsuleRestoreArchive, migrationArchiveRestore*) appear 0 times in BASE 13u and 0 times in bc5ee425. The classifier's BASE line citations check out: migrationArchiveOnly at 3766, migrationRestoreArchiveCopy at 3773, `if (intent.archiveRestore)` at 4009. BASE tests cover the same behaviour: unit 'ON archive undo reconstructs paths and exact bytes beyond MAX_PATH', and the e2e lines 114 and 310 ('cold reconstruction uses archive and intent alone…', 'archive-only undo resumes … and acknowledges the same restored tree'). The doc commit's §8.9 text is replaced by BASE §8.9–8.13, and BASE §8.2/§8.3 close P1 '按 §8.13 收口'. The long-path archive-undo failures BASE once had (§8.20, §8.29) were closed by the D5 commits db91daa09/d10ffad0f (§8.50: 'Windows 全量运行最终 0 失败'), not by this design. The branch has no upstream. Its commits are ancestors of 0f629e51, which BASE docs cite. They stay preserved as long as 0f629e51 stays reachable (see the codex/151-p1-skill-backup item), so this ref can be deleted."
+    },
+    {
+     "name": "codex/151-p1-encryption-transition",
+     "agree": true,
+     "reasoning": "Checked. 5b554c93a's only distinctive test, 'archive-only skill backups survive full restore and retain eligible, edited and gone Undo outcomes', is written against this branch's own intent schema (`archiveOnly: true`). BASE uses `undoFormat:'archive-v1', archiveUpdate:true` (13u lines 2693-2694 and 3955), so the test cannot be ported as written. BASE has its own full-restore coverage: work-data-portable.test.js line 72 loops over legacy/archive/preview/cancel, and in archive mode restores, re-exports and asserts ['.ruyi-capsule-v1','archive','intent']. BASE 13u lines 6746/6762 (archiveOnly detection on portable restore) are as cited. One idea in the branch is not tested for skill archives in BASE: a provenance record sealed with a retained previous master must be bound into the export ('export binds the retained master used inside the encrypted archive', keyRefs 2). BASE only tests retained-master export generically (work-data-full-snapshot.test.js:160 'include retained masters'). Bringing that scenario over would mean rewriting the test against BASE's design. That is test-coverage work for later, not a reason to keep the branch. The branch has no upstream, and its commits are ancestors of 0f629e51."
+    },
+    {
+     "name": "codex/151-p1-writer",
+     "agree": true,
+     "reasoning": "Checked. 39bddc229 adds 5 representation tests tied to this branch's archiveOnly intent design. BASE covers the same ground with its own design: 13u line 5834 `archiveOnly = await migrationArchiveOnly(source)`, line 5875 parkCommittedSource/retireCommittedSource (the resume after plaintext retirement), and line 7019 `requireConversionNative('seal')`. BASE tests: 'conversion interruption at every simulated write/move boundary…', 'terminal history converts both modes…', 'a second plain -> sealed transition preserves authenticated prior eligibility…', 'plain -> real sealed archive/intent -> cancellation…', plus the 'cancel' mode in work-data-portable. BASE §8.12/§8.13 records cancellable bidirectional conversion as done. There is no upstream and no tag. The commit is an ancestor of 0f629e51, so it is preserved for as long as that commit stays reachable."
+    },
+    {
+     "name": "codex/151-p1-skill-backup",
+     "agree": false,
+     "correctedVerdict": "keep",
+     "reasoning": "The code really is superseded: the writer symbols (migrationCapsulePrepareArchive, migrationArchiveFlush, migrationArchivePublishRetired, migrationRecoverArchivePublication, migrationRetireSkillTree) appear 0 times in BASE. BASE bc5ee425 writes archive-v1 instead (13u:3955; e2e:222 asserts ['.ruyi-capsule-v1','archive','intent']), and §8.20 keeps §8.13's implementation on purpose. But this branch's tip 0f629e51 is evidence that BASE docs still cite. Plan §8.14 (line 364) says '§8.14–8.19 记录专项分支 `0f629e51..c2a2ae83` 上的验证', and line 369 says the four baseline failures '在 P1 基线 `0f629e51` 上单独复跑也失败'. 0f629e51 is not in BASE. Holders today: this branch; the 6 local codex/151-sr6-* branches (cli-abnormal, cli-lifetime, desktop-lifetime, dual-instance, pkg-lifetime, semantic-handoff), which are themselves likely deletion candidates because §8.20 re-applied their commits; and origin/codex/151-sr6-cli-abnormal. This branch's configured upstream, origin/codex/151-p1-skill-backup, has no remote-tracking ref (it is gone), as do the other sr6 upstreams. No tag contains 0f629e51. If the cleanup deletes these refs and the remote sr6 branch, the hashes cited in BASE become unreachable and are later garbage-collected. Recommendation: keep it as an archive tag (e.g. archive/151-p1-baseline at 0f629e51, or one tag at c2a2ae83, which contains 0f629e51 and the whole P1 chain), then delete the branch ref and its worktree. Nothing should go into 3.1."
+    },
+    {
+     "name": "codex/151-p1-native-proof-20261125",
+     "agree": true,
+     "reasoning": "Checked. For all 5 dev-harness files, the +/- line hashes of d5a612104 equal those of BASE e5d1355f (an ancestor of 66cd6592): fixture, preserved-relative-open-inverse.js, migration-preserved-relative-open.test.js, skill-capsule-alias-batch.test.js and work-data-bound-directory-native-path.test.js all match. e5d1355f only adds the §8.24 doc hunk, and its parent differs (54c13b61 vs cd5ffe52), which explains the '+' from cherry. BASE lib/preserved-relative-open-inverse.js:326 references the same fixture, pre-p1-portable-stage-retirement.txt. No BASE doc cites d5a61210. There is no upstream, and no other ref holds it. Safe to delete."
+    },
+    {
+     "name": "codex/151-phase2-load",
+     "agree": true,
+     "reasoning": "Checked. merge-base(BASE, branch) = 5ec62e3b, which is the branch tip, so the branch has 0 commits ahead. 5ec62e3b is cited in BASE plan line 309 ('基线 `5ec62e3b`'), but it is an ancestor of BASE and stays reachable after the branch is deleted. There is no upstream. The worktree's uncommitted work is judged separately."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-portable",
+     "agree": true,
+     "reasoning": "Checked. The +/- hashes of the worktree diff equal 5b554c93a for migration-backup-representation-fixture.js, work-data-portable-fixture.js, work-data-portable.test.js, 13u-migration-center.js, and also server.js. Only manifest.json is not compared, and it is generated. File mtimes run from 00:37 to 00:43, before the commit at 00:46:20. `--ignored` status shows no untracked or ignored files. The repo-wide stash@{0} is from codex/legacy-shell-tool-locale and is unrelated. 5b554c93a stays reachable via 0f629e51, the chain tip. Removal needs --force. Nothing is lost."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-encryption-transition",
+     "agree": true,
+     "reasoning": "Checked. The worktree diff hashes equal 39bddc229 for migration-backup-representation.test.js, work-data-portable.test.js, 13u-migration-center.js and server.js. File mtimes run from 00:52 to 00:59, before the commit at 01:00:24. There are no untracked or ignored files. The only other dirty file is the generated manifest.json. Removal needs --force. Nothing is lost."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-writer",
+     "agree": true,
+     "reasoning": "Checked. The worktree diff hashes equal 0f629e51c for migration-skill-backups-work-data.e2e.js, migration-backup-representation.test.js and 13u-migration-center.js. Only the generated server.js differs: 169 vs 176 changed lines. I compared the line-by-line diff. The worktree's server.js is an older build of the same 13u. It lacks two migrationArchiveFlush calls, the provenance marker check and the migrationBackupAuthority?.skillsRoot change, all of which the committed 13u has. So it holds nothing unique, only a stale build. There are no untracked or ignored files. Removal needs --force. This assumes 0f629e51 stays reachable, as recommended for codex/151-p1-skill-backup."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p1-skill-backup",
+     "agree": true,
+     "reasoning": "Checked. Clean checkout at 0f629e51 with 0 porcelain lines. It holds only ignored files. runtime/m5-existing-thread-relay-r3-20261030/r3-observations.json is written by BASE's thread-relay-retirement.static.e2e.js:505, and its md5 (1b90d573…) matches the copy in the main repo. dev-harness/last-run.log is a routine 100/100 static-lane run from Nov 21 01:10. Neither is evidence that BASE references. A plain `git worktree remove` works, because ignored files do not block it. Removing the worktree does not affect the branch or the tag decision for 0f629e51 (see codex/151-p1-skill-backup)."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-phase2-load-20261120",
+     "agree": true,
+     "reasoning": "Checked against acc554f5, whose parent is 5ec62e3b and which is in BASE. Diff hashes are SAME for 13ap-session-fulltext-index.js, semantic-failure-degrade.test.js, semantic-gemma2-consumers.test.js and turn-start-latency.test.js. For the other 3 files I compared the worktree against acc554f5: they are strict earlier drafts. session-search-state.js uses the `loadingModel` condition where acc554f5 uses `waitingForIndex`. The test lacks acc554f5's previewEmpty and semanticPartial assertions. The rail e2e has only the S15 probe, while acc554f5 has the S15+S16 loop. Dirty mtimes run from 23:07 to 23:56 on 11-20, all before acc554f5 at 00:09 on 11-21. Ignored files are test residue only: output/observation-ref-vault-* (synthetic vault fixtures), a runtime/ relay file identical to the main repo's copy, and a 4-test last-run.log. Removal needs --force. Nothing is lost."
+    }
+   ]
+  }
+ },
+ {
+  "family": "sr6",
+  "classification": {
+   "items": [
+    {
+     "name": "codex/151-sr6-cli-abnormal",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none. 11 commits: 5 P1 skill-backup commits (1e9df5a2e..0f629e51c, shared with codex/151-p1-skill-backup) that BASE replaced with a different implementation, and 6 SR6 commits (2087825d9..c2a2ae83f) that BASE squash-integrated.",
+     "evidence": "SR6 part: BASE 54c9fee7 'Integrate Windows semantic lifetime checks on the current 3.1 backup baseline' adds the same files (cli-semantic-lifetime.e2e.js, fixtures/cli-console-probe.cs, lib/lifetime-loopback-json.cjs, lib/windows-lifetime-processes.cjs, desktop-lifetime.e2e.js, unit/desktop-lifetime-pure.test.js, unit/work-data-worker-heartbeat.test.js, 13ag/13ai fixes). cli-console-probe.cs, windows-lifetime-processes.cjs, desktop-lifetime-pure.test.js, work-data-worker-heartbeat.test.js and 13ai-work-data-worker.js are byte-identical between c2a2ae83 and 54c9fee7. The only other difference is a warmup-deadline tweak, which BASE extends further (cd5ffe52). BASE has 13ag `if(!ticket.normalClose&&...SemanticRuntimeHooks.shutdown` and 13ai `env: { ...env, PKG_EXECPATH: '' }`, plus the --abnormal/--pkg flags. BASE plan §8.20 says: 'take the six SR6 commits of §8.14–8.19, keep the §8.13 (bc5ee425) backup implementation'. P1 part: none of its 13u functions (migrationCapsuleRestoreArchive, migrationArchiveRestoreRetire, runArchiveRepresentation, ...) or test titles ('archive-only encryption round trip ...', etc.) exist in BASE. BASE solved P1 with bc5ee425 'use encrypted archives for skill backups and migration recovery' (§8.9–8.13), so that part is superseded. Worktree is clean. BASE plan line 364 cites `0f629e51..c2a2ae83`, so before pruning keep the remote branch or an archive tag at c2a2ae83."
+    },
+    {
+     "name": "codex/151-sr6-cli-lifetime",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none. A strict ancestor prefix (88390daaa) of codex/151-sr6-cli-abnormal.",
+     "evidence": "88390daaa adds cli-semantic-lifetime.e2e.js, cli-console-probe.cs, lifetime-loopback-json.cjs and windows-lifetime-processes.cjs, all present in BASE through 54c9fee7 in the same or a later form. Its P1 ancestors are superseded by bc5ee425 (see cli-abnormal). Contained in c2a2ae83, which origin/codex/151-sr6-cli-abnormal keeps, so deleting this local branch loses nothing."
+    },
+    {
+     "name": "codex/151-sr6-desktop-lifetime",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none. A strict ancestor prefix (2087825d9: desktop-lifetime --idle --semantic) of cli-abnormal.",
+     "evidence": "BASE desktop-lifetime.e2e.js has --idle/--semantic/--owner-exit, integrated via 54c9fee7 (BASE plan §8.14). The P1 ancestors are superseded by bc5ee425. Commit also preserved on origin/codex/151-sr6-cli-abnormal."
+    },
+    {
+     "name": "codex/151-sr6-dual-instance",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none. A strict ancestor prefix (ef03a3b18: --dual) of cli-abnormal.",
+     "evidence": "BASE desktop-lifetime.e2e.js has flags.has('--dual'), integrated via 54c9fee7 and documented in BASE plan §8.16. The P1 ancestors are superseded by bc5ee425. Commit also preserved on the origin cli-abnormal ref."
+    },
+    {
+     "name": "codex/151-sr6-pkg-lifetime",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none. A strict ancestor prefix (f8f450062: PKG_EXECPATH fix plus --pkg CLI test) of cli-abnormal.",
+     "evidence": "BASE 13ai-work-data-worker.js line 464 has `env: { ...env, PKG_EXECPATH: '' }`. BASE unit/work-data-worker-heartbeat.test.js asserts PKG_EXECPATH:''. The '--pkg' path exists in BASE cli-semantic-lifetime.e2e.js. Integrated via 54c9fee7 (BASE plan §8.18). Worktree is clean; ignored files are only dist/, node_modules/ and test temp dirs."
+    },
+    {
+     "name": "codex/151-sr6-semantic-handoff",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none. A strict ancestor prefix (eeab6d8aa: close the resident semantic worker before maintenance handoff) of cli-abnormal.",
+     "evidence": "BASE 13ag-work-data-maintenance.js line 242 has the same `if(!ticket.normalClose&&typeof SemanticRuntimeHooks!=='undefined'...shutdown()` block and the `Object.freeze({normalClose})` ticket. The desktop-lifetime-pure.test.js +30 lines are byte-identical in 54c9fee7. Documented in BASE plan §8.15. The P1 ancestors are superseded by bc5ee425."
+    },
+    {
+     "name": "codex/151-sr6-job-assignment-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none (local-only commit 0ad2f4954)",
+     "evidence": "range-diff against BASE 459cbd47 'test: verify cleanup after Windows rejects a suspended service (151 SR6)' shows the same desktop-inner-quota.cs, the same DesktopLifetimeHost.cs change and the same --inner-quota e2e. BASE's version is cleaner: the branch had a mojibake regression ('worker鈥檚 private resident home') that BASE does not carry. Documented in BASE plan §8.27."
+    },
+    {
+     "name": "codex/151-sr6-nested-job-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none (local-only commit aeee5e7e7)",
+     "evidence": "range-diff against BASE 9bcf78af 'test: verify nested Windows jobs and identify creation refusal (151 SR6)' shows the same desktop-nested-job.cs, the same desktop-lifetime-probe.cs and the same --nested-job/--outer-quota e2e. BASE also adds the post-review fix (DesktopLifetimeHost.cs keeps the Win32 error and emits 'create-process-failed'; the e2e asserts ordering). See BASE plan §8.25."
+    },
+    {
+     "name": "codex/151-sr6-visible-desktop-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none (local-only commit b69e48a0c)",
+     "evidence": "range-diff against BASE 54c13b61 'test: verify complete Windows desktop exit and two visible owners (151 SR6)' shows the same fixtures/desktop-app-window.ps1 and lib/desktop-app-lifetime.cjs. BASE's version adds the reviewed cleanup hardening (Promise.allSettled stop of every child, cleanupFailures, record() write-error tolerance; BASE plan §8.23)."
+    },
+    {
+     "name": "codex/151-sr6-resources-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none (local-only commit c88154911)",
+     "evidence": "range-diff against BASE aae52635 'test: measure the warmed Windows desktop process tree and verify its exit (151 SR6)' shows identical desktop-resource-snapshot.ps1, desktop-resource-samples.cjs, desktop-app-lifetime.cjs and desktop-lifetime-pure.test.js hunks; only rebase context differs. BASE plan §8.26 cites 'fixed code `c8815491`' as the independent re-run point. This SHA exists on no remote, so deleting the branch leaves that doc reference dangling. Create an archive tag first if that provenance matters."
+    },
+    {
+     "name": "codex/151-sr6-integration-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "0 commits ahead of BASE. The tip 1a2dfa6a ('confirm desktop host before acquiring the data root or retrying recovery (151 SR6)') is an ancestor of codex/ruyi-hyperlink."
+    },
+    {
+     "name": "origin/codex/151-sr6-cli-abnormal",
+     "kind": "remote-branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in content (same tip c2a2ae83 as the local branch). It is the only published ref holding the SR6 provenance SHAs.",
+     "evidence": "Content as for the local cli-abnormal branch: SR6 commits integrated via BASE 54c9fee7, P1 commits superseded by bc5ee425. BASE plan line 364 says §8.14–8.19 were verified on `0f629e51..c2a2ae83`, and line 369 cites `0f629e51`. Deleting the remote (and every local copy) would orphan those SHAs. Recommend pushing an archive tag (e.g. archive/151-sr6-cli-abnormal at c2a2ae83) before deleting. Remote deletion is a public change and needs the maintainer's own go-ahead."
+    },
+    {
+     "name": "origin/codex/sr6-clean-windows-20261204",
+     "kind": "remote-branch",
+     "verdict": "obsolete",
+     "uniqueWork": "Only 4 CI scaffold files (220 lines): .github/workflows/sr6-clean-windows.yml, stage-sr6-privacy.ps1, classify-sr6-pin.cjs, repeat-sr6-tool-replay.cjs. The other 4 files it touches (observation-full-restore.e2e.js, semantic/sr6-compaction-egress.cjs, sr6-privacy-qualification.cjs, sr6-projected-references.cjs) are byte-identical in BASE via 0f6abf48.",
+     "evidence": "This was a one-off hosted-runner branch for the SR6 clean-Windows gate. That gate is closed in BASE: plan §8.69 records 21/21 SR6 checks, and the results are archived under docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-clean-windows-20261204/ (README, hosted-runs.json, privacy-slices.json, arm-replay.json, ...). The red CI was the last run, 47268511428: ARM projection fixture credential_vault.unlock_timeout at 10/11 while x64 passed 11/11, as documented in that README. Its tests cannot pass on BASE as written. The workflow only triggers on push to this branch name, and stage-sr6-privacy.ps1 throws unless the app/config inputs are exactly 283 files with manifest sha 36b0796ae4… (the f83bccc5 Slim). BASE changed 122 files under ruyi-workbench/app and config since f83bccc5, so every job would fail at the first step. Merging would add dead CI that downloads node.exe from the network. Caveat: BASE evidence cites all six of its SHAs (hosted-runs.json head_sha values, privacy-slices.json, a README link to blob/be60beda…/sr6-clean-windows.yml). Push an archive tag at 007fde19 before deleting the remote branch."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-cli-abnormal",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at c2a2ae83 (branch codex/151-sr6-cli-abnormal, integrated). Ignored files are only leftovers: output/observation-ref-vault-* test temp dirs, runtime/m5-..., dev-harness/last-run.log, __pycache__, ruyi-workbench/dist and node_modules. Safe to remove."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-cli-lifetime",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at 88390daa. Ignored files are only test temp dirs and logs. The branch is an ancestor prefix of the integrated cli-abnormal."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-desktop-lifetime",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at 2087825d. Ignored files are only test temp dirs and logs."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-dual-instance",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at ef03a3b1. Ignored files are only test temp dirs and logs."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-pkg-lifetime",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at f8f45006. Ignored files: output/observation-ref-vault-* (64K), runtime/, a built ruyi-workbench/dist, node_modules. Nothing to keep; the EXE SHA evidence is already recorded in BASE plan §8.18."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-semantic-handoff",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at eeab6d8a. Ignored files are only test temp dirs and logs."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-integration-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at 1a2dfa6a, an ancestor of BASE. Ignored files: built RuyiDesktop.exe, WebView2Loader.dll, dist, node_modules, output/observation-ref-vault-* (312K) and last-unit-run.log, all regenerable."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-nested-job-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines) at aeee5e7e (branch codex/151-sr6-nested-job-20261125, integrated as BASE 9bcf78af). The only ignored files are __pycache__."
+    }
+   ]
+  },
+  "verification": {
+   "checks": [
+    {
+     "name": "codex/151-sr6-cli-abnormal",
+     "agree": true,
+     "reasoning": "Confirmed. SR6 part (2087825d..c2a2ae83): I checked every added line in non-generated files against BASE. All the code is in BASE, mostly through 54c9fee7. cli-console-probe.cs, windows-lifetime-processes.cjs, desktop-lifetime-pure.test.js, work-data-worker-heartbeat.test.js and 13ai are the same blobs in c2a2ae83 and 54c9fee7. The remaining differences are lines BASE later extended: the 30 s warmup deadline, --host-bootstrap, gemma2-resident-homes.cjs, requestJson timeoutMs, memoryItemWriteChains, and the desktop-lifetime flag/refactor. BASE has 13ag:242 `if(!ticket.normalClose&&...SemanticRuntimeHooks.shutdown` and 13ai:464 `PKG_EXECPATH: ''`. P1 part (1e9df5a2..0f629e51) is superseded: none of its 19 new 13u functions exist in BASE. It forked from 9a9cf068 in parallel with bc5ee425, and the BASE plan (row 129, §8.20) says P1 closes on the §8.13 approach. Caveats: the worktree is clean and there are no stashes. These P1 commits are also on the local codex/151-p1-* branches, and origin/codex/151-sr6-cli-abnormal is their only published copy. BASE plan lines 364/369 cite `0f629e51..c2a2ae83` and `0f629e51`, so archive-tag c2a2ae83 before the last copy goes."
+    },
+    {
+     "name": "codex/151-sr6-cli-lifetime",
+     "agree": true,
+     "reasoning": "Strict ancestor (88390daa) of c2a2ae83. Its intermediate cli-semantic-lifetime lines were rewritten by later commits on the same line (f8f45006, c2a2ae83), and that final form is in BASE. Its SR6 commits are also contained in origin/codex/151-sr6-cli-abnormal and the local cli-abnormal/pkg-lifetime branches. No BASE references to the branch name."
+    },
+    {
+     "name": "codex/151-sr6-desktop-lifetime",
+     "agree": true,
+     "reasoning": "Strict ancestor (2087825d) of cli-abnormal. The intermediate desktop-lifetime code it adds was refactored later on the same line. BASE desktop-lifetime.e2e.js:38-50 has --idle/--semantic/--owner-exit plus later flags, and the SR6 code arrived via 54c9fee7. Commit is held by origin/codex/151-sr6-cli-abnormal. P1 ancestors are superseded by bc5ee425."
+    },
+    {
+     "name": "codex/151-sr6-dual-instance",
+     "agree": true,
+     "reasoning": "Strict ancestor (ef03a3b1). BASE desktop-lifetime.e2e.js keeps the dual scenario: line 39 `dual=flags.has('--dual')`, line 495 'peer close removes only its own model home', line 500 checkpoint('dual-complete'). The lines that don't match verbatim are older forms that BASE refactored. Commit is held on origin cli-abnormal."
+    },
+    {
+     "name": "codex/151-sr6-pkg-lifetime",
+     "agree": true,
+     "reasoning": "Strict ancestor (f8f45006). BASE 13ai:464 has `env: { ...env, PKG_EXECPATH: '' }`. BASE work-data-worker-heartbeat.test.js:26 asserts PKG_EXECPATH:''. BASE cli-semantic-lifetime keeps the --pkg path, maintenance mode and 'wait-maintenance' handshake (lines 122-207). Unmatched lines are pre-refactor forms. Commit is held on origin cli-abnormal."
+    },
+    {
+     "name": "codex/151-sr6-semantic-handoff",
+     "agree": true,
+     "reasoning": "Strict ancestor (eeab6d8a). 13ag added lines: 0 missing in BASE (line 242 normalClose/SemanticRuntimeHooks.shutdown block). desktop-lifetime-pure.test.js added lines: 0 missing. The handoff e2e still exists in BASE (--handoff, --require-export). Commit is held on origin cli-abnormal."
+    },
+    {
+     "name": "codex/151-sr6-job-assignment-20261125",
+     "agree": true,
+     "reasoning": "Local-only 0ad2f495, whose parent is BASE commit 9bcf78af. desktop-inner-quota.cs is the same blob as BASE (8c927579). The DesktopLifetimeHost.cs added lines are all in BASE. The only desktop-lifetime lines missing from BASE are the old flag-validation string and the mojibake 'worker鈥檚' line. BASE line 430 has the correct apostrophe. BASE 459cbd47 and plan §8.27 cover it. No BASE references to this SHA or branch."
+    },
+    {
+     "name": "codex/151-sr6-nested-job-20261125",
+     "agree": true,
+     "reasoning": "Local-only aeee5e7e, whose parent is BASE commit 54c13b61. desktop-nested-job.cs (2eda7020) and desktop-lifetime-probe.cs (6ea1dddb) are the same blobs as BASE. The only assertion missing from BASE is the weaker 'startup-denied 1816' check. BASE 9bcf78af replaces it with the ordered create-process-failed check and adds DesktopLifetimeHost's create-process-failed observation (plan §8.25). Nothing unique."
+    },
+    {
+     "name": "codex/151-sr6-visible-desktop-20261125",
+     "agree": true,
+     "reasoning": "Local-only b69e48a0, whose parent is BASE commit 54c9fee7. desktop-app-window.ps1 is the same blob (55b1eba1). The desktop-app-lifetime.cjs lines missing from BASE are the earlier launch/run signatures and the bare `app.child.kill()` cleanup. BASE 54c13b61 replaces that with Promise.allSettled and cleanupFailures (§8.23), and BASE still sets RUYI_SEMANTIC_GEMMA2_LOCK_SHA256 and --force-renderer-accessibility (lines 60-63). Nothing unique."
+    },
+    {
+     "name": "codex/151-sr6-resources-20261125",
+     "agree": true,
+     "reasoning": "Local-only c8815491, whose parent is BASE commit 54c13b61. desktop-resource-snapshot.ps1, desktop-resource-samples.cjs, desktop-app-lifetime.cjs and desktop-lifetime-pure.test.js are the same blobs as BASE aae52635. desktop-lifetime.e2e.js differs only because of rebase context, and all its added lines are in BASE. Caveat confirmed: BASE plan §8.26 line 455 cites 'fixed code `c8815491`' as the independent re-run point, and no remote holds that SHA. An archive tag is optional, for provenance only; the content is fully integrated."
+    },
+    {
+     "name": "codex/151-sr6-integration-20261125",
+     "agree": true,
+     "reasoning": "`git merge-base --is-ancestor` confirms 1a2dfa6a is an ancestor of codex/ruyi-hyperlink. It has 0 unique commits."
+    },
+    {
+     "name": "origin/codex/151-sr6-cli-abnormal",
+     "agree": true,
+     "reasoning": "Content verdict is correct: same tip c2a2ae83 as the local branch. SR6 is integrated via 54c9fee7 and P1 is superseded by bc5ee425. The verdict holds only if an archive tag is pushed before the delete. This is the only remote ref containing any of the 11 commits, both the 6 SR6 provenance SHAs that BASE plan lines 364/369 cite (`0f629e51..c2a2ae83`) and the alternative P1 implementation (also on the local codex/151-p1-* branches only). `git tag -l` shows no existing archive tag. BASE tests do not resolve these SHAs, so nothing breaks functionally. Deleting the remote ref needs the maintainer's explicit go-ahead."
+    },
+    {
+     "name": "origin/codex/sr6-clean-windows-20261204",
+     "agree": false,
+     "correctedVerdict": "keep",
+     "reasoning": "Not worthless, and the gate was not 'closed differently'. It was closed by this branch's own hosted runs, and BASE's release evidence points straight into the branch. BASE evidence sr6-clean-windows-20261204/README.md links to blob/be60beda…/.github/workflows/sr6-clean-windows.yml as its '测试工作流' (test workflow). hosted-runs.json records head_branch 'codex/sr6-clean-windows-20261204' six times and all six head_sha values (20a9ef0c…007fde19). privacy-slices.json records source be60beda (twice). sr6-acceptance-20261204.json and release-gates.json bind the SR6 gate to those evidence files. The 4 CI files (sr6-clean-windows.yml, stage-sr6-privacy.ps1 with the 283-file / 36b0796ae4… manifest pin and Node digest, classify-sr6-pin.cjs, repeat-sr6-tool-replay.cjs) exist nowhere in BASE, and they are the only record of exactly what ran on the hosted machines. I agree they must not be merged: they are pinned to f83bccc5 inputs and would fail on BASE, and they download node.exe. The other 4 files are identical blobs in BASE. Correct handling is archive-only: push an annotated tag at 007fde19 (it contains all six SHAs), then delete the branch ref, with the maintainer's go-ahead. Do not delete without the tag."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-cli-abnormal",
+     "agree": true,
+     "reasoning": "`git status --porcelain --untracked-files=all` shows 0 lines. HEAD c2a2ae83 on its branch, not locked, no worktree refs, no stash for it. Ignored: output/observation-ref-vault-* (34K), runtime/m5-existing-thread-relay-r3-20261030/r3-observations.json (a scratch dir created by thread-relay-retirement.static.e2e.js), last-run.log, dist. Note: dist/Ruyi.exe hashes to d9cc4773…, the exact EXE whose SHA BASE plan §8.19 records. It is intermediate evidence, not cited by the formal SR6 gate files (sr6-acceptance/release-gates bind the f83bccc5 Slim), and a pkg rebuild may not be byte-identical. Copy it out only if re-verifying §8.19 matters."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-cli-lifetime",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD 88390daa. Ignored files are only observation-ref-vault test temp dirs, the runtime m5 scratch dir and last-run.log. Its branch is an ancestor of the integrated cli-abnormal."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-desktop-lifetime",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD 2087825d. Ignored files are only observation-ref-vault temp dirs, the runtime m5 scratch dir and last-run.log."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-dual-instance",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD ef03a3b1. Ignored files are only observation-ref-vault temp dirs, the runtime m5 scratch dir and last-run.log."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-pkg-lifetime",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD f8f45006. Ignored: output/observation-ref-vault-* (64K), the runtime m5 scratch dir, dist, node_modules. dist/Ruyi.exe hashes to 9f8688b4…, the EXE whose SHA BASE plan §8.18 records. That is intermediate evidence and not part of the formal SR6 gate binding. Archiving it is optional."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-semantic-handoff",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD eeab6d8a. Ignored files are only observation-ref-vault temp dirs, the runtime m5 scratch dir and last-run.log."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-sr6-integration-20261125",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD 1a2dfa6a, which is an ancestor of BASE. Ignored: 50 observation-ref-vault dirs, an empty output/sr6-test-temp, the runtime m5 scratch dir, last-unit-run.log, RuyiDesktop.exe (f342f676…, not referenced in BASE), WebView2Loader.dll and dist. One correction to 'all regenerable': dist/Ruyi.exe hashes to 94d2a1d5…, the exact integration-tree EXE that BASE plan §8.20 records, and a rebuild is not guaranteed byte-identical. It is not cited by the formal SR6 gate files, so removal is acceptable. Copy it out first only if §8.20 must stay re-verifiable."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-nested-job-20261125",
+     "agree": true,
+     "reasoning": "0 porcelain lines, HEAD aeee5e7e on codex/151-sr6-nested-job-20261125, which BASE 9bcf78af integrated in a stricter form. The only ignored files are __pycache__/node_modules; no output/, runtime/ or dist."
+    }
+   ]
+  }
+ },
+ {
+  "family": "singles",
+  "classification": {
+   "items": [
+    {
+     "name": "codex/151-direct-load-evidence-20261126",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Its one commit (2a07bbb6f) adds a single file, docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-direct-node-load-20261126.json. Running `git diff 2a07bbb6f codex/ruyi-hyperlink -- <file>` shows no difference, so the file is identical in BASE. BASE got it through commit 7f0755355 ('record measured resource use across idle and real semantic queries (151 SR6)')."
+    },
+    {
+     "name": "codex/151-direct-start-20261126",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Commits c81da8855 and 99ade5a7e were squashed into BASE commit 1a2dfa6a6 ('fix: confirm desktop host before acquiring the data root or retrying recovery (151 SR6)'). Both have the same diffstat (cli-host-bootstrap.cjs +144, cli-host-bootstrap-observer.cjs +25, 13ax +1, 14-main 10, work-data-boot-self-heal 38, desktop-lifetime-pure 11). `git diff 99ade5a7e 1a2dfa6a6 -- dev-harness/ 13ax 14-main` shows no difference, and all 198 added lines are present in BASE."
+    },
+    {
+     "name": "codex/151-mcp-ack-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "The MCP ACK and abort-receipt tests match BASE commit a7484772b ('verify MCP subscription cancellation on its exact connection (151 P0/M2)'), which has the same +93 diff to mcp-consumer-resources.e2e.js; all 77 added lines are present. The privacy recovery fix matches BASE 1344236d4: BASE 13-http-router.js line 1656 has the `privacy.policy_unavailable` → 409 branch. Only one test line differs, because BASE later switched the request-body read to Buffer.concat, which is newer than the branch."
+    },
+    {
+     "name": "codex/151-memory-body-stable-20261125",
+     "kind": "branch",
+     "verdict": "superseded",
+     "uniqueWork": "none (the byte-flip tamper check was replaced in BASE by a deterministic flip of the envelope ciphertext)",
+     "evidence": "46 of the 48 added lines (timestamps anchored to the real files) are in BASE dev-harness/unit/memory-body-work-data.test.js. The other two lines (`tampered[tampered.length-3]^=1`) were replaced by BASE 9964b47b ('make memory cache clock and ciphertext checks deterministic (151)', the tip of codex/151-export-handoff). That version flips chunk.e.envelope.ciphertext and expects work_data_chunk.authenticate_failed. The test was extended again later (833494e0, f8ce8123)."
+    },
+    {
+     "name": "codex/151-resident-restart-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "BASE 2ec1d2b8 ('test: prove same-root model restarts and measure crash residue (151 SR6)') changes the same three files with the same diffstat (desktop-lifetime.e2e.js 71, resident-restart-homes.cjs +58, resident-restart-homes.test.js +32). The test file is identical in BASE. The BASE helper is a superset: it still exports snapshotRetiredHome and assertRetainedHomes and adds privateDirectories and createLegacyControl (f83bccc5). The --restart mode is in BASE desktop-lifetime.e2e.js lines 14 and 50. The lines the checker flagged as missing are only flag lists merged with --require-export."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-resident-restart-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines; only 3 ignored log/cache entries). HEAD 9524e1ee is codex/151-resident-restart-20261125, whose content is in BASE via 2ec1d2b8."
+    },
+    {
+     "name": "codex/151-unknown-fence-20261126",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "BASE commit de89be2d3 ('require verified process identity before switching semantic models (151 SR6)') introduced checkedObservation(). BASE 06hb-semantic-runtime.js line 21 defines it, and lines 171 and 180 use it in finalize() and identityReady, with later additions (`!r.identity` guard, onWorkerIdentity hook). dev-harness/semantic-owner-observation.e2e.js is identical to BASE (empty diff)."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-unknown-fence-20261126",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines; 3 ignored entries). HEAD 5935876b, whose content is in BASE via de89be2d3."
+    },
+    {
+     "name": "codex/151-verified-export-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "BASE 567aecbef ('verify a successful export independently of service recovery (151 SR6)') added dev-harness/lib/desktop-handoff-export.cjs. That file and dev-harness/unit/harness.test.js are identical to the branch tip 58993e4c2. BASE desktop-lifetime.e2e.js has --require-export and exportOutcome (lines 11, 40, 254, 383, 397, 504). The three 'missing' lines are only the combined flag and let lists."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-verified-export-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines; 3 ignored entries). HEAD 58993e4c, whose content is in BASE via 567aecbef."
+    },
+    {
+     "name": "codex/151-export-handoff-20261125",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 9964b47b is an ancestor of BASE (`git merge-base --is-ancestor` succeeds; 0 commits ahead)."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-export-handoff-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Clean (0 porcelain lines; 4 ignored, including a .ruyi-runtime/export-temp e2e scratch tree with paths too long to open). HEAD 9964b47b is an ancestor of BASE."
+    },
+    {
+     "name": "codex/legacy-shell-tool-locale",
+     "kind": "branch",
+     "verdict": "integrate",
+     "uniqueWork": "Commit 0c8604d3d (2026-10-16), still missing from BASE. (A) PowerShell fix in 04-desktop-shell.js: withQuietProgress now scans only the script header (whitespace, BOM, nested <# #> comments, # lines, #requires) instead of a multiline regex, so `param(` inside a function body no longer disables the UTF-8 output preamble. A user's own BOM is kept first and written only once (runPowerShell, and the script_run writer in 12-tool-dispatch). Tests: E7 in unit/console-output-decoding.test.js and N10 in tool-audit-r2-netexec.e2e.js. (B) zh/en catalog receipts: a catalogTools pack in 06b-prompt-registry.js, a locale parameter for evalPlaybookAvailability and listPlaybooksWithAvailability in 06-provider-engine.js, and localized playbook_list/playbook_read/skill_list receipts in 12-tool-dispatch.js. Tests: I1/I2 in unit/playbook-skill-tools.test.js and LOCLIST/LOCREAD/LOCSKL in playbook-skill-tools.e2e.js. Also adds docs/optimization-plan/post-3.0.1-legacy-fixes.md and a CHANGELOG entry.",
+     "evidence": "BASE 04-desktop-shell.js line 283 still uses the old check `/^\\s*(?:param\\s*\\(|using\\s|#requires|\\[CmdletBinding)/im`. So any script containing an indented `function X { param($x) ... }` runs without the UTF-8 preamble, and Chinese output can be garbled on machines whose code page is not 65001. BASE 12-tool-dispatch.js line 2880 writes '﻿' + withQuietProgress(code) without stripping a user BOM. BASE receipts are Chinese-only: the playbook_list note and the `没有叫 … 的 Playbook` and `所需能力没就绪` strings around lines 3425–3500. Of the added lines, 58 of 61 in the e2e, 49 of 52 in the decoding test, and 24 of 25 in 04-desktop-shell are absent from BASE. `git merge-tree` against BASE: in app/src, only 12-tool-dispatch.js conflicts (because BASE added privacy-rethrow .catch handlers). The other conflicts are CHANGELOG and generated files. 04, 06, 06b and all tests merge cleanly.",
+     "integrationPlan": "Port as two slices; do not merge the stale branch. Slice A (do for 3.1, low risk): copy the withQuietProgress and runPowerShell hunks from 0c8604d3d into app/src/04-desktop-shell.js. Change the script_run line in 12-tool-dispatch.js to `'﻿' + DesktopShell.withQuietProgress(String(args.code||'')).replace(/^﻿/,'')`. Bring the E7 unit tests and N10 e2e block. Run build.js, the unit tests, and tool-audit-r2-netexec.e2e.js on real Windows. The new scanner is self-contained, and when the first token is `[` it keeps the old behaviour. Slice B (optional, moderate risk): re-apply the catalogTools pack in 06b, the locale parameters in 06, and the receipt changes in 12 on top of BASE's `.catch(error => { if privacy.* throw })` handlers, keeping the privacy rethrow. Regenerate module-dependency-graph (it adds a back-edge 12→06b getPromptPack; check the SCC size cap) and route-inventory/facts, then run the playbook-skill-tools unit tests and e2e. Slice B only changes en-US model-facing receipt text and can wait for 3.1.x. Drop or archive the post-3.0.1 doc and delete the branch after porting."
+    },
+    {
+     "name": "codex/3.2-memory-plan",
+     "kind": "branch",
+     "verdict": "keep",
+     "uniqueWork": "docs/optimization-plan/153-3.2-long-session-memory.md (22 lines: 3.2 experiment plan for locating original text, correction propagation, and per-task cost) plus a 2-line pointer in docs/OPTIMIZATION-ROADMAP.md",
+     "evidence": "Not in BASE: BASE docs/optimization-plan stops at 152, and `git grep` finds no long-session-memory plan. `git merge-tree` with BASE is conflict-free (tree af4af0b8). Its references exist in BASE (152 doc, baseline ce0f0ee45 is an ancestor). It is 3.2 planning and not needed for 3.1. Either keep the branch, or after the release fold this doc-only commit into the mainline and then retire the branch."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-32-memory-plan",
+     "kind": "worktree",
+     "verdict": "keep",
+     "uniqueWork": "none beyond branch codex/3.2-memory-plan",
+     "evidence": "Clean (0 porcelain lines, 0 ignored), HEAD efdcbbe5. The worktree directory can be removed with `git worktree remove` (no --force needed), but branch codex/3.2-memory-plan must not be deleted with it."
+    },
+    {
+     "name": "codex/3.1-completion-plan",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc5ee425 is an ancestor of BASE (0 ahead, 221 behind)."
+    },
+    {
+     "name": "E:/Claude/worktrees/steward-3x-implementation",
+     "kind": "worktree",
+     "verdict": "obsolete",
+     "uniqueWork": "Only an untracked stray file named `0` (3 bytes, '0\\r\\n', from a mistyped `> 0` redirect). Ignored local data: output/ with 2026-11-15 acceptance and review run trees, plus dist/, node_modules/, RuyiDesktop.exe, .ruyi-runtime/, and ab-results.",
+     "evidence": "Checked out on codex/3.1-completion-plan at bc5ee425, an ancestor of BASE. The only porcelain line is `?? 0`. The ignored output/20261115-* trees are the local run evidence behind docs/optimization-plan/143-3.1-acceptance-followup-20261115.md, which names this worktree path. That gate was later closed by the 3.1 preview qualifications in BASE. Archive output/ elsewhere first if you want to keep it, then remove with `git worktree remove --force` (some nested paths exceed MAX_PATH)."
+    },
+    {
+     "name": "codex/3.1-gemma-d5",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip db91daa0 is an ancestor of BASE (0 ahead, 128 behind)."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-d5-gate-20261129",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none (ignored output/ with observation-ref-vault-* scratch, runtime/, logs)",
+     "evidence": "Clean (0 porcelain lines), HEAD db91daa0 is an ancestor of BASE."
+    },
+    {
+     "name": "codex/3.1-unified-20261126",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 7cfda483 ('Qualify refreshed Preview 2 packages and publish paired index timing') is an ancestor of BASE (0 ahead, 8 behind)."
+    },
+    {
+     "name": "origin/codex/3.1-unified-20261126",
+     "kind": "remote-branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Same SHA as the local branch (7cfda483), an ancestor of BASE."
+    },
+    {
+     "name": "origin/codex/3.1-agent-collaboration-20261204",
+     "kind": "remote-branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 3e214b98 ('unify turn files and support shared agent workflows') is an ancestor of BASE. It shows up directly in BASE history, e.g. `git log codex/ruyi-hyperlink -- dev-harness/unit/memory-body-work-data.test.js`."
+    },
+    {
+     "name": "origin/codex/3.1-sr5-fact-and-budget",
+     "kind": "remote-branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip f194095e (2026-12-03, sr5 paired-trial record) is an ancestor of BASE (0 ahead, 75 behind)."
+    },
+    {
+     "name": "codex/steward-3x-implementation",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 5f7d9799 is an ancestor of BASE (0 ahead, 484 behind). No worktree is checked out on it; the worktree directory named steward-3x-implementation is on codex/3.1-completion-plan."
+    },
+    {
+     "name": "codex/ruyi-3-preview",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip ca02788c is an ancestor of BASE (0 ahead, 1067 behind). It was the base of the 3.0.0-preview.1 cut, which shipped as commit e9fb14502 ('release(3.0-preview.1): … 冻结前全量十件红灯清零') with tag v3.0.0-preview.1."
+    },
+    {
+     "name": "C:/Users/87179/.codex/worktrees/ruyi-3-preview/ruyi-workbench-oss",
+     "kind": "worktree",
+     "verdict": "integrate",
+     "uniqueWork": "These are uncommitted Codex drafts of the 3.0-preview.1 release cut (2026-09-24). (1) Superseded by e9fb14502, already in BASE: the 3.0.0-preview.1 version bumps (package.json, package-lock, 00-boot.js, facts, README, CHANGELOG), the fake-mcp duplicate image_resize removal (BASE has 1 definition), fake-mcp-contract EXPECTED29 (BASE has it), the steward-settings and voice-setup fake2-model/fake-model fixture changes (present in BASE), quiet-card modalIds diagnostics, the steward-conversation envelope tweak, and regenerated graphs. (2) Untracked docs/RUYI-3.0-PREVIEW-TECHNICAL-WHITEPAPER_CN.md (44 KB) and docs/RELEASE-3.0-PREVIEW.md (3 KB): 3.0-era material that BASE replaced with docs/release-notes/v3.0.0-preview.1.md, so obsolete. (3) Unique and still useful: a hunk in ruyi-workbench/tools/package-offline.ps1 that copies the repo-root LICENSE, THIRD-PARTY-NOTICES.md, SECURITY.md and SUPPORT.md into the offline package stage, and throws if any is missing.",
+     "evidence": "There are 19 porcelain lines: 17 modified files and 2 untracked. BASE package-offline.ps1 (lines 295–331) stages only app, resources, config, docs, package.json and README-START-HERE.txt. A `git grep` of BASE tools/*.ps1 and desktop/ shows no packaging step that ships the root Apache LICENSE or THIRD-PARTY-NOTICES.md; the only license handling covers the Node runtime, ufbx and openh264. Meanwhile BASE ruyi-workbench/README.md line 65 links to ../THIRD-PARTY-NOTICES.md and ../LICENSE, so those links are broken inside the shipped package.",
+     "integrationPlan": "Bring over only the `foreach ($releaseDocument in @('LICENSE','THIRD-PARTY-NOTICES.md','SECURITY.md','SUPPORT.md')) { … Copy-Item … }` block. Put it in BASE ruyi-workbench/tools/package-offline.ps1 right after the README-START-HERE.txt copy ($repoRoot is already defined at line 53). Leave out the whitepaper and RELEASE-3.0-PREVIEW copies. Then run package:offline (slim and full) on Windows, check that any package manifest, file-list or size gate accepts the four new top-level files, and check that the desktop build either goes through this stage or needs the same change. Risk is low: packaging only, and all four files exist at the repo root. Afterwards the worktree has to be removed with --force because it is dirty. Deleting the whitepaper loses nothing needed for 3.1; copy it out first only if the maintainer wants to keep it."
+    }
+   ]
+  },
+  "verification": {
+   "checks": [
+    {
+     "name": "codex/151-direct-load-evidence-20261126",
+     "agree": true,
+     "reasoning": "Checked. `git diff 2a07bbb6f codex/ruyi-hyperlink -- docs/optimization-plan/evidence/semantic-retrieval-20261116/sr6-direct-node-load-20261126.json` is empty. `git log` shows BASE got the file through 7f0755355. The branch has no other content."
+    },
+    {
+     "name": "codex/151-direct-start-20261126",
+     "agree": true,
+     "reasoning": "`git diff --stat 99ade5a7e 1a2dfa6a6` touches only the 151 master-plan doc and the direct-load JSON, so every code and test file at the branch tip equals 1a2dfa6a6. That commit is an ancestor of BASE. cli-host-bootstrap.cjs and its observer fixture show no diff against BASE."
+    },
+    {
+     "name": "codex/151-mcp-ack-20261125",
+     "agree": true,
+     "reasoning": "mcp-consumer-resources.e2e.js and 13-http-router.js are byte-identical between tip a58953acb and BASE commits a7484772b/1344236d4. Both commits are ancestors of BASE. The only difference is BASE's newer Buffer.concat body read in privacy-preparation-stop.e2e.js. Nothing unique is left."
+    },
+    {
+     "name": "codex/151-memory-body-stable-20261125",
+     "agree": true,
+     "reasoning": "I re-checked all 48 added lines against BASE memory-body-work-data.test.js. Only the two byte-flip tamper lines are missing. BASE (via ancestor 9964b47b) instead flips chunk.e.envelope.ciphertext and expects work_data_chunk.authenticate_failed (BASE lines 142-151). setFileReadTime, rewriteWithNewCtime and the future-stamp assertions are all present. Superseded is correct."
+    },
+    {
+     "name": "codex/151-resident-restart-20261125",
+     "agree": true,
+     "reasoning": "`git diff 9524e1ee8 2ec1d2b8` shows no change to resident-restart-homes.cjs or its test. The only desktop-lifetime.e2e.js changes are BASE-side additions (--require-export, exportOutcome). 2ec1d2b8 is an ancestor of BASE. Integrated."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-resident-restart-20261125",
+     "agree": true,
+     "reasoning": "No porcelain lines. Ignored items are only 3 ACC __pycache__ dirs. HEAD 9524e1ee is integrated. No BASE doc names this worktree path."
+    },
+    {
+     "name": "codex/151-unknown-fence-20261126",
+     "agree": true,
+     "reasoning": "`git diff --stat 5935876be de89be2d3` shows no change to 06hb-semantic-runtime.js or semantic-owner-observation.e2e.js. de89be2d3 is an ancestor of BASE, and the e2e is identical in BASE. Integrated."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-unknown-fence-20261126",
+     "agree": true,
+     "reasoning": "Clean. Ignored items are only __pycache__. HEAD 5935876b is integrated. No BASE reference to the path."
+    },
+    {
+     "name": "codex/151-verified-export-20261125",
+     "agree": true,
+     "reasoning": "Between 58993e4c2 and BASE commit 567aecbef (an ancestor), dev-harness differs only in privacy-preparation-stop.e2e.js, a later BASE addition. desktop-handoff-export.cjs, harness.test.js and desktop-lifetime.e2e.js are identical. Integrated."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-verified-export-20261125",
+     "agree": true,
+     "reasoning": "Clean. Ignored items are only __pycache__. HEAD 58993e4c is integrated. No BASE reference to the path."
+    },
+    {
+     "name": "codex/151-export-handoff-20261125",
+     "agree": true,
+     "reasoning": "`git merge-base --is-ancestor 9964b47b codex/ruyi-hyperlink` succeeds and the branch has 0 commits ahead."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-export-handoff-20261125",
+     "agree": true,
+     "reasoning": "No porcelain lines. The ignored .ruyi-runtime/export-temp-E holds an e2e AppData scratch tree (kimi-code native node_modules). No BASE doc or gate cites it. HEAD is an ancestor of BASE. Removal may hit MAX_PATH on Windows, but nothing of value is lost."
+    },
+    {
+     "name": "codex/legacy-shell-tool-locale",
+     "agree": false,
+     "correctedVerdict": "integrate",
+     "reasoning": "The code analysis is right. BASE 04-desktop-shell.js:283 still has the old multiline regex. BASE 12-tool-dispatch.js:2880 writes the BOM without stripping a user BOM. The playbook_read, playbook_list and skill_list receipts (3441-3499) are Chinese-only and there is no catalogTools in BASE. `git merge-tree` conflicts in app/src only in 12-tool-dispatch.js. So two-slice porting is correct. What the classifier missed: the repo's only stash, stash@{0} 'On codex/legacy-shell-tool-locale: !!GitHub_Desktop<codex/legacy-shell-tool-locale>' (225218e1, 2026-11-16), is attached to this branch. Its parent is the branch tip 0c8604d3. It holds 144 files and 22,936 lines unrelated to the commit: the full source of rulv-site/ (a Vite/React law-firm site with src, pages, data, Dockerfile, nginx.conf, dist-feishu), ruyi-3-site/ (a Ruyi 3.0 charts/report site with js/chart-*.js, index.html, dist-publish, server.mjs, bundle.py), and two 朋友圈配图 JPEGs. No branch contains these files. On disk under E:/Claude/ruyi-workbench-oss, rulv-site/ has only node_modules/ and ruyi-3-site/ has only dist/, so the stash is the only copy of the sources found in this repo and its worktrees. `git branch -D` does not drop the stash, but GitHub Desktop will stop surfacing it once the branch is gone, and a 'delete what's redundant' pass with `git stash drop/clear` would lose it. The plan's final step should be: port slice A (and optionally B), then export the stash first, e.g. `git stash branch archive/site-stash-20261116 stash@{0}` or `git archive stash@{0}`, or confirm the sites live elsewhere. Only then delete the branch. Never drop the stash as part of cleanup."
+    },
+    {
+     "name": "codex/3.2-memory-plan",
+     "agree": true,
+     "reasoning": "BASE docs/optimization-plan stops at 152. `git grep` finds no long-session-memory, 153-3.2 or branch-name reference. `git merge-tree --write-tree` exits 0 (tree af4af0b8). Unique 3.2 planning doc; keep, or fold the doc-only commit into the mainline after release."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-32-memory-plan",
+     "agree": true,
+     "reasoning": "`git status --porcelain --ignored` is empty. HEAD efdcbbe5 is the branch tip. The worktree directory can go, but the branch must be kept."
+    },
+    {
+     "name": "codex/3.1-completion-plan",
+     "agree": true,
+     "reasoning": "bc5ee425 is an ancestor of BASE. BASE docs (92, 96, 98, 143, 144) name this branch and SHAs as history, but all cited commits stay reachable from BASE. The branch is checked out in E:/Claude/worktrees/steward-3x-implementation, so it cannot be deleted until that worktree is handled; see that item."
+    },
+    {
+     "name": "E:/Claude/worktrees/steward-3x-implementation",
+     "agree": false,
+     "correctedVerdict": "keep",
+     "reasoning": "Tracked state is as described: the only porcelain entry is `?? 0`, a 3-byte '0\\r\\n'. Most of output/20261115-* was archived into BASE as gz with hashes (acceptance-631-20261115, acceptance-followup-20261115, package-acceptance-20261116 manifests, status ARCHIVED_ROOT_VERIFIED), and 145/146 were committed. What the classifier missed: the ignored dev-harness/ab-results/ holds steward-62/ (baseline.json, evaluate-local.js, results.json, 108 KB) and steward-62-deepseek-cohort-01/ (evaluate.js, fixtures.json, manual-review.json, request-variants.json, results.json, 228 KB). BASE docs cite both as the retained local evidence. docs/archive/optimization-plan/63-steward-startup-read-contracts.md:48 says the de-identified per-question results and experiment scripts stay in the local ignored directory dev-harness/ab-results/steward-62/. docs/archive/optimization-plan/64-steward-health-stop-receipts.md:61 says the de-identified script, fixed questions, request hashes, raw responses and manual judgments are kept in dev-harness/ab-results/steward-62-deepseek-cohort-01/. They were never archived into the repo, and no other worktree or the main checkout has a copy (main has only the 2026-08 ab-*.json and runtime-shadow files). `git worktree remove --force` would destroy the only evidence behind the 63/64 A/B claims. Copy those two directories out (about 336 KB; optionally also output/*.md drafts and the old runtime/Ruyi-31q* candidate zips if wanted), or commit them as gz evidence after a privacy check. After that the worktree is obsolete and can be force-removed. Note that the package-acceptance manifest documents the stray `0` file as known sourceDirty, so deleting it is harmless."
+    },
+    {
+     "name": "codex/3.1-gemma-d5",
+     "agree": true,
+     "reasoning": "db91daa0 is an ancestor of BASE. 0 ahead."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-d5-gate-20261129",
+     "agree": true,
+     "reasoning": "No porcelain lines. Ignored: output/observation-ref-vault-* (248 KB of test scratch), last-run logs, and runtime/m5-existing-thread-relay-r3-20261030/r3-observations.json. That last file is regenerated by BASE thread-relay-retirement.static.e2e.js:505-506 on every run, so it is not unique evidence. No BASE doc names this worktree path. Integrated."
+    },
+    {
+     "name": "codex/3.1-unified-20261126",
+     "agree": true,
+     "reasoning": "7cfda483 is an ancestor of BASE."
+    },
+    {
+     "name": "origin/codex/3.1-unified-20261126",
+     "agree": true,
+     "reasoning": "Same SHA (7cfda483) as the local branch, an ancestor of BASE. Deleting the remote ref is a push to the shared remote and needs the maintainer's explicit go-ahead."
+    },
+    {
+     "name": "origin/codex/3.1-agent-collaboration-20261204",
+     "agree": true,
+     "reasoning": "3e214b98 is an ancestor of BASE. 0 ahead."
+    },
+    {
+     "name": "origin/codex/3.1-sr5-fact-and-budget",
+     "agree": true,
+     "reasoning": "f194095e is an ancestor of BASE. 0 ahead."
+    },
+    {
+     "name": "codex/steward-3x-implementation",
+     "agree": true,
+     "reasoning": "5f7d9799 is an ancestor of BASE. BASE archive docs 63-75 and 62/66-68 name this branch as their implementation branch, but they cite commit SHAs, which stay reachable from BASE, so deleting the ref loses nothing. No worktree has it checked out."
+    },
+    {
+     "name": "codex/ruyi-3-preview",
+     "agree": true,
+     "reasoning": "ca02788c is an ancestor of BASE and was shipped via e9fb14502 / v3.0.0-preview.1. It is checked out by the dirty C:/Users/87179/.codex/worktrees/ruyi-3-preview worktree, so it can only be deleted after that worktree's package-offline.ps1 hunk has been ported and the worktree force-removed."
+    },
+    {
+     "name": "C:/Users/87179/.codex/worktrees/ruyi-3-preview/ruyi-workbench-oss",
+     "agree": true,
+     "reasoning": "I re-checked every modified file. fake-mcp: BASE already merged image_resize into one ok-envelope definition (lines 27-28, 55, 293+). fake-mcp-contract: BASE has 29 tools. steward-settings: BASE I5/I7 use fake2-model/fake-model. voice-setup: BASE moved on to fake-asr. steward-conversation: BASE uses the real envelope `{ ok: true }` at line 1952. The quiet-card modalIds diagnostic is debug-only. The version bumps and graphs are superseded by e9fb14502. The package-offline.ps1 hunk is the only valuable unique code. BASE package-offline.ps1:326-331 stages app, resources, config, docs, package.json and README-START-HERE.txt but never the root Apache LICENSE, THIRD-PARTY-NOTICES.md, SECURITY.md or SUPPORT.md, and no BASE tool or desktop script does either. That is a real 3.1 release gap (Apache-2.0 redistribution needs the license text, and the third-party notices are needed too). One correction: ruyi-workbench/README.md is not staged into the package, so the 'broken README links inside the package' point is moot, but the missing license still stands. The untracked whitepaper (44 KB, unique, 3.0-era) and RELEASE-3.0-PREVIEW.md have no BASE equivalent; dropping them is the maintainer's choice, so copy them out first if wanted. The verdict and plan are sound."
+    }
+   ]
+  }
+ },
+ {
+  "family": "macos",
+  "classification": {
+   "items": [
+    {
+     "name": "origin/macos",
+     "kind": "remote-branch",
+     "verdict": "keep",
+     "uniqueWork": "The whole macOS port (P0 to P6), none of which is in BASE. New backend modules: app/src/00-platform-runtime.js, 01h-process-runtime.js, 01n-desktop-automation.js, 02g-desktop-executions.js, 02h-desktop-ledger.js and 13ac-desktop-execution-runtime.js. Changes to 46 app/src modules in total, plus public/js/host-bridge.js and edits to 16 other public/js files. The Swift/AppKit host in ruyi-workbench/desktop-macos/ (main.swift, RuyiDesktop.swift, MacHostBridge.swift, DesktopService.swift, service-lease.cjs, trial/). start-macos.command; the tools/build-macos-{desktop,automation,keychain,process,trash}-helper builders and package-macos-{offline,trial}.js; .github/workflows/macos-p0.yml; macOS backends and tests for the ACC Python package (43 src and 24 test files); about 149 dev-harness files; the MACOS-PORTING/ plan docs (00 to 11, TASKS.json). About 8,200 MACOS-PORTING/evidence files make up nearly all of the +3.46M lines. It also holds cross-platform fixes that are NOT in BASE: (a) 7f95d654 / a3403e04 'persist provider tool intent and received results'. This adds saveSession({requirePersisted}) and SESSION_SAVE_NOT_COMMITTED, saves the assistant tool_calls before dispatch (pendingProviderCalls / persistToolHistory in runOpenAiTurn), and makes stop/crash pairing report an honest unknown vs not_dispatched. Tests: provider-tool-history.e2e.js, unit/session-required-persistence.test.js. (b) 75c593e3 / 5db13873 'preserve compound tool effects': an irreversible ledger for batch_actions/macro_run (IRREVERSIBLE_COMPOUND_TOOLS, irreversibleReportedState) and ACC batch.py invocation_attempted/step_invocation_schema. Tests: compound-effect-audit.e2e.js, unit/compound-effect-audit.test.js. (c) dfa1b9d4 scheduler change: write the terminal fire row before saving the task table, and restore the real outcome during recovery (schedulerReconciledState). Two other generic commits are already handled in BASE: 5e246343 (bridge proxy checkpoint) and 287d2d21 (bot test token identity).",
+     "evidence": "merge-base(BASE, origin/macos) = f5223548 (#58); origin/macos is 109 ahead and 479 behind. First-parent history is f5223548 -> ca77e4a5 'Merge pull request #61 from Sonata17inD/master' -> 3bce5e22 'Merge PR #63', so this is the upstream macOS-port branch fed by PRs from a contributor fork. git cherry BASE origin/macos finds 0 patch-equivalent commits; the 4-commit gap between ahead and patch-unique is merge commits. None of the new files exist in BASE: git cat-file -e failed for 00-platform-runtime.js, 01h, 01n, 02g, 02h, 13ac, host-bridge.js, desktop-macos/main.swift, start-macos.command, tools/build-macos-desktop.js, macos-p0.yml and MACOS-PORTING. git ls-tree BASE finds no macos/darwin/.swift/.command paths. The darwin hits in BASE app/src (11d Chrome path, 12-tool-dispatch case-only rename) already existed at f5223548. In BASE they appear only in comments and those two lines; origin/macos has darwin branches in 26 modules. None of the 479 BASE commits after f5223548 mention mac, darwin, keychain or swift. So macOS work was never integrated. On the generic fixes: BASE 09-workflow.js:3444 pushes the assistant tool_calls and saves only after the batch (line 4027 'persist the growing tool trace'). It has no pendingProviderCalls or requirePersisted, and 02-session-store still has the old '[工具结果丢失:上次回会在执行该工具时中断…]' fill. BASE 02f IRREVERSIBLE_BRIDGED_KIND lacks input_sequence, ui_invoke, ocr_click and the other compound entries. BASE 13s still runs schedulerSaveTasks before schedulerAppendFire('reconciled') and sets lastResult='unknown' unconditionally in recovery; it handles part of the late-occurrence durability through queuedOccurrence (playbooks only). 5e246343 is superseded by BASE commit 2a4a7189 (12-tool-dispatch:339 uses session = ctx.session || sidSession and turnSeq: ctx?.turnSeq). 287d2d21 is superseded: BASE external-bots-control.e2e.js:77-80 already checks runtime.pid===server.pid and runs a probe. Recommendation: do NOT delete; this is the only copy of the macOS port (no other local ref). Do not merge for 3.1: 118 conflicting files, and the generic fixes touch runOpenAiTurn and the scheduler, both heavily reworked in BASE since f5223548. Track (a), (b) and (c) as 3.2 cross-platform port candidates."
+    },
+    {
+     "name": "codex/pr61-macos-followup",
+     "kind": "branch",
+     "verdict": "superseded",
+     "uniqueWork": "None beyond origin/macos. Relative to BASE it carries 25 commits (P0 0a430880 through P4 4e83cec4, plus tip 43613b7f 'fix(macos): close PR review and Windows regression gaps'), and every one of them is in origin/macos. The tip's 'Windows regression' fix only undoes a regression that the macOS branch introduced itself. In 01-config normalizeConfig it returns the win32 dedup key from samePathKey to s.toLowerCase(), which BASE has used all along (BASE 01-config.js:1338/1385). It also adds ruyi-keychain-helper to the hard-link guard in 03-bridge-guard, which is macOS-only. Nothing from it is needed in BASE.",
+     "evidence": "git merge-base --is-ancestor codex/pr61-macos-followup origin/macos returns true, and merge-base(origin/macos, branch) = 43613b7f, the branch tip. 43613b7f is the second parent of origin/macos merge ca77e4a5 'Merge pull request #61', so this branch was merged upstream into the macOS branch. merge-base with BASE is f5223548, and git cherry shows all 25 commits as patch-unique against BASE, so none reached BASE. Deleting the local branch loses nothing as long as origin/macos is kept; it is only safe in that case."
+    },
+    {
+     "name": "E:/Claude/worktrees/pr61-macos-followup-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none. The worktree is clean (0 porcelain lines) and HEAD is 43613b7f, the codex/pr61-macos-followup tip, which origin/macos contains. Only ignored scratch is present: dev-harness/last-run.log and last-unit-run.log (Windows regression logs from 2026-11-09 for the PR #61 follow-up) and ACC __pycache__.",
+     "evidence": "git -C worktree status --porcelain gives 0 lines. --ignored lists only the logs and __pycache__. HEAD = 43613b7f, an ancestor of origin/macos. The worktree served as the working copy for the PR #61 review follow-up, and PR #61 is merged into origin/macos (ca77e4a5). Remove it together with the branch; the content lives on in origin/macos."
+    },
+    {
+     "name": "E:/Claude/worktrees/pr61-macos-review-20261108",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none. Detached HEAD at 6e31c1f8 'docs(macos): accept P2 within user-approved deferred scope', an intermediate commit of the macOS port. Only ignored, rebuildable artifacts are present: ruyi-workbench/RuyiDesktop.exe, WebView2Loader.dll, dev-harness/last-run.log and last-unit-run.log (2026-11-08 run showing external-bot-credentials.e2e.js FAIL, which was later addressed in 43613b7f), and __pycache__.",
+     "evidence": "6e31c1f8 is an ancestor of both origin/macos and codex/pr61-macos-followup, and not of BASE. status --porcelain gives 0 lines. This was a review checkout for PR #61, which has since been merged (origin/macos ca77e4a5). There is no unique committed or uncommitted work, so it is safe to remove; the ignored exe/dll are build outputs."
+    },
+    {
+     "name": "E:/Claude/worktrees/pr60-master-baseline-20261103",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none. Detached HEAD at f5223548 'feat(privacy): add opt-in local vault and bidirectional disclosure protection (#58)'. That commit is the macOS branch's fork point and the Windows baseline that was used to compare regressions for macOS PRs #60/#61. Only ignored ACC __pycache__ is present.",
+     "evidence": "git merge-base --is-ancestor f5223548 codex/ruyi-hyperlink returns true (BASE is 479 commits ahead). It is also an ancestor of master eb6dc7f5 (master is 3 ahead). status --porcelain gives 0 lines, and --ignored lists only __pycache__. The commit is fully in BASE and the baseline comparison is finished, so it is safe to remove."
+    }
+   ]
+  },
+  "verification": {
+   "checks": [
+    {
+     "name": "origin/macos",
+     "agree": true,
+     "reasoning": "Verified, and keep is correct. merge-base(BASE, origin/macos) is f5223548, origin/macos is 109 ahead and 479 behind, and the 4-commit gap is the merges 3bce5e22, ca77e4a5, af506e282 and c3e0c555. git grep on BASE finds none of the generic-fix symbols: requirePersisted, SESSION_SAVE_NOT_COMMITTED, pendingProviderCalls, persistToolHistory, IRREVERSIBLE_COMPOUND_TOOLS, irreversibleReportedState, invocation_attempted, step_invocation_schema, schedulerReconciledState. BASE also lacks provider-tool-history.e2e.js, unit/session-required-persistence.test.js, compound-effect-audit.e2e.js, unit/compound-effect-audit.test.js, fixtures/effect-audit-mcp.js and ACC tests/smoke_batch_invocation.py. Three BASE checks back this up. BASE 09-workflow still pushes the assistant tool_calls and saves only after the batch, and line ~4223 still writes '该调用未执行' unconditionally. BASE 02-session-store still has the old '工具结果丢失' fill. In BASE 13s the reconcile step runs schedulerSaveTasks before schedulerAppendFire, and recovery sets lastResult='unknown' unconditionally. I also confirmed that 5e246343 is superseded: BASE 12-tool-dispatch:339 uses session = ctx.session || sidSession and turnSeq ctx?.turnSeq. 287d2d21 is mostly superseded: BASE external-bots-control checks pid and probes; only a minor readItem HTTP-status assertion is missing. Two corrections and some extra unique content, none of which change the verdict. (1) It is not the only copy. git ls-remote shows refs/heads/macos = 3bce5e22 on GitHub origin, and the PR source fork Sonata17inD also has it. 'Deleting' this item would mean `git push origin --delete macos`, so it must stay. (2) The classifier missed more unique work that is not in BASE. 7f95d654 also adds findToolImageFields support for images:[{mimeType,data}] in 10-context-governance, and replays already-returned parallel-read results in the loop and steer skip paths. 8ebb6638 canonicalizes Kimi ACP edit-approval paths with realpathForContainment(input.path) in 05b; that line is absent from BASE. 79d9dfbd adds an externalBotWorkerStopped guard before dispatch in the 13w drain loop; BASE 13w has been restructured and may cover it differently. These, plus fixes (a), (b) and (c), are 3.2 port candidates. They will not cherry-pick cleanly onto the reworked runOpenAiTurn and scheduler, so do not merge them for 3.1. No BASE doc or gate references this branch."
+    },
+    {
+     "name": "codex/pr61-macos-followup",
+     "agree": true,
+     "reasoning": "git merge-base --is-ancestor codex/pr61-macos-followup origin/macos is true. git log origin/macos..codex/pr61-macos-followup gives 0 commits, and BASE..branch gives 25 commits, all of them inside origin/macos. The tip 43613b7f is the second parent of ca77e4a5 'Merge pull request #61'. Its source diff touches only 01-config, where it switches the dedup key to s.toLowerCase() on win32 to undo a macOS-branch-introduced change; BASE already uses that key. It also touches 03-bridge-guard to add the ruyi-keychain-helper identity, which is macOS-only, plus test and workflow tweaks. The branch reflog shows only 'Created from 6e31c1f8' and the 43613b7f commit, so there are no lost commits. Its configured upstream, origin/codex/pr61-macos-followup, no longer exists on the remote (it is absent from ls-remote). Nothing in it is unique, so it is safe to delete as long as origin/macos (GitHub refs/heads/macos) is kept. Strictly speaking it is 'contained in the kept origin/macos' rather than superseded by BASE, but either way the deletion recommendation is correct."
+    },
+    {
+     "name": "E:/Claude/worktrees/pr61-macos-followup-20261109",
+     "agree": true,
+     "reasoning": "status --porcelain gives 0 lines. HEAD is 43613b7f, which origin/macos contains. The worktree HEAD reflog (6e31c1f8 -> reset -> 43613b7f commit) holds no commit unreachable from existing refs. The only ignored files are dev-harness/last-run.log, last-unit-run.log and ACC __pycache__. The logs are a 2026-11-09 Windows regression reading for PR #61: e2e subset 33 pass / 0 fail / 7 skipped, and unit 2470 pass / 1 fail ([U3] needs_you vs failed timing) / 36 skipped. Neither BASE nor origin/macos references them by path; I grepped both for the worktree names. The MACOS-PORTING docs still list 'same-candidate Windows regression' (同候选 Windows 回归) as pending, so these stale logs close no gate. Any future macOS merge needs a fresh Windows run on the current macos tip anyway. Optional: copy the two logs elsewhere if a historical record is wanted. Safe to remove."
+    },
+    {
+     "name": "E:/Claude/worktrees/pr61-macos-review-20261108",
+     "agree": true,
+     "reasoning": "Detached at 6e31c1f8, which is an ancestor of origin/macos and of codex/pr61-macos-followup. status --porcelain gives 0 lines. The HEAD reflog has only 6e31c1f8, so there are no unreachable commits. The ignored files are RuyiDesktop.exe and WebView2Loader.dll (rebuildable desktop build outputs), __pycache__, and 2026-11-08 Windows logs. Those logs show e2e 31 pass / 2 fail (external-bot-credentials, git.e2e) and unit 1 fail ([W2] trailing-separator root handling). Both were addressed in 43613b7f, which touched git.e2e.js, external-bot-credentials.e2e.js, unit/workspace-trailing-sep.test.js and the 01-config dedup key. No doc references these files. Safe to remove."
+    },
+    {
+     "name": "E:/Claude/worktrees/pr60-master-baseline-20261103",
+     "agree": true,
+     "reasoning": "Detached at f5223548. git merge-base --is-ancestor f5223548 66cd6592 is true, so BASE contains it. status --porcelain gives 0 lines, and the only ignored content is ACC __pycache__. The HEAD reflog has only f5223548. The MACOS-PORTING docs cite f5223548 as the commit baseline, not this worktree path, and no ref or doc mentions the worktree path. Its content is fully integrated, so it is safe to remove."
+    }
+   ]
+  }
+ },
+ {
+  "family": "dirty-worktrees",
+  "classification": {
+   "items": [
+    {
+     "name": "E:/Claude/worktrees/c2-pool-fence-r3-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 2bce9e86, which is an ancestor of BASE. All 72 non-generated dirty or staged files match blobs already in BASE history byte for byte: 43 come from 7715e999b 'feat: integrate private human decisions and remote action fences' and the rest from 5d6ae8b16 'feat: integrate desktop lifetime and M3 maintenance recovery'. That covers 13w1-external-remote-views.js, 13ax-desktop-lifetime.js, DesktopLifetimeHost.cs, the external-bots-c2/* fixtures and all the C2 unit tests. The only other changes are to generated files (server.js, manifest, facts, docs/architecture)."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-standard-repair-r4-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "HEAD is 441d0b5b, an ancestor of BASE. All 50 non-generated staged files match blobs from 7715e999b, the C2 delivery commit in BASE, byte for byte."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-static-repair-r5-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "HEAD is 441d0b5b, an ancestor of BASE. All 51 non-generated staged files, including scheduled-playbooks-permissions.static.e2e.js, match blobs from 7715e999b byte for byte."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-journey-isolation-r2-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none (earlier C2 draft)",
+     "evidence": "Detached at 2bce9e86, which is in BASE. 61 of 66 non-generated files match blobs from 7715e999b or 5d6ae8b16. The other 5 files (run-journeys.cjs, external-bots-human-decisions-fixture.js, 13w1-external-remote-views.js, README*) are older versions. They lack logic that 7715e999b and BASE have: proposerAuthorityOf in 13w1 (BASE line 92), the pool proposerRelease and 'succeeded' assertions in run-journeys.cjs (BASE lines 58 and 170), and RUYI_C2_POOL_FENCE_SOURCE. The final versions are in c2-pool-fence-r3, which equals 7715e999b."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-main-aligned-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none (earlier C2 draft)",
+     "evidence": "Detached at 2bce9e86. 57 of 65 files match blobs from 7715e999b or 5d6ae8b16. Each of the 8 that differ is an older form, for example 13w1 still uses JSON.stringify(proposer) without the proposerAuthorityOf fence that BASE has. Its versions of actual-http-fixture and forge-observation differ from 7715e999b by only 1–2 lines."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-maintenance-r3-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 2bce9e86. All 28 non-generated dirty files match blobs introduced by 5d6ae8b16 'feat: integrate desktop lifetime and M3 maintenance recovery', which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-standard-repair-r4-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 2bce9e86. All 31 non-generated dirty files match blobs from 5d6ae8b16, which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-reconstructed-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 2bce9e86. 24 of 27 files match blobs from 5d6ae8b16. The remaining 13au-work-data-runtime-host.js diff (5 of 5 significant lines) is present in BASE. The README diffs are only module and test counts."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-encrypted-browser-r2-classic-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "HEAD 32848690 is in BASE. work-data-production-browser-attach.js, work-data-encrypted-browser.test.js and work-data-production-restore-encrypted.browser.e2e.js are identical to their versions in c5e7fad18 'fix(migration): close native and encrypted GUI acceptance' (diff 0/0), which is in BASE. The only other changes are README counts and a run-all.js timeout entry."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-encrypted-browser-aligned-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none (r1 draft of the encrypted restore browser check)",
+     "evidence": "Same dirty content as m3-next-encrypted-browser: three files are identical between the two worktrees. This is the r1 approach; r2-classic replaced it and was committed as c5e7fad18. The browser-attach diff against c5e7fad18 is +12/-121. BASE's assertReadableRestoredSession (attach.js lines 671–715) already has the search-snippet, classic-lens and message-body check in a more complete form."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-next-encrypted-browser-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "HEAD 441d0b5b is in BASE. The dirty diff is byte-identical to m3-encrypted-browser-aligned (the r1 draft), which r2-classic, committed as c5e7fad18, and later BASE commits b53dd34af, a2f6f951f and ba9ff7696 replaced."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-rename-focused-r2-20261101",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "The native rename buffer-size fix in 13u (int size = checked((IntPtr.Size == 8 ? 24 : 16) + name.Length)) is at line 1294 of BASE 13u-migration-center.js. It and the short-rename fixtures, e2e and rename-size unit test were introduced by c5e7fad18; migration-native-short-rename-release-mkdir.js is identical, and BASE has longer versions of the tests."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-rename-size-r1-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "This is the r1 of the same native rename-size fix. Its 13u change (4 of 4 lines) is in BASE, and the test was redone in focused-r2 and committed in c5e7fad18. BASE's migration-native-rename-size.test.js has about 100 more lines than this draft."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r12-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "HEAD bc38b012 is in BASE. 53 of 57 files match blobs from d6535b4e9 'feat(privacy): advance M3 migration recovery and attachment indexing' (62 files), and 99.4% of its significant added lines appear in d6535b4e9. The remaining symbols are all in BASE: settle-work-data-transition, settleForward, journalRetentionAssert, PreserveTimeHandles, DirectoryChildren and sessionSearchIndexPausedV1, mostly through 3c49dc08 'complete M3 work-data recovery and retention'."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r10-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "51 of 57 files match blobs from d6535b4e9. 94.6% of its added lines appear in BASE, and the rest are wording variants of the r12 content that d6535b4e9 integrated."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-diagnostic-r9-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "50 of 57 files match blobs from d6535b4e9, and 94.5% of its added lines appear in BASE. This was a diagnostic iteration of the same M3 native integration that became r12 and then d6535b4e9."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r8-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "48 of 57 files match blobs from d6535b4e9, and 94.8% of its added lines appear in BASE. Its untracked dev-harness/lib/work-data-capsule-fault-worker.cjs exists in BASE (72 of 72 lines present)."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r7-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "An earlier attempt in the r2–r12 series: 36 of 46 files match blobs from d6535b4e9 and 95.1% of its added lines appear in BASE. The final form is r12, which became d6535b4e9 and then 3c49dc08 in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r6-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "Earlier attempt in the r-series. 29 of 46 files match blobs from d6535b4e9, and 93.9% of its added lines appear in BASE. Replaced by r12, which became d6535b4e9."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r5-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "Earlier attempt in the r-series. 28 of 43 files match blobs from d6535b4e9, and 90.3% of its added lines appear in BASE. Its ReadControlPreserved C# reader went into d6535b4e9 and was later removed by bc5ee4250 'use encrypted archives for skill backups and migration recovery', which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r4-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "Earlier attempt in the r-series. 28 of 43 files match blobs from d6535b4e9, and 90.3% of its added lines appear in BASE. Replaced by r12, which became d6535b4e9, and by bc5ee4250."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r3-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "Earlier attempt in the r-series. 28 of 43 files match blobs from d6535b4e9, and 90.7% of its added lines appear in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r2-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "Earliest numbered attempt. 27 of 42 files match blobs from d6535b4e9, and 88.2% of its added lines appear in BASE. Every remaining difference is an older form of code that r12 and d6535b4e9 finalized."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "First (r0) attempt. 8 of 19 files match blobs from d6535b4e9, and 82.9% of its added lines appear in BASE. Its missing lines are early signatures such as transitionModel without a sourceProof binding and recoverPreparedTransition({base}) without settleForward. BASE has the finished versions: sourceOrdinaryDigest, transitionSourceSha256, settleForward and runNonemptyCapsule."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-attachment-index-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "17 of 18 files match blobs from d6535b4e9. The 01-config.js diff (4 of 4 lines) is in BASE. The session-search coverage UI (session.searchCoverage), attachmentsDeferred and the pause handling are all in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-journal-retention-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at bc38b012. checkpoint-gc-cache.e2e.js and journal-work-data.test.js match blobs from d6535b4e9. The 02-session-store retention code (journalRetentionAssert, retention_type) is in BASE through 3c49dc08 'complete M3 work-data recovery and retention'."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-durable-recovery-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "95.8% of its added lines appear in BASE. Its key symbols are all in d6535b4e9 and BASE: sourceOrdinaryDigest, transitionSourceSha256, readRecoveryControl, readWorkDataControlPreserved, captureTransitionBackup and recoverPreparedTransition({base,settleForward}) in 13au."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-historical-capsule-undo-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "95.6% of its added lines appear in BASE, and work-data-migration-corpus.js is identical to BASE's copy. Its inverse/forward recoverPreparedTransition tests are in BASE's migration-backup-representation.test.js (12 call sites). The remaining capsule fault list was later removed when bc5ee4250 switched to encrypted archives."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-legacy-recovery-scope-20261109",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "33 of 46 files match blobs from d6535b4e9. The untracked scratch file m3-legacy-inverse-scope.patch (6 files) has all 115 of its added lines in BASE. legacyTransitionSourceScope, legacyRelocated and new-owned-portable are in BASE's 13aj, 13ak and tests."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-same-root-owner-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "A side slice of the M3 native series: 82% of its added lines appear in BASE and 86% in d6535b4e9. The pieces that are not in BASE (the capsule ReadControlPreserved control reader and some 01ad capsule plumbing) went into d6535b4e9 and were later removed by bc5ee4250 (encrypted-archive skill backups), which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-deferred-legacy-owner-20261109",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "none",
+     "evidence": "A side slice of the M3 native series: 88.5% of its added lines appear in BASE and 93% in d6535b4e9. What remains is capsule-representation code, such as ReadControlPreserved and the before-move/move-after/materialize-before fault tests. Those were in d6535b4e9 and were later replaced by bc5ee4250, which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r8-safe-directory-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "Uncommitted M4 'owned public-resource stage': 13ay-media-owned-copy.js, 13az-media-stage-owner.js, tools/media-stage{,-contract,-runtime}.cjs, the m4-owned-stage-3251-v1.json profile, an onFailure hook in media-profile-restore.cjs, package-offline/build-overlay/build.js wiring, and tests (about 1300 lines). None of it is in BASE.",
+     "evidence": "It was never committed. The worktree matches the unreferenced tree object e9c8b0c365065b9566897bcd707fafa597c89e33 (checked on 4 files), which BASE docs 99-3.1-closeout-20261102.md and 92 §12.58 cite as 'R8 SOURCE GO, no actual run'. BASE shipped Full media another way: 3ffeb9da 'qualify Full-local packaging and media delivery', 1b94cfc61 'complete local M4 media protection', prepare-full-local-media-sources.ps1 with media-runtime-sources-local-full.json, and Full packages that passed SR7/SR8 (151 §9.2–9.3). Not needed for 3.1. If you want a historical anchor, point a commit or tag at tree e9c8b0c3 before deleting, because the object is unreferenced and gc will remove it."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r7-file-native-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "Uncommitted owned-stage R7, with media-stage-diagnostics. An earlier form of R8.",
+     "evidence": "Same file set as R8 minus the safe-directory memo. BASE docs record R7 failing first with media.stage_release_uncertain at 601215 ms. The approach was abandoned in favour of the Full-local packaging in 3ffeb9da and b09c7ecb2 (prepare-full-local-media-sources.ps1)."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r6-directory-native-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "Uncommitted owned-stage R6. An earlier form of R7 and R8.",
+     "evidence": "None of its 17 owned-stage files appear in BASE history. BASE records the R6 run only as history. Replaced by the Full-local media packaging in 3ffeb9da and b09c7ecb2."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r5-c2aligned-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "Uncommitted owned-stage R5, rebased onto the C2-aligned HEAD 32848690.",
+     "evidence": "Same 17-file owned-stage set as r5, never committed. Replaced by the Full-local media packaging in 3ffeb9da and b09c7ecb2."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r5-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "Uncommitted owned-stage R5.",
+     "evidence": "None of its 17 owned-stage files appear in BASE history. Later iterations (r6–r8) replaced it, and BASE replaced the whole approach with Full-local packaging (3ffeb9da)."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-20261101",
+     "kind": "worktree",
+     "verdict": "superseded",
+     "uniqueWork": "Uncommitted owned-stage R1–R4 files, plus the desktop-lifetime and M3 files that BASE already has.",
+     "evidence": "29 of 45 dirty files match blobs from 5d6ae8b16, which is in BASE. The other 16 are early owned-stage files (13ay, 13az, tools/media-stage*), which r5–r8 superseded and which BASE never adopted. BASE uses Full-local media packaging instead (3ffeb9da, 1b94cfc61)."
+    },
+    {
+     "name": "E:/Claude/worktrees/q31-c0ab478b",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at c0ab478b 'chore: exclude local acceptance fixtures from source scans', which is an ancestor of BASE. No uncommitted changes."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-export-metadata-review-20261126",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 075dcdf8 with 2 commits not in BASE (aaaac50b8 and 075dcdf8), which no branch contains. Their content is in BASE through 8ae0ea07c 'distinguish a failed export from the previous verified backup (151 SR6)', which has the same 8-file shape. BASE work-data-settings.js has exportNoVerifiedPackage at line 43 and previousPackage/downloadPreviousPackage at lines 384–385, api-error-i18n has work_data_backup.metadata_changed, and the locale keys are present. All 47 of 47 added test lines are in BASE's work-data-settings.test.js. Clean tree."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-m4-wire-proof-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 6b4695f1 (1 commit not in BASE, on no branch). It is equivalent to 138e0ba0f 'prevent Office preview line breaks from exposing protected identifiers (151 M4)', which is in BASE. BASE native-file-read.py lines 803–806 have break_long_words=False and break_on_hyphens=False. All 41 of 41 added protected-document-video.e2e.js lines and all 7 of 7 python lines are in BASE. Clean tree."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p0m2-revocation-20261125",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 0758a351 (1 commit, also on codex/151-mcp-ack-20261125). It is equivalent to 1344236d4 'report privacy recovery accurately and verify explicit retries on the wire (151 P0/M2)', which is in BASE. BASE 13-http-router.js line 1656 maps privacy.policy_unavailable to 409, checkPolicyRecovery is at line 123 of BASE privacy-preparation-stop.e2e.js, and 48 of 49 added e2e lines are in BASE. Clean tree."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-iteration-20261108-m3",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 49c7c7ea, which is in BASE. All 6 dirty or untracked files, including the new work-data-production-enable.browser.e2e.js, match blobs from b53dd34af 'test(work-data): verify settings enable through encrypted successor', which is in BASE, byte for byte."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-iteration-20261108-m4",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 49c7c7ea. All 4 non-generated dirty files (13bd, 13be, media-image-service.test.js and media-rendered-prepare.e2e.js) match blobs from 21d8e52f1 'fix(media): roll back incomplete rendered-page batches', which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-media-20261108-wire",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at b53dd34a. 6 of 8 non-generated files match blobs from 498d6dd12 'connect local document and video reads to model turns', which is in BASE. The other two are earlier drafts: media-wire-protocols.test.js lacks the 'unprotected video reads receive the native turn cancellation signal' test that 498d6dd12 added, and 10-context-governance.js uses the older owner.active()/scope.scopeId guard."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-push-review-20261108-browser",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at 498d6dd1. All 3 dirty files (browser-path.js, work-data-production-browser-attach.js and work-data-production-browser.test.js) match blobs from a2f6f951f 'fix(media): close protected media review gaps', which is in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-d5-baseline-20261129",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Detached at b50917d4 'docs(semantic): record bounded warm-query recovery and five two-core runs', which is an ancestor of BASE. No uncommitted changes."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-32-memory-plan",
+     "kind": "worktree",
+     "verdict": "keep",
+     "uniqueWork": "Checkout of branch codex/3.2-memory-plan, whose commit efdcbbe5 is not in BASE. The worktree itself has no uncommitted changes.",
+     "evidence": "The worktree is clean, so the directory can be removed only if branch codex/3.2-memory-plan is kept, preferably pushed. Its unique content is the 3.2 planning doc docs/optimization-plan/153-3.2-long-session-memory.md plus a roadmap link. Nothing in BASE matches; a grep for 长会话记忆 and long-session-memory finds only unrelated text."
+    },
+    {
+     "name": "E:/Claude/worktrees/steward-3x-implementation",
+     "kind": "worktree",
+     "verdict": "integrated",
+     "uniqueWork": "none (one stray untracked file named '0' containing the text '0')",
+     "evidence": "Checked out on codex/3.1-completion-plan at bc5ee425 'use encrypted archives for skill backups and migration recovery', which is an ancestor of BASE. The only dirty entry is a 3-byte untracked file '0' from 2026-11-15, apparently a mistyped shell redirect, and worthless."
+    },
+    {
+     "name": "codex/c2-standard-repair-r4-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 441d0b5b is an ancestor of BASE (0 ahead). The worktree's staged C2 content equals 7715e999b. Remove the worktree before deleting the branch."
+    },
+    {
+     "name": "codex/c2-static-repair-r5-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 441d0b5b is an ancestor of BASE (0 ahead). The worktree's staged content equals 7715e999b."
+    },
+    {
+     "name": "codex/m3-attachment-index-20261109",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc38b012 is an ancestor of BASE. The worktree's dirty attachment-index work is in d6535b4e9."
+    },
+    {
+     "name": "codex/m3-deferred-legacy-owner-20261109",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc38b012 is an ancestor of BASE. The worktree diff was absorbed into d6535b4e9 and later replaced by bc5ee4250."
+    },
+    {
+     "name": "codex/m3-durable-recovery-20261109",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc38b012 is an ancestor of BASE. The worktree diff is in d6535b4e9 and 3c49dc08."
+    },
+    {
+     "name": "codex/m3-historical-capsule-undo-20261109",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc38b012 is an ancestor of BASE. The worktree diff is in d6535b4e9."
+    },
+    {
+     "name": "codex/m3-legacy-recovery-scope-20261109",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc38b012 is an ancestor of BASE. The worktree diff and its .patch file are fully in BASE."
+    },
+    {
+     "name": "codex/m3-same-root-owner-20261109",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc38b012 is an ancestor of BASE. The worktree diff was absorbed into d6535b4e9 and later replaced by bc5ee4250."
+    },
+    {
+     "name": "codex/m3-encrypted-browser-aligned-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 32848690 is an ancestor of BASE. The worktree holds the r1 draft, which r2-classic replaced (committed as c5e7fad18)."
+    },
+    {
+     "name": "codex/m3-encrypted-browser-r2-classic-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 32848690 is an ancestor of BASE. The worktree content equals c5e7fad18."
+    },
+    {
+     "name": "codex/m3-native-rename-focused-r2-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 32848690 is an ancestor of BASE. The worktree content was committed in c5e7fad18, and the size fix is at line 1294 of BASE 13u."
+    },
+    {
+     "name": "codex/m3-native-rename-size-r1-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 32848690 is an ancestor of BASE. The worktree holds the r1 draft, which focused-r2 replaced (committed as c5e7fad18)."
+    },
+    {
+     "name": "codex/m3-next-encrypted-browser-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip 441d0b5b is an ancestor of BASE. The worktree diff is identical to the aligned r1 draft, which c5e7fad18 replaced."
+    },
+    {
+     "name": "codex/m4-owned-stage-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in commits (the owned-stage work exists only as uncommitted files in its worktree, judged superseded)",
+     "evidence": "Tip 2bce9e86 is an ancestor of BASE (0 ahead)."
+    },
+    {
+     "name": "codex/m4-owned-stage-r5-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in commits",
+     "evidence": "Tip 441d0b5b is an ancestor of BASE. The owned-stage R5 files are uncommitted in the worktree and superseded."
+    },
+    {
+     "name": "codex/m4-owned-stage-r5-c2aligned-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in commits",
+     "evidence": "Tip 32848690 is an ancestor of BASE. Its owned-stage work is uncommitted and superseded."
+    },
+    {
+     "name": "codex/m4-owned-stage-r6-directory-native-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in commits",
+     "evidence": "Tip 32848690 is an ancestor of BASE. Its owned-stage work is uncommitted and superseded."
+    },
+    {
+     "name": "codex/m4-owned-stage-r7-file-native-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in commits",
+     "evidence": "Tip 32848690 is an ancestor of BASE. Its owned-stage work is uncommitted and superseded."
+    },
+    {
+     "name": "codex/m4-owned-stage-r8-safe-directory-20261101",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none in commits (the R8 source exists only in the worktree and in the unreferenced tree e9c8b0c3)",
+     "evidence": "Tip 32848690 is an ancestor of BASE. See the m4-owned-stage-r8 worktree entry for the optional step of tagging the tree before cleanup."
+    },
+    {
+     "name": "codex/3.2-memory-plan",
+     "kind": "branch",
+     "verdict": "keep",
+     "uniqueWork": "1 commit, efdcbbe5 'docs: plan evidence-based long-session memory experiments for 3.2': new docs/optimization-plan/153-3.2-long-session-memory.md (22 lines) and a 2-line link in docs/OPTIMIZATION-ROADMAP.md",
+     "evidence": "git cherry shows it as unique (+). It is 3.2 planning, not 3.1 release work, and has no equivalent in BASE. Keep it, and push it if it is not already pushed. When it is eventually merged, the roadmap line will need manual rebasing because BASE's roadmap has changed a lot."
+    },
+    {
+     "name": "codex/3.1-completion-plan",
+     "kind": "branch",
+     "verdict": "integrated",
+     "uniqueWork": "none",
+     "evidence": "Tip bc5ee425 is an ancestor of BASE (0 ahead, 221 behind). Its worktree steward-3x-implementation holds only a stray file named '0'."
+    }
+   ]
+  },
+  "verification": {
+   "checks": [
+    {
+     "name": "E:/Claude/worktrees/c2-pool-fence-r3-20261101",
+     "agree": true,
+     "reasoning": "I checked this again. HEAD 2bce9e86 is an ancestor of BASE. I hashed all 74 non-generated porcelain entries, both index and work tree, and every blob is in BASE history (0 unique). The only ignored files are last-unit-run.log and __pycache__. BASE's references to 'c2-pool-fence-r3' point to E:/Claude/c2-pool-fence-r3-20261101/actual-full9-01 and E:/Claude/review/..., which are sibling evidence directories, not this worktree."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-standard-repair-r4-20261101",
+     "agree": true,
+     "reasoning": "HEAD 441d0b5b is in BASE, and 0 of the 52 non-generated entries have a blob outside BASE history. The ignored runtime/m5-existing-thread-relay-r3-20261030/r3-observations.json is output written by thread-relay-retirement.static.e2e.js. BASE's mention of this worktree as actualOriginalCandidate in c2-human-decisions-r5-20261101.json is a traceability record only."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-static-repair-r5-20261101",
+     "agree": true,
+     "reasoning": "HEAD 441d0b5b is in BASE, and 0 of the 53 non-generated entries are unique. The evidence paths in BASE point to E:\\Claude\\c2-static-repair-r5-20261101\\outer-*, a separate directory. The ignored runtime/ folder is static-e2e output."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-journey-isolation-r2-20261101",
+     "agree": true,
+     "reasoning": "5 files are not in BASE history: README*, run-journeys.cjs, the human-decisions fixture and 13w1. Each is an older form. The fixture lacks BASE's selectedSource/RUYI_C2_POOL_FENCE_SOURCE. 13w1 has only 4 of 460 lines not in BASE, which are the JSON.stringify(proposer) variants. run-journeys.cjs has 19 of 262, the pre-proposerRelease 'fx.model.release('pool')' form. The BASE evidence references are to E:/Claude/c2-journey-isolation-r2-20261101/*, not this worktree."
+    },
+    {
+     "name": "E:/Claude/worktrees/c2-main-aligned-20261101",
+     "agree": true,
+     "reasoning": "I diffed against 7715e999b. forge-observation.test.js differs by 1 line (an older close-status string). actual-http-fixture.cjs lacks createJourneyHome, the per-journey LOCALAPPDATA/APPDATA isolation that 7715e999b added. The e2e file lacks only 2 comment lines. 13w1 has the pre-fence form. All of these are older drafts."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-maintenance-r3-20261101",
+     "agree": true,
+     "reasoning": "0 of 28 non-generated entries are unique. All match 5d6ae8b16 blobs in BASE history. The ignored files are only RuyiDesktop.exe, WebView2Loader.dll and logs, which are build outputs. BASE's 'm3-maintenance-r3' references point to E:/Claude/m3-maintenance-r3b-20261101/..., a different directory."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-standard-repair-r4-20261101",
+     "agree": true,
+     "reasoning": "0 of 31 non-generated entries are unique. The 39 references in BASE are originalFile paths in evidence/m3-desktop-lifetime-20261101.json, and that content was committed in 5d6ae8b16. The ignored runtime/ folder is static-e2e output."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-reconstructed-20261101",
+     "agree": true,
+     "reasoning": "Only 3 files are not in history: README.md, README_EN.md (module and e2e counts only) and 13au. The 13au helperUnknown maintenance-inspect change is word-for-word at lines 133–135 of BASE 13au-work-data-runtime-host.js."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-encrypted-browser-r2-classic-20261101",
+     "agree": true,
+     "reasoning": "The only non-history blobs are README*, which are counts, and run-all.js. The two run-all entries for work-data-production-restore-encrypted.browser.e2e.js (PARALLEL_EXCLUSIVE and a 900000 timeout) are at lines 83 and 305 of BASE run-all.js. The R2 source is also archived in BASE's 3.1-closeout-20261102 blobs."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-encrypted-browser-aligned-20261101",
+     "agree": true,
+     "reasoning": "Its attach.js and unit test are byte-identical to m3-next-encrypted-browser's. BASE attach.js has a fuller assertReadableRestoredSession at line 671 (classic lens, snippet, bodySearchHit and messageBodyVisible) and adds a [data-lens=\"classic\"] step. The run-all entries are in BASE. This is the r1 draft."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-next-encrypted-browser-20261101",
+     "agree": true,
+     "reasoning": "It has the same dirty attach.js and unit test as the aligned r1 draft. The other changes are README counts and run-all entries that are already in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-rename-focused-r2-20261101",
+     "agree": true,
+     "reasoning": "The size fix is in BASE. Compared with c5e7fad18, this worktree's versions are older: they lack the migrationCapsuleCode cache, the absolute System32 PowerShell path, the audit-policy setup and the 240000 representation budget. Only 4–6 lines per file are absent from BASE, and all are pre-final forms."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-rename-size-r1-20261101",
+     "agree": true,
+     "reasoning": "Its extra migration-skill-backup-representation.e2e.js changes are all in BASE: the D/A–D/B short-name fixture, short-ads, and RUYI_MIGRATION_REPRESENTATION_KEEP_ARTIFACTS (BASE e2e lines 6, 52 and 57). The 13u blob equals focused-r2's. The test is an r1 draft."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r12-20261109",
+     "agree": true,
+     "reasoning": "4 files are not in history. In the 02-session-store journal-retention lines, BASE (line 6061 onward) wraps the same code in journalScan(operation), which is newer. The 13u differences are 3 pre-final lines; d6535b4e9 has them with retainedNativeRow and semicolons. The portable test name is now a table row at BASE line 171. The 92 doc has 0 lines absent from d6535b4e9."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r10-20261109",
+     "agree": true,
+     "reasoning": "It has the same pattern as r12 plus earlier forms of 01ad and the representation test. Spot checks found nothing that is not an earlier wording of d6535b4e9 or BASE content."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-diagnostic-r9-20261109",
+     "agree": true,
+     "reasoning": "It differs from r10 only by one more drafted 13ak. Its HEAD is in BASE, and spot checks found no logic missing from d6535b4e9 or BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r8-20261109",
+     "agree": true,
+     "reasoning": "Its capsule-fault-worker.cjs blob cd87c62d is a draft of BASE f6db6e2c. Its other files are earlier r-series forms, and there are no ignored files of note."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r7-20261109",
+     "agree": true,
+     "reasoning": "It is an earlier r-series iteration, with the same unique-file set as r8: the maintenance e2e, the fault worker and the src drafts. BASE has the finished versions."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r6-20261109",
+     "agree": true,
+     "reasoning": "Earlier r-series iteration. Nothing found outside the d6535b4e9/3c49dc08 lineage."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r5-20261109",
+     "agree": true,
+     "reasoning": "Superseded is correct, but the supporting detail is wrong. The C# ReadControlPreserved never landed in d6535b4e9; it has no match there. d6535b4e9 and BASE solve the same control-file read in JS: readWorkDataControlPreserved/readMigrationControlPreserved in 13u (BASE line ~7489) and readRecoveryControl in 13aq (lines 117 and 509). The conclusion stands."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r4-20261109",
+     "agree": true,
+     "reasoning": "Earlier r-series iteration, superseded by r12, d6535b4e9 and BASE's JS control reader. The same caveat applies as for r5: ReadControlPreserved was replaced by a different approach, not removed by bc5ee4250."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r3-20261109",
+     "agree": true,
+     "reasoning": "Earlier r-series iteration. No unique valuable content found."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-r2-20261109",
+     "agree": true,
+     "reasoning": "Earliest numbered iteration. Its fault-worker blob differs from the later r-series and from BASE, but it is a draft. Nothing in it is unique."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-native-integrated-20261109",
+     "agree": true,
+     "reasoning": "The r0 draft, with 11 unique blobs that are all early signatures. BASE has sourceOrdinaryDigest with the scope argument (13aj line 84), transitionSourceSha256 and settleForward."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-attachment-index-20261109",
+     "agree": true,
+     "reasoning": "The only non-history blob is 01-config.js. Its one extra line, WorkDataMaintenanceHooks.track(pending), is at BASE line 1981 in its newer form, track(pending, id)."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-journal-retention-20261109",
+     "agree": true,
+     "reasoning": "The 02-session-store retention lines are a pre-scope form of BASE lines 6061–6440 (journalRetentionStat/Assert and dirSize(dir, operation), wrapped in journalScan). The other 2 files are history blobs."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-durable-recovery-20261109",
+     "agree": true,
+     "reasoning": "All 5 unique files are earlier wordings. BASE has sourceOrdinaryDigest({..},{candidateId,scope}) in 13aj, readRecoveryControl(file,base) in 13aq, the status reader with owners at 13au line 249, and the corresponding tests, including transitionSourceScope."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-historical-capsule-undo-20261109",
+     "agree": true,
+     "reasoning": "Its 13u and 01ad lines are pre-d6535b4e9 forms. migrationUndoCapsule and migrationUndoSkillCopy now exist in BASE with descriptor and logId signatures (13u lines 4076 and 4247). The test blob 5700f864 is an r-series draft."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-legacy-recovery-scope-20261109",
+     "agree": true,
+     "reasoning": "The scratch patch has 119 of 119 significant lines present in BASE. Its 17 staged or unstaged files are older forms: 13aj, 13ak and the tests have 0 lines absent from d6535b4e9, and the remaining 01aa/01ad/13an/13u lines are pre-final variants."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-same-root-owner-20261109",
+     "agree": true,
+     "reasoning": "Superseded holds, but the evidence needs correcting. ReadControlPreserved, the C# reader of runtime.json, the candidate key and the active pointer, was never in d6535b4e9. BASE covers the same reads in JS: readWorkDataControlPreserved in 13u (active-v1.json 4096, key 65536) and readLegacyRuntimePreserved. It was not removed by bc5ee4250. No unique value remains."
+    },
+    {
+     "name": "E:/Claude/worktrees/m3-deferred-legacy-owner-20261109",
+     "agree": true,
+     "reasoning": "Same as same-root-owner: the ReadControlPreserved and 01ad drafts are superseded by BASE's JS control readers and the evolved 01ad. The portable test title is in BASE line 171's table."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r8-safe-directory-20261101",
+     "agree": true,
+     "reasoning": "Superseded is right, and the evidence is stronger than the classifier stated. BASE already archives the R8 source byte for byte. docs/optimization-plan/evidence/3.1-closeout-20261102.json has 31 'm4-r8' entries whose expectedGitBlob matches every current worktree file (13ay, 13az, tools/media-stage*, the profile, package-offline.ps1 and so on), and the gzip blobs, plus M4-R8-ON-MAIN.patch and SOURCE-FREEZE (sha 03c171d2…), are committed under evidence/3.1-closeout-20261102/blobs/. I spot-checked 13az: the gunzipped sha256 equals the worktree file's. Tagging tree e9c8b0c3 is therefore optional."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r7-file-native-20261101",
+     "agree": true,
+     "reasoning": "Compared with R8, only 3 files differ, by 3–6 lines each (pure test, 13az, media-stage-runtime). R7 is a predecessor, its RED evidence is archived as 'm4-r7-red' in the closeout JSON, and the approach was superseded by Full-local packaging (3ffeb9da and 1b94cfc61, both in BASE)."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r6-directory-native-20261101",
+     "agree": true,
+     "reasoning": "It differs from R8 by at most 8 lines per file and lacks the diagnostics files. Predecessor of R8, superseded."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r5-c2aligned-20261101",
+     "agree": true,
+     "reasoning": "It differs from R8 by 2–9 lines per file. Predecessor, superseded."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-r5-20261101",
+     "agree": true,
+     "reasoning": "Its content is identical to r5-c2aligned for the owned-stage files. Predecessor, superseded."
+    },
+    {
+     "name": "E:/Claude/worktrees/m4-owned-stage-20261101",
+     "agree": true,
+     "reasoning": "Its desktop-lifetime and M3 files are history blobs (5d6ae8b16). Its owned-stage files are early forms: 13az has 45 of 250 lines not in R8, and the runtime 50 of 493. R8 superseded them, and R8 itself is archived in BASE."
+    },
+    {
+     "name": "E:/Claude/worktrees/q31-c0ab478b",
+     "agree": false,
+     "correctedVerdict": "keep",
+     "reasoning": "The tree is clean and HEAD is in BASE, but its git-ignored files are BASE-referenced artifacts that exist nowhere else, and 'git worktree remove --force' would delete them. ruyi-workbench/dist/pq-r3/ contains Ruyi-full.zip (839,619,269 B, sha256 266505ee…), Ruyi-slim.zip (88,385,377 B), Ruyi.exe and qualification-owner.json. BASE 146-3.1-package-acceptance-20261116.md line 16 says the two qualified packages exist only at this path and were not uploaded. BASE sr7-candidate-20261204/README.md and full/full-source-recovery.json ('historicQualifiedFull') name this Ruyi-full.zip as a recovery source for opencv-windows-ffmpeg-source-sidecar.zip, which GitHub releases, LFS and Software Heritage do not provide. output/acceptance-r5, acceptance-r5-env and acceptance-r4-env are the source of evidence/package-acceptance-20261116/manifest.json, which archived only the small files and excluded baseline.tar and the data trees. A primary sidecar copy still exists at E:/Claude/handoffs/ruyi-3.1-resume-20261025/media-source-sidecar/. Keep this worktree, or move dist/pq-r3 and output/ to a durable archive and update those doc paths before removing it."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-export-metadata-review-20261126",
+     "agree": true,
+     "reasoning": "For the unique commits aaaac50b8 and 075dcdf8, every added line in all 7 non-generated files is present in BASE: test 55/55, work-data-settings.js 8/8, api-error-i18n 1/1, and 3/3 for each locale file. The tree is clean."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-m4-wire-proof-20261125",
+     "agree": true,
+     "reasoning": "In 6b4695f1 the e2e lines are 42/42, native-file-read.py 7/7 and egress inventory 2/2 present in BASE. The only line missing is the 13be resource-hash pin, which naturally differs because the .py file evolved. The tree is clean."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-151-p0m2-revocation-20261125",
+     "agree": true,
+     "reasoning": "In 0758a351, 3/3 router lines and 49/50 e2e lines are in BASE. The remaining line is the same logic written as JSON.parse(raw.toString('utf8')) at BASE e2e line 63. The tree is clean."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-iteration-20261108-m3",
+     "agree": true,
+     "reasoning": "All 6 entries are history blobs (b53dd34af). Nothing ignored is of note."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-iteration-20261108-m4",
+     "agree": true,
+     "reasoning": "All 4 non-generated entries are history blobs (21d8e52f1)."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-media-20261108-wire",
+     "agree": true,
+     "reasoning": "Against 498d6dd12, 10-context-governance differs by 2 lines (owner.active()/scope.scopeId against !closed/scope?.scopeId), and the test lacks the 'unprotected video reads receive the native turn cancellation signal' test that 498d6dd12 adds. These are older drafts."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-31-push-review-20261108-browser",
+     "agree": true,
+     "reasoning": "All 3 dirty files are history blobs (a2f6f951f)."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-d5-baseline-20261129",
+     "agree": true,
+     "reasoning": "Clean, with no ignored files and HEAD b50917d4 in BASE. No BASE doc references this worktree path."
+    },
+    {
+     "name": "E:/Claude/worktrees/ruyi-32-memory-plan",
+     "agree": true,
+     "reasoning": "Clean checkout of codex/3.2-memory-plan, whose commit efdcbbe5 is not in BASE. git branch -a --contains efdcbbe5 lists only the local branch, so it is unpushed. The directory can go only if the branch is kept, preferably after pushing it."
+    },
+    {
+     "name": "E:/Claude/worktrees/steward-3x-implementation",
+     "agree": false,
+     "correctedVerdict": "keep",
+     "reasoning": "In git terms it is integrated: bc5ee425 is in BASE, and the only untracked file is '0', containing \"0\\r\\n\". The classifier missed about 1 MB of git-ignored local evidence that a forced worktree removal would delete. dev-harness/ab-results/steward-62/ (baseline.json, evaluate-local.js, results.json) and steward-62-deepseek-cohort-01/ are explicitly cited by BASE docs/archive/optimization-plan/63-steward-startup-read-contracts.md line 48 as the only place the de-identified per-question A/B results and experiment script are kept. The main checkout's ab-results has no steward-62. Also present are .ruyi-runtime/continuation-preflight-20261101-terra (REPORT.md, integrity.json, verify.cjs) and continuation-root-20261101/BASELINE.json, and output/ with 38 entries: the 20261115 luna, sol and terra reviews, the 145/146 drafts, the postcommit release plan and runs, and observation-ref-vault-*. Much of output/ was archived into BASE (the acceptance-631, acceptance-fast-final and acceptance-flaky manifests with gz copies), but not all of it. Move these ignored folders to an archive before removing the worktree. After that the directory, the stray '0' file and the branch can be deleted."
+    },
+    {
+     "name": "codex/c2-standard-repair-r4-20261101",
+     "agree": true,
+     "reasoning": "Tip 441d0b5b is an ancestor of BASE, with 0 ahead and no upstream. The worktree's content is all history blobs."
+    },
+    {
+     "name": "codex/c2-static-repair-r5-20261101",
+     "agree": true,
+     "reasoning": "Tip 441d0b5b is an ancestor of BASE, with 0 ahead. The worktree's content is all history blobs."
+    },
+    {
+     "name": "codex/m3-attachment-index-20261109",
+     "agree": true,
+     "reasoning": "Tip bc38b012 is an ancestor of BASE, with 0 ahead. The worktree's work is in BASE."
+    },
+    {
+     "name": "codex/m3-deferred-legacy-owner-20261109",
+     "agree": true,
+     "reasoning": "Tip bc38b012 is in BASE. The worktree's drafts are superseded; BASE uses JS control readers rather than the C# ReadControlPreserved."
+    },
+    {
+     "name": "codex/m3-durable-recovery-20261109",
+     "agree": true,
+     "reasoning": "Tip bc38b012 is in BASE, and the symbols are present in their newer form."
+    },
+    {
+     "name": "codex/m3-historical-capsule-undo-20261109",
+     "agree": true,
+     "reasoning": "Tip bc38b012 is in BASE. The worktree's drafts are superseded."
+    },
+    {
+     "name": "codex/m3-legacy-recovery-scope-20261109",
+     "agree": true,
+     "reasoning": "Tip bc38b012 is in BASE, and 119 of 119 of the patch's lines are in BASE."
+    },
+    {
+     "name": "codex/m3-same-root-owner-20261109",
+     "agree": true,
+     "reasoning": "Tip bc38b012 is in BASE. The verdict is right, but the 'replaced by bc5ee4250' detail is not: BASE's readWorkDataControlPreserved covers the same reads."
+    },
+    {
+     "name": "codex/m3-encrypted-browser-aligned-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE, with 0 ahead. Its worktree holds the r1 draft."
+    },
+    {
+     "name": "codex/m3-encrypted-browser-r2-classic-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE. The worktree's content is in BASE and archived in the closeout blobs."
+    },
+    {
+     "name": "codex/m3-native-rename-focused-r2-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE. The worktree holds pre-c5e7fad18 forms."
+    },
+    {
+     "name": "codex/m3-native-rename-size-r1-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE, and the r1 additions are present in the BASE e2e."
+    },
+    {
+     "name": "codex/m3-next-encrypted-browser-20261101",
+     "agree": true,
+     "reasoning": "Tip 441d0b5b is in BASE. The worktree is the r1 draft."
+    },
+    {
+     "name": "codex/m4-owned-stage-20261101",
+     "agree": true,
+     "reasoning": "Tip 2bce9e86 is in BASE, with 0 ahead. The uncommitted owned-stage files are superseded. BASE's 3.1-closeout-20261102 blobs archive the R8 final form."
+    },
+    {
+     "name": "codex/m4-owned-stage-r5-20261101",
+     "agree": true,
+     "reasoning": "Tip 441d0b5b is in BASE, with nothing committed. The worktree draft is superseded."
+    },
+    {
+     "name": "codex/m4-owned-stage-r5-c2aligned-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE, with nothing committed."
+    },
+    {
+     "name": "codex/m4-owned-stage-r6-directory-native-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE, with nothing committed."
+    },
+    {
+     "name": "codex/m4-owned-stage-r7-file-native-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE, with nothing committed."
+    },
+    {
+     "name": "codex/m4-owned-stage-r8-safe-directory-20261101",
+     "agree": true,
+     "reasoning": "Tip 32848690 is in BASE, and the reflog shows it was created from 32848690 with nothing committed. The R8 source is preserved byte for byte in BASE evidence/3.1-closeout-20261102/blobs, all 31 m4-r8 entries match, so tagging tree e9c8b0c3 is not required."
+    },
+    {
+     "name": "codex/3.2-memory-plan",
+     "agree": true,
+     "reasoning": "It has 1 unique commit, efdcbbe5, adding 153-3.2-long-session-memory.md and a 2-line roadmap link. BASE has no doc 153 and nothing equivalent. The branch has no upstream and only the local ref contains it, so keep it and push it."
+    },
+    {
+     "name": "codex/3.1-completion-plan",
+     "agree": true,
+     "reasoning": "Tip bc5ee425 is an ancestor of BASE, with 0 ahead. Its configured upstream origin/codex/3.1-completion-plan no longer exists as a remote-tracking ref. Deleting the branch is safe, but it is checked out in steward-3x-implementation, whose ignored evidence should be moved first (see that entry)."
+    }
+   ]
+  }
+ }
+]

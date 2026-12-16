@@ -1,0 +1,84 @@
+codex/151-direct-load-evidence-20261126	1	1	205	2026-11-26		Record a five-minute real Gemma direct Node load window (151 SR6)
+codex/151-direct-start-20261126	2	2	205	2026-11-26		Track the system console host through the retained CLI exit
+codex/151-export-handoff-20261125	0	0	211	2026-11-25	E:/Claude/worktrees/ruyi-151-export-handoff-20261125	test: make memory cache clock and ciphertext checks deterministic (151
+codex/151-mcp-ack-20261125	3	3	211	2026-11-25		test: bind pending MCP ACK and abort receipts to the originating conne
+codex/151-memory-body-stable-20261125	1	1	213	2026-11-25		test: anchor memory header cache checks to actual file timestamps
+codex/151-p1-encryption-transition	3	3	222	2026-11-21	E:/Claude/worktrees/ruyi-151-p1-encryption-transition	feat: restore archive-only skill backups from portable snapshots (151 
+codex/151-p1-native-proof-20261125	1	1	219	2026-11-25		test: preserve exact native and representation baselines across P1 ret
+codex/151-p1-portable	2	2	222	2026-11-21	E:/Claude/worktrees/ruyi-151-p1-portable	docs: record P1 archive restore progress and remaining integration
+codex/151-p1-skill-backup	5	5	222	2026-11-21	E:/Claude/worktrees/ruyi-151-p1-skill-backup	feat: publish new encrypted skill backups without object capsules (151
+codex/151-p1-writer	4	4	222	2026-11-21	E:/Claude/worktrees/ruyi-151-p1-writer	feat: convert archive-only skill backups across encryption modes (151 
+codex/151-phase2-load	0	0	224	2026-11-20	E:/Claude/worktrees/ruyi-151-phase2-load-20261120	docs: 151 handover after phases 3-5 (pause point)
+codex/151-resident-restart-20261125	1	1	211	2026-11-25	E:/Claude/worktrees/ruyi-151-resident-restart-20261125	test: verify same-root ServerHost restarts after a Gemma worker owner 
+codex/151-sr6-cli-abnormal	11	11	222	2026-11-22	E:/Claude/worktrees/ruyi-151-sr6-cli-abnormal	test: verify Windows CLI abnormal model exits (151 SR6)
+codex/151-sr6-cli-lifetime	9	9	222	2026-11-21	E:/Claude/worktrees/ruyi-151-sr6-cli-lifetime	test: verify real Gemma 2 shutdown in the Windows CLI (151 SR6)
+codex/151-sr6-desktop-lifetime	6	6	222	2026-11-21	E:/Claude/worktrees/ruyi-151-sr6-desktop-lifetime	test: verify desktop lifetime with real Gemma 2 (151 SR6)
+codex/151-sr6-dual-instance	8	8	222	2026-11-21	E:/Claude/worktrees/ruyi-151-sr6-dual-instance	test: verify two desktop model owners are independent (151 SR6)
+codex/151-sr6-integration-20261125	0	0	203	2026-11-26	E:/Claude/worktrees/ruyi-151-sr6-integration-20261125	fix: confirm desktop host before acquiring the data root or retrying r
+codex/151-sr6-job-assignment-20261125	1	1	215	2026-11-25		test: prove suspended desktop service assignment refusal under Job quo
+codex/151-sr6-nested-job-20261125	1	1	217	2026-11-25	E:/Claude/worktrees/ruyi-151-nested-job-20261125	test: verify desktop host under nested Windows Jobs and outer quota
+codex/151-sr6-pkg-lifetime	10	10	222	2026-11-22	E:/Claude/worktrees/ruyi-151-sr6-pkg-lifetime	fix: preserve packaged maintenance entry and verify CLI shutdown (151 
+codex/151-sr6-resources-20261125	1	1	217	2026-11-25		test: measure the owned Windows desktop process tree across semantic i
+codex/151-sr6-semantic-handoff	7	7	222	2026-11-21	E:/Claude/worktrees/ruyi-151-sr6-semantic-handoff	fix: close resident semantic worker before maintenance handoff (151 SR
+codex/151-sr6-visible-desktop-20261125	1	1	220	2026-11-25		test: verify visible desktop lifetime with real WebView and Gemma 2 (1
+codex/151-unknown-fence-20261126	1	1	207	2026-11-26	E:/Claude/worktrees/ruyi-151-unknown-fence-20261126	Require verified process birth identity before semantic owner handoff
+codex/151-verified-export-20261125	2	2	211	2026-11-25	E:/Claude/worktrees/ruyi-151-verified-export-20261125	test: pin the initial authority independently of the export receipt
+codex/3.1-completion-plan	0	0	221	2026-11-24	E:/Claude/worktrees/steward-3x-implementation	feat: use encrypted archives for skill backups and migration recovery
+codex/3.1-gemma-d5	0	0	128	2026-11-30	E:/Claude/worktrees/ruyi-d5-gate-20261129	fix(migration): verify Windows backup sources and record five open D5 
+codex/3.1-unified-20261126	0	0	8	2026-12-14		Qualify refreshed Preview 2 packages and publish paired index timing r
+codex/3.2-memory-plan	1	1	129	2026-11-29	E:/Claude/worktrees/ruyi-32-memory-plan	docs: plan evidence-based long-session memory experiments for 3.2
+codex/c2-standard-repair-r4-20261101	0	0	377	2026-11-01	E:/Claude/worktrees/c2-standard-repair-r4-20261101	docs: record M3 delivery commit and Main verification
+codex/c2-static-repair-r5-20261101	0	0	377	2026-11-01	E:/Claude/worktrees/c2-static-repair-r5-20261101	docs: record M3 delivery commit and Main verification
+codex/legacy-shell-tool-locale	1	1	523	2026-10-16		fix: preserve PowerShell encoding and localize catalog receipts
+codex/m3-attachment-index-20261109	0	0	288	2026-11-09	E:/Claude/worktrees/m3-attachment-index-20261109	fix(migration): close cold browser restore and native capsule export
+codex/m3-deferred-legacy-owner-20261109	0	0	288	2026-11-09	E:/Claude/worktrees/m3-deferred-legacy-owner-20261109	fix(migration): close cold browser restore and native capsule export
+codex/m3-durable-recovery-20261109	0	0	288	2026-11-09	E:/Claude/worktrees/m3-durable-recovery-20261109	fix(migration): close cold browser restore and native capsule export
+codex/m3-encrypted-browser-aligned-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m3-encrypted-browser-aligned-20261101	docs: record C2 delivery commit and Main validation
+codex/m3-encrypted-browser-r2-classic-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m3-encrypted-browser-r2-classic-20261101	docs: record C2 delivery commit and Main validation
+codex/m3-historical-capsule-undo-20261109	0	0	288	2026-11-09	E:/Claude/worktrees/m3-historical-capsule-undo-20261109	fix(migration): close cold browser restore and native capsule export
+codex/m3-legacy-recovery-scope-20261109	0	0	288	2026-11-09	E:/Claude/worktrees/m3-legacy-recovery-scope-20261109	fix(migration): close cold browser restore and native capsule export
+codex/m3-native-rename-focused-r2-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m3-native-rename-focused-r2-20261101	docs: record C2 delivery commit and Main validation
+codex/m3-native-rename-size-r1-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m3-native-rename-size-r1-20261101	docs: record C2 delivery commit and Main validation
+codex/m3-next-encrypted-browser-20261101	0	0	377	2026-11-01	E:/Claude/worktrees/m3-next-encrypted-browser-20261101	docs: record M3 delivery commit and Main verification
+codex/m3-same-root-owner-20261109	0	0	288	2026-11-09	E:/Claude/worktrees/m3-same-root-owner-20261109	fix(migration): close cold browser restore and native capsule export
+codex/m4-owned-stage-20261101	0	0	379	2026-10-30	E:/Claude/worktrees/m4-owned-stage-20261101	Record final Main validation and repository hygiene
+codex/m4-owned-stage-r5-20261101	0	0	377	2026-11-01	E:/Claude/worktrees/m4-owned-stage-r5-20261101	docs: record M3 delivery commit and Main verification
+codex/m4-owned-stage-r5-c2aligned-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m4-owned-stage-r5-c2aligned-20261101	docs: record C2 delivery commit and Main validation
+codex/m4-owned-stage-r6-directory-native-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m4-owned-stage-r6-directory-native-20261101	docs: record C2 delivery commit and Main validation
+codex/m4-owned-stage-r7-file-native-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m4-owned-stage-r7-file-native-20261101	docs: record C2 delivery commit and Main validation
+codex/m4-owned-stage-r8-safe-directory-20261101	0	0	375	2026-11-01	E:/Claude/worktrees/m4-owned-stage-r8-safe-directory-20261101	docs: record C2 delivery commit and Main validation
+codex/media-reference	0	0	3	2026-12-15	E:/Claude/ruyi-workbench-oss	feat(workbench): improve task feedback and preserve user constraints d
+codex/pr61-macos-followup	25	25	479	2026-11-09	E:/Claude/worktrees/pr61-macos-followup-20261109	fix(macos): close PR review and Windows regression gaps
+codex/ruyi-3-preview	0	0	1067	2026-09-24	C:/Users/87179/.codex/worktrees/ruyi-3-preview/ruyi-workbench-oss	feat(steward): 136 —— 管家更拟人 + 人设/上下文预算可�
+codex/ruyi-hyperlink	0	0	0	2026-12-16	C:/Users/87179/.codex/worktrees/ruyi-hyperlink/ruyi-workbench-oss	fix(hyperlink): allow cold Full media verification without relaxing ca
+codex/steward-3x-implementation	0	0	484	2026-10-19		fix(steward): preserve session selection during live refreshes
+master	0	0	476	2026-11-18		Merge Ruyi 3.0.2 Anthropic Messages fixes into master
+rel31/auto-delete-gate	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-auto-delete-gate	feat(workbench): improve task feedback and preserve user constraints d
+rel31/e2e-reds	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-e2e-reds	feat(workbench): improve task feedback and preserve user constraints d
+rel31/hyperlink-fixes	0	0	0	2026-12-16	E:/Claude/worktrees/ruyi-31-hyperlink-fixes	fix(hyperlink): allow cold Full media verification without relaxing ca
+rel31/hyperlink-gates	0	0	0	2026-12-16	E:/Claude/worktrees/ruyi-31-hyperlink-gates	fix(hyperlink): allow cold Full media verification without relaxing ca
+rel31/lease-concurrency	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-lease-concurrency	feat(workbench): improve task feedback and preserve user constraints d
+rel31/llm-aux-calls	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-llm-aux-calls	feat(workbench): improve task feedback and preserve user constraints d
+rel31/local-window	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-local-window	feat(workbench): improve task feedback and preserve user constraints d
+rel31/media-fixes	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-media-fixes	feat(workbench): improve task feedback and preserve user constraints d
+rel31/playbooks-nonblocking	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-playbooks-nonblocking	feat(workbench): improve task feedback and preserve user constraints d
+rel31/privacy-settings-ux	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-privacy-settings-ux	feat(workbench): improve task feedback and preserve user constraints d
+rel31/release-tooling	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-release-tooling	feat(workbench): improve task feedback and preserve user constraints d
+rel31/scheduler-outcome	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-scheduler-outcome	feat(workbench): improve task feedback and preserve user constraints d
+rel31/search-continuation	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-search-continuation	feat(workbench): improve task feedback and preserve user constraints d
+rel31/semantic-first-start	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-semantic-first-start	feat(workbench): improve task feedback and preserve user constraints d
+rel31/session-missing-body	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-session-missing-body	feat(workbench): improve task feedback and preserve user constraints d
+rel31/steward-decisions-ui	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-steward-decisions-ui	feat(workbench): improve task feedback and preserve user constraints d
+rel31/steward-scope	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-steward-scope	feat(workbench): improve task feedback and preserve user constraints d
+rel31/steward-state-display	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-steward-state-display	feat(workbench): improve task feedback and preserve user constraints d
+rel31/wf-editor	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-wf-editor	feat(workbench): improve task feedback and preserve user constraints d
+rel31/wizard-refresh	0	0	3	2026-12-15	E:/Claude/worktrees/ruyi-31-wizard-refresh	feat(workbench): improve task feedback and preserve user constraints d
+origin/codex/151-sr6-cli-abnormal	11	11	222	2026-11-22		test: verify Windows CLI abnormal model exits (151 SR6)
+origin/codex/3.1-agent-collaboration-20261204	0	0	65	2026-12-04		feat(workbench): unify turn files and support shared agent workflows
+origin/codex/3.1-sr5-fact-and-budget	0	0	75	2026-12-03		test(sr5): record lower cross-language false sends and runtime fallbac
+origin/codex/3.1-unified-20261126	0	0	8	2026-12-14		Qualify refreshed Preview 2 packages and publish paired index timing r
+origin/codex/media-reference	0	0	3	2026-12-15		feat(workbench): improve task feedback and preserve user constraints d
+origin/codex/ruyi-hyperlink	0	0	0	2026-12-16		fix(hyperlink): allow cold Full media verification without relaxing ca
+origin/codex/sr6-clean-windows-20261204	6	6	66	2026-12-04		test(sr6): retain field classifications across synthetic ARM replay tr
+origin/macos	109	105	479	2026-11-15		Merge pull request #63 from Sonata17inD/master
+origin/master	0	0	476	2026-11-18		Merge Ruyi 3.0.2 Anthropic Messages fixes into master
