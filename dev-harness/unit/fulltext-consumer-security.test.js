@@ -255,3 +255,60 @@ test('actual consumer private preparation cannot bypass a closed maintenance adm
 test('actual consumer preserves a falsy private preparation failure without retry or fallback',async t=>{
   const f=await fx(t);await f.put('FalsyPrepare',[row('falsy-prepare-needle')]);const create=f.context.createSessionFullTextSource;f.context.createSessionFullTextSource=()=>({...create(),scan:async()=>{throw undefined;}});let failed=false,error;try{await f.ui('falsy-prepare-needle');}catch(value){failed=true;error=value;}assert.equal(failed,true);assert.strictEqual(error,undefined);
 });
+
+test('background progress between preview and continuation is visible without changing the UI grant',async t=>{
+  const f=await fx(t);
+  await f.put('First',[row('interleaved needle')]);
+  let held=0;
+  const bind=f.hooks.bindSessions;
+  f.hooks.bindSessions=destination=>{
+    const index=bind(destination);
+    return {...index,beginRead:async options=>{
+      const release=await index.beginRead(options);
+      held++;
+      return ()=>{held--;release();};
+    }};
+  };
+  const page=preview=>f.ui('interleaved needle',null,async({hooks})=>{
+    const result=await hooks.search('interleaved needle',10,{preview});
+    assert.equal(held,1,'hold index read through the final UI checks');
+    return result;
+  });
+  await f.ui('interleaved needle'); // populate the first lexical shard before reading a preview
+  const preview=await page(true);
+  assert.equal(held,0);
+  assert.ok(preview.results.some(item=>item.id==='First'));
+  await f.put('Second',[row('interleaved needle')]);
+  const continued=await page(false);
+  assert.equal(held,0);
+  assert.deepEqual(Array.from(continued.results,item=>item.id).sort(),['First','Second']);
+});
+
+test('retrying the same missing semantic provider preserves the transport epoch until its identity changes',async()=>{
+  require('../lib/self-isolate-home');
+  const { loadServerInternals }=require('../lib/server-internals');
+  const { SemanticRuntimeProviders }=loadServerInternals(['SemanticRuntimeProviders']);
+  let probes=0,invalidations=0,signature='profile1',ready=false;
+  const router=SemanticRuntimeProviders.create({
+    selection:async()=>({id:'local',signature}),
+    invalidate:()=>{invalidations++;},
+    factories:{local:()=>{
+      probes++;
+      const missing=()=>({ok:false,available:false});
+      const empty={placeholder:true,prepare:missing,encode:missing,descriptor:missing,prewarm:missing,
+        estimateEncodingBudget:()=>100,stop:async()=>({cleanupStatus:'observed',workerExited:true})};
+      return ready ? {...empty,placeholder:false,encode:async()=>({ok:true})} : {...empty,retryExpired:()=>true};
+    }},
+  });
+  assert.equal((await router.encode(['needle'])).available,false);
+  assert.equal((await router.encode(['needle'])).available,false);
+  assert.equal(probes,2);
+  assert.equal(invalidations,0);
+  signature='profile2';
+  await router.encode(['needle']);
+  assert.equal(invalidations,1);
+  ready=true;
+  assert.equal((await router.encode(['needle'])).ok,true);
+  assert.equal(invalidations,2);
+  await router.shutdown();
+});

@@ -25,7 +25,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       if(host.configGeneration()!==generation)throw fail('destination_changed');const grant=await authority(config);policy();
       if(!grant||typeof grant.assert!=='function'||typeof grant.revalidate!=='function'||typeof grant.scopeId!=='string')throw fail('destination_invalid');
       if(exactSid&&grant.scopeId!==exactSid)throw fail('destination_changed');
-      const token=Object.freeze({}),cap={kind,config,generation,grant,startedAt,method:selectedMethod(config),semanticEpoch:selectedMethod(config)?SemanticRuntimeTransportProof.lifecycle():null,relatedMetadata:null,filter:selectedFilter,exactSid,sources:new Map(),disclosed:new Set(),disclosures:[],attachmentChecks:[],indexState:null,closed:false,emitted:false};
+      const token=Object.freeze({}),cap={kind,config,generation,grant,startedAt,method:selectedMethod(config),semanticEpoch:selectedMethod(config)?SemanticRuntimeTransportProof.lifecycle():null,relatedMetadata:null,filter:selectedFilter,exactSid,sources:new Map(),disclosed:new Set(),disclosures:[],attachmentChecks:[],indexState:null,leases:[],closed:false,emitted:false};
       cap.threadSearch=threadSearch;cap.preparedSessions=0;
       cap.access=Object.freeze({scopeId:grant.scopeId,revision:hash([c.randomBytes(24).toString('hex'),generation,cap.filter])});
       // 150 号文 S6:逐源比对 sequence 原来是 O(N),又被乘进逐行/逐 shard 的 check。来源宿主给了进程内写计数器
@@ -38,7 +38,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(serial===null||serial!==cap.checkedSerial){compareSources(cap.sources.keys());cap.unchecked.clear();cap.checkedSerial=serial;}
         else if(cap.unchecked.size){compareSources(cap.unchecked);cap.unchecked.clear();}};
       issued.set(token,cap);
-      return local.run(token,async()=>{try{cap.assert();const value=await(kind==='model'||kind==='observation'?privacy.withPolicy(grant.scopeId,work):work());if(!cap.emitted){await final(cap);assertIndexState(cap);}return value;}finally{cap.closed=true;cap.sources.clear();cap.unchecked.clear();cap.disclosed.clear();cap.disclosures.length=0;cap.attachmentChecks.length=0;grant.close?.();}});
+      return local.run(token,async()=>{try{cap.assert();const value=await(kind==='model'||kind==='observation'?privacy.withPolicy(grant.scopeId,work):work());if(!cap.emitted){await final(cap);assertIndexState(cap);}return value;}finally{for(const release of cap.leases.splice(0))release();cap.closed=true;cap.sources.clear();cap.unchecked.clear();cap.disclosed.clear();cap.disclosures.length=0;cap.attachmentChecks.length=0;grant.close?.();}});
     }
     async function refreshAuthorizedEpoch(sid,token,access) {
       const cap=current(token);if(access.revision!==cap.access.revision||access.scopeId!==cap.access.scopeId)throw fail('scope_changed');
@@ -140,6 +140,10 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       // 不写向量),所以 revalidate/index_changed 不会因为后台进度把整发结果作废。请求自己驱动的 prepare 一律在租约外调用。
       const background=early&&typeof index.backgroundKick==='function';
       let lease=null;const acquire=async()=>{if(!lease&&typeof index.beginRead==='function')lease=await index.beginRead({priority:preview===true&&cap.threadSearch});},drop=()=>{const release=lease;lease=null;release?.();};
+      // 3.1(左栏续搜 409):界面这一发的租约不在这里放,交给 scope,回包发出(或整发作废)后才放。emitUI 对附件命中还要再做一遍完整的
+      // 出口复核(逐源重读 epoch),修前租约已放,后台趁这段 I/O 提交一批就让 emitUI 的 index_changed 把整发结果作废 —— 只因后台有进度。
+      // 模型/观察两类调用方在 search 之后还有自己的处理,仍在这里放,行为不变。
+      const handoff=value=>{if(cap.kind==='ui'&&lease){cap.leases.push(lease);lease=null;}return value;};
       const preparationKey=cap.threadSearch?JSON.stringify([cap.kind,cap.access.scopeId,cap.filter]):cap.access.scopeId;
       const prepare=()=>{drop();return index.prepare(token,{check,timeout,incremental:true,threadSearch:cap.threadSearch,preparationKey,onPrepared:()=>{cap.preparedSessions++;}});};
       const lexicalPreview=preview&&cap.threadSearch;
@@ -194,7 +198,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       let verified=null,indexState=null;if(enabled&&typeof index.revalidate==='function'){if(typeof index.mutationState==='function')indexState=index.mutationState();verified=await index.revalidate(proofResult,token,{check,timeout});check();}
       await final(cap,false);check();
       if(indexState){const current=index.mutationState();if(indexState.active||current.active||current.serial!==indexState.serial)verified={...verified,changed:Math.max(1,verified.changed||0)};}
-      if(verified?.changed){const coverage={...found.coverage,phase:'pending',pendingSessions:Math.max(found.coverage.pendingSessions||0,verified.changed),complete:false};return{ok:true,query:q,results:[],indexed:Math.max(0,(found.coverage.indexedSessions||0)-verified.changed),coverage,partial:true,reason:'index_changed',...(found.semantic?{semantic:{...found.semantic,coverage:'partial'}}:{}),scope:{...scope(enabled),fullText:false}};}
+      if(verified?.changed){const coverage={...found.coverage,phase:'pending',pendingSessions:Math.max(found.coverage.pendingSessions||0,verified.changed),complete:false};return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(found.coverage.indexedSessions||0)-verified.changed),coverage,partial:true,reason:'index_changed',...(found.semantic?{semantic:{...found.semantic,coverage:'partial'}}:{}),scope:{...scope(enabled),fullText:false}});}
       if(indexState&&!cap.indexState)cap.indexState=indexState;
       let ordered=[...results.values()].sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
       if(sessionPolicy && found.semantic?.admission?.policyId?.startsWith(sessionPolicy.id) && found.semantic.coverage==='complete'){
@@ -202,7 +206,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         ordered=ordered.slice(0,Math.max(ceiling,sessionPolicy.limit)).filter(hit=>accepts(hit.snippet||''))
           .sort((a,b)=>(fieldRanks.get(b.id)??-Infinity)-(fieldRanks.get(a.id)??-Infinity));
       }
-      return{ok:true,query:q,results:ordered.slice(0,ceiling),indexed:found.coverage.indexedSessions,coverage:found.coverage,lexicalAdmission:{partial:lexicalPartial,truncated:!!found.lexicalAdmission?.truncated},...(lexicalPreview?{lexicalPreview:true,partial:!found.coverage.complete||found.previewIncomplete===true}:{}),...(found.entity?{entity:found.entity}:{}),...(found.semantic?{semantic:found.semantic}:{}),scope:{...scope(enabled),fullText:enabled&&found.coverage.complete}};
+      return handoff({ok:true,query:q,results:ordered.slice(0,ceiling),indexed:found.coverage.indexedSessions,coverage:found.coverage,lexicalAdmission:{partial:lexicalPartial,truncated:!!found.lexicalAdmission?.truncated},...(lexicalPreview?{lexicalPreview:true,partial:!found.coverage.complete||found.previewIncomplete===true}:{}),...(found.entity?{entity:found.entity}:{}),...(found.semantic?{semantic:found.semantic}:{}),scope:{...scope(enabled),fullText:enabled&&found.coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
