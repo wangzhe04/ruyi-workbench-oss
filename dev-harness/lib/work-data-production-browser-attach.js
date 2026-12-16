@@ -41,7 +41,7 @@ function safeFailure(error) {
     'actual upload is not octet-stream', 'mutation response did not finish', 'browser output bound',
     'browser process snapshot unavailable', 'browser root creation identity changed', 'browser CDP connection deadline',
     'browser cleanup snapshot unavailable', 'browser cleanup root identity unavailable', 'owned browser cleanup request incomplete',
-    'actual browser exit and close unobserved', 'browser natural terminal unverified',
+    'actual browser exit and close unobserved', 'browser lifecycle event evidence inconsistent', 'browser natural terminal unverified',
     'no sampled browser identity; absence cannot be certified', 'browser absence snapshot unavailable',
     'sampled browser identities absent deadline', 'unknown forbids new test work',
     'click unavailable', 'click has no layout', 'click readiness deadline', 'click target changed before press',
@@ -204,6 +204,11 @@ function summarizeSessionRead(raw, status, sessionId, bodyTerm) {
     return summary;
   } finally { bytes.fill(0); }
 }
+// The session GETs whose 200 body carries the whole message list. 79ae3bd5 (RC.8) moved openSession — the read a rail
+// click issues — to `?view=transcript` (same messages, providerHistory omitted); the bare form is the historical read.
+// Every other query shape is a partial body (`?view=live` envelope, `fromIndex`/`prefixStamp` tail, steward `since`)
+// and cannot prove the restored body was read, so it stays unobserved.
+const FULL_SESSION_READ_SEARCHES = new Set(['', '?view=transcript']);
 function createSessionReadObserver({ origin, capture, check = () => {}, record = () => {}, now = Date.now }) {
   let armed = null, overflow = false;
   const rows = new Map();
@@ -218,7 +223,7 @@ function createSessionReadObserver({ origin, capture, check = () => {}, record =
   function request(event) {
     if (!armed) return false;
     let url; try { url = new URL(event.request?.url); } catch { return false; }
-    if (event.request?.method !== 'GET' || url.origin !== origin || url.search || url.hash
+    if (event.request?.method !== 'GET' || url.origin !== origin || !FULL_SESSION_READ_SEARCHES.has(url.search) || url.hash
       || url.pathname !== '/api/sessions/' + encodeURIComponent(armed.sessionId)) return false;
     if (rows.size >= 16 || rows.has(event.requestId) || typeof event.requestId !== 'string'
       || !event.requestId || event.requestId.length > 256) { overflow = true; return true; }
@@ -258,6 +263,25 @@ function createSessionReadObserver({ origin, capture, check = () => {}, record =
   function ready() { return !overflow && rows.size > 0 && [...rows.values()].every(row => row.completed && !row.unavailable
       && row.summary?.status === 200 && row.summary.expectedSession && row.summary.termMessages > 0); }
   return { arm, request, response, failed, finished, snapshot, ready };
+}
+// The owned browser's terminal verdict. Death is proven only by the actual ChildProcess exit and close events plus the
+// absence of every sampled (pid, creation) identity; a Browser.close reply or a kill request never counts as either.
+// Order matters on a loaded machine: the absence probe is a synchronous CIM snapshot, so the exit callback of a root it
+// has just seen vanish, and the stdio EOF that the last sampled pipe holder's death causes, can still be queued behind
+// it. Once absence is certified they get one bounded grace to arrive; the grace never substitutes for them, and a
+// pipe held by an unsampled process still fails the verdict.
+async function verifyOwnedBrowserTerminal({ lifecycle, waitClosed, sampled, certifyAbsent, killedByOwner, problem, graceMs = 10000 }) {
+  let sampledIdentitiesAbsent = false, closeAfterAbsence = false;
+  if (!sampled.length) problem(Error('no sampled browser identity; absence cannot be certified'));
+  else {
+    try { await certifyAbsent(); sampledIdentitiesAbsent = true; } catch (error) { problem(error); }
+  }
+  if (sampledIdentitiesAbsent && !lifecycle().close) closeAfterAbsence = await waitClosed(graceMs) === true;
+  const { events, exit, close } = lifecycle();
+  if (!exit || !close) problem(Error('actual browser exit and close unobserved'));
+  if (!events.some(row => row.event === 'spawn') || exit?.code !== close?.code || exit?.signal !== close?.signal) problem(Error('browser lifecycle event evidence inconsistent'));
+  if (!killedByOwner && (exit?.code !== 0 || close?.code !== 0 || exit?.signal !== null || close?.signal !== null)) problem(Error('browser natural terminal unverified'));
+  return { sampledIdentitiesAbsent, closeAfterAbsence };
 }
 
 async function attachProductionBrowser({ harness, root, url, directories, selectedBytes, expectedJob, captureReceivedUpload, record, guard = () => {} }) {
@@ -332,7 +356,7 @@ async function attachProductionBrowser({ harness, root, url, directories, select
     }
     step = failure ? 'failure-browser-cleanup' : 'success-browser-close';
     const problems = [], sampled = [...initialRows];
-    let existingOwnerCleanup = null, sampledIdentitiesAbsent = false;
+    let existingOwnerCleanup = null, sampledIdentitiesAbsent = false, closeAfterAbsence = false;
     const problem = error => { problems.push(safeFailure(error)); };
     try {
       if (!failure) { healthy(); assert.equal(Boolean(close), false, 'browser must remain alive until explicit close'); }
@@ -357,26 +381,19 @@ async function attachProductionBrowser({ harness, root, url, directories, select
         if (!existingOwnerCleanup || existingOwnerCleanup.error || existingOwnerCleanup.skipped) problem(Error('owned browser cleanup request incomplete'));
         await waitClosed(20000);
       }
-      if (!exit || !close) problem(Error('actual browser exit and close unobserved'));
-      if (!events.some(row => row.event === 'spawn') || exit?.code !== close?.code || exit?.signal !== close?.signal) problem(Error('browser lifecycle event evidence inconsistent'));
-      if (!existingOwnerCleanup && (exit?.code !== 0 || close?.code !== 0 || exit?.signal !== null || close?.signal !== null)) problem(Error('browser natural terminal unverified'));
-      if (!sampled.length) problem(Error('no sampled browser identity; absence cannot be certified'));
-      else {
-        try {
-          await waitUntil(() => {
-            const table = snapshotProcessTable(); if (!Array.isArray(table)) throw Error('browser absence snapshot unavailable');
-            return sampled.every(row => !table.some(now => now.pid === row.pid && now.created === row.created));
-          }, 30000, 'sampled browser identities absent', () => {});
-          sampledIdentitiesAbsent = true;
-        } catch (error) { problem(error); }
-      }
+      ({ sampledIdentitiesAbsent, closeAfterAbsence } = await verifyOwnedBrowserTerminal({
+        lifecycle: () => ({ events, exit, close }), waitClosed, sampled, killedByOwner: Boolean(existingOwnerCleanup), problem,
+        certifyAbsent: () => waitUntil(() => {
+          const table = snapshotProcessTable(); if (!Array.isArray(table)) throw Error('browser absence snapshot unavailable');
+          return sampled.every(row => !table.some(now => now.pid === row.pid && now.created === row.created));
+        }, 30000, 'sampled browser identities absent', () => {}) }));
     } finally {
       cdp?.close();
       // Release only this observer's socket/pipes even when closure is unproved.
       // This is not a process-death claim and never kills a native restore owner.
       if (failure) { child?.stdout?.destroy(); child?.stderr?.destroy(); child?.unref(); }
     }
-    cleanupResult = { events, exit, close, existingOwnerCleanup, sampledIdentitiesAbsent,
+    cleanupResult = { events, exit, close, existingOwnerCleanup, sampledIdentitiesAbsent, closeAfterAbsence,
       sampledRows: sampled.map(row => ({ ...row, created: String(row.created) })), problems,
       verified: Boolean(exit && close && sampledIdentitiesAbsent && !problems.length),
       wholeTreeContinuousTracing: false, breakawayProcessClosureProven: false };
@@ -731,4 +748,4 @@ async function attachProductionBrowser({ harness, root, url, directories, select
     throw error;
   }
 }
-module.exports = { attachProductionBrowser, requestKind, proveUpload, proveUploadEntries, observedCdp, readMutationReceipt, acceptedJobForTracking, assertFinalEvidence, mutationDiagnostic, captureReceiver, fileBodyUnavailable, receipt, safeFailure, summarizeSessionRead, createSessionReadObserver };
+module.exports = { attachProductionBrowser, verifyOwnedBrowserTerminal, requestKind, proveUpload, proveUploadEntries, observedCdp, readMutationReceipt, acceptedJobForTracking, assertFinalEvidence, mutationDiagnostic, captureReceiver, fileBodyUnavailable, receipt, safeFailure, summarizeSessionRead, createSessionReadObserver };

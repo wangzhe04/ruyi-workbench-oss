@@ -351,8 +351,11 @@ async function warmBatchRaces() {
       const cold = await preflight('bulk record');
       const elapsed = Date.now() - began;
       const receipt = cold.result.status.semantic;
-      ok(foregroundQueries === 1 && foregroundDocuments === 0 && elapsed <= 500,
-        `L1a cold send costs ${elapsed} ms, queries ${foregroundQueries}, foreground documents ${foregroundDocuments}`);
+      // f8ce8123 (06ha): automatic header admission needs complete document coverage, so a cold cache is a known miss.
+      // The send now returns 'partial' before spending a query encode on it (that slot would only delay prewarming and
+      // other sessions' ready queries). Pin the cheaper contract: zero foreground encodes of either kind, fast, honest receipt.
+      ok(foregroundQueries === 0 && foregroundDocuments === 0 && elapsed <= 500 && receipt?.status === 'partial',
+        `L1a cold send skips the known-miss query encode: ${elapsed} ms, queries ${foregroundQueries}, foreground documents ${foregroundDocuments}, status ${receipt?.status}`);
       ok(receipt?.fallback?.method === 'existing-recall' && receipt.fallback.reason === receipt.status
         && JSON.stringify(cold.result.entries.map(e => e.id)) === JSON.stringify(baseline.result.entries.map(e => e.id)),
         `L1b cold send returns the keyword baseline and its fallback receipt (${receipt?.status})`);
