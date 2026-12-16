@@ -329,6 +329,15 @@ Copy-Item (Join-Path $root "config") (Join-Path $stage "config") -Recurse
 Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
 Copy-Item (Join-Path $root "package.json") (Join-Path $stage "package.json")
 Copy-Item (Join-Path $root "README-START-HERE.txt") (Join-Path $stage "README-START-HERE.txt")
+# Release documents: every redistributed package (Slim and Full alike) carries the repo-root Apache-2.0 LICENSE,
+# the third-party notices and the security/support policies. A missing document fails the build instead of shipping without it.
+foreach ($releaseDocument in @('LICENSE', 'THIRD-PARTY-NOTICES.md', 'SECURITY.md', 'SUPPORT.md')) {
+  $documentSource = Join-Path $repoRoot $releaseDocument
+  if (-not (Test-Path -LiteralPath $documentSource -PathType Leaf)) {
+    throw "Required release document is missing: $documentSource"
+  }
+  Copy-Item -LiteralPath $documentSource -Destination (Join-Path $stage $releaseDocument) -Force
+}
 
 # M4 inventory is a packaging prerequisite, not media processing or egress authority.
 function Assert-MediaArtifactInventory([string]$WorkbenchRoot, [string]$AccRoot, [string]$SourceRoot, [switch]$LocalSources) {

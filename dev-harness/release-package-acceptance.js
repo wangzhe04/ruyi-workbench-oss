@@ -12,6 +12,7 @@ const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port');
 const { startFakeProvider, textFrames, toolCallFrames, usageFrame } = require('./lib/fake-openai-provider');
 const { releaseEnvironment: environment } = require('./lib/release-checks');
+const { RELEASE_DOCUMENTS } = require('./lib/release-documents');
 const t = createRunner('RELEASE PACKAGE ACCEPTANCE');
 const check = (condition, label) => { record(label, { passed: Boolean(condition) }); if (!t.ok(condition, label)) throw new Error(label); };
 // Hash the Full archive without keeping the entire ZIP in the Node process.
@@ -403,6 +404,8 @@ async function extract(zip, variant) {
   await run('tar.exe', ['-xf', zip, '-C', dest], {}, variant + '-extract', 600000);
   const files = ['app/server.js', 'app/src/manifest.json', 'app/public/index.html', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe', 'Start-Workbench.cmd', 'package.json'];
   check(files.every(file => fs.existsSync(path.join(dest, file))), variant + ': actual ZIP contains all launch modes');
+  check(RELEASE_DOCUMENTS.every(file => fs.existsSync(path.join(dest, file)) && hash(path.join(dest, file)) === hash(path.join(ROOT, file))),
+    variant + ': actual ZIP carries ' + RELEASE_DOCUMENTS.join(', ') + ' byte-identical to the candidate repository root');
   check(hash(path.join(dest, 'app/server.js')) === hash(path.join(ROOT, 'ruyi-workbench/app/server.js')), variant + ': generated server matches candidate bytes');
   check(treeHash(path.join(dest, 'app')) === report.sourceAppSha256, variant + ': entire packaged app tree matches candidate bytes');
   const builtExe = path.join(path.resolve(zip).replace(/\.zip$/i, ''), 'Ruyi.exe');

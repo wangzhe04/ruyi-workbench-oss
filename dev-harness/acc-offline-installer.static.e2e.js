@@ -7,6 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 
+const { sliceBlock } = require('./lib/source-slice');
+const { RELEASE_DOCUMENTS } = require('./lib/release-documents');
+
 const ROOT = path.resolve(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const builder = read('mcp/ai-computer-control/installer/build_offline_package.py');
@@ -77,6 +80,20 @@ ok(/Desktop-control setup failed[\s\S]+base Workbench will still start/.test(pac
 ok(/runtime\\node\\node\.exe/.test(packager) && /Refusing to create a package without/.test(packager),
   'packager and launcher require the bundled Node runtime for deterministic Slim and Full startup');
 ok(/README-START-HERE\.txt/.test(packager), 'both packages include visible extract-before-running instructions');
+// 发布文档(3.1 补漏):根目录的 Apache-2.0 LICENSE、第三方声明、安全 / 支持政策随 Slim 与 Full 一起发,清单与 lib/release-documents.js
+// 同一份;缺一个就让打包失败,不悄悄少发。真跑这段打包语句的是 unit/release-checks.test.js(Windows)。
+const releaseDocsBlock = sliceBlock(packager, '# Release documents', '# M4 inventory');
+const releaseDocsList = ((/foreach \(\$releaseDocument in @\(([^)]*)\)\)/.exec(releaseDocsBlock) || [])[1] || '')
+  .split(',').map(name => name.trim().replace(/^'([^']*)'$/, '$1')).filter(Boolean);
+ok(releaseDocsBlock.length > 100 && JSON.stringify(releaseDocsList) === JSON.stringify(RELEASE_DOCUMENTS) &&
+   RELEASE_DOCUMENTS.every(name => fs.existsSync(path.join(ROOT, name)) && fs.statSync(path.join(ROOT, name)).isFile()),
+  'both packages copy the repo-root ' + RELEASE_DOCUMENTS.join(', ') + ' (got ' + JSON.stringify(releaseDocsList) + ')');
+ok(/\$repoRoot = \(Resolve-Path \(Join-Path \$root "\.\."\)\)\.Path/.test(packager) &&
+   /\$documentSource = Join-Path \$repoRoot \$releaseDocument/.test(releaseDocsBlock) &&
+   /if \(-not \(Test-Path -LiteralPath \$documentSource -PathType Leaf\)\) \{\s*throw "Required release document is missing: \$documentSource"/.test(releaseDocsBlock) &&
+   /Copy-Item -LiteralPath \$documentSource -Destination \(Join-Path \$stage \$releaseDocument\)/.test(releaseDocsBlock) &&
+   packager.indexOf('# Release documents') < packager.indexOf('@archiveRoots'),
+  'release documents come from the repository root, a missing one fails packaging, and they are staged before the ZIP is built');
 ok(/Copy-Item -LiteralPath \(Join-Path \$root "tools\\external-bot-gateway\.js"\) -Destination \(Join-Path \$stage "tools\\external-bot-gateway\.js"\) -Force/.test(packager),
   'every offline variant includes only the standalone callback gateway at its documented tools path');
 ok(!/Copy-Item[^\r\n]+\$root "tools"[^\r\n]+-Recurse/.test(packager), 'offline packages do not include the developer tools directory recursively');

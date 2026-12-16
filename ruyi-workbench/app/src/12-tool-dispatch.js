@@ -2845,7 +2845,8 @@ const SHELL_TOOL_HANDLERS = {
       const p = path.join(dir, `${id}.ps1`);
       // hunt2 #10:带 BOM 落盘 —— Windows PowerShell 5.1 按 ANSI 读无 BOM 的 .ps1,脚本里的中文字面量会被读成乱码
       // (04 runPowerShell 头注同一条)。
-      await fsp.writeFile(p, '\ufeff' + DesktopShell.withQuietProgress(String(args.code || '')), 'utf8');
+      // 只写一次 BOM:用户代码自带的 BOM 由 withQuietProgress 留在最前,这里剥掉再统一加(否则落在前导之后,成了首个命令名的一部分)。
+      await fsp.writeFile(p, '\ufeff' + DesktopShell.withQuietProgress(String(args.code || '')).replace(/^\uFEFF/, ''), 'utf8');
       // NE-3:-NonInteractive(提示立刻报错而不是挂到超时);stdin 由 runProcess 关掉;NE-15:脚本头静音进度条。
       // language 缺省是 powershell:非 Windows 上没有 powershell.exe,回 windows_only 并指路 python / node(而不是裸 ENOENT)。
       try {

@@ -14,6 +14,7 @@ const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的�
 const cp = require('child_process'), fs = require('fs'), path = require('path'), http = require('http'), crypto = require('crypto'), os = require('os');
 const { getFreePort } = require('./free-port.js');
 const { releaseEnvironment, packageAndCheck } = require('./lib/release-checks');
+const { RELEASE_DOCUMENTS } = require('./lib/release-documents');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -146,7 +147,7 @@ const NPM_RUN = process.platform === 'win32'
   try {
     const stageDir = path.join(WB, 'dist', 'Ruyi-slim-dryrun');
     cleanupStage(stageDir, 'Slim');
-    const keyFiles = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'docs'];
+    const keyFiles = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'docs', ...RELEASE_DOCUMENTS];
     packageAndCheck({ stage: stageDir, zip: stageDir + '.zip', keys: keyFiles, listArchive,
       invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-Variant', 'slim-dryrun'], WB, { quiet: true, timeout: 180000 }) });
     ok(true, 'A1 Slim 构包成功且实际 ZIP 清单可读取');
@@ -162,7 +163,7 @@ const NPM_RUN = process.platform === 'win32'
       const fullStage = path.join(WB, 'dist', 'Ruyi-full-dryrun');
       cleanupStage(fullStage, 'Full');
       const fullKeys = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'runtime/node/node.exe',
-        'mcp/ai-computer-control/install.py', 'mcp/ai-computer-control/offline-manifest.json', 'mcp/ai-computer-control/python_embed/python.exe'];
+        'mcp/ai-computer-control/install.py', 'mcp/ai-computer-control/offline-manifest.json', 'mcp/ai-computer-control/python_embed/python.exe', ...RELEASE_DOCUMENTS];
       packageAndCheck({ stage: fullStage, zip: fullStage + '.zip', keys: fullKeys, listArchive,
         invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-IncludeAcc', '-AccOfflineSource', accOffline, '-Variant', 'full-dryrun'], WB, { quiet: true, timeout: 600000 }) });
       ok(true, 'A1 Full 构包成功且实际 ZIP 清单可读取');

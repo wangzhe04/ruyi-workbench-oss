@@ -3,6 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const { releaseEnvironment, packageAndCheck } = require('../lib/release-checks');
+const { sliceBlock } = require('../lib/source-slice');
+const { RELEASE_DOCUMENTS } = require('../lib/release-documents');
 
 test('release child paths cannot inherit another installation, CLI home or injected test server', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-release-env-'));
@@ -19,6 +21,84 @@ test('release child paths cannot inherit another installation, CLI home or injec
   assert.equal(actual.HOMEDRIVE + actual.HOMEPATH, env.HOME, 'Windows home variables agree with the isolated home');
   for (const key of ['NODE_OPTIONS', 'node_options', 'RUYI_TEST_SERVER_JS', 'PYTHONHOME', 'PYTHONPATH']) assert.equal(actual[key], undefined, key);
   assert.equal(inherited.RUYI_HOME, 'external-data', 'parent environment is unchanged');
+});
+
+// 发布文档(3.1 补漏,移植自 3.0-preview 打包草稿):package-offline.ps1 把仓库根的 Apache-2.0 LICENSE、THIRD-PARTY-NOTICES.md、
+// SECURITY.md、SUPPORT.md 放进 Slim 与 Full 的包根(修前一份都不发)。清单由 acc-offline-installer.static.e2e.js 钉在
+// lib/release-documents.js 上;实际 ZIP 里有没有由 release-dryrun A1 与 release-package-acceptance 验(都要真打包,不在快通道)。
+const REPO = path.resolve(__dirname, '../..');
+const releaseDocumentsBlock = () => sliceBlock(fs.readFileSync(path.join(REPO, 'ruyi-workbench/tools/package-offline.ps1'), 'utf8'), '# Release documents', '# M4 inventory');
+
+test('release documents: every one exists at the repo root and the packager block is sliceable', () => {
+  const block = releaseDocumentsBlock();
+  assert.ok(block.length > 100 && block.includes('$releaseDocument'), 'slice contains the actual production packaging statements');
+  for (const name of RELEASE_DOCUMENTS) {
+    const file = path.join(REPO, name);
+    assert.ok(fs.statSync(file).isFile() && fs.statSync(file).size > 0, 'repo-root release document present: ' + name);
+  }
+  assert.match(fs.readFileSync(path.join(REPO, 'LICENSE'), 'utf8'), /Apache License\s+Version 2\.0/, 'the shipped license is the project Apache-2.0 text');
+});
+
+// 包根只有这四份文档(仓库里的 CONTRIBUTING.md 等不随包发):它们里面的相对链接只能指向彼此,其余要写成完整网址,
+// 否则用户解压后点开就是断链(复核发现 SUPPORT.md 曾两处链到 ./CONTRIBUTING.md)。
+test('release documents: relative links only point at documents shipped beside them', () => {
+  const shipped = new Set(RELEASE_DOCUMENTS.map(name => name.toLowerCase()));
+  const broken = [];
+  for (const name of RELEASE_DOCUMENTS) {
+    const text = fs.readFileSync(path.join(REPO, name), 'utf8');
+    const targets = [
+      ...[...text.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^)]*)?\)/g)].map(m => m[1]), // [text](target "title")
+      ...[...text.matchAll(/^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/gm)].map(m => m[1]),  // [ref]: target
+      ...[...text.matchAll(/\b(?:href|src)\s*=\s*["']([^"']+)["']/gi)].map(m => m[1]),     // <a href> / <img src>
+    ];
+    for (const target of targets) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('#')) continue; // 完整网址 / mailto / 页内锚点
+      const file = decodeURIComponent(target.split(/[?#]/)[0]).replace(/^\.\//, '');
+      if (!shipped.has(file.toLowerCase())) broken.push(name + ' -> ' + target);
+    }
+  }
+  assert.deepEqual(broken, [], 'links that would be broken in the extracted Slim / Full package');
+});
+
+test('release documents: the real packaging block stages each byte-for-byte and fails naming a missing one', { skip: process.platform === 'win32' ? false : 'package-offline.ps1 runs on Windows only' }, t => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-package-docs-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }));
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const script = path.join(scratch, 'stage-release-documents.ps1');
+  // Only the two variables the slice needs: $repoRoot (document source) and $stage (package root); preferences as in production.
+  fs.writeFileSync(script, '\uFEFF' + ['$ErrorActionPreference = "Stop"', '$ProgressPreference = "SilentlyContinue"',
+    '$repoRoot = $env:RUYI_TEST_REPO_ROOT', '$stage = $env:RUYI_TEST_PACKAGE_STAGE', releaseDocumentsBlock()].join('\r\n'), 'utf8');
+  const stageDocuments = (repoRoot, stage) => cp.spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
+    env: { ...process.env, RUYI_TEST_REPO_ROOT: repoRoot, RUYI_TEST_PACKAGE_STAGE: stage }, encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  const makeRepo = label => {
+    const repoRoot = path.join(scratch, 'repo-' + label);
+    fs.mkdirSync(repoRoot);
+    // Synthetic content with CJK text and CRLF: a byte comparison catches any re-encoding or newline rewrite.
+    for (const name of RELEASE_DOCUMENTS) fs.writeFileSync(path.join(repoRoot, name), `fixture ${name} ${label} 中文 ✓\r\n`, 'utf8');
+    return repoRoot;
+  };
+
+  const repoRoot = makeRepo('ok'), stage = path.join(scratch, 'stage-ok');
+  fs.mkdirSync(stage);
+  const ran = stageDocuments(repoRoot, stage);
+  assert.ifError(ran.error);
+  assert.equal(ran.status, 0, 'packaging block succeeds: ' + ran.stdout + ran.stderr);
+  assert.deepEqual(fs.readdirSync(stage).sort(), [...RELEASE_DOCUMENTS].sort(), 'exactly the release documents are staged at the package root');
+  for (const name of RELEASE_DOCUMENTS) {
+    assert.ok(fs.readFileSync(path.join(stage, name)).equals(fs.readFileSync(path.join(repoRoot, name))), name + ' is staged byte-for-byte from the repo root');
+  }
+
+  for (const missing of RELEASE_DOCUMENTS) {
+    const label = 'missing-' + missing.replace(/\W/g, '_'), partial = makeRepo(label), partialStage = path.join(scratch, 'stage-' + label);
+    fs.mkdirSync(partialStage);
+    fs.unlinkSync(path.join(partial, missing));
+    const failed = stageDocuments(partial, partialStage);
+    assert.ifError(failed.error);
+    assert.notEqual(failed.status, 0, 'missing ' + missing + ' must stop packaging');
+    assert.match(failed.stdout + failed.stderr, /Required release document is missing/, 'the failure says a release document is missing');
+    assert.ok((failed.stdout + failed.stderr).includes(missing), 'the failure names ' + missing);
+  }
 });
 
 for (const variant of ['slim', 'full']) test(variant + ': a nonzero packager is rejected even with a complete stage and ZIP', t => {

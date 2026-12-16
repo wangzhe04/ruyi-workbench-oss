@@ -33090,17 +33090,90 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 2026-10:同一处再加 UTF-8 输出编码前导(PS_UTF8_OUTPUT_PREAMBLE,放在 $ProgressPreference 之前,同样同一行不换行),
   // 给 powershell_run / script_run(PowerShell)/ runPowerShell 的内部调用方(截图、SendKeys 等)统一修源头编码;
   // 豁免规则与静音进度条共用同一条 —— 豁免的脚本两样都不加(仍靠 Node 侧按行解码兜底)。
+  // 2026-12(移植 0c8604d3 的 A 片):豁免只看脚本【首部】(空白 / BOM / <# #> 块注释 / # 行注释 / #requires)之后的第一个 token,
+  // 不再用「任意行首」的多行正则 —— 函数体里缩进的 `param($x)` 曾让整个脚本丢掉 UTF-8 前导,非 65001 代码页的机器上中文输出成乱码。
   function withQuietProgress(command) {
     const text = String(command == null ? '' : command);
-    // 「第一条语句」前面可能有 <# 帮助注释 #>,所以不只看开头:任何行首出现 param( / [CmdletBinding / using / #requires 都不动脚本(宁可不静音也不破坏脚本)。
-    if (/^\s*(?:param\s*\(|using\s|#requires|\[CmdletBinding)/im.test(text)) return text;
-    return PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue'; " + text;
+    // 只扫描首部 trivia,不解析 PowerShell 主体:函数 / 字符串 / 帮助正文里的 param 等不是脚本参数块。
+    // PowerShell 的 <# #> 块注释【不嵌套】(5.1 实测:`<# a <# b #>` 在第一个 #> 处就结束),这里同口径;
+    // 若按嵌套算,`<# a <# b #>\nparam($x)\n#>` 里真正的根 param 会被当成注释正文,前导一加脚本就坏。
+    let at = 0;
+    while (at < text.length) {
+      if (/\s/.test(text[at])) { at++; continue; } // 包括首部 BOM,不移动或删除原文。
+      if (text.startsWith('<#', at)) {
+        const close = text.indexOf('#>', at + 2);
+        if (close < 0) return text; // 未闭合首部注释:无法安全找到首 token。
+        at = close + 2;
+        continue;
+      }
+      if (text[at] === '#') {
+        if (/^#requires(?:\s|$)/i.test(text.slice(at, at + 10))) return text;
+        while (at < text.length && text[at] !== '\r' && text[at] !== '\n') at++;
+        continue;
+      }
+      break;
+    }
+    const first = /(?:param\s*\(|using\s)/iy;
+    first.lastIndex = at;
+    if (at === text.length || first.test(text)) return text;
+    // 首 token 为 [ 时可能是任意脚本属性(不只 CmdletBinding),与类型表达式有歧义:沿用旧判据(行首 param( / [CmdletBinding 等),
+    // 另加一条 —— 一串 `[…]` 属性后(可同一行,中间可有空白 / 注释)紧跟 param( 也是根参数块。旧判据只看行首,
+    // `[OutputType([string])] param(...)`、`<# h #> [CmdletBinding()] Param(...)` 这种同一行写法会被加上前导,PowerShell 直接报解析错。
+    // 两条都只放宽「不动」一侧:旧判据不动的脚本仍不动,不会因此给任何脚本新加前导。
+    if (text[at] === '[' && (attributesThenParam(at) || /^\s*(?:param\s*\(|using\s|#requires|\[CmdletBinding)/im.test(text))) return text;
+    // 用户自带的 BOM 留在最前(调用方写文件时再统一剥掉、只写一个);前导本身不加换行,报错行号仍与原脚本一致。
+    const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+    return bom + PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue'; " + text.slice(bom.length);
+
+    // 从 i(一个 `[`)起跳过一串属性:方括号配平,引号串整段跳过(PowerShell 也认弯引号;'' / "" 与 ` 为转义),
+    // 属性之间与之后的空白、<# #> 块注释、# 行注释照跳。返回 true = 不动脚本:其后紧跟 param(,或引号 / 括号 / 注释没闭合(无法安全分类)。
+    function attributesThenParam(i) {
+      const SINGLE = '\'\u2018\u2019\u201A\u201B', DOUBLE = '"\u201C\u201D\u201E';
+      while (text[i] === '[') {
+        let depth = 0;
+        do {
+          const ch = text[i];
+          const quotes = SINGLE.includes(ch) ? SINGLE : DOUBLE.includes(ch) ? DOUBLE : '';
+          if (quotes) {
+            for (i++; ; i++) {
+              if (i >= text.length) return true;
+              if (quotes === DOUBLE && text[i] === '`') { i++; continue; }
+              if (quotes.includes(text[i])) {
+                if (i + 1 < text.length && quotes.includes(text[i + 1])) { i++; continue; }
+                break;
+              }
+            }
+          } else if (ch === '[') depth++;
+          else if (ch === ']') depth--;
+          i++;
+        } while (depth > 0 && i < text.length);
+        if (depth > 0) return true;
+        for (;;) {
+          if (i < text.length && /\s/.test(text[i])) { i++; continue; }
+          if (text.startsWith('<#', i)) {
+            const close = text.indexOf('#>', i + 2);
+            if (close < 0) return true;
+            i = close + 2;
+            continue;
+          }
+          if (text[i] === '#') {
+            while (i < text.length && text[i] !== '\r' && text[i] !== '\n') i++;
+            continue;
+          }
+          break;
+        }
+      }
+      const param = /param\s*\(/iy;
+      param.lastIndex = i;
+      return param.test(text);
+    }
   }
   // opts.shape:powershell_run 用 —— 结果按 runProcess 的整形模式(头+尾、键序、error/hint)返回;桌面截图等内部调用方要完整 stdout,不传。
   // NE-3:-NonInteractive —— Read-Host / pause / -Confirm 这类提示立刻抛错(模型能读到),不再挂到超时。
   async function runPowerShell(command, cwd, timeoutMs, signal, opts = {}) {
     const tmpFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.ps1`);
-    await fsp.writeFile(tmpFile, '﻿' + withQuietProgress(command), 'utf8'); // UTF-8 BOM(﻿)+ 命令 → PS -File 权威按 UTF-8 读
+    // UTF-8 BOM + 命令 → PS -File 权威按 UTF-8 读;只写一次 BOM —— 用户脚本自带的 BOM 若留在前导之后,会被 PS 当成首个命令名的一部分(`\uFEFFWrite-Output` 无法识别)。
+    await fsp.writeFile(tmpFile, '\uFEFF' + withQuietProgress(command).replace(/^\uFEFF/, ''), 'utf8');
     try {
       return await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
@@ -84804,7 +84877,8 @@ const SHELL_TOOL_HANDLERS = {
       const p = path.join(dir, `${id}.ps1`);
       // hunt2 #10:带 BOM 落盘 —— Windows PowerShell 5.1 按 ANSI 读无 BOM 的 .ps1,脚本里的中文字面量会被读成乱码
       // (04 runPowerShell 头注同一条)。
-      await fsp.writeFile(p, '\ufeff' + DesktopShell.withQuietProgress(String(args.code || '')), 'utf8');
+      // 只写一次 BOM:用户代码自带的 BOM 由 withQuietProgress 留在最前,这里剥掉再统一加(否则落在前导之后,成了首个命令名的一部分)。
+      await fsp.writeFile(p, '\ufeff' + DesktopShell.withQuietProgress(String(args.code || '')).replace(/^\uFEFF/, ''), 'utf8');
       // NE-3:-NonInteractive(提示立刻报错而不是挂到超时);stdin 由 runProcess 关掉;NE-15:脚本头静音进度条。
       // language 缺省是 powershell:非 Windows 上没有 powershell.exe,回 windows_only 并指路 python / node(而不是裸 ENOENT)。
       try {
