@@ -48,7 +48,8 @@ Object.assign(SemanticRuntimeHooks,semanticRuntimeHostPorts);
 // 只读 descriptor —— 不起进程、不预热、不改冷却（/api/status 是开放读口，零副作用）。归成五个稳定态给前端
 // （public/js/settings-catalog.js 的 SEMANTIC_RUNTIME_STATES 与这里同名同序），外加一个可选 reason：
 //   off         开关关着，或宿主禁用（RUYI_DISABLE_SEMANTIC=1）
-//   loading     还没起（cold）、在起、在预热、刚因配置/模型变化重起
+//   loading     还没起（cold）、在起、在预热、刚因配置/模型变化重起；首启（本进程还没有过预热好的 worker）超时也算这一态：
+//               不进冷却，06hb 立刻有界重试（151 首启：descriptor 带 diagnosticCode semantic.startup_timeout 与 startupStage）
 //   ready       模型已加载并预热过
 //   cooldown    可用性失败（缺文件、进程观测前退出、预热失败、超时、工作进程退出）—— 06hb 的冷却退避（30 s 起倍增、
 //               封顶 5 min）过了之后，【下一次用到语义检索的请求】才会再试（没有后台轮询），修好组件不必重启
@@ -56,7 +57,7 @@ Object.assign(SemanticRuntimeHooks,semanticRuntimeHostPorts);
 // reason：assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
 // 06hb 的 legacy 后端在 worker 回 ready ok:false 时不保留工作进程给的码（descriptor 只剩 failed），那一种只能报 cooldown。
 const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'semantic.invalid_pid', 'semantic.process_observer_unavailable',
-  'semantic.warmup_unavailable', 'semantic.assets_unavailable', 'semantic.worker_exited', 'semantic.gemma2_profile_unavailable',
+  'semantic.warmup_unavailable', 'semantic.assets_unavailable', 'semantic.worker_exited', 'semantic.gemma2_profile_unavailable', 'semantic.startup_timeout',
   'unavailable', 'ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'ENOEXEC', 'UNKNOWN']);
 // 每个码只落一个态：与锁不一致(SEMANTIC_STATUS_ASSETS_MISMATCH)不会自己好，一律报 unavailable，不进冷却集。
 const SEMANTIC_STATUS_ASSETS_MISSING = new Set(['semantic.assets_unavailable', 'semantic.gemma2_profile_unavailable', 'ENOENT']);

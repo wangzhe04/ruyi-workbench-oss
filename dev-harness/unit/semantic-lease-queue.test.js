@@ -378,15 +378,24 @@ test('an explicit restart during a soft-timed-out request is not turned into a f
   } finally { await f.close(); }
 });
 
-test('a request aborted in flight rejects with its abort reason even when the soft deadline wins the race', async () => {
-  // stop('cancelled') settles the request only after the exit observation (900 ms here), long after the 250 ms deadline.
+test('a request aborted in flight answers its caller at once with the abort reason and leaves the shared worker up', async () => {
+  // Before 151 the abort ran stop('cancelled'): the caller heard only after the exit observation (900 ms here), long after
+  // the 250 ms soft deadline, and every other thread lost the shared worker. The abort itself now answers (callerAborts)
+  // before the deadline and nothing is stopped. The soft-deadline branch's own signal check (an abort landing in the tick
+  // the deadline fires) is pinned on a virtual clock in semantic-failure-degrade.test.js.
   const f = fixture({ exitObservationMs: 900 });
   try {
     assert.equal((await f.client.prepare({ budgetMs: 5000 })).available, true);
     const controller = new AbortController();
     const pending = f.client.encode(['mute forever'], { role: 'query', deadline: Date.now() + 250, signal: controller.signal });
-    setTimeout(() => controller.abort(), 50);
-    // Review finding: the soft-timeout branch returned unavailable('timeout') without checking the signal.
+    // Abort once the text is written to the worker; microtasks drive encode that far without any timer.
+    for (let n = 0; n < 100 && !f.client.stats().queryTexts; n++) await Promise.resolve();
+    assert.equal(f.client.stats().queryTexts, 1, 'the request is in flight');
+    controller.abort();
     await assert.rejects(pending, error => error?.name === 'AbortError' || error?.code === 'ABORT_ERR');
+    const s = f.client.stats();
+    assert.deepEqual({ callerAborts: s.callerAborts, softTimeouts: s.softTimeouts, stops: s.stops, kills: s.kills }, { callerAborts: 1, softTimeouts: 0, stops: 0, kills: 0 },
+      'the abort, not the soft deadline or a stop, answered the caller');
+    assert.equal(f.client.descriptor().available, true);
   } finally { await f.close(); }
 });

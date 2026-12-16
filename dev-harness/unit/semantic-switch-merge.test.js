@@ -82,6 +82,12 @@ test('the backend status view maps runtime descriptors onto the five stable stat
   assert.deepEqual(view(on, { available: false, state: 'failed', diagnosticCode: 'semantic.gemma2_profile_contract' }), { state: 'unavailable', reason: 'assets_mismatch' });
   assert.deepEqual(view(on, { available: false, state: 'failed', diagnosticCode: 'semantic.gemma2_profile_unavailable' }), { state: 'cooldown', reason: 'assets_missing' });
   for (const code of app.SEMANTIC_STATUS_ASSETS_MISMATCH) assert.equal(app.SEMANTIC_STATUS_COOLDOWN_CODES.has(code), false, 'mismatch code also listed as cooldown: ' + code);
+  // 151 首启:本进程还没有过预热好的 worker 时启动超时不进冷却,06hb 报 loading 并立刻有界重试;之后的启动超时与其他超时一样进冷却。
+  assert.deepEqual(view(on, { available: false, state: 'loading', diagnosticCode: 'semantic.startup_timeout', startupStage: 'contractVerify' }), { state: 'loading' });
+  assert.deepEqual(view(on, { available: false, state: 'failed', diagnosticCode: 'semantic.startup_timeout', startupStage: 'ready' }), { state: 'cooldown' });
+  assert.deepEqual(view(on, { available: false, state: 'timeout', diagnosticCode: 'semantic.startup_timeout', startupStage: 'lockHash' }), { state: 'cooldown' });
+  // 151 复核:校验阶段观测本服务进程(serviceObserve)失败是可用性失败(冷却后自动重试),不是要重启的契约违例。
+  assert.deepEqual(view(on, { available: false, state: 'failed', diagnosticCode: 'semantic.process_observer_unavailable' }), { state: 'cooldown' });
   // 契约违例(06hb startingFailure)要重启或修复。
   assert.deepEqual(view(on, { available: false, state: 'failed', diagnosticCode: 'semantic.ready_contract' }), { state: 'unavailable' });
   assert.deepEqual(view(on, { available: false, state: 'unknown' }), { state: 'unavailable' });

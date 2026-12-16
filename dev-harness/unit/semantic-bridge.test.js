@@ -75,12 +75,21 @@ test('absolute deadline reaps stalled worker; aborted request is an error', asyn
     for (let n = 0; n < 500 && !f.observationMs(start); n++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(f.observationMs(start) > 0, 'the bridge still observed the OS process table after stopping the worker');
   } finally { await f.close(); }
+  // 151 review: the caller's abort cancels its own request only. The resident worker is shared by every thread, so it stays
+  // up (pre-fix: stop('cancelled') took it down for all of them); this silent one is still reaped by its own hung-worker timer.
   const g = fixture('hang');
   try {
-    await g.client.prepare({ budgetMs: 1500 }); const controller = new AbortController();
+    await g.client.prepare({ budgetMs: 1500 });
+    for (let n = 0; n < 500 && !g.client.descriptor().available; n++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(g.client.descriptor().available, true);
+    const controller = new AbortController();
     const promise = g.client.encode(['a'], { role: 'query', signal: controller.signal });
     setTimeout(() => controller.abort(), 30);
-    await assert.rejects(promise, { name: 'AbortError' }); assert.equal(g.client.descriptor().available, false);
+    await assert.rejects(promise, { name: 'AbortError' });
+    assert.equal(g.client.descriptor().available, true, 'the abort did not stop the shared worker');
+    assert.equal(g.client.stats().stops, 0);
+    for (let n = 0; n < 500 && g.client.stats().stops === 0; n++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(g.client.stats().stops, 1, 'the silent worker is still reaped after its deadline and grace');
   } finally { await g.close(); }
 });
 test('input and role limits are enforced before launching', async () => {
