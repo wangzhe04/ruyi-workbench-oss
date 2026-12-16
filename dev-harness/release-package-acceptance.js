@@ -12,6 +12,8 @@
 //     [--baseline-zip <released.zip>]  optional; seed the old data with the actual released ZIP of that tag instead of
 //                                      `git archive` tag source. Its package.json version and app/server.js bytes must
 //                                      match the tag; it runs on its own bundled runtime/node/node.exe when present.
+//                                      Only use trusted releases whose SHA-256 you checked against the publisher's
+//                                      checksum. The tag checks do not authenticate the bundled executable.
 //     [--repo <dir>] [--journey-parallel 1-4] [--journey-barrier <marker.json>]
 // Examples:
 //   ... --baseline-tag v3.0.3                                   (drill from the v3.0.3 tag source)
@@ -20,6 +22,13 @@
 // dev-harness/unit/release-package-acceptance-args.test.js pins the option parsing and tag validation.
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process'), crypto = require('crypto');
 const DEFAULT_BASELINE_TAG = 'v3.0.1';
+// Verified source, copied staging and first activation each get two 60-second attempts.
+// Allow additional time for payload hashing, copying and local registration on slower machines.
+const FULL_FIRST_ENSURE_TIMEOUT_MS = 600_000;
+function uniqueArchiveEntries(entries) {
+  const keys = entries.map(name => name.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase());
+  return new Set(keys).size === keys.length;
+}
 const OPTION_NAMES = Object.freeze(['slim', 'full', 'output', 'repo', 'baseline-tag', 'baseline-ref', 'baseline-zip', 'journey-parallel', 'journey-barrier']);
 // v<major>.<minor>.<patch>[-<pre-release>] with dot/dash-separated non-empty identifiers, so a tag can never spell a git
 // range ('..'), a revision suffix ('^{}', '~', ':') or a path; it is only ever passed as one argv element.
@@ -457,7 +466,7 @@ async function extract(zip, variant) {
   const dest = path.join(scratch, variant); fs.mkdirSync(dest);
   const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
   check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), variant + ': ZIP entries have safe relative paths');
-  check(new Set(entries.map(name => name.toLowerCase())).size === entries.length, variant + ': ZIP has no case-colliding duplicate entries');
+  check(uniqueArchiveEntries(entries), variant + ': ZIP has no case-colliding duplicate entries');
   if (variant === 'full') {
     const runtimePrefix = 'mcp/ai-computer-control/python_embed/Lib/site-packages/ai_computer_control/';
     check(!entries.some(name => name.replace(/\\/g, '/').startsWith(runtimePrefix) && /(?:\/__pycache__(?:\/|$)|\.pyc$)/i.test(name)), 'Full actual ZIP excludes stale bytecode from the synchronized ACC runtime');
@@ -537,7 +546,7 @@ async function fullInstall(bundle) {
   check(fs.existsSync(python), 'Full has embedded CPython');
   const probe = "import runpy; m=runpy.run_path('install.py'); assert m['verify_offline_payload'](); exec(m['IMPORT_PROBE'])";
   await run(python, ['-I', '-B', '-X', 'utf8', '-c', probe], { cwd: acc, env }, 'full-integrity-and-imports');
-  await run(python, ['-I', '-B', '-X', 'utf8', path.join(acc, 'install.py'), '--ensure'], { cwd: acc, env }, 'full-first-ensure', 300000);
+  await run(python, ['-I', '-B', '-X', 'utf8', path.join(acc, 'install.py'), '--ensure'], { cwd: acc, env }, 'full-first-ensure', FULL_FIRST_ENSURE_TIMEOUT_MS);
   const state = path.join(env.ACC_INSTALL_DIR, 'install-state.json'), before = hash(state);
   const installedPython = path.join(env.ACC_INSTALL_DIR, 'runtime/python/python.exe');
   check(fs.existsSync(installedPython), 'Full installs its own isolated Python runtime');
@@ -588,6 +597,7 @@ async function extractBaseline(zip, tag, candidateNode) {
   const dest = path.join(scratch, 'baseline-release'); fs.mkdirSync(dest);
   const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
   check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), 'baseline ' + tag + ' ZIP entries have safe relative paths');
+  check(uniqueArchiveEntries(entries), 'baseline ' + tag + ' ZIP has no case-colliding duplicate entries');
   await run('tar.exe', ['-xf', zip, '-C', dest], {}, 'baseline-zip-extract', 600000);
   const bundle = findBundleRoot(dest);
   check(Boolean(bundle), 'baseline ' + tag + ' ZIP contains one package root with package.json and app/server.js');
@@ -708,5 +718,6 @@ async function main() {
     if (scratch) console.log('ARTIFACTS ' + scratch); t.done({ exit: true });
   }
 }
-module.exports = { parseArgs, versionOfTag, baselineVersionFromTag, baselineLabel, findBundleRoot, DEFAULT_BASELINE_TAG };
+module.exports = { parseArgs, versionOfTag, baselineVersionFromTag, baselineLabel, findBundleRoot, DEFAULT_BASELINE_TAG,
+  uniqueArchiveEntries, FULL_FIRST_ENSURE_TIMEOUT_MS };
 if (require.main === module) main();

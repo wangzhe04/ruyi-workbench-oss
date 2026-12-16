@@ -24,6 +24,20 @@ test('requiring the entry point starts nothing and exports the option helpers', 
   assert.equal(DEFAULT_BASELINE_TAG, 'v3.0.1');
 });
 
+test('candidate and baseline ZIPs reject overlapping Windows entry names before extraction', () => {
+  const entries = ['app/', 'app/server.js', 'runtime/node/node.exe', 'package.json'];
+  assert.equal(acceptance.uniqueArchiveEntries(entries), true);
+  for (const duplicate of ['app/server.js', 'APP/Server.js', 'app\\server.js', 'app', 'RUNTIME\\Node\\Node.EXE']) {
+    assert.equal(acceptance.uniqueArchiveEntries([...entries, duplicate]), false, duplicate);
+  }
+});
+
+test('Full first install allows three cold checks with one retry each and time for copying', () => {
+  const coldProbesMs = 3 * 2 * 60_000;
+  assert.ok(acceptance.FULL_FIRST_ENSURE_TIMEOUT_MS >= coldProbesMs + 120_000);
+  assert.ok(acceptance.FULL_FIRST_ENSURE_TIMEOUT_MS <= 600_000);
+});
+
 test('defaults keep the historical v3.0.1 drill and the old --baseline-ref invocation', () => {
   const plain = parseArgs(REQUIRED);
   assert.equal(plain['baseline-tag'], 'v3.0.1');
