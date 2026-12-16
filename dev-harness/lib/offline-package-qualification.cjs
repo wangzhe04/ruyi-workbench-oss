@@ -8,6 +8,7 @@ const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require
 const crypto = require('node:crypto'), cp = require('node:child_process'), assert = require('node:assert/strict');
 const { createRunner } = require('./harness');
 const { releaseEnvironment } = require('./release-checks');
+const { RELEASE_DOCUMENTS } = require('./release-documents');
 const { startFakeProvider, textFrames, toolCallFrames } = require('./fake-openai-provider');
 const { killOwnTree } = require('./kill-own-tree');
 const { getFreePort } = require('../free-port');
@@ -167,6 +168,7 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
   try {
     const required = ['app/server.js', 'app/public/js/steward-decisions.js', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe'];
     for (const name of required) assert.ok(fs.statSync(path.join(stage, name)).isFile(), 'package entry required: ' + name);
+    for (const name of RELEASE_DOCUMENTS) assert.ok(fs.statSync(path.join(stage, name)).isFile() && fs.statSync(path.join(stage, name)).size > 0, 'release document required: ' + name);
     for (const name of ['Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe']) {
       const fd = fs.openSync(path.join(stage, name), 'r'), bytes = Buffer.alloc(2);
       try { assert.equal(fs.readSync(fd, bytes, 0, 2, 0), 2); assert.equal(bytes.toString('ascii'), 'MZ'); } finally { fs.closeSync(fd); }
