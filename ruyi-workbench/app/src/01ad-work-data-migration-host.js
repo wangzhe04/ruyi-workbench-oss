@@ -345,7 +345,9 @@ const WorkDataMigrationHost = ((io,p,c) => {
       for(const row of rows.filter(row=>row.descriptor?.family==='session-head')){
         const d=row.descriptor,headStore=WorkDataStore.createText({file:()=>p.join(plan.candidate.root,...row.path.split('/')),purpose:d.purpose,schema:d.schema,scopeId:d.scopeId,recordId:d.recordId,chunked:d.chunked,keys:plan.keys,enabled:()=>plan.candidate.mode==='encrypted',writeJson}),head=JSON.parse((await headStore.read()).replace(/^\uFEFF/,''));if(head.storageVersion!==2)continue;
         for(const[kind,field]of[['messages','messageCount'],['provider','providerHistoryCount']]){
-          const name='sessions/'+d.recordId+'.'+kind+'.ndjson';if(!plan.targetHashes.has(key(name)))fail('session_owner_required',{file:name});
+          // A body absent from the copy while the head counts zero rows is an empty body: backup and
+          // sync tools often skip 0-byte files, and loadSession reads it as empty (02 sessionBodyAbsentAsEmpty).
+          const name='sessions/'+d.recordId+'.'+kind+'.ndjson';if(!plan.targetHashes.has(key(name))){if(head[field]===0)continue;fail('session_owner_required',{file:name});}
           const bytes=await io.readFile(p.join(plan.candidate.root,...name.split('/'))),text=strict(bytes),count=text?text.slice(0,-1).split('\n').length:0;if(text&&!text.endsWith('\n'))fail('session_owner_required',{file:name});
           if(head[field]!==undefined&&(!Number.isSafeInteger(head[field])||head[field]<0||head[field]!==count))fail('session_owner_required',{file:row.path});
         }

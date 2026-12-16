@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4580,
+    "providedSymbols": 4581,
     "requiredSymbols": 4557,
     "edges": 987,
     "forwardEdges": 67,
@@ -2408,6 +2408,7 @@
         "sessionAssociatedSaveIsTombstoned",
         "sessionAutoSummary",
         "sessionAutoTitle",
+        "sessionBodyAbsentAsEmpty",
         "sessionBodyCodec",
         "sessionBodyDanglingFromLines",
         "sessionBodyFileStamp",
