@@ -433,8 +433,11 @@ function provisionalCapabilities(config, partial, local) {
 // 能力缓存又只在内存里,于是每次开机首页卡片都要空白几秒,Full 包至多 ~20 s。
 async function capabilitiesForListing(config) {
   if (_capCache) {
-    if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
-    return capabilitiesWithConfigFacts(_capCache.value, config);
+    const snapshot = capabilitiesWithConfigFacts(_capCache.value, config);
+    if ((Date.now() - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return snapshot;
+    // 过期快照也要安排重取，否则页面一直显示旧探测结果，直到用户主动刷新。
+    void getCapabilities(config).catch(() => null);
+    return { ...snapshot, provisional: true };
   }
   const probe = getCapabilities(config).catch(() => null);
   const partial = _capInflightPartial;

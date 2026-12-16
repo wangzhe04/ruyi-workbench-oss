@@ -5,7 +5,7 @@
 //        联网 false、视觉的配置层事实)照常判。完整矩阵里桌面 pending 同口径。
 //   [P2] 冷缓存、桌面探测一直不落定:清单照样回来(拿临时矩阵、capabilitiesPending:true),不占回合入口「同一次探测只让一个回合等」
 //        那一格;探测落定之后同一个口拿到完整矩阵、capabilitiesPending:false、桌面卡 available。
-//   [P3] 缓存在但过期:清单立刻答旧值(不是临时矩阵),顺手起一次后台重探。
+//   [P3] 缓存在但过期:清单立刻答旧值并提示重取，后台探测落定后看到新值。
 //   [P4] 完整矩阵里桌面组件还在起:capabilitiesPending:true;服务入口等完整矩阵那一路(listPlaybooksWithAvailability)给同一份判定。
 // 判据是因果的(探测由测试捏着不放),不量墙钟:修前清单路由 await getCapabilities,探测不落定就一直不回 —— [P2] 的守门 race 红在「挂住」。
 // 新函数一律经 __eval 现取:RUYI_TEST_SERVER_JS 指到修前产物时只有用到它们的那几条红。
@@ -31,7 +31,11 @@ const srv = loadServerInternals(['evalPlaybookAvailability', 'invalidateCapabili
 const ev = code => srv.__eval(code);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HUNG = Symbol('hung');
-const guard = (promise, ms = 15000) => Promise.race([promise, sleep(ms).then(() => HUNG)]);
+async function guard(promise, ms = 15000) {
+  let timer;
+  try { return await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(HUNG), ms); })]); }
+  finally { clearTimeout(timer); }
+}
 
 const DESKTOP_BUILTINS = ['desktop-open-app', 'merge-excel', 'ocr-scan', 'pdf-summarize', 'web-form-fill'];
 const NO_OPTIONAL = { ocr: false, uia: false, cv2: false, playwright: false };
@@ -131,11 +135,18 @@ test('[P3] 缓存过期:清单立刻答旧值,顺手起一次后台重探', asyn
   ev(`_capCache = { at: Date.now() - 600000, ttl: 60000, value: { network: { online: null, checkedAt: '' }, provider: null, binaries: {}, gitCli: false, desktopMcp: ${JSON.stringify(ACC_PRESENT)}, engine: 'claude' } }`);
   const out = await guard(ev('listPlaybooksNonBlocking')(config));
   assert.notEqual(out, HUNG);
-  assert.equal(out.capabilitiesPending, false, '旧值是完整矩阵,不是临时矩阵');
+  assert.equal(out.capabilitiesPending, true, '过期矩阵仍会变，前端须按 pending 继续重取');
+  assert.equal(srv.peekCapabilities().provisional, undefined, '只标记本次清单，不能改写全局缓存');
   assert.equal(rowsById(out.playbooks).get('ocr-scan').status, 'available', '答的是旧值');
   assert.equal(ev('!!_capInflight'), true, '过期就顺手起一次后台重探');
-  landDesktopProbe(ACC_PRESENT);
-  for (let i = 0; i < 100 && ev('!!_capInflight'); i++) await sleep(20);
+  const retry = await guard(ev('listPlaybooksNonBlocking')(config));
+  assert.equal(retry.capabilitiesPending, true);
+  assert.equal(lands.length, 1, '未落定时连续重取共用一次探测');
+  landDesktopProbe({ present: false, toolCount: 0, optional: NO_OPTIONAL });
+  await guard(ev('_capInflight'));
+  const settled = await guard(ev('listPlaybooksNonBlocking')(config));
+  assert.equal(settled.capabilitiesPending, false);
+  assert.equal(rowsById(settled.playbooks).get('ocr-scan').status, 'needs_config', '前端重取时能看到新探测值');
 });
 
 test('[P4] 完整矩阵里桌面组件还在起:capabilitiesPending:true;服务入口那一路给同一份判定', async () => {
