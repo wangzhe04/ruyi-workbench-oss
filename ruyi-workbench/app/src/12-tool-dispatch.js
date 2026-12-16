@@ -1244,6 +1244,65 @@ async function fileToolBeforeForCheckpoint(p, size) {
   if (size > JOURNAL_MAX_BEFORE_BYTES) return { skippedBytes: size };
   return privacyLocalIo(p, false, () => fsp.readFile(p));
 }
+// 3.1 走查复核 #1(与 06i 单文件删除那组同一句承诺):超过检查点上限的文件,删了就撤不回(F10 只记一条 skipped)。
+// 智能自动(auto)与「改文件不问」(acceptEdits)对 edit 档工具不逐个问,凭的正是「文件改动可一键撤销」—— 07 nativeToolGate 里
+// auto / acceptEdits + edit → allow;向导的原话是「删数据……仍会停下来问你」「文件改动可回滚」。撤不回的删除在这两档里
+// 既不问、也撤不回,两句承诺一起落空。闸门是纯函数、不碰盘,判不出文件多大;所以在执行点判:这两档下删除超限的文件一律拒绝
+// (批量在动手之前整批拒,不留半截),文件原样保留,回一条指路 —— 改用会先停下来问的删除命令(06i 删数据组),或请用户手动删。
+// 不改成「这一步弹窗问」:edit 档的待决不把入参交给管家(06i stewardExemptScanInput),管家判不出它删的是什么,
+// 代批的十道闸(相对目标、污染……)一道都不会过 —— 删除命令那条路上这些闸都在。
+// 其余档位不变:每步都问已经问过用户(F10 照常执行、如实披露),bypass 是用户自己放开的,plan / dontAsk 本来就挡。
+// 档位取法(宁严勿松):子代理派发注入的 effectivePermissionMode 就是它闸门用的那一档(08),有就只认它;
+// 否则回合快照 config.permissionMode(主回合与 MCP 消费端,与各自闸门同一份)与回合中途在线程 chip 上改过的会话级档(02d)
+// 各算一票,任一票是这两档就拒 —— 与 09 effectivePermissionModeNow 相比只会更严(把智能自动改成每步都问的那个回合里,
+// 超限删除多绕一次命令确认);请求级档位(定时任务 / 交办卡)不被会话级改动接管,同口径。
+// ctx 里没有 config(一次性 MCP 子进程)→ 按盘上配置解析(新装默认就是智能自动)。
+// 3.1 复核第二轮:Claude / Kimi CLI 经内部 MCP 中继(13af)调 file_delete 时,ctx.config 是 readConfig() 读出来的【全局】配置,
+// 不是这条线程的回合快照 —— 修前拿它的 permissionMode 当第一票:线程 chip 设成智能自动、全局是每步都问时(重启后
+// sessionPermissionModeOverrides 也空了)超限删除不拒,保证全靠 CLI 自己;反过来全局智能自动、线程每步都问时,CLI 已经问过用户、
+// 用户批了,这里又按「智能自动」拒掉。所以再加一票【活回合此刻真正按哪一档在跑】(活回合登记表:09 挂 effectivePermissionMode(),
+// Claude CLI 记 spawn 时的解析档 permissionMode —— 请求级 > 会话级 > 全局,13ae CLI 权限桥按的也是它;Kimi 两样都没有 →
+// 按会话头 + 全局解析),中继 ctx 的全局配置那一票不算。主回合(回合快照)与 MCP 消费端(13ac,闸门按的就是那份全局配置)照旧算它。
+const FILE_DELETE_UNASKED_MODES = Object.freeze(['auto', 'acceptEdits']);
+function fileDeleteLiveTurnMode(sessionId) {
+  const reg = sessionId ? activeChildren.get(sessionId) : null;
+  if (!reg) return '';
+  try {
+    if (typeof reg.effectivePermissionMode === 'function') return String(reg.effectivePermissionMode() || '');
+  } catch { return ''; }
+  return typeof reg.permissionMode === 'string' ? reg.permissionMode : '';
+}
+async function fileDeleteUnaskedMode(ctx) {
+  const c = ctx && typeof ctx === 'object' ? ctx : {};
+  if (typeof c.effectivePermissionMode === 'string' && c.effectivePermissionMode) {
+    return FILE_DELETE_UNASKED_MODES.includes(c.effectivePermissionMode) ? c.effectivePermissionMode : '';
+  }
+  const cfg = c.config && typeof c.config === 'object' ? c.config : null;
+  const sessionId = String(c.sessionId || (c.session && c.session.id) || '');
+  const votes = [];
+  if (cfg && cfg.permissionModeFromRequest === true) votes.push(cfg.permissionMode);
+  else {
+    const relay = typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx);
+    if (cfg && !relay && typeof cfg.permissionMode === 'string' && cfg.permissionMode) votes.push(cfg.permissionMode);
+    const turnMode = fileDeleteLiveTurnMode(sessionId);
+    if (turnMode) votes.push(turnMode);
+    if (!votes.length) votes.push(resolvePermissionMode({ session: c.session, config: (relay && cfg) || await readConfig() }));
+    const live = liveSessionPermissionMode(sessionId);
+    if (live) votes.push(live);
+  }
+  return votes.find(mode => FILE_DELETE_UNASKED_MODES.includes(mode)) || '';
+}
+function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
+  const capMb = Math.round(JOURNAL_MAX_BEFORE_BYTES / 1024 / 1024);
+  const mb = size => Math.round(size / 1024 / 1024 * 10) / 10;
+  const label = mode === 'acceptEdits' ? '改文件不问' : '智能自动';
+  return { ok: false, code: 'delete_not_undoable', permissionMode: mode,
+    error: (batch ? `这批里有 ${items.length} 个文件` : `文件 ${mb(items[0].size)}MB `) + `超过检查点快照上限(${capMb}MB),删了无法一键撤销;`
+      + `当前权限档「${label}」对文件工具不逐个询问,所以${batch ? '整批' : ''}没有删除任何文件(原样保留)。`,
+    ...(batch ? { files: items.slice(0, 20).map(x => ({ path: x.path, sizeBytes: x.size })) } : { path: items[0].path, sizeBytes: items[0].size }),
+    hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
+      + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
+}
 // 写失败后撤掉刚记的检查点条目(它描述的是一次没发生的写入,否则之后撤回会去「还原」一个没被改过的文件)。
 async function fileToolDropPhantom(jctx, tool, p, jr) {
   const seqs = jr && Number.isFinite(jr.entrySeq) ? [jr.entrySeq] : [];
@@ -1425,7 +1484,7 @@ async function fileToolBatch(operation, args, ctx) {
     } else {
       if (!st.isFile()) fail('unsupported_file', 'Only regular files/directories are supported.');
       if (dest && (dest.isDirectory() || !args.overwrite)) fail('target_exists', 'Destination exists; use overwrite:true for files: ' + to);
-      files.push({ from, to });
+      files.push({ from, to, size: st.size });
     }
   }
   try {
@@ -1439,6 +1498,13 @@ async function fileToolBatch(operation, args, ctx) {
       if (roots.some(p => endpoints.some(q => inside(p, q) || inside(q, p)))) fail('overlapping_paths', 'Batch roots must not overlap.');
       roots.push(...endpoints);
       await visit(from, to, 0);
+    }
+    // 3.1 复核 #1:智能自动 / 改文件不问下,批里只要有一个超限(撤不回)的文件就整批不动 —— 逐个删到它才拒会留下半截。
+    // 逐个删时单文件那一层还会再判一次(预检之后文件长大的情形)。
+    if (deleting) {
+      const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
+      const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
+      if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false, results };
     }
     for (const dir of directories) if (dir.to) {
       await check(dir.to, true);
@@ -2133,6 +2199,11 @@ const FILE_TOOL_HANDLERS = {
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
         if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '仅支持删除文件' };
+        // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
+        if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
+          const unasked = await fileDeleteUnaskedMode(ctx);
+          if (unasked) return fileDeleteNotUndoableRefusal(unasked, [{ path: p, size: st.size }]);
+        }
         // F10:先 stat 再决定读不读 —— 超过检查点上限的文件不必(也不该)整个读进内存只为发现它存不下。
         let before;
         try { before = await fileToolBeforeForCheckpoint(p, st.size); }
@@ -2152,6 +2223,7 @@ const FILE_TOOL_HANDLERS = {
         // F10:>5MB 的文件与 file_write / file_move 同一口径 —— 照常执行,如实披露「没做检查点、不可一键撤销」。
         // (此前唯独删除硬性拒绝,导致清理大日志/大产物在原生工具里根本做不到;安全性由权限档位与用户审批把守,
         //  与同样会不可逆丢掉旧内容的 file_write 覆盖一致。)
+        // 3.1 复核 #1:「由权限档位与用户审批把守」在智能自动 / 改文件不问下不成立(edit 档不问)—— 那两档在上面就拒了,走到这里的是问过用户或用户自己放开的。
         try { await privacyLocalIo(p, true, () => fsp.unlink(p)); }
         catch (e) {
           const dropped = await fileToolDropPhantom(jctx, 'file_delete', p, jr);

@@ -287,8 +287,12 @@ for (const [group, commands] of Object.entries(HIT)) {
   // 灾难性目标表只加底线标记、不改变什么算豁免：删除动词没命中基础判据时，目标再吓人也不凭空多出一条命中。
   // 第二波安全走查 S2:原样例是 `rd /s /q C:\`(当时 rd 不在基础判据里,是个已知缺口);rd /s 现在已补进删数据判据,
   // 这条断言的【语义】(目标表只加底线标记、不凭空多出命中)换成一个基础判据仍不认的删除写法(rd 不带 /s:不递归)来钉,原样例改成下一条新断言。
-  ok(hitsOf('rd C:\\').hits.length === 0 && reasonOf('Bash', { command: 'rd C:\\' }) === null,
-    '⑦ ② 灾难性目标表不新增命中（rd 不带 /s 不在基础判据里 -> 仍然零命中，与 stewardExemptReason 一致）');
+  // 3.1 走查(智能自动删单个文件):rd 在 PowerShell 里是 Remove-Item 的别名,带【像路径】操作数的 `rd C:\` 现在归删数据(见下一条);
+  // 语义不变,样例换成基础判据仍不认的 `rd /`(裸 `/` 不是像路径的操作数),目标在灾难性表里照样吓人。
+  ok(hitsOf('rd /').hits.length === 0 && reasonOf('Bash', { command: 'rd /' }) === null,
+    '⑦ ② 灾难性目标表不新增命中（rd 不带 /s、操作数不像路径 -> 仍然零命中，与 stewardExemptReason 一致）');
+  ok((() => { const h = hitsOf('rd C:\\'); return h.hits.length === 1 && h.hits[0].category === 'delete_data' && h.hits[0].floor === false; })(),
+    '⑦ ② 3.1 新增:rd C:\\ 归删数据(非递归,灾难性目标表不升底线 —— 底线只看递归删除动词)');
   ok((() => { const h = hitsOf('rd /s /q C:\\'); return h.hits.length === 1 && h.hits[0].category === 'delete_data' && h.hits[0].floor === true; })(),
     '⑦ ② S2 新增:rd /s /q C:\\ 现在是 删数据 + 灾难性目标 floor:true(修前零命中,直接放行)');
 
@@ -637,6 +641,80 @@ for (const [group, commands] of Object.entries(HIT)) {
     ok(scanOf('git push origin main').absoluteDeleteTarget === false
       && scanOf('curl -X POST https://h/a/b -d x').absoluteDeleteTarget === false,
       '⑧ S1 ③ 非删数据类不问绝对目标（推送、对外发送里的 URL 路径不误伤）');
+
+    // 3.1 走查（P0，智能自动删单个文件不问）：新补的单文件删除判据落进「删数据 / 非底线」，代批闸原样适用 ——
+    // 相对目标照旧可代批；绝对 / 家目录目标、清回收站（没有相对工作夹的目标）不代批。
+    const SINGLE_REL = ['Remove-Item -LiteralPath notes.md', 'Remove-Item .\\tmp\\a.txt', 'del notes.md', 'rm -f notes.md', 'ri .\\a.txt',
+      'Get-ChildItem *.log | Remove-Item', 'erase "old notes.txt"', 'del LICENSE', 'cmd /c del notes'];
+    const singleRelWrong = SINGLE_REL.filter(cmd => {
+      const reason = reasonOf('powershell_run', { command: cmd });
+      const scan = scanOf(cmd);
+      return !(reason && reason.category === 'delete_data' && scan.hits.length === 1 && scan.hits[0].floor === false
+        && scan.absoluteDeleteTarget === false && verdictOf(factsWithExcerpt(cmd)).delegable === true);
+    });
+    ok(singleRelWrong.length === 0, `⑧ 3.1 ${SINGLE_REL.length} 条单文件删除（相对目标）→ 删数据 / 非底线 / 可代批`
+      + (singleRelWrong.length ? ' → 不符: ' + singleRelWrong.map(c => c + '=' + brief([reasonOf('powershell_run', { command: c }), scanOf(c)])).join(' | ') : ''));
+    const SINGLE_ABS = ['Remove-Item -LiteralPath C:\\Users\\me\\notes.md', 'del C:\\Users\\me\\a.txt', 'rm ~/notes.md',
+      '[IO.File]::Delete("$env:USERPROFILE\\a.txt")', 'Clear-RecycleBin -Force'];
+    const singleAbsMiss = SINGLE_ABS.filter(cmd => verdictOf(factsWithExcerpt(cmd)).blockedBy !== 'absolute_target');
+    ok(singleAbsMiss.length === 0, `⑧ 3.1 ${SINGLE_ABS.length} 条单文件删除（绝对 / 家目录目标、清回收站）→ absolute_target`
+      + (singleAbsMiss.length ? ' → 漏: ' + singleAbsMiss.map(c => c + '=' + brief(verdictOf(factsWithExcerpt(c)))).join(' | ') : ''));
+    // 新判据都要求「删除动词与操作数在同一个字符串里」：只有动词的 argv 叶子自己不命中，按叶子定位不到删除 → 仍 fail-closed。
+    // （修法里第一版 `\bremove-item\b` 单独成条时，叶子 'Remove-Item' 自己就命中，前三条会被误判成「目标是相对的」、可代批；
+    // 第四条走命令头判据（复核第二轮起 del 家族都走它）：拼起来的整段「erase notes」命中，单个叶子 'erase' 没有操作数、不命中，同样判不出目标。）
+    const ARGV = [['Remove-Item', '-LiteralPath', 'C:\\Users\\me\\notes.md'], ['rm', 'C:\\x.txt'], ['del', '/f', 'C:\\x.txt'], ['erase', 'notes']];
+    const argvWrong = ARGV.filter(args => { const scan = stewardExemptHits('Bash', { args }); return !(scan.hits.length === 1 && scan.hits[0].category === 'delete_data' && scan.absoluteDeleteTarget === true); });
+    ok(argvWrong.length === 0, `⑧ 3.1 ${ARGV.length} 条 argv 形态单文件删除（动词单独一个叶子）→ 删数据 + 判不出目标按最坏情况算`
+      + (argvWrong.length ? ' → 不符: ' + argvWrong.map(a => brief(a) + '=' + brief(stewardExemptHits('Bash', { args: a }))).join(' | ') : ''));
+    // 3.1 复核 #2：桥接的删文件工具（内置桌面 MCP 的 delete_file：入参只有路径，命令正则一条都不命中；ACC 直接 os.remove / shutil.rmtree，
+    // 工作夹外与文件夹都不进检查点）按工具裸名归「删数据 / 非底线」；目标由另一个进程解析，「在工作夹里」证不出 → 恒按绝对目标算，管家不代批。
+    const ACC_DELETE = [['ai-computer-control__delete_file', { path: 'D:\\Photos', confirm: true }], ['mcp__ai-computer-control__delete_file', { path: 'notes.md' }],
+      ['acc__delete_file', { path: 'C:\\Users\\me\\Documents\\thesis.docx' }]];
+    const accWrong = ACC_DELETE.filter(([name, input]) => {
+      const reason = reasonOf(name, input);
+      const scan = stewardExemptHits(name, input);
+      return !(reason && reason.by === 'structured_delete' && reason.category === 'delete_data'
+        && scan.hits.length === 1 && JSON.stringify(scan.hits[0]) === JSON.stringify({ by: 'structured_delete', category: 'delete_data', floor: false })
+        && scan.absoluteDeleteTarget === true && verdictOf(facts(DEL, { scan })).blockedBy === 'absolute_target');
+    });
+    ok(accWrong.length === 0, `⑧ 3.1 复核 #2：${ACC_DELETE.length} 条桥接删文件 → structured_delete / 删数据 / 非底线 / absolute_target（相对路径也一样）`
+      + (accWrong.length ? ' → 不符: ' + accWrong.map(([n, i]) => n + '=' + brief([reasonOf(n, i), stewardExemptHits(n, i)])).join(' | ') : ''));
+    // 只认「删除动词 + 文件 / 文件夹」的桥接裸名：原生 file_delete（edit 档、走检查点、名字也不是这个形状）、ACC 的 memory_delete（删的是它自己的记忆条目）、
+    // 读文件信息的工具都不归这一类。
+    const NOT_ACC_DELETE = [['file_delete', { path: 'notes.md' }], ['ai-computer-control__memory_delete', { key: 'k' }],
+      ['ai-computer-control__file_info', { path: 'D:\\Photos' }], ['ai-computer-control__list_directory', { path: 'D:\\' }]];
+    const notAccWrong = NOT_ACC_DELETE.filter(([name, input]) => reasonOf(name, input) !== null || stewardExemptHits(name, input).hits.length !== 0);
+    ok(notAccWrong.length === 0, `⑧ 3.1 复核 #2：${NOT_ACC_DELETE.length} 条非删文件的工具名不误归`
+      + (notAccWrong.length ? ' → 误归: ' + notAccWrong.map(([n, i]) => n + '=' + brief(reasonOf(n, i))).join(' | ') : ''));
+    // 3.1 复核第二轮（重大）：经代叫（tool_invoke_exec，自适应装载下桥接工具的默认调法）或 ACC 批量派发（batch_actions / macro_run 的步骤）
+    // 到达的同一个删文件工具同判 —— 修前判据只看外层名字，这几种写法 hits 全空，智能自动直接放行、管家也没东西可拦。
+    const VIA = [['tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'notes.md' } }],
+      ['mcp__ruyi__tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'D:\\Photos' } }],
+      ['ai-computer-control__batch_actions', { actions: [{ tool: 'delete_file', args: { path: 'C:\\work\\notes.md' } }] }],
+      ['ai-computer-control__macro_run', { steps: [{ name: 'delete_file', arguments: { path: 'C:\\work\\notes.md' } }] }],
+      // 3.1 复核第三轮（重大）：步骤清单是 JSON 串 —— FastMCP 的 pre_parse_json 先解析再执行，与数组形态同判。
+      ['ai-computer-control__batch_actions', { actions: JSON.stringify([{ tool: 'delete_file', args: { path: 'C:\\work\\notes.md' } }]) }],
+      ['ai-computer-control__macro_run', { steps: JSON.stringify([{ name: 'delete_file', arguments: { path: 'D:\\Photos' } }]) }],
+      ['tool_invoke_exec', { name: 'ai-computer-control__batch_actions', arguments: JSON.stringify({ actions: JSON.stringify([{ tool: 'delete_file', args: { path: 'notes.md' } }]) }) }]];
+    const viaWrong = VIA.filter(([name, input]) => {
+      const reason = reasonOf(name, input);
+      const scan = stewardExemptHits(name, input);
+      return !(reason && reason.by === 'structured_delete' && reason.category === 'delete_data'
+        && JSON.stringify(scan.hits) === JSON.stringify([{ by: 'structured_delete', category: 'delete_data', floor: false }])
+        && scan.absoluteDeleteTarget === true && verdictOf(facts(DEL, { scan })).blockedBy === 'absolute_target');
+    });
+    ok(viaWrong.length === 0, `⑧ 3.1 复核第二轮：${VIA.length} 条经代叫 / 批量派发的桥接删文件 → structured_delete / 删数据 / absolute_target`
+      + (viaWrong.length ? ' → 不符: ' + viaWrong.map(([n, i]) => n + '=' + brief([reasonOf(n, i), stewardExemptHits(n, i)])).join(' | ') : ''));
+    // 代叫命令类目标按【目标】的口径判：相对目标与直调一样可代批（包一层代叫不该把它变成「一律拒」），绝对目标与直调一样不代批；
+    // 名字判据经代叫同样生效（修前 tool_invoke_exec {name:'gmail__send_email'} 一条都不命中）。
+    const viaRel = stewardExemptHits('tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'del notes', cwd: 'C:\\Users\\me\\work' } });
+    const viaAbs = stewardExemptHits('tool_invoke_exec', { name: 'shell_send', arguments: { shellId: 's', input: 'del C:\\Users\\me\\a.txt' } });
+    const viaSend = stewardExemptHits('tool_invoke_exec', { name: 'gmail__send_email', arguments: { to: 'a@b.c' } });
+    ok(viaRel.hits.length === 1 && viaRel.hits[0].category === 'delete_data' && viaRel.absoluteDeleteTarget === false
+      && verdictOf(facts(DEL, { scan: viaRel })).delegable === true
+      && viaAbs.absoluteDeleteTarget === true && verdictOf(facts(DEL, { scan: viaAbs })).blockedBy === 'absolute_target'
+      && JSON.stringify(viaSend.hits) === JSON.stringify([{ by: 'tool_name', category: null, floor: true }]) && verdictOf(facts(DEL, { scan: viaSend })).blockedBy === 'floor',
+      `⑧ 3.1 复核第二轮：代叫的命令类目标与直调同口径（相对可代批 / 绝对不代批），名字判据经代叫生效且是底线（实得 ${brief([viaRel, viaAbs, viaSend])}）`);
   }
   // 闸 8 污染：只对对外发送 / 推送远端；判不出算污染。
   {

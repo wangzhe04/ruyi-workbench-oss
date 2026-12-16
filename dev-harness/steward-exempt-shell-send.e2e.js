@@ -324,12 +324,15 @@ try {
       ['out', 'shell_send', { shellId: SHELL_ID, input: 'curl -X POST https://x.example -d a=1' }, 'command_text', 'outbound_send', '对外发送'],
       ['push', 'shell_send', { shellId: SHELL_ID, input: 'git push origin main' }, 'command_text', 'push_remote', '推送远端'],
       ['http', 'http_request', { method: 'POST', url: 'https://x.example/api' }, 'structured_write', 'outbound_send', '对外发送'],
+      // 3.1 复核 #2:内置桌面 MCP 的删文件工具入参只有一个路径(不是命令文本),按工具裸名归「删数据」;message 如实说「删除文件或文件夹」。
+      ['accdel', 'ai-computer-control__delete_file', { path: 'D:\\Photos', confirm: true }, 'structured_delete', 'delete_data', '删数据', '删除文件或文件夹'],
     ];
     const wrong = [];
-    for (const [id, toolName, input, by, category, label] of CASES) {
+    for (const [id, toolName, input, by, category, label, phrase] of CASES) {
       putIv(A, 'iv_cat_' + id, { toolName, tier: 'exec', revertible: false, input });
       const r = await decide(A, 'iv_cat_' + id);
-      if (!(r && r.reason === 'permanently_exempt' && r.exemptBy === by && r.exemptCategory === category && String(r.message || '').includes('「' + label + '」'))) wrong.push(`${id} -> ${brief(r)}`);
+      if (!(r && r.reason === 'permanently_exempt' && r.exemptBy === by && r.exemptCategory === category && String(r.message || '').includes('「' + label + '」')
+        && (!phrase || String(r.message || '').includes(phrase)))) wrong.push(`${id} -> ${brief(r)}`);
     }
     ok(wrong.length === 0, `P5 ④ ${CASES.length} 条内容/结构化命中:exemptBy、exemptCategory 与 message 里的「类别」逐条对得上`
       + (wrong.length ? ' → 不符: ' + wrong.join(' | ') : ''));

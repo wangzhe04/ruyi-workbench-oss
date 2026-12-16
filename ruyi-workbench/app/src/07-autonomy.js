@@ -1683,7 +1683,13 @@ function toolIsRevertible(toolName) {
   // v1.0.2-W1.5 把关补:bridged 写族(ACC write_docx/write_excel/write_pdf/write_file/delete_file)现已由
   // journalBridgedWrite 在分发前存 before 快照 → 权限弹窗的可撤销徽章与「本轮变更」卡(journal 驱动)对齐。
   // 与内建工具同保真度:名字级承诺(实际快照仍可能因越界/超限被跳过,届时该条在变更卡上回落为不可撤销)。
-  return Object.prototype.hasOwnProperty.call(BRIDGED_WRITE_PATH_ARGS, unprefixedBridgedName(n));
+  // 3.1 复核第二轮:纯删除的桥接工具(ACC delete_file)不做这个名字级承诺。它在智能自动下正是因为「删数据」才停下来问的,
+  // 用户在这一刻按的就是「能不能撤」—— 而 journalBridgedWrite 只给【工作夹里的普通文件】存快照:整个文件夹(shutil.rmtree)、
+  // 工作夹外的目标(D:\Photos)、读不到字节的都不存,ACC 又是 os.remove 直接删、不进回收站。决定那一刻判不出会不会有快照
+  // (要等分发时的工作区护栏与读盘),所以只在【确定】会有快照的时候才承诺 —— 对删除来说就是不承诺;真存下了快照,
+  // 「本轮变更」卡(按 journal 画)照样给撤销按钮,少承诺不会让用户失去撤销,多承诺会让用户按着一句假话批准。
+  const spec = Object.prototype.hasOwnProperty.call(BRIDGED_WRITE_PATH_ARGS, unprefixedBridgedName(n)) ? BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(n)] : null;
+  return !!spec && spec.op !== 'delete';
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。

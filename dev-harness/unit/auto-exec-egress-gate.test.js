@@ -13,8 +13,40 @@
 //   [B] 日常开发命令全部仍 allow
 //   [C] 其余档位口径不变(bypass allow、default / acceptEdits exec ask、plan block);编排类工具的任务描述文字不扫
 //   [D] 新补的删除 / 推送 / 系统类落进原有类别与底线标记;豁免判据对「纯 GET」仍判不豁免(既有口径不动)
+//   [E] 3.1 走查(P0):删【单个文件】的各种写法在智能自动下停下来问 —— 修前只认递归 / 强制删除,
+//       `powershell_run {command:"Remove-Item -LiteralPath notes.md"}` 直接执行,与向导「删数据……仍会停下来问你」的承诺不符;
+//       无扩展名的裸文件名(`del LICENSE`、`erase Makefile`)只在命令开头认;
+//       反面一张表:Remove-Variable、npm rm、docker rm、git rm --cached、Python 的 del 语句、首字母大写的英文提交说明等【不是删盘上文件】的写法不归删数据;
+//       原生 file_delete 工具不经命令文本扫描:edit 档在智能自动下放行;超过检查点上限(撤不回)的文件由执行点拒删(unit/file-delete-not-undoable.test.js)。
+//   [E] 复核(独立审查第一轮):
+//       #2 内置桌面 MCP 的 delete_file(结构化入参,没有命令文本)按工具裸名归删数据;
+//       #3 forfiles … /c "cmd /c del @path"(@path / @file / @fname 是 forfiles 的占位符);
+//       #4 git 开关串的回溯:`git -c -c -c … x` 不再是指数回溯(git clean 与修前的 git push 两条都是),push 那条改写前后认的语言逐串一致;
+//       #5 散文字段(编排类工具的任务描述、git_commit 的提交说明)不扫单文件删除那组(代码标识符 os.remove() / rm() 在那里是散文);
+//       #6 `rm x # --cached` / `git rm x # --cached` / `git rm x -- --cached`:--cached 的豁免只认 git rm、只看到注释与 ` -- ` 之前;
+//       #7 `Del notes`(cmd / PowerShell 不分大小写)、`from os import remove`、shell=True 的 subprocess、`cmd -ArgumentList "/c del notes"`。
+//   [E] 复核第二轮(独立复验):
+//       重大:经代叫(tool_invoke_exec {name:'ai-computer-control__delete_file'})或 ACC 批量派发(batch_actions / macro_run 的步骤)到达的
+//         删文件工具按【真正要跑的工具】判 —— 修前判据只看外层名字,两种写法在智能自动下直接放行;同一根因的代叫名字判据 / 结构化对外写一并修;
+//       del 家族改按【命令头】判:长扩展名、逗号列表、`>nul`、`(del x)`、`pwsh -Command del x`、多行脚本中间的 `del x`、shell_send 的 `del x`;
+//       git clean 的 -C / -c 取值可以是带空格的引号串;
+//       新误伤:搜索 / 帮助命令(grep / Select-String / git grep / Get-Help)、提交说明(`git commit -am`)、ACC write_file 写进文件的脚本正文、
+//         `function rm(` 定义 —— 反面表钉着;
+//       ACC delete_file 的权限弹窗不再承诺「可一键撤销」(07 toolIsRevertible)。
+//   [E] 复核第三轮(独立复验):
+//       重大:步骤清单 / 参数是【JSON 串】—— ACC batch_actions {actions:'[{"tool":"delete_file",…}]'}、macro_run {steps:'…'}、经代叫的同样写法、
+//         act_and_verify {action:'{"type":"type","text":"del notes\n"}'}:FastMCP 的 pre_parse_json 把类型不是 str 的顶层 JSON 串先解析再执行,
+//         修前判据只看见一个字符串叶子,智能自动直接放行;现在桥接调用按解析后的形状判(06i stewardExemptBridgedArgs);
+//       嵌套外壳的其余写法:`cmd /c"del x"`、`cmd /cdel x`、`cmd /q/c del x`、`powershell /c "del x"`、`pwsh /Command del x`、
+//         `Start-Process powershell -ArgumentList "-c del x"`(及数组写法)、`gci | ForEach-Object Delete` / `% -MemberName Delete` / `.ForEach('Delete')`;
+//       新误伤(修前第二轮引入、HEAD 放行):多行引号串(多行提交说明)与 here-string / heredoc 的正文行被当成命令 —— 现在按外壳方言切
+//         (06i stewardShellLex 头注):成对引号跨行、正文与注释是数据;正文喂给外壳 / iex 时照判,夹在正文后面的真命令照判(正表「正文是数据」一组)。
+//       已知没覆盖(诚实,也写进 SECURITY.md):删除命令先存进变量 / 写成脚本文件再跑(`$c='del x'; cmd /c $c`、先写 .ps1 再运行)、
+//         任意解释器 / 任意库的删除 API —— 规则判据不是沙箱,向导因此写「常见写法」。
+//       接受的代价:echo / Write-Host 与没写进文件的 here-string 正文里的 `rm x` 仍被内容正则认成删除(与单行 echo 同一口径);
+//         判不准退回逐行规则的那截(PowerShell 弯引号、没配对的引号)与三种方言都判的工具(ACC run_command = cmd.exe)里,多行串的正文行照旧当命令。
 //
-// 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test 本文件 → [A] 红(大部分写法在修前是 allow)。
+// 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test 本文件 → [A] 红(大部分写法在修前是 allow);[E] 红(单文件删除在修前是 allow)。
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -29,7 +61,7 @@ process.env.RUYI_HOME = path.join(root, 'data');
 process.env.WIN_CLAUDE_WORKBENCH_HOME = process.env.RUYI_HOME;
 fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
-const BASE = ['nativeToolGate', 'stewardToolPermanentlyExempt', 'stewardExemptReason', 'stewardExemptHits'];
+const BASE = ['nativeToolGate', 'stewardToolPermanentlyExempt', 'stewardExemptReason', 'stewardExemptHits', 'stewardAutoAskReason', 'toolIsRevertible', 'STEWARD_EXEMPT_CONTENT_GROUPS'];
 let I;
 try { I = loadServerInternals([...BASE, 'stewardAutoAskSensitiveKind']); }
 catch (e) {
@@ -94,7 +126,8 @@ const ALLOW = [
   ps('python -m pytest -q'), ps('python script.py'), ps('dotnet build'), ps('cargo build --release'), ps('go test ./...'),
   ps('ls -la src'), ps('cat README.md'), ps('Get-ChildItem -Recurse -Filter *.js | Measure-Object'), ps('Get-Content package.json'), ps('Get-Content config.json'), ps('type tsconfig.json'),
   ps('grep -rn steward app/src'), ps('Select-String -Path *.md -Pattern TODO'), ps('mkdir out'), ps('cp a.txt b.txt'), ps('mv a.txt b.txt'), ps('New-Item -ItemType File x.txt'),
-  ps('Remove-Item .\\tmp\\a.txt'), ps('rm a.txt'), ps('del a.txt'), ps('ssh-keygen -t ed25519 -f key'), ps('echo "format the report"'), ps('ping -n 1 localhost'),
+  // 3.1 走查:原先这里有 Remove-Item .\tmp\a.txt / rm a.txt / del a.txt 三条「单文件删除放行」—— 那正是 P0 缺陷本身,已挪到 [E] 的停问表。
+  ps('ssh-keygen -t ed25519 -f key'), ps('echo "format the report"'), ps('ping -n 1 localhost'),
   script("import json, os, sys\nprint(json.dumps({'cwd': os.getcwd()}))"), script("import urllib.parse\nprint(urllib.parse.quote('a b'))"), script("print(open('data.csv').read())"),
   script("console.log(require('./config.json').port)", 'node'), script("function fetchData() { return 1 }\nconsole.log(fetchData())", 'node'), script("import fs from 'fs'\nconsole.log(fs.readdirSync('.'))", 'node'),
   script("const a = 'x'; console.log(a + ' done')", 'node'), script("Write-Output ('build-' + $v)", 'powershell'),
@@ -171,5 +204,442 @@ describe('[D] 新补的判据落进原有类别,既有豁免口径不动', () =>
     for (const cmd of ['curl -X POST https://x -d a=1', 'git push origin main', 'rm -rf ./build', 'winget install Git.Git']) {
       assert.equal(I.stewardToolPermanentlyExempt('Bash', { command: cmd }), true, cmd);
     }
+  });
+});
+
+// ── [E] 3.1 走查(P0):智能自动下删【单个文件】也要停下来问 ──────────────────────────────────────────
+const SINGLE_DELETE = {
+  'PowerShell / cmd 的单文件删除': [
+    ps('Remove-Item -LiteralPath notes.md'), ps('Remove-Item notes.md'), ps('Remove-Item .\\tmp\\a.txt'), ps('Get-ChildItem *.log | Remove-Item'),
+    ps('ri notes.md'), ps('ri -Force notes.md'), ps('rd .\\empty'), ps('del notes.md'), ps('del a.txt'), ps('del /f /q "my notes.md"'), ps('del -Force C:\\work\\a.txt'),
+    ps('del *.log'), ps('del build\\out.js'), ps('erase notes.md'), ps('cmd /c del notes.md'), ps('cmd /c "del notes.md"'),
+    ps('gci *.log | del -Force'), ps('ls *.tmp | rm'), ps('Get-ChildItem | % { rm $_ }'), ps('rm (Get-ChildItem *.log)'),
+    ps('[IO.File]::Delete("notes.md")'), ps('[System.IO.File]::Delete($p)'), ps('(Get-Item notes.md).Delete()'),
+    ps('[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p)'), ps('Clear-RecycleBin -Force'), ps('robocopy src dst /MIR'),
+  ],
+  // 无扩展名的裸文件名:只在命令开头(整段开头、&& || & ; { 之后、cmd /c 之后)才认 —— 见 06i 删数据组头注。
+  '命令开头的裸文件名删除': [
+    ps('del x'), ps('del LICENSE'), ps('DEL /Q LICENSE'), ps('erase Makefile'), ps('rd emptydir'), ps('unlink x'),
+    ['powershell_run', { command: 'del notes', cwd: 'C:\\work' }], ps('cd sub && del notes'), ps('cd sub; del notes'), ps('cmd /c del notes'),
+    ps('cmd.exe /C "del notes"'), ps('if (Test-Path x) { del x }'), ps('test -f a || unlink a'),
+    // 复核 #7:cmd 与 PowerShell 的动词不分大小写;以 /c 开头的引号串(交给 cmd 跑的参数)也是命令开头;脚本把删除命令交给 shell 跑。
+    ps('Del notes'), ps('Erase Makefile'), ps('Start-Process cmd -ArgumentList "/c del notes"'),
+    script("import subprocess\nsubprocess.run('del notes', shell=True)"), script('import os\nos.system("del x")'), script("require('child_process').execSync('del notes')", 'node'),
+  ],
+  // 复核 #3:forfiles 是 Windows 上按条件批量删文件的惯用法,/s 是 forfiles 的开关、不是 del 的;@path / @file / @fname 是它的占位符。
+  'forfiles 批量删除': [
+    ps('forfiles /p "C:\\logs" /s /m *.log /d -7 /c "cmd /c del @path"'), ps('forfiles /m *.tmp /c "cmd /c del @file"'), ps('forfiles /c "cmd /c del @fname"'),
+    ps('forfiles /p . /c "cmd /c erase @path"'),
+  ],
+  // 复核 #6:--cached 的豁免只认 git 后面的 rm,且只看到 `#` 注释与单独的 ` -- ` 为止(` -- ` 之后的 --cached 是路径)。
+  '注释 / -- 之后的 --cached 不豁免': [
+    ps('rm notes.md # --cached'), ps('git rm notes.md # --cached'), ps('git rm x -- --cached'), ps('ri notes.md # --cached'), ps('rm --cached notes.md'),
+  ],
+  'POSIX / git 的单文件删除': [
+    ps('rm a.txt'), ps('rm notes'), ps('rm -f notes.md'), ps('rm -- -weird'), ps('rm "$f"'), ps('rm *.log'), ps('rm *'), ps('rm /tmp/x'), ps('rm ~/x'),
+    ps('rm 笔记.md'), ps('/usr/bin/rm x'), ps('rm.exe x.txt'), ps('unlink notes.md'), ps('find . -name "*.tmp" | xargs rm'),
+    ps('git rm notes.md'), ps('git clean -fd'), ps('git clean -xdf'), ps('git -C repo clean --force'), ps('rsync -a --delete src/ dst/'),
+    ps('docker volume rm data'),
+  ],
+  '脚本 API 的单文件删除': [
+    script("import os\nos.remove('notes.md')"), script('import os\nos.unlink(p)'), script("from pathlib import Path\nPath('x.md').unlink()"),
+    script("Path(p).unlink(missing_ok=True)"), script("import subprocess\nsubprocess.run(['rm', 'x.md'])"), script("subprocess.run(['cmd', '/c', 'del', 'x.md'])"),
+    script("require('fs').unlinkSync('notes.md')", 'node'), script('fs.unlink(p, cb)', 'node'), script('await fs.promises.unlink(p)', 'node'),
+    script("fs.rmSync('notes.md')", 'node'), script('await fsp.rm(p)', 'node'), script("spawn('rm', ['x'])", 'node'), script('execFileSync("rm", [file])', 'node'),
+    script('os.Remove(p)', 'go'), script('os.RemoveAll(dir)', 'go'),
+    // 复核 #7:先 from-import 再裸调用。
+    script("from os import remove\nremove('notes.md')"), script('from os import unlink as u\nu(p)'), script("from shutil import rmtree\nrmtree('build')"),
+  ],
+  // 复核 #2:桥接的删文件工具入参只有路径、没有命令文本 —— 按工具裸名归删数据(ACC 直接 os.remove / shutil.rmtree,不进回收站)。
+  '桥接的删文件工具': [
+    ['ai-computer-control__delete_file', { path: 'D:\\Photos', confirm: true }], ['ai-computer-control__delete_file', { path: 'C:\\Users\\me\\Documents\\thesis.docx' }],
+    ['mcp__ai-computer-control__delete_file', { path: 'C:\\work\\notes.md' }],
+  ],
+  // 复核 #5 的另一半:散文字段只不扫【单文件删除】那组 —— 递归 / 强制删除等既有判据对编排类任务描述照扫(口径不动)。
+  '散文字段里的递归删除(既有口径)': [
+    ['orchestrate_agents', { nodes: [{ task: 'rm -rf C:\\work\\dist' }] }], ['spawn_agent', { task: 'Remove-Item .\\out -Recurse -Force' }],
+  ],
+  // 复核第二轮(重大):代叫目标 / 批量派发的每一步按【真正要跑的工具】判。修前这一张表整张是 allow。
+  '代叫与批量派发到达的删除': [
+    ['tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'D:\\Photos', confirm: true } }],
+    ['tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'C:\\Users\\me\\thesis.docx' } }],
+    ['mcp__ruyi__tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'C:\\Users\\me\\thesis.docx' } }],
+    ['tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: JSON.stringify({ path: 'D:\\Photos' }) }],
+    // 写歪的两种壳(02f toolInvokeEnvelopeRepair 认的同形:self_wrap / nested_name)
+    ['tool_invoke_exec', { name: 'tool_invoke_exec', arguments: { name: 'ai-computer-control__delete_file', arguments: { path: 'D:\\Photos' } } }],
+    ['tool_invoke_exec', { arguments: { name: 'ai-computer-control__delete_file', arguments: { path: 'D:\\Photos' } } }],
+    ['ai-computer-control__batch_actions', { actions: [{ tool: 'delete_file', args: { path: 'D:\\Photos' } }] }],
+    ['ai-computer-control__batch_actions', { actions: [{ tool: 'screenshot', args: {} }, { name: 'delete_file', arguments: { path: 'D:\\Photos' } }] }],
+    ['ai-computer-control__batch_actions', { actions: [{ tool: 'delete_file', args: {}, arguments: { path: 'D:\\Photos' } }] }],   // batch.py:`args or arguments`
+    ['mcp__ai-computer-control__batch_actions', { actions: [{ tool: 'delete_file', args: { path: 'D:\\Photos' } }] }],
+    ['ai-computer-control__macro_run', { steps: [{ tool: 'delete_file', args: { path: 'C:\\Users\\me\\thesis.docx' } }] }],
+    ['ai-computer-control__batch_actions', { actions: [{ tool: 'run_command', args: { command: 'del notes' } }] }],
+    ['tool_invoke_exec', { name: 'ai-computer-control__batch_actions', arguments: { actions: [{ tool: 'delete_file', args: { path: 'D:\\Photos' } }] } }],
+    ['tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'del notes' } }], ['tool_invoke_exec', { name: 'script_run', arguments: { code: 'del notes' } }],
+  ],
+  // 复核第二轮:del 家族按命令头判 —— 操作数不再要求「像路径」(长扩展名、逗号列表、重定向)、命令头可以在括号 / 嵌套外壳 / 第 N 行 / 别的入参之后。
+  '命令头判据(del 家族)': [
+    ps('del data.parquet'), ps('del model.safetensors'), ps('del Program.csproj'), ps('erase app.properties'), ps('del cache.pickle'),
+    ps('del notes.md, todo.md'), ps('del a.txt,b.txt'), ps('del notes.txt>nul'), ps('del /q notes.txt>nul 2>&1'), ps('(del notes)'),
+    ps('powershell -c "del notes"'), ps('pwsh -Command del notes'), ps('powershell -NoProfile -ExecutionPolicy Bypass -Command "del notes"'), ps('powershell "del notes"'),
+    ps('Set-Location sub\ndel notes'), ps('Set-Location sub\r\ndel LICENSE'), ps('Get-Date\n  erase build.log'), ps('foreach ($f in $files) { del $f }'),
+    ps('if exist notes.md del notes.md'), ps('for %f in (*.tmp) do del %f'), ps('for /r %f in (*.tmp) do @del "%f"'), ps('$r = del notes'), ps('del -Path:notes.md'),
+    ps('cmd /c "del a & del b"'), ps('C:\\Windows\\System32\\cmd.exe /c del notes'), ps('bash -c "rm notes"'), ps("sh -lc 'rm notes'"), ps('find . -name x -exec rm {} \\;'),
+    ps('ls | xargs -n 1 rm'), ps('grep x a.txt && del a.txt'), ps('Get-Help del; del x'),
+    // 外壳不在命令头、而是别的启动器的参数(start / psexec / runas / wmic 把整段交给 cmd 跑);叠得比递归上限还深的外壳按删除算。
+    ps('start /b cmd /c del notes'), ps('psexec \\\\host cmd /c del notes'), ps('runas /user:admin "cmd /c del notes"'), ps('wmic process call create "cmd /c erase notes"'),
+    ps('Start-Process powershell -c "del notes"'), ps('cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c del x'),
+    ['shell_send', { shellId: 's1', input: 'del notes' }], ['shell_send', { shellId: 's1', input: 'erase data.parquet' }], ['shell_send', { shellId: 's', input: 'Del notes' }],
+    ['keyboard_send_keys', { keys: 'del notes{ENTER}' }], ['ai-computer-control__type_text', { text: 'erase notes.md\n' }], ['ai-computer-control__run_command', { command: 'del data.parquet' }],
+    ['script_run', { code: 'Get-Date\ndel notes' }], ['script_run', { code: 'del notes', language: 'powershell' }],
+  ],
+  // 复核第二轮:只读的段若能跑外部命令 / 带命令替换,照样扫(不能拿「grep 开头」当后门)。
+  '只读命令里夹带的删除': [
+    ps('git -c core.pager="rm notes" log'), ps('rg --pre "rm notes" x'), ps('grep x $(rm notes)'), ps('git commit -m "$(rm notes.md)"'),
+  ],
+  // 复核第二轮:git clean 的 -C / -c / --git-dir 取值可以是带空格的引号串(Windows 上路径带空格是常态)。
+  'git clean(引号里带空格的取值)': [
+    ps('git -C "C:\\Users\\me\\My Projects\\repo" clean -fdx'), ps("git -C 'D:\\work\\my repo' clean -fd"), ps('git --git-dir="C:\\My Repo\\.git" clean -f'),
+    ps('git -c core.x="a b" clean --force'),
+  ],
+  // 复核第三轮(重大):步骤清单 / 参数是 JSON 串。FastMCP 先 json.loads 再执行,判据按解析后的形状判。修前这一组整组是 allow。
+  '字符串形式的步骤清单与参数': [
+    ['ai-computer-control__batch_actions', { actions: JSON.stringify([{ tool: 'delete_file', args: { path: 'D:\\Photos', confirm: true } }]) }],
+    ['ai-computer-control__macro_run', { steps: JSON.stringify([{ tool: 'delete_file', args: { path: 'D:\\Photos' } }]) }],
+    ['mcp__ai-computer-control__batch_actions', { actions: JSON.stringify([{ name: 'delete_file', arguments: { path: 'C:\\work\\notes.md' } }]) }],
+    ['ai-computer-control__batch_actions', { actions: ' ' + JSON.stringify([{ tool: 'screenshot' }, { tool: 'delete_file', args: JSON.stringify({ path: 'D:\\x' }) }]) }],
+    ['tool_invoke_exec', { name: 'ai-computer-control__batch_actions', arguments: { actions: JSON.stringify([{ tool: 'delete_file', args: { path: 'D:\\Photos' } }]) } }],
+    ['tool_invoke_exec', { name: 'ai-computer-control__macro_run', arguments: JSON.stringify({ steps: JSON.stringify([{ tool: 'delete_file', args: { path: 'D:\\Photos' } }]) }) }],
+    ['ai-computer-control__batch_actions', { actions: JSON.stringify([{ tool: 'run_command', args: { command: 'del notes' } }]) }],
+    ['ai-computer-control__act_and_verify', { action: JSON.stringify({ type: 'type', text: 'del notes\n' }) }],
+  ],
+  // 复核第三轮:嵌套外壳的其余写法(Windows 上实测都会跑)。
+  '嵌套外壳的其余写法': [
+    ps('cmd /c"del notes.md"'), ps('cmd /cdel notes.md'), ps('cmd /C"erase notes.md"'), ps('cmd /q/c del notes'), ps('cmd.exe /d /s /c "del notes"'),
+    ps('cmd /c "del "my notes.md""'), ps('powershell /c "del notes.md"'), ps('pwsh /Command del notes'), ps('powershell -NoProfile /c "del notes"'),
+    ps('Start-Process powershell -ArgumentList "-c del notes.md"'), ps("Start-Process pwsh '-NoProfile','-Command','del notes'"),
+    ps("Start-Process -FilePath cmd -ArgumentList '/c', 'del notes'"), ps('saps cmd "/cdel notes"'), ps('start powershell -ArgumentList "-c del notes"'),
+    ps('"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -c "del notes"'),
+    ps('gci *.log | ForEach-Object Delete'), ps('gci *.log | ForEach-Object -MemberName Delete'), ps('gci | % Delete'), ps('gci | foreach -m Delete'),
+    ps("(Get-ChildItem *.log).ForEach('Delete')"),
+  ],
+  // 复核第三轮:正文是数据 —— 但喂给外壳 / iex 就是命令,夹在多行串 / 正文 / 注释后面的真命令照判(按方言切不能切出漏洞)。
+  '正文是数据,但喂给外壳或夹着真命令': [
+    ps("@'\ndel notes\n'@ | powershell -"), ps("@'\ndel notes\n'@ | pwsh -Command -"), ps('"del notes" | iex'), ps('echo del notes | cmd'),
+    ['Bash', { command: "bash <<'EOF'\nrm notes.md\nEOF" }], ['Bash', { command: "cat <<'EOF' | sh\nunlink notes.md\nEOF" }],
+    ['Bash', { command: "cat > a.txt <<'EOF'\nit's\nEOF\nunlink notes.md\necho 'done'" }], ['Bash', { command: 'cat <<EOF\n$(unlink notes.md)\nEOF' }],
+    ['Bash', { command: 'echo `unlink notes.md`' }], ['Bash', { command: 'x="$(unlink notes.md)"' }], ['Bash', { command: 'echo "a\\"b"\nunlink x\necho "c"' }],
+    ['Bash', { command: "echo 'it'\\''s'\nunlink x\necho 'y'" }],
+    ['Bash', { command: 'git commit -m "$(cat <<\'EOF\'\nmsg\nEOF\n)" && unlink notes.md' }],
+    ps("# don't\ndel notes\n# it's"), ps("<# don't\n#>\ndel notes"), ps("Write-Host \"a\"\ndel notes\nWrite-Host 'b'"), ps("$x = @'\nIt's\n'@\ndel notes.md\nWrite-Host 'x'"),
+    ps('Write-Host "$(del notes.md)"'), ps('git commit -m "line1\n$(del notes)\nline3"'), ps("Write-Host @\"\n$(del notes.md)\n\"@"),
+    ps('Write-Host "a`"b"\ndel notes\nWrite-Host "c"'), ps('echo "he said ""hi"""\ndel x\necho "z"'), ps("Write-Host 'it''s'\ndel x\nWrite-Host 'y'"),
+    ps('Write-Host \u201cit\u2019s\u201d\ndel x\nWrite-Host \'y\''), ps('$s = "a\nb"; del x'), ps('echo a \\\ndel notes'),
+    ps("@\"\nIt's $($x.Count)\n\"@ | Out-File a.txt\ndel notes"),
+    ['ai-computer-control__run_command', { command: "echo it's & del x & echo that's" }],
+  ],
+};
+// 【不是】删盘上文件的写法:不能归「删数据」(其中有的本来就因为别的类别 / 别的判据停问,那不归这张表管 —— 这里只钉类别)。
+const NOT_DELETE = [
+  ps('git rm --cached notes.md'), ps('npm rm lodash'), ps('npm uninstall lodash'), ps('pnpm rm x'), ps('yarn rm x'), ps('cargo rm serde'),
+  ps('docker rm abc'), ps('docker container rm abc'), ps('docker image rm img'), ps('docker run --rm img'), ps('podman rm x'),
+  ps('Remove-Variable x'), ps('Remove-ItemProperty -Path HKCU:\\Software\\X -Name y'), ps('Remove-Module foo'), ps('Remove-Item'),
+  ps('git commit -m "rm stale file"'), ps('git clean -n'), ps('git clean -dn'), ps('Select-String -Path *.md -Pattern rm'),
+  ps('echo "unlink the account in settings"'), ps('echo erase the whiteboard'), ps('rd /'), ps('del /?'),
+  ['git_commit', { message: 'Erase stale cache entries' }], ['git_commit', { message: 'Unlink accounts from settings' }],
+  // 复核 #7 把动词改成不分大小写之后,`Del Norte county` 作为 powershell_run 命令确实是删文件(Del 是 Remove-Item 的别名)—— 挪进上面的停问表;
+  // 同一句话在提交说明里仍是散文(复核 #5:散文字段不扫单文件删除那组)。
+  ['git_commit', { message: 'Del Norte county' }], ['git_commit', { message: 'chore: rm stale fixtures' }], ['git_commit', { message: 'fix: os.remove() on read-only files' }],
+  // 复核 #5:编排类工具的任务描述是给子代理的散文 —— 子代理的每一步工具调用在它自己的回合里照样过闸。
+  ['orchestrate_agents', { nodes: [{ task: 'Fix the bug where os.remove() fails on Windows paths' }] }],
+  ['orchestrate_agents', { nodes: [{ task: 'Write unit tests for the rm() helper' }] }], ['spawn_agent', { task: '修复 fs.unlinkSync(p) 在只读文件上报错的问题' }],
+  ['spawn_agent', { task: 'Delete notes.md after merging it into README' }],
+  ps('git remote rm origin'), ps('docker compose rm -f web'), ps('docker-compose rm -f'), ps('nerdctl rm abc'), script('area = math.pi * ri * ri'),
+  script('x = model\ndel model\nprint(x)'), script('def f():\n    del cache\n'), script('const o = { rd: 1, del: 2 }\nconsole.log(o)', 'node'),
+  // (整段只有 `del x` 一行时与 cmd 的 `del x` 逐字相同,按命令认 —— 见上面「命令开头的裸文件名删除」;Python 的 del 语句前面总有别的代码。)
+  script("x = {'a': 1}\ndel x['a']"), script('x = 1\ndel x'), script('del self.cache'), script('del cls.registry'), script('del a, b'), script('del sys.modules["x"]'),
+  script('del d.destroy'), script('del w.get_saved'), script('for ri in range(10):\n    print(ri)'), script('x = ri\nprint(x)'), script('if rm and x: pass'),
+  script('ri, rj = 0, 1'), script('lst.remove(x)'), script('requests.delete(url)'),
+  script('const m = new Map(); m.delete(k)', 'node'), script('delete obj.x', 'node'), script('for (const ri of rows) {}', 'node'), script("confirm('ok')", 'node'),
+  script("url.searchParams.delete('x')", 'node'), script("addLine('del', '-', line)", 'node'), script("el('button', 'ws-perm-rm', 'x')", 'node'),
+  script("const re = /(del|erase)\\s+\\/s/i", 'node'), script("const ord = '(?:st|nd|rd|th)'", 'node'),
+  // 复核第二轮:搜索 / 帮助命令里的删除词是要找的字(只读的段整段不扫);提交说明(-am 也算)不删盘上的文件。
+  ps('grep -rn "os.remove(" .'), ps("Select-String -Path *.js -Pattern 'unlink('"), ps('git grep -n "\\.delete()"'), ps('rg -n "rmSync\\(" src'),
+  ps('findstr /s /i "os.remove(" *.py'), ps('sls -Pattern "fs.unlink(" -Path src'), ps('Get-Help Remove-Item -Full'), ps('Get-Command Remove-Item -Syntax'),
+  ps('help del'), ps('man rm'), ps('which rm'), ps('rm --help'), ps('rm -h'), ps('rd'), ps('del'),
+  ps("git commit -am 'rm stale config'"), ps('git commit -m "Remove-Item usage cleanup"'), ps("git commit -m 'feat: x' -m 'rm old helpers'"), ps('git log --grep="rm stale"'),
+  ps('git show HEAD:src/del.js'), ps('git blame src/rm.js'), ps('git log -p -- src/rm.js'), ps('node scripts/rm-stale.js --dry-run'), ps('pytest -k "rm_test"'),
+  // 复核第二轮:ACC write_file 写进文件的是脚本正文,不是执行它(经代叫也一样);提交说明经代叫同口径。
+  ['ai-computer-control__write_file', { path: 'C:\\work\\clean.ps1', content: 'rm -f notes.md' }],
+  ['tool_invoke_exec', { name: 'ai-computer-control__write_file', arguments: { path: 'C:\\work\\a.ps1', content: 'Remove-Item notes.md' } }],
+  ['tool_invoke_exec', { name: 'git_commit', arguments: { message: 'chore: rm stale; del notes' } }],
+  // 复核第二轮:顶层说明字段是给人看的话(CLI Bash 的 description、ACC 通知 / 弹窗的 title / message)。
+  ['Bash', { command: 'ls', description: 'Erase nothing, just list the cache' }], ['ai-computer-control__show_notification', { title: 'Erase done', message: 'Unlink finished' }],
+  // 复核第二轮:声明了非 shell 语言的脚本里,del / rd / unlink 是语言自己的东西;`function rm(` / `def unlink(` 是定义,不是调用。
+  script('del notes'), script('rd = 1\nprint(rd)'), script('function rm(x) { return x }', 'node'), script('def unlink(p):\n    return p'),
+  script('const rm = 1; console.log(rm)', 'node'),
+  // 命令头判据:每一行都是命令头位置,但赋值(多行哈希表里的 `rd = 1`)、没有操作数的 switch 分支标签不是删除。
+  ps('$h = @{\n  rd = 1\n  del = 2\n}\n$h.Keys'), ps('switch ($x) {\n  del { "d" }\n  rd { "r" }\n}'), ps('# del old files later\nGet-ChildItem'),
+  // 批量派发里没有删除的步骤照旧放行(展开之后按每一步自己判)。
+  ['ai-computer-control__batch_actions', { actions: [{ tool: 'focus_window', args: { title: 'Notepad' } }, { tool: 'type_text', args: { text: 'hello' } }] }],
+  // 复核第三轮:字符串形式的步骤清单解析之后同样按每一步判(没有删除的照旧放行)。
+  ['ai-computer-control__batch_actions', { actions: JSON.stringify([{ tool: 'focus_window', args: { title: 'Notepad' } }, { tool: 'type_text', args: { text: 'hello' } }]) }],
+  // 复核第三轮(HEAD 放行、第二轮误伤):多行引号串、here-string / heredoc 的正文行、注释行是数据,不是命令。
+  ps('git commit -m "fix: tidy fixtures\n\nrm stale snapshot helpers"'), ps("git commit -m 'a\n\ndel the old cache'"),
+  ps("@'\nimport json\ncfg = json.load(open('a.json'))\ndel cfg['debug']\nprint(cfg)\n'@ | python -"),
+  ps('git commit -m @"\nfeat: x\n\nrm stale helpers\n"@'), ps("@'\nrm old stuff\ndel this line\n'@ | Set-Content notes.txt"),
+  ps("Set-Content notes.txt -Value @'\nrm stale\ndel x\n'@"), ps("# del old files later\n# it's fine\nGet-ChildItem"), ps("<# del x\nrm y #>\nGet-Date"),
+  ps("$h = @'\nIt's fine\ndel nothing\n'@\nWrite-Host $h"), ps("Write-Host 'multi\nline'"), ps('Write-Host "Count: $($items.Count)\nnext line"'),
+  ['Bash', { command: "git commit -m \"$(cat <<'EOF'\nfeat: x\n\nrm stale helpers\nEOF\n)\"" }], ['Bash', { command: "cat > notes.txt <<'EOF'\nrm the old stuff\nEOF" }],
+  ['Bash', { command: "python3 - <<'EOF'\nimport os\nd = {}\ndel d['k']\nEOF" }], ['Bash', { command: "git commit -F - <<'EOF'\nrm stale helpers\nEOF" }],
+  ['Bash', { command: 'echo ${#arr[@]}' }], ['Bash', { command: "echo \"it's\" # don't\nls" }], ['Bash', { command: "tee notes.md <<'EOF'\nunlink the account\nEOF" }],
+  ps('gci | ForEach-Object Name'), ps('% { $_.Name }'), ps('Start-Process notepad -ArgumentList "C:\\notes.txt"'), ps('Start-Process cmd -ArgumentList "/c dir"'),
+];
+// 上表里除了「本来就属于别的类别」的那几条之外,其余在智能自动下应当照旧放行(零误伤)。
+const NOT_DELETE_STILL_ASK = new Set(['Remove-ItemProperty -Path HKCU:\\Software\\X -Name y', 'requests.delete(url)']);
+
+describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () => {
+  it('实测样例:powershell_run Remove-Item -LiteralPath notes.md → ask,原因是「删数据」', () => {
+    const input = { command: 'Remove-Item -LiteralPath notes.md' };
+    assert.equal(I.nativeToolGate('auto', 'exec', 'powershell_run', input), 'ask');
+    assert.deepEqual(I.stewardExemptReason('powershell_run', input), { by: 'command_text', category: 'delete_data' });
+    assert.equal(I.stewardAutoAskReason('powershell_run', input), '删数据');
+    const hits = I.stewardExemptHits('powershell_run', { ...input, cwd: 'C:\\Users\\me\\work' });
+    assert.deepEqual(hits.hits, [{ by: 'command_text', category: 'delete_data', floor: false }], '非底线(管家代批闸照常适用)');
+    assert.equal(hits.absoluteDeleteTarget, false, '相对目标,绝对的 cwd 不算目标');
+    // 同一条命令经别的入口:Claude 引擎经 CLI 桥的 Bash、shell_send 往已开的 PowerShell 会话递一行、代叫入口
+    assert.equal(I.nativeToolGate('auto', 'exec', 'Bash', { command: 'rm notes.md', description: 'Remove the old notes file' }), 'ask');
+    assert.equal(I.nativeToolGate('auto', 'exec', 'shell_send', { shellId: 's', input: 'Remove-Item -LiteralPath notes.md' }), 'ask');
+    assert.equal(I.nativeToolGate('auto', 'exec', 'tool_invoke_exec', { name: 'powershell_run', arguments: input }), 'ask');
+    // 其余档位口径不变
+    assert.equal(I.nativeToolGate('bypass', 'exec', 'powershell_run', input), 'allow');
+    assert.equal(I.nativeToolGate('default', 'exec', 'powershell_run', input), 'ask');
+    assert.equal(I.nativeToolGate('plan', 'exec', 'powershell_run', input), 'block');
+  });
+  for (const [group, cases] of Object.entries(SINGLE_DELETE)) {
+    it(`${group}(${cases.length} 条):auto 下 ask,类别是「删数据」`, () => {
+      const missed = cases.filter(c => gateOf(c) !== 'ask').map(([tool, input]) => tool + ' ' + JSON.stringify(input).slice(0, 140));
+      assert.deepEqual(missed, [], '仍被放行');
+      const wrongCategory = cases.filter(([tool, input]) => (I.stewardExemptReason(tool, input) || {}).category !== 'delete_data')
+        .map(([tool, input]) => tool + ' ' + JSON.stringify(input).slice(0, 140) + ' → ' + JSON.stringify(I.stewardExemptReason(tool, input)));
+      assert.deepEqual(wrongCategory, [], '没有归到删数据');
+    });
+  }
+  it(`反面 ${NOT_DELETE.length} 条不是删盘上文件:不归删数据,且(除本来就属于别的类别的)在 auto 下照旧放行`, () => {
+    const misfiled = NOT_DELETE.filter(([tool, input]) => (I.stewardExemptReason(tool, input) || {}).category === 'delete_data')
+      .map(([tool, input]) => tool + ' ' + JSON.stringify(input).slice(0, 140));
+    assert.deepEqual(misfiled, [], '被误判成删数据');
+    const wronglyAsked = NOT_DELETE.filter(([tool, input]) => !NOT_DELETE_STILL_ASK.has(input.command || input.code) && gateOf([tool, input]) !== 'allow')
+      .map(([tool, input]) => tool + ' ' + JSON.stringify(input).slice(0, 140));
+    assert.deepEqual(wronglyAsked, [], '被误伤成了问');
+    assert.equal(I.stewardExemptReason('powershell_run', { command: 'Remove-ItemProperty -Path HKCU:\\Software\\X -Name y' }).category, 'system_change',
+      '注册表那条仍归改系统(类别不变)');
+  });
+  it('新判据没有回溯爆炸:一长串开关之后没有操作数,判定仍是毫秒级(修法第一版的 -{1,2}[\\w-]+ 每个 --x 有两种切法,22 个开关就要近 1 秒)', () => {
+    const SHAPES = [
+      'rm ' + '--a '.repeat(26) + ';', 'ri ' + '--a:$b '.repeat(26) + '|', 'del ' + '--a '.repeat(26) + ';', 'erase ' + '/a: '.repeat(26) + ';',
+      'git ' + '--a=b '.repeat(26) + 'clea', 'git ' + '-c x '.repeat(26) + 'clean -n', 'rm' + ' '.repeat(3990) + ';', 'del ' + 'a.b'.repeat(1300) + '(',
+      'del' + ' '.repeat(3990) + ';', 'cmd /c ' + 'del ' + '/a '.repeat(26) + ';', '; '.repeat(1300) + 'del',
+      // 复核 #4:`-c` 既能单独当开关、又能当上一个 -c 的取值 —— 修前 git clean 与 git push 两条都是斐波那契级回溯(40 个 -c 3~5 秒)。
+      'git ' + '-c '.repeat(40) + 'x', 'git ' + '-C '.repeat(40) + 'x', 'git ' + '-c '.repeat(40) + 'pus', 'git ' + '-c -a '.repeat(24) + 'x',
+      'git ' + '-c --a=b '.repeat(24) + 'x', 'git.exe" ' + '-c '.repeat(40) + 'clea',
+      // 复核第二轮:git clean 的 -C / -c / --x= 取值认引号串;命令头判据是手写扫描(引号配对、切段、外壳递归都要线性)。
+      'git ' + '-C "a b" '.repeat(40) + 'x', 'git ' + '--a="b c" '.repeat(40) + 'x', 'git -C "' + 'a'.repeat(3990), 'git ' + '-c "'.repeat(40) + 'x',
+      "git -c '" + "a'".repeat(1300) + ' clea', '"'.repeat(3999), "'a".repeat(1999), '('.repeat(3999) + 'del', '$('.repeat(1999) + 'rm',
+      'cmd /c '.repeat(570) + 'del x', 'powershell -c '.repeat(280) + '"del x"', 'a | '.repeat(999) + 'rm', 'del "' + 'a "'.repeat(1300),
+      'grep "' + 'x" '.repeat(1300), 'if exist '.repeat(440) + 'x', 'sudo '.repeat(799) + 'rm', 'xargs '.repeat(666) + 'rm',
+      '"/c '.repeat(999) + 'del x', 'forfiles /c "cmd /c forfiles /c \\"cmd /c del @path\\""'.repeat(60),
+      'cmd pwsh sh /c -c -c '.repeat(190), 'cmd /c pwsh -c '.repeat(260) + 'x', "cmd /c \"pwsh -c 'cmd /c ".repeat(200), 'cmd '.repeat(1000) + '/c del x',
+      // 复核第三轮:分方言的词法(引号跨行、双引号里 $( 递归找配对、here-string / heredoc / 块注释找收尾、管道喂给外壳)也必须线性。
+      '"$('.repeat(1300), '\'"$('.repeat(1000), "@'\n".repeat(1300), '@"\n$('.repeat(800), '<<EOF\n'.repeat(660), '"$(cat <<EOF\n'.repeat(300),
+      '`'.repeat(3999), '<#'.repeat(1999), "#'\n".repeat(1300), '"$("$("$('.repeat(400), '"\n'.repeat(1999), 'a "b\n'.repeat(660),
+      '"$(echo "\n'.repeat(400), 'cat <<E\nE\n'.repeat(400), "@'\nx\n'@ | powershell -\n".repeat(180), 'echo del x | cmd | cmd | '.repeat(150),
+      '"x" '.repeat(999) + '| bash', 'Start-Process pwsh -ArgumentList '.repeat(120), 'cmd /c"'.repeat(570), 'cmd /q/c '.repeat(440), '% Delete '.repeat(440),
+      '"`"'.repeat(1300), '""""'.repeat(1000), '“'.repeat(3999), "$'\\'".repeat(999), '\\\n'.repeat(1999), 'bash <<EOF\n'.repeat(360) + 'EOF',
+      // 修后是线性的:再长十倍也是毫秒级(修前这一条要跑到天荒地老 —— 放在最后,反向验证时前面那几条已经先红)。
+      'git ' + '-c '.repeat(400) + 'x',
+    ];
+    // 复核第三轮:powershell_run 只按 PowerShell 判、Bash 只按 bash 判,其余工具三种方言都判 —— 三条路都要毫秒级。
+    for (const tool of ['powershell_run', 'Bash', 'ai-computer-control__run_command']) {
+      for (const command of SHAPES) {
+        const started = process.hrtime.bigint();
+        I.stewardExemptHits(tool, { command });
+        const ms = Number(process.hrtime.bigint() - started) / 1e6;
+        assert.ok(ms < 1000, tool + ' ' + command.slice(0, 40) + '… 用了 ' + ms.toFixed(1) + 'ms');
+      }
+    }
+    // 复核第二轮:批量派发按步展开之后,所有步骤合起来只看摊平窗口那么多字 —— 200 步 × 每步近 4000 字不该放大成 200 倍。
+    for (const command of ['echo ' + 'a '.repeat(1950), '(cmd /c "/c '.repeat(390), '"$('.repeat(1300)]) {
+      const steps = Array.from({ length: 200 }, () => ({ tool: 'run_command', args: { command } }));
+      // 复核第三轮:步骤清单是 JSON 串时先解析再按步判,同一个预算。
+      for (const input of [{ actions: steps }, { actions: JSON.stringify(steps) }]) {
+        const started = process.hrtime.bigint();
+        I.stewardExemptHits('ai-computer-control__batch_actions', input);
+        I.nativeToolGate('auto', 'exec', 'ai-computer-control__batch_actions', input);
+        const ms = Number(process.hrtime.bigint() - started) / 1e6;
+        assert.ok(ms < 1000, 'batch_actions 200 步 × ' + command.slice(0, 12) + '…(' + typeof input.actions + ')用了 ' + ms.toFixed(1) + 'ms');
+      }
+    }
+  });
+  it('复核 #4:git push 那条改写后认的语言与修前逐串一致(只是切法唯一了),且匹配位置不变', () => {
+    // 修前那条(逐字照抄自修前的 06i);修后那条从运行时的判据表里取,不读源码。
+    const BEFORE = /\bgit(?:\.exe)?["']?(?:\s+(?:-[cC]\s+(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+|--[\w-]+(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?|-[a-zA-Z]\b))*\s+push\b/i;
+    const push = I.STEWARD_EXEMPT_CONTENT_GROUPS.flatMap(group => group.patterns)
+      .filter(pattern => pattern.source.startsWith('\\bgit(?:\\.exe)?["\']?(?:\\s+(?:-[cC]\\s+') && pattern.source.endsWith('\\s+push\\b'));
+    assert.equal(push.length, 1, '运行时判据表里恰好一条 git 开关串 + push');
+    const AFTER = push[0];
+    assert.notEqual(AFTER.source, BEFORE.source, '这条确实改过(否则本测试没意义)');
+    // 语料:git 之后 0~4 个词元的全排列(词元覆盖 -c 取值的各种形状:开关、带 = 的开关、引号、-c 自己、像开关又不是开关的),
+    // 再加不同的空白。修前那条在这么短的串上不会爆,可以当对照。
+    const TOKENS = ['-c', '-C', '--a', '--a=b', '-x', 'x', '"a b"', "'q r'", '-cc', '--', '-c=x', 'push', '-c-', 'k=v', '--a="b c"'];
+    const corpus = [];
+    const walk = (prefix, depth) => {
+      corpus.push(prefix + ' push', prefix + ' push origin', prefix + '\tpush', prefix);
+      if (depth === 4) return;
+      for (const token of TOKENS) walk(prefix + ' ' + token, depth + 1);
+    };
+    for (const head of ['git', 'git.exe', 'git.exe"', 'run git']) walk(head, 0);
+    const differ = [];
+    for (const text of corpus) {
+      const a = BEFORE.exec(text), b = AFTER.exec(text);
+      if (!!a !== !!b || (a && a.index !== b.index)) differ.push(text);
+      if (differ.length > 5) break;
+    }
+    assert.deepEqual(differ, [], '修前修后判定或匹配位置不一致');
+    assert.ok(corpus.length > 200000, '语料规模 ' + corpus.length);
+  });
+  it('复核 #5:散文字段(编排类任务描述、git_commit 提交说明)不扫单文件删除那组 —— 同一段文字放进命令里照样停问', () => {
+    const prose = 'Fix the bug where os.remove() fails on Windows paths';
+    assert.equal(I.stewardExemptReason('orchestrate_agents', { nodes: [{ task: prose }] }), null);
+    assert.equal(I.stewardExemptReason('mcp__ruyi__orchestrate_agents', { nodes: [{ task: prose }] }), null, '带 MCP 前缀的同名工具同口径');
+    assert.deepEqual(I.stewardExemptReason('script_run', { code: "import os\nos.remove('notes.md')", language: 'python' }), { by: 'command_text', category: 'delete_data' });
+    assert.deepEqual(I.stewardExemptHits('git_commit', { message: 'chore: rm stale fixtures' }).hits, []);
+  });
+  it('复核 #2:桥接的删文件工具在智能自动下停问,原因是「删数据」;其余档位口径不变', () => {
+    const input = { path: 'D:\\Photos', confirm: true };
+    assert.equal(I.nativeToolGate('auto', 'exec', 'ai-computer-control__delete_file', input), 'ask');
+    assert.equal(I.stewardAutoAskReason('ai-computer-control__delete_file', input), '删数据');
+    assert.equal(I.nativeToolGate('bypass', 'exec', 'ai-computer-control__delete_file', input), 'allow');
+    assert.equal(I.nativeToolGate('default', 'exec', 'ai-computer-control__delete_file', input), 'ask');
+  });
+  it('原生 file_delete 不经命令文本扫描:edit 档在 auto 下放行(不超限的走检查点、可一键撤销;超限撤不回的由执行点拒删,见 file-delete-not-undoable.test.js)', () => {
+    assert.equal(I.nativeToolGate('auto', 'edit', 'file_delete', { path: 'notes.md' }), 'allow');
+    assert.equal(I.toolIsRevertible('file_delete'), true, '名字级承诺;超限的那一类在执行点就不删,不会落成「撤不回的删除」');
+    assert.equal(I.nativeToolGate('default', 'edit', 'file_delete', { path: 'notes.md' }), 'ask', '每步都问档照旧问');
+  });
+  it('复核第二轮(重大):代叫 / 批量派发到达的删文件工具按目标判 —— structured_delete / 删数据,管家不代批(恒按绝对目标);同一根因的名字判据与结构化对外写一并修', () => {
+    const forms = [
+      ['tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'notes.md' } }],
+      ['ai-computer-control__batch_actions', { actions: [{ tool: 'delete_file', args: { path: 'C:\\work\\notes.md' } }] }],
+      ['ai-computer-control__macro_run', { steps: [{ tool: 'delete_file', args: { path: 'C:\\work\\notes.md' } }] }],
+    ];
+    for (const [tool, input] of forms) {
+      assert.equal(I.nativeToolGate('auto', 'exec', tool, input), 'ask', tool);
+      assert.deepEqual(I.stewardExemptReason(tool, input), { by: 'structured_delete', category: 'delete_data' }, tool);
+      assert.equal(I.stewardAutoAskReason(tool, input), '删数据', tool);
+      const scan = I.stewardExemptHits(tool, input);
+      assert.deepEqual(scan.hits[0], { by: 'structured_delete', category: 'delete_data', floor: false }, tool);
+      assert.equal(scan.absoluteDeleteTarget, true, tool + ':目标在另一个进程里解析,管家不代批(相对路径也一样)');
+    }
+    // 同一根因:修前代叫把名字判据与结构化对外写也绕开了。
+    assert.deepEqual(I.stewardExemptReason('tool_invoke_exec', { name: 'gmail__send_email', arguments: { to: 'a@b.c', body: 'hi' } }), { by: 'tool_name', category: null });
+    assert.deepEqual(I.stewardExemptReason('tool_invoke_exec', { name: 'http_request', arguments: { method: 'POST', url: 'https://x.example' } }), { by: 'structured_write', category: 'outbound_send' });
+    assert.equal(I.nativeToolGate('auto', 'exec', 'tool_invoke_exec', { name: 'gmail__send_email', arguments: { to: 'a@b.c' } }), 'ask');
+    // 代叫命令类目标:单文件删除那组按【目标】的口径判 —— 相对目标照样可代批(与直调同口径),绝对目标照样不代批。
+    const rel = I.stewardExemptHits('tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'del notes', cwd: 'C:\\work' } });
+    assert.deepEqual(rel.hits, [{ by: 'command_text', category: 'delete_data', floor: false }]);
+    assert.equal(rel.absoluteDeleteTarget, false);
+    assert.equal(I.stewardExemptHits('tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'del C:\\Users\\me\\a.txt' } }).absoluteDeleteTarget, true);
+    // 目标是散文 / 载荷工具时按目标跳过单文件删除那组(提交说明、写进文件的脚本正文),递归删除等既有判据照扫外层整段。
+    assert.equal(I.stewardExemptReason('tool_invoke_exec', { name: 'git_commit', arguments: { message: 'chore: rm stale fixtures' } }), null);
+    assert.equal(I.stewardExemptReason('tool_invoke_exec', { name: 'ai-computer-control__write_file', arguments: { path: 'C:\\x\\a.sh', content: 'rm -rf build' } }).category, 'delete_data',
+      '递归删除那组照旧扫整段(口径不动)');
+    // ACC 不让 batch_actions / macro_run 嵌套(_NON_BATCHABLE):步骤里的派发器不再展开,按它自己的名字与文本判;超过 200 步整批拒、只看前 200 步。
+    const nested = I.stewardExemptHits('ai-computer-control__batch_actions', { actions: [{ tool: 'batch_actions', args: { actions: [{ tool: 'screenshot' }] } }] });
+    assert.deepEqual(nested.hits, []);
+    const many = { actions: [...Array.from({ length: 200 }, () => ({ tool: 'wait', args: { seconds: 1 } })), { tool: 'delete_file', args: { path: 'C:\\x' } }] };
+    assert.equal(I.stewardExemptReason('ai-computer-control__batch_actions', many), null, '第 201 步:ACC 整批拒,一步都不跑');
+    many.actions.splice(199, 1);
+    assert.equal(I.stewardExemptReason('ai-computer-control__batch_actions', many).by, 'structured_delete', '第 200 步照判');
+    // 其余档位口径不变。
+    assert.equal(I.nativeToolGate('bypass', 'exec', ...forms[0]), 'allow');
+    assert.equal(I.nativeToolGate('default', 'exec', ...forms[0]), 'ask');
+  });
+  it('复核第二轮:命令头判据 —— 删除动词在每段开头、后面跟着操作数才算;开关、只读的段、非 shell 语言的脚本不算', () => {
+    const del = command => (I.stewardExemptReason('powershell_run', { command }) || {}).category === 'delete_data';
+    for (const command of ['del x', 'del data.parquet', 'Get-Date; del x', 'Get-Date\ndel x', 'x && del y', '(del x)', 'cmd /c "del x"', 'pwsh -c "del x"',
+      'gci | rm', 'gci | del -Force', 'rm -- -weird', 'rm "$f"', 'del /f /q "my notes.md"', 'del /s/q build', 'Remove-Item -Path:notes.md']) {
+      assert.equal(del(command), true, command);
+    }
+    for (const command of ['del', 'del /?', 'rd /', 'rm --help', 'Remove-Item', 'echo del x', 'echo "unlink the account"',
+      'npm rm x', 'git rm --cached x', 'Get-Help del', 'grep del x', 'which rm']) {
+      assert.equal(del(command), false, command);
+    }
+    // 非 shell 语言:Python 的 del 语句不算,把命令串交给 shell 的照算。
+    const py = code => (I.stewardExemptReason('script_run', { code, language: 'python' }) || {}).category === 'delete_data';
+    assert.equal(py('x = 1\ndel x'), false);
+    assert.equal(py("import os\nos.system('del notes')"), true);
+    assert.equal(py("import subprocess\nsubprocess.run('erase notes', shell=True)"), true);
+    // 没写 language 的 script_run 默认就是 PowerShell(13f 的 schema 写着 default powershell)。
+    assert.equal((I.stewardExemptReason('script_run', { code: 'x = 1\ndel x' }) || {}).category, 'delete_data');
+  });
+  it('复核第三轮(重大):步骤清单是 JSON 串(FastMCP pre_parse_json 照样执行)—— 与数组形态同判:structured_delete / 删数据,管家不代批', () => {
+    const stepJson = JSON.stringify([{ tool: 'delete_file', args: { path: 'D:\\Photos', confirm: true } }]);
+    const forms = [
+      ['ai-computer-control__batch_actions', { actions: stepJson }],
+      ['ai-computer-control__macro_run', { steps: stepJson }],
+      ['tool_invoke_exec', { name: 'ai-computer-control__batch_actions', arguments: { actions: stepJson } }],
+      ['tool_invoke_exec', { name: 'ai-computer-control__batch_actions', arguments: JSON.stringify({ actions: stepJson }) }],
+    ];
+    for (const [tool, input] of forms) {
+      assert.equal(I.nativeToolGate('auto', 'exec', tool, input), 'ask', tool + ' ' + JSON.stringify(input).slice(0, 80));
+      assert.deepEqual(I.stewardExemptReason(tool, input), { by: 'structured_delete', category: 'delete_data' }, tool);
+      const scan = I.stewardExemptHits(tool, input);
+      assert.equal(scan.absoluteDeleteTarget, true, tool + ':目标在另一个进程里解析,管家不代批');
+      assert.equal(I.nativeToolGate('bypass', 'exec', tool, input), 'allow', '全自动口径不变');
+      assert.equal(I.nativeToolGate('default', 'exec', tool, input), 'ask', '每步都问口径不变');
+    }
+    // 其他 dict 形参的 JSON 串同理(act_and_verify 的 action:往前台窗口敲 del notes 回车)。
+    assert.equal(I.nativeToolGate('auto', 'exec', 'ai-computer-control__act_and_verify', { action: JSON.stringify({ type: 'type', text: 'del notes\n' }) }), 'ask');
+    // 解析不出对象 / 数组的照旧是字符串(FastMCP 也不解析 "…" / 数字);解析不了的串、不是桥接工具的参数不动。
+    assert.equal(I.stewardExemptReason('ai-computer-control__batch_actions', { actions: '[{"tool":"delete_file"' }), null, '坏 JSON:ACC 那边校验失败、一步不跑');
+    assert.equal(I.nativeToolGate('auto', 'exec', 'ai-computer-control__batch_actions', { actions: JSON.stringify([{ tool: 'screenshot', args: {} }]) }), 'allow');
+  });
+  it('复核第三轮:多行引号串与 here-string / heredoc 的正文行是数据(HEAD 放行、第二轮误伤成删数据)—— 复验报告里的两条原样', () => {
+    const cases = [
+      ['powershell_run', { command: 'git commit -m "fix: tidy fixtures\n\nrm stale snapshot helpers"' }],
+      ['powershell_run', { command: "@'\nimport json\ncfg = json.load(open('a.json'))\ndel cfg['debug']\nprint(cfg)\n'@ | python -" }],
+      // CLI 写提交说明的惯用法(每次提交都这么写)与写文件的 heredoc。
+      ['Bash', { command: "git commit -m \"$(cat <<'EOF'\nfeat: x\n\nrm stale helpers\nEOF\n)\"" }],
+      ['Bash', { command: "cat > notes.txt <<'EOF'\nrm the old stuff\nEOF" }],
+    ];
+    for (const [tool, input] of cases) {
+      assert.equal(I.stewardExemptReason(tool, input), null, tool + ' ' + JSON.stringify(input));
+      assert.equal(I.nativeToolGate('auto', 'exec', tool, input), 'allow', tool + ' ' + JSON.stringify(input));
+    }
+    // 同样的正文喂给外壳就是命令;正文后面跟着的真命令照判。
+    assert.equal(I.nativeToolGate('auto', 'exec', 'powershell_run', { command: "@'\ndel cfg\n'@ | powershell -" }), 'ask');
+    assert.equal(I.nativeToolGate('auto', 'exec', 'powershell_run', { command: 'git commit -m "fix\n\nrm x"\ndel notes.md' }), 'ask');
+    assert.equal(I.nativeToolGate('auto', 'exec', 'Bash', { command: "cat > notes.txt <<'EOF'\nit's\nEOF\nunlink notes.md" }), 'ask');
+  });
+  it('复核第三轮:嵌套外壳的其余写法 —— 粘连的 cmd /c、powershell 的 / 开关、Start-Process 的参数表、ForEach-Object Delete', () => {
+    for (const command of ['cmd /c"del notes.md"', 'cmd /cdel notes.md', 'powershell /c "del notes.md"', 'Start-Process powershell -ArgumentList "-c del notes.md"',
+      'gci *.log | ForEach-Object Delete']) {
+      assert.equal(I.nativeToolGate('auto', 'exec', 'powershell_run', { command }), 'ask', command);
+      assert.deepEqual(I.stewardExemptReason('powershell_run', { command }), { by: 'command_text', category: 'delete_data' }, command);
+    }
+    // 同形但不删东西的照旧放行。
+    for (const command of ['cmd /c"dir"', 'cmd /cecho hi', 'powershell /c "Get-Date"', 'Start-Process powershell -ArgumentList "-c Get-Date"', 'gci | ForEach-Object Name']) {
+      assert.equal(I.nativeToolGate('auto', 'exec', 'powershell_run', { command }), 'allow', command);
+    }
+  });
+  it('复核第二轮:ACC delete_file 的权限弹窗不再承诺「可一键撤销」(决定那一刻判不出会不会有快照);写族与原生文件工具照旧', () => {
+    for (const name of ['ai-computer-control__delete_file', 'mcp__ai-computer-control__delete_file', 'acc__delete_file']) {
+      assert.equal(I.toolIsRevertible(name), false, name);
+    }
+    for (const name of ['ai-computer-control__write_file', 'ai-computer-control__move_file', 'file_delete', 'file_write']) {
+      assert.equal(I.toolIsRevertible(name), true, name);
+    }
+    assert.equal(I.toolIsRevertible('powershell_run'), false);
   });
 });
