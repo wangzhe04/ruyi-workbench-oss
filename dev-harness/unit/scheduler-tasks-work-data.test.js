@@ -116,7 +116,8 @@ function fixture(options = {}) {
     'schedulerTaskAdmission', 'schedulerReadTasksFile', 'schedulerSaveTasks', 'schedulerLoad', 'schedulerRecover', 'schedulerFireOnce', 'schedulerTick', 'schedulerRunNow',
     'schedulerAppendFire', 'schedulerReadFireRows', 'schedulerReadFiresText', 'schedulerFireJournal', 'schedulerFirePreflight',
     'handleSchedulerApiRoutes', 'normalizeSchedulerTask', 'schedulerClockNow', 'schedulerDayKey', 'startScheduler', 'stopScheduler',
-    'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerCommitmentsSince'];
+    'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerCommitmentsSince',
+    'SCHEDULER_NOTICE_TEXT', 'stewardImplScheduleRunNow'];
   const api = vm.runInContext(source + '\nObject.assign(StewardHooks, { normalizePlaybook, loadAllPlaybooks });\nschedulerClockNow = () => __clockNow;\n({' + names.join(',') + '});', context);
   api.RUYI_EVENTS.subscribe((name, row) => { state.events.push([name, row]); });
   api.SchedulerHooks.onReminderDue = async () => { state.reminders++; };
@@ -325,9 +326,11 @@ test('key revocation after running journal publication blocks the actual model t
   assert.equal(fs.existsSync(f.file + '.corrupt'), false);
 });
 test('scheduled incomplete answers remain visible as failures in the turn receipt and fire history', async () => {
-  for (const incompleteReason of ['content_filter', 'context_exceeded', 'empty_reply', 'output_limit']) {
+  // tool_loop / tool_call_limit / budget_guard:被死循环护栏、工具调用上限或回合 token 预算保护停下的回合(09 providerTurnIncompleteReason),
+  // 修前不带 incompleteReason、照样记 succeeded;护栏停下的回合自带 errorClass:'tool_loop'。
+  for (const incompleteReason of ['content_filter', 'context_exceeded', 'empty_reply', 'output_limit', 'tool_loop', 'tool_call_limit', 'budget_guard']) {
     const f = fixture(), task = await f.prepare(false, 'prompt');
-    const report = { ok: true, turnSeq: 1, result: { ok: true, incompleteReason } };
+    const report = { ok: true, turnSeq: 1, result: { ok: true, incompleteReason, ...(incompleteReason === 'tool_loop' ? { errorClass: 'tool_loop' } : {}) } };
     f.state.onTurn = () => report;
     assert.equal((await f.schedulerRunNow(task)).outcome, 'failed');
     assert.equal(task.state.lastResult, 'failed');
@@ -345,6 +348,90 @@ test('scheduled incomplete answers remain visible as failures in the turn receip
     assert.equal(classify({ ok: true, stopped: true }).error, 'stopped');
     assert.equal(classify({ ok: true, result: { ok: true } }, { quiet: true }).patch.quiet, true);
   }
+});
+test('incomplete scheduled turns after successful side effects need review: no breaker strike, distinct notice and receipt', async () => {
+  const classify = fixture().context.schedulerTurnOutcome;
+  // 09 result.effectsApplied(02 turnEffectsApplied)= 回合没正常收尾之前已经成功执行过有副作用的操作。
+  // 有 → needs_you + may_have_executed:<原因>;没有 → failed + <原因>(修前口径)。修前两者一律 failed。
+  for (const reason of ['empty_reply', 'output_limit', 'context_exceeded', 'content_filter', 'tool_loop', 'tool_call_limit', 'budget_guard']) {
+    const extra = reason === 'tool_loop' ? { errorClass: 'tool_loop' } : {};
+    const withEffects = classify({ ok: true, turnSeq: 2, result: { ok: true, incompleteReason: reason, effectsApplied: true, ...extra } });
+    assert.equal(withEffects.outcome, 'needs_you', reason);
+    assert.equal(withEffects.error, 'may_have_executed:' + reason);
+    assert.equal(withEffects.patch.ok, false);
+    assert.equal(withEffects.patch.errorClass, 'may_have_executed:' + reason, 'the receipt keeps "may have executed" even when the turn carries tool_loop');
+    const without = classify({ ok: true, turnSeq: 2, result: { ok: true, incompleteReason: reason, ...extra } });
+    assert.deepEqual([without.outcome, without.error, without.patch.errorClass], ['failed', reason, reason]);
+  }
+  // effectsApplied 只修饰「没有完整答复」:完整回答照旧 succeeded,失败回合照旧 failed;只认字面量 true。
+  assert.equal(classify({ ok: true, result: { ok: true, effectsApplied: true } }).outcome, 'succeeded');
+  assert.equal(classify({ ok: true, result: { ok: false, errorClass: 'provider_error', effectsApplied: true } }).outcome, 'failed');
+  assert.equal(classify({ ok: true, result: { ok: true, incompleteReason: 'empty_reply', effectsApplied: 'yes' } }).outcome, 'failed');
+  assert.equal(classify({ ok: true, result: { ok: true, incompleteReason: 'empty_reply', effectsApplied: true } }, { permissionDenied: 1 }).error, 'permission_denied');
+  // 等你批准那一种的回合账口径不变:回合自带的 errorClass 仍优先(只有「可能已经执行」盖过它)。
+  assert.equal(classify({ ok: true, result: { ok: true, errorClass: 'tool_loop', incompleteReason: 'tool_loop', effectsApplied: true } }, { permissionDenied: 1 }).patch.errorClass, 'tool_loop');
+  assert.equal(classify({ ok: true, result: { ok: true } }, { permissionDenied: 1 }).patch.errorClass, 'permission_denied');
+
+  // 真触发:「把日报发给我」—— 发送成功、模型最后只回了推理没有正文。两次真失败之后接三次这样的回合:
+  // 全是 needs_you,不计连败、不熔断,每次一个回合(没有任何东西替用户重跑),每次都单独通知且说清「可能已经执行」。
+  const f = fixture(), task = await f.prepare(false, 'prompt'), notices = [];
+  f.SchedulerHooks.onSchedulerNotice = async row => { notices.push(row); };
+  f.state.onTurn = () => ({ ok: true, turnSeq: 1, result: { ok: false, errorClass: 'provider_error' } });
+  for (let i = 0; i < 2; i++) assert.equal((await f.schedulerRunNow(task)).outcome, 'failed');
+  assert.equal(task.state.consecutiveFailures, 2);
+  f.state.onTurn = () => ({ ok: true, turnSeq: 1, result: { ok: true, incompleteReason: 'empty_reply', effectsApplied: true } });
+  for (let i = 0; i < 3; i++) assert.equal((await f.schedulerRunNow(task)).outcome, 'needs_you');
+  assert.equal(f.state.turns, 5);
+  assert.equal(task.state.lastResult, 'needs_you');
+  assert.equal(task.state.consecutiveFailures, 0, 'needs_you is not a strike (same as the permission needs_you)');
+  assert.equal(task.state.enabled, true, 'needs_you never trips the consecutive-failure breaker');
+  const rows = (await f.schedulerReadFireRows()).filter(row => row.phase === 'reconciled').slice(-3);
+  assert.deepEqual(Array.from(rows, row => [row.outcome, row.error, row.tripped === true]), Array(3).fill(['needs_you', 'may_have_executed:empty_reply', false]));
+  assert.equal(f.state.meta.stewardLastTurn.ok, false);
+  assert.equal(f.state.meta.stewardLastTurn.errorClass, 'may_have_executed:empty_reply');
+  assert.deepEqual(notices.filter(row => row.kind === 'needs_you').map(row => row.reason), Array(3).fill('may_have_executed:empty_reply'));
+  assert.equal(notices.some(row => row.kind === 'tripped'), false);
+  const text = f.SCHEDULER_NOTICE_TEXT.needs_you;
+  assert.match(text('日报', 'may_have_executed:empty_reply'), /可能已经生效/);
+  assert.doesNotMatch(text('日报', 'may_have_executed:empty_reply'), /批准/);
+  assert.match(text('日报', 'permission_denied'), /批准/);
+  assert.match(text('日报'), /批准/);
+
+  // 对照:同样三次空回复但什么都没执行 → 照旧 failed、第三次熔断(修前口径不变)。
+  const g = fixture(), plain = await g.prepare(false, 'prompt');
+  g.state.onTurn = () => ({ ok: true, turnSeq: 1, result: { ok: true, incompleteReason: 'empty_reply' } });
+  for (let i = 0; i < 3; i++) assert.equal((await g.schedulerRunNow(plain)).outcome, 'failed');
+  assert.equal(plain.state.consecutiveFailures, 3);
+  assert.equal(plain.state.enabled, false);
+  assert.equal((await g.schedulerReadFireRows()).at(-1).tripped, true);
+});
+// 管家的 steward_schedule_run_now 要把原因带回给模型:needs_you 有「等你批准」与「操作可能已经执行」两种,只回 outcome 分不出来
+// (修前只回 {ok,outcome,task},模型会把后一种说成「要批准」,或者提议再跑一次 —— 把已经发出去的东西再发一遍)。
+test('steward run_now reports why a run did not succeed and warns not to re-run a may-have-executed one', async () => {
+  const config = { schedulerEnabledV1: true };
+  const f = fixture(), task = await f.prepare(false, 'prompt');
+  task.state.enabled = false; await f.schedulerSaveTasks();   // 暂停中的任务也能手动跑:两句说明都要留着
+  f.state.onTurn = () => ({ ok: true, turnSeq: 1, result: { ok: true, incompleteReason: 'empty_reply', effectsApplied: true } });
+  const may = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);
+  assert.equal(may.ok, true);
+  assert.equal(may.outcome, 'needs_you');
+  assert.equal(may.reason, 'may_have_executed:empty_reply', 'the same code as the fires row');
+  assert.match(may.note, /可能已经生效/);
+  assert.match(may.note, /不要再运行一次/);
+  assert.equal(may.wasPaused, true);
+  assert.match(may.note, /暂停/);
+  assert.equal(f.state.turns, 1, 'run_now ran exactly once; nothing re-ran it');
+  // 没有副作用的空回复:照旧 failed,带原因、不带「可能已经执行」的说明。
+  f.state.onTurn = () => ({ ok: true, turnSeq: 2, result: { ok: true, incompleteReason: 'empty_reply' } });
+  const plain = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);
+  assert.deepEqual([plain.outcome, plain.reason], ['failed', 'empty_reply']);
+  assert.doesNotMatch(plain.note || '', /可能已经生效/);
+  // 成功:不带 reason。
+  f.state.onTurn = () => ({ ok: true, turnSeq: 3, result: { ok: true } });
+  const done = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);
+  assert.equal(done.outcome, 'succeeded');
+  assert.equal('reason' in done, false);
+  assert.doesNotMatch(done.note || '', /可能已经生效/);
 });
 test('preturn waits for a concurrent failed payload PATCH and sends only the committed model message', async () => {
   const f = fixture(); const task = await f.prepare(true, 'prompt'), originalText = task.payload.text;

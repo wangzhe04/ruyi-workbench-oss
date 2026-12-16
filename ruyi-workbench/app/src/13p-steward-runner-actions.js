@@ -263,7 +263,10 @@ function stewardSelfServeEntry(key) {
 }
 
 // 收件箱事件 -> 处置意图。返回 null = 只进回合层(让模型说,不自动动手)。
-//   failed  : run 类(事件带 runId 与 nodeId)-> retry_node;回合类 -> thread_continue「继续」
+//   failed  : run 类(事件带 runId 与 nodeId)-> retry_node;回合类 -> thread_continue「继续」。
+//             例外:定时任务回合记成「操作可能已经执行」(errorClass 带 06j SCHEDULER_MAY_HAVE_EXECUTED 前缀,13s 记 needs_you)
+//             -> 只进回合层。那一回合没正常收尾,但此前已经成功执行过有副作用的操作(「把日报发给我」已经发出去、模型
+//             最后只回了推理);自动「继续」可能把同一件事再做一遍。合并行的 errorClasses 里有一条是这种也算。
 //   stalled : 只有【重启续跑类】(run_interrupted / run_resume_deferred)才自动 resume;
 //             node_idle_aborted / node_no_progress_aborted / run_stalled 是「跑不动」而不是「被打断」,
 //             盲目续跑只会再撞一次同一堵墙 -> 一律只进回合层。
@@ -278,6 +281,8 @@ function stewardSelfServePlan(evt) {
       return { intent: 'retry', label: '重试', tool: 'steward_run_action', sessionId, runId,
         args: { sessionId, runId, action: 'retry_node', nodeId: String(payload.nodeId) } };
     }
+    const classes = [payload.errorClass, ...(Array.isArray(payload.errorClasses) ? payload.errorClasses : [])];
+    if (classes.some(schedulerMayHaveExecuted)) return null;
     // 原话固定为「继续」(不由模型编);origin 标进决策日志的 basis,事后能分清哪一句是自理重试。
     return { intent: 'retry', label: '重试', tool: 'steward_thread_continue', sessionId, runId: '',
       args: { sessionId, message: '继续' }, origin: 'steward-retry' };

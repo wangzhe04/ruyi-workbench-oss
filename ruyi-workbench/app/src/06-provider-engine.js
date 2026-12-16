@@ -104,6 +104,17 @@ const ERROR_CLASSES = {
   // 服务商自己报的错(HTTP 5xx / 其它 4xx、流内错误帧、Responses failed、Anthropic 拒答)。修前这些全落成 tool_error「工具执行出错」,
   // 把人引去查工具;它不是工具的错,也不一定是配置的错(404 / 401 / 403 另有 provider_misconfigured),多半是服务端暂时故障或请求被拒。
   provider_error: { zh: '模型服务商返回了错误', next: '多为服务端暂时故障或请求被拒:稍后重试;反复出现就看错误详情,或到 设置 → 模型与服务 → 模型服务商 检查模型名与地址' },
+  // 定时任务(13s schedulerTurnOutcome):回合没有正常收尾,但此前已经成功执行过有副作用的操作。errorClass 写成
+  // may_have_executed:<原因>(06j SCHEDULER_MAY_HAVE_EXECUTED),13m stewardFailureExplain 按冒号前的类名查这一条。
+  may_have_executed: { zh: '回合没有正常收尾,但之前已经执行过会产生影响的操作(如写文件、发送消息),可能已经生效', next: '先打开线程核对结果;不要直接重跑或发「继续」,以免重复执行' },
+  // 回合收到了服务商响应、却没有完整答复的原因(09 providerTurnIncompleteReason)。普通聊天照旧 ok:true,只有定时任务把它们
+  // 记成 failed 并写进会话头 stewardLastTurn.errorClass(13s schedulerTurnOutcome)—— 管家读到的是这些词,修前一律「未知类别」。
+  empty_reply: { zh: '模型这一回合没有给出最终答复(空回复)', next: '打开线程查看过程后重发;反复出现可换一个模型' },
+  output_limit: { zh: '回复达到了输出上限,没有说完', next: '查看已有结果,再缩小任务范围或分步执行' },
+  context_exceeded: { zh: '输入超出了模型的上下文长度', next: '缩短任务说明或减少参考材料' },
+  content_filter: { zh: '模型服务商过滤了回复', next: '检查任务说明和参考材料' },
+  tool_call_limit: { zh: '工具调用轮数用完,回合在完成前停下', next: '打开线程查看进度,再缩小任务范围或分步执行' },
+  budget_guard: { zh: '回合 token 预算用完,回合在完成前停下', next: '打开线程查看进度;调高回合 token 预算,或缩小任务范围' },
 };
 
 // ── Capability probe (§7.2). One HEAD request to the provider baseUrl (or config.capabilityProbeUrl),

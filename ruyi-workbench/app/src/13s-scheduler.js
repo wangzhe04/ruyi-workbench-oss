@@ -788,23 +788,36 @@ function schedulerTurnOutcome(result, options = {}) {
   const inner = result?.result && typeof result.result === 'object' ? result.result : null;
   const neverRan = !inner && !!result?.stopped;
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
-  let outcome, error = String(options.error || '');
+  let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
-  // 已正常收到服务商响应，但没有完整答复。任务记录和会话收尾共用此判据，不能静默报成功。
-  else if (inner?.incompleteReason) { outcome = 'failed'; error = String(inner.incompleteReason); }
+  // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
+  // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
+  // 「什么都没做成」:记 needs_you —— 不计入连败熔断(收尾段只给 failed 记连败),错误码(06j SCHEDULER_MAY_HAVE_EXECUTED
+  // 前缀)写明操作可能已经生效,管家也不会替它自动「继续」(13p stewardSelfServePlan),由用户核对线程后再决定要不要重跑;
+  // 原样重跑会把已经发出去的东西再发一遍。没有副作用的照旧 failed。
+  else if (inner?.incompleteReason) {
+    const reason = String(inner.incompleteReason);
+    mayHaveExecuted = inner.effectsApplied === true;
+    if (mayHaveExecuted) { outcome = 'needs_you'; error = SCHEDULER_MAY_HAVE_EXECUTED + reason; }
+    else { outcome = 'failed'; error = reason; }
+  }
   else outcome = 'succeeded';
   return { outcome, error, patch: {
     seq: Math.max(0, Number(result?.turnSeq) || 0), ok: outcome === 'succeeded',
     aborted: !!(inner ? inner.aborted : result?.stopped),
-    errorClass: String(inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
+    // 「可能已经执行」优先于回合自带的 errorClass(死循环护栏停下的回合自带 tool_loop):管家读这一格判断要不要动手
+    // (13p stewardSelfServePlan),它不能被盖掉。等你批准(permission_denied)的口径不变。
+    errorClass: String((mayHaveExecuted && error) || inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
     ...(options.quiet && outcome === 'succeeded' ? { quiet: true } : {}),
   } };
 }
 
-async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false) {
+// receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
+// (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
+async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-fire')) return WorkDataMaintenanceHooks.run('scheduler-fire', () => schedulerFireOnce(...arguments));
   const task = schedTask;
   const startedMs = schedulerClockNow();
@@ -1110,6 +1123,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     delete task.state.inFlightSnapshot;
     task.state.lastResult = outcome;
     // skipped(撞上限 / 8a 目标线程忙)既不是失败也不是成功:连败计数原样不动(与上面撞上限那一支同口径)。
+    // needs_you(等你批准 / 操作可能已经执行)不计连败,并与其它非失败结果一样把连败清零:回合确实跑起来并动了手,
+    // 停在要人核对的地方 —— 它不是「这条任务本身坏了」的证据,连着几次也不熔断;每一次都单独发 needs_you 通知。
     if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
     else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
     let tripped = false;
@@ -1140,14 +1155,17 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         consecutiveFailures: task.state.consecutiveFailures,
       });
     } else if (outcome === 'needs_you') {
+      // reason 让通知分清「等你批准」与「操作可能已经执行、先核对」(13t SCHEDULER_NOTICE_TEXT.needs_you)。
       void schedulerNotify('onSchedulerNotice', {
         kind: 'needs_you', taskId: task.id, title: task.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
+        ...(error ? { reason: error } : {}),
       });
     } else if (outcome === 'failed' && executionTask.payload.kind === 'playbook') {
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
+    if (receipt && error) receipt.error = error;
     return outcome;
   }, 4096);
 }
@@ -1178,7 +1196,7 @@ function schedulerDispatchFire(task, mode, dueMs, fromRecoveryQueue = false) {
 // occurrenceKey = taskId@dueIso,而 dueIso 取「此刻」—— 同一毫秒里按两下(假时钟下更是必然,时钟是钉死的)
 // 会撞出同一个 key,那就变成「同一 occurrence 的第二次尝试」,与承诺投影的语义相反。往后挪到第一个没被用过的
 // 毫秒:生产上这一步恒是无操作,只有钉死时钟的 e2e 会走进循环。
-// 返回 { busy: true }(这一条正在跑,调用方各按自己的信封拒)或 { busy: false, outcome }。
+// 返回 { busy: true }(这一条正在跑,调用方各按自己的信封拒)或 { busy: false, outcome, error? }(error 同 fires 行的 error)。
 function schedulerTaskBusy(task) {
   return !!(task && (task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)));
 }
@@ -1188,7 +1206,11 @@ async function schedulerRunNow(task) {
   let manualDueMs = schedulerClockNow();
   while (schedulerRuntime.attempts.has(occurrenceKey(task.id, manualDueMs))) manualDueMs += 1;
   schedulerRuntime.inFlightTaskIds.add(task.id);
-  try { return { busy: false, outcome: await schedulerFireOnce(task, 'manual', manualDueMs) }; }
+  try {
+    const receipt = {};
+    const outcome = await schedulerFireOnce(task, 'manual', manualDueMs, false, receipt);
+    return { busy: false, outcome, ...(receipt.error ? { error: receipt.error } : {}) };
+  }
   finally { schedulerRuntime.inFlightTaskIds.delete(task.id); }
 }
 

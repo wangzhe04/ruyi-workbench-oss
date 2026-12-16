@@ -121,10 +121,13 @@ const STEWARD_DIGEST_KIND_TEXT = Object.freeze({
 // 本函数是管家侧唯一的取话口:查既有表,查不到就【如实说未知】并把原词带上 —— 不许在这里
 // 编第二套解释,也不许把不认识的类悄悄说成「执行失败」(那是把不知道说成知道)。
 // 返回 '' 表示这条事件根本没带类别(不是「不知道」,是「没这回事」),调用方据此整段不出现。
+// 「类名:细节」形的类(定时任务的 may_have_executed:empty_reply)整词查不到时按冒号前的类名再查一次,仍是同一张表。
 function stewardFailureExplain(errorClass) {
   const raw = stewardSanitizeText(errorClass);
   if (!raw) return '';
-  const row = (ERROR_CLASSES && Object.prototype.hasOwnProperty.call(ERROR_CLASSES, raw)) ? ERROR_CLASSES[raw] : null;
+  const has = key => Boolean(ERROR_CLASSES) && Object.prototype.hasOwnProperty.call(ERROR_CLASSES, key);
+  const key = has(raw) ? raw : raw.split(':')[0];
+  const row = key && has(key) ? ERROR_CLASSES[key] : null;
   // 「表里没这一条」与「表里有但没写人话」是同一件事:我们说不出它是什么。合成一个出口,
   // 于是这句话在全仓只有一种写法(静态锁 ⑧f 按「恰一处」数它)。
   const zh = row ? stewardSanitizeText(row.zh) : '';

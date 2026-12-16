@@ -391,10 +391,12 @@ try {
   ok(Boolean(b5) && b5.fetches === 1 && b5.hidden === true && b5.rows === 0, `B5 快速点两下「最近几次」→ 面板保持收起，晚到的结果不把它重新打开（实得 ${JSON.stringify(b5)}）`);
 
   // 给已收起的记录面板注入不同的失败结果，检查提示能区分原因且不直出内部错误码。
-  const reasons = {"empty_reply":"emptyReply","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","provider_misconfigured":"providerConfig"};
+  // tool_loop / tool_call_limit / budget_guard:被死循环护栏、工具调用上限或回合 token 预算保护停下的回合(修前记 succeeded,没有提示);
+  // may_have_executed:<原因>:回合没收尾但此前已成功执行过有副作用的操作,记 needs_you —— 不论原因,提示都是「先核对、别原样重跑」。
+  const reasons = {"empty_reply":"emptyReply","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","tool_loop":"toolLoop","tool_call_limit":"toolCallLimit","budget_guard":"budgetGuard","provider_misconfigured":"providerConfig","may_have_executed:empty_reply":"mayHaveExecuted","may_have_executed:tool_loop":"mayHaveExecuted"};
   await cdp.evaluate(`(() => {
     const orig = window.fetch;
-    const runs = ${JSON.stringify(Object.keys(reasons))}.map(error => ({ error, outcome: 'failed' }));
+    const runs = ${JSON.stringify(Object.keys(reasons))}.map(error => ({ error, outcome: error.startsWith('may_have_executed:') ? 'needs_you' : 'failed' }));
     window.fetch = function(url, opts) {
       if (!String(url).includes('/runs?')) return orig.apply(this, arguments);
       window.fetch = orig;
@@ -406,10 +408,15 @@ try {
   })()`);
   const details = await waitForEval(cdp, `(() => {
     const rows = [...document.querySelectorAll('#cfgStewardSchedule .steward-schedule-row[data-task-id="${firstId}"] .steward-schedule-run')];
-    return rows.length === ${Object.keys(reasons).length} ? rows.map(row => row.textContent) : null;
+    return rows.length === ${Object.keys(reasons).length} ? rows.map(row => ({ text: row.textContent, outcome: row.querySelector('.steward-schedule-badge')?.dataset.outcome || '' })) : null;
   })()`);
   ok(Boolean(details) && Object.entries(reasons).every(([code, name], i) =>
-    details[i].includes(zh['settings.steward.schedule.recovery.' + name]) && !details[i].includes(code)), 'B6 运行记录区分空回复、两类长度限制、内容过滤和服务商配置错误');
+    details[i].text.includes(zh['settings.steward.schedule.recovery.' + name]) && !details[i].text.includes(code)
+    && !details[i].text.includes(code.replace(/^may_have_executed:/, ''))),
+    'B6 运行记录区分空回复、两类长度限制、内容过滤、死循环护栏、工具调用上限、预算保护、服务商配置错误与「可能已经执行」(实得 ' + JSON.stringify(details && details.map(d => d.outcome)) + ')');
+  ok(Boolean(details) && Boolean(zh['scheduler.outcome.needs_you']) && Object.keys(reasons).every((code, i) => code.startsWith('may_have_executed:')
+    ? details[i].outcome === 'needs_you' && details[i].text.includes(zh['scheduler.outcome.needs_you'])
+    : details[i].outcome === 'failed'), 'B6b「可能已经执行」的那几行挂 needs_you 徽章,不是失败');
 
   /* ═════════ C/D 崩溃后的 unknown 与错过之后的补跑 ═════════ */
   // 两条新任务：U 用来造 J11（登记之后进程死掉），L 用来造 J10（错过一个时点之后重启补跑）。

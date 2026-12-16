@@ -10,6 +10,10 @@
 //   [T4] 发现 4:网关无视 stream:true、直接回 application/json 的 200 + {error}:报真因(provider_error),不再落成「空回复」。
 //   [T5] 发现 7:服务商每轮都从 call_1 起编(跨迭代复用 tool_call id):本回合内规范成唯一,两张卡各自回写、历史配对不断。
 //   [T6] 发现 12:content_filter / 上下文窗口满了各给各的提示,不再是「空回复」或「达到输出上限,发继续」。
+//   [T6g] 定时任务记账:没有完整答复的回合带 incompleteReason(含死循环护栏 tool_loop、工具调用上限 tool_call_limit),
+//         此前已成功执行过有副作用的操作时再带 effectsApplied(13s 据此记 needs_you 而不是 failed)。
+//   [T6l] 命令跑了、以非零退出码结束(脚本把日报发出去之后 exit 1)同样算「可能已经执行」;执行前被拒的不算。
+//   [T12e] 已经给过完整的最终回答、之后被「产物自检」或用户插话续的那一轮回空:不是空回复(不带 incompleteReason、不加空回复提示)。
 //   [T7] 发现 13:429 带 Retry-After 时退避至少等它(修前固定 0.5/1/2 s)。
 //   [T8] 发现 1(空闲看门狗):看门狗中止的回合同样在落盘消息里留下失败痕迹(它没有 errorMsg,修前什么都不留)。
 //   [T9] 发现 14:baseUrl 带 user:pass@ 时,meta 事件(进界面头部)不带明文凭据。
@@ -43,6 +47,7 @@ const afterLastUser = messages => messages.slice(messages.map(m => m && m.role).
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const hits = {};
 const fake = { current: null };
+const steerInto = { sessionId: '' };   // [T12e] T12S:最终回答流出时往这条会话的插话队列里塞一句
 
 // 首次启动前写入临时配置。回合结束后仍可能有后台读取与迁移写回，
 // 换模拟端点要走产品的串行写入和缓存失效流程，否则旧地址可能覆盖新探针。
@@ -111,6 +116,24 @@ async function startFake() {
         case 'T6F':
           if (n === 1) return textFrames('准备下一步');
           return { status: 403, json: { error: { message: 'Forbidden' } } };
+        case 'T6G':   // 写文件成功 → 空回复(推理模型只回了推理):操作已经生效,只是没说完
+          if (n === 1) return toolCallFrames('file_write', { path: path.join(root, 'out-t6g.txt'), content: 'report' }, 'call_g');
+          return textFrames('', { finish: 'stop' });
+        case 'T6H':   // 只读 → 空回复:什么都没改
+          if (n === 1) return toolCallFrames('file_read', { path: path.join(root, 'a.txt') }, 'call_h');
+          return textFrames('', { finish: 'stop' });
+        case 'T6I':   // 同一个注定失败的编辑一直重复 → 死循环护栏纠偏两次后硬停(没有任何成功的副作用)
+          return toolCallFrames('file_edit', { path: path.join(root, 'a.txt'), oldText: 'NOT-IN-FILE', newText: 'x' }, 'call_i');
+        case 'T6J':   // 每轮写一个新文件,直到工具调用上限(该用例把上限压到 2 轮)
+          return toolCallFrames('file_write', { path: path.join(root, `out-t6j-${n}.txt`), content: 'x' }, 'call_j' + n);
+        case 'T6K':   // 每轮只读,直到工具调用上限:停下了,但什么都没改
+          return toolCallFrames('file_read', { path: path.join(root, n % 2 ? 'a.txt' : 'b.txt') }, 'call_k' + n);
+        case 'T6L':   // 脚本真的写了文件(发出了日报),然后以退出码 1 结束 → 空回复
+          if (n === 1) return toolCallFrames('script_run', { language: 'node', code: "require('fs').writeFileSync('sent-t6l.txt', 'mail'); process.exit(1);" }, 'call_l');
+          return textFrames('', { finish: 'stop' });
+        case 'T6M':   // 执行前就被拒(参数不合格) → 空回复:什么都没执行
+          if (n === 1) return toolCallFrames('script_run', { language: 'node', code: '' }, 'call_m');
+          return textFrames('', { finish: 'stop' });
         case 'T7':
           if (n === 1) return { status: 429, json: { error: { message: 'rate limited', type: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } };
           return textFrames('限流后成功');
@@ -118,6 +141,20 @@ async function startFake() {
           if (n === 1) return toolCallFrames('file_write', { path: path.join(root, 'out-t12.txt'), content: 'x' }, 'call_w');
           if (n === 2) return textFrames('已生成 out-t12.txt。');
           return textFrames('已逐项核对,全部满足。');
+        case 'T12E':  // 写完文件 → 完整的最终回答 → 「产物自检」→ 模型回空(推理模型只回了推理)
+          if (n === 1) return toolCallFrames('file_write', { path: path.join(root, 'daily-t12e.md'), content: '# 日报' }, 'call_e');
+          if (n === 2) return textFrames('日报已生成:daily-t12e.md');
+          return textFrames('', { finish: 'stop' });
+        case 'T12S':  // 完整的最终回答流出时用户插了一句话 → 模型对插话回空
+          if (n === 1) {
+            const reg = srv.activeChildren.get(steerInto.sessionId);
+            if (reg && Array.isArray(reg.steerQueue)) reg.steerQueue.push({ text: '顺便看看标题', mode: 'queue' });
+            return textFrames('日报已发出。');
+          }
+          return textFrames('', { finish: 'stop' });
+        case 'T12F':  // 对照:写完文件 → 最终回答就是空的 → 「产物自检」→ 还是空:从头到尾没有最终回答
+          if (n === 1) return toolCallFrames('file_write', { path: path.join(root, 'daily-t12f.md'), content: '# 日报' }, 'call_f');
+          return textFrames('', { finish: 'stop' });
         case 'T8': case 'T11':
           req.open();
           req.sse({ id: 'x', choices: [{ index: 0, delta: { content: '先说了一半' }, finish_reason: null }] });
@@ -237,7 +274,63 @@ test('[T6c] 空回复和截断保留正常对话结果，同时为自动化标�
     assert.equal(report.result.ok, true);
     assert.equal(report.result.incompleteReason, reason);
     assert.equal(resultOf(t.events).incompleteReason, reason);
+    assert.equal(report.result.effectsApplied, undefined, 'no tool ran, nothing may have executed');
   }
+});
+
+// 定时任务按 incompleteReason + effectsApplied 记账(13s schedulerTurnOutcome):有成功副作用的没收尾回合记 needs_you、不计连败;
+// 修前 ① 空回复不论之前做没做过事一律 failed(「把日报发给我」发出去了、模型最后没回正文 → 计连败、用户点重跑再发一封);
+// ② 死循环护栏 / 工具调用上限停下的回合不带 incompleteReason,定时任务照样记 succeeded。
+test('[T6g] 没有完整答复的回合标出原因,并标出此前是否已成功执行过有副作用的操作', async () => {
+  const cases = [
+    ['T6G', 'empty_reply', true],
+    ['T6H', 'empty_reply', false],
+    ['T6I', 'tool_loop', false],
+  ];
+  for (const [tag, reason, effects] of cases) {
+    const t = await turn(tag);
+    const report = await t.p;
+    assert.equal(report.result.ok, true, tag + ': ordinary chat keeps ok:true');
+    assert.equal(report.result.incompleteReason, reason, tag);
+    assert.equal(resultOf(t.events).incompleteReason, reason, tag);
+    assert.equal(report.result.effectsApplied, effects ? true : undefined, tag + ' effectsApplied');
+  }
+  assert.ok(fs.existsSync(path.join(root, 'out-t6g.txt')), 'T6G really wrote the file before the empty reply');
+  assert.equal(scnRequests('T6I').length, 15, 'loop guard: 5 identical calls x (2 recoveries + final stop)');
+  // 工具调用上限:压到 2 轮,模型每轮都还要再调工具。
+  await writeConfig({ openaiMaxToolIterations: 2 });
+  try {
+    for (const [tag, effects] of [['T6J', true], ['T6K', false]]) {
+      const t = await turn(tag);
+      const report = await t.p;
+      const s = await loadSession(t.session.id);
+      assert.match(lastAssistant(s).content, /已达工具调用上限 2 轮/, tag);
+      assert.equal(report.result.ok, true, tag);
+      assert.equal(report.result.incompleteReason, 'tool_call_limit', tag);
+      assert.equal(report.result.effectsApplied, effects ? true : undefined, tag + ' effectsApplied');
+    }
+  } finally { await writeConfig(); }
+});
+
+// 修前「失败的调用一律不算副作用」:命令跑了、以非零码结束(脚本把日报发出去后 exit 1)、模型最后回空 → 不带 effectsApplied,
+// 定时任务记 failed、计连败,管家还会自动发「继续」再跑一遍。02f 不可逆账头注:exec 结果失败也记账,命令已跑,副作用可能已发生。
+test('[T6l] 命令跑了但以非零码结束算「可能已经执行」;执行前被拒的不算', async () => {
+  const t = await turn('T6L');
+  const report = await t.p;
+  const s = await loadSession(t.session.id);
+  const call = lastAssistant(s).toolCalls.find(c => c.name === 'script_run');
+  assert.equal(call && call.result && call.result.ok, false, 'the tool result is a failure (exit code 1)');
+  assert.equal(call.result.code, 1);
+  assert.ok(fs.existsSync(path.join(root, 'sent-t6l.txt')), 'the script really ran before exiting non-zero');
+  assert.equal(report.result.ok, true);
+  assert.equal(report.result.incompleteReason, 'empty_reply');
+  assert.equal(report.result.effectsApplied, true, 'a command that ran may have had effects even though it failed');
+  const m = await turn('T6M');
+  const refused = await m.p;
+  const sm = await loadSession(m.session.id);
+  assert.equal(lastAssistant(sm).toolCalls.find(c => c.name === 'script_run').result.code, 'invalid_args');
+  assert.equal(refused.result.incompleteReason, 'empty_reply');
+  assert.equal(refused.result.effectsApplied, undefined, 'refused before execution: nothing may have executed');
 });
 
 test('[T6e] 首轮或自动续跑遇到认证失败，暂停并保留账本，不重复消耗预算', async () => {
@@ -347,6 +440,36 @@ test('[T11] 对照:用户停止不是失败(无失败文案、无 error 段)', a
   assert.doesNotMatch(String(m.content), /请求失败|空闲超时/);
   assert.ok(!m.segments.some(x => x.type === 'error'), '没有 error 段');
   await writeConfig();
+});
+
+// 修前只看最后一次调用:「日报已生成」之后工作台自己注入的「产物自检」被回了空,整个回合就记成空回复 —— 定时任务先是记失败,
+// 改记账后又会变成「操作可能已经执行、请先核对」,每天一条误导的待办;正文里还多出一句「模型没有给出最终回答」。
+test('[T12e] 完整回答之后的自检续跑回空:不是空回复;从头到尾都没有回答的才是', async () => {
+  const run = async (tag, message) => {
+    const session = await createSession({ title: tag, cwd: root });
+    steerInto.sessionId = session.id;
+    const events = [];
+    const report = await runSessionTurn({ sessionId: session.id, message, cwd: root, source: 'http', onEvent: e => events.push(e) });
+    return { report, events, m: lastAssistant(await loadSession(session.id)) };
+  };
+  const e = await run('T12E', 'SCN-T12E 生成今天的日报');
+  assert.ok(e.events.some(x => x.type === 'self_check'), 'the self-check continuation ran');
+  assert.equal(scnRequests('T12E').length, 3);
+  assert.equal(e.report.result.ok, true);
+  assert.equal(e.report.result.incompleteReason, undefined, 'a complete final answer was already given');
+  assert.equal(resultOf(e.events).incompleteReason, undefined);
+  assert.equal(e.m.content, '日报已生成:daily-t12e.md', 'no "the model gave no final answer" notice after a real answer');
+  // 插话续跑同理:回答已经给了,对插话回空不把整个回合记成空回复。
+  const st = await run('T12S', 'SCN-T12S 把日报发给我');
+  assert.equal(scnRequests('T12S').length, 2, 'the steer made the turn go round once more');
+  assert.ok(st.events.some(x => x.type === 'steered'), 'the steer was injected');
+  assert.equal(st.report.result.incompleteReason, undefined);
+  assert.doesNotMatch(st.m.content, /空回复/);
+  const f = await run('T12F', 'SCN-T12F 生成今天的日报');
+  assert.ok(f.events.some(x => x.type === 'self_check'));
+  assert.equal(f.report.result.incompleteReason, 'empty_reply', 'no answer before or after the self-check');
+  assert.equal(f.report.result.effectsApplied, true, 'the report file was written');
+  assert.match(f.m.content, /空回复/);
 });
 
 test('[T12] 最终回答后的自检续跑:两段文字之间隔一个空行(content 与 segments 一致)', async () => {

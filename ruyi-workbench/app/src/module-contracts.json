@@ -2405,8 +2405,10 @@
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
         "toolImageSessionTag",
+        "toolResultReachedTarget",
         "transitionInterventionState",
         "truncateSessionBody",
+        "turnEffectsApplied",
         "updateSessionMeta",
         "updateSessionMetaAttempt",
         "updateSessionScratchpad",
@@ -8966,6 +8968,7 @@
         "SCHEDULER_FIRE_MODES",
         "SCHEDULER_FORBIDDEN_PAYLOAD_KEYS",
         "SCHEDULER_LIMITS",
+        "SCHEDULER_MAY_HAVE_EXECUTED",
         "SCHEDULER_ON_FAILURE",
         "SCHEDULER_ON_MISSED",
         "SCHEDULER_OUTCOMES",
@@ -8994,6 +8997,7 @@
         "schedulerFail",
         "schedulerFindForbiddenKey",
         "schedulerLocalMs",
+        "schedulerMayHaveExecuted",
         "schedulerParseHhMm",
         "schedulerParseYmd",
         "schedulerStripControl",
@@ -11322,6 +11326,7 @@
         "nodeWrapUpAction",
         "planDiscoveryToolBatchAllowed",
         "planParallelReadIsland",
+        "providerTurnIncompleteReason",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "retierToolInvokeCall",
@@ -11823,6 +11828,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
           "kinds": [
             "call"
           ]
@@ -25925,6 +25937,13 @@
           ]
         },
         {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerMayHaveExecuted",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13g-steward.js",
           "symbol": "stewardAuthorizeExternalContext",
           "kinds": [
@@ -27741,6 +27760,13 @@
         },
         {
           "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_PHASES",
           "kinds": [
             "read"
@@ -27784,6 +27810,7 @@
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
         "SCHEDULER_NOTICE_TEXT",
+        "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
         "STEWARD_SCHEDULE_PROMPT_MIN_GAP_MIN",
         "schedulerCommitmentsSince",
         "schedulerInboxAppend",
@@ -27901,6 +27928,13 @@
           "symbol": "SchedulerHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerMayHaveExecuted",
+          "kinds": [
+            "call"
           ]
         },
         {
