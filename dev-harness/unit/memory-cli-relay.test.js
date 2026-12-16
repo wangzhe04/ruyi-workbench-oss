@@ -143,9 +143,29 @@ test('an existing explicitly configured reader name is refused without overwriti
 
 test('full MCP retries refresh the reader overlay without modifying or reinterpreting their original full config',async()=>{
  const f=fixture(),context=nodeContext(f),base=path.join(f.dir,'workbench.mcp.retry.json'),raw=JSON.stringify({mcpServers:{ruyi:{command:'full-host',args:['mcp']},external:{command:'external'}}});await fsp.writeFile(base,raw);
- const input={config:{...f.state.config,includeWorkbenchMcp:true},context,subagentId:'retry',baseConfigPath:base},first=await f.relay.createNode(input),proc=child();f.relay.bindNode(first,proc);proc.emit('close');const second=await f.relay.createNode(input);
+ const input={config:{...f.state.config,includeWorkbenchMcp:true},context,subagentId:'retry',baseConfigPath:base},first=await f.relay.createNode(input),proc=child();f.relay.bindNode(first,proc);
+ await assert.rejects(f.relay.createNode(input),{code:'EEXIST'});
+ proc.emit('close');await first.cleanup();assert.equal(fs.existsSync(first.configPath),false);
+ const second=await f.relay.createNode(input);
+ await first.cleanup();assert.equal(JSON.parse(fs.readFileSync(second.configPath)).mcpServers['ruyi-memory'].env.RUYI_MEMORY_CAP,second.definition.env.RUYI_MEMORY_CAP);
  assert.notEqual(first.configPath,base);assert.equal(first.configPath,second.configPath);assert.notEqual(first.definition.env.RUYI_MEMORY_CAP,second.definition.env.RUYI_MEMORY_CAP);assert.equal(fs.readFileSync(base,'utf8'),raw);assert.equal((await f.request(first.definition.env.RUYI_MEMORY_CAP,{op:'list'})).status,403);
  f.relay.bindNode(second,child());assert.equal((await f.request(second.definition.env.RUYI_MEMORY_CAP,{op:'list'})).status,200);
+});
+
+test('a late stop removes an unbound node overlay and cleanup never deletes a replacement or user edit',async()=>{
+ const f=fixture(),context=nodeContext(f),file=path.join(f.dir,'workbench.memory-mcp.late.json');
+ Object.defineProperty(context.node,'status',{get(){return fs.existsSync(file)?'cancelled':'running';}});
+ await assert.rejects(f.relay.createNode({config:f.state.config,context,subagentId:'late'}),{code:'memory_cli.unavailable'});
+ assert.equal(fs.existsSync(file),false);
+ for (const id of ['edited','replaced']) {
+   const input={config:f.state.config,context,subagentId:id},grant=await f.relay.createNode(input);
+   if(id==='replaced') await fsp.rename(grant.configPath,grant.configPath+'.old');
+   await fsp.writeFile(grant.configPath,'user owned');
+   await grant.cleanup();
+   assert.equal(await fsp.readFile(grant.configPath,'utf8'),'user owned');
+   await assert.rejects(f.relay.createNode(input),{code:'EEXIST'});
+   assert.equal(await fsp.readFile(grant.configPath,'utf8'),'user owned');
+ }
 });
 
 test('explicit memory limits from 51 through 128 reach the list handler, 129 is refused', async () => {

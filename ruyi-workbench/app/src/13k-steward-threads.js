@@ -847,9 +847,8 @@ function stewardUnconfirmedLaunch(session) {
 //   · 模型在结构化回复里声明的 actions —— 透传本回合的 'user' | 'inbox';
 //   · 确定性自理(七道闸那条路)—— 恒 'inbox',并另带 ctx.selfServe = true;
 //   · 用户在界面上亲手按下按钮的 act 执行路径 —— 恒 'user'。
-// 这里用的是 trigger 而【不是】 userPressed:后者的读者按 06i 契约与静态锁只有三处(config_set /
-// skill_toggle 的「须确认」判定,加 117z-E2 给 thread_permission 的桌面【放宽】那一处),
-// 「按钮 ≠ 扩权」—— 线程族的在不在场判定不该去挤那个字段。
+// trigger 表示用户在场。userPressed 用于配置和技能确认、桌面权限放宽与手动重跑，
+// 读点遵循 06i 契约，线程族的在场判定只看 trigger。
 // 其余调用面(工具循环里模型直接调、进程内直调)没有 trigger —— 保持既有直递语义。
 // 核心层的失败可能是裸串,也可能是 apiFailure 的 {code,message,params}:修前一律 String() 掉,模型看到的拒绝理由
 // 是「[object Object]」。
@@ -1900,58 +1899,6 @@ function stewardExemptPendingSummary(iv) {
     ? ''
     : stewardExemptExcerpt(redact(stewardExemptInputText(scanInput).slice(0, STEWARD_EXEMPT_INPUT_CHARS)), verdict.hits);
   return { categories, floor: verdict.hits.some(hit => hit.floor === true), commandExcerpt };
-}
-
-// 127 波 2-quater B2(45 号文 §2-quater.2 闸 2 / 闸 8):代批要的两件【活回合】事实,从活回合登记表上现读。
-// 为什么住 13k 而不是 13l:activeChildren 与 logEvent 都在 04,13k→04 是既有边、13l→04 不是(13l 今天一个 04
-// 符号都不引用)—— 与 B1 把 stewardExemptPendingSummary 放在这里是同一个理由,零新增依赖边。
-//   mode  —— 活回合此刻的实效档位:09 在 runOpenAiTurn 里挂到登记表上的 effectivePermissionMode(与闸门
-//            gateWithLiveMode 读同一个函数)。没有活回合 / 登记表上没有这个函数(Claude CLI、Kimi)/ 调用抛错
-//            → 空串,闸 2 据此拦下(判不出档位就不代批)。**不读会话头** —— 那正是要堵的错位。
-//   taint —— 06i stewardTurnTaint 在活回合段表上判(a),再叠会话级粘性污染位(b)。判不出一律算污染(c):
-//            没有活回合 'no_live_turn';登记表没有 liveSegments(Kimi 的就没有)'no_live_segments'。
-//            粘性位优先读活回合里那一份会话对象(10 的 emit 写的就是它,比盘上新),盘上的会话头兜底。
-//            10 只在读外部内容的那条工具调用【结果回来】时置位 —— 这条待决自己(还没执行、没有结果)不会把自己算进去。
-// 审计 E:非代批的待决判 mayAct 也要看【活回合此刻的实效档】—— 定时任务(请求级 autonomy.permissionMode)与
-// 交办卡的请求级收紧只活在回合里,不在会话头上。只读档位,不碰污染判定(那是代批十道闸的事)。
-// 09 的登记表挂 effectivePermissionMode();Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
-// 都没有(Kimi、无活回合、调用抛错)→ 空串,由调用方决定怎么兜底。
-function stewardLiveTurnPermissionMode(liveSessionId) {
-  const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
-  if (!liveReg) return '';
-  try {
-    if (typeof liveReg.effectivePermissionMode === 'function') return String(liveReg.effectivePermissionMode() || '');
-  } catch { return ''; }
-  return typeof liveReg.permissionMode === 'string' ? liveReg.permissionMode : '';
-}
-function stewardExemptLiveTurn(liveSessionId, liveInterventionId, liveHead) {
-  const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
-  if (!liveReg) return { live: false, mode: '', taint: { tainted: true, taintBy: 'no_live_turn' } };
-  let mode = '';
-  try { mode = typeof liveReg.effectivePermissionMode === 'function' ? String(liveReg.effectivePermissionMode() || '') : ''; } catch { mode = ''; }
-  const sticky = (liveReg.session && liveReg.session.stewardTaint) || (liveHead && liveHead.stewardTaint) || null;
-  let taint = { tainted: true, taintBy: 'no_live_segments' };
-  if (liveReg.liveSegments && typeof liveReg.liveSegments.snapshot === 'function') {
-    try { taint = stewardTurnTaint(liveReg.liveSegments.snapshot(), liveInterventionId, sticky); } catch { taint = { tainted: true, taintBy: 'no_live_segments' }; }
-  }
-  return { live: true, mode, taint };
-}
-// 代批落定之后的审计行。**只放元数据**:类别、判据来源、有没有写理由、窗口里第几次 —— 命令摘录与 riskNote
-// 正文都不进日志(日志会被 /api/audit 与导出面读走;摘录与理由只进决策账本与回执)。
-function stewardExemptDelegatedLog(delegatedMeta) {
-  const m = (delegatedMeta && typeof delegatedMeta === 'object') ? delegatedMeta : {};
-  try {
-    logEvent({
-      kind: 'steward_exempt_delegated',
-      sessionId: String(m.sessionId || ''),
-      interventionId: String(m.interventionId || ''),
-      toolName: String(m.toolName || '').slice(0, 120),
-      categories: Array.isArray(m.categories) ? m.categories.slice(0, 5) : [],
-      exemptBy: String(m.exemptBy || ''),
-      riskNoteChars: Math.max(0, Number(m.riskNoteChars) || 0),
-      windowCount: Math.max(0, Number(m.windowCount) || 0),
-    });
-  } catch { /* 审计旁路:写不进去不反噬已经落定的决定 */ }
 }
 
 async function stewardEnrichInboxRows(rows) {

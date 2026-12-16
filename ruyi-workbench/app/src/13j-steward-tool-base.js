@@ -611,3 +611,54 @@ function stewardDisplayKind(head) {
   if (stewardRawKind(head) === 'steward') return 'steward';
   return stewardQuickThread(head) ? 'quick_ask' : 'mission';
 }
+
+// 127 波 2-quater B2(45 号文 §2-quater.2 闸 2 / 闸 8):代批要的两件【活回合】事实,从活回合登记表上现读。
+// 线程与管家决策共用这些实时判据，放在管家工具底座。
+//   mode  —— 活回合此刻的实效档位:09 在 runOpenAiTurn 里挂到登记表上的 effectivePermissionMode(与闸门
+//            gateWithLiveMode 读同一个函数)。没有活回合 / 登记表上没有这个函数(Claude CLI、Kimi)/ 调用抛错
+//            → 空串,闸 2 据此拦下(判不出档位就不代批)。**不读会话头** —— 那正是要堵的错位。
+//   taint —— 06i stewardTurnTaint 在活回合段表上判(a),再叠会话级粘性污染位(b)。判不出一律算污染(c):
+//            没有活回合 'no_live_turn';登记表没有 liveSegments(Kimi 的就没有)'no_live_segments'。
+//            粘性位优先读活回合里那一份会话对象(10 的 emit 写的就是它,比盘上新),盘上的会话头兜底。
+//            10 只在读外部内容的那条工具调用【结果回来】时置位 —— 这条待决自己(还没执行、没有结果)不会把自己算进去。
+// 审计 E:非代批的待决判 mayAct 也要看【活回合此刻的实效档】—— 定时任务(请求级 autonomy.permissionMode)与
+// 交办卡的请求级收紧只活在回合里,不在会话头上。只读档位,不碰污染判定(那是代批十道闸的事)。
+// 09 的登记表挂 effectivePermissionMode();Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
+// 都没有(Kimi、无活回合、调用抛错)→ 空串,由调用方决定怎么兜底。
+function stewardLiveTurnPermissionMode(liveSessionId) {
+  const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
+  if (!liveReg) return '';
+  try {
+    if (typeof liveReg.effectivePermissionMode === 'function') return String(liveReg.effectivePermissionMode() || '');
+  } catch { return ''; }
+  return typeof liveReg.permissionMode === 'string' ? liveReg.permissionMode : '';
+}
+function stewardExemptLiveTurn(liveSessionId, liveInterventionId, liveHead) {
+  const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
+  if (!liveReg) return { live: false, mode: '', taint: { tainted: true, taintBy: 'no_live_turn' } };
+  let mode = '';
+  try { mode = typeof liveReg.effectivePermissionMode === 'function' ? String(liveReg.effectivePermissionMode() || '') : ''; } catch { mode = ''; }
+  const sticky = (liveReg.session && liveReg.session.stewardTaint) || (liveHead && liveHead.stewardTaint) || null;
+  let taint = { tainted: true, taintBy: 'no_live_segments' };
+  if (liveReg.liveSegments && typeof liveReg.liveSegments.snapshot === 'function') {
+    try { taint = stewardTurnTaint(liveReg.liveSegments.snapshot(), liveInterventionId, sticky); } catch { taint = { tainted: true, taintBy: 'no_live_segments' }; }
+  }
+  return { live: true, mode, taint };
+}
+// 代批落定之后的审计行。**只放元数据**:类别、判据来源、有没有写理由、窗口里第几次 —— 命令摘录与 riskNote
+// 正文都不进日志(日志会被 /api/audit 与导出面读走;摘录与理由只进决策账本与回执)。
+function stewardExemptDelegatedLog(delegatedMeta) {
+  const m = (delegatedMeta && typeof delegatedMeta === 'object') ? delegatedMeta : {};
+  try {
+    logEvent({
+      kind: 'steward_exempt_delegated',
+      sessionId: String(m.sessionId || ''),
+      interventionId: String(m.interventionId || ''),
+      toolName: String(m.toolName || '').slice(0, 120),
+      categories: Array.isArray(m.categories) ? m.categories.slice(0, 5) : [],
+      exemptBy: String(m.exemptBy || ''),
+      riskNoteChars: Math.max(0, Number(m.riskNoteChars) || 0),
+      windowCount: Math.max(0, Number(m.windowCount) || 0),
+    });
+  } catch { /* 审计旁路:写不进去不反噬已经落定的决定 */ }
+}

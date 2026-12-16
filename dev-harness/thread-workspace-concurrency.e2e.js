@@ -60,11 +60,19 @@ async function main() {
       state.dEdited = results[0].ok === true;
       return textFrames('editor done');
     }
+    if (text.includes('BUSY-HOLDER') && !results.length) {
+      return toolCallFrames('script_run', { language:'node', timeoutMs:60000,
+        code:"const fs=require('fs'); fs.writeFileSync('script-started.txt','1'); const timer=setInterval(()=>{if(fs.existsSync('reader-done.txt')) {clearInterval(timer);console.log('done');}},25);" }, 'busy_holder');
+    }
     if (text.includes('HOLD-WORKSPACE') && !results.length) {
       return toolCallFrames('script_run', { language: 'node', timeoutMs: 60000,
         code: `require('fs').writeFileSync('script-started.txt', '1'); setTimeout(() => console.log('held'), ${HOLD_MS});` }, 'a_hold');
     }
-    if (text.includes('READ-WHILE-HELD') && !results.length) return toolCallFrames([
+    if (text.includes('BUSY-PROBE') && results.length) {
+      state.busyResults = results;
+      if (results.length === 2) return toolCallFrames('scratchpad_write', { op:'list' }, 'busy_other');
+    }
+    if ((text.includes('READ-WHILE-HELD') || text.includes('BUSY-PROBE')) && !results.length) return toolCallFrames([
       { name: 'file_read', args: { path: 'notes.txt' }, id: 'b_read' },
       { name: 'tool_invoke_read', args: { name: ' file_read ', arguments: '{"path":"plan.txt"}' }, id: 'b_proxy' },
     ]);
@@ -134,7 +142,7 @@ async function main() {
 
     /* ═════════ T2 等工具租约期间不被空闲看门狗中止 ═════════ */
     {
-      const wb = await start({ WCW_TURN_IDLE_MS: String(IDLE_MS) });
+      const wb = await start({ WCW_TURN_IDLE_MS: String(IDLE_MS), WCW_TOOL_RESOURCE_POLICY: 'wait' });
       const [a, b] = [await wb.session('holder'), await wb.session('reader')];
       const holder = wb.turn(a, 'HOLD-WORKSPACE 运行脚本');
       await until('holder script started', () => fs.existsSync(marker));
@@ -158,6 +166,26 @@ async function main() {
       ok(proxyWait && waits.some(e => e.state === 'acquired' && e.waitId === proxyWait.waitId)
         && JSON.stringify(proxyRead?.content || '').includes('step one'), 'T2 the parallel proxy read takes the file lease for its normalized arguments');
       ok(held.events.some(e => e.type === 'result' && e.ok), 'T2 the holder turn completes');
+      await stop();
+    }
+    // With default model admission a busy file never adds a waiter. Prove ordering
+    // against the still-running holder, without asserting a wall clock bound.
+    {
+      fs.rmSync(marker, { force:true });
+      const wb=await start({ WCW_TOOL_RESOURCE_POLICY:'' });
+      const [a,b]=[await wb.session('active writer'),await wb.session('independent reader')];
+      let finished=false;
+      const holder=wb.turn(a,'BUSY-HOLDER 运行脚本').finally(()=>{finished=true;});
+      await until('holder started before busy probe',()=>fs.existsSync(marker));
+      const reader=await wb.turn(b,'BUSY-PROBE 读两个文件并处理其他任务');
+      const results=state.busyResults || [];
+      ok(results.length===3 && results.slice(0,2).every(r=>r.code==='resource_busy' && r.executed===false &&
+        r.retryable && r.holder?.group.startsWith('turn:'+a+':') && !JSON.stringify(r).includes(project)),
+        'T3 both model reads see a scoped busy result and the holder before execution');
+      ok(!finished && results[2]?.ok && reader.events.some(e=>e.type==='result' && e.ok),
+        'T3 independent work completes while the script still runs');
+      fs.writeFileSync(path.join(project,'reader-done.txt'),'done');
+      await holder;
       await stop();
     }
     ok(fake.errors.length === 0, 'fake provider saw no handler errors: ' + fake.errors.map(e => e.message).join('; '));

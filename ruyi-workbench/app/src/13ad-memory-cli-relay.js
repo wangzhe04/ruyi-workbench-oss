@@ -77,8 +77,34 @@ const MemoryCliRelay = (() => {
     await fsp.mkdir(paths.generated, { recursive: true }); nodeCurrent(context);
     // Preserve explicitly enabled full Ruyi/external servers. The restricted reader has its
     // own name in that mode; disabled full MCP still gets only this read-only transport.
-    await atomicWriteJson(configPath, { mcpServers: { ...servers, [serverId(config)]: definition } }, { mode: 0o600 }); nodeCurrent(context);
-    return { sessionId: context.session.id, nodeContext: context, tokenHash: digest(token), configPath, definition, serverId: serverId(config), revoked: false, reg: null };
+    // This private launch file has no reader until createNode returns. Claim it
+    // exclusively so a colliding ID cannot overwrite a user's or live node's file.
+    const body = Buffer.from(JSON.stringify({ mcpServers: { ...servers, [serverId(config)]: definition } }));
+    const file = await fsp.open(configPath, 'wx', 0o600);
+    let created, removing, written = false;
+    const cleanup = () => removing ||= (async () => {
+      if (!created) return;
+      const current = await fsp.lstat(configPath, {bigint:true});
+      if (!current.isFile() || current.dev !== created.dev || current.ino !== created.ino ||
+          (written ? current.size !== BigInt(body.length) : current.size > BigInt(body.length))) return;
+      const bytes = await fsp.readFile(configPath);
+      if (!bytes.equals(body.subarray(0,bytes.length))) return;
+      const last = await fsp.lstat(configPath, {bigint:true});
+      if (last.dev === current.dev && last.ino === current.ino && last.ctimeNs === current.ctimeNs) await fsp.unlink(configPath);
+    })().catch(() => { /* missing, replaced or no longer accessible */ });
+    try {
+      try {
+        created = await file.stat({bigint:true});
+        await file.writeFile(body);
+        written = true;
+      } finally { await file.close(); }
+      nodeCurrent(context);
+      return { sessionId: context.session.id, nodeContext: context, tokenHash: digest(token), configPath, definition,
+        serverId: serverId(config), revoked: false, reg: null, cleanup };
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
   }
   function bindNode(grant, child) {
     nodeCurrent(grant.nodeContext);

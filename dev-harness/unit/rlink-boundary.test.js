@@ -165,6 +165,8 @@ test('a role restricted to submission never polls and cannot inspect a motion re
   assert.equal(result.pending,true);
   const read = await link.inspect({action:'inspect',run:result.rlink.run},{...ctx,rlinkMotionDenied:true},config);
   assert.equal(read.ok,false);
+  // An authorized observer closes this legacy GPU job before the next test.
+  await status({ok:true,id,state:'cancelled'});
 });
 
 test('an authorized legacy fallback never receives Workbench-only arguments', async()=>{

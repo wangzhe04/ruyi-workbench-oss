@@ -957,3 +957,7 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 两层替回 HEAD 字节得到 e2f2d65d1659ea59f666acacc1717d4b943ecfc82096007ec489f4272845d82c。改变窄卡片断点会得到不同摘要。
 // SR8 窄框工具抽屉打开时，views/migration.css 暂时隐藏首启迁移卡。将该层换回修改前的字节可复现旧摘要
 // c0b1faa74a18f20857bbb5937e74a8819532a37da674b6ca36fd642be2b604fd。将新规则中的 hidden 改为 visible 后，D51 与 F3 均报错。
+// 3.1 RC 续钉(前值 d8e7d45a…):workspace.css 仅新增 .ar-blocking-reason，长冲突路径和拒绝原因可换行。
+// 算法自证:代入 961369c5 的该层精确命中前值，改坏换行规则时 D51 与 F3 均拒绝。
+// RC.10 (b333eae0) adds link menu styling, scopes link color to href, and contains scroll.
+// Restoring the three changed layers from 80940dd5 reproduces 9bab46de…

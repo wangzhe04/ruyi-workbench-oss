@@ -1510,6 +1510,8 @@ async function decideIntervention(command = {}, humanWitness) {
   let normalizedAnswer = null;
   if (type === 'permission') {
     if (action !== 'allow' && action !== 'deny') return interventionCommandFailure('action_invalid', 400, { type }, 'permission action must be allow or deny');
+    if (action === 'allow' && current.toolName === 'retry_node' && (source === 'steward' || payload.updatedInput !== undefined || payload.scope !== undefined))
+      return interventionCommandFailure('payload_invalid', 400, { type }, 'A retry requires a one-time user decision for the original node and model.');
     if (action === 'allow' && payload.updatedInput !== undefined && (!payload.updatedInput || typeof payload.updatedInput !== 'object' || Array.isArray(payload.updatedInput))) {
       return interventionCommandFailure('payload_invalid', 400, { field: 'updatedInput' }, 'updatedInput must be an object');
     }
@@ -2194,6 +2196,13 @@ async function agentRunActionCommand(input) {
   if (action === 'retry_node') {
     if (live) return { status: 409, body: { ok: false, error: '请先等待或停止当前运行' } };
     const nodeId = String(o.nodeId || '').trim();
+    if (!nodeId) return { status: 400, body: { ok: false, error: 'nodeId required' } };
+    if (o.retry) {
+      if (o.cascade) return { status: 400, body: { ok: false, error: '换模型重试仅恢复受阻的后继节点。' } };
+      const { engine, provider, model, taskAmend, expectedAttempt } = o.retry;
+      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt });
+      return { status: body.ok ? 200 : body.reason === 'permission_denied' ? 403 : 409, body };
+    }
     return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node' }) };
   }
   // Directional node steering. Provider nodes consume at their next iteration boundary; Claude nodes consume
@@ -2286,7 +2295,13 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
     // 116c: pause/resume/stop/retry_node/steer_node 五个动作的实现搬到 agentRunActionCommand(同模块,
     // 零行为);本路由只做 HTTP 适配。其余动作(apply_isolation / pool_*)返回 null,继续走下面的原分支。
     {
-      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true });
+      // Route overrides use the same permission inbox as a model retry. The HTTP caller may
+      // wait for the user's decision, but cannot supply that decision or an execution owner.
+      const scoped = action === 'retry_node' && ['engine', 'provider', 'model', 'taskAmend', 'expectedAttempt'].some(field => Object.hasOwn(body, field));
+      const controller = scoped ? new AbortController() : null;
+      if (controller) res.once('close', () => controller.abort());
+      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
+        ...(scoped ? { retry: body, signal: controller.signal } : {}) });
       if (cmd) return send(res, json(cmd.body, cmd.status));
     }
     if (action === 'apply_isolation') {

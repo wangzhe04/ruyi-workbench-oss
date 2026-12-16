@@ -36,21 +36,18 @@ test('summary uses localized labels, preserves uncertainty and does not render a
     assert.equal(hyperlinkSummary('audio_transcribe',{ok:true,rlink:{schema,profile:'asr',timeline:{precision:'unavailable'}}},t)[0],labels['hyperlink.noTiming']);
   }
 });
-test('local compute is shared between heavy operations, never blocks status or cancel', () => {
-  const {inferToolResources,agentResourcesConflict}=loadServerInternals(['inferToolResources','agentResourcesConflict']);
-  const has=(name,bridge,config)=>inferToolResources(name,{},bridge,process.cwd(),'exec',config).some(s=>s.key==='toolbox-compute');
-  const motion=toolName=>has('toolbox_kimodo__'+toolName,{toolName,serverId:'toolbox-kimodo'});
-  assert(motion('kimodo_generate') && motion('motion_compose'));
-  assert(!motion('kimodo_cancel') && !motion('kimodo_status'));
-  assert(has('audio_transcribe',null,{asrProviderId:'toolbox-asr-shim'}));
-  assert(!has('audio_transcribe',null,{asrProviderId:'other'}));
+test('local compute admission never adds a file, workspace or lifetime lease', () => {
+  const {inferToolResources,agentResourcesConflict,workflowNodeResourceSpecs}=loadServerInternals(['inferToolResources','agentResourcesConflict','workflowNodeResourceSpecs']);
+  assert.deepEqual(workflowNodeResourceSpecs({resources:['toolbox-compute']},process.cwd()),[]);
+  for (const asrProviderId of ['toolbox-asr-shim','other'])
+    assert.deepEqual(inferToolResources('audio_transcribe',{path:'a.wav'},null,process.cwd(),'exec',{asrProviderId}).map(r=>r.type),['file']);
   // A HyperLink wait (rlinkWait up to 300 s) must never hold the workspace: siblings keep reading and writing.
   const cwd=process.cwd(), id='a'.repeat(32);
   const specs=(toolName,args,serverId='toolbox-kimodo')=>inferToolResources(serverId.replace(/-/g,'_')+'__'+toolName,args,{toolName,serverId},cwd,'exec');
   const labels=list=>list.map(s=>s.mode+':'+s.label);
   for (const toolName of ['kimodo_status','kimodo_cancel','kimodo_info']) assert.deepEqual(specs(toolName,{id,rlinkWait:120}),[],toolName);
   for (const toolName of ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose'])
-    assert.deepEqual(labels(specs(toolName,{rlinkWait:120})),['write:toolbox-compute'],toolName);
+    assert.deepEqual(specs(toolName,{rlinkWait:120}),[],toolName);
   const editor=specs('motion_editor_import',{project:'game_a',source:'jobs/'+id+'/motion.npz'});
   assert.deepEqual(labels(editor),['write:toolbox-editor:game_a']);
   assert.deepEqual(labels(specs('motion_editor_inspect',{project:'game_a'})),['read:toolbox-editor:game_a']);

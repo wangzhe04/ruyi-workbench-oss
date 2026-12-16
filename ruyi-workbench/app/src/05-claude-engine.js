@@ -2433,23 +2433,24 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 抄第二份迟早分叉(一边补了脱敏一边没补)。
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink }) {
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
   // 语音识别指着的是 ruyi-toolbox 的本地组件、而它这会儿没在跑(崩了／上次没起来)→ 就地再起一次(04f)。
   // 非 toolbox 的服务商这一行立即返回;起来之后端口若变了,配置已被改写,所以重取一次 provider。
-  let rlink = false;
+  let rlink = false, shim = false;
   if (String(provider.id || '').startsWith('toolbox-')) {
     if (typeof ToolboxHooks.ensureForProvider === 'function') await ToolboxHooks.ensureForProvider(provider.id);
     const current = await readConfig();
     const fresh = resolveProvider(current, provider.id);
     if (fresh) provider = fresh;
-    if (fresh && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0') {
+    if (fresh && provider.id === 'toolbox-asr-shim') {
       const local = ToolboxHooks.statusView?.(current)?.components?.find(c =>
         c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
-      rlink = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+      shim = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+      rlink = shim && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0';
     }
   }
   const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);
@@ -2509,9 +2510,21 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     payload = form;
   }
   let upstream = null, upstreamText = '';
+  // All entry points (voice, CLI relay and provider tools) share the same shim.
+  // Read its local capability only for an endpoint verified against the registry.
+  let snapshot = null;
+  if (shim) {
+    try {
+      const health = await ToolboxHooks.healthForProvider(provider.id);
+      if (health?.running) snapshot = RuyiHyperLink.computeSnapshot(health.body?.compute);
+    } catch { /* No device evidence: use the exclusive fallback. */ }
+  }
   // Toolbox startup/config refresh can await after the initial media check. Commit
   // against the current process policy, with no await or stale config before fetch.
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  signal?.throwIfAborted();
+  const slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
+  if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
     upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
@@ -2522,7 +2535,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   } catch (err) {
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
-  }
+  } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
   if (!upstream.ok) {
     // 107-S1 ⑦(46 号文 §5 ⑦b L1a):上游错误体【先脱敏再裁】。这一段会进 API 失败信封

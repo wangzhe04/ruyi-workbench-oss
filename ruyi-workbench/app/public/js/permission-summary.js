@@ -45,6 +45,13 @@ export function permissionPlainSummary(tool, input, { t, humanizeToolName = name
   const i = input && typeof input === 'object' ? input : {};
   const file = p => fileBasename(String(p || '')) || String(p || '');
   const lineCount = text => { const v = String(text ?? '').replace(/\r?\n$/, ''); return v ? v.split(/\r?\n/).length : 0; };   // 末尾那个换行不算一行
+  if (tool === 'retry_node' && i.to) {
+    const route = r => [r?.engine, r?.provider, r?.model].filter(Boolean).join(' / ');
+    const details = Array.isArray(i.routes) ? i.routes.map(r => [r?.nodeId, r?.toolTier, route(r)].filter(Boolean).join(' · ')) : [];
+    const nodes = details.length ? details.join('\n') : Array.isArray(i.reset) ? i.reset.join(', ') : '';
+    return { text: t('permission.plain.retryNode', { node:i.nodeId, from:route(i.from), to:route(i.to) }),
+      preview: [nodes, i.taskAmend].filter(Boolean).join('\n') };
+  }
   if (tool === 'file_write' && i.path) return { text: t('permission.plain.write', { file: file(i.path), lines: lineCount(i.content) }), preview: String(i.content ?? '') };
   if (tool === 'file_edit' && i.path) return { text: t('permission.plain.edit', { file: file(i.path) }), preview: i.newText != null ? String(i.newText) : '' };
   if (tool === 'file_delete' && i.path) return { text: t('permission.plain.delete', { file: file(i.path) }), preview: '' };

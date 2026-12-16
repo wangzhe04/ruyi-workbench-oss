@@ -106,7 +106,7 @@ async function main(){
   let app=load();
   const ctx={workingDir:cwd,session:{id:'rlink-test',cwd,mcpServers:['toolbox-kimodo']},config:await app.readConfig()};
   // A main turn in default (auto) tool loading waits on a job that never finishes, through
-  // tool_invoke_exec. The wait holds only toolbox-compute: a sibling agent group still reads
+  // tool_invoke_exec. The wait holds no compute slot: a sibling agent group still reads
   // and writes the same workspace, an interrupting steer ends the wait, and polling stops.
   async function proxiedWait(server, plan) {
     const events = path.join(root,'events'), polls = () => (fs.readFileSync(events,'utf8').match(/^kimodo_status$/gm) || []).length;
@@ -131,7 +131,7 @@ async function main(){
     };
     assert(await leaseWithin('file_read', { path:notes }, 'read', 4000), 'sibling file_read is not blocked by the wait');
     assert(await leaseWithin('file_write', { path:notes, content:'x' }, 'edit', 4000), 'sibling file_write is not blocked by the wait');
-    assert(!await leaseWithin('motion_build', { path:notes, dest:path.join(cwd,'motions') }, 'exec', 1500), 'heavy local work still serializes on toolbox-compute');
+    assert(await leaseWithin('motion_build', { path:notes, dest:path.join(cwd,'motions') }, 'exec', 1500), 'CPU reference work proceeds during an engine wait');
     const steer = await server.steerSessionCore({ sessionId:session.id, text:'Stop waiting and report the job.', mode:'interrupt' });
     assert.equal(steer.body?.ok, true, JSON.stringify(steer));
     const settled = await Promise.race([turn, sleep(30000).then(() => 'timeout')]);
@@ -169,7 +169,7 @@ async function main(){
     assert.equal(steer.body?.ok, true, JSON.stringify(steer));
     const settled = await Promise.race([turn, sleep(30000).then(() => 'timeout')]);
     assert.notEqual(settled, 'timeout');
-    assert(Date.now() - started < 9000, 'the steer ended the call before the engine answered');
+    assert(Date.now() - started < 9_000, 'the steer ended the call before the engine answered');
     const reply = seen.find(e => e.type === 'tool_result' && e.id === 'slow_1')?.content;
     assert.equal(reply?.code, 'rlink.interrupted', JSON.stringify(reply)?.slice(0,400));
     assert.equal(reply.id, slowJob);

@@ -107,10 +107,14 @@ test('a parked file does not hide a different release in another workflow', asyn
   assert.equal(pool.available(),1);
 });
 
-test('CLI children reserve their actual workspace, provider children only declared resources', () => {
+test('only CLI spawn attempts add the actual workspace to node declarations', () => {
   const {workflowNodeResourceSpecs}=internals;
-  const cli=workflowNodeResourceSpecs({engine:'claude',resources:['file:out']},cwd);
+  const node={engine:'claude',resources:['file:out']};
+  assert.deepEqual(workflowNodeResourceSpecs(node,cwd).map(s=>s.type),['file']);
+  const cli=workflowNodeResourceSpecs(node,cwd,'write');
   assert.ok(cli.some(r=>r.target===cwd && r.type==='workspace' && r.mode==='write'));
+  assert.equal(workflowNodeResourceSpecs(node,cwd,'read').at(-1).mode,'read');
+  assert.equal(workflowNodeResourceSpecs({...node,resources:['workspace:'+cwd]},cwd,'read').length,1);
   assert.deepEqual(workflowNodeResourceSpecs({engine:'openai'},cwd),[]);
 });
 
@@ -209,10 +213,8 @@ test('[L2] signal 已经 aborted:直接以 AbortError 拒,不留在等待队列�
   assert.equal(another.settled, true, 'H 释放后 Y 立刻拿到');
   assert.ok(another.token);
   releaseResourceLease(another.token);
-  // 没有冲突时已 aborted 的 signal 不影响直接放行(行为不变:只在「要入队」时才判)。
-  const free = await acquireResourceLease('Z', res('file:' + path.join(cwd, 'free.txt')), ac.signal, null, NO_TIMEOUT);
-  assert.ok(free);
-  releaseResourceLease(free);
+  // Cancellation applies even on the uncontended path. Never start work after Stop.
+  await assert.rejects(acquireResourceLease('Z', res('file:' + path.join(cwd, 'free.txt')), ac.signal, null, NO_TIMEOUT), { name:'AbortError' });
 });
 
 test('a relayed node stays parked until its last parallel tool wait ends', () => {

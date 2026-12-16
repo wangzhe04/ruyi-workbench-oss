@@ -25,7 +25,7 @@ async function chain(t){
  c.startedCount=0;c.dispatched=0;
  c.poolWorkspace=f.head.cwd;
  c.getPromptPack=()=>({toolProtocol:{contextBudget:'test context policy'}});
- vm.runInContext([constBlock(runs,'AGENT_RESULT_ARCHIVE_MAX'),functionBlock(runs,'agentResultBoundary'),functionBlock(runs,'archiveAgentNodeResult')].join('\n'),c);
+ vm.runInContext([functionBlock(workflow,'workflowNodeIsTerminal'),constBlock(workflow,'providerForNode'),constBlock(runs,'AGENT_RESULT_ARCHIVE_MAX'),functionBlock(runs,'agentResultBoundary'),functionBlock(runs,'archiveAgentNodeResult')].join('\n'),c);
  const leases=read('06g-resource-leases.js');
  vm.runInContext([constBlock(leases,'liveAgentWorkspaces'),constBlock(leases,'sharedWorkspaceWrites'),functionBlock(leases,'createAgentWorkspaceChanges'),
   functionBlock(leases,'joinSharedWorkspaceWrites'),functionBlock(leases,'withSharedWorkspaceWrites'),

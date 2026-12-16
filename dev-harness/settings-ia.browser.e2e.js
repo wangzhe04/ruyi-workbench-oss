@@ -61,16 +61,18 @@ const SIMPLE_TABS = PRO_TABS;
     };
     // 服务端落盘了还不够：页面这一侧要等保存的回包回来（state.config 换成新值、保存期间置灰的下拉恢复）再点下一枚 ——
     // 真人手速不会在几十毫秒里连点两枚，测试会，不等就是在量竞态而不是在量功能。
-    const settled = clientPred => fx.waitForEval(`(() => {
-      // 「保存期间置灰」才算在等回包;服务商卡片里「推理链」没开时置灰的思考强度(.prov-effort-select)是常态不是保存中。
-      if ([...document.querySelectorAll('#settingsModal select')].some(s => s.disabled && !s.classList.contains('prov-effort-select'))) return null;
+    const settled = (selector, clientPred) => fx.waitForEval(`(() => {
+      // S2 只操作模型分配表。生成设置未选服务商时，模型和协议始终置灰，与分配表的保存无关。
+      const list = document.querySelector('#settingsModal #modelAssignList');
+      const target = document.querySelector(${JSON.stringify(selector)});
+      if (!target || !list?.contains(target) || list.querySelector('select:disabled')) return null;
       const c = (window.state && window.state.config) || {};
       try { return (${clientPred})(c) ? 1 : null; } catch { return null; }
     })()`, 150);
     const pickSaved = async (selector, value, serverPred, clientPred) => {
       if (!(await pick(selector, value))) return false;
       if (!(await waitConfig(serverPred))) return false;
-      return Boolean(await settled(clientPred || String(serverPred)));
+      return Boolean(await settled(selector, clientPred || String(serverPred)));
     };
     configReader = await require('./lib/privacy-backup-fixture').createConfigRecoveryReader(fx.home);
     const diskConfig = () => configReader.recover(JSON.parse(fs.readFileSync(path.join(fx.home, 'config.json'), 'utf8')));

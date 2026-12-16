@@ -939,6 +939,7 @@
   "permission.plain.delete": "删除文件「{{file}}」",
   "permission.plain.move": "把「{{from}}」挪到 {{to}}",
   "permission.plain.copy": "把「{{from}}」复制到 {{to}}",
+  "permission.plain.retryNode": "重试节点 {{node}}（{{from}} → {{to}}）。任务上下文将交给目标引擎，可能产生费用。成功后继续执行受阻的下游步骤。",
   "permission.plain.command": "在终端里运行这条命令：",
   "permission.plain.script": "运行一段 {{language}} 脚本：",
   "permission.plain.download": "从 {{url}} 下载，存成「{{file}}」",

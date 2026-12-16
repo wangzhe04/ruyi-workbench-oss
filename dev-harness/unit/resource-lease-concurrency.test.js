@@ -227,8 +227,7 @@ test('[X3] every native edit/exec tool is classified; workbench-state tools take
     const name = tool.name, tier = I.nativeToolTier(name);
     if (tier === 'read') continue;
     if (WORKSPACE_FREE.has(name)) {
-      // HyperLink: audio_transcribe takes a shared READ lease on the one source file it decodes (and toolbox-compute
-      // for the local ASR shim). That is not a workspace lock, so only the file read is allowed here.
+      // HyperLink: audio_transcribe takes a shared READ lease on just the source file it decodes.
       const got = I.inferToolResources(name, { sessionId: 'sess_any', path: 'a.txt' }, null, cwd, tier);
       const allowed = name === 'audio_transcribe' ? got.filter(s => !(s.type === 'file' && s.mode === 'read')) : got;
       assert.deepEqual(allowed, [], name + ' must not lock the workspace');
@@ -487,4 +486,84 @@ test('[X5] a park during the scheduler\'s save is not lost when a poll tick won 
   const settledNow = await Promise.race([pool.next().then(() => true), sleep(50).then(() => false)]);
   assert.equal(settledNow, false);
   a.finish();
+});
+
+test('model leases yield before enqueue, expose only the conflicting owner, and respect pre-cancel without a slot',async()=>{
+  const owner=await I.acquireResourceLease('run_ABC:reader',res('file:busy.txt','file:private.txt'));
+  const ctrl=new AbortController(); ctrl.abort();
+  const depth=I.resourceWaiters.length;
+  try {
+    await assert.rejects(I.acquireResourceLease('cancelled',res('file:other.txt'),ctrl.signal),{name:'AbortError'});
+    await assert.rejects(I.acquireResourceLease('peer',res('read:file:busy.txt'),null,null,null,null,{yieldOnBusy:true}),error=>{
+      const result=I.__eval('toolFailureResult')(error);
+      assert.equal(result.code,'resource_busy');
+      assert.equal(result.executed,false);
+      assert.equal(result.holder.group,'run_ABC:reader');
+      assert.deepEqual(result.resourceTypes,['file']);
+      assert.ok(result.retryAfterMs>0 && result.holder.heldMs>=0 && result.retryable);
+      assert.ok(!JSON.stringify(result).includes('private.txt') && !JSON.stringify(result).includes(owner));
+      return true;
+    });
+    assert.equal(I.resourceWaiters.length,depth);
+    const other=await I.acquireResourceLease('peer',res('file:other.txt'),null,null,null,null,{yieldOnBusy:true});
+    I.releaseResourceLease(other);
+    const bridge={toolName:'memory_save',serverId:'ai-computer-control'};
+    assert.deepEqual(I.inferToolResources('acc__memory_save',{},bridge,proj,'edit'),[]);
+    assert.deepEqual(I.inferToolResources('third__memory_save',{},{...bridge,serverId:'third'},proj,'edit'),res('workspace:'+proj));
+  } finally { I.releaseResourceLease(owner); }
+});
+
+test('scoped Node analysis locks only the input and enforces the same list in the child',async()=>{
+  fs.writeFileSync(path.join(proj,'scoped.txt'),'input data');
+  fs.writeFileSync(path.join(proj,'other.txt'),'original');
+  const a=await startTurn('sess_scope',proj);
+  const input={language:'node',readFiles:['scoped.txt'],code:[
+    "const fs=require('node:fs'); console.log(fs.readFileSync('scoped.txt','utf8'));",
+    "for(const fn of [()=>fs.readFileSync('other.txt'),()=>fs.writeFileSync('other.txt','bad'),()=>require('node:child_process').execSync('echo oops')])",
+    "  try{fn();console.log('unexpected')}catch(e){console.log(e.code)}",
+  ].join('\n')};
+  const infer=args=>I.inferToolResources('script_run',args,null,proj,'exec');
+  try {
+    assert.deepEqual(infer(input),res('read:file:scoped.txt'));
+    assert.deepEqual(infer({...input,readFiles:[]}),[]);
+    assert.deepEqual(infer({language:'node',code:input.code}),res('workspace:'+proj));
+    assert.deepEqual(I.inferToolResources('tool_invoke_exec',{name:'script_run',arguments:JSON.stringify(input)},null,proj,'exec'),infer(input));
+    if (!process.allowedNodeEnvironmentFlags.has('--permission')) {
+      assert.equal((await a.call('script_run',input)).code,'invalid_read_scope');
+      return;
+    }
+    const active=await I.acquireResourceLease('analysis',infer(input));
+    try {
+      await assert.rejects(I.acquireResourceLease('same',res('file:scoped.txt'),null,null,null,null,{yieldOnBusy:true}),{code:'resource_busy'});
+    } finally { I.releaseResourceLease(active); }
+    const owner=await I.acquireResourceLease('writer',res('file:other.txt'));
+    try {
+      const result=await a.call('script_run',input);
+      assert.equal(result.ok,true,JSON.stringify(result).slice(0,600));
+      assert.match(result.stdout,/input data/);
+      assert.equal(result.stdout.match(/ERR_ACCESS_DENIED/g)?.length,3,result.stdout);
+    } finally { I.releaseResourceLease(owner); }
+    for (const change of [{readFiles:['sub']},{readFiles:['../other.txt']},{readFiles:['*']},{cwd:proj},{language:'python'}]) {
+      const denied=await a.call('script_run',{...input,...change});
+      assert.equal(denied.code,'invalid_read_scope',JSON.stringify(change));
+    }
+    assert.equal(fs.readFileSync(path.join(proj,'other.txt'),'utf8'),'original');
+    fs.linkSync(path.join(proj,'scoped.txt'),path.join(proj,'link.txt'));
+    assert.equal((await a.call('script_run',input)).code,'invalid_read_scope');
+    assert.equal((await a.call('script_run',{language:'node',code:'console.log(42)'})).ok,true);
+  } finally { a.release(); }
+});
+
+test('a queued conflicting writer is visible to an otherwise compatible reader without disturbing FIFO',async()=>{
+  const read=res('read:file:queued.txt');
+  const owner=await I.acquireResourceLease('first',read);
+  const queued=track(I.acquireResourceLease('second',res('file:queued.txt')));
+  try {
+    await assert.rejects(I.acquireResourceLease('third',read,null,null,null,null,{yieldOnBusy:true}),e=>{
+      assert.equal(e.resourceBusy.holder,null);
+      assert.equal(e.resourceBusy.queuedBy,'second');
+      assert.equal(e.resourceBusy.queueAhead,1);
+      return true;
+    });
+  } finally { I.releaseResourceLease(owner); I.releaseResourceLease(await queued.done); }
 });

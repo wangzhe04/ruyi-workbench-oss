@@ -7,9 +7,8 @@
 //   config_get / config_set / playbook_draft / skill_toggle。
 // 全部函数体自原 13g-steward.js 逐字节搬来,零行为改动;工具门控壳与注册表仍在 13g。
 //
-// ctx.userPressed 的两处读点(config_set 与 skill_toggle 的「须确认」判定)随实现一起搬到本文件。
-// steward-tools.static ⑦ 的出现处白名单已随之重钉:全仓唯一把它置 true 的地方仍只有 13h 的
-// POST /api/steward/act 执行路径,读它的代码行仍恰好两处,只是这两处从 13g 挪到了这里。
+// ctx.userPressed 在这里区分设置、技能的手动确认与用户主动重跑。
+// 13q 的 POST /api/steward/act 是唯一置 true 的入口。读点由 steward-tools.static ⑦ 锁定。
 //
 // 依赖纪律(§11.3):本文件只引用拼接顺序在它之前的模块符号(00/01/02/04/05/06/06d/06i/07/08/12/13/
 // 13b/13d/13i/13j …),全部后向边;它自己的符号只被 13g 的路由与注册表引用,同样是后向边。
@@ -275,6 +274,12 @@ async function stewardImplDecide(args, ctx, config) {
   // 3.1 发布前复核:新的付费生成提交(06i stewardPaidSubmissionReason:media_generate 不带 taskId)。智能自动档正是因为它才停下来问
   // (07 nativeToolGate);它不在五类豁免里、也没有任何闸咬得住,修前全自动线程里管家可以替用户批掉一次计费。现在放行类在任何档位
   // 一律交回用户,排在永久豁免与代批十道闸之前(代批放得行的类别也不能把它带过去);拒绝类照常可以;带 taskId 的续取不受影响。
+  if (type === 'permission' && !refusing && toolName === 'retry_node') {
+    return stewardFail('propose_required', '重试代理节点须由你亲自确认。', {
+      reason:'node_retry', missionId, interventionId, type, toolName, tier, permissionMode,
+      delegable:false, blockedBy:'node_retry',
+    });
+  }
   if (type === 'permission' && !refusing && stewardPaidSubmissionReason(toolName, current.input)) {
     return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次是一次新的付费生成提交(会向服务商计费,提交后无法撤回)—— 这一条必须你亲自决定`, {
       reason: 'paid_generation', missionId, interventionId, type, toolName, tier, permissionMode,
@@ -521,7 +526,7 @@ async function stewardReadRunSnapshot(sessionId, runId) {
   try { return await readAgentRunSnapshot(sessionId, runId); }
   catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }
 }
-async function stewardRunResumeTier(sessionId, runId, config) {
+async function stewardRunResumeTier(sessionId, runId, config, manual = false) {
   let run = null;
   try {
     run = await readAgentRunSnapshot(sessionId, runId);
@@ -532,6 +537,9 @@ async function stewardRunResumeTier(sessionId, runId, config) {
     return (error && error.code === 'ENOENT') ? 'missing' : 'unknown';
   }
   if (!run) return 'unknown';
+  // Cold resume reopens every failed branch. Only an explicit user action can use that path
+  // on a settled failure. Automatic recovery must use the scoped node retry and its budget.
+  if (!manual && ['failed', 'partial', 'stopped', 'cancelled', 'succeeded'].includes(run.status)) return 'manual_resume_required';
   return String(classifyRunResumeTier(run, await agentRunPermissionMode(sessionId, config || {})).tier || '');
 }
 async function stewardImplRunAction(args, ctx, config) {
@@ -563,18 +571,29 @@ async function stewardImplRunAction(args, ctx, config) {
   // 条件是【用户不在跟前】:POST /api/steward/act 与 /api/steward/relay 都给 trigger:'user',于是
   // 「降级成按钮、用户自己按」那条路照旧走得通;没有 trigger 的调用面(工具循环里模型直接调、
   // 进程内直调)按 fail-closed 一并拦下 —— 那些面上做决定的仍然是模型,不是人。
-  if (STEWARD_RUN_ADVANCING.includes(action) && !stewardUserDirected(ctx)) {
-    const stoppedWhich = stewardStoppedTarget(head, await stewardReadRunSnapshot(sessionId, runId));
+  // A user-present model turn also has trigger:'user'. Only a button press can select the
+  // existing manual retry path, after the target thread's permission check above.
+  const manual = (action === 'retry_node' || action === 'resume') && ctx.userPressed === true;
+  const automaticRetry = action === 'retry_node' && !manual;
+  let retry;
+  if (STEWARD_RUN_ADVANCING.includes(action) && (automaticRetry || !stewardUserDirected(ctx))) {
+    const snapshot = await stewardReadRunSnapshot(sessionId, runId);
+    const stoppedWhich = stewardStoppedTarget(head, snapshot);
     if (stoppedWhich) {
       return stewardFail('propose_required', stewardStoppedRefusal(stoppedWhich), {
         reason: 'target_stopped', sessionId, runId, action, permissionMode, stopped: stoppedWhich,
       });
     }
+    if (automaticRetry) {
+      const target = snapshot?.nodes?.find(n => n.id === args.nodeId);
+      if (!target || target.status !== 'failed') return stewardFail('run_action_failed', '只能自动重试失败的节点。', { sessionId, runId, action });
+      retry = { expectedAttempt: Number(target.attempts) || 0 };
+    }
   }
   // 116-3 P0-4:第六道闸。放在 mayAct 之后、真正下发命令之前 —— 权限档允许不代表这条班组
   // 「重启后自动跑起来」是安全的(那是 run 快照自己的分级,与线程权限档正交)。
   if (action === 'resume') {
-    const resumeTier = await stewardRunResumeTier(sessionId, runId, config);
+    const resumeTier = await stewardRunResumeTier(sessionId, runId, config, manual);
     if (resumeTier !== 'auto_resumable' && resumeTier !== 'missing') {
       return stewardFail('propose_required', `这条班组重启后被判为「${stewardSanitizeText(resumeTier || '未知')}」,自动续跑不安全;把它作为提议交给用户按,不要重试`, {
         reason: 'resume_tier', sessionId, runId, action, permissionMode, resumeTier,
@@ -584,10 +603,14 @@ async function stewardImplRunAction(args, ctx, config) {
   const cmd = await agentRunActionCommand({
     sessionId, runId, action,
     nodeId: args.nodeId,
+    ...(automaticRetry ? { retry, allowPrompt: false } : {}),
     text: args.message == null ? '' : String(args.message).slice(0, STEWARD_STEER_TEXT_MAX),
   });
   if (!cmd) return stewardFail('invalid_request', `unsupported action: ${stewardSanitizeText(action)}`);
   const body = cmd.body || {};
+  if (automaticRetry && ['confirmation_required', 'retry_unavailable'].includes(body.reason)) {
+    return stewardFail('propose_required', body.error, { reason: body.reason, sessionId, runId, action, nodeId: args.nodeId });
+  }
   if (body.ok !== true) return stewardFail('run_action_failed', String(body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
   // pause/stop 可由 resume 撤销;推进类动作没有对称撤销原语,如实标注不可撤销。
   const undoRef = action === 'pause' || action === 'stop'
@@ -1517,8 +1540,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   // 同一张 PERMISSION_MODES_REQUIRING_CONFIRM 与同一个 `permission.confirm_required` 码。
   // 外层信封仍是 propose_required —— 13h 只对这个码做「降级成一个按钮」,换成别的码用户就再也
   // 按不到那个按钮了;专门口径放在 reason 与人话里(界面按 reason 取 §8.6 那五条文案)。
-  // 只读一次 ctx.userPressed:06i 的契约与 steward-tools.static ⑦ 把「13g 里读它的地方」钉成两处
-  //(config_set / skill_toggle 各一处),下面两道门共用这一个局部量。
+  // config_set 只读一次 ctx.userPressed，下面两道门共用这一个局部量。
   const pressed = ctx.userPressed === true;
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode') && !pressed) {
     const requested = patch.permissionMode == null ? '' : String(patch.permissionMode);

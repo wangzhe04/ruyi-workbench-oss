@@ -939,6 +939,7 @@
   "permission.plain.delete": "Delete the file “{{file}}”",
   "permission.plain.move": "Move “{{from}}” to {{to}}",
   "permission.plain.copy": "Copy “{{from}}” to {{to}}",
+  "permission.plain.retryNode": "Retry {{node}} ({{from}} → {{to}}). The selected engine will receive the task context and may charge for it. Blocked steps can resume after success.",
   "permission.plain.command": "Run this command in a terminal:",
   "permission.plain.script": "Run a {{language}} script:",
   "permission.plain.download": "Download from {{url}} and save it as “{{file}}”",

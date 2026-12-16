@@ -246,7 +246,7 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
 
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], {
     cwd: WB, windowsHide: true,
-    env: { ...process.env, RUYI_HOME: HOME, WCW_RESOURCE_LEASE_TIMEOUT_MS: String(LEASE_TIMEOUT_MS), WCW_AGENT_WORKFLOW_IDLE_MS: String(IDLE_MS), WCW_AGENT_NODE_IDLE_MS: String(IDLE_MS) },
+    env: { ...process.env, RUYI_HOME: HOME, WCW_TOOL_RESOURCE_POLICY: 'wait', WCW_RESOURCE_LEASE_TIMEOUT_MS: String(LEASE_TIMEOUT_MS), WCW_AGENT_WORKFLOW_IDLE_MS: String(IDLE_MS), WCW_AGENT_NODE_IDLE_MS: String(IDLE_MS) },
   });
   try {
     ok(await up(WP), 'workbench starts');

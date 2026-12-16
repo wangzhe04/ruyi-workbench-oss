@@ -315,6 +315,7 @@ const MCP_TOOLS = [
       properties: {
         language: { type: 'string', enum: ['powershell', 'python', 'node', 'javascript'], description: 'default powershell' },
         code: { type: 'string', description: 'script source' },
+        readFiles: { type:'array', items:{type:'string'}, maxItems:16, description:'Node only, omit cwd. Read-only analysis of listed relative files, no writes or subprocesses. [] for pure computation.' },
         cwd: { type: 'string', description: 'default: conversation folder; must exist' },
         timeoutMs: { type: 'number', description: 'ms, default 60000' },
       },
@@ -1618,6 +1619,9 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        action: { type:'string', enum:['retry_node'], description:'Main provider turns only. Retry failed node after run settles: runId, nodeId, expectedAttempt=failure.attempt, optional engine/provider/model/taskAmend. Resumes blocked descendants.' },
+        runId: { type:'string' }, nodeId: { type:'string' }, expectedAttempt: { type:'integer' },
+        engine: { type:'string', enum:['openai','claude'] }, provider: { type:'string' }, taskAmend: { type:'string', maxLength:2000 },
         nodes: {
           type: 'array', minItems: 1, maxItems: 256, description: 'DAG nodes; not with task',
           items: {
@@ -1625,16 +1629,16 @@ const MCP_TOOLS = [
             properties: {
               id: { type: 'string', description: 'unique stable node id, letters/numbers/_/- only' },
               task: { type: 'string', description: 'self-contained task for this node' },
-              role: { type: 'string', description: 'Agent role id; the role supplies model, tools, MCP, permission and iteration defaults' },
-              engine: { type: 'string', enum: ['openai', 'claude'], description: "which engine runs this node: 'openai' (HTTP against a configured Provider) or 'claude' (a native Claude CLI spawn). Omit to auto-pick whichever is available." },
+              role: { type: 'string', description: 'Role defaults: model, tools, MCP, permissions, iterations.' },
+              engine: { type: 'string', enum: ['openai', 'claude'], description: "HTTP provider (openai) or Claude CLI. Omit for auto." },
               dependsOn: { type: 'array', items: { type: 'string' }, description: 'node ids that must finish before this node starts' },
               toolTier: { type: 'string', enum: ['read', 'edit', 'exec'] },
-              maxIters: { type: 'number', description: 'Optional fixed iteration limit. Omit for automatic progress-based extensions on provider nodes. Respect explicit user limits.' },
-              model: { type: 'string', description: 'optional explicit model override for THIS node. Omit by default so the runtime can validate and use the configured sub-agent preferred endpoint/model, then fall back to the current conversation endpoint/model. Set only when the user/task requires a different model; it must match the node engine.' },
-              resources: { type: 'array', items: { type: 'string' }, description: 'Optional whole-node leases. File tools lock automatically. Prefer separate outputs and file:<path> over reserving the workspace root. Use read: for shared access.' },
+              maxIters: { type: 'number', description: 'Fixed user limit. Omit for adaptive provider iterations.' },
+              model: { type: 'string', description: 'Engine-compatible override. Default: validated sub-agent preference, then current route.' },
+              resources: { type: 'array', items: { type: 'string' }, description: 'Whole-node leases. File tools lock automatically. Prefer file:<path>, prefix read: to share.' },
               isolation: { type: 'string', enum: ['none', 'worktree'], description: 'worktree: run this node in a detached Git worktree and keep its commit for explicit user application (never auto-merged)' },
               outputSchema: { type: 'object', description: 'optional JSON Schema for this node final JSON value; invalid JSON/schema fails the node. Fields that may be unavailable must allow null, e.g. type:["integer","null"].' },
-              context: { type: 'string', description: 'node-level context injected ONLY into this node (after the run-wide context): per-node specifics such as a structure summary, a concrete fragment or an artifact list. Max 32000 chars.' },
+              context: { type: 'string', description: 'Only this node, after run context. Max 32000 chars.' },
               gate: {
                 type: 'object', description: 'quality gate; reviewer/verifier roles get one automatically',
                 properties: {
@@ -1666,11 +1670,11 @@ const MCP_TOOLS = [
         poolPolicy: { type: 'string', enum: ['off', 'manual'], description: 'Default off. manual exposes task proposals requiring user approval and remaining originating-turn agent budget; never automatically expands.' },
         followup: { type: 'object', additionalProperties: false, required: ['previousRunId', 'previousNodeId', 'task'], properties: { previousRunId: { type: 'string' }, previousNodeId: { type: 'string' }, task: { type: 'string' } }, description: 'Explicit new task for a completed model node owned by this session, in the same workspace. Creates a NEW run inheriting role/engine/model/tier/resources/budget under CURRENT permissions; references bounded old output, never revives the old node. Mutually exclusive with task/nodes/workflowId.' },
         task: { type: 'string', description: 'single-agent shorthand: the concrete self-contained task. Mutually exclusive with nodes/workflowId; the runtime turns it into one node.' },
-        role: { type: 'string', description: 'single-agent shorthand: Agent role id (explorer, worker, reviewer, verifier, ...).' },
+        role: { type: 'string', description: 'Single agent role id.' },
         agentKey: { type: 'string', description: 'single-agent shorthand: optional stable node id, letters/numbers/_/- only.' },
         toolTier: { type: 'string', enum: ['read', 'edit', 'exec'], description: "single-agent shorthand: tool access level (default 'read')." },
-        maxIters: { type: 'number', description: 'Single-agent fixed iteration limit. Omit for the default role and adaptive provider budget.' },
-        model: { type: 'string', description: 'single-agent shorthand: optional explicit model id; omit to use the configured sub-agent preference.' },
+        maxIters: { type: 'number', description: 'Fixed iterations. Omit for role/adaptive limits.' },
+        model: { type: 'string', description: 'Single agent or retry model override.' },
         resources: { type: 'array', items: { type: 'string' }, description: 'single-agent shorthand: resources held for the whole task (desktop, browser:default, file:..., workspace:...; read: prefix for shared access).' },
         background: { type: 'boolean', description: 'true = return {runId, status:"running"} at once; the run outlives this turn and its envelope is delivered once on completion (or via wait_agents). Default false = block until done.' },
         providerId: { type: 'string', description: 'optional explicit OpenAI-compatible provider override. Omit by default so runtime routing can validate the configured sub-agent preference and safely fall back to the current conversation route.' },

@@ -275,6 +275,23 @@ function classifyNodeErrorText(err) {
   if (/ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|网络|fetch failed/i.test(t)) return 'network';
   return 'subagent_failed';
 }
+// Model-directed recovery is separate from failurePolicy's automatic attempts and manual reruns.
+// The history is part of the node snapshot, so a new turn or a process restart cannot refill it.
+const AGENT_NODE_RETRY_LIMIT = 2;
+function agentNodeFailure(node) {
+  const errorClass = node.errorClass || classifyNodeErrorText(node.error);
+  const error = String(node.error || '');
+  const kind = /permission|denied/.test(errorClass) || /^HTTP (401|403)\b/.test(error) ? 'permission'
+    : errorClass === 'rate_limited' || /^HTTP 429\b|rate.?limit/i.test(error) ? 'rate_limit'
+    : errorClass === 'context_overflow' || isContextOverflowError(error) ? 'context'
+    : /network|timeout/.test(errorClass) || /^HTTP 5\d\d\b/.test(error) ? 'transient'
+    : /tool|workspace_file_conflict|evidence_missing/.test(errorClass) ? 'tool'
+    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b/i.test(error) ? 'capability'
+    : 'task';
+  const eligible = node.status === 'failed' && !node.wait && !['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate?.mode);
+  const used = Array.isArray(node.retryHistory) ? node.retryHistory.length : 0;
+  return { kind, errorClass, attempt: Number(node.attempts) || 0, remaining: eligible ? Math.max(0, AGENT_NODE_RETRY_LIMIT - used) : 0 };
+}
 // 第29波(§29c):run 级 token/成本累计 —— 两引擎子代理收尾时经 subagent_usage 事件上抛(与用量台账同源
 // 同值),nodeEvent 累进到 run 上随快照持久。前端 wbRunMetrics/runCostLabel 早已防御性读这些字段(注释
 // "后端并行落地中"),写入即点亮,零前端改动。重试的 attempt 各自累计(重试真实花了 token,不去重)。
@@ -568,6 +585,7 @@ async function agentRunPermissionMode(sessionId, config) {
 }
 function classifyRunResumeTier(run, currentPermissionMode) {
   const reasons = [];
+  if (run?.retryScope?.confirmed) reasons.push({ nodeId: run.retryScope.nodeId, reason: 'retry_needs_confirmation' });
   if (run && ['thread_relay', 'existing_thread_relay'].includes(run.kind)) reasons.push({ nodeId: '', reason: 'thread_relay_identity_reconciliation_required' });
   if (run && run.kind === 'steward_delegation') reasons.push({ nodeId: '', reason: 'delegation_result_unknown' });
   for (const n of (Array.isArray(run && run.nodes) ? run.nodes : [])) {
@@ -778,9 +796,9 @@ async function runSubAgentCore(opts) {
 
 // Delegation nodes share the coordinator's real permission channel. Cancel only this request when a
 // node/run stops; clearing every permission for the parent could consume an unrelated later prompt.
-async function requestDelegationPermission(session, config, name, args, tier, onEvent, signal) {
+async function requestDelegationPermission(session, config, name, args, tier, onEvent, signal, origin) {
   let requestId = '';
-  const decision = requestNativePermission(session.id, name, args, evt => { if (evt.type === 'permission_request') requestId = evt.requestId; onEvent(evt); }, permissionWaitMs(session.id, config, session), tier, undefined, { owner: null, reg: null, signal });
+  const decision = requestNativePermission(session.id, name, args, evt => { if (evt.type === 'permission_request') requestId = evt.requestId; onEvent(evt); }, permissionWaitMs(session.id, config, session), tier, undefined, { owner: null, reg: null, ...origin, signal });
   const cancel = () => {
     const entry = pendingPermissions.get(requestId);
     if (!entry || entry.sessionId !== session.id || entry.commandApplying) return;
@@ -1475,7 +1493,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   try {
                     startToolBeat();
                     const toolResources = inferToolResources(tc.name, args, bridge, workingDir, ntier);
-                    toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
+                    toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                     recheckDelegationPermission();
                     checkpoint = await journalBridgedWrite(tc.name, args, parentSession, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
@@ -1486,7 +1504,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     }) : await client.callTool(bridge.toolName, args);
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
                     await checkpoint?.complete(resultObj);
-                  } catch (e) { resultObj = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
+                  } catch (e) { resultObj = toolFailureResult(e); }
                   finally { checkpoint?.release(); stopToolBeat(); releaseResourceLease(toolLease); }
                 }
               }
@@ -1497,7 +1515,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               try {
                 startToolBeat();
                 const { resources: toolResources } = providerToolLease(tc.name, args, bridgedRoute, workingDir, ntier, config);
-                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
+                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
                 resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
@@ -1640,7 +1658,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (!ok) {
     const fail = { ok: false, error: blocker?.error || subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
     if (blocker) fail.errorClass = blocker.errorClass;
-    if (subOverWindow) fail.hint = '请缩小子任务范围或减少读取'; // v0.9 F6
+    if (subOverWindow && !blocker) { fail.errorClass = 'context_overflow'; fail.hint = '请缩小子任务范围或减少读取'; }
     return fail;
   }
   return { ok: true, result: finalText, iters, toolCalls: toolCallCount };
@@ -1652,28 +1670,60 @@ async function runSubAgent(opts) {
   const group = String(opts.resourceGroup || opts.subagentId || makeId('agent'));
   let lease = '';
   let releaseAttribution;
+  const notify = (state, specs, blockers) => {
+    if (specs.length && typeof opts.onEvent === 'function') opts.onEvent({ type:'agent_resource', state,
+      subagentId:opts.subagentId, agentKey:opts.agentKey, resources:specs.map(r => r.label), ...(blockers ? {blockers} : {}) });
+  };
+  // Declare the complete set atomically. Node-level reservations wait in strict
+  // FIFO without a timeout, parking their dispatch slot until admitted or stopped.
+  const acquire = async specs => {
+    let waiting = false;
+    try {
+      return await acquireResourceLease(group, specs, opts.ctrl?.signal, blockers => {
+        waiting = true;
+        opts.onResourceWait?.(specs, blockers);
+        notify('waiting', specs, blockers);
+      }, 0, opts.resourceSlot, { lifetime:true });
+    } catch (error) {
+      if (waiting) notify('released', specs);
+      throw error;
+    }
+  };
+  const enterCliAttempt = async access => {
+    const specs = workflowNodeResourceSpecs(opts, workingDir, access);
+    const implicit = specs.slice(resources.length);
+    if (lease && !implicit.length) return;
+    const attempt = await acquire(specs);
+    try {
+      // Reentrant acquisition of a subset we already own cannot block. Retain
+      // just that subset across backoff without ever dropping a declaration.
+      if (!lease && resources.length) lease = implicit.length
+        ? await acquireResourceLease(group, resources, opts.ctrl?.signal, null, 0, null, { lifetime:true }) : attempt;
+      opts.onResourceAcquired?.(specs);
+      notify('acquired', specs);
+    } catch (error) {
+      if (attempt !== lease) releaseResourceLease(attempt);
+      throw error;
+    }
+    if (implicit.length) return () => {
+      releaseResourceLease(attempt);
+      notify('released', implicit);
+      if (!opts.ctrl?.signal.aborted) opts.onResourceAcquired?.(resources);
+    };
+  };
   try {
-    // v1.x (B1): node-level lease acquires its whole resource set ATOMICALLY (all-or-nothing), so it can never
-    // self-deadlock; a block here always resolves once the current holder finishes. The deadlock is the NESTED
-    // tool-level acquisition below (holds this lease, then blocks on another node's resource), which keeps the
-    // default timeout. So this lease opts OUT of the per-lease timeout (0) to avoid false-positiving legitimate
-    // node serialization on a shared resource; the tool-level timeout + idle watchdog remain the backstops.
-    lease = await acquireResourceLease(group, resources, opts.ctrl && opts.ctrl.signal, blockers => {
-      if (typeof opts.onResourceWait === 'function') opts.onResourceWait(resources, blockers);
-      if (typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'waiting', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label), blockers });
-    }, 0, opts.resourceSlot, { lifetime: true });   // held while the node parks on its own tool waits: strict FIFO
-    if (typeof opts.onResourceAcquired === 'function') opts.onResourceAcquired(resources);
-    if (resources.length && typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'acquired', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label) });
-    // engine: 'claude' runs the node through the real Claude CLI (runClaudeSubAgentOnce) instead of the
-    // HTTP-only OpenAI-provider path — the DAG's other engine, giving it a genuine dual-engine story
-    // matching the rest of the app instead of always requiring a configured OpenAI-compatible Provider.
+    if (opts.engine !== 'claude') {
+      lease = await acquire(resources);
+      opts.onResourceAcquired?.(resources);
+      notify('acquired', resources);
+    }
     releaseAttribution = registerWorkspaceAttribution(opts.parentSession.id, workingDir);
-    if (opts.engine === 'claude') return await runClaudeSubAgentOnce({ ...opts, cwd: workingDir });
+    if (opts.engine === 'claude') return await runClaudeSubAgentOnce({ ...opts, cwd: workingDir, enterCliAttempt });
     return await runSubAgentCore({ ...opts, resourceGroup: group });
   } finally {
     releaseAttribution?.();
     releaseResourceLease(lease);
-    if (resources.length && typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'released', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label) });
+    if (lease) notify('released', resources);
   }
 }
 
@@ -2786,7 +2836,10 @@ function buildUpstreamContext(depNodes, budgetTokens) {
     return '\n[用户插话 · 延迟生效]\n' + ss.map(s => '- ' + String(s).replace(/\s+/g, ' ').trim()).join('\n');
   };
   const out = depNodes.map(d => {
-    const header = `### ${d.id} (${d.status}${d.degraded ? ' · 降级' : ''})`;
+    const failure = d.status === 'failed' ? agentNodeFailure(d) : null;
+    const header = `### ${d.id} (${d.status}${d.degraded ? ' · 降级' : ''})` + (failure
+      ? '\n失败信息 ' + JSON.stringify(failure) + (d.result ? ' 错误 ' + String(d.error || '').slice(0, 300) + '\n以下是部分输出' : '') +
+        (failure.remaining ? '\n如需重试，可向主会话建议重试该节点并说明理由。' : '') : '');
     // Keep code indentation, whitespace inside JSON strings and the validated repair.
     const full = d.jsonRepaired && d.structuredResult != null
       ? JSON.stringify(d.structuredResult) : String(d.result || d.error || '');
@@ -2899,6 +2952,11 @@ function buildAgentRunEnvelope(run, opts = {}) {
     if (node.resultTruncated) { row.resultTruncated = true; row.originalChars = node.originalChars; }
     if (node.status === 'skipped' && node.skipReason) row.skipReason = String(node.skipReason).slice(0, 200);
     if (node.error) row.error = String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX);
+    if (node.status === 'failed') {
+      row.failure = agentNodeFailure(node);
+      if (row.engine === 'openai') row.provider = node.providerId || run.providerId || '';
+      row.model = node.attemptModel || node.model || '';
+    }
     if (node.gateVerdict || (node.gateResult && node.gateResult.verdict)) row.gateNote = 'verdict=' + String(node.gateVerdict || node.gateResult.verdict) + (Number.isFinite(Number(node.confidence)) ? ' (' + Number(node.confidence).toFixed(2) + ')' : '');
     if (node.structuredResult && typeof node.structuredResult === 'object') {
       let sj = ''; try { sj = JSON.stringify(node.structuredResult); } catch { sj = ''; }
@@ -2932,11 +2990,12 @@ function buildAgentRunEnvelope(run, opts = {}) {
   const encoded = JSON.stringify(env);
   if (encoded.length > toolResultCharCap(encoded)) {
     env.compact = true;
-    env.nodes = rows.map(({ nodeId, status, summary, degraded }) =>
-      ({ nodeId, status, summary, ...(degraded ? { degraded } : {}) }));
+    env.nodes = rows.map(({ nodeId, status, summary, degraded, failure }) =>
+      ({ nodeId, status, summary, ...(degraded ? { degraded } : {}), ...(failure ? { failure } : {}) }));
     const compact = JSON.stringify(env);
     if (compact.length > toolResultCharCap(compact)) {
       for (const row of env.nodes) delete row.summary;
+      if (JSON.stringify(env).length > toolResultCharCap(encoded)) for (const row of env.nodes) delete row.failure;
     }
   }
   return env;
@@ -2986,6 +3045,7 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset,
     else out.structuredResultOmitted = true;
   }
   if (node.error) out.error = String(node.error).slice(0, 4000);
+  if (node.status === 'failed') out.failure = agentNodeFailure(node);
   const artifacts = agentEnvelopeArtifacts(node);
   if (artifacts.length) out.artifacts = artifacts;
   // 小窗口的附加副本本身就可能超过整页预算。优先保留可分页正文(失败时就是错误原文)及状态。
@@ -3074,6 +3134,7 @@ function recordAgentNodeProgress(run, node, evt) {
   let text = '';
   let kind = '';
   if (evt.type === 'subagent') {
+    if (evt.state === 'start') node.attemptModel = evt.model && evt.model !== 'inherit' ? evt.model : '';
     if (evt.state === 'start') text = `子 Agent 启动${evt.model ? ` · ${evt.model}` : ''}${evt.toolTier ? ` · ${evt.toolTier}` : ''}`;
     else if (evt.state === 'retry') text = `子 Agent 重试 ${evt.attempt || 0}/${evt.maxAttempts || 0}${evt.reason ? ` · ${evt.reason}` : ''}`;
     else if (evt.state === 'end') text = `子 Agent ${evt.ok ? '完成' : '失败'}${evt.resultChars != null ? ` · ${evt.resultChars} 字` : ''}`;

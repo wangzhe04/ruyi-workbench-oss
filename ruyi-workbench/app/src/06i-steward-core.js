@@ -3358,7 +3358,7 @@ function prerouteText(q, index, memory, opts) {
 // `ctx.userPressed === true` 的唯一来源是 13h 的 `POST /api/steward/act` 执行路径 —— 用户在界面上
 // 【亲手按下】了那个按钮,13h 在构造 ctx 时置 true。模型回合里的工具调用 ctx 【永远】没有它,
 // 13g 的 stewardToolHandler 在进实现前把 args 里任何同名字段剥掉(模型自称「用户按了」不算数)。
-// 读它的地方只有三处(117z-E2 之前是两处):
+// 读它的地方只有四处:
 //   ① steward_config_set 的「须确认」判定(13l);
 //   ② steward_skill_toggle、steward_thread_new、steward_quick_ask 启用技能共用的「须确认」判定(13l);
 //   ③ 117z-E2(§11.21.3):steward_thread_permission 的 `capabilities.desktop === true` ——
@@ -3366,6 +3366,8 @@ function prerouteText(q, index, memory, opts) {
 //      只有用户亲手按下那枚按钮的那一次能穿过去。收紧方向(desktop:false)与档位轴的收紧一样
 //      不读它。这一处【不是】把按钮变成扩权能力的口子:它开的是【会话级】覆盖,全局
 //      allowDesktopTools 仍在下面的 forbidden 清册里,管家一个字都改不了。
+//   ④ steward_run_action 通过目标线程权限检查后，区分用户手动重跑与管家自动重试。
+//      自动重试只处理仍然失败的节点，受重试预算约束。按钮不能用来切换服务商、模型或引擎。
 // `stewardMayAct`、永久豁免清单、线程【档位】判定一概【不读】它 ——
 // 用户按下一个按钮 ≠ 管家从此获得放宽权限的能力(§3.3 永久豁免第 2 条)。
 // 【只降不升的机械规则在新那条轴上原样成立】:能自动的只有降,升永远要人按。

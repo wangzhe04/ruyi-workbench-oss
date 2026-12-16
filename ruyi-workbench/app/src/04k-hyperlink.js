@@ -102,7 +102,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (old?.state === 'done' && (['invalid','failed','cancelled'].includes(item.state) || item.state === 'done' && item.digest !== old.digest)) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'failed', 'cancelled'].includes(old.state)) return old;
-      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId) return old;
+      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId &&
+          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
       if (Buffer.byteLength(JSON.stringify(item)) > 131072) throw Error('receipt too large');
@@ -231,20 +232,62 @@ Object.assign(RuyiHyperLink, (() => {
       if (signal?.aborted) finish();
     });
   }
+  // The shim and reference worker each accept one request. The studio accepts
+  // one submission at a time; it owns the job after the acknowledgement. Its
+  // worker lock and ruyi.compute tickets, not a polling caller, guard the GPU.
+  const activeCalls = new Map(), pendingGpu = new Map(), connections = new WeakMap();
+  function computeSnapshot(value) {
+    if (value?.schema !== 'ruyi.compute.v1' || !bounded(value.waiting, 63)) return null;
+    if (value.state === 'idle' ? value.owner != null || value.waiting :
+        value.state !== 'busy' || !['asr','motion','editor'].includes(value.owner)) return null;
+    return { owner: value.owner || null, waiting: value.waiting, at: Date.now() };
+  }
+  function admit(kind, ctx, gpu = false, snapshot = null) {
+    const snapshotFresh = snapshot && bounded(Date.now() - snapshot.at, 5000);
+    const busy = (resource, owner, queueAhead = 0) => ({
+      busy: { ok: false, code: 'resource_busy', executed: false, retryable: true, resourceTypes: [resource],
+        holder: owner ? { group: owner.group, heldMs: Math.max(0, Date.now() - owner.start) } : null,
+        queueAhead, retryAfterMs: 2000, error: 'Local compute is busy. Nothing was submitted.',
+        hint: 'Do other work before retrying. Have the submitting session check accepted jobs by ID with kimodo_status. Use kimodo_info to refresh device availability.' }
+    });
+    if (activeCalls.has(kind)) return busy(kind, activeCalls.get(kind));
+    if (gpu) {
+      // v1 has 64 tickets including the owner. Each component must independently
+      // demonstrate the shared arbiter. Without that evidence even a detached
+      // legacy job counts against the single local device until a terminal status.
+      if (snapshotFresh && snapshot.waiting === 63)
+        return busy('toolbox-gpu', {group:snapshot.owner,start:snapshot.at},64);
+      for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
+        // A live connection retains the v1 capability, never an old queue depth.
+        if (owner.gpu && !(owner.guarded && snapshot)) return busy('toolbox-gpu', owner);
+      }
+      if (pendingGpu.size >= 64) return busy('toolbox-gpu', pendingGpu.values().next().value, pendingGpu.size);
+    }
+    const actor = ctx?.session?.id || ctx?.sessionId;
+    const owner = { group: actor ? kind + ':' + short(String(actor)).slice(0, 10) : kind,
+      start: Date.now(), gpu, guarded: !!snapshot };
+    activeCalls.set(kind, owner);
+    return { owner, release: () => { if (activeCalls.get(kind) === owner) activeCalls.delete(kind); } };
+  }
+  function queueView(result) {
+    const match = typeof result.stage === 'string' && /^queued for GPU \((\d{1,2}) ahead\)$/.exec(result.stage);
+    if (match && bounded(Number(match[1]), 63)) return { lane: 'gpu', ahead: Number(match[1]) };
+    if (result.stage === 'queued') return { lane: 'studio',
+      ...(bounded(result.queuePosition, 64) && result.queuePosition > 0 ? { ahead: result.queuePosition - 1 } : {}) };
+  }
   // A Motion Engine RPC never carries the turn's abort signal: an aborted MCP
   // call ends the engine's whole process tree (McpClient.callTool) and with it
   // the running GPU jobs of every session. A steer or stop only stops waiting
   // for the answer. The call still completes in the engine, where it is checked
   // or resumed by ID. Cancellation stays explicit (kimodo_cancel).
   const INTERRUPTED = Symbol('interrupted');
-  function answer(client, tool, args, signal) {
-    signal?.throwIfAborted();
-    const sent = client.callTool(tool, args);
+  function answer(sent, signal) {
     if (!signal) return sent;
     return new Promise((resolve, reject) => {
       const stop = () => resolve(INTERRUPTED);
       signal.addEventListener('abort', stop, { once: true });
       sent.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+      if (signal.aborted) stop();
     });
   }
   // The original, permission-checked bridge owns every submission. The host can
@@ -256,14 +299,78 @@ Object.assign(RuyiHyperLink, (() => {
     const entry = entryFor(ctx.config, ctx);
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, ...args } = input || {};
-    const rpc = (tool, value) => answer(client, tool, value, signal);
+    const identity = motionIdentity(entry);
+    if (!connections.has(client)) connections.set(client, { snapshot:null });
+    const connection = connections.get(client);
+    const scope = ctx?.session?.id && short(JSON.stringify([identity,ctx.session.id,ctx.workingDir || ctx.session.cwd]));
+    let refused, recheckJob;
+    const rpc = async (tool, value, prepare) => {
+      signal?.throwIfAborted();
+      const options = client.tools.find(t => t.name === tool)?.inputSchema?.properties;
+      const cpuOnly = value?.device === 'cpu' && Array.isArray(options?.device?.enum) && options.device.enum.includes('cpu');
+      const gpu = (tool === 'kimodo_generate' || tool === 'kimodo_score') && !cpuOnly;
+      let slot = jobs.has(tool) ? admit('motion-submit', ctx, gpu, connection.snapshot) : null;
+      if (gpu && slot?.busy && recheckJob && ctx.canPoll() && !activeCalls.has('motion-submit')) {
+        const stale = [...pendingGpu.values()].find(owner => owner.connection === connection &&
+          owner.scope && owner.scope === scope && !owner.polls && (!owner.guarded || pendingGpu.size >= 64));
+        if (stale) {
+          refused = await recheckJob(stale.id);
+          if (refused) return refused;
+          slot = admit('motion-submit', ctx, gpu, connection.snapshot);
+        }
+      }
+      if (slot?.busy) { refused = slot.busy; return refused; }
+      if (gpu) Object.assign(slot.owner,{connection,scope});
+      if (gpu && options?.idempotencyKey && options.expectedSources &&
+          typeof value.idempotencyKey === 'string' && idPattern.test(value.idempotencyKey)) {
+        slot.owner.anticipated = identity + '/' + short(schema + '/motion/' + value.idempotencyKey);
+      }
+      // Do not write a 'submitting' receipt for work refused at admission.
+      try {
+        if (prepare) await prepare();
+        signal?.throwIfAborted();
+      } catch (error) { slot?.release(); throw error; }
+      const dispatch = async () => {
+        const tracking = tool === 'kimodo_status' && pendingGpu.get(identity + '/' + value.id);
+        if (tracking) tracking.polls = (tracking.polls || 0) + 1;
+        try {
+          const result = await client.callTool(tool, value);
+          if (tool === 'kimodo_info') {
+            connection.snapshot = result?.ok ? computeSnapshot(result.compute) : null;
+            // A job can predate our first authorized capability query.
+            for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
+              if (owner.connection === connection) owner.guarded = !!connection.snapshot;
+            }
+          }
+          if (result?.ok && typeof result.id === 'string' && idPattern.test(result.id)) {
+            const key = identity + '/' + result.id;
+            if (gpu && ['running','cancelling'].includes(result.state) && slot.owner.terminal !== key) {
+              slot.owner.id = result.id;
+              pendingGpu.set(key, slot.owner);
+            }
+            if ((tool === 'kimodo_status' || tool === 'kimodo_cancel') && value.id === result.id &&
+                ['done','failed','cancelled'].includes(result.state)) {
+              pendingGpu.delete(key);
+              // An interrupted modern submit can be resumed by its deterministic
+              // ID before the original RPC returns a stale 'running' answer.
+              const current = activeCalls.get('motion-submit');
+              if (current?.anticipated === key) current.terminal = key;
+            }
+          }
+          return result;
+        } finally {
+          if (tracking) tracking.polls--;
+          slot?.release();
+        }
+      };
+      return answer(dispatch(), signal);
+    };
     const stopped = (id, extra) => problem('interrupted', 'Stopped waiting for the Motion Engine. Nothing was cancelled and the call may still '
       + 'complete in the engine. ' + (id ? 'Check job ' + id + ' with kimodo_status before repeating anything.' : 'Check its jobs before repeating the call.'),
       { ...(id ? { id } : {}), ...extra });
     const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(typeof value?.id === 'string' && idPattern.test(value.id) ? value.id : '') : result; };
     if (!jobs.has(name) && !['kimodo_status', 'kimodo_cancel'].includes(name)) return direct(input);
     if (!enabled(ctx.config) || !ctx.session || ctx.restricted) return direct(args);
-    const identity = motionIdentity(entry);
     const active = config => {
       const now = entryFor(config, ctx);
       return enabled(config) && now && motionIdentity(now) === identity && mcpClients.get(server) === client &&
@@ -294,12 +401,24 @@ Object.assign(RuyiHyperLink, (() => {
       return active(current) && (!polling || ctx.canPoll(current));
     };
     const revoked = () => problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
+    // Reconcile at most one older submission from this exact session, project
+    // and connection. Never probe for voice, restricted callers or another
+    // session; never expose the old result or submit on a revoked grant.
+    if (ctx.canPoll && client.tools.some(t => t.name === 'kimodo_status') &&
+        mcpToolAllowed(client,'kimodo_status') && mcpToolAllowed(entry,'kimodo_status')) {
+      recheckJob = async id => {
+        if (!await authorize(true)) return problem('changed','Status access changed. Nothing was sent.');
+        try { await rpc('kimodo_status',{id,wait:0}); } catch { /* retain the busy reservation */ }
+        signal?.throwIfAborted();
+        if (!await authorize(false)) return problem('changed','Permission changed. Nothing was submitted.');
+      };
+    }
     // Final pre-submit checks run before the write-ahead receipt, so a refused
     // or interrupted call never leaves a 'submitting' job that was not sent.
     signal?.throwIfAborted();
     if (!await authorize(false)) return problem('changed', 'Permission or connection changed before submission. Nothing was sent.');
     signal?.throwIfAborted();
-    if (modern && anticipated) {
+    let result = await rpc(name, args, modern && anticipated ? async () => {
       await save({ ...base(anticipated), state: 'submitting' });
       // An interrupt while the receipt was written means nothing is sent:
       // record that this submission never reached the engine.
@@ -307,8 +426,8 @@ Object.assign(RuyiHyperLink, (() => {
         await save({ ...base(anticipated), state: 'not_submitted' });
         signal.throwIfAborted();
       }
-    }
-    let result = await rpc(name, args);
+    } : undefined);
+    if (refused) return refused;
     if (result === INTERRUPTED) {
       // The request was sent, so a job may exist. Hand back its ID (modern
       // submissions know it in advance) for a resume, never a resubmission.
@@ -329,16 +448,21 @@ Object.assign(RuyiHyperLink, (() => {
     }
     const id = result.id;
     const stop = Date.now() + budget * 1000;
-    let lastStage, polled = false;
+    let lastStage, lastQueue, polled = false;
     let reason = 'wait_budget';
     while (result.state === 'running' || result.state === 'cancelling') {
       const stage = typeof result.stage === 'string' &&
         /^(queued|loading|text encoding and diffusion|exporting|Blender|reading clip \d{1,2}|rebuilding joint and contact tracks|preparing UE animation|baking full skeleton in Blender|finalizing|publishing)$/.test(result.stage)
           ? result.stage : result.state;
-      if (stage !== lastStage) {
-        await save({ ...base(id), state: result.state, stage });
+      const queue = queueView(result);
+      if (stage !== lastStage || queue?.ahead !== lastQueue?.ahead || queue?.lane !== lastQueue?.lane) {
+        await save({ ...base(id), state: result.state, stage, ...(queue ? {queue} : {}) });
         lastStage = stage;
+        lastQueue = queue;
       }
+      // A plain 'queued' is also the normal acceptance response on an idle
+      // studio. Only yield the implicit wait when there is actual work ahead.
+      if (rlinkWait === undefined && jobs.has(name) && queue?.ahead > 0) { reason = 'queued'; break; }
       if (!budget || Date.now() >= stop || name === 'kimodo_cancel') break;
       if (signal?.aborted) { reason = 'interrupted'; break; }
       if (!client.tools.some(t => t.name === 'kimodo_status') || !mcpToolAllowed(client, 'kimodo_status') ||
@@ -408,6 +532,7 @@ Object.assign(RuyiHyperLink, (() => {
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
       row = { ...base(id), state };
       if (lastStage) row.stage = lastStage;
+      if (lastQueue && ['running','cancelling'].includes(state)) row.queue = lastQueue;
     }
     if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality);
     const received = row.state;
@@ -921,5 +1046,5 @@ Object.assign(RuyiHyperLink, (() => {
       return problem('action','Unknown operation.');
     } catch { return problem('unavailable','Project receipt storage unavailable.'); }
   }
-  return { call, inspect, capture, reference, asset };
+  return { call, inspect, capture, reference, asset, admit, computeSnapshot };
 })());

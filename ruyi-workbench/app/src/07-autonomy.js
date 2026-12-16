@@ -2698,7 +2698,7 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
-async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, memoryCliContext }) {
+async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, memoryCliContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
   // 150 S17:provider 回合的配置可能是开机视图(CLI 路径探测没落定时 claudePath 自动那一格暂为空,见 01 readConfig 头注)。
@@ -2800,7 +2800,11 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   onEvent({ type: 'subagent', id: subagentId, state: 'start', task: String(displayTask != null ? displayTask : task || ''), toolTier: tier, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', permissionMode: roleGuard.permissionMode || 'inherit', ...(roleGuard.clamped ? { roleClamped: roleGuard.clamped } : {}), mcpServers: roleMcpServers, engine: 'claude' });
 
   const workingDir = cwd || process.cwd();
-  await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
+  // Only an actual dontAsk ceiling with the read deny-list is a shared
+  // admission. An advertised read tier alone (auto, bypass, plan) isn't proof.
+  const readOnly = tier === 'read' && grant.capped && grant.mode === 'dontAsk' && !mcpConfigPath &&
+    grant.tools.length > 0 && grant.tools.every(t => CLAUDE_SUBAGENT_TIER_TOOLS.read.includes(t)) &&
+    CLAUDE_SUBAGENT_TIER_DENY.read.every(t => grant.deny.includes(t));
   // Claude CLI 节点的空闲上限跟用户设置走(turnIdleTimeoutMs,出厂 10 分钟,可调到 60 分钟)。修前这里还封了一道 10 分钟的顶
   // (Math.min(…, 600000)),于是把「一个回合多久没动静算卡住」调大对 Claude 节点完全无效。env 缝 WCW_TURN_IDLE_MS 与 05 的主回合同名同义。
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || Number(config.turnIdleTimeoutMs) || 600000);
@@ -2819,20 +2823,31 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
-    let internalMcpGrant = null;
-    if (nodeFullMcpPath) {
-      const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));
-      const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
-      if (own) {
-        internalMcpGrant = InternalMcpHooks.createNode({ config, context: memoryCliContext });
-        own.env = InternalMcpHooks.launchEnv(internalMcpGrant);
-        await atomicWriteJson(nodeFullMcpPath, raw);
+    const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
+    const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
+    let closed, memoryGrant;
+    try {
+      ctrl?.signal?.throwIfAborted();
+      if (!shared) await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
+      // Mint the per-attempt credentials only after directory admission.
+      let internalMcpGrant = null;
+      if (nodeFullMcpPath) {
+        const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));
+        const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
+        if (own) {
+          internalMcpGrant = InternalMcpHooks.createNode({ config, context: memoryCliContext });
+          own.env = InternalMcpHooks.launchEnv(internalMcpGrant);
+          await atomicWriteJson(nodeFullMcpPath, raw);
+        }
       }
-    }
-    const memoryGrant = config.workDataEncryptionV1 === true
-      ? await MemoryCliHooks.createNode({ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath }) : null;
-    return new Promise(resolve => {
+      memoryGrant = config.workDataEncryptionV1 === true
+        ? await MemoryCliHooks.createNode({ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath }) : null;
+      // Recheck after a potentially long resource wait, adjacent to spawn.
+      ctrl?.signal?.throwIfAborted();
+      if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
+      return await new Promise(resolve => {
     const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    closed = new Promise(done => child.once('close', done));
     currentChild = child;
     if (internalMcpGrant) {
       try { InternalMcpHooks.bindNode(internalMcpGrant, child); }
@@ -2930,8 +2945,13 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const finish = exitCode => { if (settled) return; settled = true; clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, resultCostUsd, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
     child.on('close', code => finish(code == null ? -1 : code));
-  });
-
+      });
+    } finally {
+      // A child error or failed relay binding can precede process teardown.
+      // Keep the directory protected until the pipes and process have closed.
+      if (closed) await closed;
+      try { leave?.(); } finally { await memoryGrant?.cleanup(); }
+    }
   };
   const MAX_ATTEMPTS = 3;
   let lastFinalText = '', lastErr = '', lastToolCalls = 0;

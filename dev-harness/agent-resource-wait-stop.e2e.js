@@ -103,7 +103,7 @@ async function waitFor(fn, tries = 60, gap = 150) {
   const settled = s => ['succeeded', 'failed', 'cancelled', 'stopped', 'partial'].includes(String(s));
   try {
     /* ═════════ W2 父回合被停止 → run 记 stopped ═════════ */
-    await start();
+    await start({ WCW_TOOL_RESOURCE_POLICY:'wait' });
     const sid2 = (await api('POST', '/api/sessions', { title: 'parent-stop', cwd: HOME })).body.session.id;
     // W3: all initial slots wait inside tools. Three teams share one file but
     // still need to produce their own outputs, including a dependent node.

@@ -38,7 +38,6 @@ function normalizeAgentResource(value, cwd) {
   const colon = raw.indexOf(':');
   if (colon < 0) { type = raw.toLowerCase(); }
   else { type = raw.slice(0, colon).toLowerCase(); target = raw.slice(colon + 1); }
-  if (type === 'toolbox-compute' && !target) return { type, target: 'local', mode, key: 'toolbox-compute', label: 'toolbox-compute' };
   // A Motion Engine editor project alias granted on that machine (never a path).
   if (type === 'toolbox-editor' && /^[a-z][a-z0-9_-]{0,31}$/.test(target)) return { type, target, mode, key: 'toolbox-editor:' + target, label: 'toolbox-editor:' + target };
   if (type === 'desktop') return { type, target: 'global', mode, key: 'desktop', label: 'desktop' };
@@ -235,7 +234,7 @@ function wouldDeadlock(group, specs) {
 // options.lifetime marks a lease held for a node's whole run, including while it parks (runSubAgent's declared
 // resources). Such a request keeps strict FIFO order; every other request is a brief tool-call lease.
 async function acquireResourceLease(group, resources, signal, onWait, timeoutMs, slot, options = {}) {
-  if (slot && signal?.aborted) throw Object.assign(new Error('resource wait aborted'), { name:'AbortError' });
+  if (signal?.aborted) throw Object.assign(new Error('resource wait aborted'), { name:'AbortError' });
   const specs = Array.isArray(resources) ? resources : [];
   if (!specs.length) return '';
   const lifetime = options?.lifetime === true;
@@ -246,9 +245,25 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
   if (!blockers.length && !queuedAhead.length) {
     const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso(), lifetime }); return token;
   }
-  // 传进来的 signal 已经 aborted 时,下面挂的 'abort' 监听永远不会再触发 —— 入队前先判,免得一个已取消的请求
-  // 无限期挂在队里(还会挡住排在它后面的人)。
-  if (signal && signal.aborted) throw Object.assign(new Error('resource wait aborted'), { name: 'AbortError' });
+  // A model can do other work. Decide against the same snapshot used for admission, before
+  // parking a workflow slot or adding a waiter that would block later unrelated operations.
+  if (!lifetime && options?.yieldOnBusy) {
+    const holder = blockers.length ? resourceLeases.get(blockers[0].token) : null;
+    const ahead = queuedAhead[0];
+    const resourcesInUse = holder?.resources || ahead?.resources || [];
+    const conflict = specs.filter(a => resourcesInUse.some(b => agentResourcesConflict(a,b)));
+    // No internal lease tokens, caller-controlled paths, session titles or tool inputs cross this boundary.
+    const groupLabel = value => String(value || '').replace(/[^a-zA-Z0-9_:-]/g,'').slice(0,160);
+    const busy = {
+      ok:false, code:'resource_busy', executed:false, retryable:true,
+      error:'Resource busy. This tool did not run.',
+      resourceTypes:[...new Set(conflict.map(r=>r.type))],
+      holder:holder ? { group:groupLabel(holder.group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
+      queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
+      hint:'Work on an independent task first. Recheck the target before retrying. Do not repeatedly poll.',
+    };
+    throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy });
+  }
   // v1.x (B1 hardening): before parking a BLOCKED waiter, detect a real wait-for cycle. A cycle can NEVER be
   // drained (drainResourceWaiters would loop forever), so reject at once instead of waiting out the long
   // backstop timeout. This is the primary mechanism; the timeout below is only the extreme-case backstop.
@@ -300,7 +315,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
   });
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
-async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot) {
+async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot, modelCall = false) {
   let waitId;
   const emit = (state, blockers) => {
     try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: resources.map(r => r.label), blockers }); }
@@ -310,7 +325,7 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
     const token = await acquireResourceLease(group, resources, signal, blockers => {
       waitId = makeId('wait');
       emit('waiting', blockers);
-    }, undefined, slot);
+    }, undefined, slot, { yieldOnBusy: modelCall && process.env.WCW_TOOL_RESOURCE_POLICY !== 'wait' });
     if (waitId) emit('acquired');
     return token;
   } catch (error) {
@@ -319,13 +334,14 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
   }
 }
 
-// CLI nodes can bypass native tool dispatch. Cover the actual working directory
-// for the lifetime of the child process, including isolated worktrees.
-function workflowNodeResourceSpecs(node, cwd) {
+// A node's declaration survives retries. The implicit CLI directory is added
+// only for a spawn attempt, using its actual (possibly isolated) directory.
+function workflowNodeResourceSpecs(node, cwd, cliAccess) {
   const specs = normalizeAgentResources(node.resources, cwd);
-  if (node.engine === 'claude') {
-    const root = normalizeAgentResource('workspace:' + cwd, cwd);
-    if (root && !specs.some(r => r.key === root.key && r.mode === 'write')) specs.push(root);
+  if (node.engine === 'claude' && cliAccess) {
+    const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
+    if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
+        && resourcePathContains(r.target, root.target))) specs.push(root);
   }
   return specs;
 }
@@ -335,7 +351,9 @@ function workflowNodeResourceSpecs(node, cwd) {
 function preferWorkflowResource(runId, cwd) {
   const reserved = [];
   return node => {
-    const specs = workflowNodeResourceSpecs(node, cwd).filter(spec =>
+    // The final role and permission ceiling are unknown until CLI preparation.
+    // Forecast an exclusive attempt; the actual grant can narrow it to read.
+    const specs = workflowNodeResourceSpecs(node, cwd, 'write').filter(spec =>
       node.isolationMode !== 'worktree' || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
     if (!specs.length) return true;
     const overlaps = other => specs.some(a => other.some(b => agentResourcesConflict(a, b)));
@@ -590,6 +608,10 @@ const ACC_NON_DESKTOP_TOOLS = new Set([
   'ocr_image', 'ocr_available_languages', 'record_start', 'record_stop', 'macro_list', 'memory_save', 'memory_read', 'memory_list', 'memory_delete',
   'fetch', 'sequential_thinking', 'beep', 'notify_attention', 'play_sound',
 ]);
+const ACC_SERVICE_ONLY_TOOLS = new Set([
+  'audit_tail','diagnostics','safety_info','version_info','list_processes','get_system_info','wait','get_environment_variable',
+  'memory_save','memory_read','memory_list','memory_delete','sequential_thinking','beep','notify_attention','ocr_available_languages',
+]);
 function bridgedDesktopLeaseMode(bare, input) {
   if (ACC_DESKTOP_WRITE_TOOLS.has(bare)) return 'write';
   if (bare === 'ocr_find_text') return input && input.click === true ? 'write' : 'read';   // click=True 才真点击
@@ -618,7 +640,7 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'hyperlink_select',
 ]);
 // Ruyi HyperLink (04k) Motion Engine tools keep engine-owned state, never workspace files. Queries take no
-// lease even while a resume waits up to 300 s (rlinkWait); heavy jobs serialize on toolbox-compute only; an
+// lease even while a resume waits up to 300 s (rlinkWait); submissions use the component's admission gate; an
 // editor import locks only its granted editor project. Other names keep the generic rules (null).
 const TOOLBOX_KIMODO_QUERY_TOOLS = new Set(['kimodo_status', 'kimodo_cancel', 'kimodo_info']);
 function toolboxKimodoResources(bare, input) {
@@ -626,12 +648,31 @@ function toolboxKimodoResources(bare, input) {
   const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
   if (bare === 'motion_editor_inspect') return project ? ['read:toolbox-editor:' + project] : [];
   if (bare === 'motion_editor_import') return project ? ['toolbox-editor:' + project] : null;
-  if (process.env.RUYI_HYPERLINK !== '0' && /^(kimodo_(generate|review|convert|score)|motion_compose)$/.test(bare)) return ['toolbox-compute'];
+  if (/^(kimodo_(generate|review|convert|score)|motion_compose)$/.test(bare)) return [];
   return null;
+}
+// Opt-in Node analysis only. An explicit list is also enforced by the child process.
+// Never infer read-only access from script text, a declared tool tier, or a narrower cwd.
+function nodeScriptReadFiles(input, cwd) {
+  if (!['node','javascript'].includes(input.language) || !Array.isArray(input.readFiles)
+      || input.readFiles.length > 16 || input.cwd !== undefined || !cwd || /[*?\0]/.test(cwd)) return null;
+  const files = [];
+  for (const raw of input.readFiles) {
+    if (typeof raw !== 'string' || /[:*?\x00-\x1f]/.test(raw)
+        || raw.split(/[\\/]/).some(part => !part || part !== part.trim() || part.endsWith('.'))) return null;
+    const target = path.resolve(cwd, raw);
+    if (!resourcePathContains(cwd, target) || target.length > 1800) return null;
+    if (!files.includes(target)) files.push(target);
+  }
+  return files;
 }
 function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
+  if (!bridge && name === 'script_run' && input.readFiles !== undefined) {
+    const files = nodeScriptReadFiles(input, cwd);
+    if (files) return normalizeAgentResources(files.map(file => 'read:file:' + file), cwd);
+  }
   const kimodo = bridge && bridge.serverId === 'toolbox-kimodo' ? toolboxKimodoResources(bare, input) : null;
   if (kimodo) return normalizeAgentResources(kimodo, cwd);
   // A proxy call to a native tool takes the target's own lease (a file, the desktop, a browser profile, the
@@ -646,12 +687,8 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
   const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'acceptance_report']);
-  // Serialize heavy local calls across independent agent groups. Backend locks
-  // still protect detached jobs, other processes and the standalone editor.
-  if (process.env.RUYI_HYPERLINK !== '0' && (name === 'motion_build' ||
-      (name === 'audio_transcribe' && config?.asrProviderId === 'toolbox-asr-shim'))) {
-    add('toolbox-compute', 'write');
-  }
+  // Component capacity is checked at dispatch (also covers CLI and voice).
+  // A queued GPU job must never reserve files or a node lifetime lease.
   if (name === 'audio_transcribe' && input.path) add('file:' + input.path, 'read');
   if (name === 'motion_build') { add('file:' + input.path, 'read'); add('workspace:' + input.dest, 'write'); }
   if (name === 'motion_search') add('workspace:' + (input.path || 'motions'), 'read');
@@ -706,7 +743,10 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   }
   // Unknown mutating proxies and tools without a path fail closed. Fully
   // scoped desktop, browser, file and office calls keep their own leases.
-  if (!specs.length && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
+  // These built-in ACC actions only affect the ACC service or the network. A third party
+  // reusing a bare tool name must still take the unknown-writer fallback.
+  const serviceOnly = bridge?.serverId === 'ai-computer-control' && ACC_SERVICE_ONLY_TOOLS.has(bare);
+  if (!specs.length && !serviceOnly && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
     add('workspace:' + cwd, 'write');
   }
   const seen = new Set(); return specs.filter(s => !seen.has(`${s.mode}:${s.key}`) && seen.add(`${s.mode}:${s.key}`));

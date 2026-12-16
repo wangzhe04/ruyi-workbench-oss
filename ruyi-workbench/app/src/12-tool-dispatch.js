@@ -1702,6 +1702,8 @@ const FILE_TOOL_HANDLERS = {
     };
     const denied = await verify();
     if (denied) return denied;
+    const slot = RuyiHyperLink.admit('motion-reference', ctx);
+    if (slot.busy) return slot.busy;
     return MotionReference.build(args, { source, run: component.run, check, signal: ctx?.signal, kill: killChildTree,
       audit: (action, pid, code) => logEvent({ kind: 'toolbox_worker', id: component.id, action, pid, code, command: path.basename(component.run.command) }),
       publish: async (files, summary) => {
@@ -1741,7 +1743,7 @@ const FILE_TOOL_HANDLERS = {
             blend: path.join(dest, 'animation.blend'), motion: path.join(dest, 'motion.json'), report: path.join(dest, 'report.json'),
             summary, ...(warn ? { checkpointWarn: warn } : {}) };
         });
-      } });
+      } }).finally(slot.release);
   } },
   media_generate: { paths: 'write', guardNote: '', handler: async (args, ctx) => {
     const config = await readConfig();
@@ -2984,6 +2986,23 @@ const SHELL_TOOL_HANDLERS = {
         }
       }
       const language = String(args.language || 'powershell').toLowerCase();
+      // Never downgrade a requested scoped invocation to unrestricted execution.
+      // Node permissions constrain cooperative scripts. The exec consent and workspace gates still apply.
+      let readFiles = null, nodeCommand = process.execPath;
+      if (args.readFiles !== undefined) {
+        readFiles = nodeScriptReadFiles(args, g.cwd);
+        if (isPkg()) nodeCommand = bundledNodeExe();
+        if (!readFiles || !nodeCommand || paths.generated.includes('*') || (!isPkg() && !process.allowedNodeEnvironmentFlags.has('--permission')))
+          return { ok:false, code:'invalid_read_scope', error:'readFiles 需要支持权限模式的 Node，最多 16 个工作区相对文件路径，不另传 cwd。' };
+        for (const file of readFiles) {
+          const guard = await guardFileToolPath(file, ctx, { tool:'file_read', write:false });
+          if (!guard.ok) return { ok:false, error:guard.error, code:guard.code };
+          // Directory grants expand to a subtree in Node. Do not follow aliases, links or short names.
+          const stat = await fsp.lstat(file).catch(() => null);
+          if (!stat?.isFile() || stat.nlink !== 1 || (await fsp.realpath(file).catch(() => null)) !== file)
+            return { ok:false, code:'invalid_read_scope', error:'readFiles 只接受已存在、无链接的普通文件。' };
+        }
+      }
       const id = makeId('script');
       const dir = path.join(paths.generated, 'scripts');
       await fsp.mkdir(dir, { recursive: true });
@@ -3004,7 +3023,12 @@ const SHELL_TOOL_HANDLERS = {
         // 脚本文件落在应用目录(generated/scripts),Node 按脚本所在目录找模块:修前工作区里装好的 node_modules 一个都 require 不到。
         // NODE_PATH 补上工作目录的 node_modules(裸模块名);相对路径的 require 仍按脚本目录算,提示里用 path.join(process.cwd(), …)。
         const nodePath = [path.join(g.cwd, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
-        try { return await DesktopShell.runProcess(process.execPath, [p], { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, shape: true, budget: toolBudgetFor(ctx), env: { NODE_PATH: nodePath } }); }
+        try {
+          const argv = readFiles ? ['--permission', ...[p, ...readFiles].map(file => '--allow-fs-read=' + file), p] : [p];
+          const env = readFiles ? Object.fromEntries(Object.keys(process.env).filter(key => /^NODE_/i.test(key)).map(key => [key, undefined])) : { NODE_PATH: nodePath };
+          return await DesktopShell.runProcess(nodeCommand, argv, { cwd:g.cwd, timeoutMs:args.timeoutMs || 60000,
+            signal:ctx && ctx.signal, shape:true, budget:toolBudgetFor(ctx), env });
+        }
         finally { await dropScript(p); }
       }
       const p = path.join(dir, `${id}.ps1`);
@@ -3427,7 +3451,9 @@ const CODE_TOOL_HANDLERS = {
       const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', flac: 'audio/flac' }[(ext && ext[1]) || ''] || 'application/octet-stream';
       const language = String(args.language || '').trim().slice(0, 40);
       const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:语音词库里的个人词当提示
-      const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: path.basename(p), language, prompt, hyperlink: true });
+      const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: path.basename(p), language, prompt, hyperlink: true,
+        sessionId: ctx?.sessionId || ctx?.session?.id, signal: ctx?.signal });
+      if (result.busy) return result.busy;
       if (result.failure) return { ok: false, error: result.failure.message, code: result.failure.code };
       const rlink = result.rlink && await RuyiHyperLink.capture(result.rlink, ctx, config);
       return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
@@ -3512,6 +3538,8 @@ const AGENT_TOOL_HANDLERS = {
       return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用)', replacedBy: 'orchestrate_agents' };
   } },
   orchestrate_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/launch(envelope:true;background→async);无会话上下文拒绝", handler: async (args, ctx) => {
+      // The MCP loopback cannot carry a parent turn's retry scope or approval. Never fall through to launch.
+      if (args?.action != null) return { ok:false, reason:'unsupported_action', error:'请从原服务商会话或工作流面板重试失败节点。' };
       if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('orchestrate_agents', args, ctx);
       if (RUNTIME.isMcpChild) {
         const a = args && typeof args === 'object' ? args : {};
@@ -3744,6 +3772,7 @@ function unknownToolError(name, offered) {
 }
 // catch 点统一把工具抛出的错误变成 {ok:false,...} 结果:普通 Error 只带 error 文本(与修前逐字一致),未知工具附 did-you-mean。
 function toolFailureResult(e, offered) {
+  if (e?.code === 'resource_busy' && e.resourceBusy) return e.resourceBusy;
   const msg = (e && e.message) ? e.message : String(e);
   const tf = e && e.toolFailure;
   if (!tf) return { ok: false, error: msg };

@@ -60,6 +60,7 @@ const TIMEOUT_MS = 120000; // 单件超时;最硬的 autonomy-durability 实测 
 // 实测撞 120s 硬超时(单跑无争用 ~39s),这些墙钟窗口本身就是在测「收件箱 tick 到达」这件事,
 // 挤在一起量不准,排到并行功能桶之后单独跑。
 const PARALLEL_EXCLUSIVE = new Set([
+  'ruyi-hyperlink.e2e.js', // steer and revocation latency assertions exercise real timers
   // Native clipboard writes require the foreground browser on the Windows desktop.
   'privacy-clipboard-copy.e2e.js',
   'privacy-mermaid-export.e2e.js',

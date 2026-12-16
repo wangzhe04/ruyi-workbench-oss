@@ -5096,6 +5096,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
@@ -9080,6 +9087,7 @@
         "ACC_DESKTOP_READ_TOOLS",
         "ACC_DESKTOP_WRITE_TOOLS",
         "ACC_NON_DESKTOP_TOOLS",
+        "ACC_SERVICE_ONLY_TOOLS",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "RESOURCE_LEASE_TIMEOUT_MS",
         "TOOLBOX_KIMODO_QUERY_TOOLS",
@@ -9098,6 +9106,7 @@
         "joinAgentWorkspace",
         "joinSharedWorkspaceWrites",
         "liveAgentWorkspaces",
+        "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
         "parentWorkspaceReceipts",
@@ -10329,6 +10338,7 @@
         "AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX",
         "AGENT_ENVELOPE_TOTAL_SUMMARY_MAX",
         "AGENT_INSTRUCTION_MAX",
+        "AGENT_NODE_RETRY_LIMIT",
         "AGENT_RESULT_ARCHIVE_MAX",
         "AGENT_RESULT_DEFAULT_CHARS",
         "AGENT_RESULT_MAX_CHARS",
@@ -10352,6 +10362,7 @@
         "accumulateRunUsage",
         "agentEnvelopeArtifacts",
         "agentMessageReceipt",
+        "agentNodeFailure",
         "agentPoolExpansionEligibility",
         "agentResultBoundary",
         "agentRunCapabilities",
@@ -11645,6 +11656,7 @@
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
         "appendDisplayMessagesToProviderHistory",
+        "blockedRetryBranch",
         "canonicalToolInvokeCall",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
@@ -11654,12 +11666,16 @@
         "layoutShadowPrevBySessionMap",
         "legacySpawnToOrchestrateArgs",
         "nodeWrapUpAction",
+        "pendingAgentNodeRetries",
         "planDiscoveryToolBatchAllowed",
+        "planFailedNodeRetry",
         "planParallelReadIsland",
         "providerTurnIncompleteReason",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "retierToolInvokeCall",
+        "retryFailedAgentNode",
+        "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
         "sampleLayoutPrefix",
@@ -11669,7 +11685,8 @@
         "unmarkAgentEnvelopeDelivered",
         "unwrapProxiedControlCall",
         "waitAgentsMaxMs",
-        "waitForAgentRunResults"
+        "waitForAgentRunResults",
+        "workflowNodeIsTerminal"
       ],
       "requires": [
         {
@@ -11814,6 +11831,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "buildClaudeCliEnv",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "endProvisionalCliPaths",
           "kinds": [
             "call"
@@ -11926,7 +11950,21 @@
         },
         {
           "provider": "01e-permission-modes.js",
+          "symbol": "AGENT_ROLE_MODE_RANK",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
           "symbol": "agentRoleIsUntrusted",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "agentRoleParentMode",
           "kinds": [
             "call"
           ]
@@ -12503,6 +12541,13 @@
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerBaseWithV1",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -13249,6 +13294,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "agentNodeFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "agentRunCapabilities",
           "kinds": [
             "call"
@@ -13341,6 +13393,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "classifyNodeErrorText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "classifyNodeResumeRisk",
           "kinds": [
             "call"
           ]
@@ -13538,6 +13597,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "recordRunStalledEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "requestDelegationPermission",
           "kinds": [
             "call"
           ]
@@ -21249,6 +21315,13 @@
           ]
         },
         {
+          "provider": "09-workflow.js",
+          "symbol": "retryFailedAgentNode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "09b-replan-ledger.js",
           "symbol": "applyReplanPatch",
           "kinds": [
@@ -22102,11 +22175,14 @@
         "stewardDisplayKind",
         "stewardEmptyMemoryStore",
         "stewardEngineOf",
+        "stewardExemptDelegatedLog",
         "stewardExemptDelegationRecord",
         "stewardExemptDelegationTimes",
         "stewardExemptDelegationsInWindow",
+        "stewardExemptLiveTurn",
         "stewardFail",
         "stewardLastAssistantText",
+        "stewardLiveTurnPermissionMode",
         "stewardMarkTurnTainted",
         "stewardMaskDecisionArgs",
         "stewardMemoryChain",
@@ -22277,6 +22353,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -22341,6 +22424,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardTurnTaint",
           "kinds": [
             "call"
           ]
@@ -22647,8 +22737,6 @@
         "stewardDiscardDerivedWorkspaceDir",
         "stewardEnrichInboxRows",
         "stewardErrorDetail",
-        "stewardExemptDelegatedLog",
-        "stewardExemptLiveTurn",
         "stewardExemptPendingSummary",
         "stewardFoldWorkspacePath",
         "stewardImplQuickAsk",
@@ -22666,7 +22754,6 @@
         "stewardKnownWorkspaces",
         "stewardLaunchTurn",
         "stewardLaunchingTurns",
-        "stewardLiveTurnPermissionMode",
         "stewardMatchKnownWorkspace",
         "stewardMediatedPermissionWaitMs",
         "stewardMediatesPermissions",
@@ -23337,13 +23424,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromHead",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "stewardTurnTaint",
           "kinds": [
             "call"
           ]
@@ -24522,6 +24602,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardExemptDelegatedLog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardExemptDelegationRecord",
           "kinds": [
             "call"
@@ -24536,7 +24623,21 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardExemptLiveTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLiveTurnPermissionMode",
           "kinds": [
             "call"
           ]
@@ -24655,20 +24756,6 @@
         },
         {
           "provider": "13k-steward-threads.js",
-          "symbol": "stewardExemptDelegatedLog",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardExemptLiveTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
           "symbol": "stewardExemptPendingSummary",
           "kinds": [
             "call"
@@ -24677,13 +24764,6 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardKnownWorkspaces",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardLiveTurnPermissionMode",
           "kinds": [
             "call"
           ]
@@ -27819,6 +27899,127 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardVisit",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13l1-steward-resource-scope.js",
+      "layer": "unclassified",
+      "provides": [
+        "STEWARD_SCOPE_ACTION",
+        "STEWARD_SCOPE_BIE",
+        "STEWARD_SCOPE_BUT",
+        "STEWARD_SCOPE_CAPABILITY",
+        "STEWARD_SCOPE_CLAUSE_SOFT",
+        "STEWARD_SCOPE_CN_LEAD",
+        "STEWARD_SCOPE_CONJUNCTION",
+        "STEWARD_SCOPE_CONTRAST",
+        "STEWARD_SCOPE_DESCRIPTIVE_NEG",
+        "STEWARD_SCOPE_DOUBLE_NEGATION",
+        "STEWARD_SCOPE_DROP",
+        "STEWARD_SCOPE_DROP_ALL",
+        "STEWARD_SCOPE_DROP_SOURCE",
+        "STEWARD_SCOPE_EN_LEAD",
+        "STEWARD_SCOPE_EXCEPT",
+        "STEWARD_SCOPE_EXCEPT_HEAD",
+        "STEWARD_SCOPE_EXCEPT_MARK",
+        "STEWARD_SCOPE_FAULT",
+        "STEWARD_SCOPE_GROUP",
+        "STEWARD_SCOPE_HYPOTHETICAL",
+        "STEWARD_SCOPE_INTERROGATIVE",
+        "STEWARD_SCOPE_INTERROGATIVE_NEG",
+        "STEWARD_SCOPE_LIST_TAIL",
+        "STEWARD_SCOPE_NEGATED_MARKER",
+        "STEWARD_SCOPE_NOT_A_NAME",
+        "STEWARD_SCOPE_NOT_NEEDED",
+        "STEWARD_SCOPE_NOT_NEEDED_NEXT",
+        "STEWARD_SCOPE_NO_SUGGESTION",
+        "STEWARD_SCOPE_OBJECT_LEAD",
+        "STEWARD_SCOPE_OWN_PREDICATE",
+        "STEWARD_SCOPE_OWN_PROHIBIT",
+        "STEWARD_SCOPE_QUESTION",
+        "STEWARD_SCOPE_REJECT",
+        "STEWARD_SCOPE_REST",
+        "STEWARD_SCOPE_SOFT",
+        "STEWARD_SCOPE_SUBJECT_GUARD",
+        "STEWARD_SCOPE_TOPIC_ADVERBS",
+        "STEWARD_SCOPE_TOPIC_GROUP",
+        "STEWARD_SCOPE_TOPIC_LEAD",
+        "STEWARD_SCOPE_VERB",
+        "STEWARD_SCOPE_WHY_NOT",
+        "planResources",
+        "stewardResourceMatch",
+        "stewardScopeAfterPositive",
+        "stewardScopeDropped",
+        "stewardScopeMentions",
+        "stewardScopeNameList",
+        "stewardScopeNameStarts",
+        "stewardScopeNames",
+        "stewardScopeNegatesRest",
+        "stewardScopeObjects",
+        "stewardScopeOwnPredicate",
+        "stewardScopePart",
+        "stewardScopePredicate",
+        "stewardScopeSubjectProhibited",
+        "stewardScopeText",
+        "stewardScopeTopic"
+      ],
+      "requires": [
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "buildMcpConnectorInventory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "cachedMcpToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06h-retrieval-index.js",
+          "symbol": "retrievalTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardSkillWorkspace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "stewardRankResources",
           "kinds": [
             "call"
           ]

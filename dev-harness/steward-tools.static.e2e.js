@@ -427,11 +427,19 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   //       === true —— 挪到别的线程族工具里、或者去掉「只在放宽方向上读」这个限定,都当场红。
   const readerLines = STEWARD_TOOL_FAMILY.flatMap(f => read(f).split(NEWLINE_RE)
     .filter(line => line.includes('ctx.userPressed') && !COMMENT_RE.test(line)).map(() => f));
-  ok(readerLines.length === 3, `⑦ 13g 族里恰好三处读 ctx.userPressed(config_set / skill_toggle 的须确认判定 + thread_permission 的桌面放宽;got ${readerLines.length})`);
+  // 3.1 第四处只用于区分明确点击的手动重跑和管家提出的自动重试。后者走节点预算与确认检查。
+  ok(readerLines.length === 4, `⑦ 13g 族里恰好四处读 ctx.userPressed(设置、技能、桌面放宽和手动重跑;got ${readerLines.length})`);
   const readerTally = readerLines.reduce((acc, f) => { acc[f] = (acc[f] || 0) + 1; return acc; }, {});
-  ok(readerTally['13l-steward-ops.js'] === 2 && readerTally['13k-steward-threads.js'] === 1
+  ok(readerTally['13l-steward-ops.js'] === 3 && readerTally['13k-steward-threads.js'] === 1
     && Object.keys(readerTally).length === 2,
-    `⑦ 落点逐名对账:13l 两处(设置族与内容管理族)+ 13k 一处(桌面放宽);got ${JSON.stringify(readerTally)}`);
+    `⑦ 落点逐名对账:13l 三处(设置、内容管理和手动重跑)+ 13k 一处(桌面放宽);got ${JSON.stringify(readerTally)}`);
+  {
+    const body = functionBlock(read('13l-steward-ops.js'), 'stewardImplRunAction');
+    ok(body.includes("(action === 'retry_node' || action === 'resume') && ctx.userPressed === true")
+      && body.indexOf('ctx.userPressed') > body.indexOf("if (mayAct !== 'auto')")
+      && body.includes('allowPrompt: false'),
+      '⑦ 手动重跑判定仅在目标权限检查之后生效，自动重试无权代用户确认');
+  }
   {
     const src13k = read('13k-steward-threads.js');
     const body = functionBlock(src13k, 'stewardImplThreadPermission');
