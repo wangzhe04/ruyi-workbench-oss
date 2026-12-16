@@ -155,13 +155,18 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   const preview = node('div'); preview.id = 'privacyRecoveryPreview';
   const previewHint = node('p', null, 'field-help'); previewHint.id = 'privacyPreviewHint'; previewHint.setAttribute('aria-live', 'polite');
   const restoreHint = node('p', 'restoreDraftNotice', 'field-help'); restoreHint.hidden = true;
-  const clearTrial = () => { lastTrial = null; renderTrial(); version.textContent = ''; };
+  const clearTrial = () => {
+    if (lastTrial?.statusKey) { status.textContent = ''; receiptAt = null; }
+    lastTrial = null; trialDetails.open = false; renderTrial(); version.textContent = '';
+  };
   // 受保护的样本只用文本节点与 <mark> 拼出来（样本是用户输入，不当 HTML 解释）；语言切换时按同一份结果重画。
   function renderTrial() {
     output.replaceChildren(); hits.replaceChildren(); technicalList.replaceChildren();
-    const view = lastTrial ? privacyTrialView(lastTrial) : null;
+    const view = lastTrial ? privacyTrialView(lastTrial.result) : null;
     trialDetails.hidden = !view?.technical.length;
     if (!view) return;
+    version.textContent = t('privacy.trialVersion') + ' ' + lastTrial.result.ruleVersion;
+    if (lastTrial.statusKey) status.textContent = t(lastTrial.statusKey);
     const label = category => t(category ? 'privacy.category.' + category : 'privacy.categoryUnknown');
     for (const segment of view.segments) {
       if (segment.kind === 'text') { output.append(document.createTextNode(segment.text)); continue; }
@@ -244,14 +249,17 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   confirmPlaintext.addEventListener('input', render); sample.addEventListener('input', clearTrial);
   file.addEventListener('change', () => { invalidateTicket(); render(); }); password.addEventListener('input', () => { invalidateTicket(); render(); });
   async function action(work) {
-    if (busy) return; busy = true; render(); status.textContent = t('privacy.working');
+    if (busy) return;
+    // A later operation owns the status line, even if a locale change redraws an earlier trial.
+    if (lastTrial) lastTrial.statusKey = '';
+    busy = true; render(); status.textContent = t('privacy.working');
     try { await work(); }
     catch (error) {
       const detail = apiErrorInfo(error);
       if (!loaded) { summaryUnknown = true; renderSummary(); }
       if (['privacy.settings_changed', 'privacy.config_changed', 'privacy.settings_conflict'].includes(detail.code)) conflict = true;
       status.textContent = error instanceof SyntaxError ? t('privacy.rulesInvalid') : privacySettingsFailureText(detail);
-    } finally { busy = false; receiptAt = scroller ? scroller.scrollTop : null; render(); }
+    } finally { busy = false; receiptAt = scroller && status.textContent.trim() ? scroller.scrollTop : null; render(); }
   }
   async function load() {
     const [settings, state] = await Promise.all([api('/api/privacy/settings'), api('/api/privacy/status')]);
@@ -294,8 +302,8 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   const trial = button('testRules', 'privacyTestRules', async () => {
     clearTrial(); const draft = policyDraftDiffers();
     const result = await api('/api/privacy/rules/test', { method: 'POST', body: JSON.stringify({ mode: mode.value, technical: technical.checked, rules: JSON.parse(rules.value || '[]'), sample: sample.value }) });
-    lastTrial = result; renderTrial(); version.textContent = t('privacy.trialVersion') + ' ' + result.ruleVersion;
-    status.textContent = t(privacyTrialStatusKey(Array.isArray(result.matches) && result.matches.length > 0, draft));
+    lastTrial = { result, statusKey: privacyTrialStatusKey(Array.isArray(result.matches) && result.matches.length > 0, draft) };
+    renderTrial();
   });
   const restore = button('restore', 'privacyRestore', async () => { const value = ticket; invalidateTicket(); await api('/api/privacy/backup/import', { method: 'POST', body: JSON.stringify({ ticket: value }) }); await committed('restored'); });
   const exportButton = button('export', 'privacyExport', async () => {

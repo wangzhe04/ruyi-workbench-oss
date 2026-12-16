@@ -100,12 +100,18 @@ const PROBE = `window.__privacyFooter = () => {
     await fx.evaluate(`document.getElementById('privacyTrialTechnical').open = true; true`);
     ok(await fx.evaluate(`(() => { const text = document.getElementById('privacyTrialTechnical').innerText; return ${JSON.stringify(ruleIds)}.every(id => text.includes(id)) && text.includes('EMAIL'); })()`),
       'T7 opening technical details still offers the rule ids for troubleshooting');
-    await fx.evaluate(`document.getElementById('privacyTrialTechnical').open = false; true`);
+    await click('privacyTestRules');
+    ok(!!await fx.waitForEval(`(() => { const details = document.getElementById('privacyTrialTechnical');
+      return !document.getElementById('privacyTestRules').disabled && !details.hidden && !details.open ? 1 : null; })()`),
+      'T7b a new trial keeps its rule IDs folded even after the preceding trial was expanded');
     await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('en-US')).then(() => true)`);
     const englishMask = fill(en['privacy.masked'], { category: en['privacy.category.EMAIL'] });
     ok(!!await fx.waitForEval(`(() => { const masks = [...document.querySelectorAll('#privacyRuleOutput .privacy-mask')].map(node => node.textContent), hits = [...document.querySelectorAll('#privacyRuleHits li')].map(node => node.textContent);
       return masks.includes(${JSON.stringify(englishMask)}) && hits.some(text => text.startsWith(${JSON.stringify(en['privacy.category.EMAIL'] + ': ')})) && !document.getElementById('privacyRuleOutput').textContent.includes('[[RUYI_PVT') ? 1 : null; })()`),
       `T8 switching language re-renders the same result as ${englishMask} without a new request`);
+    ok(await fx.evaluate(`document.getElementById('privacyStatus').textContent === ${JSON.stringify(en['privacy.tested'])} &&
+      document.getElementById('privacyRuleVersion').textContent.startsWith(${JSON.stringify(en['privacy.trialVersion'])})`),
+      'T8b locale changes also translate the active trial status and version');
     await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)`);
     ok(!!await fx.waitForEval(`[...document.querySelectorAll('#privacyRuleOutput .privacy-mask')].some(node => node.textContent === ${JSON.stringify(emailMask)}) ? 1 : null`), 'T9 switching back restores the Chinese labels');
 
@@ -130,6 +136,13 @@ const PROBE = `window.__privacyFooter = () => {
     await scrollToSection('cfgStewardGroupPermission');
     state = await footer(`!s.inView && !s.privacy && !s.active && s.close && s.status`);
     ok(!state.missed, 'F9 with nothing pending, scrolling away returns the normal footer again ' + JSON.stringify(state));
+    await scrollTop(); await footer(`s.inView`);
+    await click('privacyTechnical');
+    await scrollToSection('cfgStewardGroupPermission');
+    await footer(`!s.inView && s.privacy && s.dirty === 'true'`);
+    await click('privacyReload');
+    state = await footer(`!s.inView && !s.privacy && !s.active && s.close && s.status && s.operation === '' && s.dirty === 'false'`);
+    ok(!state.missed, 'F9b discarding from another section restores Close without an extra scroll ' + JSON.stringify(state));
 
     /* ── ① 在别处保存：回执留到用户滚走为止 ── */
     await scrollTop(); await footer(`s.inView`);
