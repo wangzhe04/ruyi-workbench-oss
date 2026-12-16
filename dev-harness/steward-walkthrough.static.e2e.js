@@ -537,8 +537,10 @@ const ok = (condition, label) => {
     ok(requestFocusAt >= 0 && drawerRefreshAt > requestFocusAt && drawerOpenBody.indexOf(currentOpenReady) > drawerRefreshAt
       && !drawerOpenBody.includes('focusAsk()'),
       'H5d 打开线程只登记待交付的焦点；首次刷新结束时仅当前代际可以撤下占位');
+    // 3.1 走查重钉：「它最后说」的原话改经注入的 markdown 渲染器画（paintQuote），占位句仍走纯文本 ——
+    // 闸一个字没松：有原话就画原话，没有时读取中说「读取中」、读完了才说「还没说过话」。
     ok(/titleNode\.textContent = name \|\| \(loading \? t\('stewardShell\.drawer\.loading'\) : sessionId\);/.test(drawer)
-      && /quote\.textContent = said \|\| \(loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\)\);/.test(drawer),
+      && /if \(said\) \{ paintQuote\(quote, said\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
       'H5b 三处占位都过闸：标题不落回 sess_xxxx、事项行不说「未归事项」、它刚说不说「它还没说过话」');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));

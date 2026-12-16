@@ -45,6 +45,7 @@ function fixture() {
     loadSession: async sid => value(sid) ? copy(value(sid)) : null,
     readInterventionsWithMeta: async sid => { const rows = copy(journal.get(sid) || []); if (state.phase === 'dispatch-read') inject(); return { degraded: false, interventions: rows }; },
     sessionDisplayTitle: s => s.title, ...helpers,
+    stewardThreadLastRunIncomplete: async () => false,   // 3.1 复审:本件不造班组运行;运行账本那一条由 thread-relay-contract 钉
     saveAgentRun: async run => { records.set(run.sessionId + '/' + run.id, copy(run)); },
     agentRunSnapshotStore: (sid, rid) => ({ write: async text => {
       if (state.writeLost) throw Object.assign(Error('synthetic missing key'), { code: 'work_data_keys.locked' });

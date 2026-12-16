@@ -133,6 +133,8 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
       pending,
       activeTurn: activeChildren.has(sid),
       runCount: 0,
+      // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)。运行换了状态时 08 saveAgentRun 会派 thread.state,这一帧随之重算。
+      lastRunIncomplete: await stewardThreadLastRunIncomplete(sid),
     });
     // `wait` = 这条线程此刻有几件在等你。与五态的 needs_you 判据同源(pendingTotal > 0),
     // 不是第二个计数口径。

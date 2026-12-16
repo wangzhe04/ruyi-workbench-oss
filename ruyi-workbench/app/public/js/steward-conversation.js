@@ -316,10 +316,14 @@ export function stewardThreadHue(order) {
 //     stewardRegisterThreadMission），所以「先画后登记」也不会留下两个号。
 const stewardThreadHues = new Map();
 let stewardHueSeq = 0;
-// sessionId -> { missionId, missionTitle, threadCount }。同一张登记表顺带把「任务 › 线程」面包屑
+// sessionId -> { missionId, missionTitle, threadCount, state }。同一张登记表顺带把「任务 › 线程」面包屑
 // 要的两件事记住：对话流的卡头够不着 /api/missions（它只读 GET /api/sessions/:id 那个信封），
 // 而看板本来就 import 本模块 —— 一份登记，两处消费，不新开第二张表、不反向 import 看板。
+// 3.1 走查（卡头 16 分钟后还说「进行中」，左右栏早就「已停工」）：state 是看板对这一行算好的那个显示态
+// （steward-drawer.js stewardThreadStateOf 的返回值 —— 左栏行、右栏、工作台线程头读的同一个），
+// 登记表因此也是卡头的【活】状态源：值一变就通知订阅者（stewardOnThreadFacts），卡头就地改药丸。
 const stewardThreadMissions = new Map();
+const stewardThreadFactListeners = new Set();
 
 function stewardHueNext() {
   const hue = stewardThreadHue(stewardHueSeq);
@@ -341,17 +345,35 @@ export function stewardRegisterThreadMission(sessionId, info) {
   const id = String(sessionId || '');
   if (!id) return null;
   const missionId = String((info && info.missionId) || '') || id;
+  const previous = stewardThreadMissions.get(id) || null;
   const next = {
     missionId,
     missionTitle: String((info && info.missionTitle) || ''),
     threadCount: Math.max(1, Number(info && info.threadCount) || 1),
+    // 没带 state 的登记（老调用点、只登记归属的测试）不抹掉上一拍的态：态只由看板的取数那一处写。
+    state: info && Object.prototype.hasOwnProperty.call(info, 'state') ? String(info.state || '') : (previous ? previous.state : ''),
   };
   stewardThreadMissions.set(id, next);
   if (missionId !== id && stewardThreadHues.has(id)) {
     if (!stewardThreadHues.has(missionId)) stewardThreadHues.set(missionId, stewardThreadHues.get(id));
     stewardThreadHues.delete(id);
   }
+  const changed = !previous || previous.state !== next.state || previous.missionTitle !== next.missionTitle
+    || previous.threadCount !== next.threadCount || previous.missionId !== next.missionId;
+  if (changed) {
+    for (const listener of [...stewardThreadFactListeners]) {
+      try { listener(id, next); } catch { /* 订阅者自己的毛病不许打断看板的登记 */ }
+    }
+  }
   return next;
+}
+
+// 登记表变了（态／任务名／线程数）就叫一声。返回退订函数。只通知【真变了】的那一条：看板每取一批行会把
+// 两百条都登记一遍，没变的那些不该让卡头重画。纯订阅，零 DOM。
+export function stewardOnThreadFacts(listener) {
+  if (typeof listener !== 'function') return () => {};
+  stewardThreadFactListeners.add(listener);
+  return () => { stewardThreadFactListeners.delete(listener); };
 }
 
 // 色号：显式传 missionId 的（看板行手上就有）直接用，没传的问登记表，都没有就退回 sessionId
@@ -375,6 +397,8 @@ export const STEWARD_THREAD_STATE_KEYS = Object.freeze({
   running: 'mission.state.running',
   stopped: 'mission.state.stopped',
   done: 'mission.state.done',
+  // 3.1 走查：收工了、验收还没齐（thread-facts threadAwaitingReview；看板经登记表把这一档递给卡头）。
+  review: 'mission.state.review',
 });
 // 查得到就回那一条键，查不到回空串（调用方据此决定「不出药丸」还是回落到自己的口径）——
 // 绝不回一个猜出来的键。纯函数、零 DOM。
@@ -1289,10 +1313,57 @@ export function createStewardConversation({
     const anchor = row.querySelector('.steward-source') || row.querySelector('.steward-say');
     if (anchor && anchor.parentNode === row) row.insertBefore(head, anchor);
     else row.appendChild(head);
+    // 3.1 走查：卡头记住自己是哪条线程，登记表一变（stewardOnThreadFacts）按它找到这一枚就地重画。
+    head.dataset.sessionId = String(source.sessionId || '');
+    paintThreadHeadFacts(head);   // 看板已经登记过这条线程时，药丸与面包屑当场就对，不等信封
     void fillThreadHead(head, { name, state, meta, crumb }, source)
       .catch(() => { /* 卡头绝不把异常丢回对话流 */ });
     return head;
   }
+
+  // 3.1 走查（卡头 16 分钟后还说「进行中」，左右两栏早就「已停工」）：卡头的五态药丸修前只在挂上时
+  // 按信封【填一次】，而信封又按 sessionId|turnSeq 缓存 —— 线程后来收工了，卡头永远停在挂上那一刻。
+  // 修法不是再轮询一遍信封，而是读左栏用的【同一个活来源】：看板每取一批行都把 threadStateOf(row)
+  // 登记进 stewardRegisterThreadMission 那张表（左栏行、右栏、工作台线程头读的就是这个值），卡头先问它；
+  // 登记表里还没有这条线程（看板还没取到／不在那一批里）才回落到信封派生的那一格（stewardThreadFacts）。
+  // 返回登记表说得出的那一档（'' = 说不出，调用方自己回落）。
+  function registryThreadState(sessionId) {
+    const known = stewardThreadMissionOf(sessionId);
+    const value = known ? String(known.state || '') : '';
+    return stewardThreadStateKey(value) ? value : '';
+  }
+  function paintThreadStatePill(node, value) {
+    const key = stewardThreadStateKey(value);
+    if (!node || !key) return false;
+    node.textContent = t(key);
+    node.dataset.state = value;
+    node.hidden = false;
+    return true;
+  }
+  // 卡头里只读登记表的那两样（五态药丸、多线程任务的面包屑）。挂上时与登记表变动时各调一次。
+  function paintThreadHeadFacts(head) {
+    if (!head) return false;
+    const sessionId = String(head.dataset.sessionId || '');
+    if (!sessionId) return false;
+    const painted = paintThreadStatePill(head.querySelector('.steward-thread-state'), registryThreadState(sessionId));
+    const crumb = head.querySelector('.steward-thread-crumb');
+    if (crumb) {
+      const known = stewardThreadMissionOf(sessionId);
+      const many = Boolean(known) && Number(known.threadCount || 0) > 1 && Boolean(known.missionTitle);
+      crumb.textContent = many ? stewardShortTitle(known.missionTitle) : '';
+      crumb.hidden = !many;
+    }
+    return painted;
+  }
+  // 登记表只在【真变了】的那一条上叫（见 stewardOnThreadFacts）；对话流里同一条线程可能有好几张卡，
+  // 逐张重画。卡头数量有界（一屏对话流），不按选择器拼 id（id 不进选择器，免转义）。
+  stewardOnThreadFacts(sessionId => {
+    const feed = feedEl();
+    if (!feed) return;
+    for (const head of feed.querySelectorAll('.steward-thread-head')) {
+      if (head.dataset.sessionId === sessionId) paintThreadHeadFacts(head);
+    }
+  });
 
   async function fillThreadHead(head, parts, source) {
     let facts = null;
@@ -1301,20 +1372,12 @@ export function createStewardConversation({
     if (!head.isConnected && head.parentNode === null) return null;   // 这一行已经被清屏收走了
     if (!facts) return null;
     if (facts.title) parts.name.textContent = stewardShortTitle(facts.title);
-    if (facts.stateKey) {
-      parts.state.textContent = t(facts.stateKey);
-      parts.state.dataset.state = facts.state;
-      parts.state.hidden = false;
-    }
+    // 3.1 走查：登记表（左栏同源的活来源）说得出就以它为准；信封那一格是挂上那一刻的快照，只在登记表
+    // 还没有这条线程时补位 —— 之后登记表一到，订阅那一路会把它改成活的。
+    if (!paintThreadHeadFacts(head)) paintThreadStatePill(parts.state, facts.state);
     // §2.4：只剩相对时间一样（模型名已退出卡头，见 attachThreadHead 的头注）。
     const ago = agoLabel(facts.updatedAt);
     if (ago) { parts.meta.textContent = ago; parts.meta.hidden = false; }
-    if (parts.crumb) {
-      const known = stewardThreadMissionOf(source.sessionId);
-      const many = Boolean(known) && Number(known.threadCount || 0) > 1 && Boolean(known.missionTitle);
-      parts.crumb.textContent = many ? stewardShortTitle(known.missionTitle) : '';
-      parts.crumb.hidden = !many;
-    }
     return head;
   }
 

@@ -50054,8 +50054,27 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
   { id: 'untouched', state: 'dispatching',
     when: s => s.runCount === 0 && s.turnSeq === 0 && s.milestonesDone === 0 && s.resultStatus !== 'stopped' },
   { id: 'ledgerless_ran', state: s => (s.lastTurnFailed ? 'stopped' : 'done'), when: s => s.ledgerless && s.turnSeq > 0 },
+  // 3.1 走查:有账本、末回合账明说成功、没人叫停、驱动档 off(暂停/预算待命都是 supervised)、最近一次班组运行
+  // 没有停在半路(lastRunIncomplete)-> 已收工(验收没齐由前端显示层说「待验收」)。理由与 budgetExhausted
+  // 为何不进判据见 mission-state.js 的同 id 规则。
+  { id: 'ledger_delivered', state: 'done',
+    when: s => !s.ledgerless && s.turnSeq > 0 && s.lastTurnOk && !s.lastRunIncomplete && s.autoMode === 'off' && s.resultStatus !== 'stopped' },
   { id: 'fallback', state: 'stopped', when: () => true },
 ].map(Object.freeze));
+// 3.1 复审(交办的两步任务被叫停 / 第二步失败之后,四面一起说「待验收」):协调回合把班组运行交出去、等它收尾、
+// 再如实总结 —— 运行停了或败了,那一回合照样 ok:true 收工,所以末回合账说不出「活没干完」。这件事只有运行账本
+// 自己知道。「没跑成」= 终态但不是 succeeded(失败 / 部分 / 停止 / 中断 / 取消),或者此刻停在暂停里。
+// 白名单而不是「!== succeeded」:running / queued 这类在途状态不是「没跑成」(会话头适配器那一路不带 liveRuns,
+// 拿「不是 succeeded」判会把正在执行的接力运行说成停工,09c 的接力门会当场拒掉自己),relay_ready 这类接力
+// 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
+// 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
+// 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+function stewardRunIncomplete(run) {
+  if (!run || typeof run !== 'object') return false;
+  if (String(run.kind || '') === 'thread_relay') return false;
+  return run.paused === true || STEWARD_RUN_INCOMPLETE_STATUSES.includes(String(run.status || ''));
+}
 function stewardPendingTotal(p) {
   const o = (p && typeof p === 'object') ? p : {};
   return (Number(o.permissions) || 0) + (Number(o.questions) || 0) + (Number(o.plans) || 0) + (Number(o.pool) || 0);
@@ -50086,6 +50105,10 @@ function deriveStewardThreadState(n) {
     // 不许用 milestonesTotal === 0 之类的近似,那会把还没定里程碑的 2.0 任务单误判成无账本线程。
     ledgerless: input.ledgerless === true,
     lastTurnFailed: input.lastTurnFailed === true,
+    // 3.1 走查:末回合账在场、盖得住当前回合且成功(与 lastTurnFailed 都为假 = 账缺席)。
+    lastTurnOk: input.lastTurnOk === true,
+    // 3.1 复审:这条线程最近一次班组运行没跑成(判据单点 stewardRunIncomplete)。只有 ledger_delivered 读它。
+    lastRunIncomplete: input.lastRunIncomplete === true,
     // 117r-D5(用户第八轮走查③的三条子症状):守卫从「是不是速查」换成「调用方手上有没有这条
     // 线程的事实」。默认【有事实】—— 只有明说 factsUnknown:true 的调用面才短路(全仓唯一一处:
     // 13d buildMissionAggregateRows 那条「没卡片、也不是 mission 会话」的 else 支,它刻意不读
@@ -50140,6 +50163,8 @@ function stewardThreadStateFromCard(card) {
     turnSeq: card && card.turnSeq,
     ledgerless: !!(card && card.status === 'none'),
     lastTurnFailed: !!(lastTurn && (lastTurn.ok === false || lastTurn.aborted === true)),
+    lastTurnOk: !!(lastTurn && lastTurn.ok !== false && lastTurn.aborted !== true),
+    lastRunIncomplete: stewardRunIncomplete(lr),
     milestonesTotal: m.milestonesTotal,
     milestonesDone: m.done,
   });
@@ -50151,6 +50176,9 @@ function stewardThreadStateFromCard(card) {
 // 这里只收【从会话头就能读出来】的那几个键;因调用面而异的(kind / pending / activeTurn / runCount)由 extra 递进来。
 // 117p-S2:无账本判据只认「头上没有 mission 容器」,与卡片侧 card.status === 'none' 同义;
 // 不许拿 milestonesTotal === 0 之类的近似顶替。head 为 null 与「读不出会话头」同义,各键按缺省归一。
+// 3.1 复审:lastRunIncomplete(最近一次班组运行没跑成)【不在会话头上】—— 它住在运行账本里。调用方经 extra 递
+// `lastRunIncomplete: await stewardThreadLastRunIncomplete(id)`(08,与卡片 lastRun 同一个选法、同一个判据);
+// 不递就按「没有没跑成的运行」算。现有五处调用面(13d ②支 / 13k thread_status / 13o 总览 / 13r 事件流 / 09c 接力门)都递。
 function stewardThreadStateFromHead(head, extra) {
   const h = (head && typeof head === 'object') ? head : {};
   const mission = h.mission || null;
@@ -50161,6 +50189,7 @@ function stewardThreadStateFromHead(head, extra) {
     turnSeq: h.turnSeq,
     ledgerless: !mission,
     lastTurnFailed: !!(last && (last.ok === false || last.aborted === true)),
+    lastTurnOk: !!(last && last.ok !== false && last.aborted !== true),
     // hunt3:排队中的回合是此刻的内存事实,与会话头无关 —— 按 id 现问仲裁器(调用方 extra 显式给了就以它为准)。
     queued: stewardThreadTurnQueued(h.id),
     ...((extra && typeof extra === 'object') ? extra : {}),
@@ -60844,7 +60873,8 @@ const agentRunDigestStats = { reads: 0, hits: 0 };
 function agentRunDigestShadow(run) {
   if (run.historyDeletedAt) return null;
   return Object.freeze({
-    id: run.id, status: run.status, eventSeq: Number(run.eventSeq) || 0,
+    // kind:只给 stewardThreadLastRunIncomplete 用(接力主控记录不算线程自己的活);agentRunDigestRow 逐键挑选,不外发。
+    id: run.id, kind: String(run.kind || ''), status: run.status, eventSeq: Number(run.eventSeq) || 0,
     updatedAt: run.updatedAt || '', createdAt: run.createdAt || '', completedAt: run.completedAt || '',
     nodeCount: Array.isArray(run.nodes) ? run.nodes.length : 0,
     poolPending: Array.isArray(run.taskPool) ? run.taskPool.filter(p => p && p.status === 'proposed').length : 0,
@@ -60904,6 +60934,28 @@ function agentRunDigestRow(r, live) {
     resumeTier: mem.resumeTier || '', pendingReview: !!mem.pendingReview,
     anyRunning: Array.isArray(mem.nodes) && mem.nodes.some(n => n && (n.status === 'running' || n.status === 'waiting_resource')),
   };
+}
+// 3.1 复审:会话头适配器那一路(06i stewardThreadStateFromHead 的五处调用面:13d ②支 / 13k thread_status /
+// 13o 总览 / 13r 事件流 / 09c 接力门)要的「最近一次班组运行没跑成」事实 —— 会话头上没有它,运行账本里才有。
+// 选法与卡片 lastRun 逐条相同:有活运行就取最近更新的那一个(13e overlayMissionCard 的 latestLive,同 updatedAt
+// 时后登记的胜),否则取磁盘上最新那一次(13d missionLatestRun 的序:createdAt 降序、同刻 id 降序);判据是 06i
+// stewardRunIncomplete 单点。读不出来(没有运行目录、坏快照、加密存储暂不可读)一律当「没有没跑成的运行」——
+// 与适配器不递这个键时的缺省同义:旁路读失败不改五态,也不让事件流 / 接力门因为一次读盘失败而抛。
+async function stewardThreadLastRunIncomplete(sessionId) {
+  const sid = safeSessionId(sessionId);
+  if (!sid) return false;
+  try {
+    let latestLive = null;
+    for (const runtime of activeAgentRuns.values()) {
+      const run = runtime && runtime.run;
+      if (!run || run.sessionId !== sid) continue;
+      if (!latestLive || String(latestLive.run.updatedAt || '').localeCompare(String(run.updatedAt || '')) <= 0) latestLive = runtime;
+    }
+    if (latestLive) return stewardRunIncomplete({ kind: latestLive.run.kind, status: latestLive.run.status, paused: !!latestLive.paused });
+    const latest = (await listAgentRunDigests(sid)).filter(run => run && run.id).slice()
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0];
+    return stewardRunIncomplete(latest || null);
+  } catch { return false; }
 }
 // ============================================================================
 // 第29波(§29b 自动恢复分级):节点续跑危险度。纯函数,只看持久化字段,不碰运行时。红线(AUTONOMY-PLAN §6):
@@ -68548,7 +68600,10 @@ const ThreadRelay = (() => {
           || expectedTurnSeq !== undefined && !owner && (Number(current.turnSeq) || 0) !== expectedTurnSeq
           || expectedRewindGen !== undefined && (Number(current.rewindGen) || 0) !== expectedRewindGen) failure(changed);
       if (pending.degraded || pending.interventions.some(row => row.status === 'pending' && !ownPending(row.type, row.id))) failure('decision_pending');
-      if (stewardThreadStateFromHead(current, owner ? { queued: false } : undefined).state === 'stopped') failure('thread_blocked');
+      // 3.1 复审:最近一次班组运行没跑成(被叫停 / 某一步失败)的线程,协调回合照样 ok:true —— 运行账本那一条要递进来,
+      // 否则这条「活没干完」的线程会被说成收工,接力门就放它过去了。
+      const lastRunIncomplete = await stewardThreadLastRunIncomplete(sid);
+      if (stewardThreadStateFromHead(current, { ...(owner ? { queued: false } : {}), lastRunIncomplete }).state === 'stopped') failure('thread_blocked');
       const assert = () => { assertLive(); if (revision !== sessionDiskWriteSeqOf(sid)) failure(changed); };
       assert(); return { assert, current };
     }
@@ -73749,7 +73804,12 @@ async function runSessionTurn(input) {
         // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
         // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
         // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
-        if (outcomePatch && outcomePatch.ok === true && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)) outcomePatch = null;
+        // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
+        // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
+        // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
+        // 代价只落在有账本的线程上(每个成功回合多一次会话头写盘),普通聊天仍不多写。
+        if (outcomePatch && outcomePatch.ok === true && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
+            && !(session.mission && typeof session.mission === 'object')) outcomePatch = null;
       }
     } catch (error) { outcomePatch = null; if (schedulerPublishes) outcomePublicationError = error; }
     if (outcomePatch || outcomePublicationError) {
@@ -92491,7 +92551,9 @@ function missionRunDigest(r, includeLive = true, includeGraph = false) {
   const mem = live && live.run ? live.run : null;
   const src = mem || r;
   const digest = {
-    id: src.id, status: src.status, eventSeq: Number(src.eventSeq) || 0,
+    // 3.1 复审:kind 随摘要下发 —— 五态的 lastRunIncomplete 要把接力链的主控记录(thread_relay,住在源线程名下、
+    // 自己不执行)排除在「这条线程自己的活没跑成」之外(06i stewardRunIncomplete / mission-state.js runIncomplete)。
+    id: src.id, kind: String(src.kind || ''), status: src.status, eventSeq: Number(src.eventSeq) || 0,
     createdAt: src.createdAt || '', updatedAt: src.updatedAt || '', completedAt: src.completedAt || '',
     nodeCount: Array.isArray(src.nodes) ? src.nodes.length : 0,
     poolPending: ((src.taskPool) || []).filter(p => p && p.status === 'proposed').length,
@@ -92574,15 +92636,23 @@ async function buildMissionCard(head, runs, opts = {}) {
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
     runCount: (runs || []).length,
-    lastRun: runs && runs.length ? missionRunDigest(runs[runs.length - 1], !opts.persistent) : null,
+    // 3.1 复审:lastRun 取【最新】那一次(与 healthRuns 同一个选法,missionLatestRun)。修前取 runs 的末项,而
+    // listAgentRuns 按 createdAt【降序】返回 —— 末项其实是最早那一次;五态的 lastRunIncomplete 读它,第一次失败、
+    // 重跑成功的线程会被永远说成停工。活运行仍由 13e overlayMissionCard 的 latestLive 盖上去,不变。
+    lastRun: missionLatestRun(runs) ? missionRunDigest(missionLatestRun(runs), !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
   };
 }
 
+// 最新那一次运行(createdAt 降序,同刻按 id 降序)。卡片的 lastRun 与 healthRuns 共用这一个选法。
+function missionLatestRun(runs) {
+  return (Array.isArray(runs) ? runs : []).filter(run => run && run.id)
+    .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0] || null;
+}
+
 function missionHealthRuns(sessionId, runs, includeLive = true) {
-  const latest = (Array.isArray(runs) ? runs : []).filter(run => run && run.id)
-    .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0];
+  const latest = missionLatestRun(runs);
   const byId = new Map();
   if (latest) byId.set(latest.id, missionRunDigest(latest, includeLive));
   if (includeLive) for (const runtime of activeAgentRuns.values()) {
@@ -92710,6 +92780,7 @@ async function buildMissionAggregateRows(options = {}) {
         pending: await missionPendingCounts(meta.id, [], null).catch(() => null),
         activeTurn: activeChildren.has(meta.id),
         runCount: 0,
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     } else derived = deriveStewardThreadState({ kind: 'quick_ask', factsUnknown: true });
     // 124 还债①：组级两个事实在这一处累计（前端不再自己推）——
@@ -94300,7 +94371,10 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
 // 而 missionsRevision 是按行序算的哈希 —— 不升号,盘上旧索引的修订号会与同一份事实新算出来的对不上。代价同前:升级后
 // 首次读全量重建一次。
 // 62: card health summaries are new persistent projection facts; old source stamps must rebuild them.
-const PRETENDER_INDEX_SCHEMA = 8;
+// 3.1 复审:8 -> 9。卡片的 lastRun 换了选法(最早那一次 -> 最新那一次,13d missionLatestRun),运行摘要多了 kind ——
+// 两者都是五态 lastRunIncomplete 的输入。不升号的话,已经收工、会话文件不再变的线程会一直拿着旧卡片里那一次
+// 最早的运行,被说成停工或收工的依据就是错的那一次。代价同前:升级后首次读全量重建一次。
+const PRETENDER_INDEX_SCHEMA = 9;
 const PRETENDER_INDEX_DIR = '.pretender';
 const PRETENDER_INDEX_FILE = 'projection-index.json';
 const PRETENDER_PAGE_DEFAULT = 100;
@@ -98115,6 +98189,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
       pending: await missionPendingCounts(sessionId, [], null).catch(() => null),
       activeTurn: activeChildren.has(sessionId),
       runCount: 0,
+      lastRunIncomplete: await stewardThreadLastRunIncomplete(sessionId),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
     });
 
   const rawPending = (await readInterventions(sessionId).catch(() => [])).filter(iv => iv && iv.status === 'pending');
@@ -103021,6 +103096,7 @@ async function stewardThreadDigestRows(config) {
         // 不再用「非 mission 即 quick_ask」那个把普通对话也一并打上标签的兜底。
         kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',
         activeTurn: activeChildren.has(sid),
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(sid),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     const updatedMs = Date.parse(String(head.updatedAt || ''));
     const settled = derived.state === 'done' || derived.state === 'stopped';
@@ -106515,6 +106591,8 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
       pending,
       activeTurn: activeChildren.has(sid),
       runCount: 0,
+      // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)。运行换了状态时 08 saveAgentRun 会派 thread.state,这一帧随之重算。
+      lastRunIncomplete: await stewardThreadLastRunIncomplete(sid),
     });
     // `wait` = 这条线程此刻有几件在等你。与五态的 needs_you 判据同源(pendingTotal > 0),
     // 不是第二个计数口径。

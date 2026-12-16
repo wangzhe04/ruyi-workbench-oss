@@ -21,7 +21,10 @@
 // 而 missionsRevision 是按行序算的哈希 —— 不升号,盘上旧索引的修订号会与同一份事实新算出来的对不上。代价同前:升级后
 // 首次读全量重建一次。
 // 62: card health summaries are new persistent projection facts; old source stamps must rebuild them.
-const PRETENDER_INDEX_SCHEMA = 8;
+// 3.1 复审:8 -> 9。卡片的 lastRun 换了选法(最早那一次 -> 最新那一次,13d missionLatestRun),运行摘要多了 kind ——
+// 两者都是五态 lastRunIncomplete 的输入。不升号的话,已经收工、会话文件不再变的线程会一直拿着旧卡片里那一次
+// 最早的运行,被说成停工或收工的依据就是错的那一次。代价同前:升级后首次读全量重建一次。
+const PRETENDER_INDEX_SCHEMA = 9;
 const PRETENDER_INDEX_DIR = '.pretender';
 const PRETENDER_INDEX_FILE = 'projection-index.json';
 const PRETENDER_PAGE_DEFAULT = 100;

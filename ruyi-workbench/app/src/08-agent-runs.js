@@ -413,7 +413,8 @@ const agentRunDigestStats = { reads: 0, hits: 0 };
 function agentRunDigestShadow(run) {
   if (run.historyDeletedAt) return null;
   return Object.freeze({
-    id: run.id, status: run.status, eventSeq: Number(run.eventSeq) || 0,
+    // kind:只给 stewardThreadLastRunIncomplete 用(接力主控记录不算线程自己的活);agentRunDigestRow 逐键挑选,不外发。
+    id: run.id, kind: String(run.kind || ''), status: run.status, eventSeq: Number(run.eventSeq) || 0,
     updatedAt: run.updatedAt || '', createdAt: run.createdAt || '', completedAt: run.completedAt || '',
     nodeCount: Array.isArray(run.nodes) ? run.nodes.length : 0,
     poolPending: Array.isArray(run.taskPool) ? run.taskPool.filter(p => p && p.status === 'proposed').length : 0,
@@ -473,6 +474,28 @@ function agentRunDigestRow(r, live) {
     resumeTier: mem.resumeTier || '', pendingReview: !!mem.pendingReview,
     anyRunning: Array.isArray(mem.nodes) && mem.nodes.some(n => n && (n.status === 'running' || n.status === 'waiting_resource')),
   };
+}
+// 3.1 复审:会话头适配器那一路(06i stewardThreadStateFromHead 的五处调用面:13d ②支 / 13k thread_status /
+// 13o 总览 / 13r 事件流 / 09c 接力门)要的「最近一次班组运行没跑成」事实 —— 会话头上没有它,运行账本里才有。
+// 选法与卡片 lastRun 逐条相同:有活运行就取最近更新的那一个(13e overlayMissionCard 的 latestLive,同 updatedAt
+// 时后登记的胜),否则取磁盘上最新那一次(13d missionLatestRun 的序:createdAt 降序、同刻 id 降序);判据是 06i
+// stewardRunIncomplete 单点。读不出来(没有运行目录、坏快照、加密存储暂不可读)一律当「没有没跑成的运行」——
+// 与适配器不递这个键时的缺省同义:旁路读失败不改五态,也不让事件流 / 接力门因为一次读盘失败而抛。
+async function stewardThreadLastRunIncomplete(sessionId) {
+  const sid = safeSessionId(sessionId);
+  if (!sid) return false;
+  try {
+    let latestLive = null;
+    for (const runtime of activeAgentRuns.values()) {
+      const run = runtime && runtime.run;
+      if (!run || run.sessionId !== sid) continue;
+      if (!latestLive || String(latestLive.run.updatedAt || '').localeCompare(String(run.updatedAt || '')) <= 0) latestLive = runtime;
+    }
+    if (latestLive) return stewardRunIncomplete({ kind: latestLive.run.kind, status: latestLive.run.status, paused: !!latestLive.paused });
+    const latest = (await listAgentRunDigests(sid)).filter(run => run && run.id).slice()
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0];
+    return stewardRunIncomplete(latest || null);
+  } catch { return false; }
 }
 // ============================================================================
 // 第29波(§29b 自动恢复分级):节点续跑危险度。纯函数,只看持久化字段,不碰运行时。红线(AUTONOMY-PLAN §6):

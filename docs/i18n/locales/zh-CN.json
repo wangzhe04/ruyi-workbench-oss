@@ -2961,6 +2961,7 @@
   "mission.state.done": "已收工",
   "mission.state.stopped": "已停工",
   "mission.state.blank": "还没开始",
+  "mission.state.review": "待验收",
   "mission.state.quick_ask": "速查"
   ,"ask.contextLabel": "提问背景"
   ,"provider.pricing.cachedInputPerM": "缓存命中 / 百万"

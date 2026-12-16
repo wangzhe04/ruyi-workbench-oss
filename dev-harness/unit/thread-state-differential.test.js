@@ -9,6 +9,9 @@
 //   [D5] hunt2-steward ④:末回合成败账只在盖得住当前回合(lastTurn.seq >= turnSeq)时才算数,两边同判。
 //   [D6] hunt3:queued(回合排在管家仲裁器里,还没进 activeChildren)与 activeTurn 同进 live 规则 —— 网格多一根轴,
 //        对照神谕同刀补上这一格(修前排队中的线程被报成「已收工」)。
+//   [D7] 3.1 走查(管家交办两步任务跑成功之后报「已停工」):有账本的线程,末回合账盖得住且成功、没人叫停、
+//        驱动档 off -> ledger_delivered 落「已收工」。网格多一根 lastTurnOk 轴,对照神谕同刀补上;
+//        暂停 / 预算待命(都是 supervised)/ 停止章 / 末回合失败 / 账缺席仍落兜底「已停工」(两边同判,卡片与会话头两个适配器都过)。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -25,6 +28,7 @@ const MissionState = require(path.join(APP, 'public', 'js', 'mission-state.js'))
 
 // 改表前(批 3 及以前)两份抄写件里逐字相同的那串分支,原样留作判定表的对照神谕。
 // hunt3 唯一的改动:running 那一支补上 queued(与判定表 live 规则同刀),其余逐字未动。
+// 3.1 走查:兜底之前补上 ledger_delivered 那一支(与判定表同刀),其余仍逐字未动。
 function legacyDecide(src) {
   let state;
   if (src.factsUnknown) state = 'quick_ask';
@@ -33,11 +37,14 @@ function legacyDecide(src) {
   else if (src.activeTurn || src.queued || src.autoMode === 'until-done' || src.liveRuns > 0) state = 'running';
   else if (src.runCount === 0 && src.turnSeq === 0 && src.milestonesDone === 0 && src.resultStatus !== 'stopped') state = 'dispatching';
   else if (src.ledgerless && src.turnSeq > 0) state = src.lastTurnFailed ? 'stopped' : 'done';
+  // 3.1 走查(ledger_delivered):与判定表同刀补上的这一格。
+  else if (!src.ledgerless && src.turnSeq > 0 && src.lastTurnOk && src.autoMode === 'off' && src.resultStatus !== 'stopped') state = 'done';
   else state = 'stopped';
   return state;
 }
 
 // 每个键取遍判定里能区分的值;kind/budgetExhausted/milestonesTotal 不参与判定,但进 sources,也一并过网格。
+// 3.1 走查:lastTurnOk 是新证据键(ledger_delivered 只认它)。
 const AXES = {
   factsUnknown: [false, true],
   pending: [undefined, {}, { questions: 1 }, { permissions: 0, plans: 2 }],
@@ -51,6 +58,7 @@ const AXES = {
   milestonesDone: [0, 1],
   ledgerless: [false, true],
   lastTurnFailed: [false, true],
+  lastTurnOk: [false, true],
   kind: [undefined, 'mission', 'quick_ask'],
 };
 
@@ -100,10 +108,13 @@ test('[D4] 卡片适配器两边逐格相同', () => {
   let cells = 0;
   for (const input of grid()) {
     if (input.factsUnknown || input.kind !== undefined) continue;   // 卡片没有 factsUnknown 这一格;kind 由 quick 决定
+    // 末回合两个证据键在卡片上由 lastTurn 那一格派生(下面逐一枚举),网格上这两根轴只取缺省值,免得同一张卡重复四遍。
+    if (input.lastTurnFailed || input.lastTurnOk) continue;
     for (const quick of [false, true]) {
       for (const lastRun of [null, { live: true, paused: false }, { live: true, paused: true }]) {
         // hunt2-steward ④:带 seq 的两格 —— seq 0 在 turnSeq>0 的格上是过期账(不算数),seq 9 恒盖得住。
-        for (const lastTurn of [null, { ok: true }, { ok: false }, { ok: true, aborted: true }, { seq: 0, ok: false }, { seq: 9, ok: false }, { seq: 9, ok: true, aborted: true }]) {
+        // 3.1 走查:补一格「盖得住且成功」(seq 9 ok) —— ledger_delivered 只认这一种账。
+        for (const lastTurn of [null, { ok: true }, { ok: false }, { ok: true, aborted: true }, { seq: 0, ok: false }, { seq: 9, ok: false }, { seq: 9, ok: true, aborted: true }, { seq: 9, ok: true }]) {
           const card = {
             quick,
             status: input.ledgerless ? 'none' : 'active',
@@ -161,4 +172,32 @@ test('[D5] 过期的末回合成败账不算数(卡片 / 会话头两个适配�
   const head = { id: 'sess_aaaaaaaaaaaaaaaa', turnSeq: 3, stewardLastTurn: { seq: 1, ok: false, aborted: false, errorClass: 'idle_timeout' } };
   assert.equal(srv.stewardThreadStateFromHead(head, { kind: 'mission' }).state, 'done', '会话头:过期账 -> done');
   assert.equal(srv.stewardThreadStateFromHead({ ...head, stewardLastTurn: { seq: 3, ok: false } }, { kind: 'mission' }).state, 'stopped', '会话头:盖得住的失败账 -> stopped');
+});
+
+test('[D7] 有账本、末回合成功的线程落「已收工」(卡片 / 会话头两个适配器,两边同判)', () => {
+  // 管家交办的两步任务:前端立了两条验收里程碑(都还 pending,驱动档 off),管家发起的第 1 回合成功收尾。
+  const delivered = { quick: false, status: 'idle', turnSeq: 1, runCount: 1, lastRun: { live: false },
+    lastTurn: { seq: 1, ok: true, aborted: false }, mission: { autoMode: 'off', milestonesTotal: 2, done: 0, result: null } };
+  for (const [name, fn] of [['服务端', srv.stewardThreadStateFromCard], ['前端', MissionState.fromCard]]) {
+    assert.equal(fn(delivered).state, 'done', `${name}卡片:成功交付 -> done(修前掉进兜底报「已停工」)`);
+    assert.equal(fn({ ...delivered, lastTurn: null }).state, 'stopped', `${name}卡片:有账本时账缺席不推断成功 -> stopped`);
+    assert.equal(fn({ ...delivered, lastTurn: { seq: 1, ok: false } }).state, 'stopped', `${name}卡片:末回合失败 -> stopped`);
+    assert.equal(fn({ ...delivered, lastTurn: { seq: 1, ok: true, aborted: true } }).state, 'stopped', `${name}卡片:末回合被叫停 -> stopped`);
+    assert.equal(fn({ ...delivered, lastTurn: { seq: 0, ok: true } }).state, 'stopped', `${name}卡片:过期的成功账不算数 -> stopped`);
+    assert.equal(fn({ ...delivered, mission: { ...delivered.mission, autoMode: 'supervised' } }).state, 'stopped', `${name}卡片:暂停 -> stopped`);
+    assert.equal(fn({ ...delivered, mission: { ...delivered.mission, autoMode: 'supervised', budgetExhausted: true } }).state, 'stopped', `${name}卡片:预算待命 -> stopped`);
+    // budgetExhaustedAt 是「曾经耗尽过」的常驻标记(再武装不清):驱动档已回到 off、之后的回合跑成功了,就是收工。
+    assert.equal(fn({ ...delivered, mission: { ...delivered.mission, budgetExhausted: true } }).state, 'done', `${name}卡片:耗尽过、此刻不在待命 -> done`);
+    assert.equal(fn({ ...delivered, mission: { ...delivered.mission, autoMode: 'until-done' } }).state, 'running', `${name}卡片:驱动中仍是 running`);
+    assert.equal(fn({ ...delivered, mission: { ...delivered.mission, result: { status: 'stopped' } } }).state, 'stopped', `${name}卡片:用户停止章 -> stopped`);
+    assert.equal(fn({ ...delivered, pending: { questions: 1 } }).state, 'needs_you', `${name}卡片:待决仍最先亮`);
+    assert.equal(fn({ ...delivered, activeTurn: true }).state, 'running', `${name}卡片:在跑仍是 running`);
+  }
+  const head = { id: 'sess_cccccccccccccccc', turnSeq: 1, mission: { autoMode: 'off', milestones: [{ id: 'a', status: 'pending' }], result: null },
+    stewardLastTurn: { seq: 1, ok: true, aborted: false } };
+  assert.equal(srv.stewardThreadStateFromHead(head, { kind: 'mission' }).state, 'done', '会话头:成功交付 -> done');
+  assert.equal(srv.stewardThreadStateFromHead({ ...head, stewardLastTurn: null }, { kind: 'mission' }).state, 'stopped', '会话头:账缺席 -> stopped');
+  assert.equal(srv.stewardThreadStateFromHead({ ...head, stewardLastTurn: { seq: 1, ok: false } }, { kind: 'mission' }).state, 'stopped', '会话头:失败 -> stopped');
+  assert.equal(srv.stewardThreadStateFromHead({ ...head, mission: { ...head.mission, result: { status: 'stopped' } } }, { kind: 'mission' }).state, 'stopped', '会话头:停止章 -> stopped');
+  assert.equal(MissionState.RULE_IDS.indexOf('ledger_delivered'), MissionState.RULE_IDS.indexOf('fallback') - 1, '新规则排在兜底之前');
 });

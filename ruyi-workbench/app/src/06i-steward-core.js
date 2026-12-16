@@ -233,7 +233,8 @@ function buildStewardDigestLine(thread) {
     const lead = [idText, titleBits.join(' / ')].filter(Boolean).join(' ');
     if (lead) segments.push(lead);
   }
-  if (stewardHasText(t.state)) segments.push(stewardStateLabel(t.state));
+  // 3.1 复审:收工了、验收还没齐的线程说「待验收」(与界面同一句;判据 stewardThreadAwaitingReview,调用方算好递进来)。
+  if (stewardHasText(t.state)) segments.push(t.state === 'done' && t.awaitingReview === true ? '待验收' : stewardStateLabel(t.state));
   // 121-K3(§4.5「管家对你正坐着的线程」):用户此刻就坐在这条线程前面(在场快照说 lens=classic 且
   // sessionId 命中)。总览行上直说一句,管家读提示词那一眼就知道这条不该动手 —— 工具门(13k 的
   // seated_by_user)是硬拦,这一句是软告知:光有硬拦,模型会反复去试然后反复被拒。
@@ -1013,8 +1014,27 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
   { id: 'untouched', state: 'dispatching',
     when: s => s.runCount === 0 && s.turnSeq === 0 && s.milestonesDone === 0 && s.resultStatus !== 'stopped' },
   { id: 'ledgerless_ran', state: s => (s.lastTurnFailed ? 'stopped' : 'done'), when: s => s.ledgerless && s.turnSeq > 0 },
+  // 3.1 走查:有账本、末回合账明说成功、没人叫停、驱动档 off(暂停/预算待命都是 supervised)、最近一次班组运行
+  // 没有停在半路(lastRunIncomplete)-> 已收工(验收没齐由前端显示层说「待验收」)。理由与 budgetExhausted
+  // 为何不进判据见 mission-state.js 的同 id 规则。
+  { id: 'ledger_delivered', state: 'done',
+    when: s => !s.ledgerless && s.turnSeq > 0 && s.lastTurnOk && !s.lastRunIncomplete && s.autoMode === 'off' && s.resultStatus !== 'stopped' },
   { id: 'fallback', state: 'stopped', when: () => true },
 ].map(Object.freeze));
+// 3.1 复审(交办的两步任务被叫停 / 第二步失败之后,四面一起说「待验收」):协调回合把班组运行交出去、等它收尾、
+// 再如实总结 —— 运行停了或败了,那一回合照样 ok:true 收工,所以末回合账说不出「活没干完」。这件事只有运行账本
+// 自己知道。「没跑成」= 终态但不是 succeeded(失败 / 部分 / 停止 / 中断 / 取消),或者此刻停在暂停里。
+// 白名单而不是「!== succeeded」:running / queued 这类在途状态不是「没跑成」(会话头适配器那一路不带 liveRuns,
+// 拿「不是 succeeded」判会把正在执行的接力运行说成停工,09c 的接力门会当场拒掉自己),relay_ready 这类接力
+// 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
+// 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
+// 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+function stewardRunIncomplete(run) {
+  if (!run || typeof run !== 'object') return false;
+  if (String(run.kind || '') === 'thread_relay') return false;
+  return run.paused === true || STEWARD_RUN_INCOMPLETE_STATUSES.includes(String(run.status || ''));
+}
 function stewardPendingTotal(p) {
   const o = (p && typeof p === 'object') ? p : {};
   return (Number(o.permissions) || 0) + (Number(o.questions) || 0) + (Number(o.plans) || 0) + (Number(o.pool) || 0);
@@ -1045,6 +1065,10 @@ function deriveStewardThreadState(n) {
     // 不许用 milestonesTotal === 0 之类的近似,那会把还没定里程碑的 2.0 任务单误判成无账本线程。
     ledgerless: input.ledgerless === true,
     lastTurnFailed: input.lastTurnFailed === true,
+    // 3.1 走查:末回合账在场、盖得住当前回合且成功(与 lastTurnFailed 都为假 = 账缺席)。
+    lastTurnOk: input.lastTurnOk === true,
+    // 3.1 复审:这条线程最近一次班组运行没跑成(判据单点 stewardRunIncomplete)。只有 ledger_delivered 读它。
+    lastRunIncomplete: input.lastRunIncomplete === true,
     // 117r-D5(用户第八轮走查③的三条子症状):守卫从「是不是速查」换成「调用方手上有没有这条
     // 线程的事实」。默认【有事实】—— 只有明说 factsUnknown:true 的调用面才短路(全仓唯一一处:
     // 13d buildMissionAggregateRows 那条「没卡片、也不是 mission 会话」的 else 支,它刻意不读
@@ -1099,6 +1123,8 @@ function stewardThreadStateFromCard(card) {
     turnSeq: card && card.turnSeq,
     ledgerless: !!(card && card.status === 'none'),
     lastTurnFailed: !!(lastTurn && (lastTurn.ok === false || lastTurn.aborted === true)),
+    lastTurnOk: !!(lastTurn && lastTurn.ok !== false && lastTurn.aborted !== true),
+    lastRunIncomplete: stewardRunIncomplete(lr),
     milestonesTotal: m.milestonesTotal,
     milestonesDone: m.done,
   });
@@ -1110,6 +1136,9 @@ function stewardThreadStateFromCard(card) {
 // 这里只收【从会话头就能读出来】的那几个键;因调用面而异的(kind / pending / activeTurn / runCount)由 extra 递进来。
 // 117p-S2:无账本判据只认「头上没有 mission 容器」,与卡片侧 card.status === 'none' 同义;
 // 不许拿 milestonesTotal === 0 之类的近似顶替。head 为 null 与「读不出会话头」同义,各键按缺省归一。
+// 3.1 复审:lastRunIncomplete(最近一次班组运行没跑成)【不在会话头上】—— 它住在运行账本里。调用方经 extra 递
+// `lastRunIncomplete: await stewardThreadLastRunIncomplete(id)`(08,与卡片 lastRun 同一个选法、同一个判据);
+// 不递就按「没有没跑成的运行」算。现有五处调用面(13d ②支 / 13k thread_status / 13o 总览 / 13r 事件流 / 09c 接力门)都递。
 function stewardThreadStateFromHead(head, extra) {
   const h = (head && typeof head === 'object') ? head : {};
   const mission = h.mission || null;
@@ -1120,10 +1149,24 @@ function stewardThreadStateFromHead(head, extra) {
     turnSeq: h.turnSeq,
     ledgerless: !mission,
     lastTurnFailed: !!(last && (last.ok === false || last.aborted === true)),
+    lastTurnOk: !!(last && last.ok !== false && last.aborted !== true),
     // hunt3:排队中的回合是此刻的内存事实,与会话头无关 —— 按 id 现问仲裁器(调用方 extra 显式给了就以它为准)。
     queued: stewardThreadTurnQueued(h.id),
     ...((extra && typeof extra === 'object') ? extra : {}),
   });
+}
+
+// 3.1 复审(界面上每条线程说「待验收」,管家自己读的总览与 thread_status 却说「已收工」,它就会对用户说「做完了」):
+// 「待验收」是【显示层】的一档 —— 五态 done、有自己的验收账本、账本里还有没过的里程碑。五态判据一个字不动,
+// 这里只读已经算好的那一份(derived = deriveStewardThreadState 的出参:state + sources),不再碰卡片或会话头。
+// **本函数是前端 thread-facts.js threadAwaitingReview 的服务端抄写件**(那边读卡片的 status/mission 计数,
+// 这边读同一张卡派生出来的 sources:ledgerless ⇔ status 'none';结果章 complete ⇔ 里程碑全齐,total>done 自然不成立),
+// unit/thread-state-differential.test.js [D9] 在卡片网格上逐格比对两边。
+function stewardThreadAwaitingReview(derived) {
+  const d = (derived && typeof derived === 'object') ? derived : {};
+  const s = (d.sources && typeof d.sources === 'object') ? d.sources : {};
+  if (d.state !== 'done' || s.ledgerless === true) return false;
+  return Math.max(0, Number(s.milestonesTotal) || 0) > Math.max(0, Number(s.milestonesDone) || 0);
 }
 
 // 事项级聚合状态(§3.1)。**这是全仓唯一的事项状态定义** —— 入参是子线程五态字符串数组,规则:

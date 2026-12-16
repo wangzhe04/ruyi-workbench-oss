@@ -583,7 +583,9 @@ function missionRunDigest(r, includeLive = true, includeGraph = false) {
   const mem = live && live.run ? live.run : null;
   const src = mem || r;
   const digest = {
-    id: src.id, status: src.status, eventSeq: Number(src.eventSeq) || 0,
+    // 3.1 复审:kind 随摘要下发 —— 五态的 lastRunIncomplete 要把接力链的主控记录(thread_relay,住在源线程名下、
+    // 自己不执行)排除在「这条线程自己的活没跑成」之外(06i stewardRunIncomplete / mission-state.js runIncomplete)。
+    id: src.id, kind: String(src.kind || ''), status: src.status, eventSeq: Number(src.eventSeq) || 0,
     createdAt: src.createdAt || '', updatedAt: src.updatedAt || '', completedAt: src.completedAt || '',
     nodeCount: Array.isArray(src.nodes) ? src.nodes.length : 0,
     poolPending: ((src.taskPool) || []).filter(p => p && p.status === 'proposed').length,
@@ -666,15 +668,23 @@ async function buildMissionCard(head, runs, opts = {}) {
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
     runCount: (runs || []).length,
-    lastRun: runs && runs.length ? missionRunDigest(runs[runs.length - 1], !opts.persistent) : null,
+    // 3.1 复审:lastRun 取【最新】那一次(与 healthRuns 同一个选法,missionLatestRun)。修前取 runs 的末项,而
+    // listAgentRuns 按 createdAt【降序】返回 —— 末项其实是最早那一次;五态的 lastRunIncomplete 读它,第一次失败、
+    // 重跑成功的线程会被永远说成停工。活运行仍由 13e overlayMissionCard 的 latestLive 盖上去,不变。
+    lastRun: missionLatestRun(runs) ? missionRunDigest(missionLatestRun(runs), !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
   };
 }
 
+// 最新那一次运行(createdAt 降序,同刻按 id 降序)。卡片的 lastRun 与 healthRuns 共用这一个选法。
+function missionLatestRun(runs) {
+  return (Array.isArray(runs) ? runs : []).filter(run => run && run.id)
+    .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0] || null;
+}
+
 function missionHealthRuns(sessionId, runs, includeLive = true) {
-  const latest = (Array.isArray(runs) ? runs : []).filter(run => run && run.id)
-    .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0];
+  const latest = missionLatestRun(runs);
   const byId = new Map();
   if (latest) byId.set(latest.id, missionRunDigest(latest, includeLive));
   if (includeLive) for (const runtime of activeAgentRuns.values()) {
@@ -802,6 +812,7 @@ async function buildMissionAggregateRows(options = {}) {
         pending: await missionPendingCounts(meta.id, [], null).catch(() => null),
         activeTurn: activeChildren.has(meta.id),
         runCount: 0,
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     } else derived = deriveStewardThreadState({ kind: 'quick_ask', factsUnknown: true });
     // 124 还债①：组级两个事实在这一处累计（前端不再自己推）——

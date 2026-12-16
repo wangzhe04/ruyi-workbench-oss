@@ -517,6 +517,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
       pending: await missionPendingCounts(sessionId, [], null).catch(() => null),
       activeTurn: activeChildren.has(sessionId),
       runCount: 0,
+      lastRunIncomplete: await stewardThreadLastRunIncomplete(sessionId),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
     });
 
   const rawPending = (await readInterventions(sessionId).catch(() => [])).filter(iv => iv && iv.status === 'pending');
@@ -565,6 +566,8 @@ async function stewardImplThreadStatus(args, ctx, config) {
     state: derived.state,
     stateLabel: derived.label,
     stateSources: derived.sources,
+    // 3.1 复审:收工了(state done)、自己的验收账本还有没过的项 —— 界面上这一格说「待验收」。只加字段,五态不变。
+    awaitingReview: stewardThreadAwaitingReview(derived),
     activeTurn: activeChildren.has(sessionId),
     execution: sessionExecutionSnapshot(sessionId),
     currentAction: lastRun ? stewardSanitizeText(`班组运行 ${lastRun.id || ''} · ${lastRun.status || ''}`) : (activeChildren.has(sessionId) ? '回合进行中' : ''),
