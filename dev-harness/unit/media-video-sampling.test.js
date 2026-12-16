@@ -86,6 +86,28 @@ test('video sampling sends one bounded byte snapshot and fixed local decoder opt
   assert.deepEqual(result.images, [{ name: 'frame-1.png', mimeType: 'image/png', data: png },
     { name: 'frame-2.png', mimeType: 'image/png', data: png }]);
   assert.doesNotMatch(JSON.stringify(result), /private-video|raw metadata|raw audio|synthetic source bytes/);
+  // Outside privacy mode a seek-based read carries the source hash, like adaptive and exact reads,
+  // so a HyperLink timeline window can be checked against the layer's registered sha256.
+  assert.deepEqual(result.rlink, { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills', strategy: 'window',
+    sourceSha256: require('node:crypto').createHash('sha256').update(media).digest('hex') });
+});
+
+test('seek-based overview stills carry the source hash only outside privacy mode and only with stills', async () => {
+  // Overview stills outside privacy mode are JPEG: a minimal 1x1 baseline frame header.
+  const jpeg = '/9j/wAARCAABAAEDAREAAhEBAxEBAP/Z';
+  const output = () => ({ ok: true, targets: [0, 800], frames: [{ requestedMs: 0, timestampMs: 0, png, jpeg }, { requestedMs: 800, timestampMs: 800, png, jpeg }],
+    metadata: { width: 32, height: 32, estimatedFps: 30, estimatedDurationMs: 1600 } });
+  const api = load(async () => output());
+  const open = await api.videoFrames('clip.avi', { as: 'image', videoMode: 'overview', frameCount: 2 }, undefined, media);
+  assert.equal(open.rlink.strategy, 'overview');
+  assert.equal(open.rlink.sourceSha256, require('node:crypto').createHash('sha256').update(media).digest('hex'));
+  const guarded = await api.videoFrames('clip.avi', { as: 'image', videoMode: 'overview', frameCount: 2, protectedVideo: true }, undefined, media);
+  assert.equal(guarded.ok, true);
+  assert.equal(guarded.rlink, undefined);
+  const metadata = await load(async () => ({ ok: true, targets: [], frames: [], metadata: { width: 32, height: 32 } }))
+    .videoFrames('clip.avi', { as: 'text' }, undefined, media);
+  assert.equal(metadata.ok, true, JSON.stringify(metadata));
+  assert.equal(metadata.rlink, undefined);
 });
 
 test('video argument, source, and cancellation failures happen before starting the decoder', async () => {

@@ -221,8 +221,13 @@ const MediaInspection = (() => {
     const trackIndex = args.includeTrackInfo === true
       ? args.protectedVideo ? { status: 'privacy_restricted' } : await videoTrackIndex(format, bytes, signal)
       : null;
+    // Seek-based stills carry the same source hash as adaptive and exact reads
+    // outside privacy mode, so a HyperLink timeline window read can still be
+    // checked against the layer's registered sha256.
+    const rlink = visual && !args.protectedVideo ? { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills',
+      strategy: useOverview ? 'overview' : 'window', sourceSha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex') } : null;
     return { ok: true, mode: 'video', content, coverage, ...(video ? { video } : {}),
-      ...(trackIndex ? { trackIndex } : {}),
+      ...(trackIndex ? { trackIndex } : {}), ...(rlink ? { rlink } : {}),
       ...(result.budgetReached ? { imageBudgetReached: true, nextStartSeconds: missedSeconds[0] } : {}),
       images: result.frames.map((frame, index) => ({ name: 'frame-' + (index + 1) + '.png', mimeType: 'image/' + encoding, data: frame[encoding] })) };
   }

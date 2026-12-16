@@ -8,16 +8,29 @@ const hash = data => createHash('sha256').update(data).digest('hex');
 const schema = 'ruyi.hyperlink.v1';
 const fixtureId = 'c'.repeat(32);
 const generated = 'd'.repeat(32);
+const slowJob = 'a1'.repeat(16); // its status call honours the engine's own `wait` before answering
 function fixture() {
   const events = path.join(__dirname, 'events');
   const op = name => ({ name, inputSchema: { type:'object', properties:name === 'motion_compose'
     ? { idempotencyKey:{type:'string'}, expectedSources:{type:'object'} } : {} } });
-  let active;
+  let active, worker;
+  const held = new Set(); // jobs submitted with hold:true never finish
   require('node:readline').createInterface({input:process.stdin}).on('line', line=>{
     const {id,method,params} = JSON.parse(line);
     if (!id) return;
     let result;
-    if (method === 'initialize') result = {protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'ruyi-kimodo',version:'1.2.0'}};
+    if (method === 'initialize') {
+      // Like the toolbox engine (plugin.py), GPU workers are ordinary children of the MCP server.
+      // This one ends itself once its engine is gone, so a killed engine tree is observable.
+      if (!worker) {
+        worker = require('node:child_process').spawn(process.execPath, ['-e',
+          'setInterval(()=>{try{process.kill(' + process.pid + ',0)}catch{process.exit()}},200)'],
+          { stdio:'ignore', windowsHide:true, cwd:require('node:os').tmpdir() });
+        fs.writeFileSync(path.join(__dirname,'worker.pid'), String(worker.pid));
+      }
+      fs.appendFileSync(events,'initialize\n');
+      result = {protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'ruyi-kimodo',version:'1.2.0'}};
+    }
     if (method === 'tools/list') result = {tools:['motion_compose','kimodo_status','kimodo_cancel'].map(op)};
     if (method === 'tools/call') {
       const { name, arguments:args } = params;
@@ -27,9 +40,16 @@ function fixture() {
       if(name==='motion_compose'){
         const request=hash(schema+'/motion/'+args.idempotencyKey).slice(0,32);
         active = request;
+        if (args.hold) held.add(request);
         value={id:request,state:'running',stage:'queued'};
       } else if (name==='kimodo_cancel') {
         value={id:args.id,state:'cancelling'};
+      } else if (held.has(args.id)) {
+        value={id:args.id,state:'running',stage:'exporting'};
+      } else if (args.id===slowJob) {
+        const reply={jsonrpc:'2.0',id,result:{content:[{type:'text',text:JSON.stringify({id:slowJob,state:'running',stage:'exporting'})}]}};
+        setTimeout(()=>console.log(JSON.stringify(reply)), Math.round((Number(args.wait)||0)*1000));
+        return;
       } else {
         const job=args.id;
         const artifact = i => ({path:'jobs/'+job+'/'+i+'/motion.npz',type:'motion.clip',role:'master',frames:60,joints:77,fps:30,bytes:15,sha256:hash(i)});
@@ -50,6 +70,8 @@ else main().catch(e=>{ console.error(e); process.exitCode=1; });
 async function main(){
   const {releaseEnvironment}=require('./lib/release-checks');
   const {loadServerInternals}=require('./lib/server-internals');
+  const {startFakeProvider,textFrames,toolCallFrames}=require('./lib/fake-openai-provider');
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const parent=path.resolve(os.tmpdir()), root=fs.mkdtempSync(path.join(parent,'ruyi-rlink-'));
   const data=path.join(root,'data'), cwd=path.join(root,'project'), home=path.join(root,'home');
   for(const p of [data,cwd,home]) fs.mkdirSync(p);
@@ -64,13 +86,130 @@ async function main(){
       run:{command:process.execPath,args:[path.join(root,'fixture.cjs'),'--fixture'],cwd:root}}));
   }
   Object.assign(process.env,releaseEnvironment(home,data),{ RUYI_TOOLBOX_HOME:registry,RUYI_TOOLBOX_COMPONENTS_DIR:components });
+  // A scripted model drives the default (auto) tool loading: Motion Engine tools are reached
+  // through the tool_invoke_exec proxy. Each scenario sets the call it makes (identically, `times` times).
+  let proxied;
+  const fake = live ? null : await startFakeProvider({ handler(request) {
+    const answered = request.messages.filter(m => m.role === 'tool').length;
+    if (!request.stream || !proxied || answered >= (proxied.times || 1)) return textFrames('The job is still running.');
+    return toolCallFrames('tool_invoke_exec', { name:'toolbox_kimodo__' + proxied.name, arguments:proxied.arguments },
+      proxied.times ? proxied.id + '_' + answered : proxied.id);
+  } });
   fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({
     privacyModeV1:'off',desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],stewardEnabledV1:false,
-    schedulerEnabledV1:false,autoImportMcpServers:false,defaultWorkspace:cwd
+    schedulerEnabledV1:false,autoImportMcpServers:false,defaultWorkspace:cwd,
+    ...(fake ? { providers:[{ id:'fixture', label:'Fixture', type:'openai-compat', baseUrl:fake.url, apiKey:'synthetic', model:'fake-model' }],
+      activeProvider:'fixture', permissionMode:'bypass', toolLoadingMode:'auto', includeWorkbenchMcp:false, autoImportClaudeCodeMcp:false } : {})
   }));
-  function load() {return loadServerInternals(['readConfig','invokeAdaptiveMcpTool','toolCall','killAllMcpClients','normalizeMcpToolResult']);}
+  function load() {return loadServerInternals(['readConfig','invokeAdaptiveMcpTool','toolCall','killAllMcpClients','normalizeMcpToolResult',
+    'createSession','runSessionTurn','steerSessionCore','inferToolResources','acquireToolResourceLease','releaseResourceLease','turnSettlers','mcpClients']);}
   let app=load();
   const ctx={workingDir:cwd,session:{id:'rlink-test',cwd,mcpServers:['toolbox-kimodo']},config:await app.readConfig()};
+  // A main turn in default (auto) tool loading waits on a job that never finishes, through
+  // tool_invoke_exec. The wait holds only toolbox-compute: a sibling agent group still reads
+  // and writes the same workspace, an interrupting steer ends the wait, and polling stops.
+  async function proxiedWait(server, plan) {
+    const events = path.join(root,'events'), polls = () => (fs.readFileSync(events,'utf8').match(/^kimodo_status$/gm) || []).length;
+    const notes = path.join(cwd,'notes.txt');
+    fs.writeFileSync(notes,'sibling');
+    proxied = { name:'motion_compose', id:'hold_1',
+      arguments:{ ...plan, idempotencyKey:require('node:crypto').randomBytes(16).toString('hex'), hold:true, rlinkWait:120 } };
+    const seen = [];
+    const session = await server.createSession({ title:'HyperLink proxy wait', cwd });
+    const before = polls();
+    const turn = server.runSessionTurn({ sessionId:session.id, message:'Compose the selected motion.', cwd, source:'http', onEvent:e=>seen.push(e) });
+    for (let i = 0; polls() < before + 2; i++) {
+      assert(i < 400, 'the proxied job started waiting: ' + JSON.stringify(seen.map(e => [e.type, e.name || e.error || e.message || e.content]).slice(-12)).slice(0, 1600));
+      await sleep(50);
+    }
+    const leaseWithin = async (name, args, tier, ms) => {
+      const pending = server.acquireToolResourceLease('rlink-sibling:node', server.inferToolResources(name, args, null, cwd, tier), null, () => {});
+      const token = await Promise.race([pending, sleep(ms).then(() => null)]);
+      if (token === null) pending.then(server.releaseResourceLease, () => {});
+      else server.releaseResourceLease(token);
+      return token !== null;
+    };
+    assert(await leaseWithin('file_read', { path:notes }, 'read', 4000), 'sibling file_read is not blocked by the wait');
+    assert(await leaseWithin('file_write', { path:notes, content:'x' }, 'edit', 4000), 'sibling file_write is not blocked by the wait');
+    assert(!await leaseWithin('motion_build', { path:notes, dest:path.join(cwd,'motions') }, 'exec', 1500), 'heavy local work still serializes on toolbox-compute');
+    const steer = await server.steerSessionCore({ sessionId:session.id, text:'Stop waiting and report the job.', mode:'interrupt' });
+    assert.equal(steer.body?.ok, true, JSON.stringify(steer));
+    const settled = await Promise.race([turn, sleep(30000).then(() => 'timeout')]);
+    assert.notEqual(settled, 'timeout', 'an interrupting steer ends the HyperLink wait');
+    assert.equal(settled.result?.ok, true, JSON.stringify(settled.result)?.slice(0,400));
+    const reply = seen.find(e => e.type === 'tool_result' && e.id === 'hold_1')?.content;
+    assert.equal(reply?.pending, true, JSON.stringify(reply)?.slice(0,400));
+    assert.equal(reply.rlink.reason, 'interrupted');
+    assert.deepEqual(reply.rlink.resume, { tool:'kimodo_status', id:reply.id, rlinkWait:120 });
+    const after = polls();
+    await sleep(2000);
+    assert.equal(polls(), after, 'no status polling continues after the wait ended');
+    console.log('PASS proxied HyperLink wait holds no workspace lease and ends on steer');
+  }
+  // A steer that lands while a Motion Engine RPC is still in flight (here the engine's own 10 s status
+  // wait) only stops waiting for the answer: the engine and its worker children keep running, nothing is
+  // cancelled, and the model gets the job ID to resume.
+  async function steerDuringRpc(server) {
+    const events = path.join(root,'events'), count = name => (fs.readFileSync(events,'utf8').match(new RegExp('^'+name+'$','gm')) || []).length;
+    const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    proxied = { name:'kimodo_status', id:'slow_1', arguments:{ id:slowJob, wait:10 } };
+    const seen = [], before = count('kimodo_status');
+    const session = await server.createSession({ title:'HyperLink in-flight steer', cwd });
+    const started = Date.now();
+    const turn = server.runSessionTurn({ sessionId:session.id, message:'Check the slow job.', cwd, source:'http', onEvent:e=>seen.push(e) });
+    for (let i = 0; count('kimodo_status') <= before; i++) {
+      assert(i < 400, 'the status call reached the engine: ' + JSON.stringify(seen.map(e => [e.type, e.name || e.error || e.content]).slice(-12)).slice(0, 1600));
+      await sleep(50);
+    }
+    const workerPid = Number(fs.readFileSync(path.join(root,'worker.pid'),'utf8')), engines = count('initialize');
+    const engine = server.mcpClients.get('toolbox-kimodo');
+    assert(engine && !engine.dead && alive(workerPid), 'engine and worker run before the steer');
+    await sleep(300);
+    const steer = await server.steerSessionCore({ sessionId:session.id, text:'Never mind, wait for my next message.', mode:'interrupt' });
+    assert.equal(steer.body?.ok, true, JSON.stringify(steer));
+    const settled = await Promise.race([turn, sleep(30000).then(() => 'timeout')]);
+    assert.notEqual(settled, 'timeout');
+    assert(Date.now() - started < 9000, 'the steer ended the call before the engine answered');
+    const reply = seen.find(e => e.type === 'tool_result' && e.id === 'slow_1')?.content;
+    assert.equal(reply?.code, 'rlink.interrupted', JSON.stringify(reply)?.slice(0,400));
+    assert.equal(reply.id, slowJob);
+    assert.equal(reply.pending, true);
+    assert.deepEqual(reply.rlink.resume, { tool:'kimodo_status', id:slowJob, rlinkWait:120 });
+    // Aborting the RPC would have marked the client dead at once and queued a kill of its whole tree.
+    assert.equal(engine.dead, false, 'the steer never ends the engine process tree or its running jobs');
+    assert.equal(server.mcpClients.get('toolbox-kimodo'), engine);
+    await sleep(1500);
+    assert(alive(workerPid), 'the engine worker keeps running');
+    assert.equal(count('kimodo_cancel'), 0, 'nothing was cancelled');
+    proxied = null;
+    // The same engine process answers the next call: no reconnect was needed.
+    assert.equal((await server.invokeAdaptiveMcpTool('exec','toolbox_kimodo__kimodo_status',{id:generated},ctx)).state, 'done');
+    assert.equal(count('initialize'), engines, 'the engine was not restarted');
+    console.log('PASS a steer during an in-flight Motion Engine RPC keeps the engine and its workers running');
+  }
+  // Identical resumes are throttled polling only while each really waits in the call; resumes that
+  // return at once (here a finished job) still trip the identical-call guard on the 5th call.
+  async function resumeLoopGuard(server, held) {
+    const turnOf = async (id, times) => {
+      proxied = { name:'kimodo_status', id:'loop', times, arguments:{ id, rlinkWait:1 } };
+      const seen = [], session = await server.createSession({ title:'HyperLink resume loop', cwd });
+      const turn = await server.runSessionTurn({ sessionId:session.id, message:'Keep checking the job.', cwd, source:'http', onEvent:e=>seen.push(e) });
+      assert.equal(turn.result?.ok, true, JSON.stringify(turn.result)?.slice(0,300));
+      return seen.filter(e => e.type === 'tool_result' && String(e.id).startsWith('loop_')).map(e => e.content);
+    };
+    const repeated = text => /相同调用/.test(String(text || ''));
+    const waited = await turnOf(held, 6);
+    assert.equal(waited.length, 6);
+    assert(waited.every(r => r.pending === true && r.rlink?.reason === 'wait_budget' && !r.loopAborted && !repeated(r.loopWarning)),
+      JSON.stringify(waited.map(r => [r.rlink?.reason, r.loopAborted, r.loopWarning])));
+    const immediate = await turnOf(generated, 5);
+    assert.equal(immediate.length, 5);
+    assert(immediate.slice(0, 4).every(r => r.state === 'done' && !r.loopAborted), JSON.stringify(immediate).slice(0, 600));
+    assert(repeated(immediate[2].loopWarning), 'the 3rd identical immediate resume is warned');
+    assert.equal(immediate[4].loopAborted, true, 'the 5th identical immediate resume is refused');
+    proxied = null;
+    console.log('PASS only resumes that really wait in the call are exempt from the identical-call guard');
+  }
   const mcp=(name,args)=>app.invokeAdaptiveMcpTool('exec','toolbox_kimodo__'+name,args,ctx);
   const inspect=(action,args={})=>app.toolCall('hyperlink',{action,...args},ctx);
   const check=r=>{assert.equal(r?.ok,true,JSON.stringify(r)?.slice(0,500));return r;};
@@ -150,6 +289,27 @@ async function main(){
       assert.equal((await mcp('kimodo_status',{id:'e'.repeat(32)})).ok,false);
       assert.equal((await mcp('kimodo_status',{id:'f'.repeat(32)})).ok,false);
       assert.equal(fs.readFileSync(path.join(root,'events'),'utf8').match(/^motion_compose$/gm).length,2);
+      // The proxy route rechecks the session's execution authority at every wait boundary, like the
+      // direct route: authority revoked after the first status poll ends the wait there.
+      const count=name=>(fs.readFileSync(path.join(root,'events'),'utf8').match(new RegExp('^'+name+'$','gm'))||[]).length;
+      const statusBefore=count('kimodo_status'), started=Date.now();
+      const revokedOwner={authority:{async revalidate(){},assertCurrent(){
+        if(count('kimodo_status')>statusBefore) throw Object.assign(Error('execution authority revoked'),{code:'execution_revoked'});
+      }}};
+      app.turnSettlers.set(ctx.session.id,revokedOwner);   // the owner of this session's current turn
+      const refused=await app.invokeAdaptiveMcpTool('exec','toolbox_kimodo__motion_compose',
+        {...plan.arguments,idempotencyKey:'9'.repeat(32),hold:true,rlinkWait:20},{...ctx,sessionId:ctx.session.id,executionOwner:revokedOwner})
+        .finally(()=>app.turnSettlers.delete(ctx.session.id));
+      assert.equal(refused.ok,false,JSON.stringify(refused).slice(0,300));
+      assert.match(String(refused.error),/revoked/);
+      assert(Date.now()-started<15000,'a revoked wait ends at the next boundary, not at its budget');
+      assert.equal(count('motion_compose'),3);
+      const polledAfterRevoke=count('kimodo_status');
+      await sleep(1500);
+      assert.equal(count('kimodo_status'),polledAfterRevoke,'no polling continues after revocation');
+      await proxiedWait(app, plan.arguments);
+      await steerDuringRpc(app);
+      await resumeLoopGuard(app, hash(schema+'/motion/'+'9'.repeat(32)).slice(0,32));
     }
     app.killAllMcpClients();
     app=load();
@@ -172,10 +332,15 @@ async function main(){
     ctx.workingDir=home;
     assert.equal((await inspect('inspect',{run})).ok,false);
     console.log('PASS',live?'installed engine':'stdio fixture',JSON.stringify({job:done.id,artifacts:receipt.artifacts.length,seams:receipt.seams,checks:receipt.checks}));
+    console.log('RUYI HYPERLINK E2E: ALL PASS');
+  } catch (error) {
+    console.error(error);   // reported before cleanup can mask it
+    throw error;
   } finally {
     app.killAllMcpClients();
+    await fake?.close();
     if (path.basename(root).startsWith('ruyi-rlink-') && path.dirname(root)===parent) {
-      fs.rmSync(root,{recursive:true,force:true,maxRetries:4});
+      fs.rmSync(root,{recursive:true,force:true,maxRetries:8,retryDelay:250});
     }
   }
 }

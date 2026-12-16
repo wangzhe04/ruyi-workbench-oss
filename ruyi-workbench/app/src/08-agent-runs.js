@@ -1253,9 +1253,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // batch (配对铁律: strict providers 400 on an orphan tool_call_id), then fail the sub-turn.
           const loopSig = tc.name + ' ' + tc.rawArgs;
           const loopBare = String(tc.name || '').replace(/^.+?__/, '');
-          if (loopAbortExempt(loopBare)) { /* 轮询原语: 豁免同签名连击,不累计不重置 */ }
+          // HyperLink 续查先照常计数;结果表明确实在调用内等满预算时,下方恢复到计数前(与主回合同,07 loopRlinkResume)。
+          const loopResume = loopRlinkResume(loopBare, args) ? [subLoopSig, subLoopCount] : null;
+          if (loopAbortExempt(loopBare, args)) { /* 轮询原语: 豁免同签名连击,不累计不重置 */ }
           else if (loopSig === subLoopSig) subLoopCount += 1; else { subLoopSig = loopSig; subLoopCount = 1; }
-          if (subLoopCount >= SUB_LOOP_ABORT_AT && !loopAbortExempt(loopBare) && !loopWarnOnly(loopBare)) {
+          if (subLoopCount >= SUB_LOOP_ABORT_AT && !loopAbortExempt(loopBare, args) && !loopWarnOnly(loopBare)) {
             const resultObj = { ok: false, error: `连续 ${SUB_LOOP_ABORT_AT} 次相同工具调用，已停止子任务以避免死循环`, loopAborted: true };
             onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args, subagentId });
             onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true, subagentId });
@@ -1305,7 +1307,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             continue;
           }
           // 压缩后重取守卫(与主回合同):同一调用本回合被压缩省略后反复重取,第 2 次提醒、第 3 次起不执行。
-          const refetch = loopAbortExempt(loopBare) ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs);
+          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs);
           if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopBare, count: refetch.count });
           if (refetch && refetch.action === 'refuse') {
             resultObj = compactionRefetchRefusal(refetch.count);
@@ -1465,7 +1467,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           // v1.x (B3): soft warning at the parent-parity threshold so the sub-agent can self-correct before the
           // hard abort. Injected into the (successful-but-repeating) tool result the model reads next turn.
-          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, '')) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
+          if (loopResume && loopRlinkWaited(resultObj)) { subLoopSig = loopResume[0]; subLoopCount = loopResume[1]; }
+          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
             try { resultObj.loopWarning = `第 ${subLoopCount} 次连续相同调用；再重复将停止子任务`; } catch { /* frozen result — skip */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {

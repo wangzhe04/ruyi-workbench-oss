@@ -3,13 +3,13 @@
   "generatedBy": "dev-harness/encrypted-storage-freeze.js",
   "scope": "M3-1 freeze: every durable-state-inventory surface classified for the work-data envelope; no product change and no user-data migration",
   "encryptionImplemented": false,
-  "count": 84,
+  "count": 85,
   "classCounts": {
     "required": 49,
-    "excluded": 35
+    "excluded": 36
   },
   "batchCounts": {
-    "not-migrated": 35,
+    "not-migrated": 36,
     "sessions": 14,
     "index-cache": 11,
     "memory-queue": 13,
@@ -266,6 +266,15 @@
       ],
       "reason": "mission goals and milestones are user text",
       "adapter": "wired"
+    },
+    {
+      "id": "hyperlink-receipts",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "plain-mode-only HyperLink receipts (digests, byte lengths, timings, relative engine job names, an editor alias and selection heads; no prompts, transcript text or media) are neither written nor read while work-data encryption is on; the data-root policy (01aa rootScope) leaves the directory in the source root, which becomes superseded plaintext reported by root hygiene, and omits it from packages",
+      "adapter": "pending"
     },
     {
       "id": "context-calibration",

@@ -561,6 +561,17 @@ async function main() {
           const parts = calls[1].messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
           assert.equal(parts.find(p => p.type === 'video_url')?.video_url.url, 'data:video/x-msvideo;base64,' + raw);
           assert.equal(images(calls[1]).length, 0);
+        } else if (title === 'fallback') {
+          // A native request without video input degrades to seek-based overview stills, which work at any
+          // length: never adaptive, which decodes the whole file twice within one 30 s budget.
+          assert.ok(!JSON.stringify(calls).includes(raw));
+          assert.equal(receipt.rlink.strategy, 'overview');
+          assert.equal(receipt.rlink.sourceSha256, require('node:crypto').createHash('sha256').update(source).digest('hex'));
+          assert.equal(receipt.rlink.frameIndices, undefined);
+          assert.equal(receipt.coverage.decisions, undefined);
+          assert.ok(receipt.coverage.requestedSeconds.length >= 1 && receipt.coverage.requestedSeconds.length <= 4, JSON.stringify(receipt.coverage));
+          assert.equal(images(calls[1]).length, receipt.coverage.sampledSeconds.length);
+          assert.ok(images(calls[1]).length >= 1 && images(calls[1]).length <= 4);
         } else {
           assert.ok(!JSON.stringify(calls).includes(raw));
           assert.equal(receipt.rlink.strategy, 'adaptive');
@@ -569,11 +580,8 @@ async function main() {
           if (title === 'flat') assert.deepEqual(receipt.rlink.frameIndices, [0, 107]);
           else {
             assert.ok(receipt.rlink.frameIndices.includes(53), 'detect a sudden cut between evenly spaced samples');
-            if (title === 'fallback') assert.ok(receipt.rlink.frameIndices.length <= 4);
-            else {
-              assert.deepEqual(receipt.rlink.priorityCoverage[0].sampledFrames, [6, 7]);
-              assert.equal(receipt.coverage.missedPriorityCount, 1);
-            }
+            assert.deepEqual(receipt.rlink.priorityCoverage[0].sampledFrames, [6, 7]);
+            assert.equal(receipt.coverage.missedPriorityCount, 1);
           }
         }
         runner.ok(true, 'HyperLink ' + title + ' checks authorized wire payload and evidence against actual video');

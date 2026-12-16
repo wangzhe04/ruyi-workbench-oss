@@ -92,7 +92,7 @@ async function turn(provider, attachments) {
     const attachments = [await upload('sample.mp4', video), await upload('sample.wav', audio)];
     app.MediaImageHooks.sampleVideo = async (_, opts, signal, bytes) => {
       samples++;
-      ok(bytes.equals(video) && opts.videoMode === (mode === 'file-reject' ? 'adaptive' : 'overview'), 'fallback samples the same video snapshot');
+      ok(bytes.equals(video) && opts.videoMode === 'overview' && opts.frameCount === 4, 'fallback samples the same video snapshot by seek-based overview');
       return { ok: true, content: 'Stills only.', images: [{ mimeType: 'image/jpeg', data: 'YWJj' }] };
     };
     await turn(providers[0], attachments);
@@ -222,7 +222,7 @@ async function turn(provider, attachments) {
       ok(part(first, 'input_video_reference') && rejectMedia.recordings.reject(415, 'video unsupported'), 'reject hosted video');
       const second = await project();
       ok(!part(second, 'input_video_reference') && part(second, 'input_image') && files.length === previousCount + 2,
-        'retry carries adaptive stills without another upload');
+        'retry carries overview stills without another upload');
     } finally { await rejectMedia.close(); }
     mode = 'tool';
     const media = create(), before = files.length;

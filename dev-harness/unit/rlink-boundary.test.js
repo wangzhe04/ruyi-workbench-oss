@@ -2,7 +2,8 @@
 require('../lib/self-isolate-home');
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const { loadServerInternals } = require('../lib/server-internals');
 const { releaseEnvironment } = require('../lib/release-checks');
 
@@ -24,7 +25,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs']);
+  'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
 const entry = app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
 assert.equal(entry?._toolbox, 'kimodo');
@@ -48,6 +49,15 @@ async function status(value, context=ctx) {
   response = value;
   return link.call(client,{serverId,toolName:'kimodo_status'},{id:value.id},context);
 }
+const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+// The store keys a project by its canonical real path, without case folding.
+const storeOf = workspace => path.join(data, 'hyperlink', sha(fs.realpathSync.native(workspace)));
+const contextFor = workspace => ({ ...ctx, workingDir: workspace, session: { ...ctx.session, cwd: workspace } });
+async function stubbed(name, replacement, work) {
+  const original = fs.promises[name];
+  fs.promises[name] = (...args) => replacement(original.bind(fs.promises), ...args);
+  try { return await work(); } finally { fs.promises[name] = original; }
+}
 after(async()=>{
   app.mcpClients.delete(serverId);
   app.mcpClientFingerprints.delete(serverId);
@@ -67,6 +77,17 @@ test('project, session, privacy and component scope apply to cached receipt acce
     assert.equal(read.ok,false);
     assert(!JSON.stringify(read).includes(result.rlink.run));
   }
+});
+
+test('native provider turns and subagents keep HyperLink; privacy mode still disables it', async()=>{
+  // runOpenAiTurn and runSubAgentCore always execute inside ManagedMcp.runTurn.
+  const inTurn = (work) => app.ManagedMcp.runTurn({}, work);
+  assert.equal((await inTurn(() => link.inspect({action:'capabilities'},ctx,config))).ok,true);
+  const result = await inTurn(() => status(complete('5a'.repeat(16))));
+  assert.equal(result.rlink?.state,'done',JSON.stringify(result).slice(0,300));
+  assert.equal((await inTurn(() => link.inspect({action:'inspect',run:result.rlink.run},ctx,config))).ok,true);
+  const privateConfig = {...config,privacyModeV1:'strict'};
+  assert.equal((await inTurn(() => link.inspect({action:'capabilities'},{...ctx,config:privateConfig},privateConfig))).code,'rlink.disabled');
 });
 
 test('stale client is not an escape from a disabled component or excluded server', async()=>{
@@ -254,8 +275,212 @@ test('timeline, subtitle and source scope enforce permissions and exclude arbitr
   const q={action:'timeline',track:'sub',startMs:550,endMs:1000};
   const tl=await link.inspect(q,ctx,config);
   assert.equal(tl.tracks[0].cues[0].startMs,600);
-  assert.equal(tl.tracks[1].file_read.priorityRanges[0].endMs,1000);
+  // The suggested read covers only the visible source slice; adaptive would scan the whole file.
+  assert.deepEqual(tl.tracks[1].file_read,{as:'image',videoMode:'window',startSeconds:0.55,intervalSeconds:0.25,frameCount:2});
+  assert.deepEqual(tl.tracks[1].priorityRanges,[{startMs:850,endMs:1000}]);
   assert(!JSON.stringify(tl).includes('internal transcript'));
   for(const scope of [{...ctx,workingDir:other},{...ctx,config:{...config,workDataEncryptionV1:true}}])
     assert.equal((await link.inspect(q,scope,scope.config)).ok,false);
+  // A short slice of a long registered clip: read a window at its source time, never the whole file.
+  const longCut={run:preview.rlink.run,digest:preview.rlink.digest,track:'cut',expectedRevision:0,
+    layers:[{ref:b,atMs:0,inMs:60000,outMs:63600}]};
+  assert.equal((await link.inspect(longCut,ctx,config,true)).ok,true);
+  const cut=(await link.inspect({action:'timeline',track:'cut'},ctx,config)).tracks[0];
+  assert.deepEqual(cut.sourceWindowMs,[60000,63600]);
+  assert.deepEqual(cut.file_read,{as:'image',videoMode:'window',startSeconds:60,intervalSeconds:0.45,frameCount:8});
+  // Every container MediaInspection reads can be registered, including M4V.
+  const m4v=await register('take.m4v','mock media');
+  assert.equal(m4v.ok,true,JSON.stringify(m4v));
+  assert.equal(m4v.rlink.artifacts[0].type,'video');
+});
+
+test('a refused or interrupted submission leaves no phantom submitting job', async()=>{
+  const tool = client.tools.find(t=>t.name==='kimodo_generate');
+  tool.inputSchema = {type:'object',properties:{idempotencyKey:{type:'string'},expectedSources:{type:'object'}}};
+  const submit = (idempotencyKey, context) => link.call(client,{serverId,toolName:'kimodo_generate'},{segments:[],idempotencyKey},context);
+  const anticipated = key => sha(schema + '/motion/' + key).slice(0,32);
+  try {
+    const before = calls.length;
+    const [revokedKey, abortedKey, lateKey] = [1,2,3].map(() => crypto.randomBytes(16).toString('hex'));
+    const session = {...ctx.session};
+    const revoked = await submit(revokedKey,{...ctx,session,recheck:async()=>{session.mcpServers=[];}});
+    assert.equal(revoked.ok,false);
+    assert.match(revoked.error,/Nothing was sent/);
+    const early = new AbortController(); early.abort('user_steer');
+    await assert.rejects(submit(abortedKey,{...ctx,signal:early.signal}));
+    // The abort lands while the write-ahead receipt is being written.
+    const late = new AbortController();
+    await stubbed('rename', (rename, from, to) => {
+      if (!late.signal.aborted && String(to).endsWith('.json')) late.abort('user_steer');
+      return rename(from, to);
+    }, () => assert.rejects(submit(lateKey,{...ctx,signal:late.signal})));
+    assert.equal(calls.length,before,'no submission reached the engine');
+    const list = await link.inspect({action:'list',profile:'motion'},ctx,config);
+    const states = Object.fromEntries(list.items.filter(i=>[revokedKey,abortedKey,lateKey].map(anticipated).includes(i.jobId)).map(i=>[i.jobId,i.state]));
+    assert.deepEqual(states,{[anticipated(lateKey)]:'not_submitted'});
+  } finally { delete tool.inputSchema; }
+});
+
+test('one damaged receipt or head is skipped and kept for hygiene, never disabling the project', async()=>{
+  const good = await status(complete('9'.repeat(32)));
+  const store = storeOf(project);
+  const bad = path.join(store, 'e1'.repeat(16) + '.json');
+  fs.writeFileSync(bad, '{"schema":"ruyi.hyperlink.v1","run":');
+  const alias = path.join(store, 'e2'.repeat(16) + '.json');
+  fs.linkSync(path.join(store, good.rlink.run + '.json'), alias);
+  try {
+    const list = await link.inspect({action:'list'},ctx,config);
+    assert.equal(list.ok,true,JSON.stringify(list));
+    assert.equal(list.unreadable,3,'bad JSON and both names of a hard link are skipped');
+    assert.equal(fs.readFileSync(bad + '.corrupt','utf8'),'{"schema":"ruyi.hyperlink.v1","run":');
+    assert.ok(!fs.existsSync(alias + '.corrupt'),'links are never copied');
+    fs.unlinkSync(alias);
+    const graph = await link.inspect({action:'graph',run:good.rlink.run},ctx,config);
+    assert.equal(graph.ok,true,JSON.stringify(graph));
+    assert.equal(graph.unreadable,1);
+    // A rewritten run replaces its damaged receipt instead of failing forever.
+    fs.writeFileSync(path.join(store, good.rlink.run + '.json'), 'not json');
+    assert.equal((await link.inspect({action:'inspect',run:good.rlink.run},ctx,config)).code,'rlink.not_found');
+    assert.equal((await status(complete('9'.repeat(32)))).ok,true);
+    assert.equal((await link.inspect({action:'inspect',run:good.rlink.run},ctx,config)).ok,true);
+  } finally {
+    for (const file of [bad, bad + '.corrupt', alias, path.join(store, good.rlink.run + '.json.corrupt')]) fs.rmSync(file,{force:true});
+  }
+});
+
+test('selection heads publish without hard links, never report an unpublished head and skip damaged ones', async()=>{
+  const valid = await status(complete('ab'.repeat(16)));
+  const store = storeOf(project), head = n => path.join(store, 'track-' + sha('publish') + '-' + n + '.json');
+  const select = expectedRevision => link.inspect({track:'publish',expectedRevision,run:valid.rlink.run,digest:valid.rlink.digest},ctx,config,true);
+  const selected = revision => link.inspect({action:'selected',track:'publish',...(revision ? {revision} : {})},ctx,config);
+  // A staging file that cannot be removed (scanner handle, crash) must not leave a second link to the head.
+  const first = await stubbed('unlink', (unlink, file) => String(file).endsWith('.tmp')
+    ? Promise.reject(Object.assign(Error('busy'),{code:'EBUSY'})) : unlink(file), () => select(0));
+  assert.equal(first.revision,1,JSON.stringify(first));
+  assert.equal(fs.lstatSync(head(1)).nlink,1);
+  assert.deepEqual(fs.readdirSync(store).filter(n=>n.endsWith('.tmp')),[]);
+  assert.equal((await selected()).revision,1);
+  // Publication fails: not ok, and the exclusive claim is withdrawn.
+  const failed = await stubbed('rename', (rename, from, to) => String(to).startsWith(head(2))
+    ? Promise.reject(Object.assign(Error('io'),{code:'EIO'})) : rename(from, to), () => select(1));
+  assert.equal(failed.code,'rlink.unpublished');
+  assert.ok(!fs.existsSync(head(2)));
+  assert.equal((await selected()).revision,1);
+  // An interrupted claim blocks only its own revision.
+  fs.writeFileSync(head(2), '');
+  assert.equal((await selected()).code,'rlink.damaged');
+  assert.equal((await select(2)).revision,3);
+  assert.equal((await selected()).revision,3);
+  assert.equal((await selected(1)).ok,true);
+  // Stale crash stages are swept by the next selection, which also heals a pre-release hard-link pair.
+  const past = new Date(Date.now() - 3600000);
+  const legacy = path.join(store, 'c'.repeat(32) + '.tmp'), stage = head(9) + '.4321.0123abcd.tmp';
+  fs.linkSync(head(3), legacy);
+  fs.writeFileSync(stage, '{"partial"');
+  for (const file of [legacy, stage]) fs.utimesSync(file, past, past);
+  assert.equal((await selected()).code,'rlink.damaged');
+  assert.equal((await select(3)).revision,4);
+  assert.ok(!fs.existsSync(legacy) && !fs.existsSync(stage));
+  assert.equal((await selected(3)).ok,true);
+});
+
+test('graph and impact fall back past a damaged newest selection head and count it', async()=>{
+  const valid = await status(complete('ac'.repeat(16)));
+  const store = storeOf(project), head = n => path.join(store, 'track-' + sha('walk') + '-' + n + '.json');
+  const select = expectedRevision => link.inspect({track:'walk',expectedRevision,run:valid.rlink.run,digest:valid.rlink.digest},ctx,config,true);
+  assert.equal((await select(0)).revision,1);
+  const selectedEdge = view => view.edges.find(e=>e.kind==='selected' && e.from===valid.rlink.run && e.to.startsWith('track:'+sha('walk').slice(0,32)+':'));
+  const clean = await link.inspect({action:'graph',run:valid.rlink.run},ctx,config);
+  assert.equal(selectedEdge(clean)?.to.endsWith(':1'),true,JSON.stringify(clean).slice(0,400));
+  assert.equal(clean.unreadable,undefined);
+  // A crash between the exclusive claim and its publication leaves an empty newest head.
+  fs.writeFileSync(head(2), '');
+  try {
+    for (const action of ['graph','impact']) {
+      const view = await link.inspect({action,run:valid.rlink.run},ctx,config);
+      assert.equal(view.ok,true,JSON.stringify(view));
+      assert.equal(selectedEdge(view)?.to.endsWith(':1'),true,action+': the readable revision still selects the run');
+      assert.equal(view.unreadable,1,action+': the damaged head is reported');
+    }
+  } finally { fs.rmSync(head(2),{force:true}); }
+});
+
+test('an interrupt stops waiting for the engine without aborting its RPC or ending the engine', async()=>{
+  const original = client.callTool;
+  const id = 'ad'.repeat(16), options = [];
+  let release;
+  client.callTool = (name, args, timeoutMs, opts) => {
+    options.push(opts);
+    calls.push({name,args});
+    return new Promise(resolve => { release = () => resolve({ok:true,id:args.id||id,state:'running'}); });
+  };
+  const inFlight = async (input, context, tool='kimodo_status') => {
+    const controller = new AbortController(), before = calls.length;
+    const pending = link.call(client,{serverId,toolName:tool},input,{...context,signal:controller.signal});
+    while (calls.length === before) await new Promise(resolve => setImmediate(resolve));
+    controller.abort('user_steer');
+    // Bounded: a call that keeps waiting for its RPC after the interrupt fails here instead of hanging.
+    const result = await Promise.race([pending, new Promise(resolve => setTimeout(() => resolve({ stillWaiting: true }), 3000))]);
+    release();
+    await pending.catch(() => {});
+    return result;
+  };
+  try {
+    // A resume whose engine-side wait is still running: the job ID comes back for a later resume.
+    const resumed = await inFlight({id,wait:15,rlinkWait:120},ctx);
+    assert.equal(resumed.code,'rlink.interrupted',JSON.stringify(resumed));
+    assert.equal(resumed.id,id);
+    assert.equal(resumed.pending,true);
+    assert.deepEqual(resumed.rlink.resume,{tool:'kimodo_status',id,rlinkWait:120});
+    // A modern submission in flight: its anticipated job may run, so it is pending under that ID.
+    const tool = client.tools.find(t=>t.name==='kimodo_generate');
+    tool.inputSchema = {type:'object',properties:{idempotencyKey:{type:'string'},expectedSources:{type:'object'}}};
+    const key = crypto.randomBytes(16).toString('hex'), anticipated = sha(schema + '/motion/' + key).slice(0,32);
+    try {
+      const submitted = await inFlight({segments:[],idempotencyKey:key},ctx,'kimodo_generate');
+      assert.equal(submitted.code,'rlink.interrupted',JSON.stringify(submitted));
+      assert.equal(submitted.id,anticipated);
+      assert.equal(submitted.rlink.state,'submitting');
+    } finally { delete tool.inputSchema; }
+    // Without HyperLink (privacy mode) the plain engine call is equally never aborted.
+    const plain = await inFlight({id,wait:15},{...ctx,config:{...config,privacyModeV1:'strict'}});
+    assert.equal(plain.code,'rlink.interrupted',JSON.stringify(plain));
+    assert.equal(plain.pending,undefined);
+    // No engine RPC ever carried the abort signal: aborting it would end the engine process tree.
+    assert.equal(options.length,3);
+    assert(options.every(o => !o?.signal),'the turn signal never reaches McpClient.callTool');
+  } finally { client.callTool = original; }
+});
+
+test('case-distinct workspaces keep separate histories; a folded pre-release key is adopted only when unambiguous',
+  { skip: process.platform !== 'win32' && 'Windows path semantics' }, async t => {
+  const vtt = 'WEBVTT\n\n00:01.000 --> 00:01.500\nx\n';
+  const registerIn = async workspace => {
+    fs.writeFileSync(path.join(workspace, 'a.vtt'), vtt);
+    return link.asset(path.join(workspace, 'a.vtt'), contextFor(workspace), config);
+  };
+  const total = async workspace => (await link.inspect({action:'list'}, contextFor(workspace), config)).total;
+  // Ordinary (case-insensitive) folder: the folded key of a pre-release build is moved to the canonical key.
+  const mixed = path.join(root, 'Mixed Case Project');
+  fs.mkdirSync(mixed);
+  assert.equal((await registerIn(mixed)).ok, true);
+  const real = fs.realpathSync.native(mixed), folded = path.join(data, 'hyperlink', sha(real.toLowerCase()));
+  fs.renameSync(storeOf(mixed), folded);
+  assert.equal(await total(mixed), 1);
+  assert.ok(fs.existsSync(storeOf(mixed)) && !fs.existsSync(folded));
+  const cs = path.join(root, 'case-sensitive');
+  fs.mkdirSync(cs);
+  const enabled = spawnSync('fsutil', ['file', 'setCaseSensitiveInfo', cs, 'enable'], { encoding: 'utf8', windowsHide: true });
+  if (enabled.status !== 0) { t.skip('per-directory case sensitivity is unavailable here'); return; }
+  const upper = path.join(cs, 'App'), lower = path.join(cs, 'app');
+  fs.mkdirSync(upper); fs.mkdirSync(lower);
+  assert.notEqual(fs.realpathSync.native(upper), fs.realpathSync.native(lower));
+  assert.equal((await registerIn(upper)).ok, true);
+  assert.equal(await total(upper), 1);
+  assert.equal(await total(lower), 0, 'another workspace never sees these receipts');
+  // A folded key that may mix both histories is adopted by neither spelling.
+  fs.renameSync(storeOf(upper), path.join(data, 'hyperlink', sha(fs.realpathSync.native(upper).toLowerCase())));
+  fs.rmSync(storeOf(lower), { recursive: true });
+  assert.equal(await total(lower), 0);
+  assert.equal(await total(upper), 0);
 });

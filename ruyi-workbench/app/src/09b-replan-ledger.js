@@ -29,15 +29,40 @@ function recordNodeContinuation(node, evt) {
   } else {
     const step = c.pending[evtId] || { tool: '?', argsHash: '', argsPreview: '' };
     delete c.pending[evtId];
-    // A successful submission is not evidence that the underlying job finished.
-    const pending = evt.content?.rlink?.schema === 'ruyi.hyperlink.v1' && evt.content?.pending === true;
-    step.ok = evt.isError !== true && !pending;
+    // A successful submission is not evidence that the underlying job finished,
+    // nor a failure: keep it pending with its job ID (the digest below may cut
+    // the hint off) so a resume queries it instead of submitting it again.
+    const link = evt.content?.rlink?.schema === 'ruyi.hyperlink.v1' ? evt.content : null;
+    if (link && /^[a-f0-9]{32}$/.test(String(link.id || ''))) step.jobId = link.id;
+    // An interrupt while the job was being submitted or queried is reported as
+    // a failure (ok:false) but still names a job that may be running.
+    if (link?.pending === true && (evt.isError !== true || link.code === 'rlink.interrupted')) step.pending = true;
+    else step.ok = evt.isError !== true;
     let digest = ''; try { digest = typeof evt.content === 'string' ? evt.content : JSON.stringify(evt.content); } catch { digest = ''; }
     step.resultDigest = flat(digest).slice(0, 160);
     c.steps.push(step);
     if (c.steps.length > 40) c.steps.splice(0, c.steps.length - 40);
   }
   c.updatedAt = nowIso();
+}
+// HyperLink jobs still pending after this node's attempts: carried IDs plus the
+// current continuation, where a later step on the same job (done, failed or a
+// problem) settles it. Newest last, at most 8, hex IDs only.
+function rlinkPendingJobIds(node) {
+  const open = new Map();
+  for (const id of Array.isArray(node?.rlinkPendingJobs) ? node.rlinkPendingJobs : []) open.set(id, true);
+  for (const s of Array.isArray(node?.continuation?.steps) ? node.continuation.steps : []) {
+    if (!s?.jobId) continue;
+    open.delete(s.jobId);
+    open.set(s.jobId, s.pending === true);
+  }
+  return [...open].filter(([id, pending]) => pending && /^[a-f0-9]{32}$/.test(String(id))).map(([id]) => id).slice(-8);
+}
+// Status mark of one continuation step in the trusted crash-resume list.
+function rlinkStepMark(step) {
+  if (step?.pending === true) return ' [已提交未完成' + (/^[a-f0-9]{32}$/.test(String(step.jobId || '')) ? '，作业 ' + step.jobId : '')
+    + '；请用 kimodo_status 按作业 ID 续查，勿重新提交]';
+  return step?.ok === false ? ' [失败]' : '';
 }
 
 // R5(16-r5-replan-ledger.md): 可审查重规划提案层 —— 数据契约 + 机器校验 + 生成助手。

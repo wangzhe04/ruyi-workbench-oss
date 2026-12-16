@@ -480,7 +480,32 @@ function nativeToolTier(name) { return NATIVE_TOOL_TIER[name] || 'exec'; } // un
 // 完全豁免同签名连击(不累计/不 warn/不 abort),无进展由语义指纹判定;只读工具(重复读无害)只 warn
 // 不 abort;有副作用工具(edit/exec)保持 5 次 abort(重复执行=重复破坏)。
 const LOOP_POLLING_TOOLS = new Set(['wait_agents', 'shell_poll']);
-function loopAbortExempt(name) { return LOOP_POLLING_TOOLS.has(String(name || '').replace(/^.+?__/, '')); } // 轮询原语: 完全豁免
+// 代理形态 tool_invoke_* {name, arguments} 按目标判(args 可为对象或原始 JSON 串)。
+function loopToolTarget(name, args) {
+  let bare = String(name || '').replace(/^.+?__/, '');
+  let input = args;
+  if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = null; } }
+  if (/^tool_invoke_(read|edit|exec)$/.test(bare) && input && typeof input === 'object' && typeof input.name === 'string') {
+    bare = input.name.trim().replace(/^.+?__/, '');
+    input = input.arguments;
+    if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = null; } }
+  }
+  return { bare, input: input && typeof input === 'object' ? input : null };
+}
+function loopAbortExempt(name, args) { return LOOP_POLLING_TOOLS.has(loopToolTarget(name, args).bare); } // 轮询原语: 完全豁免
+// Ruyi HyperLink 续查:kimodo_status 带 rlinkWait>0 时工作台可能在调用内等待(最多 300 s)。它先按普通调用计入连击,
+// 只有结果表明工作台确实等满了预算(仍待定且 reason=wait_budget,loopRlinkWaited)时,调用方才撤销这一次计数 ——
+// 那是按设计的节流轮询。立即返回的续查(隐私模式、此上下文未启用 HyperLink、作业已终态、无会话)照常累计,
+// 第 5 次相同调用仍被拦下。按参数判定的候选同样不进压缩后重取守卫(续查结果本就每次不同)。
+function loopRlinkResume(name, args) {
+  const { bare, input } = loopToolTarget(name, args);
+  return bare === 'kimodo_status' && process.env.RUYI_HYPERLINK !== '0' && !!input
+    && Number.isSafeInteger(input.rlinkWait) && input.rlinkWait > 0;
+}
+function loopRlinkWaited(result) {
+  return !!result && typeof result === 'object' && result.pending === true
+    && result.rlink?.schema === 'ruyi.hyperlink.v1' && result.rlink.reason === 'wait_budget';
+}
 function loopWarnOnly(name) { return nativeToolTier(String(name || '').replace(/^.+?__/, '')) === 'read'; } // 无副作用只读: 只 warn 不 abort
 
 // P2-14(30号文§3 总表): 死循环护栏数值 —— 主回合(09-workflow.js 的 LOOP_WARN_AT/LOOP_ABORT_AT/
