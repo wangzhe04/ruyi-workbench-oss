@@ -86,7 +86,10 @@ const MotionReference = (() => {
           || files['review.mp4'].toString('ascii', 4, 8) !== 'ftyp') return failure('invalid_output');
       return await host.publish(files, report.summary);
     } finally {
+      // Cleanup is best effort. On Windows a lingering grandchild (Blender) can keep the folder busy;
+      // that must not turn an already published project into a failure the model would rerun.
       try { if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }); }
+      catch (error) { try { host.audit('cleanup_failed', undefined, String(error?.code || 'error')); } catch {} }
       finally { busy = false; }
     }
   }

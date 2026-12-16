@@ -492,6 +492,16 @@ const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
 // 这两张表只扫【命令类】工具的入参。编排类工具(orchestrate_agents / spawn_agent)的入参是给子代理的任务描述文字 —— 「重构一下 fetch( ) 封装」「用 curl 测接口」
 // 在那里是散文,不是命令;子代理自己的每一步工具调用在它自己的回合里照样过闸。
 const STEWARD_AUTO_ASK_PROSE_TOOLS = Object.freeze(['orchestrate_agents', 'spawn_agent']);
+// 3.1 发布前复核:media_generate 不带 taskId = 一次新的付费生成提交。钱花出去收不回,图片 / 语音 / 音效连任务号都没有。
+// 智能自动档对它恒停下来问(07 nativeToolGate),管家在【任何档位】都不替用户批(13l steward_decide,排在永久豁免与
+// 代批十道闸之前 —— 代批闸放得行的类别也不能把它带过去)。判据只住这里,两边同读。带非空 taskId = 续取已提交的任务,
+// 不产生新计费,口径不变。工具名按裸名认(MCP 前缀形态同样算,宁可多问)。返回 '' / 'paid_generation'。
+function stewardPaidSubmissionReason(toolName, input) {
+  const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
+  if (bare !== 'media_generate') return '';
+  const taskId = input && typeof input === 'object' && !Array.isArray(input) ? input.taskId : undefined;
+  return typeof taskId === 'string' && taskId !== '' ? '' : 'paid_generation';
+}
 // 返回 '' / 'egress' / 'dataroot'(同时命中报 dataroot —— 读密钥更要紧)。toolName 可缺省(= 扫)。
 function stewardAutoAskSensitiveKind(toolName, input) {
   if (input == null) return '';
@@ -527,6 +537,7 @@ function stewardAutoAskScanIncomplete(toolName, input) {
 // 智能自动停下来问的原因(给子代理的拒绝文案 / 日志用):命中哪一类就说哪一类;没有命中返回 ''。
 function stewardAutoAskReason(toolName, input) {
   if (input == null && !toolName) return '';
+  if (stewardPaidSubmissionReason(toolName, input)) return '新的付费生成提交,会向服务商计费';
   const hit = stewardExemptReason(toolName, input);
   if (hit) return hit.category && STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] ? STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] : '高风险工具';
   if (stewardAutoAskIndirect(input)) return '命令是拼接 / 编码 / 求值出来的,看不出真正要跑什么';

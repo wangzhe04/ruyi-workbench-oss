@@ -31,10 +31,30 @@ const MediaGeneration = (() => {
     return bytes.toString('latin1', 0, 3) === 'ID3' || (bytes[0] === 255 && (bytes[1] & 0xe6) === 0xe2);
   }
 
+  const jpegEnd = Buffer.from([0xff, 0xd9]);
+  // Offset of the primary image's first scan (SOS), or -1. Walking the header segments by their lengths skips an
+  // EXIF thumbnail inside APP1, whose own SOS and EOI must not stand in for the main image's.
+  function jpegFirstScan(data) {
+    for (let at = 2; at + 4 <= data.length;) {
+      if (data[at] !== 0xff) return -1;
+      const marker = data[at + 1];
+      if (marker === 0xda) return at;
+      if (marker === 0xff) { at += 1; continue; }
+      if (marker === 0xd8 || marker === 0xd9) return -1;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { at += 2; continue; }
+      const length = data.readUInt16BE(at + 2);
+      if (length < 2) return -1;
+      at += 2 + length;
+    }
+    return -1;
+  }
   function imageExtension(data) {
     if (!Buffer.isBuffer(data) || data.length < 24) return '';
     if (data.toString('hex', 0, 8) === '89504e470d0a1a0a' && data.includes('IHDR') && data.includes('IEND')) return '.png';
-    if (data.readUInt16BE(0) === 0xffd8 && data.readUInt16BE(data.length - 2) === 0xffd9) return '.jpg';
+    // Encoders and gateways may append padding, metadata or a second picture after EOI, so EOI need not be the
+    // last two bytes. It must follow the first scan: a truncated image is still rejected.
+    const scan = data.readUInt16BE(0) === 0xffd8 ? jpegFirstScan(data) : -1;
+    if (scan > 0 && data.lastIndexOf(jpegEnd) > scan) return '.jpg';
     if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return '.webp';
     return '';
   }
@@ -130,8 +150,10 @@ const MediaGeneration = (() => {
   const publicTower = 'https://tower-ai.yottastudios.com';
   const towerModels = { image: /^gemini-(?:nano-banana-2\.1|2\.5-flash-image|3-pro-image|3\.1-flash-image)$/, video: /^veo-3\.1-(?:fast-)?generate$/ };
   const towerTicket = /^(gt_[\w-]{1,100})(?:~([\w-]{1,128}))?$/;
-  let webBusy = false;
+  // The helper that currently owns the single Tower window. Each child releases only its own claim.
+  let webOwner = null;
   const automaticTurns = new WeakMap();
+  const jobKey = prompt => require('node:crypto').createHash('sha256').update(prompt).digest('hex');
   function reserveJob(turn, kind, model, providerId, limit, initial, prompt) {
     if (!turn || !turn.id || !Number.isInteger(turn.turnSeq) || ![1,2,3,5].includes(limit) ||
         initial?.protocol !== 'tower-web' || initial.autoLimit !== limit || initial.model !== model ||
@@ -142,15 +164,21 @@ const MediaGeneration = (() => {
       automaticTurns.set(turn,state);
     }
     const jobs = state[kind];
-    const key = require('node:crypto').createHash('sha256').update(prompt).digest('hex');
+    const key = jobKey(prompt);
     if (jobs.has(key)) return 'media.auto_duplicate';
     if (jobs.size >= limit) return 'media.auto_limit';
-    // Count the attempt before any asynchronous work. An ambiguous timeout must not refund a slot.
+    // Count the attempt before any asynchronous work. An ambiguous timeout must not refund a slot;
+    // only releaseJob may return it, and only when the submission never reached the helper.
     jobs.add(key);
   }
+  function releaseJob(turn, kind, prompt) {
+    const state = automaticTurns.get(turn);
+    if (state?.seq === turn.turnSeq) state[kind].delete(jobKey(prompt));
+  }
+  // Every throw from here happens before the helper receives a packet, so no job has been sent.
   function towerBrowser(readOnly, signal, siteFlag, automatic) {
     if (process.platform !== 'win32') throw new Error('web_unavailable');
-    if (webBusy) throw new Error('web_busy');
+    if (webOwner) throw new Error('web_busy');
     const directory = externalRoot();
     const exe = require('node:path').join(directory, 'RuyiTower.exe');
     const env = {};
@@ -160,8 +188,17 @@ const MediaGeneration = (() => {
     const child = require('node:child_process').spawn(exe, [readOnly ? '--read' : automatic ? '--auto' : '--job', ...(siteFlag ? [siteFlag] : [])], {
       cwd: directory, stdio: ['pipe','pipe','ignore'], env, windowsHide: readOnly || automatic, shell: false,
     });
-    webBusy = true;
-    const exited = new Promise(resolve => child.once('close', () => { webBusy = false; resolve(); }));
+    if (child.pid === undefined) {
+      // Missing or blocked RuyiTower.exe. Node reports the failure later as an 'error' event; nothing started.
+      child.once('error', () => {});
+      throw new Error('web_unavailable');
+    }
+    webOwner = child;
+    // A WebView2 grandchild can inherit stdout and postpone 'close' indefinitely. Process exit frees the window slot.
+    let release;
+    const exited = new Promise(resolve => { release = () => { if (webOwner === child) webOwner = null; resolve(); }; });
+    child.once('exit', release);
+    child.once('close', release);
     let current, done = false, buffer = '';
     function close() {
       if (done) return;
@@ -228,7 +265,8 @@ const MediaGeneration = (() => {
       return failure('media.tower_provider', {hint:'Choose the Tower AI provider and a supported model ID without a media suffix.'});
     }
     const veo = video && (/veo/i.test(model) || mode === 'gemini');
-    const duration = args.duration ?? (veo ? 4 : mode === 'tokenhub' && /^minimax-video-v2/i.test(model) ? 6 : 5);
+    // The /videos protocol is the OpenAI Videos (Sora) shape: seconds "4", "8" or "12" and a WxH size.
+    const duration = args.duration ?? (veo || mode === 'videos' ? 4 : mode === 'tokenhub' && /^minimax-video-v2/i.test(model) ? 6 : 5);
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
     let taskId = args.taskId;
     if (taskId !== undefined && (typeof taskId !== 'string' || prompt || (tower ? !towerTicket.test(taskId) :
@@ -253,33 +291,42 @@ const MediaGeneration = (() => {
     if (ark && duration < 4) return failure('media.invalid_duration');
     const modernWan = /^(?:wan-?v?2\.7|happyhorse)/i.test(model);
     if (mode === 'wan' && modernWan && duration < 3) return failure('media.invalid_duration');
-    let status, stage = 'submit';
-    async function request(target, body, binary = false) {
+    let status, stage = 'submit', dispatched = false;
+    const chatStyle = ['chat','responses'].includes(mode);
+    // redirect: only for a download hop whose redirect target is fetched separately, without these headers.
+    async function request(target, body, binary = false, redirect = false) {
       stage = body ? 'submit' : binary ? 'download' : 'poll';
       status = undefined;
-      const headers = new Headers(provider.extraHeaders || {});
+      // Chat-style generation authenticates exactly like the provider's own wire protocol (an Anthropic gateway
+      // may need x-api-key, bearer or both). The dedicated media APIs keep their own documented header.
+      const headers = new Headers(chatStyle ? providerWireProtocol(provider).requestHeaders(provider) : provider.extraHeaders || {});
       const key = String(provider.apiKey || '').trim();
-      if (key) {
+      if (key && !chatStyle) {
         if (sound) headers.set('xi-api-key', key);
         else if (isGoogle) headers.set('x-goog-api-key', key);
-        else if (provider.apiStyle === 'anthropic' && ['chat','responses'].includes(mode)) headers.set('x-api-key', key);
         else if (!headers.has('authorization')) headers.set('authorization', 'Bearer ' + key);
       }
       if (body) headers.set('content-type', 'application/json');
       if (mode === 'wan' && body) headers.set('X-DashScope-Async', 'enable');
-      const timeout = AbortSignal.timeout(video && !binary && !['chat','responses'].includes(mode) ? 30000 : video ? 300000 : 120000);
+      const timeout = AbortSignal.timeout(video && !binary && !chatStyle ? 30000 : video ? 300000 : 120000);
       assertAllowed();
       const response = await fetch(target, {
-        method: body ? 'POST' : 'GET', headers, redirect: 'error',
+        method: body ? 'POST' : 'GET', headers, redirect: redirect ? 'manual' : 'error',
         body: body && JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       status = response.status;
+      if (redirect && status >= 300 && status < 400) {
+        const location = response.headers.get('location');
+        await response.body?.cancel();
+        if (!location) throw new Error('response');
+        return { location: new URL(location, target).href };
+      }
       if (status === 400 || status === 404) {
         const detail = await bytes(response, 8192, true);
         if (/unsupported proxy path/i.test(detail.toString('utf8'))) throw new Error('endpoint');
         throw new Error('response');
       }
-      const limit = video ? (binary ? 100 : ['chat','responses'].includes(mode) ? 136 : 2) : (binary ? 24 : 34);
+      const limit = video ? (binary ? 100 : chatStyle ? 136 : 2) : (binary ? 24 : 34);
       const data = await bytes(response, limit * MiB);
       if (binary) return data;
       stage = 'parse';
@@ -297,11 +344,16 @@ const MediaGeneration = (() => {
         if (decoded.length > maxBytes) throw new Error('limit');
         return decoded;
       }
-      const url = new URL(source?.url);
+      let url = new URL(source?.url);
       if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw new Error('url');
-      // Only the official API's generated file endpoint may require the Google key.
+      // Only the official API's generated file endpoint may require the Google key. It answers with a redirect
+      // to storage; that hop goes through the guarded downloader below and never receives the key.
       if (isGoogle && url.origin === new URL(google).origin && /^\/v1beta\/files\/[a-z0-9_-]+:download$/i.test(url.pathname)) {
-        return request(google + url.pathname.slice('/v1beta'.length) + '?alt=media', undefined, true);
+        const reply = await request(google + url.pathname.slice('/v1beta'.length) + '?alt=media', undefined, true, true);
+        if (Buffer.isBuffer(reply)) return reply;
+        url = new URL(reply.location);
+        status = undefined; // The redirect itself succeeded; a storage failure must not be reported as 302.
+        if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw new Error('url');
       }
       assertAllowed();
       stage = 'download';
@@ -325,6 +377,8 @@ const MediaGeneration = (() => {
         if (mode === 'tower-web') {
           web ||= towerBrowser(resume,signal,siteFlag,automatic);
           const packet = {op,input,model:payload.model,label:model+'  '+(resume ? '' : text)};
+          // From here the helper may press Generate. Any later failure is ambiguous and keeps the automatic slot.
+          if (op === 'web.submit') dispatched = true;
           const result = await web.send(packet);
           status = result.status;
           if (status !== 200 || result.data == null) {
@@ -433,6 +487,8 @@ const MediaGeneration = (() => {
           state = reply.status || generation.task?.status;
         }
       } finally {
+        // Not Windows, another Tower window, a missing helper or a stop before submission: nothing was sent.
+        if (automatic && !dispatched) releaseJob(turn, kind, text);
         if (web) {
           web.close();
           await Promise.race([web.exited, delay(2000, undefined, {ref:false})]);
@@ -547,10 +603,13 @@ const MediaGeneration = (() => {
         hint: 'The provider returned no usable media. Check generation protocol and billing. Do not resubmit automatically.',
       });
       if (tower && (status === 401 || status === 403 || /^web_/.test(error?.message || ''))) {
+        // A new web job that never reached the helper can say so; the model must not hunt for a phantom task.
+        const unsent = mode === 'tower-web' && !args.taskId && !dispatched;
         return failure(status === 401 || status === 403 ? 'media.auth_failed' : 'media.web_unavailable', {
           model, protocol: mode, stage, ...(status ? {status} : {}), ...(taskId ? {taskId} : {}),
           hint: mode === 'tower' ? 'Tower drawing API access denied. Select Tower AI Web and sign in. Never retry a paid prompt automatically.'
-            : error?.message === 'web_busy' ? 'Another Tower window is running. Wait for it to finish.'
+            : error?.message === 'web_busy' ? 'Another Tower window is running. Wait for it to finish.' + (unsent ? ' No job was sent.' : '')
+            : unsent && error?.message === 'web_unavailable' ? 'RuyiTower.exe did not start. It needs the Windows desktop helper. No job was sent.'
             : intranet ? 'Sign in using RuyiTower.exe '+siteFlag+'. Check the intranet topic before any retry.'
             : 'Check RuyiTower.exe and sign in through its window. Check the drawing topic before any retry.',
         });

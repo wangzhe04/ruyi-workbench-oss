@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 参考图和视频 | Chat Completions 或 Responses 兼容网关 | 接收内嵌图片、媒体链接或带链接的 Markdown。Chat 使用版本化路径，Responses 在配置的基础地址后拼接 `/responses`。 |
 | 参考图 | Gemini API 或 `/images/generations` | 支持 Base64 和下载链接。请求路径用 .png，实际保存按返回格式使用 .png、.jpg 或 .webp。 |
-| 参考视频 | Gemini API 或兼容网关的 JSON `/videos` | 异步查询后保存 MP4。Veo 预设 4 秒，可指定 6 或 8 秒。Chat 和 Responses 只在提示词中描述时长与画幅。 |
+| 参考视频 | Gemini API 或兼容网关的 JSON `/videos` | 异步查询后保存 MP4。Veo 预设 4 秒，可指定 6 或 8 秒。JSON `/videos` 按 OpenAI Videos（Sora）的请求形状提交，预设 4 秒，可指定 8 或 12 秒。Chat 和 Responses 只在提示词中描述时长与画幅。 |
 | 参考视频 | [百炼万相文生视频](https://help.aliyun.com/zh/model-studio/legacy-wan-text-to-video-api-reference)。使用所在地域的业务空间根地址，可带 `/compatible-mode/v1` 或 `/api/v1`，模型 `wan2.6-t2v` | 异步提交，按任务 ID 查询，下载 MP4。横屏 1280×720，竖屏 720×1280 |
 | 参考视频 | [腾讯 TokenHub](https://cloud.tencent.com/document/product/1823/135738)，基础地址以 `/v1` 结尾 | 支持文生视频的 [Kling](https://cloud.tencent.com/document/product/1823/135742)、[Vidu](https://cloud.tencent.com/document/product/1823/135756)、[PixVerse](https://cloud.tencent.com/document/product/1823/135325)、[混元](https://cloud.tencent.com/document/product/1823/137202)、[MiniMax](https://cloud.tencent.com/document/product/1823/135737) 指定型号。可从 `hy-video-1.5` 或 `kling-video-v3` 开始。 |
 | 参考视频 | [火山方舟 Ark](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)，选择可用的 Seedance 模型或接入点 ID | 使用 `/api/v3/contents/generations/tasks` 创建和查询任务。 |
@@ -30,7 +30,7 @@
 | 配音 | [OpenAI 兼容语音合成](https://developers.openai.com/api/reference/python/resources/audio/subresources/speech/methods/create)。选择支持 `/v1/audio/speech` 且可返回 MP3 的服务商，填写其可用模型 ID | `voice` 默认 `alloy`，须按所选模型调整。输入是要朗读的台词 |
 | 音效 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert)，基础地址 `https://api.elevenlabs.io/v1`，模型 `eleven_text_to_sound_v2` | 输入声音描述，保存 MP3 |
 
-生成服务默认关闭。开启后，生成工具会发送提示词或台词给指定服务商，按服务商规则计费。视频预设会在提示词前加上镜头和动作要求。工具不自动上传本地工程或参考图。隐私保护开启时禁用生成。工具遵循执行级权限，完全放行档可能直接发起计费请求。工作区检查点可用于撤销成功记录的文件创建，无法退回服务费用。
+生成服务默认关闭。开启后，生成工具会发送提示词或台词给指定服务商，按服务商规则计费。视频预设会在提示词前加上镜头和动作要求。工具不自动上传本地工程或参考图。隐私保护开启时禁用生成。工具遵循执行级权限，完全放行档可能直接发起计费请求。工作区检查点可用于撤销成功记录的文件创建，无法退回服务费用。生成结果不会覆盖已有文件。保存时目标名已被占用（例如上次同名请求已存为 .jpg，或生成期间别处写入了同名文件），结果改存为带编号的新名字，如 `cube-2.jpg`，以返回的 `output_path` 为准。其他原因导致保存失败时，完整的结果文件保留在返回的 `recoverable_path`（同目录下的 `.part` 文件），移到最终名字即可，不需要重新生成。
 
 ## Tower AI 网页登录
 

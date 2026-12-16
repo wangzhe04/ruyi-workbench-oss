@@ -272,6 +272,15 @@ async function stewardImplDecide(args, ctx, config) {
   // 现在拒绝类跳过永久豁免 / 代批十道闸与权限档判定(目标待决存在、没有被用户当面坐着,这两道前置闸仍在);
   // 放行类(allow / approve / answer)一个字不松。决策日志照常记,mayAct 如实写 'auto'。
   const refusing = action === 'deny' || action === 'reject';
+  // 3.1 发布前复核:新的付费生成提交(06i stewardPaidSubmissionReason:media_generate 不带 taskId)。智能自动档正是因为它才停下来问
+  // (07 nativeToolGate);它不在五类豁免里、也没有任何闸咬得住,修前全自动线程里管家可以替用户批掉一次计费。现在放行类在任何档位
+  // 一律交回用户,排在永久豁免与代批十道闸之前(代批放得行的类别也不能把它带过去);拒绝类照常可以;带 taskId 的续取不受影响。
+  if (type === 'permission' && !refusing && stewardPaidSubmissionReason(toolName, current.input)) {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次是一次新的付费生成提交(会向服务商计费,提交后无法撤回)—— 这一条必须你亲自决定`, {
+      reason: 'paid_generation', missionId, interventionId, type, toolName, tier, permissionMode,
+      delegable: false, blockedBy: 'paid_generation',
+    });
+  }
   // 2026-10:命令是拼出来 / 编码出来 / 求值出来的(06i stewardAutoAskIndirect,智能自动正是因为它才停下来问):
   // 不在五类豁免里,但管家同样判不出它真正要跑什么 —— 放行类一律交回用户,拒绝类照常可以。
   if (type === 'permission' && !exemptHit && !refusing && stewardAutoAskIndirect(exemptInput)) {
