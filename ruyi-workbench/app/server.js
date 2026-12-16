@@ -33896,12 +33896,17 @@ async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, 
   try {
     const res = await fetch(url, { method: 'POST', redirect: 'error', body: form, headers: fileHeaders,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-    if (!res.ok) { await res.body?.cancel(); return null; }
-    fileId = (await res.json())?.id;
-    if (typeof fileId !== 'string' || !/^file[-_][a-zA-Z0-9_-]{1,200}$/.test(fileId)) return null;
+    if (!res.ok) { await res.body?.cancel(); return { failure: 'files_http_' + res.status }; }
+    fileId = (await res.json().catch(() => null))?.id;
+    // Responses hosted references allow "file" followed by ASCII ID characters
+    // without a mandatory separator. Keep longer, delimited IDs on compatible
+    // gateways working and never use a provider-supplied path for DELETE.
+    if (typeof fileId !== 'string' || !/^file(?:[a-zA-Z0-9_-]{0,60}|[-_][a-zA-Z0-9_-]{1,200})$/.test(fileId)) {
+      return { failure: 'files_invalid_id' };
+    }
   } catch {
     signal?.throwIfAborted();
-    return null;
+    return { failure: timeout.aborted ? 'files_timeout' : 'files_transport_error' };
   }
   return { fileId, async release() {
     const res = await fetch(new FileUrl('files/' + fileId, url), { method: 'DELETE', headers: fileHeaders,
@@ -34899,10 +34904,13 @@ function toResponsesTools(tools, serverWebSearch) {
       out.push({ type: 'web_search' });
       continue;
     }
-    if (t.type === 'function' && t.function && typeof t.function === 'object') {
-      out.push({ type: 'function', name: t.function.name || '', description: t.function.description || '', parameters: t.function.parameters || { type: 'object', properties: {} } });
-    } else if (t.type === 'function') {
-      out.push({ type: 'function', name: t.name || '', description: t.description || '', parameters: t.parameters || { type: 'object', properties: {} } });
+    if (t.type === 'function') {
+      const fn = t.function && typeof t.function === 'object' ? t.function : t;
+      // Responses can normalize omitted strictness into all-required fields.
+      // A synthetic subtitleStream:0 changes a whole-file read into a subtitle request.
+      out.push({ type: 'function', name: fn.name || '', description: fn.description || '',
+        parameters: fn.parameters || { type: 'object', properties: {} },
+        ...(fn.name === 'file_read' && { strict: false }) });
     } else {
       out.push(t); // web_search etc. pass through verbatim
     }
@@ -70534,7 +70542,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
   const MiB = 1024 * 1024;
   const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
     mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', mkv: 'video/x-matroska', avi: 'video/x-msvideo', webm: 'video/webm' };
-  const pending = new Map(), records = [], rejected = new Set(), uploads = [];
+  const pending = new Map(), records = [], rejected = new Map(), uploads = [];
   const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
   const fileRoute = adapter.fileVideo === true ? Object.freeze({ id: provider.id, model,
@@ -70626,7 +70634,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     }
     pending.clear();
   }
-  async function fallback(item) {
+  async function fallback(item, failure) {
     if (item.fallback) return item.fallback;
     const video = item.kind === 'video';
     const row = { note: item.label + ': original ' + item.kind + ' unavailable. ' + (video
@@ -70644,7 +70652,13 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
       } catch { assertAllowed(); }
       finally { bytes.fill(0); }
     }
-    if (video && !row.images) warn?.('原生视频不可用，未发送视频画面。可尝试用 file_read 读取指定时间段。');
+    if (video) {
+      // Only local reason codes and HTTP status numbers. No response text, URLs or file IDs.
+      const reason = failure || (item.unavailable ? 'attachment_read_failed_or_over_limit'
+        : rejected.get('video') || 'video_input_disabled_or_unsupported');
+      row.note += ' [original video not delivered: ' + reason + ']';
+      warn?.('原视频未送达（' + reason + '）。' + (row.images ? '仅提供抽帧，未提供声音。' : '未发送视频画面或声音。'));
+    }
     if (!video) warn?.('原生音频不可用，可使用转写或音频分析。');
     item.fallback = row;
     return row;
@@ -70686,7 +70700,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
           finally { bytes.fill(0); }
         } else {
           const receipt = await adapter.upload(request, item.blob, item.ext);
-          if (!receipt) { rows.push(await fallback(item)); continue; }
+          if (!receipt?.fileId) { rows.push(await fallback(item, receipt?.failure || 'files_upload_failed')); continue; }
           uploads.push(receipt);
           row.fileId = receipt.fileId;
         }
@@ -70708,7 +70722,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     const matches = { audio: /audio/i, video: /video|file_id/i };
     const kinds = records.filter(item => item.row && !item.fallback && !rejected.has(item.kind) &&
       (status === 413 || status === 415 || matches[item.kind].test(detail))).map(item => item.kind);
-    for (const kind of kinds) rejected.add(kind);
+    for (const kind of kinds) rejected.set(kind, 'model_http_' + status);
     return kinds.length > 0;
   }
   async function close() {
@@ -83877,8 +83891,14 @@ async function buildWorkbenchSelfStatus(args, ctx) {
         const p = activeOpenAiProvider(config);
         const capabilityProvider = (ctx && ctx.provider) || p;
         const cli = selectedAgentCli(config);
-        const modalities = { vision: capabilityProvider ? capabilityProvider.vision === true : null, audio: false, asr: !resolveAsrProvider(config).failure };
-        const configModalities = { vision: p ? p.vision === true : null, audio: false, asr: modalities.asr };
+        const asr = !resolveAsrProvider(config).failure;
+        const mediaSettings = (provider, model) => {
+          const adapter = provider && providerWireProtocol(provider).nativeMedia(provider, model || provider.model || provider.models?.[0]?.id || '');
+          return { vision: provider ? provider.vision === true : null, audio: !!adapter?.audio,
+            video: adapter?.video === true, fileVideo: adapter?.fileVideo === true, asr };
+        };
+        const modalities = mediaSettings(capabilityProvider, ctx?.execution?.requestModel);
+        const configModalities = mediaSettings(p);
         out.config = {
           provenance: 'configuration_defaults', identityAuthority: false,
           engine: p ? 'openai' : cli.id,
@@ -83897,13 +83917,16 @@ async function buildWorkbenchSelfStatus(args, ctx) {
           matrix: [
             { modality: 'image', tools: ['file_read'], input: 'as:image or auto', providerVisionEnabled: modalities.vision },
             { modality: 'document', tools: ['file_read'], input: 'PDF/OOXML/ODF; embedded images and page windows' },
-            { modality: 'audio', tools: ['audio_inspect', 'audio_transcribe'], analysis: 'local FFmpeg measurements', listening: false, transcriptionConfigured: modalities.asr },
+            { modality: 'audio', tools: ['file_read', 'audio_inspect', 'audio_transcribe'], analysis: 'local FFmpeg measurements', originalInputConfigured: modalities.audio, transcriptionConfigured: modalities.asr },
+            { modality: 'video', tools: ['file_read'], attachmentInputConfigured: modalities.video, fileInputEnabled: modalities.fileVideo,
+              input: 'For authorized originals use only path, as:auto and videoMode:native. Responses requires Files and video_read.' },
             { modality: 'code', tools: ['code_check', 'file_edit', 'file_write'], input: 'validateSyntax:true checks candidate before writing' },
             { modality: 'background', tools: ['shell_start', 'shell_poll', 'shell_kill'], available: !!capabilityProvider && !RUNTIME.isMcpChild && !(typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)), engine: 'native provider turns', fallback: 'CLI engine native background-command tools' },
             { modality: 'verification', tools: ['acceptance_report', 'media_probe', 'checkpoint_list'] },
           ],
           checkpointScope: 'Native journaled file operations only. Shell/script/ffmpeg/browser/application side effects are not checkpointed; recursive operations restore file contents, not empty-directory metadata.',
-          audioInputNote: 'This harness does not send raw audio to the chat model. ASR transcription and objective audio analysis do not constitute listening.',
+          originalMediaBlockedByPrivacy: !!PrivacyGateway.active() || !!config.privacyModeV1 && config.privacyModeV1 !== 'off',
+          audioInputNote: 'Media flags describe routing, not verified endpoint support or delivery. Privacy blocks originals. Stills, transcripts and measurements do not establish listening.',
         };
         if (section === 'capabilities') delete out.config;
       }
@@ -87689,7 +87712,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_read',
-    description: 'Read text, images, PDF, Office/ODF, FBX, audio or video. For video use as:image adaptive stills. Auto reads can send originals to the configured model outside privacy mode. Use audio_transcribe for speech and audio_inspect for metrics. Privacy defaults to text. Native vision on verified Windows Full supports protected PDF, reflowed Office and video stills via as:image.',
+    description: 'Read text, images, PDF, Office/ODF, FBX, audio or video. Original video: only path, as:auto and videoMode:native. Omit frame, track, subtitle and paging options. Requires per-model video input enabled outside privacy mode. Auto may send originals. Stills: as:image. Speech: audio_transcribe. Metrics: audio_inspect. Privacy defaults to text. Verified Windows Full supports protected document and video stills via as:image.',
     inputSchema: {
       type: 'object',
       properties: {

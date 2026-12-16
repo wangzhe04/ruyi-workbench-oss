@@ -30,7 +30,7 @@ async function turn(provider, attachments) {
   ok(result.ok, mode + ' turn completes ' + (result.error || ''));
   const history = await app.loadSession(session.id);
   const saved = JSON.stringify([events, history]);
-  ok(!saved.includes(encoded) && !saved.includes('file-hosted-') && !saved.includes(video.toString('base64')), mode + ' media stays outside events and stored history');
+  ok(!saved.includes(encoded) && !saved.includes('file-hosted-') && !saved.includes('fileCompact') && !saved.includes(video.toString('base64')), mode + ' media stays outside events and stored history');
 }
 (async () => {
   try {
@@ -46,6 +46,8 @@ async function turn(provider, attachments) {
           if (req.url === '/v1/files') {
             files.push({ headers: req.headers, raw });
             if (mode === 'missing') return send(404, {});
+            if (mode === 'compact') return send(200, { id: 'fileCompact_42' });
+            if (mode === 'invalid') return send(200, { id: 'file-../private' });
             if (mode === 'revoke-upload') await app.mutateConfig(value => {
               value.providers.find(p => p.id === 'tool').models[0].caps = ['no-video-input'];
             });
@@ -70,7 +72,7 @@ async function turn(provider, attachments) {
             if (mode === 'reject' && part(body, 'input_audio')) return send(422, { error: { message: 'Unknown input_audio' } });
             if (['tool','child'].includes(mode) && requests.length === 1) return send(200, { status: 'completed',
               output: ['clip.mp4', 'sound.wav'].map((file, i) => ({ type: 'function_call', name: 'file_read',
-                arguments: JSON.stringify({ path: file }), call_id: 'read_' + i })) });
+                arguments: JSON.stringify({ path: file, ...(i === 0 && { as: 'auto' }) }), call_id: 'read_' + i })) });
           }
           send(200, { status: 'completed', output: [answer] });
         } catch (error) { errors.push(error); send(500, {}); }
@@ -105,13 +107,19 @@ async function turn(provider, attachments) {
       !part(requests[0], 'input_image') && !samples, 'Astra receives the recording and original audio without local sampling');
     ok(deletes[0] === '/v1/files/file-hosted-1', 'turn cleanup deletes hosted video');
     await turn(providers[1], []);
+    const readTool = requests[0].tools.find(tool => tool.name === 'file_read');
+    ok(readTool.strict === false && JSON.stringify(readTool.parameters.required) === '["path"]' &&
+      readTool.parameters.properties.subtitleStream && readTool.parameters.properties.frameCount,
+      'Responses keeps subtitle and frame options optional on the wire');
     ok(requests.length === 2 && part(requests[1], 'input_video_reference') && part(requests[1], 'input_audio') &&
       requests[1].input.slice(-3, -1).every(item => item.type === 'function_call_output') && !samples, 'file_read sends recordings after a complete parallel tool batch');
     await turn(providers[2], attachments);
+    ok(JSON.stringify(requests[1].input).includes('model_http_400'), 'rejected video is identified even when stills are available');
     ok(requests.length === 3 && part(requests[1], 'input_audio') && !part(requests[2], 'input_audio') &&
       part(requests[2], 'input_image') && requests[2].tools.some(tool => tool.name === 'file_read') &&
       !requests[2].tools.some(tool => tool.type === 'video_read') && samples === 1, 'rejection downgrades one modality at a time, retaining local tools and fallback frames');
     await turn(providers[3], attachments);
+    ok(JSON.stringify(requests[0].input).includes('files_http_404'), 'missing Files endpoint is distinguished from model rejection');
     ok(requests.length === 1 && part(requests[0], 'input_image') && part(requests[0], 'input_audio') && samples === 2, 'missing Files endpoint falls back before model request');
     const count = files.length;
     await turn(providers[4], attachments);
@@ -237,12 +245,31 @@ async function turn(provider, attachments) {
         const result = await app.ToolPreparedMedia.readRecording(guarded, 'clip.mp4', args, () => t.fail('unexpected original read'));
         ok(result === null, 'explicit local read stays local ' + JSON.stringify(args));
       }
+      for (const testMode of ['compact', 'invalid', 'unreadable']) {
+        mode = testMode;
+        const testMedia = create(), start = files.length, cleaned = deletes.length;
+        try {
+          const file = testMode === 'unreadable' ? { ...attachments[0], id: 'invalid' } : attachments[0];
+          await testMedia.recordings.attachments([file]);
+          const body = await testMedia.recordings.prepare({ input: [] }, { chatUrl, headers });
+          if (testMode === 'compact') {
+            ok(part(body, 'input_video_reference')?.file_id === 'fileCompact_42' && files[start].raw.includes(video) &&
+              body.tools.some(t => t.type === 'video_read' && t.execution === 'server'), 'hosted ID without separator keeps original and server reader');
+          } else {
+            ok(!part(body, 'input_video_reference') && !JSON.stringify(body).includes('private') &&
+              JSON.stringify(body).includes(testMode === 'invalid' ? 'files_invalid_id' : 'attachment_read_failed_or_over_limit'),
+              'safe local reason without file reference: ' + testMode);
+          }
+        } finally { await testMedia.close(); }
+        ok(testMode === 'compact' ? deletes.at(-1) === '/v1/files/fileCompact_42' : deletes.length === cleaned,
+          'only valid hosted IDs become cleanup paths: ' + testMode);
+      }
       app.PrivacyGateway.configure({ privacyModeV1: 'basic', privacyRulesV1: [], providers: [] });
       let blocked;
       try { await project(); } catch (error) { blocked = error.code; }
       ok(blocked === 'privacy.policy_changed', 'privacy switch blocks replay even when media has already been prepared');
     } finally { await media.close(); }
-    ok(deletes.length === 8, 'cleanup runs after rejection and policy change');
+    ok(deletes.length === 9, 'cleanup runs after rejection and policy change');
     ok(!errors.length && !fake.errors.length, 'fake provider observed no errors');
   } catch (error) { t.fail(String(error.stack || error)); }
   finally {

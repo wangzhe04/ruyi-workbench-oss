@@ -106,6 +106,13 @@ test('image declaration and capability search surface native vision and provider
   const status = await srv.toolCall('workbench_self_status', { section: 'capabilities' }, { ...ctx, provider: { id: 'p', vision: true, apiStyle: 'responses' } });
   assert.equal(status.capabilities.modalities.vision, true, JSON.stringify(status));
   assert.equal(status.capabilities.modalities.audio, false);
+  const routed = await srv.toolCall('workbench_self_status', { section: 'capabilities' }, { ...ctx,
+    execution: { requestModel: 'gpt-6.3-astra' },
+    provider: { id: 'p', model: 'other', vision: true, apiStyle: 'responses', models: [{ id: 'other', caps: ['video-input'] }] } });
+  assert.equal(routed.capabilities.modalities.audio, true);
+  assert.equal(routed.capabilities.modalities.video, true);
+  assert.equal(routed.capabilities.modalities.fileVideo, false);
+  assert.equal(routed.capabilities.providerCapabilities.modelSupportProbed, false);
   assert.match(status.capabilities.checkpointScope, /not checkpointed/);
   const disabled = await srv.toolCall('workbench_self_status', { section: 'config' }, { ...ctx, provider: { id: 'p', vision: false, apiStyle: 'anthropic' } });
   assert.equal(disabled.capabilities.modalities.vision, false);

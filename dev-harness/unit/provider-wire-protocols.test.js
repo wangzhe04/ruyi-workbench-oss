@@ -229,7 +229,8 @@ test('[M] 请求体编码、推理强度、工具、输出上限、短补全', (
   assert.deepEqual(chat.applyTools({}, tools, { serverWebSearch: true }), { tools, tool_choice: 'auto' });
   assert.deepEqual(responses.applyTools({}, tools, { serverWebSearch: false }), { tools: [
     { type: 'function', name: 'web_search', description: 'd', parameters: { type: 'object' } },
-    { type: 'function', name: 'file_read', description: '', parameters: { type: 'object', properties: {} } }], tool_choice: 'auto' });
+    { type: 'function', name: 'file_read', description: '', parameters: { type: 'object', properties: {} }, strict: false }], tool_choice: 'auto' });
+  assert.equal(responses.applyTools({}, [{ type: 'function', name: 'file_read' }]).tools[0].strict, false);
   assert.deepEqual(responses.applyTools({}, tools, { serverWebSearch: true }).tools[0], { type: 'web_search' }, '服务端搜索只在显式开启时映射');
 
   assert.equal(chat.outputTokensField, 'max_tokens');
