@@ -1795,6 +1795,7 @@
   "skills.serviceMatch.noTemplate": "Service \"{{service}}\": no templates yet",
   "skills.serviceMatch.unknown": "Service \"{{service}}\": status unknown; the capabilities its {{count}} templates need have not been checked",
   "skills.serviceMatch.unknownMore": "; {{count}} more with unknown status",
+  "skills.status.checking": "Checking the capabilities this card needs…",
   "skills.status.needsConfig": "Needs setup",
   "skills.status.offline": "Needs the network and you are offline: work from local files for now, or reopen this once the connection is back",
   "skills.status.unknown": "Status unknown: the capabilities this card needs have not been checked",

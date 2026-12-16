@@ -1795,6 +1795,7 @@
   "skills.serviceMatch.noTemplate": "服务「{{service}}」：这类还没有模板",
   "skills.serviceMatch.unknown": "服务「{{service}}」：状态未知，{{count}} 个模板要用的能力还没检测过",
   "skills.serviceMatch.unknownMore": "，另有 {{count}} 个状态未知",
+  "skills.status.checking": "正在检测这张卡要用的能力…",
   "skills.status.needsConfig": "需要配置",
   "skills.status.offline": "需要联网，现在离线：可以先改用本地文件处理，或等网络恢复后再打开",
   "skills.status.unknown": "状态未知：这张卡要用的能力还没检测过",

@@ -417,10 +417,12 @@ async function handleApi(req, res, pathname) {
   }
   // ── v0.9-S2 Playbooks (§7.8 / §4 C2) ──────────────────────────────────────────────────────────────
   // GET: 内置 ∪ 用户 playbook,每项经能力矩阵评 available + unavailableReason(read-only, same-origin only).
+  // 3.1:首页任务卡开机就要出来 —— 不等冷能力探测;矩阵还会变时带 capabilitiesPending:true,前端隔一会儿再取(06 listPlaybooksNonBlocking)。
+  // 也不等开机首批 CLI 路径探测(01 150 S17,实测 0.8–4.7 s):清单与能力矩阵都用不到 claudePath / kimiPath,其余字段与正常读逐字节相同。
   if (req.method === 'GET' && pathname === '/api/playbooks') {
-    const config = await readConfig();
-    const playbooks = await listPlaybooksWithAvailability(config);
-    return send(res, json({ ok: true, playbooks }));
+    const config = await readConfig({ cliPaths: 'provisional' });
+    const { playbooks, capabilitiesPending } = await listPlaybooksNonBlocking(config);
+    return send(res, json({ ok: true, playbooks, capabilitiesPending }));
   }
   // 127-A-S02(41 号文 §5.9):自然语言 → 服务入口匹配。read-only 计算(评既有清单,零持久化),
   // 鉴权在 ROUTE_AUTH 按 token-browser 档(与 GET 同);匹配逻辑与引导上限全在 06 的 matchServiceEntry。

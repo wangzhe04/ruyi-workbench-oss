@@ -13,7 +13,8 @@ const { releaseEnvironment } = require('./lib/release-checks');
 //      promptTemplate/requires/engineHint/uiMode + available/unavailableReason), inputs typed.
 //   ② requires:['network'] availability — with capabilityProbeUrl at a DEAD port (offline), a network-
 //      requiring playbook is available:false with a reason. The desktopMcp-requiring built-in (ocr-scan)
-//      is likewise unavailable when no desktop bridge is present.
+//      is likewise unavailable when no desktop bridge is present. 3.1:GET 不再等冷能力探测(带 capabilitiesPending),
+//      「与能力矩阵一致」比的是定下来之后的那一份(首屏秒回与起动期 unknown 见 playbooks-nonblocking.e2e.js)。
 //   ③ POST a user playbook round-trips (GET shows it) + a user id OVERRIDES a built-in + DELETE removes the
 //      user-level file + DELETE a built-in → 403. Also: POST without token → 403.
 //   ④ draft — FAKE_DRAFT_JSON makes the fake play the drafter (non-stream call returns the JSON as content);
@@ -152,7 +153,8 @@ const DRAFT_JSON = JSON.stringify({
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    // 启动预算与第二实例同为 200 拍(30 s):负载下冷启动实测 8–14 s,旧的 40 拍(6 s)在那时直接红在「listening」。
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening');
     const token = await getToken(WB_PORT);
     ok(!!token, 'UI token scraped');
@@ -194,7 +196,16 @@ const DRAFT_JSON = JSON.stringify({
     // ── ② availability evaluation ────────────────────────────────────────────────────────────────────
     // desktopMcp: assert the LIVE ocr-scan availability AGREES with the actual capability matrix (present
     // depends on whether an ai-computer-control sibling is in this checkout — so we compare, not hardcode).
+    // 3.1:GET /api/playbooks 不再等冷能力探测 —— 首请求拿到的可能是临时矩阵(capabilitiesPending:true,桌面卡 unknown)。
+    // 「与能力矩阵一致」要比的是定下来的那一份:先让 /api/capabilities 把完整矩阵探完,取清单到 capabilitiesPending:false 为止,
+    // 再读一次 /api/capabilities(命中同一份缓存)来比。
+    ok(firstList.json && typeof firstList.json.capabilitiesPending === 'boolean', '① (3.1) GET /api/playbooks 带 capabilitiesPending 布尔(实得 ' + JSON.stringify(firstList.json && firstList.json.capabilitiesPending) + ')');
+    await getJson(WB_PORT, '/api/capabilities', {}, FIRST_CAPS_REQUEST_TIMEOUT_MS);
+    for (let i = 0; i < 100 && list && list.capabilitiesPending !== false; i++) { await sleep(300); list = (await getJson(WB_PORT, '/api/playbooks')).json || list; }
+    ok(list && list.capabilitiesPending === false, '② (3.1) 能力矩阵定下来之后 capabilitiesPending:false');
     const liveCaps = (await getJson(WB_PORT, '/api/capabilities')).json;
+    byId.clear();
+    for (const p of (list && list.playbooks) || []) byId.set(p.id, p);
     const desktopPresent = !!(liveCaps && liveCaps.desktopMcp && liveCaps.desktopMcp.present);
     const ocr = byId.get('ocr-scan');
     ok(ocr && ocr.available === desktopPresent, '② ocr-scan (requires desktopMcp) availability agrees with caps.desktopMcp.present (' + desktopPresent + ')');
@@ -204,7 +215,8 @@ const DRAFT_JSON = JSON.stringify({
     const unitEval = srv.evalPlaybookAvailability(unitOcr, { desktopMcp: { present: false }, network: { online: true }, provider: null });
     ok(unitEval.available === false && /桌面控制/.test(unitEval.unavailableReason), '② evalPlaybookAvailability(desktopMcp, present:false) → unavailable + reason (unit)');
     // 2026-10:merge-excel / pdf-summarize 读写 Excel、PDF 要靠桌面控制(excel_read / pdf_read_pages),声明了 desktopMcp。
-    ok(merge && merge.requires.includes('desktopMcp') && merge.available === desktopPresent, '② merge-excel (requires desktopMcp) availability agrees with caps (' + desktopPresent + ')');
+    const mergeSettled = byId.get('merge-excel');
+    ok(mergeSettled && mergeSettled.requires.includes('desktopMcp') && mergeSettled.available === desktopPresent, '② merge-excel (requires desktopMcp) availability agrees with caps (' + desktopPresent + ')');
     const pdfSum = byId.get('pdf-summarize');
     ok(pdfSum && pdfSum.requires.includes('desktopMcp') && pdfSum.available === desktopPresent, '② pdf-summarize (requires desktopMcp) availability agrees with caps');
     // Non-requiring built-ins are available even offline (network:false only gates network-requiring ones).

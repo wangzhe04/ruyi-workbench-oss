@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4580,
-    "requiredSymbols": 4557,
+    "providedSymbols": 4584,
+    "requiredSymbols": 4558,
     "edges": 987,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -7014,6 +7014,7 @@
         "buildVolatileParts",
         "builtinPlaybooksDir",
         "capTurnWait",
+        "capabilitiesForListing",
         "capabilitiesForSessionTurn",
         "capabilitiesForTurn",
         "capabilitiesUpgradable",
@@ -7046,6 +7047,7 @@
         "getCapabilities",
         "invalidateCapabilityCache",
         "isLongToolTask",
+        "listPlaybooksNonBlocking",
         "listPlaybooksWithAvailability",
         "loadAllPlaybooks",
         "markNetworkOnline",
@@ -7062,6 +7064,7 @@
         "parsePlaybookDraft",
         "parseThreadBrief",
         "peekCapabilities",
+        "playbookDesktopStarting",
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
@@ -7070,6 +7073,7 @@
         "probeNetwork",
         "providerEnvLines",
         "providerRawCompletion",
+        "provisionalCapabilities",
         "readDesktopAudit",
         "readPlaybooksFromDir",
         "readProjectMemory",
@@ -18627,6 +18631,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "getCapabilities",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "listPlaybooksNonBlocking",
           "kinds": [
             "call"
           ]
@@ -43030,6 +43041,7 @@
         "deleteUserPlaybook",
         "draftPlaybookFromSession",
         "getCapabilities",
+        "listPlaybooksNonBlocking",
         "listPlaybooksWithAvailability",
         "matchServiceEntry",
         "maybeRecordStorageTrend",

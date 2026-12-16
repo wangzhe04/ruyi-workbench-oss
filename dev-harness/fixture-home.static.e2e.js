@@ -555,7 +555,9 @@ try {
   // 2026-10 子代理时限 +1 件:agent-node-limits(env 缝把分钟缩成秒,断言里有 5 处秒级上界:等待窗 / 硬上限 / 宽限 / 空闲 —— 判的就是各层时限在哪一刻动手,
   // 整件进独占桶,不走就地豁免)→ 31。
   // 152 L1 adds the send-preflight deadline in memory-preflight-snapshot; the runner measures it exclusively.
-  const WALLCLOCK_OWNER_FILES = 34; // +1: session-search-background (151 4A) 三处就地豁免:首发不建、首发不付整片、后台 60 s 验收界。 +1: media HTTP lifecycle checks a fixed product expiry value, not processing speed.   // 128f-⑪ 新件 steward-deferred-permission(判的就是超时窗口 20 s 对 45 s,两处就地豁免)
+  // 3.1 +1 件:playbooks-nonblocking(N1「闸门关着时清单秒回」一处就地豁免 —— 界 4 s 取桥接扫描总时限 8 s 的一半,修后实得几百毫秒,
+  // 反向(路由照旧等冷探测)实得 ≥ 10 s)→ 35。
+  const WALLCLOCK_OWNER_FILES = 35; // +1: session-search-background (151 4A) 三处就地豁免:首发不建、首发不付整片、后台 60 s 验收界。 +1: media HTTP lifecycle checks a fixed product expiry value, not processing speed.   // 128f-⑪ 新件 steward-deferred-permission(判的就是超时窗口 20 s 对 45 s,两处就地豁免)
   const EXEMPT_MARK = /墙钟上界豁免[：:]\s*(\S.{11,})/;
   const owners = [];
   const unclassified = [];

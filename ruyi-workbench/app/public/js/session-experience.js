@@ -1934,14 +1934,42 @@ function buildFirstRunState() {
 /* ---------------- v0.9-S2: Playbooks (§7.8 / §4 C2) ---------------- */
 // Fetch the playbook list (built-in ∪ user, each with availability) into state, then re-render the empty
 // state if it's currently showing. Best-effort — a failure leaves the cards absent, never throws to boot.
+// 3.1:清单路由不再等冷能力探测 —— 开机先拿到卡片,能力还没定的卡是「未知」(不灰)。回包带 capabilitiesPending:true 时
+// 隔一会儿再取一次,定了就停;有界(PLAYBOOK_PENDING_RETRY_MS 那几拍,合计约 30 s):桌面组件真起不来时探针自己会落定成
+// 「需要配置」,不靠前端无限轮询。显式刷新(保存 / 删除之后)重置这一串;后发先至的旧回包不覆盖新的。
+const PLAYBOOK_PENDING_RETRY_MS = Object.freeze([2000, 2000, 3000, 4000, 5000, 6000, 8000]);
+let playbookLoadSeq = 0;
+let playbookRetryTimer = null;
+let playbookRetryAttempt = 0;
+let playbooksPending = false;   // 最近一份清单的能力矩阵还没定:未知的卡说「正在检测」
 async function refreshPlaybooks() {
-  try { const r = await api('/api/playbooks'); state.playbooks = (r && r.playbooks) || []; }
-  catch { state.playbooks = []; }
+  if (playbookRetryTimer) { clearTimeout(playbookRetryTimer); playbookRetryTimer = null; }
+  playbookRetryAttempt = 0;
+  return loadPlaybooks(false);
+}
+async function loadPlaybooks(isRetry) {
+  const seq = ++playbookLoadSeq;
+  let playbooks = null, pending = false;
+  try { const r = await api('/api/playbooks'); playbooks = (r && r.playbooks) || []; pending = !!(r && r.capabilitiesPending); }
+  catch { playbooks = isRetry ? null : []; pending = isRetry; }   // 重取失败:留着手上那份卡,照常排下一拍
+  if (seq !== playbookLoadSeq) return;
+  const before = isRetry ? JSON.stringify([state.playbooks, playbooksPending]) : '';
+  if (playbooks) { state.playbooks = playbooks; playbooksPending = pending; }
+  if (pending && playbookRetryAttempt < PLAYBOOK_PENDING_RETRY_MS.length) {
+    playbookRetryTimer = setTimeout(() => { playbookRetryTimer = null; void loadPlaybooks(true); }, PLAYBOOK_PENDING_RETRY_MS[playbookRetryAttempt++]);
+  } else if (pending) playbooksPending = false;   // 预算用完:不再说「正在检测」,未知的卡回到「状态未知」
   // If the empty state is on screen, refresh it so the freshly-loaded cards appear.
   const box = $('messages');
-  if (box && box.querySelector('.empty-state') && (!state.currentSession || !(state.currentSession.messages || []).length)) {
-    box.innerHTML = ''; box.appendChild(buildEmptyState());
-  }
+  if (!(box && box.querySelector('.empty-state') && (!state.currentSession || !(state.currentSession.messages || []).length))) return;
+  if (!isRetry) { box.innerHTML = ''; box.appendChild(buildEmptyState()); return; }
+  // 重取:卡片没变就不动 DOM;变了只换任务卡那一段(首屏其余部分与焦点不跟着重建)。
+  if (JSON.stringify([state.playbooks, playbooksPending]) === before) return;
+  const wrap = box.querySelector('.empty-state');
+  const old = wrap.querySelector('.pb-section');
+  const next = buildPlaybookSection();
+  if (old && next) { old.parentNode.insertBefore(next, old); old.remove(); }
+  else if (old) old.remove();
+  else if (next) wrap.appendChild(next);
 }
 // Build the playbook card grid section, filtered by the current uiMode (a card's uiMode:'simple'|'pro'|'both'
 // gates where it shows). Returns null when there are no cards to show. XSS discipline: all playbook text goes
@@ -1970,7 +1998,8 @@ function buildPlaybookCard(pb) {
   const description = playbookDisplayDescription(pb);
   if (description) card.appendChild(el('div', 'pb-card-desc', description));
   // 127-⑧:未知/需配置/离线降级一句话(可用 → 不建节点);离线那句已含原因,不再叠 ⛔ 原因行。
-  const statusText = playbookStatusText(pb);
+  // 3.1:能力矩阵还没定(开机探测在飞、桌面组件还在起)时,未知的卡说「正在检测」—— 中性的过渡态,不是坏了。
+  const statusText = pb.status === 'unknown' && playbooksPending ? t('skills.status.checking') : playbookStatusText(pb);
   if (statusText) card.appendChild(el('div', 'muted pb-card-status', statusText)).dataset.status = pb.status || 'unknown';
   if (!available && !(statusText && pb.status === 'unavailable')) card.appendChild(el('div', 'pb-card-reason', playbookDisplayUnavailableReason(pb) || t('skills.unavailable')));
   if (available) card.onclick = () => openPlaybookModal(pb);

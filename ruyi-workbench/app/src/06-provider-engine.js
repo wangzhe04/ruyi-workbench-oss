@@ -407,6 +407,11 @@ async function capabilitiesForTurn(config) {
     local = r === CAP_TURN_TIMEOUT ? null : r;
   }
   if (_capCache) return capabilitiesWithConfigFacts(_capCache.value, config);   // 等本机三项的那会儿整份探完了:用完整的
+  return provisionalCapabilities(config, partial, local);
+}
+// 冷缓存时按在飞那次探测【已经落定的格子】拼一份临时矩阵(provisional:true,不进缓存)。没落定的格子:联网记 null(未知),
+// 桌面组件记 pending(还在起),本机三项按「不在」。回合入口(capabilitiesForTurn)与首页任务卡清单(capabilitiesForListing)共用这一个拼法。
+function provisionalCapabilities(config, partial, local) {
   const provider = activeOpenAiProvider(config);
   return {
     network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso() },
@@ -418,6 +423,25 @@ async function capabilitiesForTurn(config) {
     engine: provider ? 'openai' : 'claude',
     provisional: true,
   };
+}
+// 3.1:首页一键任务卡清单(GET /api/playbooks)的能力矩阵 —— 绝不等冷探测。
+//   · 缓存在(没过期或已过期)→ 立刻答它;过期就顺手起一次后台重探(与 capabilitiesForTurn 同口径)。
+//   · 冷缓存(开机)→ 起 / 共用在飞的那次探测,至多等 CAP_TURN_COLD_WAIT_MS;没探完就用已经落定的格子拼临时矩阵。
+//     与回合入口两处不同:不再多等本机三项(任务卡不看 git / rg);也不占「同一次探测只让一个回合等」那一格(partial.turnWaited)——
+//     首页先拉清单,不会让随后的首个回合少等那一段。
+// 修前清单路由直接 await getCapabilities:冷探测要等最慢那一路(桌面组件起动竞速 3.5 s;Full 包里 ACC 冷起动更久),
+// 能力缓存又只在内存里,于是每次开机首页卡片都要空白几秒,Full 包至多 ~20 s。
+async function capabilitiesForListing(config) {
+  if (_capCache) {
+    if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
+    return capabilitiesWithConfigFacts(_capCache.value, config);
+  }
+  const probe = getCapabilities(config).catch(() => null);
+  const partial = _capInflightPartial;
+  const done = await capTurnWait(probe, CAP_TURN_COLD_WAIT_MS);
+  if (done !== CAP_TURN_TIMEOUT) return capabilitiesWithConfigFacts(done, config);
+  if (_capCache) return capabilitiesWithConfigFacts(_capCache.value, config);
+  return provisionalCapabilities(config, partial, partial && partial.localValue);
 }
 
 // ============================================================================
@@ -1219,10 +1243,20 @@ async function loadAllPlaybooks() {
 // status 只陈述事实、不改放行 —— 未知的卡照旧能点,只是文案说「未知」。不动任何探针。逐项:
 //   network    online true 通过 / false → unavailable(离线,改配置补不回来) / 其余(null、缺席、非布尔)→ unknown
 //   desktopMcp present true 通过 / false → needs_config(探针说没检测到;探针出错也折成 false、分不出,记债) / 其余 → unknown
+//              3.1 例外:「还在起」(playbookDesktopStarting —— desktopMcp.pending,或临时矩阵缺桌面格)→ unknown,且按联网 null 的
+//              口径 fail-open(available 仍 true、不报缺项、不给原因)。ACC 起动在进行不是「没检测到」;起来了下一份矩阵就是
+//              available,真起不来探针会留失败记录、落定成 present:false → needs_config。临时矩阵里已落定的桌面格是真探测结果,照常判。
 //   vision     provider===null → needs_config(没配兼容 provider,CLI 引擎,配置层事实) / vision true 通过 /
 //              vision false → needs_config / 其余(caps 或 provider 缺席、非对象、非布尔)→ unknown
 // 多项取最重:unavailable > needs_config > unknown > available —— 有一项未知就绝不会是 available。
+// 临时矩阵(caps.provisional)不另开判据:没落定的联网格本来就是 null、桌面格本来就是 pending,两格都落到 unknown。
 const PLAYBOOK_STATUS_RANK = ['available', 'unknown', 'needs_config', 'unavailable'];
+function playbookDesktopStarting(caps) {
+  if (!caps || typeof caps !== 'object') return false;
+  const dm = caps.desktopMcp;
+  if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
+  return caps.provisional === true;
+}
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
@@ -1235,6 +1269,7 @@ function evalPlaybookAvailability(pb, caps) {
       if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
+      if (playbookDesktopStarting(caps)) { fact(null); continue; }   // 还在起:unknown,不灰(见头注 3.1 例外)
       if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '需要桌面控制(未检测到 ai-computer-control)'; }
       fact(caps && caps.desktopMcp ? caps.desktopMcp.present : undefined, 'needs_config');
     } else if (r === 'vision') {
@@ -1247,10 +1282,19 @@ function evalPlaybookAvailability(pb, caps) {
 }
 
 // The public listing: every playbook, each annotated with available + unavailableReason from the current caps.
+// 服务入口匹配、管家 / 模型侧的清单工具都走这一份(完整矩阵):它们是用户或模型当下要据此行动的回答,宁可等探测落定。
 async function listPlaybooksWithAvailability(config) {
   const list = await loadAllPlaybooks();
   const caps = await getCapabilities(config).catch(() => null);
   return list.map(pb => ({ ...pb, ...evalPlaybookAvailability(pb, caps) }));
+}
+// 3.1:首页一键任务卡(GET /api/playbooks)—— 开机就要出来,不等冷能力探测(capabilitiesForListing)。
+// capabilitiesPending:这份矩阵还会变(冷启动临时矩阵,或桌面组件还在起 —— capabilitiesUpgradable 同一判据),
+// 前端据此隔一会儿再取一次;此时没落定的那几格在卡片上是 unknown(不灰),不是 needs_config。
+async function listPlaybooksNonBlocking(config) {
+  const list = await loadAllPlaybooks();
+  const caps = await capabilitiesForListing(config).catch(() => null);
+  return { playbooks: list.map(pb => ({ ...pb, ...evalPlaybookAvailability(pb, caps) })), capabilitiesPending: capabilitiesUpgradable(caps) };
 }
 
 // ── 127-A-S02(41 号文 §5.9「将自然语言与既有模板入口接通」)─────────────────────────────────

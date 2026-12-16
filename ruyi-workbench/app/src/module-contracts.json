@@ -6878,6 +6878,7 @@
         "buildVolatileParts",
         "builtinPlaybooksDir",
         "capTurnWait",
+        "capabilitiesForListing",
         "capabilitiesForSessionTurn",
         "capabilitiesForTurn",
         "capabilitiesUpgradable",
@@ -6910,6 +6911,7 @@
         "getCapabilities",
         "invalidateCapabilityCache",
         "isLongToolTask",
+        "listPlaybooksNonBlocking",
         "listPlaybooksWithAvailability",
         "loadAllPlaybooks",
         "markNetworkOnline",
@@ -6926,6 +6928,7 @@
         "parsePlaybookDraft",
         "parseThreadBrief",
         "peekCapabilities",
+        "playbookDesktopStarting",
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
@@ -6934,6 +6937,7 @@
         "probeNetwork",
         "providerEnvLines",
         "providerRawCompletion",
+        "provisionalCapabilities",
         "readDesktopAudit",
         "readPlaybooksFromDir",
         "readProjectMemory",
@@ -18431,6 +18435,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "getCapabilities",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "listPlaybooksNonBlocking",
           "kinds": [
             "call"
           ]

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 148 | 4580 | 4557 | 987 | 67 | 0 | 1 |
+| 148 | 4584 | 4558 | 987 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -77,7 +77,7 @@
 | 59 | `05b-kimi-bridge.js` | engine | 130 | 83 | 13 |
 | 60 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 61 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 62 | `06-provider-engine.js` | engine | 164 | 77 | 18 |
+| 62 | `06-provider-engine.js` | engine | 168 | 77 | 18 |
 | 63 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 64 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 65 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -107,7 +107,7 @@
 | 89 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 90 | `12-tool-dispatch.js` | tools | 81 | 177 | 28 |
 | 91 | `13f-native-tool-schemas.js` | transport | 4 | 1 | 1 |
-| 92 | `13-http-router.js` | transport | 76 | 277 | 37 |
+| 92 | `13-http-router.js` | transport | 76 | 278 | 37 |
 | 93 | `13b-api-domain-routes.js` | transport | 41 | 69 | 11 |
 | 94 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
 | 95 | `13d-core-domain-routes.js` | transport | 43 | 144 | 15 |
@@ -595,7 +595,7 @@
 | `13-http-router.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle` |
 | `13-http-router.js` | `05-claude-engine.js` | backward | `CLAUDE_ENDPOINT_PRESETS`, `PROVIDER_PRESETS`, `activeOpenAiProvider`, `agentCliAdapter`, `maskProviders`, `maskedSecretConflictMessage`, `maskedSecretConflicts`, `sanitizeProvider`, `unmaskProviders` |
 | `13-http-router.js` | `05b-kimi-bridge.js` | backward | `applyKimiStatusToSession`, `kimiSessionStatus`, `kimiStatusFingerprint`, `kimiUsageFromStatus` |
-| `13-http-router.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES`, `buildMetricsPayload`, `buildOpsMetrics`, `collectAudit`, `collectStorageStats`, `deleteUserPlaybook`, `draftPlaybookFromSession`, `getCapabilities`, `listPlaybooksWithAvailability`, `matchServiceEntry`, `maybeRecordStorageTrend`, `normalizePlaybook`, `playbookReuseSources`, `recordRequestMetric`, `saveUserPlaybook`, `storageSweep` |
+| `13-http-router.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES`, `buildMetricsPayload`, `buildOpsMetrics`, `collectAudit`, `collectStorageStats`, `deleteUserPlaybook`, `draftPlaybookFromSession`, `getCapabilities`, `listPlaybooksNonBlocking`, `listPlaybooksWithAvailability`, `matchServiceEntry`, `maybeRecordStorageTrend`, `normalizePlaybook`, `playbookReuseSources`, `recordRequestMetric`, `saveUserPlaybook`, `storageSweep` |
 | `13-http-router.js` | `06d-memory-domain.js` | backward | `MEMORY_EXCLUSION_MAX`, `analyzeMemoryMaintenance`, `applyMemoryRelationProposal`, `confirmMemoryRelation`, `decideMemoryProposal`, `deleteMemory`, `deleteMemoryRelation`, `draftMemoryFromSession`, `listMemoryProjectGroups`, `listMemoryRelations`, `loadMemoryRegistry`, `memoryFailureResponse`, `migrateLegacyAccMemory`, `migrateMemory`, `moveMemoryScope`, `projectKeyForCwd`, `proposeMemoryFromSession`, `proposeMemoryRelation`, `readMemoryItem`, `replayPendingMemoryProposal`, `resolveCoreMemoryState`, `saveConfirmedNewMemory`, `saveMemory`, `syncAgentInstructionImports` |
 | `13-http-router.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `autonomyGrants`, `dryRunGrantFiles`, `listGrantsView`, `normalizeGrant`, `revokeAllGrants`, `revokeGrant` |
 | `13-http-router.js` | `06ha-semantic-retrieval.js` | backward | `SemanticPolicyConsumers`, `SemanticWindowPolicy` |
