@@ -21,6 +21,8 @@
 //   ⑪ 大编辑器的「有没存的改动」确认（modal.js dirty 口）；
 //   ⑫ 读数：fmtTokens / ctxLenBadge 不出「1000K」；等待时限的复数；时间与千分位跟界面语言走；
 //   ⑬ 批量记忆候选卡（61 号文 C3）：一张卡逐条勾选，保存只送勾上的下标；失败卡片与勾选都在、按钮还给用户；成功才收卡。
+//   ⑭ 首页任务卡（3.1）：清单不等冷能力探测，能力没定的卡先画成「正在检测」（可点、不灰）；隔一会儿再取，定了就停、有界；
+//      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -705,6 +707,89 @@ test('⑦ playbook 弹窗：required 的输入留空不发出去，填上才发'
   go.onclick();
   await flush();
   assert.deepEqual(sent, ['清理 D:/Downloads 备注 '], '必填项填上就发;选填项留空照旧可以');
+});
+
+// 3.1:GET /api/playbooks 不再等冷能力探测 —— 开机先画卡,能力没定(capabilitiesPending)的卡是「正在检测」(中性、可点、不灰),
+// 隔一会儿再取,定了就停;有界;重取时卡片没变不动 DOM、变了只换任务卡那一段;显式刷新重置这一串,旧回包不覆盖新的。
+test('⑭ 首页任务卡：能力没定先画、隔一会儿再取、定了就停；有界；显式刷新重置、旧回包不覆盖', async () => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { state } = await load('state.js');
+  const i18n = await load('i18n.js');
+  await i18n.setLocale('zh-CN');
+  const domain = createSessionExperienceDomain({ playbookStatusText: pb => (pb.status === 'unknown' ? '状态未知' : '') });
+  const desk = status => ({ id: 'pb-desk', title: '桌面卡', requires: ['desktopMcp'], uiMode: 'both', status, available: true, unavailableReason: '', missingCaps: [] });
+  const plain = { id: 'pb-plain', title: '普通卡', requires: [], uiMode: 'both', status: 'available', available: true, unavailableReason: '', missingCaps: [] };
+  let reply = () => ({ ok: true, playbooks: [desk('unknown'), plain], capabilitiesPending: true });
+  const calls = () => apiCalls.filter(c => c.url.endsWith('/api/playbooks')).length;
+  apiHandler = url => (url.endsWith('/api/playbooks') ? reply() : { ok: true });
+  state.currentSession = null;
+  state.sessions = [{ id: 'sess_pb' }];
+  const shared = document.getElementById('messages');   // ⑬ 留下的那一个先摘下,收尾再挂回去
+  if (shared) shared.remove();
+  const box = document.mount('div', 'messages');
+  box.appendChild(domain.buildEmptyState());
+  const card = () => box.querySelectorAll('.pb-card').find(n => n.textContent.includes('桌面卡'));
+  test.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const before = calls();
+    await domain.refreshPlaybooks();
+    await flush();
+    assert.equal(calls() - before, 1);
+    assert.equal(card().tagName, 'BUTTON', '能力没定的卡可点(不是置灰的 div)');
+    assert.equal(card().classList.contains('unavailable'), false);
+    const status = card().querySelector('.pb-card-status');
+    assert.equal(status.textContent, i18n.t('skills.status.checking'), '说「正在检测」,不说「未检测到」');
+    assert.match(status.textContent, /^正在检测/, '译文在目录里(不是缺键占位)');
+    assert.equal(status.dataset.status, 'unknown');
+    assert.equal(card().querySelector('.pb-card-reason'), null, '没有 ⛔ 原因行');
+    const wrap = box.querySelector('.empty-state');
+    const section = box.querySelector('.pb-section');
+    test.mock.timers.tick(1999); await flush();
+    assert.equal(calls() - before, 1, '2 s 之内不重取');
+    test.mock.timers.tick(1); await flush();
+    assert.equal(calls() - before, 2, '隔 2 s 重取一次');
+    assert.equal(box.querySelector('.pb-section'), section, '卡片没变:不动 DOM');
+    reply = () => ({ ok: true, playbooks: [desk('available'), plain], capabilitiesPending: false });
+    test.mock.timers.tick(2000); await flush();
+    assert.equal(calls() - before, 3);
+    assert.equal(box.querySelector('.empty-state'), wrap, '首屏其余部分不重建');
+    assert.notEqual(box.querySelector('.pb-section'), section, '卡片变了:只换任务卡那一段');
+    assert.equal(card().querySelector('.pb-card-status'), null, '定了:可用的卡不出状态行');
+    test.mock.timers.tick(120000); await flush();
+    assert.equal(calls() - before, 3, '定了就停');
+
+    // 有界:一直没定也只重取 PLAYBOOK_PENDING_RETRY_MS 那几拍;预算用完不再说「正在检测」。
+    reply = () => ({ ok: true, playbooks: [desk('unknown'), plain], capabilitiesPending: true });
+    const bounded = calls();
+    await domain.refreshPlaybooks();
+    await flush();
+    for (let i = 0; i < 20; i++) { test.mock.timers.tick(10000); await flush(); }
+    assert.equal(calls() - bounded, 8, '显式 1 次 + 重取 7 次,之后不再取');
+    assert.equal(card().querySelector('.pb-card-status').textContent, '状态未知', '预算用完:回到「状态未知」');
+    assert.equal(card().tagName, 'BUTTON');
+
+    // 显式刷新重置这一串;在飞的旧重取后到也不覆盖新的。
+    const gate = deferred();
+    await domain.refreshPlaybooks();
+    await flush();
+    reply = () => gate.promise;
+    test.mock.timers.tick(2000); await flush();   // 第一拍重取发出,回包被捏住
+    reply = () => ({ ok: true, playbooks: [desk('available'), plain], capabilitiesPending: false });
+    await domain.refreshPlaybooks();
+    await flush();
+    gate.resolve({ ok: true, playbooks: [desk('unknown')], capabilitiesPending: true });
+    await flush();
+    assert.deepEqual(state.playbooks.map(p => [p.id, p.status]), [['pb-desk', 'available'], ['pb-plain', 'available']], '后到的旧回包不覆盖');
+    const settled = calls();
+    test.mock.timers.tick(120000); await flush();
+    assert.equal(calls(), settled, '旧回包不再续排重取');
+  } finally {
+    test.mock.timers.reset();
+    box.remove();
+    if (shared) document.body.appendChild(shared);
+    state.sessions = [];
+    state.playbooks = [];
+  }
 });
 
 // ── ⑤⑥ 工作流：编辑器与运行监控（agent-workflows 域）────────────────────────────────────────────
