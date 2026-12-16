@@ -155,6 +155,39 @@ test('[H4] providerFixCompletion:400 去掉思考开关再打一次;SSE 兜底;�
   assert.deepEqual(r, { result: { ok: false, error: 'provider base URL is not set' }, calls: [] });
 });
 
+// 31 版复核:句尾改字落在 OpenAI 推理模型(o 系、gpt-5.x)上 —— 先报不认 thinking 开关,去掉之后又报 temperature 只收缺省值。
+// 修前只有 plain 那一发,两发都 400,每次改字都失败;现在第二发又被拒收 temperature 时问协议登记表去掉它再打一次(至多三发),
+// 并按「端点 + 模型」记住:之后同一端点上的同一模型的短补全直接不带 temperature:0。别的 400 仍只有两发(上一件钉着)。
+test('[H4b] providerFixCompletion:推理模型拒收 temperature:0', async () => {
+  const THINK_400 = JSON.stringify({ error: { message: 'Unrecognized request argument supplied: thinking', type: 'invalid_request_error', param: null, code: null } });
+  const TEMP0_400 = JSON.stringify({ error: { message: "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported.", type: 'invalid_request_error', param: 'temperature', code: 'unsupported_value' } });
+  const quick = (model, plain, temp) => JSON.stringify({ model, messages: FIX_MSGS, stream: false, ...(temp ? { temperature: 0 } : {}), max_tokens: 400, ...(plain ? {} : { thinking: { type: 'disabled' }, enable_thinking: false }) });
+  let r = await run([{ status: 400, body: THINK_400 }, { status: 400, body: TEMP0_400 }, { status: 200, body: CHAT_OK }], () => providerFixCompletion(P.A, 'o3-h4b', FIX_MSGS));
+  assert.equal(r.result.ok, true, JSON.stringify(r.result));
+  assert.deepEqual(r.calls.map(c => c.body), [quick('o3-h4b', false, true), quick('o3-h4b', true, true), quick('o3-h4b', true, false)]);
+  r = await run([{ status: 400, body: THINK_400 }, { status: 200, body: CHAT_OK }], () => providerFixCompletion(P.A, 'o3-h4b', FIX_MSGS));
+  assert.equal(r.result.ok, true);
+  assert.deepEqual(r.calls.map(c => c.body), [quick('o3-h4b', false, false), quick('o3-h4b', true, false)], '记住了:之后不带 temperature:0');
+  // 先报 temperature 的端点:先只去掉 temperature(思考开关照带);那一发又被拒,再去掉思考开关(此时已学到,不带 temperature)
+  r = await run([{ status: 400, body: TEMP0_400 }, { status: 400, body: THINK_400 }, { status: 200, body: CHAT_OK }], () => providerFixCompletion(P.A, 'o4-h4b', FIX_MSGS));
+  assert.equal(r.result.ok, true);
+  assert.deepEqual(r.calls.map(c => c.body), [quick('o4-h4b', false, true), quick('o4-h4b', false, false), quick('o4-h4b', true, false)]);
+  assert.equal(JSON.parse((await run([{ status: 200, body: CHAT_OK }], () => providerFixCompletion(P.A, 'gpt-4.1-h4b', FIX_MSGS))).calls[0].body).temperature, 0, '同端点别的模型照带 temperature:0');
+});
+
+// 31 版复核:辅助调用 + 远端未知模型(gpt-5.x 等不在调用策略表里的)缺省不发推理字段,但用户自己压到 none / minimal / low 的照发 ——
+// 只按「不发」走的话,刻意调低的用户反倒回到服务端缺省档(gpt-5 是 medium),线程起名 / 记忆审稿更慢更贵。高于 low 的不发。
+test('[H5c] providerRawCompletion:远端未知模型上用户压低的推理档照发,高档不发', async () => {
+  for (const [effort, sent] of [['none', 'none'], ['minimal', 'minimal'], ['low', 'low'], ['medium', undefined], ['xhigh', undefined], ['', undefined]]) {
+    const r = await run([{ status: 200, body: CHAT_OK }], () => providerRawCompletion({ ...P.A, id: 'h5c-' + (effort || 'default'), reasoningEffort: effort }, RAW_HIST));
+    const body = JSON.parse(r.calls[0].body);
+    assert.equal(body.reasoning_effort, sent, `chat ${effort || '(default)'}`);
+    assert.ok(!('max_tokens' in body), '未知模型不发输出上限');
+  }
+  const r = await run([{ status: 200, body: RESP_OK }], () => providerRawCompletion({ ...P.C, id: 'h5c-resp', model: 'gpt-5.6-h5c', reasoningEffort: 'minimal' }, RAW_HIST));
+  assert.deepEqual(JSON.parse(r.calls[0].body).reasoning, { effort: 'minimal' }, 'responses 同样照发 minimal');
+});
+
 // providerRawCompletion 的首条 system(chat)/instructions 开头(responses)是提示词包里的身份层 —— 那是提示词的事,
 // 不归本件钉;换成占位后其余字节逐字比对。
 function maskIdentity(body) {

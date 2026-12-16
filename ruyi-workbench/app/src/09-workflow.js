@@ -2388,7 +2388,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
     const cacheUserPrefix = (anchorIndex < 0 ? viewHistory.findLast(m => m?.role === 'user') : viewHistory[anchorIndex])?.content;
     const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
-    wire.applyTemperature(b, temp);
+    // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
+    // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 lastModelEndpoint),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
+    wire.applyTemperature(b, temp, { url: cacheEndpoint || lastModelEndpoint });
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });

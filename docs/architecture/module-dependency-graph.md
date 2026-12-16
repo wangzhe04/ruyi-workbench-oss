@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 149 | 4680 | 4591 | 993 | 67 | 0 | 1 |
+| 149 | 4702 | 4594 | 993 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -68,8 +68,8 @@
 | 50 | `04-desktop-shell.js` | foundation | 1 | 10 | 3 |
 | 51 | `04f-toolbox-services.js` | foundation | 26 | 14 | 3 |
 | 52 | `04h-provider-http.js` | foundation | 18 | 2 | 2 |
-| 53 | `04i-provider-anthropic.js` | foundation | 59 | 1 | 1 |
-| 54 | `04i-provider-wire.js` | foundation | 47 | 20 | 2 |
+| 53 | `04i-provider-anthropic.js` | foundation | 63 | 1 | 1 |
+| 54 | `04i-provider-wire.js` | foundation | 57 | 21 | 2 |
 | 55 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 56 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
 | 57 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
@@ -78,7 +78,7 @@
 | 60 | `05b-kimi-bridge.js` | engine | 130 | 83 | 13 |
 | 61 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 62 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 63 | `06-provider-engine.js` | engine | 164 | 77 | 18 |
+| 63 | `06-provider-engine.js` | engine | 167 | 77 | 18 |
 | 64 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 65 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 66 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -99,7 +99,7 @@
 | 81 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 82 | `09-workflow.js` | orchestration | 34 | 316 | 29 |
 | 83 | `09c-thread-relay.js` | orchestration | 1 | 48 | 13 |
-| 84 | `10-context-governance.js` | orchestration | 251 | 140 | 25 |
+| 84 | `10-context-governance.js` | orchestration | 256 | 142 | 25 |
 | 85 | `11-native-tools.js` | tools | 143 | 51 | 9 |
 | 86 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 87 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
@@ -305,7 +305,7 @@
 | `04h-provider-http.js` | `03c-model-dispatch-context.js` | backward | `ModelDispatchContext` |
 | `04i-provider-anthropic.js` | `04h-provider-http.js` | backward | `providerBaseWithV1` |
 | `04i-provider-wire.js` | `04h-provider-http.js` | backward | `providerApiBase`, `providerBaseWithV1`, `providerCompletionUrl`, `providerRequestHeaders`, `providerUploadVideo` |
-| `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicApiBase`, `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `applyAnthropicEffort`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicUsage` |
+| `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicApiBase`, `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `applyAnthropicEffort`, `applyAnthropicOutputLimit`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicUsage` |
 | `04j-voice-learn.js` | `04j-hanzi-pinyin.js` | backward | `HanziPinyin` |
 | `04j-voice-learn.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `04k-hyperlink.js` | `00-boot.js` | backward | `RuyiHyperLink`, `crypto`, `fs`, `fsp`, `path`, `paths`, `runKeyedChain` |
@@ -523,9 +523,9 @@
 | `10-context-governance.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `10-context-governance.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `activeChildren`, `assertSessionExecutionOwner`, `driverAutoSessions`, `logEvent`, `recordSessionExecutionOwner`, `redact`, `requestSessionExecutionStop`, `revalidateSessionExecutionPermission`, `sessionExecutionSnapshot`, `stopSession`, `turnOutcomePending`, `turnSettlers` |
 | `10-context-governance.js` | `04h-provider-http.js` | backward | `providerBaseWithV1`, `providerModelPostOnce` |
-| `10-context-governance.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerWireProtocol` |
+| `10-context-governance.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerReasoningEffort`, `providerWireProtocol` |
 | `10-context-governance.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter`, `runClaudeTurn` |
-| `10-context-governance.js` | `06-provider-engine.js` | backward | `buildProviderSystemPrompt`, `buildStableSystemPrompt`, `settleThreadBrief` |
+| `10-context-governance.js` | `06-provider-engine.js` | backward | `ProviderCallPolicyHooks`, `buildProviderSystemPrompt`, `buildStableSystemPrompt`, `settleThreadBrief` |
 | `10-context-governance.js` | `06e-mission-domain.js` | backward | `runMissionDriver` |
 | `10-context-governance.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `bindDriverRun`, `revokeGrantsForRun` |
 | `10-context-governance.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |

@@ -101,7 +101,7 @@ const MEMBERS = {
   nativeMedia: 'function',
   id: 'string', displayLabel: 'string', serverWebSearch: 'boolean', outputTokensField: 'string',
   endpointBase: 'function', completionUrl: 'function', modelsUrl: 'function', requestHeaders: 'function',
-  encodeMessages: 'function', applyEffort: 'function', applyTemperature: 'function', applyTools: 'function', encodeQuick: 'function',
+  encodeMessages: 'function', applyEffort: 'function', applyTemperature: 'function', applyTools: 'function', encodeQuick: 'function', applyOutputLimit: 'function',
   decodeCompletion: 'function', createStreamDecoder: 'function', normalizeUsage: 'function', assistantHistoryFields: 'function',
   retryOn400: 'function', retryBeforeToolsOn400: 'function', preferVolatileTail: 'function',
 };
@@ -239,6 +239,96 @@ test('[M] 请求体编码、推理强度、工具、输出上限、短补全', (
     JSON.stringify({ model: 'f', messages: quick, stream: false, temperature: 0, max_tokens: 400, thinking: { type: 'disabled' }, enable_thinking: false }));
   assert.equal(JSON.stringify(responses.encodeQuick({ model: 'f', messages: quick, plain: true })),
     JSON.stringify({ model: 'f', instructions: 'S1\n\nS2', input: 'U1\nU2', stream: false, max_output_tokens: 400 }));
+});
+
+// 31 版(A):OpenAI 推理模型(o 系、gpt-5.x 推理档)只认缺省 temperature / top_p。修前用户配了温度,主回合每一发都 400:
+// retryBeforeToolsOn400 只认缓存提示字段、applyTemperature 不看端点。现在协议登记表认这种拒收、去掉两样重打一次,
+// 并按「端点 + 模型」记在进程里,之后同一端点上的同一模型直接不发。
+const SAMPLING_400 = JSON.stringify({ error: { message: "Unsupported value: 'temperature' does not support 0.7 with this model. Only the default (1) value is supported.", type: 'invalid_request_error', param: 'temperature', code: 'unsupported_value' } });
+const TOP_P_400 = JSON.stringify({ error: { message: "Unsupported parameter: 'top_p' is not supported with this model.", type: 'invalid_request_error', param: 'top_p', code: 'unsupported_parameter' } });
+test('[S] 推理模型拒收采样参数:去掉 temperature / top_p 重打一次,按端点 + 模型记住', () => {
+  for (const wire of [PROVIDER_WIRE_PROTOCOLS.chat, PROVIDER_WIRE_PROTOCOLS.responses]) {
+    const url = wire.completionUrl('https://sampling-' + wire.id + '.example/v1');
+    const model = 'o3-sampling-' + wire.id;
+    const body = wire.applyTemperature(wire.encodeMessages({ model, messages: [{ role: 'user', content: 'q' }], stream: true }), 0.7, { url });
+    assert.equal(body.temperature, 0.7, `${wire.id} 还没学到之前照发用户配的温度`);
+    const before = JSON.stringify(body);
+    const plain = wire.retryBeforeToolsOn400({ ...body, top_p: 0.9 }, SAMPLING_400, { url });
+    assert.ok(plain, `${wire.id} 认得出采样参数拒收`);
+    assert.ok(!('temperature' in plain) && !('top_p' in plain), `${wire.id} 重打的请求体去掉 temperature 与 top_p`);
+    assert.equal(JSON.stringify({ ...plain, temperature: 0.7 }), before, `${wire.id} 其余字段原样(含 stream_options / input)`);
+    assert.equal(JSON.stringify(body), before, `${wire.id} 不改调用方手里的请求体`);
+    assert.ok(!('temperature' in wire.applyTemperature({ model }, 0.7, { url })), `${wire.id} 同一端点 + 同一模型之后直接不发`);
+    assert.equal(wire.applyTemperature({ model: 'gpt-4.1' }, 0.7, { url }).temperature, 0.7, `${wire.id} 同一端点上的别的模型照发`);
+    assert.equal(wire.applyTemperature({ model }, 0.7, { url: url + '-other' }).temperature, 0.7, `${wire.id} 别的端点上的同名模型照发`);
+    assert.equal(wire.applyTemperature({ model }, 0.7).temperature, 0.7, `${wire.id} 不带端点的老调用形态照发`);
+    assert.ok(!('temperature' in wire.applyTemperature({ model }, undefined, { url })), `${wire.id} 没配温度就不写`);
+    const topP = wire.retryBeforeToolsOn400({ model: 'o4-top-p', top_p: 0.5, messages: [] }, TOP_P_400, { url });
+    assert.deepEqual(topP, { model: 'o4-top-p', messages: [] }, `${wire.id} 只带 top_p 的也认`);
+  }
+  const chat = PROVIDER_WIRE_PROTOCOLS.chat;
+  // 认法从严:没点名采样参数、只是范围不对、这一发根本没带、上下文超窗 —— 都不重打
+  const url = 'https://strict.example/v1/chat/completions';
+  assert.equal(chat.retryBeforeToolsOn400({ model: 'm', temperature: 0.7 }, "Unsupported parameter: 'logprobs' is not supported with this model.", { url }), null);
+  assert.equal(chat.retryBeforeToolsOn400({ model: 'm', temperature: 3 }, 'Invalid value for temperature: must be between 0 and 2', { url }), null);
+  assert.equal(chat.retryBeforeToolsOn400({ model: 'm' }, SAMPLING_400, { url }), null);
+  assert.equal(chat.retryBeforeToolsOn400({ model: 'm', temperature: 0.7 }, TOP_P_400, { url }), null, '报文点名的 top_p 这一发根本没带:不认');
+  assert.equal(chat.retryBeforeToolsOn400({ model: 'm', temperature: 0.7 }, "This model's maximum context length is 128000 tokens.", { url }), null);
+  assert.equal(chat.applyTemperature({ model: 'm' }, 0.7, { url }).temperature, 0.7, '没重打的就没记住');
+  // 缓存提示字段的老路照旧(采样之外的拒收仍走 retryWithoutOpenAiHints)
+  assert.deepEqual(chat.retryBeforeToolsOn400({ model: 'gpt-4.1', prompt_cache_key: 'k', temperature: 0.2 }, 'Unrecognized request argument supplied: prompt_cache_key', { url }),
+    { model: 'gpt-4.1', temperature: 0.2 });
+});
+
+// 复核:采样参数得是报文的主语。某个工具的参数恰好叫 temperature(温控、图像、LLM 类 MCP 工具)时,端点对工具参数结构的 400
+// 也会带出 temperature 与 unknown / not permitted —— 修前就此去掉用户的温度、记住这条路由(之后一直丢温度),还用掉回合唯一一次兼容重打。
+test('[S2] 采样拒收认主语:工具参数结构里的 temperature 不算;中文拒收说法认得出', () => {
+  const chat = PROVIDER_WIRE_PROTOCOLS.chat;
+  const url = 'https://schema-mention.example/v1/chat/completions';
+  const tools = [{ type: 'function', function: { name: 'set_thermostat', parameters: { type: 'object', properties: { temperature: { type: 'number', exclusiveMinimum: 0 } } } } }];
+  const body = { model: 'gemini-s2', temperature: 0.7, messages: [], tools };
+  const schemaErrors = [
+    JSON.stringify({ error: { code: 400, message: 'Invalid JSON payload received. Unknown name "exclusiveMinimum" at \'tools[0].function_declarations[0].parameters.properties[temperature].value\': Cannot find field.', status: 'INVALID_ARGUMENT' } }),
+    JSON.stringify({ error: { message: "Invalid schema for function 'set_thermostat': In context=('properties', 'temperature'), 'exclusiveMinimum' is not permitted.", type: 'invalid_request_error', param: 'tools[0].function.parameters', code: 'invalid_function_parameters' } }),
+    'Unknown field: parameters.temperature.exclusiveMinimum',
+  ];
+  for (const err of schemaErrors) assert.equal(chat.retryBeforeToolsOn400(body, err, { url }), null, err);
+  assert.equal(chat.applyTemperature({ model: 'gemini-s2' }, 0.7, { url }).temperature, 0.7, '没认成采样拒收,这条路由的温度照发');
+  // 主语是 temperature 的照认(带引号、不带引号、反引号),中文说法同样认
+  const positives = [
+    "Unsupported value: 'temperature' does not support 0.7 with this model. Only the default (1) value is supported.",
+    'temperature is not supported with this model',
+    'Invalid request: `temperature` only 1 is allowed for this model',
+    '当前模型不支持 temperature 参数',
+    'temperature参数仅支持默认值',
+    '该模型的 top_p 只能为 1',
+  ];
+  positives.forEach((err, i) => {
+    const model = 'o-s2-' + i;
+    const plain = chat.retryBeforeToolsOn400({ model, temperature: 0.7, top_p: 0.9, messages: [] }, err, { url });
+    assert.deepEqual(plain, { model, messages: [] }, err);
+  });
+  // 范围错仍不算(中文同理)
+  assert.equal(chat.retryBeforeToolsOn400({ model: 'o-s2-range', temperature: 3, messages: [] }, 'temperature 取值范围为 [0, 2]', { url }), null);
+});
+
+test('[S3] 句尾改字的短补全:学到拒收采样参数之后 chat 不带 temperature:0', () => {
+  const chat = PROVIDER_WIRE_PROTOCOLS.chat;
+  const provider = { baseUrl: 'https://quick-sampling.example' };
+  const url = chat.completionUrl(provider.baseUrl);
+  const quick = [{ role: 'user', content: 'U' }];
+  assert.equal(chat.encodeQuick({ model: 'o3-s3', messages: quick, plain: true, provider }).temperature, 0, '还没学到:照旧 temperature:0');
+  assert.ok(chat.retryBeforeToolsOn400({ model: 'o3-s3', messages: quick, temperature: 0 }, SAMPLING_400, { url }));
+  assert.ok(!('temperature' in chat.encodeQuick({ model: 'o3-s3', messages: quick, plain: false, provider })), '学到之后不带');
+  assert.equal(chat.encodeQuick({ model: 'gpt-4.1', messages: quick, plain: true, provider }).temperature, 0, '同端点别的模型照带');
+  assert.equal(chat.encodeQuick({ model: 'o3-s3', messages: quick, plain: true }).temperature, 0, '不带 provider(无端点)照带');
+});
+
+test('[O] 调用策略的输出上限档位按协议自己的字段名写', () => {
+  const { chat, responses } = PROVIDER_WIRE_PROTOCOLS;
+  assert.deepEqual(chat.applyOutputLimit({ model: 'm' }, 8192), { model: 'm', max_tokens: 8192 });
+  assert.deepEqual(responses.applyOutputLimit({ model: 'm' }, 16384.4), { model: 'm', max_output_tokens: 16384 });
+  for (const bad of [0, -1, NaN, undefined, 'x']) assert.deepEqual(chat.applyOutputLimit({ model: 'm' }, bad), { model: 'm' }, `坏值 ${String(bad)} 不写`);
 });
 
 test('[M] 非流式回体解码、用量、落历史字段', () => {

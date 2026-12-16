@@ -4083,6 +4083,8 @@
   ,"settings.update.sectionInstall": "Install an update"
   ,"settings.update.sectionHistory": "Rollback & history"
   ,"settings.agentCli.sectionEngine": "CLI engine"
+  ,"settings.agentCli.sectionLegacyThinking": "Older-model thinking options (expert)"
+  ,"settings.agentCli.legacyThinkingHint": "Newer models (Opus / Sonnet 4.6 and later) use adaptive thinking, controlled by \"Thinking effort\". The two options below only affect older models or older CLI versions without adaptive thinking; usually leave them blank and unchecked."
   ,"net.disconnected": "Lost the connection to the background service (it may have just exited or be restarting). Try again in a moment; if it keeps happening, restart Ruyi."
   ,"provider.reasoningEffort.hint": "Turn on \"Reasoning chain\" above first. \"Model default\" sends nothing extra. You can also change this from the model menu at the top of a conversation."
   ,"provider.audioBaseUrl": "Speech-to-text URL"

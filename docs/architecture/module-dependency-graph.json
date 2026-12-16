@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 149,
-    "providedSymbols": 4680,
-    "requiredSymbols": 4591,
+    "providedSymbols": 4702,
+    "requiredSymbols": 4594,
     "edges": 993,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -4549,6 +4549,7 @@
         "ANTHROPIC_EFFORTS",
         "ANTHROPIC_EMPTY_TEXT",
         "ANTHROPIC_FALLBACK_MODES",
+        "ANTHROPIC_FIELD_UNKNOWN_RE",
         "ANTHROPIC_STREAM_ERROR_STATUS",
         "ANTHROPIC_STREAM_MAX_TOKENS",
         "ANTHROPIC_STREAM_MAX_TOKENS_CLAUDE",
@@ -4556,6 +4557,7 @@
         "ANTHROPIC_THINKING_BUDGET_MIN",
         "ANTHROPIC_THINKING_EFFORT_BUDGET",
         "ANTHROPIC_THINKING_MODES",
+        "ANTHROPIC_TOP_LEVEL_THINKING_RE",
         "anthropicApiBase",
         "anthropicAssistantBlocks",
         "anthropicBaseUrl",
@@ -4565,6 +4567,7 @@
         "anthropicImageBlock",
         "anthropicLearnedCapKey",
         "anthropicLearnedMaxTokens",
+        "anthropicLearnedNoThinking",
         "anthropicMaxTokensCapFromError",
         "anthropicMaxTokensFor",
         "anthropicMergeUsage",
@@ -4590,6 +4593,7 @@
         "anthropicTools",
         "anthropicUserBlocks",
         "applyAnthropicEffort",
+        "applyAnthropicOutputLimit",
         "applyAnthropicTemperature",
         "applyAnthropicTools",
         "createAnthropicStreamDecoder",
@@ -4622,6 +4626,9 @@
         "PROVIDER_WIRE_DEFAULT",
         "PROVIDER_WIRE_PROTOCOLS",
         "ProviderWireHooks",
+        "SAMPLING_PARAMS",
+        "SAMPLING_REJECTED_RE",
+        "SAMPLING_SCHEMA_CONTEXT_RE",
         "applyProviderReasoningEffort",
         "buildResponsesInputItems",
         "cacheHintRejections",
@@ -4636,6 +4643,7 @@
         "noRetryOn400",
         "normalizeProviderApiStyle",
         "openAiPromptHints",
+        "openAiRetryBeforeToolsOn400",
         "placeRecordingBatches",
         "providerMediaCaps",
         "providerReasoningEffort",
@@ -4661,6 +4669,12 @@
         "responsesNativeMedia",
         "responsesOutputText",
         "retryWithoutOpenAiHints",
+        "retryWithoutSampling",
+        "samplingParamRejected",
+        "samplingRejected",
+        "samplingRejections",
+        "samplingRoute",
+        "setOutputLimit",
         "setTemperature",
         "toResponsesContent",
         "toResponsesTools"
@@ -4753,6 +4767,13 @@
         {
           "provider": "04i-provider-anthropic.js",
           "symbol": "applyAnthropicEffort",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "applyAnthropicOutputLimit",
           "kinds": [
             "read"
           ]
@@ -7094,6 +7115,7 @@
         "PLAYBOOK_SERVICES",
         "PLAYBOOK_STATUS_RANK",
         "PROJECT_MEMORY_CAP",
+        "ProviderCallPolicyHooks",
         "REQ_METRICS",
         "REQ_METRICS_RECENT_MAX",
         "RUYI_MCP_TOOL_PREFIX",
@@ -7179,6 +7201,7 @@
         "matchServiceEntry",
         "maybeRecordStorageTrend",
         "maybeWriteThreadBrief",
+        "mergeAuxCallUsage",
         "metricsBucketIndex",
         "networkAnchors",
         "neutralizeAuthoredText",
@@ -7195,6 +7218,7 @@
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
+        "providerAuxCallPolicy",
         "providerEnvLines",
         "providerRawCompletion",
         "readDesktopAudit",
@@ -14374,6 +14398,7 @@
         "SESSION_NOTES_SECTION_INDEXES",
         "SESSION_NOTES_TITLES",
         "SESSION_SCRATCHPAD_INJECT_MAX_CHARS",
+        "SUMMARY_AUX_USER_LOW_EFFORTS",
         "SUMMARY_CALL_CAP_CACHE",
         "SUMMARY_CALL_POLICY_RULE",
         "SUMMARY_EFFORT_ORDER",
@@ -14541,14 +14566,18 @@
         "singleSummaryCall",
         "streamChat",
         "stripSummaryTaskEvidence",
+        "summaryAuxUnknownModelEffort",
         "summaryCallPolicyKey",
         "summaryCallPolicyMetadata",
+        "summaryCompatRetryBody",
         "summaryEffortFromRule",
+        "summaryEscalatedBody",
         "summaryMaxConcurrent",
         "summaryModelPolicy",
         "summaryPolicyTiers",
         "summaryPromptIsEnglish",
         "summaryPromptWithGuidance",
+        "summaryRegexEscape",
         "summarySectionLocations",
         "summarySingleShotCap",
         "summarySingleShotReserveTokens",
@@ -15307,6 +15336,13 @@
         },
         {
           "provider": "04i-provider-wire.js",
+          "symbol": "providerReasoningEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
@@ -15345,6 +15381,13 @@
           "symbol": "buildStableSystemPrompt",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "ProviderCallPolicyHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39686,6 +39729,7 @@
         "anthropicRequestHeaders",
         "anthropicRetryBodyOn400",
         "applyAnthropicEffort",
+        "applyAnthropicOutputLimit",
         "applyAnthropicTemperature",
         "applyAnthropicTools",
         "createAnthropicStreamDecoder",
@@ -42435,6 +42479,7 @@
       "to": "04i-provider-wire.js",
       "symbols": [
         "normalizeProviderApiStyle",
+        "providerReasoningEffort",
         "providerWireProtocol"
       ],
       "direction": "backward"
@@ -42453,6 +42498,7 @@
       "from": "10-context-governance.js",
       "to": "06-provider-engine.js",
       "symbols": [
+        "ProviderCallPolicyHooks",
         "buildProviderSystemPrompt",
         "buildStableSystemPrompt",
         "settleThreadBrief"
