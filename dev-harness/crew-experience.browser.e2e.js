@@ -22,6 +22,8 @@ const { ok } = runner;
         agentRunActive: new Set(['running', 'waiting_pool']),
         agentRunStatusLabel: s => ({running:'运行中',succeeded:'已完成',failed:'失败',queued:'排队中',skipped:'已跳过'}[s] || s),
         nodeDisplayStatus: n => n.status,
+        // Same output as agent-workflows.js agentEngineBadge: production cards carry this badge, which narrows the title.
+        agentEngineBadge: e => { if (e !== 'openai' && e !== 'claude') return null; const s = document.createElement('span'); s.className = 'wf-engine-badge ' + (e === 'claude' ? 'eng-claude' : 'eng-provider'); s.textContent = e === 'claude' ? 'Claude' : 'Provider'; return s; },
         steerAgentNode: (...args) => new Promise(resolve => { crewActions.push(args); window.finishSteer = resolve; }),
         poolDecide: async (...args) => crewActions.push(args)
       });
@@ -72,6 +74,47 @@ const { ok } = runner;
     ok(await read(`getComputedStyle(document.getElementById('wbSide')).visibility === 'hidden' && document.activeElement.dataset.fk === 'overview:details'`), 'C12 Escape 关闭抽屉并将焦点还给入口');
     await fx.evaluate(`document.getElementById('workbenchView').style.width=''; crewRuns[0].nodes = Array.from({length:12},(_,i)=>({id:'wide-'+i,roleLabel:'成员 '+i,status:'queued',dependsOn:[]})); crewDomain.wbOnRuns(crewRuns); document.querySelector('[data-fk="zoom:fit"]').click()`);
     ok(await read(`document.getElementById('wbCanvasWrap').scrollWidth <= document.getElementById('wbCanvasWrap').clientWidth + 2 && wbState.zoom < .75`), 'C13 大班组适应视图真正容下全部横向节点');
+
+    // C14 同角色多开：要在屏幕上分得开，不只是 DOM 文本不同。卡片标题约 106px 且尾部省略，
+    // 用内置模板的真实形状(英文角色名 + 同前缀长 id + 引擎徽标)量「真正露在外面」的字：
+    // 标题里没被省略号盖住的前缀(Range 逐字量，截断时再扣一个字给省略号) + 完整可见的区分小签。
+    // 修前把「 · 节点 id」接在角色名后面，两张卡都只露出「Researcher · 」，这里会红。
+    await fx.evaluate(`window.crewVisibleText = id => {
+      const card = document.querySelector('.wb-node[data-node-id="' + id + '"]');
+      const title = card.querySelector('.wb-node-title'), box = title.getBoundingClientRect(), text = title.querySelector('b').firstChild;
+      let vis = 0;
+      for (let i = 1; i <= text.length; i++) { const r = document.createRange(); r.setStart(text, 0); r.setEnd(text, i); if (r.getBoundingClientRect().right <= box.right + 0.5) vis = i; }
+      if (title.scrollWidth > title.clientWidth + 1) vis = Math.max(0, vis - 1);
+      const tag = card.querySelector('.wb-node-tag'), eng = card.querySelector('.wb-eng-inline'), cr = card.getBoundingClientRect();
+      const tr = tag && tag.getBoundingClientRect();
+      const tagShown = !!tag && tr.width > 0 && tr.left >= box.right - 0.5 && tr.right <= (eng ? eng.getBoundingClientRect().left : cr.right) + 0.5 && tag.scrollWidth <= tag.clientWidth + 1;
+      return text.data.slice(0, vis) + '|' + (tagShown ? tag.textContent : '');
+    }`);
+    await fx.evaluate(`crewRuns[0].nodes = [
+      {id:'research_facts',roleId:'researcher',roleLabel:'Researcher',engine:'openai',status:'running',task:'核对事实',dependsOn:[]},
+      {id:'research_context',roleId:'researcher',roleLabel:'Researcher',engine:'openai',status:'running',task:'补充背景',dependsOn:[]},
+      {id:'synthesize',roleId:'writer',roleLabel:'Writer',engine:'openai',status:'queued',dependsOn:['research_facts','research_context']}
+    ]; crewRuns[0].taskPool = [{id:'pool-c14',status:'proposed',task:'再查一份背景资料',proposedBy:'research_context'}]; crewDomain.wbOnRuns(crewRuns); document.querySelector('[data-fk="zoom:fit"]').click()`);
+    const c14 = await read(`['research_facts','research_context','synthesize'].map(crewVisibleText)`);
+    ok(c14[0] !== c14[1] && c14[0].startsWith('R') && c14[1].startsWith('R') && c14[0].endsWith('|facts') && c14[1].endsWith('|context') && c14[2] === 'Writer|',
+      'C14 同角色成员在画布上露出的文字不同(区分小签完整可见)，独一角色只显示角色名 ' + JSON.stringify(c14));
+    ok(await read(`(() => { const labels = [...document.querySelectorAll('.wb-member-select option')].map(o => o.textContent); return new Set(labels).size === labels.length && labels.some(l => l.includes('research_context')); })()`), 'C14b 成员选择器里没有重名项，且能对上卡片小签');
+    await fx.evaluate(`document.querySelector('[data-node-id="research_facts"]').click()`);
+    const ariaFacts = await read(`document.getElementById('wbSteerInput').getAttribute('aria-label')`);
+    await fx.evaluate(`document.querySelector('[data-node-id="research_context"]').click()`);
+    const ariaContext = await read(`document.getElementById('wbSteerInput').getAttribute('aria-label')`);
+    ok(ariaFacts !== ariaContext && ariaFacts.includes('research_facts') && ariaContext.includes('research_context'), 'C14c 插话框的读屏名也能分清同角色成员');
+    ok(await read(`document.querySelector('#wbSide .wb-pool').textContent.includes('Researcher · research_context')`), 'C14d 任务池里的提议人能分清同角色成员');
+    // Claude 原生子代理：id 是同前缀的 toolu_ 随机串，截不出有意义的一段，改用组内序号。
+    await fx.evaluate(`crewRuns[0].taskPool = []; crewRuns[0].nativeClaude = true; crewRuns[0].nodes = [
+      {id:'claude-parent',roleId:'claude-parent',roleLabel:'Claude',engine:'claude',status:'running',dependsOn:[]},
+      {id:'toolu_01QxYz7AbCdEfGhIjKlMnOpQ',roleId:'general-purpose',roleLabel:'general-purpose',engine:'claude',status:'running',dependsOn:['claude-parent']},
+      {id:'toolu_01QxYz7AbCdEfGhIjKlMnZzZ',roleId:'general-purpose',roleLabel:'general-purpose',engine:'claude',status:'succeeded',dependsOn:['claude-parent']}
+    ]; crewDomain.wbOnRuns(crewRuns); document.querySelector('[data-fk="zoom:fit"]').click()`);
+    const c14e = await read(`['toolu_01QxYz7AbCdEfGhIjKlMnOpQ','toolu_01QxYz7AbCdEfGhIjKlMnZzZ'].map(crewVisibleText)`);
+    ok(c14e[0].endsWith('|#1') && c14e[1].endsWith('|#2') && await read(`[...document.querySelectorAll('.wb-member-select option')].some(o => o.textContent.startsWith('general-purpose #2'))`),
+      'C14e Claude 原生同类子代理按序号区分，成员选择器与卡片一致 ' + JSON.stringify(c14e));
+    await fx.evaluate(`delete crewRuns[0].nativeClaude; wbState.selectedNodeId = null`);
 
     const shots = process.env.RUYI_SHOT_DIR;
     await fx.evaluate(`document.getElementById('toastTray').replaceChildren()`);

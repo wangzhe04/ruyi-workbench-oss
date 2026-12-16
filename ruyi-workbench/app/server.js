@@ -63729,11 +63729,18 @@ async function readPersonalAgentWorkflows() {
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
 }
-async function getAgentWorkflows(cwd) {
+// 合并库：内置 → 个人 → 项目，同 id 后者遮住前者。saved 另记两个范围各自真存着哪些 id —— 编辑器「删除保存」按范围判
+// 有没有可删的副本，被同 id 项目副本遮住的个人副本在合并库里看不见，只能靠这份清单（删除路由本来就按范围删）。
+async function getAgentWorkflowLayers(cwd) {
+  const personal = await readPersonalAgentWorkflows();
+  const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
-  for (const wf of await readPersonalAgentWorkflows()) merged.set(wf.id, wf);
-  for (const wf of await readProjectAgentWorkflows(cwd)) merged.set(wf.id, wf);
-  return [...merged.values()];
+  for (const wf of personal) merged.set(wf.id, wf);
+  for (const wf of project) merged.set(wf.id, wf);
+  return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };
+}
+async function getAgentWorkflows(cwd) {
+  return (await getAgentWorkflowLayers(cwd)).workflows;
 }
 // 第23波(主动性·意图触发): orchestrate_agents 的系统提示。既给【模板清单】(模型据 id 用 workflowId),又给
 // 【意图→模板映射】——让模型在用户提出复杂多步任务时【主动】考虑编排复用,而非仅"形状已匹配时"被动复用;并带
@@ -63856,8 +63863,14 @@ async function resolveOrchestrateNodes(args, cwd) {
   const problem = orchestrateArgsProblem(args);
   if (problem) return { nodes: null, error: problem };
   if (args.followup != null) return { nodes: null, error: 'followup 仅可由所属主会话显式续派' };
-  if (Array.isArray(args && args.nodes) && args.nodes.length) return { nodes: args.nodes, error: null };
   const workflowId = String((args && args.workflowId) || '').trim();
+  // 运行记录的标题来源：按模板启动（面板带 nodes+workflowId，或模型只给 workflowId）时记下模板 id 与名，
+  // 否则运行记录里只剩一串运行 ID。查不到模板（已删除/改名）不影响启动，只是没有标题。
+  if (Array.isArray(args && args.nodes) && args.nodes.length) {
+    if (!workflowId) return { nodes: args.nodes, error: null };
+    const hit = (await getAgentWorkflows(cwd).catch(() => [])).find(x => x.id === workflowId);
+    return { nodes: args.nodes, error: null, workflowId, workflowTitle: hit ? String(hit.title || '') : '' };
+  }
   if (!workflowId) {
     const single = singleAgentShorthandNode(args);
     if (single) return { nodes: [single], error: null };
@@ -63870,7 +63883,7 @@ async function resolveOrchestrateNodes(args, cwd) {
   if (workflow.source === 'builtin' && !String((args && args.context) || '').trim()) {
     return { nodes: null, error: `内置模板「${workflow.title}」的节点任务不含具体主题:请在 context 里写清对象(议题、需求、要排查的问题、目标文件或数据)再启动` };
   }
-  return { nodes: workflow.nodes, error: null };
+  return { nodes: workflow.nodes, error: null, workflowId, workflowTitle: String(workflow.title || '') };
 }
 // 2026-10:保存口就把跑不起来的模板挡回去,并说清哪里不对 —— 修前环形依赖与不存在的角色都能存进去,到运行时才以
 // dependency_cycle / 缺角色失败,而保存失败的文案「需要合法 DAG 节点」也不说明是哪一条。只在保存口判,读盘不判:
@@ -65254,7 +65267,14 @@ function resolveAgentMailAddress(input, sessionId, ownRunId) {
   return { ok: true, args: { ...args, action, runId, targetNodeKey, targetSessionId } };
 }
 
-async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
+// 运行记录没有模板名时的兜底标题：取任务背景的第一行；没有背景（手写节点、模型的单代理简写 {task}）就取首个节点任务的
+// 第一行（至多 60 个码点，不切开代理对），免得列表里只剩运行 ID。后台任务条（11 / 13d）一直用 `run.title || first.task`，口径一致。
+function deriveRunTitleFromText(text) {
+  const line = String(text || '').split(/\r?\n/).map(s => s.trim()).find(Boolean) || '';
+  const points = [...line];
+  return points.length > 60 ? points.slice(0, 59).join('') + '…' : line;
+}
+async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
   let run, nodes, runId;
@@ -65440,7 +65460,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       ...(originTurnAgentCap > 0 && resolvedPoolPolicy === 'manual' ? { originTurnAgentCap } : {}),
       ...(contextText ? { contextText } : {}),
       ...(followup ? { followup } : {}),
-      kind: String(runKind || 'orchestrate_agents'), title: String(runTitle || ''),
+      kind: String(runKind || 'orchestrate_agents'), title: String(runTitle || deriveRunTitleFromText(contextText || (nodes[0] && nodes[0].task) || '')), ...(runWorkflowId ? { workflowId: String(runWorkflowId).slice(0, 200) } : {}),
       // 代理模式 v2:后台 run 与父回合 abort 解耦(调用方不传 ctrl),回合结束不杀;完成信封经后台任务账本投递一次。
       background: isBackgroundRun,
       // 「是模型自己起的后台 run」:只有这种 run 跑完才会唤醒主会话(10 scheduleAgentWake)。与 background 分开记 ——
@@ -68086,7 +68106,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
       poolPolicy: args.poolPolicy === 'manual' ? 'manual' : 'off', runIdOverride: runId, background,
       originTurnAgentCap: subagentTurnCap, followup: resolved.followup,
-      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title } : {}),
+      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title } : { runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}) }),
       admitPoolNode: consume => {
         if (subagentTurnCap > 0 && subagentTotal >= subagentTurnCap) return { ok: false, reason: 'turn_budget_exhausted' };
         if (consume) { subagentTotal++; subagentBudgetRevision++; }
@@ -89860,7 +89880,8 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/agent-workflows') {
     const config = await readConfig(); const u = new URL(req.url, 'http://x');
     const cwd = normalizeCwd(u.searchParams.get('cwd') || config.defaultWorkspace, config.defaultWorkspace);
-    return send(res, json({ ok: true, cwd, workflows: await getAgentWorkflows(cwd) }));
+    const layers = await getAgentWorkflowLayers(cwd);
+    return send(res, json({ ok: true, cwd, workflows: layers.workflows, saved: layers.saved }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-workflows') {
     const body = await readJsonBody(req); const scope = body && body.scope === 'project' ? 'project' : 'personal';
@@ -122302,7 +122323,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       // 受理后立刻 pause / stop / 插话也会被 409「工作流当前未运行」拒掉。
       let markRegistered = null;
       const registered = new Promise(resolve => { markRegistered = resolve; });
-      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
+      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
         activeAgentRuns.delete(runId); // 对抗轮 P2: 启动期抛出时兜底清注册(与 launchPersistedAgentRun 的 catch 对齐)
         const run = { schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, providerId: provider && provider.id || '', status: 'failed', background: true, launchedByModel, createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error: String(e && e.message || e), nodes: [] };
         await saveAgentRun(run).catch(() => {});
@@ -122316,7 +122337,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
     let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
+    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
     ownerCheck();
     if (wantEnvelope) {
       if (!completedRun) return (json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));

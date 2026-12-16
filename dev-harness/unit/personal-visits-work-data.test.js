@@ -13,7 +13,7 @@ const reference = require('../lib/server-internals').loadServerInternals(['norma
 const clone = value => JSON.parse(JSON.stringify(value));
 const privacyError = error => String(error && error.code || '').startsWith('work_data');
 const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
-const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflows', 'projectAgentWorkflowsFile', 'readProjectAgentWorkflows', 'getAgentWorkflows', 'saveAgentWorkflow', 'deleteAgentWorkflow'];
+const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflows', 'projectAgentWorkflowsFile', 'readProjectAgentWorkflows', 'getAgentWorkflowLayers', 'getAgentWorkflows', 'saveAgentWorkflow', 'deleteAgentWorkflow'];
 const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation'];
 const blocks = (file, names) => names.map(name => {
   const block = functionBlock(source(file), name); assert.ok(block.length > 20, 'real function exists: ' + name); return block;
@@ -73,6 +73,12 @@ test('personal OFF bytes, hand-maintained filenames and legacy invalid-file filt
     assert.equal(f.state.unlocks, 0);
     const project = await f.api.saveAgentWorkflow('project', f.dir, { ...workflow, title: '项目覆盖' });
     assert.equal((await f.api.getAgentWorkflows(f.dir)).find(row => row.id === workflow.id).title, project.title);
+    // The merged library shows only the project copy of a shared id; the per-scope saved ids still report the shadowed
+    // personal copy so the editor's 「删除保存」 can delete it by scope (built-ins are never listed as saved).
+    const layers = await f.api.getAgentWorkflowLayers(f.dir);
+    assert.deepEqual(Array.from(layers.workflows.filter(row => row.id === workflow.id), row => row.source), ['project']);
+    assert.deepEqual([...layers.saved.personal].sort(), ['hand_named', workflow.id].sort());
+    assert.deepEqual([...layers.saved.project], [workflow.id]);
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir, '.ruyi', 'workflows.json'), 'utf8')).workData, undefined);
   } finally { f.close(); }
 });

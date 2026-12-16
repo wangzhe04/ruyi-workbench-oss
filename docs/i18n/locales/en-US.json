@@ -2207,6 +2207,7 @@
   "workflow.editor.maximize": "Maximize workflow editor",
   "workflow.editor.name": "Name",
   "workflow.editor.newBlank": "New blank",
+  "workflow.editor.replaceDraftConfirm": "The current draft has unsaved changes. Continuing will discard them. Continue?",
   "workflow.editor.restore": "Restore workflow editor",
   "workflow.editor.saveAndRun": "Save and run",
   "workflow.editor.saveAsNew": "Save as new template",

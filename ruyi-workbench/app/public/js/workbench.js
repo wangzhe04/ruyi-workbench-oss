@@ -11,6 +11,7 @@ export function createWorkbenchDomain({
   poolGraceHintMs = 60000,
   getActiveTurn = () => null,
   agentRunStatusLabel = status => String(status || ''),
+  runTitleText = run => String((run && run.title) || ''),
   poolStatusLabel = status => String(status || ''),
   poolDecide = async () => {},
   nodeDisplayStatus = node => String(node && node.status || ''),
@@ -295,10 +296,11 @@ const WB_ZOOM_GEARS = [0.75, 1, 1.25];
 function wbIsNarrow() { return ($('workbenchView')?.clientWidth || 0) <= 820; }
 const WB_SVGNS = 'http://www.w3.org/2000/svg';
 function wbSvg(tag, attrs) { const e = document.createElementNS(WB_SVGNS, tag); if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
-// run 友好名:runs 目前不持久化 title(见 server.js run 对象),回退占位 + 由 id chip 承载唯一标识。
+// run 友好名:与运行列表同一口径(runTitleText 由 agent-workflows.js 注入:按当前语言翻译的模板名 → run.title →
+// 首个任务首行),没有才回退占位;唯一标识由 id chip 承载。修前直接读 run.title,内置模板的 run 在英文界面也露中文模板名。
 function wbRunName(run) {
   if (run && run.kind === 'spawn_agent') return t('workflow.spawnAgent.runTitle');
-  return (run && (run.title || run.workflowTitle || run.label)) || t('workflow.tabTitle');
+  return runTitleText(run) || (run && (run.workflowTitle || run.label)) || t('workflow.tabTitle');
 }
 // 首个活动 run(无则首个)作为默认选中。
 function wbPickDefaultRun(runs) {
@@ -478,7 +480,7 @@ function renderWorkbenchOverview(run) {
   picker.setAttribute('aria-label', t('workflow.overview.selectMember'));
   const placeholder = el('option', '', t('workflow.overview.selectMember')); placeholder.value = ''; picker.appendChild(placeholder);
   for (const node of nodes) {
-    const option = el('option', '', `${node.roleLabel || node.roleId || node.id} · ${agentRunStatusLabel(nodeDisplayStatus(node))}`);
+    const option = el('option', '', `${wbNodeName(run, node)} · ${agentRunStatusLabel(nodeDisplayStatus(node))}`);
     option.value = node.id; picker.appendChild(option);
   }
   picker.value = wbState.selectedNodeId || '';
@@ -624,6 +626,58 @@ function wbBuildEdges(run, nodes, pos, W, H) {
   }
   return svg;
 }
+// 成员显示名：优先角色名。同一次运行里有别的成员叫同一个名字（同角色多开）时要补一个区分标签，
+// 否则画布、成员选择器、详情头会出现一排一模一样的卡片。
+// 卡片标题只有约 106px 且尾部省略，把 id 接在角色名后面会正好被省略号吃掉（Researcher · resear…）。
+// 所以卡片上的区分标签单独成一枚不收缩的小签（wb-node-tag），内容取够短、组内一定互不相同的那一段：
+//   · 每个成员的 id 去掉它与同名组里任一成员的最长公共前缀（退到公共段最后一个 _ / - 之后，不把单词切半）：
+//     research_facts / research_context → facts / context；profile / analyze_main / analyze_cross → profile / main / cross；
+//     超过 WB_NODE_TAG_MAX 字的截成前 WB_NODE_TAG_MAX-1 字加「…」（audit_correctness → correct…）。
+//   · 截完后有空的或撞车的，或者是 Claude 原生子代理（id 是 toolu_… 随机串，截出来只是乱码），改用组内序号 #1、#2。
+// 文字场景（成员选择器、详情头、悬停提示、插话框读屏名、任务池提议人）用 wbNodeName：序号时为「角色 #n」，
+// 否则为「角色 · 完整 id」—— 两种都含卡片小签上的那段文字，能对上号。
+const WB_NODE_TAG_MAX = 8;
+const wbNodeTagCache = new WeakMap();                    // run.nodes 数组 → { sig, tags };一次渲染里每个成员会问好几次
+function wbNodeBase(node) { return String(node.roleLabel || node.roleId || node.id); }
+// 两个 id 的公共前缀长度，退到公共段里最后一个 _ / - 之后。
+function wbIdCut(a, b) {
+  let k = 0;
+  while (k < a.length && a[k] === b[k]) k++;
+  return k ? Math.max(a.lastIndexOf('_', k - 1), a.lastIndexOf('-', k - 1)) + 1 : 0;
+}
+function wbNodeTags(run) {
+  const list = run && Array.isArray(run.nodes) ? run.nodes : [];
+  const nodes = list.filter(n => n && n.id != null);
+  const sig = JSON.stringify([!!(run && run.nativeClaude), nodes.map(n => [String(n.id), wbNodeBase(n)])]);
+  const hit = wbNodeTagCache.get(list);
+  if (hit && hit.sig === sig) return hit.tags;
+  const groups = new Map();
+  for (const n of nodes) { const b = wbNodeBase(n); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(n); }
+  const tags = new Map();
+  for (const [base, group] of groups) {
+    if (group.length < 2) continue;
+    const ids = group.map(n => String(n.id));
+    let shown = null;
+    if (!(run && run.nativeClaude)) {
+      shown = ids.map((id, i) => {
+        const rest = id.slice(Math.max(0, ...ids.map((other, j) => (j === i ? 0 : wbIdCut(id, other)))));
+        return rest.length > WB_NODE_TAG_MAX ? `${rest.slice(0, WB_NODE_TAG_MAX - 1)}…` : rest;
+      });
+      if (shown.some(s => !s) || new Set(shown).size !== shown.length) shown = null;
+    }
+    // 没有角色、直接用 id 当名字的成员不加签：id 在运行内唯一，它本身就能区分。
+    group.forEach((n, i) => { if (base !== String(n.id)) tags.set(String(n.id), shown ? { text: shown[i], ordinal: false } : { text: `#${i + 1}`, ordinal: true }); });
+  }
+  wbNodeTagCache.set(list, { sig, tags });
+  return tags;
+}
+function wbNodeTag(run, node) { return wbNodeTags(run).get(String(node.id)) || null; }
+function wbNodeName(run, node) {
+  const base = wbNodeBase(node);
+  const tag = wbNodeTag(run, node);
+  if (!tag) return base;
+  return tag.ordinal ? `${base} ${tag.text}` : `${base} · ${node.id}`;
+}
 // 节点卡 220×88(渗透语言,与 P2 监控卡同族;运行态脉动 + glow)。字段全复用 renderAgentRuns 同源纯函数。
 function wbBuildNode(run, node, p) {
   const disp = nodeDisplayStatus(node);
@@ -632,14 +686,16 @@ function wbBuildNode(run, node, p) {
   card.style.left = `${p.x}px`; card.style.top = `${p.y}px`;
   card.setAttribute('role', 'button'); card.tabIndex = 0;
   card.setAttribute('aria-pressed', node.id === wbState.selectedNodeId ? 'true' : 'false');
-  card.title = `${node.roleLabel || node.roleId || node.id} · ${agentRunStatusLabel(disp)}\n${node.task || node.id}`;
+  card.title = `${wbNodeName(run, node)} · ${agentRunStatusLabel(disp)}\n${node.task || node.id}`;
   card.setAttribute('aria-label', t('workflow.node.ariaLabel', { id: String(node.id), status: agentRunStatusLabel(disp) }));
-  // 头:状态徽标 + 标题(id·角色) + 引擎徽标
+  // 头:状态徽标 + 标题(角色名,放不下尾部省略) + 同名区分小签(不收缩,见 wbNodeTag) + 引擎徽标
   const hd = el('div', 'wb-node-hd');
   hd.appendChild(el('span', 'wb-badge', agentStatusIcon(disp)));
   const title = el('span', 'wb-node-title');
-  const idb = el('b'); idb.textContent = node.roleLabel || node.roleId || node.id; title.appendChild(idb);
+  const idb = el('b'); idb.textContent = wbNodeBase(node); title.appendChild(idb);
   hd.appendChild(title);
+  const tag = wbNodeTag(run, node);
+  if (tag) hd.appendChild(el('span', 'wb-node-tag', tag.text));
   const eng = agentEngineBadge(node.engine); if (eng) { eng.classList.add('wb-eng-inline'); hd.appendChild(eng); }
   card.appendChild(hd);
   // 活动行:progressLog 末条(运行/等待态显,succeeded/skipped 不显)
@@ -833,7 +889,7 @@ function wbNodeDetailBody(run, node) {
   const box = el('div', 'wb-det');
   // 头:标题(角色/id) + 引擎徽标 + 模型 chip
   const top = el('div', 'wb-det-top');
-  top.appendChild(el('span', 'wb-det-title', node.roleLabel || node.roleId || node.id));
+  top.appendChild(el('span', 'wb-det-title', wbNodeName(run, node)));
   const eng = agentEngineBadge(node.engine); if (eng) { eng.classList.add('wb-eng-inline'); top.appendChild(eng); }
   if (node.model) top.appendChild(el('span', 'wb-det-model num', node.model));
   box.appendChild(top);
@@ -927,7 +983,7 @@ function wbSteerBox(run, node) {
   const draftKey = wbDraftKey(run.id, node.id);
   input.dataset.draftKey = draftKey;
   input.value = wbSteerDrafts.get(draftKey) || '';
-  input.setAttribute('aria-label', t('workflow.steerBox.placeholder', { node: node.roleLabel || node.id }));
+  input.setAttribute('aria-label', t('workflow.steerBox.placeholder', { node: wbNodeName(run, node) }));
   input.addEventListener('input', () => { if (input.value) wbSteerDrafts.set(draftKey, input.value); else wbSteerDrafts.delete(draftKey); });
   input.placeholder = elig.ok ? t('workflow.steerBox.placeholder', { node: node.id }) : elig.msg;
   const send = el('button', 'wb-btn primary', t('chat.send')); send.dataset.fk = 'steer:send';
@@ -975,7 +1031,7 @@ function wbPoolBody(run) {
   for (const item of pool) {
     if (item.status === 'proposed') {
       const whoNode = (run.nodes || []).find(n => n.id === item.proposedBy);
-      const whoLabel = whoNode ? (whoNode.roleLabel || whoNode.id) : (item.proposedBy || t('workflow.pool.unknownNode'));
+      const whoLabel = whoNode ? wbNodeName(run, whoNode) : (item.proposedBy || t('workflow.pool.unknownNode'));
       const card = el('div', 'wb-pool-card');
       const who = el('div', 'wb-pool-line'); who.appendChild(el('span', 'k', t('workflow.pool.who'))); who.appendChild(document.createTextNode(whoLabel)); card.appendChild(who);
       const what = el('div', 'wb-pool-line'); what.appendChild(el('span', 'k', t('workflow.pool.what'))); what.appendChild(document.createTextNode(String(item.task || '').trim())); card.appendChild(what);

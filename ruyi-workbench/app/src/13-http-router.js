@@ -607,7 +607,8 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/agent-workflows') {
     const config = await readConfig(); const u = new URL(req.url, 'http://x');
     const cwd = normalizeCwd(u.searchParams.get('cwd') || config.defaultWorkspace, config.defaultWorkspace);
-    return send(res, json({ ok: true, cwd, workflows: await getAgentWorkflows(cwd) }));
+    const layers = await getAgentWorkflowLayers(cwd);
+    return send(res, json({ ok: true, cwd, workflows: layers.workflows, saved: layers.saved }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-workflows') {
     const body = await readJsonBody(req); const scope = body && body.scope === 'project' ? 'project' : 'personal';

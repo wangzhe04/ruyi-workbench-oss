@@ -10256,6 +10256,7 @@
         "findingHandledItems",
         "flushAgentRunEvents",
         "formatNodeEvidencePrompt",
+        "getAgentWorkflowLayers",
         "getAgentWorkflows",
         "getEvidenceSet",
         "indexNodeEvidence",
@@ -11443,6 +11444,7 @@
         "appendDisplayMessagesToProviderHistory",
         "canonicalToolInvokeCall",
         "deliverAgentRunEnvelope",
+        "deriveRunTitleFromText",
         "emptyReplyNotice",
         "launchPersistedAgentRun",
         "layoutShadowPrevBySessionMap",
@@ -18978,7 +18980,7 @@
         },
         {
           "provider": "08-agent-runs.js",
-          "symbol": "getAgentWorkflows",
+          "symbol": "getAgentWorkflowLayers",
           "kinds": [
             "call"
           ]
