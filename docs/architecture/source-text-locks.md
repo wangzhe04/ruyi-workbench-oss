@@ -19,7 +19,7 @@
 3. **转换时判据不许放松。** 每一处转换都做过反向验证：临时把不变式弄坏，确认测试变红，再恢复原样。证据见下面第 1 节。
    转换前后各件的 PASS 条数相同或更多（见第 1.2 节），没有删掉任何一条断言。
 
-## 1. 已转成运行时断言(21 件)
+## 1. 已转成运行时断言(23 件)
 
 | 文件 | 断言的不变式 | 修前怎么拿 | 现在从哪拿 |
 |---|---|---|---|
@@ -42,6 +42,8 @@
 | `start-experience.static` ①(前端那一半) | 服务端 keyOptional 预设和前端 `KEY_OPTIONAL_PRESET_IDS` 逐字一致 | 用正则抠 `Object.freeze([...])` 的内容 | `import('public/js/onboarding-wizard.js')` 的 `KEY_OPTIONAL_PRESET_IDS`。服务端那一半见第 3 节 |
 | `steward-tools.static` ⑥(批 4) | 服务端 06i 与前端 `mission-state.js` 的五态判据相同、优先级相同 | 七条 if/else 分支源码在两个文件里逐字 `includes`，再比出现位置单调 | 两边改成同 id 判定表；`unit/thread-state-differential.test.js` 在三万多格证据网格上逐格比对 `deriveStewardThreadState`/`deriveMissionState` 与两个 `fromCard` 的运行时输出，并与改表前的分支链同态。⑥ 只留规则 id 顺序这一条结构判据 |
 | `turn-narrative.static` N1–N4d | 回合叙事分段器的顺序、批次、plan、权限、提问等行为 | 从 02c 的 `function createTurnSegmentBuilder()` 切到文件末尾，放进 vm 跑 | 产物导出的 `createTurnSegmentBuilder` |
+| `wait-primitive.e2e` S(reducer 一条，3.1 门修复) | 就绪的 wait 节点单列 `toArm`、不进 `toDispatch`、不占并发槽；有 waiting 节点时不判环 | 正则匹配声明行 `const toDispatch = [], toArm = [];`。bf495b12 给声明行加了资源让位的 `deferred = []`(wait 节点语义未变)后恒红 | 经 `lib/server-internals.js` 的 `loadServerInternals` 直调真 `computeSchedulerStep`。外壳 arm/poll/tick 三条仍是调用点文本锁 |
+| `adversarial-w21.e2e`(后端那一半，3.1 门修复) | 结构化输出解析、`normalizeAgentGate` 的 gate:false 持久、`normalizeAgentWorkflow` 的节点上限(恰到上限收下、多一个拒收) | 按行锚点切两段源码拼进 `new Function`，模块级依赖要跟着一起切。f9181627 把节点上限改读 00-boot 的 `AGENT_LIMITS` 后切片缺依赖，整件 ReferenceError | `loadServerInternals` 取真绑定，含 00-boot 的 `AGENT_LIMITS`。前端条件文本两个函数不导出，改用 `functionBlock` |
 
 ### 1.1 反向验证记录
 
@@ -77,6 +79,9 @@
 | 服务端预设的 `keyOptional` 改成 false | start-experience ①(两条) |
 | 02c 的 plan 决定状态改成 `accepted` | turn-narrative N4b |
 | 02c 的同响应批次不再共享 batchId | turn-narrative N3 |
+| `computeSchedulerStep` 删掉 wait 节点单列 `toArm` 那一行(经 `RUYI_TEST_SERVER_JS` 指向改过的副本) | wait-primitive S 两条(toArm 为空、槽满时不再武装) |
+| `normalizeAgentWorkflow` 去掉 `AGENT_LIMITS.nodes` 上限判断(同上) | adversarial-w21「节点数超 AGENT_LIMITS.nodes 的工作流被拒收」 |
+| `normalizeAgentWorkflow` 另以别的理由拒收合成节点(试的是拒收 role `worker`，同上) | adversarial-w21「节点数恰为 AGENT_LIMITS.nodes 的同形工作流被收下」(上限的正对照) |
 
 纯重构下的对照：拿 HEAD 版本的旧测试和转换后的新测试跑同一处改动。
 
@@ -109,6 +114,8 @@
 | onboarding.static | 145 | 145 |
 | steward-board.static | 183 | 183 |
 | mermaid-render.static | 78 | 78 |
+| adversarial-w21(3.1 门) | 11(随后 ReferenceError 崩溃) | 26 |
+| wait-primitive(3.1 门) | 45(另 1 FAIL) | 48 |
 
 thinking-boundary 和 desktop-dpi 用的是 `assert`，不打 PASS 行。thinking-boundary 转换前后都是 8 条 assert 全过；desktop-dpi 的两条载荷断言一换一，也都通过。
 
@@ -138,7 +145,7 @@ thinking-boundary 和 desktop-dpi 用的是 `assert`，不打 PASS 行。thinkin
 | `steward-runner.static`、`steward-events.static` D4/D5、`steward-tools.static` ②(handler 体)③⑤⑦–⑪ | 模块落点、manifest 顺序、handler 只调 StewardHooks、四个 offer 面各自有门、常量只定义一次、代码行里零裸字面量 | 依赖方向、落点、单一定义点都是结构。⑤ 另有一段真实回环 |
 | `steward-events.static` D2/D3 | 每处 `appendAgentRunEvent(` 调用点的 type 都登记过 | 扫描调用点是为了发现「新增了一处调用」 |
 | `autonomy-grant.e2e` S1–S8、S10 | 签发主权路由、子集律插桩、子代理不消耗、exec 不持久、授权书块里没有 CI 条目副本 | 「某函数体里没有某符号」属于结构。本批改用 `functionBlock`/`sliceBlock` |
-| `subagent-net-tools.e2e` ③④ | runSubAgentCore(本体 `runSubAgentCoreBody`)/ runClaudeSubAgentOnce 的桥接收集与 mcp-config 门 | 函数体里有没有某条调用。本批改用 `functionBlock`，修前按 5000/6000 字截断 |
+| `subagent-net-tools.e2e` ③④ | runSubAgentCore(本体 `runSubAgentCoreBody`)/ runClaudeSubAgentOnce 的桥接收集与 mcp-config 门 | 函数体里有没有某条调用。本批改用 `functionBlock`，修前按 5000/6000 字截断。3.1 门修复随 d5648f98 的线程 MCP 范围重钉调用形状，并经 `loadServerInternals` 直调 `sessionBridgedCatalog` 钉住「线程范围只收窄」 |
 | `overlay-payload-lock.static` 109a(循环体)、③b | 打包循环对可选载荷做存在性跳过；服务端每个 `resources/` 读口都有载荷覆盖 | 装配一次会写 dist/，不适合在静态件里跑。③b 扫的是读口调用点 |
 | `start-experience.static` ②–⑥ | 启动器 `.cmd`、README-START-HERE、向导接线、手册小节 | 启动器和纯文本文件没有运行时可以调 |
 | `live-full-text.static`、`streaming-responsiveness.static`、`resume-banner-dismiss.static`、`provider-reasoning-effort-ui.static`、`thread-commission.static`、`new-thread-engine-default.static`、`memory-toolbox.static`、`mcp-ops-gui.static`、`overlay-update-gui.static`、`action-feedback.static`、`scheduler-ui.static`①、`progress-events.static`(接线) | 前端接线：某处调了某个窄接口、某个 DOM 挂点存在、零 innerHTML、事件分支有人接 | 需要真实 DOM。行为另有对应的 `*.browser.e2e.js` |

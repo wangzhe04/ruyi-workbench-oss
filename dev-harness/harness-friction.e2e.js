@@ -20,6 +20,7 @@ const cp = require('child_process');
 const { getFreePort } = require('./free-port.js');
 const { createRunner } = require('./lib/harness');
 const { startFakeProvider, textFrames, toolCallFrames } = require('./lib/fake-openai-provider');
+const { loadServerInternals } = require('./lib/server-internals');
 
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
 const t = createRunner('HARNESS FRICTION');
@@ -48,6 +49,46 @@ const splitTurnTime = s => {
   return m ? { persisted: s.slice(0, m.index + m[0].length), tail: s.slice(m.index + m[0].length) } : null;
 };
 const tailIsTurnVolatile = tail => tail === '' || (/^\n\n/.test(tail) && tail.includes('</workbench-memory-check>'));
+// S3 的判据(61-B1「排在前面的未装载命中给 full 骨架」),对照的是【运行时】这件工具的 schema,不是今天 file_read 恰好
+// 有几个参数、哪些带说明:full 形态 = 「; 」分隔、显示 min(参数总数, maxParams) 个、参数名原样且不重复、必填在前
+// 且一个不藏、schema 里有用途说明的参数带上它、没有说明的不编一句;说明要么整句原样,要么是带「…」明示的截断前缀
+// 且至少保留 min(说明长度, descChars) 字(full 的说明预算,0887100 起是 60;只钉下限,放宽预算不红,悄悄截短/截成
+// 几个字会红);只在参数总数超过 maxParams 时才有尾注,尾注计数与被截掉的个数一致且不含 required。退化成 brief(「, 」
+// 分隔、至多 8 个、无用途)、少列参数、藏必填、说明被截短、尾注不实都会出 problem。返回 problem 列表,空 = 合格。
+function fullSkeletonProblems(args, schema, maxParams, descChars) {
+  const problems = [];
+  const props = schema && schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+  const all = Object.keys(props);
+  const required = all.filter(n => Array.isArray(schema.required) && schema.required.includes(n));
+  const describe = n => String((props[n] && props[n].description) || '').replace(/\s+/g, ' ').trim();
+  if (!all.length || !required.length) problems.push(`runtime schema unusable (params ${all.length}, required ${required.length})`);
+  const text = typeof args === 'string' ? args : '';
+  const tail = /; …\(\+(\d+)(?:, (\d+) required)?\)$/.exec(text);
+  const body = tail ? text.slice(0, tail.index) : text;
+  const heads = [...body.matchAll(/(?:^|; )([A-Za-z_]\w*)([*?]):/g)];
+  const shown = heads.map(h => h[1]);
+  const parts = heads.map((h, i) => body.slice(h.index + (h[0].startsWith('; ') ? 2 : 0), i + 1 < heads.length ? heads[i + 1].index : body.length));
+  const expectShown = Math.min(all.length, maxParams);
+  if (shown.length !== expectShown) problems.push(`shown ${shown.length} params, expected min(${all.length}, ${maxParams}) = ${expectShown}`);
+  if (new Set(shown).size !== shown.length || shown.some(n => !all.includes(n))) problems.push(`shown names are not distinct schema params: ${shown.join(',')}`);
+  if (required.some(n => !shown.includes(n))) problems.push(`required hidden: ${required.filter(n => !shown.includes(n)).join(',')}`);
+  if (shown.slice(0, required.length).some(n => !required.includes(n))) problems.push(`required not first: ${shown.slice(0, required.length).join(',')}`);
+  heads.forEach(h => { if ((h[2] === '*') !== required.includes(h[1])) problems.push(`wrong required marker on ${h[1]}`); });
+  parts.forEach((part, i) => {
+    const desc = describe(shown[i]), at = part.indexOf(' — ');
+    const given = at < 0 ? '' : part.slice(at + 3);
+    const cut = given.endsWith('…') ? given.slice(0, -1) : null;
+    const whole = given === desc;
+    const markedPrefix = cut !== null && cut.length < desc.length && cut.length >= Math.min(desc.length, descChars) && desc.startsWith(cut);
+    if (desc && !given) problems.push(`${shown[i]} lacks its description`);
+    else if (desc && !whole && !markedPrefix) problems.push(`${shown[i]} description is not whole nor a marked prefix of >= min(${desc.length}, ${descChars}) chars`);
+    if (!desc && at >= 0) problems.push(`${shown[i]} has no schema description but shows one`);
+  });
+  const hidden = all.length - shown.length;
+  if (hidden > 0 && !(tail && Number(tail[1]) === hidden && !tail[2])) problems.push(`tail ${JSON.stringify(tail && tail[0])} does not report ${hidden} hidden optional params`);
+  if (hidden <= 0 && tail) problems.push(`tail ${JSON.stringify(tail[0])} without hidden params`);
+  return problems;
+}
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-harness-friction-'));
 const WS = path.join(HOME, 'ws');
@@ -177,8 +218,16 @@ try {
   ok(iBridged > iNative && smatches[iBridged].preferred === 'file_read' && smatches[iNative].preferred === undefined,
     `S2 桥接项带 preferred:file_read、排在内置项之后(got native@${iNative} bridged@${iBridged} ${JSON.stringify(smatches[iBridged])})`);
   const fr = smatches[iNative] || {};
-  ok(typeof fr.args === 'string' && /\bpath\*:string/.test(fr.args) && !/…\(\+\d+/.test(fr.args) && /; /.test(fr.args),
-    `S3 排在前面的未装载命中给 full 骨架(全部参数、不截断)(got ${JSON.stringify(fr.args)})`);
+  // 3.1 门修复:full 骨架从 0887100 起就有「至多 16 个参数」的硬顶(07 toolArgsSkeleton;报错递回的 argsGuide 共用),
+  // 61-B1 写这条时 file_read 不足 16 个参数,于是「不截断」恒真;efc9e63e 给 file_read 加了媒体/FBX 参数(现 24 个)后
+  // 撞上硬顶。这里钉的是 B1 真正承诺的东西(判据见 fullSkeletonProblems),对照服务端【运行时】的 file_read schema
+  // (loadServerInternals 取 nativeToolSchema,与 tool_search 目录同源)—— file_read 以后增删参数、新参数不写说明都不会误红。
+  const FULL_SKELETON_MAX_PARAMS = 16, FULL_SKELETON_DESC_CHARS = 60;
+  const { nativeToolSchema } = loadServerInternals(['nativeToolSchema']);
+  const frSchema = nativeToolSchema('file_read');
+  const frProblems = fullSkeletonProblems(fr.args, frSchema, FULL_SKELETON_MAX_PARAMS, FULL_SKELETON_DESC_CHARS);
+  ok(frProblems.length === 0,
+    `S3 排在前面的未装载命中给 full 骨架(显示 min(参数总数, ${FULL_SKELETON_MAX_PARAMS}) 个、必填在前一个不藏、有说明的带说明且不悄悄截短、只截可选)(problems ${JSON.stringify(frProblems)}: ${JSON.stringify(fr.args)})`);
   const later = smatches.filter(m => typeof m.args === 'string' && m.preferred === undefined).slice(3);
   ok(later.every(m => !/ — /.test(m.args)), 'S4 前 3 个之后仍是 brief 骨架(不带用途说明)');
 

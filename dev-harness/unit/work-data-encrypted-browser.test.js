@@ -84,8 +84,10 @@ test('passive exact-session GET evidence has fixed bounds, safe summaries and no
    check(){if(fault==='unknown')throw Error('unknown');},capture:async(_id,ms)=>{captures++;assert.ok(ms>0&&ms<=10000);if(fault==='unavailable')throw Error(secret);return raw;},record:r=>notes.push(r)});
   assert.equal(observed.request({requestId:'early',request:{url:'http://inert/api/sessions/'+id,method:'GET'}}),false);
   observed.arm(id,term,300);
-  for(const [method,url] of [['POST','http://inert/api/sessions/'+id],['GET','http://foreign/api/sessions/'+id],['GET','http://inert/api/sessions/'+id+'?extra=1'],['GET','http://inert/api/sessions/other']])assert.equal(observed.request({requestId:'wrong',request:{method,url}}),false);
-  assert.equal(observed.request({requestId:'one',request:{url:'http://inert/api/sessions/'+id,method:'GET'}}),true);
+  // Partial-body views (live envelope, delta tail, steward since) never count as the body read; only the full-body reads do.
+  for(const [method,url] of [['POST','http://inert/api/sessions/'+id+'?view=transcript'],['GET','http://foreign/api/sessions/'+id+'?view=transcript'],['GET','http://inert/api/sessions/'+id+'?extra=1'],['GET','http://inert/api/sessions/'+id+'?view=live'],['GET','http://inert/api/sessions/'+id+'?view=transcript&fromIndex=1&prefixStamp=x'],['GET','http://inert/api/sessions/'+id+'?since=1'],['GET','http://inert/api/sessions/'+id+'?view=transcript#x'],['GET','http://inert/api/sessions/other?view=transcript']])assert.equal(observed.request({requestId:'wrong',request:{method,url}}),false);
+  // openSession (the read a rail click issues) asks for ?view=transcript since 79ae3bd5; the bare full GET stays accepted (see `over` below).
+  assert.equal(observed.request({requestId:'one',request:{url:'http://inert/api/sessions/'+id+'?view=transcript',method:'GET'}}),true);
   observed.response({requestId:'one',response:{status:fault==='304'?304:fault==='http-error'?503:200}});
   if(fault==='unknown'){await assert.rejects(observed.finished({requestId:'one'}),/unknown/);assert.equal(captures,0);return;}
   await observed.finished({requestId:'one'});

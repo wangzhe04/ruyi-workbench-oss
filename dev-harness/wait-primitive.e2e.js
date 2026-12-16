@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 'use strict';
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const { readServerSource } = require('./src-reader');
+const { loadServerInternals } = require('./lib/server-internals');
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
 const { getFreePort } = require('./free-port.js');
 
@@ -44,7 +45,28 @@ const src = readServerSource();
 // ══════════════════════════════════════════════════════════════════════════════════════════════════
 console.log('\n── [S] 静态锁 ──');
 ok(/isWaitNode: n => !!\(n && n\.wait\)/.test(src), 'S reducer 调用点传 isWaitNode');
-ok(/const toDispatch = \[\], toArm = \[\];/.test(src) && /toArm\.push\(node\.id\)/.test(src), 'S reducer 就绪 wait 节点单列 toArm');
+// 3.1 门修复:原为源码形状锁(/const toDispatch = \[\], toArm = \[\];/),bf495b12 给 reducer 加了资源让位的 deferred 列表后
+// 声明行变形、锁恒红而语义未变。改为在运行时直调真 reducer(loadServerInternals 取 server.js 的模块绑定)钉住行为本身。
+{
+  const { computeSchedulerStep } = loadServerInternals(['computeSchedulerStep']);
+  const TERMINAL = new Set(['succeeded', 'failed', 'blocked', 'skipped', 'rejected', 'cancelled']);
+  const stepOpts = extra => ({ concurrency: 1, isTerminal: n => TERMINAL.has(n.status), failureContinues: () => false, isWaitNode: n => !!(n && n.wait), ...extra });
+  const waitSpec = { mode: 'timer', durationMs: 60000 };
+  const nodes = [
+    { id: 'a', status: 'queued' },
+    { id: 'w1', status: 'queued', wait: waitSpec },
+    { id: 'b', status: 'queued' },
+    { id: 'w2', status: 'queued', wait: waitSpec },
+    { id: 'w3', status: 'queued', wait: waitSpec, dependsOn: ['a'] }, // 依赖未终态的 wait 节点不提前武装
+  ];
+  const s1 = computeSchedulerStep(nodes, stepOpts());
+  ok(JSON.stringify(s1.toArm) === '["w1","w2"]' && JSON.stringify(s1.toDispatch) === '["a"]',
+    `S reducer 就绪 wait 节点单列 toArm、不进 toDispatch(got toArm=${JSON.stringify(s1.toArm)} toDispatch=${JSON.stringify(s1.toDispatch)})`);
+  const s2 = computeSchedulerStep(nodes, stepOpts({ inFlightIds: ['a'] }));
+  ok(s2.toDispatch.length === 0 && JSON.stringify(s2.toArm) === '["w1","w2"]', 'S reducer 并发槽占满时 wait 节点照样武装(不占槽)');
+  const s3 = computeSchedulerStep([{ id: 'a', status: 'succeeded' }, { id: 'w', status: 'waiting', wait: waitSpec }], stepOpts());
+  ok(s3.cycleDead === false && s3.allTerminal === false && s3.toArm.length === 0, 'S reducer 有 waiting 节点时不判环、不收尾、不重复武装');
+}
 ok(/for \(const id of \(step\.toArm \|\| \[\]\)\)/.test(src) && /node\.status = 'waiting'; node\.waitStartedAt = nowIso\(\)/.test(src), 'S 外壳 arm:queued→waiting + waitStartedAt');
 ok(/await evalWaitCondition\(node, \{ session: parentSession, config, cwd: waitCwd \}\)/.test(src), 'S 外壳 poll 块调 evalWaitCondition');
 ok(/else if \(anyWaiting\) await abortableSleep\(waitPollMs\(\)\)/.test(src), 'S 外壳 tick:仅 waiting 时可中断 sleep(防 busy-spin)');

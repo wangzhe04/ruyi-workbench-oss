@@ -70,6 +70,57 @@ test('failure diagnosis keeps an actionable source location without values, pass
   assert.equal(metadata.postData.entriesWithBytes, 0); assert.equal(metadata.postData.source, null);
   assert.equal(JSON.stringify(metadata).includes(secret), false);
 });
+test('owned browser terminal waits for exit/close queued behind the synchronous absence probe, but absence never replaces them', async () => {
+  const { verifyOwnedBrowserTerminal } = require('../lib/work-data-production-browser-attach.js');
+  // A fake browser: `terminate` delivers exit then close as libuv would (a later macrotask); waitClosed races them against a
+  // short real timer, like the real one does against its deadline. The absence probe is synchronous in the real fixture
+  // (spawnSync CIM snapshot), so a death it observes can still have its exit/close callbacks queued behind it.
+  const run = async ({ sampled = [{ pid: 7 }], probe = 'absent', terminateOn = 'probe', code = 0, killedByOwner = false, closeCode = code } = {}) => {
+    const state = { events: [{ event: 'spawn', pid: 7 }], exit: null, close: null }, problems = [], waits = [];
+    let resolveClose; const closed = new Promise(resolve => { resolveClose = resolve; });
+    const terminate = () => setImmediate(() => {
+      state.exit = { code, signal: null }; state.events.push({ event: 'exit', code, signal: null });
+      state.close = { code: closeCode, signal: null }; state.events.push({ event: 'close', code: closeCode, signal: null }); resolveClose();
+    });
+    if (terminateOn === 'before') { terminate(); await new Promise(resolve => setImmediate(resolve)); }
+    const waitClosed = async ms => {
+      waits.push(ms); if (state.close) return true;
+      let timer; try { return await Promise.race([closed.then(() => true), new Promise(resolve => { timer = setTimeout(() => resolve(false), 30); })]); }
+      finally { clearTimeout(timer); }
+    };
+    const certifyAbsent = async () => {
+      if (terminateOn === 'probe') terminate();   // the root/pipe holder dies while the synchronous snapshot runs
+      if (probe === 'deadline') throw Error('sampled browser identities absent deadline');
+      return true;
+    };
+    const result = await verifyOwnedBrowserTerminal({ lifecycle: () => state, waitClosed, sampled, certifyAbsent, killedByOwner,
+      problem: error => problems.push(error.message), graceMs: 4321 });
+    return { result, problems, waits };
+  };
+  // The race seen on a loaded machine: close arrives only after the probe certified absence. It is accepted, and recorded.
+  let r = await run();
+  assert.deepEqual(r.problems, []); assert.deepEqual(r.result, { sampledIdentitiesAbsent: true, closeAfterAbsence: true }); assert.deepEqual(r.waits, [4321]);
+  // Close already observed before the verdict: no grace wait, nothing recorded as late.
+  r = await run({ terminateOn: 'before' });
+  assert.deepEqual(r.problems, []); assert.deepEqual(r.result, { sampledIdentitiesAbsent: true, closeAfterAbsence: false }); assert.deepEqual(r.waits, []);
+  // An unsampled pipe holder keeps close away: absence of the sampled identities alone never certifies the terminal.
+  r = await run({ terminateOn: 'never' });
+  assert.deepEqual(r.problems, ['actual browser exit and close unobserved', 'browser natural terminal unverified']);
+  assert.equal(r.result.closeAfterAbsence, false); assert.deepEqual(r.waits, [4321]);
+  // Absence not certified: no grace is granted on top of the failed probe, and the missing events still fail.
+  r = await run({ probe: 'deadline', terminateOn: 'never' });
+  assert.deepEqual(r.problems, ['sampled browser identities absent deadline', 'actual browser exit and close unobserved', 'browser natural terminal unverified']);
+  assert.deepEqual(r.waits, []); assert.equal(r.result.sampledIdentitiesAbsent, false);
+  r = await run({ sampled: [], terminateOn: 'before' });
+  assert.deepEqual(r.problems, ['no sampled browser identity; absence cannot be certified']); assert.equal(r.result.sampledIdentitiesAbsent, false);
+  // A late close does not soften the terminal codes: a non-zero natural exit fails unless our own kill caused it.
+  r = await run({ code: 4294967295 });
+  assert.deepEqual(r.problems, ['browser natural terminal unverified']); assert.equal(r.result.closeAfterAbsence, true);
+  r = await run({ code: 1, killedByOwner: true });
+  assert.deepEqual(r.problems, []);
+  r = await run({ code: 0, closeCode: 1 });
+  assert.deepEqual(r.problems, ['browser lifecycle event evidence inconsistent', 'browser natural terminal unverified']);
+});
 test('Network classifier accepts only exact same-origin mutation routes without queries', () => {
   const origin = 'http://127.0.0.1:8765';
   assert.equal(requestKind(origin + '/api/work-data/uploads', 'POST', origin), 'upload');
