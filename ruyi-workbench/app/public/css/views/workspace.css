@@ -149,6 +149,20 @@
 .modal.workflow-modal.workflow-fullscreen .workflow-editor-layout { min-height: 0; flex: 1; }
 .modal.workflow-modal.workflow-fullscreen .workflow-graph,
 .modal.workflow-modal.workflow-fullscreen .workflow-inspector { height: auto; min-height: 0; }
+/* 默认（未最大化）尺寸下也要能用：弹层取视口高度，正文变成纵向 flex，画布与检查器吃满剩余高度；
+   检查器自己滚动、「应用节点设置」「适应视图」不再被正文滚走后压到底栏下面。
+   1280×720 实测：此前画布仅 ~270px、第三个节点被截、两枚按钮被底栏盖住。窄屏（<900px）仍走原来的整页滚动。
+   底栏两组按钮放得下就并成一行（省出画布高度），放不下就换行、右组靠右：不能 nowrap —— 桌面壳最小 760 物理像素宽、
+   150% 缩放约 507 CSS px，单行会把「保存并运行」挤出弹层右缘（弹层 overflow:hidden，点不到）。 */
+.workflow-editor-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.workflow-editor-foot-right { margin-left: auto; }
+@media (min-width: 900px) {
+  .modal.workflow-modal { height: calc(100vh - 40px); max-height: 860px; }
+  .modal.workflow-modal .modal-body { display: flex; flex-direction: column; min-height: 0; }
+  .modal.workflow-modal .workflow-editor { width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .modal.workflow-modal .workflow-editor-layout { flex: 1; min-height: 300px; grid-template-rows: minmax(0, 1fr); }
+  .modal.workflow-modal .workflow-graph, .modal.workflow-modal .workflow-inspector { height: auto; min-height: 0; }
+}
 .workflow-meta { display: grid; grid-template-columns: 1fr 1.4fr 2fr 1fr; gap: 8px; margin-bottom: 10px; }
 .workflow-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: var(--fs-xs); }
 .workflow-field input, .workflow-field select, .workflow-field textarea { width: 100%; color: var(--ink); }

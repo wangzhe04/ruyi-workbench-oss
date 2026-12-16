@@ -3,6 +3,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // E2E:代理 run 生命周期的五个竞态 / 漏洞(Sonnet 找 bug 波复核后修):
 //   L1 后台发起(async:true)校验失败 → 照实回错,不回 accepted、不留一个永远等不到的 runId;
 //   L2 retry_node 指向不存在的节点 → 照实回错(修前回 accepted、什么都没发生);
+//   L2b 运行记录的标题:模板 id 与模板名 → 任务背景首行 → 首个节点任务首行(修前只有模板 / 背景两种情况之外 title 都是空的);
 //   L3 暂停后立刻恢复 —— 恢复落在「写暂停状态」的窗口里时 run 不能卡死在 paused(丢唤醒),多轮都不卡;
 //   L4 回合内 run 暂停中、用户按回合的「停止」(/api/stop)→ run 被叫醒收尾,聊天流收得了尾;
 //   L5 后台 run 被重启打断 → 人工 resume 跑完 → 交付信封照样送达(修前续跑不传 onComplete,模型收不到完成通知)。
@@ -88,6 +89,22 @@ async function waitFor(fn, tries = 60, gap = 150) {
     ok(goodRun && goodRun.status === 'succeeded', `L2 前提:后台 run 跑完(${goodRun && goodRun.status})`);
     const retryBad = await api('POST', `/api/agent-runs/${good.body.runId}`, { sessionId: sid, action: 'retry_node', nodeId: 'nope' });
     ok(retryBad.body && retryBad.body.ok === false && !retryBad.body.accepted, `L2 retry_node 未知节点 → 照实回错(${JSON.stringify(retryBad.body).slice(0, 160)})`);
+
+    // ── L2b 运行记录要记下模板 id 与名（修前只剩运行 ID：run.title 空、run.workflowId 从不落盘）──────────────
+    const tpl = await api('POST', '/api/agent-workflow/launch', { token: hdr['x-wcw-token'], sessionId: sid, async: true, workflowId: 'debate-and-judge', context: '评估是否迁移到新框架\n第二行细节', nodes: [{ id: 'a', task: 'x' }] });
+    const tplRun = await waitFor(async () => { const r = tpl.body && tpl.body.runId && await getRun(sid, tpl.body.runId); return r && settled(r.status) && r; });
+    ok(tplRun && tplRun.workflowId === 'debate-and-judge' && tplRun.title === '正反辩论 → 裁决', `L2b 按模板启动的 run 记下 workflowId 与模板名(${tplRun && tplRun.workflowId}/${tplRun && tplRun.title})`);
+    const adhoc = await api('POST', '/api/agent-workflow/launch', { token: hdr['x-wcw-token'], sessionId: sid, async: true, context: '评估是否迁移到新框架\n第二行细节', nodes: [{ id: 'a', task: 'x' }] });
+    const adhocRun = await waitFor(async () => { const r = adhoc.body && adhoc.body.runId && await getRun(sid, adhoc.body.runId); return r && settled(r.status) && r; });
+    ok(adhocRun && !adhocRun.workflowId && adhocRun.title === '评估是否迁移到新框架', `L2b 无模板的 run 用任务背景首行作标题(${adhocRun && adhocRun.title})`);
+    // 既没模板也没背景:手写节点(面板 / HTTP)与单代理简写 {task}(模型最常用的一种)—— 修前 title 空、列表只剩运行 ID。
+    const bare = await api('POST', '/api/agent-workflow/launch', { token: hdr['x-wcw-token'], sessionId: sid, async: true, nodes: [{ id: 'a', task: '检查日志里的报错并总结\n附:只看今天的' }, { id: 'b', task: '另一件事', dependsOn: ['a'] }] });
+    const bareRun = await waitFor(async () => { const r = bare.body && bare.body.runId && await getRun(sid, bare.body.runId); return r && settled(r.status) && r; });
+    ok(bareRun && !bareRun.workflowId && bareRun.title === '检查日志里的报错并总结', `L2b 无模板、无背景的手写节点 run 用首个节点任务的首行作标题(${bareRun && bareRun.title})`);
+    const longTask = 'a'.repeat(58) + '😀😀' + 'b'.repeat(10);
+    const single = await api('POST', '/api/agent-workflow/launch', { token: hdr['x-wcw-token'], sessionId: sid, async: true, task: longTask });
+    const singleRun = await waitFor(async () => { const r = single.body && single.body.runId && await getRun(sid, single.body.runId); return r && settled(r.status) && r; });
+    ok(singleRun && !singleRun.workflowId && singleRun.title === 'a'.repeat(58) + '😀…', `L2b 单代理简写 {task} 用任务作标题,超 60 码点截断且不切开代理对(${singleRun && JSON.stringify(singleRun.title)})`);
 
     // ── L3 暂停 → 立刻恢复,多轮不卡 ─────────────────────────────────────────────────────────────────
     subDelayMs = 500;

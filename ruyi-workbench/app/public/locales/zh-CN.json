@@ -2205,6 +2205,7 @@
   "workflow.editor.maximize": "最大化工作流编辑器",
   "workflow.editor.name": "名称",
   "workflow.editor.newBlank": "新建空白",
+  "workflow.editor.replaceDraftConfirm": "当前草稿有未保存的改动，继续将丢弃这些改动。继续吗？",
   "workflow.editor.restore": "还原工作流编辑器",
   "workflow.editor.saveAndRun": "保存并运行",
   "workflow.editor.saveAsNew": "另存为新模板",

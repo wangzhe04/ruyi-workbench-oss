@@ -124,6 +124,9 @@
 .wb-node-title b { font-family: var(--mono); font-size: var(--fs-sm); font-weight: 700; letter-spacing: -.01em; }
 .wb-node-title .role { color: var(--muted); font-weight: 400; }
 .wb-eng-inline { flex: none; }
+/* 同角色多开的区分小签(workbench.js wbNodeTag:去掉公共前缀的 id 段或 #n,至多 8 字):不收缩,省略号只吃角色名。 */
+.wb-node-tag { flex: none; font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.3; color: var(--ink-2); white-space: nowrap;
+  padding: 0 5px; border: 1px solid var(--line-2); border-radius: var(--r-pill); background: var(--panel-3); }
 .wb-node-model { font-size: var(--fs-xs); color: var(--muted); font-family: var(--mono); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-node-act { display: flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.25; overflow: hidden; }
 .wb-node-act.warn { color: var(--warn-fg); }

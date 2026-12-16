@@ -26,6 +26,11 @@ const rEnd = src.indexOf('async function loadAgentRuns', rStart);
 ok(rStart >= 0 && rEnd > rStart, 'renderAgentRuns 函数存在且边界可定位');
 const renderBody = rStart >= 0 ? src.slice(rStart, rEnd > rStart ? rEnd : undefined) : '';
 
+// 运行记录标题:运行列表与班组画布同一口径(agentRunTitleText:翻译后的模板名 → run.title → 首个任务首行),列表最后才退到运行 ID。
+// 结构锁只钉「两处共用同一个函数」;取值行为由 workflow-editor-inspector.browser 的 R1/R2 在真浏览器里钉(中英文、列表与班组)。
+ok(has(renderBody, 'agentRunDisplayTitle(run)') && has(src, 'function agentRunTitleText(run)', 'return agentRunTitleText(run) || run.id;', 'runTitleText: agentRunTitleText'),
+  '运行记录标题走 agentRunDisplayTitle,班组画布经 runTitleText 注入同一个 agentRunTitleText');
+
 // ───────────── ① 聚合头（§2.7）：状态 chip + 节点 done/total + 时长 +（若有）成本 ─────────────
 ok(has(renderBody, "'ar-agg'", 'ar-agg-chip st-', "'ar-agg-nodes'"),
   '① 聚合头容器 + 状态 chip(.ar-agg-chip.st-<status>)+ 节点计数');

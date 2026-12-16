@@ -82,7 +82,14 @@ function resolveAgentMailAddress(input, sessionId, ownRunId) {
   return { ok: true, args: { ...args, action, runId, targetNodeKey, targetSessionId } };
 }
 
-async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
+// 运行记录没有模板名时的兜底标题：取任务背景的第一行；没有背景（手写节点、模型的单代理简写 {task}）就取首个节点任务的
+// 第一行（至多 60 个码点，不切开代理对），免得列表里只剩运行 ID。后台任务条（11 / 13d）一直用 `run.title || first.task`，口径一致。
+function deriveRunTitleFromText(text) {
+  const line = String(text || '').split(/\r?\n/).map(s => s.trim()).find(Boolean) || '';
+  const points = [...line];
+  return points.length > 60 ? points.slice(0, 59).join('') + '…' : line;
+}
+async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
   let run, nodes, runId;
@@ -268,7 +275,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       ...(originTurnAgentCap > 0 && resolvedPoolPolicy === 'manual' ? { originTurnAgentCap } : {}),
       ...(contextText ? { contextText } : {}),
       ...(followup ? { followup } : {}),
-      kind: String(runKind || 'orchestrate_agents'), title: String(runTitle || ''),
+      kind: String(runKind || 'orchestrate_agents'), title: String(runTitle || deriveRunTitleFromText(contextText || (nodes[0] && nodes[0].task) || '')), ...(runWorkflowId ? { workflowId: String(runWorkflowId).slice(0, 200) } : {}),
       // 代理模式 v2:后台 run 与父回合 abort 解耦(调用方不传 ctrl),回合结束不杀;完成信封经后台任务账本投递一次。
       background: isBackgroundRun,
       // 「是模型自己起的后台 run」:只有这种 run 跑完才会唤醒主会话(10 scheduleAgentWake)。与 background 分开记 ——
@@ -2892,7 +2899,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
       poolPolicy: args.poolPolicy === 'manual' ? 'manual' : 'off', runIdOverride: runId, background,
       originTurnAgentCap: subagentTurnCap, followup: resolved.followup,
-      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title } : {}),
+      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title } : { runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}) }),
       admitPoolNode: consume => {
         if (subagentTurnCap > 0 && subagentTotal >= subagentTurnCap) return { ok: false, reason: 'turn_budget_exhausted' };
         if (consume) { subagentTotal++; subagentBudgetRevision++; }

@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4580,
+    "providedSymbols": 4582,
     "requiredSymbols": 4557,
     "edges": 987,
     "forwardEdges": 67,
@@ -10303,6 +10303,7 @@
         "findingHandledItems",
         "flushAgentRunEvents",
         "formatNodeEvidencePrompt",
+        "getAgentWorkflowLayers",
         "getAgentWorkflows",
         "getEvidenceSet",
         "indexNodeEvidence",
@@ -11489,6 +11490,7 @@
         "appendDisplayMessagesToProviderHistory",
         "canonicalToolInvokeCall",
         "deliverAgentRunEnvelope",
+        "deriveRunTitleFromText",
         "emptyReplyNotice",
         "launchPersistedAgentRun",
         "layoutShadowPrevBySessionMap",
@@ -19032,7 +19034,7 @@
         },
         {
           "provider": "08-agent-runs.js",
-          "symbol": "getAgentWorkflows",
+          "symbol": "getAgentWorkflowLayers",
           "kinds": [
             "call"
           ]
@@ -43136,7 +43138,7 @@
         "agentWorkflowSaveProblem",
         "autoResumeInterruptedRuns",
         "deleteAgentWorkflow",
-        "getAgentWorkflows",
+        "getAgentWorkflowLayers",
         "mapPool",
         "markInterruptedAgentRuns",
         "normalizeAgentWorkflow",

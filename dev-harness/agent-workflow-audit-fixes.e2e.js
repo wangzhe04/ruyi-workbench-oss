@@ -13,6 +13,10 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  (D) orchestrate_agents' `workflowId`+`context` — documented in the tool schema but never resolved by
 //      either in-turn dispatch path, so a model-issued `{workflowId, context}` call (no inline `nodes`)
 //      always failed with "nodes 必须是非空数组". Also proves `context` actually reaches the node's prompt.
+//  (D2/D3, E3c, E4b) 3.1: run.workflowId / run.title are recorded on the in-turn path and the synchronous HTTP path
+//      (template name → context first line → first task first line), incl. the single-agent {task} shorthand.
+//  (F) 3.1: GET /api/agent-workflows reports saved ids per scope, so a personal copy shadowed by a same-id project copy
+//      can still be found (and deleted) by scope.
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const fs = require('fs');
 const os = require('os');
@@ -65,6 +69,20 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
     const reloaded = listed0.workflows.find(w => w.id === 'audit-engine-wf');
     ok(!!reloaded && reloaded.nodes[0].engine === 'claude', 'engine survives a save -> reload round-trip (was silently dropped to "")');
 
+    // ---- (F) 3.1 正式版前:同 id 的项目副本在合并库里遮住个人副本,列表另报两个范围各自真存着的 id ----
+    // 编辑器「删除保存」按范围判有没有可删的副本;只看合并库时,被遮住的个人副本删不掉(按钮置灰),而删除路由本来按范围删。
+    const shadow = { id: 'audit-shadow', title: '遮挡探针', description: '', nodes: [{ id: 's1', task: '占位' }] };
+    const savedP = await post(WP, '/api/agent-workflows', { scope: 'personal', cwd: HOME, workflow: shadow }, hdr);
+    const savedJ = await post(WP, '/api/agent-workflows', { scope: 'project', cwd: HOME, workflow: { ...shadow, title: '遮挡探针(项目)' } }, hdr);
+    const listedF = await get(WP, '/api/agent-workflows?cwd=' + encodeURIComponent(HOME), hdr);
+    const mergedF = (listedF.workflows || []).filter(w => w.id === 'audit-shadow');
+    ok(savedP.ok && savedJ.ok && mergedF.length === 1 && mergedF[0].source === 'project', 'F1 merged library shows only the project copy of a shared id');
+    ok(listedF.saved && listedF.saved.personal.includes('audit-shadow') && listedF.saved.project.includes('audit-shadow') && listedF.saved.personal.includes('audit-engine-wf') && !listedF.saved.project.includes('audit-engine-wf') && !listedF.saved.personal.includes('debate-and-judge'),
+      'F2 list reports saved ids per scope, including the shadowed personal copy and excluding built-ins (got ' + JSON.stringify(listedF.saved) + ')');
+    await post(WP, '/api/agent-workflows/audit-shadow', { scope: 'personal', cwd: HOME }, { ...hdr, 'x-http-method': 'DELETE' });
+    const listedF2 = await get(WP, '/api/agent-workflows?cwd=' + encodeURIComponent(HOME), hdr);
+    ok(!listedF2.saved.personal.includes('audit-shadow') && listedF2.saved.project.includes('audit-shadow'), 'F3 deleting the personal copy leaves the project copy listed as saved');
+
     // ---- (E) 2026-10 随包资产走查 ----
     // E1/E2 保存口挡掉跑不起来的模板(修前环形依赖与不存在的角色都能存,到运行时才失败,文案也不说是哪一条)。
     const cyc = await post(WP, '/api/agent-workflows', { scope: 'personal', cwd: HOME, workflow: { id: 'audit-cycle', title: '环', nodes: [
@@ -82,6 +100,10 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
     // E3b 带了 nodes 时以 nodes 为准(编辑器「保存并运行」发的就是这种),workflowId 指向内置模板也不拦。
     const withNodes = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, workflowId: 'debate-and-judge', nodes: [{ id: 'e3b', task: '具体任务' }] });
     ok(withNodes.ok === true, 'E3b an explicit nodes list is not blocked by the built-in template context rule');
+    // E3c 同步 HTTP 发起(13ae 非 async 分支)也把模板 id 与模板名记进运行记录(修前 workflowId 从不落盘、title 空)。
+    const runsE3 = (await get(WP, '/api/agent-runs?sessionId=' + encodeURIComponent(sid), hdr)).runs || [];
+    const runE3 = runsE3.find(r => r.id === withNodes.runId);
+    ok(runE3 && runE3.workflowId === 'debate-and-judge' && runE3.title === '正反辩论 → 裁决', 'E3c synchronous template launch records workflowId and template title (got ' + JSON.stringify(runE3 && { workflowId: runE3.workflowId, title: runE3.title }) + ')');
     // E4 直接起的工作流按【这条线程】的生效权限档(全局是 bypass,线程收紧到 default)。
     const sidE = (await post(WP, '/api/sessions', { title: 'audit-thread-mode', cwd: HOME }, hdr)).session.id;
     const narrowed = await req(WP, 'PATCH', '/api/sessions/' + sidE, { permissionMode: 'default' }, hdr);
@@ -90,6 +112,7 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
     const runsE = await get(WP, '/api/agent-runs?sessionId=' + encodeURIComponent(sidE), hdr);
     const runE = (runsE.runs || []).find(r => r.id === modeRun.runId) || (runsE.runs || [])[0];
     ok(runE && runE.permissionModeAtLaunch === 'default', 'E4 the run uses the thread mode, not the global bypass (got ' + (runE && runE.permissionModeAtLaunch) + ')');
+    ok(runE && !runE.workflowId && runE.title === '只读任务', 'E4b synchronous nodes-only launch without context is titled by its first task (got ' + JSON.stringify(runE && runE.title) + ')');
 
     // ---- (B) BUG7: a 6-node fresh launch is NOT rejected under default config (was capped at 4) ----
     const sixNodes = Array.from({ length: 6 }, (_, i) => ({ id: `bug7_n${i}`, task: `独立任务_${i}` }));
@@ -122,8 +145,10 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
       nodes: [{ id: 'ctxnode', task: '通用占位任务，本身不带主题', dependsOn: [], failurePolicy: 'block', position: { x: 0, y: 0 } }],
     };
     await post(WP, '/api/agent-workflows', { scope: 'personal', cwd: HOME, workflow: ctxDraft }, hdr);
+    const SHORTHAND_TASK = '把 docs 目录里的 README 翻译成英文';
     const ctxScript = {
-      parent: [{ name: 'orchestrate_agents', args: { workflowId: 'audit-context-wf', context: CONTEXT_MARKER } }],
+      // 第二发是模型最常用的单代理简写 {task}:既无模板也无背景,运行记录的标题取任务首行(D3)。
+      parent: [{ name: 'orchestrate_agents', args: { workflowId: 'audit-context-wf', context: CONTEXT_MARKER } }, { name: 'orchestrate_agents', args: { task: SHORTHAND_TASK } }],
       parentText: '上下文工作流已提交。',
       subText: '未命中上下文标记的默认回复。',
       subTextByTask: { [CONTEXT_MARKER]: good },
@@ -135,6 +160,12 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
     const toolResult = ctxEvents.find(e => e.type === 'tool_result' && e.content && e.content.kind === 'agent_envelope');
     ok(!!toolResult && toolResult.content.ok === true, 'orchestrate_agents({workflowId, context}) resolves and runs (was: "nodes 必须是非空数组")');
     ok(!!toolResult && toolResult.content.nodes[0].status === 'succeeded' && /"summary":\s*"ok"|summary.*ok/.test(JSON.stringify(toolResult.content.nodes[0].structuredResult || toolResult.content.nodes[0].summary)), 'the node only matched subTextByGood because CONTEXT_MARKER reached its prompt — context is actually injected (envelope carries the structured summary)');
+    // D2/D3 回合内(09 runOpenAiTurn)发起的 run 记下模板 id 与模板名;单代理简写的 run 以任务首行为标题。
+    const runsD = (await get(WP, '/api/agent-runs?sessionId=' + encodeURIComponent(sidD), hdr) || {}).runs || [];
+    const tplRunD = runsD.find(r => r.workflowId === 'audit-context-wf');
+    ok(tplRunD && tplRunD.title === '审计-上下文注入', 'D2 in-turn workflowId launch records workflowId and template title (got ' + JSON.stringify(runsD.map(r => ({ workflowId: r.workflowId, title: r.title }))) + ')');
+    const shortRunD = runsD.find(r => Array.isArray(r.nodes) && r.nodes[0] && r.nodes[0].task === SHORTHAND_TASK);
+    ok(shortRunD && !shortRunD.workflowId && shortRunD.title === SHORTHAND_TASK, 'D3 in-turn single-agent {task} shorthand is titled by its task (got ' + JSON.stringify(shortRunD && shortRunD.title) + ')');
     kill(fake3);
   } finally { kill(wb); await sleep(200); fs.rmSync(HOME, { recursive: true, force: true }); }
   console.log('\nAGENT WORKFLOW AUDIT FIXES E2E: ' + (failures ? `FAIL (${failures})` : 'ALL PASS'));

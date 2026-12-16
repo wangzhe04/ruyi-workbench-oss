@@ -2244,11 +2244,18 @@ async function readPersonalAgentWorkflows() {
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
 }
-async function getAgentWorkflows(cwd) {
+// 合并库：内置 → 个人 → 项目，同 id 后者遮住前者。saved 另记两个范围各自真存着哪些 id —— 编辑器「删除保存」按范围判
+// 有没有可删的副本，被同 id 项目副本遮住的个人副本在合并库里看不见，只能靠这份清单（删除路由本来就按范围删）。
+async function getAgentWorkflowLayers(cwd) {
+  const personal = await readPersonalAgentWorkflows();
+  const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
-  for (const wf of await readPersonalAgentWorkflows()) merged.set(wf.id, wf);
-  for (const wf of await readProjectAgentWorkflows(cwd)) merged.set(wf.id, wf);
-  return [...merged.values()];
+  for (const wf of personal) merged.set(wf.id, wf);
+  for (const wf of project) merged.set(wf.id, wf);
+  return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };
+}
+async function getAgentWorkflows(cwd) {
+  return (await getAgentWorkflowLayers(cwd)).workflows;
 }
 // 第23波(主动性·意图触发): orchestrate_agents 的系统提示。既给【模板清单】(模型据 id 用 workflowId),又给
 // 【意图→模板映射】——让模型在用户提出复杂多步任务时【主动】考虑编排复用,而非仅"形状已匹配时"被动复用;并带
@@ -2371,8 +2378,14 @@ async function resolveOrchestrateNodes(args, cwd) {
   const problem = orchestrateArgsProblem(args);
   if (problem) return { nodes: null, error: problem };
   if (args.followup != null) return { nodes: null, error: 'followup 仅可由所属主会话显式续派' };
-  if (Array.isArray(args && args.nodes) && args.nodes.length) return { nodes: args.nodes, error: null };
   const workflowId = String((args && args.workflowId) || '').trim();
+  // 运行记录的标题来源：按模板启动（面板带 nodes+workflowId，或模型只给 workflowId）时记下模板 id 与名，
+  // 否则运行记录里只剩一串运行 ID。查不到模板（已删除/改名）不影响启动，只是没有标题。
+  if (Array.isArray(args && args.nodes) && args.nodes.length) {
+    if (!workflowId) return { nodes: args.nodes, error: null };
+    const hit = (await getAgentWorkflows(cwd).catch(() => [])).find(x => x.id === workflowId);
+    return { nodes: args.nodes, error: null, workflowId, workflowTitle: hit ? String(hit.title || '') : '' };
+  }
   if (!workflowId) {
     const single = singleAgentShorthandNode(args);
     if (single) return { nodes: [single], error: null };
@@ -2385,7 +2398,7 @@ async function resolveOrchestrateNodes(args, cwd) {
   if (workflow.source === 'builtin' && !String((args && args.context) || '').trim()) {
     return { nodes: null, error: `内置模板「${workflow.title}」的节点任务不含具体主题:请在 context 里写清对象(议题、需求、要排查的问题、目标文件或数据)再启动` };
   }
-  return { nodes: workflow.nodes, error: null };
+  return { nodes: workflow.nodes, error: null, workflowId, workflowTitle: String(workflow.title || '') };
 }
 // 2026-10:保存口就把跑不起来的模板挡回去,并说清哪里不对 —— 修前环形依赖与不存在的角色都能存进去,到运行时才以
 // dependency_cycle / 缺角色失败,而保存失败的文案「需要合法 DAG 节点」也不说明是哪一条。只在保存口判,读盘不判:

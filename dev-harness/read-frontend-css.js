@@ -87,7 +87,12 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // Restoring the three changed layers from 80940dd5 reproduces 9bab46de…
 // 参考素材播放器在 states/chat-live.css 增加窄屏工具栏、视频和循环选中态。恢复 HEAD 该层复现 6d25809e…。
 // 改变播放器的高度上限会同时触发 D51 和 F3。
-const LEGACY_STYLES_SHA256 = 'bc4031677185b5f474aee1ae4c536d479dc336a1472edfd2e3ecda6dc46caeb5';
+// 3.1 正式版前(工作流编辑器):views/workspace.css 新增默认尺寸布局规则(≥900px 弹层取视口高度、画布/检查器吃满剩余高度;
+// 底栏 display:flex 可换行、右组靠右 —— 宽时一行省高度,窄时换行不把「保存并运行」挤出弹层)。
+// 同批 views/workbench.css 只追加 .wb-node-tag 一条(班组卡片同角色多开的区分小签,不收缩,省略号只吃角色名)。
+// 前值 bc403167…;两层都替回 bfde437e 的字节复现它,只替回 workbench.css 复现中间值 649c8174…;
+// 内存里把 .wb-node-tag 的 flex:none 改成 flex:1 即得不同摘要,改动 .modal.workflow-modal、底栏或小签规则会同时触发 D51 与 F3。
+const LEGACY_STYLES_SHA256 = '053b6455f3f81e87c116e3bf6748c1f31345f913031d5bed5b963d3b06d39ad3';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
