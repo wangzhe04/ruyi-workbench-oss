@@ -74,6 +74,7 @@ export function stewardEnabledInConfig(config) {
 }
 
 export function createStewardShellDomain({
+  humanizeToolName,
   isProtectedImage,
   // api / closeSettings / now 在 117a 全程未被调用：按 preview-shell 的注入形状先把口子留好，
   // 117c 起的管家对话（取数、切壳后关设置、消息时间戳）直接接在这三个上，不必再动组合根。
@@ -467,7 +468,7 @@ export function createStewardShellDomain({
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。
   const drawer = createStewardDrawer({ api, state, t, isStewardMode, applyShellMode, openSession });
-  const decisions = createStewardDecisions({ api, t, isStewardMode, eventStream, openThread: id => openInWorkbench(id) });
+  const decisions = createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread: id => openInWorkbench(id) });
   // 117e：设置页「管家」页签 + 头部的盾牌与停机键。它是【唯一】写全局 permissionMode 与管家配置的
   // 地方；四档表与全自动确认文案由它从 steward-chips.js import 复用，本文件不碰。
   // 117j UX-F1：总开关关掉的那一刻要立刻回经典。准入判定的单点就在本文件的

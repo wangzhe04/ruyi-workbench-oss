@@ -4442,6 +4442,8 @@
   "delivery.inProgress": "The task is running. This card does not mean the current request is complete."
 ,
   "delivery.sourceMissing": "The source task or turn no longer exists. No other delivery was substituted.",
+  "decisions.handled": "Handled",
+  "decisions.permission.headline": "{{verb}}: {{detail}}",
   "decisions.title": "Task decisions",
   "decisions.loading": "Loading decisions…",
   "decisions.refresh": "Refresh list",

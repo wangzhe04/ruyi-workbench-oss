@@ -1,4 +1,5 @@
 'use strict';
+import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { bindModelSelect, fillProviderSelect } from './model-catalog.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { createExternalBotsPanel } from './external-bots.js';
@@ -597,15 +598,6 @@ export function createStewardSettingsDomain({
     const key = permissionLabelKey(String(mode || ''));
     return key ? t(key) : (String(mode || '') || t('settings.steward.decisions.noPermission'));
   }
-  // 127 波 2-quater B2：代批账本里的类别键 → 人话键。表内写死五个（与 06i STEWARD_EXEMPT_CATEGORY_LABELS 同一组键）：
-  // t() 是扁平查找，拼出来的键不在表里会渲染成 [key]，所以不拼键；表外的类别原样显示机器键（诚实兜底）。
-  const EXEMPT_CATEGORY_KEYS = Object.freeze({
-    delete_data: 'settings.steward.decisions.exemptCategory.deleteData',
-    system_change: 'settings.steward.decisions.exemptCategory.systemChange',
-    install: 'settings.steward.decisions.exemptCategory.install',
-    outbound_send: 'settings.steward.decisions.exemptCategory.outboundSend',
-    push_remote: 'settings.steward.decisions.exemptCategory.pushRemote',
-  });
   function basisText(row) {
     const basis = (row && row.basis) || {};
     const parts = [];
@@ -622,7 +614,7 @@ export function createStewardSettingsDomain({
     const delegation = (basis.delegation && typeof basis.delegation === 'object') ? basis.delegation : null;
     if (delegation) {
       const categories = (Array.isArray(delegation.categories) ? delegation.categories : [])
-        .map(key => (EXEMPT_CATEGORY_KEYS[String(key)] ? t(EXEMPT_CATEGORY_KEYS[String(key)]) : String(key)))
+        .map(key => stewardExemptCategoryLabel(key, t))
         .filter(Boolean);
       parts.push(t('settings.steward.decisions.basisDelegation', { categories: categories.join(t('common.listSeparator')), note: String(delegation.riskNote || '') }));
     }

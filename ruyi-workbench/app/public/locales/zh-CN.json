@@ -4442,6 +4442,8 @@
   "delivery.inProgress": "任务仍在执行，本卡不能表示当前要求已经完成。"
 ,
   "delivery.sourceMissing": "来源任务或回合已不存在，不能用其它交付代替。",
+  "decisions.handled": "已处理",
+  "decisions.permission.headline": "{{verb}}：{{detail}}",
   "decisions.title": "事项待决",
   "decisions.loading": "正在读取待决…",
   "decisions.refresh": "刷新清单",

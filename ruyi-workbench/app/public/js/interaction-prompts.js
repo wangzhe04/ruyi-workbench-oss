@@ -3,7 +3,8 @@
 // EC-D：动态模态、AskUser、权限确认、计划决策与工作流事件卡领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, toast, fileBasename } from './util.js';
+import { $, el, toast } from './util.js';
+import { permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
@@ -61,7 +62,7 @@ setTimeout(() => promptQueue.start(), 1500);   // 首拍对账：刷新前就挂
 function viewingCandidates() {
   // 模态覆盖了小窗和焦点栏；只报眼前展开的这一项，避免后台候选挤占既有 viewing 上限。
   const decisionList = document.querySelector('.steward-decisions-modal');
-  if (decisionList) return [...decisionList.querySelectorAll('details.steward-decision[open]')].map(row => row.dataset.sessionId);
+  if (decisionList) return [...decisionList.querySelectorAll('details.steward-decision[open]:not([data-phase=success]):not([data-phase=settled])')].map(row => row.dataset.sessionId);
   const ids = promptQueue.viewingSessionIds();
   const drawer = document.getElementById('stewardDrawer');
   const sid = drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
@@ -400,18 +401,6 @@ function humanizeToolName(name) {
   if (n.startsWith('ai_computer_control__')) return t('tools.verb.desktop', { name: n.slice('ai_computer_control__'.length) });
   return n;
 }
-// Tier badge visuals — read 绿 / edit 黄 / exec 红. Kept here so the popup needn't re-derive tier from the
-// tool name; the server sends `tier` on the permission_request event.
-const TIER_META = {
-  read: { labelKey: 'permission.read', cls: 'read' },
-  edit: { labelKey: 'permission.edit', cls: 'edit' },
-  exec: { labelKey: 'permission.execute', cls: 'exec' },
-};
-function permissionTierMeta(tier) {
-  const meta = TIER_META[tier] || TIER_META.exec;
-  return { ...meta, label: t(meta.labelKey) };
-}
-
 // v0.8-S4b: session-scoped auto-allow (front-end only). sessionId → Set<toolName>. Once a permission is
 // allowed with the "本次会话自动允许" box ticked, later permission_requests for the SAME tool in the SAME
 // session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
@@ -466,32 +455,13 @@ async function decidePermission(requestId, behavior) {
   return ok;
 }
 
-// 体验走查 #12：修前弹窗正文是「file_write」＋ 整段 JSON 参数（右侧还被截断）—— 那是给程序员看的。先用一句人话说清
-// 「要干什么、对哪个文件」，要写入的内容给个预览；原始工具名与 JSON 收进「技术详情」（精简档默认收起，专业档默认展开）。
-// 只认得的几种给人话；认不出的回 null，正文照旧只有人话动词＋技术详情（不编造）。
-const PERMISSION_PREVIEW_MAX_LINES = 12;
-function permissionPlainSummary(tool, input) {
-  const i = input && typeof input === 'object' ? input : {};
-  const file = p => fileBasename(String(p || '')) || String(p || '');
-  const lineCount = text => { const v = String(text ?? '').replace(/\r?\n$/, ''); return v ? v.split(/\r?\n/).length : 0; };   // 末尾那个换行不算一行
-  if (tool === 'file_write' && i.path) return { text: t('permission.plain.write', { file: file(i.path), lines: lineCount(i.content) }), preview: String(i.content ?? '') };
-  if (tool === 'file_edit' && i.path) return { text: t('permission.plain.edit', { file: file(i.path) }), preview: i.newText != null ? String(i.newText) : '' };
-  if (tool === 'file_delete' && i.path) return { text: t('permission.plain.delete', { file: file(i.path) }), preview: '' };
-  if ((tool === 'file_move' || tool === 'file_copy') && (i.from || i.to)) return { text: t(tool === 'file_move' ? 'permission.plain.move' : 'permission.plain.copy', { from: file(i.from), to: String(i.to || '') }), preview: '' };
-  if (tool === 'powershell_run' && i.command) return { text: t('permission.plain.command'), preview: String(i.command) };
-  if (tool === 'script_run' && i.code) return { text: t('permission.plain.script', { language: String(i.language || '') }), preview: String(i.code) };
-  if (tool === 'motion_build') return { text: t('permission.plain.motionBuild', { file: file(i.dest) }), preview: String(i.path || '') };
-  if (tool === 'media_generate') return { text: t('permission.plain.generateMedia', { file: file(i.dest) }), preview: String(i.prompt || i.taskId || '') };
-  if (tool === 'http_download' && i.url) return { text: t('permission.plain.download', { url: String(i.url), file: file(i.dest) }), preview: '' };
-  if (i.path) return { text: t('permission.plain.onFile', { verb: humanizeToolName(tool), file: file(i.path) }), preview: '' };
-  return null;
-}
 function renderPermissionModal(item, ctx) {
   const evt = item.payload;
   const sid = item.sessionId;
   const tool = evt.toolName || 'unknown';
-  const tier = TIER_META[evt.tier] ? evt.tier : 'exec';
-  const tierMeta = permissionTierMeta(tier);
+  const display = evt.displayTarget || { name: tool, input: evt.input };
+  const tier = permissionTier(evt.tier);
+  const tierMeta = permissionTierMeta(tier, t);
   const revertible = evt.revertible === true;
 
   const body = el('div');
@@ -501,12 +471,12 @@ function renderPermissionModal(item, ctx) {
   // Humanized title + raw tool name (mono, secondary) so power users still see exactly what runs.
   body.appendChild(el('p', '', t('permission.request.intent', { engine: engineLabel() })));
   const titleRow = el('div', 'perm-title-row');
-  titleRow.append(el('span', 'perm-verb', humanizeToolName(tool)));
+  titleRow.append(el('span', 'perm-verb', humanizeToolName(display.name)));
   const badge = el('span', `perm-tier ${tierMeta.cls}`);
   badge.append(el('span', 'perm-tier-dot'), el('span', '', tierMeta.label));
   titleRow.append(badge);
   body.append(titleRow);
-  const plain = permissionPlainSummary(tool, evt.input);
+  const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName });
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
   // Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
   // (server truth); the front-end does NOT re-implement the tier→revertible table.
@@ -515,9 +485,8 @@ function renderPermissionModal(item, ctx) {
   body.append(revLine);
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
-    const lines = plain.preview.split(/\r?\n/);
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
-    preview.textContent = lines.slice(0, PERMISSION_PREVIEW_MAX_LINES).join('\n') + (lines.length > PERMISSION_PREVIEW_MAX_LINES ? '\n' + t('permission.plain.more', { count: lines.length - PERMISSION_PREVIEW_MAX_LINES }) : '');
+    preview.textContent = permissionPreviewText(plain.preview, t);
     body.appendChild(preview);
   }
   const tech = document.createElement('details');
@@ -533,7 +502,8 @@ function renderPermissionModal(item, ctx) {
   // 执行档(命令/脚本/桌面)不给:按工具名放行等于这条线程里之后任何【不同】的命令都静默执行。
   const sessBox = document.createElement('input'); sessBox.type = 'checkbox';
   let permBox = null;
-  if (tier === 'read' || tier === 'edit') {
+  // A persistent grant on a proxy would include unrelated targets of the same tier.
+  if (!tool.startsWith('tool_invoke_') && (tier === 'read' || tier === 'edit')) {
     const sessWrap = el('label', 'check');
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);

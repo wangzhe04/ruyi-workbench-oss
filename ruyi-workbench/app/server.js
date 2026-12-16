@@ -61919,13 +61919,18 @@ PermissionWaitHooks.scheduler = schedulerAskWaitOverrideMs;
 // 第27f波:pause = { enabled, ttlMs, onPause(requestId) } —— 无人值守回合的权限超时【存档暂停】。基础超时到点后不立即拒杀,
 // 而是打检查点(onPause)+ 发 permission_paused 事件 + 把决定窗口延长到 ttlMs;窗口内仍可经 /api/permission/decision 决定,
 // 到 ttlMs 无人应答则回落 deny(fail-closed)。entry.timer 在 Map 里被重赋为 TTL 定时器,故 clearPendingPermissions/decision 照常清对。
+// Display only. Keep the actual permission, persistence and allow rules bound to the original tool.
+function permissionDisplayTarget(name, input) {
+  const target = unwrapToolInvokeCall({ name, input });
+  return target.name !== name ? target : undefined;
+}
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm');
-    onEvent({ type: 'permission_request', requestId, toolName, input, tier: tier || 'exec', revertible: toolIsRevertible(toolName) });
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName) });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session
@@ -97410,6 +97415,7 @@ function pendingInterventionItem(slice, iv) {
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
+    displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -97510,6 +97516,13 @@ async function handleInterventionApiRoutes(req, res, pathname) {
         const text = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail, null, 2) : '';
         p.detailsText = text.slice(0, 32000);
         p.detailsComplete = !!detail && text.length <= 32000;
+        // 3.1 走查（事项待决）：工作台权限弹窗之外，这里也要说得出「是哪一类高风险」。判据只有 06i 那一份
+        // （与 steward_decide、原生闸门同源），这里只读它的结论：机器键给前端按两份语言包取人话，不在前端另写正则。
+        if (p.type === 'permission') {
+          const target = p.displayTarget || { name: p.toolName, input: p.input };
+          const { hits } = stewardExemptHits(target.name, stewardExemptScanInput(p.tier, target.input));
+          p.exemptCategories = [...new Set(hits.map(hit => hit.category).filter(Boolean))];
+        }
       }
     }
     // 150 P6:弹窗的「来自哪条线程」与列表同一套显示还原(标题本来就不进 ETag,见上)。

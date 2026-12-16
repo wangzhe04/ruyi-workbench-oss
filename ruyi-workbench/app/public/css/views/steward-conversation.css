@@ -904,6 +904,10 @@
 .steward-decision-question textarea{width:100%;box-sizing:border-box;margin-top:8px}
 .steward-decision-option{display:flex;gap:8px;margin:8px 0;align-items:flex-start}
 .steward-decision-option input{flex:0 0 auto;width:auto;margin-top:4px}
+.steward-decision-category{color:var(--warn-fg);font-weight:600;margin-inline-start:8px}
+.steward-decision-history{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+.steward-decision-history>summary{cursor:pointer;color:var(--muted);font-weight:600}
+.steward-decision-body .perm-tech{overflow-wrap:anywhere;white-space:normal}
 .steward-decision-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .steward-decision-receipt{font-size:var(--fs-sm);color:var(--muted)}
 @media(max-width:640px){#stewardHeader{flex-wrap:wrap}.steward-decision-heading{display:list-item}.steward-decision-type{display:block}.steward-decision-body{padding-left:0}}
