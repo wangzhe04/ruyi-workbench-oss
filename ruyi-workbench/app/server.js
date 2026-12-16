@@ -15661,7 +15661,9 @@ const WorkDataMigrationHost = ((io,p,c) => {
       for(const row of rows.filter(row=>row.descriptor?.family==='session-head')){
         const d=row.descriptor,headStore=WorkDataStore.createText({file:()=>p.join(plan.candidate.root,...row.path.split('/')),purpose:d.purpose,schema:d.schema,scopeId:d.scopeId,recordId:d.recordId,chunked:d.chunked,keys:plan.keys,enabled:()=>plan.candidate.mode==='encrypted',writeJson}),head=JSON.parse((await headStore.read()).replace(/^\uFEFF/,''));if(head.storageVersion!==2)continue;
         for(const[kind,field]of[['messages','messageCount'],['provider','providerHistoryCount']]){
-          const name='sessions/'+d.recordId+'.'+kind+'.ndjson';if(!plan.targetHashes.has(key(name)))fail('session_owner_required',{file:name});
+          // A body absent from the copy while the head counts zero rows is an empty body: backup and
+          // sync tools often skip 0-byte files, and loadSession reads it as empty (02 sessionBodyAbsentAsEmpty).
+          const name='sessions/'+d.recordId+'.'+kind+'.ndjson';if(!plan.targetHashes.has(key(name))){if(head[field]===0)continue;fail('session_owner_required',{file:name});}
           const bytes=await io.readFile(p.join(plan.candidate.root,...name.split('/'))),text=strict(bytes),count=text?text.slice(0,-1).split('\n').length:0;if(text&&!text.endsWith('\n'))fail('session_owner_required',{file:name});
           if(head[field]!==undefined&&(!Number.isSafeInteger(head[field])||head[field]<0||head[field]!==count))fail('session_owner_required',{file:row.path});
         }
@@ -16943,7 +16945,8 @@ function irreversibleDetail(input) {
 // 崩溃语义:头是提交点(正文先写、头后写)。append 崩溃中途 → 无 \n 终结的撕裂尾行,读取时物理截断;
 // append 完成但头写未完成 → 正文比头声明的多出「未提交尾巴」,读取时按头计数截断;慢路径(全量重写)
 // 崩溃 → .prevbody 快照(重写前旧正文)恢复与旧头重新配对;正文比头声明的短 / 中间行损坏且无快照可退
-// = 真损坏 → v1bak 回退(迁移期)或隔离为 .corrupt(与旧单文件损坏同纪律)。
+// = 真损坏 → v1bak 回退(迁移期)或隔离为 .corrupt(与旧单文件损坏同纪律)。正文文件缺席而头声明它 0 行不算损坏,
+// 按空正文读(备份/同步工具常跳过 0 字节文件,见 sessionBodyAbsentAsEmpty)。
 // 迁移:legacy <id>.json 首次 load 时原样备份 <id>.json.v1bak 再落 v2;v2 下次成功读取后自动删 v1bak。
 const SESSION_STORAGE_VERSION = 2;
 // 架构还债批 3·B: 会话级内存覆盖表(sessionEngineRouteOverrides/权限档/桌面工具)与其归一、应用函数抽至 02d-session-overrides.js。
@@ -18337,6 +18340,16 @@ async function readSessionBodyFile(p) {
     // encoded:盘上至少有一行是封装记录 —— 此时 buf/lineEndBytes 是密文字节，不能再拿去做「逐字节等于 JSON(消息)」的增量戳。
     return { entries, lines, lineEndBytes, tornAt: start < buf.length ? start : null, stamp, buf, encoded: encodedLines > 0 };
   } finally { if (bodyCredential) await bodyCredential.release(); }
+}
+// 正文文件不在盘上(readSessionBodyFile 回 null),而头声明这份正文 0 行 → 它就是空正文,不是「已提交数据丢失」。
+// Claude Code / Kimi Code 线程的 provider 正文永远是 0 字节文件,而复制/备份/同步工具常常跳过 0 字节文件:修前从这样的
+// 备份恢复回来,loadSession 把它当正文缺失,头连正文改名 .corrupt,线程从侧栏消失。头声明 >0 行(或没有计数)而文件
+// 不在,仍是真丢数据 —— 原样回 null,交给损坏处理(v1bak 回退 / 隔离)。
+// absent:盘上没有这个文件,也就没有文件戳。loadSession 据此把状态表记成 bodiesOk=false,下一次 save 走慢路径
+// 把两个正文整份重写,缺席的文件随之重建(快照成对见 saveSession 慢路径)。
+function sessionBodyAbsentAsEmpty(body, count) {
+  if (body !== null || count !== 0) return body;
+  return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
 }
 // A witness describes a committed row using its JSON field order and primitive values.
 // Large strings are immutable, so matching the same live row avoids encoding its entire text.
@@ -21202,8 +21215,9 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     // Prove an existing encrypted recovery artifact before any repair/retirement can touch it.
     const backupRecord = await readSessionV1BackupRecord(id);
     if (backupRecord && backupRecord.unreadable) return null;
-    let msg = await readSessionBodyFile(bp.messages);
-    let prov = await readSessionBodyFile(bp.provider);
+    // 缺席但头声明 0 行的正文按空正文读(见 sessionBodyAbsentAsEmpty);其余缺席照旧是 null,由下面的 bodyBad() 判坏。
+    let msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
+    let prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
     // hunt2-P3:正文【在但读不出来】(重试过仍被锁/句柄耗尽)不是「正文丢了」—— 下面的判据会把它当缺失,
     // 走 v1bak 回退或整条隔离成 .corrupt。这一趟诚实地不给结果,盘上什么都不动,下次读自然恢复。
     const unreadable = b => !!(b && b.unreadable);
@@ -21264,8 +21278,8 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       dropSessionBodyState(id);
       await fsp.rename(pm, bp.messages).catch(() => {});
       await fsp.rename(pp, bp.provider).catch(() => {});
-      msg = await readSessionBodyFile(bp.messages);
-      prov = await readSessionBodyFile(bp.provider);
+      msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
+      prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
       if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
     }
     if (bodyBad()) {
@@ -21299,7 +21313,11 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     // 读完到这里期间有人落过盘 → 这份行记录已旧,交出去会让下一次快路径按旧前缀 append(重复行/丢行)。
     // 写者自己会把准确的状态放进来,这里什么都不放。
     if (!truncatedOk) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
-    else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead) {
+    else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead && (msg.absent || prov.absent)) {
+      // 缺席的正文(头声明 0 行,按空读)没有文件戳,快路径也不该在「文件不在」的前提上 append(0 增量时文件永远不会
+      // 回来;加密档的序号与戳核对也无从谈起):记为待重写,下一次 save 走慢路径整份重写两个正文,缺席的文件随之重建。
+      setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
+    } else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead) {
       const prev = sessionBodyState.get(id);
       // dangling 在这里同步算(交出去的 prov.entries 之后归调用方,可能被就地改)。
       setSessionBodyState(id, {
@@ -21623,8 +21641,27 @@ async function saveSession(session, opts) {
       const msgSer = serializeSessionBody(messages);
       const provSer = serializeSessionBody(providerHistory);
       if (!msgSer || !provSer) throw new Error('session body not serializable');
-      await fsp.copyFile(bp.messages, bp.messages + '.prevbody', fs.constants.COPYFILE_EXCL).catch(() => {});
-      await fsp.copyFile(bp.provider, bp.provider + '.prevbody', fs.constants.COPYFILE_EXCL).catch(() => {});
+      // 'copied' = 刚拍下快照;'absent' = 这份正文文件本就不在盘上;其余(已有快照 EEXIST、瞬时锁)= 这一次没拍。
+      const snapshotBody = file => fsp.copyFile(file, file + '.prevbody', fs.constants.COPYFILE_EXCL)
+        .then(() => 'copied', error => (error && error.code === 'ENOENT' ? 'absent' : 'skipped'));
+      const msgSnap = await snapshotBody(bp.messages);
+      const provSnap = await snapshotBody(bp.provider);
+      // 一份正文不在盘上(头声明 0 行时 loadSession 按空正文读,见 sessionBodyAbsentAsEmpty)而另一份刚拍了快照:补一份
+      // 空快照与它成对。loadSession 只在两份快照都在时恢复 —— 少了这一份,崩溃于「正文已重写、头未提交」之间时刚拍的
+      // 快照派不上用场,收缩型重写会被判成已提交数据丢失。'wx':已有的快照绝不覆盖。两份都不在(新会话首存)不补。
+      // 空快照只与【已提交的头声明 0 行】的缺席正文等价:头声明 >0 行而文件不在(外部工具删了有内容的正文)时补空快照,
+      // 崩溃后恢复出来的就是「0 行 vs 头声明 N 行」,整条会话被隔离;不补则照旧不恢复,loadSession 按头计数截掉未提交尾巴,
+      // 刚整份重写回去的已提交行原样留下。所以先读一眼已提交的头(写链内,头尚未改写;只在这条罕见分支上读),
+      // 读不到/不是 v2/计数不是 0 一律不补 —— 与修前同一结局。
+      const absentCountKey = msgSnap === 'absent' && provSnap === 'copied' ? 'messageCount'
+        : provSnap === 'absent' && msgSnap === 'copied' ? 'providerHistoryCount' : null;
+      if (absentCountKey) {
+        const committedHead = await readSessionHeadResilient(id);
+        if (committedHead && committedHead.storageVersion === SESSION_STORAGE_VERSION && committedHead[absentCountKey] === 0) {
+          const absentFile = absentCountKey === 'messageCount' ? bp.messages : bp.provider;
+          await fsp.writeFile(absentFile + '.prevbody', '', { flag: 'wx' }).catch(() => {});
+        }
+      }
       try {
         await atomicWriteJson(bp.messages, await sessionBodyWriteText(bp.messages, msgSer, 0));
         await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));

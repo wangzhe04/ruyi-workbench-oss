@@ -126,6 +126,21 @@ test('retained previous bodies never promote uncommitted rows past a v2 head',as
  const f=await fixture(t);await f.write('sessions/sess_one.json','{"id":"sess_one","storageVersion":2,"messageCount":0,"providerHistoryCount":0}');await f.write('sessions/sess_one.messages.ndjson','{"role":"user","text":"UNCOMMITTED"}\n');await f.write('sessions/sess_one.provider.ndjson','');await f.write('sessions/sess_one.messages.ndjson.prevbody','{"role":"user","text":"PREVIOUS"}\n');const expected=await f.manifest.readActive(),backup=await f.backupFirst();await assert.rejects(()=>f.host.prepare({...backup,expected,targetMode:'encrypted'}),{code:'work_data_migration_host.session_owner_required'});assert.equal((await f.manifest.readActive()).generation,0);assert.match(await fsp.readFile(path.join(f.base,'sessions/sess_one.messages.ndjson'),'utf8'),/UNCOMMITTED/);assert.match(await fsp.readFile(path.join(f.base,'sessions/sess_one.messages.ndjson.prevbody'),'utf8'),/PREVIOUS/);
 });
 
+// Backup/sync tools often skip 0-byte files, and a Claude/Kimi CLI thread always has an empty
+// provider body. A body absent from the copy whose head counts zero rows is an empty body (same
+// rule as 02 sessionBodyAbsentAsEmpty) and must not block the whole migration; a missing body
+// whose head counts rows is still lost committed data and keeps refusing.
+test('a v2 session body absent from the source is empty only when its head counts zero rows',async t=>{
+ for(const providerHistoryCount of[0,1]){
+  const f=await fixture(t);await f.write('sessions/sess_one.json',JSON.stringify({id:'sess_one',storageVersion:2,messageCount:1,providerHistoryCount}));await f.write('sessions/sess_one.messages.ndjson','{"role":"user","content":"KEPT_PRIVATE"}\n');
+  const expected=await f.manifest.readActive(),backup=await f.backupFirst();
+  if(providerHistoryCount){await assert.rejects(()=>f.host.prepare({...backup,expected,targetMode:'encrypted'}),{code:'work_data_migration_host.session_owner_required'});assert.equal((await f.manifest.readActive()).generation,0);continue;}
+  const token=await f.host.prepare({...backup,expected,targetMode:'encrypted'}),active=(await f.host.publish(token)).active,proof=await f.host.verifyPublished(token);
+  assert.equal(proof.generation,1);assert.equal(fs.existsSync(path.join(active.root,'sessions/sess_one.provider.ndjson')),false,'the migration does not invent the skipped body');
+  const sealed=await fsp.readFile(path.join(active.root,'sessions/sess_one.messages.ndjson'),'utf8');assert.equal(sealed.split('\n').filter(Boolean).length,1);assert.equal(sealed.includes('KEPT_PRIVATE'),false,'the present body is still sealed');
+ }
+});
+
 test('cancellation keeps original source authority, exact bytes and owned candidate for explicit recovery',async t=>{
  const f=await fixture(t);await f.write('mcp-consumers-v1.json','{ "privateToken":"LOCAL", "rows":[] }\n');await f.write('generated/mcp-sync-sidecar.json','{"binding":"PRESERVE"}');const expected=await f.manifest.readActive(),backup=await f.backupFirst(),prepared=await f.host.prepare({...backup,expected,targetMode:'encrypted'});assert.equal(await fsp.readFile(path.join(prepared.candidate.root,'mcp-consumers-v1.json'),'utf8'),'{ "privateToken":"LOCAL", "rows":[] }\n');assert.equal(await fsp.readFile(path.join(prepared.candidate.root,'generated/mcp-sync-sidecar.json'),'utf8'),'{"binding":"PRESERVE"}');const canceled=await f.host.cancel(prepared);assert.equal(canceled.canceled,true);assert.equal(fs.existsSync(canceled.candidateRetained),true);assert.equal((await f.manifest.readActive()).generation,0);assert.equal(await fsp.readFile(path.join(f.base,'generated/mcp-sync-sidecar.json'),'utf8'),'{"binding":"PRESERVE"}');
 });
