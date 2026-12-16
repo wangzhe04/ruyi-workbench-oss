@@ -23139,7 +23139,6 @@
         "STEWARD_RUN_ADVANCING",
         "STEWARD_RUN_TIGHTENING",
         "STEWARD_SECRET_FILE_RE",
-        "planResources",
         "requireSkillConfirmation",
         "resourceHints",
         "stewardAddUsageRow",
@@ -23181,7 +23180,6 @@
         "stewardQuoteInSource",
         "stewardRankResources",
         "stewardReadRunSnapshot",
-        "stewardResourceMatch",
         "stewardRunResumeTier",
         "stewardSettingScope",
         "stewardSettingsReceipt",
@@ -27204,6 +27202,127 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardVisit",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13l1-steward-resource-scope.js",
+      "layer": "unclassified",
+      "provides": [
+        "STEWARD_SCOPE_ACTION",
+        "STEWARD_SCOPE_BIE",
+        "STEWARD_SCOPE_BUT",
+        "STEWARD_SCOPE_CAPABILITY",
+        "STEWARD_SCOPE_CLAUSE_SOFT",
+        "STEWARD_SCOPE_CN_LEAD",
+        "STEWARD_SCOPE_CONJUNCTION",
+        "STEWARD_SCOPE_CONTRAST",
+        "STEWARD_SCOPE_DESCRIPTIVE_NEG",
+        "STEWARD_SCOPE_DOUBLE_NEGATION",
+        "STEWARD_SCOPE_DROP",
+        "STEWARD_SCOPE_DROP_ALL",
+        "STEWARD_SCOPE_DROP_SOURCE",
+        "STEWARD_SCOPE_EN_LEAD",
+        "STEWARD_SCOPE_EXCEPT",
+        "STEWARD_SCOPE_EXCEPT_HEAD",
+        "STEWARD_SCOPE_EXCEPT_MARK",
+        "STEWARD_SCOPE_FAULT",
+        "STEWARD_SCOPE_GROUP",
+        "STEWARD_SCOPE_HYPOTHETICAL",
+        "STEWARD_SCOPE_INTERROGATIVE",
+        "STEWARD_SCOPE_INTERROGATIVE_NEG",
+        "STEWARD_SCOPE_LIST_TAIL",
+        "STEWARD_SCOPE_NEGATED_MARKER",
+        "STEWARD_SCOPE_NOT_A_NAME",
+        "STEWARD_SCOPE_NOT_NEEDED",
+        "STEWARD_SCOPE_NOT_NEEDED_NEXT",
+        "STEWARD_SCOPE_NO_SUGGESTION",
+        "STEWARD_SCOPE_OBJECT_LEAD",
+        "STEWARD_SCOPE_OWN_PREDICATE",
+        "STEWARD_SCOPE_OWN_PROHIBIT",
+        "STEWARD_SCOPE_QUESTION",
+        "STEWARD_SCOPE_REJECT",
+        "STEWARD_SCOPE_REST",
+        "STEWARD_SCOPE_SOFT",
+        "STEWARD_SCOPE_SUBJECT_GUARD",
+        "STEWARD_SCOPE_TOPIC_ADVERBS",
+        "STEWARD_SCOPE_TOPIC_GROUP",
+        "STEWARD_SCOPE_TOPIC_LEAD",
+        "STEWARD_SCOPE_VERB",
+        "STEWARD_SCOPE_WHY_NOT",
+        "planResources",
+        "stewardResourceMatch",
+        "stewardScopeAfterPositive",
+        "stewardScopeDropped",
+        "stewardScopeMentions",
+        "stewardScopeNameList",
+        "stewardScopeNameStarts",
+        "stewardScopeNames",
+        "stewardScopeNegatesRest",
+        "stewardScopeObjects",
+        "stewardScopeOwnPredicate",
+        "stewardScopePart",
+        "stewardScopePredicate",
+        "stewardScopeSubjectProhibited",
+        "stewardScopeText",
+        "stewardScopeTopic"
+      ],
+      "requires": [
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "buildMcpConnectorInventory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "cachedMcpToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06h-retrieval-index.js",
+          "symbol": "retrievalTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardSkillWorkspace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "stewardRankResources",
           "kinds": [
             "call"
           ]

@@ -82,8 +82,11 @@ const src01b = read('01b-route-auth.js');
   // 117 波 T2 重钉:上一版这里写着「13h 本身 2523 行已经超了,是既有债,不在这里新钉一条红」——
   // T2 已经把那笔债还了(13h 拆成六个文件,纯搬家)。故那条豁免删掉,运行器族六个文件与工具族三个
   // 一起进这道闸:以后再往管家回合层加东西,超线的是哪个文件当场就看得见。
+  // 3.1 交办资源收窄:13l 的文字推断一段零行为搬进 13l1-steward-resource-scope.js(13l 顶到了目标线),
+  // 新文件同样进这道闸 —— 拆出去的债不能在锁外面继续长。
   for (const [name, text] of [['13j-steward-tool-base.js', src13j], ['13k-steward-threads.js', src13k],
-    ['13l-steward-ops.js', src13l], ...STEWARD_RUNNER_FAMILY.map(f => [f, read(f)])]) {
+    ['13l-steward-ops.js', src13l], ['13l1-steward-resource-scope.js', read('13l1-steward-resource-scope.js')],
+    ...STEWARD_RUNNER_FAMILY.map(f => [f, read(f)])]) {
     const n = text.split('\n').length;
     ok(n < 2000, `① ${name} 也在 SPEC 目标 2000 行以内(got ${n};拆分不许把债换个文件放)`);
   }
