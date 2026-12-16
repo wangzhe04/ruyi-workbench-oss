@@ -55,14 +55,40 @@ function resultImageDataUri(key, v) {
 }
 // Workbench receipts are data. Never make returned file names executable links,
 // and never treat a tool's successful RPC as a verified external delivery.
-export function hyperlinkSummary(name, result, t) {
+// tool_invoke_read / _edit / _exec run one discovered tool named by input.name (bridged Kimodo jobs usually go
+// this way in the default toolLoadingMode:'auto'); the result and its rlink belong to that inner tool, so the
+// card summary is judged by the inner name. Any other card keeps its own name. The inner name is read the way the
+// server executes it (02f normalizeToolInvokeArgs): trimmed, after unwrapping at most two mis-wrapped {name, arguments}
+// envelopes (the whole proxy call passed as arguments, or the target nested in arguments). Unresolvable -> ''.
+const TOOL_INVOKE_PROXY = /^tool_invoke_(?:read|edit|exec)$/;
+const invokeObject = v => {
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+};
+const onlyEnvelopeKeys = v => Object.keys(v).every(k => k === 'name' || k === 'arguments');
+export function hyperlinkToolName(name, input) {
+  if (!TOOL_INVOKE_PROXY.test(String(name || ''))) return name;
+  let args = invokeObject(input);
+  for (let depth = 0; args && depth < 2; depth += 1) {
+    const inner = invokeObject(args.arguments);
+    if (!inner || typeof inner.name !== 'string' || !onlyEnvelopeKeys(inner)) break;
+    const outer = typeof args.name === 'string' ? args.name.trim() : '';
+    if (outer.startsWith('tool_invoke_') || (!outer && (args.name == null || typeof args.name === 'string') && onlyEnvelopeKeys(args))) args = inner;
+    else break;
+  }
+  const target = args && typeof args.name === 'string' ? args.name.trim() : '';
+  return target.startsWith('tool_invoke_') ? '' : target;
+}
+// Count-bearing labels go through tCount (.one/.other). Without one (pure-function callers), take .other.
+export function hyperlinkSummary(name, result, t, tCount) {
+  const count = typeof tCount === 'function' ? tCount : (key, n, params = {}) => t(key + '.other', { ...params, count: n });
   if (name==='hyperlink' && result?.ok===true && result.schema==='ruyi.hyperlink.v1') {
     if (Number.isSafeInteger(result.nodeCount) && Number.isSafeInteger(result.edgeCount))
       return [t('hyperlink.graph',{nodes:result.nodeCount,edges:result.edgeCount})];
     if (Array.isArray(result.tracks) && Number.isSafeInteger(result.durationMs))
-      return [t('hyperlink.timeline',{count:result.tracks.length,ms:result.durationMs})];
+      return [count('hyperlink.timeline',result.tracks.length,{ms:result.durationMs})];
     if (Array.isArray(result.tasks) && Array.isArray(result.reused))
-      return [t('hyperlink.rebuild',{count:result.tasks.length,reused:result.reused.length})];
+      return [count('hyperlink.rebuild',result.tasks.length,{reused:result.reused.length})];
   }
   const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
   if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
@@ -70,10 +96,10 @@ export function hyperlinkSummary(name, result, t) {
       !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
-    labels.push(t('hyperlink.frames', {count: link.frameIndices.length}));
+    labels.push(count('hyperlink.frames', link.frameIndices.length));
   } else if (link.profile === 'asr') {
     labels.push(link.timeline?.precision === 'chunk' && Array.isArray(link.timeline.segments)
-      ? t('hyperlink.asr', {count:Number.isSafeInteger(link.timeline.count) ? link.timeline.count : link.timeline.segments.length}) : t('hyperlink.noTiming'));
+      ? count('hyperlink.asr', Number.isSafeInteger(link.timeline.count) ? link.timeline.count : link.timeline.segments.length) : t('hyperlink.noTiming'));
   } else if (result.pending) {
     labels.push(t('hyperlink.pending'));
   } else if (link.state === 'done' && Array.isArray(link.artifacts)) {
@@ -90,11 +116,11 @@ export function hyperlinkSummary(name, result, t) {
     }
     if (link.profile==='asset') labels.push(t('hyperlink.asset'));
     if (link.delivery==='editor_asset_reloaded' && link.editor?.reloaded===true && Number.isSafeInteger(link.editor.tracks))
-      labels.push(t('hyperlink.editor',{tracks:link.editor.tracks}));
+      labels.push(count('hyperlink.editor',link.editor.tracks));
     if (link.quality?.passed===true && Array.isArray(link.quality.attempts))
-      labels.push(t('hyperlink.quality',{count:link.quality.attempts.length}));
+      labels.push(count('hyperlink.quality',link.quality.attempts.length));
     if (Number.isSafeInteger(link.replaceRange?.generatedFrames) && Number.isSafeInteger(link.replaceRange?.preservedFrames))
-      labels.push(t('hyperlink.patch',{count:link.replaceRange.generatedFrames,preserved:link.replaceRange.preservedFrames}));
+      labels.push(count('hyperlink.patch',link.replaceRange.generatedFrames,{preserved:link.replaceRange.preservedFrames}));
     if (link.delivery === 'ue_package_only') labels.push(t('hyperlink.package'));
     if (Array.isArray(link.checks) && link.checks.some(c=>c?.name === 'seam_sliding' && c.status === 'inconclusive')) {
       labels.push(t('hyperlink.contact'));
@@ -734,7 +760,7 @@ export function createChatRenderPrimitives(deps = {}) {
     detail.appendChild(wrapPreWithCopy(inp));
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
-    if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result);
+    if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input);
     else resPre.textContent = settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
     detail.appendChild(wrapPreWithCopy(resPre));
@@ -745,7 +771,7 @@ export function createChatRenderPrimitives(deps = {}) {
     body.appendChild(imageHost);
     if (settled && !isError && tc.result !== undefined) renderToolImageInto(imageHost, tc.name, tc.result);
     d.appendChild(body);
-    return { d, status, inp, resPre, statusbar, dur, argEl, diffHost, imageHost, staleHost, nameEl, verbEl, name: tc.name };
+    return { d, status, inp, resPre, statusbar, dur, argEl, diffHost, imageHost, staleHost, nameEl, verbEl, name: tc.name, input: tc.input };
   }
   // 125-P2:「这份资料是哪天抓的」由工作台印,不靠模型自觉。
   // 判据只看两个【结构化字段】:web_fetch 自己回的 fromCache 与 ts。返回 null = 不该印
@@ -887,13 +913,15 @@ export function createChatRenderPrimitives(deps = {}) {
     }
     return wrap;
   }
-  function renderToolResultInto(resPre, name, result) {
+  // input = the card's tool arguments; only consulted to resolve the tool a tool_invoke_* proxy actually ran.
+  function renderToolResultInto(resPre, name, result, input) {
     if (!resPre) return;
     const privacyErrorResult = result && typeof result === 'object' && result.ok !== true && result.isError !== false
       && (result.ok === false || result.isError === true || result.type === 'error' || result.resultUnavailable === true
         || result.errorInfo && typeof result.errorInfo === 'object' || result.error && typeof result.error === 'object');
     if (privacyErrorResult && privacyFailure(result)) { const card = privacyFailureCard(result); if (card) { resPre.textContent = ''; resPre.copyText = () => card.textContent; resPre.classList.add('tc-result-rich'); resPre.appendChild(card); return; } }
-    const receipt = hyperlinkSummary(name, result, t);
+    const linkedTool = hyperlinkToolName(name, input);
+    const receipt = hyperlinkSummary(linkedTool, result, t, tCount);
     const parts = toolResultRichParts(result);
     if (receipt.length && !parts) {
       resPre.textContent = '';
@@ -901,7 +929,7 @@ export function createChatRenderPrimitives(deps = {}) {
       resPre.classList.add('tc-result-rich');
       const details = el('details', 'tc-rlink');
       details.appendChild(el('summary', '', 'HyperLink · ' + receipt.join(' · ')));
-      if (name === 'audio_transcribe') details.open = true;
+      if (linkedTool === 'audio_transcribe') details.open = true;
       details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
       resPre.appendChild(details);
       return;

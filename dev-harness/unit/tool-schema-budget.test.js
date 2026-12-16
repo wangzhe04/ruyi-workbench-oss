@@ -14,6 +14,9 @@ const path = require('path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-schema-budget-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
+// 量的是「默认安装、没装 Toolbox」的那份工具表:组件登记目录指到空的临时目录,不读开发机 ~/.ruyi-toolbox
+// (motion_build 随登记的动作参考组件进目录;启用 HyperLink 组件时 hyperlink 包随文件回合装载,改代码回合会多 ~3.5K)。
+process.env.RUYI_TOOLBOX_HOME = root;
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -114,7 +117,19 @@ test('N8-C 字符预算棘轮(只减不增)', () => {
   // Measured idle 13516 / code 36039 / offered 62894; only these intentional feature costs grow.
   // Protected document/video reads add three bounded sample controls to file_read.
   // With compact descriptions, the measured code/offered sizes are 36148 / 62953.
-  const BUDGET = { chitchat: 13550, codeEdit: 36150, fullAll: 46500, offeredDefault: 62960 };   // 修前:13650 / 26526 / 48573(默认 63 工具) — 实数见各断言消息
+  // Ruyi HyperLink (3.1): hyperlink / hyperlink_select (+3509 chars, descriptions compressed from 3964) live in the
+  // on-demand hyperlink pack, not the file packs, so idle and code-edit turns on a default install do not carry them.
+  // The pack loads when the user mentions HyperLink / rlink / 时间轴, when a receipt-producing Toolbox component (Kimodo
+  // MCP, ASR shim, motion-reference worker) is enabled and the turn works on files, or by tool_load. They stay in the
+  // catalog on every install because file_read hyperlinkAsset registers asset receipts without any component, and only
+  // these two tools can read or select them; that is the one-time offeredDefault raise, like 61 号文 C1.
+  // file_read keeps its six new video/asset parameters
+  // (hyperlinkAsset, frames / adaptive / native modes, priorityRanges, firstFrame, endFrame, overviewCount) with descriptions
+  // compressed from +1162 to +952 chars (file_read 3302 -> 4254); the rest is enum values, bounds and the priorityRanges item
+  // schema the runtime also enforces. Later description trims had left 408 / 205 chars of headroom under the old pins, so
+  // the measured sizes are code 36694 / offered 67215 (base bfde437e: 35742 / 62755; feature tip 66cd6592: 40870 / 67883).
+  // Only these two budgets grow; idle turns stay 12991.
+  const BUDGET = { chitchat: 13550, codeEdit: 36700, fullAll: 46500, offeredDefault: 67220 };   // 修前:13650 / 26526 / 48573(默认 63 工具) — 实数见各断言消息
   const chit = chars(loaded('你好').current());
   const edit = chars(loaded('请修改 src/a.js 修复 bug').current());
   assert.ok(chit <= BUDGET.chitchat, `闲聊回合 ${chit} > ${BUDGET.chitchat}`);

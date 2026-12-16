@@ -10,7 +10,7 @@ export function applyToolUseUpdate(card, evt, deps = {}) {
     if (card.verbEl) card.verbEl.textContent = humanizeToolName(evt.name);
   }
   if (evt.input && typeof evt.input === 'object') {
-    if (card.inp) card.inp.textContent = safeStringify(evt.input);
+    card.input = evt.input; if (card.inp) card.inp.textContent = safeStringify(evt.input);   // input: proxied tool name for the result
     const arg = toolArgSummary(evt.input);
     if (card.argEl) { card.argEl.textContent = arg; card.argEl.title = arg || ''; }
   }
@@ -1474,7 +1474,7 @@ export function createChatStreamRuntime(deps = {}) {
         const card = live.toolCards.get(evt.id);
         if (card) {
           if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
-          if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content); else card.resPre.textContent = safeStringify(evt.content);
+          if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content, card.input); else card.resPre.textContent = safeStringify(evt.content);
           if(openThreadBatch && !evt.isError && ['threads_batch_propose','steward_threads_batch_propose'].includes(card.name)){
             let proposal=evt.content;
             if(typeof proposal==='string'){try{proposal=JSON.parse(proposal);}catch{proposal=null;}}

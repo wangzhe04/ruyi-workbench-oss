@@ -31,26 +31,26 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Ruyi HyperLink. List project receipts, inspect a run, compare two runs, read the selected revision, plan evidence for a seam (observe), or prepare motion_compose arguments from verified master refs (compose). graph/impact: dependencies by run or ref, optional frame interval. timeline: query aligned track/interval. patch: propose regenerating a master ref window with a prompt. rebuild: propose only affected direct edits for ref and replacement. Register local media with file_read hyperlinkAsset. Cached receipts are historical. Recheck with kimodo_status. Plans never execute. Never infer UE import or visual quality from export success.',
+    description: 'Ruyi HyperLink project receipts. list, inspect or compare runs; selected: a track\'s revision; observe: evidence plan for a seam; compose: motion_compose args from verified master refs; graph/impact: dependencies by run or ref; timeline: aligned tracks; patch/rebuild: plans to regenerate a ref window or only affected edits. Plans never execute. Cached receipts are historical; recheck with kimodo_status. Export success proves neither UE import nor visual quality.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
       profile: { type: 'string', enum: ['motion','reference','asr','asset'] }, offset: { type: 'integer', minimum: 0 },
-      run: { type: 'string', description: 'Receipt run ID for inspect, compare or observe' },
-      other: { type: 'string', description: 'Second run ID for compare' },
+      run: { type: 'string' },
+      other: { type: 'string', description: 'compare: second run' },
       ref:{type:'string'},replacement:{type:'string'},startFrame:{type:'integer',minimum:0},endFrame:{type:'integer',minimum:1},
       prompt:{type:'string',maxLength:512},quality:{type:'object',additionalProperties:false,properties:{
         attempts:{type:'integer',minimum:1,maximum:4},peakRotationDegrees:{type:'number',minimum:0,maximum:180},
         maxRootStepMetres:{type:'number',minimum:0,maximum:10},maxContactStepMetres:{type:'number',minimum:0,maximum:5}
       }},
-      track: { type: 'string', description: 'Project selection name for selected' },
-      revision: { type: 'integer', minimum: 1, description: 'Optional historical selection number. Latest by default.' },
-      startMs: { type: 'integer', minimum: 0, description:'ASR observe range start in ms' },
-      endMs: { type: 'integer', minimum: 1, description:'ASR observe range end, exclusive' },
+      track: { type: 'string' },
+      revision: { type: 'integer', minimum: 1, description: 'Default latest' },
+      startMs: { type: 'integer', minimum: 0, description:'ASR observe' },
+      endMs: { type: 'integer', minimum: 1, description:'Exclusive' },
       seam: { type: 'integer', minimum: 0 }, expectedFrames: { type:'integer', minimum:3, maximum:3600 },
       unreal: { type:'boolean' }, stabilizeFeet: { type:'boolean' },
       clips: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', additionalProperties: false,
         required: ['ref'], properties: {
-          ref: { type:'string', description:'rlink:<run>:<index> from a motion.clip master' },
+          ref: { type:'string', description:'rlink:<run>:<index> of a motion.clip master' },
           startFrame: { type:'integer', minimum:0 }, endFrame: { type:'integer', minimum:3, description:'Exclusive' },
           blendFrames: { type:'integer', minimum:3, maximum:120 }
         } } }
@@ -58,16 +58,16 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink_select',
-    description: 'Select a completed Ruyi HyperLink candidate in this project. Changes selection only. Read hyperlink selected before replacing a version. No media or external project writes.',
+    description: 'Select a completed HyperLink candidate for a project track. Read hyperlink selected first. Writes only the selection, never media or editor projects.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
-      ref: { type:'string', description:'Artifact within the run. Required for multiple masters.' },
-      layers:{type:'array',minItems:1,maxItems:48,description:'Optional timeline snapshot including selected ref. Every layer uses project atMs and a ref (with source inMs/outMs) or an event identifier. dependsOn uses earlier media layer indices.',
+      ref: { type:'string', description:'Required if the run has several masters' },
+      layers:{type:'array',minItems:1,maxItems:48,description:'Optional timeline snapshot incl. the selected ref. Layer: project atMs plus a ref (source inMs/outMs) or an event; dependsOn: earlier media layer indices.',
         items:{type:'object',additionalProperties:false,required:['atMs'],properties:{
           lane:{type:'string'},event:{type:'string'},ref:{type:'string'},atMs:{type:'integer',minimum:0},inMs:{type:'integer',minimum:0},outMs:{type:'integer',minimum:1},
           dependsOn:{type:'array',maxItems:8,items:{type:'integer',minimum:0}}
         }}},
-      run: { type:'string' }, digest: { type:'string', description:'Digest from the inspected receipt' }
+      run: { type:'string' }, digest: { type:'string', description:'From the inspected receipt' }
     } },
   },
   {
@@ -328,7 +328,7 @@ const MCP_TOOLS = [
       type: 'object',
       properties: {
         path: { type: 'string', description: 'absolute or workspace-relative' },
-        hyperlinkAsset: {type:'boolean', description:'Local only. Register video/audio/animation or parse SRT/VTT cue times for a HyperLink timeline. Returns a content ref, no model upload. Replaces normal file reading.'},
+        hyperlinkAsset: {type:'boolean', description:'Register local video/audio/animation or SRT/VTT cues as a HyperLink ref instead of reading; no upload.'},
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
         limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
@@ -348,15 +348,15 @@ const MCP_TOOLS = [
         subtitleStream: { type: 'integer', minimum: 0, maximum: 63, description: 'Video text subtitle ordinal, from includeTrackInfo; returns WebVTT for a time window' },
         subtitleDurationSeconds: { type: 'number', minimum: 1, maximum: 600, description: 'Subtitle window length, default 120 seconds' },
         includeTrackInfo: { type: 'boolean', description: 'Local ffprobe streams/codecs/chapters outside privacy mode' },
-        videoMode: { type: 'string', enum: ['window', 'overview', 'frames', 'adaptive', 'native'], description: 'overview samples duration. window uses seconds. as:image frames uses a zero-based half-open range plus overviewCount (24 total, 4 protected). as:image adaptive prioritizes key intervals and visual changes within frameCount. native with as:auto only sends the whole file including sound and metadata if enabled for this model, else stills if supported. Check actual evidence.' },
-        priorityRanges: { type: 'array', maxItems: 8, description: 'Adaptive only. Preferred millisecond intervals [startMs,endMs) in priority order, not a crop. Context frames may be outside.',
+        videoMode: { type: 'string', enum: ['window', 'overview', 'frames', 'adaptive', 'native'], description: 'overview: whole clip. as:image frames: exact frame range. as:image adaptive: priorityRanges and scene changes within frameCount. as:auto native: whole file with sound only if enabled for this model, else stills if supported. Check returned evidence.' },
+        priorityRanges: { type: 'array', maxItems: 8, description: 'adaptive: ms ranges to favor, most important first; not a crop',
           items: { type: 'object', additionalProperties: false, required: ['startMs','endMs'], properties: {
             startMs: { type: 'integer', minimum: 0, maximum: 86399999 },
             endMs: { type: 'integer', minimum: 1, maximum: 86400000 },
           } } },
         firstFrame: { type: 'integer', minimum: 0, maximum: 11999 },
-        endFrame: { type: 'integer', minimum: 1, maximum: 12000, description: 'Exclusive end of the exact frame window' },
-        overviewCount: { type: 'integer', minimum: 0, maximum: 24 },
+        endFrame: { type: 'integer', minimum: 1, maximum: 12000, description: 'Exclusive' },
+        overviewCount: { type: 'integer', minimum: 0, maximum: 24, description: 'frames: extra spread stills; 24 total, privacy mode 4' },
         startSeconds: { type: 'number', minimum: 0, maximum: 86400, description: 'Video start (s), default 0' },
         frameCount: { type: 'integer', minimum: 1, maximum: 24, description: 'Video frames, default 3 full-quality PNGs in a time window or 12 compact stills for overview; privacy mode max 4' },
         intervalSeconds: { type: 'number', minimum: 0.25, maximum: 30, description: 'Video spacing (s), default 1' },
