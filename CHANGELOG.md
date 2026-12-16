@@ -1,5 +1,12 @@
 # 发行说明 · Changelog
 
+## [3.1.0-preview.4](docs/release-notes/v3.1.0-preview.4.md) · Windows x64 · 2026-12-17
+
+- 增加 Ruyi HyperLink、Tower 媒体生成和动作工具。请使用新 ZIP，勿套用内部 Preview 3 的旧叠加包。
+- 共享工作区的代理可先处理未被占用的资源，避免覆盖其他线程刚写的文件。主会话可申请更换服务商或模型重跑失败分支。
+- 改善本地模型上下文、管家权限说明、搜索续看、工作流编辑和隐私设置。
+- Added HyperLink, media generation, shared workspace coordination and failed-step retries with approval for model changes. See the preview notes for known limitations.
+
 ## [3.1.0-preview.2](docs/release-notes/v3.1.0-preview.2.md) · Windows x64 · 2026-12-14
 
 - 复用内容校验一致的旧会话索引，优化空闲时批量建库、相同片段编码与记忆预热。

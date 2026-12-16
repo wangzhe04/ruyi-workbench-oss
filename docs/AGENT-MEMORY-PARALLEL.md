@@ -1,6 +1,8 @@
 # 如意 Preview 3 · 记忆召回与同工作区并发
 
-适用于 3.1.0-preview.3 的 media.6 累计覆盖包，包含 media.5 的媒体生成和混合消息缓存改动。旧版媒体接入详见 [AGENT-MEDIA-UPDATE.md](AGENT-MEDIA-UPDATE.md)。仓库分支沿用上游版本字段，部署补丁按 Preview 3 宿主构建。请勿跨版本安装。
+> 本文记录内部 Preview 3 的叠加包。Windows [Preview 4](release-notes/v3.1.0-preview.4.md) 已含这些更新，请直接安装新 ZIP，勿复用 media.5、media.6 或 media.7。
+
+适用于 3.1.0-preview.3 的 media.6 累计覆盖包，包含 media.5 的媒体生成和混合消息缓存改动。旧版媒体接入详见 [AGENT-MEDIA-UPDATE.md](AGENT-MEDIA-UPDATE.md)。制作 media.6 时仓库分支沿用上游版本字段，部署补丁按 Preview 3 宿主构建。请勿跨版本安装。
 
 ## 使用与排查
 

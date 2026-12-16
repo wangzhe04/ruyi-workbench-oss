@@ -1,5 +1,7 @@
 # 如意 3.1 Preview 3 · Media.5 给 Agent 的接手说明
 
+> 本文记录内部 Preview 3 的叠加包。Windows [Preview 4](release-notes/v3.1.0-preview.4.md) 已含这些更新，请直接安装新 ZIP，勿复用 media.5、media.6 或 media.7。
+
 本次为 Windows x64 累计更新。宿主 package.json 保持 3.1.0-preview.3，update-manifest.json 的版本为 3.1.0-preview.3.media.5。Full 和 Slim 使用相同的模型协议、生成工具、播放器和 Tower 登录组件。Full 另带桌面控制运行环境。参考动作 Toolbox 保持独立安装，本轮未更改其运行时。
 
 ## 先确认用户要什么

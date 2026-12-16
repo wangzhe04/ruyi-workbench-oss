@@ -1,5 +1,7 @@
 # 如意 Preview 3 · 多班组并行与资源等待
 
+> 本文记录内部 Preview 3 的叠加包。Windows [Preview 4](release-notes/v3.1.0-preview.4.md) 已含这些更新，请直接安装新 ZIP，勿复用 media.5、media.6 或 media.7。
+
 media.7 包含 media.6 的记忆优化和之前的媒体接入。适用 3.1.0-preview.3 Full、Slim。旧文档中「团队任务按工作区独占」的行为已由本版更新。
 
 ## 应用补丁

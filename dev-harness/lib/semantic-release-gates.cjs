@@ -81,8 +81,7 @@ function sr8WaiverAccepted(receipt, version, serverSha256, candidate, readReceip
     && skippedUnit.every((row, i) => typeof row?.file === 'string' && typeof row.name === 'string'
       && row.file === receipt.skipped.unit[i]?.file && row.name === receipt.skipped.unit[i]?.name);
 }
-// Preview 1 has its own decision and must actually qualify both archives.
-// The RC1 regression waiver cannot be reused, even for the same product tree.
+// Each preview qualifies both archives independently of the RC1 waiver.
 function previewQualified(decision, candidate, readReceipt) {
   const packages = readReceipt(candidate?.packageQualification);
   const regression = readReceipt(candidate?.regression);
@@ -131,7 +130,8 @@ function check(root, { force = false } = {}) {
   const source = Array.isArray(bindings) ? bindings.find(item => item?.path === serverPath) : null;
   let acceptedExceptions = [];
   // Every preview requires its own versioned decision, regression and both ZIPs.
-  const preview = version === '3.1.0-preview.1' || version === '3.1.0-preview.2';
+  // Preview 3 already identifies internal installations and cannot use this exception.
+  const preview = version === '3.1.0-preview.1' || version === '3.1.0-preview.2' || version === '3.1.0-preview.4';
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'

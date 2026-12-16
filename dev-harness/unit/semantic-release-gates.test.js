@@ -62,6 +62,39 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
   save(); assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
   saveVersion('3.1.0-preview.2');
   assert.throws(() => check(root), /exception is invalid/);
+  // Give Preview 4 its own decision, package qualification and regression.
+  // Matching all three receipts must still leave the internal Preview 3 excluded.
+  const preview1 = { releaseException: data.releaseException, currentWork: data.currentWork };
+  const saveCandidate = (candidateVersion, candidateCommit) => {
+    saveVersion(candidateVersion);
+    data.releaseException = write('decision.json', JSON.stringify({
+      schema: 1, kind: 'semantic-preview-release-exception', version: candidateVersion, scope: 'windows-x64-slim-and-full',
+      decision: 'maintainer-accepted-known-limitations', gates: ['SR2', 'SR5'], serverSha256: previewServerHash, packages: previewPackages,
+    }));
+    const packages = structuredClone(qualification);
+    packages.applicationVersion = packages.packages.slim.version = packages.packages.full.version = candidateVersion;
+    packages.sourceBaseRevision = candidateCommit;
+    const candidate = { products: candidateCommit, packageQualification: write('qualification.json', JSON.stringify(packages)),
+      regression: write('candidate-tests.json', JSON.stringify({ candidateCommit, serverSha256: previewServerHash,
+        unit: passed, static: passed, syntax: passed, e2e: passed })) };
+    data.currentWork = { finalWindowsCandidate: candidate };
+    save();
+    return candidate;
+  };
+  saveCandidate('3.1.0-preview.3', '3'.repeat(40));
+  assert.throws(() => check(root), /exception is invalid/);
+  const preview4 = saveCandidate('3.1.0-preview.4', '4'.repeat(40));
+  assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  const ownDecision = data.releaseException, ownPackages = preview4.packageQualification;
+  data.releaseException = preview1.releaseException;
+  save(); assert.throws(() => check(root), /exception is invalid/);
+  data.releaseException = ownDecision;
+  preview4.packageQualification = preview1.currentWork.finalWindowsCandidate.packageQualification;
+  save(); assert.throws(() => check(root), /SR8 preview/);
+  preview4.packageQualification = ownPackages;
+  preview4.regression = preview1.currentWork.finalWindowsCandidate.regression;
+  save(); assert.throws(() => check(root), /SR8 preview/);
+  Object.assign(data, preview1);
   saveVersion(preview);
   qualification.packages.full.zipSha256 = '0'.repeat(64);
   data.currentWork.finalWindowsCandidate.packageQualification = write('preview-package.json', JSON.stringify(qualification));

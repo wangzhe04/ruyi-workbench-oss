@@ -14,7 +14,7 @@
 
 **Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code / Kimi Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
 
-> **Ruyi 3.1 Preview 2 · Windows x64** · [Download preview](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-preview.2) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-preview.2.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
+> **Ruyi 3.1 Preview 4 · Windows x64** · [Download preview](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-preview.4) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-preview.4.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
 
 > **Engineering result: Ruyi + DeepSeek V4.1 Flash resolves 44/51 SWE-bench Pro V2 HARD-51 tasks (86.27%) for an estimated CNY 42.15 in model API charges.** That is 3.93 percentage points behind the official Astra + Codex result and 1.93 behind Sonnet 5 + Claude Code. [Comparison, protocol and all 51 task summaries](docs/benchmarks/hard51-2026-10-15/README_EN.md). This local single run used a Ruyi 3.0.0 runtime build; the results ship with 3.0.1.
 
