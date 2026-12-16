@@ -275,6 +275,7 @@ test('[A2] 请求编码', () => {
     ] },
   ]);
   const nb = wire.encodeMessages({ model: 'claude-opus-5-5', messages: [{ role: 'system', content: 'S' }, { role: 'assistant', content: '上次说到' }], stream: false, instructions: 'EXPLICIT', provider: OFFICIAL });
+  // 编码缺省仍是 8192(没有调用策略行的模型的取值);Claude 的摘要 / 辅助调用由 10 callPolicy 经 applyOutputLimit 抬到 16K → 32K,见 [A12]。
   assert.equal(nb.max_tokens, 8192);
   assert.equal(nb.system, 'EXPLICIT', '显式 instructions 优先，非流式保留原system形状');
   assert.ok(!JSON.stringify(nb).includes('cache_control'), '无协议降级路径的非流式不默认开启缓存');
@@ -378,6 +379,22 @@ test('[A4] 推理强度、工具、短补全', () => {
   assert.deepEqual(wire.applyEffort({ model: 'deepseek-chat' }, 'high'), { model: 'deepseek-chat' }, '没开思考:强度什么也不发');
   assert.deepEqual(wire.applyEffort({ model: 'deepseek-reasoner', max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 16000 } }, 'low'),
     { model: 'deepseek-reasoner', max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 2048 } }, '开着经典思考:强度折算预算');
+});
+
+// 31 版(C):摘要 / 辅助调用的 Claude 行按最低档发 effort,而 output_config.effort 只有 opus 4.5 起、sonnet 4.6 起、haiku 5 起与
+// fable / mythos 认 —— sonnet 4.5 / haiku 4.5 / opus 4.1 收到它会 400。修前凡是 Claude 名字就写 output_config,这些旧型号上
+// 每一发都先吃一次 400;现在与网关上的非 Claude 模型同一条路:不写 output_config,开着经典思考时只折算预算。
+test('[A4b] effort 只发给认它的 Claude;旧型号改折算经典思考预算', () => {
+  for (const model of ['claude-opus-4-5', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-mythos-5-2', 'claude-opus-5-5']) {
+    assert.deepEqual(wire.applyEffort({ model }, 'low').output_config, { effort: 'low' }, `${model} 认 effort`);
+    assert.deepEqual(wire.encodeQuick({ model, messages: [{ role: 'user', content: 'x' }] }).output_config, { effort: 'low' }, `${model} 短补全带 effort low`);
+  }
+  for (const model of ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1', 'claude-sonnet-4-20250514']) {
+    assert.deepEqual(wire.applyEffort({ model }, 'low'), { model }, `${model} 不认 effort:不写 output_config`);
+    assert.ok(!('output_config' in wire.encodeQuick({ model, messages: [{ role: 'user', content: 'x' }] })), `${model} 短补全也不写`);
+    assert.deepEqual(wire.applyEffort({ model, max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 16000 } }, 'low').thinking,
+      { type: 'enabled', budget_tokens: 2048 }, `${model} 开着经典思考:强度折算预算`);
+  }
 });
 
 test('[A5] 非流式解码', () => {
@@ -525,6 +542,31 @@ test('[A7] 400 兼容重打', () => {
   assert.equal(srv.PROVIDER_WIRE_PROTOCOLS.responses.retryOn400(body, 'anything'), null);
 });
 
+// 复核:兼容网关根本不认顶层 thinking 字段时,retryOn400 去掉它重打的同时按「端点 + 模型」记住,之后编码直接不带 ——
+// 修前主回合、摘要、辅助调用的每一发都先吃一次同样的 400。只认「不认这个字段」的说法与顶层 thinking;不带端点的老调用形态不记。
+test('[A7b] 网关不认 thinking:按端点 + 模型记住,之后编码不带', () => {
+  const MODEL = 'claude-opus-5-5-a7b';
+  const enc = (provider, model = MODEL) => wire.encodeMessages({ model, messages: [{ role: 'user', content: 'hi' }], stream: true, provider });
+  const gw = { ...GATEWAY, baseUrl: 'https://a7b.example/anthropic' };
+  const url = wire.completionUrl(gw.baseUrl);
+  const first = enc(gw);
+  assert.equal(first.thinking.type, 'adaptive', '还没学到:照开自适应思考');
+  const msg = JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'thinking: Extra inputs are not permitted' } });
+  // 不记:子路径、值不认(变体)、不带端点
+  wire.retryOn400({ ...first, thinking: { type: 'adaptive', display: 'summarized' } }, 'thinking.display: Extra inputs are not permitted', { url });
+  wire.retryOn400(first, 'thinking.type: unknown variant `adaptive`, expected `enabled` or `disabled`', { url });
+  wire.retryOn400(first, msg);
+  assert.equal(enc(gw).thinking.type, 'adaptive', '子路径 / 值不认 / 无端点:不记');
+  const retry = wire.retryOn400(first, msg, { url });
+  assert.ok(retry && !('thinking' in retry), '这一发照旧去掉 thinking 重打');
+  assert.ok(!('thinking' in enc(gw)), '之后同一端点 + 同一模型编码不带 thinking');
+  assert.ok(!('thinking' in enc({ ...gw, baseUrl: gw.baseUrl + '/v1/messages' })), '完整端点形的 Base URL 是同一个键');
+  assert.equal(enc(gw, 'claude-sonnet-4-6').thinking.type, 'adaptive', '同端点别的模型照开');
+  assert.equal(enc(OFFICIAL).thinking.type, 'adaptive', '别的端点上的同名模型照开');
+  wire.retryOn400({ ...enc({ ...gw, baseUrl: 'https://a7b-2.example/anthropic' }) }, 'Unknown parameter: thinking', { url: 'https://a7b-2.example/anthropic/v1/messages' });
+  assert.ok(!('thinking' in enc({ ...gw, baseUrl: 'https://a7b-2.example/anthropic' })), '「Unknown parameter: thinking」同样记');
+});
+
 test('[A8] 用量、落历史字段、配置能力项、模型清单', () => {
   assert.equal(wire.normalizeUsage(null), null);
   const already = { prompt_tokens: 5, completion_tokens: 1 };
@@ -576,6 +618,13 @@ test('[A9] 新 Claude 模型的请求面(Opus 5.5 / Sonnet 5.5)', () => {
   // 采样参数
   for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-opus-4-7', 'claude-fable-5-1']) {
     assert.ok(!('temperature' in wire.applyTemperature({ model }, 0.3)), `${model} 不发 temperature`);
+  }
+  // Haiku 5.5:非缺省 temperature 一律 400(思考开不开都一样)。它不走 adaptive 判据、缺省不带 thinking 字段,修前「没开思考就照发」,
+  // 31 版 haiku 行把摘要 / 辅助调用也接到这条路上,每一发都先吃一次 400。编码出来的请求体同样不带。
+  for (const model of ['claude-haiku-5-5', 'claude-haiku-5']) {
+    assert.ok(!('temperature' in wire.applyTemperature({ model }, 0.7)), `${model} 不发 temperature`);
+    const encoded = wire.applyTemperature(wire.encodeMessages({ model, messages: [{ role: 'user', content: 'x' }], stream: false, provider: OFFICIAL }), 0.7);
+    assert.ok(!('thinking' in encoded) && !('temperature' in encoded), `${model} 编码 + 采样:没有 thinking 字段也不发 temperature`);
   }
   for (const model of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'glm-4.6']) {
     assert.equal(wire.applyTemperature({ model }, 0.3).temperature, 0.3, `${model} 照发`);
@@ -722,6 +771,27 @@ test('[A11] 学到的 max_tokens 上限按「端点 + 模型」记:不跨服务�
 });
 
 
+// 31 版(C):新 Claude 的思考计入 max_tokens,非流式缺省 8192 装不下五节长摘要 → incomplete;callPolicy 修前没有 Claude 行、没有输出字段,
+// 也就没有升档重打,L2 失败进 10 分钟冷却。现在 Claude 行给 16K → 32K 档位与最低推理档,经协议登记表的 applyOutputLimit 写进 max_tokens:
+// 网关从 400 学到的上限照样封顶,经典思考的预算放不下就跟着收。
+test('[A12] 调用策略的输出上限:写进 max_tokens、按学到的网关上限封顶、经典思考预算跟着收', () => {
+  const enc = (model, provider) => wire.encodeMessages({ model, messages: [{ role: 'user', content: 'hi' }], stream: false, provider });
+  const official = wire.applyOutputLimit(enc('claude-opus-5-5', OFFICIAL), 16000, { provider: OFFICIAL });
+  assert.equal(official.max_tokens, 16000, '官方主机:档位原样写进 max_tokens');
+  assert.equal(official.thinking.type, 'adaptive', '自适应思考不动(effort 另由 output_config 控制)');
+  const MODEL = 'claude-sonnet-4-6-a12';
+  wire.retryOn400({ model: MODEL, max_tokens: 64000, messages: [] }, 'HTTP 400: max_tokens: 64000 > 12000, which is the maximum allowed number of output tokens', { url: wire.completionUrl(GATEWAY.baseUrl) });
+  assert.equal(wire.applyOutputLimit(enc(MODEL, GATEWAY), 32000, { provider: GATEWAY }).max_tokens, 12000, '网关学到的上限封顶(同一端点 + 同一模型)');
+  assert.equal(wire.applyOutputLimit(enc(MODEL, OFFICIAL), 32000, { provider: OFFICIAL }).max_tokens, 32000, '别的端点上的同名模型不受影响');
+  assert.equal(wire.applyOutputLimit(enc(MODEL, GATEWAY), 32000).max_tokens, 32000, '不带服务商(老调用形态)只认无端点名下的上限');
+  // 经典思考(网关上的非 Claude 模型开思考):上限收小到放不下预算时按新上限重算,再放不下就不开
+  const classic = { model: 'kimi-a12', max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 16000 } };
+  assert.deepEqual(wire.applyOutputLimit({ ...classic }, 4096, { provider: GATEWAY }).thinking, { type: 'enabled', budget_tokens: 2048 });
+  assert.equal('thinking' in wire.applyOutputLimit({ ...classic }, 1500, { provider: GATEWAY }), false, '预算 < 1024 就不开思考(API 400)');
+  assert.deepEqual(wire.applyOutputLimit({ ...classic }, 64000, { provider: GATEWAY }).thinking, classic.thinking, '上限变大时预算不动');
+  for (const bad of [0, -5, NaN, undefined]) assert.equal(wire.applyOutputLimit({ model: 'm', max_tokens: 8192 }, bad).max_tokens, 8192, `坏值 ${String(bad)} 不动`);
+});
+
 test('[cache layers] actual user-tail and tool changes drop signatures while unchanged tool loops and shadow retain replay', async () => {
   const vm = require('node:vm'), crypto = require('node:crypto');
   const { bracedBlock, functionBlock, constBlock } = require('../lib/source-slice');
@@ -747,7 +817,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
       catalogReferences: '', parallelRules: '', volatileExtras: '', turnPolicyExtras: '', memoryTurnTail: 'MEMORY',
       buildVolatileParts: srv.buildVolatileParts, effectiveSkillSelection: srv.effectiveSkillSelection,
       memorySelectionSignature: () => '', memorySnapshotSelection: '', enabledMemoryEntries: [],
-      toolLoading: { current: () => tools }, serverToolItems: [], temp: undefined, applyProviderReasoningEffort() {},
+      toolLoading: { current: () => tools }, serverToolItems: [], temp: undefined, applyProviderReasoningEffort() {}, lastModelEndpoint: '',
       scratchpadPrompt: 'SCRATCH', recall: 'RECALL', notes: 'NOTES',
       appendRecallPrompt: msgs => context.append(msgs, context.recall),
       observationReferenceCache: new Map(), sessionNotesTeleDone: false, sessionNotesText: 'fixture notes',

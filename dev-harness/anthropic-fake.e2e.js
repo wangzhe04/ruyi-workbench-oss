@@ -295,8 +295,12 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const draftReq = fake.requests.filter(r => !r.stream).pop();
     ok(draftReq && !JSON.stringify(draftReq.body).includes('cache_control'), 'M9 非流式摘要/起草不新增需要兼容重打的缓存字段');
     ok(draft.ok && draft.content === 'draft ok: reminder-seen', `M9 非流式取字正确(${JSON.stringify(draft)})`);
-    ok(draftReq && draftReq.body.stream === false && draftReq.body.max_tokens === 8192 && JSON.stringify(draftReq.body.messages).includes('<system-reminder>\\nSTRICT JSON RULE\\n</system-reminder>'),
+    ok(draftReq && draftReq.body.stream === false && JSON.stringify(draftReq.body.messages).includes('<system-reminder>\\nSTRICT JSON RULE\\n</system-reminder>'),
       'M9 后插的 system 规则以 <system-reminder> 留在对话里');
+    // 31 版:起草是辅助调用,Claude 家族走 10 callPolicy 的 Claude 行(aux 档 16000 + effort low);修前这里钉的 8192 是编码缺省,
+    // 新 Claude 的思考计入 max_tokens,8192 常在作答前就被吃光。
+    ok(draftReq && draftReq.body.max_tokens === 16000 && draftReq.body.output_config && draftReq.body.output_config.effort === 'low',
+      `M9 Claude 辅助调用带 aux 输出档与最低推理档(${JSON.stringify(draftReq && { m: draftReq.body.max_tokens, oc: draftReq.body.output_config })})`);
     const draftBlocks = (draftReq && draftReq.body.messages || []).flatMap(m => m.content);
     ok(!('tools' in draftReq.body) && draftBlocks.every(b => b.type === 'text') && draftBlocks.some(b => b.text === '[工具结果 toolu_d]\nX 内容'),
       'M9 不带 tools 的请求里没有 tool_use / tool_result 块(改写成文字,Messages 不收没有 tools 定义的工具块)');

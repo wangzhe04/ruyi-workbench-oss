@@ -115,10 +115,21 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
       singleShotCap: { default: 32768, min: 8192, max: 131072 },
       maxConcurrent: { default: 8, min: 1, max: 8 },
       taskEvidence: { maxEntriesPerMap: 8, maxQuoteChars: 240, open: '<task-evidence>', close: '</task-evidence>' },
+      // 31 版辅助调用:aux 档(线程起名、记忆审稿/起草、playbook 起草、JSON 修复)与 Claude 家族行。行上可选 apiStyles(只在这些协议上
+      // 生效,缺省 = 全部)与 tiers(各阶段共用的输出档位,缺省取 defaultTiers[stage])。Claude 的思考计入 max_tokens,档位 16K → 32K。
+      // Claude 行一律按 effort low 登记:认不认 output_config.effort 由 04i anthropicModelTraits().effort 按型号把关(sonnet 4.5 /
+      // haiku 4.5 等旧型号不写它,开着经典思考时只折算预算),所以 haiku 行同样登记 effort —— haiku 5.5 缺省 medium,摘要压到 low。
       callPolicy: {
         unknown: { reasoning: 'omit', outputField: 'omit' },
-        defaultTiers: { map: [4096, 6144], refine: [6144, 8192], reduce: [6144, 8192], single: [6144, 8192], repair: [6144, 8192] },
-        models: [{ match: 'deepseek-v4', reasoning: { mode: 'effort', supported: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], preferred: 'minimal' }, output: { responses: 'max_output_tokens', chat: 'max_tokens' } }],
+        defaultTiers: { map: [4096, 6144], refine: [6144, 8192], reduce: [6144, 8192], single: [6144, 8192], repair: [6144, 8192], aux: [8192, 16384] },
+        models: [
+          { match: 'deepseek-v4', reasoning: { mode: 'effort', supported: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], preferred: 'minimal' }, output: { responses: 'max_output_tokens', chat: 'max_tokens' } },
+          { match: 'claude-opus', apiStyles: ['anthropic'], reasoning: { mode: 'effort', supported: ['low', 'medium', 'high', 'xhigh', 'max'], preferred: 'low' }, output: { anthropic: 'max_tokens' }, tiers: [16000, 32000] },
+          { match: 'claude-sonnet', apiStyles: ['anthropic'], reasoning: { mode: 'effort', supported: ['low', 'medium', 'high', 'xhigh', 'max'], preferred: 'low' }, output: { anthropic: 'max_tokens' }, tiers: [16000, 32000] },
+          { match: 'claude-fable', apiStyles: ['anthropic'], reasoning: { mode: 'effort', supported: ['low', 'medium', 'high', 'xhigh', 'max'], preferred: 'low' }, output: { anthropic: 'max_tokens' }, tiers: [16000, 32000] },
+          { match: 'claude-mythos', apiStyles: ['anthropic'], reasoning: { mode: 'effort', supported: ['low', 'medium', 'high', 'xhigh', 'max'], preferred: 'low' }, output: { anthropic: 'max_tokens' }, tiers: [16000, 32000] },
+          { match: 'claude-haiku', apiStyles: ['anthropic'], reasoning: { mode: 'effort', supported: ['low', 'medium', 'high', 'xhigh', 'max'], preferred: 'low' }, output: { anthropic: 'max_tokens' }, tiers: [16000, 32000] },
+        ],
         promptGuidance: '输出只保留结构化事实与交接所需要点，不展开推理过程；map 每节尽量短，reduce 保留跨段事实及仍有效的用户教学流程，步骤顺序不可概括成“任务已完成”，总体避免无关扩写。',
       },
       reseedTailMaxTokens: 16000,
@@ -1923,12 +1934,16 @@ function summarySingleShotCap(config, provider, model) {
 // reasoning/max-output 字段,以保持 OpenAI-compatible 的最低公约数;已知能力在正常请求中被动验证,
 // 明确的参数拒绝只触发一次移除参数的兼容重试并在进程内记忆。与 provider.reasoningEffort 分离,
 // 因而不会把用户给主回合的推理档位硬套到摘要回路。
+// 31 版:辅助调用(06 providerRawCompletion 的线程起名、记忆审稿/起草、playbook 起草、JSON 修复)走同一套策略的 aux 档 ——
+// 已知模型取它支持的最低推理档,未知模型不发推理字段(用户自己压到 none / minimal / low 的照发,见 summaryAuxUnknownModelEffort);
+// 修前它们沿用主回合的推理档(用户给主回合配 xhigh/max 时每开一条线程、
+// 每次记忆审稿都要深想一遍,常常撞上 60 s 超时静默失败)。06 经 ProviderCallPolicyHooks 延迟绑定拿到这里的函数(06 → 10 是前向边)。
 const SUMMARY_CALL_POLICY_RULE = CONTEXT_GOVERNANCE_RULES.summary.callPolicy || {
   unknown: { reasoning: 'omit', outputField: 'omit' },
-  defaultTiers: { map: [4096, 6144], refine: [6144, 8192], reduce: [6144, 8192], single: [6144, 8192], repair: [6144, 8192] },
+  defaultTiers: { map: [4096, 6144], refine: [6144, 8192], reduce: [6144, 8192], single: [6144, 8192], repair: [6144, 8192], aux: [8192, 16384] },
   models: [{ match: 'deepseek-v4', reasoning: { mode: 'effort', supported: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], preferred: 'minimal' }, output: { responses: 'max_output_tokens', chat: 'max_tokens' } }],
 };
-const SUMMARY_POLICY_STAGES = new Set(['map', 'refine', 'reduce', 'single', 'repair']);
+const SUMMARY_POLICY_STAGES = new Set(['map', 'refine', 'reduce', 'single', 'repair', 'aux']);
 const SUMMARY_EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const SUMMARY_CALL_CAP_CACHE = new Map();
 function summaryCallPolicyKey(provider, model, apiStyle) {
@@ -1937,36 +1952,52 @@ function summaryCallPolicyKey(provider, model, apiStyle) {
   const base = String(provider && provider.baseUrl || '').trim().toLowerCase().slice(0, 400);
   return [String(provider && provider.id || '').slice(0, 80), String(model || '').slice(0, 120), normalizeProviderApiStyle(apiStyle), base].join('\u0000');
 }
-function summaryModelPolicy(model) {
+// 行上的 apiStyles(可选)限定它只在这些协议上生效:Claude 行只认 Anthropic Messages —— 经 OpenAI 兼容网关转的 Claude
+// 不知道网关认不认推理字段,按未知模型处理(最低公约数)。
+function summaryModelPolicy(model, apiStyle) {
   const m = String(model || '').trim().toLowerCase();
+  const style = normalizeProviderApiStyle(apiStyle);
   const rows = Array.isArray(SUMMARY_CALL_POLICY_RULE.models) ? SUMMARY_CALL_POLICY_RULE.models : [];
-  return rows.find(row => row && String(row.match || '').trim() && m.includes(String(row.match).trim().toLowerCase())) || null;
+  return rows.find(row => row && String(row.match || '').trim() && m.includes(String(row.match).trim().toLowerCase())
+    && (!Array.isArray(row.apiStyles) || row.apiStyles.includes(style))) || null;
 }
-function summaryEffortFromRule(rule) {
+// lowest:辅助调用一律取这个模型支持的最低档(摘要阶段取行上的 preferred)。
+function summaryEffortFromRule(rule, lowest) {
   const r = rule && rule.reasoning;
   if (!r || r.mode !== 'effort' || !Array.isArray(r.supported)) return { mode: 'omit' };
   const supported = [...new Set(r.supported.map(v => String(v || '').trim().toLowerCase()).filter(v => SUMMARY_EFFORT_ORDER.includes(v)))];
   if (!supported.length) return { mode: 'omit' };
   const preferred = String(r.preferred || '').trim().toLowerCase();
-  const value = supported.includes(preferred) ? preferred : SUMMARY_EFFORT_ORDER.find(v => supported.includes(v));
+  const value = !lowest && supported.includes(preferred) ? preferred : SUMMARY_EFFORT_ORDER.find(v => supported.includes(v));
   return value ? { mode: 'effort', value } : { mode: 'omit' };
 }
-function summaryPolicyTiers(stage) {
+// 行上给了 tiers 就各阶段共用它(Claude:思考计入输出上限,摘要的缺省档位装不下),否则取 defaultTiers[stage]。
+function summaryPolicyTiers(stage, rule) {
   const defaults = SUMMARY_CALL_POLICY_RULE.defaultTiers || {};
-  const raw = Array.isArray(defaults[stage]) ? defaults[stage] : (Array.isArray(defaults.single) ? defaults.single : [6144, 8192]);
+  const raw = rule && Array.isArray(rule.tiers) ? rule.tiers
+    : (Array.isArray(defaults[stage]) ? defaults[stage] : (Array.isArray(defaults.single) ? defaults.single : [6144, 8192]));
   const tiers = raw.map(Number).filter(v => Number.isFinite(v) && v >= 512).map(v => Math.round(v));
   return tiers.length ? [...new Set(tiers)] : [6144, 8192];
+}
+// 辅助调用 + 未知模型:缺省不发推理字段(不继承主回合的高档位),但用户自己把推理档压到 none / minimal / low 时照发它 ——
+// 那是刻意调低的(gpt-5.x 的 minimal、混合模型的 none = 不想),不发反而回到服务端缺省档(gpt-5 是 medium),辅助调用更慢更贵,
+// 还更容易撞上 60 s 超时;修前辅助调用本来就发这一档,端点认它。高于 low 的一律不发。摘要阶段仍按未知模型不发(与修前一致)。
+const SUMMARY_AUX_USER_LOW_EFFORTS = new Set(['none', 'minimal', 'low']);
+function summaryAuxUnknownModelEffort(provider) {
+  const effort = providerReasoningEffort(provider);
+  return SUMMARY_AUX_USER_LOW_EFFORTS.has(effort) ? { mode: 'effort', value: effort } : { mode: 'omit' };
 }
 function resolveSummaryCallPolicy(provider, model, apiStyle, stage) {
   const normalizedStyle = normalizeProviderApiStyle(apiStyle);
   const normalizedStage = SUMMARY_POLICY_STAGES.has(stage) ? stage : 'single';
-  const modelRule = summaryModelPolicy(model);
+  const modelRule = summaryModelPolicy(model, normalizedStyle);
   const key = summaryCallPolicyKey(provider, model, normalizedStyle);
   const cached = SUMMARY_CALL_CAP_CACHE.get(key) || {};
-  const reasoning = cached.reasoningUnsupported ? { mode: 'omit' } : summaryEffortFromRule(modelRule);
+  const reasoning = cached.reasoningUnsupported ? { mode: 'omit' }
+    : (!modelRule && normalizedStage === 'aux' ? summaryAuxUnknownModelEffort(provider) : summaryEffortFromRule(modelRule, normalizedStage === 'aux'));
   const configuredField = modelRule && modelRule.output && modelRule.output[normalizedStyle];
   const outputField = cached.outputUnsupported ? '' : (typeof configuredField === 'string' ? configuredField : '');
-  const tiers = summaryPolicyTiers(normalizedStage);
+  const tiers = summaryPolicyTiers(normalizedStage, modelRule);
   return {
     key,
     known: !!modelRule,
@@ -1992,15 +2023,24 @@ function markSummaryCallPolicyUnsupported(policy, fields) {
   if (fields.includes('output')) hit.outputUnsupported = true;
   SUMMARY_CALL_CAP_CACHE.set(policy.key, hit);
 }
-function summaryUnsupportedParameterFields(status, detail, policy) {
+// effortFields(可选):这份策略的推理档在这个协议 + 模型上实际写进请求体的字段名(由协议登记表的 applyEffort 现场探出,
+// 例如 Anthropic 的 output_config)—— 报文点名它们同样算推理控制被拒,不在这里另抄一份协议字段表。
+// protocolHandled(可选):协议自己的 400 重打已经去掉、而策略并不写的顶层字段(Anthropic 兼容网关不认的 thinking 之类)。报文点名它们
+// 说的是那个字段,不是策略的推理 / 输出控制:判据前先把这些名字抹掉;协议已认出点名的字段时也不再走「只说 unknown parameter」的整套去掉。
+// 修前裸 thinking 也算推理被拒:整进程丢掉 output_config.effort(网关明明收它),摘要 / 辅助调用回到模型缺省的推理档。
+const summaryRegexEscape = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function summaryUnsupportedParameterFields(status, detail, policy, effortFields, protocolHandled) {
   if (!(Number(status) === 400 || Number(status) === 422) || !policy) return [];
-  const text = String(detail || '');
-  if (!text || isContextOverflowError(text)) return [];
+  const said = String(detail || '');
+  if (!said || isContextOverflowError(said)) return [];
+  const handled = (Array.isArray(protocolHandled) ? protocolHandled : []).map(k => String(k || '')).filter(Boolean);
+  const text = handled.length ? said.replace(new RegExp(`\\b(?:${handled.map(summaryRegexEscape).join('|')})\\b`, 'gi'), ' ') : said;
   const fields = [];
   const outputField = policy.output && policy.output.field;
-  if (outputField && new RegExp(`\\b${outputField.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}\\b`, 'i').test(text)) fields.push('output');
-  if (policy.reasoning && policy.reasoning.mode !== 'omit' && /reasoning(?:_effort)?|\beffort\b|\bthinking\b/i.test(text)) fields.push('reasoning');
-  if (fields.length) return [...new Set(fields)];
+  if (outputField && new RegExp(`\\b${summaryRegexEscape(outputField)}\\b`, 'i').test(text)) fields.push('output');
+  const effortNamed = (Array.isArray(effortFields) ? effortFields : []).some(k => new RegExp(`\\b${summaryRegexEscape(k)}\\b`, 'i').test(text));
+  if (policy.reasoning && policy.reasoning.mode !== 'omit' && (effortNamed || /reasoning(?:_effort)?|\beffort\b|\bthinking\b/i.test(text))) fields.push('reasoning');
+  if (fields.length || handled.length) return [...new Set(fields)];
   // Some gateways only say "unknown parameter". Remove all controls once, but never on a context error.
   if (/(unsupported|not\s+support(?:ed)?|unknown|invalid).{0,50}(parameter|field|argument)|(?:parameter|field|argument).{0,50}(unsupported|not\s+support(?:ed)?|unknown|invalid)/i.test(text)) {
     if (outputField) fields.push('output');
@@ -2008,16 +2048,73 @@ function summaryUnsupportedParameterFields(status, detail, policy) {
   }
   return [...new Set(fields)];
 }
-function applySummaryCallPolicy(body, policy) {
+// ctx.provider:anthropic 的输出上限按这个服务商的端点 + 模型学到的网关上限封顶(04i applyOutputLimit)。
+function applySummaryCallPolicy(body, policy, ctx) {
   if (!body || typeof body !== 'object' || !policy) return body;
+  const wire = providerWireProtocol(policy.apiStyle);
   if (policy.reasoning && policy.reasoning.mode === 'effort' && policy.reasoning.value) {
-    providerWireProtocol(policy.apiStyle).applyEffort(body, policy.reasoning.value);
+    wire.applyEffort(body, policy.reasoning.value);
   }
   const out = policy.output || {};
   const value = out.field && Array.isArray(out.tiers) ? out.tiers[out.tierIndex] : 0;
-  if (out.field && Number.isFinite(value) && value > 0) body[out.field] = value;
+  if (out.field && Number.isFinite(value) && value > 0) {
+    // 规则里的字段就是协议自己的输出上限字段时走登记表(anthropic 要按学到的上限封顶、收经典思考预算);别的字段名原样写。
+    if (out.field === wire.outputTokensField) wire.applyOutputLimit(body, value, ctx);
+    else body[out.field] = value;
+  }
   return body;
 }
+// 摘要与辅助调用共用的 400/422 兼容重打(调用方保证每次调用至多一次)。返回下一发的请求体,null = 不重打:
+//   · 超窗不算(交给压缩);
+//   · 先问协议登记表:推理模型拒收 temperature / top_p → 去掉,并按「端点 + 模型」记住(04i retryWithoutSampling);
+//   · 协议自己的 400 重打把输出上限压低了(Anthropic 网关「max_tokens: 16000 > 8192」→ 按「端点 + 模型」学到上限)→ 用它:
+//     输出字段照旧发、档位以后都被学到的上限封顶;修前这条报文会被下面的策略判据当成「不认 max_tokens」,整进程丢掉输出档位;
+//   · 再按调用策略:报文点名的推理 / 输出控制记进进程缓存,从这份策略里去掉,rebuild() 重新编一份;报文还点名了策略管不着的
+//     协议字段(Anthropic 网关不认 adaptive 的 thinking 之类)就在新编的那份上照协议去掉;
+//   · 策略认不出、协议认得出(网关只说「output_config: Extra inputs are not permitted」之类;或者报文只点名了协议去掉、策略并不写的
+//     字段,如网关不认的 thinking —— 这时 output_config.effort 与输出档位照发)→ 用协议去掉点名字段的那一份。
+// detail:与修前同一份给策略判据看的报文('HTTP <status>: ' + 脱敏截断);raw:原始回体,给协议登记表认字段。
+function summaryCompatRetryBody({ policy, wire, body, status, raw, detail, url, rebuild }) {
+  if (!(Number(status) === 400 || Number(status) === 422)) return null;
+  const said = String(raw || '');
+  const protocolMay = Boolean(said) && !isContextOverflowError('HTTP ' + status + ': ' + said);
+  if (protocolMay) {
+    const plain = wire.retryBeforeToolsOn400(body, said, { url });
+    if (plain) return plain;
+  }
+  const outField = wire.outputTokensField;
+  const protocolBody = protocolMay ? wire.retryOn400(body, said, { url }) : null;
+  if (protocolBody && Number(protocolBody[outField]) < Number(body[outField])) return protocolBody;
+  const effortFields = policy && policy.reasoning && policy.reasoning.mode === 'effort'
+    ? Object.keys(wire.applyEffort({ model: body && body.model }, policy.reasoning.value)).filter(k => k !== 'model') : [];
+  // 协议重打去掉、策略又不写的顶层字段(见 summaryUnsupportedParameterFields 的 protocolHandled)。
+  const owned = new Set([...effortFields, policy && policy.output && policy.output.field].filter(Boolean));
+  const protocolHandled = protocolBody && body && typeof body === 'object'
+    ? Object.keys(body).filter(k => !owned.has(k) && !Object.prototype.hasOwnProperty.call(protocolBody, k)) : [];
+  const rejected = summaryUnsupportedParameterFields(status, detail, policy, effortFields, protocolHandled);
+  if (!rejected.length) return protocolBody;
+  markSummaryCallPolicyUnsupported(policy, rejected);
+  if (rejected.includes('reasoning')) policy.reasoning = { mode: 'omit' };
+  if (rejected.includes('output')) policy.output.field = '';
+  const rebuilt = rebuild();
+  return (protocolMay && wire.retryOn400(rebuilt, said, { url })) || rebuilt;
+}
+// 命中输出上限后的升档:在刚发出的那一份(含兼容重打去掉的字段)的副本上只抬输出上限 —— 修前现编一份,兼容重打去掉的
+// 协议字段又回来了。抬不上去(档位用完;Anthropic 网关学到的上限把两档封成同一个数)返回 null,调用方不再白发一次一模一样的请求。
+function summaryEscalatedBody(body, policy, ctx) {
+  const out = policy && policy.output;
+  if (!body || typeof body !== 'object' || !out || !out.field || !Array.isArray(out.tiers) || !(out.tierIndex < out.tiers.length - 1)) return null;
+  const next = applySummaryCallPolicy({ ...body }, { ...policy, reasoning: { mode: 'omit' }, output: { ...out, tierIndex: out.tierIndex + 1 } }, ctx);
+  if (!(Number(next[out.field]) > Number(body[out.field]))) return null;
+  out.tierIndex += 1;
+  return next;
+}
+Object.assign(ProviderCallPolicyHooks, {
+  resolveAux: (provider, model, apiStyle) => resolveSummaryCallPolicy(provider, model, apiStyle, 'aux'),
+  apply: applySummaryCallPolicy,
+  retryBody: summaryCompatRetryBody,
+  escalate: summaryEscalatedBody,
+});
 // 并行 map-reduce 的并发上限解析(105i:36 块无上限并发会把 provider 打进排队/限流)——
 // 读 config.summaryMaxConcurrentV1,过 [min,max] 钳位,坏值落回全局默认 8。该上限对所有模型一致，
 // 仍由 fail-fast 取消保护在 provider 或单块失败时停止派发；用户未新增配置项。
@@ -2610,9 +2707,9 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
   const policy = resolveSummaryCallPolicy(provider, model, wire.id, stage);
   const makeBody = () => {
     const body = wire.encodeMessages({ model, messages: [{ role: 'system', content: sysIdentity }, ...messages, { role: 'user', content: summaryPrompt }], stream: false, instructions: sysIdentity, provider });
-    applySummaryCallPolicy(body, policy);
+    applySummaryCallPolicy(body, policy, { provider });
     const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
-    wire.applyTemperature(body, temp);
+    wire.applyTemperature(body, temp, { url: chatUrl });
     return body;
   };
   if (!chatUrl || !model || typeof fetch !== 'function') {
@@ -2626,13 +2723,15 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
   const attempts = [];
   let compatibilityRetried = false;
   let outputRetried = false;
+  let nextBody = null;   // 兼容重打 / 输出升档交回的下一份请求体;只有首发现编
   const finish = result => {
     const out = { ...result, summaryPolicy: { ...summaryCallPolicyMetadata(policy), retries: Math.max(0, attempts.length - 1) } };
     if (attempts.length > 1) aggregateSummaryCalls(out, attempts);
     return out;
   };
   while (true) {
-    const bodyObj = makeBody();
+    const bodyObj = nextBody || makeBody();
+    nextBody = null;
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
     const econT0 = Date.now();
@@ -2667,13 +2766,12 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
         let d = ''; if (res) { try { d = await res.text(); } catch { /* ignore */ } }
         const detail = `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 300)) : ''}`;
         const failed = { ok: false, error: detail, promptTokensEst: estimateHistoryTokens(bodyObj.messages || bodyObj.input) };
-        const rejected = summaryUnsupportedParameterFields(res && res.status, detail, policy);
         econDone(failed); attempts.push(failed);
-        if (!compatibilityRetried && rejected.length) {
+        const retryBody = compatibilityRetried ? null
+          : summaryCompatRetryBody({ policy, wire, body: bodyObj, status: res && res.status, raw: d, detail, url: chatUrl, rebuild: makeBody });
+        if (retryBody) {
           compatibilityRetried = true;
-          markSummaryCallPolicyUnsupported(policy, rejected);
-          if (rejected.includes('reasoning')) policy.reasoning = { mode: 'omit' };
-          if (rejected.includes('output')) policy.output.field = '';
+          nextBody = retryBody;
           continue;
         }
         return finish(failed);
@@ -2698,9 +2796,10 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
         result = { ok: true, summary, usage, model, promptTokensEst };
       }
       econDone(result); attempts.push(result);
-      if (result.incomplete && !outputRetried && policy.output && policy.output.field && policy.output.tierIndex < policy.output.tiers.length - 1) {
+      const escalated = result.incomplete && !outputRetried ? summaryEscalatedBody(bodyObj, policy, { provider }) : null;
+      if (escalated) {
         outputRetried = true;
-        policy.output.tierIndex += 1;
+        nextBody = escalated;
         continue;
       }
       return finish(result);

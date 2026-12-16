@@ -2280,10 +2280,23 @@ async function providerFixCompletion(provider, model, messages, options) {
     // 调用方的 signal(回合/请求取消)与那个 20 s 超时在 04h 合流,但取消不报成超时。
     const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true, signal });
     if (r.threw) { const e = r.error; return { status: 0, ok: false, j: null, cancelled: r.cancelled, error: r.cancelled ? 'request cancelled' : ((e && e.name === 'AbortError') ? 'timeout (20s)' : ((e && e.message) || 'request failed')) }; }
-    return { status: r.status, ok: r.ok, j: r.parsed };
+    return { status: r.status, ok: r.ok, j: r.parsed, raw: r.raw };
   };
-  let r = await once(build(false));
-  if (!r.ok && r.status === 400) r = await once(build(true));
+  // 400 的两种已知原因:端点不认思考开关(plain:true 去掉重打),与推理模型(OpenAI o 系、gpt-5.x)只收缺省 temperature ——
+  // 后者问协议登记表(retryBeforeToolsOn400:去掉 temperature 并按「端点 + 模型」记住,之后 encodeQuick 就不带 temperature:0)。
+  // 两种可能先后各报一次(OpenAI 推理模型先报不认 thinking,去掉之后再报 temperature),所以第二发又是另一种时再补一发,至多三发;
+  // 修前只有 plain 那一发,推理模型上的句尾改字每次都失败。
+  const first = build(false);
+  let r = await once(first);
+  if (!r.ok && r.status === 400) {
+    const sampling = wire.retryBeforeToolsOn400(first, r.raw, { url });
+    const second = sampling || build(true);
+    r = await once(second);
+    if (!r.ok && r.status === 400) {
+      const third = sampling ? build(true) : wire.retryBeforeToolsOn400(second, r.raw, { url });
+      if (third) r = await once(third);
+    }
+  }
   if (!r.ok) {
     if (r.cancelled) return { ok: false, error: r.error, cancelled: true };
     return { ok: false, error: r.error || ('HTTP ' + r.status + (r.j ? ': ' + redact(JSON.stringify(r.j).slice(0, 300)) : '')) };

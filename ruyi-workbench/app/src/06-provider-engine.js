@@ -1435,10 +1435,34 @@ async function draftPlaybookFromSession(sessionId, options = {}) {
   return { ok: false, error: '模型未能产出合法的 playbook JSON,请稍后再试或手动编辑' };
 }
 
+// 辅助调用的调用策略(10 的 callPolicy aux 档):resolveAux / apply / retryBody / escalate 由 10 在顶层填好(06 → 10 是前向边,
+// 依赖图的债务上限不收新的前向边,先例 ProviderWireHooks / SchedulerHooks)。单文件加载即执行,早于任何一次调用。
+const ProviderCallPolicyHooks = {};
+// 辅助调用的策略。null = 修前的请求形状(沿用 provider.reasoningEffort、不发输出上限):只给本机 / 内网端点上的
+// 【未知】模型 —— 本地模型(Ollama、LM Studio……)的推理档往往就是用户拿来管住它想多久的开关,换掉它反而更慢。
+// 已知模型(行里登记过的云模型名)即使走内网中转也按策略发;远端的未知模型不发推理字段 —— 除非用户自己把推理档压到
+// none / minimal / low(那一档照发,不让辅助调用反倒比主回合想得多,见 10 summaryAuxUnknownModelEffort)。
+function providerAuxCallPolicy(provider, model, apiStyle) {
+  const resolve = ProviderCallPolicyHooks.resolveAux;
+  const policy = typeof resolve === 'function' ? resolve(provider, model, apiStyle) : null;
+  if (!policy || (!policy.known && providerBaseIsLocalOrLan(provider && provider.baseUrl))) return null;
+  return policy;
+}
+// 一次辅助调用发了几发(兼容重打、输出升档)就把几发的用量合起来交给调用方记 aux 台账 —— 被截断的那一发同样花了钱。
+function mergeAuxCallUsage(rows) {
+  const list = rows.filter(u => u && typeof u === 'object');
+  if (list.length <= 1) return list[0] || null;
+  const sum = (a, b) => list.reduce((n, u) => n + (Number(u[a] != null ? u[a] : u[b]) || 0), 0);
+  const cached = list.reduce((n, u) => n + (Number(cachedInputTokensFromUsage(u)) || 0), 0);
+  return { prompt_tokens: sum('prompt_tokens', 'input_tokens'), completion_tokens: sum('completion_tokens', 'output_tokens'), ...(cached > 0 ? { prompt_tokens_details: { cached_tokens: cached } } : {}), aggregated: true };
+}
+
 // Non-stream provider completion with the identity-only system layer (reuses the same headers/timeout
 // shape as providerSummaryCall). Returns { ok, content } | { ok:false, error }. Used by the draft feature.
 // 线协议(58 号批 1)问 04i 的登记表:端点、请求头、请求体(Responses 把调用方后插的 system 规则折进 instructions ——
 // 否则 JSON 修复器/记忆审稿人的严格协议会被丢掉)、回体取字。URL/请求头/一次 POST 的原语在 04h。
+// 31 版:推理强度与输出上限不再沿用主回合的 provider.reasoningEffort,而是走摘要同一套调用策略的 aux 档(见 providerAuxCallPolicy);
+// 每次调用至多一次 400/422 兼容重打(推理模型拒收 temperature、端点不认推理 / 输出字段)与一次输出升档(命中上限)。
 async function providerRawCompletion(provider, history, options) {
   const wire = providerWireProtocol(provider);
   const chatUrl = wire.completionUrl(provider.baseUrl);
@@ -1448,32 +1472,57 @@ async function providerRawCompletion(provider, history, options) {
   }
   const headers = wire.requestHeaders(provider, { model });
   const sysIdentity = buildProviderSystemPrompt(provider, model, '', [], null, null, null, true);
-  const bodyObj = applyProviderReasoningEffort(
-    wire.encodeMessages({ model, messages: [{ role: 'system', content: sysIdentity }, ...history], stream: false, foldSystem: true, provider }), provider, wire.id);
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
-  wire.applyTemperature(bodyObj, temp);
-  // 60 s 超时(计时覆盖读回体);不认 SSE 兜底(修前就只认 JSON 回体)。回体不是 JSON → parsed 为 null → 下面按空补全报。
-  // options.signal:调用方(回合/节点)取消时与那个 60 s 超时在 04h 合流 —— 取消不报成超时。
-  const r = await providerPostJsonOnce({ url: chatUrl, headers, body: bodyObj, timeoutMs: 60000, signal: options && options.signal });
-  if (r.threw) {
-    const e = r.error;
-    if (r.cancelled) return { ok: false, error: 'request cancelled', cancelled: true };
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'draft request timed out (60s)' : ((e && e.message) || 'draft request failed') };
+  const policy = providerAuxCallPolicy(provider, model, wire.id);
+  const makeBody = () => {
+    const body = wire.encodeMessages({ model, messages: [{ role: 'system', content: sysIdentity }, ...history], stream: false, foldSystem: true, provider });
+    if (policy) ProviderCallPolicyHooks.apply(body, policy, { provider });
+    else applyProviderReasoningEffort(body, provider, wire.id);
+    wire.applyTemperature(body, temp, { url: chatUrl });
+    return body;
+  };
+  const usages = [];
+  let nextBody = null, compatRetried = false, outputRetried = false;
+  while (true) {
+    const bodyObj = nextBody || makeBody();
+    nextBody = null;
+    // 60 s 超时(计时覆盖读回体);不认 SSE 兜底(修前就只认 JSON 回体)。回体不是 JSON → parsed 为 null → 下面按空补全报。
+    // options.signal:调用方(回合/节点)取消时与那个 60 s 超时在 04h 合流 —— 取消不报成超时。
+    const r = await providerPostJsonOnce({ url: chatUrl, headers, body: bodyObj, timeoutMs: 60000, signal: options && options.signal });
+    if (r.threw) {
+      const e = r.error;
+      if (r.cancelled) return { ok: false, error: 'request cancelled', cancelled: true };
+      return { ok: false, error: (e && e.name === 'AbortError') ? 'draft request timed out (60s)' : ((e && e.message) || 'draft request failed') };
+    }
+    if (!r.res || !r.ok) {
+      const d = r.raw;
+      const detail = `HTTP ${r.res ? r.status : '?'}${d ? ': ' + redact(d.slice(0, 300)) : ''}`;
+      const retryBody = compatRetried || typeof ProviderCallPolicyHooks.retryBody !== 'function' ? null
+        : ProviderCallPolicyHooks.retryBody({ policy, wire, body: bodyObj, status: r.status, raw: d, detail, url: chatUrl, rebuild: makeBody });
+      if (retryBody) { compatRetried = true; nextBody = retryBody; continue; }
+      return { ok: false, error: detail };
+    }
+    const decoded = wire.decodeCompletion(r.parsed);
+    usages.push(decoded.usage);
+    const content = decoded.text.trim();
+    // 200 回体里装着失败(chat 顶层 {error}、Responses status:'failed'、Anthropic type:'error' / stop_reason:'refusal'):
+    // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
+    if (decoded.failed || (!content && decoded.failedDetail)) {
+      return { ok: false, error: `provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}` };
+    }
+    // 命中策略给的输出上限(思考也计入上限的模型尤其容易):在这一发的副本上升一档再要一次;档位用完、或被网关学到的上限
+    // 封住抬不上去,就照旧交回这份(调用方的解析自会失败)。
+    const escalated = decoded.incomplete && !outputRetried && policy && typeof ProviderCallPolicyHooks.escalate === 'function'
+      ? ProviderCallPolicyHooks.escalate(bodyObj, policy, { provider }) : null;
+    if (escalated) {
+      outputRetried = true;
+      nextBody = escalated;
+      continue;
+    }
+    if (!content) return { ok: false, error: 'provider returned an empty completion' };
+    // v1.4-OSS 用量看板(补): 透传响应 usage + 实际用的 model,让调用方把这次起草补全记入 aux 台账。
+    return { ok: true, content, usage: mergeAuxCallUsage(usages), model };
   }
-  if (!r.res || !r.ok) {
-    const d = r.raw;
-    return { ok: false, error: `HTTP ${r.res ? r.status : '?'}${d ? ': ' + redact(d.slice(0, 300)) : ''}` };
-  }
-  const decoded = wire.decodeCompletion(r.parsed);
-  const content = decoded.text.trim();
-  // 200 回体里装着失败(chat 顶层 {error}、Responses status:'failed'、Anthropic type:'error' / stop_reason:'refusal'):
-  // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
-  if (decoded.failed || (!content && decoded.failedDetail)) {
-    return { ok: false, error: `provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}` };
-  }
-  if (!content) return { ok: false, error: 'provider returned an empty completion' };
-  // v1.4-OSS 用量看板(补): 透传响应 usage + 实际用的 model,让调用方把这次起草补全记入 aux 台账。
-  return { ok: true, content, usage: decoded.usage, model };
 }
 
 // ── 116-5a(27 号文 §11.8「线程自动摘要」)────────────────────────────────────────────────

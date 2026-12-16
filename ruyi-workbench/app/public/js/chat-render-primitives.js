@@ -893,16 +893,17 @@ export function createChatRenderPrimitives(deps = {}) {
   // Best-effort context limit by model name — LAST-RESORT fallback only (server's contextWindowResolved is
   // preferred, see ctxWindow). v1.0.2 返修三:此前 deepseek 一律 65536 —— 电量表分母恒为 64K,deepseek-v4(1M)
   // 被当 64K,「12K/64K·18%」而非真实「12K/1M·1%」,正是用户看到的 65.5k。此处只作服务端
-  // 状态不可用时的最后兜底，具体窗口与服务端 MODEL_CONTEXT_TABLE 保持同序。
+  // 状态不可用时的最后兜底:分支顺序与服务端 MODEL_CONTEXT_TABLE 保持一致,但取值一律不低于 1M —— 用户 2026-09-22
+  // 拍板「宁晚压缩不误压缩」,真实窗口更小的模型(如 128K 的老 deepseek、200K 的 haiku)由服务端状态 / 学到的上限给准数。
   function ctxWindowGuess(model) {
     const m = String(model || '').toLowerCase();
-    if (/k3-256k/.test(m)) return 1000000;          // k3 的 256K 变体先于 1M 的 k3 命中
+    if (/k3-256k/.test(m)) return 1000000;          // k3 的 256K 变体先于 k3 命中(兜底按 1M 计,见上)
     if (/kimi-k3|(^|[\/-])k3$/.test(m)) return 1048576;
     if (/haiku/.test(m)) return 1000000;
     if (/opus-5|opus-4|sonnet-5|sonnet-4|fable|mythos/.test(m)) return 1000000;
     if (/deepseek-v4/.test(m)) return 1000000;   // deepseek-v4 = 1M(此前被并入 65536)
     if (/deepseek-flash/.test(m)) return 1000000; // deepseek-flash 也是 1M(与 MODEL_CONTEXT_TABLE 同序)
-    if (/deepseek/.test(m)) return 1000000;        // 其余 deepseek(v3/chat/reasoner)= 128K
+    if (/deepseek/.test(m)) return 1000000;        // 其余 deepseek(v3/chat/reasoner):兜底同样按 1M 计(真实 128K 由服务端状态给)
     if (/mimo-v2\.5-pro(?:$|[^a-z0-9])/.test(m) || /(?:^|\/)mimo-v2\.5$/.test(m)) return 1000000;
     if (/kimi|moonshot/.test(m)) return 1000000;
     if (/qwen3\.8|qwen3\.7/.test(m)) return 1000000;

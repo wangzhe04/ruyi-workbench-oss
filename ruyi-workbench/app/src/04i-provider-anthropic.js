@@ -23,6 +23,8 @@ const ANTHROPIC_API_VERSION = '2023-06-01';
 const ANTHROPIC_STREAM_MAX_TOKENS = 32000;
 // 官方主机上的新 Claude 模型:思考计入 max_tokens,长的智能体回合 64K 是官方建议的起点(Opus 5.5 / Sonnet 5.5 迁移指南)。
 const ANTHROPIC_STREAM_MAX_TOKENS_CLAUDE = 64000;
+// 非流式(摘要、辅助调用)的缺省上限。它只是没有调用策略行的模型(网关上的非 Claude 模型)的取值:Claude 家族的非流式
+// 上限由 10 callPolicy 的档位经 applyAnthropicOutputLimit 写进来(思考计入 max_tokens,8192 装不下长摘要)。
 const ANTHROPIC_COMPLETION_MAX_TOKENS = 8192;
 const ANTHROPIC_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 const ANTHROPIC_EMPTY_TEXT = '(空)';
@@ -45,6 +47,12 @@ const ANTHROPIC_THINKING_EFFORT_BUDGET = { low: 2048, medium: 6144, high: 12000,
 // 键是「端点 + 模型」(anthropicLearnedCapKey):上限是某个网关对某个模型的限制,不是模型名本身的属性 —— 修前只按模型名记、进程全局,
 // 某个小网关教会 8192 之后,同名模型在官方 / 别的网关上也被腰斩到 8192,直到重启。
 const anthropicLearnedMaxTokens = new Map();
+// 兼容网关根本不认顶层 thinking 字段(「thinking: Extra inputs are not permitted」/「Unknown parameter: thinking」):retryOn400 去掉它重打
+// 的同时按「端点 + 模型」记在进程里(键同上),之后编码直接不带 —— 修前主回合、摘要、辅助调用的每一发都先吃一次 400。只认「不认这个
+// 字段」的说法、点名的是顶层 thinking(thinking.display / messages.N.content.M.thinking 这种子路径不算),且只记真有端点的请求。
+const anthropicLearnedNoThinking = new Map();
+const ANTHROPIC_TOP_LEVEL_THINKING_RE = /(?:^|[^\w.])thinking(?![\w.])/i;
+const ANTHROPIC_FIELD_UNKNOWN_RE = /extra inputs|not permitted|unrecognized|unknown\s+(?:parameter|field|argument|key|name)/i;
 
 function normalizeAnthropicAuth(value) {
   return typeof value === 'string' && ANTHROPIC_AUTH_MODES.has(value) ? value : '';
@@ -83,12 +91,15 @@ function anthropicLearnedCapKey(endpoint, model) {
 }
 // 按模型名认 Claude 家族的请求面差异(claude-api 技能 2026-09 的迁移指南;网关上的非 Claude 模型一律 false,走最保守的请求):
 //   adaptive        自适应思考:4.6 起的 opus / sonnet / fable / mythos(更早的与 haiku 走 budget_tokens,发 adaptive 会 400)
-//   noSampling      temperature / top_p / top_k 一律 400:opus 4.7 起、sonnet 5 起、fable / mythos 全系
+//   noSampling      temperature / top_p / top_k 一律 400:opus 4.7 起、sonnet 5 起、haiku 5 起(Haiku 5.5:非缺省值 400,思考开不开都一样)、
+//                   fable / mythos 全系
 //   betweenTools    thinking:{type:'between_tools'} 是最低思考档(关思考的正确写法;disabled 在这些模型上 400):sonnet 5.5 起
 //   fallbacks       官方 API 认 fallbacks:'default'(拒答时服务端改派):opus 5 / 5.5、sonnet 5.5、fable 5.1
+//   effort          认 output_config.effort:opus 4.5 起、sonnet 4.6 起、haiku 5 起、fable / mythos 全系(sonnet 4.5 / haiku 4.5 等
+//                   发了会 400 —— 31 版摘要 / 辅助调用的 Claude 行按最低档发 effort,这些旧型号上改走经典思考的预算)
 function anthropicModelTraits(model) {
   const m = /(?:^|[^a-z])claude-(opus|sonnet|fable|mythos|haiku)-(\d{1,2})(?:[-.](\d{1,2}))?(?![\d])/i.exec(String(model || ''));
-  if (!m) return { claude: false, adaptive: false, noSampling: false, betweenTools: false, fallbacks: false };
+  if (!m) return { claude: false, adaptive: false, noSampling: false, betweenTools: false, fallbacks: false, effort: false };
   const family = m[1].toLowerCase();
   const version = Number(m[2]) + (m[3] != null ? Number(m[3]) / 10 : 0);
   const atLeast = v => version >= v - 1e-9;
@@ -97,9 +108,10 @@ function anthropicModelTraits(model) {
   return {
     claude: true,
     adaptive: family !== 'haiku' && atLeast(4.6),
-    noSampling: frontier || (family === 'opus' && atLeast(4.7)) || (family === 'sonnet' && atLeast(5)),
+    noSampling: frontier || (family === 'opus' && atLeast(4.7)) || (family === 'sonnet' && atLeast(5)) || (family === 'haiku' && atLeast(5)),
     betweenTools: family === 'sonnet' && atLeast(5.5),
     fallbacks: (family === 'opus' && (is(5) || is(5.5))) || (family === 'sonnet' && is(5.5)) || (family === 'fable' && is(5.1)),
+    effort: frontier || (family === 'opus' && atLeast(4.5)) || (family === 'sonnet' && atLeast(4.6)) || (family === 'haiku' && atLeast(5)),
   };
 }
 // 官方主机上要不要带「思考块丢块」与「拒答改派」:请求头与请求体用同一个判据,两边永远对得上。
@@ -139,6 +151,7 @@ function anthropicClassicThinking(maxTokens, effort) {
   return budget >= ANTHROPIC_THINKING_BUDGET_MIN ? { type: 'enabled', budget_tokens: budget } : null;
 }
 function anthropicThinkingFor(provider, model, maxTokens) {
+  if (anthropicLearnedNoThinking.has(anthropicLearnedCapKey(provider && provider.baseUrl, model))) return null;
   const mode = normalizeAnthropicThinking(provider && provider.anthropicThinking);
   const traits = anthropicModelTraits(model);
   if (mode === 'off') return traits.betweenTools ? { type: 'between_tools' } : null;
@@ -375,8 +388,9 @@ function applyAnthropicEffort(body, effort) {
   if (!e) return body;
   const mapped = (e === 'none' || e === 'minimal') ? 'low' : e;
   if (!ANTHROPIC_EFFORTS.has(mapped)) return body;
-  // 网关上的非 Claude 模型不认 output_config(官方新字段):强度只折算成经典思考的预算(开着思考时才有意义)。
-  if (!anthropicModelTraits(body && body.model).claude) {
+  // 网关上的非 Claude 模型与不认 effort 的旧 Claude(sonnet 4.5 / haiku 4.5 …)不收 output_config.effort:
+  // 强度只折算成经典思考的预算(开着思考时才有意义)。
+  if (!anthropicModelTraits(body && body.model).effort) {
     if (body.thinking && body.thinking.type === 'enabled') {
       const thinking = anthropicClassicThinking(body.max_tokens, mapped);
       if (thinking) body.thinking = thinking;
@@ -388,7 +402,22 @@ function applyAnthropicEffort(body, effort) {
   if (body.thinking && body.thinking.type === 'between_tools' && (mapped === 'xhigh' || mapped === 'max')) body.thinking = { type: 'adaptive', display: 'summarized' };
   return body;
 }
-// 采样参数:Opus 4.7 起、Sonnet 5 起、Fable / Mythos 对 temperature 等一律 400,这些模型上不发(用户配的温度对它们没有意义);
+// 调用策略的输出上限档位(10 摘要的 map/reduce/…、06 辅助调用的 aux):非流式请求体缺省只给 8192(网关上的非 Claude 模型),
+// 新 Claude 的思考计入 max_tokens,长摘要会在作答前就把它吃光 —— 档位由 10 的 callPolicy 按模型给(Claude 16K → 32K)。
+// 写进 max_tokens 时照样按「端点 + 模型」学到的网关上限封顶(ctx.provider 的 baseUrl 定端点,与编码一侧同一个键);
+// 开着经典思考时预算必须小于 max_tokens(API 400),上限收小到放不下就按新上限重算,再放不下就不开。
+function applyAnthropicOutputLimit(body, tokens, ctx) {
+  const wanted = Math.round(Number(tokens));
+  if (!body || typeof body !== 'object' || !Number.isFinite(wanted) || wanted <= 0) return body;
+  body.max_tokens = anthropicMaxTokensFor(ctx && ctx.provider, body.model, wanted);
+  const thinking = body.thinking;
+  if (thinking && thinking.type === 'enabled' && !(Number(thinking.budget_tokens) <= body.max_tokens - 1024)) {
+    const refit = anthropicClassicThinking(body.max_tokens, '');
+    if (refit) body.thinking = refit; else delete body.thinking;
+  }
+  return body;
+}
+// 采样参数:Opus 4.7 起、Sonnet 5 起、Haiku 5 起、Fable / Mythos 对 temperature 等一律 400,这些模型上不发(用户配的温度对它们没有意义);
 // 开着思考(adaptive / between_tools 等)时也不发 —— API 不收「思考 + 改过的 temperature」(Opus / Sonnet 4.6 默认就开思考);
 // 其余模型(含网关上的非 Claude 模型)照发。调用方先 encodeMessages 再调这里,body.thinking 已定。
 function applyAnthropicTemperature(body, temperature) {
@@ -420,7 +449,7 @@ function encodeAnthropicQuick({ model, messages, plain, provider }) {
   const user = list.filter(m => m && m.role === 'user').map(m => m.content).join('\n');
   const body = { model, max_tokens: anthropicMaxTokensFor(provider, model, 400), messages: [{ role: 'user', content: [{ type: 'text', text: anthropicNonEmpty(user) }] }], stream: false };
   if (system.trim()) body.system = system;
-  if (!plain && anthropicModelTraits(model).claude) body.output_config = { effort: 'low' };   // 网关上的非 Claude 模型不认 output_config
+  if (!plain && anthropicModelTraits(model).effort) body.output_config = { effort: 'low' };   // 网关上的非 Claude 模型与旧 Claude 不认 output_config.effort
   return body;
 }
 
@@ -664,6 +693,10 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
   if (named.length && /extra inputs|not permitted|unknown|unsupported|not\s*support|unrecognized|invalid|not allowed/i.test(msg)) {
     const copy = { ...body };
     for (const k of named) delete copy[k];
+    if (named.includes('thinking') && ctx && ctx.url && ANTHROPIC_TOP_LEVEL_THINKING_RE.test(msg) && ANTHROPIC_FIELD_UNKNOWN_RE.test(msg)) {
+      anthropicLearnedNoThinking.set(anthropicLearnedCapKey(ctx.url, body.model), true);
+      if (anthropicLearnedNoThinking.size > 256) anthropicLearnedNoThinking.delete(anthropicLearnedNoThinking.keys().next().value);
+    }
     return copy;
   }
   return null;

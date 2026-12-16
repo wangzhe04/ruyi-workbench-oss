@@ -4051,6 +4051,8 @@
   ,"settings.update.sectionInstall": "安装更新包"
   ,"settings.update.sectionHistory": "回滚与记录"
   ,"settings.agentCli.sectionEngine": "命令行引擎"
+  ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"
+  ,"settings.agentCli.legacyThinkingHint": "新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。"
   ,"net.disconnected": "与后台服务的连接断了（服务可能刚退出或正在重启），请稍候再试；一直这样就重启如意。"
   ,"provider.reasoningEffort.hint": "要先打开上面的「推理链」才能选。选「按模型默认」就不额外指定；对话顶部的模型菜单里也能改这一项。"
   ,"provider.audioBaseUrl": "语音转写地址"

@@ -358,6 +358,29 @@ ok(/reattachRatio/.test(src) && /reattachMaxTokens/.test(src) && /reattachHeadLi
 ok(/byPath\.delete\(filePath\);/.test(src),
   'F5 同一个文件再读一遍要先 delete 再 set —— 否则「最近优先」是假的(Map.set 不挪已存在的键)');
 
+console.log('\n── [F6] 31 版 · 辅助调用走调用策略的 aux 档、Claude 行 ──');
+{
+  // 先断言运行时的值(server.js 在 F3 已以隔离家目录加载过,这里拿的是同一份模块)。
+  const srv = require('../ruyi-workbench/app/server.js');
+  const aux = srv.resolveSummaryCallPolicy({ id: 'd', baseUrl: 'https://api.deepseek.com', reasoningEffort: 'max' }, 'deepseek-v4-pro', 'responses', 'aux');
+  ok(aux.stage === 'aux' && aux.reasoning.mode === 'effort' && aux.reasoning.value === 'minimal' && aux.output.field === 'max_output_tokens',
+    `F6 aux 档:已知模型取最低推理档,不看 provider.reasoningEffort(实得 ${JSON.stringify({ r: aux.reasoning, f: aux.output.field })})`);
+  const claude = srv.resolveSummaryCallPolicy({ id: 'a', baseUrl: 'https://api.anthropic.com' }, 'claude-sonnet-5-5', 'anthropic', 'reduce');
+  ok(claude.known && claude.reasoning.value === 'low' && claude.output.field === 'max_tokens' && claude.output.tiers[0] >= 16000,
+    'F6 Claude 摘要有自己的行:effort low、输出字段映射到 Anthropic max_tokens、首档 ≥ 16K');
+  const rules = require('../ruyi-workbench/app/src/context-governance-rules.json').summary.callPolicy;
+  ok(Array.isArray(rules.defaultTiers.aux) && ['claude-opus', 'claude-sonnet', 'claude-fable', 'claude-mythos', 'claude-haiku']
+    .every(match => rules.models.some(row => row.match === match && row.output && row.output.anthropic === 'max_tokens' && Array.isArray(row.apiStyles) && row.apiStyles.includes('anthropic'))),
+    'F6 版本化规则里登记了 aux 档位与五个 Claude 家族行(只在 Anthropic Messages 上生效)');
+  // 结构判据:辅助调用唯一的出站口里,沿用 provider.reasoningEffort 的只剩「本机/内网上的未知模型」那一支。
+  const { functionBlock } = require('./lib/source-slice');
+  const raw = functionBlock(src, 'providerRawCompletion');
+  ok(raw.length > 500, `F6 扫得到 providerRawCompletion 的函数体（实得 ${raw.length} 字；扫不到 = 本条静默失效）`);
+  const inherit = raw.split(/\r?\n/).filter(line => /applyProviderReasoningEffort\s*\(/.test(line));
+  ok(inherit.length === 1 && /else applyProviderReasoningEffort\(/.test(inherit[0]) && /if \(policy\) ProviderCallPolicyHooks\.apply\(/.test(raw),
+    `F6 providerRawCompletion 只在没有策略(本机未知模型)时沿用主回合推理档${inherit.length ? '；实得：' + inherit.map(s => s.trim()).join(' ⏐ ') : ''}`);
+}
+
 console.log('');
 if (fail) { console.log(`RUNTIME-OPTIMIZATION E2E: FAIL (${fail})`); process.exit(1); }
 console.log('RUNTIME-OPTIMIZATION E2E: ALL PASS');

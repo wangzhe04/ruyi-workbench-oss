@@ -1759,7 +1759,6 @@
             </div>
             <div class="field-row" data-agent-cli-only="claude">
               <label class="check"><input type="checkbox" id="cfgPartial" /> <span data-i18n="settings.partialStreaming">实时流式 (--include-partial-messages)</span></label>
-              <label class="check"><input type="checkbox" id="cfgBeta" /> <span data-i18n="settings.betaThinking">交错思维 beta（仅老 CLI 需要；新模型请勿勾）</span></label>
             </div>
             <div class="field-row">
               <label class="check"><input type="checkbox" id="cfgResume" /> <span data-i18n="settings.resumeAgentCli">自动续接 Agent CLI 会话</span></label>
@@ -1775,10 +1774,6 @@
                   <option value="xhigh" data-i18n="thinkingEffort.xhigh">超高</option>
                   <option value="max" data-i18n="thinkingEffort.max">最大</option>
                 </select>
-              </div>
-              <div class="field-block" data-agent-cli-only="claude">
-                <label for="cfgThinkBudget" data-i18n="settings.thinkingBudget">思考预算 MAX_THINKING_TOKENS</label>
-                <input id="cfgThinkBudget" type="text" placeholder="留空=自适应(adaptive，推荐新模型)；填数字=固定预算(enabled)" data-i18n-attr="placeholder:settings.thinkingBudgetPlaceholder" />
               </div>
             </div>
             <div class="field-block">
@@ -1848,8 +1843,21 @@
             </div>
             <div class="field-block">
               <label for="cfgExtraModels" data-i18n="settings.extraModels">自定义模型（每行一个，可写 id 或 id|显示名）</label>
-              <textarea id="cfgExtraModels" rows="2" placeholder="claude-opus-4-8|我的Opus&#10;my-internal-model" data-i18n-attr="placeholder:settings.extraModelsPlaceholder"></textarea>
+              <textarea id="cfgExtraModels" rows="2" placeholder="claude-opus-5-5|我的Opus&#10;my-internal-model" data-i18n-attr="placeholder:settings.extraModelsPlaceholder"></textarea>
             </div>
+            </section>
+            <!-- 31 版：交错思维 beta 与 MAX_THINKING_TOKENS 只对不认自适应思考的老模型／老 CLI 有意义（Opus／Sonnet 4.6 起由上方「思考强度」控制）， -->
+            <!-- 从「命令行引擎」段挪进这一段专家项；控件 id 与设置键（betaInterleavedThinking／thinkingBudget）一个没动。 -->
+            <section class="settings-section settings-expert-only" id="settingsSecCliLegacyThinking" data-agent-cli-only="claude" aria-labelledby="settingsSecCliLegacyThinkingHeading">
+              <h4 id="settingsSecCliLegacyThinkingHeading" class="settings-subhead" data-i18n="settings.agentCli.sectionLegacyThinking">老模型思考选项（专家）</h4>
+              <p class="field-help muted" data-i18n="settings.agentCli.legacyThinkingHint">新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。</p>
+              <div class="field-row">
+                <label class="check"><input type="checkbox" id="cfgBeta" /> <span data-i18n="settings.betaThinking">交错思维 beta（仅老 CLI 需要；新模型请勿勾）</span></label>
+              </div>
+              <div class="field-block">
+                <label for="cfgThinkBudget" data-i18n="settings.thinkingBudget">思考预算 MAX_THINKING_TOKENS</label>
+                <input id="cfgThinkBudget" type="text" placeholder="留空=自适应(adaptive，推荐新模型)；填数字=固定预算(enabled)" data-i18n-attr="placeholder:settings.thinkingBudgetPlaceholder" />
+              </div>
             </section>
           </div>
 

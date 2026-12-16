@@ -415,6 +415,10 @@
         "repair": [
           6144,
           8192
+        ],
+        "aux": [
+          8192,
+          16384
         ]
       },
       "models": [
@@ -436,6 +440,61 @@
             "responses": "max_output_tokens",
             "chat": "max_tokens"
           }
+        },
+        {
+          "match": "claude-opus",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-sonnet",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-fable",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-mythos",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-haiku",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
         }
       ],
       "promptGuidance": "输出只保留结构化事实与交接所需要点，不展开推理过程；map 每节尽量短，reduce 保留跨段事实及仍有效的用户教学流程，步骤顺序不可概括成“任务已完成”，总体避免无关扩写。"

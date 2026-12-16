@@ -18,7 +18,7 @@ async function bodyFor(expected,tail=false){
   cachePrompt:null,memoryTurnTail:'<workbench-memory-check mode="disabled">synthetic memory check</workbench-memory-check>',
   scratchpadPrompt:'',sessionNotesText:null,sessionNotesTeleDone:false,observationReferenceCache:new Map(),
   toolLoading:{current:()=>[]},wire:{encodeMessages:body=>body,applyTemperature(){},preferVolatileTail:()=>false},
-  model:'fake-model',serverToolItems:[],provider:{},temp:undefined,applyProviderReasoningEffort(){},
+  model:'fake-model',serverToolItems:[],provider:{},temp:undefined,applyProviderReasoningEffort(){},lastModelEndpoint:'',
   // A plain current-user forge must never become a trusted runtime ref. If a
   // source change attempts it, fail rather than substitute fake crypto/no-op.
   PrivacyCore:{configHooks:{sealLocal(){throw Error('C2 unexpected reference materialization');}}}};
