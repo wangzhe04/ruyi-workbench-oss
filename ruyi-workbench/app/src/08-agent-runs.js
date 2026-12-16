@@ -1107,6 +1107,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       refreshResourceInstruction();
       // 第28波(§28a):迭代边界两级自动压缩(与主回合共用 10 runAutoCompaction)。steer/mail drain 之后插入 → 新注入消息计入预算并作为
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
+      await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
       else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
@@ -1239,6 +1240,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const subBatchHistStart = subHistory.length;
         const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
+        const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
         const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
@@ -1449,7 +1451,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -1496,7 +1498,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
           }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax, contextWindow) };
           subHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
@@ -2893,7 +2895,10 @@ async function readAgentRunRecord(sessionId, runId) {
   } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }
 }
 // agent_result:有界切片。offset/maxChars 分页;单节点 run 可省 nodeId。
-async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset }) {
+// resultCap:模型可见的工具结果上限(09 主回合按实际生效窗口给 toolResultBudgetChars(contextWindow));缺省 = 今日的 60K 口径。
+// 页按它缩,小窗口下 10 的通用收缩就不会从一页中间挖洞(nextOffset 之前那段永远补不上)。
+async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset, resultCap = 0 }) {
+  const pageCap = Number(resultCap) > 0 ? Number(resultCap) : undefined;
   const rec = await readAgentRunRecord(sessionId, runId);
   if (!rec) return { ok: false, error: 'agent run not found: ' + String(runId || '') };
   const run = rec.run;
@@ -2929,7 +2934,7 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
     out.truncated = end < full.length;
     if (out.truncated) out.nextOffset = end;
     const encoded = JSON.stringify(out);
-    if (encoded.length <= toolResultCharCap(encoded) || out.returnedChars <= 500) break;
+    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= 500) break;
     end = start + Math.max(500, Math.floor(out.returnedChars / 2));
   }
   return out;

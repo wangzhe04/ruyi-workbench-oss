@@ -302,6 +302,30 @@ test('[C5] 重定向后的页面也按请求网址缓存;maxChars 上限收在 6
   assert.ok(await srv.readWebCache(base + '/new'), '按最终网址有缓存');
 });
 
+test('[C5] 小窗口预算(opts.budget,本机 8K–64K 模型):页长与整页 JSON 同比例缩小,链接也在预算内,续读无缝', async () => {
+  const links = Array.from({ length: 400 }, (_, i) => `<a href="/doc/${i}">第${i}节</a>`).join(' ');
+  const body = '<html><body><main><p>' + links + '</p><pre>' + '正文 "引号" \\路径\n'.repeat(3000) + '</pre></main></body></html>';
+  const base = await serve((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(body); });
+  const url = base + '/small-window';
+  const full = (await srv.webFetch({ url, maxChars: 60000 })).totalChars;
+  const tenth = base => Math.floor(base * 0.1);   // 等价于 16K 级窗口下 toolResultBudgetChars 的比例量级
+  let offset = 0, joined = '', pages = 0, page;
+  do {
+    page = await srv.webFetch({ url, offset, maxChars: 60000 }, { budget: tenth });
+    assert.equal(page.ok, true);
+    assert.ok(page.text.length <= 6000, '模型要的 60000 也收在缩小后的上限内:' + page.text.length);
+    assert.ok(JSON.stringify(page).length <= 5200, '整页序列化 ≤ 52000 × 0.1(为包装留同比例余量):' + JSON.stringify(page).length);
+    assert.ok(!page.links || page.links.join('').length <= 600, '链接表按同一比例收');
+    if (page.nextOffset !== undefined) assert.equal(page.nextOffset, offset + page.text.length);
+    joined += page.text; offset = page.nextOffset; pages++;
+  } while (offset !== undefined && pages < 200);
+  assert.equal(joined.length, full, '逐页拼回整页正文,没有洞');
+  const dflt = await srv.webFetch({ url }, { budget: tenth });
+  assert.ok(dflt.text.length <= 2000, '默认页 20000 同比例缩为 ≤2000:' + dflt.text.length);
+  const unscaled = await srv.webFetch({ url });
+  assert.equal(unscaled.text.length, 20000, '不传预算(MCP 子进程、管家包装)仍是今日的 20K 默认页');
+});
+
 // ── [C6] ────────────────────────────────────────────────────────────────────────────────────────────────
 test('[C6] 缓存超过硬上限就删最旧的(WCW_WEBCACHE_HARD_MAX 是测试缝)', async () => {
   process.env.WCW_WEBCACHE_HARD_MAX = '5';

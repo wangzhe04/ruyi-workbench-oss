@@ -638,7 +638,10 @@ async function stewardImplThreadRead(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
   const tail = stewardClampInt(args.tail, 1, STEWARD_READ_TAIL_MAX, STEWARD_READ_TAIL_DEFAULT);
-  const maxChars = stewardClampInt(args.maxChars, STEWARD_READ_CHARS_MIN, STEWARD_READ_CHARS_MAX, STEWARD_READ_CHARS_DEFAULT);
+  // 页长随回合实际生效窗口缩(12 toolBudgetFor;同 13l stewardEyesPage):本机 < 128K 窗口里模型可见上限(10 truncateToolResult)
+  // 同比例缩到 12000 以下,不缩的话一页会被通用收缩从中间挖掉,nextCursor 却已越过那段 —— 续读永远补不上。≥128K / 不知道窗口:不变。
+  const maxChars = Math.min(toolBudgetFor(ctx)(STEWARD_READ_CHARS_MAX),
+    stewardClampInt(args.maxChars, STEWARD_READ_CHARS_MIN, STEWARD_READ_CHARS_MAX, STEWARD_READ_CHARS_DEFAULT));
   const budgetChars = stewardClampInt(config.stewardReadBudgetChars, 4000, 400000, 48000);
   const stewardSessionId = String((ctx.session && ctx.session.id) || process.env.WCW_SESSION_ID || 'steward');
   const bucket = stewardReadBucket(stewardSessionId, stewardTurnKeyOf(ctx));

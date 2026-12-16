@@ -3082,6 +3082,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         ? failoverCandidates.find(candidate => candidate.chatUrl === pinnedEndpoint)
         : failoverCandidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
       requestProvider = expected?.provider || provider;
+      // 本机 / 局域网端点:判预算之前按需重探服务端的运行时窗口(缓存新鲜时立即返回;同端点+模型 60s 节流;远端不探)。
+      // 修前主回合从不探测,10 分钟 TTL 一过就悄悄退回 1M 猜测值,而本机服务端超窗是静默截断、学不到。
+      await refreshLocalContextProbe(requestProvider, model);
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
       else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered})) {
         touch();
@@ -3421,6 +3424,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           .map(tc => retierToolInvokeCall(tc, toolLoading.catalog, bridgedRoute, config));                      // 61-B2:代理档低报只升不降地改道
         const outputLimited = providerWireOutputLimited(call.finishReason);
         const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
+        // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
+        const contextWindow = providerConversationContextWindow(config, requestProvider, model);
         const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
         const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
           ok: false, argsInvalid: true,
@@ -3495,7 +3500,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
@@ -3672,7 +3677,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               const requestedRunIds = Array.isArray(args.runIds) && args.runIds.length ? args.runIds : [...backgroundAgentRunIds];
               resultObj = settleWaitEnvelopes(session, await waitForAgentRunResults(session.id, requestedRunIds, resolveWaitAgentsMs(args.timeoutMs), ctrl && ctrl.signal, touch));
             } else if (tc.name === 'agent_result') {
-              resultObj = await agentRunResultSlice({ sessionId: session.id, runId: args.runId, nodeId: args.nodeId, maxChars: args.maxChars, offset: args.offset });
+              resultObj = await agentRunResultSlice({ sessionId: session.id, runId: args.runId, nodeId: args.nodeId, maxChars: args.maxChars, offset: args.offset, resultCap: toolResultBudgetChars(contextWindow) });
               if (resultObj && resultObj.ok && resultObj.live !== true && AGENT_RUN_TERMINAL.has(String(resultObj.runStatus)) && EventStreamHooks.markAgentEnvelopeDelivered) EventStreamHooks.markAgentEnvelopeDelivered(session, resultObj.runId);
             } else {
               const legacy = tc.name === 'spawn_agent';
@@ -3689,7 +3694,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             const shownAgentResult = await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }); // N3: 展示副本(agent_result 等可能很大)
             onEvent({ type: 'tool_result', id: tc.id, content: shownAgentResult, isError: isErr });
             toolCalls.push({ id: tc.id, name: tc.name, input: args, result: shownAgentResult });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
+            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj, 0, contextWindow) });   // 与普通工具同一窗口口径(agent_result 的页已按 resultCap 缩,不会被挖洞)
             markToolProgress(tc, resultObj, iter);
             await notifyToolHookEnd(tc, resultObj, iter, 'agent_orchestration');
             touch();
@@ -3865,7 +3870,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name) || (tc.name.startsWith('tool_invoke_') && INTERRUPTIBLE_NATIVE_TOOLS.has(String(args && args.name || ''))),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -3952,7 +3957,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。
             toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj, 'no-vision');
           }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax, contextWindow) };
           session.providerHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           markToolProgress(tc, resultObj, iter);

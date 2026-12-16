@@ -603,7 +603,7 @@ const CORE_TOOL_HANDLERS = {
         const result=await observationCommittedMessages(session,ctx,{messageRef}),raw=Number(args.maxChars),maxChars=Number.isFinite(raw)?Math.min(OBSERVATION_RECALL_MAX_CHARS.max,Math.max(OBSERVATION_RECALL_MAX_CHARS.min,Math.round(raw))):OBSERVATION_RECALL_MAX_CHARS.dflt;
         await observationResultChecks.get(result)();observationResultFinal.get(result)();
         const spans=observationProjectedSpans(result.text),requested=Math.min(result.text.length,Math.max(0,Math.floor(Number(args.offset)||0))),start=observationProjectedRange(result.text,requested,requested,spans).start;
-        const page=boundedReadPage(result.text,start,maxChars,(_content,end,offset)=>{const range=observationProjectedRange(result.text,offset,end,spans);return {ok:true,content:result.text.slice(range.start,range.end),messageRef,role:result.role,coordinate:'privacy-projected-utf16',totalChars:result.text.length,offset:range.start,truncated:range.end<result.text.length,...(range.end<result.text.length?{nextOffset:range.end}:{})};});if(observationResultMark.has(result))observationResultMark.get(result)(page);return page;
+        const page=boundedReadPage(result.text,start,maxChars,(_content,end,offset)=>{const range=observationProjectedRange(result.text,offset,end,spans);return {ok:true,content:result.text.slice(range.start,range.end),messageRef,role:result.role,coordinate:'privacy-projected-utf16',totalChars:result.text.length,offset:range.start,truncated:range.end<result.text.length,...(range.end<result.text.length?{nextOffset:range.end}:{})};},toolBudgetFor(ctx)(READ_PAGE_JSON_BUDGET));if(observationResultMark.has(result))observationResultMark.get(result)(page);return page;
       }
       // 精简视图里印的是 `rawRef=history:…`,模型常连前缀、引号、换行一起抄回来:先剥掉再认。形状不对的直接回
       // invalid_ref,【不】扣本回合配额(修前先扣后判,8 次抄错之后正确的 ref 也只能拿到 quota_exceeded)。
@@ -638,7 +638,7 @@ const CORE_TOOL_HANDLERS = {
         ok: true, content, toolCallId: result.toolCallId, rawRef:publicRef,
         originalChars: original.length, totalChars: original.length, offset, truncated: end < original.length,
         ...(end < original.length ? { nextOffset: end } : {}),
-      }));
+      }), toolBudgetFor(ctx)(READ_PAGE_JSON_BUDGET));   // 整页(含元数据)按窗口缩;不知道窗口时仍是 52K
   } },
   checkpoint_list: { paths: null, guardNote: "C4: 只读当前会话的检查点索引与撤销记录(index.json + reverts.json),不触文件路径、不回滚;sessionId 取自 ctx/WCW_SESSION_ID 而非参数,拿不到别的会话的检查点", handler: async (args, ctx) => {
       // 授权:会话归属只取 ctx / 桥 env,绝不接受 args 传入(与 observation_recall 同一做法)。
@@ -1239,6 +1239,12 @@ const FILE_READ_CHAR_DEFAULT = 40000;
 const FILE_READ_CHAR_MAX = 50000;
 const FILE_READ_LINE_DEFAULT = 2000;
 const FILE_READ_JSON_BUDGET = READ_PAGE_JSON_BUDGET;
+// 工具结果的【源头】预算随回合实际生效窗口缩放(10 toolResultBudgetChars;ctx.contextWindow 由 09/08 的工具批给出)。
+// 不知道窗口(MCP 子进程、Agent CLI、内部调用)时原样返回 base —— 今日数值。页大小与模型可见上限同比例缩,续读不挖洞。
+function toolBudgetFor(ctx) {
+  const contextWindow = ctx && ctx.contextWindow;
+  return base => toolResultBudgetChars(contextWindow, base);
+}
 // 检查点「改前内容」:超过日志上限的不读进内存(只给一个 skippedBytes 标记,journalRecord 会如实记成 skipped)。
 async function fileToolBeforeForCheckpoint(p, size) {
   if (size > JOURNAL_MAX_BEFORE_BYTES) return { skippedBytes: size };
@@ -1778,10 +1784,12 @@ const FILE_TOOL_HANDLERS = {
       // Linked images have independent versions/permissions; never serve a parent-only cache hit.
       // Off-mode entries may contain truncated text or diagnostic source copies. Never reuse
       // or store those view objects inside a privacy scope, even for a complete character read.
-      const pageMax = Math.max(FILE_READ_CHAR_MAX, Math.min(200000, Number(ctx?.textReadMax) || 0));
+      // 页长由回合按窗口给定(10 modelTextReadMax):大窗口可放大到 200K;本机小窗口(< 128K)同比例缩到 50K 以下。
+      const askedPage = Math.floor(Number(ctx?.textReadMax) || 0);
+      const pageMax = askedPage > 0 && askedPage < FILE_READ_CHAR_MAX ? Math.max(1000, askedPage) : Math.max(FILE_READ_CHAR_MAX, Math.min(200000, askedPage));
       const cctx = privacyTextRead || args.includeImages === true ? null : execCacheContext('file_read', args, ctx, p);
       if (cctx) {
-        if (pageMax > FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;
+        if (pageMax !== FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;   // 缓存按页长分键:大窗口的整页不能端给小窗口
         const hit = await execCacheLookup(cctx);
         if (hit) return hit;
       }
@@ -1817,7 +1825,9 @@ const FILE_TOOL_HANDLERS = {
       const limitNum = Math.floor(Number(args.limit));
       // 至少 2:limit:1 落在增补平面字符(emoji / 生僻汉字,占 2 个 UTF-16 单元)上时窗口收尾会把代理对劈开、被收回成空串,
       // 同样得到「内容为空 + nextOffset 不变」的死循环。
-      const defaultLimit = Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
+      // 小窗口缩过的页(< 50K):缺省页、页上限与整页 JSON 预算三者按今日 40K / 50K / 52K 的同一比例缩,给转义留的余量不变。
+      const defaultLimit = pageMax < FILE_READ_CHAR_MAX ? Math.max(2, Math.floor(pageMax * FILE_READ_CHAR_DEFAULT / FILE_READ_CHAR_MAX))
+        : Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
       let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : defaultLimit;
       const limitClamped = limit > pageMax;
       if (limitClamped) limit = pageMax;
@@ -1825,7 +1835,8 @@ const FILE_TOOL_HANDLERS = {
       try {
         w = await privacyReadTextWindow(p, st, {
           encoding: encReq.enc, mode: hasLineParams ? 'lines' : 'chars', offset: start, limit, lineOffset, lineLimit,
-          jsonBudget: FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX, xform: annotateFlag ? accAnnotateNonAscii : null,
+          jsonBudget: pageMax >= FILE_READ_CHAR_MAX ? FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX : Math.floor(pageMax * FILE_READ_JSON_BUDGET / FILE_READ_CHAR_MAX),
+          xform: annotateFlag ? accAnnotateNonAscii : null,
           // 2026-10 走查(R2):前 8KB 含 NUL 的(无 BOM)一律当二进制拒绝,不再只管无扩展名文件 —— 修前 .dat/.log/改了后缀的
           // 容器文件回 ok:true + 乱码。带 UTF-16 BOM 的文本不受影响(readTextWindow 里 BOM 优先);无 BOM 的 UTF-16 传 encoding 即可。
           refuseNul: true,
@@ -2794,7 +2805,7 @@ const SHELL_TOOL_HANDLERS = {
       const badCwd = await execCwdProblem(g.cwd);
       if (badCwd) return badCwd;
       // 找不到 powershell.exe(非 Windows / 没装)→ 人话的 windows_only / powershell_missing,不再甩裸的 `spawn powershell.exe ENOENT`。
-      return powershellMissingOr(await DesktopShell.runPowerShell(String(args.command || ''), g.cwd, args.timeoutMs, ctx && ctx.signal, { shape: true }));
+      return powershellMissingOr(await DesktopShell.runPowerShell(String(args.command || ''), g.cwd, args.timeoutMs, ctx && ctx.signal, { shape: true, budget: toolBudgetFor(ctx) }));
   } },
   script_run: { paths: null, guardNote: "任意脚本执行(落 generated/scripts 应用自选目录),exec tier+权限链把守;Office 手写软闸内置", handler: async (args, ctx) => {
       if (!String(args.code == null ? '' : args.code).trim()) return { ok: false, code: 'invalid_args', error: 'code 不能为空', hint: '传入要执行的脚本源码(language 缺省为 powershell,也可选 python / node)' };
@@ -2830,7 +2841,7 @@ const SHELL_TOOL_HANDLERS = {
       if (language === 'python') {
         const p = path.join(dir, `${id}.py`);
         await fsp.writeFile(p, String(args.code || ''), 'utf8');
-        try { return await runPythonScript(p, { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal }); }
+        try { return await runPythonScript(p, { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, budget: toolBudgetFor(ctx) }); }
         finally { await dropScript(p); }
       }
       if (language === 'node' || language === 'javascript') {
@@ -2839,7 +2850,7 @@ const SHELL_TOOL_HANDLERS = {
         // 脚本文件落在应用目录(generated/scripts),Node 按脚本所在目录找模块:修前工作区里装好的 node_modules 一个都 require 不到。
         // NODE_PATH 补上工作目录的 node_modules(裸模块名);相对路径的 require 仍按脚本目录算,提示里用 path.join(process.cwd(), …)。
         const nodePath = [path.join(g.cwd, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
-        try { return await DesktopShell.runProcess(process.execPath, [p], { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, shape: true, env: { NODE_PATH: nodePath } }); }
+        try { return await DesktopShell.runProcess(process.execPath, [p], { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, shape: true, budget: toolBudgetFor(ctx), env: { NODE_PATH: nodePath } }); }
         finally { await dropScript(p); }
       }
       const p = path.join(dir, `${id}.ps1`);
@@ -2854,6 +2865,7 @@ const SHELL_TOOL_HANDLERS = {
           timeoutMs: args.timeoutMs || 60000,
           signal: ctx && ctx.signal,
           shape: true,
+          budget: toolBudgetFor(ctx),
         }), '本机没有 PowerShell;script_run 的 language 缺省就是 powershell,请显式传 language:"python" 或 language:"node"');
       } finally { await dropScript(p); }
   } },
@@ -3041,7 +3053,7 @@ const NETWORK_TOOL_HANDLERS = {
   } },
   web_fetch: { paths: null, guardNote: "纯网络读,SSRF 全套护栏内置(ssrfCheck/dnsResolvesToPrivate 逐跳)", handler: async (args, ctx) => {
       const config = await readConfig().catch(() => ({}));
-      return webFetch(args, { signal: ctx && ctx.signal, config });   // 用户 Stop / 插话要能取消进行中的抓取
+      return webFetch(args, { signal: ctx && ctx.signal, config, budget: toolBudgetFor(ctx) });   // 用户 Stop / 插话要能取消进行中的抓取;页长随窗口
   } },
   http_request: { paths: null, guardNote: "纯网络调用,不触文件路径", handler: async (args, ctx) => {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
@@ -3169,7 +3181,7 @@ const CODE_TOOL_HANDLERS = {
   git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
       if (!g.ok) return g;
-      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') });
+      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx) });
   } },
   git_log: { paths: null, guardNote: "同 git_status", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);

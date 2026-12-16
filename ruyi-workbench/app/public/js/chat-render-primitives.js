@@ -148,6 +148,8 @@ export function createChatRenderPrimitives(deps = {}) {
     copyDisclosure = () => { toast(t("privacy.export.sourceMissing"), "err"); },
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
+    // 本机 / 局域网端点判据（js/provider-api-styles.js，与服务端 04h 同构）。缺省按远端处理（与修前一致）。
+    providerBaseIsLocalOrLan = () => false,
     autoGrow,
     buildModal,
     currentEngineMeta,
@@ -892,69 +894,37 @@ export function createChatRenderPrimitives(deps = {}) {
   // v1.3-FE1:fmtTokens 已搬入 ./js/util.js(纯格式化,顶部 import 取回);此处 ctx-meter 族仍用同名调用。
   // Best-effort context limit by model name — LAST-RESORT fallback only (server's contextWindowResolved is
   // preferred, see ctxWindow). v1.0.2 返修三:此前 deepseek 一律 65536 —— 电量表分母恒为 64K,deepseek-v4(1M)
-  // 被当 64K,「12K/64K·18%」而非真实「12K/1M·1%」,正是用户看到的 65.5k。此处只作服务端
-  // 状态不可用时的最后兜底，具体窗口与服务端 MODEL_CONTEXT_TABLE 保持同序。
-  function ctxWindowGuess(model) {
+  // 被当 64K,「12K/64K·18%」而非真实「12K/1M·1%」,正是用户看到的 65.5k。此处只作服务端状态不可用时的最后兜底。
+  // 表与判据与服务端 10 contextWindowFromTable / resolveContextWindow 逐行同构(context-governance-rules.json 的 modelWindows,
+  // 同序、同「子串 / exact = 全等或 vendor/ 前缀」);unit/local-context-window 逐行、逐名比对两边。函数自包含(测试按源码切片求值)。
+  // local = 本机 / 局域网端点(provider-api-styles.js providerBaseIsLocalOrLan):用表里的原值、未知模型 32768;
+  // 远端:名称猜测至少按 1M(用户 2026-09-22 拍板，与服务端 CONTEXT_WINDOW_FALLBACK 同步)。
+  function ctxWindowGuess(model, local = false) {
     const m = String(model || '').toLowerCase();
-    if (/k3-256k/.test(m)) return 1000000;          // k3 的 256K 变体先于 1M 的 k3 命中
-    if (/kimi-k3|(^|[\/-])k3$/.test(m)) return 1048576;
-    if (/haiku/.test(m)) return 1000000;
-    if (/opus-5|opus-4|sonnet-5|sonnet-4|fable|mythos/.test(m)) return 1000000;
-    if (/deepseek-v4/.test(m)) return 1000000;   // deepseek-v4 = 1M(此前被并入 65536)
-    if (/deepseek-flash/.test(m)) return 1000000; // deepseek-flash 也是 1M(与 MODEL_CONTEXT_TABLE 同序)
-    if (/deepseek/.test(m)) return 1000000;        // 其余 deepseek(v3/chat/reasoner)= 128K
-    if (/mimo-v2\.5-pro(?:$|[^a-z0-9])/.test(m) || /(?:^|\/)mimo-v2\.5$/.test(m)) return 1000000;
-    if (/kimi|moonshot/.test(m)) return 1000000;
-    if (/qwen3\.8|qwen3\.7/.test(m)) return 1000000;
-    if (/qwen3\.6-max/.test(m)) return 1000000;
-    if (/qwen3\.6-(plus|flash)/.test(m)) return 1000000;
-    if (/qwen3\.6/.test(m)) return 1000000;
-    if (/qwen3\.5-omni/.test(m)) return 1000000;
-    if (/qwen3\.5-(plus|flash)/.test(m)) return 1000000;
-    if (/qwen3\.5/.test(m)) return 1000000;
-    if (/qwen3-coder-plus/.test(m)) return 1000000;
-    if (/qwen3-coder-next|qwen3-max|qwen3(?:$|[^.0-9])/.test(m)) return 1000000;
-    if (/qwen-plus-2025-01-25/.test(m)) return 1000000;
-    if (/qwen-plus|qwen-flash/.test(m)) return 1000000;
-    if (/qwen-turbo/.test(m)) return 1000000;
-    if (/qwen-max/.test(m)) return 1000000;
-    if (/qwen-long/.test(m)) return 10000000;
-    if (/qwen|qwq/.test(m)) return 1000000;
-    if (/glm-5\.3|glm-5\.2/.test(m)) return 1000000;
-    if (/glm-5\.1|glm-5-turbo|glm-5|glm-4\.7|glm-4\.6/.test(m)) return 1000000;
-    if (/glm-4-long/.test(m)) return 1000000;
-    if (/glm-4\.5|glm-4/.test(m)) return 1000000;
-    if (/glm/.test(m)) return 1000000;
-    if (/minimax-m3/.test(m)) return 1000000;
-    if (/minimax-m2\.7|minimax-m2\.5/.test(m)) return 1000000;
-    if (/gemma4|minicpm5|whiskyakm/.test(m)) return 1000000;
-    if (/gemini/.test(m)) return 1048576;
-    if (/grok/.test(m)) return 1000000;
-    if (/llama-4-scout/.test(m)) return 10000000;
-    if (/llama/.test(m)) return 1000000;
-    if (/mistral/.test(m)) return 1000000;
-    if (/doubao/.test(m)) return 1000000;
-    if (/hunyuan/.test(m)) return 1000000;
-    if (/ernie/.test(m)) return 1000000;
-    if (/step-5/.test(m)) return 1000000;
-    if (/step/.test(m)) return 1000000;
-    if (/yi-large|yi-medium/.test(m)) return 1000000;
-    if (/gpt-6/.test(m)) return 1050000;
-    if (/gpt-5\.6/.test(m)) return 1050000;
-    if (/gpt-5\.5/.test(m)) return 1050000;
-    if (/gpt-5\.4-pro/.test(m)) return 1050000;
-    if (/gpt-5\.4-(mini|nano)/.test(m)) return 1000000;
-    if (/gpt-5\.4/.test(m)) return 1050000;
-    if (/gpt-5\.2-chat-latest/.test(m)) return 1000000;
-    if (/gpt-5\.2/.test(m)) return 1000000;
-    if (/gpt-5\.1-chat-latest/.test(m)) return 1000000;
-    if (/gpt-5\.1/.test(m)) return 1000000;
-    if (/gpt-5-chat-latest/.test(m)) return 1000000;
-    if (/(^|\/)gpt-5(?:$|[^.0-9])/.test(m)) return 1000000;
-    if (/gpt-4o|gpt-4\.1/.test(m)) return 1000000;
-    if (/o3|o4/.test(m)) return 1000000;
-    if (/claude/.test(m)) return 1000000;
-    return 1000000; // 未知模型默认 1M（用户 2026-09-22 拍板，与服务端 CONTEXT_WINDOW_FALLBACK 同步）
+    const table = [
+      ['deepseek-v4', 1000000], ['mimo-v2.5-pro', 1000000, 1], ['mimo-v2.5', 1000000, 1], ['qwen3.8', 1000000],
+      ['qwen3.7', 1000000], ['qwen3.6-max', 262144], ['qwen3.6-plus', 1000000], ['qwen3.6-flash', 1000000],
+      ['qwen3.6', 262144], ['qwen3.5-omni', 65536], ['qwen3.5-plus', 1000000], ['qwen3.5-flash', 1000000], ['qwen3.5', 32768],
+      ['qwen3-coder-plus', 1000000], ['qwen3-coder-next', 262144], ['qwen3-max', 262144], ['qwen3', 262144],
+      ['qwen-plus-2025-01-25', 131072], ['qwen-plus', 1000000], ['qwen-flash', 1000000], ['qwen-turbo', 131072],
+      ['qwen-max', 32768], ['qwen-long', 10000000], ['deepseek-flash', 1000000], ['deepseek', 131072], ['qwen', 131072],
+      ['glm-5.3', 1000000], ['glm-5.2', 1000000], ['glm-5.1', 202752], ['glm-5-turbo', 202752], ['glm-5', 202752],
+      ['glm-4.7', 202752], ['glm-4.6', 202752], ['glm-4.5', 131072], ['glm-4-long', 1000000], ['glm', 131072],
+      ['k3-256k', 262144], ['kimi-k3', 1048576], ['k3', 1048576, 1], ['kimi', 262144], ['moonshot', 262144],
+      ['minimax-m3', 1000000], ['minimax-m2.7', 196608], ['minimax-m2.5', 196608], ['gemma4', 131072], ['minicpm5', 131072],
+      ['whiskyakm', 131072], ['gemini', 1048576], ['grok', 500000], ['llama-4-scout', 10000000], ['llama', 131072],
+      ['mistral', 131072], ['doubao', 131072], ['hunyuan', 1000000], ['ernie', 131072], ['step-5', 1000000], ['step', 131072],
+      ['yi-large', 32000], ['yi-medium', 32000], ['gpt-6', 1050000], ['gpt-5.6', 1050000], ['gpt-5.5', 1050000],
+      ['gpt-5.4-pro', 1050000], ['gpt-5.4-mini', 400000], ['gpt-5.4-nano', 400000], ['gpt-5.4', 1050000],
+      ['gpt-5.2-chat-latest', 128000, 1], ['gpt-5.2', 400000], ['gpt-5.1-chat-latest', 128000, 1], ['gpt-5.1', 400000],
+      ['gpt-5-chat-latest', 128000, 1], ['gpt-5', 400000], ['gpt-4o', 128000], ['gpt-4.1', 128000], ['o3', 200000],
+      ['o4', 200000], ['opus-5', 1000000], ['opus-4', 1000000], ['sonnet-5', 1000000], ['sonnet-4', 1000000],
+      ['fable', 1000000], ['mythos', 1000000], ['haiku', 200000], ['claude', 200000],
+    ];
+    for (const [needle, size, exact] of table) {
+      if (exact ? (m === needle || m.endsWith('/' + needle)) : (m && m.includes(needle))) return local ? size : Math.max(1000000, size);
+    }
+    return local ? 32768 : 1000000;
   }
   // Persist manual limits by engine/provider/model so the meter and server-side auto-compaction agree.
   // Read old localStorage settings until they are migrated successfully, before sending the next turn.
@@ -1074,11 +1044,18 @@ export function createChatRenderPrimitives(deps = {}) {
     const value = Number(r.value);
     return Number.isFinite(value) && value > 0 ? { value, source: r.source } : null;
   }
+  // The name guess for a local / LAN provider route uses the table value as written (server: no 1M uplift).
+  function currentRouteIsLocalEndpoint() {
+    const route = currentContextRoute();
+    if (route.engine !== 'openai') return false;
+    const provider = (state.config?.providers || []).find(item => item && item.id === route.providerId);
+    return !!(provider && providerBaseIsLocalOrLan(provider.baseUrl));
+  }
   function automaticContextWindow() {
     // Provider status is recomputed from the current persisted provider/model and may include a learned
     // cap, so it wins there. Agent-reported native usage wins over a name-based status estimate.
     return (isProviderMode() ? statusWindowForCurrentRoute() || usageWindowForCurrentRoute() : usageWindowForCurrentRoute() || statusWindowForCurrentRoute())
-      || { value: ctxWindowGuess(currentModelId()), source: 'guess' };
+      || { value: ctxWindowGuess(currentModelId(), currentRouteIsLocalEndpoint()), source: 'guess' };
   }
   function ctxWindow() {
     const o = ctxWindowManual();

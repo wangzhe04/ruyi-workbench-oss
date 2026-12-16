@@ -5,6 +5,9 @@
 //      (键 provider+model, TTL 10 分钟), providerContextWindow 解析激活模型时查此缓存;
 //   3. 名称对照表(子串匹配, 小写, 保守取值);
 //   4. 兜底:CONTEXT_WINDOW_FALLBACK(1000000)—— 用户 2026-09-22 拍板:未知模型默认按 1M 窗算(宁晚压缩不误压缩,窗口超限学习只降不升兜住高估)。
+// 本机 / 局域网端点(04h providerBaseIsLocalOrLan:Ollama、LM Studio、llama.cpp、vLLM 等)不适用 3/4 的 1M 口径 —— 它们的真实
+// 窗口是【服务端运行时】设置,超窗时多半静默截掉开头而不是回 400,超窗学习永远触发不了。本机端点:手动 → 探测到的运行时值 →
+// (只知道训练长度时按保守兜底封顶)→ 名称表原值 → LOCAL_CONTEXT_WINDOW_FALLBACK;回合起点按需重探(refreshLocalContextProbe)。
 // 第104波：窗口、超窗识别与摘要验证规则由版本化数据文件持有；这里仅做运行时适配。
 // 发布产物是单文件：离线更新/临时部署只复制 app/server.js，不一定带 src/。因此保留
 // 与版本化 JSON 同构的内置副本作为 artifact fallback；源码运行时优先读取 JSON，规则仍由
@@ -204,7 +207,21 @@ function extractContextLength(rawModelEntry) {
   }
   return undefined;
 }
-// 探测缓存:键 `${providerId}\u0000${modelId}` → { at, contextLength }. TTL 10 分钟。进程内, 无落盘。
+// 本机 / 局域网端点的保守兜底窗口(token)。取 32K 的理由:消费级显卡上本机模型的 KV 缓存几乎都配在 4K–32K 档,
+// OLLAMA_CONTEXT_LENGTH / LM Studio「上下文长度」最常见的上调目标就是 32K;比它更大的猜测会让会话在服务端静默截断之后
+// 才开始压缩(本机服务端不回超窗 400,学习兜不住),比它更小又会让系统提示 + 工具清单本身就顶到压缩线。服务端实际更小时
+// 设置页的本机提示会告诉用户去调服务端或在这里手填窗口。
+const LOCAL_CONTEXT_WINDOW_FALLBACK = 32768;
+function providerIsLocalEndpoint(provider) {
+  return !!(provider && typeof provider === 'object' && provider.baseUrl && providerBaseIsLocalOrLan(provider.baseUrl));
+}
+// 探测缓存:键见 contextObservationKey → { at, contextLength, kind }。kind:
+//   'runtime'  —— 服务端此刻实际生效的窗口(/v1/models 的 context_length 类字段、Ollama /api/ps 的 context_length、
+//                 Modelfile 里写死的 num_ctx);
+//   'training' —— 只知道模型的训练长度(Ollama /api/show 的 <arch>.context_length)。Ruyi 从不传 num_ctx,服务端实际
+//                 用的是 OLLAMA_CONTEXT_LENGTH 或它自己的默认值,所以本机端点按保守兜底封顶。
+// TTL 10 分钟。远端过期即删(行为不变);本机端点过期后【保留为最近一次已知值】,由回合起点的 refreshLocalContextProbe
+// 重探覆盖(只认运行时读数覆盖运行时值,见 cacheContextLength)—— 过期不会再静默退回任何更大的默认值。进程内, 无落盘。
 const CTX_PROBE_CACHE = new Map();
 const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 // Scope observations to the actual endpoint. Old id/model-only keys cannot be attributed
@@ -215,38 +232,95 @@ function contextObservationKey(provider, model) {
   const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(provider?.baseUrl)).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
-function cacheContextLength(provider, modelId, contextLength) {
+// 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比
+// 上面的 TTL 短 —— 空闲一阵之后的重探多半落到 /api/show,只拿到训练长度;让它覆盖,窗口就退回 min(训练长度, 32K)兜底,
+// 服务端却仍按原来的运行时窗口静默截断。保留运行时值且【不刷新 at】:条目仍算过期,下一次看到模型已加载的重探再更新它。
+// 远端维持修前「后写覆盖」。
+function cacheContextLength(provider, modelId, contextLength, kind = 'runtime') {
   if (!(Number.isFinite(contextLength) && contextLength > 0)) return;
-  CTX_PROBE_CACHE.set(contextObservationKey(provider, modelId), { at: Date.now(), contextLength: Math.round(contextLength) });
+  const key = contextObservationKey(provider, modelId);
+  const reading = kind === 'training' ? 'training' : 'runtime';
+  const prior = CTX_PROBE_CACHE.get(key);
+  if (reading === 'training' && prior && prior.kind !== 'training' && providerIsLocalEndpoint(provider)) return;
+  CTX_PROBE_CACHE.set(key, { at: Date.now(), contextLength: Math.round(contextLength), kind: reading });
 }
-function cachedContextLength(provider, modelId) {
-  const hit = CTX_PROBE_CACHE.get(contextObservationKey(provider, modelId));
+// 原始探测条目 { contextLength, kind, stale } 或 undefined。远端过期即删;本机端点过期仍返回(stale:true)。
+function contextProbeEntry(provider, modelId) {
+  const key = contextObservationKey(provider, modelId);
+  const hit = CTX_PROBE_CACHE.get(key);
   if (!hit) return undefined;
-  if ((Date.now() - hit.at) > CTX_PROBE_TTL_MS) { CTX_PROBE_CACHE.delete(contextObservationKey(provider, modelId)); return undefined; }
-  return hit.contextLength;
+  const stale = (Date.now() - hit.at) > CTX_PROBE_TTL_MS;
+  if (stale && !providerIsLocalEndpoint(provider)) { CTX_PROBE_CACHE.delete(key); return undefined; }
+  return { contextLength: hit.contextLength, kind: hit.kind === 'training' ? 'training' : 'runtime', stale };
 }
-// 名称表命中(子串/受限精确匹配, 小写)。无命中 → undefined。
-function contextWindowFromTable(model) {
+// 探测得到的【生效】窗口:本机端点只知道训练长度时按保守兜底封顶(与 resolveContextWindow 同一口径)。
+function cachedContextLength(provider, modelId) {
+  const hit = contextProbeEntry(provider, modelId);
+  if (!hit) return undefined;
+  return hit.kind === 'training' && providerIsLocalEndpoint(provider) ? Math.min(hit.contextLength, LOCAL_CONTEXT_WINDOW_FALLBACK) : hit.contextLength;
+}
+// 名称表命中(子串/受限精确匹配, 小写)。无命中 → undefined。`provider` 可选:本机 / 局域网端点返回表里的原值,
+// 其余(含不传)维持远端口径。
+function contextWindowFromTable(model, provider) {
   const m = String(model || '').toLowerCase();
   if (!m) return undefined;
   for (const [needle, size, exact] of MODEL_CONTEXT_TABLE) {
     const n = String(needle || '').toLowerCase();
-    // 名称猜测不是上游实测能力。默认至少按 1M，手填、探测与超窗学习仍可收紧。
-    if (exact ? (m === n || m.endsWith('/' + n)) : m.includes(n)) return Math.max(CONTEXT_WINDOW_FALLBACK, size);
+    if (!(exact ? (m === n || m.endsWith('/' + n)) : m.includes(n))) continue;
+    // 名称猜测不是上游实测能力。远端默认至少按 1M，手填、探测与超窗学习仍可收紧。本机端点的窗口由服务端运行时设置
+    // 决定、超窗也不回 400,不能抬到 1M —— 用表里写的值。
+    return providerIsLocalEndpoint(provider) ? size : Math.max(CONTEXT_WINDOW_FALLBACK, size);
   }
   return undefined;
 }
 // 完整解析:返回 { value, source }, source ∈ 'manual'|'probe'|'table'|'fallback'。`model` 缺省时退回
 // provider 的激活模型(provider.model 或 models[0])。手动优先, 再探测缓存, 再名称表, 最后兜底。
+// 本机 / 局域网端点:探测到的运行时值 → 只知道训练长度时 min(训练长度, 保守兜底)(source fallback:它仍是猜的)→
+// 名称表原值 → LOCAL_CONTEXT_WINDOW_FALLBACK。会话级手动覆盖(contextWindowOverrides)在 providerConversationContextWindow 优先。
 function resolveContextWindow(provider, model) {
   const cw = provider && Number(provider.contextWindow);
   if (Number.isFinite(cw) && cw > 0) return { value: Math.round(cw), source: 'manual' };
   const activeModel = String(model || (provider && provider.model) || (provider && provider.models && provider.models[0] && provider.models[0].id) || '').trim();
-  const probed = provider ? cachedContextLength(provider, activeModel) : undefined;
-  if (Number.isFinite(probed) && probed > 0) return { value: probed, source: 'probe' };
+  const local = providerIsLocalEndpoint(provider);
+  const probed = provider ? contextProbeEntry(provider, activeModel) : undefined;
+  if (probed && (probed.kind !== 'training' || !local)) return { value: probed.contextLength, source: 'probe' };
+  if (local) {
+    if (probed) return { value: Math.min(probed.contextLength, LOCAL_CONTEXT_WINDOW_FALLBACK), source: 'fallback' };
+    const localTabled = contextWindowFromTable(activeModel, provider);
+    if (Number.isFinite(localTabled) && localTabled > 0) return { value: localTabled, source: 'table' };
+    return { value: LOCAL_CONTEXT_WINDOW_FALLBACK, source: 'fallback' };
+  }
   const tabled = contextWindowFromTable(activeModel);
   if (Number.isFinite(tabled) && tabled > 0) return { value: tabled, source: 'table' };
   return { value: CONTEXT_WINDOW_FALLBACK, source: 'fallback' };
+}
+// 本机端点的迭代边界重探(09 主回合与 08 子代理在自动压缩判预算之前各调一次;摘要内核在算摘要预算之前):探测值过期或只知道
+// 训练长度时,在预算之前问一次服务端(有界超时)。缓存里还没有这个模型(冷启动)时,只冷探原生 Ollama(07
+// providerLooksLikeOllama:它的 /api/ps、/api/show 一定答得出窗口);其余本机端点(LM Studio、llama.cpp、vLLM…)冷启动靠
+// /api/models 与测试连接的探测、表原值与 32K 兜底 —— 从没报过窗口的服务端不必每个回合多挨一发 GET /models。
+// opts.cold:true(摘要内核:压缩 provider 可能从没被 /api/models 探过)对任何本机端点都允许冷探(修前「兜底时才探」的同义)。
+// 同一端点+模型每 LOCAL_CTX_PROBE_RETRY_MS 至多一次 —— 失败、服务端不报窗口也算一次,不会每个迭代都打。手动窗口已定时不探。
+// 远端端点不进这里:远端仍由 /api/models 刷新与超窗学习兜底,行为不变。永不抛。
+const LOCAL_CTX_PROBE_RETRY_MS = 60 * 1000;
+const LOCAL_CTX_PROBE_ATTEMPTS = new Map();
+async function refreshLocalContextProbe(provider, model, timeoutMs = 2500, opts = {}) {
+  try {
+    if (!providerIsLocalEndpoint(provider)) return false;
+    const cw = Number(provider.contextWindow);
+    if (Number.isFinite(cw) && cw > 0) return false;
+    const activeModel = String(model || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+    if (!activeModel) return false;
+    const hit = contextProbeEntry(provider, activeModel);
+    if (hit && !hit.stale && hit.kind !== 'training') return false;
+    if (!hit && !(opts && opts.cold) && !providerLooksLikeOllama(provider)) return false;
+    const key = contextObservationKey(provider, activeModel);
+    if (Date.now() - (LOCAL_CTX_PROBE_ATTEMPTS.get(key) || 0) < LOCAL_CTX_PROBE_RETRY_MS) return false;
+    LOCAL_CTX_PROBE_ATTEMPTS.delete(key);
+    LOCAL_CTX_PROBE_ATTEMPTS.set(key, Date.now());
+    if (LOCAL_CTX_PROBE_ATTEMPTS.size > 200) LOCAL_CTX_PROBE_ATTEMPTS.delete(LOCAL_CTX_PROBE_ATTEMPTS.keys().next().value);
+    await fetchOpenAiModels(provider, timeoutMs, { contextModel: activeModel });
+    return true;
+  } catch { return false; }
 }
 // Effective context window for a provider (手动/探测/表/兜底). Never returns 0. `model` optional (解析激活模型)。
 function providerContextWindow(provider, model) {
@@ -365,6 +439,8 @@ function isContextOverflowError(httpError, options = {}) {
   return false;
 }
 
+// 工具结果预算随【实际生效窗口】缩放(见 TOOL-RESULT-SHRINK 区间的 toolResultBudgetChars)。窗口 ≥ 128K 或未知时一律是下面
+// 这些今日数值;更小的窗口(本机 8K–64K 模型)按同一个比例缩:单个通用结果 ≈ 窗口的 6%(估算 token),比例下限 0.05。
 // v0.8-S5 tiered tool-result truncation, N2 起改为【结构感知】:结果是 JSON 对象/数组时,小字段(ok/code/stderr/
 // timedOut/path…)原样保留,只把最大的几个字符串字段(stdout/content/body…)按「头+尾+省略计数」收缩,数组按条数截断
 // 并留计数;只有非 JSON 才回退到旧的整串截头。修前是把序列化后的 JSON 串硬切前 60000 字符 —— 尾部的 stderr/退出码/
@@ -390,16 +466,47 @@ const TOOL_RESULT_DISPLAY_CAP = 120000; // N3:落盘/发 SSE 的展示副本上�
 const IMG_B64_TRIM_RE = /("(?:[A-Za-z0-9_]*?(?:image|base64|screenshot|thumbnail|b64)[A-Za-z0-9_]*?)"\s*:\s*")((?:data:[a-z0-9+.-]+\/[a-z0-9+.-]+;base64,)?[A-Za-z0-9+/=]{8000,})/g;
 const TOOL_EXEC_CLASS_RE = /^(?:powershell_run|script_run|shell_start|shell_send|shell_poll|git_[a-z_]+)$/;
 const TOOL_OUTPUT_KEY_RE = /^(?:stdout|stderr|output|log|logs)$/;
+// 文本读取页(file_read / tool_invoke_read 的 content 页)的标准页长与模型可见上限的余量:今日 50K 页 ↔ 60K 上限,
+// 放大页(modelTextReadMax > 50K)是「页 + 10000」;窗口缩小后的小页也按「页 + 10000」给上限(元数据/包装不随窗口缩)。
+const TEXT_READ_PAGE_BASE = 50000;
+const TEXT_READ_RESULT_RESERVE = 10000;
+
+// 工具结果预算随【实际生效窗口】(token)缩放。窗口 ≥ TOOL_RESULT_FULL_BUDGET_WINDOW 或未知(0/缺省:Agent CLI 的 MCP 中继、
+// 不知道窗口的调用方)时原样返回 base —— 大窗口一个数都不加。更小的窗口:通用上限 = 窗口 × 6% 的估算 token 折成英文/代码
+// 字符(09d tokensFromTextCounts 同一口径,3.6 字符/token),每个站点(TOOL_RESULT_CAP、网页分页、命令输出、git diff、
+// file_read 页 …)都乘【同一个比例】—— 各站点之间「页 < 模型可见上限」的余量关系在每个窗口下都不变,按页续读的结果
+// 因此放得进上限,不会被从中间挖洞。比例下限 TOOL_RESULT_MIN_SCALE(通用上限不低于 3000 字符)。
+// 128K 处不连续是刻意的:今日数值在 128K 窗口里约占 13%,小窗口里系统提示与工具清单的固定开销占比更大、一批并发工具结果
+// 又会成倍叠加,所以 <128K 收到约 6%(四个并发结果合计仍在窗口的四分之一左右)。
+const TOOL_RESULT_FULL_BUDGET_WINDOW = 128000;
+const TOOL_RESULT_WINDOW_SHARE = 0.06;
+const TOOL_RESULT_MIN_SCALE = 0.05;
+function toolResultBudgetScale(contextWindow) {
+  const w = Number(contextWindow);
+  if (!(Number.isFinite(w) && w > 0) || w >= TOOL_RESULT_FULL_BUDGET_WINDOW) return 1;
+  const chars = w * TOOL_RESULT_WINDOW_SHARE / tokensFromTextCounts(1, 0, null);
+  return Math.min(1, Math.max(TOOL_RESULT_MIN_SCALE, chars / TOOL_RESULT_CAP));
+}
+function toolResultBudgetChars(contextWindow, base = TOOL_RESULT_CAP) {
+  const scale = toolResultBudgetScale(contextWindow);
+  return scale >= 1 ? base : Math.max(1, Math.floor(base * scale));
+}
+// 被收缩的字符串字段的保底长度随上限同比例缩(今日 2000/60000;上限 ≥ 60K 时仍是 2000),最少 200。
+function toolResultFieldFloor(cap) {
+  return Math.max(200, Math.min(TOOL_RESULT_FIELD_FLOOR, Math.floor(cap * TOOL_RESULT_FIELD_FLOOR / TOOL_RESULT_CAP)));
+}
 
 // 预算(字符)按估算 token 折算:同一批字符里 CJK 占比越高,能放的字符越少。只在串够长时才扫一遍(O(n),无分配)。
+// 收紧后的字符下限与上限同比例(今日 24000/60000):小窗口缩了上限,下限不能反把它顶回去。
 function toolResultCharCap(s, cap = TOOL_RESULT_CAP) {
-  if (typeof s !== 'string' || s.length <= TOOL_RESULT_MIN_CAP) return cap;
+  const minCap = Math.min(TOOL_RESULT_MIN_CAP, Math.floor(cap * TOOL_RESULT_MIN_CAP / TOOL_RESULT_CAP));
+  if (typeof s !== 'string' || s.length <= minCap) return cap;
   const cjk = countCjkCodeUnits(s);
   if (!cjk) return cap;
   const ratio = cjk / s.length;
   const budgetTokens = tokensFromTextCounts(cap, 0, null);
   const tokensPerChar = tokensFromTextCounts(1 - ratio, ratio, null);
-  return Math.max(TOOL_RESULT_MIN_CAP, Math.min(cap, Math.floor(budgetTokens / tokensPerChar)));
+  return Math.max(minCap, Math.min(cap, Math.floor(budgetTokens / tokensPerChar)));
 }
 
 // 恢复提示按工具给,不再一刀切写「offset/limit」(多数工具没有这两个参数)。
@@ -442,23 +549,23 @@ function toolResultPathText(path) {
   return out;
 }
 
-function collectToolResultLeaves(node, path, depth, bigs, arrays) {
+function collectToolResultLeaves(node, path, depth, bigs, arrays, floor = TOOL_RESULT_FIELD_FLOOR) {
   if (depth > 6 || !node || typeof node !== 'object') return;
   if (Array.isArray(node)) {
     if (node.length > 8) arrays.push(path);
     const n = Math.min(node.length, 500);
     for (let i = 0; i < n; i++) {
       const v = node[i];
-      if (typeof v === 'string') { if (v.length > TOOL_RESULT_FIELD_FLOOR) bigs.push({ path: path.concat(i), len: v.length, esc: JSON.stringify(v).length - 2, key: path[path.length - 1] }); }
-      else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(i), depth + 1, bigs, arrays);
+      if (typeof v === 'string') { if (v.length > floor) bigs.push({ path: path.concat(i), len: v.length, esc: JSON.stringify(v).length - 2, key: path[path.length - 1] }); }
+      else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(i), depth + 1, bigs, arrays, floor);
     }
     return;
   }
   for (const k of Object.keys(node)) {
     if (k === '__proto__') continue;
     const v = node[k];
-    if (typeof v === 'string') { if (v.length > TOOL_RESULT_FIELD_FLOOR) bigs.push({ path: path.concat(k), len: v.length, esc: JSON.stringify(v).length - 2, key: k }); }
-    else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(k), depth + 1, bigs, arrays);
+    if (typeof v === 'string') { if (v.length > floor) bigs.push({ path: path.concat(k), len: v.length, esc: JSON.stringify(v).length - 2, key: k }); }
+    else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(k), depth + 1, bigs, arrays, floor);
   }
 }
 
@@ -494,9 +601,10 @@ function shrinkToolResultValue(name, value, cap) {
   try { total = JSON.stringify(value).length; } catch { return value; }
   if (total <= cap) return value;
   const baseName = String(name || '').replace(/^.+?__/, '');
-  const target = Math.max(TOOL_RESULT_FIELD_FLOOR, cap - 700);   // 留给 _truncated 注记
+  const floor = toolResultFieldFloor(cap);   // 上限 ≥ 60K 时就是 TOOL_RESULT_FIELD_FLOOR(今日行为);小窗口的上限缩了它同比例缩
+  const target = Math.max(floor, cap - 700);   // 留给 _truncated 注记
   const bigs = [], arrays = [];
-  collectToolResultLeaves(value, [], 0, bigs, arrays);
+  collectToolResultLeaves(value, [], 0, bigs, arrays, floor);
   let out = value;
   const notes = { fields: [], arrays: [] };
   if (bigs.length) {
@@ -508,12 +616,12 @@ function shrinkToolResultValue(name, value, cap) {
       const cloneOf = new Map();
       const fields = [];
       const order = bigs.slice().sort((a, b) => a.esc - b.esc);
-      let available = Math.max(bigs.length * TOOL_RESULT_FIELD_FLOOR, Math.floor((target - overhead) * scale) - bigs.length * TOOL_RESULT_MARKER_RESERVE);
+      let available = Math.max(bigs.length * floor, Math.floor((target - overhead) * scale) - bigs.length * TOOL_RESULT_MARKER_RESERVE);
       const allow = new Map();
       order.forEach((b, i) => {
         const share = Math.floor(available / (order.length - i));
-        const escKept = b.esc <= share ? b.esc : Math.max(TOOL_RESULT_FIELD_FLOOR, share);
-        let a = escKept >= b.esc ? b.len : Math.max(TOOL_RESULT_FIELD_FLOOR, Math.floor(escKept * b.len / Math.max(1, b.esc)));
+        const escKept = b.esc <= share ? b.esc : Math.max(floor, share);
+        let a = escKept >= b.esc ? b.len : Math.max(floor, Math.floor(escKept * b.len / Math.max(1, b.esc)));
         if (baseName === 'file_read' && b.key === 'content') a = Math.min(a, FILE_READ_HEAD + FILE_READ_TAIL);
         allow.set(b, a);
         available -= Math.min(escKept, b.esc);
@@ -547,7 +655,7 @@ function shrinkToolResultValue(name, value, cap) {
     const cloneOf = new Map();
     for (const item of sized) {
       if (now <= target) break;
-      const budget = Math.max(TOOL_RESULT_FIELD_FLOOR, item.size - (now - target));
+      const budget = Math.max(floor, item.size - (now - target));
       const r = shrinkToolResultArray(item.node, budget);
       if (!r.omitted) continue;
       if (!item.path.length) { out = r.value; notes.arrays.push({ path: '', items: item.node.length, kept: r.value.length - 1 }); }
@@ -612,7 +720,9 @@ function isContinuableReadResult(serialized) {
 }
 // >>TOOL-RESULT-SHRINK END
 
-function truncateToolResult(name, jsonStr, textReadMax = 0) {
+// contextWindow:本次请求实际生效的窗口(token;09/08 传 providerConversationContextWindow)。0/缺省 = 未知(MCP 中继、
+// Agent CLI)→ 今日的平口径上限;< 128K 时上限按 toolResultBudgetChars 同比例缩小。
+function truncateToolResult(name, jsonStr, textReadMax = 0, contextWindow = 0) {
   let s = String(jsonStr == null ? '' : jsonStr);
   const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s);
   // MCP serializes with indentation; compact the envelope before applying the page budget.
@@ -620,24 +730,25 @@ function truncateToolResult(name, jsonStr, textReadMax = 0) {
   // file_read 自己按 40K 字符分页并给 nextOffset:CJK 收紧会把一个默认页(40K 汉字)从中间挖掉,而模型会直接从 nextOffset 续读、
   // 永远补不上那个洞 —— 所以 file_read 用不收紧的平口径上限(40K 页 + JSON 壳远小于 60K)。
   const textRead = name === 'file_read' || name === 'tool_invoke_read';
+  const flat = toolResultBudgetChars(contextWindow);
   // A larger source page must survive serialization intact, or nextOffset skips
-  // the chunk discarded by the generic tool-result budget.
-  const cap = textRead && textReadMax > 50000 ? textReadMax + 10000
-    : name === 'file_read' || paged ? TOOL_RESULT_CAP : toolResultCharCap(s);
+  // the chunk discarded by the generic tool-result budget. 小窗口的页(modelTextReadMax 已按窗口缩过)同理:上限 = 页 + 余量。
+  const cap = textRead && (textReadMax > TEXT_READ_PAGE_BASE || (textReadMax > 0 && flat < TOOL_RESULT_CAP)) ? textReadMax + TEXT_READ_RESULT_RESERVE
+    : name === 'file_read' || paged ? flat : toolResultCharCap(s, flat);
   if (s.length <= cap) return s;
   // A2: 先试图片字段压缩(整体替换,不切中间)。
   const trimmed = s.replace(IMG_B64_TRIM_RE, (match, pre, b64) => {
     const n = b64.length;
-    return `${pre}[base64 image: ${n} chars trimmed to keep tool-result within the ${TOOL_RESULT_CAP}-char budget; image is intact upstream — re-fetch with a smaller max_width / region if the visual is needed]`;
+    return `${pre}[base64 image: ${n} chars trimmed to keep tool-result within the ${flat}-char budget; image is intact upstream — re-fetch with a smaller max_width / region if the visual is needed]`;
   });
   if (trimmed.length <= cap) return trimmed;
   // N2: 结构感知收缩(JSON 对象/数组):小字段与状态键保留,大字符串头+尾+计数,提示按工具给。
   const structured = shrinkSerializedToolResult(name, trimmed, cap);
   if (structured !== null) return structured;
-  // 非 JSON(或收缩后仍超限)才回退整串截断。file_read 保持头 40K + 尾 8K。
+  // 非 JSON(或收缩后仍超限)才回退整串截断。file_read 保持头 40K + 尾 8K(小窗口按上限同比例缩)。
   if (name === 'file_read') {
-    const head = s.slice(0, FILE_READ_HEAD);
-    const tail = s.slice(s.length - FILE_READ_TAIL);
+    const head = s.slice(0, Math.min(FILE_READ_HEAD, Math.floor(cap * FILE_READ_HEAD / TOOL_RESULT_CAP)));
+    const tail = s.slice(s.length - Math.min(FILE_READ_TAIL, Math.floor(cap * FILE_READ_TAIL / TOOL_RESULT_CAP)));
     return head + `\n[...中间已截断，共 ${s.length} 字符...]\n` + tail;
   }
   // 回退平切:用 trimmed 而非原始 s —— 图片字段已缩为占位,平切不再切到任何 base64 中间(只切文本)。
@@ -645,12 +756,13 @@ function truncateToolResult(name, jsonStr, textReadMax = 0) {
 }
 
 // 模型历史只编码受保护的完整结果；扫描与映射落盘完成后才收缩，保留已执行但结果扣留的回执。
-async function encodeModelToolResult(name, value, textReadMax = 0) {
+// contextWindow 见 truncateToolResult;不传 = 今日的平口径上限。
+async function encodeModelToolResult(name, value, textReadMax = 0, contextWindow = 0) {
   if (typeof ManagedMcp !== 'undefined') value = ManagedMcp.drain(value);
   const protectedResult = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(value) : value;
   const page = protectedResult?.ok && typeof protectedResult.content === 'string' &&
     (Number.isFinite(protectedResult.offset) || protectedResult.mode === 'lines');
-  return truncateToolResult(name, JSON.stringify(protectedResult), page ? textReadMax : 0);
+  return truncateToolResult(name, JSON.stringify(protectedResult), page ? textReadMax : 0, contextWindow);
 }
 
 // A recording lives only in the current turn. History receives a small receipt.
@@ -2739,8 +2851,11 @@ async function providerSummaryCallCore(provider, history, opts) {
   // 45f 对抗轮 P3-6:无 user 消息的 history 不做摘要 —— 空摘要会把整段历史静默抹成一段「无内容」。
   if (!userBlockStarts(history).length) return { ok: false, error: 'no user turns to summarize' };
   // The selected compactor may be a non-active Provider, so normal /api/models refresh never probed it.
-  // Probe on demand before budgeting; Ollama is enriched through native /api/show by fetchOpenAiModels.
-  if (resolveContextWindow(provider, model).source === 'fallback') await fetchOpenAiModels(provider, 8000).catch(() => null);
+  // Probe on demand before budgeting; Ollama is enriched through native /api/ps + /api/show by fetchOpenAiModels.
+  // 本机端点走有节流的 refreshLocalContextProbe(过期/只知训练长度也重探;冷启动同修前「兜底时才探」);远端维持「兜底时才探」。
+  const summaryWindowSource = resolveContextWindow(provider, model).source;
+  if (providerIsLocalEndpoint(provider)) await refreshLocalContextProbe(provider, model, 8000, { cold: summaryWindowSource === 'fallback' });
+  else if (summaryWindowSource === 'fallback') await fetchOpenAiModels(provider, 8000).catch(() => null);
   // 45a:摘要输入预算 = 窗口 × 50%(余量留给输出+系统层;窗口缺省 64K 时预算 32K)。
   // 105f:开关开时预算 = 窗口 − reserve(分量见 summarySingleShotReserveTokens),余量不再一刀切半价。
   const singleOn = summarySingleShotEnabled(opts && opts.config);
@@ -3063,13 +3178,16 @@ function providerConversationContextWindow(config, provider, model) {
 
 // A guessed model name (including the 1M fallback) cannot justify a larger page.
 // Split the allowance across the whole batch, even when reads run sequentially.
+// 窗口 < 128K(本机小窗口模型,含猜测/兜底出来的窗口 —— 往小缩永远安全)时,50K 的标准页按 toolResultBudgetChars 同比例缩,
+// 不再有 50K 的硬下限;≥ 128K 时与修前逐字一致。
 function modelTextReadMax(config, provider, model, width) {
-  if (!provider || width < 1) return 50000;
+  if (!provider || width < 1) return TEXT_READ_PAGE_BASE;
   const manual = configuredConversationWindow(config, 'openai', provider.id, model);
   const resolved = resolveContextWindow(provider, model);
-  if (!manual && !['manual', 'probe'].includes(resolved.source)) return 50000;
   const tokens = providerConversationContextWindow(config, provider, model);
-  return Math.max(50000, Math.min(200000, Math.floor(tokens / (5 * width))));
+  const floor = toolResultBudgetChars(tokens, TEXT_READ_PAGE_BASE);
+  if (!manual && !['manual', 'probe'].includes(resolved.source)) return floor;
+  return Math.max(floor, Math.min(200000, Math.floor(tokens / (5 * width))));
 }
 
 // 代理模式 v2(56 号文 §1②):工作流节点的上下文窗口。Claude 引擎节点与主会话同一条链 —— 手填(conversation

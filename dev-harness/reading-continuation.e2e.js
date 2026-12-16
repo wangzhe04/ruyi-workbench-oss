@@ -169,7 +169,10 @@ try {
     widePages.map(p => p.content).join('') === longText, 'large-window direct and proxied reads preserve every escaped character across page boundaries');
   requestTool = 'file_read';
   requestArgs = {path:largeFile};
-  for (const [contextWindow, expectedLength] of [[1000000,100000],[64000,40000],[undefined,40000]]) {
+  // 假 provider 在 127.0.0.1,是本机端点(3.1 本机窗口口径,unit/local-context-window [L4]):窗口 ≥128K 页长与修前一致
+  // (1M → 200K 上限的一半;131072 → 今日 40K 缺省页);<128K 按 10 toolResultBudgetChars 同比例缩,缺省页 = 页上限 × 40K/50K:
+  // 64000(手填)→ 页上限 max(50K×0.2304, 64000/5) = 12800 → 10240;不填 → 本机兜底 32768(猜的)→ 页上限 5898 → 4718。
+  for (const [contextWindow, expectedLength] of [[1000000,100000],[131072,40000],[64000,10240],[undefined,4718]]) {
     readCallId = 'window_' + contextWindow;
     const before = fake.requests.length;
     const agent = await srv.runSubAgentCore({parentSession:parent,provider:{...config.providers[0], contextWindow},config,task:'read a page',toolTier:'read',maxIters:4,onEvent(){},subagentId:readCallId,depth:1});

@@ -40,8 +40,10 @@ const anthropicRequests = [];
       killOnDisconnect: false, locale: 'zh-CN', stewardEnabledV1: true, stewardPollMs: 5000, stewardReadBudgetChars: 4000,
       stewardMaxTurnsPerHour: 500, stewardMaxCostPerDay: 0, stewardGlobalMaxTurnsPerHour: 2000, stewardProviderId: 'open', stewardModel: 'm',
       stewardThreadBriefV1: false, stewardConversationRetention: 'forever', runtimeSessionNotesInjectV1: true,
-      providers: [{ id: 'open', label: 'Open', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm' },
-        { id: 'anth', label: 'Anth', type: 'openai-compat', apiStyle: 'anthropic', baseUrl: anthFake.url, apiKey: 'k', model: 'm' }] };
+      // 3.1:两个假端点都在 127.0.0.1,是本机端点 —— 未知模型按 32K 保守兜底,管家预算随之缩到窗口的六成,切换服务商那一回合
+      // 会先压缩。本件钉的是切换后的配对与重置,显式给 1M(修前远端兜底的同一数值)。
+      providers: [{ id: 'open', label: 'Open', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', contextWindow: 1000000 },
+        { id: 'anth', label: 'Anth', type: 'openai-compat', apiStyle: 'anthropic', baseUrl: anthFake.url, apiKey: 'k', model: 'm', contextWindow: 1000000 }] };
     const write = () => fs.writeFileSync(configPath, JSON.stringify(cfg)); write();
     srv = require('../ruyi-workbench/app/server.js');
     const send = message => srv.runStewardTurn({ trigger: 'user', message, onEvent: () => {} });

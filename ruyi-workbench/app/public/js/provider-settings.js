@@ -23,7 +23,7 @@ import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONB
 import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
-import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle } from './provider-api-styles.js';
+import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
 import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch } from './settings-catalog.js';
 
@@ -2274,6 +2274,8 @@ function providerCard(p, idx) {
   cap.append(reason, effortLbl, visionLbl, serverSearchLbl, asrLbl, extraGrid, mediaBox);
 
   const b2 = el('div', 'field-block'); b2.append(el('label', '', 'Base URL'));
+  let localCtxHint = null;   // 上下文窗口字段下的本机端点提示(见 cwB);Base URL 改动时即时显隐
+  const syncLocalContextHint = () => { if (localCtxHint) localCtxHint.hidden = !providerBaseIsLocalOrLan(p.baseUrl); };
   const bi = el('input'); bi.type = 'text'; bi.dataset.provField = 'baseUrl'; bi.value = p.baseUrl || '';
   const showUrlNote = text => { urlNote.textContent = text; urlNote.hidden = !text; };
   // 按地址认协议(输入时逐键跑、失焦时在剥后缀之前最后跑一次):用户没手动选过协议,地址明显是另一种协议(…/anthropic、api.anthropic.com、
@@ -2295,6 +2297,7 @@ function providerCard(p, idx) {
   bi.oninput = () => {
     p.baseUrl = bi.value.trim();
     if (!autoStyleFromUrl(p.baseUrl)) syncAnthropicVisibility();
+    syncLocalContextHint();
   };
   // 失焦:先按【粘进来的原文】做最后一次协议推断(完整端点 …/v1/messages 本身就是证据),再剥掉端点后缀(服务端会自己补),免得拼成 …/v1/messages/v1/messages。
   bi.onchange = () => {
@@ -2450,6 +2453,11 @@ function providerCard(p, idx) {
   };
   cwB.append(cwi);
   cwB.append(contextResolvedHint(p));
+  // 本机 / 局域网端点(Ollama、LM Studio、llama.cpp、vLLM…):真实窗口是服务端运行时的设置,超窗时服务端多半静默截断、
+  // 不回报错。提示用户把服务端的上下文长度调够,或在上面手填窗口(工作台据此提前压缩)。随 Base URL 编辑即时显隐。
+  localCtxHint = el('p', 'field-help muted prov-ctx-local-hint', t('provider.contextLocalHint'));
+  cwB.append(localCtxHint);
+  syncLocalContextHint();
 
   const visualBudget = el('div', 'field-block');
   const visualBudgetInput = el('input');

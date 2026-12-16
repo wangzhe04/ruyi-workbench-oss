@@ -96,7 +96,9 @@ function streamChat(body) {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 9, permissionMode: 'bypass', toolLoadingMode: 'full', defaultWorkspace: WS,
     runtimeObservationReducerV1: true, runtimeObservationRecallV1: true,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }], activeProvider: 'fake',
+    // 3.1:假端点在 127.0.0.1,是本机端点 —— 名称表不认识的模型按 32K 保守兜底,full 工具表 + 两次整读会在回合里就触发自动
+    // 压缩、先发摘要请求。本件钉的是【手动】压缩的 L1/L2 语义,所以显式给 1M 窗口(修前远端兜底的同一数值)。
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], contextWindow: 1000000 }], activeProvider: 'fake',
   }));
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], { cwd: WB, windowsHide: true, env: { ...process.env, RUYI_HOME: HOME } });
   wb.stderr.on('data', d => String(d).trim() && console.log('[wb!] ' + String(d).trim()));

@@ -76,7 +76,9 @@ function writeConfig(vision, bridgeMcp, asr, providerExtra) {
     externalMcpServers: bridgeMcp ? [{ id: 'ai-computer-control', label: 'Fake ACC', command: NODE, args: [FAKE_MCP], enabled: true }] : [],
     desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
     // providerExtra:v1.9 场景 (g) 给 provider 塞 apiStyle:'responses' 等字段。
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], vision: !!vision, ...(providerExtra || {}) }],
+    // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底;full 工具表 + 桥接的桌面工具 + 视觉规程本身就 ≈31K 估算
+    // token,第一回合就会越线触发自动压缩、先发一发摘要请求。本件钉的是视觉回路,显式给 1M(修前远端兜底的同一数值)。
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], vision: !!vision, contextWindow: 1000000, ...(providerExtra || {}) }],
     activeProvider: 'fake',
     ...(asr ? { asrProviderId: 'fake', asrModel: 'fake-asr-v1' } : {}),
   }, null, 2));

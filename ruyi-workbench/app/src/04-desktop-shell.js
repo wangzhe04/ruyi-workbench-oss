@@ -98,13 +98,17 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const omitted = src.gapBytes + (src.head.length - h.length) + (src.tail.length - t.length);
     return { text: h + omitMarker(omitted) + t, omitted };
   }
-  function shapeExecStreams(outSrc, errSrc) {
-    let scale = 1;
+  // jsonBudget:调用方按回合实际生效窗口缩过的合计上限(12 toolBudgetFor(ctx)(EXEC_JSON_BUDGET);只会更小)。头/尾配额
+  // 从同一个比例起步,收敛下限也按它缩 —— 缺省(MCP 子进程、内部调用)与修前逐字一致。
+  function shapeExecStreams(outSrc, errSrc, jsonBudget = EXEC_JSON_BUDGET) {
+    const limit = Math.max(1000, Math.min(EXEC_JSON_BUDGET, Math.floor(Number(jsonBudget) || EXEC_JSON_BUDGET)));
+    const start = limit / EXEC_JSON_BUDGET;
+    let scale = start;
     let o; let e;
     for (;;) {
       o = shapeOneStream(outSrc, Math.floor(EXEC_STDOUT_HEAD * scale), Math.floor(EXEC_STDOUT_TAIL * scale));
       e = shapeOneStream(errSrc, Math.floor(EXEC_STDERR_HEAD * scale), Math.floor(EXEC_STDERR_TAIL * scale));
-      if (scale <= 0.1 || JSON.stringify(o.text).length + JSON.stringify(e.text).length <= EXEC_JSON_BUDGET) break;
+      if (scale <= 0.1 * start || JSON.stringify(o.text).length + JSON.stringify(e.text).length <= limit) break;
       scale *= 0.7;
     }
     return { stdout: o.text, stdoutOmitted: o.omitted, stderr: e.text, stderrOmitted: e.omitted };
@@ -169,7 +173,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
           const stderr = decodeBestEffort(Buffer.concat(errS.chunks)) + suffix;
           return { ok, code, stdout, stderr, elapsedMs: Date.now() - start, timedOut, interrupted, ...(budgetKilled ? { budgetKilled: true } : {}), ...(extra.exitNote ? { note: extra.exitNote } : {}), ...(commandMissing(extra) ? { commandNotFound: true } : {}) };
         }
-        const sh = shapeExecStreams(streamSrc(outS), streamSrc(errS));
+        const sh = shapeExecStreams(streamSrc(outS), streamSrc(errS), typeof options.budget === 'function' ? options.budget(EXEC_JSON_BUDGET) : EXEC_JSON_BUDGET);
         const payload = { ok, code, timedOut, interrupted };
         if (budgetKilled) payload.budgetKilled = true;
         if (!ok) {
@@ -294,7 +298,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     try {
       return await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
-      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape) });
+      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }

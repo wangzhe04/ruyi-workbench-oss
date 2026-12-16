@@ -122,7 +122,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     }});
     fs.writeFileSync(path.join(home,'config.json'),JSON.stringify({configSchema:CURRENT_CONFIG_SCHEMA,activeProvider:'fake',engineMode:'interactive',permissionMode:'default',defaultWorkspace:work,workspaces:[{path:work,read:true,write:true,exec:true}],
       includeWorkbenchMcp:false,autoImportClaudeCodeMcp:false,enableMcpDropIn:false,schedulerEnabledV1:false,stewardEnabledV1:true,stewardPollMs:120000,stewardMaxParallelThreads:4,missionAutoContinue:false,
-      desktopMcp:{enabled:false,autodetect:false},providers:[{id:'fake',label:'Fake',type:'openai-compat',baseUrl:fake.url,apiKey:'synthetic-key',model:'fake-model',models:[{id:'fake-model',label:'Fake'}]}]}));
+      // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底,管家预算随之缩到窗口的六成、剧本中途会压缩(摘要请求打乱
+      // 按步数编排的假模型)。本件钉的是远程控制,显式给 1M(修前远端兜底的同一数值)。
+      desktopMcp:{enabled:false,autodetect:false},providers:[{id:'fake',label:'Fake',type:'openai-compat',baseUrl:fake.url,apiKey:'synthetic-key',model:'fake-model',models:[{id:'fake-model',label:'Fake'}],contextWindow:1000000}]}));
     port=await getFreePort();await start();
     const unconfirmed=await request('POST','/api/external-bots/connections',{op:'upsert',connection:connection()});
     ok(unconfirmed.status===409,'C0 control owner authority requires explicit local confirmation');

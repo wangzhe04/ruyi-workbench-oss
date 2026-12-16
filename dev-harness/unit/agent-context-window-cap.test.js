@@ -19,7 +19,8 @@ const { loadServerInternals } = require('../lib/server-internals');
 const { agentNodeContextWindow, noteWindowOvershoot, noteEstimateSample, estimateFactor, cacheContextLength, cachedContextLength } = loadServerInternals([
   'agentNodeContextWindow', 'noteWindowOvershoot', 'noteEstimateSample', 'estimateFactor', 'cacheContextLength', 'cachedContextLength',
 ]);
-const provider = { id: 'ds', baseUrl: 'http://127.0.0.1:19081/v1', model: 'deepseek-chat', models: [{ id: 'deepseek-chat' }] };
+// 远端形态的地址:本件钉的是超窗学习与端点隔离;本机端点的窗口口径(不抬 1M)由 unit/local-context-window 单独钉。
+const provider = { id: 'ds', baseUrl: 'https://ds-a.example.invalid/v1', model: 'deepseek-chat', models: [{ id: 'deepseek-chat' }] };
 const manual = { contextWindowOverrides: { [JSON.stringify(['openai', 'ds', 'deepseek-chat'])]: 1000000 } };
 
 test('an agent node shares the pinned window and returns to the learned cap on Auto', () => {
@@ -37,7 +38,7 @@ test('a node naming another model is not clamped by that provider/model cap', ()
 });
 
 test('editing an endpoint isolates samples and in-flight probes even when id and model stay the same', () => {
-  const next = { ...provider, baseUrl: 'http://127.0.0.1:19082/v1' };
+  const next = { ...provider, baseUrl: 'https://ds-b.example.invalid/v1' };
   noteWindowOvershoot(provider, provider.model, 200000);
   for (let i = 0; i < 3; i++) noteEstimateSample(provider, provider.model, 1000, 1600);
   cacheContextLength(provider, provider.model, 300000);
