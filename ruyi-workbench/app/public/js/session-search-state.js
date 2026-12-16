@@ -5,6 +5,7 @@
 //   ① 一发回包怎么并进已有状态（超时的空回包不许把已出的结果清掉）—— nextSessionSearchState／failedSessionSearchState；
 //   ② 回包之后要不要接着搜、隔多久（连续超时退避，到顶就停下、露出「继续搜索」）—— sessionSearchFollowUp；
 //   ③ 搜索框下那一句说明说什么（按状态互斥，只说一件事）—— sessionSearchNotices。
+//   ④ 一发被服务端以「前提变了」拒绝（409 …_changed）时值不值得静默重开一次 —— sessionSearchRestartable。
 // dev-harness/unit/session-search-state.test.js 直接 import 跑真值表。
 
 export const SESSION_SEARCH_REFRESH_MS = 500;
@@ -61,11 +62,33 @@ export function sessionSearchTimedOut(response) {
     || Boolean(response.coverage && response.coverage.phase === 'timeout');
 }
 
+// 这一发是不是「被索引变化顶掉」：服务端核对到一半索引变了（另一处建/删索引落了盘），不交半截结果，回 partial + reason:'index_changed'
+// 的空结果。它和超时一样不是「搜过了、没有」，不许把左栏已画出的结果清成「没有匹配的线程」（3.1 左栏续搜）。
+export function sessionSearchSuperseded(response) {
+  return Boolean(response && typeof response === 'object' && response.reason === 'index_changed' && response.partial === true);
+}
+
+// 3.1（左栏续搜 409）：服务端在一发搜索途中发现它依赖的前提变了（目的地/来源/索引/授权范围，码以 _changed 结尾、409）就整发拒绝，
+// 不交半截结果。再问一遍就是一发全新的、从头授权与复核的搜索，所以界面先静默重开【一次】，第二次还被拒绝才报错（已有结果照旧留着）。
+// 别的失败（5xx、断网、鉴权）不在此列，照旧直接报。
+const RESTARTABLE_SEARCH_CODE = /^session_(?:search|fulltext)\.[a-z_]*changed$/;
+export function sessionSearchRestartable(error) {
+  if (!error || Number(error.status) !== 409) return false;
+  let code = typeof error.code === 'string' ? error.code : '';
+  if (!code) {
+    try {
+      const body = JSON.parse(String(error.message || ''));
+      code = String((body && body.error && typeof body.error === 'object' && body.error.code) || (body && body.code) || '');
+    } catch { code = ''; }
+  }
+  return RESTARTABLE_SEARCH_CODE.test(code);
+}
+
 function sameQuery(previous, query) {
   return previous && typeof previous === 'object' && previous.query === query ? previous : null;
 }
 
-// ① 成功回包（ok + results 数组）并进状态。超时且本次结果为空、上一次同一查询词手上有结果时：
+// ① 成功回包（ok + results 数组）并进状态。超时（或被索引变化顶掉）且本次结果为空、上一次同一查询词手上有结果时：
 // 保留上一次的结果与上一次的覆盖率／语义状态（timedOut 照实记下，说明那一句据此说「已暂停」）。
 // 换了查询词（previous.query 不同）就是全新状态，计数归零。
 export function nextSessionSearchState(previous, response, query) {
@@ -79,7 +102,7 @@ export function nextSessionSearchState(previous, response, query) {
     lexicalPreview: Boolean(response && response.lexicalPreview === true),
     timedOut, timeouts,
   };
-  if (timedOut && !results.length && prior && Array.isArray(prior.results) && prior.results.length) {
+  if ((timedOut || sessionSearchSuperseded(response)) && !results.length && prior && Array.isArray(prior.results) && prior.results.length) {
     return { ...fresh, results: prior.results, coverage: prior.coverage || fresh.coverage,
       semantic: prior.semantic || fresh.semantic, lexicalPreview: false, kept: true };
   }
@@ -116,6 +139,8 @@ export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, 
   const semanticPending = Boolean(semantic && ['loading', 'partial', 'timeout'].includes(semantic.status)
     && !semantic.truncated && semantic.coverage !== 'complete');
   const lexicalPreview = Boolean(response && response.lexicalPreview === true);
+  // 被索引变化顶掉的那一发没有给出答案：接着再问（与预览同一节奏），不当成「搜完了」停下。
+  const superseded = sessionSearchSuperseded(response);
   // 151 阶段 4A:索引与语义向量改由后台建。后台还在建/编(哪怕这两发之间计数没涨,比如正在建一条大会话)就接着拉;
   // 只剩被跳过的会话(超出预算,稍后自动重试)时不再空转。
   const background = coverage && coverage.background;
@@ -123,7 +148,7 @@ export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, 
   const backgroundBusy = Boolean(background && ['building', 'encoding', 'waiting'].includes(background.state) && !skippedOnly
     && (sourcePending || semanticPending));
   const canContinue = !['paused', 'disabled'].includes(coverage && coverage.phase)
-    && (lexicalPreview || sourceAdvanced || semanticAdvanced || backgroundBusy || (semantic && semantic.status === 'loading' && refreshAttempt < 3));
+    && (lexicalPreview || superseded || sourceAdvanced || semanticAdvanced || backgroundBusy || (semantic && semantic.status === 'loading' && refreshAttempt < 3));
   const timedOut = sessionSearchTimedOut(response);
   const backoffSpent = timedOut && timeouts > SESSION_SEARCH_TIMEOUT_BACKOFF_MS.length;
   if (canContinue && refreshAttempt < SESSION_SEARCH_MAX_REFRESH && !backoffSpent) {
@@ -132,7 +157,7 @@ export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, 
       : background && background.state === 'waiting' ? SESSION_SEARCH_WAITING_MS : SESSION_SEARCH_REFRESH_MS;
     return { next: true, delayMs };
   }
-  return { next: false, resume: Boolean(timedOut || sourcePending || semanticPending) };
+  return { next: false, resume: Boolean(timedOut || superseded || sourcePending || semanticPending) };
 }
 
 function coverageCounts(coverage) {
