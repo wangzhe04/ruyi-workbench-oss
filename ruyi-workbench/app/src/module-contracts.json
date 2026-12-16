@@ -7881,6 +7881,7 @@
         "stewardMayTightenTo",
         "stewardMemoryTerms",
         "stewardOpenAiFallback",
+        "stewardPaidSubmissionReason",
         "stewardPendingOneLine",
         "stewardPendingTotal",
         "stewardPermissionLabel",
@@ -10103,6 +10104,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskSensitiveKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardPaidSubmissionReason",
           "kinds": [
             "call"
           ]
@@ -15826,6 +15834,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireProtocol",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -15856,10 +15871,12 @@
         "FILE_READ_JSON_BUDGET",
         "FILE_READ_LINE_DEFAULT",
         "FILE_TOOL_HANDLERS",
+        "MEDIA_SAVE_NAME_ATTEMPTS",
         "OBSERVATION_RECALL_MAX_CHARS",
         "OBSERVATION_RECALL_QUOTA",
         "PRIVACY_LOCAL_TOOL_ADAPTERS",
         "SCRATCHPAD_WRITE_NOTE",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_GUARD_NOTE",
         "STEWARD_TOOL_HANDLERS",
         "TOOL_ARGS_ERROR_TEXT",
@@ -15900,6 +15917,7 @@
         "invokeAdaptiveMcpTool",
         "journalCheckpointWarn",
         "mcpCatalogForContext",
+        "mediaSaveCandidate",
         "motionSemanticRetrieval",
         "naClassify",
         "naIsCjkish",
@@ -15909,6 +15927,7 @@
         "planPrivacyToolDisclosure",
         "policySessionFor",
         "privacyLocalCleanup",
+        "publishStagedFileExclusive",
         "readNativeMedia",
         "resolveFileToolPath",
         "resolveFileToolRoot",
@@ -23759,6 +23778,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardMemoryTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardPaidSubmissionReason",
           "kinds": [
             "call"
           ]

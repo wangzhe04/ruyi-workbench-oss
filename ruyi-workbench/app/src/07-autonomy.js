@@ -1662,7 +1662,8 @@ function nativeToolGate(mode, tier, toolName, input) {
   if (mode === 'plan' || mode === 'dontAsk') return 'block';
   // v1.4.3: 'auto' mode — AI risk-classifier decides. In the native engine we approximate:
   // allow edit-tier (low-risk, reversible) and prompt for exec-tier.
-  if (toolName === 'media_generate' && !input?.taskId) return 'ask';
+  // 新的付费生成(06i stewardPaidSubmissionReason)在 bypass 以外的放行档一律问人;管家同样不代批(13l)。
+  if (stewardPaidSubmissionReason(toolName, input)) return 'ask';
   if (mode === 'auto' && tier === 'edit') return payloadAsk;
   if (mode === 'acceptEdits' && tier === 'edit') return payloadAsk;
   if (mode === 'auto') {

@@ -32,6 +32,19 @@ fs.writeFileSync(path.join(components,'motion-reference.json'),JSON.stringify({
 }));
 const srv = require('../ruyi-workbench/app/server.js');
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+// Minimal JPEG marker layout: SOI, APP0, SOF0, SOS, entropy bytes, EOI. Encoders may append padding after EOI.
+const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffc0000b080001000101011100ffda0008010100003f00d2cf20ffd9', 'hex');
+const exifThumbnail = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), jpeg]);
+const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 2 + exifThumbnail.length]), exifThumbnail]);
+const jpegs = {
+  padded: Buffer.concat([jpeg, Buffer.alloc(32)]),
+  // Trailing bytes after EOI may contain anything, including an SOS-looking pair with no EOI after it.
+  trailer: Buffer.concat([jpeg, Buffer.from('ffda0004abcd', 'hex'), Buffer.alloc(16, 0x5a)]),
+  truncated: Buffer.concat([jpeg.subarray(0, -2), Buffer.alloc(32)]),
+  // Truncated main image whose EXIF thumbnail (inside APP1) carries its own SOS and EOI.
+  thumb: Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(20, -2), Buffer.alloc(8)]),
+};
+const google = 'https://generativelanguage.googleapis.com';
 const calls = [];
 let base, polls = 0;
 const wire = http.createServer(async (req, res) => {
@@ -41,6 +54,17 @@ const wire = http.createServer(async (req, res) => {
   calls.push({ path: req.url, headers: req.headers, payload });
   if (req.url === '/asset?private=signature') return res.end(video);
   const url = base + '/asset?private=signature';
+  // Official Gemini host (reached through the fetch rewrite below): the file download answers with a storage redirect.
+  if (req.headers['x-goog-api-key']) {
+    if (req.url === '/v1beta/models/veo-3.1-fast-generate:predictLongRunning') return res.end(JSON.stringify({ name:'models/veo-3.1-fast-generate/operations/gclip' }));
+    if (req.url === '/v1beta/models/veo-3.1-fast-generate/operations/gclip') return res.end(JSON.stringify({
+      done:true, response:{generateVideoResponse:{generatedSamples:[{video:{uri:google + '/v1beta/files/gfile:download?alt=media'}}]}} }));
+    if (req.url === '/v1beta/files/gfile:download?alt=media') { res.writeHead(302, { location: url }); return res.end(); }
+  }
+  // A gateway that accepts only bearer credentials on its chat endpoint.
+  if (payload?.model === 'bearer-only' && req.headers.authorization !== 'Bearer test-secret') { res.writeHead(401); return res.end('secret-detail'); }
+  const jpegCase = req.url === '/v1/images/generations' && /^gpt-image-(\w+)$/.exec(payload?.model || '')?.[1];
+  if (jpegCase && Object.hasOwn(jpegs, jpegCase)) return res.end(JSON.stringify({data:[{b64_json:jpegs[jpegCase].toString('base64')}]}));
   if (payload?.model === 'no-image') return res.end(JSON.stringify({usage:{cost_usd:0},choices:[{message:{content:'',reasoning_content:'private-data'}}]}));
   if (payload?.model === 'proxy-blocked') {res.writeHead(400);return res.end(JSON.stringify({error:'Unsupported proxy path: /v1/videos'}));}
   if (req.url === '/api/v3/contents/generations/tasks') return res.end(JSON.stringify({id:'seed'}));
@@ -145,6 +169,21 @@ const wire = http.createServer(async (req, res) => {
     ok(found.matches?.length === 2 && found.matches.some(m => m.motion === built.motion), 'local search retrieves reusable motion');
     ok(!(await build({})).ok && !(await build({dest:'../outside'})).ok && !(await build({dest:'motions/long',fps:60,seconds:8})).ok, 'guard path, overwrite and frame budget');
     ok((await build({dest:'motions/rejected',description:'reject'})).code === 'motion.person_not_tracked' && !fs.existsSync(path.join(ws,'motions/rejected')), 'pose failure leaves no project');
+    // On Windows a lingering grandchild (Blender) can keep the temp folder busy. Cleanup failure must not
+    // turn an already published project into an error the model would rerun.
+    const realRm = fs.promises.rm, held = [];
+    fs.promises.rm = async (target, options) => {
+      if (!String(target).includes('ruyi-motion-')) return realRm.call(fs.promises, target, options);
+      held.push(String(target));
+      throw Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' });
+    };
+    let busyCleanup;
+    try { busyCleanup = await build({dest:'motions/busy-cleanup'}).catch(error => ({ ok: false, error: error.message })); }
+    finally { fs.promises.rm = realRm; }
+    for (const dir of held) fs.rmSync(dir, { recursive: true, force: true });
+    ok(busyCleanup.ok && held.length === 1 && fs.existsSync(busyCleanup.report) && fs.readFileSync(busyCleanup.output_path).equals(video),
+      'temp cleanup failure keeps the published motion result ' + (busyCleanup.code || busyCleanup.error || ''));
+    ok((await build({dest:'motions/after-busy'})).ok, 'worker slot is released after a cleanup failure');
     configure({mediaGeneration,toolbox:{disabled:['motion-reference']}});
     ok(!(await build({dest:'motions/off'})).ok, 'component disabled');
     configure({mediaGeneration,allowCommandTools:false});
@@ -155,6 +194,40 @@ const wire = http.createServer(async (req, res) => {
     ok(line.ok && fs.readFileSync(line.path).equals(audio) && calls.at(-1).payload.voice === 'nova', 'OpenAI speech');
     const sound = await call({ kind: 'sound', dest: 'hit.mp3', prompt: 'a footstep', duration: 2 });
     ok(sound.ok && calls.at(-1).headers['xi-api-key'] === 'test-secret' && calls.at(-1).payload.duration_seconds === 2, 'sound effect API');
+    // exFAT/FAT32 drives and some shares refuse hard links. Speech, sound and images have no taskId to resume,
+    // so the billed result must still be published, exclusively and without overwriting anyone.
+    const realLink = fs.promises.link;
+    const refuseLink = (code, before) => async (from, to) => {
+      if (!path.basename(String(to)).startsWith('usb-')) return realLink.call(fs.promises, from, to);
+      if (before) before(String(to));
+      throw Object.assign(new Error('link refused'), { code });
+    };
+    try {
+      for (const code of ['EPERM', 'ENOTSUP', 'EISDIR', 'EXDEV']) {
+        fs.promises.link = refuseLink(code);
+        const dest = 'usb-' + code + '.mp3';
+        const published = await call({ ...speech, dest });
+        ok(published.ok && published.path === path.join(ws, dest) && fs.readFileSync(path.join(ws, dest)).equals(audio),
+          'hard link refused with ' + code + ': result published by exclusive write ' + (published.code || ''));
+      }
+      // Another writer takes the name between the pre-billing check and the exclusive open: never overwrite it,
+      // and never drop the billed result either. It goes to the next free numbered name.
+      let raceOnce = true;
+      fs.promises.link = refuseLink('EPERM', to => { if (raceOnce) { raceOnce = false; fs.writeFileSync(to, 'competitor'); } });
+      const raced = await call({ ...speech, dest: 'usb-race.mp3' });
+      ok(fs.readFileSync(path.join(ws, 'usb-race.mp3'), 'utf8') === 'competitor', 'fallback never overwrites a competing writer');
+      ok(raced.ok && raced.output_path === path.join(ws, 'usb-race-2.mp3') && raced.requested_path === path.join(ws, 'usb-race.mp3')
+        && fs.readFileSync(raced.output_path).equals(audio), 'billed result kept under the next free name after a race ' + (raced.code || ''));
+      // Any other publish failure after the complete file was staged keeps that only copy and reports it.
+      fs.promises.link = refuseLink('EIO');
+      const broken = await call({ ...speech, dest: 'usb-eio.mp3' });
+      const kept = broken.recoverable_path || '';
+      ok(!broken.ok && broken.code === 'EIO' && !fs.existsSync(path.join(ws, 'usb-eio.mp3')), 'other link failures still fail closed');
+      ok(path.dirname(kept) === ws && path.basename(kept).startsWith('usb-eio.mp3.') && kept.endsWith('.part')
+        && fs.existsSync(kept) && fs.readFileSync(kept).equals(audio) && /file_move/.test(broken.hint || ''), 'staged copy of the billed result is kept and reported ' + kept);
+      if (kept) fs.rmSync(kept, { force: true });
+    } finally { fs.promises.link = realLink; }
+    ok(!fs.readdirSync(ws).some(name => name.endsWith('.part')), 'no other staged .part file is left behind');
     for (const prompt of ['bad', 'error', 'redirect']) {
       const failed = await call({ ...speech, dest: 'bad.mp3', prompt });
       ok(!failed.ok && !JSON.stringify(failed).includes('sensitive-detail') && !fs.existsSync(path.join(ws, 'bad.mp3')) && !calls.some(c => c.path === '/wrong'), 'no partial output or secrets on ' + prompt);
@@ -224,6 +297,64 @@ const wire = http.createServer(async (req, res) => {
     const deniedImage = await call({kind:'image',dest:'locked.png',prompt:'cube'});
     ok(deniedImage.code === 'media.auth_failed' && deniedImage.status === 401 && !JSON.stringify(deniedImage).includes('secret-detail')
       && calls.length === beforeAuth + 1 && !fs.existsSync(path.join(ws,'locked.png')), 'auth failure never resubmits or leaks upstream errors');
+    // Anthropic-style providers on a chat media route authenticate like their own wire protocol (04i), not x-api-key only.
+    for (const [anthropicAuth, bearer, apiKeyHeader] of [['bearer', true, false], ['', true, true], ['x-api-key', false, true]]) {
+      const providers = config.providers.map(p => p.id === 'studio' ? {...p, apiStyle:'anthropic', ...(anthropicAuth ? {anthropicAuth} : {})} : p);
+      configure({ providers, mediaGeneration:{image:{providerId:'studio', model:anthropicAuth === 'x-api-key' ? banana : 'bearer-only', protocol:'chat'}} });
+      const start = calls.length;
+      const result = await call({kind:'image', dest:'anthropic-' + (anthropicAuth || 'auto') + '.png', prompt:'cube'});
+      const req = calls[start];
+      ok(result.ok && req?.path === '/v1/chat/completions' && (req.headers.authorization === 'Bearer test-secret') === bearer
+        && (req.headers['x-api-key'] === 'test-secret') === apiKeyHeader && !/test-secret/.test(JSON.stringify(result)),
+        'Anthropic gateway credentials (' + (anthropicAuth || 'auto') + ') ' + (result.code || ''));
+    }
+    // JPEG validity: data after EOI is common; a primary image with no EOI after its first scan is still truncated.
+    for (const name of ['padded', 'trailer']) {
+      configure({ mediaGeneration:{image:{providerId:'studio', model:'gpt-image-' + name, protocol:'images'}} });
+      const kept = await call({kind:'image', dest:name + '.png', prompt:'cube'});
+      ok(kept.ok && kept.output_path === path.join(ws, name + '.jpg') && fs.readFileSync(kept.output_path).equals(jpegs[name]), 'JPEG with trailing data is kept (' + name + ') ' + (kept.code || ''));
+    }
+    // padded.png is still free, so the second request passes the pre-billing check and is billed. Its JPEG would
+    // land on the taken padded.jpg: the paid bytes go to the next free name instead of being thrown away.
+    fs.writeFileSync(path.join(ws, 'padded.jpg'), 'earlier');
+    configure({ mediaGeneration:{image:{providerId:'studio', model:'gpt-image-padded', protocol:'images'}} });
+    const againStart = calls.length;
+    const again = await call({kind:'image', dest:'padded.png', prompt:'cube'});
+    ok(again.ok && again.output_path === path.join(ws, 'padded-2.jpg') && again.requested_path === path.join(ws, 'padded.png')
+      && again.inspect?.path === again.output_path && fs.readFileSync(again.output_path).equals(jpegs.padded)
+      && fs.readFileSync(path.join(ws, 'padded.jpg'), 'utf8') === 'earlier' && calls.slice(againStart).filter(c => c.payload).length === 1,
+      'billed JPEG whose sibling name is taken is saved under a fresh name ' + (again.code || ''));
+    for (const name of ['truncated', 'thumb']) {
+      configure({ mediaGeneration:{image:{providerId:'studio', model:'gpt-image-' + name, protocol:'images'}} });
+      const rejected = await call({kind:'image', dest:name + '.png', prompt:'cube'});
+      ok(!rejected.ok && rejected.stage === 'validate' && !fs.readdirSync(ws).some(file => file.startsWith(name)), 'JPEG without EOI is still rejected (' + name + ')');
+    }
+    // OpenAI Videos (Sora) accepts only 4, 8 or 12 seconds.
+    configure({ mediaGeneration:{video:{providerId:'studio', model:'sora-2', protocol:'videos'}} });
+    const soraStart = calls.length;
+    const sora = await call({kind:'video', dest:'sora.mp4', prompt:'teal cube'});
+    ok(sora.ok && calls[soraStart]?.path === '/v1/videos' && calls[soraStart].payload.seconds === '4', '/videos defaults to an accepted 4 second clip ' + (sora.code || ''));
+    // Official Gemini: the generated file endpoint redirects to storage. Follow it through the guarded
+    // downloader without forwarding the key, for a new job and for a resume by taskId.
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (input, init) => {
+      const target = String(input?.url ?? input);
+      return realFetch(target.startsWith(google + '/') ? base + target.slice(google.length) : input, init);
+    };
+    try {
+      const providers = [...config.providers, { id:'gemini', type:'openai-compat', baseUrl:google + '/v1beta', apiKey:'test-secret', model:'gemini-chat' }];
+      configure({ providers, mediaGeneration:{video:{providerId:'gemini', model:veo, protocol:'gemini'}} });
+      for (const [label, args] of [['new', {prompt:'teal cube'}], ['resume', {taskId:'gclip'}]]) {
+        const start = calls.length;
+        const clip = await call({kind:'video', dest:'gemini-' + label + '.mp4', ...args});
+        const hops = calls.slice(start);
+        const download = hops.find(c => c.path === '/v1beta/files/gfile:download?alt=media');
+        const storage = hops.find(c => c.path === '/asset?private=signature');
+        ok(clip.ok && fs.readFileSync(clip.output_path).equals(video) && download?.headers['x-goog-api-key'] === 'test-secret'
+          && storage && !storage.headers['x-goog-api-key'] && !storage.headers.authorization && hops.filter(c => c.payload).length === (label === 'new' ? 1 : 0)
+          && !/signature|test-secret/.test(JSON.stringify(clip)), 'Gemini download redirect followed without the key (' + label + ') ' + (clip.code || ''));
+      }
+    } finally { globalThis.fetch = realFetch; }
     configure({mediaGeneration});
     const stopped = await call({ ...speech, dest: 'stop.mp3' }, AbortSignal.abort());
     ok(stopped.code === 'media.cancelled', 'stop is honored');

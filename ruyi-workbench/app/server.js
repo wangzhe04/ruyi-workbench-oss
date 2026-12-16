@@ -50471,6 +50471,16 @@ const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
 // 这两张表只扫【命令类】工具的入参。编排类工具(orchestrate_agents / spawn_agent)的入参是给子代理的任务描述文字 —— 「重构一下 fetch( ) 封装」「用 curl 测接口」
 // 在那里是散文,不是命令;子代理自己的每一步工具调用在它自己的回合里照样过闸。
 const STEWARD_AUTO_ASK_PROSE_TOOLS = Object.freeze(['orchestrate_agents', 'spawn_agent']);
+// 3.1 发布前复核:media_generate 不带 taskId = 一次新的付费生成提交。钱花出去收不回,图片 / 语音 / 音效连任务号都没有。
+// 智能自动档对它恒停下来问(07 nativeToolGate),管家在【任何档位】都不替用户批(13l steward_decide,排在永久豁免与
+// 代批十道闸之前 —— 代批闸放得行的类别也不能把它带过去)。判据只住这里,两边同读。带非空 taskId = 续取已提交的任务,
+// 不产生新计费,口径不变。工具名按裸名认(MCP 前缀形态同样算,宁可多问)。返回 '' / 'paid_generation'。
+function stewardPaidSubmissionReason(toolName, input) {
+  const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
+  if (bare !== 'media_generate') return '';
+  const taskId = input && typeof input === 'object' && !Array.isArray(input) ? input.taskId : undefined;
+  return typeof taskId === 'string' && taskId !== '' ? '' : 'paid_generation';
+}
 // 返回 '' / 'egress' / 'dataroot'(同时命中报 dataroot —— 读密钥更要紧)。toolName 可缺省(= 扫)。
 function stewardAutoAskSensitiveKind(toolName, input) {
   if (input == null) return '';
@@ -50506,6 +50516,7 @@ function stewardAutoAskScanIncomplete(toolName, input) {
 // 智能自动停下来问的原因(给子代理的拒绝文案 / 日志用):命中哪一类就说哪一类;没有命中返回 ''。
 function stewardAutoAskReason(toolName, input) {
   if (input == null && !toolName) return '';
+  if (stewardPaidSubmissionReason(toolName, input)) return '新的付费生成提交,会向服务商计费';
   const hit = stewardExemptReason(toolName, input);
   if (hit) return hit.category && STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] ? STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] : '高风险工具';
   if (stewardAutoAskIndirect(input)) return '命令是拼接 / 编码 / 求值出来的,看不出真正要跑什么';
@@ -60226,7 +60237,8 @@ function nativeToolGate(mode, tier, toolName, input) {
   if (mode === 'plan' || mode === 'dontAsk') return 'block';
   // v1.4.3: 'auto' mode — AI risk-classifier decides. In the native engine we approximate:
   // allow edit-tier (low-risk, reversible) and prompt for exec-tier.
-  if (toolName === 'media_generate' && !input?.taskId) return 'ask';
+  // 新的付费生成(06i stewardPaidSubmissionReason)在 bypass 以外的放行档一律问人;管家同样不代批(13l)。
+  if (stewardPaidSubmissionReason(toolName, input)) return 'ask';
   if (mode === 'auto' && tier === 'edit') return payloadAsk;
   if (mode === 'acceptEdits' && tier === 'edit') return payloadAsk;
   if (mode === 'auto') {
@@ -82572,10 +82584,30 @@ const MediaGeneration = (() => {
     return bytes.toString('latin1', 0, 3) === 'ID3' || (bytes[0] === 255 && (bytes[1] & 0xe6) === 0xe2);
   }
 
+  const jpegEnd = Buffer.from([0xff, 0xd9]);
+  // Offset of the primary image's first scan (SOS), or -1. Walking the header segments by their lengths skips an
+  // EXIF thumbnail inside APP1, whose own SOS and EOI must not stand in for the main image's.
+  function jpegFirstScan(data) {
+    for (let at = 2; at + 4 <= data.length;) {
+      if (data[at] !== 0xff) return -1;
+      const marker = data[at + 1];
+      if (marker === 0xda) return at;
+      if (marker === 0xff) { at += 1; continue; }
+      if (marker === 0xd8 || marker === 0xd9) return -1;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { at += 2; continue; }
+      const length = data.readUInt16BE(at + 2);
+      if (length < 2) return -1;
+      at += 2 + length;
+    }
+    return -1;
+  }
   function imageExtension(data) {
     if (!Buffer.isBuffer(data) || data.length < 24) return '';
     if (data.toString('hex', 0, 8) === '89504e470d0a1a0a' && data.includes('IHDR') && data.includes('IEND')) return '.png';
-    if (data.readUInt16BE(0) === 0xffd8 && data.readUInt16BE(data.length - 2) === 0xffd9) return '.jpg';
+    // Encoders and gateways may append padding, metadata or a second picture after EOI, so EOI need not be the
+    // last two bytes. It must follow the first scan: a truncated image is still rejected.
+    const scan = data.readUInt16BE(0) === 0xffd8 ? jpegFirstScan(data) : -1;
+    if (scan > 0 && data.lastIndexOf(jpegEnd) > scan) return '.jpg';
     if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return '.webp';
     return '';
   }
@@ -82671,8 +82703,10 @@ const MediaGeneration = (() => {
   const publicTower = 'https://tower-ai.yottastudios.com';
   const towerModels = { image: /^gemini-(?:nano-banana-2\.1|2\.5-flash-image|3-pro-image|3\.1-flash-image)$/, video: /^veo-3\.1-(?:fast-)?generate$/ };
   const towerTicket = /^(gt_[\w-]{1,100})(?:~([\w-]{1,128}))?$/;
-  let webBusy = false;
+  // The helper that currently owns the single Tower window. Each child releases only its own claim.
+  let webOwner = null;
   const automaticTurns = new WeakMap();
+  const jobKey = prompt => require('node:crypto').createHash('sha256').update(prompt).digest('hex');
   function reserveJob(turn, kind, model, providerId, limit, initial, prompt) {
     if (!turn || !turn.id || !Number.isInteger(turn.turnSeq) || ![1,2,3,5].includes(limit) ||
         initial?.protocol !== 'tower-web' || initial.autoLimit !== limit || initial.model !== model ||
@@ -82683,15 +82717,21 @@ const MediaGeneration = (() => {
       automaticTurns.set(turn,state);
     }
     const jobs = state[kind];
-    const key = require('node:crypto').createHash('sha256').update(prompt).digest('hex');
+    const key = jobKey(prompt);
     if (jobs.has(key)) return 'media.auto_duplicate';
     if (jobs.size >= limit) return 'media.auto_limit';
-    // Count the attempt before any asynchronous work. An ambiguous timeout must not refund a slot.
+    // Count the attempt before any asynchronous work. An ambiguous timeout must not refund a slot;
+    // only releaseJob may return it, and only when the submission never reached the helper.
     jobs.add(key);
   }
+  function releaseJob(turn, kind, prompt) {
+    const state = automaticTurns.get(turn);
+    if (state?.seq === turn.turnSeq) state[kind].delete(jobKey(prompt));
+  }
+  // Every throw from here happens before the helper receives a packet, so no job has been sent.
   function towerBrowser(readOnly, signal, siteFlag, automatic) {
     if (process.platform !== 'win32') throw new Error('web_unavailable');
-    if (webBusy) throw new Error('web_busy');
+    if (webOwner) throw new Error('web_busy');
     const directory = externalRoot();
     const exe = require('node:path').join(directory, 'RuyiTower.exe');
     const env = {};
@@ -82701,8 +82741,17 @@ const MediaGeneration = (() => {
     const child = require('node:child_process').spawn(exe, [readOnly ? '--read' : automatic ? '--auto' : '--job', ...(siteFlag ? [siteFlag] : [])], {
       cwd: directory, stdio: ['pipe','pipe','ignore'], env, windowsHide: readOnly || automatic, shell: false,
     });
-    webBusy = true;
-    const exited = new Promise(resolve => child.once('close', () => { webBusy = false; resolve(); }));
+    if (child.pid === undefined) {
+      // Missing or blocked RuyiTower.exe. Node reports the failure later as an 'error' event; nothing started.
+      child.once('error', () => {});
+      throw new Error('web_unavailable');
+    }
+    webOwner = child;
+    // A WebView2 grandchild can inherit stdout and postpone 'close' indefinitely. Process exit frees the window slot.
+    let release;
+    const exited = new Promise(resolve => { release = () => { if (webOwner === child) webOwner = null; resolve(); }; });
+    child.once('exit', release);
+    child.once('close', release);
     let current, done = false, buffer = '';
     function close() {
       if (done) return;
@@ -82769,7 +82818,8 @@ const MediaGeneration = (() => {
       return failure('media.tower_provider', {hint:'Choose the Tower AI provider and a supported model ID without a media suffix.'});
     }
     const veo = video && (/veo/i.test(model) || mode === 'gemini');
-    const duration = args.duration ?? (veo ? 4 : mode === 'tokenhub' && /^minimax-video-v2/i.test(model) ? 6 : 5);
+    // The /videos protocol is the OpenAI Videos (Sora) shape: seconds "4", "8" or "12" and a WxH size.
+    const duration = args.duration ?? (veo || mode === 'videos' ? 4 : mode === 'tokenhub' && /^minimax-video-v2/i.test(model) ? 6 : 5);
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
     let taskId = args.taskId;
     if (taskId !== undefined && (typeof taskId !== 'string' || prompt || (tower ? !towerTicket.test(taskId) :
@@ -82794,33 +82844,42 @@ const MediaGeneration = (() => {
     if (ark && duration < 4) return failure('media.invalid_duration');
     const modernWan = /^(?:wan-?v?2\.7|happyhorse)/i.test(model);
     if (mode === 'wan' && modernWan && duration < 3) return failure('media.invalid_duration');
-    let status, stage = 'submit';
-    async function request(target, body, binary = false) {
+    let status, stage = 'submit', dispatched = false;
+    const chatStyle = ['chat','responses'].includes(mode);
+    // redirect: only for a download hop whose redirect target is fetched separately, without these headers.
+    async function request(target, body, binary = false, redirect = false) {
       stage = body ? 'submit' : binary ? 'download' : 'poll';
       status = undefined;
-      const headers = new Headers(provider.extraHeaders || {});
+      // Chat-style generation authenticates exactly like the provider's own wire protocol (an Anthropic gateway
+      // may need x-api-key, bearer or both). The dedicated media APIs keep their own documented header.
+      const headers = new Headers(chatStyle ? providerWireProtocol(provider).requestHeaders(provider) : provider.extraHeaders || {});
       const key = String(provider.apiKey || '').trim();
-      if (key) {
+      if (key && !chatStyle) {
         if (sound) headers.set('xi-api-key', key);
         else if (isGoogle) headers.set('x-goog-api-key', key);
-        else if (provider.apiStyle === 'anthropic' && ['chat','responses'].includes(mode)) headers.set('x-api-key', key);
         else if (!headers.has('authorization')) headers.set('authorization', 'Bearer ' + key);
       }
       if (body) headers.set('content-type', 'application/json');
       if (mode === 'wan' && body) headers.set('X-DashScope-Async', 'enable');
-      const timeout = AbortSignal.timeout(video && !binary && !['chat','responses'].includes(mode) ? 30000 : video ? 300000 : 120000);
+      const timeout = AbortSignal.timeout(video && !binary && !chatStyle ? 30000 : video ? 300000 : 120000);
       assertAllowed();
       const response = await fetch(target, {
-        method: body ? 'POST' : 'GET', headers, redirect: 'error',
+        method: body ? 'POST' : 'GET', headers, redirect: redirect ? 'manual' : 'error',
         body: body && JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       status = response.status;
+      if (redirect && status >= 300 && status < 400) {
+        const location = response.headers.get('location');
+        await response.body?.cancel();
+        if (!location) throw new Error('response');
+        return { location: new URL(location, target).href };
+      }
       if (status === 400 || status === 404) {
         const detail = await bytes(response, 8192, true);
         if (/unsupported proxy path/i.test(detail.toString('utf8'))) throw new Error('endpoint');
         throw new Error('response');
       }
-      const limit = video ? (binary ? 100 : ['chat','responses'].includes(mode) ? 136 : 2) : (binary ? 24 : 34);
+      const limit = video ? (binary ? 100 : chatStyle ? 136 : 2) : (binary ? 24 : 34);
       const data = await bytes(response, limit * MiB);
       if (binary) return data;
       stage = 'parse';
@@ -82838,11 +82897,16 @@ const MediaGeneration = (() => {
         if (decoded.length > maxBytes) throw new Error('limit');
         return decoded;
       }
-      const url = new URL(source?.url);
+      let url = new URL(source?.url);
       if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw new Error('url');
-      // Only the official API's generated file endpoint may require the Google key.
+      // Only the official API's generated file endpoint may require the Google key. It answers with a redirect
+      // to storage; that hop goes through the guarded downloader below and never receives the key.
       if (isGoogle && url.origin === new URL(google).origin && /^\/v1beta\/files\/[a-z0-9_-]+:download$/i.test(url.pathname)) {
-        return request(google + url.pathname.slice('/v1beta'.length) + '?alt=media', undefined, true);
+        const reply = await request(google + url.pathname.slice('/v1beta'.length) + '?alt=media', undefined, true, true);
+        if (Buffer.isBuffer(reply)) return reply;
+        url = new URL(reply.location);
+        status = undefined; // The redirect itself succeeded; a storage failure must not be reported as 302.
+        if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw new Error('url');
       }
       assertAllowed();
       stage = 'download';
@@ -82866,6 +82930,8 @@ const MediaGeneration = (() => {
         if (mode === 'tower-web') {
           web ||= towerBrowser(resume,signal,siteFlag,automatic);
           const packet = {op,input,model:payload.model,label:model+'  '+(resume ? '' : text)};
+          // From here the helper may press Generate. Any later failure is ambiguous and keeps the automatic slot.
+          if (op === 'web.submit') dispatched = true;
           const result = await web.send(packet);
           status = result.status;
           if (status !== 200 || result.data == null) {
@@ -82974,6 +83040,8 @@ const MediaGeneration = (() => {
           state = reply.status || generation.task?.status;
         }
       } finally {
+        // Not Windows, another Tower window, a missing helper or a stop before submission: nothing was sent.
+        if (automatic && !dispatched) releaseJob(turn, kind, text);
         if (web) {
           web.close();
           await Promise.race([web.exited, delay(2000, undefined, {ref:false})]);
@@ -83088,10 +83156,13 @@ const MediaGeneration = (() => {
         hint: 'The provider returned no usable media. Check generation protocol and billing. Do not resubmit automatically.',
       });
       if (tower && (status === 401 || status === 403 || /^web_/.test(error?.message || ''))) {
+        // A new web job that never reached the helper can say so; the model must not hunt for a phantom task.
+        const unsent = mode === 'tower-web' && !args.taskId && !dispatched;
         return failure(status === 401 || status === 403 ? 'media.auth_failed' : 'media.web_unavailable', {
           model, protocol: mode, stage, ...(status ? {status} : {}), ...(taskId ? {taskId} : {}),
           hint: mode === 'tower' ? 'Tower drawing API access denied. Select Tower AI Web and sign in. Never retry a paid prompt automatically.'
-            : error?.message === 'web_busy' ? 'Another Tower window is running. Wait for it to finish.'
+            : error?.message === 'web_busy' ? 'Another Tower window is running. Wait for it to finish.' + (unsent ? ' No job was sent.' : '')
+            : unsent && error?.message === 'web_unavailable' ? 'RuyiTower.exe did not start. It needs the Windows desktop helper. No job was sent.'
             : intranet ? 'Sign in using RuyiTower.exe '+siteFlag+'. Check the intranet topic before any retry.'
             : 'Check RuyiTower.exe and sign in through its window. Check the drawing topic before any retry.',
         });
@@ -83196,7 +83267,10 @@ const MotionReference = (() => {
           || files['review.mp4'].toString('ascii', 4, 8) !== 'ftyp') return failure('invalid_output');
       return await host.publish(files, report.summary);
     } finally {
+      // Cleanup is best effort. On Windows a lingering grandchild (Blender) can keep the folder busy;
+      // that must not turn an already published project into a failure the model would rerun.
       try { if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }); }
+      catch (error) { try { host.audit('cleanup_failed', undefined, String(error?.code || 'error')); } catch {} }
       finally { busy = false; }
     }
   }
@@ -84768,6 +84842,33 @@ function fileToolPrivacySourceOptions(ctx, tool) {
   } };
 }
 let motionSemanticRetrieval;
+// Hard links are NTFS-only on Windows: exFAT/FAT32 drives and some shares refuse them (EPERM, ENOTSUP, EISDIR ...).
+// A generated image or voice clip has no taskId to resume, so a refused link must not discard the paid result.
+// The fallback creates the destination exclusively ('wx') and removes only a file it created itself. The staged
+// copy is never touched here; on any failure the caller decides whether it must be kept (media_generate keeps it).
+const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
+async function publishStagedFileExclusive(staged, dest, data) {
+  try { await fsp.link(staged, dest); return 'link'; }
+  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  const handle = await fsp.open(dest, 'wx', 0o600);
+  try {
+    try { await handle.writeFile(data); } finally { await handle.close(); }
+  } catch (error) {
+    await fsp.unlink(dest).catch(() => {});
+    throw error;
+  }
+  return 'copy';
+}
+// A generated image, voice clip or sound effect is billed and has no taskId to fetch it again, so a taken name must
+// not throw it away. Taken names: an earlier JPEG already sits on cube.jpg when the provider again answers a
+// request for cube.png with JPEG, or another writer created the file while the provider worked. The result then
+// goes to the next free numbered name (cube-2.jpg ... cube-9.jpg, then one random suffix). Nothing is overwritten.
+const MEDIA_SAVE_NAME_ATTEMPTS = 10;
+function mediaSaveCandidate(stem, suffix, attempt) {
+  if (attempt === 0) return stem + suffix;
+  if (attempt < MEDIA_SAVE_NAME_ATTEMPTS - 1) return stem + '-' + (attempt + 1) + suffix;
+  return stem + '-' + crypto.randomUUID().slice(0, 8) + suffix;
+}
 const FILE_TOOL_HANDLERS = {
   acceptance_report: { paths: 'both', guardNote: '', handler: async (args, ctx) => {
     if (!args.path || !args.title || !Array.isArray(args.checks) || !args.checks.length || args.checks.length > 50) return { ok: false, code: 'invalid_report', error: 'Provide path, title and 1..50 checks.' };
@@ -84916,39 +85017,57 @@ const FILE_TOOL_HANDLERS = {
     const refusal = await check(requested);
     if (refusal) return refusal;
     const assertAllowed = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    const publish = async (data, dest) => {
+      const refusal = await check(dest);
+      if (refusal) return refusal;
+      return withNativeFileChange(ctx, 'media_generate', [dest], async function publishGeneratedMedia() {
+        const refused = await check(dest);
+        if (refused) return refused;
+        if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+        const jctx = await journalSessionCtx(ctx);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'media_generate', dest, 'create', null, journalBytesImage(data));
+        // Publish the complete file without ever replacing a competing writer's output.
+        const tmp = dest + '.' + crypto.randomUUID() + '.part';
+        let created = false, staged = false, keep = false;
+        try {
+          assertAllowed();
+          await fsp.mkdir(path.dirname(dest), { recursive: true });
+          const handle = await fsp.open(tmp, 'wx', 0o600);
+          created = true;
+          try { await handle.writeFile(data); } finally { await handle.close(); }
+          staged = true;
+          assertAllowed();
+          await publishStagedFileExclusive(tmp, dest, data);
+        } catch (e) {
+          await fileToolDropPhantom(jctx, 'media_generate', dest, jr);
+          if (String(e?.code || '').startsWith('privacy.') || ctx?.signal?.aborted) throw e;
+          const failure = describeFsWriteError(e, dest);
+          // EEXIST: the caller retries under the next free name. Otherwise the complete staged file is the only copy
+          // of a billed result: keep it where it is and report it instead of deleting it.
+          if (!staged || e?.code === 'EEXIST') return failure;
+          keep = true;
+          return { ...failure, recoverable_path: tmp,
+            hint: 'The generated file is complete and was kept at recoverable_path. Move it to a final name with file_move. Do not generate it again.' };
+        } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
+        const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
+        return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
+      });
+    };
     return MediaGeneration.generate(args, {
       provider, model: route.model, protocol: route.protocol, base, signal: ctx?.signal, assertAllowed, getAsset: httpGetGuarded,
       autoLimit: route.autoLimit, turn: ctx?.mainTurn === true ? ctx.session : null,
       initialRoute: ctx?.config?.mediaGeneration?.[args.kind],
       save: async (data, extension) => {
-        const dest = extension && extension !== ext ? requested.slice(0, -ext.length) + extension : requested;
-        const refusal = await check(dest);
-        if (refusal) return refusal;
-        return withNativeFileChange(ctx, 'media_generate', [dest], async function publishGeneratedMedia() {
-          const refused = await check(dest);
-          if (refused) return refused;
-          if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
-          const jctx = await journalSessionCtx(ctx);
-          const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'media_generate', dest, 'create', null, journalBytesImage(data));
-          // Publish the complete file without ever replacing a competing writer's output.
-          const tmp = dest + '.' + crypto.randomUUID() + '.part';
-          let created = false;
-          try {
-            assertAllowed();
-            await fsp.mkdir(path.dirname(dest), { recursive: true });
-            const handle = await fsp.open(tmp, 'wx', 0o600);
-            created = true;
-            try { await handle.writeFile(data); } finally { await handle.close(); }
-            assertAllowed();
-            await fsp.link(tmp, dest);
-          } catch (e) {
-            await fileToolDropPhantom(jctx, 'media_generate', dest, jr);
-            if (String(e?.code || '').startsWith('privacy.') || ctx?.signal?.aborted) throw e;
-            return describeFsWriteError(e, dest);
-          } finally { if (created) await fsp.unlink(tmp).catch(() => {}); }
-          const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
-          return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
-        });
+        const stem = requested.slice(0, -ext.length);
+        const suffix = extension && extension !== ext ? extension : requested.slice(-ext.length);
+        let taken = null;
+        for (let attempt = 0; attempt < MEDIA_SAVE_NAME_ATTEMPTS; attempt++) {
+          const dest = mediaSaveCandidate(stem, suffix, attempt);
+          const result = await publish(data, dest);
+          if (result?.code !== 'EEXIST') return result?.ok && dest !== requested ? { ...result, requested_path: requested } : result;
+          taken ||= result;
+        }
+        return taken;
       },
     });
   } },
@@ -87655,11 +87774,11 @@ const MCP_TOOLS = [
     description: 'Generate a new workspace MP4 (Veo/Wan), reference image (Nano Banana or configured image model) or MP3 (speech or sound effect). Sends text to a paid provider. Only on explicit request. Use turntable for modeling, motion for keyframes. Pending media: resume with taskId, kind and same dest only. Never resubmit a billed prompt automatically. Follow successful video with file_read(as:image, videoMode:overview) or window for timed poses. Return a file link.',
     inputSchema: { type: 'object', required: ['kind', 'dest'], properties: {
       kind: { type: 'string', enum: ['video', 'image', 'speech', 'sound'] },
-      dest: { type: 'string', description: 'New workspace .mp4 for video, .png for images (use returned path for actual format), or .mp3 for speech/sound' },
+      dest: { type: 'string', description: 'New workspace .mp4 for video, .png for images, or .mp3 for speech/sound. Use the returned output_path: format or a taken name can change it' },
       prompt: { type: 'string', description: 'Required for creation. Video description up to 1300 characters, exact speech up to 4096, sound description up to 450.' },
       taskId: { type: 'string', description: 'Existing video task or Tower topic gt_... (optionally ~generationId) for image/video. Omit prompt to resume.' },
       preset: { type: 'string', enum: ['custom', 'turntable', 'motion'] },
-      duration: { type: 'integer', minimum: 2, maximum: 15, description: 'Omit to use model default. Veo accepts 4, 6 or 8 (default 4), MiniMax v2.3 accepts 6 or 10, most others default to 5' },
+      duration: { type: 'integer', minimum: 2, maximum: 15, description: 'Omit to use model default. Veo accepts 4, 6 or 8 (default 4), OpenAI /videos (Sora) 4, 8 or 12 (default 4), MiniMax v2.3 6 or 10, most others default to 5' },
       portrait: { type: 'boolean', description: 'Vertical video, default false' },
       voice: { type: 'string', description: 'Speech voice ID, default alloy' },
     } },
@@ -88801,7 +88920,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_decide',
-    description: '替用户答复一条线程的待决(权限请求 permission / 提问 question / 计划 plan / 任务池 pool)。放行范围由【目标线程自己的权限档】决定,你没有独立档位:每步都问/只做计划 -> 一律只提议;改文件不问 -> 只可放行 read/edit 级权限请求;智能自动 -> 除永久豁免外都可替答(全自动档从不停下来问,没有东西可答)。命令是拼接、编码或求值出来的(看不出真正要跑什么),不在五类里也一样只能交给用户。不该由你答的会返回 {ok:false,error:"propose_required",reason},此时【不要重试】,把这件事作为提议交给用户按。永久豁免(对外发送/支付/安装卸载/系统设置/关机格式化等不可撤销且外溢的动作)默认返回 propose_required。**拒绝类(action:deny / reject)不受上面这些闸限制**:拒绝只会让事情少发生,任何权限档、命中永久豁免的待决都可以直接拒(仍记决策日志);放行类(allow / approve / answer)一个字不松。代批例外:线程此刻按「智能自动」在跑、用户没说过这条别管(不论是你开的、定时任务开的还是用户自己开的),命令正文命中的是删数据/装卸载/推送远端/对外发送这几类里的非底线项(关机、格式化、改注册表、发邮件、支付等底线项永远不代批),全文不超过 300 字(就是你看到的那段命令摘录 —— 看不全的不准批),删数据类的目标是相对路径(写了盘符、以 / 开头、~、$env:、%变量% 的一律不代批),命令里没有拼接/编码/求值这类间接构造,且你在 riskNote 里写了理由 —— 这时你可以判断后替用户放行。【只有】当这条命令明显是在做线程受托的那件事、只动它自己的工作文件夹、不碰密钥与凭据、推送或发送的目标正是任务里点名的那一个时才代批;拿不准就不代批,交给用户。推送远端/对外发送类在线程读过网页或外部工具结果之后一律不代批,每小时最多代批 6 次。不满足时工具会拒绝并在 blockedBy 里说是哪一条(switch_off 开关关/mode 线程此刻不是智能自动/not_watched 用户说过这条别管/floor 含底线项/scan_limit 命令超过摘录长度或没扫全,你看不全/indirect_command 命令是拼接、编码或求值出来的,判不出真正要跑什么/absolute_target 删数据的目标写了绝对或家目录路径/tainted 读过外部内容/risk_note 没写理由/hourly_cap 本小时已满),此时不要重试、不要改写 riskNote 再试,把它作为提议交给用户按。代批成功会返回 exemptDelegation,工作台会给用户出一行回执、理由记进行动流水。何时用:收件箱出现 needs_you 且目标线程权限允许你代答 —— 智能自动线程的权限请求就是交给你的,每条都要表态(放行、拒绝,或工具挡回 / 确实判断不了时交给用户并说清卡在哪),不要只说一句留给你。何时别用:你拿不准用户意图时——宁可提议。expectedVersion 省略则用当前版本(并发改动会返回 version_conflict,属正常,重读后再决定)。',
+    description: '替用户答复一条线程的待决(权限请求 permission / 提问 question / 计划 plan / 任务池 pool)。放行范围由【目标线程自己的权限档】决定,你没有独立档位:每步都问/只做计划 -> 一律只提议;改文件不问 -> 只可放行 read/edit 级权限请求;智能自动 -> 除永久豁免外都可替答(全自动档从不停下来问,没有东西可答)。命令是拼接、编码或求值出来的(看不出真正要跑什么),不在五类里也一样只能交给用户。新的付费生成(media_generate 不带 taskId,会向服务商计费)在任何档位都只能交给用户(blockedBy paid_generation);带 taskId 的续取不受此限。不该由你答的会返回 {ok:false,error:"propose_required",reason},此时【不要重试】,把这件事作为提议交给用户按。永久豁免(对外发送/支付/安装卸载/系统设置/关机格式化等不可撤销且外溢的动作)默认返回 propose_required。**拒绝类(action:deny / reject)不受上面这些闸限制**:拒绝只会让事情少发生,任何权限档、命中永久豁免的待决都可以直接拒(仍记决策日志);放行类(allow / approve / answer)一个字不松。代批例外:线程此刻按「智能自动」在跑、用户没说过这条别管(不论是你开的、定时任务开的还是用户自己开的),命令正文命中的是删数据/装卸载/推送远端/对外发送这几类里的非底线项(关机、格式化、改注册表、发邮件、支付等底线项永远不代批),全文不超过 300 字(就是你看到的那段命令摘录 —— 看不全的不准批),删数据类的目标是相对路径(写了盘符、以 / 开头、~、$env:、%变量% 的一律不代批),命令里没有拼接/编码/求值这类间接构造,且你在 riskNote 里写了理由 —— 这时你可以判断后替用户放行。【只有】当这条命令明显是在做线程受托的那件事、只动它自己的工作文件夹、不碰密钥与凭据、推送或发送的目标正是任务里点名的那一个时才代批;拿不准就不代批,交给用户。推送远端/对外发送类在线程读过网页或外部工具结果之后一律不代批,每小时最多代批 6 次。不满足时工具会拒绝并在 blockedBy 里说是哪一条(switch_off 开关关/mode 线程此刻不是智能自动/not_watched 用户说过这条别管/floor 含底线项/scan_limit 命令超过摘录长度或没扫全,你看不全/indirect_command 命令是拼接、编码或求值出来的,判不出真正要跑什么/absolute_target 删数据的目标写了绝对或家目录路径/tainted 读过外部内容/risk_note 没写理由/hourly_cap 本小时已满),此时不要重试、不要改写 riskNote 再试,把它作为提议交给用户按。代批成功会返回 exemptDelegation,工作台会给用户出一行回执、理由记进行动流水。何时用:收件箱出现 needs_you 且目标线程权限允许你代答 —— 智能自动线程的权限请求就是交给你的,每条都要表态(放行、拒绝,或工具挡回 / 确实判断不了时交给用户并说清卡在哪),不要只说一句留给你。何时别用:你拿不准用户意图时——宁可提议。expectedVersion 省略则用当前版本(并发改动会返回 version_conflict,属正常,重读后再决定)。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['missionId', 'interventionId', 'action'],
       properties: {
@@ -101239,6 +101358,15 @@ async function stewardImplDecide(args, ctx, config) {
   // 现在拒绝类跳过永久豁免 / 代批十道闸与权限档判定(目标待决存在、没有被用户当面坐着,这两道前置闸仍在);
   // 放行类(allow / approve / answer)一个字不松。决策日志照常记,mayAct 如实写 'auto'。
   const refusing = action === 'deny' || action === 'reject';
+  // 3.1 发布前复核:新的付费生成提交(06i stewardPaidSubmissionReason:media_generate 不带 taskId)。智能自动档正是因为它才停下来问
+  // (07 nativeToolGate);它不在五类豁免里、也没有任何闸咬得住,修前全自动线程里管家可以替用户批掉一次计费。现在放行类在任何档位
+  // 一律交回用户,排在永久豁免与代批十道闸之前(代批放得行的类别也不能把它带过去);拒绝类照常可以;带 taskId 的续取不受影响。
+  if (type === 'permission' && !refusing && stewardPaidSubmissionReason(toolName, current.input)) {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次是一次新的付费生成提交(会向服务商计费,提交后无法撤回)—— 这一条必须你亲自决定`, {
+      reason: 'paid_generation', missionId, interventionId, type, toolName, tier, permissionMode,
+      delegable: false, blockedBy: 'paid_generation',
+    });
+  }
   // 2026-10:命令是拼出来 / 编码出来 / 求值出来的(06i stewardAutoAskIndirect,智能自动正是因为它才停下来问):
   // 不在五类豁免里,但管家同样判不出它真正要跑什么 —— 放行类一律交回用户,拒绝类照常可以。
   if (type === 'permission' && !exemptHit && !refusing && stewardAutoAskIndirect(exemptInput)) {

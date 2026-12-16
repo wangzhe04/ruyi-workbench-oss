@@ -1523,6 +1523,33 @@ function fileToolPrivacySourceOptions(ctx, tool) {
   } };
 }
 let motionSemanticRetrieval;
+// Hard links are NTFS-only on Windows: exFAT/FAT32 drives and some shares refuse them (EPERM, ENOTSUP, EISDIR ...).
+// A generated image or voice clip has no taskId to resume, so a refused link must not discard the paid result.
+// The fallback creates the destination exclusively ('wx') and removes only a file it created itself. The staged
+// copy is never touched here; on any failure the caller decides whether it must be kept (media_generate keeps it).
+const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
+async function publishStagedFileExclusive(staged, dest, data) {
+  try { await fsp.link(staged, dest); return 'link'; }
+  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  const handle = await fsp.open(dest, 'wx', 0o600);
+  try {
+    try { await handle.writeFile(data); } finally { await handle.close(); }
+  } catch (error) {
+    await fsp.unlink(dest).catch(() => {});
+    throw error;
+  }
+  return 'copy';
+}
+// A generated image, voice clip or sound effect is billed and has no taskId to fetch it again, so a taken name must
+// not throw it away. Taken names: an earlier JPEG already sits on cube.jpg when the provider again answers a
+// request for cube.png with JPEG, or another writer created the file while the provider worked. The result then
+// goes to the next free numbered name (cube-2.jpg ... cube-9.jpg, then one random suffix). Nothing is overwritten.
+const MEDIA_SAVE_NAME_ATTEMPTS = 10;
+function mediaSaveCandidate(stem, suffix, attempt) {
+  if (attempt === 0) return stem + suffix;
+  if (attempt < MEDIA_SAVE_NAME_ATTEMPTS - 1) return stem + '-' + (attempt + 1) + suffix;
+  return stem + '-' + crypto.randomUUID().slice(0, 8) + suffix;
+}
 const FILE_TOOL_HANDLERS = {
   acceptance_report: { paths: 'both', guardNote: '', handler: async (args, ctx) => {
     if (!args.path || !args.title || !Array.isArray(args.checks) || !args.checks.length || args.checks.length > 50) return { ok: false, code: 'invalid_report', error: 'Provide path, title and 1..50 checks.' };
@@ -1671,39 +1698,57 @@ const FILE_TOOL_HANDLERS = {
     const refusal = await check(requested);
     if (refusal) return refusal;
     const assertAllowed = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    const publish = async (data, dest) => {
+      const refusal = await check(dest);
+      if (refusal) return refusal;
+      return withNativeFileChange(ctx, 'media_generate', [dest], async function publishGeneratedMedia() {
+        const refused = await check(dest);
+        if (refused) return refused;
+        if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+        const jctx = await journalSessionCtx(ctx);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'media_generate', dest, 'create', null, journalBytesImage(data));
+        // Publish the complete file without ever replacing a competing writer's output.
+        const tmp = dest + '.' + crypto.randomUUID() + '.part';
+        let created = false, staged = false, keep = false;
+        try {
+          assertAllowed();
+          await fsp.mkdir(path.dirname(dest), { recursive: true });
+          const handle = await fsp.open(tmp, 'wx', 0o600);
+          created = true;
+          try { await handle.writeFile(data); } finally { await handle.close(); }
+          staged = true;
+          assertAllowed();
+          await publishStagedFileExclusive(tmp, dest, data);
+        } catch (e) {
+          await fileToolDropPhantom(jctx, 'media_generate', dest, jr);
+          if (String(e?.code || '').startsWith('privacy.') || ctx?.signal?.aborted) throw e;
+          const failure = describeFsWriteError(e, dest);
+          // EEXIST: the caller retries under the next free name. Otherwise the complete staged file is the only copy
+          // of a billed result: keep it where it is and report it instead of deleting it.
+          if (!staged || e?.code === 'EEXIST') return failure;
+          keep = true;
+          return { ...failure, recoverable_path: tmp,
+            hint: 'The generated file is complete and was kept at recoverable_path. Move it to a final name with file_move. Do not generate it again.' };
+        } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
+        const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
+        return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
+      });
+    };
     return MediaGeneration.generate(args, {
       provider, model: route.model, protocol: route.protocol, base, signal: ctx?.signal, assertAllowed, getAsset: httpGetGuarded,
       autoLimit: route.autoLimit, turn: ctx?.mainTurn === true ? ctx.session : null,
       initialRoute: ctx?.config?.mediaGeneration?.[args.kind],
       save: async (data, extension) => {
-        const dest = extension && extension !== ext ? requested.slice(0, -ext.length) + extension : requested;
-        const refusal = await check(dest);
-        if (refusal) return refusal;
-        return withNativeFileChange(ctx, 'media_generate', [dest], async function publishGeneratedMedia() {
-          const refused = await check(dest);
-          if (refused) return refused;
-          if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
-          const jctx = await journalSessionCtx(ctx);
-          const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'media_generate', dest, 'create', null, journalBytesImage(data));
-          // Publish the complete file without ever replacing a competing writer's output.
-          const tmp = dest + '.' + crypto.randomUUID() + '.part';
-          let created = false;
-          try {
-            assertAllowed();
-            await fsp.mkdir(path.dirname(dest), { recursive: true });
-            const handle = await fsp.open(tmp, 'wx', 0o600);
-            created = true;
-            try { await handle.writeFile(data); } finally { await handle.close(); }
-            assertAllowed();
-            await fsp.link(tmp, dest);
-          } catch (e) {
-            await fileToolDropPhantom(jctx, 'media_generate', dest, jr);
-            if (String(e?.code || '').startsWith('privacy.') || ctx?.signal?.aborted) throw e;
-            return describeFsWriteError(e, dest);
-          } finally { if (created) await fsp.unlink(tmp).catch(() => {}); }
-          const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
-          return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
-        });
+        const stem = requested.slice(0, -ext.length);
+        const suffix = extension && extension !== ext ? extension : requested.slice(-ext.length);
+        let taken = null;
+        for (let attempt = 0; attempt < MEDIA_SAVE_NAME_ATTEMPTS; attempt++) {
+          const dest = mediaSaveCandidate(stem, suffix, attempt);
+          const result = await publish(data, dest);
+          if (result?.code !== 'EEXIST') return result?.ok && dest !== requested ? { ...result, requested_path: requested } : result;
+          taken ||= result;
+        }
+        return taken;
       },
     });
   } },

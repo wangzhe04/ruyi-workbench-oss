@@ -27,6 +27,8 @@
 - 新建工具为 `media_generate`。两个文生任务独立执行，不保证几何一致。不要宣称已把静帧作为 Veo 的首帧。需要一致性时对照轮廓、部件数量、遮挡和镜头运动。
 - 返回 pending、失败或超时且有 taskId 时，保留原服务商、模型和协议，用原 kind、dest 和 taskId 续查，省略 prompt。已存在文件优先读取。只有一个匹配结果时可直接使用网页 topic 参数值。多个匹配项需完整主题与生成编号。没有编号时先打开绘画历史确认，不自动重试。
 - media.auto_limit、media.auto_duplicate、media.auto_unavailable 均代表自动提交未获准。不要通过改写提示、拆子任务或切换会话规避限制。media.auth_failed、media.web_unavailable 时核对站点和登录。若阶段为 submitted，可能已有计费任务。若阶段为 controls、model、setting 或 verify，请核对网页改版。关闭窗口和撤销本地文件都无法撤销远端账单。
+- 提示含 `No job was sent` 表示助手没有收到提交，例如 RuyiTower.exe 未启动或另一个 Tower 窗口正在运行。这类尝试不计入自动次数。助手收到提交后发生的失败仍计入次数。新的付费生成不带 taskId，管家在任何权限档都不会代批，须由用户确认。续查已有 taskId 不受此限制。
+- 结果文件名以返回的 `output_path` 为准：返回格式不同或目标名已被占用时会改名，例如 `cube-2.jpg`，不会覆盖已有文件。失败结果带 `recoverable_path` 时，生成的文件完整保留在该处，用 `file_move` 移到最终名字，不要重新生成。
 - 成功后用返回的 inspect 参数调用 `file_read`。对视频先取 overview 再按时间窗口查看关键姿势。人体动作且已安装对应 Toolbox 时可运行 `motion_build`，用 review.mp4 和 report.json 检查误差，再按用户要求修正 Blender 工程。静物转台应走几何观察和建模路线。
 
 ## 相对旧版的代码变更

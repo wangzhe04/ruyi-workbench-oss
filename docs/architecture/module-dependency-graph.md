@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 149 | 4592 | 4575 | 991 | 67 | 0 | 1 |
+| 149 | 4597 | 4578 | 992 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -85,7 +85,7 @@
 | 67 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
 | 68 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 69 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
-| 70 | `06i-steward-core.js` | engine | 166 | 1 | 1 |
+| 70 | `06i-steward-core.js` | engine | 167 | 1 | 1 |
 | 71 | `06d-memory-domain.js` | engine | 220 | 51 | 12 |
 | 72 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 73 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
@@ -93,7 +93,7 @@
 | 75 | `06g-resource-leases.js` | engine | 35 | 9 | 4 |
 | 76 | `06j-scheduler-core.js` | engine | 47 | 0 | 0 |
 | 77 | `06k-config-patch.js` | engine | 1 | 26 | 8 |
-| 78 | `07-autonomy.js` | orchestration | 159 | 98 | 21 |
+| 78 | `07-autonomy.js` | orchestration | 159 | 99 | 21 |
 | 79 | `08-agent-runs.js` | orchestration | 142 | 145 | 26 |
 | 80 | `09b-replan-ledger.js` | orchestration | 7 | 4 | 1 |
 | 81 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
@@ -104,9 +104,9 @@
 | 86 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 87 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
 | 88 | `11d-media-inspection.js` | tools | 1 | 3 | 2 |
-| 89 | `11e-media-generation.js` | tools | 1 | 3 | 2 |
+| 89 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
 | 90 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
-| 91 | `12-tool-dispatch.js` | tools | 81 | 178 | 28 |
+| 91 | `12-tool-dispatch.js` | tools | 85 | 178 | 28 |
 | 92 | `13f-native-tool-schemas.js` | transport | 4 | 1 | 1 |
 | 93 | `13-http-router.js` | transport | 76 | 277 | 37 |
 | 94 | `13b-api-domain-routes.js` | transport | 41 | 69 | 11 |
@@ -117,7 +117,7 @@
 | 99 | `13j-steward-tool-base.js` | transport | 85 | 31 | 12 |
 | 100 | `13aa-steward-delivery.js` | unclassified | 11 | 35 | 7 |
 | 101 | `13k-steward-threads.js` | transport | 66 | 140 | 20 |
-| 102 | `13l-steward-ops.js` | transport | 58 | 138 | 24 |
+| 102 | `13l-steward-ops.js` | transport | 58 | 139 | 24 |
 | 103 | `13g-steward.js` | transport | 21 | 78 | 12 |
 | 104 | `13m-steward-runner-base.js` | transport | 44 | 16 | 7 |
 | 105 | `13n-steward-arbiter.js` | transport | 42 | 21 | 6 |
@@ -436,7 +436,7 @@
 | `07-autonomy.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerModelPostOnce`, `providerRetryAfterMs`, `providerScrubSecrets`, `providerThrownErrorText`, `withTransientRetry` |
 | `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `providerWireProtocol`, `providerWireProtocolForBody` |
 | `07-autonomy.js` | `06-provider-engine.js` | backward | `appendResponseLanguagePolicy`, `toolRequirementsMet` |
-| `07-autonomy.js` | `06i-steward-core.js` | backward | `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardToolPermanentlyExempt` |
+| `07-autonomy.js` | `06i-steward-core.js` | backward | `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardPaidSubmissionReason`, `stewardToolPermanentlyExempt` |
 | `07-autonomy.js` | `08-agent-runs.js` | forward | `saveAgentRun` |
 | `07-autonomy.js` | `09d-token-estimation.js` | forward | `estimateTextTokensMemo` |
 | `07-autonomy.js` | `10-context-governance.js` | forward | `CONTEXT_OVERFLOW_PATTERNS`, `cacheContextLength`, `extractContextLength`, `isContextOverflowError` |
@@ -551,6 +551,7 @@
 | `11d-media-inspection.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `11e-media-generation.js` | `00-boot.js` | backward | `URL`, `externalRoot` |
 | `11e-media-generation.js` | `01-config.js` | backward | `send` |
+| `11e-media-generation.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
 | `12-tool-dispatch.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `InternalMcpHooks`, `MediaImageHooks`, `MigrationHooks`, `OVERLAY_ID`, `RuyiHyperLink`, `SKILL_ID_RE`, `SemanticRuntimeHooks`, `SessionFullTextHooks`, `TOOL_TIER_RANK`, `URL`, `agentCliHomes`, `crypto`, `externalRoot`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `spawnDetachedChecked` |
 | `12-tool-dispatch.js` | `01-config.js` | backward | `RUNTIME`, `agentCliLauncherOk`, `atomicWriteJson`, `bootCliPathProbesPending`, `commandForSelfMcp`, `configReadGeneration`, `defaultConfig`, `ensureDesktopMcpWarm`, `externalServerJs`, `normalizeConfig`, `readConfig`, `safeSessionId`, `selectedAgentCli`, `staticBase` |
 | `12-tool-dispatch.js` | `01c-runtime-flags.js` | backward | `execResultCacheEnabled`, `execResultCacheMaxEntries`, `observationRecallEnabled` |
@@ -957,7 +958,7 @@
 | `13l-steward-ops.js` | `06-provider-engine.js` | backward | `collectAudit`, `draftPlaybookFromSession`, `listPlaybooksWithAvailability`, `playbookReuseSources` |
 | `13l-steward-ops.js` | `06d-memory-domain.js` | backward | `cleanMemoryDate`, `memoryIsExpired`, `memoryProposalLooksSensitive` |
 | `13l-steward-ops.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
-| `13l-steward-ops.js` | `06i-steward-core.js` | backward | `STEWARD_CATALOG_DESC_CHARS`, `STEWARD_CATALOG_ROWS`, `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_EYES_CHARS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_KINDS`, `STEWARD_NOTIFY_TEXT_CHARS`, `STEWARD_SESSION_ID`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardConfigHelpFor`, `stewardConfigTierFor`, `stewardExemptDelegationVerdict`, `stewardExemptHits`, `stewardExemptReason`, `stewardExemptRiskNote`, `stewardExemptScanInput`, `stewardForeignProjection`, `stewardMayAct`, `stewardMemoryTerms`, `stewardPermissionLabel`, `stewardPermissionRank`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStateLabel`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardTermJaccard`, `stewardThreadArtifactFiles`, `stewardWatchedThread`, `stewardWorkspaceRootFor`, `threadOriginOf` |
+| `13l-steward-ops.js` | `06i-steward-core.js` | backward | `STEWARD_CATALOG_DESC_CHARS`, `STEWARD_CATALOG_ROWS`, `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_EYES_CHARS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_KINDS`, `STEWARD_NOTIFY_TEXT_CHARS`, `STEWARD_SESSION_ID`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardConfigHelpFor`, `stewardConfigTierFor`, `stewardExemptDelegationVerdict`, `stewardExemptHits`, `stewardExemptReason`, `stewardExemptRiskNote`, `stewardExemptScanInput`, `stewardForeignProjection`, `stewardMayAct`, `stewardMemoryTerms`, `stewardPaidSubmissionReason`, `stewardPermissionLabel`, `stewardPermissionRank`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStateLabel`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardTermJaccard`, `stewardThreadArtifactFiles`, `stewardWatchedThread`, `stewardWorkspaceRootFor`, `threadOriginOf` |
 | `13l-steward-ops.js` | `07-autonomy.js` | backward | `activeAgentRuns`, `bridgedToolDisabledByPolicy`, `httpRequestInternalTargetReason`, `readAgentRunSnapshot`, `webPayloadReason` |
 | `13l-steward-ops.js` | `08-agent-runs.js` | backward | `agentRunPermissionMode`, `classifyRunResumeTier`, `listAgentRuns` |
 | `13l-steward-ops.js` | `11-native-tools.js` | backward | `privacySourceMark`, `privacySourceViews` |
