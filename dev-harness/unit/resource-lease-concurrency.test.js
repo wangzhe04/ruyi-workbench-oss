@@ -227,7 +227,11 @@ test('[X3] every native edit/exec tool is classified; workbench-state tools take
     const name = tool.name, tier = I.nativeToolTier(name);
     if (tier === 'read') continue;
     if (WORKSPACE_FREE.has(name)) {
-      assert.deepEqual(I.inferToolResources(name, { sessionId: 'sess_any', path: 'a.txt' }, null, cwd, tier), [], name + ' must not lock the workspace');
+      // HyperLink: audio_transcribe takes a shared READ lease on the one source file it decodes (and toolbox-compute
+      // for the local ASR shim). That is not a workspace lock, so only the file read is allowed here.
+      const got = I.inferToolResources(name, { sessionId: 'sess_any', path: 'a.txt' }, null, cwd, tier);
+      const allowed = name === 'audio_transcribe' ? got.filter(s => !(s.type === 'file' && s.mode === 'read')) : got;
+      assert.deepEqual(allowed, [], name + ' must not lock the workspace');
     } else if (SCRIPT_TOOLS.includes(name)) {
       assert.ok(wholeWrite(I.inferToolResources(name, {}, null, cwd, tier)), name + ' reserves the workspace it runs in');
     } else if (Object.hasOwn(PATH_ARGS, name)) {

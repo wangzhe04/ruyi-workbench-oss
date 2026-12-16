@@ -57512,6 +57512,9 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_bot_setup', 'steward_config_set',
   'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
+  // HyperLink project selection history lives under <dataRoot>/hyperlink, not in the workspace tree;
+  // revisions are guarded by expectedRevision, so it needs no workspace lease.
+  'hyperlink_select',
 ]);
 function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
