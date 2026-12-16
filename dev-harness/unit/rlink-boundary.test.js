@@ -348,6 +348,35 @@ test('one damaged receipt or head is skipped and kept for hygiene, never disabli
   }
 });
 
+test('selection waits for active publication on just its own track before checking revision and scope', async()=>{
+  const { rlink: motion } = await status(complete('ca'.repeat(16)));
+  const file = path.join(project, 'concurrent.mp4');
+  fs.writeFileSync(file, 'fixture');
+  const { rlink: asset } = await link.asset(file, ctx, config);
+  const track = 'publish-race';
+  const dest = path.join(storeOf(project), 'track-' + sha(track) + '-1.json');
+  const claimed = Promise.withResolvers(), proceed = Promise.withResolvers();
+  await stubbed('rename', async (rename, from, to) => {
+    if (to === dest) { claimed.resolve(); await proceed.promise; }
+    return rename(from, to);
+  }, async () => {
+    const first = link.inspect({ track, run:motion.run, digest:motion.digest, expectedRevision:0 }, ctx, config, true);
+    await Promise.race([claimed.promise, first.then(() => assert.fail('publication never paused'))]);
+    const graph = link.inspect({ action:'graph', run:motion.run }, ctx, config);
+    const read = link.inspect({ action:'selected', track }, denied, config);
+    const second = link.inspect({ track, run:asset.run, digest:asset.digest, expectedRevision:1 }, denied, config, true);
+    try {
+      const other = await link.inspect({ track:'independent', run:asset.run, digest:asset.digest, expectedRevision:0 }, denied, config, true);
+      assert.equal(other.revision, 1);
+    } finally { proceed.resolve(); }
+    assert.equal((await first).revision, 1);
+    assert.ok((await graph).edges.some(e => e.kind === 'selected' && e.from === motion.run));
+    assert.equal((await read).code, 'rlink.not_found');
+    assert.equal((await second).code, 'rlink.not_found');
+    assert.equal((await link.inspect({ action:'selected', track }, ctx, config)).revision, 1);
+  });
+});
+
 test('selection heads publish without hard links, never report an unpublished head and skip damaged ones', async()=>{
   const valid = await status(complete('ab'.repeat(16)));
   const store = storeOf(project), head = n => path.join(store, 'track-' + sha('publish') + '-' + n + '.json');

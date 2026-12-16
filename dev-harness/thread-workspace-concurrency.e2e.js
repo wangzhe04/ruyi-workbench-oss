@@ -64,7 +64,10 @@ async function main() {
       return toolCallFrames('script_run', { language: 'node', timeoutMs: 60000,
         code: `require('fs').writeFileSync('script-started.txt', '1'); setTimeout(() => console.log('held'), ${HOLD_MS});` }, 'a_hold');
     }
-    if (text.includes('READ-WHILE-HELD') && !results.length) return toolCallFrames('file_read', { path: 'notes.txt' }, 'b_read');
+    if (text.includes('READ-WHILE-HELD') && !results.length) return toolCallFrames([
+      { name: 'file_read', args: { path: 'notes.txt' }, id: 'b_read' },
+      { name: 'tool_invoke_read', args: { name: ' file_read ', arguments: '{"path":"plan.txt"}' }, id: 'b_proxy' },
+    ]);
     return textFrames('ok');
   } });
   let child = null;
@@ -150,6 +153,10 @@ async function main() {
       ok(!reader.events.some(e => e.type === 'stderr' && /watchdog/.test(e.text || '')) && result.ok === true && result.errorClass !== 'idle_timeout',
         'T2 the waiting reader is not aborted as idle (before: idle_timeout, "resource wait aborted"): ' + JSON.stringify({ ok: result.ok, errorClass: result.errorClass }));
       ok(waits.some(e => e.state === 'acquired') && JSON.stringify(read.content || '').includes('hello from notes'), 'T2 the read runs once the script releases the workspace');
+      const proxyWait = waits.find(e => e.state === 'waiting' && e.resources?.includes('file:' + plan));
+      const proxyRead = reader.events.find(e => e.type === 'tool_result' && e.id === 'b_proxy');
+      ok(proxyWait && waits.some(e => e.state === 'acquired' && e.waitId === proxyWait.waitId)
+        && JSON.stringify(proxyRead?.content || '').includes('step one'), 'T2 the parallel proxy read takes the file lease for its normalized arguments');
       ok(held.events.some(e => e.type === 'result' && e.ok), 'T2 the holder turn completes');
       await stop();
     }

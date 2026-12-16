@@ -636,9 +636,10 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   if (kimodo) return normalizeAgentResources(kimodo, cwd);
   // A proxy call to a native tool takes the target's own lease (a file, the desktop, a browser profile, the
   // script roots, or none for workbench-state tools). Targets without a rule still fail closed below.
-  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name) && typeof input.name === 'string'
-      && !input.name.startsWith('tool_invoke_') && !input.name.includes('__') && input.arguments && typeof input.arguments === 'object') {
-    return inferToolResources(input.name, input.arguments, null, cwd, tier, config);
+  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name)) {
+    // Match toolCall's envelope repair, whitespace trimming and JSON-string argument handling.
+    const target = unwrapToolInvokeCall({ name, input });
+    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config);
   }
   const specs = [];
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };

@@ -1639,6 +1639,19 @@ function providerTurnIncompleteReason({ finishReason = '', text = '', loopAborte
   return String(text || '').trim() ? '' : 'empty_reply';
 }
 
+// Only native reads can run in this pool. A proxy to a bridge must also take the serial path for
+// desktop/browser leases and interruptible HyperLink waits. The caller filters invalid arguments.
+const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
+function isParallelNativeRead(tc, bridgedRoute) {
+  if (!tc?.name || PARALLEL_UNSAFE.has(tc.name) || unwrapProxiedControlCall(tc) !== tc
+      || resolveBridge(bridgedRoute, tc.name) || nativeToolTier(tc.name) !== 'read') return false;
+  if (tc.name !== 'tool_invoke_read') return true;
+  const input = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}');
+  const target = unwrapToolInvokeCall({ name: tc.name, input });
+  return target.name !== tc.name && !PARALLEL_UNSAFE.has(target.name) && !resolveBridge(bridgedRoute, target.name)
+    && nativeToolTier(target.name) === 'read';
+}
+
 // N9: 并行只读「岛」规划(纯函数,可独立测试)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
 // (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
 // 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
@@ -3552,11 +3565,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
-          const isSafeRead = tc => Boolean(tc && tc.name && !PARALLEL_UNSAFE.has(tc.name)
-            && unwrapProxiedControlCall(tc) === tc   // 代理到引擎特判工具的调用不预执行(串行循环里会被解开成直调)
-            && !resolveBridge(bridgedRoute, tc.name) && nativeToolTier(tc.name) === 'read'
-            && !toolArgsRefusal(tc)); // 参数坏了的调用不预执行(串行路径会拒绝它,见 toolArgsRefusal)
+          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute));
           // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
           const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
           let simSig = loopSig, simCount = loopCount, loopTrip = false;
@@ -3582,7 +3591,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 let res, lease = '', tWait0 = Date.now();
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
                 try {
-                  const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
+                  const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read', config);
                   lease = await acquireTurnToolLease(tc, toolResources);
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
@@ -3963,20 +3972,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
                   // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
-                  const proxiedBridge = tc.name.startsWith('tool_invoke_') && args && typeof args.name === 'string'
-                    ? resolveBridge(bridgedRoute, args.name) : null;
-                  const proxiedArgs = proxiedBridge && args.arguments && typeof args.arguments === 'object' ? args.arguments : {};
-                  const toolResources = proxiedBridge
-                    ? inferToolResources(args.name, proxiedArgs, proxiedBridge, workingDir, bridgedToolTier(proxiedBridge.toolName, config, proxiedArgs), config)
-                    : inferToolResources(tc.name, args, null, workingDir, tier, config);
-                  toolLease = await acquireTurnToolLease(tc, toolResources);
+                  const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
+                  toolLease = await acquireTurnToolLease(tc, target.resources);
                   resultObj = await awaitProviderTool(
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
                     signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
-                    INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name) || proxiedBridge?.serverId === 'toolbox-kimodo' || (tc.name.startsWith('tool_invoke_') && INTERRUPTIBLE_NATIVE_TOOLS.has(String(args && args.name || ''))),
+                    INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
                 }
                 catch (e) { resultObj = toolFailureResult(e, allTools.map(t => t.function && t.function.name)); } // 审计 N5:未知工具附 did-you-mean

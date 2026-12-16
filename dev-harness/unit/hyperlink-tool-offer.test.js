@@ -75,12 +75,15 @@ test('default install: in the catalog and dispatchable, but not injected into or
 test('HyperLink wording or tool_load brings both tools in on a default install', () => {
   const config = only();
   for (const message of ['把 shot.vtt 登记为 HyperLink 素材，排一条字幕时间轴', 'inspect rlink:0123:0', '帮我选择候选里的第二个',
-    '查找本项目最近的 HyperLink 任务', 'Ruyi HyperLink timeline for shot 3', 'hyperlink records for this project']) {
+    '查找本项目最近的 HyperLink 任务', 'Ruyi HyperLink timeline for shot 3', 'hyperlink records for this project',
+    'HyperLink 作业', 'hyperlink {action:"capabilities"}', 'hyperlink {"action":"timeline","track":"shot"}', 'select candidate 2']) {
     assert.ok(has(turn(config, message), HYPERLINK), JSON.stringify(message));
   }
   // Ordinary web/Office wording must not pay the pack's schema cost: bare "hyperlink", routerLink, a UI 时间轴 component.
   for (const message of ['给页面加一个 hyperlink 到首页', 'fix the routerLink in app.component.html', '做一个时间轴组件',
-    'insert a hyperlink in the Word doc', 'userLink is broken', 'hyperlinks in markdown']) {
+    'insert a hyperlink in the Word doc', 'userLink is broken', 'hyperlinks in markdown',
+    'SELECT candidates FROM applications', 'select candidate_id from table', 'SELECT candidate FROM applications']) {
+    assert.ok(none(turn(config, message), HYPERLINK), JSON.stringify(message));
     assert.ok(!app.classifyToolPacks(message, null).includes('hyperlink'), 'not HyperLink: ' + JSON.stringify(message));
   }
   const state = app.createToolLoadingState(config, CODE_EDIT, null, catalog(config), null, null);

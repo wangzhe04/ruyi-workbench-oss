@@ -9151,6 +9151,13 @@
           ]
         },
         {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
@@ -10399,6 +10406,7 @@
         "poolChainDepth",
         "projectAgentWorkflowsFile",
         "propagateAssignments",
+        "providerToolLease",
         "purgeNodeEvidence",
         "readAgentRunEvents",
         "readAgentRunRecord",
@@ -10755,6 +10763,13 @@
         {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "normalizeToolInvokeArgs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -11567,6 +11582,7 @@
       "provides": [
         "LEGACY_SPAWN_NOTE",
         "PARALLEL_READ_NEUTRAL",
+        "PARALLEL_UNSAFE",
         "PLAN_DISCOVERY_BLOCKED_TOOLS",
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
@@ -11579,6 +11595,7 @@
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
+        "isParallelNativeRead",
         "launchPersistedAgentRun",
         "layoutShadowPrevBySessionMap",
         "legacySpawnToOrchestrateArgs",
@@ -12136,6 +12153,13 @@
         {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "toolInvokeEnvelopeRepair",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -13418,6 +13442,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "propagateAssignments",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "providerToolLease",
           "kinds": [
             "call"
           ]

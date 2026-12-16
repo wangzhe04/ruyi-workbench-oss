@@ -668,7 +668,7 @@ Object.assign(RuyiHyperLink, (() => {
       let head=null, revision=0;
       for (const r of revisions.sort((a,b)=>b-a)) {
         ctx.signal?.throwIfAborted();
-        const row=await readHead('track-'+hash+'-'+r+'.json');
+        const row=await readHead('track-'+hash+'-', r);
         if (row===damaged || !row) continue;
         head=row; revision=r; break;
       }
@@ -766,6 +766,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
 
+  const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
@@ -787,13 +788,14 @@ Object.assign(RuyiHyperLink, (() => {
       // Skipped damaged receipts and selection heads are counted, never named
       // or parsed further.
       const counted = result => unreadable.size && result?.ok ? { ...result, unreadable: unreadable.size } : result;
-      const readHead = async name => {
-        const head = await read(dir, name);
+      const readHead = async (prefix, revision) => {
+        const name = prefix + revision + '.json';
+        const head = await runKeyedChain(trackChains, path.join(dir, prefix), () => read(dir, name));
         if (head === damaged) unreadable.add(name);
         return head;
       };
-      const names = await fsp.readdir(dir);
       if (!select && args.action === 'list') {
+        const names = await fsp.readdir(dir);
         const ids = names.filter(n => /^[a-f0-9]{32}\.json$/.test(n));
         const latest = [];
         for (const id of ids) {
@@ -820,11 +822,18 @@ Object.assign(RuyiHyperLink, (() => {
         }
         return proposal(args, selected);
       }
-      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,names,lookup,visible,ctx,readHead));
+      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,await fsp.readdir(dir),lookup,visible,ctx,readHead));
       if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
       if (select || ['selected','timeline'].includes(args.action)) {
         if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
+        // Keep the snapshot and publication in one queue per canonical project and track.
+        // An active wx claim must not look like a crashed revision to another session.
+        return await runKeyedChain(trackChains, path.join(dir, prefix), () => inspectTrack(prefix));
+      }
+      async function inspectTrack(prefix) {
+        ctx.signal?.throwIfAborted();
+        const names = await fsp.readdir(dir);
         const revision = names.reduce((n,f) => f.startsWith(prefix) && /^\d{1,9}\.json$/.test(f.slice(prefix.length))
           ? Math.max(n, Number(f.slice(prefix.length, -5))) : n, 0);
         const requested = !select && args.revision !== undefined ? args.revision : revision;

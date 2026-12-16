@@ -726,6 +726,15 @@ function resolveSubAgentIterationBudget(maxIters, role, task, config) {
   return resolveToolIterationBudget(roleBase > TOOL_ITERATION_BUDGETS.standard ? Math.max(base, roleBase) : base, task, config || {});
 }
 
+// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
+// after permission edits, without replacing the proxy call that the permission and privacy gates check.
+function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
+  const target = unwrapToolInvokeCall({ name, input: args });
+  const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
+  const targetTier = bridge ? bridgedToolTier(bridge.toolName, config, target.input) : tier;
+  return { name: target.name, bridge, resources: inferToolResources(target.name, target.input, bridge, cwd, targetTier, config) };
+}
+
 async function runSubAgentCore(opts) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== opts) return ManagedMcp.runTurn(opts, () => runSubAgentCore(opts));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(opts.config) && !PrivacyGateway.active()) return PrivacyGateway.run(String(opts.parentSession?.id || 'workflow') + ':' + String(opts.subagentId || opts.agentKey || 'agent'), opts.config, () => runSubAgentCore(opts));
@@ -1455,7 +1464,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               let toolLease = '';
               try {
                 startToolBeat();
-                const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier, config);
+                const { resources: toolResources } = providerToolLease(tc.name, args, bridgedRoute, workingDir, ntier, config);
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。

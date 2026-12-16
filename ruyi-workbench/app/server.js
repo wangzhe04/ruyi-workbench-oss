@@ -38325,7 +38325,7 @@ Object.assign(RuyiHyperLink, (() => {
       let head=null, revision=0;
       for (const r of revisions.sort((a,b)=>b-a)) {
         ctx.signal?.throwIfAborted();
-        const row=await readHead('track-'+hash+'-'+r+'.json');
+        const row=await readHead('track-'+hash+'-', r);
         if (row===damaged || !row) continue;
         head=row; revision=r; break;
       }
@@ -38423,6 +38423,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
 
+  const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
@@ -38444,13 +38445,14 @@ Object.assign(RuyiHyperLink, (() => {
       // Skipped damaged receipts and selection heads are counted, never named
       // or parsed further.
       const counted = result => unreadable.size && result?.ok ? { ...result, unreadable: unreadable.size } : result;
-      const readHead = async name => {
-        const head = await read(dir, name);
+      const readHead = async (prefix, revision) => {
+        const name = prefix + revision + '.json';
+        const head = await runKeyedChain(trackChains, path.join(dir, prefix), () => read(dir, name));
         if (head === damaged) unreadable.add(name);
         return head;
       };
-      const names = await fsp.readdir(dir);
       if (!select && args.action === 'list') {
+        const names = await fsp.readdir(dir);
         const ids = names.filter(n => /^[a-f0-9]{32}\.json$/.test(n));
         const latest = [];
         for (const id of ids) {
@@ -38477,11 +38479,18 @@ Object.assign(RuyiHyperLink, (() => {
         }
         return proposal(args, selected);
       }
-      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,names,lookup,visible,ctx,readHead));
+      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,await fsp.readdir(dir),lookup,visible,ctx,readHead));
       if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
       if (select || ['selected','timeline'].includes(args.action)) {
         if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
+        // Keep the snapshot and publication in one queue per canonical project and track.
+        // An active wx claim must not look like a crashed revision to another session.
+        return await runKeyedChain(trackChains, path.join(dir, prefix), () => inspectTrack(prefix));
+      }
+      async function inspectTrack(prefix) {
+        ctx.signal?.throwIfAborted();
+        const names = await fsp.readdir(dir);
         const revision = names.reduce((n,f) => f.startsWith(prefix) && /^\d{1,9}\.json$/.test(f.slice(prefix.length))
           ? Math.max(n, Number(f.slice(prefix.length, -5))) : n, 0);
         const requested = !select && args.revision !== undefined ? args.revision : revision;
@@ -59033,9 +59042,10 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   if (kimodo) return normalizeAgentResources(kimodo, cwd);
   // A proxy call to a native tool takes the target's own lease (a file, the desktop, a browser profile, the
   // script roots, or none for workbench-state tools). Targets without a rule still fail closed below.
-  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name) && typeof input.name === 'string'
-      && !input.name.startsWith('tool_invoke_') && !input.name.includes('__') && input.arguments && typeof input.arguments === 'object') {
-    return inferToolResources(input.name, input.arguments, null, cwd, tier, config);
+  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name)) {
+    // Match toolCall's envelope repair, whitespace trimming and JSON-string argument handling.
+    const target = unwrapToolInvokeCall({ name, input });
+    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config);
   }
   const specs = [];
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
@@ -60949,11 +60959,11 @@ function classifyToolPacks(message, attachments, config) {
   if (/(上次|接着|另一个线程|其他聊天|其它聊天|聊天记录|对话历史|previous chat|another thread|chat history|continue.*thread)/i.test(s)) add('memory');
   if (/(记住|记忆|以后别忘|修订记忆|更正记忆|过时|关系边|remember|memorize|memory|memories|recall|outdated|supersede|contradict)/i.test(s)) add('memory');
   if (/(思考|推理|分析|对比|决策|规划|方案|权衡|think|reason|analy|compare|decide|plan|strateg)/i.test(s)) add('thinking');
-  // 3.1 Ruyi HyperLink:说到 HyperLink / rlink / 时间轴 / 选候选时装 hyperlink 包;启用了 Kimodo、ASR shim 或动作参考组件时
+  // 3.1 Ruyi HyperLink:说到 HyperLink 项目 / rlink / 项目时间轴 / 选候选时装 hyperlink 包;启用了 Kimodo、ASR shim 或动作参考组件时
   // 随文件读写一起装(与修前放在文件包里时一致)。默认安装的普通文件回合不带(tool-schema-budget N8-C)。
   // Wording alone must name HyperLink itself: bare "hyperlink" is an ordinary HTML/Office word, "rlink" sits inside
   // routerLink/userLink, and 时间轴 is also a UI component. Anchor on the product name, its record nouns, or rlink as a word.
-  if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|select candidate)/i.test(s)) add('hyperlink');
+  if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|作业|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink\s*\{\s*["']?action["']?\s*:|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|\bselect\s+candidate\b(?!\s+from\b))/i.test(s)) add('hyperlink');
   if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
   return [...packs];
 }
@@ -63772,6 +63782,15 @@ function resolveSubAgentIterationBudget(maxIters, role, task, config) {
   return resolveToolIterationBudget(roleBase > TOOL_ITERATION_BUDGETS.standard ? Math.max(base, roleBase) : base, task, config || {});
 }
 
+// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
+// after permission edits, without replacing the proxy call that the permission and privacy gates check.
+function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
+  const target = unwrapToolInvokeCall({ name, input: args });
+  const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
+  const targetTier = bridge ? bridgedToolTier(bridge.toolName, config, target.input) : tier;
+  return { name: target.name, bridge, resources: inferToolResources(target.name, target.input, bridge, cwd, targetTier, config) };
+}
+
 async function runSubAgentCore(opts) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== opts) return ManagedMcp.runTurn(opts, () => runSubAgentCore(opts));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(opts.config) && !PrivacyGateway.active()) return PrivacyGateway.run(String(opts.parentSession?.id || 'workflow') + ':' + String(opts.subagentId || opts.agentKey || 'agent'), opts.config, () => runSubAgentCore(opts));
@@ -64501,7 +64520,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               let toolLease = '';
               try {
                 startToolBeat();
-                const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier, config);
+                const { resources: toolResources } = providerToolLease(tc.name, args, bridgedRoute, workingDir, ntier, config);
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
@@ -68421,6 +68440,19 @@ function providerTurnIncompleteReason({ finishReason = '', text = '', loopAborte
   return String(text || '').trim() ? '' : 'empty_reply';
 }
 
+// Only native reads can run in this pool. A proxy to a bridge must also take the serial path for
+// desktop/browser leases and interruptible HyperLink waits. The caller filters invalid arguments.
+const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
+function isParallelNativeRead(tc, bridgedRoute) {
+  if (!tc?.name || PARALLEL_UNSAFE.has(tc.name) || unwrapProxiedControlCall(tc) !== tc
+      || resolveBridge(bridgedRoute, tc.name) || nativeToolTier(tc.name) !== 'read') return false;
+  if (tc.name !== 'tool_invoke_read') return true;
+  const input = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}');
+  const target = unwrapToolInvokeCall({ name: tc.name, input });
+  return target.name !== tc.name && !PARALLEL_UNSAFE.has(target.name) && !resolveBridge(bridgedRoute, target.name)
+    && nativeToolTier(target.name) === 'read';
+}
+
 // N9: 并行只读「岛」规划(纯函数,可独立测试)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
 // (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
 // 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
@@ -70334,11 +70366,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
-          const isSafeRead = tc => Boolean(tc && tc.name && !PARALLEL_UNSAFE.has(tc.name)
-            && unwrapProxiedControlCall(tc) === tc   // 代理到引擎特判工具的调用不预执行(串行循环里会被解开成直调)
-            && !resolveBridge(bridgedRoute, tc.name) && nativeToolTier(tc.name) === 'read'
-            && !toolArgsRefusal(tc)); // 参数坏了的调用不预执行(串行路径会拒绝它,见 toolArgsRefusal)
+          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute));
           // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
           const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
           let simSig = loopSig, simCount = loopCount, loopTrip = false;
@@ -70364,7 +70392,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 let res, lease = '', tWait0 = Date.now();
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
                 try {
-                  const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
+                  const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read', config);
                   lease = await acquireTurnToolLease(tc, toolResources);
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
@@ -70745,20 +70773,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
                   // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
-                  const proxiedBridge = tc.name.startsWith('tool_invoke_') && args && typeof args.name === 'string'
-                    ? resolveBridge(bridgedRoute, args.name) : null;
-                  const proxiedArgs = proxiedBridge && args.arguments && typeof args.arguments === 'object' ? args.arguments : {};
-                  const toolResources = proxiedBridge
-                    ? inferToolResources(args.name, proxiedArgs, proxiedBridge, workingDir, bridgedToolTier(proxiedBridge.toolName, config, proxiedArgs), config)
-                    : inferToolResources(tc.name, args, null, workingDir, tier, config);
-                  toolLease = await acquireTurnToolLease(tc, toolResources);
+                  const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
+                  toolLease = await acquireTurnToolLease(tc, target.resources);
                   resultObj = await awaitProviderTool(
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
                     signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
-                    INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name) || proxiedBridge?.serverId === 'toolbox-kimodo' || (tc.name.startsWith('tool_invoke_') && INTERRUPTIBLE_NATIVE_TOOLS.has(String(args && args.name || ''))),
+                    INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
                 }
                 catch (e) { resultObj = toolFailureResult(e, allTools.map(t => t.function && t.function.name)); } // 审计 N5:未知工具附 did-you-mean

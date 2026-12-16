@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 149,
-    "providedSymbols": 4702,
-    "requiredSymbols": 4594,
-    "edges": 993,
+    "providedSymbols": 4705,
+    "requiredSymbols": 4598,
+    "edges": 994,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -9313,6 +9313,13 @@
           ]
         },
         {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
@@ -10569,6 +10576,7 @@
         "poolChainDepth",
         "projectAgentWorkflowsFile",
         "propagateAssignments",
+        "providerToolLease",
         "purgeNodeEvidence",
         "readAgentRunEvents",
         "readAgentRunRecord",
@@ -10925,6 +10933,13 @@
         {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "normalizeToolInvokeArgs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -11743,6 +11758,7 @@
       "provides": [
         "LEGACY_SPAWN_NOTE",
         "PARALLEL_READ_NEUTRAL",
+        "PARALLEL_UNSAFE",
         "PLAN_DISCOVERY_BLOCKED_TOOLS",
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
@@ -11755,6 +11771,7 @@
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
+        "isParallelNativeRead",
         "launchPersistedAgentRun",
         "layoutShadowPrevBySessionMap",
         "legacySpawnToOrchestrateArgs",
@@ -12312,6 +12329,13 @@
         {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "toolInvokeEnvelopeRepair",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -13594,6 +13618,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "propagateAssignments",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "providerToolLease",
           "kinds": [
             "call"
           ]
@@ -40835,6 +40866,14 @@
     },
     {
       "from": "06g-resource-leases.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "unwrapToolInvokeCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06g-resource-leases.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "pathWithinRoot",
@@ -41392,7 +41431,8 @@
       "from": "08-agent-runs.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
-        "normalizeToolInvokeArgs"
+        "normalizeToolInvokeArgs",
+        "unwrapToolInvokeCall"
       ],
       "direction": "backward"
     },
@@ -41738,7 +41778,8 @@
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
         "normalizeToolInvokeArgs",
-        "toolInvokeEnvelopeRepair"
+        "toolInvokeEnvelopeRepair",
+        "unwrapToolInvokeCall"
       ],
       "direction": "backward"
     },
@@ -42041,6 +42082,7 @@
         "parseStructuredAgentOutput",
         "poolChainDepth",
         "propagateAssignments",
+        "providerToolLease",
         "purgeNodeEvidence",
         "readAgentRunRecord",
         "recordAgentNodeProgress",

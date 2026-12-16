@@ -255,6 +255,47 @@ test('[X3] every native edit/exec tool is classified; workbench-state tools take
   assert.ok(wholeWrite(I.inferToolResources('not_a_registered_tool', {}, null, cwd, 'exec')), 'unregistered native names fail closed');
 });
 
+test('[X3] main and delegated calls lease the normalized proxy target, including optional and string arguments', () => {
+  const providerLease = I.__eval('providerToolLease');
+  const config = { asrProviderId: 'toolbox-asr-shim' };
+  const route = {
+    acc__mouse_click: { serverId: 'acc', toolName: 'mouse_click' },
+    acc__browser_get_text: { serverId: 'acc', toolName: 'browser_get_text' },
+    toolbox_kimodo__motion_compose: { serverId: 'toolbox-kimodo', toolName: 'motion_compose' },
+  };
+  const lease = args => providerLease('tool_invoke_exec', args, route, proj, 'exec', config);
+  const desktop = lease({ name: ' acc__mouse_click ', arguments: '{"x":1,"y":2}' });
+  assert.deepEqual(desktop.resources, res('desktop'));
+  assert.equal(desktop.bridge, route.acc__mouse_click);
+  assert.deepEqual(lease({ name: 'acc__browser_get_text', arguments: '{"profile":"other"}' }).resources, res('browser:other'));
+  const motion = lease({ arguments: { name: ' toolbox_kimodo__motion_compose ', arguments: '{}' } });
+  assert.equal(motion.bridge, route.toolbox_kimodo__motion_compose);
+  assert.deepEqual(motion.resources, I.inferToolResources(motion.name, {}, motion.bridge, proj, 'exec', config));
+  assert.equal(lease({ name: ' script_run ', arguments: '{}' }).name, 'script_run');
+  assert.deepEqual(lease({ name: 'desktop_screenshot' }).resources, res('read:desktop'));
+  const asr = { name: ' audio_transcribe ', arguments: '{"path":"source.wav"}' };
+  const direct = I.inferToolResources('audio_transcribe', { path: 'source.wav' }, null, proj, 'exec', config);
+  assert.deepEqual(lease(asr).resources, direct);
+  assert.deepEqual(I.inferToolResources('tool_invoke_exec', asr, null, proj, 'exec', config), direct);
+  assert.deepEqual(lease({ name: 'tool_invoke_exec', arguments: {} }).resources, res('workspace:' + proj));
+});
+
+test('[X3] the parallel read pool admits proxied file reads but leaves bridged reads to serial dispatch', () => {
+  const safe = I.__eval('isParallelNativeRead');
+  const route = {
+    acc__screenshot: { serverId: 'acc', toolName: 'screenshot' },
+    acc__browser_get_text: { serverId: 'acc', toolName: 'browser_get_text' },
+  };
+  const canRun = args => safe({ name: 'tool_invoke_read', rawArgs: JSON.stringify(args) }, route);
+  assert.equal(canRun({ name: 'acc__screenshot', arguments: {} }), false);
+  assert.equal(canRun({ name: ' acc__browser_get_text ', arguments: '{}' }), false);
+  assert.equal(canRun({ name: 'tool_invoke_read', arguments: { name: 'acc__screenshot' } }), false);
+  assert.equal(canRun({ name: 'file_write', arguments: {} }), false);
+  const read = { name: ' file_read ', arguments: '{"path":"plan.md"}' };
+  assert.equal(canRun(read), true);
+  assert.deepEqual(I.inferToolResources('tool_invoke_read', read, null, proj, 'read'), res('read:file:plan.md'));
+});
+
 test('[X3] steward_thread_stop is not queued behind a script in a home-directory thread', async () => {
   const home = path.join(root, 'home'), dataRoot = path.join(home, '.ruyi-workbench');
   const script = await I.acquireResourceLease('turn:homeThread:3', I.inferToolResources('powershell_run', { script: 'Start-Sleep 600' }, null, home, 'exec'));
