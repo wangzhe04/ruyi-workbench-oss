@@ -300,7 +300,7 @@ export function createPromptQueue({
           requestedAt: Date.parse(iv.requestedAt) || now(),
           deadlineAt: Number(iv.deadlineAt) || 0,
           payload: iv.type === 'permission'
-            ? { requestId: id, toolName: iv.toolName, tier: iv.tier, revertible: iv.revertible === true, input: iv.input || {} }
+            ? { requestId: id, toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, input: iv.input || {} }
             : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
         });
       }

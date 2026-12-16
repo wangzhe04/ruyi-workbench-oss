@@ -924,6 +924,7 @@ const { applyShellMode, openInWorkbench, bindShellModeControl } = shellModeContr
 
 // 117a：管家壳（第三种壳模式，默认关）。只组合模式与容器骨架；avatar/对话/递话/抽屉/看板归 117b–h。
 const stewardShellDomain = createStewardShellDomain({
+  humanizeToolName,
   isProtectedImage,
   api,
   state,

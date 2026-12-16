@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 148,
-    "providedSymbols": 4580,
-    "requiredSymbols": 4557,
+    "providedSymbols": 4581,
+    "requiredSymbols": 4561,
     "edges": 987,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -9485,6 +9485,7 @@
         "openAiStreamOnce",
         "packDescriptionsFor",
         "parseSimpleYamlValue",
+        "permissionDisplayTarget",
         "probeProviderCompletion",
         "projectActionModelView",
         "projectAgentRoleFile",
@@ -9887,6 +9888,13 @@
         {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -20690,6 +20698,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptHits",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptScanInput",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -20775,6 +20797,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "getAgentRoleLibrary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "permissionDisplayTarget",
           "kinds": [
             "call"
           ]
@@ -40710,7 +40739,8 @@
       "from": "07-autonomy.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
-        "unprefixedBridgedName"
+        "unprefixedBridgedName",
+        "unwrapToolInvokeCall"
       ],
       "direction": "backward"
     },
@@ -45678,6 +45708,8 @@
         "StewardHooks",
         "aggregateMissionState",
         "deriveStewardThreadState",
+        "stewardExemptHits",
+        "stewardExemptScanInput",
         "stewardRuyiOwnedPath",
         "stewardSanitizeText",
         "stewardThreadStateFromCard",
@@ -45698,6 +45730,7 @@
         "applyAgentWorktree",
         "cleanupAgentWorktree",
         "getAgentRoleLibrary",
+        "permissionDisplayTarget",
         "readAgentRunSnapshot"
       ],
       "direction": "backward"

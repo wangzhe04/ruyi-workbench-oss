@@ -19,7 +19,7 @@ const TIER_META = Object.freeze({
   edit: Object.freeze({ labelKey: 'permission.edit', cls: 'edit' }),
   exec: Object.freeze({ labelKey: 'permission.execute', cls: 'exec' }),
 });
-export function permissionTier(tier) { return TIER_META[tier] ? tier : 'exec'; }
+export function permissionTier(tier) { return Object.hasOwn(TIER_META, tier) ? tier : 'exec'; }
 export function permissionTierMeta(tier, t) {
   const meta = TIER_META[permissionTier(tier)];
   return { ...meta, label: t(meta.labelKey) };
@@ -37,7 +37,7 @@ export const STEWARD_EXEMPT_CATEGORY_KEYS = Object.freeze({
 });
 export function stewardExemptCategoryLabel(category, t) {
   const key = STEWARD_EXEMPT_CATEGORY_KEYS[String(category || '')];
-  return key ? t(key) : String(category || '');
+  return typeof key === 'string' ? t(key) : String(category || '');
 }
 
 // 只认得的几种给人话；认不出的回 null，正文照旧只有人话动词＋技术详情（不编造）。
@@ -72,12 +72,12 @@ export function permissionPreviewText(preview, t) {
   return clipText(head, PERMISSION_PREVIEW_MAX_CHARS) + more;
 }
 
-// 一行标题：「执行命令：Remove-Item …」。关键参数取预览的第一处非空内容（命令、脚本、要写入的内容），
+// 一行标题：「执行命令：Remove-Item …」。命令、脚本用预览；文件操作保留文件名，
 // 没有预览就用人话那一句；两样都没有就只给动词（认不出的工具不编造参数）。空白折成单个空格、按码点截。
 export function permissionHeadline(tool, input, { t, humanizeToolName = name => String(name || '') } = {}) {
   const verb = humanizeToolName(tool) || String(tool || '');
   const plain = permissionPlainSummary(tool, input, { t, humanizeToolName });
-  const detail = String((plain && (plain.preview.trim() || plain.text)) || '').replace(/\s+/g, ' ').trim();
-  if (!detail) return clipText(verb, PERMISSION_HEADLINE_MAX_CHARS);
+  const detail = String((plain && (['powershell_run', 'script_run'].includes(tool) ? plain.preview : plain.text)) || '').replace(/\s+/g, ' ').trim();
+  if (!detail || !['powershell_run', 'script_run'].includes(tool)) return clipText(detail || verb, PERMISSION_HEADLINE_MAX_CHARS);
   return clipText(t('decisions.permission.headline', { verb, detail }), PERMISSION_HEADLINE_MAX_CHARS);
 }

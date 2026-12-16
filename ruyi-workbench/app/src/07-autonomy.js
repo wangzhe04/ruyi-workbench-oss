@@ -1709,13 +1709,18 @@ PermissionWaitHooks.scheduler = schedulerAskWaitOverrideMs;
 // 第27f波:pause = { enabled, ttlMs, onPause(requestId) } —— 无人值守回合的权限超时【存档暂停】。基础超时到点后不立即拒杀,
 // 而是打检查点(onPause)+ 发 permission_paused 事件 + 把决定窗口延长到 ttlMs;窗口内仍可经 /api/permission/decision 决定,
 // 到 ttlMs 无人应答则回落 deny(fail-closed)。entry.timer 在 Map 里被重赋为 TTL 定时器,故 clearPendingPermissions/decision 照常清对。
+// Display only. Keep the actual permission, persistence and allow rules bound to the original tool.
+function permissionDisplayTarget(name, input) {
+  const target = unwrapToolInvokeCall({ name, input });
+  return target.name !== name ? target : undefined;
+}
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm');
-    onEvent({ type: 'permission_request', requestId, toolName, input, tier: tier || 'exec', revertible: toolIsRevertible(toolName) });
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName) });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session

@@ -13,7 +13,8 @@ let fx; const ids = {};
       provider: ctx => {
         const text = ctx.messages.filter(m => m.role === 'user').map(m => String(m.content)).join('\n');
         if (ctx.answered) { ctx.text('已收到本条决定。'); ctx.stop(); }
-        else if (text.includes('DECISION_PERMISSION')) ctx.toolCall('powershell_run', { command: 'Write-Output decision-fixture' });
+        else if (text.includes('DECISION_PROXY')) ctx.toolCall('tool_invoke_exec', { name:' powershell_run ', arguments:JSON.stringify({command:'Remove-Item -Recurse ./wrapped-fixture -WhatIf'}) });
+        else if (text.includes('DECISION_PERMISSION')) ctx.toolCall('powershell_run', { command: 'Remove-Item -Recurse ./decision-fixture-<b>example</b> -WhatIf' });
         else if (text.includes('DECISION_QUESTION')) ctx.toolCall('request_user_input', { questions: [{ header: '取舍', question: '同样的问题？', options: [{ label: '方案甲' }, { label: '方案乙' }], allowOther: true }] });
         else if (text.includes('DECISION_PLAN')) { ctx.text('PLAN:\n' + '计划说明。\n'.repeat(100) + '完整计划结尾'); ctx.stop(); }
         else { ctx.text('无需动作。'); ctx.stop(); }
@@ -25,7 +26,7 @@ let fx; const ids = {};
         const s = loadServerInternals(['createSession', 'saveSession', 'createMissionContainer']);
         const m1 = (await s.createMissionContainer({ title: '季度事项' })).mission;
         const m2 = (await s.createMissionContainer({ title: '季度事项' })).mission;
-        for (const [name, command] of [['a', 'DECISION_PERMISSION'], ['b', 'DECISION_PERMISSION'], ['q', 'DECISION_QUESTION'], ['q2', 'DECISION_QUESTION'], ['plan', 'DECISION_PLAN']]) {
+        for (const [name, command] of [['a', 'DECISION_PERMISSION'], ['b', 'DECISION_PROXY'], ['q', 'DECISION_QUESTION'], ['q2', 'DECISION_QUESTION'], ['plan', 'DECISION_PLAN']]) {
           const cwd = path.join(fixture.work, name); fs.mkdirSync(cwd);
           const session = await s.createSession({ title: '同名任务', cwd });
           session.missionId = name === 'plan' ? m2.missionId : m1.missionId;
@@ -52,6 +53,17 @@ let fx; const ids = {};
     await fx.cdp.send('Page.bringToFront');
     await fx.evaluate("(() => {const original=window.fetch;window.decisionViewingUrls=[];window.fetch=function(url,...args){if(String(url).includes('/api/events/stream'))window.decisionViewingUrls.push(String(url));return original.call(this,url,...args);};return true;})()");
     ok(await fx.evaluate("document.querySelectorAll('.steward-decision-group').length===2"), '同名事项按身份分为两组,同文问题保留五条独立待决');
+    await expand('a');
+    ok(await fx.evaluate(`(() => {
+      const row=document.querySelector(${JSON.stringify(selector('a'))});
+      return row.innerText.includes('同名任务') && row.innerText.includes('Remove-Item -Recurse') &&
+        row.innerText.includes('无法自动撤销') && row.innerText.includes('删数据') &&
+        !/sess_|perm_|powershell_run/.test(row.innerText) && !row.querySelector('b') &&
+        !row.querySelector('.perm-tech').open && row.querySelector('.perm-tech').textContent.includes('powershell_run') &&
+        row.querySelector('[data-action="allow"]').classList.contains('primary') && !row.querySelector('[data-action="deny"]').classList.contains('primary');
+    })()`), '权限行显示线程、命令、风险和区分的操作，标识符收起，参数只作文本');
+    await expand('b');
+    ok(await fx.evaluate(`(() => {const row=document.querySelector(${JSON.stringify(selector('b'))});return row.innerText.includes('wrapped-fixture') && row.innerText.includes('删数据') && row.querySelector('.perm-tech').textContent.includes('tool_invoke_exec');})()`), '代理命令显示实际意图和风险，技术详情仍保留原始权限请求');
     await expand('plan');
     ok(await fx.evaluate(`document.querySelector(${JSON.stringify(selector('plan'))}).textContent.includes('完整计划结尾')`), '审批展示完整计划,没有只给前 500 字摘要');
     await expand('q2');
@@ -90,6 +102,7 @@ let fx; const ids = {};
     ok(external.json?.status === 'denied', '在另一个入口拒绝同一待决');
     await fx.evaluate("document.querySelector('.steward-task-decisions button').click();true");
     ok(await phase('b', 'settled'), '他处已答后显示原拒绝状态并禁用旧按钮');
+    ok(await fx.waitForEval("document.querySelectorAll('.steward-decision-history:not([open]) .steward-decision').length===2 && document.querySelectorAll('.steward-decision-group .steward-decision').length===3 ? 1 : null"), '已处理回执折叠在待决清单外');
     await expand('a');
     await fx.evaluate(`(() => {window.fetch=async function(url,init){const response=await window.decisionFetch.apply(this,arguments);if(String(url).includes('/interventions/${ids.aIv.id}/decision')&&init?.method==='POST')await new Promise(resolve=>window.releaseDecisionReply=resolve);return response;};return true;})()`);
     await click('a', '拒绝这一次');
