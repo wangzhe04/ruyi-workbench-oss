@@ -485,7 +485,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
       ...(publicMeta.brief ? { brief: publicMeta.brief } : {}),   // 116-5b(§11.8.5):title 仍是原话(管家凭它认出用户当时的说法),名字与概括另给一个键,缺席时不出现;经典壳那一面在 13d 的 searchSessionsByContent
       kind: stewardDisplayKind(head),
       state: derived.state,
-      stateLabel: derived.label,
+      stateLabel: stewardThreadDisplayLabel(derived),
       // 诚实:总览与搜索结果里的「最后一句」用会话摘要(= 助手原话经既有收尾裁剪),不做模型改写。
       lastAssistantText: stewardClipSay(PrivacyGateway.legacyLabelGuard(publicMeta.summary || '', SESSION_AUTO_SUMMARY_CHARS)),
       ...(recentUserRequest ? { recentUserRequest } : {}),
@@ -517,6 +517,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
       pending: await missionPendingCounts(sessionId, [], null).catch(() => null),
       activeTurn: activeChildren.has(sessionId),
       runCount: 0,
+      lastRunIncomplete: await stewardThreadLastRunIncomplete(sessionId, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
     });
 
   const rawPending = (await readInterventions(sessionId).catch(() => [])).filter(iv => iv && iv.status === 'pending');
@@ -563,8 +564,10 @@ async function stewardImplThreadStatus(args, ctx, config) {
     ...(head.resourceUsage ? { resourceUsage: head.resourceUsage } : {}),
     kind: stewardDisplayKind(head),
     state: derived.state,
-    stateLabel: derived.label,
+    stateLabel: stewardThreadDisplayLabel(derived),
     stateSources: derived.sources,
+    // 3.1 复审:收工了(state done)、自己的验收账本还有没过的项 —— 界面上这一格说「待验收」。只加字段,五态不变。
+    awaitingReview: stewardThreadAwaitingReview(derived),
     activeTurn: activeChildren.has(sessionId),
     execution: sessionExecutionSnapshot(sessionId),
     currentAction: lastRun ? stewardSanitizeText(`班组运行 ${lastRun.id || ''} · ${lastRun.status || ''}`) : (activeChildren.has(sessionId) ? '回合进行中' : ''),

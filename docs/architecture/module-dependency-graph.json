@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 149,
-    "providedSymbols": 4723,
-    "requiredSymbols": 4609,
-    "edges": 995,
+    "providedSymbols": 4729,
+    "requiredSymbols": 4621,
+    "edges": 997,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -8019,6 +8019,7 @@
         "STEWARD_QUICK_ANSWER_CHARS",
         "STEWARD_QUICK_KIND",
         "STEWARD_QUICK_QUESTION_CHARS",
+        "STEWARD_RUN_INCOMPLETE_STATUSES",
         "STEWARD_SAY_SENTENCE_ENDS",
         "STEWARD_SAY_TRIMMED_NOTE",
         "STEWARD_SCHEDULE_RE",
@@ -8119,6 +8120,7 @@
         "stewardPrerouteMemoryHit",
         "stewardPrerouteReason",
         "stewardPrerouteScoreThread",
+        "stewardRunIncomplete",
         "stewardRuyiOwnedPath",
         "stewardSamePath",
         "stewardSanitizeBlock",
@@ -8162,6 +8164,8 @@
         "stewardTaintToolName",
         "stewardTermJaccard",
         "stewardThreadArtifactFiles",
+        "stewardThreadAwaitingReview",
+        "stewardThreadDisplayLabel",
         "stewardThreadEngineRoute",
         "stewardThreadStateFromCard",
         "stewardThreadStateFromHead",
@@ -10567,6 +10571,7 @@
         "mapPool",
         "markInterruptedAgentRuns",
         "materializePoolItem",
+        "missionLatestRun",
         "nodeDeliveryEligibility",
         "nodeResourceWaits",
         "nodeWaitClocks",
@@ -10608,6 +10613,7 @@
         "saveAgentWorkflow",
         "setNodeWaitClock",
         "singleAgentShorthandNode",
+        "stewardThreadLastRunIncomplete",
         "structuredJsonCandidates",
         "structuredOfNode",
         "summarizeAgentWorkflowRun",
@@ -11291,6 +11297,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -14393,6 +14406,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "saveAgentRun",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -21184,6 +21204,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadDisplayLabel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromCard",
           "kinds": [
             "call"
@@ -21345,6 +21372,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "missionLatestRun",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "nodeDeliveryEligibility",
           "kinds": [
             "call"
@@ -21360,6 +21394,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "saveAgentRun",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -23441,6 +23482,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadAwaitingReview",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadDisplayLabel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadEngineRoute",
           "kinds": [
             "call"
@@ -23507,6 +23562,13 @@
           "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -26086,6 +26148,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadAwaitingReview",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromCard",
           "kinds": [
             "call"
@@ -26136,6 +26205,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "parseStructuredAgentOutput",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -28086,6 +28162,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadAwaitingReview",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromHead",
           "kinds": [
             "call"
@@ -28101,6 +28184,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "threadOriginOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -41647,7 +41737,8 @@
       "from": "08-agent-runs.js",
       "to": "06i-steward-core.js",
       "symbols": [
-        "stewardAutoAskReason"
+        "stewardAutoAskReason",
+        "stewardRunIncomplete"
       ],
       "direction": "backward"
     },
@@ -42408,7 +42499,8 @@
       "symbols": [
         "listAgentRuns",
         "readAgentRunRecord",
-        "saveAgentRun"
+        "saveAgentRun",
+        "stewardThreadLastRunIncomplete"
       ],
       "direction": "backward"
     },
@@ -46284,6 +46376,7 @@
         "deriveStewardThreadState",
         "stewardRuyiOwnedPath",
         "stewardSanitizeText",
+        "stewardThreadDisplayLabel",
         "stewardThreadStateFromCard",
         "stewardThreadStateFromHead",
         "stewardThreadStateRank",
@@ -46321,9 +46414,11 @@
         "listAgentRunDigests",
         "listAgentRuns",
         "materializePoolItem",
+        "missionLatestRun",
         "nodeDeliveryEligibility",
         "readAgentRunEvents",
-        "saveAgentRun"
+        "saveAgentRun",
+        "stewardThreadLastRunIncomplete"
       ],
       "direction": "backward"
     },
@@ -47181,6 +47276,8 @@
         "stewardSanitizeText",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
+        "stewardThreadAwaitingReview",
+        "stewardThreadDisplayLabel",
         "stewardThreadEngineRoute",
         "stewardThreadStateFromCard",
         "stewardThreadStateFromHead",
@@ -47198,6 +47295,14 @@
       "to": "07-autonomy.js",
       "symbols": [
         "DESKTOP_MCP_SERVER_ID"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k-steward-threads.js",
+      "to": "08-agent-runs.js",
+      "symbols": [
+        "stewardThreadLastRunIncomplete"
       ],
       "direction": "backward"
     },
@@ -47831,6 +47936,7 @@
         "stewardActConfirmSpec",
         "stewardForeignProjection",
         "stewardSanitizeText",
+        "stewardThreadAwaitingReview",
         "stewardThreadStateFromCard",
         "stewardThreadStateFromHead",
         "stewardTrimSayAtSentence",
@@ -47859,7 +47965,8 @@
       "from": "13o-steward-runner-prompt.js",
       "to": "08-agent-runs.js",
       "symbols": [
-        "parseStructuredAgentOutput"
+        "parseStructuredAgentOutput",
+        "stewardThreadLastRunIncomplete"
       ],
       "direction": "backward"
     },
@@ -48393,9 +48500,18 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "STEWARD_SESSION_ID",
+        "stewardThreadAwaitingReview",
         "stewardThreadStateFromHead",
         "stewardWatchedThread",
         "threadOriginOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13r-event-stream.js",
+      "to": "08-agent-runs.js",
+      "symbols": [
+        "stewardThreadLastRunIncomplete"
       ],
       "direction": "backward"
     },

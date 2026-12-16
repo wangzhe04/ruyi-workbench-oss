@@ -45,6 +45,7 @@ function fixture() {
     loadSession: async sid => value(sid) ? copy(value(sid)) : null,
     readInterventionsWithMeta: async sid => { const rows = copy(journal.get(sid) || []); if (state.phase === 'dispatch-read') inject(); return { degraded: false, interventions: rows }; },
     sessionDisplayTitle: s => s.title, ...helpers,
+    stewardThreadLastRunIncomplete: async () => false,   // 3.1 复审:本件不造班组运行;运行账本那一条由 thread-relay-contract 钉
     saveAgentRun: async run => { records.set(run.sessionId + '/' + run.id, copy(run)); },
     agentRunSnapshotStore: (sid, rid) => ({ write: async text => {
       if (state.writeLost) throw Object.assign(Error('synthetic missing key'), { code: 'work_data_keys.locked' });
@@ -124,6 +125,14 @@ async function attempt(work) { try { return { value: await work() }; } catch (er
     ok(outcomeClause.length > 1000 && outcomeClause.includes('!stewardWatchedThread'), 'real ordinary-success ETag suppression clause remains intact');
     const ordinary = fixture(); await ordinary.seed('a'); await ordinary.seed('b'); await ordinary.seed('c');
     ok(!helpers.stewardWatchedThread(ordinary.value('a'), 'a', 'a') && !ordinary.value('a').stewardLastTurn, 'ordinary successful source remains unwatched with no steward success ledger');
+    const detached = fixture();
+    await detached.seed('ledger');
+    const thread = detached.value('ledger');
+    thread.stewardWatch = false; thread.mission = { autoMode: 'off', milestones: [{ status: 'pending' }] };
+    thread.turnSeq++;
+    const owner = { snapshot: { serverInstanceId: 'server-r1', driverRunId: 'driver-ledger' } };
+    detached.owners.set('ledger', owner); await detached.finish('ledger', owner);
+    ok(thread.stewardLastTurn?.seq === thread.turnSeq && thread.stewardLastTurn.ok === true, 'unwatched ledger thread retains a fresh success receipt after a direct answer');
     const created = await attempt(() => ordinary.make('ordinary'));
     if (before) ok(created.error === 'thread_relay.source_unverified', 'OLD: real ordinary outcome is rejected without a delivery receipt');
     else {

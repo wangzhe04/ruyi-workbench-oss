@@ -65,6 +65,14 @@ describe('railGroupFor —— 今天停下的不再算「今天收工」', () =>
     assert.equal(threadLastTurnFailed({}), false);
     assert.equal(threadLastTurnFailed(null), false);
   });
+  it('3.1 走查：中途被叫停、后来又跑成功了一回合的线程不再留在「今天没做完」', async () => {
+    const { railGroupFor } = await loadModule();
+    const { threadLastTurnFailed } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/thread-facts.js')).href);
+    const resumed = { turnSeq: 3, lastTurn: { seq: 2, ok: true, aborted: true } };
+    assert.equal(railGroupFor('done', today, now, [resumed].some(threadLastTurnFailed)), 'doneToday');
+    const stillStopped = { turnSeq: 3, lastTurn: { seq: 3, ok: true, aborted: true } };
+    assert.equal(railGroupFor('stopped', today, now, [resumed, stillStopped].some(threadLastTurnFailed)), 'unfinished');
+  });
   it('组的顺序：没做完排在收工之前，每组都有文案', async () => {
     const { RAIL_GROUP_KEYS } = await loadModule();
     assert.deepEqual([...RAIL_GROUP_KEYS], ['needs_you', 'running', 'queued', 'fresh', 'unfinished', 'doneToday', 'earlier']);

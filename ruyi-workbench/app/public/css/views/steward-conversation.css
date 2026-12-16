@@ -779,6 +779,10 @@
 .steward-tcard-state[data-state="stopped"],
 .steward-thread-state[data-state="stopped"] { color: var(--danger); background: var(--danger-soft); }
 .steward-tcard-state[data-state="dispatching"] { color: var(--accent-2); background: var(--panel-3); }
+/* 3.1 走查：「待验收」= 收工了、验收还没齐（thread-facts threadAwaitingReview）。金字说「这件等你过目」，
+   底色仍是收工那一档的安静灰 —— 不抢「需要你」那一枚金底的打扰级，也不像「已停工」那样报红。 */
+.steward-tcard-state[data-state="review"],
+.steward-thread-state[data-state="review"] { color: var(--gold); background: var(--panel-3); }
 .steward-tcard-state[data-state="quick_ask"],
 .steward-tcard-state[data-state="done"],
 .steward-tcard-state[data-state="queued"],

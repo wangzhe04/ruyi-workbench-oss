@@ -2994,6 +2994,7 @@
   "mission.state.done": "Done",
   "mission.state.stopped": "Stopped",
   "mission.state.blank": "Not started",
+  "mission.state.review": "Awaiting review",
   "mission.state.quick_ask": "Lookup"
   ,"ask.contextLabel": "Question context"
   ,"provider.pricing.cachedInputPerM": "Cached input / million"

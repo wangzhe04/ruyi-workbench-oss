@@ -167,6 +167,7 @@ async function stewardThreadDigestRows(config) {
         // 不再用「非 mission 即 quick_ask」那个把普通对话也一并打上标签的兜底。
         kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',
         activeTurn: activeChildren.has(sid),
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(sid, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     const updatedMs = Date.parse(String(head.updatedAt || ''));
     const settled = derived.state === 'done' || derived.state === 'stopped';
@@ -214,6 +215,8 @@ async function stewardThreadDigestRows(config) {
         missionTitle: (await missionTitleOf(sessionMissionId(head) || sid)) || '',
         title: head.title || '',
         state: derived.state,
+        // 3.1 复审:收工了、验收还没齐 —— 总览行说「待验收」(与界面同一句),不让管家对用户说「做完了」。
+        awaitingReview: stewardThreadAwaitingReview(derived),
         action: activeChildren.has(sid) ? '回合进行中' : (lastRun ? `班组 ${lastRun.status || ''}` : ''),
         lastSay: head.summary || '',
         recentUserRequest: sessionMeta(head).recentUserRequest || null,

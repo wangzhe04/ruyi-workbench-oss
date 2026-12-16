@@ -86,6 +86,9 @@ let fx, sid, fileA, fileB, filePdf;
     await fx.evaluate(`(() => { const original=window.fetch; window.deliveryFetch=original; window.fetch=async function(url,...args){if(String(url).includes('/api/steward/delivery?')&&String(url).includes('&file=0&'))await new Promise(r=>setTimeout(r,250));return original.call(this,url,...args);}; const buttons=document.querySelectorAll(${JSON.stringify(panel + ' .steward-delivery-file-open')});buttons[0].click();buttons[1].click();return true;})()`);
     await sleep(400);
     ok(await fx.evaluate(`(() => {const p=document.querySelector(${JSON.stringify(panel + ' .steward-delivery-preview')});window.fetch=window.deliveryFetch;return p.textContent.includes('二部报告')&&!p.textContent.includes('一部报告');})()`), '连续打开同名文件时迟到预览不覆盖后来选中的文件');
+    // 3.1 走查：这一轮还有没完成的检查（「补齐来源」）—— 入口提到展开后的第一排、列表直接摊开，不再藏在「更多」里；
+    // 从没核过的那一条只说「尚未完成」，不挂「历史记录，需重新核验」（那半句只属于记过、已失效的结论）。
+    ok(await fx.evaluate(`(() => {const p=document.querySelector(${JSON.stringify(panel)});const toggle=[...p.querySelectorAll('button')].find(n=>n.textContent.trim()==='查看检查 · 3');const box=p.querySelector('.steward-delivery-checks');const open=[...p.querySelectorAll('.steward-delivery-check')].find(n=>n.querySelector('.steward-delivery-check-desc').textContent==='补齐来源');return Boolean(toggle)&&!toggle.closest('details')&&toggle.getAttribute('aria-expanded')==='true'&&!box.hidden&&box.checkVisibility()&&Boolean(open)&&open.querySelector('.steward-delivery-check-label').textContent==='尚未完成';})()`), '有没完成的检查时入口在第一排、列表默认摊开，未核过的项不冒充「历史记录」');
     ok(await click('查看检查 · 3'), '检查入口就在交付卡旁边');
     ok(await fx.evaluate(`(() => {const p=document.querySelector(${JSON.stringify(panel)});return p.textContent.includes('已验证')&&p.textContent.includes('模型自报，未验证')&&p.textContent.includes('尚未完成');})()`), '机器检查、模型自报和未完成各有清楚标记');
     await fx.evaluate("document.getElementById('stewardComposerInput').value='已有草稿'; true");

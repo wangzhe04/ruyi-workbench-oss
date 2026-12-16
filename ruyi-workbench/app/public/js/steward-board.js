@@ -6,7 +6,7 @@ import { getLocale } from './i18n.js';
 import { runFaults, validProjectedRunHealth, validExecutionSnapshot, appendResourceReadHealth } from './run-health.js';
 // 注（走查 S-14）：elapsedLabel 自此本模块不再直接调用（左栏在跑行改说「3 分钟前」，不印 `2s` 缩写）；import 保留，
 // 因为 steward-board.static B3 逐字钉着「时长文案是 import 复用、不是复制」。
-import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionStateSettled, stewardAskText, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
+import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionDisplayState, missionStateSettled, stewardAskText, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
 // 117u-G2 B3 →（117u-G3 搬家）：「这一行的权限与模型跟全局一样吗」这条判据 G2 是写在本模块闭包里的，
 // G3 把它原样搬进 steward-chips.js 给【看板与线程详情栏】共用（抽屉不能反过来 import 看板，见那边的
 // 注释）。所以这里接过来的是 chipsWorthPrinting 本身，而不再是 resolveEngineRoute —— 本模块自此
@@ -30,7 +30,7 @@ import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRu
 // 而 D4 要守的是「动作走抽屉同一段原语」这件事，不该为一次收编去动它（32 号文 §4 纪律 5）。
 // 121-K4（34 号文 §7.2「费用规则」）：stewardCostText 从这一行【删掉】—— 左栏（含看板密度）一律
 // 不印钱，而「少调一个函数」是拦不住的；连文案键都不 import，本模块自此长不出第二处金额。
-import { stewardThreadStateOf, stewardAcceptanceText } from './steward-drawer.js';
+import { stewardThreadStateOf, stewardAcceptanceText, stewardThreadRunUnfinished } from './steward-drawer.js';
 // 117n-M1②（用户第六轮走查后走查「合并功能」）：failNote 原来只是 String(error.message || error)，
 // 既不解结构化信封也不特判 steward.queued 的 wait.label —— 同一种排队失败，看板上的提示比抽屉里
 // （steward-drawer.js:287 的 failNote）差。改成引用 steward-conversation.js 的权威实现，不再自己
@@ -274,6 +274,8 @@ export function createStewardBoard({
   // 33 号文 §4：五态判据的正身已住 steward-drawer.js（本模块本来就 import 它的动作函数），这里只剩
   // 短名 —— 全仓判五态的地方仍然只有 mission-state.js 一处，看板与抽屉读的也是同一个函数。
   const threadStateOf = stewardThreadStateOf;
+  // 3.1 复审：多线程任务行那一枚药丸的显示态 —— 聚合态（只读）按组里各线程的显示态折一次（thread-facts）。
+  const taskShownState = group => missionDisplayState(group && group.aggregateState, ((group && group.rows) || []).map(threadStateOf));
   // 本界面的那一套文案键（判据共享、措辞各说各的）。
   const ACCEPTANCE_KEYS = Object.freeze({
     none: 'stewardShell.board.acceptanceNone',
@@ -385,12 +387,16 @@ export function createStewardBoard({
       // 「这条线程属于哪个任务、任务叫什么、这个任务有几条线程」这三件事只有它第一手知道。
       // 登记一次，四面（对话流卡头／焦点卡／左栏行／看板密度行）问同一张表拿同一个号，也拿到
       // 同一份「任务 › 线程」面包屑 —— 本模块自己【不算】色号、不存第二份任务名。
+      // 3.1 走查（对话流卡头 16 分钟后还说「进行中」，左右栏早就「已停工」）：顺带登记这一行此刻的
+      // 【显示态】—— 就是左栏行／右栏／工作台线程头读的那一个 threadStateOf(row)，不另算。卡头订阅
+      // 登记表（steward-conversation.js stewardOnThreadFacts），值一变就地改药丸。
       for (const row of rows) {
         if (!row || !row.sessionId) continue;
         stewardRegisterThreadMission(String(row.sessionId), {
           missionId: String(row.missionId || ''),
           missionTitle: String(row.missionTitle || ''),
           threadCount: Number(row.threadCount) || 0,
+          state: threadStateOf(row),
         });
       }
       return true;
@@ -1205,7 +1211,10 @@ export function createStewardBoard({
       String((group.rows[0] || {}).sessionId || group.missionId), String(group.missionId || ''));
     item.dataset.missionId = group.missionId;
     const aggregate = String(group.aggregateState || '');
-    if (aggregate) item.dataset.state = aggregate;
+    // 3.1 复审：任务行药丸说的是【显示态】—— 组里有线程「待验收」时同一个 done 换成 review（thread-facts
+    // missionDisplayState），与展开的线程行一个说法。聚合判据本身仍只读 aggregateState。
+    const shown = taskShownState(group);
+    if (shown) item.dataset.state = shown;
     const lead = group.rows[0] || {};
     const open = railTaskOpen(group);
     if (open) item.classList.add('is-open');
@@ -1222,7 +1231,7 @@ export function createStewardBoard({
     title.onclick = () => toggleTask(group.missionId, !open);
     head.appendChild(title);
     head.appendChild(el('span', 'rail-task-count num', String(group.threadCount || group.rows.length)));
-    head.appendChild(statePill(aggregate));
+    head.appendChild(statePill(shown));
     const mark = originMark(group.origin);
     if (mark) head.appendChild(mark);
     const chev = el('button', 'rail-chev');
@@ -1337,7 +1346,7 @@ export function createStewardBoard({
       const aggregate = String(group.aggregateState || '');
       parts.push([railTaskOpen(group) ? 1 : 0, group.rows.some(row => String(row.sessionId || '') === String(selected || '')) ? 1 : 0,
         threadHueOf(String(lead.sessionId || group.missionId), String(group.missionId || '')),
-        stateLabel(aggregate), railSubLine(lead, aggregate) ? 1 : 0].join('\u0001'));
+        stateLabel(taskShownState(group)), railSubLine(lead, aggregate) ? 1 : 0].join('\u0001'));
     }
     for (const row of group.rows) parts.push(railRowSig(row, selected));
     parts.push(String(snippet || ''));
@@ -1510,7 +1519,9 @@ export function createStewardBoard({
     const selected = railSelectedId();
     const buckets = new Map(RAIL_GROUP_KEYS.map(key => [key, []]));
     const now = new Date();
-    for (const group of groups) buckets.get(railGroupFor(group.aggregateState, group.updatedAt, now, group.rows.some(threadLastTurnFailed), group.rows.length > 0 && group.rows.every(threadIsBlank))).push(group);
+    // 3.1 复审：「今天没做完」除了末回合失败／被叫停，还认「停工了、最近一次班组运行没跑成」（stewardThreadRunUnfinished）——
+    // 交办的多步任务被叫停或某一步失败时，协调回合自己 ok:true 收工，只看回合账会把它归进「今天收工」。
+    for (const group of groups) buckets.get(railGroupFor(group.aggregateState, group.updatedAt, now, group.rows.some(row => threadLastTurnFailed(row) || stewardThreadRunUnfinished(row)), group.rows.length > 0 && group.rows.every(threadIsBlank))).push(group);
     const units = new Map();
     const sections = new Map();
     let printed = 0;

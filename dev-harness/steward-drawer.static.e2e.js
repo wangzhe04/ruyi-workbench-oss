@@ -256,10 +256,14 @@ ok(/\.steward-drawer-chips\[hidden\] \{ display: none; \}/.test(cssCode)
 // （收成一行安静小字，见 steward-drawer.css 那段注释），所以第三条从「不许有任何针对 .steward-chip 的规则」
 // 改成守它的【本意】——不许把键那半或整枚按钮 display:none（那才是「把入口收走」）。反向：给
 // `.steward-drawer-chips.is-default .steward-chip {` 那条加一句 display:none → 本条红。
-ok(/\.steward-drawer-chips\.is-default \.steward-chip-value \{ display: none; \}/.test(cssCode)
+// 3.1 走查重钉（右栏「权限 · 模型 · 引擎」三个词后面什么都没有，读着像坏了）：跟全局一样的那一态【值照印】，
+// 只是弱下去（与键同墨、不加粗）—— 收的是墨量，不再是值本身。所以本条从「值那半 display:none」翻成：
+// 值那半有一条只调墨的规则、且【任何】针对 is-default 的规则都不许把值／键／按钮 display:none。
+// 反向：把值那条改回 display:none → 本条红（B14b 在真浏览器里同时钉「三个值都画出来且不加粗」）。
+ok(/\.steward-drawer-chips\.is-default \.steward-chip-value \{ color: inherit; font-weight: 400; \}/.test(cssCode)
   && !/\.steward-chips\.is-default/.test(cssCode)
-  && !/\.steward-drawer-chips\.is-default \.steward-chip(-key|-wrap)? \{[^}]*display: none/.test(cssCode),
-  'E4d 详情栏收的是 chip 的【值】那半，不是整个控件（键与按钮都还在、只许换皮不许 display:none，入口没丢）；2.0 顶栏那一份不受牵连');
+  && !/\.steward-drawer-chips\.is-default \.steward-chip(-key|-wrap|-value)? \{[^}]*display: none/.test(cssCode),
+  'E4d 详情栏跟全局一样时值照印、只是弱下去（不许把值、键或整个控件 display:none，入口没丢）；2.0 顶栏那一份不受牵连');
 for (const name of ['acceptanceItems', 'activeAcceptanceIndex', 'taskProgress', 'elapsedLabel', 'describeTurnActivity', 'deriveMissionState']) {
   ok(!new RegExp(`function ${name}\\s*\\(`).test(drawerCode),
     `E5 抽屉不定义同名函数 ${name}（复制即失去「同一份判据」）`);

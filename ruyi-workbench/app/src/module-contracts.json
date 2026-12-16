@@ -7867,6 +7867,7 @@
         "STEWARD_QUICK_ANSWER_CHARS",
         "STEWARD_QUICK_KIND",
         "STEWARD_QUICK_QUESTION_CHARS",
+        "STEWARD_RUN_INCOMPLETE_STATUSES",
         "STEWARD_SAY_SENTENCE_ENDS",
         "STEWARD_SAY_TRIMMED_NOTE",
         "STEWARD_SCHEDULE_RE",
@@ -7967,6 +7968,7 @@
         "stewardPrerouteMemoryHit",
         "stewardPrerouteReason",
         "stewardPrerouteScoreThread",
+        "stewardRunIncomplete",
         "stewardRuyiOwnedPath",
         "stewardSamePath",
         "stewardSanitizeBlock",
@@ -8010,6 +8012,8 @@
         "stewardTaintToolName",
         "stewardTermJaccard",
         "stewardThreadArtifactFiles",
+        "stewardThreadAwaitingReview",
+        "stewardThreadDisplayLabel",
         "stewardThreadEngineRoute",
         "stewardThreadStateFromCard",
         "stewardThreadStateFromHead",
@@ -10397,6 +10401,7 @@
         "mapPool",
         "markInterruptedAgentRuns",
         "materializePoolItem",
+        "missionLatestRun",
         "nodeDeliveryEligibility",
         "nodeResourceWaits",
         "nodeWaitClocks",
@@ -10438,6 +10443,7 @@
         "saveAgentWorkflow",
         "setNodeWaitClock",
         "singleAgentShorthandNode",
+        "stewardThreadLastRunIncomplete",
         "structuredJsonCandidates",
         "structuredOfNode",
         "summarizeAgentWorkflowRun",
@@ -11121,6 +11127,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -14215,6 +14228,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "saveAgentRun",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -20980,6 +21000,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadDisplayLabel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromCard",
           "kinds": [
             "call"
@@ -21141,6 +21168,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "missionLatestRun",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "nodeDeliveryEligibility",
           "kinds": [
             "call"
@@ -21156,6 +21190,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "saveAgentRun",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -23227,6 +23268,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadAwaitingReview",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadDisplayLabel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadEngineRoute",
           "kinds": [
             "call"
@@ -23293,6 +23348,13 @@
           "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25862,6 +25924,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadAwaitingReview",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromCard",
           "kinds": [
             "call"
@@ -25912,6 +25981,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "parseStructuredAgentOutput",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]
@@ -27854,6 +27930,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadAwaitingReview",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardThreadStateFromHead",
           "kinds": [
             "call"
@@ -27869,6 +27952,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "threadOriginOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
           ]

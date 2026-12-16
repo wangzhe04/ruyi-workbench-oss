@@ -14,6 +14,8 @@ const sessions = new Map(), runs = new Map(), chains = new Map(), interventions 
 const activeAgentRuns = new Map(), activeChildren = new Map(), turnSettlers = new Map();
 const interventionRecordCache = new Map(), pendingPermissions = new Map(), pendingQuestions = new Map(), pendingPlans = new Map();
 let starts = 0, admitted = null, message = '', changedPolicy = false, privateConfig = null, targetWireMessage = '', refuseSuccessSave = false;
+// 3.1 复审:「最近一次班组运行没跑成」的线程(运行账本里的事实,会话头上没有)。接力门必须把它递进五态。
+const incompleteRunThreads = new Set();
 const stamp = text => crypto.createHash('sha256').update(text).digest('hex');
 const config = () => ({ permissionMode: changedPolicy ? 'plan' : 'auto', ...(privateConfig || {}) });
 const makeSession = name => { const row = { id: name, title: 'Same title', cwd: 'C:/synthetic', turnSeq: 1, content: 'approved ' + name, stewardLastTurn: { seq: 1, ok: true } }; sessions.set(name, row); return row; };
@@ -37,7 +39,8 @@ const sandbox = { crypto, Buffer, URL, Object, Set, Map, WeakSet, JSON,
   loadSession: async sid => sessions.has(sid) ? copy(sessions.get(sid)) : null,
   sessionSaveIsTombstoned: () => false, sessionExecutionSnapshot: sid => turnSettlers.get(sid)?.snapshot || null,
   readInterventionsWithMeta: async sid => ({ degraded: false, interventions: interventions.get(sid) || [] }),
-  stewardThreadStateFromHead: value => ({ state: value.stopped || value.stewardLastTurn?.ok === false ? 'stopped' : 'done' }),
+  stewardThreadStateFromHead: (value, extra) => ({ state: value.stopped || value.stewardLastTurn?.ok === false || extra?.lastRunIncomplete === true ? 'stopped' : 'done' }),
+  stewardThreadLastRunIncomplete: async sid => incompleteRunThreads.has(sid),
   sessionDisplayTitle: value => value.title,
   nowIso: () => '2026-10-30T00:00:00.000Z',
   saveAgentRun: async run => {
@@ -106,6 +109,8 @@ async function complete(sid) {
     await rejects(() => relay.submit('source_a', one.id, first.id), 'thread_blocked', 'a failed source is not promoted by accepted assistant prose'); sessions.get('source_a').stewardLastTurn.ok = true;
     sessions.get('target_b').stopped = true;
     await rejects(() => relay.submit('source_a', one.id, first.id), 'thread_blocked', 'a stopped existing target cannot be restarted by a relay'); sessions.get('target_b').stopped = false;
+    incompleteRunThreads.add('target_b');
+    await rejects(() => relay.submit('source_a', one.id, first.id), 'thread_blocked', 'a target whose latest crew run stopped or failed (turn itself ok) is blocked: the gate passes the run-ledger fact into the five states'); incompleteRunThreads.delete('target_b');
     sessions.get('target_b').cwd = 'C:/different';
     await rejects(() => relay.submit('source_a', one.id, first.id), 'target_changed', 'workspace switch cannot silently retarget an existing edge'); sessions.get('target_b').cwd = 'C:/synthetic';
     await rejects(() => relay.submit('source_a', one.id, second.id), 'dependency_unaccepted', 'no downstream start before real acceptance');

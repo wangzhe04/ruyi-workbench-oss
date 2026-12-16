@@ -362,6 +362,7 @@ const DRAWER = `(() => {
         painted: host.offsetParent !== null,               // 控件行整体有没有画出来
         isDefault: host.classList.contains('is-default'),
         valuesPainted: values.filter(node => node.offsetParent !== null).length,   // 值那半画出来几个
+        valueWeights: values.map(node => getComputedStyle(node).fontWeight),        // 3.1 走查：默认态的值弱下去（不加粗）
         keysPainted: keys.filter(node => node.offsetParent !== null).length,       // 键那半（入口）还在几个
       };
     })(),
@@ -609,7 +610,10 @@ try {
   // 五态取 mission-state.js 的 fromCard（全仓唯一判据）。卡片投影不带 turnSeq，跑过 chat 回合但没有
   // agent run、没有里程碑完成的 mission 会话按那份判据就是「交办中」—— 抽屉如实照搬，不另编一套。
   // 117q-B3b 重钉：五态人话键从 stewardShell.drawer.state.* 搬到中性的 mission.state.*（30 号文 §4.4）。
-  const STATE_LABELS = ['dispatching', 'running', 'needs_you', 'done', 'stopped', 'quick_ask']
+  // 3.1 走查：显示层（stewardThreadStateOf）把五态 done 里「自己的验收还没齐」那一格单说成「待验收」（review），
+  // 与 dispatching 里的空线程单说成「还没开始」（blank）同一种做法 —— 五态判据一个字没动，只是人话细一档。
+  // 线程 A 正是这一格（验收 1/2，回合已成功收尾），所以列表里要有它。
+  const STATE_LABELS = ['dispatching', 'running', 'needs_you', 'done', 'stopped', 'quick_ask', 'review', 'blank']
     .map(value => zh[`mission.state.${value}`]);
   ok(STATE_LABELS.includes(openedA.state),
     `B9 线程头显示五态人话，且落在 mission-state.js 的枚举里（实测「${openedA.state}」）`);
@@ -664,10 +668,13 @@ try {
   // 等于把入口收走，而用户要的只是「不印默认值」。所以判据翻成三件同时成立的事：
   //   ① 这一拍被判成「跟全局一样」（is-default 挂上了）；② 值那半【一个都没画出来】；
   //   ③ 键那半（＝入口）三个一个不少地【还画着】—— 这一条是新加的，正是它守住「没把能力删掉」。
+  // 3.1 走查再重钉（右栏「权限 · 模型 · 引擎」三个词后面什么都没有，读着像坏了）：值那半【照印】，只是弱下去
+  // （不加粗，与键同墨）——三个没有值的标签是三句空话。层级仍在：C3b 那一侧定过档之后值恢复加粗、回到描边药丸。
   const chA = openedA.chipsHidden;
-  ok(chA && chA.isDefault === true && chA.painted === true && chA.valuesPainted === 0 && chA.keysPainted === 3
+  ok(chA && chA.isDefault === true && chA.painted === true && chA.valuesPainted === 3 && chA.keysPainted === 3
+    && chA.valueWeights.every(weight => Number(weight) <= 400)
     && openedA.chipValues[0] === zh['stewardShell.chips.followGlobal'],
-    `B14b 跟随全局时详情栏【不印默认值但留着控件】（实测 is-default=${chA && chA.isDefault} 行画出来=${chA && chA.painted} 值画出来=${chA && chA.valuesPainted} 键画出来=${chA && chA.keysPainted}），值仍读得出「${openedA.chipValues[0]}」`);
+    `B14b 跟随全局时详情栏三枚 chip 的值照印但弱下去、控件都在（实测 is-default=${chA && chA.isDefault} 行画出来=${chA && chA.painted} 值画出来=${chA && chA.valuesPainted} 键画出来=${chA && chA.keysPainted} 字重=${chA && JSON.stringify(chA.valueWeights)}），权限值读得出「${openedA.chipValues[0]}」`);
   // 117j W2-5：三个管家计时器统一按 5s 下限起表（真要不要拉由每一拍自己判），
   // 所以「这是管家的计时器」的身份判据从 POLL_MS 重钉到 TICK_MS —— 不改的话本断言恒真、形同虚设。
   // 121-K2b（34 号文 §6.2）重钉：「看板关着不刷」那道门删掉之后，看板那张表在【管家视角里
@@ -708,7 +715,8 @@ try {
   // 读的正是 chips 自己 render() 画上去的 .is-pinned。两侧都钉住，「恒不印」与「恒印」都会被打红。
   // 117u-G3b 随 B14b 一并翻面：现身的标志从「整行 hidden=false」改成「值那半真画出来了」。
   const chB = refilled && refilled.chipsHidden;
-  ok(chB && chB.isDefault === false && chB.painted === true && chB.valuesPainted === 3,
+  ok(chB && chB.isDefault === false && chB.painted === true && chB.valuesPainted === 3
+    && chB.valueWeights.every(weight => Number(weight) >= 600),
     `C3b 定过会话级权限档之后这一行的【值】印出来（实测 is-default=${chB && chB.isDefault} 行画出来=${chB && chB.painted} 值画出来=${chB && chB.valuesPainted}）`);
 
   // ── ⑥ 切「全自动」：二次确认 → 取消不变 → 再来一次确认才变 ──────────────────
