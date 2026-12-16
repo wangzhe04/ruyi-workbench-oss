@@ -608,6 +608,8 @@ async function buildMissionCard(head, runs, opts = {}) {
   // missionCardStatus(null) 早就返回 'none'（故它仍收 m 而不是 mm，否则 {} 会变成 'idle'）——
   // 本函数其余部分本来就是按「可能没有 mission」写的，只有下面那一段漏了守卫。
   const m = head.mission;
+  // listAgentRuns 是逆序。验收账本只认本线程最新的执行结果，普通聊天保持原有展示顺序。
+  const lastRun = m ? missionLatestRun(runs, true) : runs?.[runs.length - 1];
   const mm = (m && typeof m === 'object') ? m : {};
   const ms = Array.isArray(mm.milestones) ? mm.milestones : [];
   return {
@@ -668,19 +670,10 @@ async function buildMissionCard(head, runs, opts = {}) {
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
     runCount: (runs || []).length,
-    // 3.1 复审:lastRun 取【最新】那一次(与 healthRuns 同一个选法,missionLatestRun)。修前取 runs 的末项,而
-    // listAgentRuns 按 createdAt【降序】返回 —— 末项其实是最早那一次;五态的 lastRunIncomplete 读它,第一次失败、
-    // 重跑成功的线程会被永远说成停工。活运行仍由 13e overlayMissionCard 的 latestLive 盖上去,不变。
-    lastRun: missionLatestRun(runs) ? missionRunDigest(missionLatestRun(runs), !opts.persistent) : null,
+    lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
   };
-}
-
-// 最新那一次运行(createdAt 降序,同刻按 id 降序)。卡片的 lastRun 与 healthRuns 共用这一个选法。
-function missionLatestRun(runs) {
-  return (Array.isArray(runs) ? runs : []).filter(run => run && run.id)
-    .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0] || null;
 }
 
 function missionHealthRuns(sessionId, runs, includeLive = true) {
@@ -812,7 +805,7 @@ async function buildMissionAggregateRows(options = {}) {
         pending: await missionPendingCounts(meta.id, [], null).catch(() => null),
         activeTurn: activeChildren.has(meta.id),
         runCount: 0,
-        lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     } else derived = deriveStewardThreadState({ kind: 'quick_ask', factsUnknown: true });
     // 124 还债①：组级两个事实在这一处累计（前端不再自己推）——
@@ -831,7 +824,7 @@ async function buildMissionAggregateRows(options = {}) {
       ...(sessionBriefOf(meta) ? { brief: sessionBriefOf(meta) } : {}),
       kind: meta.kind || 'quick_ask',
       state: derived.state,
-      stateLabel: derived.label,
+      stateLabel: stewardThreadDisplayLabel(derived),
       permissionMode: meta.permissionMode || null,
       // 150 号文 §4 P8 + P1/P6:先投影外线程代号(foreign),再按安全前缀截 120 字(不切开敏感值与代号)。
       lastAssistantText: sessionTextPrefix(stewardSanitizeText(meta.summary || '', true), 120),

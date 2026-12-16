@@ -91,7 +91,7 @@ const ThreadRelay = (() => {
       if (pending.degraded || pending.interventions.some(row => row.status === 'pending' && !ownPending(row.type, row.id))) failure('decision_pending');
       // 3.1 复审:最近一次班组运行没跑成(被叫停 / 某一步失败)的线程,协调回合照样 ok:true —— 运行账本那一条要递进来,
       // 否则这条「活没干完」的线程会被说成收工,接力门就放它过去了。
-      const lastRunIncomplete = await stewardThreadLastRunIncomplete(sid);
+      const lastRunIncomplete = await stewardThreadLastRunIncomplete(sid, current);
       if (stewardThreadStateFromHead(current, { ...(owner ? { queued: false } : {}), lastRunIncomplete }).state === 'stopped') failure('thread_blocked');
       const assert = () => { assertLive(); if (revision !== sessionDiskWriteSeqOf(sid)) failure(changed); };
       assert(); return { assert, current };

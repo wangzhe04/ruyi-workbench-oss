@@ -167,7 +167,7 @@ async function stewardThreadDigestRows(config) {
         // 不再用「非 mission 即 quick_ask」那个把普通对话也一并打上标签的兜底。
         kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',
         activeTurn: activeChildren.has(sid),
-        lastRunIncomplete: await stewardThreadLastRunIncomplete(sid),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(sid, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     const updatedMs = Date.parse(String(head.updatedAt || ''));
     const settled = derived.state === 'done' || derived.state === 'stopped';

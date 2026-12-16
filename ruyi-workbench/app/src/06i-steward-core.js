@@ -1137,17 +1137,20 @@ function stewardThreadStateFromCard(card) {
 // 117p-S2:无账本判据只认「头上没有 mission 容器」,与卡片侧 card.status === 'none' 同义;
 // 不许拿 milestonesTotal === 0 之类的近似顶替。head 为 null 与「读不出会话头」同义,各键按缺省归一。
 // 3.1 复审:lastRunIncomplete(最近一次班组运行没跑成)【不在会话头上】—— 它住在运行账本里。调用方经 extra 递
-// `lastRunIncomplete: await stewardThreadLastRunIncomplete(id)`(08,与卡片 lastRun 同一个选法、同一个判据);
+// `lastRunIncomplete: await stewardThreadLastRunIncomplete(id, head)`(08,与卡片 lastRun 同一个选法、同一个判据);
 // 不递就按「没有没跑成的运行」算。现有五处调用面(13d ②支 / 13k thread_status / 13o 总览 / 13r 事件流 / 09c 接力门)都递。
 function stewardThreadStateFromHead(head, extra) {
   const h = (head && typeof head === 'object') ? head : {};
   const mission = h.mission || null;
+  const milestones = Array.isArray(mission?.milestones) ? mission.milestones : [];
   const last = stewardCoveringLastTurn(h.stewardLastTurn, h.turnSeq);   // hunt2-steward ④
   return deriveStewardThreadState({
     autoMode: mission && mission.autoMode,
     resultStatus: (mission && mission.result && mission.result.status) || '',
     turnSeq: h.turnSeq,
     ledgerless: !mission,
+    milestonesTotal: milestones.length,
+    milestonesDone: milestones.filter(item => item && item.status === 'done').length,
     lastTurnFailed: !!(last && (last.ok === false || last.aborted === true)),
     lastTurnOk: !!(last && last.ok !== false && last.aborted !== true),
     // hunt3:排队中的回合是此刻的内存事实,与会话头无关 —— 按 id 现问仲裁器(调用方 extra 显式给了就以它为准)。
@@ -1167,6 +1170,10 @@ function stewardThreadAwaitingReview(derived) {
   const s = (d.sources && typeof d.sources === 'object') ? d.sources : {};
   if (d.state !== 'done' || s.ledgerless === true) return false;
   return Math.max(0, Number(s.milestonesTotal) || 0) > Math.max(0, Number(s.milestonesDone) || 0);
+}
+
+function stewardThreadDisplayLabel(derived) {
+  return stewardThreadAwaitingReview(derived) ? '待验收' : derived.label;
 }
 
 // 事项级聚合状态(§3.1)。**这是全仓唯一的事项状态定义** —— 入参是子线程五态字符串数组,规则:

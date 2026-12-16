@@ -38,13 +38,13 @@ function legacyDecide(src) {
   else if (src.runCount === 0 && src.turnSeq === 0 && src.milestonesDone === 0 && src.resultStatus !== 'stopped') state = 'dispatching';
   else if (src.ledgerless && src.turnSeq > 0) state = src.lastTurnFailed ? 'stopped' : 'done';
   // 3.1 走查(ledger_delivered):与判定表同刀补上的这一格。
-  else if (!src.ledgerless && src.turnSeq > 0 && src.lastTurnOk && src.autoMode === 'off' && src.resultStatus !== 'stopped') state = 'done';
+  else if (!src.ledgerless && src.turnSeq > 0 && src.lastTurnOk && !src.lastRunIncomplete && src.autoMode === 'off' && src.resultStatus !== 'stopped') state = 'done';
   else state = 'stopped';
   return state;
 }
 
 // 每个键取遍判定里能区分的值;kind/budgetExhausted/milestonesTotal 不参与判定,但进 sources,也一并过网格。
-// 3.1 走查:lastTurnOk 是新证据键(ledger_delivered 只认它)。
+// 3.1 走查:ledger_delivered 同时看末回合和最近一次班组执行。
 const AXES = {
   factsUnknown: [false, true],
   pending: [undefined, {}, { questions: 1 }, { permissions: 0, plans: 2 }],
@@ -59,6 +59,7 @@ const AXES = {
   ledgerless: [false, true],
   lastTurnFailed: [false, true],
   lastTurnOk: [false, true],
+  lastRunIncomplete: [false, true],
   kind: [undefined, 'mission', 'quick_ask'],
 };
 
@@ -108,10 +109,10 @@ test('[D4] 卡片适配器两边逐格相同', () => {
   let cells = 0;
   for (const input of grid()) {
     if (input.factsUnknown || input.kind !== undefined) continue;   // 卡片没有 factsUnknown 这一格;kind 由 quick 决定
-    // 末回合两个证据键在卡片上由 lastTurn 那一格派生(下面逐一枚举),网格上这两根轴只取缺省值,免得同一张卡重复四遍。
-    if (input.lastTurnFailed || input.lastTurnOk) continue;
+    // 末回合与运行结果由下面的 lastTurn / lastRun 逐一枚举，网格跳过重复组合。
+    if (input.lastTurnFailed || input.lastTurnOk || input.lastRunIncomplete) continue;
     for (const quick of [false, true]) {
-      for (const lastRun of [null, { live: true, paused: false }, { live: true, paused: true }]) {
+      for (const lastRun of [null, { live: true, paused: false }, { live: true, paused: true }, { status: 'partial' }, { status: 'succeeded' }]) {
         // hunt2-steward ④:带 seq 的两格 —— seq 0 在 turnSeq>0 的格上是过期账(不算数),seq 9 恒盖得住。
         // 3.1 走查:补一格「盖得住且成功」(seq 9 ok) —— ledger_delivered 只认这一种账。
         for (const lastTurn of [null, { ok: true }, { ok: false }, { ok: true, aborted: true }, { seq: 0, ok: false }, { seq: 9, ok: false }, { seq: 9, ok: true, aborted: true }, { seq: 9, ok: true }]) {
@@ -200,4 +201,47 @@ test('[D7] 有账本、末回合成功的线程落「已收工」(卡片 / 会�
   assert.equal(srv.stewardThreadStateFromHead({ ...head, stewardLastTurn: { seq: 1, ok: false } }, { kind: 'mission' }).state, 'stopped', '会话头:失败 -> stopped');
   assert.equal(srv.stewardThreadStateFromHead({ ...head, mission: { ...head.mission, result: { status: 'stopped' } } }, { kind: 'mission' }).state, 'stopped', '会话头:停止章 -> stopped');
   assert.equal(MissionState.RULE_IDS.indexOf('ledger_delivered'), MissionState.RULE_IDS.indexOf('fallback') - 1, '新规则排在兜底之前');
+});
+
+test('[D8] 协调回合成功不代表班组跑完，卡片、会话头同判', () => {
+  const turn = { seq: 2, ok: true };
+  const head = { turnSeq: 2, stewardLastTurn: turn, mission: { autoMode: 'off', milestones: [{ status: 'pending' }] } };
+  const card = { turnSeq: 2, status: 'idle', lastTurn: turn, mission: { autoMode: 'off', milestonesTotal: 1 } };
+  for (const status of ['stopped', 'partial', 'failed', 'interrupted', 'cancelled', 'paused', 'succeeded']) {
+    const incomplete = status !== 'succeeded';
+    const expected = incomplete ? 'stopped' : 'done';
+    assert.equal(srv.stewardThreadStateFromHead(head, { lastRunIncomplete: incomplete }).state, expected, '会话头 ' + status);
+    for (const fromCard of [srv.stewardThreadStateFromCard, MissionState.fromCard]) {
+      const row = { ...card, lastRun: { live: false, status } };
+      assert.equal(fromCard(row).state, expected, '卡片 ' + status);
+      assert.equal(fromCard(row).sources.lastRunIncomplete, incomplete);
+      assert.equal(fromCard({ ...row, activeTurn: true }).state, 'running');
+      assert.equal(fromCard({ ...row, pending: { permissions: 1 } }).state, 'needs_you');
+      assert.equal(fromCard({ ...row, lastRun: { kind: 'thread_relay', status } }).state, 'done', '接力主控不算本线程的执行');
+    }
+  }
+});
+
+test('[D9] 交付与验收分开，卡片、会话头、管家人话与多线程任务行一致', async () => {
+  const { threadAwaitingReview, missionDisplayState } = await import(require('node:url').pathToFileURL(path.join(APP, 'public/js/thread-facts.js')).href);
+  const { stewardThreadAwaitingReview, stewardThreadDisplayLabel, buildStewardDigestLine } = require('../lib/server-internals')
+    .loadServerInternals(['stewardThreadAwaitingReview', 'stewardThreadDisplayLabel', 'buildStewardDigestLine']);
+  for (const completed of [0, 1, 2]) for (const ok of [false, true]) for (const ledger of [false, true]) {
+    const lastTurn = { seq: 3, ok };
+    const mission = ledger ? { autoMode: 'off', milestones: [0, 1].map(i => ({ status: i < completed ? 'done' : 'pending' })) } : null;
+    const card = { status: !ledger ? 'none' : completed === 2 ? 'complete' : 'idle', turnSeq: 3, lastTurn,
+      mission: ledger ? { autoMode: 'off', done: completed, milestonesTotal: 2 } : {} };
+    const expected = ledger && ok && completed < 2;
+    assert.equal(threadAwaitingReview(card, MissionState.fromCard(card).state), expected);
+    for (const derived of [srv.stewardThreadStateFromHead({ turnSeq: 3, stewardLastTurn: lastTurn, mission }), srv.stewardThreadStateFromCard(card)]) {
+      assert.equal(stewardThreadAwaitingReview(derived), expected);
+      assert.equal(stewardThreadDisplayLabel(derived), expected ? '待验收' : derived.label);
+      const line = buildStewardDigestLine({ state: derived.state, awaitingReview: stewardThreadAwaitingReview(derived) });
+      assert.equal(line.includes('待验收'), expected);
+    }
+  }
+  assert.equal(missionDisplayState('done', ['done', 'review']), 'review');
+  assert.equal(missionDisplayState('done', ['review', 'review']), 'review');
+  assert.equal(missionDisplayState('done', ['done', 'done']), 'done');
+  for (const state of ['running', 'needs_you', 'stopped', 'dispatching']) assert.equal(missionDisplayState(state, ['review', state]), state);
 });
