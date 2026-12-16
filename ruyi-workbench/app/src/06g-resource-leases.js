@@ -39,6 +39,8 @@ function normalizeAgentResource(value, cwd) {
   if (colon < 0) { type = raw.toLowerCase(); }
   else { type = raw.slice(0, colon).toLowerCase(); target = raw.slice(colon + 1); }
   if (type === 'toolbox-compute' && !target) return { type, target: 'local', mode, key: 'toolbox-compute', label: 'toolbox-compute' };
+  // A Motion Engine editor project alias granted on that machine (never a path).
+  if (type === 'toolbox-editor' && /^[a-z][a-z0-9_-]{0,31}$/.test(target)) return { type, target, mode, key: 'toolbox-editor:' + target, label: 'toolbox-editor:' + target };
   if (type === 'desktop') return { type, target: 'global', mode, key: 'desktop', label: 'desktop' };
   if (type === 'browser') {
     target = String(target || 'default').trim().toLowerCase() || 'default';
@@ -485,9 +487,23 @@ function bridgedDesktopLeaseMode(bare, input) {
   if (ACC_NON_DESKTOP_TOOLS.has(bare)) return '';
   return /click|mouse|keyboard|hotkey|ocr|screen|window|desktop|type|press|scroll|drag/.test(bare) ? 'write' : '';   // 表外(第三方 MCP):旧口径
 }
+// Ruyi HyperLink (04k) Motion Engine tools keep engine-owned state, never workspace files. Queries take no
+// lease even while a resume waits up to 300 s (rlinkWait); heavy jobs serialize on toolbox-compute only; an
+// editor import locks only its granted editor project. Other names keep the generic rules (null).
+const TOOLBOX_KIMODO_QUERY_TOOLS = new Set(['kimodo_status', 'kimodo_cancel', 'kimodo_info']);
+function toolboxKimodoResources(bare, input) {
+  if (TOOLBOX_KIMODO_QUERY_TOOLS.has(bare)) return [];
+  const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
+  if (bare === 'motion_editor_inspect') return project ? ['read:toolbox-editor:' + project] : [];
+  if (bare === 'motion_editor_import') return project ? ['toolbox-editor:' + project] : null;
+  if (process.env.RUYI_HYPERLINK !== '0' && /^(kimodo_(generate|review|convert|score)|motion_compose)$/.test(bare)) return ['toolbox-compute'];
+  return null;
+}
 function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
+  const kimodo = bridge && bridge.serverId === 'toolbox-kimodo' ? toolboxKimodoResources(bare, input) : null;
+  if (kimodo) return normalizeAgentResources(kimodo, cwd);
   if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name) && typeof input.name === 'string'
       && !input.name.startsWith('tool_invoke_') && !input.name.includes('__') && input.arguments && typeof input.arguments === 'object') {
     const target = input.name;
@@ -503,8 +519,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   // Serialize heavy local calls across independent agent groups. Backend locks
   // still protect detached jobs, other processes and the standalone editor.
   if (process.env.RUYI_HYPERLINK !== '0' && (name === 'motion_build' ||
-      (name === 'audio_transcribe' && config?.asrProviderId === 'toolbox-asr-shim') ||
-      (bridge?.serverId === 'toolbox-kimodo' && /^(kimodo_(generate|review|convert|score)|motion_compose)$/.test(bare)))) {
+      (name === 'audio_transcribe' && config?.asrProviderId === 'toolbox-asr-shim'))) {
     add('toolbox-compute', 'write');
   }
   if (name === 'audio_transcribe' && input.path) add('file:' + input.path, 'read');

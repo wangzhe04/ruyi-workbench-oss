@@ -565,6 +565,9 @@ const WorkDataTree = ((fsApi, pathApi, cryptoApi) => {
       ['agent-worktrees', rule('external-vcs-worktree', null, false)],
       ['gemma2-resident-owners', rule('runtime-ownership', null, false)],
       ['quarantine-v1', rule('product-quarantine', null, false)],
+      // Plain-mode-only HyperLink receipts keyed by this machine's workspace
+      // paths and engine identity: never sealed or carried into a generation.
+      ['hyperlink', rule('plain-local-receipts', 'hyperlink-receipts', false)],
     ]);
     const CORRUPT = /\.corrupt(?:-\d{1,20})?$/, STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
     const GENERATION = /^\.work-data\/generations\/([a-f0-9]{48})(?:\/(.*))?$/;

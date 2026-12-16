@@ -47,6 +47,7 @@ const families = [
   ['journal-observation-owners', REQUIRED, 'session', 'sessions', [], 'authenticated main-history snapshot ownership and rewind bindings; encrypted with session data and independently MAC-bound to the original key and instance'],
   ['journal-history', REQUIRED, 'session', 'sessions', [], 'compressed context snapshots are conversation content'],
   ['mission-container', REQUIRED, 'task', 'sessions', [['sessionId', 'attach a ledger to its session']], 'mission goals and milestones are user text'],
+  ['hyperlink-receipts', EXCLUDED, null, 'not-migrated', [], 'plain-mode-only HyperLink receipts (digests, byte lengths, timings, relative engine job names, an editor alias and selection heads; no prompts, transcript text or media) are neither written nor read while work-data encryption is on; the data-root policy (01aa rootScope) leaves the directory in the source root, which becomes superseded plaintext reported by root hygiene, and omits it from packages'],
   ['context-calibration', EXCLUDED, null, 'not-migrated', [], 'numeric calibration coefficients and sample counts only; no user content and no path'],
   ['pretender-index', REQUIRED, 'search-index', 'index-cache', [['sessionId', 'group rows per session']], 'derived from sealed bodies, so it must not become a plaintext side channel'],
   // Memory and queues.

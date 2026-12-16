@@ -323,7 +323,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_read',
-    description: 'Read text, images, PDF, Office/ODF, FBX, audio or video. For video use as:image adaptive stills. Auto reads can send originals to the configured model outside privacy mode. Use audio_transcribe for speech and audio_inspect for metrics. Privacy defaults to text. Native vision on verified Windows Full supports protected PDF, reflowed Office and video stills via as:image.',
+    description: 'Read text, images, PDF, Office/ODF, FBX, audio or video. Video as:image; adaptive only if short. Auto reads can send originals to the configured model outside privacy mode. Use audio_transcribe for speech and audio_inspect for metrics. Privacy defaults to text. Native vision on verified Windows Full supports protected PDF, reflowed Office and video stills via as:image.',
     inputSchema: {
       type: 'object',
       properties: {

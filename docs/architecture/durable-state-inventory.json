@@ -2,9 +2,9 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 84,
+  "count": 85,
   "lifecycleCounts": {
-    "dedicated-exemption": 29,
+    "dedicated-exemption": 30,
     "external-exemption": 10,
     "regenerable-exemption": 13,
     "shared-lifecycle": 32
@@ -947,6 +947,20 @@
       "recovery": "sanitized defaults then safe write",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "103c representative full-lifecycle migration"
+    },
+    {
+      "id": "hyperlink-receipts",
+      "pattern": "<data>/hyperlink/<sha256(workspace realpath)>/<32hex run>.json and track-<sha256(track)>-<revision>.json",
+      "owner": "04k-hyperlink.js",
+      "anchor": "path.join(paths.data, 'hyperlink')",
+      "schema": "schema ruyi.hyperlink.v1 receipts: SHA-256 digests, byte lengths, frame/cue/chunk timings, relative engine job paths, an editor project alias and immutable numbered selection heads; no prompts, transcript text, media or absolute paths",
+      "writePrimitive": "receipts: runKeyedChain per file -> atomicWriteJson (a terminal state wins); selection heads: exclusive wx claim of the revision, then atomicWriteJson with fsync over that claim (never a hard link)",
+      "corruption": "a link, non-file, empty, oversized, bad-JSON or unknown-schema file is a miss for that file only (bad JSON is copied once to <name>.corrupt beside it); list/graph count it as unreadable; graph/impact/rebuild fall back past a damaged newest head to the newest readable revision; a damaged head blocks only its own direct read and the next selection advances past it",
+      "capacity": "128KiB per receipt; 128 artifacts, 24 checks and 48 timeline layers per record; no automatic retention (the user removes it with the project)",
+      "cache": "none: every query re-reads the project directory",
+      "recovery": "stale atomicWriteJson and pre-release hard-link stages are swept by the next selection; <name>.corrupt copies stay until the user removes the project records (root hygiene reports the whole hyperlink directory as one excluded group and never lists or cleans them); disabled under work-data encryption, privacy mode and RUYI_HYPERLINK=0",
+      "lifecycle": "dedicated-exemption",
+      "exemptionReason": "a directory of per-run receipts plus exclusive immutable revision heads does not fit the single-file DurableJsonStore; it reuses its settled-damage rule with runKeyedChain and atomicWriteJson; the data-root policy keeps it out of encrypted generations and packages"
     },
     {
       "id": "voice-lexicon",

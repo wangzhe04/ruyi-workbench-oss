@@ -96,6 +96,10 @@ test('one cold enable authenticates, backs up and transforms every ordinary requ
    data:preview.bytes.toString('base64'),
   })));
  }finally{preview.release();image.pipeline.release(token);}
+ // Plain-mode-only HyperLink receipts: the data-root policy leaves them in the
+ // superseded source root (hygiene reports it) instead of copying plaintext.
+ const hyperlinkFile='hyperlink/'+'d'.repeat(64)+'/'+'e'.repeat(32)+'.json';
+ seed.set(hyperlinkFile,Buffer.from(JSON.stringify({schema:'ruyi.hyperlink.v1',run:'e'.repeat(32),note:marker})));
  for(const [file,bytes] of seed)await x.f.write(file,bytes);
  const result=await x.operation.execute(x.context),active=result.authority.active;
  const freeze=require('../../docs/architecture/encrypted-storage-freeze.json');
@@ -103,6 +107,7 @@ test('one cold enable authenticates, backs up and transforms every ordinary requ
  // 150 W3: regenerable caches are left in the source root by the data-root policy (01aa rootScope), not migrated.
  const omittedRegenerable=new Set(['web-cache','proxy-models-cache']),omittedFiles=new Set(textCases.filter(([family])=>omittedRegenerable.has(family)).map(([,file])=>file));
  assert.equal(omittedFiles.size,2);
+ omittedFiles.add(hyperlinkFile);
  const expected=freeze.entries.filter(row=>row.encryption==='required'&&!separateOwners.has(row.id)&&!omittedRegenerable.has(row.id)).map(row=>row.id).sort();
  assert.deepEqual([...new Set(preparedRows.map(row=>row.family))].sort(),expected);
  assert.deepEqual(preparedRows.map(row=>row.path).sort(),[...seed.keys()].filter(file=>!omittedFiles.has(file)).sort());

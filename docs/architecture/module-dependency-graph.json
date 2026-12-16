@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 149,
-    "providedSymbols": 4583,
-    "requiredSymbols": 4575,
+    "providedSymbols": 4590,
+    "requiredSymbols": 4582,
     "edges": 991,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -4866,6 +4866,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -4883,6 +4890,13 @@
           "symbol": "paths",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -4918,13 +4932,6 @@
           "symbol": "enabledToolboxComponents",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "ManagedMcp",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -9135,6 +9142,7 @@
         "ACC_NON_DESKTOP_TOOLS",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "RESOURCE_LEASE_TIMEOUT_MS",
+        "TOOLBOX_KIMODO_QUERY_TOOLS",
         "acquireResourceLease",
         "acquireToolResourceLease",
         "agentResourcesConflict",
@@ -9157,6 +9165,7 @@
         "resourceLeases",
         "resourcePathContains",
         "resourceWaiters",
+        "toolboxKimodoResources",
         "workflowNodeResourceSpecs",
         "wouldDeadlock"
       ],
@@ -9590,6 +9599,9 @@
         "listCompactTools",
         "looksLikePlan",
         "loopAbortExempt",
+        "loopRlinkResume",
+        "loopRlinkWaited",
+        "loopToolTarget",
         "loopWarnOnly",
         "nativeToolAvailableInContext",
         "nativeToolDisabledByPolicy",
@@ -11248,6 +11260,20 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "loopRlinkResume",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "loopRlinkWaited",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "loopWarnOnly",
           "kinds": [
             "call"
@@ -11512,6 +11538,8 @@
         "applyReplanPatch",
         "proposeReplanPatch",
         "recordNodeContinuation",
+        "rlinkPendingJobIds",
+        "rlinkStepMark",
         "validateReplanPatch"
       ],
       "requires": [
@@ -13030,6 +13058,20 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "loopRlinkResume",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "loopRlinkWaited",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "loopWarnOnly",
           "kinds": [
             "call"
@@ -13571,6 +13613,20 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "recordNodeContinuation",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09b-replan-ledger.js",
+          "symbol": "rlinkPendingJobIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09b-replan-ledger.js",
+          "symbol": "rlinkStepMark",
           "kinds": [
             "call"
           ]
@@ -39509,9 +39565,11 @@
       "symbols": [
         "RuyiHyperLink",
         "crypto",
+        "fs",
         "fsp",
         "path",
-        "paths"
+        "paths",
+        "runKeyedChain"
       ],
       "direction": "backward"
     },
@@ -39536,7 +39594,6 @@
       "from": "04k-hyperlink.js",
       "to": "04-permission-runtime.js",
       "symbols": [
-        "ManagedMcp",
         "enabledToolboxComponents",
         "mcpClientFingerprints",
         "mcpClients",
@@ -41280,6 +41337,8 @@
         "dropPolicyDisabledBridgedTools",
         "fetchOpenAiModels",
         "loopAbortExempt",
+        "loopRlinkResume",
+        "loopRlinkWaited",
         "loopWarnOnly",
         "nativeToolGate",
         "nativeToolTier",
@@ -41722,6 +41781,8 @@
         "hasInterruptingSteer",
         "looksLikePlan",
         "loopAbortExempt",
+        "loopRlinkResume",
+        "loopRlinkWaited",
         "loopWarnOnly",
         "nativeToolGate",
         "nativeToolTier",
@@ -41808,6 +41869,8 @@
       "symbols": [
         "proposeReplanPatch",
         "recordNodeContinuation",
+        "rlinkPendingJobIds",
+        "rlinkStepMark",
         "validateReplanPatch"
       ],
       "direction": "backward"

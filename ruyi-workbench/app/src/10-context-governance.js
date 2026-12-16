@@ -760,8 +760,10 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     if (video && item.blob && provider.vision === true && !records.some(r => r.fallback?.images)) {
       const bytes = Buffer.from(await item.blob.arrayBuffer());
       try {
+        // Seek-based overview for every rejected original: adaptive would decode
+        // the whole (typically long or large) file twice within one 30 s budget.
         const sample = await MediaImageHooks.sampleVideo('clip.' + item.ext,
-          { as: 'image', videoMode: item.fileVideo ? 'adaptive' : 'overview', frameCount: 4 }, signal, bytes);
+          { as: 'image', videoMode: 'overview', frameCount: 4 }, signal, bytes);
         if (sample?.ok && sample.images?.length) {
           row.note = item.label + ': ' + sample.content;
           row.images = sample.images.map(img => 'data:' + img.mimeType + ';base64,' + img.data);

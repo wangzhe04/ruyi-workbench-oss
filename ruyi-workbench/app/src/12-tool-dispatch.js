@@ -343,6 +343,8 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
       const res = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
         ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
         canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier('kimodo_status', cfg, {})),
+        // Same session execution recheck as the direct bridged route, at every wait boundary.
+        recheck: ctx?.recheck || (ctx?.executionOwner?.authority ? () => revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner) : undefined),
       }) : await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
       if (session?.resourceUsage) recordThreadResource(session, 'mcpServers', bridge.serverId, res);
       await checkpoint?.complete(res);
@@ -1756,7 +1758,7 @@ const FILE_TOOL_HANDLERS = {
             return { ok: false, code: 'video_options_invalid', error: 'Native video requires only path, as:auto and videoMode:native.' };
           }
           if (privacyTextRead) return { ok: false, code: 'privacy.media_not_supported',
-            hint: 'Original video is unavailable in privacy mode. Use as:image with videoMode:adaptive for protected stills.' };
+            hint: 'Original video is unavailable in privacy mode. Use as:image protected stills: overview, or adaptive for short clips.' };
         }
         if (!privacyTextRead && (visualKind === 'video' || !visualKind && /\.(wav|mp3|m4a|ogg|flac|aac|opus)$/i.test(p))) {
           const recording = typeof ToolPreparedMedia !== 'undefined' && await ToolPreparedMedia.readRecording?.(ctx, p, args,
@@ -1768,7 +1770,10 @@ const FILE_TOOL_HANDLERS = {
           if (nativeVideo) {
             if (ctx?.provider?.vision !== true) return { ok: false, code: 'video_input_unavailable',
               hint: 'Original input requires per-model video input enabled and an available native route. Read metadata with as:text.' };
-            args = { ...args, as: 'image', videoMode: 'adaptive', frameCount: 4 };
+            // Seek-based overview works for any length. Adaptive decodes the whole
+            // file twice within one 30 s budget and refuses more than 6000 frames,
+            // exactly the long originals that exceed a native channel.
+            args = { ...args, as: 'image', videoMode: 'overview', frameCount: 4 };
           }
           if (!visualKind) return { ok: false, code: 'audio_input_unavailable',
             hint: 'Use audio_transcribe for speech or audio_inspect for objective measurements. No listening was performed.' };
