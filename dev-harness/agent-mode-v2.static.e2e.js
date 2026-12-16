@@ -10,7 +10,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  ④ 界面零泄漏:04 appendLiveTail 对 subagentId 早退;chat-stream-runtime 的 compact 分支先判 subagentId、tool_use 无子卡
 //     不画到顶层;turn-activity 的 compact/subagent/agent_workflow 三处过滤;静态重绘有 narrativeWorkflowCard(信封摘要)。
 //  ⑤ 账本:recordCompactUsage 带 subagentId/runId 归属;00 appendUsageLedger 保留 runId。
-//  ⑥ 窗口一致:agentNodeContextWindow —— Claude 节点未知模型 1M(不再 200K)、手填优先;09 runNode 不再出现 `|| 200000`。
+//  ⑥ 窗口一致:agentNodeContextWindow —— Claude 节点未知模型 1M(不再 200K)、手填优先;09 runNode 不再出现 `|| 200000`;
+//     openai 节点在本机 / 局域网端点不抬 1M(3.1)。
 //  ⑦ 旧会话兼容:interaction-prompts 工具动词表仍认 spawn_agent;两份 locale 保留 tools.verb.spawn_agent 且新增 agent_result。
 //  ⑧ 提示词:06b 四段子代理文字(zh/en)不再提 spawn_agent;09 volatile 规则提 background:true / agent_result。
 const fs = require('fs');
@@ -141,6 +142,12 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   const key = srv.contextWindowOverrideKey('agent', 'claude', 'm-x');
   ok(srv.agentNodeContextWindow({ engine: 'claude', model: 'm-x' }, null, { contextWindowOverrides: { [key]: 300000 } }) === 300000, '⑥ Claude 节点手填窗口优先');
   ok(srv.agentNodeContextWindow({ engine: 'openai', model: 'm' }, { id: 'p', contextWindow: 64000 }, {}) === 64000, '⑥ openai 节点走 providerContextWindow(手填)');
+  // 3.1:本机 / 局域网端点的节点与主会话同一口径 —— 不抬 1M:未知模型 32768 保守兜底、名称表命中用表原值;远端同名照旧 ≥1M。
+  const lanNode = { id: 'lan', baseUrl: 'http://192.168.1.50:11434/v1' };
+  ok(srv.agentNodeContextWindow({ engine: 'openai', model: 'no-such-model-zz' }, lanNode, {}) === 32768
+    && srv.agentNodeContextWindow({ engine: 'openai', model: 'llama3.1:8b' }, lanNode, {}) === 131072
+    && srv.agentNodeContextWindow({ engine: 'openai', model: 'llama3.1:8b' }, { id: 'r', baseUrl: 'https://api.example.com/v1' }, {}) === srv.CONTEXT_WINDOW_FALLBACK,
+    '⑥ openai 节点在本机端点不抬 1M(未知 32768 / 表原值),远端照旧');
   ok(!/contextWindowFromTable\(node\.model\) \|\| 200000/.test(src('09-workflow.js')) && /const dsWindow = agentNodeContextWindow\(node, provider, config\);/.test(src('09-workflow.js')), '⑥ 09 runNode 用同一条链,200K 兜底已删');
 }
 

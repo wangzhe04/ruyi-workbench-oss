@@ -1019,6 +1019,7 @@
   "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "Configure API key",
   "provider.contextAutoHint": "Leave blank for automatic detection or enter 8,000 to 10,000,000 tokens, such as 128K or 3.5M. Switch to this engine to see the active value and source.",
+  "provider.contextLocalHint": "A local model server decides the real context length: Ollama uses OLLAMA_CONTEXT_LENGTH or the model's num_ctx; LM Studio uses the Context Length set when the model is loaded; llama.cpp uses --ctx-size. If it is smaller than the conversation needs, the server silently drops the overflow instead of reporting an error. Raise it on the server, or enter the server's actual window above so Ruyi compacts in time. If this address is a relay gateway to a cloud model (such as new-api, one-api or LiteLLM), enter the upstream model's window above.",
   "provider.contextResolved": "Active: {{value}} (source: {{source}})",
   "provider.contextSource.fallback": "Conservative default",
   "provider.contextSource.manual": "Manual",

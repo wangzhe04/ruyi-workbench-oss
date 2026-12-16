@@ -528,7 +528,7 @@ async function handleApi(req, res, pathname) {
       const add = (id, label, contextLength, caps) => {
         const k = String(id || ''); if (!k || hidden.has(k)) return;
         const cl = (Number.isFinite(contextLength) && contextLength > 0) ? Math.round(contextLength)
-          : (cachedContextLength(provider, k) || contextWindowFromTable(k));
+          : (cachedContextLength(provider, k) || contextWindowFromTable(k, provider));   // 本机端点:表原值,不抬 1M
         if (!seen.has(k)) { const o = { id: k, label: label || k }; if (cl) o.contextLength = cl; if (Array.isArray(caps) && caps.length) o.caps = caps.slice(); seen.set(k, o); }
         else if (cl && !seen.get(k).contextLength) seen.get(k).contextLength = cl;
       };

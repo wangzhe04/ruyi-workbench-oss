@@ -98,7 +98,9 @@ const run = async (name, message) => {
       includeWorkbenchMcp: false, externalMcpServers: [], desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
       workspaces: [{ path: WS, read: true, write: true, execute: true }],
       searchBackend: { type: 'none', baseUrl: '', apiKey: '' }, searchBackendMigrated: true,
-      providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+      // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底,管家预算随之缩到窗口的六成、长剧本中途就会压缩。
+      // 本件钉的是读取路由,显式给 1M(修前远端兜底的同一数值)。
+      providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], contextWindow: 1000000 }],
     };
     fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify(cfg));
     // 只准备既有交付夹具;被验收的查询/读/交办全部通过 HTTP→生产 provider 循环。

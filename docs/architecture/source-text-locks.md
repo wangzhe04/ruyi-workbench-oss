@@ -146,6 +146,7 @@ thinking-boundary 和 desktop-dpi 用的是 `assert`，不打 PASS 行。thinkin
 | `steward-events.static` D2/D3 | 每处 `appendAgentRunEvent(` 调用点的 type 都登记过 | 扫描调用点是为了发现「新增了一处调用」 |
 | `autonomy-grant.e2e` S1–S8、S10 | 签发主权路由、子集律插桩、子代理不消耗、exec 不持久、授权书块里没有 CI 条目副本 | 「某函数体里没有某符号」属于结构。本批改用 `functionBlock`/`sliceBlock` |
 | `subagent-net-tools.e2e` ③④ | runSubAgentCore(本体 `runSubAgentCoreBody`)/ runClaudeSubAgentOnce 的桥接收集与 mcp-config 门 | 函数体里有没有某条调用。本批改用 `functionBlock`，修前按 5000/6000 字截断。3.1 门修复随 d5648f98 的线程 MCP 范围重钉调用形状，并经 `loadServerInternals` 直调 `sessionBridgedCatalog` 钉住「线程范围只收窄」 |
+| `unit/local-context-window` [L6] | 主回合 runOpenAiTurn 里普通原生工具与代理编排两条结果编码都把本批窗口传给 encodeModelToolResult;控制面(目录骨架)保持平口径;runOpenAiTurn 与 runSubAgentCoreBody 在判压缩预算之前调 refreshLocalContextProbe | 调用点带不带参数、调用顺序是结构判据,运行时只看得到截断后的字符串。用 `functionBlock` 切 runOpenAiTurn / runSubAgentCoreBody,按各自的 notifyToolHookEnd 车道与压缩调用定位 |
 | `overlay-payload-lock.static` 109a(循环体)、③b | 打包循环对可选载荷做存在性跳过；服务端每个 `resources/` 读口都有载荷覆盖 | 装配一次会写 dist/，不适合在静态件里跑。③b 扫的是读口调用点 |
 | `start-experience.static` ②–⑥ | 启动器 `.cmd`、README-START-HERE、向导接线、手册小节 | 启动器和纯文本文件没有运行时可以调 |
 | `live-full-text.static`、`streaming-responsiveness.static`、`resume-banner-dismiss.static`、`provider-reasoning-effort-ui.static`、`thread-commission.static`、`new-thread-engine-default.static`、`memory-toolbox.static`、`mcp-ops-gui.static`、`overlay-update-gui.static`、`action-feedback.static`、`scheduler-ui.static`①、`progress-events.static`(接线) | 前端接线：某处调了某个窄接口、某个 DOM 挂点存在、零 innerHTML、事件分支有人接 | 需要真实 DOM。行为另有对应的 `*.browser.e2e.js` |

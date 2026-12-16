@@ -5,6 +5,8 @@ const { getFreePort } = require('./free-port.js');
 // E2E for v1.0.2-S2「上下文窗口三级自适应」. 零依赖、离线、node 直跑。
 // 解析链(优先级从高到低):manual(provider.contextWindow) > probe(/v1/models context_length, 缓存 10min)
 //   > table(模型名子串对照) > fallback(1000000)。
+// 3.1:本机 / 局域网端点(04h providerBaseIsLocalOrLan)不抬到 1M —— probe(运行时值)> table(表原值)> 32768 保守兜底;
+//   本件的假 provider 跑在 127.0.0.1,属于本机端点(细粒度的本机口径另见 unit/local-context-window.test.js)。
 //
 // 两半:
 //  (a) 直接单元(require server.js, 无需起服务):
@@ -14,7 +16,8 @@ const { getFreePort } = require('./free-port.js');
 //  (b) 动态(起 fake-openai + workbench):
 //      · FAKE_MODELS_CONTEXT_LEN=200000 → GET /api/models 每个模型带 contextLength=200000(探测生效);
 //      · 探测后 GET /api/status 的 contextWindowResolved.source==='probe' 且 value===200000;
-//      · 关掉 FAKE_MODELS_CONTEXT_LEN(默认)时 provider model 'fake-model' 无名称表命中 → source==='fallback' value 1000000。
+//      · 关掉 FAKE_MODELS_CONTEXT_LEN(默认)时 provider model 'fake-model' 无名称表命中 → source==='fallback' value 1000000(远端;本机端点 32768)。
+//      · 本机端点的 /api/models:名称表命中的模型报表里的原值(llama-3.1-8b → 131072),不抬到 1M。
 //  判定行:`CONTEXT-WINDOW E2E: ALL PASS`。Port 9142(fake)+9143(wb)。
 'use strict';
 const cp = require('child_process');
@@ -122,6 +125,14 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
   // ④ 全无 → 1000000 fallback。
   const rFb = srv.resolveContextWindow({ id: 'p3', model: 'some-obscure-model', contextWindow: '', models: [] });
   ok(rFb.value === srv.CONTEXT_WINDOW_FALLBACK && rFb.value === 1000000 && rFb.source === 'fallback', '(unit) resolve: 全无 → 1000000 (source fallback)');
+  // 本机 / 局域网端点:不抬到 1M(表原值;未知模型 32768 保守兜底);手动仍优先。
+  const lanBase = { id: 'lan', contextWindow: '', models: [], baseUrl: 'http://192.168.1.50:11434/v1' };
+  const rLocalFb = srv.resolveContextWindow({ ...lanBase, model: 'some-obscure-model' });
+  ok(rLocalFb.value === 32768 && rLocalFb.source === 'fallback', '(unit) resolve: 本机/局域网端点未知模型 → 32768 (source fallback,不是 1M)');
+  const rLocalTable = srv.resolveContextWindow({ ...lanBase, model: 'llama-3.1-8b' });
+  ok(rLocalTable.value === 131072 && rLocalTable.source === 'table' && srv.contextWindowFromTable('llama-3.1-8b', lanBase) === 131072,
+    '(unit) resolve: 本机端点名称表命中 → 表原值 131072(远端同名仍按 1M)');
+  ok(srv.resolveContextWindow({ ...lanBase, model: 'x', contextWindow: 65536 }).value === 65536, '(unit) resolve: 本机端点手动窗口优先');
 
   // ② 探测生效 + 手动覆盖探测:先用 fetchOpenAiModels 填探测缓存, 再断言 resolve 命中 probe;然后加 contextWindow 手动覆盖。
   const fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_MODELS_CONTEXT_LEN: '200000' }, windowsHide: true });
@@ -144,7 +155,7 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
   fs.mkdirSync(HOME, { recursive: true });
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 7, version: '1.0.0', permissionMode: 'bypass',
-    providers: [{ id: 'fakep', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }, { id: 'qwen3.8-flash', label: 'Qwen 3.8 Flash' }] }],
+    providers: [{ id: 'fakep', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }, { id: 'qwen3.8-flash', label: 'Qwen 3.8 Flash' }, { id: 'llama-3.1-8b', label: 'Llama 3.1 8B' }] }],
     activeProvider: 'fakep',
   }, null, 2));
   const env = { ...process.env }; delete env.RUYI_HOME; env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
@@ -163,6 +174,8 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
     ok(fm && fm.contextLength === 200000, '(b) GET /api/models: fake-model.contextLength === 200000 (探测生效)');
     const qm = mlist.find(m => m.id === 'qwen3.8-flash');
     ok(qm && qm.contextLength === 1000000, '(b) GET /api/models: known Qwen model gets table contextLength=1000000 (no probe)');
+    const lm = mlist.find(m => m.id === 'llama-3.1-8b');
+    ok(lm && lm.contextLength === 131072, '(b) GET /api/models: 本机端点的表命中报原值 131072,不抬到 1M (got ' + (lm && lm.contextLength) + ')');
 
     // GET /api/status → contextWindowResolved.source==='probe' value 200000 (探测缓存已被 /api/models 填充)。
     const st = await getJson(WB_PORT, '/api/status');

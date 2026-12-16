@@ -8,6 +8,7 @@ const { startBrowserFixture } = require('./lib/browser-fixture');
 const id = 'long-context-fixture';
 const route = '/api/sessions/' + id;
 const count = 1600;
+const MODEL = 'fixture-deepseek-v4';   // name-table hit: 1M as written (see seed)
 const compactions = [
   { content:'Legacy compaction', source:'compact' },
   { content:'Kimi measured usage', source:'compact', compactKind:'kimi', compactMeta:{beforeTokens:78000,afterTokens:15000,passes:1} },
@@ -25,7 +26,14 @@ function seed({home, work}) {
   fs.mkdirSync(sessions, {recursive:true});
   const at = new Date().toISOString();
   const { contextObservationKey } = require('./lib/server-internals').loadServerInternals(['contextObservationKey']);
-  const provider = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).providers[0];
+  // 3.1: the fixture provider listens on 127.0.0.1, a local endpoint. Its automatic window is the name-table value as
+  // written (an unknown name gets the 32K local fallback, below the learned cap this file pins). Give the fixture model a
+  // 1M table name so "automatic = 1M capped by the learned 479K" stays the scenario; the fake provider ignores the name.
+  const configFile = path.join(home, 'config.json');
+  const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  Object.assign(config.providers[0], { model: MODEL, models: [{ id: MODEL, label: 'Fixture 1M' }] });
+  fs.writeFileSync(configFile, JSON.stringify(config));
+  const provider = config.providers[0];
   const routeKey = contextObservationKey(provider, provider.model);
   fs.writeFileSync(path.join(home, 'context-calibration.json'), JSON.stringify({
     schema:1, factors:{}, windowCaps:{[routeKey]:{cap:479000, at}},
@@ -38,7 +46,7 @@ function seed({home, work}) {
     history.push({role, content:content+' local tool output'.repeat(220)});
   }
   Object.assign(messages.at(-1), {
-    usage: { contextEngine:'openai', contextProviderId:'fake', contextModel:'fake-model', contextTokens:32000,
+    usage: { contextEngine:'openai', contextProviderId:'fake', contextModel:MODEL, contextTokens:32000,
       usage:{input_tokens:80000, output_tokens:500, cached_input_tokens:60000},
       cacheUsage:{calls:3, input:75000, read:60000, writes:2500, writeReports:1} },
     thinking: 'expanded detail\n'.repeat(36),
@@ -46,7 +54,7 @@ function seed({home, work}) {
   });
   messages.splice(-2, 0, ...compactions.map(row=>({ role:'system', createdAt:at, ...row })));
   fs.writeFileSync(path.join(sessions,id+'.json'), JSON.stringify({id, title:'Long context fixture', cwd:work,
-    engineRoute:{engine:'openai', providerId:'fake', model:'fake-model'}, storageVersion:2, createdAt:at, updatedAt:at, turnSeq:count/2, messageCount, providerHistoryCount:count, messages:[], providerHistory:[]}));
+    engineRoute:{engine:'openai', providerId:'fake', model:MODEL}, storageVersion:2, createdAt:at, updatedAt:at, turnSeq:count/2, messageCount, providerHistoryCount:count, messages:[], providerHistory:[]}));
   for (const [suffix,rows] of [['messages',messages],['provider',history]]) {
     fs.writeFileSync(path.join(sessions,id+'.'+suffix+'.ndjson'),rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
   }

@@ -1218,7 +1218,9 @@ async function stewardImplWebFetch(args, ctx, config) {
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   // SSRF 全套护栏在 12 的实现里(逐跳 ssrfCheck + dnsResolvesToPrivate),这里【不】另写一份。
-  const raw = await webFetch({ url, offset: stewardClampInt(args.offset, 0, 10000000, 0), maxChars: stewardClampInt(args.maxChars, 500, STEWARD_EYES_CHARS, STEWARD_EYES_CHARS) }, { config, signal: ctx && ctx.signal }).catch(e => ({ ok: false, error: String((e && e.message) || e) }));
+  // 页长与整页预算随回合窗口缩(stewardEyesPage);≥128K / 不知道窗口时 budget 是恒等,与修前逐字一致。
+  const pageChars = stewardEyesPage(ctx);
+  const raw = await webFetch({ url, offset: stewardClampInt(args.offset, 0, 10000000, 0), maxChars: stewardClampInt(args.maxChars, Math.min(500, pageChars), pageChars, pageChars) }, { config, signal: ctx && ctx.signal, budget: toolBudgetFor(ctx) }).catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_web_fetch');
   if (!raw || raw.ok === false) {
     stewardEyesSettle(ctx, STEWARD_EYES_CHARS, 0);
@@ -1277,8 +1279,8 @@ async function stewardImplFileRead(args, ctx, config) {
   // 敏感路径(配置/会话/记忆/日志)、二进制与大小上限全走 12 那一道既有守卫 —— 这里只换围栏,
   // 不放松它。喂给它的 session 是【工作区根】那条 cwd,不是管家自己的。
   const out = await TOOL_HANDLERS.file_read.handler(
-    { ...stewardFileReadArgs(args), path: raw },
-    { config, signal: ctx.signal, session: { id: String((ctx.session && ctx.session.id) || 'steward'), cwd: root } })
+    { ...stewardFileReadArgs(args, ctx), path: raw },
+    { config, signal: ctx.signal, session: { id: String((ctx.session && ctx.session.id) || 'steward'), cwd: root }, ...stewardFileReadPageCtx(ctx) })
     .catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_file_read');
   if (!out || out.ok === false) {
@@ -1310,8 +1312,8 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(
-    { ...stewardFileReadArgs(args), path: artifactAbs },
-    { config, signal: ctx.signal, session: { id: sessionId, cwd: String(head.cwd || '') } })
+    { ...stewardFileReadArgs(args, ctx), path: artifactAbs },
+    { config, signal: ctx.signal, session: { id: sessionId, cwd: String(head.cwd || '') }, ...stewardFileReadPageCtx(ctx) })
     .catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_thread_artifact_read');
   if (!out || out.ok === false) {
@@ -1323,11 +1325,24 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   return privacySourceMark({ ...stewardFileVisualResult(out), ok: true, sessionId, path: stewardSanitizeText(hit).slice(0, 300), tainted: true, content }, ['/content'], privacySourceViews.get(out));
 }
 
-function stewardFileReadArgs(args) {
+// 管家三件读(网页 / 工作区文件 / 线程交付文件)的页长随回合实际生效窗口缩(12 toolBudgetFor;管家回合走 09 runOpenAiTurn,
+// 工具批的 ctx 带 contextWindow)。修前页长恒为 12000:本机 < 128K 窗口里模型可见上限(10 truncateToolResult)同比例缩到
+// 12000 以下,通用收缩就从一页中间挖洞,而 nextOffset 指向页尾之后 —— 管家照提示续读,中间那段永远补不上。
+// ≥128K / 不知道窗口:恒为 STEWARD_EYES_CHARS,与修前逐字一致。
+function stewardEyesPage(ctx) {
+  return toolBudgetFor(ctx)(STEWARD_EYES_CHARS);
+}
+// 交给 file_read 处理器的页长:缩过时把字符页与行模式的整页 JSON 预算一起压到管家页(行模式今日可到 52K,小窗口的上限放不下);
+// 没缩时不传 —— 处理器用今日的标准页,逐字不变。
+function stewardFileReadPageCtx(ctx) {
+  const page = stewardEyesPage(ctx);
+  return page < STEWARD_EYES_CHARS ? { textReadMax: page } : {};
+}
+function stewardFileReadArgs(args, ctx) {
   return { ...(args && args.offset != null ? {} : {
     lineOffset: stewardClampInt(args && args.lineOffset, 1, 1000000, 1),
     lineLimit: stewardClampInt(args && args.lineLimit, 1, 600, 200) }),
-    offset: stewardClampInt(args && args.offset, 0, 10000000, 0), limit: STEWARD_EYES_CHARS,
+    offset: stewardClampInt(args && args.offset, 0, 10000000, 0), limit: stewardEyesPage(ctx),
     pageOffset: stewardClampInt(args && args.pageOffset, 1, 100000, 1),
     imageOffset: stewardClampInt(args && args.imageOffset, 0, 100000, 0),
     // No linked text images here: the steward's additional credential-file floor must apply to every read.

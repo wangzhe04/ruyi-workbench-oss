@@ -42,6 +42,7 @@ import { createChatRenderPrimitives } from './js/chat-render-primitives.js';
 import { createAttachmentTray } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
 // Agent CLI 登记表（ENGINEERING-SPEC §11.1）：两个零 import 工厂（渲染原语／流运行时）经 deps.agentCliMeta 拿它。
 import { agentCliMeta } from './js/agent-cli-registry.js';
+import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
@@ -274,6 +275,7 @@ const {
   fetchAttachmentImage: att => attachmentImageUrl(att), // N11: 落盘截图走既有 /api/upload/content(带鉴权头 fetch → objectURL)
   apiErrText,
   agentCliMeta,
+  providerBaseIsLocalOrLan,
   autoGrow,
   buildModal: (...args) => buildModal(...args),
   currentEngineMeta: () => currentEngineMeta(),

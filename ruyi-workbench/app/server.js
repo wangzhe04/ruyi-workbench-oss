@@ -33015,13 +33015,17 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const omitted = src.gapBytes + (src.head.length - h.length) + (src.tail.length - t.length);
     return { text: h + omitMarker(omitted) + t, omitted };
   }
-  function shapeExecStreams(outSrc, errSrc) {
-    let scale = 1;
+  // jsonBudget:调用方按回合实际生效窗口缩过的合计上限(12 toolBudgetFor(ctx)(EXEC_JSON_BUDGET);只会更小)。头/尾配额
+  // 从同一个比例起步,收敛下限也按它缩 —— 缺省(MCP 子进程、内部调用)与修前逐字一致。
+  function shapeExecStreams(outSrc, errSrc, jsonBudget = EXEC_JSON_BUDGET) {
+    const limit = Math.max(1000, Math.min(EXEC_JSON_BUDGET, Math.floor(Number(jsonBudget) || EXEC_JSON_BUDGET)));
+    const start = limit / EXEC_JSON_BUDGET;
+    let scale = start;
     let o; let e;
     for (;;) {
       o = shapeOneStream(outSrc, Math.floor(EXEC_STDOUT_HEAD * scale), Math.floor(EXEC_STDOUT_TAIL * scale));
       e = shapeOneStream(errSrc, Math.floor(EXEC_STDERR_HEAD * scale), Math.floor(EXEC_STDERR_TAIL * scale));
-      if (scale <= 0.1 || JSON.stringify(o.text).length + JSON.stringify(e.text).length <= EXEC_JSON_BUDGET) break;
+      if (scale <= 0.1 * start || JSON.stringify(o.text).length + JSON.stringify(e.text).length <= limit) break;
       scale *= 0.7;
     }
     return { stdout: o.text, stdoutOmitted: o.omitted, stderr: e.text, stderrOmitted: e.omitted };
@@ -33086,7 +33090,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
           const stderr = decodeBestEffort(Buffer.concat(errS.chunks)) + suffix;
           return { ok, code, stdout, stderr, elapsedMs: Date.now() - start, timedOut, interrupted, ...(budgetKilled ? { budgetKilled: true } : {}), ...(extra.exitNote ? { note: extra.exitNote } : {}), ...(commandMissing(extra) ? { commandNotFound: true } : {}) };
         }
-        const sh = shapeExecStreams(streamSrc(outS), streamSrc(errS));
+        const sh = shapeExecStreams(streamSrc(outS), streamSrc(errS), typeof options.budget === 'function' ? options.budget(EXEC_JSON_BUDGET) : EXEC_JSON_BUDGET);
         const payload = { ok, code, timedOut, interrupted };
         if (budgetKilled) payload.budgetKilled = true;
         if (!ok) {
@@ -33284,7 +33288,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     try {
       return await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
-      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape) });
+      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }
@@ -60055,8 +60059,17 @@ async function applyConfigPatch(rawBody, options = {}) {
 // 加载即登记:13 / 13l 只经这个键调(见 01 的 ConfigPatchHooks)。
 ConfigPatchHooks.applyConfigPatch = applyConfigPatch;
 
+// 原生 Ollama 的判据(既有口径:服务商 id / 名称带 ollama,或地址端口是 Ollama 默认的 11434)。只有它有 /api/ps、/api/show
+// 可问运行时窗口;10 refreshLocalContextProbe 也用它决定「从没报过窗口的本机端点」要不要在回合起点冷探。
+function providerLooksLikeOllama(provider) {
+  if (!provider || typeof provider !== 'object') return false;
+  if (/ollama/i.test(String(provider.id || '') + ' ' + String(provider.label || ''))) return true;
+  try { return new URL(String(provider.baseUrl || '')).port === '11434'; } catch { return false; }
+}
 // Best-effort model list from a provider's GET …/models. Never throws. 端点与请求头按协议问 04i 的登记表(与补全请求同一份)。
-async function fetchOpenAiModels(provider, timeoutMs = 4000) {
+// opts.contextModel:只为这一个模型补探窗口(10 refreshLocalContextProbe 的回合起点重探),即使它不在清单里(用户写的是
+// `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
+async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const wire = providerWireProtocol(provider);
   const modelsUrl = wire.modelsUrl(provider && provider.baseUrl);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
@@ -60088,30 +60101,55 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000) {
         return out;
       })
       .filter(m => m?.id);
-    // Ollama's OpenAI-compatible /v1/models omits context length, while its native /api/show reports
-    // `<architecture>.context_length`. Probe the same configured origin (no new host) so local compactors
-    // budget against their real window instead of the generic 64K fallback.
+    // Ollama's OpenAI-compatible /v1/models omits context length. Probe the same configured origin (no new host),
+    // preferring the RUNTIME window over the training length — Ruyi never sends num_ctx, so the server runs every
+    // request at its own setting (OLLAMA_CONTEXT_LENGTH / Modelfile num_ctx / its default), not at the model's maximum:
+    //   1. GET /api/ps          → context_length of loaded models (newer Ollama): what the server allocated right now;
+    //   2. POST /api/show       → `parameters` line `num_ctx N` (a Modelfile-pinned runtime window);
+    //   3. POST /api/show       → model_info `<architecture>.context_length` = TRAINING length only (kind 'training';
+    //                             10 resolveContextWindow caps it for local endpoints).
+    const kinds = new Map();   // model id → 'runtime' | 'training'(/v1/models 条目自带的窗口算 runtime)
     let ollamaOrigin = '';
-    try {
-      const configured = new URL(String(provider && provider.baseUrl || ''));
-      if (/ollama/i.test(String(provider && (provider.id + ' ' + provider.label) || '')) || configured.port === '11434') ollamaOrigin = configured.origin;
-    } catch { /* non-URL base was already rejected above */ }
+    try { if (providerLooksLikeOllama(provider)) ollamaOrigin = new URL(String(provider.baseUrl)).origin; }
+    catch { /* non-URL base was already rejected above */ }
+    const wantedModel = String(opts && opts.contextModel || '').trim();
+    const extra = wantedModel && !models.some(m => m.id === wantedModel) ? { id: wantedModel } : null;
     if (ollamaOrigin) {
-      await Promise.all(models.filter(m => !m.contextLength).slice(0, 32).map(async m => {
+      const targets = wantedModel ? [extra || models.find(m => m.id === wantedModel)].filter(m => m && !m.contextLength)
+        : models.filter(m => !m.contextLength).slice(0, 32);
+      const loaded = new Map();
+      if (targets.length) {
+        try {
+          const ps = await fetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const running = ps && ps.ok ? await ps.json() : null;
+          for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
+            const n = Number(row && row.context_length);
+            if (n > 0) for (const name of [row.name, row.model]) if (name) loaded.set(String(name), Math.round(n));
+          }
+        } catch { /* older Ollama without /api/ps context_length, or not native Ollama */ }
+      }
+      const loadedWindow = id => loaded.get(id) || loaded.get(id + ':latest') || (id.endsWith(':latest') ? loaded.get(id.slice(0, -7)) : undefined);
+      await Promise.all(targets.map(async m => {
+        const running = loadedWindow(m.id);
+        if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
           const shown = await fetch(ollamaOrigin + '/api/show', {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
           const detail = await shown.json();
+          const pinned = /^\s*num_ctx\s+(\d+)\s*$/m.exec(String(detail && detail.parameters || ''));
+          if (pinned && Number(pinned[1]) > 0) { m.contextLength = Math.round(Number(pinned[1])); kinds.set(m.id, 'runtime'); return; }
           const info = detail && detail.model_info;
           if (!info || typeof info !== 'object') return;
           const pair = Object.entries(info).find(([name, value]) => /(?:^|\.)context_length$/i.test(name) && Number(value) > 0);
-          if (pair) m.contextLength = Math.round(Number(pair[1]));
+          if (pair) { m.contextLength = Math.round(Number(pair[1])); kinds.set(m.id, 'training'); }
         } catch { /* OpenAI-compatible but not native Ollama, or native probe unavailable */ }
       }));
     }
-    for (const m of models) if (m.contextLength) cacheContextLength(provider, m.id, m.contextLength);
+    for (const m of extra ? [...models, extra] : models) if (m.contextLength) cacheContextLength(provider, m.id, m.contextLength, kinds.get(m.id) || 'runtime');
+    // 清单里报的是【生效】窗口:本机端点只知道训练长度时按保守兜底封顶(10 cachedContextLength),与会话实际预算同一口径。
+    for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
@@ -64177,6 +64215,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       refreshResourceInstruction();
       // 第28波(§28a):迭代边界两级自动压缩(与主回合共用 10 runAutoCompaction)。steer/mail drain 之后插入 → 新注入消息计入预算并作为
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
+      await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
       else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
@@ -64309,6 +64348,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const subBatchHistStart = subHistory.length;
         const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
+        const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
         const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
@@ -64524,7 +64564,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -64572,7 +64612,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
           }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax, contextWindow) };
           subHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
@@ -65982,7 +66022,10 @@ async function readAgentRunRecord(sessionId, runId) {
   } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }
 }
 // agent_result:有界切片。offset/maxChars 分页;单节点 run 可省 nodeId。
-async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset }) {
+// resultCap:模型可见的工具结果上限(09 主回合按实际生效窗口给 toolResultBudgetChars(contextWindow));缺省 = 今日的 60K 口径。
+// 页按它缩,小窗口下 10 的通用收缩就不会从一页中间挖洞(nextOffset 之前那段永远补不上)。
+async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset, resultCap = 0 }) {
+  const pageCap = Number(resultCap) > 0 ? Number(resultCap) : undefined;
   const rec = await readAgentRunRecord(sessionId, runId);
   if (!rec) return { ok: false, error: 'agent run not found: ' + String(runId || '') };
   const run = rec.run;
@@ -66009,6 +66052,24 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
   if (node.error) out.error = String(node.error).slice(0, 4000);
   const artifacts = agentEnvelopeArtifacts(node);
   if (artifacts.length) out.artifacts = artifacts;
+  // 小窗口的附加副本本身就可能超过整页预算。优先保留可分页正文(失败时就是错误原文)及状态。
+  const narrow = pageCap && pageCap < TOOL_RESULT_CAP;
+  if (narrow) {
+    const metaLimit = Math.floor(pageCap / 3);  // 中文收紧后仍有 40%,留空间给游标和正文。
+    const metaTooLarge = () => JSON.stringify(out).length > metaLimit;
+    if (out.structuredResult && metaTooLarge()) {
+      delete out.structuredResult;
+      out.structuredResultOmitted = true;
+    }
+    if (out.error && metaTooLarge()) {
+      out.error = out.error.slice(0, agentResultBoundary(out.error, Math.min(80, out.error.length)));
+      if (out.error.length < String(node.error).length) out.errorTruncated = true;
+    }
+    while (artifacts.length && metaTooLarge()) {
+      artifacts.pop();
+      out.artifactsOmitted = (out.artifactsOmitted || 0) + 1;
+    }
+  }
   // CJK 和转义字符可能使整页 JSON 超出模型工具结果预算，先缩页再给游标，避免二次截断吞掉中间内容。
   let end = Math.min(full.length, start + Math.floor(cap));
   for (;;) {
@@ -66018,8 +66079,9 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
     out.truncated = end < full.length;
     if (out.truncated) out.nextOffset = end;
     const encoded = JSON.stringify(out);
-    if (encoded.length <= toolResultCharCap(encoded) || out.returnedChars <= 500) break;
-    end = start + Math.max(500, Math.floor(out.returnedChars / 2));
+    const minimum = narrow ? 2 : 500;  // 允许含大量转义的正文缩到 500 以下,至少能读一个代理对。
+    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= minimum) break;
+    end = start + Math.max(minimum, Math.floor(out.returnedChars / 2));
   }
   return out;
 }
@@ -69986,6 +70048,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         ? failoverCandidates.find(candidate => candidate.chatUrl === pinnedEndpoint)
         : failoverCandidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
       requestProvider = expected?.provider || provider;
+      // 本机 / 局域网端点:判预算之前按需重探服务端的运行时窗口(缓存新鲜时立即返回;同端点+模型 60s 节流;远端不探)。
+      // 修前主回合从不探测,10 分钟 TTL 一过就悄悄退回 1M 猜测值,而本机服务端超窗是静默截断、学不到。
+      await refreshLocalContextProbe(requestProvider, model);
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
       else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered})) {
         touch();
@@ -70327,6 +70392,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           .map(tc => retierToolInvokeCall(tc, toolLoading.catalog, bridgedRoute, config));                      // 61-B2:代理档低报只升不降地改道
         const outputLimited = providerWireOutputLimited(call.finishReason);
         const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
+        // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
+        const contextWindow = providerConversationContextWindow(config, requestProvider, model);
         const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
         const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
           ok: false, argsInvalid: true,
@@ -70397,7 +70464,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
@@ -70576,7 +70643,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               const requestedRunIds = Array.isArray(args.runIds) && args.runIds.length ? args.runIds : [...backgroundAgentRunIds];
               resultObj = settleWaitEnvelopes(session, await waitForAgentRunResults(session.id, requestedRunIds, resolveWaitAgentsMs(args.timeoutMs), ctrl && ctrl.signal, touch));
             } else if (tc.name === 'agent_result') {
-              resultObj = await agentRunResultSlice({ sessionId: session.id, runId: args.runId, nodeId: args.nodeId, maxChars: args.maxChars, offset: args.offset });
+              resultObj = await agentRunResultSlice({ sessionId: session.id, runId: args.runId, nodeId: args.nodeId, maxChars: args.maxChars, offset: args.offset, resultCap: toolResultBudgetChars(contextWindow) });
               if (resultObj && resultObj.ok && resultObj.live !== true && AGENT_RUN_TERMINAL.has(String(resultObj.runStatus)) && EventStreamHooks.markAgentEnvelopeDelivered) EventStreamHooks.markAgentEnvelopeDelivered(session, resultObj.runId);
             } else {
               const legacy = tc.name === 'spawn_agent';
@@ -70593,7 +70660,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             const shownAgentResult = await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }); // N3: 展示副本(agent_result 等可能很大)
             onEvent({ type: 'tool_result', id: tc.id, content: shownAgentResult, isError: isErr });
             toolCalls.push({ id: tc.id, name: tc.name, input: args, result: shownAgentResult });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
+            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj, 0, contextWindow) });   // 与普通工具同一窗口口径(agent_result 的页已按 resultCap 缩,不会被挖洞)
             markToolProgress(tc, resultObj, iter);
             await notifyToolHookEnd(tc, resultObj, iter, 'agent_orchestration');
             touch();
@@ -70779,7 +70846,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -70868,7 +70935,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。
             toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj, 'no-vision');
           }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax) };
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax, contextWindow) };
           session.providerHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           markToolProgress(tc, resultObj, iter);
@@ -71770,6 +71837,9 @@ Object.assign(ThreadRelayHooks, { admit: ThreadRelay.admit, execute: ThreadRelay
 //      (键 provider+model, TTL 10 分钟), providerContextWindow 解析激活模型时查此缓存;
 //   3. 名称对照表(子串匹配, 小写, 保守取值);
 //   4. 兜底:CONTEXT_WINDOW_FALLBACK(1000000)—— 用户 2026-09-22 拍板:未知模型默认按 1M 窗算(宁晚压缩不误压缩,窗口超限学习只降不升兜住高估)。
+// 本机 / 局域网端点(04h providerBaseIsLocalOrLan:Ollama、LM Studio、llama.cpp、vLLM 等)不适用 3/4 的 1M 口径 —— 它们的真实
+// 窗口是【服务端运行时】设置,超窗时多半静默截掉开头而不是回 400,超窗学习永远触发不了。本机端点:手动 → 探测到的运行时值 →
+// (只知道训练长度时按保守兜底封顶)→ 名称表原值 → LOCAL_CONTEXT_WINDOW_FALLBACK;回合起点按需重探(refreshLocalContextProbe)。
 // 第104波：窗口、超窗识别与摘要验证规则由版本化数据文件持有；这里仅做运行时适配。
 // 发布产物是单文件：离线更新/临时部署只复制 app/server.js，不一定带 src/。因此保留
 // 与版本化 JSON 同构的内置副本作为 artifact fallback；源码运行时优先读取 JSON，规则仍由
@@ -71980,7 +72050,21 @@ function extractContextLength(rawModelEntry) {
   }
   return undefined;
 }
-// 探测缓存:键 `${providerId}\u0000${modelId}` → { at, contextLength }. TTL 10 分钟。进程内, 无落盘。
+// 本机 / 局域网端点的保守兜底窗口(token)。取 32K 的理由:消费级显卡上本机模型的 KV 缓存几乎都配在 4K–32K 档,
+// OLLAMA_CONTEXT_LENGTH / LM Studio「上下文长度」最常见的上调目标就是 32K;比它更大的猜测会让会话在服务端静默截断之后
+// 才开始压缩(本机服务端不回超窗 400,学习兜不住),比它更小又会让系统提示 + 工具清单本身就顶到压缩线。服务端实际更小时
+// 设置页的本机提示会告诉用户去调服务端或在这里手填窗口。
+const LOCAL_CONTEXT_WINDOW_FALLBACK = 32768;
+function providerIsLocalEndpoint(provider) {
+  return !!(provider && typeof provider === 'object' && provider.baseUrl && providerBaseIsLocalOrLan(provider.baseUrl));
+}
+// 探测缓存:键见 contextObservationKey → { at, contextLength, kind }。kind:
+//   'runtime'  —— 服务端此刻实际生效的窗口(/v1/models 的 context_length 类字段、Ollama /api/ps 的 context_length、
+//                 Modelfile 里写死的 num_ctx);
+//   'training' —— 只知道模型的训练长度(Ollama /api/show 的 <arch>.context_length)。Ruyi 从不传 num_ctx,服务端实际
+//                 用的是 OLLAMA_CONTEXT_LENGTH 或它自己的默认值,所以本机端点按保守兜底封顶。
+// TTL 10 分钟。远端过期即删(行为不变);本机端点过期后【保留为最近一次已知值】,由回合起点的 refreshLocalContextProbe
+// 重探覆盖(只认运行时读数覆盖运行时值,见 cacheContextLength)—— 过期不会再静默退回任何更大的默认值。进程内, 无落盘。
 const CTX_PROBE_CACHE = new Map();
 const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 // Scope observations to the actual endpoint. Old id/model-only keys cannot be attributed
@@ -71991,38 +72075,95 @@ function contextObservationKey(provider, model) {
   const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(provider?.baseUrl)).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
-function cacheContextLength(provider, modelId, contextLength) {
+// 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比
+// 上面的 TTL 短 —— 空闲一阵之后的重探多半落到 /api/show,只拿到训练长度;让它覆盖,窗口就退回 min(训练长度, 32K)兜底,
+// 服务端却仍按原来的运行时窗口静默截断。保留运行时值且【不刷新 at】:条目仍算过期,下一次看到模型已加载的重探再更新它。
+// 远端维持修前「后写覆盖」。
+function cacheContextLength(provider, modelId, contextLength, kind = 'runtime') {
   if (!(Number.isFinite(contextLength) && contextLength > 0)) return;
-  CTX_PROBE_CACHE.set(contextObservationKey(provider, modelId), { at: Date.now(), contextLength: Math.round(contextLength) });
+  const key = contextObservationKey(provider, modelId);
+  const reading = kind === 'training' ? 'training' : 'runtime';
+  const prior = CTX_PROBE_CACHE.get(key);
+  if (reading === 'training' && prior && prior.kind !== 'training' && providerIsLocalEndpoint(provider)) return;
+  CTX_PROBE_CACHE.set(key, { at: Date.now(), contextLength: Math.round(contextLength), kind: reading });
 }
-function cachedContextLength(provider, modelId) {
-  const hit = CTX_PROBE_CACHE.get(contextObservationKey(provider, modelId));
+// 原始探测条目 { contextLength, kind, stale } 或 undefined。远端过期即删;本机端点过期仍返回(stale:true)。
+function contextProbeEntry(provider, modelId) {
+  const key = contextObservationKey(provider, modelId);
+  const hit = CTX_PROBE_CACHE.get(key);
   if (!hit) return undefined;
-  if ((Date.now() - hit.at) > CTX_PROBE_TTL_MS) { CTX_PROBE_CACHE.delete(contextObservationKey(provider, modelId)); return undefined; }
-  return hit.contextLength;
+  const stale = (Date.now() - hit.at) > CTX_PROBE_TTL_MS;
+  if (stale && !providerIsLocalEndpoint(provider)) { CTX_PROBE_CACHE.delete(key); return undefined; }
+  return { contextLength: hit.contextLength, kind: hit.kind === 'training' ? 'training' : 'runtime', stale };
 }
-// 名称表命中(子串/受限精确匹配, 小写)。无命中 → undefined。
-function contextWindowFromTable(model) {
+// 探测得到的【生效】窗口:本机端点只知道训练长度时按保守兜底封顶(与 resolveContextWindow 同一口径)。
+function cachedContextLength(provider, modelId) {
+  const hit = contextProbeEntry(provider, modelId);
+  if (!hit) return undefined;
+  return hit.kind === 'training' && providerIsLocalEndpoint(provider) ? Math.min(hit.contextLength, LOCAL_CONTEXT_WINDOW_FALLBACK) : hit.contextLength;
+}
+// 名称表命中(子串/受限精确匹配, 小写)。无命中 → undefined。`provider` 可选:本机 / 局域网端点返回表里的原值,
+// 其余(含不传)维持远端口径。
+function contextWindowFromTable(model, provider) {
   const m = String(model || '').toLowerCase();
   if (!m) return undefined;
   for (const [needle, size, exact] of MODEL_CONTEXT_TABLE) {
     const n = String(needle || '').toLowerCase();
-    // 名称猜测不是上游实测能力。默认至少按 1M，手填、探测与超窗学习仍可收紧。
-    if (exact ? (m === n || m.endsWith('/' + n)) : m.includes(n)) return Math.max(CONTEXT_WINDOW_FALLBACK, size);
+    if (!(exact ? (m === n || m.endsWith('/' + n)) : m.includes(n))) continue;
+    // 名称猜测不是上游实测能力。远端默认至少按 1M，手填、探测与超窗学习仍可收紧。本机端点的窗口由服务端运行时设置
+    // 决定、超窗也不回 400,不能抬到 1M —— 用表里写的值。
+    return providerIsLocalEndpoint(provider) ? size : Math.max(CONTEXT_WINDOW_FALLBACK, size);
   }
   return undefined;
 }
 // 完整解析:返回 { value, source }, source ∈ 'manual'|'probe'|'table'|'fallback'。`model` 缺省时退回
 // provider 的激活模型(provider.model 或 models[0])。手动优先, 再探测缓存, 再名称表, 最后兜底。
+// 本机 / 局域网端点:探测到的运行时值 → 只知道训练长度时 min(训练长度, 保守兜底)(source fallback:它仍是猜的)→
+// 名称表原值 → LOCAL_CONTEXT_WINDOW_FALLBACK。会话级手动覆盖(contextWindowOverrides)在 providerConversationContextWindow 优先。
 function resolveContextWindow(provider, model) {
   const cw = provider && Number(provider.contextWindow);
   if (Number.isFinite(cw) && cw > 0) return { value: Math.round(cw), source: 'manual' };
   const activeModel = String(model || (provider && provider.model) || (provider && provider.models && provider.models[0] && provider.models[0].id) || '').trim();
-  const probed = provider ? cachedContextLength(provider, activeModel) : undefined;
-  if (Number.isFinite(probed) && probed > 0) return { value: probed, source: 'probe' };
+  const local = providerIsLocalEndpoint(provider);
+  const probed = provider ? contextProbeEntry(provider, activeModel) : undefined;
+  if (probed && (probed.kind !== 'training' || !local)) return { value: probed.contextLength, source: 'probe' };
+  if (local) {
+    if (probed) return { value: Math.min(probed.contextLength, LOCAL_CONTEXT_WINDOW_FALLBACK), source: 'fallback' };
+    const localTabled = contextWindowFromTable(activeModel, provider);
+    if (Number.isFinite(localTabled) && localTabled > 0) return { value: localTabled, source: 'table' };
+    return { value: LOCAL_CONTEXT_WINDOW_FALLBACK, source: 'fallback' };
+  }
   const tabled = contextWindowFromTable(activeModel);
   if (Number.isFinite(tabled) && tabled > 0) return { value: tabled, source: 'table' };
   return { value: CONTEXT_WINDOW_FALLBACK, source: 'fallback' };
+}
+// 本机端点的迭代边界重探(09 主回合与 08 子代理在自动压缩判预算之前各调一次;摘要内核在算摘要预算之前):探测值过期或只知道
+// 训练长度时,在预算之前问一次服务端(有界超时)。缓存里还没有这个模型(冷启动)时,只冷探原生 Ollama(07
+// providerLooksLikeOllama:它的 /api/ps、/api/show 一定答得出窗口);其余本机端点(LM Studio、llama.cpp、vLLM…)冷启动靠
+// /api/models 与测试连接的探测、表原值与 32K 兜底 —— 从没报过窗口的服务端不必每个回合多挨一发 GET /models。
+// opts.cold:true(摘要内核:压缩 provider 可能从没被 /api/models 探过)对任何本机端点都允许冷探(修前「兜底时才探」的同义)。
+// 同一端点+模型每 LOCAL_CTX_PROBE_RETRY_MS 至多一次 —— 失败、服务端不报窗口也算一次,不会每个迭代都打。手动窗口已定时不探。
+// 远端端点不进这里:远端仍由 /api/models 刷新与超窗学习兜底,行为不变。永不抛。
+const LOCAL_CTX_PROBE_RETRY_MS = 60 * 1000;
+const LOCAL_CTX_PROBE_ATTEMPTS = new Map();
+async function refreshLocalContextProbe(provider, model, timeoutMs = 2500, opts = {}) {
+  try {
+    if (!providerIsLocalEndpoint(provider)) return false;
+    const cw = Number(provider.contextWindow);
+    if (Number.isFinite(cw) && cw > 0) return false;
+    const activeModel = String(model || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+    if (!activeModel) return false;
+    const hit = contextProbeEntry(provider, activeModel);
+    if (hit && !hit.stale && hit.kind !== 'training') return false;
+    if (!hit && !(opts && opts.cold) && !providerLooksLikeOllama(provider)) return false;
+    const key = contextObservationKey(provider, activeModel);
+    if (Date.now() - (LOCAL_CTX_PROBE_ATTEMPTS.get(key) || 0) < LOCAL_CTX_PROBE_RETRY_MS) return false;
+    LOCAL_CTX_PROBE_ATTEMPTS.delete(key);
+    LOCAL_CTX_PROBE_ATTEMPTS.set(key, Date.now());
+    if (LOCAL_CTX_PROBE_ATTEMPTS.size > 200) LOCAL_CTX_PROBE_ATTEMPTS.delete(LOCAL_CTX_PROBE_ATTEMPTS.keys().next().value);
+    await fetchOpenAiModels(provider, timeoutMs, { contextModel: activeModel });
+    return true;
+  } catch { return false; }
 }
 // Effective context window for a provider (手动/探测/表/兜底). Never returns 0. `model` optional (解析激活模型)。
 function providerContextWindow(provider, model) {
@@ -72141,6 +72282,8 @@ function isContextOverflowError(httpError, options = {}) {
   return false;
 }
 
+// 工具结果预算随【实际生效窗口】缩放(见 TOOL-RESULT-SHRINK 区间的 toolResultBudgetChars)。窗口 ≥ 128K 或未知时一律是下面
+// 这些今日数值;更小的窗口(本机 8K–64K 模型)按同一个比例缩:单个通用结果 ≈ 窗口的 6%(估算 token),比例下限 0.05。
 // v0.8-S5 tiered tool-result truncation, N2 起改为【结构感知】:结果是 JSON 对象/数组时,小字段(ok/code/stderr/
 // timedOut/path…)原样保留,只把最大的几个字符串字段(stdout/content/body…)按「头+尾+省略计数」收缩,数组按条数截断
 // 并留计数;只有非 JSON 才回退到旧的整串截头。修前是把序列化后的 JSON 串硬切前 60000 字符 —— 尾部的 stderr/退出码/
@@ -72166,16 +72309,47 @@ const TOOL_RESULT_DISPLAY_CAP = 120000; // N3:落盘/发 SSE 的展示副本上�
 const IMG_B64_TRIM_RE = /("(?:[A-Za-z0-9_]*?(?:image|base64|screenshot|thumbnail|b64)[A-Za-z0-9_]*?)"\s*:\s*")((?:data:[a-z0-9+.-]+\/[a-z0-9+.-]+;base64,)?[A-Za-z0-9+/=]{8000,})/g;
 const TOOL_EXEC_CLASS_RE = /^(?:powershell_run|script_run|shell_start|shell_send|shell_poll|git_[a-z_]+)$/;
 const TOOL_OUTPUT_KEY_RE = /^(?:stdout|stderr|output|log|logs)$/;
+// 文本读取页(file_read / tool_invoke_read 的 content 页)的标准页长与模型可见上限的余量:今日 50K 页 ↔ 60K 上限,
+// 放大页(modelTextReadMax > 50K)是「页 + 10000」;窗口缩小后的小页也按「页 + 10000」给上限(元数据/包装不随窗口缩)。
+const TEXT_READ_PAGE_BASE = 50000;
+const TEXT_READ_RESULT_RESERVE = 10000;
+
+// 工具结果预算随【实际生效窗口】(token)缩放。窗口 ≥ TOOL_RESULT_FULL_BUDGET_WINDOW 或未知(0/缺省:Agent CLI 的 MCP 中继、
+// 不知道窗口的调用方)时原样返回 base —— 大窗口一个数都不加。更小的窗口:通用上限 = 窗口 × 6% 的估算 token 折成英文/代码
+// 字符(09d tokensFromTextCounts 同一口径,3.6 字符/token),每个站点(TOOL_RESULT_CAP、网页分页、命令输出、git diff、
+// file_read 页 …)都乘【同一个比例】—— 各站点之间「页 < 模型可见上限」的余量关系在每个窗口下都不变,按页续读的结果
+// 因此放得进上限,不会被从中间挖洞。比例下限 TOOL_RESULT_MIN_SCALE(通用上限不低于 3000 字符)。
+// 128K 处不连续是刻意的:今日数值在 128K 窗口里约占 13%,小窗口里系统提示与工具清单的固定开销占比更大、一批并发工具结果
+// 又会成倍叠加,所以 <128K 收到约 6%(四个并发结果合计仍在窗口的四分之一左右)。
+const TOOL_RESULT_FULL_BUDGET_WINDOW = 128000;
+const TOOL_RESULT_WINDOW_SHARE = 0.06;
+const TOOL_RESULT_MIN_SCALE = 0.05;
+function toolResultBudgetScale(contextWindow) {
+  const w = Number(contextWindow);
+  if (!(Number.isFinite(w) && w > 0) || w >= TOOL_RESULT_FULL_BUDGET_WINDOW) return 1;
+  const chars = w * TOOL_RESULT_WINDOW_SHARE / tokensFromTextCounts(1, 0, null);
+  return Math.min(1, Math.max(TOOL_RESULT_MIN_SCALE, chars / TOOL_RESULT_CAP));
+}
+function toolResultBudgetChars(contextWindow, base = TOOL_RESULT_CAP) {
+  const scale = toolResultBudgetScale(contextWindow);
+  return scale >= 1 ? base : Math.max(1, Math.floor(base * scale));
+}
+// 被收缩的字符串字段的保底长度随上限同比例缩(今日 2000/60000;上限 ≥ 60K 时仍是 2000),最少 200。
+function toolResultFieldFloor(cap) {
+  return Math.max(200, Math.min(TOOL_RESULT_FIELD_FLOOR, Math.floor(cap * TOOL_RESULT_FIELD_FLOOR / TOOL_RESULT_CAP)));
+}
 
 // 预算(字符)按估算 token 折算:同一批字符里 CJK 占比越高,能放的字符越少。只在串够长时才扫一遍(O(n),无分配)。
+// 收紧后的字符下限与上限同比例(今日 24000/60000):小窗口缩了上限,下限不能反把它顶回去。
 function toolResultCharCap(s, cap = TOOL_RESULT_CAP) {
-  if (typeof s !== 'string' || s.length <= TOOL_RESULT_MIN_CAP) return cap;
+  const minCap = Math.min(TOOL_RESULT_MIN_CAP, Math.floor(cap * TOOL_RESULT_MIN_CAP / TOOL_RESULT_CAP));
+  if (typeof s !== 'string' || s.length <= minCap) return cap;
   const cjk = countCjkCodeUnits(s);
   if (!cjk) return cap;
   const ratio = cjk / s.length;
   const budgetTokens = tokensFromTextCounts(cap, 0, null);
   const tokensPerChar = tokensFromTextCounts(1 - ratio, ratio, null);
-  return Math.max(TOOL_RESULT_MIN_CAP, Math.min(cap, Math.floor(budgetTokens / tokensPerChar)));
+  return Math.max(minCap, Math.min(cap, Math.floor(budgetTokens / tokensPerChar)));
 }
 
 // 恢复提示按工具给,不再一刀切写「offset/limit」(多数工具没有这两个参数)。
@@ -72218,23 +72392,23 @@ function toolResultPathText(path) {
   return out;
 }
 
-function collectToolResultLeaves(node, path, depth, bigs, arrays) {
+function collectToolResultLeaves(node, path, depth, bigs, arrays, floor = TOOL_RESULT_FIELD_FLOOR) {
   if (depth > 6 || !node || typeof node !== 'object') return;
   if (Array.isArray(node)) {
     if (node.length > 8) arrays.push(path);
     const n = Math.min(node.length, 500);
     for (let i = 0; i < n; i++) {
       const v = node[i];
-      if (typeof v === 'string') { if (v.length > TOOL_RESULT_FIELD_FLOOR) bigs.push({ path: path.concat(i), len: v.length, esc: JSON.stringify(v).length - 2, key: path[path.length - 1] }); }
-      else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(i), depth + 1, bigs, arrays);
+      if (typeof v === 'string') { if (v.length > floor) bigs.push({ path: path.concat(i), len: v.length, esc: JSON.stringify(v).length - 2, key: path[path.length - 1] }); }
+      else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(i), depth + 1, bigs, arrays, floor);
     }
     return;
   }
   for (const k of Object.keys(node)) {
     if (k === '__proto__') continue;
     const v = node[k];
-    if (typeof v === 'string') { if (v.length > TOOL_RESULT_FIELD_FLOOR) bigs.push({ path: path.concat(k), len: v.length, esc: JSON.stringify(v).length - 2, key: k }); }
-    else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(k), depth + 1, bigs, arrays);
+    if (typeof v === 'string') { if (v.length > floor) bigs.push({ path: path.concat(k), len: v.length, esc: JSON.stringify(v).length - 2, key: k }); }
+    else if (v && typeof v === 'object') collectToolResultLeaves(v, path.concat(k), depth + 1, bigs, arrays, floor);
   }
 }
 
@@ -72270,9 +72444,10 @@ function shrinkToolResultValue(name, value, cap) {
   try { total = JSON.stringify(value).length; } catch { return value; }
   if (total <= cap) return value;
   const baseName = String(name || '').replace(/^.+?__/, '');
-  const target = Math.max(TOOL_RESULT_FIELD_FLOOR, cap - 700);   // 留给 _truncated 注记
+  const floor = toolResultFieldFloor(cap);   // 上限 ≥ 60K 时就是 TOOL_RESULT_FIELD_FLOOR(今日行为);小窗口的上限缩了它同比例缩
+  const target = Math.max(floor, cap - 700);   // 留给 _truncated 注记
   const bigs = [], arrays = [];
-  collectToolResultLeaves(value, [], 0, bigs, arrays);
+  collectToolResultLeaves(value, [], 0, bigs, arrays, floor);
   let out = value;
   const notes = { fields: [], arrays: [] };
   if (bigs.length) {
@@ -72284,12 +72459,12 @@ function shrinkToolResultValue(name, value, cap) {
       const cloneOf = new Map();
       const fields = [];
       const order = bigs.slice().sort((a, b) => a.esc - b.esc);
-      let available = Math.max(bigs.length * TOOL_RESULT_FIELD_FLOOR, Math.floor((target - overhead) * scale) - bigs.length * TOOL_RESULT_MARKER_RESERVE);
+      let available = Math.max(bigs.length * floor, Math.floor((target - overhead) * scale) - bigs.length * TOOL_RESULT_MARKER_RESERVE);
       const allow = new Map();
       order.forEach((b, i) => {
         const share = Math.floor(available / (order.length - i));
-        const escKept = b.esc <= share ? b.esc : Math.max(TOOL_RESULT_FIELD_FLOOR, share);
-        let a = escKept >= b.esc ? b.len : Math.max(TOOL_RESULT_FIELD_FLOOR, Math.floor(escKept * b.len / Math.max(1, b.esc)));
+        const escKept = b.esc <= share ? b.esc : Math.max(floor, share);
+        let a = escKept >= b.esc ? b.len : Math.max(floor, Math.floor(escKept * b.len / Math.max(1, b.esc)));
         if (baseName === 'file_read' && b.key === 'content') a = Math.min(a, FILE_READ_HEAD + FILE_READ_TAIL);
         allow.set(b, a);
         available -= Math.min(escKept, b.esc);
@@ -72323,7 +72498,7 @@ function shrinkToolResultValue(name, value, cap) {
     const cloneOf = new Map();
     for (const item of sized) {
       if (now <= target) break;
-      const budget = Math.max(TOOL_RESULT_FIELD_FLOOR, item.size - (now - target));
+      const budget = Math.max(floor, item.size - (now - target));
       const r = shrinkToolResultArray(item.node, budget);
       if (!r.omitted) continue;
       if (!item.path.length) { out = r.value; notes.arrays.push({ path: '', items: item.node.length, kept: r.value.length - 1 }); }
@@ -72377,43 +72552,49 @@ function shrinkSerializedToolResult(name, s, cap) {
   try { out = JSON.stringify(shrunk); } catch { return null; }
   return out.length <= cap ? out : null;   // 收缩后仍超限(海量小键):让调用方走平切兜底
 }
-const PAGED_READING_TOOL_NAMES = new Set(['file_read', 'web_fetch', 'observation_recall', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read', 'tool_invoke_read']);
+const PAGED_READING_TOOL_NAMES = new Set(['file_read', 'web_fetch', 'observation_recall', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read', 'steward_thread_read', 'thread_read', 'tool_invoke_read']);
 
-function isContinuableReadResult(serialized) {
+function isContinuableReadResult(serialized, narrow) {
   try {
     const result = JSON.parse(serialized);
+    // 小窗口的行页和线程历史页已经按 JSON 预算分页。按中文占比再收缩会丢掉游标之前的内容。
+    if (narrow && result?.ok === true && ((result.mode === 'lines' && typeof result.content === 'string') ||
+        (Array.isArray(result.rows) && typeof result.hasMore === 'boolean' && 'nextCursor' in result))) return true;
     return result && result.ok === true && Number.isFinite(result.offset)
       && (Number.isFinite(result.totalChars) || Number.isFinite(result.nextOffset));
   } catch { return false; }
 }
 // >>TOOL-RESULT-SHRINK END
 
-function truncateToolResult(name, jsonStr, textReadMax = 0) {
+// contextWindow:本次请求实际生效的窗口(token;09/08 传 providerConversationContextWindow)。0/缺省 = 未知(MCP 中继、
+// Agent CLI)→ 今日的平口径上限;< 128K 时上限按 toolResultBudgetChars 同比例缩小。
+function truncateToolResult(name, jsonStr, textReadMax = 0, contextWindow = 0) {
   let s = String(jsonStr == null ? '' : jsonStr);
-  const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s);
+  const flat = toolResultBudgetChars(contextWindow);
+  const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s, flat < TOOL_RESULT_CAP);
   // MCP serializes with indentation; compact the envelope before applying the page budget.
   if (paged) s = JSON.stringify(JSON.parse(s));
   // file_read 自己按 40K 字符分页并给 nextOffset:CJK 收紧会把一个默认页(40K 汉字)从中间挖掉,而模型会直接从 nextOffset 续读、
   // 永远补不上那个洞 —— 所以 file_read 用不收紧的平口径上限(40K 页 + JSON 壳远小于 60K)。
   const textRead = name === 'file_read' || name === 'tool_invoke_read';
   // A larger source page must survive serialization intact, or nextOffset skips
-  // the chunk discarded by the generic tool-result budget.
-  const cap = textRead && textReadMax > 50000 ? textReadMax + 10000
-    : name === 'file_read' || paged ? TOOL_RESULT_CAP : toolResultCharCap(s);
+  // the chunk discarded by the generic tool-result budget. 小窗口的页(modelTextReadMax 已按窗口缩过)同理:上限 = 页 + 余量。
+  const cap = textRead && (textReadMax > TEXT_READ_PAGE_BASE || (textReadMax > 0 && flat < TOOL_RESULT_CAP)) ? textReadMax + TEXT_READ_RESULT_RESERVE
+    : name === 'file_read' || paged ? flat : toolResultCharCap(s, flat);
   if (s.length <= cap) return s;
   // A2: 先试图片字段压缩(整体替换,不切中间)。
   const trimmed = s.replace(IMG_B64_TRIM_RE, (match, pre, b64) => {
     const n = b64.length;
-    return `${pre}[base64 image: ${n} chars trimmed to keep tool-result within the ${TOOL_RESULT_CAP}-char budget; image is intact upstream — re-fetch with a smaller max_width / region if the visual is needed]`;
+    return `${pre}[base64 image: ${n} chars trimmed to keep tool-result within the ${flat}-char budget; image is intact upstream — re-fetch with a smaller max_width / region if the visual is needed]`;
   });
   if (trimmed.length <= cap) return trimmed;
   // N2: 结构感知收缩(JSON 对象/数组):小字段与状态键保留,大字符串头+尾+计数,提示按工具给。
   const structured = shrinkSerializedToolResult(name, trimmed, cap);
   if (structured !== null) return structured;
-  // 非 JSON(或收缩后仍超限)才回退整串截断。file_read 保持头 40K + 尾 8K。
+  // 非 JSON(或收缩后仍超限)才回退整串截断。file_read 保持头 40K + 尾 8K(小窗口按上限同比例缩)。
   if (name === 'file_read') {
-    const head = s.slice(0, FILE_READ_HEAD);
-    const tail = s.slice(s.length - FILE_READ_TAIL);
+    const head = s.slice(0, Math.min(FILE_READ_HEAD, Math.floor(cap * FILE_READ_HEAD / TOOL_RESULT_CAP)));
+    const tail = s.slice(s.length - Math.min(FILE_READ_TAIL, Math.floor(cap * FILE_READ_TAIL / TOOL_RESULT_CAP)));
     return head + `\n[...中间已截断，共 ${s.length} 字符...]\n` + tail;
   }
   // 回退平切:用 trimmed 而非原始 s —— 图片字段已缩为占位,平切不再切到任何 base64 中间(只切文本)。
@@ -72421,12 +72602,13 @@ function truncateToolResult(name, jsonStr, textReadMax = 0) {
 }
 
 // 模型历史只编码受保护的完整结果；扫描与映射落盘完成后才收缩，保留已执行但结果扣留的回执。
-async function encodeModelToolResult(name, value, textReadMax = 0) {
+// contextWindow 见 truncateToolResult;不传 = 今日的平口径上限。
+async function encodeModelToolResult(name, value, textReadMax = 0, contextWindow = 0) {
   if (typeof ManagedMcp !== 'undefined') value = ManagedMcp.drain(value);
   const protectedResult = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(value) : value;
   const page = protectedResult?.ok && typeof protectedResult.content === 'string' &&
     (Number.isFinite(protectedResult.offset) || protectedResult.mode === 'lines');
-  return truncateToolResult(name, JSON.stringify(protectedResult), page ? textReadMax : 0);
+  return truncateToolResult(name, JSON.stringify(protectedResult), page ? textReadMax : 0, contextWindow);
 }
 
 // A recording lives only in the current turn. History receives a small receipt.
@@ -74641,8 +74823,11 @@ async function providerSummaryCallCore(provider, history, opts) {
   // 45f 对抗轮 P3-6:无 user 消息的 history 不做摘要 —— 空摘要会把整段历史静默抹成一段「无内容」。
   if (!userBlockStarts(history).length) return { ok: false, error: 'no user turns to summarize' };
   // The selected compactor may be a non-active Provider, so normal /api/models refresh never probed it.
-  // Probe on demand before budgeting; Ollama is enriched through native /api/show by fetchOpenAiModels.
-  if (resolveContextWindow(provider, model).source === 'fallback') await fetchOpenAiModels(provider, 8000).catch(() => null);
+  // Probe on demand before budgeting; Ollama is enriched through native /api/ps + /api/show by fetchOpenAiModels.
+  // 本机端点走有节流的 refreshLocalContextProbe(过期/只知训练长度也重探;冷启动同修前「兜底时才探」);远端维持「兜底时才探」。
+  const summaryWindowSource = resolveContextWindow(provider, model).source;
+  if (providerIsLocalEndpoint(provider)) await refreshLocalContextProbe(provider, model, 8000, { cold: summaryWindowSource === 'fallback' });
+  else if (summaryWindowSource === 'fallback') await fetchOpenAiModels(provider, 8000).catch(() => null);
   // 45a:摘要输入预算 = 窗口 × 50%(余量留给输出+系统层;窗口缺省 64K 时预算 32K)。
   // 105f:开关开时预算 = 窗口 − reserve(分量见 summarySingleShotReserveTokens),余量不再一刀切半价。
   const singleOn = summarySingleShotEnabled(opts && opts.config);
@@ -74965,13 +75150,16 @@ function providerConversationContextWindow(config, provider, model) {
 
 // A guessed model name (including the 1M fallback) cannot justify a larger page.
 // Split the allowance across the whole batch, even when reads run sequentially.
+// 窗口 < 128K(本机小窗口模型,含猜测/兜底出来的窗口 —— 往小缩永远安全)时,50K 的标准页按 toolResultBudgetChars 同比例缩,
+// 不再有 50K 的硬下限;≥ 128K 时与修前逐字一致。
 function modelTextReadMax(config, provider, model, width) {
-  if (!provider || width < 1) return 50000;
+  if (!provider || width < 1) return TEXT_READ_PAGE_BASE;
   const manual = configuredConversationWindow(config, 'openai', provider.id, model);
   const resolved = resolveContextWindow(provider, model);
-  if (!manual && !['manual', 'probe'].includes(resolved.source)) return 50000;
   const tokens = providerConversationContextWindow(config, provider, model);
-  return Math.max(50000, Math.min(200000, Math.floor(tokens / (5 * width))));
+  const floor = toolResultBudgetChars(tokens, TEXT_READ_PAGE_BASE);
+  if (!manual && !['manual', 'probe'].includes(resolved.source)) return floor;
+  return Math.max(floor, Math.min(200000, Math.floor(tokens / (5 * width))));
 }
 
 // 代理模式 v2(56 号文 §1②):工作流节点的上下文窗口。Claude 引擎节点与主会话同一条链 —— 手填(conversation
@@ -79430,7 +79618,10 @@ async function gitStatus(args = {}) {
 
 // git_diff {cwd?, path?, staged?, contextLines?}: unified diff text. tier: read.
 // SECURITY: any model-controllable path goes AFTER `--`; a lone `-`-leading path with no separator is refused.
-async function gitDiff(args = {}) {
+// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日的 40K / 6K。
+async function gitDiff(args = {}, opts = {}) {
+  const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
+  const diffMaxChars = budget(GIT_DIFF_MAX_CHARS), statMaxChars = budget(GIT_DIFF_STAT_MAX_CHARS);
   const cwd = resolveGitCwd(args.cwd);
   if (!cwd) return gitCwdMissingError(args.cwd);
   const refV = validateGitRef(args.ref);
@@ -79547,9 +79738,9 @@ async function gitDiff(args = {}) {
   let diff = full;
   let truncated = false;
   let stat = '', privacyStatView = null;
-  if (overflow || JSON.stringify(full).length > GIT_DIFF_MAX_CHARS) {
+  if (overflow || JSON.stringify(full).length > diffMaxChars) {
     truncated = true;
-    const cut = gitHeadToJsonBudget(full, GIT_DIFF_MAX_CHARS);
+    const cut = gitHeadToJsonBudget(full, diffMaxChars);
     if (privacyDiffView) {
       const at = cut.text.lastIndexOf('[[RUYI_PVT:');
       if (at >= 0 && cut.text.indexOf(']]', at) < 0) {
@@ -79568,8 +79759,8 @@ async function gitDiff(args = {}) {
       if (privacyDiffView) {
         if (!st.ok) throw Object.assign(new Error('Privacy diff metadata exceeds the complete source budget.'), { code: 'privacy.source_limit' });
         const rawStat = asText(st.stdout); privacyStatView = await PrivacyGateway.projectSource(rawStat);
-        stat = PrivacyGateway.sliceSource(privacyStatView, 0, Math.min(rawStat.length, GIT_DIFF_STAT_MAX_CHARS)).text.replace(/\0/g, '\n').trimEnd();
-      } else stat = gitHeadToJsonBudget(asText(st.stdout), GIT_DIFF_STAT_MAX_CHARS).text.trimEnd();
+        stat = PrivacyGateway.sliceSource(privacyStatView, 0, Math.min(rawStat.length, statMaxChars)).text.replace(/\0/g, '\n').trimEnd();
+      } else stat = gitHeadToJsonBudget(asText(st.stdout), statMaxChars).text.trimEnd();
     }
   }
   const out = { ok: true, cwd, staged, path: rawPath || undefined, ...(ref ? { ref } : {}), truncated };
@@ -81808,20 +81999,22 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
 // 一次 maxChars:500 的调用会把整页缓存覆盖成 500 字,之后离线读到的还标 truncated:false。offset>0 的翻页请求在缓存足够新
 // (WEB_FETCH_PAGE_TTL_MS)时直接读缓存,不重抓、也不会因页面中途变化错位。
 // Same 52K serialized page budget as native file reads: leave 8K for wrappers and proxy notes.
+// jsonBudget:调用方按回合窗口缩过的整页预算(12 toolBudgetFor;小窗口与模型可见上限同比例缩,8K 余量也同比例保留)。
 const READ_PAGE_JSON_BUDGET = 52000;
-function boundedReadPage(full, offset, maxChars, build) {
+function boundedReadPage(full, offset, maxChars, build, jsonBudget = READ_PAGE_JSON_BUDGET) {
   const text = String(full || '');
+  const pageBudget = Math.max(1000, Math.floor(Number(jsonBudget) || READ_PAGE_JSON_BUDGET));
   const start = Math.min(text.length, Math.max(0, Math.floor(Number(offset) || 0)));
   const safeEnd = end => end > start && end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end;
   let end = safeEnd(Math.min(text.length, start + maxChars));
   let result = build(text.slice(start, end), end, start);
-  if (JSON.stringify(result).length <= READ_PAGE_JSON_BUDGET) return result;
+  if (JSON.stringify(result).length <= pageBudget) return result;
   let low = start, high = end;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     const candidateEnd = safeEnd(middle);
     const candidate = build(text.slice(start, candidateEnd), candidateEnd, start);
-    if (JSON.stringify(candidate).length <= READ_PAGE_JSON_BUDGET) low = middle;
+    if (JSON.stringify(candidate).length <= pageBudget) low = middle;
     else high = middle - 1;
   }
   end = safeEnd(low);
@@ -81831,9 +82024,10 @@ const WEB_FETCH_DEFAULT_CHARS = 20000;
 const WEB_FETCH_MAX_CHARS = 60000;            // 与工具结果 ~60K 的上限对齐:再大只会被截头
 const WEB_FETCH_PAGE_TTL_MS = 10 * 60 * 1000;
 // 只列出本页 text 里真出现了 [n] 标记的链接,总长有预算,避免把整页的链接表都塞进每一页。
-function webFetchPageLinks(pageText, links) {
+const WEB_FETCH_LINKS_BUDGET = 6000;
+function webFetchPageLinks(pageText, links, linksBudget = WEB_FETCH_LINKS_BUDGET) {
   const out = [];
-  let budget = 6000, cut = false;
+  let budget = linksBudget, cut = false;
   for (const l of Array.isArray(links) ? links : []) {
     if (!pageText.includes('[' + l.n + ']')) continue;
     const line = '[' + l.n + '] ' + l.url;
@@ -81843,9 +82037,12 @@ function webFetchPageLinks(pageText, links) {
   }
   return { links: out, linksTruncated: cut };
 }
+// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日数值(MCP 子进程、内部调用)。
 async function webFetch(args = {}, opts = {}) {
   const url = String(args.url || '').trim();
-  const maxChars = Math.min(WEB_FETCH_MAX_CHARS, Math.max(500, Number(args.maxChars) || WEB_FETCH_DEFAULT_CHARS));
+  const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
+  const maxChars = Math.min(budget(WEB_FETCH_MAX_CHARS), Math.max(500, Number(args.maxChars) || budget(WEB_FETCH_DEFAULT_CHARS)));
+  const pageJsonBudget = budget(READ_PAGE_JSON_BUDGET), linksBudget = budget(WEB_FETCH_LINKS_BUDGET);
   const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
   if (!url) return { ok: false, error: 'url is required' };
   // Fast SSRF reject up-front (also blocks non-http/https + literal internal targets) — a blocked target
@@ -81865,9 +82062,18 @@ async function webFetch(args = {}, opts = {}) {
   const pageOf = (entry, extra) => {
     const full = String(entry.text || '');
     const oldPartialCache = entry.truncated === true;
-    return boundedReadPage(full, offset, maxChars, (text, end, start) => {
+    // 签名 URL 或超长标题可能独占小窗口整页。只裁掉回显字段,缓存与请求始终用原始 URL。
+    const meta = { url: entry.url || url, title: entry.title || '' };
+    if (pageJsonBudget < READ_PAGE_JSON_BUDGET) {
+      for (const key of ['url', 'title']) {
+        if (JSON.stringify(meta[key]).length <= pageJsonBudget / 4) continue;
+        meta[key] = Array.from(String(meta[key]).slice(0, 100)).slice(0, 96).join('') + '…';
+        meta[key + 'Truncated'] = true;
+      }
+    }
+    const page = boundedReadPage(full, offset, maxChars, (text, end, start) => {
       const more = end < full.length;
-      const res = { ok: true, url: entry.url || url, title: entry.title || '', text, offset: start, totalChars: full.length,
+      const res = { ok: true, ...meta, text, offset: start, totalChars: full.length,
         truncated: more || entry.sourceTruncated === true || oldPartialCache, ts: entry.ts || null, ...extra };
       if (more) res.nextOffset = end;
       for (const key of ['contentType', 'charset', 'warning', 'note', 'backend']) if (entry[key]) res[key] = entry[key];
@@ -81879,12 +82085,16 @@ async function webFetch(args = {}, opts = {}) {
         res.sourceTruncated = true;
         res.hint = '源响应超过下载读取上限,这里只保留已抓到的部分;totalChars 是已抓取文本长度,不是整页总量。需要其余内容时用 http_download 保存完整响应,再 file_read 分段读取;不要重复当前 offset。';
       }
-      const pl = webFetchPageLinks(text, entry.links);
+      const pl = webFetchPageLinks(text, entry.links, linksBudget);
       if (pl.links.length) res.links = pl.links;
       if (pl.linksTruncated) res.linksTruncated = true;
       if (offset > 0 && offset >= full.length) res.note = res.note || `offset 超出正文长度(${full.length} 字符)`;
       return res;
-    });
+    }, pageJsonBudget);
+    if (page.nextOffset === page.offset && offset < full.length) {
+      return { ok: false, code: 'page_budget_exceeded', error: 'Page metadata exceeds the available context. Use http_download and file_read to read in smaller pieces.' };
+    }
+    return page;
   };
   if (offset > 0) {
     const hit = await readWebCache(url);
@@ -85704,7 +85914,7 @@ const CORE_TOOL_HANDLERS = {
         const result=await observationCommittedMessages(session,ctx,{messageRef}),raw=Number(args.maxChars),maxChars=Number.isFinite(raw)?Math.min(OBSERVATION_RECALL_MAX_CHARS.max,Math.max(OBSERVATION_RECALL_MAX_CHARS.min,Math.round(raw))):OBSERVATION_RECALL_MAX_CHARS.dflt;
         await observationResultChecks.get(result)();observationResultFinal.get(result)();
         const spans=observationProjectedSpans(result.text),requested=Math.min(result.text.length,Math.max(0,Math.floor(Number(args.offset)||0))),start=observationProjectedRange(result.text,requested,requested,spans).start;
-        const page=boundedReadPage(result.text,start,maxChars,(_content,end,offset)=>{const range=observationProjectedRange(result.text,offset,end,spans);return {ok:true,content:result.text.slice(range.start,range.end),messageRef,role:result.role,coordinate:'privacy-projected-utf16',totalChars:result.text.length,offset:range.start,truncated:range.end<result.text.length,...(range.end<result.text.length?{nextOffset:range.end}:{})};});if(observationResultMark.has(result))observationResultMark.get(result)(page);return page;
+        const page=boundedReadPage(result.text,start,maxChars,(_content,end,offset)=>{const range=observationProjectedRange(result.text,offset,end,spans);return {ok:true,content:result.text.slice(range.start,range.end),messageRef,role:result.role,coordinate:'privacy-projected-utf16',totalChars:result.text.length,offset:range.start,truncated:range.end<result.text.length,...(range.end<result.text.length?{nextOffset:range.end}:{})};},toolBudgetFor(ctx)(READ_PAGE_JSON_BUDGET));if(observationResultMark.has(result))observationResultMark.get(result)(page);return page;
       }
       // 精简视图里印的是 `rawRef=history:…`,模型常连前缀、引号、换行一起抄回来:先剥掉再认。形状不对的直接回
       // invalid_ref,【不】扣本回合配额(修前先扣后判,8 次抄错之后正确的 ref 也只能拿到 quota_exceeded)。
@@ -85739,7 +85949,7 @@ const CORE_TOOL_HANDLERS = {
         ok: true, content, toolCallId: result.toolCallId, rawRef:publicRef,
         originalChars: original.length, totalChars: original.length, offset, truncated: end < original.length,
         ...(end < original.length ? { nextOffset: end } : {}),
-      }));
+      }), toolBudgetFor(ctx)(READ_PAGE_JSON_BUDGET));   // 整页(含元数据)按窗口缩;不知道窗口时仍是 52K
   } },
   checkpoint_list: { paths: null, guardNote: "C4: 只读当前会话的检查点索引与撤销记录(index.json + reverts.json),不触文件路径、不回滚;sessionId 取自 ctx/WCW_SESSION_ID 而非参数,拿不到别的会话的检查点", handler: async (args, ctx) => {
       // 授权:会话归属只取 ctx / 桥 env,绝不接受 args 传入(与 observation_recall 同一做法)。
@@ -86340,6 +86550,12 @@ const FILE_READ_CHAR_DEFAULT = 40000;
 const FILE_READ_CHAR_MAX = 50000;
 const FILE_READ_LINE_DEFAULT = 2000;
 const FILE_READ_JSON_BUDGET = READ_PAGE_JSON_BUDGET;
+// 工具结果的【源头】预算随回合实际生效窗口缩放(10 toolResultBudgetChars;ctx.contextWindow 由 09/08 的工具批给出)。
+// 不知道窗口(MCP 子进程、Agent CLI、内部调用)时原样返回 base —— 今日数值。页大小与模型可见上限同比例缩,续读不挖洞。
+function toolBudgetFor(ctx) {
+  const contextWindow = ctx && ctx.contextWindow;
+  return base => toolResultBudgetChars(contextWindow, base);
+}
 // 检查点「改前内容」:超过日志上限的不读进内存(只给一个 skippedBytes 标记,journalRecord 会如实记成 skipped)。
 async function fileToolBeforeForCheckpoint(p, size) {
   if (size > JOURNAL_MAX_BEFORE_BYTES) return { skippedBytes: size };
@@ -87022,10 +87238,12 @@ const FILE_TOOL_HANDLERS = {
       // Linked images have independent versions/permissions; never serve a parent-only cache hit.
       // Off-mode entries may contain truncated text or diagnostic source copies. Never reuse
       // or store those view objects inside a privacy scope, even for a complete character read.
-      const pageMax = Math.max(FILE_READ_CHAR_MAX, Math.min(200000, Number(ctx?.textReadMax) || 0));
+      // 页长由回合按窗口给定(10 modelTextReadMax):大窗口可放大到 200K;本机小窗口(< 128K)同比例缩到 50K 以下。
+      const askedPage = Math.floor(Number(ctx?.textReadMax) || 0);
+      const pageMax = askedPage > 0 && askedPage < FILE_READ_CHAR_MAX ? Math.max(1000, askedPage) : Math.max(FILE_READ_CHAR_MAX, Math.min(200000, askedPage));
       const cctx = privacyTextRead || args.includeImages === true ? null : execCacheContext('file_read', args, ctx, p);
       if (cctx) {
-        if (pageMax > FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;
+        if (pageMax !== FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;   // 缓存按页长分键:大窗口的整页不能端给小窗口
         const hit = await execCacheLookup(cctx);
         if (hit) return hit;
       }
@@ -87061,7 +87279,9 @@ const FILE_TOOL_HANDLERS = {
       const limitNum = Math.floor(Number(args.limit));
       // 至少 2:limit:1 落在增补平面字符(emoji / 生僻汉字,占 2 个 UTF-16 单元)上时窗口收尾会把代理对劈开、被收回成空串,
       // 同样得到「内容为空 + nextOffset 不变」的死循环。
-      const defaultLimit = Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
+      // 小窗口缩过的页(< 50K):缺省页、页上限与整页 JSON 预算三者按今日 40K / 50K / 52K 的同一比例缩,给转义留的余量不变。
+      const defaultLimit = pageMax < FILE_READ_CHAR_MAX ? Math.max(2, Math.floor(pageMax * FILE_READ_CHAR_DEFAULT / FILE_READ_CHAR_MAX))
+        : Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
       let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : defaultLimit;
       const limitClamped = limit > pageMax;
       if (limitClamped) limit = pageMax;
@@ -87069,7 +87289,8 @@ const FILE_TOOL_HANDLERS = {
       try {
         w = await privacyReadTextWindow(p, st, {
           encoding: encReq.enc, mode: hasLineParams ? 'lines' : 'chars', offset: start, limit, lineOffset, lineLimit,
-          jsonBudget: FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX, xform: annotateFlag ? accAnnotateNonAscii : null,
+          jsonBudget: pageMax >= FILE_READ_CHAR_MAX ? FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX : Math.floor(pageMax * FILE_READ_JSON_BUDGET / FILE_READ_CHAR_MAX),
+          xform: annotateFlag ? accAnnotateNonAscii : null,
           // 2026-10 走查(R2):前 8KB 含 NUL 的(无 BOM)一律当二进制拒绝,不再只管无扩展名文件 —— 修前 .dat/.log/改了后缀的
           // 容器文件回 ok:true + 乱码。带 UTF-16 BOM 的文本不受影响(readTextWindow 里 BOM 优先);无 BOM 的 UTF-16 传 encoding 即可。
           refuseNul: true,
@@ -88044,7 +88265,7 @@ const SHELL_TOOL_HANDLERS = {
       const badCwd = await execCwdProblem(g.cwd);
       if (badCwd) return badCwd;
       // 找不到 powershell.exe(非 Windows / 没装)→ 人话的 windows_only / powershell_missing,不再甩裸的 `spawn powershell.exe ENOENT`。
-      return powershellMissingOr(await DesktopShell.runPowerShell(String(args.command || ''), g.cwd, args.timeoutMs, ctx && ctx.signal, { shape: true }));
+      return powershellMissingOr(await DesktopShell.runPowerShell(String(args.command || ''), g.cwd, args.timeoutMs, ctx && ctx.signal, { shape: true, budget: toolBudgetFor(ctx) }));
   } },
   script_run: { paths: null, guardNote: "任意脚本执行(落 generated/scripts 应用自选目录),exec tier+权限链把守;Office 手写软闸内置", handler: async (args, ctx) => {
       if (!String(args.code == null ? '' : args.code).trim()) return { ok: false, code: 'invalid_args', error: 'code 不能为空', hint: '传入要执行的脚本源码(language 缺省为 powershell,也可选 python / node)' };
@@ -88080,7 +88301,7 @@ const SHELL_TOOL_HANDLERS = {
       if (language === 'python') {
         const p = path.join(dir, `${id}.py`);
         await fsp.writeFile(p, String(args.code || ''), 'utf8');
-        try { return await runPythonScript(p, { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal }); }
+        try { return await runPythonScript(p, { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, budget: toolBudgetFor(ctx) }); }
         finally { await dropScript(p); }
       }
       if (language === 'node' || language === 'javascript') {
@@ -88089,7 +88310,7 @@ const SHELL_TOOL_HANDLERS = {
         // 脚本文件落在应用目录(generated/scripts),Node 按脚本所在目录找模块:修前工作区里装好的 node_modules 一个都 require 不到。
         // NODE_PATH 补上工作目录的 node_modules(裸模块名);相对路径的 require 仍按脚本目录算,提示里用 path.join(process.cwd(), …)。
         const nodePath = [path.join(g.cwd, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
-        try { return await DesktopShell.runProcess(process.execPath, [p], { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, shape: true, env: { NODE_PATH: nodePath } }); }
+        try { return await DesktopShell.runProcess(process.execPath, [p], { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, shape: true, budget: toolBudgetFor(ctx), env: { NODE_PATH: nodePath } }); }
         finally { await dropScript(p); }
       }
       const p = path.join(dir, `${id}.ps1`);
@@ -88105,6 +88326,7 @@ const SHELL_TOOL_HANDLERS = {
           timeoutMs: args.timeoutMs || 60000,
           signal: ctx && ctx.signal,
           shape: true,
+          budget: toolBudgetFor(ctx),
         }), '本机没有 PowerShell;script_run 的 language 缺省就是 powershell,请显式传 language:"python" 或 language:"node"');
       } finally { await dropScript(p); }
   } },
@@ -88292,7 +88514,7 @@ const NETWORK_TOOL_HANDLERS = {
   } },
   web_fetch: { paths: null, guardNote: "纯网络读,SSRF 全套护栏内置(ssrfCheck/dnsResolvesToPrivate 逐跳)", handler: async (args, ctx) => {
       const config = await readConfig().catch(() => ({}));
-      return webFetch(args, { signal: ctx && ctx.signal, config });   // 用户 Stop / 插话要能取消进行中的抓取
+      return webFetch(args, { signal: ctx && ctx.signal, config, budget: toolBudgetFor(ctx) });   // 用户 Stop / 插话要能取消进行中的抓取;页长随窗口
   } },
   http_request: { paths: null, guardNote: "纯网络调用,不触文件路径", handler: async (args, ctx) => {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
@@ -88420,7 +88642,7 @@ const CODE_TOOL_HANDLERS = {
   git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
       if (!g.ok) return g;
-      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') });
+      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx) });
   } },
   git_log: { paths: null, guardNote: "同 git_status", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
@@ -89878,7 +90100,7 @@ const MCP_TOOLS = [
         hyperlinkAsset: {type:'boolean', description:'Register local video/audio/animation or SRT/VTT cues as a HyperLink ref instead of reading; no upload.'},
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
-        limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
+        limit: { type: 'number', description: 'Text chars, cap by window and batch. Resume at nextOffset.' },
         lineOffset: { type: 'number', description: '1-based starting line' },
         lineLimit: { type: 'number', description: 'default 2000 lines' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk|latin1; default auto' },
@@ -91812,7 +92034,7 @@ async function handleApi(req, res, pathname) {
       const add = (id, label, contextLength, caps) => {
         const k = String(id || ''); if (!k || hidden.has(k)) return;
         const cl = (Number.isFinite(contextLength) && contextLength > 0) ? Math.round(contextLength)
-          : (cachedContextLength(provider, k) || contextWindowFromTable(k));
+          : (cachedContextLength(provider, k) || contextWindowFromTable(k, provider));   // 本机端点:表原值,不抬 1M
         if (!seen.has(k)) { const o = { id: k, label: label || k }; if (cl) o.contextLength = cl; if (Array.isArray(caps) && caps.length) o.caps = caps.slice(); seen.set(k, o); }
         else if (cl && !seen.get(k).contextLength) seen.get(k).contextLength = cl;
       };
@@ -101581,7 +101803,11 @@ async function stewardImplThreadRead(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
   const tail = stewardClampInt(args.tail, 1, STEWARD_READ_TAIL_MAX, STEWARD_READ_TAIL_DEFAULT);
-  const maxChars = stewardClampInt(args.maxChars, STEWARD_READ_CHARS_MIN, STEWARD_READ_CHARS_MAX, STEWARD_READ_CHARS_DEFAULT);
+  // 页长随回合实际生效窗口缩(12 toolBudgetFor;同 13l stewardEyesPage):本机 < 128K 窗口里模型可见上限(10 truncateToolResult)
+  // 同比例缩到 12000 以下,不缩的话一页会被通用收缩从中间挖掉,nextCursor 却已越过那段 —— 续读永远补不上。≥128K / 不知道窗口:不变。
+  const pageLimit = toolBudgetFor(ctx)(STEWARD_READ_CHARS_MAX);
+  const maxChars = Math.min(pageLimit,
+    stewardClampInt(args.maxChars, STEWARD_READ_CHARS_MIN, STEWARD_READ_CHARS_MAX, STEWARD_READ_CHARS_DEFAULT));
   const budgetChars = stewardClampInt(config.stewardReadBudgetChars, 4000, 400000, 48000);
   const stewardSessionId = String((ctx.session && ctx.session.id) || process.env.WCW_SESSION_ID || 'steward');
   const bucket = stewardReadBucket(stewardSessionId, stewardTurnKeyOf(ctx));
@@ -101631,16 +101857,41 @@ async function stewardImplThreadRead(args, ctx, config) {
   }
   const pageTurns = new Set();
   const kept = [];
+  const detail = {
+    title: stewardSanitizeText(redact(String(head.title || ''))),
+    recentUserRequest: stewardRecentUserRequest(session),
+    activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
+    relatedThreads: threadRelatedThreads(head, await listSessions()),
+  };
+  // 短消息很多时每行的 JSON 字段可能比正文长数倍。先扣除元数据、配额和游标,再逐行按序列化体积装页。
+  let jsonRoom = Infinity;
+  if (pageLimit < STEWARD_READ_CHARS_MAX) {
+    const cap = toolBudgetFor(ctx)();
+    while (detail.relatedThreads.length && JSON.stringify(detail).length > cap / 2) detail.relatedThreads.pop();
+    if (JSON.stringify(detail).length > cap / 2) detail.recentUserRequest = null;
+    if (JSON.stringify(detail).length > cap / 2) detail.title = '';
+    jsonRoom = cap - JSON.stringify(detail).length - 512;  // 固定信封、64 字符 sessionId、配额和游标
+  }
   let room = Math.min(maxChars, budgetChars - bucket.chars), clippedRows = 0;
   while (rowIndex >= 0 && room > STEWARD_READ_ROW_OVERHEAD + STEWARD_READ_CLIP_MARK.length) {
     const row = rows[rowIndex];
     if (!pageTurns.has(row.turnSeq) && pageTurns.size >= tail) break;
-    pageTurns.add(row.turnSeq);
     const boundary = end == null ? row.text.length : end;
     const start = Math.max(0, boundary - (room - STEWARD_READ_ROW_OVERHEAD - STEWARD_READ_CLIP_MARK.length));
     const clipped = start > 0;
     const text = (clipped ? STEWARD_READ_CLIP_MARK : '') + row.text.slice(start, boundary);
-    kept.unshift({ ...row, text, rowIndex, startChar: start, endChar: boundary });
+    const item = { ...row, text, rowIndex, startChar: start, endChar: boundary };
+    if (Number.isFinite(jsonRoom)) {
+      const cost = JSON.stringify(item).length + String(row.turnSeq).length + 2;
+      if (cost > jsonRoom) {
+        if (kept.length) break;  // 下一页从当前行末尾继续
+        room = Math.floor(room / 2);  // 单行的转义本身就超限,只取更短的末段
+        continue;
+      }
+      jsonRoom -= cost;
+    }
+    pageTurns.add(row.turnSeq);
+    kept.unshift(item);
     room -= text.length + STEWARD_READ_ROW_OVERHEAD;
     if (clipped) { end = start; clippedRows++; break; }
     rowIndex--; end = null;
@@ -101650,12 +101901,12 @@ async function stewardImplThreadRead(args, ctx, config) {
   const hasMore = rowIndex >= 0;
   const nextCursor = hasMore ? `${rowIndex}:${end == null ? rows[rowIndex].text.length : end}` : null;
   return stewardForeignProjection({
-    ok: true, sessionId, title: stewardSanitizeText(redact(String(head.title || ''))), tail,
+    ok: true, sessionId, title: detail.title, tail,
     turnSeqs: [...pageTurns].filter(seq => seq != null).sort((a, b) => a - b),
     truncated: hasMore, clippedRows, chars, hasMore, nextCursor,
-    recentUserRequest: stewardRecentUserRequest(session),
-    activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
-    relatedThreads: threadRelatedThreads(head, await listSessions()),
+    recentUserRequest: detail.recentUserRequest,
+    activityGuidance: detail.activityGuidance,
+    relatedThreads: detail.relatedThreads,
     quota: { callsUsed: bucket.calls, callsMax: null, charsUsed: bucket.chars, charsMax: budgetChars,
       callsRemaining: null, charsRemaining: Math.max(0, budgetChars - bucket.chars) },
     rows: kept,
@@ -104160,7 +104411,9 @@ async function stewardImplWebFetch(args, ctx, config) {
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   // SSRF 全套护栏在 12 的实现里(逐跳 ssrfCheck + dnsResolvesToPrivate),这里【不】另写一份。
-  const raw = await webFetch({ url, offset: stewardClampInt(args.offset, 0, 10000000, 0), maxChars: stewardClampInt(args.maxChars, 500, STEWARD_EYES_CHARS, STEWARD_EYES_CHARS) }, { config, signal: ctx && ctx.signal }).catch(e => ({ ok: false, error: String((e && e.message) || e) }));
+  // 页长与整页预算随回合窗口缩(stewardEyesPage);≥128K / 不知道窗口时 budget 是恒等,与修前逐字一致。
+  const pageChars = stewardEyesPage(ctx);
+  const raw = await webFetch({ url, offset: stewardClampInt(args.offset, 0, 10000000, 0), maxChars: stewardClampInt(args.maxChars, Math.min(500, pageChars), pageChars, pageChars) }, { config, signal: ctx && ctx.signal, budget: toolBudgetFor(ctx) }).catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_web_fetch');
   if (!raw || raw.ok === false) {
     stewardEyesSettle(ctx, STEWARD_EYES_CHARS, 0);
@@ -104219,8 +104472,8 @@ async function stewardImplFileRead(args, ctx, config) {
   // 敏感路径(配置/会话/记忆/日志)、二进制与大小上限全走 12 那一道既有守卫 —— 这里只换围栏,
   // 不放松它。喂给它的 session 是【工作区根】那条 cwd,不是管家自己的。
   const out = await TOOL_HANDLERS.file_read.handler(
-    { ...stewardFileReadArgs(args), path: raw },
-    { config, signal: ctx.signal, session: { id: String((ctx.session && ctx.session.id) || 'steward'), cwd: root } })
+    { ...stewardFileReadArgs(args, ctx), path: raw },
+    { config, signal: ctx.signal, session: { id: String((ctx.session && ctx.session.id) || 'steward'), cwd: root }, ...stewardFileReadPageCtx(ctx) })
     .catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_file_read');
   if (!out || out.ok === false) {
@@ -104252,8 +104505,8 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(
-    { ...stewardFileReadArgs(args), path: artifactAbs },
-    { config, signal: ctx.signal, session: { id: sessionId, cwd: String(head.cwd || '') } })
+    { ...stewardFileReadArgs(args, ctx), path: artifactAbs },
+    { config, signal: ctx.signal, session: { id: sessionId, cwd: String(head.cwd || '') }, ...stewardFileReadPageCtx(ctx) })
     .catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_thread_artifact_read');
   if (!out || out.ok === false) {
@@ -104265,11 +104518,24 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   return privacySourceMark({ ...stewardFileVisualResult(out), ok: true, sessionId, path: stewardSanitizeText(hit).slice(0, 300), tainted: true, content }, ['/content'], privacySourceViews.get(out));
 }
 
-function stewardFileReadArgs(args) {
+// 管家三件读(网页 / 工作区文件 / 线程交付文件)的页长随回合实际生效窗口缩(12 toolBudgetFor;管家回合走 09 runOpenAiTurn,
+// 工具批的 ctx 带 contextWindow)。修前页长恒为 12000:本机 < 128K 窗口里模型可见上限(10 truncateToolResult)同比例缩到
+// 12000 以下,通用收缩就从一页中间挖洞,而 nextOffset 指向页尾之后 —— 管家照提示续读,中间那段永远补不上。
+// ≥128K / 不知道窗口:恒为 STEWARD_EYES_CHARS,与修前逐字一致。
+function stewardEyesPage(ctx) {
+  return toolBudgetFor(ctx)(STEWARD_EYES_CHARS);
+}
+// 交给 file_read 处理器的页长:缩过时把字符页与行模式的整页 JSON 预算一起压到管家页(行模式今日可到 52K,小窗口的上限放不下);
+// 没缩时不传 —— 处理器用今日的标准页,逐字不变。
+function stewardFileReadPageCtx(ctx) {
+  const page = stewardEyesPage(ctx);
+  return page < STEWARD_EYES_CHARS ? { textReadMax: page } : {};
+}
+function stewardFileReadArgs(args, ctx) {
   return { ...(args && args.offset != null ? {} : {
     lineOffset: stewardClampInt(args && args.lineOffset, 1, 1000000, 1),
     lineLimit: stewardClampInt(args && args.lineLimit, 1, 600, 200) }),
-    offset: stewardClampInt(args && args.offset, 0, 10000000, 0), limit: STEWARD_EYES_CHARS,
+    offset: stewardClampInt(args && args.offset, 0, 10000000, 0), limit: stewardEyesPage(ctx),
     pageOffset: stewardClampInt(args && args.pageOffset, 1, 100000, 1),
     imageOffset: stewardClampInt(args && args.imageOffset, 0, 100000, 0),
     // No linked text images here: the steward's additional credential-file floor must apply to every read.

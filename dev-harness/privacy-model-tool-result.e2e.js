@@ -32,8 +32,10 @@ async function check(label, work) { try { await work(); t.ok(true, label); } cat
       assert.equal(step.requests.length, 2, 'no hidden model retry or replay');
       return textFrames('The synthetic operation is complete. Continue without repeating it.');
     } });
+    // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底;续读那一步的历史里压着一条 1 MB 的被拒输入,32K 下会在回合里
+    // 先触发自动压缩。本件钉的是隐私收口而不是压缩,显式给 1M 窗口(修前远端兜底的同一数值)。
     await app.mutateConfig(config => { Object.assign(config, {
-      activeProvider: 'tool-encoding-fixture', providers: [{ id: 'tool-encoding-fixture', type: 'openai-compat', apiStyle: 'chat', model: 'synthetic-model', baseUrl: fake.url + '/v1', apiKey: 'SYNTHETIC-ONLY-AUTH' }],
+      activeProvider: 'tool-encoding-fixture', providers: [{ id: 'tool-encoding-fixture', type: 'openai-compat', apiStyle: 'chat', model: 'synthetic-model', baseUrl: fake.url + '/v1', apiKey: 'SYNTHETIC-ONLY-AUTH', contextWindow: 1000000 }],
       privacyModeV1: 'enhanced', privacyRulesV1: [], privacyTechnicalV1: false, credentialEncryptionV1: true, defaultWorkspace: work,
       permissionMode: 'bypass', toolLoadingMode: 'full', importAgentInstructions: false, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false,
       bridgeExternalToolsToProvider: false, stewardEnabledV1: false, stewardThreadBriefV1: false, schedulerEnabledV1: false,

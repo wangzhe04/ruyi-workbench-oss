@@ -14,6 +14,9 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      这个模型的学习上限(context-calibration.json);重试也失败(其实不是超窗)→ 一条都不写。修前子代理在重试之前就落账,误判会永久压窗。
 // 做法:阶段 0 用一个超大窗口把同一段剧本跑一遍,量出子代理每一发请求的真实估算;阶段 1 按量出来的数设窗口,
 // 让「读完两份中等文件之后」恰好越过预算、而蒸发掉那份大文件之后压到 L1 低水位以下(只走 L1,不需要 L2)。
+// 3.1:窗口 < 128K 时工具结果预算按窗口同比例缩(10 toolResultBudgetChars),两个阶段的读结果就不再一样大、阶段 0 量的数
+// 对阶段 1 失效。所以阶段 1 用阈值 0.5(配置允许的下限)把窗口撑到 ≥128K(各站点预算与阶段 0 的 1M 逐字一致),
+// 文件也随之放大:大文件改成 ~49K 个汉字(≈32K 估算 token,一页 50K 字符读得完),两份中等文件各 ~47K 字符、显式 limit 读全。
 const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -39,17 +42,22 @@ const SUMMARY = ['【目标】读文件', '【已确认的决定】无', '【未
 // 文件内容避开 reducer 的保护词(error / checkpoint / journal …),事实放在大文件约 3.6K 字符处:
 // 缩减视图只留头尾(约 1.2K + 0.6K),召回的缺省 8K 视图(头 65%)拿得到它。
 const filler = (tag, n) => Array.from({ length: n }, (_, i) => `${tag} line ${String(i).padStart(5, '0')} lorem ipsum dolor sit amet consectetur`).join('\n');
+// 汉字行(天干地支轮排,66 字一行):同样的字符数估算 token 约是英文的 2.4 倍,让大文件在一页 50K 字符之内够大。
+const STEMS = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥';
+const cjkFiller = n => Array.from({ length: n }, (_, i) => (STEMS.slice(i % STEMS.length) + STEMS.repeat(4)).slice(0, 66)).join('\n');
 fs.mkdirSync(WORK, { recursive: true });
 {
   // 大文件要大到「蒸发掉它」能把估算压到 L1 低水位(预算 × compactionPlan.l1SufficientRatio)以下 —— 只回到预算以内
-  // 不再算 L1 够了(会当场升 L2)。820 行 ≈ 12.7K 估算 token(≈44K 字符),读时显式 limit:50000,仍在 file_read 单页上限以内。
-  const lines = filler('big', 820).split('\n');
+  // 不再算 L1 够了(会当场升 L2)。740 行汉字 ≈ 49K 字符 ≈ 32K 估算 token,读时显式 limit:50000,仍在 file_read 单页上限以内
+  // (整页 JSON 也在 52K 的页预算以内,两个阶段读到的是同一页)。事实行在第 60 行(约 4K 字符处)。
+  const lines = cjkFiller(740).split('\n');
   lines.splice(60, 0, `the answer is ${FACT}`);
   fs.writeFileSync(path.join(WORK, 'big.txt'), lines.join('\n'), 'utf8');
-  // 两份中等文件 300 行(修前 240):L1 会保护末尾 l1ProtectRatio(25%)预算的新近内容,两份中等文件合起来得比它大,
-  // 大文件才落在可蒸发区(否则 L1 没东西可蒸、直接升 L2)。条件约为 s1+s2 > (首发估算 + 大文件)/3,Linux 上首发更大,240 行不够。
-  fs.writeFileSync(path.join(WORK, 's1.txt'), filler('one', 300), 'utf8');
-  fs.writeFileSync(path.join(WORK, 's2.txt'), filler('two', 300), 'utf8');
+  // 两份中等文件各 860 行 ≈ 47K 字符 ≈ 13K 估算 token:L1 会保护末尾 l1ProtectRatio(25%)预算的新近内容,两份中等文件合起来
+  // 得比它大,大文件才落在可蒸发区(否则 L1 没东西可蒸、直接升 L2)。条件约为 s1+s2 > (首发估算 + 大文件)/3。
+  // 超过 file_read 的缺省页(40K),读时显式 limit:50000。
+  fs.writeFileSync(path.join(WORK, 's1.txt'), filler('one', 860), 'utf8');
+  fs.writeFileSync(path.join(WORK, 's2.txt'), filler('two', 860), 'utf8');
 }
 
 const subBodies = [];
@@ -69,10 +77,10 @@ function handler(req) {
   subBodies.push(req.body);
   const n = toolResults(req).length;
   const file = name => ({ path: path.join(WORK, name) });
-  // big.txt ≈ 44K 字符,超过 file_read 的缺省页(40K,工具集优化批按模型上限收紧),显式 limit 读全(上限 50K)。
+  // 三份都超过 file_read 的缺省页(40K,工具集优化批按模型上限收紧),显式 limit 读全(上限 50K)。
   if (n === 0) return toolCallFrames('file_read', { ...file('big.txt'), limit: 50000 }, 'call_big');
-  if (n === 1) return toolCallFrames('file_read', file('s1.txt'), 'call_s1');
-  if (n === 2) return toolCallFrames('file_read', file('s2.txt'), 'call_s2');
+  if (n === 1) return toolCallFrames('file_read', { ...file('s1.txt'), limit: 50000 }, 'call_s1');
+  if (n === 2) return toolCallFrames('file_read', { ...file('s2.txt'), limit: 50000 }, 'call_s2');
   if (n === 3) {
     // rawRef 在文本视图里写成 rawRef=…,在 JSON 视图里是 _ruyiObservation.rawRef 字段;两种都认
     const ref = (all.match(/(history:v2:[a-f0-9]{32}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/) || [])[1];
@@ -98,7 +106,7 @@ async function waitFor(fn, tries = 150, gap = 100) {
 }
 
 // 起一个工作台(独立 HOME),跑一个子代理节点,返回 { home, sessionId, run, stop }
-async function phase(name, fakeUrl, contextWindow, task, modelWindow, summaryUrl) {
+async function phase(name, fakeUrl, contextWindow, task, modelWindow, summaryUrl, extra = {}) {
   const home = path.join(ROOT, name);
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
@@ -109,6 +117,7 @@ async function phase(name, fakeUrl, contextWindow, task, modelWindow, summaryUrl
     ...(summaryUrl ? {compactProviderId: 'summary', compactModel: 'selected'} : {}),
     ...(modelWindow ? {contextWindowOverrides:{[JSON.stringify(['openai','fake','sub-model'])]:modelWindow}} : {}),
     activeProvider: 'fake',
+    ...extra,
   }));
   const port = await getFreePort();
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(port)], { cwd: WB, windowsHide: true, env: { ...process.env, RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home } });
@@ -159,11 +168,14 @@ function logRecords(home) {
     // 运行时的估算比这里量到的高 ~1.7K(校准与工具表口径),缩减视图本身也有 ~1.7K;两样一起留 3500 的余量。
     const sufficient = Math.floor(budget * rules.l1SufficientRatio);
     ok(est[3] - bigTokens + 3500 < sufficient, `阶段 0 蒸发大文件之后能压到 L1 低水位以下(${est[3]} - ${bigTokens} + 3500 < ${sufficient})`);
-    const windowTokens = Math.ceil(budget / rules.defaultThreshold);
+    // 3.1:阈值取配置允许的下限 0.5,窗口 = 预算 / 0.5 ≥ 128K —— 工具结果预算与阶段 0 的 1M 逐字一致,量到的估算才作数。
+    const THRESHOLD = 0.5;
+    const windowTokens = Math.ceil(budget / THRESHOLD);
+    ok(windowTokens >= 128000, `阶段 0 窗口 ≥ 128K,两个阶段的工具结果预算相同(window=${windowTokens})`);
     subBodies.length = 0;
 
     // ── 阶段 1:按量出来的数设窗口,子代理在第 4 发之前做 L1 自动压缩 ─────────────────────────────────
-    p1 = await phase('p1', fake.url, windowTokens, TASK);
+    p1 = await phase('p1', fake.url, windowTokens, TASK, null, null, { autoCompactThreshold: THRESHOLD });
     const logs = logRecords(p1.home);
     p1.stop();
     ok(p1.run && p1.run.status === 'succeeded', `阶段 1 子代理跑完(${p1.run && p1.run.status}, window=${windowTokens})`);
@@ -207,7 +219,7 @@ function logRecords(home) {
     p3.stop();
     ok(p3.run && p3.run.status !== 'succeeded' && forcedServed === 2, `F2 重试仍是 400 → 子代理失败收场(${p3.run && p3.run.status}, 400 发了 ${forcedServed} 次)`);
     ok(Object.keys(caps(p3.home)).length === 0, `F2 重试没成功 → 不落窗口学习(${JSON.stringify(caps(p3.home))})`);
-    p4 = await phase('p4', fake.url, windowTokens, TASK, 1000000);
+    p4 = await phase('p4', fake.url, windowTokens, TASK, 1000000, null, { autoCompactThreshold: THRESHOLD });
     const overrideEvents = logRecords(p4.home).filter(r => r.kind === 'auto_compact' && r.subagentId);
     p4.stop();
     ok(p4.run?.status === 'succeeded' && overrideEvents.length === 0,

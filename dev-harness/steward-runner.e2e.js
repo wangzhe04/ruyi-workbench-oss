@@ -137,7 +137,9 @@ function writeConfig(patch) {
     stewardMaxTurnsPerHour: 12, stewardMaxCostPerDay: 1,
     stewardContextBudgetTokens: 200000, stewardReadBudgetChars: 48000,
     stewardVisitIdleMinutes: 60, stewardConversationRetention: 'visit',
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${PROVIDER_PORT}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+    // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底 —— 管家预算随之缩到窗口的六成,本件这么长的管家对话会中途
+    // 压缩(压缩记账是 note:'compact',K2 的口径就对不上)。本件钉的不是窗口,显式给 1M(修前远端兜底的同一数值)。
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${PROVIDER_PORT}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], contextWindow: 1000000 }],
     ...patch,
   };
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify(config, null, 2), 'utf8');

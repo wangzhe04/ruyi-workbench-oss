@@ -43,67 +43,12 @@ function thinkingSummaryLabel(text) { const n = thinkingCharCount(text); return 
 const { functionBlock } = require('../lib/source-slice.js');
 const assemblePlaybookPrompt = new Function(functionBlock(fs.readFileSync(path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'session-experience.js'), 'utf8'), 'assemblePlaybookPrompt') + ';return assemblePlaybookPrompt;')();
 
-function ctxWindowGuess(model) {
-  const m = String(model || '').toLowerCase();
-  if (/k3-256k/.test(m)) return 262144;
-  if (/kimi-k3|(^|[\/-])k3$/.test(m)) return 1048576;
-  if (/haiku/.test(m)) return 200000;
-  if (/opus-5|opus-4|sonnet-5|sonnet-4|fable|mythos/.test(m)) return 1000000;
-  if (/deepseek-v4/.test(m)) return 1000000;
-  if (/deepseek/.test(m)) return 131072;
-  if (/mimo-v2\.5-pro(?:$|[^a-z0-9])/.test(m) || /(?:^|\/)mimo-v2\.5$/.test(m)) return 1000000;
-  if (/kimi|moonshot/.test(m)) return 262144;
-  if (/qwen3\.8|qwen3\.7/.test(m)) return 1000000;
-  if (/qwen3\.6-max/.test(m)) return 262144;
-  if (/qwen3\.6-(plus|flash)/.test(m)) return 1000000;
-  if (/qwen3\.6/.test(m)) return 262144;
-  if (/qwen3\.5-omni/.test(m)) return 65536;
-  if (/qwen3\.5-(plus|flash)/.test(m)) return 1000000;
-  if (/qwen3\.5/.test(m)) return 32768;
-  if (/qwen3-coder-plus/.test(m)) return 1000000;
-  if (/qwen3-coder-next|qwen3-max|qwen3(?:$|[^.0-9])/.test(m)) return 262144;
-  if (/qwen-plus-2025-01-25/.test(m)) return 131072;
-  if (/qwen-plus|qwen-flash/.test(m)) return 1000000;
-  if (/qwen-turbo/.test(m)) return 131072;
-  if (/qwen-max/.test(m)) return 32768;
-  if (/qwen-long/.test(m)) return 10000000;
-  if (/qwen|qwq/.test(m)) return 131072;
-  if (/glm-5\.3|glm-5\.2/.test(m)) return 1000000;
-  if (/glm-5\.1|glm-5-turbo|glm-5|glm-4\.7|glm-4\.6/.test(m)) return 202752;
-  if (/glm-4-long/.test(m)) return 1000000;
-  if (/glm-4\.5|glm-4/.test(m)) return 131072;
-  if (/glm/.test(m)) return 131072;
-  if (/minimax-m3/.test(m)) return 1000000;
-  if (/minimax-m2\.7|minimax-m2\.5/.test(m)) return 196608;
-  if (/gemma4|minicpm5|whiskyakm/.test(m)) return 131072;
-  if (/gemini/.test(m)) return 1048576;
-  if (/grok/.test(m)) return 500000;
-  if (/llama-4-scout/.test(m)) return 10000000;
-  if (/llama/.test(m)) return 131072;
-  if (/mistral/.test(m)) return 131072;
-  if (/doubao/.test(m)) return 131072;
-  if (/hunyuan/.test(m)) return 1000000;
-  if (/ernie/.test(m)) return 131072;
-  if (/step-5/.test(m)) return 1000000;
-  if (/step/.test(m)) return 131072;
-  if (/yi-large|yi-medium/.test(m)) return 32000;
-  if (/gpt-6/.test(m)) return 1050000;
-  if (/gpt-5\.6/.test(m)) return 1050000;
-  if (/gpt-5\.5/.test(m)) return 1050000;
-  if (/gpt-5\.4-pro/.test(m)) return 1050000;
-  if (/gpt-5\.4-(mini|nano)/.test(m)) return 400000;
-  if (/gpt-5\.4/.test(m)) return 1050000;
-  if (/gpt-5\.2-chat-latest/.test(m)) return 128000;
-  if (/gpt-5\.2/.test(m)) return 400000;
-  if (/gpt-5\.1-chat-latest/.test(m)) return 128000;
-  if (/gpt-5\.1/.test(m)) return 400000;
-  if (/gpt-5-chat-latest/.test(m)) return 128000;
-  if (/(^|\/)gpt-5(?:$|[^.0-9])/.test(m)) return 400000;
-  if (/gpt-4o|gpt-4\.1/.test(m)) return 128000;
-  if (/o3|o4/.test(m)) return 200000;
-  if (/claude/.test(m)) return 200000;
-  return 1000000;
-}
+// 2026-12:不再手抄 —— 手抄副本与前端真身已经漂开(副本里 haiku 200K、前端已是 1M)。从
+// public/js/chat-render-primitives.js 把真函数切出来求值。第二参数 local = 本机 / 局域网端点:用名称表原值(与服务端
+// 10 contextWindowFromTable(model, localProvider) 同口径,未知 32768);不传 = 远端:名称猜测至少 1M。
+// 逐行 / 逐名与服务端比对的差分锁在 unit/local-context-window.test.js [L5]。
+const ctxWindowGuess = require('node:vm').runInNewContext('(' + functionBlock(fs.readFileSync(path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'chat-render-primitives.js'), 'utf8'), 'ctxWindowGuess') + ')');
+const localGuess = model => ctxWindowGuess(model, true);
 
 // ── Tests ──
 
@@ -203,87 +148,84 @@ describe('assemblePlaybookPrompt', () => {
   });
 });
 
-describe('ctxWindowGuess', () => {
+// 本机 / 局域网端点:表里写的值(下面这些断言就是修前手抄副本里的「原值」,现在由真函数的 local 分支给出)。
+describe('ctxWindowGuess (local / LAN endpoint: table values as written)', () => {
   it('returns 200000 for haiku', () => {
-    assert.equal(ctxWindowGuess('claude-3.5-haiku'), 200000);
+    assert.equal(localGuess('claude-3.5-haiku'), 200000);
   });
-  it('returns 1000000 for opus-4', () => {
-    assert.equal(ctxWindowGuess('claude-opus-4'), 1000000);
+  it('returns 1000000 for opus-4 / sonnet-5 / sonnet-4', () => {
+    assert.equal(localGuess('claude-opus-4'), 1000000);
+    assert.equal(localGuess('claude-sonnet-5'), 1000000);
+    assert.equal(localGuess('claude-sonnet-4'), 1000000);
   });
-  it('returns 1000000 for sonnet-5', () => {
-    assert.equal(ctxWindowGuess('claude-sonnet-5'), 1000000);
+  it('returns 1000000 for deepseek-v4 and deepseek-flash, 131072 for other deepseek', () => {
+    assert.equal(localGuess('deepseek-v4'), 1000000);
+    assert.equal(localGuess('deepseek-flash'), 1000000);
+    assert.equal(localGuess('deepseek-chat'), 131072);
+    assert.equal(localGuess('deepseek-reasoner'), 131072);
   });
-  it('returns 1000000 for sonnet-4', () => {
-    assert.equal(ctxWindowGuess('claude-sonnet-4'), 1000000);
-  });
-  it('returns 1000000 for deepseek-v4', () => {
-    assert.equal(ctxWindowGuess('deepseek-v4'), 1000000);
-  });
-  it('returns 131072 for deepseek (non-v4)', () => {
-    assert.equal(ctxWindowGuess('deepseek-chat'), 131072);
-    assert.equal(ctxWindowGuess('deepseek-reasoner'), 131072);
-  });
-  it('returns 262144 for kimi', () => {
-    assert.equal(ctxWindowGuess('kimi-k2'), 262144);
-  });
-  it('returns 262144 for moonshot', () => {
-    assert.equal(ctxWindowGuess('moonshot-v1'), 262144);
+  it('returns 262144 for kimi / moonshot', () => {
+    assert.equal(localGuess('kimi-k2'), 262144);
+    assert.equal(localGuess('moonshot-v1'), 262144);
   });
   it('returns current model-specific windows for MiMo/Qwen/GLM/MiniMax/Ollama', () => {
-    assert.equal(ctxWindowGuess('mimo-v2.5'), 1000000);
-    assert.equal(ctxWindowGuess('mimo-v2.5-asr'), 1000000); // 不匹配 mimo-v2.5 精确档,落到 1M 兜底
-    assert.equal(ctxWindowGuess('qwen3.8-flash'), 1000000);
-    assert.equal(ctxWindowGuess('qwen3.6-max-preview'), 262144);
-    assert.equal(ctxWindowGuess('qwen3.5-27b'), 32768);
-    assert.equal(ctxWindowGuess('qwen3.5-omni-plus'), 65536);
-    assert.equal(ctxWindowGuess('qwen-plus'), 1000000);
-    assert.equal(ctxWindowGuess('qwen-turbo'), 131072);
-    assert.equal(ctxWindowGuess('qwen-max'), 32768);
-    assert.equal(ctxWindowGuess('glm-5.2'), 1000000);
-    assert.equal(ctxWindowGuess('glm-4.6'), 202752);
-    assert.equal(ctxWindowGuess('glm-4'), 131072);
-    assert.equal(ctxWindowGuess('MiniMax-M3'), 1000000);
-    assert.equal(ctxWindowGuess('gemma4:e2b-it-qat'), 131072);
+    assert.equal(localGuess('mimo-v2.5'), 1000000);
+    assert.equal(localGuess('mimo-v2.5-asr'), 32768); // 不匹配 mimo-v2.5 精确档,落到本机保守兜底
+    assert.equal(localGuess('qwen3.8-flash'), 1000000);
+    assert.equal(localGuess('qwen3.6-max-preview'), 262144);
+    assert.equal(localGuess('qwen3.5-27b'), 32768);
+    assert.equal(localGuess('qwen3.5-omni-plus'), 65536);
+    assert.equal(localGuess('qwen-plus'), 1000000);
+    assert.equal(localGuess('qwen-turbo'), 131072);
+    assert.equal(localGuess('qwen-max'), 32768);
+    assert.equal(localGuess('glm-5.2'), 1000000);
+    assert.equal(localGuess('glm-4.6'), 202752);
+    assert.equal(localGuess('glm-4'), 131072);
+    assert.equal(localGuess('MiniMax-M3'), 1000000);
+    assert.equal(localGuess('gemma4:e2b-it-qat'), 131072);
+    assert.equal(localGuess('llama3.1:8b'), 131072);
   });
-  it('returns 10000000 for qwen-long', () => {
-    assert.equal(ctxWindowGuess('qwen-long'), 10000000);
+  it('returns 10000000 for qwen-long, 131072 for other qwen', () => {
+    assert.equal(localGuess('qwen-long'), 10000000);
+    assert.equal(localGuess('qwen-72b'), 131072);
   });
-  it('returns 131072 for qwen (non-turbo/long)', () => {
-    assert.equal(ctxWindowGuess('qwen-72b'), 131072);
+  it('returns current windows for GPT families', () => {
+    assert.equal(localGuess('gpt-4o'), 128000);
+    assert.equal(localGuess('gpt-4.1'), 128000);
+    assert.equal(localGuess('gpt-5.6-sol'), 1050000);
+    assert.equal(localGuess('gpt-5.5-pro'), 1050000);
+    assert.equal(localGuess('gpt-5.4-mini'), 400000);
+    assert.equal(localGuess('gpt-5.2'), 400000);
+    assert.equal(localGuess('gpt-5.1-chat-latest'), 128000);
+    assert.equal(localGuess('o3-mini'), 200000);
+    assert.equal(localGuess('o4-mini'), 200000);
   });
-  it('returns 128000 for gpt-4o', () => {
-    assert.equal(ctxWindowGuess('gpt-4o'), 128000);
-  });
-  it('returns current windows for GPT-5.x families', () => {
-    assert.equal(ctxWindowGuess('gpt-5.6-sol'), 1050000);
-    assert.equal(ctxWindowGuess('gpt-5.6-terra'), 1050000);
-    assert.equal(ctxWindowGuess('gpt-5.6-luna'), 1050000);
-    assert.equal(ctxWindowGuess('gpt-5.5-pro'), 1050000);
-    assert.equal(ctxWindowGuess('gpt-5.4-mini'), 400000);
-    assert.equal(ctxWindowGuess('gpt-5.4-nano'), 400000);
-    assert.equal(ctxWindowGuess('gpt-5.2'), 400000);
-    assert.equal(ctxWindowGuess('gpt-5.1-chat-latest'), 128000);
-  });
-  it('returns 128000 for gpt-4.1', () => {
-    assert.equal(ctxWindowGuess('gpt-4.1'), 128000);
-  });
-  it('returns 200000 for o3', () => {
-    assert.equal(ctxWindowGuess('o3-mini'), 200000);
-  });
-  it('returns 200000 for o4', () => {
-    assert.equal(ctxWindowGuess('o4-mini'), 200000);
-  });
-  it('returns 1000000 for unknown model', () => {
-    assert.equal(ctxWindowGuess('some-random-model'), 1000000);
-  });
-  it('returns 1000000 for empty string', () => {
-    assert.equal(ctxWindowGuess(''), 1000000);
-  });
-  it('returns 1000000 for null', () => {
-    assert.equal(ctxWindowGuess(null), 1000000);
+  it('returns the conservative 32768 for unknown / empty / null on a local endpoint', () => {
+    assert.equal(localGuess('some-random-model'), 32768);
+    assert.equal(localGuess(''), 32768);
+    assert.equal(localGuess(null), 32768);
   });
   it('case-insensitive matching', () => {
-    assert.equal(ctxWindowGuess('DeepSeek-V4'), 1000000);
-    assert.equal(ctxWindowGuess('CLAUDE-SONNET-5'), 1000000);
+    assert.equal(localGuess('DeepSeek-V4'), 1000000);
+    assert.equal(localGuess('CLAUDE-SONNET-5'), 1000000);
+  });
+});
+
+// 远端(用户 2026-09-22 拍板,与服务端 CONTEXT_WINDOW_FALLBACK 同步):名称猜测至少 1M,更大的保留原值。
+describe('ctxWindowGuess (remote endpoint: name guesses are at least 1M)', () => {
+  it('lifts every table hit below 1M to 1M', () => {
+    for (const model of ['claude-3.5-haiku', 'deepseek-chat', 'kimi-k2', 'qwen3.5-27b', 'gpt-4o', 'o3-mini', 'gemma4:e2b-it-qat', 'llama3.1:8b']) {
+      assert.equal(ctxWindowGuess(model), 1000000, model);
+    }
+  });
+  it('keeps table values above 1M', () => {
+    assert.equal(ctxWindowGuess('qwen-long'), 10000000);
+    assert.equal(ctxWindowGuess('gpt-5.6-sol'), 1050000);
+    assert.equal(ctxWindowGuess('kimi-k3'), 1048576);
+  });
+  it('returns 1000000 for unknown / empty / null', () => {
+    assert.equal(ctxWindowGuess('some-random-model'), 1000000);
+    assert.equal(ctxWindowGuess(''), 1000000);
+    assert.equal(ctxWindowGuess(null), 1000000);
   });
 });

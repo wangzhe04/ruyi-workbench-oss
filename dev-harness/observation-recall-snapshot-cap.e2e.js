@@ -11,7 +11,9 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // 紧接着模型拿着刚拿到的 rawRef 去回读 → ENOENT(它的文件回滚点也一并没了)。
 //
 // 本件(离线:真实工作台 → 本地假 chat 端点;子进程把整仓上限压到 16 KB):
-//   1. 三次整读大文件把窗口顶过预算 → L1 蒸发出带 rawRef 的缩减视图(observation_reduced 事件);
+//   1. 五次整读大文件把窗口顶过预算 → L1 蒸发出带 rawRef 的缩减视图(observation_reduced 事件);
+//      (3.1:窗口 < 128K 时工具结果预算按窗口同比例缩,修前的 50K 窗口 + 三次读在新口径下跨不过预算;改成 131072 窗口
+//       (工具预算与修前逐字一致)+ 阈值 0.5(预算 65536)+ 五次读,与 autocompact.e2e 同一算账:第 5 个边界跨、L1 蒸发足够。)
 //   2. 假模型从【自己收到的请求】里抠出这个 rawRef,调 observation_recall;
 //   3. 断言回读成功(ok:true、原件长度),快照文件仍在盘上 —— 即使该会话自己的检查点树已经超过整仓上限;
 //   4. 另一条与回合无关的旧会话照旧被按上限清掉(上限没有被放弃)。
@@ -58,12 +60,12 @@ function noisyText(seed) {
 (async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-orsc-'));
   const work = path.join(home, 'work'); fs.mkdirSync(work, { recursive: true });
-  const files = [1, 2, 3].map(n => { const f = path.join(work, `big${n}.txt`); fs.writeFileSync(f, `FIRST-LINE-MARK-${n}\n` + noisyText(n * 7919), 'utf8'); return f; });
+  const files = [1, 2, 3, 4, 5].map(n => { const f = path.join(work, `big${n}.txt`); fs.writeFileSync(f, `FIRST-LINE-MARK-${n}\n` + noisyText(n * 7919), 'utf8'); return f; });
   let reads = 0, recallCalled = false, rawRefUsed = '';
   const fake = await startFakeProvider({
     handler(req) {
       if (!req.tools.length) return textFrames('(summary)'); // L2 摘要调用(不应触发,兜底)
-      if (reads < 3) { const f = files[reads]; reads += 1; return toolCallFrames('file_read', { path: f, limit: 50000 }, 'read_' + reads); }
+      if (reads < files.length) { const f = files[reads]; reads += 1; return toolCallFrames('file_read', { path: f, limit: 50000 }, 'read_' + reads); }
       const joined = req.messages.map(m => (typeof m.content === 'string' ? m.content : '')).join('\n');
       const m = /rawRef=(history:v2:[a-f0-9]{32}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/.exec(joined);
       if (m && !recallCalled) { recallCalled = true; rawRefUsed = m[1]; return toolCallFrames('observation_recall', { rawRef: m[1], maxChars: 3000 }, 'recall_1'); }
@@ -72,8 +74,8 @@ function noisyText(seed) {
   });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     stewardThreadBriefV1: false, configSchema: 6, version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: work,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake Model' }], contextWindow: 50000 }],
-    activeProvider: 'fake', autoImportClaudeCodeMcp: false, autoCompactThreshold: 0.8,
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake Model' }], contextWindow: 131072 }],
+    activeProvider: 'fake', autoImportClaudeCodeMcp: false, autoCompactThreshold: 0.5,
     runtimeObservationReducerV1: true, runtimeObservationRecallV1: true,
   }, null, 2));
   // 一条与本回合无关的旧会话检查点(带一份 20 KB 不可压快照):整仓上限仍要把它清掉。
@@ -91,7 +93,7 @@ function noisyText(seed) {
   try {
     let h = null; for (let i = 0; i < 300 && !h; i++) { await sleep(150); h = await getJson(wbPort, '/health'); }
     ok(!!h, 'S0 workbench listening');
-    const events = await postStream(wbPort, { message: '请把 big1/big2/big3 各读一遍,再根据压缩视图里的 rawRef 取回第一份的原文。' });
+    const events = await postStream(wbPort, { message: '请把 big1–big5 各读一遍,再根据压缩视图里的 rawRef 取回第一份的原文。' });
     const sid = (events.find(e => e.type === 'session') || {}).session?.id;
     ok(!!sid, 'S1 session id captured');
     const reduced = events.filter(e => e.type === 'observation_reduced');

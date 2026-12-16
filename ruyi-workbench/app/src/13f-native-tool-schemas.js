@@ -331,7 +331,7 @@ const MCP_TOOLS = [
         hyperlinkAsset: {type:'boolean', description:'Register local video/audio/animation or SRT/VTT cues as a HyperLink ref instead of reading; no upload.'},
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
-        limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
+        limit: { type: 'number', description: 'Text chars, cap by window and batch. Resume at nextOffset.' },
         lineOffset: { type: 'number', description: '1-based starting line' },
         lineLimit: { type: 'number', description: 'default 2000 lines' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk|latin1; default auto' },

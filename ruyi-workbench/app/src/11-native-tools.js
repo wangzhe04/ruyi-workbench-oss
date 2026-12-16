@@ -2381,7 +2381,10 @@ async function gitStatus(args = {}) {
 
 // git_diff {cwd?, path?, staged?, contextLines?}: unified diff text. tier: read.
 // SECURITY: any model-controllable path goes AFTER `--`; a lone `-`-leading path with no separator is refused.
-async function gitDiff(args = {}) {
+// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日的 40K / 6K。
+async function gitDiff(args = {}, opts = {}) {
+  const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
+  const diffMaxChars = budget(GIT_DIFF_MAX_CHARS), statMaxChars = budget(GIT_DIFF_STAT_MAX_CHARS);
   const cwd = resolveGitCwd(args.cwd);
   if (!cwd) return gitCwdMissingError(args.cwd);
   const refV = validateGitRef(args.ref);
@@ -2498,9 +2501,9 @@ async function gitDiff(args = {}) {
   let diff = full;
   let truncated = false;
   let stat = '', privacyStatView = null;
-  if (overflow || JSON.stringify(full).length > GIT_DIFF_MAX_CHARS) {
+  if (overflow || JSON.stringify(full).length > diffMaxChars) {
     truncated = true;
-    const cut = gitHeadToJsonBudget(full, GIT_DIFF_MAX_CHARS);
+    const cut = gitHeadToJsonBudget(full, diffMaxChars);
     if (privacyDiffView) {
       const at = cut.text.lastIndexOf('[[RUYI_PVT:');
       if (at >= 0 && cut.text.indexOf(']]', at) < 0) {
@@ -2519,8 +2522,8 @@ async function gitDiff(args = {}) {
       if (privacyDiffView) {
         if (!st.ok) throw Object.assign(new Error('Privacy diff metadata exceeds the complete source budget.'), { code: 'privacy.source_limit' });
         const rawStat = asText(st.stdout); privacyStatView = await PrivacyGateway.projectSource(rawStat);
-        stat = PrivacyGateway.sliceSource(privacyStatView, 0, Math.min(rawStat.length, GIT_DIFF_STAT_MAX_CHARS)).text.replace(/\0/g, '\n').trimEnd();
-      } else stat = gitHeadToJsonBudget(asText(st.stdout), GIT_DIFF_STAT_MAX_CHARS).text.trimEnd();
+        stat = PrivacyGateway.sliceSource(privacyStatView, 0, Math.min(rawStat.length, statMaxChars)).text.replace(/\0/g, '\n').trimEnd();
+      } else stat = gitHeadToJsonBudget(asText(st.stdout), statMaxChars).text.trimEnd();
     }
   }
   const out = { ok: true, cwd, staged, path: rawPath || undefined, ...(ref ? { ref } : {}), truncated };
@@ -4759,20 +4762,22 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
 // 一次 maxChars:500 的调用会把整页缓存覆盖成 500 字,之后离线读到的还标 truncated:false。offset>0 的翻页请求在缓存足够新
 // (WEB_FETCH_PAGE_TTL_MS)时直接读缓存,不重抓、也不会因页面中途变化错位。
 // Same 52K serialized page budget as native file reads: leave 8K for wrappers and proxy notes.
+// jsonBudget:调用方按回合窗口缩过的整页预算(12 toolBudgetFor;小窗口与模型可见上限同比例缩,8K 余量也同比例保留)。
 const READ_PAGE_JSON_BUDGET = 52000;
-function boundedReadPage(full, offset, maxChars, build) {
+function boundedReadPage(full, offset, maxChars, build, jsonBudget = READ_PAGE_JSON_BUDGET) {
   const text = String(full || '');
+  const pageBudget = Math.max(1000, Math.floor(Number(jsonBudget) || READ_PAGE_JSON_BUDGET));
   const start = Math.min(text.length, Math.max(0, Math.floor(Number(offset) || 0)));
   const safeEnd = end => end > start && end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end;
   let end = safeEnd(Math.min(text.length, start + maxChars));
   let result = build(text.slice(start, end), end, start);
-  if (JSON.stringify(result).length <= READ_PAGE_JSON_BUDGET) return result;
+  if (JSON.stringify(result).length <= pageBudget) return result;
   let low = start, high = end;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     const candidateEnd = safeEnd(middle);
     const candidate = build(text.slice(start, candidateEnd), candidateEnd, start);
-    if (JSON.stringify(candidate).length <= READ_PAGE_JSON_BUDGET) low = middle;
+    if (JSON.stringify(candidate).length <= pageBudget) low = middle;
     else high = middle - 1;
   }
   end = safeEnd(low);
@@ -4782,9 +4787,10 @@ const WEB_FETCH_DEFAULT_CHARS = 20000;
 const WEB_FETCH_MAX_CHARS = 60000;            // 与工具结果 ~60K 的上限对齐:再大只会被截头
 const WEB_FETCH_PAGE_TTL_MS = 10 * 60 * 1000;
 // 只列出本页 text 里真出现了 [n] 标记的链接,总长有预算,避免把整页的链接表都塞进每一页。
-function webFetchPageLinks(pageText, links) {
+const WEB_FETCH_LINKS_BUDGET = 6000;
+function webFetchPageLinks(pageText, links, linksBudget = WEB_FETCH_LINKS_BUDGET) {
   const out = [];
-  let budget = 6000, cut = false;
+  let budget = linksBudget, cut = false;
   for (const l of Array.isArray(links) ? links : []) {
     if (!pageText.includes('[' + l.n + ']')) continue;
     const line = '[' + l.n + '] ' + l.url;
@@ -4794,9 +4800,12 @@ function webFetchPageLinks(pageText, links) {
   }
   return { links: out, linksTruncated: cut };
 }
+// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日数值(MCP 子进程、内部调用)。
 async function webFetch(args = {}, opts = {}) {
   const url = String(args.url || '').trim();
-  const maxChars = Math.min(WEB_FETCH_MAX_CHARS, Math.max(500, Number(args.maxChars) || WEB_FETCH_DEFAULT_CHARS));
+  const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
+  const maxChars = Math.min(budget(WEB_FETCH_MAX_CHARS), Math.max(500, Number(args.maxChars) || budget(WEB_FETCH_DEFAULT_CHARS)));
+  const pageJsonBudget = budget(READ_PAGE_JSON_BUDGET), linksBudget = budget(WEB_FETCH_LINKS_BUDGET);
   const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
   if (!url) return { ok: false, error: 'url is required' };
   // Fast SSRF reject up-front (also blocks non-http/https + literal internal targets) — a blocked target
@@ -4816,9 +4825,18 @@ async function webFetch(args = {}, opts = {}) {
   const pageOf = (entry, extra) => {
     const full = String(entry.text || '');
     const oldPartialCache = entry.truncated === true;
-    return boundedReadPage(full, offset, maxChars, (text, end, start) => {
+    // 签名 URL 或超长标题可能独占小窗口整页。只裁掉回显字段,缓存与请求始终用原始 URL。
+    const meta = { url: entry.url || url, title: entry.title || '' };
+    if (pageJsonBudget < READ_PAGE_JSON_BUDGET) {
+      for (const key of ['url', 'title']) {
+        if (JSON.stringify(meta[key]).length <= pageJsonBudget / 4) continue;
+        meta[key] = Array.from(String(meta[key]).slice(0, 100)).slice(0, 96).join('') + '…';
+        meta[key + 'Truncated'] = true;
+      }
+    }
+    const page = boundedReadPage(full, offset, maxChars, (text, end, start) => {
       const more = end < full.length;
-      const res = { ok: true, url: entry.url || url, title: entry.title || '', text, offset: start, totalChars: full.length,
+      const res = { ok: true, ...meta, text, offset: start, totalChars: full.length,
         truncated: more || entry.sourceTruncated === true || oldPartialCache, ts: entry.ts || null, ...extra };
       if (more) res.nextOffset = end;
       for (const key of ['contentType', 'charset', 'warning', 'note', 'backend']) if (entry[key]) res[key] = entry[key];
@@ -4830,12 +4848,16 @@ async function webFetch(args = {}, opts = {}) {
         res.sourceTruncated = true;
         res.hint = '源响应超过下载读取上限,这里只保留已抓到的部分;totalChars 是已抓取文本长度,不是整页总量。需要其余内容时用 http_download 保存完整响应,再 file_read 分段读取;不要重复当前 offset。';
       }
-      const pl = webFetchPageLinks(text, entry.links);
+      const pl = webFetchPageLinks(text, entry.links, linksBudget);
       if (pl.links.length) res.links = pl.links;
       if (pl.linksTruncated) res.linksTruncated = true;
       if (offset > 0 && offset >= full.length) res.note = res.note || `offset 超出正文长度(${full.length} 字符)`;
       return res;
-    });
+    }, pageJsonBudget);
+    if (page.nextOffset === page.offset && offset < full.length) {
+      return { ok: false, code: 'page_budget_exceeded', error: 'Page metadata exceeds the available context. Use http_download and file_read to read in smaller pieces.' };
+    }
+    return page;
   };
   if (offset > 0) {
     const hit = await readWebCache(url);

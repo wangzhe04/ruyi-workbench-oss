@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 149,
-    "providedSymbols": 4705,
-    "requiredSymbols": 4598,
-    "edges": 994,
+    "providedSymbols": 4723,
+    "requiredSymbols": 4609,
+    "edges": 995,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -9729,6 +9729,7 @@
         "projectActionModelView",
         "projectAgentRoleFile",
         "projectCwdDirectoryFailure",
+        "providerLooksLikeOllama",
         "rankToolCatalog",
         "readAgentRunSnapshot",
         "readClaudeProjectAgentRoles",
@@ -10422,6 +10423,13 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "cacheContextLength",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "cachedContextLength",
           "kinds": [
             "call"
           ]
@@ -11604,7 +11612,21 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "providerConversationContextWindow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "recordCompactUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "refreshLocalContextProbe",
           "kinds": [
             "call"
           ]
@@ -11614,6 +11636,13 @@
           "symbol": "runForcedOverflowCompaction",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "TOOL_RESULT_CAP",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13960,6 +13989,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "refreshLocalContextProbe",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "runForcedOverflowCompaction",
           "kinds": [
             "call"
@@ -13984,6 +14020,13 @@
           "symbol": "ToolPreparedMedia",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "toolResultBudgetChars",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -14410,6 +14453,9 @@
         "FILE_READ_HEAD",
         "FILE_READ_TAIL",
         "IMG_B64_TRIM_RE",
+        "LOCAL_CONTEXT_WINDOW_FALLBACK",
+        "LOCAL_CTX_PROBE_ATTEMPTS",
+        "LOCAL_CTX_PROBE_RETRY_MS",
         "MANUAL_COMPACTION_SUMMARY_HEADER",
         "MANUAL_COMPACT_MAX_FRESH_TOKENS",
         "MANUAL_COMPACT_MIN_FRESH_RATIO",
@@ -14446,6 +14492,8 @@
         "SUMMARY_SINGLE_SHOT_MAX_EST",
         "SUMMARY_SINGLE_SHOT_RESERVE",
         "SUMMARY_TASK_EVIDENCE_RULES",
+        "TEXT_READ_PAGE_BASE",
+        "TEXT_READ_RESULT_RESERVE",
         "TOOL_EXEC_CLASS_RE",
         "TOOL_IMAGE_B64_BODY_RE",
         "TOOL_IMAGE_B64_MIN",
@@ -14454,8 +14502,11 @@
         "TOOL_RESULT_CAP",
         "TOOL_RESULT_DISPLAY_CAP",
         "TOOL_RESULT_FIELD_FLOOR",
+        "TOOL_RESULT_FULL_BUDGET_WINDOW",
         "TOOL_RESULT_MARKER_RESERVE",
         "TOOL_RESULT_MIN_CAP",
+        "TOOL_RESULT_MIN_SCALE",
+        "TOOL_RESULT_WINDOW_SHARE",
         "ToolPreparedMedia",
         "agentConversationContextMeta",
         "agentNodeContextWindow",
@@ -14497,6 +14548,7 @@
         "configuredConversationWindow",
         "contextCalibrationStore",
         "contextObservationKey",
+        "contextProbeEntry",
         "contextWindowFromTable",
         "contextWindowOverrideKey",
         "cowToolResultParent",
@@ -14563,6 +14615,7 @@
         "providerCompactInFlight",
         "providerContextWindow",
         "providerConversationContextWindow",
+        "providerIsLocalEndpoint",
         "providerSummaryCall",
         "providerSummaryCallCore",
         "providerTurnQuotaKey",
@@ -14570,6 +14623,7 @@
         "recentTurnsBoundary",
         "recordCompactUsage",
         "reduceObservationContent",
+        "refreshLocalContextProbe",
         "rehydrateObservation",
         "rememberObservationSnapshot",
         "renderSessionNotesMarkdown",
@@ -14622,7 +14676,10 @@
         "summaryTaskSourceRole",
         "summaryUnsupportedParameterFields",
         "toolImageMime",
+        "toolResultBudgetChars",
+        "toolResultBudgetScale",
         "toolResultCharCap",
+        "toolResultFieldFloor",
         "toolResultHeadRatio",
         "toolResultIsFull",
         "toolResultPathText",
@@ -15346,6 +15403,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerBaseIsLocalOrLan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
           "kinds": [
             "call"
@@ -15565,6 +15629,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "nativeToolTier",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "providerLooksLikeOllama",
           "kinds": [
             "call"
           ]
@@ -16343,6 +16414,7 @@
         "textFileWantsUtf8Bom",
         "toolArgPropertyLenient",
         "toolArgsMissingRequired",
+        "toolBudgetFor",
         "toolInvokeMissingNameResult",
         "toolInvokeTierCovers",
         "withFileToolWriteLock",
@@ -17472,6 +17544,13 @@
           "symbol": "ToolPreparedMedia",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "toolResultBudgetChars",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -23438,6 +23517,13 @@
           ]
         },
         {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "toolBudgetFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13-http-router.js",
           "symbol": "sessionSkillRecords",
           "kinds": [
@@ -23754,9 +23840,11 @@
         "stewardDecideAttempts",
         "stewardEmptyUsageBucket",
         "stewardExternalBlock",
+        "stewardEyesPage",
         "stewardEyesSettle",
         "stewardEyesTake",
         "stewardFileReadArgs",
+        "stewardFileReadPageCtx",
         "stewardFileVisualResult",
         "stewardFoldWs",
         "stewardImplAuditTail",
@@ -24395,6 +24483,13 @@
         {
           "provider": "12-tool-dispatch.js",
           "symbol": "buildWorkbenchSelfStatus",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "toolBudgetFor",
           "kinds": [
             "call"
           ]
@@ -41305,6 +41400,7 @@
       "symbols": [
         "CONTEXT_OVERFLOW_PATTERNS",
         "cacheContextLength",
+        "cachedContextLength",
         "extractContextLength",
         "isContextOverflowError"
       ],
@@ -41614,6 +41710,7 @@
       "from": "08-agent-runs.js",
       "to": "10-context-governance.js",
       "symbols": [
+        "TOOL_RESULT_CAP",
         "ToolPreparedMedia",
         "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",
@@ -41626,7 +41723,9 @@
         "maybeCompactSubHistory",
         "modelTextReadMax",
         "noteWindowOvershoot",
+        "providerConversationContextWindow",
         "recordCompactUsage",
+        "refreshLocalContextProbe",
         "runForcedOverflowCompaction",
         "toolResultCharCap",
         "writeHistorySnapshot"
@@ -42152,9 +42251,11 @@
         "observationCommitBeforeCompact",
         "providerConversationContextWindow",
         "recordCompactUsage",
+        "refreshLocalContextProbe",
         "runForcedOverflowCompaction",
         "sealObservationHistoryReferences",
         "sealObservationRuntimeText",
+        "toolResultBudgetChars",
         "upsertCompactMarker",
         "writeHistorySnapshot"
       ],
@@ -42511,6 +42612,7 @@
       "from": "10-context-governance.js",
       "to": "04h-provider-http.js",
       "symbols": [
+        "providerBaseIsLocalOrLan",
         "providerBaseWithV1",
         "providerModelPostOnce"
       ],
@@ -42626,7 +42728,8 @@
         "fetchOpenAiModels",
         "nativeToolDisabledByPolicy",
         "nativeToolGate",
-        "nativeToolTier"
+        "nativeToolTier",
+        "providerLooksLikeOllama"
       ],
       "direction": "backward"
     },
@@ -43127,7 +43230,8 @@
         "observationSealRawRef",
         "providerTurnQuotaKey",
         "rehydrateObservation",
-        "searchObservationSnapshots"
+        "searchObservationSnapshots",
+        "toolResultBudgetChars"
       ],
       "direction": "backward"
     },
@@ -47107,6 +47211,14 @@
     },
     {
       "from": "13k-steward-threads.js",
+      "to": "12-tool-dispatch.js",
+      "symbols": [
+        "toolBudgetFor"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k-steward-threads.js",
       "to": "13-http-router.js",
       "symbols": [
         "sessionSkillRecords"
@@ -47390,7 +47502,8 @@
       "from": "13l-steward-ops.js",
       "to": "12-tool-dispatch.js",
       "symbols": [
-        "buildWorkbenchSelfStatus"
+        "buildWorkbenchSelfStatus",
+        "toolBudgetFor"
       ],
       "direction": "backward"
     },

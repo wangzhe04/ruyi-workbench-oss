@@ -1019,6 +1019,7 @@
   "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "配置 API 密钥",
   "provider.contextAutoHint": "留空自动检测，也可输入 128K、3.5M 等数值，范围为 8,000 至 10,000,000。切换到此引擎后可查看生效值与来源。",
+  "provider.contextLocalHint": "本机模型的实际上下文长度由服务端决定：Ollama 看 OLLAMA_CONTEXT_LENGTH 或模型的 num_ctx，LM Studio 看加载模型时设置的「上下文长度」，llama.cpp 看启动参数 --ctx-size。服务端设得比对话所需小时，超出部分会被悄悄截掉而不会报错——请在服务端调大，或在上方填入服务端的实际窗口，如意会据此提前压缩。如果这个地址是转发到云端模型的中转网关（如 new-api、one-api、LiteLLM），请在上方填入上游模型的窗口。",
   "provider.contextResolved": "当前生效：{{value}}（来源：{{source}}）",
   "provider.contextSource.fallback": "保守默认",
   "provider.contextSource.manual": "手动",

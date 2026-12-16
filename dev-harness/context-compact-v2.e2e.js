@@ -198,6 +198,8 @@ const asst = content => ({ role: 'assistant', content });
       providers: [
         { id: 'main-prov', label: 'Main 1M', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE}/v1`, apiKey: 'k', model: 'main-model', contextWindow: 1000000, models: [{ id: 'main-model', label: 'main-model' }] },
         { id: 'local-compact', label: 'Local 128K', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE}/v1`, apiKey: 'k', model: 'local-small', contextWindow: 131072, models: [{ id: 'local-small', label: 'local-small' }] },
+        // D9:本机端点、不填窗口、名称表不认识的模型(3.1 本机窗口口径)。
+        { id: 'local-auto', label: 'Local auto', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE}/v1`, apiKey: 'k', model: 'unlisted-local-model', models: [{ id: 'unlisted-local-model', label: 'unlisted-local-model' }] },
       ],
       activeProvider: 'main-prov', compactProviderId: 'local-compact', compactModel: 'local-small',
     }, null, 2));
@@ -236,6 +238,11 @@ const asst = content => ({ role: 'assistant', content });
       await post(PORT, '/api/config', { model: 'ark-code-latest', contextWindowOverrides: { ...overrides, [agentKey]: 0 } }, hdr);
       const auto = await get(PORT, '/api/status', hdr);
       ok(auto?.contextWindowResolved?.value === srv.CONTEXT_WINDOW_FALLBACK && auto.contextWindowResolved.source === 'fallback', 'D8 选自动清除手动窗口，状态接口不继续报告旧 1M');
+      // D9(3.1):本机端点不吃远端的 1M 兜底 —— 服务端超窗多半静默截断、学不到,状态接口报 32768 保守兜底。
+      const localSaved = await post(PORT, '/api/config', { activeProvider: 'local-auto' }, hdr);
+      const localStatus = localSaved?.ok ? await get(PORT, '/api/status', hdr) : null;
+      ok(localStatus?.contextWindowResolved?.value === 32768 && localStatus.contextWindowResolved.source === 'fallback',
+        `D9 本机端点未知模型报 32768 保守兜底，不是 1M (${JSON.stringify(localStatus?.contextWindowResolved)})`);
     } finally { kill(wb); kill(fake); await sleep(300); fs.rmSync(HOME, { recursive: true, force: true }); }
   }
 

@@ -82,7 +82,9 @@ const sessionIdOf = evs => { const s = evs.find(e => e.type === 'session'); retu
 fs.mkdirSync(path.join(HOME, 'sessions'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
   configSchema: 4, version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: HOME,
-  providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }] }],
+  // 3.1:假端点在 127.0.0.1(本机端点),名称表不认识的模型按 32K 保守兜底,窗口 < 128K 时工具结果预算同比例缩。本件钉的是
+  // 大窗口下(今日数值)的展示副本 / 模型视图边界,所以显式给 131072(≥128K:各站点预算与修前逐字一致)。
+  providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }], contextWindow: 131072 }],
   activeProvider: 'fake',
 }));
 const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], {

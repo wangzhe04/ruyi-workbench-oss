@@ -1,5 +1,14 @@
+// 原生 Ollama 的判据(既有口径:服务商 id / 名称带 ollama,或地址端口是 Ollama 默认的 11434)。只有它有 /api/ps、/api/show
+// 可问运行时窗口;10 refreshLocalContextProbe 也用它决定「从没报过窗口的本机端点」要不要在回合起点冷探。
+function providerLooksLikeOllama(provider) {
+  if (!provider || typeof provider !== 'object') return false;
+  if (/ollama/i.test(String(provider.id || '') + ' ' + String(provider.label || ''))) return true;
+  try { return new URL(String(provider.baseUrl || '')).port === '11434'; } catch { return false; }
+}
 // Best-effort model list from a provider's GET …/models. Never throws. 端点与请求头按协议问 04i 的登记表(与补全请求同一份)。
-async function fetchOpenAiModels(provider, timeoutMs = 4000) {
+// opts.contextModel:只为这一个模型补探窗口(10 refreshLocalContextProbe 的回合起点重探),即使它不在清单里(用户写的是
+// `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
+async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const wire = providerWireProtocol(provider);
   const modelsUrl = wire.modelsUrl(provider && provider.baseUrl);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
@@ -31,30 +40,55 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000) {
         return out;
       })
       .filter(m => m?.id);
-    // Ollama's OpenAI-compatible /v1/models omits context length, while its native /api/show reports
-    // `<architecture>.context_length`. Probe the same configured origin (no new host) so local compactors
-    // budget against their real window instead of the generic 64K fallback.
+    // Ollama's OpenAI-compatible /v1/models omits context length. Probe the same configured origin (no new host),
+    // preferring the RUNTIME window over the training length — Ruyi never sends num_ctx, so the server runs every
+    // request at its own setting (OLLAMA_CONTEXT_LENGTH / Modelfile num_ctx / its default), not at the model's maximum:
+    //   1. GET /api/ps          → context_length of loaded models (newer Ollama): what the server allocated right now;
+    //   2. POST /api/show       → `parameters` line `num_ctx N` (a Modelfile-pinned runtime window);
+    //   3. POST /api/show       → model_info `<architecture>.context_length` = TRAINING length only (kind 'training';
+    //                             10 resolveContextWindow caps it for local endpoints).
+    const kinds = new Map();   // model id → 'runtime' | 'training'(/v1/models 条目自带的窗口算 runtime)
     let ollamaOrigin = '';
-    try {
-      const configured = new URL(String(provider && provider.baseUrl || ''));
-      if (/ollama/i.test(String(provider && (provider.id + ' ' + provider.label) || '')) || configured.port === '11434') ollamaOrigin = configured.origin;
-    } catch { /* non-URL base was already rejected above */ }
+    try { if (providerLooksLikeOllama(provider)) ollamaOrigin = new URL(String(provider.baseUrl)).origin; }
+    catch { /* non-URL base was already rejected above */ }
+    const wantedModel = String(opts && opts.contextModel || '').trim();
+    const extra = wantedModel && !models.some(m => m.id === wantedModel) ? { id: wantedModel } : null;
     if (ollamaOrigin) {
-      await Promise.all(models.filter(m => !m.contextLength).slice(0, 32).map(async m => {
+      const targets = wantedModel ? [extra || models.find(m => m.id === wantedModel)].filter(m => m && !m.contextLength)
+        : models.filter(m => !m.contextLength).slice(0, 32);
+      const loaded = new Map();
+      if (targets.length) {
+        try {
+          const ps = await fetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const running = ps && ps.ok ? await ps.json() : null;
+          for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
+            const n = Number(row && row.context_length);
+            if (n > 0) for (const name of [row.name, row.model]) if (name) loaded.set(String(name), Math.round(n));
+          }
+        } catch { /* older Ollama without /api/ps context_length, or not native Ollama */ }
+      }
+      const loadedWindow = id => loaded.get(id) || loaded.get(id + ':latest') || (id.endsWith(':latest') ? loaded.get(id.slice(0, -7)) : undefined);
+      await Promise.all(targets.map(async m => {
+        const running = loadedWindow(m.id);
+        if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
           const shown = await fetch(ollamaOrigin + '/api/show', {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
           const detail = await shown.json();
+          const pinned = /^\s*num_ctx\s+(\d+)\s*$/m.exec(String(detail && detail.parameters || ''));
+          if (pinned && Number(pinned[1]) > 0) { m.contextLength = Math.round(Number(pinned[1])); kinds.set(m.id, 'runtime'); return; }
           const info = detail && detail.model_info;
           if (!info || typeof info !== 'object') return;
           const pair = Object.entries(info).find(([name, value]) => /(?:^|\.)context_length$/i.test(name) && Number(value) > 0);
-          if (pair) m.contextLength = Math.round(Number(pair[1]));
+          if (pair) { m.contextLength = Math.round(Number(pair[1])); kinds.set(m.id, 'training'); }
         } catch { /* OpenAI-compatible but not native Ollama, or native probe unavailable */ }
       }));
     }
-    for (const m of models) if (m.contextLength) cacheContextLength(provider, m.id, m.contextLength);
+    for (const m of extra ? [...models, extra] : models) if (m.contextLength) cacheContextLength(provider, m.id, m.contextLength, kinds.get(m.id) || 'runtime');
+    // 清单里报的是【生效】窗口:本机端点只知道训练长度时按保守兜底封顶(10 cachedContextLength),与会话实际预算同一口径。
+    for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
