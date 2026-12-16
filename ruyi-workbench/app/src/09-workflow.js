@@ -2089,7 +2089,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const beforeResourcePolicy = volatileExtras;
   let turnPolicyExtras, currentResourceNote;
   function refreshResourcePolicy() {
-    const resourceNote = resourceUsage ? threadResourceInstruction(session) : '';
+    // 这份交办此前已派给子代理(resourceUsage.delegated,见下面的 resourceWorkDelegated):常驻的「通过指定 MCP 完成任务」
+    // 之外先让协调者核对子代理结果 —— 子代理直接调用的资源不进使用记录,照着「必用」再调一遍可能重复副作用。
+    // 只给协调者;08 发给子代理节点的那份 threadResourceInstruction 不带这句。
+    const baseResourceNote = resourceUsage ? threadResourceInstruction(session) : '';
+    const resourceNote = baseResourceNote && resourceUsage.delegated === true
+      ? baseResourceNote + '\n这份交办此前已交给子代理执行，子代理直接调用的资源不计入使用记录：先用 wait_agents / agent_result 核对子代理结果，确认确实没做再自己调用，避免重复产生副作用。'
+      : baseResourceNote;
     if (resourceNote === currentResourceNote) return false;
     currentResourceNote = resourceNote;
     const suffix = resourceNote ? '\n\n' + resourceNote : '';
@@ -2828,6 +2834,28 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // the turn (declared here, not module-level) so counters never leak across turns.
   let loopSig = null, loopCount = 0, loopAborted = false, steerAborted = false, loopRecoveryAttempts = 0;
   let resourceReminderSent = false;
+  // 本回合把活派给了子代理(管家提交的委派计划,或模型自己调起的 orchestrate_agents / spawn_agent):Claude CLI 等节点直接
+  // 调用的 MCP 不经 recordThreadResource 记账。这时再催协调者「请实际使用」,只会让它把可能带副作用的调用重做一遍 ——
+  // 不催;收尾判定照样记下缺口,但写明是「子代理执行、无法核验」,不说成「没做」。
+  // 「派出去了」看有没有节点真的起跑:交付信封(跑完,成败都算 —— 失败的 run 里也可能有节点已经调过)、后台已受理、
+  // startedCount > 0。启动前就被拒的派发(startedCount:0、无信封)不算。
+  // 「继续」续办的回合里,上一回合派出的后台子代理结果到了(迭代边界注入的完成信封、wait_agents 取到的 run、agent_result
+  // 读到的产出),同样是子代理做的活,同样不催。
+  // 一旦认定派出去了,就记在这份交办的使用记录上(resourceUsage.delegated,随会话落盘)。后台 run 的结果默认由「自动唤醒」回合
+  // 收走(那一回合不是续办,不核验),用户之后再说「继续补做」时,本回合既没派发也没收件 —— 仍不能催协调者把子代理可能做过的
+  // 调用重做一遍。
+  let agentResultsDelivered = false;
+  const resourceWorkDelegated = () => {
+    if (resourceUsage?.delegated === true) return true;
+    const delegated = !!delegationPlan || agentResultsDelivered
+      || toolCalls.some(tc => tc && tc.result && typeof tc.result === 'object' && (
+        ((tc.name === 'orchestrate_agents' || tc.name === 'spawn_agent')
+          && (tc.result.kind === 'agent_envelope' || tc.result.accepted === true || Number(tc.result.startedCount) > 0))
+        || (tc.name === 'wait_agents' && Array.isArray(tc.result.runs) && tc.result.runs.some(run => run && run.status !== 'not_found'))
+        || (tc.name === 'agent_result' && tc.result.ok === true)));
+    if (delegated && resourceUsage) resourceUsage.delegated = true;
+    return delegated;
+  };
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
   // P2-14: 数值单一事实源见 07-autonomy.js 的 LOOP_GUARD_LIMITS(与 08-agent-runs.js 的 SUB_LOOP_* 对称)。
   const LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(注入恢复指令+重置签名计数,最多 N 轮,仍死循环才硬停)
@@ -3106,7 +3134,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // request we are about to build carries the user's mid-turn instruction. Pairing-safe here: the
       // previous iteration's tool batch (if any) pushed all its role:'tool' replies before `continue`.
       if (await drainSteerQueue(reg, session, onEvent)) await preparedToolMedia.clear();
-      if (EventStreamHooks.drainBackgroundJobs) await EventStreamHooks.drainBackgroundJobs(session);
+      if (EventStreamHooks.drainBackgroundJobs) {
+        const seenBefore = new Set(session.backgroundJobSeen || []);
+        await EventStreamHooks.drainBackgroundJobs(session);
+        const envelopeId = EventStreamHooks.agentEnvelopeJobId ? EventStreamHooks.agentEnvelopeJobId('') : 'agent:';
+        if ((session.backgroundJobSeen || []).some(id => !seenBefore.has(id) && String(id).startsWith(envelopeId))) agentResultsDelivered = true;
+      }
       await refreshMemoryPromptScope();
       // 已核验的调用不能在压缩后再次变成待执行项。仅当核验结果变化时重建本回合提示。
       if (resourceUsage && refreshResourcePolicy()) renderPromptLayers();
@@ -4096,7 +4129,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         assistantText += note; onEvent({ type: 'assistant_delta', text: note });
       }
       const missingResources = pendingThreadResources(resourceUsage);
-      if (missingResources && !resourceReminderSent && !delegationPlan && !answerContentFiltered && !answerContextExceeded
+      if (missingResources && !resourceReminderSent && !resourceWorkDelegated() && !answerContentFiltered && !answerContextExceeded
           && !providerWireOutputLimited(call.finishReason) && !toolCalls.some(tc => tc.result?.ok === false)) {
         resourceReminderSent = true;
         session.providerHistory.push({ role: 'user', content: '【交办核验】尚无成功使用记录：' + missingResources +
@@ -4204,11 +4237,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // level failure (fetch/DNS/ECONN/timeout in errorMsg) → network_down; any other HTTP error → provider_error / tool_error.
   // A clean or user-initiated stop carries no errorClass. The枚举 table is ERROR_CLASSES (exported).
   // (分类先于落盘助手消息算:失败段要带着它写进 segments。)
+  // 被中止、被拒计划的回合同样记下「派出去了」:后台子代理与回合 abort 脱钩,照样会跑完。
+  const resourceDelegated = !!resourceUsage && resourceWorkDelegated();
   const resourceGap = pendingThreadResources(resourceUsage);
   const resourceFailure = ok && !aborted && !planRejected && !!resourceGap;
   if (resourceFailure) {
     ok = false;
-    errorMsg = '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
+    errorMsg = resourceDelegated
+      ? '交办未完成，以下必用资源未核验：' + resourceGap + '。这项工作交给了子代理执行，子代理直接调用的资源（如 Claude CLI 节点）不计入使用记录；为免重复产生副作用，未要求再次调用。请查看子代理结果后确认。'
+      : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
   let errorClass;
   if (planRejected) errorClass = 'plan_rejected'; // v0.9-S5: user rejected the plan (no tool ran; normal completion)
