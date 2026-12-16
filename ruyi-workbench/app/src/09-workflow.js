@@ -2597,6 +2597,28 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // already-queued user instruction is consumed at the next normal iteration boundary.
   const toolHeartbeatMs = Math.max(250, Number(process.env.WCW_TOOL_HEARTBEAT_MS)
     || Math.min(15000, Math.max(1000, Math.floor(idleLimitMs / 3))));
+  // A tool queued behind another thread's lease (a long script holding the workspace, a CLI crew member's
+  // directory lease) is waiting, not idle. While the wait lasts, feed the watchdog and tick the tool card the
+  // way a running tool does; the agent_resource waiting event already names the blocker. The lease's own
+  // backstop (RESOURCE_TIMEOUT) still bounds the wait, and a Stop still aborts it through the turn signal.
+  const acquireTurnToolLease = (tc, toolResources) => {
+    const startedAt = Date.now();
+    let beat = null;
+    const forward = evt => {
+      if (evt && evt.type === 'agent_resource' && evt.state === 'waiting' && !beat) {
+        touch();
+        beat = setInterval(() => {
+          if (reg.exited || reg.state !== 'running') return;
+          touch();
+          onEvent({ type: 'tool_progress', id: tc.id, name: tc.name, state: 'waiting', resourceWait: true, elapsedMs: Date.now() - startedAt });
+        }, toolHeartbeatMs);
+        if (beat.unref) beat.unref();
+      }
+      onEvent(evt);
+    };
+    return acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, forward)
+      .finally(() => { if (beat) { clearInterval(beat); touch(); } });
+  };
   // shell_poll 的长轮询必须能被插话和停止打断。
   const INTERRUPTIBLE_NATIVE_TOOLS = new Set(['powershell_run', 'script_run', 'shell_poll']);
   const awaitProviderTool = async (tc, runner, interruptible = false) => {
@@ -3491,7 +3513,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
                 try {
                   const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read');
-                  lease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
+                  lease = await acquireTurnToolLease(tc, toolResources);
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc,
@@ -3776,7 +3798,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     let toolLease = '';
                     try {
                       const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier);
-                      toolLease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
+                      toolLease = await acquireTurnToolLease(tc, toolResources);
                       resultObj = await awaitProviderTool(
                         tc,
                         async signal => {
@@ -3866,7 +3888,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 let toolLease = '';
                 try {
                   const toolResources = inferToolResources(tc.name, args, null, workingDir, tier, config);
-                  toolLease = await acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, onEvent);
+                  toolLease = await acquireTurnToolLease(tc, toolResources);
                   resultObj = await awaitProviderTool(
                     tc,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
