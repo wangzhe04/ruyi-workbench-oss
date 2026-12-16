@@ -167,6 +167,29 @@ export function onboardingStepsFor(config) {
   }));
 }
 
+// 走查 P2：管家步「另挑一个」可以直接挑的模型名 —— 管家要用的那个服务商（显式挑过的 stewardProviderId，否则跟随主端点
+// activeProvider）已知的模型：它的当前模型 ＋ models 清单，去掉用户删过的（hiddenModels）与只做语音识别的。上一步「测试连接」
+// 探到的清单在「保存并继续」时已经并进这个服务商的 models（buildDraft），所以这里只读 config —— 探到了却没保存的那一家
+// 不是管家会用的服务商，它的模型不该出现在候选里。去重、保序；纯函数，没有候选时返回空数组（只留手填）。
+export function stewardModelCandidates(config) {
+  const c = asObject(config);
+  const pid = String(c.stewardProviderId || '').trim() || String(c.activeProvider || '').trim();
+  const provider = pid ? asArray(c.providers).find(p => p && p.id === pid) : null;
+  if (!provider) return [];
+  const hidden = new Set(asArray(provider.hiddenModels).map(v => String(v || '').trim()));
+  const speechOnly = m => m && typeof m === 'object' && Array.isArray(m.caps) && m.caps.length > 0
+    && m.caps.every(cap => cap === 'asr' || cap === 'asr-stream');
+  const seen = new Set();
+  const out = [];
+  for (const m of [provider.model, ...asArray(provider.models)]) {
+    const id = String((m && typeof m === 'object' ? m.id : m) || '').trim();
+    if (!id || seen.has(id) || hidden.has(id) || speechOnly(m)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 // Front-of-the-line API key shape check. It never talks to the network: it only catches the mistakes that
 // otherwise turn into an opaque HTTP 401 (empty paste, a copied line break, half a key, the masked value
 // read back from /api/status). `presetId === 'local'` means a local endpoint, where a blank key is normal.
@@ -238,6 +261,8 @@ export function createOnboardingWizardDomain({
   normalizeProviderDraftEndpoint = null,
   // 「测试连接」失败文案:按服务端稳定 code(provider.test_*)取本地化句子,与设置页同一个函数(provider-settings.js 的 providerTestErrorText)。
   providerTestErrorText = null,
+  // pickWorkspace(opts) / setWorkspacePath(dir, opts) 都回 { ok, error?, removedHome? }。opts.replaceHomeDefault（走查 P1）：
+  // 默认工作区还是首跑自动带进来、没人碰过的「整个用户目录」时，换成新文件夹的同一次保存把那一行拿掉（removedHome＝它的路径）。
   pickWorkspace = async () => {},
   // 走查 #8：原生选择器用不了（非 Windows、WinForms 起不来）时的兜底 —— 手填一个完整路径，设成默认工作文件夹。
   setWorkspacePath = async () => {},
@@ -896,11 +921,20 @@ export function createOnboardingWizardDomain({
       zone.append(el('div', 'onboard-drop-icon', '\u{1F4C1}'));
       zone.append(el('div', 'onboard-drop-title', t('onboarding.drop.title')));
       zone.append(el('div', 'onboard-drop-sub', t('onboarding.drop.description')));
+      // 走查 P1：这一步的三条路（选择器、手填、「用一个专用文件夹」）都带 replaceHomeDefault —— 默认工作区还是首跑自动
+      // 带进来、没人碰过的「整个用户目录」时，换成新文件夹就把那一行从工作区清单里拿掉（判据与动作在 workspace-preferences
+      // 的 setWorkspace）。拿掉了就在状态行说一句、告诉他在哪能加回来：清单变了不能悄悄变。
+      const noteHomeRemoved = result => {
+        if (result && result.ok === true && result.removedHome) {
+          setMessage(t('onboarding.wizard.workspace.homeRemoved', { path: String(result.removedHome) }), 'ok');
+        }
+      };
       const pick = async () => {
-        const r = await pickWorkspace({ alsoDefault: true });
+        const r = await pickWorkspace({ alsoDefault: true, replaceHomeDefault: true });
         // 原因用服务端的 error（「仅支持 Windows」这类）—— 「去下面粘贴路径」这半句由文案自己说，不重复 hint。
         wiz.workspaceError = r && r.ok === false ? errorMessageOf(r) || String(r.hint || '') || t('common.unknown') : '';
         render();
+        noteHomeRemoved(r);
         // render() 下一拍会把焦点给这一步的第一个控件；失败时要落在手填框上，所以也排在下一拍、且排在它后面。
         if (wiz.workspaceError) setTimeout(() => { try { frame.body.querySelector('.onboard-wiz-path-input')?.focus(); } catch { /* 无 DOM */ } }, 0);
       };
@@ -936,13 +970,14 @@ export function createOnboardingWizardDomain({
         if (useBtn.disabled) return;
         useBtn.disabled = true;
         const original = pathInput.value;
-        const result = await setWorkspacePath(raw);
+        const result = await setWorkspacePath(raw, { replaceHomeDefault: true });
         if (result?.ok === false) wiz.workspaceError = result.error || t('common.unknown');
         else if (result?.ok || sameFolder(asObject(state.config).defaultWorkspace, raw)) {
           wiz.workspaceError = '';
           if (wiz.workspacePath === original) wiz.workspacePath = '';
         }
         render();
+        noteHomeRemoved(result);
       };
       useBtn.onclick = usePath;
       pathInput.onkeydown = e => { if (e && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault && e.preventDefault(); usePath(); } };
@@ -960,14 +995,17 @@ export function createOnboardingWizardDomain({
         dedicated.type = 'button';
         dedicated.onclick = async () => {
           dedicated.disabled = true;
+          let removed = null;
           try {
             const r = await api('/api/workspace/dedicated', { method: 'POST', body: '{}' });
             if (r && r.ok && r.path) {
-              const saved = await setWorkspacePath(String(r.path));
+              const saved = await setWorkspacePath(String(r.path), { replaceHomeDefault: true });
               wiz.workspaceError = saved?.ok === false ? saved.error || t('common.unknown') : '';
+              removed = saved;
             } else wiz.workspaceError = errorMessageOf(r) || t('common.unknown');
           } catch (error) { wiz.workspaceError = apiErrText(error); }
           render();
+          noteHomeRemoved(removed);
         };
         warn.append(dedicated);
         wrap.append(warn);
@@ -983,6 +1021,9 @@ export function createOnboardingWizardDomain({
     // 写的是 config.stewardModel —— 与设置·管家页那一个 #cfgStewardModel 是【同一个字段、同一条
     // 写口】（persist → POST /api/config），向导不新造第二个键，也不碰 stewardProviderId
     // （服务商在上一步已经定了；管家默认就用主端点那一个）。
+    // 走查 P2：模型名框只在「另挑一个」选中时出现 —— 修前选着「跟随」下面也常驻一个可编辑的框（打了字就悄悄变成另挑）；
+    // 「另挑一个」也不再只能手打：管家那个服务商已知的模型（上一步测试连接探到、随保存并进去的那份）挂成 datalist 候选，
+    // 点一下框就能挑，清单里没有的照样能手填。
     function buildStewardStep() {
       const wrap = el('div', 'onboard-wiz-step onboard-wiz-steward');
       wrap.append(el('h4', 'onboard-wiz-step-title', t('onboarding.wizard.steward.title')));
@@ -1029,22 +1070,46 @@ export function createOnboardingWizardDomain({
       custom.setAttribute('aria-checked', customPicked ? 'true' : 'false');
       group.append(custom);
       wrap.append(group);
+      if (!customPicked) return wrap;   // 跟随：没有要填的东西
       const input = el('input', '');
       input.id = 'onboardStewardModel';
       input.type = 'text';
       input.value = current;
-      input.placeholder = t('onboarding.wizard.steward.modelPlaceholder');
+      input.autocomplete = 'off';
+      const choices = stewardModelCandidates(state.config);
+      input.placeholder = t(choices.length ? 'onboarding.wizard.steward.modelPickPlaceholder' : 'onboarding.wizard.steward.modelPlaceholder');
+      const field = fieldBlock(t('onboarding.wizard.steward.modelLabel'), input);
+      if (choices.length) {
+        const list = el('datalist', '');
+        list.id = 'onboardStewardModelList';
+        for (const id of choices) {
+          const option = el('option', '');
+          option.value = id;
+          list.appendChild(option);
+        }
+        input.setAttribute('list', list.id);
+        field.append(list);
+      }
       // 失焦即存（与本向导其余控件同款：一步一存，不攒到最后一起写）。
-      input.onchange = async () => {
+      let committed = current;
+      const commit = async () => {
         const next = String(input.value || '').trim();
-        if (next === current) return;
-        if (!(await persist({ stewardModel: next }))) return;
+        if (next === committed) return;
+        committed = next;
+        if (!(await persist({ stewardModel: next }))) { committed = current; return; }
         render();
         setMessage(next
           ? t('onboarding.wizard.steward.saved', { model: next })
           : t('onboarding.wizard.steward.savedFollow'), 'ok');
       };
-      wrap.append(fieldBlock(t('onboarding.wizard.steward.modelLabel'), input));
+      input.onchange = commit;
+      // 从候选里点选一项：浏览器派 inputType=insertReplacementText 的 input 事件（change 是否同时派因内核而异，有的要等失焦）
+      // —— 一律当场就存，不然他接着点「下一步」，那句「管家改用 X」会落到下一步的状态行上。逐字敲（insertText）不算；
+      // 同一个值只写一次（committed），随后那一下失焦／change 不重复写盘。
+      input.oninput = event => {
+        if (event && event.inputType === 'insertReplacementText' && choices.includes(String(input.value || '').trim())) commit();
+      };
+      wrap.append(field);
       return wrap;
     }
 

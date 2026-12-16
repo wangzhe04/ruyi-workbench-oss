@@ -37,7 +37,7 @@ import { buildModelMenuRow, MODEL_MENU_CLASSES } from './model-menu.js';
 import { popover, closePopover } from './popover.js';
 import { apiErrText } from './net.js';   // 走查 S-05：失败回执取人话（api() 抛的是整段 JSON／「Failed to fetch」），不再 String(error.message) 直落
 import { getLocale } from './i18n.js';
-import { chatProviders } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单
+import { chatProviders, announceConfigChanged } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
@@ -702,6 +702,7 @@ export function createQuickSwitchChips({
       if (state) state.config = response.config;
       render();
       rerenderAllQuickSwitchChips();   // 128f-⑫：「跟随全局」的那些实例显示的是全局默认 —— 它刚变了
+      announceConfigChanged('chips');   // 走查 P0：主端点换了，管家「先接一个模型」那道闸要跟着重判（跟随主端点时它就是管家的模型）
       note(t('stewardShell.chips.defaultSaved'));
       return response.config;
     } catch (error) {

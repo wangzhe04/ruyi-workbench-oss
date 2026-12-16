@@ -53,9 +53,8 @@
 .wp-fav-item.current .wp-fav-name { color: var(--accent); }
 .wp-fav-badge { flex: none; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); line-height: 1.6;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.wp-fav-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
-  font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); }
-.wp-fav-path > bdi { direction: ltr; unicode-bidi: isolate; }
+/* 路径过长时从【中间】省略（.path-mid，见本文件末尾）：盘符开头与最后一级文件夹名都留着。修前 direction:rtl 从左边省略，盘符先没了。 */
+.wp-fav-path { font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); }
 .wp-fav-btns { flex: none; display: flex; gap: 2px; padding-right: 4px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .wp-fav-item:hover .wp-fav-btns, .wp-fav-item:focus-within .wp-fav-btns { opacity: 1; }
 .wp-fav-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; padding: 0;
@@ -501,3 +500,10 @@ button.ghost-danger:hover { background: var(--danger-veil); border-color: transp
 .pb-field-folder { display: flex; gap: 6px; align-items: stretch; }
 .pb-field-folder .pb-field-input { flex: 1; min-width: 0; }
 .pb-field-folder .pb-pick { flex: none; white-space: nowrap; }
+
+/* 走查 P1：长路径「中间省略」（js/util.js 的 pathMiddleEllipsis 造这两段）。前段（到最后一个分隔符为止）可以缩、缩不下就在
+   【它的末尾】出省略号；后段（分隔符＋最后一级文件夹名）不缩，永远完整 —— 同一个父目录下的两个工作区不再看起来一字不差。
+   后段本身比整行还长时才轮到它自己截断（max-width:100%）。顶栏选择器弹层的行与设置页「工作区权限」清单共用。 */
+.path-mid { display: flex; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.path-mid-head { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-mid-tail { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
