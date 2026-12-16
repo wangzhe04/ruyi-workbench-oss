@@ -36,10 +36,13 @@ node dev-harness\run-all.js --parallel 4
 先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的 ACC 离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
 
 ```powershell
-node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zip> --baseline-ref v3.0.1 --output <新的短路径目录>
+node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zip> --output <新的短路径目录>
+# 换升级基线：--baseline-tag v3.0.3；再加 --baseline-zip <该版本实际发布的 ZIP> 则用真实下载件产旧数据
 ```
 
-脚本验证实际 ZIP 及当前源码字节、随包 Node 和 EXE 的四份全新数据目录、候选特有的隐私保护行为、丢失配置后的两种冷恢复、旧版数据副本升级/重启/续写/备份回退、每包 19 项核心旅程，以及 Full 安装版 Python 的完整性、重复安装、WinSDK OCR 和两个真实 MCP stdio 入口。旧数据由固定 `v3.0.1` 标签源码和随包 Node 生成，不冒充下载的旧发行二进制。`validation.json` 逐项记录结果和来源 SHA-256；失败保留现场，已有输出目录会拒绝复用。测试采用离线 Fake provider，原用户配置及工具箱目录被隔离。桌面窗口的实际启动/操作/关闭仍须另行观察，并核对 GUI 与后台的进程归属。
+只对可信发行包使用 `--baseline-zip`。先按发行方公布的校验值核对下载文件的 SHA-256。验收脚本会运行包内的 Node，核对标签版本和 `server.js` 无法验证可执行文件的来源。
+
+脚本验证实际 ZIP 及当前源码字节、随包 Node 和 EXE 的四份全新数据目录、候选特有的隐私保护行为、丢失配置后的两种冷恢复、旧版数据副本升级/重启/续写/备份回退、每包 19 项核心旅程，以及 Full 安装版 Python 的完整性、重复安装、WinSDK OCR 和两个真实 MCP stdio 入口。旧数据默认由 `v3.0.1` 标签源码和随包 Node 生成，不冒充下载的旧发行二进制；`--baseline-tag <tag>` 换基线（该标签树内 `ruyi-workbench/package.json` 的版本须与标签一致，未知或重复参数直接拒绝），`--baseline-zip` 改用该标签实际发布的 ZIP（其 `package.json` 版本与 `app/server.js` 字节须与标签一致，优先用包内 Node）。旧写法 `--baseline-ref v3.0.1` 仍可用，但须与基线标签指向同一提交。`validation.json` 逐项记录结果和来源 SHA-256；失败保留现场，已有输出目录会拒绝复用。测试采用离线 Fake provider，原用户配置及工具箱目录被隔离。桌面窗口的实际启动/操作/关闭仍须另行观察，并核对 GUI 与后台的进程归属。
 
 包内 EXE 的工作数据加密及默认媒体路径另用 `node dev-harness/lib/offline-package-qualification.cjs --stage <绝对目录> --zip <绝对ZIP路径> --output <全新或空的绝对目录> --expected-server-sha <server.js的SHA256>`。它逐项解压读取 ZIP 至 CRC 校验结束，并与完整 stage 双向核对字节；随后在两个全新目录直接启动 `Ruyi.exe`，核验真实模型／原生文件工具回环。加密分支使用真实 CurrentUser DPAPI、独立生产冷读取和密封盘面检查。Full-local 加 `--full-media`，通过 EXE 默认组件与来源路径准备、预览并发送同一受保护 PNG；不会用环境变量重定向到开发组件。归档核验使用宿主 Python 标准库（默认 `py.exe -3`，可用 `--python <绝对exe>`），并非应用运行依赖。该手动入口不进入默认回归，也不替代上面的升级／安装门、桌面 GUI 验收或公开分发来源审核；Full-local 仍仅为本机开发资格包。
 

@@ -48,7 +48,7 @@ function findPython() {
   return null;
 }
 
-test('ACC offline installer warm/cold import policy and real rollback files', { timeout: 45000 }, t => {
+test('ACC offline installer warm/cold import policy, single timeout retry and real rollback files', { timeout: 45000 }, t => {
   const python = findPython();
   if (!python) { t.skip('Python >=3.12 stdlib runtime unavailable (no Store aliases or launcher attempted)'); return; }
   const sourceSha = crypto.createHash('sha256').update(fs.readFileSync(INSTALLER)).digest('hex');
@@ -58,7 +58,13 @@ test('ACC offline installer warm/cold import policy and real rollback files', { 
   assert.equal(result.signal, null, output);
   assert.equal(result.status, 0, output);
   assert.match(output, new RegExp('INSTALLER_SOURCE_SHA256 ' + sourceSha + '(?:\\r?\\n)'));
-  assert.match(output, /Ran 13 tests in /);
+  assert.match(output, /Ran 17 tests in /);
+  // Cold first-install probes: one retry only after a timeout, whole elapsed seconds in the failure metadata,
+  // and a first-check notice before waiting (slow / antivirus-heavy first Full launch).
+  for (const name of ['test_cold_timeout_retries_once_then_activates', 'test_cold_double_timeout_reports_attempts_and_whole_elapsed_seconds',
+    'test_non_timeout_failure_after_a_timeout_is_final', 'test_failure_metadata_rejects_non_numeric_elapsed_and_attempts']) {
+    assert.match(output, new RegExp('^' + name + ' \\(.*\\) \\.\\.\\. ok\\r?$', 'm'), name);
+  }
   assert.match(output, /(?:^|\n)OK\s*$/);
   assert.doesNotMatch(output, /(?:skipped=|unexpected success|FAILED)/i);
 });

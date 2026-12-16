@@ -84,14 +84,24 @@ class InstallerRuntimeTests(unittest.TestCase):
         parent = Path(self.module.RUNTIME_DIR).parent
         self.assertEqual(list(parent.glob("python.new-*")), [])
 
-    def assert_failure_metadata(self, error, phase, kind):
+    def assert_failure_metadata(self, error, phase, kind, attempts=1):
         self.assertEqual(error.phase, phase)
         self.assertEqual(error.failure_kind, kind)
         self.assertEqual(error.timeout_seconds, 60)
+        self.assertEqual(error.attempts, attempts)
+        self.assertIsInstance(error.elapsed_seconds, int)
+        self.assertGreaterEqual(error.elapsed_seconds, 0)
+        self.assertIn(f"attempts={attempts}; elapsed={error.elapsed_seconds}s;", str(error))
         self.assertNotIn(SECRET, str(error))
         self.assertNotIn(SECRET, repr(vars(error)))
+        # Fixed metadata only: never the interpreter path or the probe command text.
+        self.assertNotIn("python.exe", str(error))
+        self.assertNotIn(self.module.IMPORT_PROBE, str(error))
         self.assertIsNone(error.__cause__)
         self.assertIsNone(error.__context__)
+
+    def timeout(self):
+        return subprocess.TimeoutExpired("private", 60, output=SECRET, stderr=SECRET)
 
     def test_warm_boolean_and_exact_import_contract(self):
         m = self.module
@@ -153,12 +163,15 @@ class InstallerRuntimeTests(unittest.TestCase):
         (backup / "preexisting.bin").write_bytes(b"preexisting backup")
         original_replace = m.os.replace
         options = {"side_effect": outcome} if isinstance(outcome, BaseException) else {"return_value": outcome}
+        attempts = 2 if kind == "timeout" else 1
         with mock.patch.object(m.subprocess, "run", **options) as run, mock.patch.object(m.os, "replace", wraps=original_replace) as replace:
             with self.assertRaises(RuntimeError) as raised:
                 m.install_bundled_runtime(str(self.source / "python.exe"))
-        self.assert_failure_metadata(raised.exception, "copied-staging", kind)
-        self.assertEqual(run.call_count, 1)
-        self.assert_call(run.call_args, run.call_args.args[0][0], 60)
+        self.assert_failure_metadata(raised.exception, "copied-staging", kind, attempts)
+        # Only a timeout earns the single retry, against the same staged interpreter and budget.
+        self.assertEqual(run.call_count, attempts)
+        for call in run.call_args_list:
+            self.assert_call(call, run.call_args_list[0].args[0][0], 60)
         replace.assert_not_called()
         self.assertEqual(self.snapshot(Path(m.RUNTIME_DIR)), old)
         self.assertEqual((backup / "preexisting.bin").read_bytes(), b"preexisting backup")
@@ -171,7 +184,8 @@ class InstallerRuntimeTests(unittest.TestCase):
         self.assertIsNone(error.errno)
 
     def test_staging_timeout_does_not_activate(self):
-        self.staging_failure(subprocess.TimeoutExpired("private", 60, output=SECRET, stderr=SECRET), "timeout")
+        self.staging_failure(self.timeout(), "timeout")
+        self.assertEqual(self.output.getvalue().count("retrying once"), 1)
 
     def test_staging_spawn_failure_does_not_activate(self):
         error = self.staging_failure(FileNotFoundError(2, SECRET), "spawn")
@@ -180,13 +194,15 @@ class InstallerRuntimeTests(unittest.TestCase):
     def final_failure(self, outcome, kind):
         m = self.module
         old = self.old_runtime()
-        with mock.patch.object(m.subprocess, "run", side_effect=[self.success(), outcome]) as run:
+        attempts = 2 if kind == "timeout" else 1
+        with mock.patch.object(m.subprocess, "run", side_effect=[self.success()] + [outcome] * attempts) as run:
             with self.assertRaises(RuntimeError) as raised:
                 m.install_bundled_runtime(str(self.source / "python.exe"))
-        self.assert_failure_metadata(raised.exception, "first-activation", kind)
-        self.assertEqual(run.call_count, 2)
+        self.assert_failure_metadata(raised.exception, "first-activation", kind, attempts)
+        self.assertEqual(run.call_count, 1 + attempts)
         for call in run.call_args_list:
             self.assert_call(call, call.args[0][0], 60)
+        self.assertEqual({call.args[0][0] for call in run.call_args_list[1:]}, {str(Path(m.RUNTIME_DIR) / "python.exe")})
         self.assertEqual(self.snapshot(Path(m.RUNTIME_DIR)), old)
         self.assertFalse((Path(m.RUNTIME_DIR).parent / "python.previous").exists())
         self.assert_no_staging()
@@ -197,7 +213,72 @@ class InstallerRuntimeTests(unittest.TestCase):
         self.assertEqual(error.returncode, 11)
 
     def test_final_timeout_restores_old_runtime(self):
-        self.final_failure(subprocess.TimeoutExpired("private", 60, output=SECRET, stderr=SECRET), "timeout")
+        self.final_failure(self.timeout(), "timeout")
+
+    def test_cold_timeout_retries_once_then_activates(self):
+        m = self.module
+        self.old_runtime()
+        seen_before_probe = []
+        outcomes = [self.timeout(), self.success(), self.success()]
+        def probe(args, **kwargs):
+            seen_before_probe.append(self.output.getvalue())
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+        with mock.patch.object(m.subprocess, "run", side_effect=probe) as run:
+            result = m.install_bundled_runtime(str(self.source / "python.exe"))
+        self.assertEqual(result, str(Path(m.RUNTIME_DIR) / "python.exe"))
+        self.assertEqual(self.snapshot(Path(m.RUNTIME_DIR)), self.snapshot(self.source))
+        self.assertEqual(run.call_count, 3)
+        staging_command = run.call_args_list[0].args[0][0]
+        self.assert_call(run.call_args_list[0], staging_command, 60)
+        self.assert_call(run.call_args_list[1], staging_command, 60)
+        self.assert_call(run.call_args_list[2], result, 60)
+        # The one-line first-check notice is printed before the very first probe starts,
+        # the retry notice only after the timeout, and the next phase announces itself again.
+        self.assertIn("copied runtime imports; the first check after extraction can take a few minutes", seen_before_probe[0])
+        self.assertNotIn("retrying once", seen_before_probe[0])
+        self.assertEqual(seen_before_probe[1].count("retrying once"), 1)
+        self.assertIn("installed runtime imports; the first check", seen_before_probe[2])
+        self.assertEqual(self.output.getvalue().count("retrying once"), 1)
+        self.assertNotIn(SECRET, self.output.getvalue())
+        self.assertNotIn(staging_command, self.output.getvalue())
+        self.assert_no_staging()
+
+    def test_cold_double_timeout_reports_attempts_and_whole_elapsed_seconds(self):
+        m = self.module
+        old = self.old_runtime()
+        with mock.patch.object(m.subprocess, "run", side_effect=self.timeout()) as run, mock.patch.object(m, "_clock", side_effect=[1000.0, 1121.6]) as clock:
+            with self.assertRaises(m._RuntimeProbeFailure) as raised:
+                m.install_bundled_runtime(str(self.source / "python.exe"))
+        error = raised.exception
+        self.assert_failure_metadata(error, "copied-staging", "timeout", 2)
+        self.assertEqual(error.elapsed_seconds, 122)
+        self.assertIn("probe=timeout; timeout=60s; attempts=2; elapsed=122s;", str(error))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(clock.call_count, 2)
+        self.assertEqual(self.snapshot(Path(m.RUNTIME_DIR)), old)
+        self.assert_no_staging()
+
+    def test_non_timeout_failure_after_a_timeout_is_final(self):
+        m = self.module
+        self.old_runtime()
+        with mock.patch.object(m.subprocess, "run", side_effect=[self.timeout(), types.SimpleNamespace(returncode=5)]) as run:
+            with self.assertRaises(m._RuntimeProbeFailure) as raised:
+                m.install_bundled_runtime(str(self.source / "python.exe"))
+        self.assert_failure_metadata(raised.exception, "copied-staging", "nonzero", 2)
+        self.assertEqual(raised.exception.returncode, 5)
+        self.assertEqual(run.call_count, 2)
+        self.assert_no_staging()
+
+    def test_failure_metadata_rejects_non_numeric_elapsed_and_attempts(self):
+        m = self.module
+        for elapsed, attempts, expected in ((float("nan"), True, (0, 1)), (float("inf"), 0, (0, 1)), (-3.2, "2", (0, 1)), (59.5, 2, (60, 2))):
+            with self.subTest(elapsed=elapsed, attempts=attempts):
+                error = m._RuntimeProbeFailure("first-activation", {"kind": "timeout"}, attempts=attempts, elapsed_seconds=elapsed)
+                self.assertEqual((error.elapsed_seconds, error.attempts), expected)
+                self.assertIn(f"attempts={expected[1]}; elapsed={expected[0]}s;", str(error))
 
     def test_final_spawn_failure_restores_old_runtime(self):
         self.final_failure(FileNotFoundError(2, SECRET), "spawn")
@@ -240,9 +321,11 @@ class InstallerRuntimeTests(unittest.TestCase):
         with mock.patch.object(m.sys, "argv", ["install.py"]), mock.patch.object(m, "verify_offline_payload", return_value=True), mock.patch.object(m.subprocess, "run", side_effect=error) as run, mock.patch.object(m, "find_system_python") as fallback, mock.patch.object(m, "install_bundled_runtime") as install:
             with self.assertRaises(m._RuntimeProbeFailure) as raised:
                 m.main()
-        self.assert_failure_metadata(raised.exception, "verified-source", "timeout")
-        self.assert_call(run.call_args, self.source / "python.exe", 60)
-        self.assertEqual(run.call_count, 1)
+        self.assert_failure_metadata(raised.exception, "verified-source", "timeout", 2)
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assert_call(call, self.source / "python.exe", 60)
+        self.assertIn("package runtime imports; the first check after extraction can take a few minutes", self.output.getvalue())
         fallback.assert_not_called()
         install.assert_not_called()
         self.assertFalse(Path(m.INSTALL_STATE_FILE).exists())
