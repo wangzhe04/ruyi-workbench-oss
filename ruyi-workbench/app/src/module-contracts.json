@@ -11195,6 +11195,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "TOOL_RESULT_CAP",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "ToolPreparedMedia",
           "kinds": [
             "read"

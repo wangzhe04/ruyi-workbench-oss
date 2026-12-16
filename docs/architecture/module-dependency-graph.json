@@ -5,7 +5,7 @@
   "summary": {
     "modules": 148,
     "providedSymbols": 4598,
-    "requiredSymbols": 4567,
+    "requiredSymbols": 4568,
     "edges": 988,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -11359,6 +11359,13 @@
           "symbol": "runForcedOverflowCompaction",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "TOOL_RESULT_CAP",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -41224,6 +41231,7 @@
       "from": "08-agent-runs.js",
       "to": "10-context-governance.js",
       "symbols": [
+        "TOOL_RESULT_CAP",
         "ToolPreparedMedia",
         "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",

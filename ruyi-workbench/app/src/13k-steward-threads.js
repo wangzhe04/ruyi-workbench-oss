@@ -640,7 +640,8 @@ async function stewardImplThreadRead(args, ctx, config) {
   const tail = stewardClampInt(args.tail, 1, STEWARD_READ_TAIL_MAX, STEWARD_READ_TAIL_DEFAULT);
   // 页长随回合实际生效窗口缩(12 toolBudgetFor;同 13l stewardEyesPage):本机 < 128K 窗口里模型可见上限(10 truncateToolResult)
   // 同比例缩到 12000 以下,不缩的话一页会被通用收缩从中间挖掉,nextCursor 却已越过那段 —— 续读永远补不上。≥128K / 不知道窗口:不变。
-  const maxChars = Math.min(toolBudgetFor(ctx)(STEWARD_READ_CHARS_MAX),
+  const pageLimit = toolBudgetFor(ctx)(STEWARD_READ_CHARS_MAX);
+  const maxChars = Math.min(pageLimit,
     stewardClampInt(args.maxChars, STEWARD_READ_CHARS_MIN, STEWARD_READ_CHARS_MAX, STEWARD_READ_CHARS_DEFAULT));
   const budgetChars = stewardClampInt(config.stewardReadBudgetChars, 4000, 400000, 48000);
   const stewardSessionId = String((ctx.session && ctx.session.id) || process.env.WCW_SESSION_ID || 'steward');
@@ -691,16 +692,41 @@ async function stewardImplThreadRead(args, ctx, config) {
   }
   const pageTurns = new Set();
   const kept = [];
+  const detail = {
+    title: stewardSanitizeText(redact(String(head.title || ''))),
+    recentUserRequest: stewardRecentUserRequest(session),
+    activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
+    relatedThreads: threadRelatedThreads(head, await listSessions()),
+  };
+  // 短消息很多时每行的 JSON 字段可能比正文长数倍。先扣除元数据、配额和游标,再逐行按序列化体积装页。
+  let jsonRoom = Infinity;
+  if (pageLimit < STEWARD_READ_CHARS_MAX) {
+    const cap = toolBudgetFor(ctx)();
+    while (detail.relatedThreads.length && JSON.stringify(detail).length > cap / 2) detail.relatedThreads.pop();
+    if (JSON.stringify(detail).length > cap / 2) detail.recentUserRequest = null;
+    if (JSON.stringify(detail).length > cap / 2) detail.title = '';
+    jsonRoom = cap - JSON.stringify(detail).length - 512;  // 固定信封、64 字符 sessionId、配额和游标
+  }
   let room = Math.min(maxChars, budgetChars - bucket.chars), clippedRows = 0;
   while (rowIndex >= 0 && room > STEWARD_READ_ROW_OVERHEAD + STEWARD_READ_CLIP_MARK.length) {
     const row = rows[rowIndex];
     if (!pageTurns.has(row.turnSeq) && pageTurns.size >= tail) break;
-    pageTurns.add(row.turnSeq);
     const boundary = end == null ? row.text.length : end;
     const start = Math.max(0, boundary - (room - STEWARD_READ_ROW_OVERHEAD - STEWARD_READ_CLIP_MARK.length));
     const clipped = start > 0;
     const text = (clipped ? STEWARD_READ_CLIP_MARK : '') + row.text.slice(start, boundary);
-    kept.unshift({ ...row, text, rowIndex, startChar: start, endChar: boundary });
+    const item = { ...row, text, rowIndex, startChar: start, endChar: boundary };
+    if (Number.isFinite(jsonRoom)) {
+      const cost = JSON.stringify(item).length + String(row.turnSeq).length + 2;
+      if (cost > jsonRoom) {
+        if (kept.length) break;  // 下一页从当前行末尾继续
+        room = Math.floor(room / 2);  // 单行的转义本身就超限,只取更短的末段
+        continue;
+      }
+      jsonRoom -= cost;
+    }
+    pageTurns.add(row.turnSeq);
+    kept.unshift(item);
     room -= text.length + STEWARD_READ_ROW_OVERHEAD;
     if (clipped) { end = start; clippedRows++; break; }
     rowIndex--; end = null;
@@ -710,12 +736,12 @@ async function stewardImplThreadRead(args, ctx, config) {
   const hasMore = rowIndex >= 0;
   const nextCursor = hasMore ? `${rowIndex}:${end == null ? rows[rowIndex].text.length : end}` : null;
   return stewardForeignProjection({
-    ok: true, sessionId, title: stewardSanitizeText(redact(String(head.title || ''))), tail,
+    ok: true, sessionId, title: detail.title, tail,
     turnSeqs: [...pageTurns].filter(seq => seq != null).sort((a, b) => a - b),
     truncated: hasMore, clippedRows, chars, hasMore, nextCursor,
-    recentUserRequest: stewardRecentUserRequest(session),
-    activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
-    relatedThreads: threadRelatedThreads(head, await listSessions()),
+    recentUserRequest: detail.recentUserRequest,
+    activityGuidance: detail.activityGuidance,
+    relatedThreads: detail.relatedThreads,
     quota: { callsUsed: bucket.calls, callsMax: null, charsUsed: bucket.chars, charsMax: budgetChars,
       callsRemaining: null, charsRemaining: Math.max(0, budgetChars - bucket.chars) },
     rows: kept,

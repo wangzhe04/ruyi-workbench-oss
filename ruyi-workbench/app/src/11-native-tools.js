@@ -4800,7 +4800,7 @@ function webFetchPageLinks(pageText, links, linksBudget = WEB_FETCH_LINKS_BUDGET
   }
   return { links: out, linksTruncated: cut };
 }
-// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日数值(MCP 子进程、管家包装、内部调用)。
+// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日数值(MCP 子进程、内部调用)。
 async function webFetch(args = {}, opts = {}) {
   const url = String(args.url || '').trim();
   const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
@@ -4825,9 +4825,18 @@ async function webFetch(args = {}, opts = {}) {
   const pageOf = (entry, extra) => {
     const full = String(entry.text || '');
     const oldPartialCache = entry.truncated === true;
-    return boundedReadPage(full, offset, maxChars, (text, end, start) => {
+    // 签名 URL 或超长标题可能独占小窗口整页。只裁掉回显字段,缓存与请求始终用原始 URL。
+    const meta = { url: entry.url || url, title: entry.title || '' };
+    if (pageJsonBudget < READ_PAGE_JSON_BUDGET) {
+      for (const key of ['url', 'title']) {
+        if (JSON.stringify(meta[key]).length <= pageJsonBudget / 4) continue;
+        meta[key] = Array.from(String(meta[key]).slice(0, 100)).slice(0, 96).join('') + '…';
+        meta[key + 'Truncated'] = true;
+      }
+    }
+    const page = boundedReadPage(full, offset, maxChars, (text, end, start) => {
       const more = end < full.length;
-      const res = { ok: true, url: entry.url || url, title: entry.title || '', text, offset: start, totalChars: full.length,
+      const res = { ok: true, ...meta, text, offset: start, totalChars: full.length,
         truncated: more || entry.sourceTruncated === true || oldPartialCache, ts: entry.ts || null, ...extra };
       if (more) res.nextOffset = end;
       for (const key of ['contentType', 'charset', 'warning', 'note', 'backend']) if (entry[key]) res[key] = entry[key];
@@ -4845,6 +4854,10 @@ async function webFetch(args = {}, opts = {}) {
       if (offset > 0 && offset >= full.length) res.note = res.note || `offset 超出正文长度(${full.length} 字符)`;
       return res;
     }, pageJsonBudget);
+    if (page.nextOffset === page.offset && offset < full.length) {
+      return { ok: false, code: 'page_budget_exceeded', error: 'Page metadata exceeds the available context. Use http_download and file_read to read in smaller pieces.' };
+    }
+    return page;
   };
   if (offset > 0) {
     const hit = await readWebCache(url);

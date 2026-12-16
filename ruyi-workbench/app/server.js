@@ -63394,6 +63394,24 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset,
   if (node.error) out.error = String(node.error).slice(0, 4000);
   const artifacts = agentEnvelopeArtifacts(node);
   if (artifacts.length) out.artifacts = artifacts;
+  // 小窗口的附加副本本身就可能超过整页预算。优先保留可分页正文(失败时就是错误原文)及状态。
+  const narrow = pageCap && pageCap < TOOL_RESULT_CAP;
+  if (narrow) {
+    const metaLimit = Math.floor(pageCap / 3);  // 中文收紧后仍有 40%,留空间给游标和正文。
+    const metaTooLarge = () => JSON.stringify(out).length > metaLimit;
+    if (out.structuredResult && metaTooLarge()) {
+      delete out.structuredResult;
+      out.structuredResultOmitted = true;
+    }
+    if (out.error && metaTooLarge()) {
+      out.error = out.error.slice(0, agentResultBoundary(out.error, Math.min(80, out.error.length)));
+      if (out.error.length < String(node.error).length) out.errorTruncated = true;
+    }
+    while (artifacts.length && metaTooLarge()) {
+      artifacts.pop();
+      out.artifactsOmitted = (out.artifactsOmitted || 0) + 1;
+    }
+  }
   // CJK 和转义字符可能使整页 JSON 超出模型工具结果预算，先缩页再给游标，避免二次截断吞掉中间内容。
   let end = Math.min(full.length, start + Math.floor(cap));
   for (;;) {
@@ -63403,8 +63421,9 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset,
     out.truncated = end < full.length;
     if (out.truncated) out.nextOffset = end;
     const encoded = JSON.stringify(out);
-    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= 500) break;
-    end = start + Math.max(500, Math.floor(out.returnedChars / 2));
+    const minimum = narrow ? 2 : 500;  // 允许含大量转义的正文缩到 500 以下,至少能读一个代理对。
+    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= minimum) break;
+    end = start + Math.max(minimum, Math.floor(out.returnedChars / 2));
   }
   return out;
 }
@@ -69698,11 +69717,14 @@ function shrinkSerializedToolResult(name, s, cap) {
   try { out = JSON.stringify(shrunk); } catch { return null; }
   return out.length <= cap ? out : null;   // 收缩后仍超限(海量小键):让调用方走平切兜底
 }
-const PAGED_READING_TOOL_NAMES = new Set(['file_read', 'web_fetch', 'observation_recall', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read', 'tool_invoke_read']);
+const PAGED_READING_TOOL_NAMES = new Set(['file_read', 'web_fetch', 'observation_recall', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read', 'steward_thread_read', 'thread_read', 'tool_invoke_read']);
 
-function isContinuableReadResult(serialized) {
+function isContinuableReadResult(serialized, narrow) {
   try {
     const result = JSON.parse(serialized);
+    // 小窗口的行页和线程历史页已经按 JSON 预算分页。按中文占比再收缩会丢掉游标之前的内容。
+    if (narrow && result?.ok === true && ((result.mode === 'lines' && typeof result.content === 'string') ||
+        (Array.isArray(result.rows) && typeof result.hasMore === 'boolean' && 'nextCursor' in result))) return true;
     return result && result.ok === true && Number.isFinite(result.offset)
       && (Number.isFinite(result.totalChars) || Number.isFinite(result.nextOffset));
   } catch { return false; }
@@ -69713,13 +69735,13 @@ function isContinuableReadResult(serialized) {
 // Agent CLI)→ 今日的平口径上限;< 128K 时上限按 toolResultBudgetChars 同比例缩小。
 function truncateToolResult(name, jsonStr, textReadMax = 0, contextWindow = 0) {
   let s = String(jsonStr == null ? '' : jsonStr);
-  const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s);
+  const flat = toolResultBudgetChars(contextWindow);
+  const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s, flat < TOOL_RESULT_CAP);
   // MCP serializes with indentation; compact the envelope before applying the page budget.
   if (paged) s = JSON.stringify(JSON.parse(s));
   // file_read 自己按 40K 字符分页并给 nextOffset:CJK 收紧会把一个默认页(40K 汉字)从中间挖掉,而模型会直接从 nextOffset 续读、
   // 永远补不上那个洞 —— 所以 file_read 用不收紧的平口径上限(40K 页 + JSON 壳远小于 60K)。
   const textRead = name === 'file_read' || name === 'tool_invoke_read';
-  const flat = toolResultBudgetChars(contextWindow);
   // A larger source page must survive serialization intact, or nextOffset skips
   // the chunk discarded by the generic tool-result budget. 小窗口的页(modelTextReadMax 已按窗口缩过)同理:上限 = 页 + 余量。
   const cap = textRead && (textReadMax > TEXT_READ_PAGE_BASE || (textReadMax > 0 && flat < TOOL_RESULT_CAP)) ? textReadMax + TEXT_READ_RESULT_RESERVE
@@ -79054,7 +79076,7 @@ function webFetchPageLinks(pageText, links, linksBudget = WEB_FETCH_LINKS_BUDGET
   }
   return { links: out, linksTruncated: cut };
 }
-// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日数值(MCP 子进程、管家包装、内部调用)。
+// opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日数值(MCP 子进程、内部调用)。
 async function webFetch(args = {}, opts = {}) {
   const url = String(args.url || '').trim();
   const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
@@ -79079,9 +79101,18 @@ async function webFetch(args = {}, opts = {}) {
   const pageOf = (entry, extra) => {
     const full = String(entry.text || '');
     const oldPartialCache = entry.truncated === true;
-    return boundedReadPage(full, offset, maxChars, (text, end, start) => {
+    // 签名 URL 或超长标题可能独占小窗口整页。只裁掉回显字段,缓存与请求始终用原始 URL。
+    const meta = { url: entry.url || url, title: entry.title || '' };
+    if (pageJsonBudget < READ_PAGE_JSON_BUDGET) {
+      for (const key of ['url', 'title']) {
+        if (JSON.stringify(meta[key]).length <= pageJsonBudget / 4) continue;
+        meta[key] = Array.from(String(meta[key]).slice(0, 100)).slice(0, 96).join('') + '…';
+        meta[key + 'Truncated'] = true;
+      }
+    }
+    const page = boundedReadPage(full, offset, maxChars, (text, end, start) => {
       const more = end < full.length;
-      const res = { ok: true, url: entry.url || url, title: entry.title || '', text, offset: start, totalChars: full.length,
+      const res = { ok: true, ...meta, text, offset: start, totalChars: full.length,
         truncated: more || entry.sourceTruncated === true || oldPartialCache, ts: entry.ts || null, ...extra };
       if (more) res.nextOffset = end;
       for (const key of ['contentType', 'charset', 'warning', 'note', 'backend']) if (entry[key]) res[key] = entry[key];
@@ -79099,6 +79130,10 @@ async function webFetch(args = {}, opts = {}) {
       if (offset > 0 && offset >= full.length) res.note = res.note || `offset 超出正文长度(${full.length} 字符)`;
       return res;
     }, pageJsonBudget);
+    if (page.nextOffset === page.offset && offset < full.length) {
+      return { ok: false, code: 'page_budget_exceeded', error: 'Page metadata exceeds the available context. Use http_download and file_read to read in smaller pieces.' };
+    }
+    return page;
   };
   if (offset > 0) {
     const hit = await readWebCache(url);
@@ -86730,7 +86765,7 @@ const MCP_TOOLS = [
         path: { type: 'string', description: 'absolute or workspace-relative' },
         as: { type: 'string', enum: ['auto', 'text', 'image'], description: 'auto detects format; image sends pixels through configured vision; text excludes document images' },
         offset: { type: 'number', description: 'char offset (char mode)' },
-        limit: { type: 'number', description: 'Text chars, max 50k–200k by window and batch. Resume at nextOffset.' },
+        limit: { type: 'number', description: 'Text chars, cap by window and batch. Resume at nextOffset.' },
         lineOffset: { type: 'number', description: '1-based starting line' },
         lineLimit: { type: 'number', description: 'default 2000 lines' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk|latin1; default auto' },
@@ -98425,7 +98460,8 @@ async function stewardImplThreadRead(args, ctx, config) {
   const tail = stewardClampInt(args.tail, 1, STEWARD_READ_TAIL_MAX, STEWARD_READ_TAIL_DEFAULT);
   // 页长随回合实际生效窗口缩(12 toolBudgetFor;同 13l stewardEyesPage):本机 < 128K 窗口里模型可见上限(10 truncateToolResult)
   // 同比例缩到 12000 以下,不缩的话一页会被通用收缩从中间挖掉,nextCursor 却已越过那段 —— 续读永远补不上。≥128K / 不知道窗口:不变。
-  const maxChars = Math.min(toolBudgetFor(ctx)(STEWARD_READ_CHARS_MAX),
+  const pageLimit = toolBudgetFor(ctx)(STEWARD_READ_CHARS_MAX);
+  const maxChars = Math.min(pageLimit,
     stewardClampInt(args.maxChars, STEWARD_READ_CHARS_MIN, STEWARD_READ_CHARS_MAX, STEWARD_READ_CHARS_DEFAULT));
   const budgetChars = stewardClampInt(config.stewardReadBudgetChars, 4000, 400000, 48000);
   const stewardSessionId = String((ctx.session && ctx.session.id) || process.env.WCW_SESSION_ID || 'steward');
@@ -98476,16 +98512,41 @@ async function stewardImplThreadRead(args, ctx, config) {
   }
   const pageTurns = new Set();
   const kept = [];
+  const detail = {
+    title: stewardSanitizeText(redact(String(head.title || ''))),
+    recentUserRequest: stewardRecentUserRequest(session),
+    activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
+    relatedThreads: threadRelatedThreads(head, await listSessions()),
+  };
+  // 短消息很多时每行的 JSON 字段可能比正文长数倍。先扣除元数据、配额和游标,再逐行按序列化体积装页。
+  let jsonRoom = Infinity;
+  if (pageLimit < STEWARD_READ_CHARS_MAX) {
+    const cap = toolBudgetFor(ctx)();
+    while (detail.relatedThreads.length && JSON.stringify(detail).length > cap / 2) detail.relatedThreads.pop();
+    if (JSON.stringify(detail).length > cap / 2) detail.recentUserRequest = null;
+    if (JSON.stringify(detail).length > cap / 2) detail.title = '';
+    jsonRoom = cap - JSON.stringify(detail).length - 512;  // 固定信封、64 字符 sessionId、配额和游标
+  }
   let room = Math.min(maxChars, budgetChars - bucket.chars), clippedRows = 0;
   while (rowIndex >= 0 && room > STEWARD_READ_ROW_OVERHEAD + STEWARD_READ_CLIP_MARK.length) {
     const row = rows[rowIndex];
     if (!pageTurns.has(row.turnSeq) && pageTurns.size >= tail) break;
-    pageTurns.add(row.turnSeq);
     const boundary = end == null ? row.text.length : end;
     const start = Math.max(0, boundary - (room - STEWARD_READ_ROW_OVERHEAD - STEWARD_READ_CLIP_MARK.length));
     const clipped = start > 0;
     const text = (clipped ? STEWARD_READ_CLIP_MARK : '') + row.text.slice(start, boundary);
-    kept.unshift({ ...row, text, rowIndex, startChar: start, endChar: boundary });
+    const item = { ...row, text, rowIndex, startChar: start, endChar: boundary };
+    if (Number.isFinite(jsonRoom)) {
+      const cost = JSON.stringify(item).length + String(row.turnSeq).length + 2;
+      if (cost > jsonRoom) {
+        if (kept.length) break;  // 下一页从当前行末尾继续
+        room = Math.floor(room / 2);  // 单行的转义本身就超限,只取更短的末段
+        continue;
+      }
+      jsonRoom -= cost;
+    }
+    pageTurns.add(row.turnSeq);
+    kept.unshift(item);
     room -= text.length + STEWARD_READ_ROW_OVERHEAD;
     if (clipped) { end = start; clippedRows++; break; }
     rowIndex--; end = null;
@@ -98495,12 +98556,12 @@ async function stewardImplThreadRead(args, ctx, config) {
   const hasMore = rowIndex >= 0;
   const nextCursor = hasMore ? `${rowIndex}:${end == null ? rows[rowIndex].text.length : end}` : null;
   return stewardForeignProjection({
-    ok: true, sessionId, title: stewardSanitizeText(redact(String(head.title || ''))), tail,
+    ok: true, sessionId, title: detail.title, tail,
     turnSeqs: [...pageTurns].filter(seq => seq != null).sort((a, b) => a - b),
     truncated: hasMore, clippedRows, chars, hasMore, nextCursor,
-    recentUserRequest: stewardRecentUserRequest(session),
-    activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
-    relatedThreads: threadRelatedThreads(head, await listSessions()),
+    recentUserRequest: detail.recentUserRequest,
+    activityGuidance: detail.activityGuidance,
+    relatedThreads: detail.relatedThreads,
     quota: { callsUsed: bucket.calls, callsMax: null, charsUsed: bucket.chars, charsMax: budgetChars,
       callsRemaining: null, charsRemaining: Math.max(0, budgetChars - bucket.chars) },
     rows: kept,

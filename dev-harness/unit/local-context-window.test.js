@@ -309,6 +309,29 @@ test('[L4b] git_diff 与 agent_result 两处源头预算:≥128K 与修前逐字
     }
     assert.equal(assembled, full, '逐页拼回原文,没有洞');
     assert.ok(pages > 10, 'pages ' + pages);
+
+    // 失败节点也可分页回读。错误副本、结构化结果、长路径清单本身就可能超过 8K 模型的整页预算。
+    node.status = 'failed';
+    node.result = '';
+    node.error = '请求失败\n'.repeat(1000);
+    node.structuredResult = { extra: '长'.repeat(1600) };
+    node.artifacts = Array.from({ length: 20 }, (_, i) => 'path/' + i + '/' + 'b'.repeat(180));
+    const cap8k = toolResultBudgetChars(8192);
+    const wide = await slice(0, toolResultBudgetChars(131072));
+    assert.equal(wide.error.length, 4000);
+    assert.equal(wide.artifacts.length, 20);
+    assert.deepEqual(wide.structuredResult, node.structuredResult);
+    let error = '';
+    do {
+      const page = await slice(error.length, cap8k);
+      assert.equal(page.status, 'failed');
+      assert.equal(page.offset, error.length);
+      assert.ok(page.text.length > 0 && page.text.length <= node.error.length - error.length);
+      assert.equal(S.truncateToolResult('agent_result', JSON.stringify(page), 0, 8192), JSON.stringify(page));
+      error += page.text;
+      assert.equal(page.nextOffset, error.length < node.error.length ? error.length : undefined);
+    } while (error.length < node.error.length);
+    assert.equal(error, node.error);
   } finally { S.activeAgentRuns.delete(run.id); }
 });
 
@@ -344,7 +367,7 @@ test('[L4c] 管家三件读:≥128K 与未知窗口页长不变;小窗口每页�
       assert.equal(unwrap(first.content).length, 12000, `${name} @${w}: today's 12000-char page`);
       assert.equal(first.nextOffset, 12000);
     }
-    for (const w of [32768, 16384]) {
+    for (const w of [32768, 16384, 8192]) {
       const expectedPage = toolResultBudgetChars(w, 12000);
       let assembled = '', pages = 0;
       for (let offset = 0; ; ) {
@@ -376,6 +399,17 @@ test('[L4c] 管家三件读:≥128K 与未知窗口页长不变;小窗口每页�
       assert.ok(narrow.truncated === true && Number.isFinite(narrow.nextLine) && /lineOffset=/.test(narrow.hint), name + ' @' + w + ' continues by line');
       assert.equal(S.truncateToolResult(name, JSON.stringify(narrow), 0, w), JSON.stringify(narrow), `${name} @${w} line page fits the model-visible cap`);
     }
+  }
+  // 8K 窗口的中文长行此前即使在源头缩过,也会被通用 CJK 限额二次截断。
+  const cjk = '文'.repeat(12000);
+  fs.writeFileSync(file, cjk);
+  for (const [name, args] of tools.slice(1)) {
+    const lineArgs = args(undefined);
+    const first = await S.toolCall(name, lineArgs, ctx(8192));
+    assert.equal(first.mode, 'lines');
+    assert.ok(first.lineTruncated?.nextOffset > 0);
+    assert.equal(S.truncateToolResult(name, JSON.stringify(first), 0, 8192), JSON.stringify(first), name + ' CJK line reaches the model intact');
+    assert.equal(unwrap(first.content).split('\t').at(-1), cjk.slice(0, first.lineTruncated.nextOffset));
   }
   // 线程回读(steward_thread_read;thread_read 走同一实现):游标从最新往回翻。页长同样随窗口缩,小窗口每页原样放得进上限,
   // 按 nextCursor 逐页拼回整段历史;大窗口与未知窗口仍是今日的 12000 字一页。
@@ -413,6 +447,25 @@ test('[L4c] 管家三件读:≥128K 与未知窗口页长不变;小窗口每页�
     }
     assert.ok(pages > 2, `thread @${w} pages ${pages}`);
     assert.ok([...seen.values()].every(span => span.start === 0), `thread @${w}: every row read back to its first character`);
+  }
+  // 很多短消息的 JSON 行头合计比正文更长,也要在给出游标前计入预算。
+  thread.messages = Array.from({ length: 20 }, (_, i) => [
+    { role: 'user', turnSeq: i + 1, content: '用户' },
+    { role: 'assistant', turnSeq: i + 1, content: '短回复。' },
+  ]).flat();
+  await S.saveSession(thread);
+  for (const w of [8192, 16384]) {
+    let cursor = null, seen = [];
+    do {
+      const part = await S.toolCall('steward_thread_read', { sessionId: thread.id, tail: 20, cursor }, ctx(w));
+      assert.equal(part.ok, true);
+      assert.equal(S.truncateToolResult('steward_thread_read', JSON.stringify(part), 0, w), JSON.stringify(part), 'no rows dropped by JSON shrink');
+      assert.ok(part.rows.length > 0);
+      seen = [...part.rows.map(row => row.rowIndex), ...seen];
+      assert.ok(seen.length <= 40);
+      cursor = part.nextCursor;
+    } while (cursor);
+    assert.deepEqual(seen, thread.messages.map((_, i) => i));
   }
 });
 

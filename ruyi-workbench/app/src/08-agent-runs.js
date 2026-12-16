@@ -2925,6 +2925,24 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset,
   if (node.error) out.error = String(node.error).slice(0, 4000);
   const artifacts = agentEnvelopeArtifacts(node);
   if (artifacts.length) out.artifacts = artifacts;
+  // 小窗口的附加副本本身就可能超过整页预算。优先保留可分页正文(失败时就是错误原文)及状态。
+  const narrow = pageCap && pageCap < TOOL_RESULT_CAP;
+  if (narrow) {
+    const metaLimit = Math.floor(pageCap / 3);  // 中文收紧后仍有 40%,留空间给游标和正文。
+    const metaTooLarge = () => JSON.stringify(out).length > metaLimit;
+    if (out.structuredResult && metaTooLarge()) {
+      delete out.structuredResult;
+      out.structuredResultOmitted = true;
+    }
+    if (out.error && metaTooLarge()) {
+      out.error = out.error.slice(0, agentResultBoundary(out.error, Math.min(80, out.error.length)));
+      if (out.error.length < String(node.error).length) out.errorTruncated = true;
+    }
+    while (artifacts.length && metaTooLarge()) {
+      artifacts.pop();
+      out.artifactsOmitted = (out.artifactsOmitted || 0) + 1;
+    }
+  }
   // CJK 和转义字符可能使整页 JSON 超出模型工具结果预算，先缩页再给游标，避免二次截断吞掉中间内容。
   let end = Math.min(full.length, start + Math.floor(cap));
   for (;;) {
@@ -2934,8 +2952,9 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset,
     out.truncated = end < full.length;
     if (out.truncated) out.nextOffset = end;
     const encoded = JSON.stringify(out);
-    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= 500) break;
-    end = start + Math.max(500, Math.floor(out.returnedChars / 2));
+    const minimum = narrow ? 2 : 500;  // 允许含大量转义的正文缩到 500 以下,至少能读一个代理对。
+    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= minimum) break;
+    end = start + Math.max(minimum, Math.floor(out.returnedChars / 2));
   }
   return out;
 }

@@ -709,11 +709,14 @@ function shrinkSerializedToolResult(name, s, cap) {
   try { out = JSON.stringify(shrunk); } catch { return null; }
   return out.length <= cap ? out : null;   // 收缩后仍超限(海量小键):让调用方走平切兜底
 }
-const PAGED_READING_TOOL_NAMES = new Set(['file_read', 'web_fetch', 'observation_recall', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read', 'tool_invoke_read']);
+const PAGED_READING_TOOL_NAMES = new Set(['file_read', 'web_fetch', 'observation_recall', 'steward_web_fetch', 'steward_file_read', 'steward_thread_artifact_read', 'steward_thread_read', 'thread_read', 'tool_invoke_read']);
 
-function isContinuableReadResult(serialized) {
+function isContinuableReadResult(serialized, narrow) {
   try {
     const result = JSON.parse(serialized);
+    // 小窗口的行页和线程历史页已经按 JSON 预算分页。按中文占比再收缩会丢掉游标之前的内容。
+    if (narrow && result?.ok === true && ((result.mode === 'lines' && typeof result.content === 'string') ||
+        (Array.isArray(result.rows) && typeof result.hasMore === 'boolean' && 'nextCursor' in result))) return true;
     return result && result.ok === true && Number.isFinite(result.offset)
       && (Number.isFinite(result.totalChars) || Number.isFinite(result.nextOffset));
   } catch { return false; }
@@ -724,13 +727,13 @@ function isContinuableReadResult(serialized) {
 // Agent CLI)→ 今日的平口径上限;< 128K 时上限按 toolResultBudgetChars 同比例缩小。
 function truncateToolResult(name, jsonStr, textReadMax = 0, contextWindow = 0) {
   let s = String(jsonStr == null ? '' : jsonStr);
-  const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s);
+  const flat = toolResultBudgetChars(contextWindow);
+  const paged = PAGED_READING_TOOL_NAMES.has(name) && isContinuableReadResult(s, flat < TOOL_RESULT_CAP);
   // MCP serializes with indentation; compact the envelope before applying the page budget.
   if (paged) s = JSON.stringify(JSON.parse(s));
   // file_read 自己按 40K 字符分页并给 nextOffset:CJK 收紧会把一个默认页(40K 汉字)从中间挖掉,而模型会直接从 nextOffset 续读、
   // 永远补不上那个洞 —— 所以 file_read 用不收紧的平口径上限(40K 页 + JSON 壳远小于 60K)。
   const textRead = name === 'file_read' || name === 'tool_invoke_read';
-  const flat = toolResultBudgetChars(contextWindow);
   // A larger source page must survive serialization intact, or nextOffset skips
   // the chunk discarded by the generic tool-result budget. 小窗口的页(modelTextReadMax 已按窗口缩过)同理:上限 = 页 + 余量。
   const cap = textRead && (textReadMax > TEXT_READ_PAGE_BASE || (textReadMax > 0 && flat < TOOL_RESULT_CAP)) ? textReadMax + TEXT_READ_RESULT_RESERVE

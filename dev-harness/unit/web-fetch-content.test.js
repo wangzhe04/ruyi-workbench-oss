@@ -326,6 +326,32 @@ test('[C5] 小窗口预算(opts.budget,本机 8K–64K 模型):页长与整页 J
   assert.equal(unscaled.text.length, 20000, '不传预算(MCP 子进程、管家包装)仍是今日的 20K 默认页');
 });
 
+test('[C5] 小窗口下超长 URL 不挤占整页,原始 URL 仍可从缓存逐页续读', async () => {
+  const body = '😀正文'.repeat(3750);
+  let requests = 0;
+  const base = await serve((req, res) => {
+    requests++;
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(body);
+  });
+  for (const [window, chars] of [[8192, 2400], [16384, 3200]]) {
+    const url = base + '/notes.txt?file=' + 'f'.repeat(chars);
+    const budget = value => Math.floor(value * Math.max(0.05, window * 0.06 * 3.6 / 60000));
+    let joined = '';
+    do {
+      const page = await srv.webFetch({ url, offset: joined.length }, { budget });
+      assert.equal(page.ok, true);
+      assert.ok(page.text.length > 0 && page.offset === joined.length);
+      assert.equal(page.urlTruncated, true);
+      assert.ok(JSON.stringify(page).length <= budget(52000));
+      joined += page.text;
+      assert.equal(page.nextOffset, joined.length < body.length ? joined.length : undefined);
+    } while (joined.length < body.length);
+    assert.equal(joined, body);
+  }
+  assert.equal(requests, 2);
+});
+
 // ── [C6] ────────────────────────────────────────────────────────────────────────────────────────────────
 test('[C6] 缓存超过硬上限就删最旧的(WCW_WEBCACHE_HARD_MAX 是测试缝)', async () => {
   process.env.WCW_WEBCACHE_HARD_MAX = '5';
