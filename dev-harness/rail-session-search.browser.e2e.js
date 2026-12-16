@@ -196,6 +196,11 @@ function seedEarlySessions(fx) {
         if (!String(args[0]).includes('/api/sessions/search?')) return inner(...args);
         window.__u2Calls += 1;
         const q = new URL(String(args[0]), location.href).searchParams.get('q');
+        if (window.__u2Mode === 'changed') {
+          if (++window.__changedCalls === 1) return reply({ ok:true, query:q, lexicalPreview:true,
+            results:ids.map(id => ({ id, title:'续搜', snippet:'正文命中', score:1 })), coverage:{ complete:true } });
+          return new Response(JSON.stringify({ ok:false, error:{ code:'session_search.destination_changed' } }), { status:409 });
+        }
         if (window.__u2Mode === 'semantic-progress') {
           if (++window.__semanticProbeCalls > 1) await new Promise(resolve => { window.__finishSemanticProbe = resolve; });
           return reply({ ok: true, query: q, results: [], coverage: { phase: 'idle', complete: true, sessions: 300, indexedSessions: 300, pendingSessions: 0 },
@@ -234,6 +239,9 @@ function seedEarlySessions(fx) {
     ok(Boolean(opened), `S13 点窗口外那一行能打开对应线程(${target} 成为选中行)`);
     ok(fx.exceptions.length === 0, `S14 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
 
+    await fx.evaluate("(() => {window.__u2Mode='changed';window.__changedCalls=0;const s=document.getElementById('sessionSearch');s.value='续搜测试';s.dispatchEvent(new Event('input',{bubbles:true}));return true;})()");
+    const retained = await fx.waitForEval(`window.__changedCalls===3 && !document.getElementById('sessionSearchContinue').hidden ? ${railIds} : null`, 200);
+    ok(retained?.length === EARLY_COUNT, 'S14b 续搜 409 静默重试一次，第二次冲突后仍保留所有正文命中并可继续');
     const semanticProbes = [
       { label: 'S15 模型加载', semantic: { status: 'loading' }, text: zh['session.semanticLoading'] },
       { label: 'S16 语义覆盖进度', semantic: { status: 'partial', coverage: 'partial', cachedFragments: 1, candidateFragments: 3 },

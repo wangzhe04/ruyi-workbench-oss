@@ -259,3 +259,31 @@ test('[S] 真状态机:超时不清空、退避后停在「继续搜索」、说
   assert.equal(h.nodes.sessionSearchCoverage.textContent, h.ctx.t('session.searchProgressUnavailable'));
   assert.equal(h.nodes.sessionSearchContinue.hidden, false);
 });
+
+test('[S] a changed destination gets one fresh continuation without dropping earlier hits', async () => {
+  const err = Object.assign(Error(JSON.stringify({ error: { code:'session_search.destination_changed' } })), { status:409 });
+  const first = { ok:true, lexicalPreview:true, results:hits(['A']), coverage:pendingCoverage(10) };
+  for (const failTwice of [true, false]) {
+    const h = await harness();
+    h.script.push(first, { throw:err }, failTwice ? { throw:err } : { ok:true, results:hits(['B']), coverage:{ complete:true } });
+    h.ctx.scheduleSessionSearch();
+    for (let i=0; i<10 && h.timers.length; i++) {
+      await h.tick();
+      if (h.calls.length===2) {
+        assert.deepEqual(ids(h.state()), ['A']);
+        assert.ok(!h.state().error);
+      }
+    }
+    assert.equal(h.calls.length,3);
+    assert.ok(h.calls.slice(1).every(call => !call.url.includes('preview=1')));
+    assert.deepEqual(ids(h.state()), [failTwice ? 'A' : 'B']);
+    assert.equal(h.state().failed,failTwice);
+  }
+  const S=await loadState();
+  assert.equal(S.sessionSearchRestartable({ status:403, code:'session_search.destination_changed' }),false);
+  assert.equal(S.sessionSearchRestartable({ status:409, code:'another_service.changed' }),false);
+  const old=S.nextSessionSearchState(null,first,'ab');
+  const stale={ ok:true, partial:true, reason:'index_changed', results:[] };
+  assert.deepEqual(ids(S.nextSessionSearchState(old,stale,'ab')), ['A']);
+  assert.deepEqual(ids(S.nextSessionSearchState(old,stale,'cd')), []);
+});
