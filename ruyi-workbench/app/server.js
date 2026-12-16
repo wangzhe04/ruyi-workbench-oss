@@ -20838,6 +20838,51 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
+// 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
+// schedulerTurnOutcome)靠它区分「什么都没做成」(failed)与「操作可能已经生效、只是没说完」(needs_you:不计连败、
+// 不该原样重跑 —— 「把日报发给我」发出去了、模型最后只回了推理没回正文,重跑就是第二封)。
+// 判据只复用既有分类,不另立名单:
+//   ① 回合摘要(上面 buildTurnSummary)的 filesChanged / artifacts,以及不可逆账(02f IRREVERSIBLE_*_KIND)里没失败的那几条;
+//   ② 调用方给的 tierOf(内建 nativeToolTier、桥接 bridgedToolTier;未知工具一律 exec)不是 read 的成功调用。
+//      不可逆账对桥接工具只收白名单(「不谎称账全」),这里要的是反方向的保守:漏判的代价是用户重跑出重复的副作用。
+// 失败的调用(ok:false / isError / success:false / 只回 {error})只有【结果证明已经执行到了目标】时才算(toolResultReachedTarget):
+// 02f 不可逆账头注的同一条 —— exec 命令结果失败也记账,命令已跑,副作用可能已发生(脚本把日报发出去之后以退出码 1 结束)。
+// 被拒、参数不合格、工作区闸、被死循环护栏拦下的都没有执行,结果里也没有这类证据,照旧不算。
+// 不可逆账条只带 ok、不带结果,分不清「跑了但失败」与「执行前被拒」,所以账里失败的那几条由下面按结果逐条判,账本身只认没失败的。
+// 幂等跳过(op:'skip',同一路径同内容的 file_write)也不算:与 buildTurnSummary 同一口径,什么都没改。
+function turnEffectsApplied(summary, toolCalls, tierOf) {
+  const s = (summary && typeof summary === 'object') ? summary : {};
+  if ((Array.isArray(s.filesChanged) && s.filesChanged.length) || (Array.isArray(s.artifacts) && s.artifacts.length)
+      || (Array.isArray(s.irreversible) && s.irreversible.some(item => item && item.ok !== false))) return true;
+  if (typeof tierOf !== 'function') return false;
+  return (Array.isArray(toolCalls) ? toolCalls : []).some(tc0 => {
+    const tc = unwrapToolInvokeCall(tc0);
+    if (!tc || typeof tc.name !== 'string' || !tc.name) return false;
+    const r = asResultObject(tc.result);
+    if (r && r.op === 'skip') return false;
+    const failed = !!r && (r.ok === false || r.isError === true || r.success === false
+      || (r.error != null && r.error !== '' && r.ok !== true && r.success !== true));
+    if (failed && !toolResultReachedTarget(r)) return false;
+    let tier = 'exec';
+    try { tier = tierOf(tc) || 'exec'; } catch { tier = 'exec'; }
+    return tier !== 'read';
+  });
+}
+// 失败的工具结果里有没有「已经执行到了目标」的证据。只认两种既有结果形状,不按工具名另立名单:
+//   ① 进程跑起来过 —— 04 runProcess 的收尾载荷(timedOut / interrupted 两个布尔恒在,powershell_run / script_run 都回它):
+//      超时被杀、被中断,或带一个真实退出码(非零退出;被信号终止时 code 为 null)。进程根本没起来(spawn 失败、工作目录不存在)
+//      时 runProcess 给的是合成的 -1、两个布尔都是 false —— 真实退出码在 Windows 上不会是负数(GetExitCodeProcess 是无符号的),
+//      POSIX 上是 0–255,12 runPythonScript 也按这一点认「解释器不存在」。
+//   ② 请求到了对端 —— 11 httpRequest 拿到了 HTTP 状态码(4xx / 5xx 也是对端收到并处理过的;连不上、超时则没有 statusCode)。
+// 执行前的拒绝(invalid_args / 工作区闸 / 权限 / 死循环护栏 / 计划模式 / 被设置关掉)的 code 是字符串或缺席,两个布尔也不在。
+function toolResultReachedTarget(r) {
+  if (!r || typeof r !== 'object') return false;
+  if (Number.isInteger(r.statusCode)) return true;
+  if (typeof r.timedOut !== 'boolean' || typeof r.interrupted !== 'boolean') return false;
+  if (r.timedOut || r.interrupted) return true;
+  return r.code === null || (Number.isInteger(r.code) && r.code !== -1);
+}
+
 // v0.8-S0 A6: detect an interrupted (dangling) turn from providerHistory. Dangling shapes:
 //   - the tail is a role:'user' message with no assistant reply after it (turn never got answered);
 //   - the tail is a role:'tool' message (turn stopped mid tool-loop, see below);
@@ -44960,6 +45005,17 @@ const ERROR_CLASSES = {
   // 服务商自己报的错(HTTP 5xx / 其它 4xx、流内错误帧、Responses failed、Anthropic 拒答)。修前这些全落成 tool_error「工具执行出错」,
   // 把人引去查工具;它不是工具的错,也不一定是配置的错(404 / 401 / 403 另有 provider_misconfigured),多半是服务端暂时故障或请求被拒。
   provider_error: { zh: '模型服务商返回了错误', next: '多为服务端暂时故障或请求被拒:稍后重试;反复出现就看错误详情,或到 设置 → 模型与服务 → 模型服务商 检查模型名与地址' },
+  // 定时任务(13s schedulerTurnOutcome):回合没有正常收尾,但此前已经成功执行过有副作用的操作。errorClass 写成
+  // may_have_executed:<原因>(06j SCHEDULER_MAY_HAVE_EXECUTED),13m stewardFailureExplain 按冒号前的类名查这一条。
+  may_have_executed: { zh: '回合没有正常收尾,但之前已经执行过会产生影响的操作(如写文件、发送消息),可能已经生效', next: '先打开线程核对结果;不要直接重跑或发「继续」,以免重复执行' },
+  // 回合收到了服务商响应、却没有完整答复的原因(09 providerTurnIncompleteReason)。普通聊天照旧 ok:true,只有定时任务把它们
+  // 记成 failed 并写进会话头 stewardLastTurn.errorClass(13s schedulerTurnOutcome)—— 管家读到的是这些词,修前一律「未知类别」。
+  empty_reply: { zh: '模型这一回合没有给出最终答复(空回复)', next: '打开线程查看过程后重发;反复出现可换一个模型' },
+  output_limit: { zh: '回复达到了输出上限,没有说完', next: '查看已有结果,再缩小任务范围或分步执行' },
+  context_exceeded: { zh: '输入超出了模型的上下文长度', next: '缩短任务说明或减少参考材料' },
+  content_filter: { zh: '模型服务商过滤了回复', next: '检查任务说明和参考材料' },
+  tool_call_limit: { zh: '工具调用轮数用完,回合在完成前停下', next: '打开线程查看进度,再缩小任务范围或分步执行' },
+  budget_guard: { zh: '回合 token 预算用完,回合在完成前停下', next: '打开线程查看进度;调高回合 token 预算,或缩小任务范围' },
 };
 
 // ── Capability probe (§7.2). One HEAD request to the provider baseUrl (or config.capabilityProbeUrl),
@@ -58899,6 +58955,15 @@ const SCHEDULER_ON_FAILURE = Object.freeze(['notify']);
 const SCHEDULER_FIRE_MODES = Object.freeze(['ontime', 'late', 'manual']);
 const SCHEDULER_PHASES = Object.freeze(['registered', 'dispatched', 'running', 'reconciled']);
 const SCHEDULER_OUTCOMES = Object.freeze(['succeeded', 'failed', 'needs_you', 'skipped', 'unknown']);
+// needs_you 的第二种原因(第一种是等你批准 permission_denied):回合没有正常收尾(09 result.incompleteReason),
+// 但此前已经成功执行过有副作用的操作(09 result.effectsApplied)。错误码 = 本前缀 + 原因,例如 may_have_executed:empty_reply;
+// fires 行的 error、会话头 stewardLastTurn.errorClass、needs_you 通知的 reason 共用。读它的有 13s(记账)、13t(通知措辞)、
+// 13p(管家不自动重试)与界面 steward-settings scheduleRecoveryKey(前端抄同一字面量)。住在这里而不是 13s:13p 排在 13s 之前,
+// 直接引用 13s 会是一条新前向边。
+const SCHEDULER_MAY_HAVE_EXECUTED = 'may_have_executed:';
+function schedulerMayHaveExecuted(error) {
+  return typeof error === 'string' && error.startsWith(SCHEDULER_MAY_HAVE_EXECUTED);
+}
 const SCHEDULER_CREATORS = Object.freeze(['user', 'steward']);
 // 127 波 2-ter S-a:定时任务开的线程用哪一档模型。**与 13f steward_thread_new 的 tier 枚举是同一份值域**,
 // 这里抄字面量而不引用 —— 本文件零引用(见文件头),而 13f 在 manifest 里排在后面。两处相等由
@@ -68123,6 +68188,21 @@ function planDiscoveryToolBatchAllowed(toolCalls, bridgedRoute, config) {
   });
 }
 
+// 原生回合「没有给出完整答复」的原因(空串 = 完整)。唯一判定点:回合收尾把它带在 result.incompleteReason 上,
+// 普通聊天的 result.ok 不受影响;调度器(13s schedulerTurnOutcome)据此不把这次记成成功。
+// 修前只在「模型给了最终回答」那一支判(输出上限 / 上下文满 / 内容拦截 / 空回复),被死循环护栏(tool_loop)、
+// 工具调用上限或回合 token 预算保护(budget_guard,默认关)停下的回合都不设,定时任务照样记 succeeded。
+// 优先级:护栏停 > 上限停 > 预算停 > 服务商截断/拦截 > 空回复。
+function providerTurnIncompleteReason({ finishReason = '', text = '', loopAborted = false, toolCallLimit = false, budgetGuard = false } = {}) {
+  if (loopAborted) return 'tool_loop';
+  if (toolCallLimit) return 'tool_call_limit';
+  if (budgetGuard) return 'budget_guard';
+  if (providerWireContentFiltered(finishReason)) return 'content_filter';
+  if (providerWireContextExceeded(finishReason)) return 'context_exceeded';
+  if (providerWireOutputLimited(finishReason)) return 'output_limit';
+  return String(text || '').trim() ? '' : 'empty_reply';
+}
+
 // N9: 并行只读「岛」规划(纯函数,可独立测试)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
 // (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
 // 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
@@ -69356,6 +69436,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return delegated;
   };
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
+  // 本回合已经给过一次完整的最终回答,之后才被产物自检 / 插话续了一轮。续的那一轮回空不是「没有最终回答」(见回合收尾处)。
+  let finalAnswerGiven = false;
   // P2-14: 数值单一事实源见 07-autonomy.js 的 LOOP_GUARD_LIMITS(与 08-agent-runs.js 的 SUB_LOOP_* 对称)。
   const LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(注入恢复指令+重置签名计数,最多 N 轮,仍死循环才硬停)
   // 04 Phase D 语义 loop-guard(§04-D1): 结果指纹无进展判定 -- 与"同签名连击"(loopSig/loopCount)互补。
@@ -69626,6 +69708,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const note = `\n\n[已达工具调用上限 ${maxIters} 轮，停止]`;
           assistantText += note; onEvent({ type: 'assistant_delta', text: note });
           await recordSteersAtHardStop();
+          incompleteReason = providerTurnIncompleteReason({ toolCallLimit: true });
           break;
         }
       }
@@ -69701,6 +69784,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             }
           } catch { /* mission pause must never break the turn */ }
           await recordSteersAtHardStop();
+          // 与工具调用上限同一类:停在了最终回答之前。普通聊天照旧 ok:true(历史完整、发消息即可续跑),定时任务不记成功。
+          incompleteReason = providerTurnIncompleteReason({ budgetGuard: true });
           break;
         }
       }
@@ -70617,6 +70702,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 空回答则落成「空回复」,用户被告知的是错的原因。
       const answerContentFiltered = providerWireContentFiltered(call.finishReason);
       const answerContextExceeded = providerWireContextExceeded(call.finishReason);
+      const answerIncomplete = providerTurnIncompleteReason({ finishReason: call.finishReason, text: call.text });
       if (providerWireOutputLimited(call.finishReason)) {
         const note = '\n\n[回复达到模型输出上限,可能不完整;可发送「继续」让它接着写]';
         assistantText += note; onEvent({ type: 'assistant_delta', text: note });
@@ -70647,6 +70733,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         });
         if (wroteProduct) {
           selfCheckDone = true;
+          if (!answerIncomplete) finalAnswerGiven = true;
           const selfCheckPrompt = '【产物自检】请对照原任务的每一项显式要求，逐项核对你已生成的产物：(1) 是否覆盖所有要求项（清单/字段/类别/行）？(2) 数值与格式是否自洽（CSV 列与摘要一致、金额归位正确、大小写不同的文件名未误判重复）？若发现漏项或不一致，用最小步骤补全；若全部满足，简短确认完成即可。不要重复已完成的步骤。';
           session.providerHistory.push({ role: 'user', content: selfCheckPrompt });
           onEvent({ type: 'self_check', state: 'invoked', turnSeq: session.turnSeq });
@@ -70657,17 +70744,25 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 最终回答流式期间到达的插话:/api/steer 已回 ok(接受了),这里若直接 break,队列随回合结束被丢掉、
       // 模型永远看不到。回合还在跑就再转一圈:循环顶端 drainSteerQueue 注入插话,模型接着回应(同 Kimi 的 follow-up)。
       // 历史此刻是完整的(最终回答已入历史,没有未配对的工具调用),在边界注入是配对安全的。
-      if (reg.state === 'running' && Array.isArray(reg.steerQueue) && reg.steerQueue.length) { separateNextIterationText(); continue; }
+      if (reg.state === 'running' && Array.isArray(reg.steerQueue) && reg.steerQueue.length) {
+        if (!answerIncomplete) finalAnswerGiven = true;
+        separateNextIterationText(); continue;
+      }
       // 空回复(正常结束、没有文字也没有工具调用):修前回合就这么静悄悄地结束,界面上只剩一个空气泡,用户分不清是
       // 还在跑、出错了还是模型真的什么都没说。给一句看得见的提示 —— 同上面「输出上限」那句,只进显示正文、不进
       // providerHistory(历史里不塞一条伪造的 assistant,下一回合的请求照旧合法)。命中输出上限的那种已经有自己的提示。
       // 保留普通聊天的 ok 语义。只在真正收尾时标记，插话或自检后得到的完整回答照常成功。
-      incompleteReason = answerContentFiltered ? 'content_filter' : answerContextExceeded ? 'context_exceeded'
-        : providerWireOutputLimited(call.finishReason) ? 'output_limit' : !String(call.text || '').trim() ? 'empty_reply' : '';
-      if (incompleteReason === 'empty_reply') {
-        const note = emptyReplyNotice(config && config.locale, Boolean(assistantText.trim()));
-        assistantText += note; onEvent({ type: 'assistant_delta', text: note });
-        try { logEvent({ kind: 'provider_empty_reply', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, finishReason: call.finishReason || '', hadReasoning: Boolean(call.reasoning) }); } catch { /* telemetry must never break a turn */ }
+      // 本回合早先已经有过完整的最终回答(之后被产物自检 / 插话续了一轮,finalAnswerGiven)时,续的这一轮回空不算空回复:
+      // 用户已经拿到答复,任务做完了 —— 修前定时任务把它记成失败,改记账之后又会变成「可能已经执行、先核对」,两样都不对;
+      // 「模型没有给出最终回答」那句提示在这里也是错的,不加。「交办核验」那一种续跑不算:它正是因为那次回答没被采信才发的。
+      const emptyAfterAnswer = answerIncomplete === 'empty_reply' && finalAnswerGiven;
+      incompleteReason = emptyAfterAnswer ? '' : answerIncomplete;
+      if (answerIncomplete === 'empty_reply') {
+        if (!emptyAfterAnswer) {
+          const note = emptyReplyNotice(config && config.locale, Boolean(assistantText.trim()));
+          assistantText += note; onEvent({ type: 'assistant_delta', text: note });
+        }
+        try { logEvent({ kind: 'provider_empty_reply', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, finishReason: call.finishReason || '', hadReasoning: Boolean(call.reasoning), ...(emptyAfterAnswer ? { afterFinalAnswer: true } : {}) }); } catch { /* telemetry must never break a turn */ }
       }
       break;
     }
@@ -70697,7 +70792,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // v0.8-S7: loop-guard finish (§4 A3). The turn stopped itself to escape a repeated-call死循环; this is a
   // NORMAL (non-aborted) completion — the assistant message gets a SELF-CONTAINED note, deliberately
   // DISTINCT from 「已达工具调用上限」 (iteration cap) so the UI + the model can tell the two apart.
-  if (loopAborted) { const note = '\n\n⚠ 检测到重复调用，已停止本轮。'; assistantText += note; onEvent({ type: 'assistant_delta', text: note }); }
+  if (loopAborted) {
+    const note = '\n\n⚠ 检测到重复调用，已停止本轮。'; assistantText += note; onEvent({ type: 'assistant_delta', text: note });
+    incompleteReason = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
+  }
 
   // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
   // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
@@ -70926,8 +71024,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // v1.0 收官安全加固:result 错误经 redact + 剥 URL userinfo 再回显(与显示路径一致);transportError 原文
   // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
+  // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
+  // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
+  const reportIncomplete = Boolean(ok && !wasStopped && !turnSuperseded && incompleteReason);
+  const incompleteEffects = reportIncomplete && turnEffectsApplied(turnSummary, toolCalls, tc => {
+    const bridge = resolveBridge(bridgedRoute, tc.name);
+    return bridge ? bridgedToolTier(bridge.toolName, config, tc.input || {}) : nativeToolTier(tc.name);
+  });
   onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
-    ...(ok && !wasStopped && !turnSuperseded && incompleteReason ? { incompleteReason } : {}),
+    ...(reportIncomplete ? { incompleteReason, ...(incompleteEffects ? { effectsApplied: true } : {}) } : {}),
     ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
@@ -90672,7 +90777,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_schedule_list',
-    description: '列出用户现有的定时任务(只读、零副作用)。每条回 {id,title,enabled,nextRunAt,payloadKind,lastResult,lastMode,describeKey,describeParams}。何时用:用户问「我都排了些什么」「周报那条还在吗」,或你要改/删某一条之前先拿到它的 id。何时别用:别把整张表念给用户听——挑他问的那几条说。',
+    description: '列出用户现有的定时任务(只读、零副作用)。每条回 {id,title,enabled,nextRunAt,payloadKind,lastResult,lastMode,describeKey,describeParams}。何时用:用户问「我都排了些什么」「周报那条还在吗」,或你要改/删某一条之前先拿到它的 id。何时别用:别把整张表念给用户听——挑他问的那几条说。lastResult=needs_you 有两种:等用户批准,或上一次没正常收尾、但已经执行过会产生影响的操作(可能已经生效,收件箱的通知写明是哪一种)——后一种要请用户先打开线程核对,不要替他 run_now 重跑。',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
   },
   {
@@ -90693,7 +90798,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_schedule_run_now',
-    description: '让一条定时任务【立刻】跑一次(不动它的下一次触发时间)。何时用:用户说「现在就跑一遍周报那条」,或某次失败/结果未知之后要补一次。何时别用:① 这一条正在跑时返回 {ok:false,error:"steward.busy"}(只挡这一条自己;别的任务在跑不影响)——不要轮询重试,如实告诉用户;② 它是一次【新】的执行记录,不是对上一次的重试;③ 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——立刻真跑一次(prompt 载荷会开线程调模型)与排新任务、删任务同一档,把它作为提议交给用户,不要重试。**暂停中的任务也能手动跑一次**(暂停只管到点自动触发),这时返回里带 wasPaused:true 与说明,且不会把它恢复。返回 {ok,outcome,task},outcome ∈ succeeded/failed/needs_you/skipped。',
+    description: '让一条定时任务【立刻】跑一次(不动它的下一次触发时间)。何时用:用户说「现在就跑一遍周报那条」,或某次失败/结果未知之后要补一次。何时别用:① 这一条正在跑时返回 {ok:false,error:"steward.busy"}(只挡这一条自己;别的任务在跑不影响)——不要轮询重试,如实告诉用户;② 它是一次【新】的执行记录,不是对上一次的重试;③ 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——立刻真跑一次(prompt 载荷会开线程调模型)与排新任务、删任务同一档,把它作为提议交给用户,不要重试。**暂停中的任务也能手动跑一次**(暂停只管到点自动触发),这时返回里带 wasPaused:true 与说明,且不会把它恢复。返回 {ok,outcome,reason?,note?,task},outcome ∈ succeeded/failed/needs_you/skipped;没成功时 reason 是原因码。needs_you 有两种:reason=permission_denied 是等用户批准;reason 以 may_have_executed: 开头是这一次没正常收尾、但之前已经执行过会产生影响的操作(写文件、发消息),可能已经生效——请用户先打开线程核对,不要再跑一次。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['id'],
       properties: { id: { type: 'string', minLength: 1, description: '定时任务 id。' }, basis: { type: 'object', description: '可选。依据(事件 seq/记忆 id)' } },
@@ -104814,10 +104919,13 @@ const STEWARD_DIGEST_KIND_TEXT = Object.freeze({
 // 本函数是管家侧唯一的取话口:查既有表,查不到就【如实说未知】并把原词带上 —— 不许在这里
 // 编第二套解释,也不许把不认识的类悄悄说成「执行失败」(那是把不知道说成知道)。
 // 返回 '' 表示这条事件根本没带类别(不是「不知道」,是「没这回事」),调用方据此整段不出现。
+// 「类名:细节」形的类(定时任务的 may_have_executed:empty_reply)整词查不到时按冒号前的类名再查一次,仍是同一张表。
 function stewardFailureExplain(errorClass) {
   const raw = stewardSanitizeText(errorClass);
   if (!raw) return '';
-  const row = (ERROR_CLASSES && Object.prototype.hasOwnProperty.call(ERROR_CLASSES, raw)) ? ERROR_CLASSES[raw] : null;
+  const has = key => Boolean(ERROR_CLASSES) && Object.prototype.hasOwnProperty.call(ERROR_CLASSES, key);
+  const key = has(raw) ? raw : raw.split(':')[0];
+  const row = key && has(key) ? ERROR_CLASSES[key] : null;
   // 「表里没这一条」与「表里有但没写人话」是同一件事:我们说不出它是什么。合成一个出口,
   // 于是这句话在全仓只有一种写法(静态锁 ⑧f 按「恰一处」数它)。
   const zh = row ? stewardSanitizeText(row.zh) : '';
@@ -106696,7 +106804,10 @@ function stewardSelfServeEntry(key) {
 }
 
 // 收件箱事件 -> 处置意图。返回 null = 只进回合层(让模型说,不自动动手)。
-//   failed  : run 类(事件带 runId 与 nodeId)-> retry_node;回合类 -> thread_continue「继续」
+//   failed  : run 类(事件带 runId 与 nodeId)-> retry_node;回合类 -> thread_continue「继续」。
+//             例外:定时任务回合记成「操作可能已经执行」(errorClass 带 06j SCHEDULER_MAY_HAVE_EXECUTED 前缀,13s 记 needs_you)
+//             -> 只进回合层。那一回合没正常收尾,但此前已经成功执行过有副作用的操作(「把日报发给我」已经发出去、模型
+//             最后只回了推理);自动「继续」可能把同一件事再做一遍。合并行的 errorClasses 里有一条是这种也算。
 //   stalled : 只有【重启续跑类】(run_interrupted / run_resume_deferred)才自动 resume;
 //             node_idle_aborted / node_no_progress_aborted / run_stalled 是「跑不动」而不是「被打断」,
 //             盲目续跑只会再撞一次同一堵墙 -> 一律只进回合层。
@@ -106711,6 +106822,8 @@ function stewardSelfServePlan(evt) {
       return { intent: 'retry', label: '重试', tool: 'steward_run_action', sessionId, runId,
         args: { sessionId, runId, action: 'retry_node', nodeId: String(payload.nodeId) } };
     }
+    const classes = [payload.errorClass, ...(Array.isArray(payload.errorClasses) ? payload.errorClasses : [])];
+    if (classes.some(schedulerMayHaveExecuted)) return null;
     // 原话固定为「继续」(不由模型编);origin 标进决策日志的 basis,事后能分清哪一句是自理重试。
     return { intent: 'retry', label: '重试', tool: 'steward_thread_continue', sessionId, runId: '',
       args: { sessionId, message: '继续' }, origin: 'steward-retry' };
@@ -108203,7 +108316,8 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
 const STEWARD_COMMITMENT_TEXT = Object.freeze({
   upcoming: n => `${n} 件定时任务 24 小时内要触发`,
   missed: n => `${n} 件定时任务过期或结果未知`,
-  needsYou: n => `${n} 件定时任务等你批准`,
+  // needs_you 不只是「等你批准」:还有「操作可能已经执行、先核对」(06j SCHEDULER_MAY_HAVE_EXECUTED),统称「等你处理」。
+  needsYou: n => `${n} 件定时任务等你处理`,
 });
 const STEWARD_COMMITMENT_I18N = Object.freeze({
   upcoming: 'stewardShell.digest.commitment.upcoming',
@@ -110394,23 +110508,36 @@ function schedulerTurnOutcome(result, options = {}) {
   const inner = result?.result && typeof result.result === 'object' ? result.result : null;
   const neverRan = !inner && !!result?.stopped;
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
-  let outcome, error = String(options.error || '');
+  let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
-  // 已正常收到服务商响应，但没有完整答复。任务记录和会话收尾共用此判据，不能静默报成功。
-  else if (inner?.incompleteReason) { outcome = 'failed'; error = String(inner.incompleteReason); }
+  // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
+  // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
+  // 「什么都没做成」:记 needs_you —— 不计入连败熔断(收尾段只给 failed 记连败),错误码(06j SCHEDULER_MAY_HAVE_EXECUTED
+  // 前缀)写明操作可能已经生效,管家也不会替它自动「继续」(13p stewardSelfServePlan),由用户核对线程后再决定要不要重跑;
+  // 原样重跑会把已经发出去的东西再发一遍。没有副作用的照旧 failed。
+  else if (inner?.incompleteReason) {
+    const reason = String(inner.incompleteReason);
+    mayHaveExecuted = inner.effectsApplied === true;
+    if (mayHaveExecuted) { outcome = 'needs_you'; error = SCHEDULER_MAY_HAVE_EXECUTED + reason; }
+    else { outcome = 'failed'; error = reason; }
+  }
   else outcome = 'succeeded';
   return { outcome, error, patch: {
     seq: Math.max(0, Number(result?.turnSeq) || 0), ok: outcome === 'succeeded',
     aborted: !!(inner ? inner.aborted : result?.stopped),
-    errorClass: String(inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
+    // 「可能已经执行」优先于回合自带的 errorClass(死循环护栏停下的回合自带 tool_loop):管家读这一格判断要不要动手
+    // (13p stewardSelfServePlan),它不能被盖掉。等你批准(permission_denied)的口径不变。
+    errorClass: String((mayHaveExecuted && error) || inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
     ...(options.quiet && outcome === 'succeeded' ? { quiet: true } : {}),
   } };
 }
 
-async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false) {
+// receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
+// (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
+async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-fire')) return WorkDataMaintenanceHooks.run('scheduler-fire', () => schedulerFireOnce(...arguments));
   const task = schedTask;
   const startedMs = schedulerClockNow();
@@ -110716,6 +110843,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     delete task.state.inFlightSnapshot;
     task.state.lastResult = outcome;
     // skipped(撞上限 / 8a 目标线程忙)既不是失败也不是成功:连败计数原样不动(与上面撞上限那一支同口径)。
+    // needs_you(等你批准 / 操作可能已经执行)不计连败,并与其它非失败结果一样把连败清零:回合确实跑起来并动了手,
+    // 停在要人核对的地方 —— 它不是「这条任务本身坏了」的证据,连着几次也不熔断;每一次都单独发 needs_you 通知。
     if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
     else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
     let tripped = false;
@@ -110746,14 +110875,17 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         consecutiveFailures: task.state.consecutiveFailures,
       });
     } else if (outcome === 'needs_you') {
+      // reason 让通知分清「等你批准」与「操作可能已经执行、先核对」(13t SCHEDULER_NOTICE_TEXT.needs_you)。
       void schedulerNotify('onSchedulerNotice', {
         kind: 'needs_you', taskId: task.id, title: task.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
+        ...(error ? { reason: error } : {}),
       });
     } else if (outcome === 'failed' && executionTask.payload.kind === 'playbook') {
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
+    if (receipt && error) receipt.error = error;
     return outcome;
   }, 4096);
 }
@@ -110784,7 +110916,7 @@ function schedulerDispatchFire(task, mode, dueMs, fromRecoveryQueue = false) {
 // occurrenceKey = taskId@dueIso,而 dueIso 取「此刻」—— 同一毫秒里按两下(假时钟下更是必然,时钟是钉死的)
 // 会撞出同一个 key,那就变成「同一 occurrence 的第二次尝试」,与承诺投影的语义相反。往后挪到第一个没被用过的
 // 毫秒:生产上这一步恒是无操作,只有钉死时钟的 e2e 会走进循环。
-// 返回 { busy: true }(这一条正在跑,调用方各按自己的信封拒)或 { busy: false, outcome }。
+// 返回 { busy: true }(这一条正在跑,调用方各按自己的信封拒)或 { busy: false, outcome, error? }(error 同 fires 行的 error)。
 function schedulerTaskBusy(task) {
   return !!(task && (task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)));
 }
@@ -110794,7 +110926,11 @@ async function schedulerRunNow(task) {
   let manualDueMs = schedulerClockNow();
   while (schedulerRuntime.attempts.has(occurrenceKey(task.id, manualDueMs))) manualDueMs += 1;
   schedulerRuntime.inFlightTaskIds.add(task.id);
-  try { return { busy: false, outcome: await schedulerFireOnce(task, 'manual', manualDueMs) }; }
+  try {
+    const receipt = {};
+    const outcome = await schedulerFireOnce(task, 'manual', manualDueMs, false, receipt);
+    return { busy: false, outcome, ...(receipt.error ? { error: receipt.error } : {}) };
+  }
   finally { schedulerRuntime.inFlightTaskIds.delete(task.id); }
 }
 
@@ -111457,6 +111593,9 @@ async function stewardImplScheduleResume(args, ctx, config) {
 //    新 occurrence(mode:'manual')、同毫秒撞 key 时往后挪一格(假时钟下时钟是钉死的,必走这段循环)。
 //    修前这里另写了一份「全局并发 1」:看 schedulerRuntime.ticking,别的任务在跑就拒,自己跑时整段占着
 //    ticking —— 一条慢任务能把管家的手动运行和 tick 的到点派单一起挡住。
+// run_now 回「可能已经执行」(06j SCHEDULER_MAY_HAVE_EXECUTED)时附给模型的那句话。
+const SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE = '这一次没有正常收尾,但之前已经执行过会产生影响的操作(写文件、发消息等),这些操作可能已经生效。'
+  + '如实告诉用户,请他先打开这条线程核对结果;不要再运行一次,也不要替它发「继续」,以免重复执行。这不是「等用户批准」。';
 async function stewardImplScheduleRunNow(args, ctx, config) {
   const gate = schedulerToolGate(config); if (gate) return gate;
   // 第二轮工具走查(F16):run_now 修前没有无人值守闸,而 create / delete 在 inbox 触发下都回 propose_required ——
@@ -111486,9 +111625,17 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
+  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有两种,只看 outcome 分不出来:
+  // permission_denied 是等用户批准;06j SCHEDULER_MAY_HAVE_EXECUTED 前缀是回合没正常收尾、但之前已经执行过有副作用的操作 ——
+  // 这一种如果被当成「等批准」或「再跑一次就好」,就会把已经发出去的东西再发一遍,所以另附一句明确的说明。
+  const reason = outcome !== 'succeeded' ? String(ran.error || '') : '';
+  const notes = [];
+  if (schedulerMayHaveExecuted(reason)) notes.push(SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE);
+  if (wasPaused) notes.push('这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。');
   return {
-    ok: true, outcome, task: schedulerToolRow(task),
-    ...(wasPaused ? { wasPaused: true, note: '这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。' } : {}),
+    ok: true, outcome, ...(reason ? { reason } : {}), task: schedulerToolRow(task),
+    ...(wasPaused ? { wasPaused: true } : {}),
+    ...(notes.length ? { note: notes.join('\n') } : {}),
   };
 }
 
@@ -111593,7 +111740,11 @@ async function schedulerOnReminderDue(schedRow) {
 const SCHEDULER_NOTICE_TEXT = Object.freeze({
   skipped: title => `定时任务《${title}》错过了这一次,已经跳过`,
   tripped: title => `定时任务《${title}》连着失败三次,已经自动停用`,
-  needs_you: title => `定时任务《${title}》要你批准之后才跑得下去`,
+  // needs_you 有两种:等你批准(permission_denied),与回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED)。
+  // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
+  needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
+    ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+    : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
@@ -111603,7 +111754,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
   const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
-  const summary = stewardClipSummary(make(title));
+  const summary = stewardClipSummary(make(title, String(raw.reason || '')));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。

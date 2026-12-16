@@ -1624,6 +1624,21 @@ function planDiscoveryToolBatchAllowed(toolCalls, bridgedRoute, config) {
   });
 }
 
+// 原生回合「没有给出完整答复」的原因(空串 = 完整)。唯一判定点:回合收尾把它带在 result.incompleteReason 上,
+// 普通聊天的 result.ok 不受影响;调度器(13s schedulerTurnOutcome)据此不把这次记成成功。
+// 修前只在「模型给了最终回答」那一支判(输出上限 / 上下文满 / 内容拦截 / 空回复),被死循环护栏(tool_loop)、
+// 工具调用上限或回合 token 预算保护(budget_guard,默认关)停下的回合都不设,定时任务照样记 succeeded。
+// 优先级:护栏停 > 上限停 > 预算停 > 服务商截断/拦截 > 空回复。
+function providerTurnIncompleteReason({ finishReason = '', text = '', loopAborted = false, toolCallLimit = false, budgetGuard = false } = {}) {
+  if (loopAborted) return 'tool_loop';
+  if (toolCallLimit) return 'tool_call_limit';
+  if (budgetGuard) return 'budget_guard';
+  if (providerWireContentFiltered(finishReason)) return 'content_filter';
+  if (providerWireContextExceeded(finishReason)) return 'context_exceeded';
+  if (providerWireOutputLimited(finishReason)) return 'output_limit';
+  return String(text || '').trim() ? '' : 'empty_reply';
+}
+
 // N9: 并行只读「岛」规划(纯函数,可独立测试)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
 // (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
 // 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
@@ -2857,6 +2872,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return delegated;
   };
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
+  // 本回合已经给过一次完整的最终回答,之后才被产物自检 / 插话续了一轮。续的那一轮回空不是「没有最终回答」(见回合收尾处)。
+  let finalAnswerGiven = false;
   // P2-14: 数值单一事实源见 07-autonomy.js 的 LOOP_GUARD_LIMITS(与 08-agent-runs.js 的 SUB_LOOP_* 对称)。
   const LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(注入恢复指令+重置签名计数,最多 N 轮,仍死循环才硬停)
   // 04 Phase D 语义 loop-guard(§04-D1): 结果指纹无进展判定 -- 与"同签名连击"(loopSig/loopCount)互补。
@@ -3127,6 +3144,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const note = `\n\n[已达工具调用上限 ${maxIters} 轮，停止]`;
           assistantText += note; onEvent({ type: 'assistant_delta', text: note });
           await recordSteersAtHardStop();
+          incompleteReason = providerTurnIncompleteReason({ toolCallLimit: true });
           break;
         }
       }
@@ -3202,6 +3220,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             }
           } catch { /* mission pause must never break the turn */ }
           await recordSteersAtHardStop();
+          // 与工具调用上限同一类:停在了最终回答之前。普通聊天照旧 ok:true(历史完整、发消息即可续跑),定时任务不记成功。
+          incompleteReason = providerTurnIncompleteReason({ budgetGuard: true });
           break;
         }
       }
@@ -4118,6 +4138,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 空回答则落成「空回复」,用户被告知的是错的原因。
       const answerContentFiltered = providerWireContentFiltered(call.finishReason);
       const answerContextExceeded = providerWireContextExceeded(call.finishReason);
+      const answerIncomplete = providerTurnIncompleteReason({ finishReason: call.finishReason, text: call.text });
       if (providerWireOutputLimited(call.finishReason)) {
         const note = '\n\n[回复达到模型输出上限,可能不完整;可发送「继续」让它接着写]';
         assistantText += note; onEvent({ type: 'assistant_delta', text: note });
@@ -4148,6 +4169,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         });
         if (wroteProduct) {
           selfCheckDone = true;
+          if (!answerIncomplete) finalAnswerGiven = true;
           const selfCheckPrompt = '【产物自检】请对照原任务的每一项显式要求，逐项核对你已生成的产物：(1) 是否覆盖所有要求项（清单/字段/类别/行）？(2) 数值与格式是否自洽（CSV 列与摘要一致、金额归位正确、大小写不同的文件名未误判重复）？若发现漏项或不一致，用最小步骤补全；若全部满足，简短确认完成即可。不要重复已完成的步骤。';
           session.providerHistory.push({ role: 'user', content: selfCheckPrompt });
           onEvent({ type: 'self_check', state: 'invoked', turnSeq: session.turnSeq });
@@ -4158,17 +4180,25 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 最终回答流式期间到达的插话:/api/steer 已回 ok(接受了),这里若直接 break,队列随回合结束被丢掉、
       // 模型永远看不到。回合还在跑就再转一圈:循环顶端 drainSteerQueue 注入插话,模型接着回应(同 Kimi 的 follow-up)。
       // 历史此刻是完整的(最终回答已入历史,没有未配对的工具调用),在边界注入是配对安全的。
-      if (reg.state === 'running' && Array.isArray(reg.steerQueue) && reg.steerQueue.length) { separateNextIterationText(); continue; }
+      if (reg.state === 'running' && Array.isArray(reg.steerQueue) && reg.steerQueue.length) {
+        if (!answerIncomplete) finalAnswerGiven = true;
+        separateNextIterationText(); continue;
+      }
       // 空回复(正常结束、没有文字也没有工具调用):修前回合就这么静悄悄地结束,界面上只剩一个空气泡,用户分不清是
       // 还在跑、出错了还是模型真的什么都没说。给一句看得见的提示 —— 同上面「输出上限」那句,只进显示正文、不进
       // providerHistory(历史里不塞一条伪造的 assistant,下一回合的请求照旧合法)。命中输出上限的那种已经有自己的提示。
       // 保留普通聊天的 ok 语义。只在真正收尾时标记，插话或自检后得到的完整回答照常成功。
-      incompleteReason = answerContentFiltered ? 'content_filter' : answerContextExceeded ? 'context_exceeded'
-        : providerWireOutputLimited(call.finishReason) ? 'output_limit' : !String(call.text || '').trim() ? 'empty_reply' : '';
-      if (incompleteReason === 'empty_reply') {
-        const note = emptyReplyNotice(config && config.locale, Boolean(assistantText.trim()));
-        assistantText += note; onEvent({ type: 'assistant_delta', text: note });
-        try { logEvent({ kind: 'provider_empty_reply', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, finishReason: call.finishReason || '', hadReasoning: Boolean(call.reasoning) }); } catch { /* telemetry must never break a turn */ }
+      // 本回合早先已经有过完整的最终回答(之后被产物自检 / 插话续了一轮,finalAnswerGiven)时,续的这一轮回空不算空回复:
+      // 用户已经拿到答复,任务做完了 —— 修前定时任务把它记成失败,改记账之后又会变成「可能已经执行、先核对」,两样都不对;
+      // 「模型没有给出最终回答」那句提示在这里也是错的,不加。「交办核验」那一种续跑不算:它正是因为那次回答没被采信才发的。
+      const emptyAfterAnswer = answerIncomplete === 'empty_reply' && finalAnswerGiven;
+      incompleteReason = emptyAfterAnswer ? '' : answerIncomplete;
+      if (answerIncomplete === 'empty_reply') {
+        if (!emptyAfterAnswer) {
+          const note = emptyReplyNotice(config && config.locale, Boolean(assistantText.trim()));
+          assistantText += note; onEvent({ type: 'assistant_delta', text: note });
+        }
+        try { logEvent({ kind: 'provider_empty_reply', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, finishReason: call.finishReason || '', hadReasoning: Boolean(call.reasoning), ...(emptyAfterAnswer ? { afterFinalAnswer: true } : {}) }); } catch { /* telemetry must never break a turn */ }
       }
       break;
     }
@@ -4198,7 +4228,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // v0.8-S7: loop-guard finish (§4 A3). The turn stopped itself to escape a repeated-call死循环; this is a
   // NORMAL (non-aborted) completion — the assistant message gets a SELF-CONTAINED note, deliberately
   // DISTINCT from 「已达工具调用上限」 (iteration cap) so the UI + the model can tell the two apart.
-  if (loopAborted) { const note = '\n\n⚠ 检测到重复调用，已停止本轮。'; assistantText += note; onEvent({ type: 'assistant_delta', text: note }); }
+  if (loopAborted) {
+    const note = '\n\n⚠ 检测到重复调用，已停止本轮。'; assistantText += note; onEvent({ type: 'assistant_delta', text: note });
+    incompleteReason = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
+  }
 
   // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
   // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
@@ -4427,8 +4460,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // v1.0 收官安全加固:result 错误经 redact + 剥 URL userinfo 再回显(与显示路径一致);transportError 原文
   // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
+  // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
+  // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
+  const reportIncomplete = Boolean(ok && !wasStopped && !turnSuperseded && incompleteReason);
+  const incompleteEffects = reportIncomplete && turnEffectsApplied(turnSummary, toolCalls, tc => {
+    const bridge = resolveBridge(bridgedRoute, tc.name);
+    return bridge ? bridgedToolTier(bridge.toolName, config, tc.input || {}) : nativeToolTier(tc.name);
+  });
   onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
-    ...(ok && !wasStopped && !turnSuperseded && incompleteReason ? { incompleteReason } : {}),
+    ...(reportIncomplete ? { incompleteReason, ...(incompleteEffects ? { effectsApplied: true } : {}) } : {}),
     ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 

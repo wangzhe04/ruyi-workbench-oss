@@ -838,7 +838,8 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
 const STEWARD_COMMITMENT_TEXT = Object.freeze({
   upcoming: n => `${n} 件定时任务 24 小时内要触发`,
   missed: n => `${n} 件定时任务过期或结果未知`,
-  needsYou: n => `${n} 件定时任务等你批准`,
+  // needs_you 不只是「等你批准」:还有「操作可能已经执行、先核对」(06j SCHEDULER_MAY_HAVE_EXECUTED),统称「等你处理」。
+  needsYou: n => `${n} 件定时任务等你处理`,
 });
 const STEWARD_COMMITMENT_I18N = Object.freeze({
   upcoming: 'stewardShell.digest.commitment.upcoming',

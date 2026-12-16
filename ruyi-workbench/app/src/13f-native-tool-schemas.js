@@ -1572,7 +1572,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_schedule_list',
-    description: '列出用户现有的定时任务(只读、零副作用)。每条回 {id,title,enabled,nextRunAt,payloadKind,lastResult,lastMode,describeKey,describeParams}。何时用:用户问「我都排了些什么」「周报那条还在吗」,或你要改/删某一条之前先拿到它的 id。何时别用:别把整张表念给用户听——挑他问的那几条说。',
+    description: '列出用户现有的定时任务(只读、零副作用)。每条回 {id,title,enabled,nextRunAt,payloadKind,lastResult,lastMode,describeKey,describeParams}。何时用:用户问「我都排了些什么」「周报那条还在吗」,或你要改/删某一条之前先拿到它的 id。何时别用:别把整张表念给用户听——挑他问的那几条说。lastResult=needs_you 有两种:等用户批准,或上一次没正常收尾、但已经执行过会产生影响的操作(可能已经生效,收件箱的通知写明是哪一种)——后一种要请用户先打开线程核对,不要替他 run_now 重跑。',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
   },
   {
@@ -1593,7 +1593,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_schedule_run_now',
-    description: '让一条定时任务【立刻】跑一次(不动它的下一次触发时间)。何时用:用户说「现在就跑一遍周报那条」,或某次失败/结果未知之后要补一次。何时别用:① 这一条正在跑时返回 {ok:false,error:"steward.busy"}(只挡这一条自己;别的任务在跑不影响)——不要轮询重试,如实告诉用户;② 它是一次【新】的执行记录,不是对上一次的重试;③ 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——立刻真跑一次(prompt 载荷会开线程调模型)与排新任务、删任务同一档,把它作为提议交给用户,不要重试。**暂停中的任务也能手动跑一次**(暂停只管到点自动触发),这时返回里带 wasPaused:true 与说明,且不会把它恢复。返回 {ok,outcome,task},outcome ∈ succeeded/failed/needs_you/skipped。',
+    description: '让一条定时任务【立刻】跑一次(不动它的下一次触发时间)。何时用:用户说「现在就跑一遍周报那条」,或某次失败/结果未知之后要补一次。何时别用:① 这一条正在跑时返回 {ok:false,error:"steward.busy"}(只挡这一条自己;别的任务在跑不影响)——不要轮询重试,如实告诉用户;② 它是一次【新】的执行记录,不是对上一次的重试;③ 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——立刻真跑一次(prompt 载荷会开线程调模型)与排新任务、删任务同一档,把它作为提议交给用户,不要重试。**暂停中的任务也能手动跑一次**(暂停只管到点自动触发),这时返回里带 wasPaused:true 与说明,且不会把它恢复。返回 {ok,outcome,reason?,note?,task},outcome ∈ succeeded/failed/needs_you/skipped;没成功时 reason 是原因码。needs_you 有两种:reason=permission_denied 是等用户批准;reason 以 may_have_executed: 开头是这一次没正常收尾、但之前已经执行过会产生影响的操作(写文件、发消息),可能已经生效——请用户先打开线程核对,不要再跑一次。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['id'],
       properties: { id: { type: 'string', minLength: 1, description: '定时任务 id。' }, basis: { type: 'object', description: '可选。依据(事件 seq/记忆 id)' } },

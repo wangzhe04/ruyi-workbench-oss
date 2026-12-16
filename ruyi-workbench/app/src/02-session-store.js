@@ -3902,6 +3902,51 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
+// 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
+// schedulerTurnOutcome)靠它区分「什么都没做成」(failed)与「操作可能已经生效、只是没说完」(needs_you:不计连败、
+// 不该原样重跑 —— 「把日报发给我」发出去了、模型最后只回了推理没回正文,重跑就是第二封)。
+// 判据只复用既有分类,不另立名单:
+//   ① 回合摘要(上面 buildTurnSummary)的 filesChanged / artifacts,以及不可逆账(02f IRREVERSIBLE_*_KIND)里没失败的那几条;
+//   ② 调用方给的 tierOf(内建 nativeToolTier、桥接 bridgedToolTier;未知工具一律 exec)不是 read 的成功调用。
+//      不可逆账对桥接工具只收白名单(「不谎称账全」),这里要的是反方向的保守:漏判的代价是用户重跑出重复的副作用。
+// 失败的调用(ok:false / isError / success:false / 只回 {error})只有【结果证明已经执行到了目标】时才算(toolResultReachedTarget):
+// 02f 不可逆账头注的同一条 —— exec 命令结果失败也记账,命令已跑,副作用可能已发生(脚本把日报发出去之后以退出码 1 结束)。
+// 被拒、参数不合格、工作区闸、被死循环护栏拦下的都没有执行,结果里也没有这类证据,照旧不算。
+// 不可逆账条只带 ok、不带结果,分不清「跑了但失败」与「执行前被拒」,所以账里失败的那几条由下面按结果逐条判,账本身只认没失败的。
+// 幂等跳过(op:'skip',同一路径同内容的 file_write)也不算:与 buildTurnSummary 同一口径,什么都没改。
+function turnEffectsApplied(summary, toolCalls, tierOf) {
+  const s = (summary && typeof summary === 'object') ? summary : {};
+  if ((Array.isArray(s.filesChanged) && s.filesChanged.length) || (Array.isArray(s.artifacts) && s.artifacts.length)
+      || (Array.isArray(s.irreversible) && s.irreversible.some(item => item && item.ok !== false))) return true;
+  if (typeof tierOf !== 'function') return false;
+  return (Array.isArray(toolCalls) ? toolCalls : []).some(tc0 => {
+    const tc = unwrapToolInvokeCall(tc0);
+    if (!tc || typeof tc.name !== 'string' || !tc.name) return false;
+    const r = asResultObject(tc.result);
+    if (r && r.op === 'skip') return false;
+    const failed = !!r && (r.ok === false || r.isError === true || r.success === false
+      || (r.error != null && r.error !== '' && r.ok !== true && r.success !== true));
+    if (failed && !toolResultReachedTarget(r)) return false;
+    let tier = 'exec';
+    try { tier = tierOf(tc) || 'exec'; } catch { tier = 'exec'; }
+    return tier !== 'read';
+  });
+}
+// 失败的工具结果里有没有「已经执行到了目标」的证据。只认两种既有结果形状,不按工具名另立名单:
+//   ① 进程跑起来过 —— 04 runProcess 的收尾载荷(timedOut / interrupted 两个布尔恒在,powershell_run / script_run 都回它):
+//      超时被杀、被中断,或带一个真实退出码(非零退出;被信号终止时 code 为 null)。进程根本没起来(spawn 失败、工作目录不存在)
+//      时 runProcess 给的是合成的 -1、两个布尔都是 false —— 真实退出码在 Windows 上不会是负数(GetExitCodeProcess 是无符号的),
+//      POSIX 上是 0–255,12 runPythonScript 也按这一点认「解释器不存在」。
+//   ② 请求到了对端 —— 11 httpRequest 拿到了 HTTP 状态码(4xx / 5xx 也是对端收到并处理过的;连不上、超时则没有 statusCode)。
+// 执行前的拒绝(invalid_args / 工作区闸 / 权限 / 死循环护栏 / 计划模式 / 被设置关掉)的 code 是字符串或缺席,两个布尔也不在。
+function toolResultReachedTarget(r) {
+  if (!r || typeof r !== 'object') return false;
+  if (Number.isInteger(r.statusCode)) return true;
+  if (typeof r.timedOut !== 'boolean' || typeof r.interrupted !== 'boolean') return false;
+  if (r.timedOut || r.interrupted) return true;
+  return r.code === null || (Number.isInteger(r.code) && r.code !== -1);
+}
+
 // v0.8-S0 A6: detect an interrupted (dangling) turn from providerHistory. Dangling shapes:
 //   - the tail is a role:'user' message with no assistant reply after it (turn never got answered);
 //   - the tail is a role:'tool' message (turn stopped mid tool-loop, see below);

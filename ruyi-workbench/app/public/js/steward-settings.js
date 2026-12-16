@@ -856,11 +856,17 @@ export function createStewardSettingsDomain({
   }
 
   function scheduleRecoveryKey(error) {
+    // 06j SCHEDULER_MAY_HAVE_EXECUTED（13s 记 needs_you）：回合没正常收尾，但此前已成功执行过有副作用的操作。
+    // 先于下面按原因给的提示：这时最要紧的是别原样重跑，免得把已经发出的东西再发一遍。
+    if (typeof error === 'string' && error.startsWith('may_have_executed:')) return 'settings.steward.schedule.recovery.mayHaveExecuted';
     switch (error) {
       case 'empty_reply': return 'settings.steward.schedule.recovery.emptyReply';
       case 'output_limit': return 'settings.steward.schedule.recovery.outputLimit';
       case 'context_exceeded': return 'settings.steward.schedule.recovery.contextExceeded';
       case 'content_filter': return 'settings.steward.schedule.recovery.contentFiltered';
+      case 'tool_loop': return 'settings.steward.schedule.recovery.toolLoop';
+      case 'tool_call_limit': return 'settings.steward.schedule.recovery.toolCallLimit';
+      case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
       case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
     }
     if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';

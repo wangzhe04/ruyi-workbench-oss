@@ -157,6 +157,10 @@ function normalizeCapText(raw) {
       const note = ev.filter(e => e.type === 'assistant_delta').map(e => e.text || '').join('');
       ok(note.includes('预算保护') && note.includes('60'), 'E8 触顶对模型/用户可见(预算说明 note,不静默吞掉)');
       ok(!!(ev.find(e => e.type === 'result') || {}).ok, 'E9 回合正常结束(历史完整,可发消息续跑)');
+      // 定时任务记账(13s schedulerTurnOutcome):停在最终回答之前,与工具调用上限同一类 —— 带 incompleteReason,不记成功;
+      // 一次工具都没跑,不带 effectsApplied(记 failed 而不是「可能已经执行」)。修前不带原因,定时任务照样记 succeeded。
+      const resC = ev.find(e => e.type === 'result') || {};
+      ok(resC.incompleteReason === 'budget_guard' && resC.effectsApplied === undefined, 'E9b 触顶的回合带 incompleteReason:budget_guard、无 effectsApplied(实得 ' + JSON.stringify({ incompleteReason: resC.incompleteReason, effectsApplied: resC.effectsApplied }) + ')');
       const logs = await C.waitLog(l => l.kind === 'budget_guard_trip', 3000);
       ok(logs.length === 1 && logs[0].budget === 60, 'E10 触顶落脱敏审计账(恰好一条)');
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }

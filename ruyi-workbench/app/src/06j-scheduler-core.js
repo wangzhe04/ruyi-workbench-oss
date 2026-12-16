@@ -62,6 +62,15 @@ const SCHEDULER_ON_FAILURE = Object.freeze(['notify']);
 const SCHEDULER_FIRE_MODES = Object.freeze(['ontime', 'late', 'manual']);
 const SCHEDULER_PHASES = Object.freeze(['registered', 'dispatched', 'running', 'reconciled']);
 const SCHEDULER_OUTCOMES = Object.freeze(['succeeded', 'failed', 'needs_you', 'skipped', 'unknown']);
+// needs_you 的第二种原因(第一种是等你批准 permission_denied):回合没有正常收尾(09 result.incompleteReason),
+// 但此前已经成功执行过有副作用的操作(09 result.effectsApplied)。错误码 = 本前缀 + 原因,例如 may_have_executed:empty_reply;
+// fires 行的 error、会话头 stewardLastTurn.errorClass、needs_you 通知的 reason 共用。读它的有 13s(记账)、13t(通知措辞)、
+// 13p(管家不自动重试)与界面 steward-settings scheduleRecoveryKey(前端抄同一字面量)。住在这里而不是 13s:13p 排在 13s 之前,
+// 直接引用 13s 会是一条新前向边。
+const SCHEDULER_MAY_HAVE_EXECUTED = 'may_have_executed:';
+function schedulerMayHaveExecuted(error) {
+  return typeof error === 'string' && error.startsWith(SCHEDULER_MAY_HAVE_EXECUTED);
+}
 const SCHEDULER_CREATORS = Object.freeze(['user', 'steward']);
 // 127 波 2-ter S-a:定时任务开的线程用哪一档模型。**与 13f steward_thread_new 的 tier 枚举是同一份值域**,
 // 这里抄字面量而不引用 —— 本文件零引用(见文件头),而 13f 在 manifest 里排在后面。两处相等由
