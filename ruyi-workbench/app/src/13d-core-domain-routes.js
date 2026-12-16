@@ -1935,6 +1935,13 @@ async function handleInterventionApiRoutes(req, res, pathname) {
         const text = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail, null, 2) : '';
         p.detailsText = text.slice(0, 32000);
         p.detailsComplete = !!detail && text.length <= 32000;
+        // 3.1 走查（事项待决）：工作台权限弹窗之外，这里也要说得出「是哪一类高风险」。判据只有 06i 那一份
+        // （与 steward_decide、原生闸门同源），这里只读它的结论：机器键给前端按两份语言包取人话，不在前端另写正则。
+        if (p.type === 'permission') {
+          const exempt = stewardExemptReason(p.toolName, p.input);
+          p.exemptCategory = exempt?.category || '';
+          p.exemptBy = exempt?.by || '';
+        }
       }
     }
     // 150 P6:弹窗的「来自哪条线程」与列表同一套显示还原(标题本来就不进 ETag,见上)。
