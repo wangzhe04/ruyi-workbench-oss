@@ -2,11 +2,73 @@
 'use strict';
 // Opt-in Windows release acceptance. Uses actual ZIPs, tag-produced data and isolated homes.
 // Does not publish, change the real installation or silently count skipped packaging as success.
+//
+// Usage (Windows, from the repository):
+//   node dev-harness/release-package-acceptance.js --slim <Ruyi-slim.zip> --full <Ruyi-full.zip> --output <new short dir>
+//     [--baseline-tag v3.0.1]          upgrade-drill baseline release tag (default v3.0.1). The tag must exist and its
+//                                      ruyi-workbench/package.json must declare exactly that version (v<version>).
+//     [--baseline-ref <git ref>]       optional; must resolve to the same commit as refs/tags/<baseline-tag>
+//                                      (default: the tag itself; kept for older invocations such as --baseline-ref v3.0.1).
+//     [--baseline-zip <released.zip>]  optional; seed the old data with the actual released ZIP of that tag instead of
+//                                      `git archive` tag source. Its package.json version and app/server.js bytes must
+//                                      match the tag; it runs on its own bundled runtime/node/node.exe when present.
+//     [--repo <dir>] [--journey-parallel 1-4] [--journey-barrier <marker.json>]
+// Examples:
+//   ... --baseline-tag v3.0.3                                   (drill from the v3.0.3 tag source)
+//   ... --baseline-tag v3.0.3 --baseline-zip D:\rel\Ruyi-slim-v3.0.3.zip   (drill from the real v3.0.3 download)
+// Unknown or repeated options are refused before any work starts. Requiring this file has no side effects;
+// dev-harness/unit/release-package-acceptance-args.test.js pins the option parsing and tag validation.
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process'), crypto = require('crypto');
-const args = Object.fromEntries(process.argv.slice(2).reduce((out, value, i, all) => {
-  if (i % 2 === 0) { if (!/^--[a-z-]+$/.test(value) || !all[i + 1]) throw new Error('Use --name value pairs'); out.push([value.slice(2), all[i + 1]]); } return out;
-}, []));
-const ROOT = path.resolve(args.repo || path.join(__dirname, '..'));
+const DEFAULT_BASELINE_TAG = 'v3.0.1';
+const OPTION_NAMES = Object.freeze(['slim', 'full', 'output', 'repo', 'baseline-tag', 'baseline-ref', 'baseline-zip', 'journey-parallel', 'journey-barrier']);
+// v<major>.<minor>.<patch>[-<pre-release>] with dot/dash-separated non-empty identifiers, so a tag can never spell a git
+// range ('..'), a revision suffix ('^{}', '~', ':') or a path; it is only ever passed as one argv element.
+const RELEASE_TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?)$/;
+function parseArgs(argv) {
+  const values = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const name = argv[i], value = argv[i + 1];
+    if (typeof name !== 'string' || !/^--[a-z-]+$/.test(name) || typeof value !== 'string' || !value || /^--[a-z]/.test(value)) throw new Error('Use --name value pairs');
+    const key = name.slice(2);
+    if (!OPTION_NAMES.includes(key)) throw new Error('Unknown option --' + key + ' (expected one of: ' + OPTION_NAMES.map(n => '--' + n).join(', ') + ')');
+    if (Object.hasOwn(values, key)) throw new Error('Option --' + key + ' was given more than once');
+    values[key] = value;
+  }
+  for (const key of ['slim', 'full', 'output']) if (!values[key]) throw new Error('Missing --' + key);
+  const baselineTag = values['baseline-tag'] || DEFAULT_BASELINE_TAG;
+  if (!RELEASE_TAG.test(baselineTag)) throw new Error('--baseline-tag must be a release tag such as v3.0.1 (got ' + JSON.stringify(baselineTag) + ')');
+  if (values['journey-parallel'] !== undefined && !/^[1-4]$/.test(values['journey-parallel'])) throw new Error('Expected --journey-parallel 1 through 4');
+  return Object.freeze({ ...values, 'baseline-tag': baselineTag, 'baseline-ref': values['baseline-ref'] || 'refs/tags/' + baselineTag });
+}
+// The version a release tag must carry in ruyi-workbench/package.json: 'v3.0.1' -> '3.0.1'.
+function versionOfTag(tag) {
+  const match = RELEASE_TAG.exec(String(tag));
+  if (!match) throw new Error('Not a release tag: ' + JSON.stringify(tag));
+  return match[1];
+}
+// Reads package.json from the tag's own tree (never the working copy) and refuses a tag that names another version.
+function baselineVersionFromTag(root, tag) {
+  const expected = versionOfTag(tag);
+  let text;
+  try {
+    text = cp.execFileSync('git', ['show', 'refs/tags/' + tag + ':ruyi-workbench/package.json'], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch { throw new Error('Baseline tag ' + tag + ' or its ruyi-workbench/package.json is not available in ' + root); }
+  let version;
+  try { version = JSON.parse(text).version; } catch { throw new Error('Baseline tag ' + tag + ' has an unreadable ruyi-workbench/package.json'); }
+  if (version !== expected) throw new Error('Baseline tag ' + tag + ' declares version ' + JSON.stringify(version) + ' in ruyi-workbench/package.json, not ' + expected);
+  return version;
+}
+// File-name-safe label for baseline artifacts; v3.0.1 keeps its historical 'v301'.
+const baselineLabel = tag => 'v' + versionOfTag(tag).replace(/[^0-9A-Za-z]+/g, '');
+// A released ZIP has the package at its root; tolerate one wrapping folder.
+function findBundleRoot(dir) {
+  const isBundle = candidate => fs.existsSync(path.join(candidate, 'package.json')) && fs.existsSync(path.join(candidate, 'app', 'server.js'));
+  if (isBundle(dir)) return dir;
+  const children = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => path.join(dir, entry.name)).filter(isBundle);
+  return children.length === 1 ? children[0] : null;
+}
+let args = Object.freeze({});
+let ROOT = path.resolve(__dirname, '..');
 const { createRunner } = require('./lib/harness');
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port');
@@ -521,14 +583,37 @@ async function installedMcp(python, module, env) {
     check(!result.isError && info.exists === true && info.size === fs.statSync(file).size, module + ': real installed tool call returns exact file metadata');
   } finally { child.stdin.end(); await stop(child); fs.writeFileSync(path.join(scratch, module + '-stderr.log'), stderr); }
 }
-(async () => {
+// Seeds the upgrade drill from the actual released ZIP of the baseline tag instead of tag source.
+async function extractBaseline(zip, tag, candidateNode) {
+  const dest = path.join(scratch, 'baseline-release'); fs.mkdirSync(dest);
+  const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
+  check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), 'baseline ' + tag + ' ZIP entries have safe relative paths');
+  await run('tar.exe', ['-xf', zip, '-C', dest], {}, 'baseline-zip-extract', 600000);
+  const bundle = findBundleRoot(dest);
+  check(Boolean(bundle), 'baseline ' + tag + ' ZIP contains one package root with package.json and app/server.js');
+  const tagServer = cp.execFileSync('git', ['show', 'refs/tags/' + tag + ':ruyi-workbench/app/server.js'], { cwd: ROOT, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  check(hash(path.join(bundle, 'app/server.js')) === crypto.createHash('sha256').update(tagServer).digest('hex'), 'baseline ZIP app/server.js matches the ' + tag + ' tag source bytes');
+  const bundledNode = path.join(bundle, 'runtime/node/node.exe');
+  const node = fs.existsSync(bundledNode) ? 'released-zip' : 'candidate-slim';
+  if (node === 'candidate-slim') { fs.mkdirSync(path.dirname(bundledNode), { recursive: true }); fs.copyFileSync(candidateNode, bundledNode); }
+  report.baseline.zip = { path: path.resolve(zip), sha256: hash(zip), bytes: fs.statSync(zip).size, entries: entries.length, node }; save();
+  return bundle;
+}
+async function main() {
   try {
     if (process.platform !== 'win32') throw new Error('Actual Windows packages require Windows');
-    for (const key of ['slim', 'full', 'baseline-ref', 'output']) if (!args[key]) throw new Error('Missing --' + key);
+    args = parseArgs(process.argv.slice(2));
+    ROOT = path.resolve(args.repo || path.join(__dirname, '..'));
+    const baselineTag = args['baseline-tag'], baselineName = baselineLabel(baselineTag);
     const output = path.resolve(args.output); if (fs.existsSync(output)) throw new Error('Output must be a new directory'); fs.mkdirSync(output, { recursive: true }); scratch = output;
-    report.sourceBaseRevision = revision('HEAD'); report.baseline = { ref: args['baseline-ref'], revision: revision(args['baseline-ref']) };
-    report.baseline.tag = 'v3.0.1';
-    check(report.baseline.revision === revision('refs/tags/v3.0.1'), 'upgrade baseline resolves to the actual v3.0.1 release tag');
+    report.sourceBaseRevision = revision('HEAD');
+    report.baseline = { tag: baselineTag, ref: args['baseline-ref'], source: args['baseline-zip'] ? 'released-zip' : 'tag-source' };
+    // Version first: a missing or mislabelled tag fails here with a readable reason instead of a raw rev-parse error.
+    try { report.baseline.version = baselineVersionFromTag(ROOT, baselineTag); } catch (error) { report.baseline.versionError = error.message; }
+    check(report.baseline.version === versionOfTag(baselineTag), baselineTag + ' tag source declares version ' + versionOfTag(baselineTag)
+      + ' in ruyi-workbench/package.json' + (report.baseline.versionError ? ' (' + report.baseline.versionError + ')' : ''));
+    report.baseline.revision = revision(args['baseline-ref']);
+    check(report.baseline.revision === revision('refs/tags/' + baselineTag), 'upgrade baseline resolves to the actual ' + baselineTag + ' release tag');
     const diff = cp.execFileSync('git', ['diff', '--binary', 'HEAD', '--', 'ruyi-workbench', 'dev-harness'], { cwd: ROOT, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
     report.sourceDirty = Boolean(cp.execFileSync('git', ['status', '--porcelain'], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim());
     report.sourceDiffSha256 = crypto.createHash('sha256').update(diff).digest('hex');
@@ -544,18 +629,24 @@ async function installedMcp(python, module, env) {
     const bundles = {};
     for (const variant of ['slim', 'full']) bundles[variant] = await extract(path.resolve(args[variant]), variant);
     check(!fs.existsSync(path.join(bundles.slim, 'mcp/ai-computer-control/python_embed')), 'Slim does not pretend to include Full ACC');
-    const oldRoot = path.join(scratch, 'baseline-source'); fs.mkdirSync(oldRoot);
-    const archive = path.join(scratch, 'baseline.tar');
-    await run('git', ['archive', '--format=tar', '--output=' + archive, args['baseline-ref'], 'ruyi-workbench'], { cwd: ROOT }, 'baseline-archive');
-    await run('tar.exe', ['-xf', archive, '-C', oldRoot], {}, 'baseline-extract');
-    const oldBundle = path.join(oldRoot, 'ruyi-workbench'); fs.mkdirSync(path.join(oldBundle, 'runtime/node'), { recursive: true });
-    fs.copyFileSync(path.join(bundles.slim, 'runtime/node/node.exe'), path.join(oldBundle, 'runtime/node/node.exe'));
-    check(JSON.parse(fs.readFileSync(path.join(oldBundle, 'package.json'))).version === '3.0.1', 'upgrade data is produced by actual v3.0.1 tag source');
+    let oldBundle;
+    if (args['baseline-zip']) {
+      oldBundle = await extractBaseline(path.resolve(args['baseline-zip']), baselineTag, path.join(bundles.slim, 'runtime/node/node.exe'));
+    } else {
+      const oldRoot = path.join(scratch, 'baseline-source'); fs.mkdirSync(oldRoot);
+      const archive = path.join(scratch, 'baseline.tar');
+      await run('git', ['archive', '--format=tar', '--output=' + archive, args['baseline-ref'], 'ruyi-workbench'], { cwd: ROOT }, 'baseline-archive');
+      await run('tar.exe', ['-xf', archive, '-C', oldRoot], {}, 'baseline-extract');
+      oldBundle = path.join(oldRoot, 'ruyi-workbench'); fs.mkdirSync(path.join(oldBundle, 'runtime/node'), { recursive: true });
+      fs.copyFileSync(path.join(bundles.slim, 'runtime/node/node.exe'), path.join(oldBundle, 'runtime/node/node.exe'));
+    }
+    check(JSON.parse(fs.readFileSync(path.join(oldBundle, 'package.json'))).version === report.baseline.version,
+      'upgrade data is produced by actual ' + baselineTag + (args['baseline-zip'] ? ' released ZIP' : ' tag source'));
     const oldData = path.join(scratch, 'baseline-data'), oldHome = path.join(scratch, 'baseline-home'), work = path.join(scratch, 'work'); fs.mkdirSync(work);
     fs.mkdirSync(path.join(oldData, 'memory/global'), { recursive: true });
     fs.writeFileSync(path.join(oldData, 'memory/global/release-upgrade.md'), '---\nname: Release upgrade reference\ndescription: release-upgrade-memory\ntype: preference\ncreatedAt: 2026-10-01T00:00:00.000Z\n---\nPreserve this synthetic old reference.\n');
     const old = await serve(oldBundle, oldData, oldHome); let seeded, before;
-    try { seeded = await conversation(old, work, 'old-v301'); before = await snapshot(old, oldData, seeded);
+    try { seeded = await conversation(old, work, 'old-' + baselineName); before = await snapshot(old, oldData, seeded);
       const memory = (await old.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
       check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), 'old runtime reads the compatible reference');
     } finally { await stop(old.child); }
@@ -603,9 +694,9 @@ async function installedMcp(python, module, env) {
       finally { await stop(encryptedRestart.child); }
       await journeys(bundle, variant);
     }
-    const restored = path.join(scratch, 'restored-v301-data'); fs.cpSync(backup, restored, { recursive: true });
+    const restored = path.join(scratch, 'restored-' + baselineName + '-data'); fs.cpSync(backup, restored, { recursive: true });
     const rollback = await serve(oldBundle, restored, path.join(scratch, 'rollback-home'));
-    try { check(JSON.stringify(await snapshot(rollback, restored, seeded)) === JSON.stringify(before), 'restore original backup to v3.0.1 preserves all seeded facts'); }
+    try { check(JSON.stringify(await snapshot(rollback, restored, seeded)) === JSON.stringify(before), 'restore original backup to ' + baselineTag + ' preserves all seeded facts'); }
     finally { await stop(rollback.child); }
     await fullInstall(bundles.full);
     check(hash(__filename) === report.acceptanceHarnessSha256 && treeHash(path.join(ROOT, 'ruyi-workbench/app')) === report.sourceAppSha256, 'candidate app and acceptance entry point remain frozen throughout validation');
@@ -616,4 +707,6 @@ async function installedMcp(python, module, env) {
     if (fake) await fake.close(); report.finishedAt = new Date().toISOString(); report.failures = t.failures; save();
     if (scratch) console.log('ARTIFACTS ' + scratch); t.done({ exit: true });
   }
-})();
+}
+module.exports = { parseArgs, versionOfTag, baselineVersionFromTag, baselineLabel, findBundleRoot, DEFAULT_BASELINE_TAG };
+if (require.main === module) main();

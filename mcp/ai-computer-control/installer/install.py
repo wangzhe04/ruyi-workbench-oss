@@ -55,6 +55,16 @@ REQUIRED_FULL_IMPORTS = (
 IMPORT_PROBE = "; ".join(f"import {name}" for name in REQUIRED_FULL_IMPORTS)
 PYTHON_PROBE_TIMEOUT_SECONDS = 20
 COLD_RUNTIME_PROBE_TIMEOUT_SECONDS = 60
+# A cold probe that times out is retried exactly once: on slow or antivirus-heavy machines the first import
+# pays for scanning every freshly extracted .pyd/.dll, and the second import hits scanned/cached files.
+# Every other failure kind is final on the first attempt.
+COLD_RUNTIME_PROBE_ATTEMPTS = 2
+_COLD_PROBE_NOTICES = {
+    "verified-source": "package runtime",
+    "copied-staging": "copied runtime",
+    "first-activation": "installed runtime",
+}
+_clock = time.monotonic
 ERROR_LOG = os.path.join(
     os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP") or "C:\\Users\\Public",
     "Ruyi", "logs", "acc-install-latest.log",
@@ -88,7 +98,7 @@ class _RuntimeProbeFailure(RuntimeError):
         "first-activation": "installed runtime failed its ACC/winsdk OCR import check",
     }
 
-    def __init__(self, phase, outcome):
+    def __init__(self, phase, outcome, *, attempts=1, elapsed_seconds=0):
         if phase not in self._LABELS:
             raise ValueError("invalid cold runtime probe phase")
         self.phase = phase
@@ -96,14 +106,25 @@ class _RuntimeProbeFailure(RuntimeError):
         if self.failure_kind not in {"timeout", "nonzero", "spawn", "probe_error"}:
             self.failure_kind = "probe_error"
         self.timeout_seconds = COLD_RUNTIME_PROBE_TIMEOUT_SECONDS
+        self.attempts = _whole_count(attempts, minimum=1)
+        # Wall-clock seconds across every attempt of this phase (whole seconds; never command text).
+        self.elapsed_seconds = _whole_count(elapsed_seconds, minimum=0)
         for name in ("returncode", "errno", "winerror"):
             value = outcome.get(name)
             setattr(self, name, value if isinstance(value, int) and not isinstance(value, bool) else None)
         super().__init__(
             self._LABELS[phase]
             + f" [phase={phase}; probe={self.failure_kind}; timeout={self.timeout_seconds}s; "
+            + f"attempts={self.attempts}; elapsed={self.elapsed_seconds}s; "
             + f"returncode={self.returncode}; errno={self.errno}; winerror={self.winerror}]"
         )
+
+
+def _whole_count(value, *, minimum):
+    # NaN and infinities fail the range test as well.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not -1e15 < value < 1e15:
+        return minimum
+    return max(minimum, int(round(value)))
 
 
 def _python_probe(command, require_acc=False, *, timeout_seconds=PYTHON_PROBE_TIMEOUT_SECONDS):
@@ -135,10 +156,28 @@ def _python_ok(command, require_acc=False):
 def _require_cold_runtime(command, phase):
     if phase not in _RuntimeProbeFailure._LABELS:
         raise ValueError("invalid cold runtime probe phase")
-    # The first import from a freshly extracted Full bundle can be as slow as staging.
-    outcome = _python_probe(command, require_acc=True, timeout_seconds=COLD_RUNTIME_PROBE_TIMEOUT_SECONDS)
-    if not outcome["ok"]:
-        raise _RuntimeProbeFailure(phase, outcome)
+    # The first import from a freshly extracted Full bundle can be as slow as staging. Say so before
+    # waiting, so a long silent pause on first launch is not mistaken for a hang.
+    print(
+        f"  -> Checking {_COLD_PROBE_NOTICES[phase]} imports; the first check after extraction "
+        "can take a few minutes on slow or antivirus-scanned machines...",
+        flush=True,
+    )
+    started = _clock()
+    attempts = 0
+    while True:
+        attempts += 1
+        outcome = _python_probe(command, require_acc=True, timeout_seconds=COLD_RUNTIME_PROBE_TIMEOUT_SECONDS)
+        if outcome["ok"]:
+            return
+        if outcome["kind"] != "timeout" or attempts >= COLD_RUNTIME_PROBE_ATTEMPTS:
+            break
+        print(
+            f"  -> Import check exceeded {COLD_RUNTIME_PROBE_TIMEOUT_SECONDS}s (usually first-time antivirus "
+            "scanning); retrying once...",
+            flush=True,
+        )
+    raise _RuntimeProbeFailure(phase, outcome, attempts=attempts, elapsed_seconds=_clock() - started)
 
 
 def verify_offline_payload():
@@ -462,6 +501,14 @@ if __name__ == "__main__":
             print(
                 "Recovery: fully extract the ZIP to C:\\Ruyi and retry. "
                 "If access is denied, close old Ruyi/ACC processes first.",
+                file=sys.stderr,
+                flush=True,
+            )
+        elif isinstance(exc, _RuntimeProbeFailure) and exc.failure_kind == "timeout":
+            print(
+                "Recovery: the import check ran out of time, usually while antivirus software scans the "
+                "freshly extracted runtime. Run Start-Workbench.cmd (or install.bat) again; later checks "
+                "are much faster.",
                 file=sys.stderr,
                 flush=True,
             )

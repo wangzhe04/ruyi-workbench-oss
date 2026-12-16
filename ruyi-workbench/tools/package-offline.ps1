@@ -622,6 +622,7 @@ if ($projectedExplorerPath -gt $explorerDefaultPathBudget) {
 }
 
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
+if (Test-Path -LiteralPath "$zip.incomplete") { Remove-Item -LiteralPath "$zip.incomplete" -Force }
 $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
 if ($tar) {
   # Windows bsdtar is long-path aware and chooses ZIP from the output suffix. Pass the stage's children
@@ -633,6 +634,21 @@ if ($tar) {
 } else {
   Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force
 }
+
+# Archive completeness gate. RC1's first Full ZIP silently omitted one staged file although bsdtar exited 0, so the
+# archiver's exit code is not evidence of a complete package. Compare every staged file (relative '/' path + byte size,
+# long-path safe) with the ZIP central directory, case-insensitively: any missing, extra or size-mismatched entry fails
+# the build, and the ZIP is set aside under a non-.zip name so it cannot be published by mistake.
+$zipVerifier = Join-Path $root 'tools\verify-offline-zip.cjs'
+& $nodeSource $zipVerifier $stage $zip
+$zipVerifyCode = $LASTEXITCODE
+if ($zipVerifyCode -ne 0) {
+  $rejectedZip = "$zip.incomplete"
+  if (Test-Path -LiteralPath $rejectedZip) { Remove-Item -LiteralPath $rejectedZip -Force }
+  if (Test-Path -LiteralPath $zip) { Move-Item -LiteralPath $zip -Destination $rejectedZip }
+  throw "ZIP completeness verification failed (exit $zipVerifyCode): the archive does not contain exactly the staged files (see the report above). It was moved to '$rejectedZip'; rebuild the package instead of publishing it."
+}
+# End of archive completeness gate.
 
 # Reject structurally unreadable output and the Explorer-incompatible "./" layout before release.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
