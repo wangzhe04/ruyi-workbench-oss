@@ -46,6 +46,21 @@
 * 如果未开启原视频输入或原文件超出通道限制，显式原视频请求可以在视觉模型上降级为本地概览取帧（`overview`，按时间定位最多 4 帧，不受片长限制）。服务商拒绝视频时，同样用原快照按概览取最多 4 帧。触发这两种降级的多是长片或大文件，因此都不使用需要整片解码两遍的自适应取帧。解码不可用时只返回限制说明。权限或目标变化会扣留已准备的视频。隐私模式明确拒绝原视频请求，需使用受保护的 `as:"image"` 读取。
 * `video.original` 的 `prepared` 只说明本回合已准备原文件。模型是否实际收到视频，要以最终请求中的媒体或回退说明为准。不能据此声称已经检查全部帧或听取音频。
 
+### 排查原视频未送达
+
+1. 查看 `workbench_self_status` 的 `capabilities.modalities`。本轮请求模型的 `video` 表示附件可以尝试走原视频通道，`fileVideo` 表示允许发送工作区原视频。`audio` 是独立音频输入设置。这些字段都不能证明服务商已读取文件。隐私模式下禁止发送原始音视频。
+2. 在已授权的模型上调用 `file_read` 时可传 `{"path":"clip.mp4","as":"auto","videoMode":"native"}`。Responses 的 `file_read` 显式使用 `strict:false`，只要求 `path`。不要填充抽帧或字幕参数，`subtitleStream:0` 代表明确请求第一个字幕流。
+3. 本地附件写入成功后，Responses 还要单独上传至同一服务商的 Files 接口，再通过 `input_video_reference` 和 `video_read` 引用。回退提示和工作台警告中的代码可区分以下情况。
+
+| 提示 | 含义 |
+| --- | --- |
+| `attachment_read_failed_or_over_limit` | 工作台无法重新打开附件或本轮大小超限 |
+| `video_input_disabled_or_unsupported` | 当前模型未启用原视频输入或适配器不支持 |
+| `files_http_404` 等 | 服务商 Files 接口返回对应 HTTP 状态码 |
+| `files_invalid_id` | Files 成功响应中没有可安全引用的文件 ID |
+| `files_timeout` 或 `files_transport_error` | 上传超时或网络传输失败 |
+| `model_http_400` 等 | 携带媒体的模型请求遭拒，工作台按状态码或错误内容触发了回退 |
+
 ## 回归测试
 
 ```powershell

@@ -127,12 +127,17 @@ async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, 
   try {
     const res = await fetch(url, { method: 'POST', redirect: 'error', body: form, headers: fileHeaders,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-    if (!res.ok) { await res.body?.cancel(); return null; }
-    fileId = (await res.json())?.id;
-    if (typeof fileId !== 'string' || !/^file[-_][a-zA-Z0-9_-]{1,200}$/.test(fileId)) return null;
+    if (!res.ok) { await res.body?.cancel(); return { failure: 'files_http_' + res.status }; }
+    fileId = (await res.json().catch(() => null))?.id;
+    // Responses hosted references allow "file" followed by ASCII ID characters
+    // without a mandatory separator. Keep longer, delimited IDs on compatible
+    // gateways working and never use a provider-supplied path for DELETE.
+    if (typeof fileId !== 'string' || !/^file(?:[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}|[-_][a-zA-Z0-9_-]{1,200})$/.test(fileId)) {
+      return { failure: 'files_invalid_id' };
+    }
   } catch {
     signal?.throwIfAborted();
-    return null;
+    return { failure: timeout.aborted ? 'files_timeout' : 'files_transport_error' };
   }
   return { fileId, async release() {
     const res = await fetch(new FileUrl('files/' + fileId, url), { method: 'DELETE', headers: fileHeaders,

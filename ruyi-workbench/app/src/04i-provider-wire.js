@@ -162,10 +162,13 @@ function toResponsesTools(tools, serverWebSearch) {
       out.push({ type: 'web_search' });
       continue;
     }
-    if (t.type === 'function' && t.function && typeof t.function === 'object') {
-      out.push({ type: 'function', name: t.function.name || '', description: t.function.description || '', parameters: t.function.parameters || { type: 'object', properties: {} } });
-    } else if (t.type === 'function') {
-      out.push({ type: 'function', name: t.name || '', description: t.description || '', parameters: t.parameters || { type: 'object', properties: {} } });
+    if (t.type === 'function') {
+      const fn = t.function && typeof t.function === 'object' ? t.function : t;
+      // Responses can normalize omitted strictness into all-required fields.
+      // A synthetic subtitleStream:0 changes a whole-file read into a subtitle request.
+      out.push({ type: 'function', name: fn.name || '', description: fn.description || '',
+        parameters: fn.parameters || { type: 'object', properties: {} },
+        ...(fn.name === 'file_read' && { strict: false }) });
     } else {
       out.push(t); // web_search etc. pass through verbatim
     }

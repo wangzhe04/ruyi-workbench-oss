@@ -841,8 +841,14 @@ async function buildWorkbenchSelfStatus(args, ctx) {
         const p = activeOpenAiProvider(config);
         const capabilityProvider = (ctx && ctx.provider) || p;
         const cli = selectedAgentCli(config);
-        const modalities = { vision: capabilityProvider ? capabilityProvider.vision === true : null, audio: false, asr: !resolveAsrProvider(config).failure };
-        const configModalities = { vision: p ? p.vision === true : null, audio: false, asr: modalities.asr };
+        const asr = !resolveAsrProvider(config).failure;
+        const mediaSettings = (provider, model) => {
+          const adapter = provider && providerWireProtocol(provider).nativeMedia(provider, model || provider.model || provider.models?.[0]?.id || '');
+          return { vision: provider ? provider.vision === true : null, audio: !!adapter?.audio,
+            video: adapter?.video === true, fileVideo: adapter?.fileVideo === true, asr };
+        };
+        const modalities = mediaSettings(capabilityProvider, ToolPreparedMedia.requestModel(ctx) || ctx?.execution?.requestModel);
+        const configModalities = mediaSettings(p);
         out.config = {
           provenance: 'configuration_defaults', identityAuthority: false,
           engine: p ? 'openai' : cli.id,
@@ -861,13 +867,16 @@ async function buildWorkbenchSelfStatus(args, ctx) {
           matrix: [
             { modality: 'image', tools: ['file_read'], input: 'as:image or auto', providerVisionEnabled: modalities.vision },
             { modality: 'document', tools: ['file_read'], input: 'PDF/OOXML/ODF; embedded images and page windows' },
-            { modality: 'audio', tools: ['audio_inspect', 'audio_transcribe'], analysis: 'local FFmpeg measurements', listening: false, transcriptionConfigured: modalities.asr },
+            { modality: 'audio', tools: ['file_read', 'audio_inspect', 'audio_transcribe'], analysis: 'local FFmpeg measurements', originalInputConfigured: modalities.audio, transcriptionConfigured: modalities.asr },
+            { modality: 'video', tools: ['file_read'], attachmentInputConfigured: modalities.video, fileInputEnabled: modalities.fileVideo,
+              input: 'For authorized originals use only path, as:auto and videoMode:native. Responses requires Files and video_read.' },
             { modality: 'code', tools: ['code_check', 'file_edit', 'file_write'], input: 'validateSyntax:true checks candidate before writing' },
             { modality: 'background', tools: ['shell_start', 'shell_poll', 'shell_kill'], available: !!capabilityProvider && !RUNTIME.isMcpChild && !(typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)), engine: 'native provider turns', fallback: 'CLI engine native background-command tools' },
             { modality: 'verification', tools: ['acceptance_report', 'media_probe', 'checkpoint_list'] },
           ],
           checkpointScope: 'Native journaled file operations only. Shell/script/ffmpeg/browser/application side effects are not checkpointed; recursive operations restore file contents, not empty-directory metadata.',
-          audioInputNote: 'This harness does not send raw audio to the chat model. ASR transcription and objective audio analysis do not constitute listening.',
+          originalMediaBlockedByPrivacy: !!PrivacyGateway.active() || !!config.privacyModeV1 && config.privacyModeV1 !== 'off',
+          audioInputNote: 'Media flags describe routing, not verified endpoint support or delivery. Privacy blocks originals. Stills, transcripts and measurements do not establish listening.',
         };
         if (section === 'capabilities') delete out.config;
       }

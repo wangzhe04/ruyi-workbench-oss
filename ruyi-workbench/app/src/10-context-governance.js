@@ -785,7 +785,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
   const MiB = 1024 * 1024;
   const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
     mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', mkv: 'video/x-matroska', avi: 'video/x-msvideo', webm: 'video/webm' };
-  const pending = new Map(), records = [], rejected = new Set(), uploads = [];
+  const pending = new Map(), records = [], rejected = new Map(), uploads = [];
   const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
   const fileRoute = adapter.fileVideo === true ? Object.freeze({ id: provider.id, model,
@@ -877,7 +877,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     }
     pending.clear();
   }
-  async function fallback(item) {
+  async function fallback(item, failure) {
     if (item.fallback) return item.fallback;
     const video = item.kind === 'video';
     const row = { note: item.label + ': original ' + item.kind + ' unavailable. ' + (video
@@ -897,7 +897,13 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
       } catch { assertAllowed(); }
       finally { bytes.fill(0); }
     }
-    if (video && !row.images) warn?.('原生视频不可用，未发送视频画面。可尝试用 file_read 读取指定时间段。');
+    if (video) {
+      // Only local reason codes and HTTP status numbers. No response text, URLs or file IDs.
+      const reason = failure || (item.unavailable ? 'attachment_read_failed_or_over_limit'
+        : rejected.get('video') || 'video_input_disabled_or_unsupported');
+      row.note += ' [original video not delivered: ' + reason + ']';
+      warn?.('原视频未送达（' + reason + '）。' + (row.images ? '仅提供抽帧，未提供声音。' : '未发送视频画面或声音。'));
+    }
     if (!video) warn?.('原生音频不可用，可使用转写或音频分析。');
     item.fallback = row;
     return row;
@@ -939,7 +945,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
           finally { bytes.fill(0); }
         } else {
           const receipt = await adapter.upload(request, item.blob, item.ext);
-          if (!receipt) { rows.push(await fallback(item)); continue; }
+          if (!receipt?.fileId) { rows.push(await fallback(item, receipt?.failure || 'files_upload_failed')); continue; }
           uploads.push(receipt);
           row.fileId = receipt.fileId;
         }
@@ -961,7 +967,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     const matches = { audio: /audio/i, video: /video|file_id/i };
     const kinds = records.filter(item => item.row && !item.fallback && !rejected.has(item.kind) &&
       (status === 413 || status === 415 || matches[item.kind].test(detail))).map(item => item.kind);
-    for (const kind of kinds) rejected.add(kind);
+    for (const kind of kinds) rejected.set(kind, 'model_http_' + status);
     return kinds.length > 0;
   }
   async function close() {
@@ -1094,6 +1100,7 @@ const ToolPreparedMedia = (() => {
     }
   }
   return Object.freeze({ create, available: ctx => !!routeFor(ctx), route: ctx => routeFor(ctx)?.route || null,
+    requestModel: ctx => contexts.get(ctx)?.route.model,
     readRecording: (ctx, file, args, guardedRead) => contexts.get(ctx)?.recordings?.read(file, args, contexts.get(ctx).route.signal, guardedRead),
     signal: ctx => contexts.get(ctx)?.route.signal || null, register });
 })();
