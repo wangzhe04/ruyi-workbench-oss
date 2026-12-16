@@ -332,7 +332,10 @@ async function stewardImplDecide(args, ctx, config) {
       ? `工具 ${safeTool} 属于永久豁免清单`
       : (exemptHit.by === 'structured_write'
         ? `工具 ${safeTool} 这次是写型网络请求,命中了永久豁免清单的「${categoryLabel}」类`
-        : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`);
+        // 3.1 复核 #2:桥接的删文件工具(06i stewardExemptStructuredDelete)不是命令文本,如实说是哪一种动作。
+        : (exemptHit.by === 'structured_delete'
+          ? `工具 ${safeTool} 这次要删除文件或文件夹,命中了永久豁免清单的「${categoryLabel}」类`
+          : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`));
     const exemptScan = stewardExemptHits(toolName, exemptInput);
     // 107-S1 ①(46 号文 §5 ⑦b):摘录提前到【判之前】算 —— 闸 5 要的不只是「原文多长」,还要
     // 「真正交给管家的那一段有没有被截」(脱敏会把短值撑长,300 字以内的原文照样可能截)。

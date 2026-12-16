@@ -1155,6 +1155,9 @@ export function createOnboardingWizardDomain({
         group.append(card);
       }
       wrap.append(group);
+      // 3.1 走查(P1 披露):「智能自动」卡片写的是「删数据……仍会停下来问你」,而管家代批(config.stewardExemptDelegationV1,
+      // 出厂开着 —— 用户拍板的默认,这里不改)会替【没人看着】的智能自动线程按掉其中一部分。就地说清这一点和在哪儿关。
+      wrap.append(el('p', 'onboard-wiz-step-hint muted onboard-wiz-safety-delegation', t('onboarding.wizard.safety.stewardDelegation')));
       if (wiz.pendingSafety && needsConfirm(wiz.pendingSafety)) {
         const pending = wiz.pendingSafety;
         const box = el('div', 'steward-settings-confirm onboard-wiz-safety-confirm');   // 就地确认的外观复用设置页那一族（steward-settings.css 全局类）

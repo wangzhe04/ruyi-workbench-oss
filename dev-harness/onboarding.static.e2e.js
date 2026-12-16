@@ -582,6 +582,13 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   ok(findOne(deep, 'onboard-wiz-safety') !== null && findAll(deep, 'onboard-wiz-card').length === 4,
     'D6b openOnboardingWizard({startStep}) 直接打开指定步骤');
+  // 3.1 走查(P1 披露):安全步就地说一句「没人看着的智能自动线程,管家可以按规则替你批停问的动作」与在哪儿关。
+  {
+    const note = findOne(deep, 'onboard-wiz-safety-delegation');
+    ok(note !== null && note.tagName === 'P' && note.textContent === 'onboarding.wizard.safety.stewardDelegation'
+      && findAll(deep, 'onboard-wiz-safety-delegation').length === 1,
+      'D6b2 安全步带一句管家代批的披露(onboarding.wizard.safety.stewardDelegation),只一句');
+  }
   deep.__cancel();
   await flush();
   // 2026-10:全自动(不在四张卡里)的用户:一张卡都不亮;点「每步都问」要真的落盘收紧(修前档被折成 'default' 显示选中,
@@ -813,6 +820,20 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   ok(!/复制/.test(zh['onboarding.wizard.done.manualHint'] || '') && !/copy/i.test(en['onboarding.wizard.done.manualHint'] || ''),
     'H6 完成页手册提示语不再教用户复制路径');
 
+  // 3.1 走查(P1 披露):那句话指的关闭位置必须与设置页上真实的页签名、分组名逐字一致(改了界面名这里会红,提醒同步改披露)。
+  {
+    const key = 'onboarding.wizard.safety.stewardDelegation';
+    const pointsAt = (catalog) => typeof catalog[key] === 'string' && catalog[key].includes(catalog['settings.steward.tab'])
+      && catalog[key].includes(catalog['settings.steward.group.auto']);
+    ok(pointsAt(zh) && pointsAt(en), 'H7 安全步的管家代批披露指向设置页真实的「管家」页签与「管家可以自己做的事」分组(中英两份)');
+  }
+  // 3.1 复核第三轮:智能自动的停问是按命令文字的规则认【常见写法】(先存进变量 / 写成脚本再跑这类认不全,见 SECURITY.md),
+  // 卡片上的承诺不能写成「一律」—— 中英两份都要带上限定。
+  {
+    const key = 'onboarding.wizard.safety.auto.description';
+    ok(/常见写法/.test(zh[key] || '') && /不是沙箱/.test(zh[key] || '') && /common forms/.test(en[key] || '') && /not a sandbox/.test(en[key] || ''),
+      'H8 智能自动卡片的停问承诺带「常见写法 / 不是沙箱」的限定(中英两份)');
+  }
   ok(unresolved.length === 0, 'H3 模块引用的每个向导文案键都能解析' + (unresolved.length ? ' (缺: ' + unresolved.join(', ') + ')' : ''));
 
   console.log('\nONBOARDING STATIC E2E: ' + (fail ? `FAIL (${fail})` : 'ALL PASS'));
