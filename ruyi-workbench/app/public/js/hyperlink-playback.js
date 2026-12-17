@@ -1,0 +1,179 @@
+import { el } from './util.js';
+import { t } from './i18n.js';
+import { apiRaw } from './net.js';
+import { sharedRange, videoSeconds } from './hyperlink-model.js';
+
+const limit = 128 * 1024 * 1024;
+async function videoBlob(sessionId, preview, signal) {
+  // Do not resolve the path of a component receipt against the session folder.
+  const response = await apiRaw('/api/hyperlink/preview', {
+    method:'POST', cache:'no-store', signal,
+    body:JSON.stringify({ sessionId, ref:preview.ref, sha256:preview.sha256 })
+  });
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (!response.ok || !['video/mp4','video/webm'].includes(type)
+      || Number(response.headers.get('content-length')) > limit) throw Error('preview unavailable');
+  const file = await response.blob();
+  if (!file.size || file.size > limit || (preview.bytes && file.size !== preview.bytes)) throw Error('preview size');
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  if (Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') !== preview.sha256) {
+    throw Error('preview changed');
+  }
+  return file;
+}
+
+// Link at most two players on the source frame clock. Never display unrelated
+// video outside the intersection, and release the decoded media with the modal.
+export function mountPlayback(host, entries, {sessionId, signal, current, onFrame}) {
+  const previews = entries.map(e => e.preview);
+  const span = sharedRange(previews);
+  if (entries.length > 2 || !span) return null;
+  const alive = () => !signal.aborted && host.isConnected && current();
+  const button = (key, action, label) => {
+    const b = el('button', 'mini', label || t('hl.' + key));
+    b.type = 'button';
+    b.setAttribute('aria-label', t('hl.' + key));
+    b.onclick = action;
+    return b;
+  };
+  let cleanup = () => {}, seek = null;
+  let frame = span.start;
+  const renderLoad = failed => {
+    cleanup();
+    if (!alive()) return;
+    const hint = el('span', 'hl-sub', t('hl.' + (failed ? 'previewFailed' : 'previewPrivate')));
+    if (failed) hint.setAttribute('role', 'alert');
+    host.replaceChildren(button(failed ? 'retry' : entries.length > 1 ? 'loadPair' : 'load', load), hint);
+  };
+  async function load() {
+    if (!alive()) return;
+    const cancel = new AbortController();
+    const grid = el('div','hl-players');
+    const videos = entries.map(({label}) => {
+      const wrap = el('figure'), video = el('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.disablePictureInPicture = true;
+      video.disableRemotePlayback = true;
+      video.preload = 'auto';
+      video.setAttribute('aria-label',label);
+      wrap.append(video,el('figcaption','',label));
+      grid.appendChild(wrap);
+      return video;
+    });
+    const lead = videos[0], urls = [];
+    const controls = el('div','hl-tools hl-player-controls');
+    const range = el('input','hl-scrub');
+    range.type = 'range';
+    range.min = String(span.start);
+    range.max = String(span.end-1);
+    range.step = '1';
+    range.setAttribute('aria-label',t('hl.playhead'));
+    const output = el('span','hl-position');
+    let raf = 0, playing = false, generation = 0;
+    const play = button('play', () => playing ? pause() : start());
+    function pause() {
+      playing = false;
+      generation++;
+      cancelAnimationFrame(raf);
+      for (const video of videos) video.pause();
+      play.textContent = t('hl.play');
+      play.setAttribute('aria-label',play.textContent);
+    }
+    function update(value) {
+      frame = Math.min(span.end-1, Math.max(span.start, value));
+      range.value = String(frame);
+      output.textContent = t('hl.frame', {frame}) + ' · ' + (frame/span.fps).toFixed(3) + ' s';
+      range.setAttribute('aria-valuetext',output.textContent);
+      onFrame?.(frame);
+    }
+    function position(value) {
+      pause();
+      update(value);
+      videos.forEach((video,i) => { video.currentTime = videoSeconds(previews[i], frame); });
+    }
+    function tick() {
+      if (!playing || !alive()) return pause();
+      const raw = previews[0].sourceStart + Math.floor(lead.currentTime * span.fps + 1e-5);
+      if (raw >= span.end || videos.some(v => v.ended)) return position(span.end-1);
+      if (raw !== frame) update(raw);
+      if (videos.length === 2) {
+        const other = videos[1];
+        const target = lead.currentTime + (previews[0].sourceStart-previews[1].sourceStart)/span.fps;
+        if (!other.seeking && Math.abs(other.currentTime-target) > 1/span.fps) other.currentTime = Math.max(0,target);
+      }
+      raf = requestAnimationFrame(tick);
+    }
+    async function start() {
+      if (frame >= span.end-1) position(span.start);
+      playing = true;
+      const attempt = ++generation;
+      play.textContent = t('hl.pause');
+      play.setAttribute('aria-label',play.textContent);
+      try {
+        await Promise.all(videos.map(video => video.play()));
+        if (generation === attempt && alive()) tick();
+      } catch {
+        if (generation === attempt && alive()) renderLoad(true);
+      }
+    }
+    range.oninput = () => position(Number(range.value));
+    controls.append(button('previous', () => position(frame-1),'−1'),play,button('next', () => position(frame+1),'+1'),range,output);
+    const loading = el('span','hl-sub',t('file.preview.loading'));
+    loading.setAttribute('role','status');
+    host.replaceChildren(loading);
+    const timeout = setTimeout(() => { if (alive() && !cancel.signal.aborted) renderLoad(true); }, 30000);
+    cleanup = () => {
+      clearTimeout(timeout);
+      cancel.abort();
+      pause();
+      seek = null;
+      for (const video of videos) {
+        video.onerror = null;
+        video.removeAttribute('src');
+        video.load();
+      }
+      for (const url of urls) URL.revokeObjectURL(url);
+      cleanup = () => {};
+    };
+    try {
+      await Promise.all(videos.map(async (video,i) => {
+        const blob = await videoBlob(sessionId,previews[i],cancel.signal);
+        if (cancel.signal.aborted || !alive()) return;
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        await new Promise((resolve,reject) => {
+          const abort = () => reject(Error('disposed'));
+          cancel.signal.addEventListener('abort',abort,{once:true});
+          video.onloadeddata = () => {
+            cancel.signal.removeEventListener('abort',abort);
+            video.onloadeddata = null;
+            if (!Number.isFinite(video.duration) || video.duration <= videoSeconds(previews[i],span.end-1)) return reject(Error('incomplete'));
+            resolve();
+          };
+          video.onerror = reject;
+          video.src = url;
+        });
+      }));
+      if (cancel.signal.aborted || !alive()) return;
+      clearTimeout(timeout);
+      videos.forEach(video => { video.onerror = () => renderLoad(true); });
+      seek = position;
+      host.replaceChildren(grid,controls);
+      position(frame);
+    } catch {
+      if (!cancel.signal.aborted && alive()) renderLoad(true);
+    }
+  }
+  signal.addEventListener('abort', () => cleanup(), {once:true});
+  renderLoad(false);
+  return {
+    span,
+    seek(value) {
+      if (!Number.isSafeInteger(value) || value < span.start || value >= span.end) return false;
+      frame = value;
+      seek?.(frame);
+      return true;
+    }
+  };
+}

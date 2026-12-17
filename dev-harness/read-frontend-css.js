@@ -62,6 +62,7 @@ const CSS_PAYLOAD_GROUPS = Object.freeze([
   // and the one-time first-run card host #migrationCardHost shared by both lenses; the card itself reuses the
   // .quiet-card classes). Appended last for the same reason.
   'css/views/migration.css',
+  'css/views/hyperlink.css',
 ]);
 const CSS_ROUTES = Object.freeze(CSS_PAYLOAD_GROUPS.flatMap(group => Array.isArray(group) ? group : [group]));
 const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
@@ -79,14 +80,15 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 参考素材播放器在 states/chat-live.css 增加窄屏工具栏、视频和循环选中态。恢复 HEAD 该层复现 6d25809e…。
-// 改变播放器的高度上限会同时触发 D51 和 F3。
 // 2026-12 走查 P1 续钉(前值 bc403167…):views/workspace.css 新增 .path-mid／.path-mid-head／.path-mid-tail(长路径中间省略,
 // 设置页工作区清单与顶栏选择器弹层共用),.wp-fav-path 去掉 direction:rtl 与 bdi 那条。算法自证:只把该层替回 HEAD 字节精确复现
 // 前值 bc4031677185b5f474aee1ae4c536d479dc336a1472edfd2e3ecda6dc46caeb5;反向:.path-mid-tail 的 flex 改成 0 1 auto 时 D51 与 F3 均红。
 // 3.1 preview.4 续钉（前值 9931095d…）合并对话、工作区、工作台、隐私设置、管家会话与抽屉样式。
 // 将各层替回 8156d8b5 精确复现前值，独立扰动管家待决样式时 D51 与 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '3864a6c6a0822f33e3a76d7922abc90c80faaf3dbfe604558d80113e883e8e76';
+// HyperLink 项目视图 P0，views/hyperlink.css 增加候选审片与窄屏布局。移除该层得到 fb8ddd429 的 15fe41cc…。
+// 将该分支新增的 views/chat-narrative.css 技能进度样式还原至 Preview 4 后复现前值 3864a6c6…。
+// 单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '992e66943c5123ad9634c008eb68736d46f6e57ae81a6d30b9d47e525d9cb2d2';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

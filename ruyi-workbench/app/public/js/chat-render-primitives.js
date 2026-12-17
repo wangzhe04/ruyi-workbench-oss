@@ -93,7 +93,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
   const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
   if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import))$/.test(name)) return [];
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_verify))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(count('hyperlink.frames', link.frameIndices.length));
@@ -102,7 +102,9 @@ export function hyperlinkSummary(name, result, t, tCount) {
       ? count('hyperlink.asr', Number.isSafeInteger(link.timeline.count) ? link.timeline.count : link.timeline.segments.length) : t('hyperlink.noTiming'));
   } else if (result.pending) {
     labels.push(t('hyperlink.pending'));
-  } else if (link.state === 'done' && Array.isArray(link.artifacts)) {
+  } else if ((link.state === 'done' || link.state === 'partial') && Array.isArray(link.artifacts)) {
+    if (link.state === 'partial') labels.push(Number.isSafeInteger(link.quality?.acceptedCount) && Number.isSafeInteger(link.quality?.targetAccepted)
+      ? t('hl.shortfall',{accepted:link.quality.acceptedCount,target:link.quality.targetAccepted}) : t('hl.state.partial'));
     const master = link.artifacts.find(a => a?.type === 'motion.clip' && a.role === 'master');
     if (Number.isSafeInteger(master?.joints) && Number.isSafeInteger(master.frames)) {
       labels.push(t('hyperlink.motion', {joints:master.joints,frames:master.frames}));
@@ -117,7 +119,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
     if (link.profile==='asset') labels.push(t('hyperlink.asset'));
     if (link.delivery==='editor_asset_reloaded' && link.editor?.reloaded===true && Number.isSafeInteger(link.editor.tracks))
       labels.push(count('hyperlink.editor',link.editor.tracks));
-    if (link.quality?.passed===true && Array.isArray(link.quality.attempts))
+    if (link.state==='done' && link.quality?.passed===true && Array.isArray(link.quality.attempts))
       labels.push(count('hyperlink.quality',link.quality.attempts.length));
     if (Number.isSafeInteger(link.replaceRange?.generatedFrames) && Number.isSafeInteger(link.replaceRange?.preservedFrames))
       labels.push(count('hyperlink.patch',link.replaceRange.generatedFrames,{preserved:link.replaceRange.preservedFrames}));
@@ -254,6 +256,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 109b: 图片超过预览上限(image-toobig)时,「在侧栏预览」按钮的落点,由组合根注入(打开工具面板 +
     // 切到文件页签 + renderFilePreviewInto)。缺省空实现,按钮点了也不报错,只是静默无动作。
     mountReference = () => {},
+    openHyperLinkProject,
     openFilePreview = () => {},
     refreshPlaybooks,
     refreshSessions,
@@ -934,6 +937,19 @@ export function createChatRenderPrimitives(deps = {}) {
       if (linkedTool === 'audio_transcribe') details.open = true;
       details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
       resPre.appendChild(details);
+      const link = linkedTool === 'hyperlink' ? result?.receipt : result?.rlink;
+      if (typeof openHyperLinkProject === 'function' && link?.profile === 'motion'
+          && typeof link.run === 'string' && /^[a-f0-9]{32}$/.test(link.run)) {
+        const open = el('button','mini hl-card-open',t('hl.openReceipt'));
+        open.type = 'button';
+        open.setAttribute('aria-haspopup','dialog');
+        const sessionId = state?.currentSession?.id;
+        open.onclick = () => {
+          if (sessionId && sessionId === state.currentSession?.id) openHyperLinkProject({run:link.run,
+            history:!Array.isArray(link.artifacts) || !link.artifacts.some(a => a?.role === 'master')});
+        };
+        resPre.appendChild(open);
+      }
       return;
     }
     resPre.classList.toggle('tc-result-rich', Boolean(parts));

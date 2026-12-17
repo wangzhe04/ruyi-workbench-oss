@@ -20,6 +20,7 @@ import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageR
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
+import { openHyperLinkProject } from './js/hyperlink-project.js';
 import { createFileBrowserDomain } from './js/file-browser.js';
 import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
@@ -269,6 +270,7 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({
+  openHyperLinkProject,
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
@@ -1133,6 +1135,7 @@ function bindEvents() {
   bindWorkbench(); // 第60波:主视图 Tab 与窄屏右板 backdrop 由 Workbench 域自持
   bindFileBrowser(); // 第59波:文件树刷新按钮由领域模块自持
   bindArtifactChanges(); // 第59波:产物与变更中心按钮接线由领域模块自持
+  $('hyperlinkProjectBtn').onclick = () => openHyperLinkProject();
   // 29a 对抗轮 P2(#14): 手动刷新必须【强制全量】。旧写法 `ar.onclick = loadAgentRuns` 把 MouseEvent 当首参传入,
   // loadAgentRuns(force) 的 `force !== true` 判定 MouseEvent≠true → 走增量路径,退化成又一次普通 tick;用户面对缓存
   // 陈旧(如冷路径 apply_isolation 后)点"刷新"得到同一份 digest 对比结论,无法恢复。显式传 true = 设计承诺的手动 force。

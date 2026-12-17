@@ -50,6 +50,9 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-narrative.js',
   'app/public/js/chat-scroll.js',
   'app/public/js/chat-render-primitives.js',
+  'app/public/js/hyperlink-model.js',
+  'app/public/js/hyperlink-playback.js',
+  'app/public/js/hyperlink-project.js',
   'app/public/js/conversation-file-links.js',
   'app/public/js/chat-static-renderer.js',
   'app/public/js/chat-stream-runtime.js',
@@ -208,6 +211,7 @@ const PAYLOAD_FILES = [
   'app/public/css/views/prompt-dock.css', // 135
   'app/public/css/views/background-tray.css', // 135c
   'app/public/css/views/migration.css', // W2 迁移中心
+  'app/public/css/views/hyperlink.css',
   'app/public/styles.css',
   'app/public/vendor/marked.min.js',
   'app/public/vendor/highlight.min.js',

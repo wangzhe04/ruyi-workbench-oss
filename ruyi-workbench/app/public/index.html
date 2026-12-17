@@ -43,6 +43,7 @@
     <link rel="stylesheet" href="/css/views/prompt-dock.css" />
     <link rel="stylesheet" href="/css/views/background-tray.css" />
     <link rel="stylesheet" href="/css/views/migration.css" />
+    <link rel="stylesheet" href="/css/views/hyperlink.css" />
     <link id="hljs-dark" rel="stylesheet" href="/vendor/github-dark.min.css" />
     <link id="hljs-light" rel="stylesheet" href="/vendor/github.min.css" disabled />
     <script>
@@ -528,6 +529,10 @@
             <label data-i18n="tool.sessionArtifacts">本线程产物</label>
             <button id="artifactsRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
           </div>
+          <button type="button" id="hyperlinkProjectBtn" class="hl-open" aria-haspopup="dialog">
+            <span aria-hidden="true" data-icon="play" data-icon-size="16"></span>
+            <span data-i18n="hl.title">HyperLink 动作项目</span>
+          </button>
           <div id="artifactsList" class="artifacts-list"></div>
           <div id="artifactPreview" class="file-preview hidden"></div>
         </section>

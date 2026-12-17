@@ -961,3 +961,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 算法自证:代入 961369c5 的该层精确命中前值，改坏换行规则时 D51 与 F3 均拒绝。
 // RC.10 (b333eae0) adds link menu styling, scopes link color to href, and contains scroll.
 // Restoring the three changed layers from 80940dd5 reproduces 9bab46de…
+// 参考素材播放器在 states/chat-live.css 增加窄屏工具栏、视频和循环选中态。恢复 HEAD 该层复现 6d25809e…。
+// 改变播放器的高度上限会同时触发 D51 和 F3。
