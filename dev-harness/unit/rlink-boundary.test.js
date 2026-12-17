@@ -658,6 +658,80 @@ test('multiple cue anchors use a single rigid shift per layer, stop on impossibl
   assert.deepEqual((await read('timeline')).tracks.map(t=>t.atMs),[0,90,100,0]);
 });
 
+test('WAV sound activity uses bounded PCM, rejects isolated clicks and does not infer speech or mix out stereo',async()=>{
+  const c=contextFor(fs.mkdtempSync(path.join(root,'pcm-')));
+  const file=path.join(c.workingDir,'local-only.wav');
+  const register=async data=>{
+    fs.writeFileSync(file,data);
+    const result=await link.asset(file,c,config);
+    assert.equal(result.contentReadByModel,false);
+    assert.equal(result.rlink.artifacts[0].sha256,crypto.createHash('sha256').update(data).digest('hex'));
+    assert(!JSON.stringify(result).includes('local-only.wav'));
+    return result.rlink;
+  };
+  const pcm=({rate=16000,channels=1,length=2,sound=true}={})=>{
+    const n=rate*length, stride=channels*2, data=Buffer.alloc(44+n*stride);
+    data.write('RIFF');data.writeUInt32LE(data.length-8,4);data.write('WAVEfmt ',8);data.writeUInt32LE(16,16);
+    data.writeUInt16LE(1,20);data.writeUInt16LE(channels,22);data.writeUInt32LE(rate,24);data.writeUInt32LE(rate*stride,28);
+    data.writeUInt16LE(stride,32);data.writeUInt16LE(16,34);data.write('data',36);data.writeUInt32LE(n*stride,40);
+    if (sound) for (let i=0;i<n;i++) {
+      const t=i/rate;
+      const active=t>=.2 && t<.4 || t>=.54 && t<.7 || t>=1.4 && t<1.8;
+      const v=active?Math.round(9000*Math.sin(2*Math.PI*400*t)):i===rate?24000:i%9-4;
+      data.writeInt16LE(v+900,44+i*stride);
+      if (channels===2) data.writeInt16LE(-v-900,46+i*stride);
+    }
+    return data;
+  };
+  assert.deepEqual((await register(pcm({sound:false}))).timeline.segments,[]);
+  const noise=pcm({sound:false});
+  for(let i=44;i<noise.length;i+=2) noise.writeInt16LE(6000+(i*991%941),i);
+  assert.deepEqual((await register(noise)).timeline.segments,[]);
+  const noTone=pcm({sound:false});
+  noTone.writeInt16LE(30000,504);
+  assert.deepEqual((await register(noTone)).timeline.segments,[]);
+  // Long, malformed and unsupported files retain only an opaque asset hash.
+  for (const bytes of [pcm({length:121,rate:8000,sound:false}),pcm().subarray(0,45),Buffer.alloc(32)])
+    assert.equal((await register(bytes)).timeline,undefined);
+  for (const [index,value] of [[0,0],[8,0],[20,3],[22,3],[24,0],[28,0],[32,4],[34,24],[40,0xffffffff]]) {
+    const corrupt=pcm();
+    if (index===40) corrupt.writeUInt32LE(value,index); else corrupt.writeUInt16LE(value,index);
+    assert.equal((await register(corrupt)).timeline,undefined);
+  }
+  const sound=await register(pcm({rate:44100,channels:2}));
+  const expected={unit:'ms',precision:'energy',durationMs:2000,segments:[{startMs:200,endMs:700},{startMs:1400,endMs:1800}]};
+  assert.deepEqual(sound.timeline,expected);
+  assert.deepEqual((await register(pcm())).timeline,expected);
+  const long=await register(pcm({length:120,channels:2,rate:48000}));
+  assert.deepEqual(long.timeline,{...expected,durationMs:120000});
+  const a=(await status(complete('b5'.repeat(16)),c)).rlink,ref=a.artifacts[0].ref;
+  const read=(action,other={})=>link.inspect({track:'energy',action,...other},c,config);
+  const save=(expectedRevision,props)=>link.inspect({track:'energy',run:a.run,ref,digest:a.digest,expectedRevision,...props},c,config,true);
+  assert.equal((await save(0,{layers:[{ref,atMs:100},{ref:sound.artifacts[0].ref,atMs:0}]})).revision,1);
+  const anchors=[{motionIndex:0,sourceFrame:0,cueIndex:0,edge:'start'},{motionIndex:0,sourceFrame:36,cueIndex:1,edge:'start'}];
+  const suggestion={mode:'anchors',cueLayer:1,anchors};
+  const preview=await read('suggest',{suggestion});
+  assert.equal(preview.precision,'energy');
+  assert.equal(preview.shifts[0].deltaMs,100);
+  assert.equal((await save(1,{preserveLayers:true,suggestion:{...suggestion,proposalId:preview.proposalId}})).revision,2);
+  const event=await read('suggest',{suggestion:{cueLayer:1}});
+  assert.equal(event.precision,'energy');
+  assert.deepEqual(event.items.map(v=>v.event),['sound_start','gesture','sound_pause','sound_start','gesture','sound_end']);
+  assert.equal((await save(2,{preserveLayers:true,suggestion:{cueLayer:1,proposalId:event.proposalId}})).revision,3);
+  const view=await read('timeline');
+  assert.equal(view.tracks[1].precision,'energy');
+  assert.equal(view.tracks[1].cueCount,2);
+  assert(view.events.every(e=>e.lane==='sound'));
+  assert.equal((await save(3,{restoreRevision:1})).revision,4);
+  assert.equal((await read('timeline')).events.length,0);
+  const manual={...anchors[0],cueLayer:1};
+  assert.equal((await read('align',{anchor:manual})).precision,'energy');
+  assert.equal((await save(4,{preserveLayers:true,anchor:manual})).revision,5);
+  const exported=await read('export');
+  assert.equal(exported.ok,true);
+  assert(!JSON.stringify(exported).includes('local-only.wav'));
+});
+
 test('master-only proof stays isolated from full delivery failure and never restores a preview implicitly',async()=>{
   const context=contextFor(fs.mkdtempSync(path.join(root,'recover-')));
   const initial=complete('74'.repeat(16));

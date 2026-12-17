@@ -38643,7 +38643,89 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
   return {exportSelection,rebind};
 }
 
-// One editable sync point binds a named decoder chunk or a subtitle cue to
+// Estimate sound activity from bounded, uncompressed PCM only. This does
+// not classify speech, detect words, or transmit audio to a provider.
+async function hyperlinkWaveform(buf,signal) {
+  if (!buf || buf.length<44 || buf.readUInt32LE(4)!==buf.length-8) return;
+  const tag=(at,s)=>buf.toString('latin1',at,at+4)===s;
+  if (!tag(0,'RIFF') || !tag(8,'WAVE')) return;
+  let pos=12, channels, rate, stride, at, count, chunks=0;
+  while (pos<buf.length) {
+    if (++chunks>256 || pos+8>buf.length) return;
+    const size=buf.readUInt32LE(pos+4), from=pos+8, next=from+size+(size&1);
+    if (next>buf.length) return;
+    if (tag(pos,'fmt ')) {
+      if (rate || ![16,18].includes(size) || (size===18 && buf.readUInt16LE(from+16)) || buf.readUInt16LE(from)!==1) return;
+      channels=buf.readUInt16LE(from+2);
+      rate=buf.readUInt32LE(from+4);
+      stride=channels*2;
+      if (![1,2].includes(channels) || rate<8000 || rate>48000 || buf.readUInt16LE(from+14)!==16 ||
+          buf.readUInt32LE(from+8)!==rate*stride || buf.readUInt16LE(from+12)!==stride) return;
+    } else if (tag(pos,'data')) {
+      if (!rate || at || !size || size%stride || size>120*rate*stride) return;
+      at=from;
+      count=size/stride;
+    }
+    pos=next;
+  }
+  if (!at || count<rate/10) return;
+  const durationMs=Math.round((count*1000)/rate), levels=[];
+  // 5 ms windows with a separate DC estimate per channel. Mixing stereo
+  // before measuring energy would erase phase-inverted channels.
+  for (let k=0,lo=0;lo<count;k++) {
+    if (!(k%1024)) {
+      signal?.throwIfAborted();
+      if (k) await new Promise(resolve=>setImmediate(resolve));
+    }
+    const hi=Math.min(count,Math.round((k+1)*rate/200)), n=hi-lo;
+    let level=0;
+    for (let c=0;c<channels;c++) {
+      let sum=0, squares=0;
+      for (let p=at+lo*stride+c*2,end=at+hi*stride;p<end;p+=stride) {
+        const v=buf.readInt16LE(p);
+        sum+=v;
+        squares+=v*v;
+      }
+      level=Math.max(level,squares/n-(sum/n)**2);
+    }
+    levels.push(Math.sqrt(level));
+    lo=hi;
+  }
+  const ordered=[...levels].sort((a,b)=>a-b);
+  const quiet=ordered[Math.floor(ordered.length*.1)], active=ordered[Math.floor(ordered.length*.95)];
+  const weak=Math.max(48,quiet*2,active*.015), strong=Math.max(110,quiet*3,active*.05);
+  const segments=[];
+  // Discard isolated clicks before bridging short gaps inside a phrase.
+  // Require at least 50 ms of activity and 30 ms above the high threshold.
+  let group;
+  const close=()=>{
+    if (group && group.on>=10 && group.high>=6) segments.push({startMs:group.start*5,endMs:Math.min(durationMs,group.end*5)});
+  };
+  for (let i=0;i<levels.length;) {
+    if (levels[i]<weak) {i++;continue;}
+    const start=i;
+    let high=0;
+    while (i<levels.length && levels[i]>=weak) if (levels[i++]>=strong) high++;
+    if (i-start<3) continue;
+    if (!group || start-group.end>40) {
+      close();
+      group={start,on:0,high:0};
+    }
+    group.on+=i-start;
+    group.high+=high;
+    group.end=i;
+  }
+  close();
+  return {unit:'ms',precision:'energy',durationMs,segments};
+}
+
+function hyperlinkCuePrecision(record) {
+  if (record?.a.type==='subtitle') return 'cue';
+  if (record?.row.profile==='asr' && record.row.timeline?.precision==='chunk') return 'chunk';
+  if (record?.row.profile==='asset' && record.a.type==='audio' && record.row.timeline?.precision==='energy') return 'energy';
+}
+
+// One editable sync point binds a measured sound, decoder chunk or subtitle cue to
 // one source frame, in the selected revision. No subtitle text is persisted.
 async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,problem},measureOnly=false) {
   if (!a || typeof a!=='object' || Array.isArray(a) ||
@@ -38657,7 +38739,7 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
   const segments=c?.row.timeline?.segments;
   if (m?.row.profile!=='motion' || m.a.type!=='motion.clip' || m.a.role!=='master' || !(m.a.fps>0) ||
       !(m.a.frames>0) || !bounded(a.sourceFrame,m.a.frames-1) ||
-      !(c?.a.type==='subtitle' || c?.row.profile==='asr' && c.row.timeline?.precision==='chunk') ||
+      !hyperlinkCuePrecision(c) ||
       !segments || !bounded(a.cueIndex,segments.length-1)) return problem('anchor','Choose a master and a timed cue.');
   const cue=segments[a.cueIndex];
   const time=cue[a.edge==='start'?'startMs':'endMs'];
@@ -38677,7 +38759,7 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
   if (!measureOnly && deltaMs && (affected.length>1 || layer.dependsOn?.length))
     return problem('dependency','Explicitly edit dependent layers before shifting this event.');
   const anchor={motionIndex:a.motionIndex,sourceFrame:a.sourceFrame,cueLayer:a.cueLayer,cueIndex:a.cueIndex,edge:a.edge,
-    move,offsetMs,deltaMs,fromMs,toMs,affected,precision:c.row.profile==='asr'?'chunk':'cue',manual:true,
+    move,offsetMs,deltaMs,fromMs,toMs,affected,precision:hyperlinkCuePrecision(c),manual:true,
     motionRef:m.a.ref,cueRef:c.a.ref,motionSha256:m.a.sha256,cueSha256:c.a.sha256,
     frameMs:frameAt+(move==='motion'?deltaMs:0),cueMs:cueAt+(move==='cue'?deltaMs:0)};
   return {ok:true,...anchor};
@@ -38754,10 +38836,10 @@ async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,b
       !bounded(pauseMs,5000) || pauseMs<100 || !['events','motion'].includes(mode))
     return problem('timing','Choose a cue layer, a valid window and a pause of 100 to 5000 ms.');
   const layer=layers[cueLayer], text=await resolveRef(lookup,layer?.ref);
-  const asr=text?.row.profile==='asr' && text.row.timeline?.precision==='chunk';
-  if (!(asr || text?.a.type==='subtitle') || !text.row.timeline?.segments?.length)
-    return problem('anchor','Use a timed subtitle or speech layer.');
-  const precision=asr?'chunk':'cue', offset=layer.atMs-layer.inMs;
+  const precision=hyperlinkCuePrecision(text);
+  if (!precision || !text.row.timeline?.segments?.length)
+    return problem('anchor','Use timed subtitles, ASR chunks or a WAV with detected sound activity.');
+  const prefix=precision==='energy'?'sound_':'voice_', offset=layer.atMs-layer.inMs;
   const spans=[];
   for (const [cueIndex,cue] of text.row.timeline.segments.entries()) {
     const lo=Math.max(layer.inMs,cue.startMs), hi=Math.min(layer.outMs,cue.endMs);
@@ -38765,7 +38847,7 @@ async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,b
       spans.push({cueIndex,startMs:lo+offset,endMs:hi+offset,fullStart:lo===cue.startMs,fullEnd:hi===cue.endMs});
   }
   spans.sort((a,b)=>a.startMs-b.startMs||a.endMs-b.endMs||a.cueIndex-b.cueIndex);
-  if (!spans.length) return problem('timing','The selected window contains no speech.');
+  if (!spans.length) return problem('timing','The selected window contains no active cues.');
   const existing=new Set(layers.filter(l=>l.event).map(l=>l.event+'/'+l.atMs));
   const items=[];
   function add(kind,event,atMs,span,extra={}) {
@@ -38777,14 +38859,14 @@ async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,b
   let previous;
   for (const span of spans) {
     if (previous && span.startMs-previous.endMs>=pauseMs)
-      add('pause','voice_pause',previous.endMs,previous,{pauseMs:span.startMs-previous.endMs});
+      add('pause',prefix+'pause',previous.endMs,previous,{pauseMs:span.startMs-previous.endMs});
     if (span.fullStart && (!previous || span.startMs-previous.endMs>=pauseMs))
-      add('start','voice_start',span.startMs,span);
+      add('start',prefix+'start',span.startMs,span);
     if (span.endMs-span.startMs>=100 && span.fullStart && span.fullEnd)
       add('gesture','gesture',Math.floor((span.startMs+span.endMs)/2),span);
     if (!previous || previous.endMs<span.endMs) previous=span;
   }
-  if (previous.fullEnd) add('end','voice_end',previous.endMs-1,previous);
+  if (previous.fullEnd) add('end',prefix+'end',previous.endMs-1,previous);
   items.sort((a,b)=>a.atMs-b.atMs||a.cueIndex-b.cueIndex);
   let shift;
   if (mode==='motion') {
@@ -41306,6 +41388,7 @@ Object.assign(RuyiHyperLink, (() => {
     try {
       const first = await fp.stat(), limit = type === 'subtitle' ? 2097152 : 2**31;
       if (!first.isFile() || first.nlink !== 1 || !first.size || first.size > limit) return problem('size','Use a single ordinary file within the size limit.');
+      const measure=type==='audio' && /\.wav$/i.test(file) && first.size<=24*1024*1024;
       const buf = Buffer.alloc(256*1024);
       while (bytes < first.size) {
         ctx.signal?.throwIfAborted();
@@ -41313,13 +41396,17 @@ Object.assign(RuyiHyperLink, (() => {
         if (!n) break;
         bytes += n;
         hash.update(buf.subarray(0,n));
-        if (type === 'subtitle') buffers.push(Buffer.from(buf.subarray(0,n)));
+        if (type === 'subtitle' || measure) buffers.push(Buffer.from(buf.subarray(0,n)));
       }
       const last = await fp.stat();
       if (first.mtimeMs !== last.mtimeMs || last.size !== bytes || bytes !== first.size) return problem('changed','Source changed during registration.');
     } finally { await fp.close(); }
     const link = {schema,profile:'asset',artifacts:[{type,role:'source',bytes,sha256:hash.digest('hex')}],
       checks:[{name:'content_hash',status:'passed'}]};
+    if (type==='audio' && buffers.length) {
+      const t=await hyperlinkWaveform(Buffer.concat(buffers,bytes),ctx.signal);
+      if (t) link.timeline=t;
+    }
     if (type === 'subtitle') {
       const cues = [];
       const stamp = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/;
@@ -41764,7 +41851,7 @@ Object.assign(RuyiHyperLink, (() => {
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
       brief:RuyiMotionBrief.capabilities,
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
-      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. Decoder chunks cannot identify word boundaries.',
+      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
       catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
       localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
@@ -42007,7 +42094,7 @@ Object.assign(RuyiHyperLink, (() => {
           if (!items.length && !shift?.deltaMs && !result.shifts?.some(s=>s.deltaMs)) return problem('layers','No new events or shifts fit this revision.');
           if (shift?.deltaMs) proposed[shift.motionIndex].atMs=shift.toMs;
           for (const s of result.shifts||[]) proposed[s.motionIndex].atMs=s.toMs;
-          for (const {event,atMs} of items) proposed.push({event,atMs,lane:'voice'});
+          for (const {event,atMs} of items) proposed.push({event,atMs,lane:precision==='energy'?'sound':'voice'});
           suggestion={proposalId,precision,cueLayer,total,partial,mode,shift,events:items.length,baseRevision:revision};
           if (mode==='anchors') Object.assign(suggestion,{anchors:result.anchors,shifts:result.shifts,
             cueRef:result.cueRef,cueSha256:result.cueSha256,toleranceMs:result.toleranceMs,maxErrorMs:result.maxErrorMs});

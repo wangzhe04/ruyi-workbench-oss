@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 162 | 4822 | 4698 | 1034 | 67 | 0 | 1 |
+| 162 | 4824 | 4699 | 1034 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -78,14 +78,14 @@
 | 60 | `04ju-hyperlink-catalog.js` | unclassified | 1 | 4 | 2 |
 | 61 | `04jv-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
 | 62 | `04jw-hyperlink-transfer.js` | unclassified | 2 | 0 | 0 |
-| 63 | `04jx-hyperlink-sync.js` | unclassified | 2 | 0 | 0 |
+| 63 | `04jx-hyperlink-sync.js` | unclassified | 4 | 0 | 0 |
 | 64 | `04jy-hyperlink-evidence.js` | unclassified | 1 | 2 | 2 |
 | 65 | `04jya-motion-intent.js` | unclassified | 1 | 2 | 2 |
 | 66 | `04jyb-motion-coach.js` | unclassified | 1 | 1 | 1 |
 | 67 | `04jyc-motion-set.js` | unclassified | 1 | 2 | 2 |
 | 68 | `04jyz-hyperlink-brief.js` | unclassified | 1 | 8 | 6 |
 | 69 | `04jz-hyperlink-plans.js` | unclassified | 2 | 4 | 3 |
-| 70 | `04k-hyperlink.js` | foundation | 0 | 28 | 14 |
+| 70 | `04k-hyperlink.js` | foundation | 0 | 29 | 14 |
 | 71 | `05-claude-engine.js` | engine | 81 | 156 | 26 |
 | 72 | `05b-kimi-bridge.js` | engine | 130 | 83 | 13 |
 | 73 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
@@ -349,7 +349,7 @@
 | `04k-hyperlink.js` | `04ju-hyperlink-catalog.js` | backward | `createHyperLinkCatalog` |
 | `04k-hyperlink.js` | `04jv-hyperlink-index.js` | backward | `HyperLinkIndex` |
 | `04k-hyperlink.js` | `04jw-hyperlink-transfer.js` | backward | `createHyperLinkTransfer`, `hyperlinkPreviewMatches` |
-| `04k-hyperlink.js` | `04jx-hyperlink-sync.js` | backward | `hyperlinkAlignment`, `hyperlinkCuePlan` |
+| `04k-hyperlink.js` | `04jx-hyperlink-sync.js` | backward | `hyperlinkAlignment`, `hyperlinkCuePlan`, `hyperlinkWaveform` |
 | `04k-hyperlink.js` | `04jy-hyperlink-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04k-hyperlink.js` | `04jyb-motion-coach.js` | backward | `RuyiMotionCoach` |
 | `04k-hyperlink.js` | `04jyc-motion-set.js` | backward | `RuyiMotionSet` |

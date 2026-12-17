@@ -4847,7 +4847,9 @@
       "layer": "unclassified",
       "provides": [
         "hyperlinkAlignment",
-        "hyperlinkCuePlan"
+        "hyperlinkCuePlan",
+        "hyperlinkCuePrecision",
+        "hyperlinkWaveform"
       ],
       "requires": []
     },
@@ -5194,6 +5196,13 @@
         {
           "provider": "04jx-hyperlink-sync.js",
           "symbol": "hyperlinkCuePlan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jx-hyperlink-sync.js",
+          "symbol": "hyperlinkWaveform",
           "kinds": [
             "call"
           ]

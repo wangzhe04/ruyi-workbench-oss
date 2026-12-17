@@ -850,6 +850,7 @@ Object.assign(RuyiHyperLink, (() => {
     try {
       const first = await fp.stat(), limit = type === 'subtitle' ? 2097152 : 2**31;
       if (!first.isFile() || first.nlink !== 1 || !first.size || first.size > limit) return problem('size','Use a single ordinary file within the size limit.');
+      const measure=type==='audio' && /\.wav$/i.test(file) && first.size<=24*1024*1024;
       const buf = Buffer.alloc(256*1024);
       while (bytes < first.size) {
         ctx.signal?.throwIfAborted();
@@ -857,13 +858,17 @@ Object.assign(RuyiHyperLink, (() => {
         if (!n) break;
         bytes += n;
         hash.update(buf.subarray(0,n));
-        if (type === 'subtitle') buffers.push(Buffer.from(buf.subarray(0,n)));
+        if (type === 'subtitle' || measure) buffers.push(Buffer.from(buf.subarray(0,n)));
       }
       const last = await fp.stat();
       if (first.mtimeMs !== last.mtimeMs || last.size !== bytes || bytes !== first.size) return problem('changed','Source changed during registration.');
     } finally { await fp.close(); }
     const link = {schema,profile:'asset',artifacts:[{type,role:'source',bytes,sha256:hash.digest('hex')}],
       checks:[{name:'content_hash',status:'passed'}]};
+    if (type==='audio' && buffers.length) {
+      const t=await hyperlinkWaveform(Buffer.concat(buffers,bytes),ctx.signal);
+      if (t) link.timeline=t;
+    }
     if (type === 'subtitle') {
       const cues = [];
       const stamp = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/;
@@ -1308,7 +1313,7 @@ Object.assign(RuyiHyperLink, (() => {
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
       brief:RuyiMotionBrief.capabilities,
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
-      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. Decoder chunks cannot identify word boundaries.',
+      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
       catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
       localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
@@ -1551,7 +1556,7 @@ Object.assign(RuyiHyperLink, (() => {
           if (!items.length && !shift?.deltaMs && !result.shifts?.some(s=>s.deltaMs)) return problem('layers','No new events or shifts fit this revision.');
           if (shift?.deltaMs) proposed[shift.motionIndex].atMs=shift.toMs;
           for (const s of result.shifts||[]) proposed[s.motionIndex].atMs=s.toMs;
-          for (const {event,atMs} of items) proposed.push({event,atMs,lane:'voice'});
+          for (const {event,atMs} of items) proposed.push({event,atMs,lane:precision==='energy'?'sound':'voice'});
           suggestion={proposalId,precision,cueLayer,total,partial,mode,shift,events:items.length,baseRevision:revision};
           if (mode==='anchors') Object.assign(suggestion,{anchors:result.anchors,shifts:result.shifts,
             cueRef:result.cueRef,cueSha256:result.cueSha256,toleranceMs:result.toleranceMs,maxErrorMs:result.maxErrorMs});

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 162,
-    "providedSymbols": 4822,
-    "requiredSymbols": 4698,
+    "providedSymbols": 4824,
+    "requiredSymbols": 4699,
     "edges": 1034,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -4985,7 +4985,9 @@
       "note": "Frame-to-cue alignment with explicit offsets and selected source windows",
       "provides": [
         "hyperlinkAlignment",
-        "hyperlinkCuePlan"
+        "hyperlinkCuePlan",
+        "hyperlinkCuePrecision",
+        "hyperlinkWaveform"
       ],
       "requires": []
     },
@@ -5346,6 +5348,13 @@
         {
           "provider": "04jx-hyperlink-sync.js",
           "symbol": "hyperlinkCuePlan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jx-hyperlink-sync.js",
+          "symbol": "hyperlinkWaveform",
           "kinds": [
             "call"
           ]
@@ -40978,7 +40987,8 @@
       "to": "04jx-hyperlink-sync.js",
       "symbols": [
         "hyperlinkAlignment",
-        "hyperlinkCuePlan"
+        "hyperlinkCuePlan",
+        "hyperlinkWaveform"
       ],
       "direction": "backward"
     },
