@@ -1,5 +1,16 @@
 # Windows 3.1 Preview 4 续接入口
 
+## 2026-12-17 下午验收结果
+
+Windows x64 的最终候选为 [31b61744](https://github.com/wangzhe04/ruyi-workbench-oss/commit/31b617444b31f301cb609b7d83796b389cd12d7a)。回归和打包均使用这个干净提交。发行证据仅改文档。版本、下载和已知限制见[发行说明](../../release-notes/v3.1.0-preview.4.md)。
+
+- `d1fd1076` 补上失败节点重跑事件的登记，修复合并后失效的回归夹具。随后两次改动只涉及验证代码。`a3160497` 区分工具历史压缩创建的本地密钥与凭据加密，继续验证零凭据记录和原始工具结果。`31b61744` 以原始密钥认证恢复后的活动会话索引，允许首次读取后重封且明文逐字节相同，其他文件保持原有比对。
+- [完整回归](../evidence/semantic-retrieval-20261116/preview4-windows-20261217/regression.json)保留两项首次失败的记录。任务索引分页、加密恢复在自动重试后通过，随后又单独通过。报告含独立复测时长和日志摘要。
+- [双包验收](../evidence/semantic-retrieval-20261116/preview4-windows-20261217/package-qualification.json)共 716 项通过。两包都完成了实际本地语义模型测试。[语义发布门](../evidence/semantic-retrieval-20261116/release-gates.json)保留 SR2、SR5 失败历史，维护者批准的例外仅覆盖此版本的这两个 Windows 包。
+- 发布状态以 [GitHub 的预览版页面](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-preview.4)为准。后续 UX P2 和 LLM 设置第二波仍单独排期。
+
+## 早先的暂停记录
+
 更新于 2026-12-17 02:11（北京时间）。**现在从全量回归开始。** 已完成代码整合、独立审查和版本提升。用户要求今天暂停，回归进程已停。没有生成本版本的 Slim 或 Full，没有打标签、公开发布、快进 master 或删除任何分支和工作树。
 
 ## 先核对版本

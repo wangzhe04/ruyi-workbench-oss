@@ -1,6 +1,6 @@
 # Ruyi 3.1 正式版准备 · 交接（2026-12-17）
 
-> **最新进度请先读 [next-session.md](next-session.md)**。候选产品已到 `55f53e01`，含视频修复。回归已按要求停下，未发版。以下为最初交接快照。
+> **Windows Preview 4 已完成验收。** 发行候选为 `31b61744`，含视频修复。请先读[发行说明](../../release-notes/v3.1.0-preview.4.md)和[最终证据](../evidence/semantic-retrieval-20261116/preview4-windows-20261217/)。[续接入口](next-session.md)记录了从暂停到验收的变化。下文保留最初交接快照。
 
 > 后续的独立审查、七个分支合并和两项新功能见[续接记录](continuation.md)。下文保留最初交接状态。
 

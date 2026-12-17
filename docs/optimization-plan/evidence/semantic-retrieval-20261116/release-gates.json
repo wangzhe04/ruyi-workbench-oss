@@ -11,27 +11,27 @@
       "status": "pass",
       "evidence": [
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-          "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/package-qualification.json",
+          "sha256": "e70aec2954a0a46639117392934631a692984ccc9c9aeca55b8b06cf5f82a769"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/full-smoke.json",
+          "sha256": "f709b494b53e512c56f9321145fbcde2b798121bbbff5bd9ba809e6fcc88e03c"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/slim-smoke.json",
+          "sha256": "2b6d8e6992747df09ea6f29734ef1990916c4b9449f17e626eaf93a4fef23bca"
         }
       ],
       "notes": "Fresh isolated Windows x64 homes, both extracted archives with their own Node and real offline embedding worker. Existing host VC++ runtime. No clean VM or interactive desktop sign-off claimed.",
       "currentCandidate": {
-        "version": "3.1.0-preview.2",
-        "products": "d766131feeba478ff445fa9d4897dec067b99153",
-        "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
-        "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+        "version": "3.1.0-preview.4",
+        "products": "31b617444b31f301cb609b7d83796b389cd12d7a",
+        "productTree": "be0b869bc5cbaa740fefea3a17eb8bd0784c59c0",
+        "serverSha256": "e2988311e000476013c48b778f8f5dd38cc714dbb1d890f3cec3bed07a62ea1e",
         "packages": {
-          "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
-          "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
+          "full": "f7dd58ab76eea40f3ef055fdb69c0d83a46f82ac1f732d6011e03f35cbfc1018",
+          "slim": "31801ac815cdd4c09883d8d5050a748d671ae1bdfb1460eaf713770335bc97ab"
         }
       },
       "historicalProductDecision": {
@@ -837,7 +837,7 @@
       "id": "SR7",
       "name": "new-offline-slim-full-packages",
       "status": "pass",
-      "notes": "Slim and Full ZIP contents, runtime starts, v3.0.1 upgrade, credential recovery, rollback and Full offline ACC installation verified for Preview 2.",
+      "notes": "Slim and Full ZIP contents, runtime starts, v3.0.1 upgrade, credential recovery, rollback and Full offline ACC installation verified for Preview 4.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/slim-r5-semantic-smoke.json",
@@ -918,16 +918,16 @@
       ],
       "evidence": [
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-          "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/package-qualification.json",
+          "sha256": "e70aec2954a0a46639117392934631a692984ccc9c9aeca55b8b06cf5f82a769"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/full-smoke.json",
+          "sha256": "f709b494b53e512c56f9321145fbcde2b798121bbbff5bd9ba809e6fcc88e03c"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/slim-smoke.json",
+          "sha256": "2b6d8e6992747df09ea6f29734ef1990916c4b9449f17e626eaf93a4fef23bca"
         }
       ],
       "previousQualification": {
@@ -977,13 +977,13 @@
         ]
       },
       "currentCandidate": {
-        "version": "3.1.0-preview.2",
-        "products": "d766131feeba478ff445fa9d4897dec067b99153",
-        "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
-        "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+        "version": "3.1.0-preview.4",
+        "products": "31b617444b31f301cb609b7d83796b389cd12d7a",
+        "productTree": "be0b869bc5cbaa740fefea3a17eb8bd0784c59c0",
+        "serverSha256": "e2988311e000476013c48b778f8f5dd38cc714dbb1d890f3cec3bed07a62ea1e",
         "packages": {
-          "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
-          "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
+          "full": "f7dd58ab76eea40f3ef055fdb69c0d83a46f82ac1f732d6011e03f35cbfc1018",
+          "slim": "31801ac815cdd4c09883d8d5050a748d671ae1bdfb1460eaf713770335bc97ab"
         }
       }
     },
@@ -993,23 +993,23 @@
       "status": "pass",
       "evidence": [
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-          "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/package-qualification.json",
+          "sha256": "e70aec2954a0a46639117392934631a692984ccc9c9aeca55b8b06cf5f82a769"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/full-smoke.json",
+          "sha256": "f709b494b53e512c56f9321145fbcde2b798121bbbff5bd9ba809e6fcc88e03c"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/slim-smoke.json",
+          "sha256": "2b6d8e6992747df09ea6f29734ef1990916c4b9449f17e626eaf93a4fef23bca"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/regression.json",
-          "sha256": "2a3630ca480f66018c7689bb8734b82ea68959d8f4fe55d6edd7ba62f9ee9b74"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/regression.json",
+          "sha256": "06c33d21c37f212a8541bda87b5395d19868d4411192fd7f36796dbaf4342c6c"
         }
       ],
-      "notes": "Preview 2 product tree and both archives bound to the package report, real semantic smoke tests and regression report. Regression scope and built-in unit skips are recorded. No prior waiver used.",
+      "notes": "Preview 4 product tree and both archives bound to the package report, real semantic smoke tests and regression report. Regression scope and built-in unit skips are recorded. No prior waiver used.",
       "historicalEvidence": [
         {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/fast-frozen.log.gz",
@@ -1105,13 +1105,13 @@
         }
       ],
       "currentCandidate": {
-        "version": "3.1.0-preview.2",
-        "products": "d766131feeba478ff445fa9d4897dec067b99153",
-        "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
-        "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+        "version": "3.1.0-preview.4",
+        "products": "31b617444b31f301cb609b7d83796b389cd12d7a",
+        "productTree": "be0b869bc5cbaa740fefea3a17eb8bd0784c59c0",
+        "serverSha256": "e2988311e000476013c48b778f8f5dd38cc714dbb1d890f3cec3bed07a62ea1e",
         "packages": {
-          "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
-          "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
+          "full": "f7dd58ab76eea40f3ef055fdb69c0d83a46f82ac1f732d6011e03f35cbfc1018",
+          "slim": "31801ac815cdd4c09883d8d5050a748d671ae1bdfb1460eaf713770335bc97ab"
         }
       },
       "previousQualification": {
@@ -1200,8 +1200,8 @@
       }
     }
   ],
-  "implementationStatus": "WINDOWS_X64_PREVIEW2_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
-  "updatedAt": "2026-12-13T16:56:52.968Z",
+  "implementationStatus": "WINDOWS_X64_PREVIEW4_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
+  "updatedAt": "2026-12-17T08:03:53.737Z",
   "bindings": [
     {
       "path": "ruyi-workbench/README-START-HERE.txt",
@@ -1221,7 +1221,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/app.js",
-      "sha256": "6b3af6865cf6892b36dca1faee72aaa1725cbd6a3e63b96eb60b1127289dfb27"
+      "sha256": "03605b735c66497676a8e8f39dbf4cbd5633dec73dd599da9155d0a4c6b556ab"
     },
     {
       "path": "ruyi-workbench/app/public/css/base.css",
@@ -1249,7 +1249,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/css/states/chat-live.css",
-      "sha256": "8dc52e740c1364830a63e3eacbe7168e34a5cb632d33ce927333f675801cc171"
+      "sha256": "840a3aa3d86c792e6b0eeae9f38c0f47c4c01261416a714aa502a50dea5ed71d"
     },
     {
       "path": "ruyi-workbench/app/public/css/themes/color-schemes.css",
@@ -1293,7 +1293,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/css/views/settings.css",
-      "sha256": "0da8fcbacc557c00de7ddfa991dca655b922181a7c9582189ff6b94738c6a2cc"
+      "sha256": "47050c46ceec49a793c3c077cd89fa74e8fac5264cd050801b78cb0090873a6a"
     },
     {
       "path": "ruyi-workbench/app/public/css/views/steward-avatar.css",
@@ -1305,11 +1305,11 @@
     },
     {
       "path": "ruyi-workbench/app/public/css/views/steward-conversation.css",
-      "sha256": "c04fcb53e4392798692e422d3a5875bcfa255dee834efbce445838eb23300d5a"
+      "sha256": "8e354818827ec2a24248713e663aac7871a3102fd4835d75a4edaef55cbef405"
     },
     {
       "path": "ruyi-workbench/app/public/css/views/steward-drawer.css",
-      "sha256": "b3b1e2b73c938c72972daae60b42ea55be29483263a4351cc144dffd7d0d5c0b"
+      "sha256": "117408d7884a50bbcfefb1db87e7be1b23b4508d7f56859bdc112790c6966bc6"
     },
     {
       "path": "ruyi-workbench/app/public/css/views/steward-settings.css",
@@ -1325,15 +1325,15 @@
     },
     {
       "path": "ruyi-workbench/app/public/css/views/workbench.css",
-      "sha256": "7ebf1165d2ac445277ecf9ab889a90bc349daeb181fb5e35a2a21863646aa5f2"
+      "sha256": "dec7a1a7182e47995db48027f1ca2683205daca7d29ad3c53534a604696060d3"
     },
     {
       "path": "ruyi-workbench/app/public/css/views/workspace.css",
-      "sha256": "89435ea0a04a7d6c96c014d985163ed6b4f6945ac8962c8be15b24db623d4b44"
+      "sha256": "c1410d4a38eb3b1cc1cb2fda1e5631872e68693ef303dbd98cc8007f5451f92b"
     },
     {
       "path": "ruyi-workbench/app/public/index.html",
-      "sha256": "efb1176d6eb5a81c95cfd72d2ef12048a1c454f4aef3a5cf08ea847664c92e03"
+      "sha256": "431ecd96da5bb837c067e9233383fb05d17f425ea6075050282dd6bea98f3329"
     },
     {
       "path": "ruyi-workbench/app/public/js/agent-cli-registry.js",
@@ -1345,11 +1345,11 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/agent-workflows.js",
-      "sha256": "69dc47398a2dacc7d80443d55237bab5c06cdc6150d993b0ac7d68138566d411"
+      "sha256": "72fe9de2f7bf5e4792bb9f75723ff22bad4a99eb37d26d23d3e7c6d4cd983d8c"
     },
     {
       "path": "ruyi-workbench/app/public/js/api-error-i18n.js",
-      "sha256": "3de07b7eb538453cb5e6eed44abfd4e640a720b04371e7401c5d8f93323a3a1f"
+      "sha256": "a11e779720f0244840e8cf153dcaa528bd23940b0e8f9690935eeca8c202ea89"
     },
     {
       "path": "ruyi-workbench/app/public/js/app-frame.js",
@@ -1373,7 +1373,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/chat-render-primitives.js",
-      "sha256": "c55838848aabc10d2e82c33a07e010b1d4c03adc1df6f8f498e6cf35c62521e6"
+      "sha256": "f4cf1c04cecfcc10e102f53a2469853c420fa6408c41fc289e37ba714f77e7c9"
     },
     {
       "path": "ruyi-workbench/app/public/js/chat-scroll.js",
@@ -1381,11 +1381,11 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/chat-static-renderer.js",
-      "sha256": "87abf56940411d0c4970a98d977404b505a5c266caf9cd940ce2831d4bbf114a"
+      "sha256": "1c9509736ec3134ffce558b7f99d9dc149e75ba65e8c9e50ce2e064a258a86dc"
     },
     {
       "path": "ruyi-workbench/app/public/js/chat-stream-runtime.js",
-      "sha256": "4974bf913d969135d091faebe18da4faf13b942ec6bf84602192eb81a2d76dc6"
+      "sha256": "93c3486813b7c43b5813dcb0e5af2b72ed53e860a33d4f5b1959fbe53045f406"
     },
     {
       "path": "ruyi-workbench/app/public/js/composer-voice.js",
@@ -1417,7 +1417,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/file-browser.js",
-      "sha256": "50fb21f86e4c15ed984db0a0f96b697093fa3f4defeacbaa7f002090e02d8055"
+      "sha256": "b3e13c80037aaeedb8958df7f66da3f3df59e48b2ef4eec807f5f8aba2d48df8"
     },
     {
       "path": "ruyi-workbench/app/public/js/health-i18n.js",
@@ -1437,7 +1437,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/icons.js",
-      "sha256": "ee714364133db311eed02aa19fb347e9c75a99fc45cec573cf02ad58842bff86"
+      "sha256": "0684b6c922c3059f8a88dca4030bb861bc2fa7bcf7fbea7e43ecc3cabf463d33"
     },
     {
       "path": "ruyi-workbench/app/public/js/image-region-editor.js",
@@ -1445,7 +1445,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/interaction-prompts.js",
-      "sha256": "cc0438f11d8e58d7bc00baa14bba17c621978a1be7b68c8dda441ca0de742f35"
+      "sha256": "adab419cd87583817ef155a545c51927ff9ccd438c1de181c259fabb50c9c21f"
     },
     {
       "path": "ruyi-workbench/app/public/js/mcp-consumers.js",
@@ -1473,7 +1473,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/mission-state.js",
-      "sha256": "aadb5195938438f89615e14ddab040b337ef424aa972038c01400816123f66e4"
+      "sha256": "c3d9b5d1ef66a87e01b77f10b6aef06c028bb35c2033236da15dff9935231ef8"
     },
     {
       "path": "ruyi-workbench/app/public/js/modal.js",
@@ -1505,7 +1505,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/onboarding-wizard.js",
-      "sha256": "da0977708f451cf7866735a7b127c39c78980037ca601a2b849cac290349634b"
+      "sha256": "7bb46a1996fbe1f4626a6cba58e7ce86f64713ade87b80855813d9a5109fbe6f"
     },
     {
       "path": "ruyi-workbench/app/public/js/operations-observability.js",
@@ -1533,11 +1533,11 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/privacy-settings.js",
-      "sha256": "8c6bdfe1bdb7e33dca27c4193f512d35b1e2de4fdc51e0b017cafce76515b577"
+      "sha256": "616d81c8001ebf518d3d30dc8e1491f0c1736952250fecabb6f6f1fad6381909"
     },
     {
       "path": "ruyi-workbench/app/public/js/prompt-queue.js",
-      "sha256": "eb1fc42ca852e6279a29cb0be67b0f24b061cbe5a5287678a091ab57ee3c785b"
+      "sha256": "447353d933e227014dcd26789baf1e3ecd80bf5f5e9d057dbaf6421f171a7ae5"
     },
     {
       "path": "ruyi-workbench/app/public/js/protected-image-state.js",
@@ -1545,11 +1545,11 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/provider-api-styles.js",
-      "sha256": "60b8ddb066415375db6bd73edd1486be59eabd783f93ed51c9e19fcab02c865a"
+      "sha256": "c580dea7af71a43a9e993006e24b599a82b31aff67170dbf7b8632cccf221293"
     },
     {
       "path": "ruyi-workbench/app/public/js/provider-settings.js",
-      "sha256": "dc7d83d1b1c9bd8327bea6f9cd5b8312ff24b848e7122158a4a64e1185d4913c"
+      "sha256": "06570a1e61099d617450edb9e3422428804a5990ecf666d3d2c3315f0537b4e7"
     },
     {
       "path": "ruyi-workbench/app/public/js/quiet-card.js",
@@ -1569,11 +1569,11 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/session-experience.js",
-      "sha256": "5f60b6c246d86ea91d2e9d94d705aa9932dfcccd7d60cbe8709f1137119592a4"
+      "sha256": "5cdf017dc7bea6d8b24415a09f003632af268e418a21d8a208b9e8f0e46d6ba4"
     },
     {
       "path": "ruyi-workbench/app/public/js/session-search-state.js",
-      "sha256": "6dd979de828b27535be7cf5afe0a34de57d838f38e80c0eed1cb37745dd710b3"
+      "sha256": "4ac3a11f124e0120694336eed2352acdfe61a4d1522b0a09718b945bed36dd8a"
     },
     {
       "path": "ruyi-workbench/app/public/js/settings-catalog.js",
@@ -1585,7 +1585,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/settings-skills.js",
-      "sha256": "978959577dfb166377605d10be139eeb63c40bab59c80d497e7879643434efc9"
+      "sha256": "cbc0d84644b067a675906f9a3f5ec702a6470cc3c6ef379d4a3c92e939de9e97"
     },
     {
       "path": "ruyi-workbench/app/public/js/shell-mode.js",
@@ -1593,7 +1593,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/skills-memory.js",
-      "sha256": "9eab31f7b9e66462c09177b0f0bc5c49e2eedd6c25b91b9ab600f0130a6b15a8"
+      "sha256": "66a091a7a0144d0df4b0fcae4d25341ad080faf4a65799d32c642b03169ecc92"
     },
     {
       "path": "ruyi-workbench/app/public/js/state.js",
@@ -1601,31 +1601,31 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-board.js",
-      "sha256": "f722d4d29522678d2cd354caa91dcc6e928b6d410a3514f431e8a2df635ad277"
+      "sha256": "14bce397f99f1e189e7a1cc7a2bf012b2e6c22e77f7fe38ddb7821db207d2cb8"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-chips.js",
-      "sha256": "caf10c5c40453974be320c53684ad5091dc1a6d76870cfb0437053052251ed2c"
+      "sha256": "e7301ad83284e4883f5c92c61c610375eebaa96be6c8664515e9c9d9993c5ce9"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-composer.js",
-      "sha256": "9a4d503cfdbaa6fb84ce14cbff2a303dc0f2dcee56d7ea574caf1628466f1d1d"
+      "sha256": "13ea82def101d4ccda581ed9b6839014f8de55905e9bfeef80ef8a21ad06888e"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-conversation.js",
-      "sha256": "228a0efed2c09f4daf4194822fdf01852180f959643b13c6062e9b513137f77d"
+      "sha256": "3cd68b9f6f3330694c24ca020011d56c0d0077bd9df54007476cd2e2a34b1658"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-decisions.js",
-      "sha256": "bce7b01096f6398e179ff62bb150c000bcd866fa497d4e339b4f6d9d6a19929a"
+      "sha256": "b7db76bc9bbf4bfd57486d66a60e6e5131e4ecaa98bda1cd6ae3ac3b919171af"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-delivery.js",
-      "sha256": "10a98e53c8e39e00a9a79414abbc2b82c2a87982e93d119a44a14ca4b0439856"
+      "sha256": "4c1149a5f3195ac168c56e9b21507c83c8728fcf873d9ca6ad173f40f8a22d88"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-drawer.js",
-      "sha256": "1f5a259caa86a57d5b6a0527cb1d839237db51517b0608c2541adc1ac772d44d"
+      "sha256": "6d812e08ab9ac52fe0d9371088cc65931256e2a58f7b5edc1a2de5304d79bc8b"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-handoff-recovery.js",
@@ -1641,19 +1641,19 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-settings.js",
-      "sha256": "708a1f18e6469ff8b43840c1faa9720b6bf9ba3d5871e8f6a89c3144e6a62254"
+      "sha256": "c5dbab101a114c85029f7a12a4cfd18effff4debf2052a315676092231007948"
     },
     {
       "path": "ruyi-workbench/app/public/js/steward-shell.js",
-      "sha256": "25a3a30cb9808640e29d42b80c623477bb8de67da7f332ba159b9b96d153ab14"
+      "sha256": "1255efb842e058138c711071d705038f79e827cd8c4cd05a203b7a7da79ea043"
     },
     {
       "path": "ruyi-workbench/app/public/js/thread-facts.js",
-      "sha256": "16652dd24552b2408dedac33ab67a68512fc314cbf1012cbfc3ea7056d52f350"
+      "sha256": "e460af7e9251cde807a51ef9d85f5e5e84d089e2de99211abee182acda90e00d"
     },
     {
       "path": "ruyi-workbench/app/public/js/thread-head.js",
-      "sha256": "274d3b356806fe56b5043011a1e2b688733d3dc284102fe2fd6b0d11db11b5b9"
+      "sha256": "3d483fa472cdd99b192a79fb0bd60fbb13215c2da4b64991345a87b0aa0f5ff4"
     },
     {
       "path": "ruyi-workbench/app/public/js/thread-relay.js",
@@ -1669,7 +1669,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/turn-activity.js",
-      "sha256": "9baed6847de1cf094683f01dcbefb7729419c3af6f020afe4728d021312ce7e5"
+      "sha256": "39b02a7a8a9cc19781ea6165bc7684503c49ac00c4a44f65e25556c1de5e931e"
     },
     {
       "path": "ruyi-workbench/app/public/js/turn-narrative.js",
@@ -1681,7 +1681,7 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/util.js",
-      "sha256": "aca7f9d2cf08e7361c4b63bc721e7f13ec2dac0252b7a54b9b1bc111a0512a7d"
+      "sha256": "afdb7d55666796293cd3143e3e21ddf415d708bf323c216962b62a39c6535e0d"
     },
     {
       "path": "ruyi-workbench/app/public/js/work-data-maintenance-gate.js",
@@ -1693,19 +1693,19 @@
     },
     {
       "path": "ruyi-workbench/app/public/js/workbench.js",
-      "sha256": "0cc832eac9806d3bf8855cfa3389aad9109ec9dd865ba9c913beb9537e477804"
+      "sha256": "741093588bf431c3cfb232ee3a9e8da71c1ce25eae073212e098053651fb219d"
     },
     {
       "path": "ruyi-workbench/app/public/js/workspace-preferences.js",
-      "sha256": "883cad5280fb3fce1572ca1d2bfc885b4819268dbf038a982cb58aa68d9b29a5"
+      "sha256": "11d0ce589a727c532353583bc57814acdecdac9802aeacf4545dd236d88e8632"
     },
     {
       "path": "ruyi-workbench/app/public/locales/en-US.json",
-      "sha256": "87f740fda5f0ebec3b209dcf840f1a11fa929857fec806961aa73ac5e4b9b22f"
+      "sha256": "74ba4ae6c76a6d82127c9c2b6ebece7797249e39c3225a2c865d3db42c635cb0"
     },
     {
       "path": "ruyi-workbench/app/public/locales/zh-CN.json",
-      "sha256": "0b751dd08292f8e9936ffb85ca61e9ec72f18ef6e152853eb3174490d1c57fdd"
+      "sha256": "d15743de55352cd447098ba6eee37aeb5025da2e84ea5c214148937b178f7985"
     },
     {
       "path": "ruyi-workbench/app/public/styles.css",
@@ -1733,7 +1733,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/00-boot.js",
-      "sha256": "1c69a68d2f41b4f64e6e8b561eca06f692fd8451d5087d8c571f9bbd34097c6c"
+      "sha256": "a5b9337818176fa05b57607a874c508d167cd62a0c0608d2666215e0b4e0036c"
     },
     {
       "path": "ruyi-workbench/app/src/00b-ruyi-names.js",
@@ -1741,11 +1741,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/01-config.js",
-      "sha256": "7bf8346ff48b7cec75c8a2975fa417476b3e1fafb4e99118c79d0480dc9c9120"
+      "sha256": "ce3f81e56161999f69822e433c309930d41ee314af5ebb5a900029ac08aa9eed"
     },
     {
       "path": "ruyi-workbench/app/src/01aa-work-data-tree.js",
-      "sha256": "ea741a3ed0ab2e25da44dcd8cc47a3cbecca73d04ad5617a2873adcd31da59e8"
+      "sha256": "da00d0d6561781a85b3bae608ba5650295670eca174551577ccfe17dc35227cd"
     },
     {
       "path": "ruyi-workbench/app/src/01ab-work-data-full-snapshot.js",
@@ -1757,7 +1757,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/01ad-work-data-migration-host.js",
-      "sha256": "1d55f20bb7da6decbc3f802469adbf92b065aea59434c36978aedf04e82ed44e"
+      "sha256": "b4bebb60ab94c52a0a799417a7ca79742e77629c3764a03054934b839f93b194"
     },
     {
       "path": "ruyi-workbench/app/src/01ae-work-data-maintenance-result.js",
@@ -1885,7 +1885,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/02-session-store.js",
-      "sha256": "2e8fd78874becfc915b07b4a0208c278ef619c59e725f6c9852d626282e7a03b"
+      "sha256": "fa342c1d12c9713a94cc7a44b226d4bc6be24fceff5e7d9124306145be060a71"
     },
     {
       "path": "ruyi-workbench/app/src/02c-turn-segments.js",
@@ -1901,11 +1901,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/02f-turn-effect-kinds.js",
-      "sha256": "657f730966edee980e4284373a2c68120f05b55b4ab53821d7840094128c2a23"
+      "sha256": "8b74a1ee9f68e751617c6e6934a5f27826de5f251426ba63359ad981956ae379"
     },
     {
       "path": "ruyi-workbench/app/src/03-bridge-guard.js",
-      "sha256": "87ed9a2dfa7841b16d86a53c1f56cc08a07e2a65a986cf54458b835ddf1536af"
+      "sha256": "96848bc72347c2ba3ca6ccedeecb4e38fe3fa6ad73b18fc571811251c60d179b"
     },
     {
       "path": "ruyi-workbench/app/src/03a-privacy-gateway.js",
@@ -1925,11 +1925,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/04-desktop-shell.js",
-      "sha256": "ea47af284cee21f35f1fdd7f529ccb77f7c32b49079c1ae3675e337f0d52f7c2"
+      "sha256": "10a818006730bb40d8fceb533505de80515128b66dd8c065652976a1299410cf"
     },
     {
       "path": "ruyi-workbench/app/src/04-permission-runtime.js",
-      "sha256": "ce76d8f8e9bdcef099812a206d8fa02b915e4aa88a1379c4e6a873abb67017a7"
+      "sha256": "fe70ab2918fed12bea5b156cf63fc2a2abbe06600bcea0baedf190d518704d45"
     },
     {
       "path": "ruyi-workbench/app/src/04-visual-pipeline.js",
@@ -1937,19 +1937,19 @@
     },
     {
       "path": "ruyi-workbench/app/src/04f-toolbox-services.js",
-      "sha256": "ecd1fc70e18dcec845c923da911000146f94273e98321dee0c9d4e16591b352f"
+      "sha256": "3848504877fc79612b90dfe9dd3e8d05f4f60eb63ba93c88b3794d9b55b93298"
     },
     {
       "path": "ruyi-workbench/app/src/04h-provider-http.js",
-      "sha256": "d28727aba59bdbae53039f3a8c6243d3b375cb2e80a0161140dea808dd58ebc4"
+      "sha256": "5d3ade08ae473a878c97f888bccafef4b59c0e0a4de060d3bfbf752405eae5b5"
     },
     {
       "path": "ruyi-workbench/app/src/04i-provider-anthropic.js",
-      "sha256": "3770d070bd76d1a33d0340fca5bed3028665dc9b904ca7d96aeccb172c4ea5e9"
+      "sha256": "cd54bd1f85fcb890d14a43ea05ef6ed57533facbc8649b825f3edbd4036765b5"
     },
     {
       "path": "ruyi-workbench/app/src/04i-provider-wire.js",
-      "sha256": "87ef6b969ff2b148cbbbbb40b67f0843cf6845db5f302a84b300c0a33f272906"
+      "sha256": "584b9143e07a1cdc873a57923620b630ea59d623de526aa2dcb55a9ac38b53eb"
     },
     {
       "path": "ruyi-workbench/app/src/04j-hanzi-pinyin.js",
@@ -1965,7 +1965,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/05-claude-engine.js",
-      "sha256": "c0c24a2e035e62693360aafe271cb487a64bddfedf41f0f63e8275c944954176"
+      "sha256": "7b914e3a7375f56a769162cfd230ed1457ead8fc4d8b7f2dfb03ff2ace93749c"
     },
     {
       "path": "ruyi-workbench/app/src/05b-kimi-bridge.js",
@@ -1981,11 +1981,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/06-provider-engine.js",
-      "sha256": "627066b05d3162f8da0561032d67ac6c1b3536ded760a24732826f4a112a8df3"
+      "sha256": "06041db677a6cdc315a5aafac489749d2150cab740d1f62d7b02f2d16c3aaaf9"
     },
     {
       "path": "ruyi-workbench/app/src/06b-prompt-registry.js",
-      "sha256": "01ab4f9437bc72f5934084f32eaa222ecfc4470b0b1646189d1ec7ecc5cb2acc"
+      "sha256": "77711ced75ae79841ffd2103c392361400650ff1da1d83c40ba6f7f29908a633"
     },
     {
       "path": "ruyi-workbench/app/src/06c-agent-loop-hooks.js",
@@ -1993,11 +1993,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/06d-memory-domain.js",
-      "sha256": "d25d9a712d037148f73d160f821e40fa97cc87ea83d40756004eea50e2f0c73d"
+      "sha256": "a939071fda5bfa8b8e0abef79b7307d06cf578fb1a7982e588db43172ae69a1d"
     },
     {
       "path": "ruyi-workbench/app/src/06e-mission-domain.js",
-      "sha256": "2ffa88592b083d6ed7b0fb9fd7dbec7774462d18fa92511d880235726ccd2530"
+      "sha256": "ae835f90744978fca32bcebb35277f6dcb3d1e1b93d328502ab227c43d6c2843"
     },
     {
       "path": "ruyi-workbench/app/src/06f-autonomy-grants.js",
@@ -2005,7 +2005,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/06g-resource-leases.js",
-      "sha256": "5192b55235b1e62ef91dbe856291dad7f6073b00c2614d2b32f94aac903a0505"
+      "sha256": "63510ac6f898bc3d438a37075f37517ccbf7c908b4851091e55c1fafef66651f"
     },
     {
       "path": "ruyi-workbench/app/src/06h-retrieval-index.js",
@@ -2017,23 +2017,23 @@
     },
     {
       "path": "ruyi-workbench/app/src/06ha-semantic-retrieval.js",
-      "sha256": "a361019c3a18c7ce69b10fe69e313b5fcc2c03b501370c56069a126f95342d20"
+      "sha256": "259b8e7dbfe6abef60aea5023e01c204c421f41280dc85841498d17d44490e26"
     },
     {
       "path": "ruyi-workbench/app/src/06hb-semantic-runtime.js",
-      "sha256": "6a7c241a44531b3f0b1a7fe23c355392ffbbfa71017df41949ffbaa65a2345a6"
+      "sha256": "c47d31d50fac9e06d121160acfbd3cbc490ca8e02da0c962b60e7c4c2ecbe28c"
     },
     {
       "path": "ruyi-workbench/app/src/06hc-memory-semantic.js",
-      "sha256": "d81cb048066b587fe9ec87b508093f74103d75f660c7d77da0dedb16284f4856"
+      "sha256": "596508df2a294e826c4c4e9c293d7319525c64bc65e916d1a16f4ac4e6024178"
     },
     {
       "path": "ruyi-workbench/app/src/06i-steward-core.js",
-      "sha256": "2623b97bd97911dc8a14a61210224b362c82ac45c73cac4d21ff8c48a1b22ba4"
+      "sha256": "16ad5fdce9f9b5ccd21a9b58df35ce763ce18e93a383c9a82d77c7d3ff36910f"
     },
     {
       "path": "ruyi-workbench/app/src/06j-scheduler-core.js",
-      "sha256": "4baa5b4df259155da8c955f98383541c1a2f67e07539f7445f45b84f1eb2cfe8"
+      "sha256": "0d18f4db97844a214188a6b079f208db11c9de834bcb29da7e52ed2108f8f3f9"
     },
     {
       "path": "ruyi-workbench/app/src/06k-config-patch.js",
@@ -2041,23 +2041,23 @@
     },
     {
       "path": "ruyi-workbench/app/src/07-autonomy.js",
-      "sha256": "c52397bcb02023754f9a2abdc81f651a70530c59f60f9e3b889ed1c9516bc6d9"
+      "sha256": "8943041d9afeb7ec88539adbf5596e4e9781e38f020cdf37795e6cda645b6a63"
     },
     {
       "path": "ruyi-workbench/app/src/08-agent-runs.js",
-      "sha256": "816940cc0bd3fbead36f6a5f6e8f78111990ba90a07814d9c3ab19f35950f566"
+      "sha256": "4f6152dd44c4de79cd553290a95406528941482d891b41fe329d00b87b6f5b34"
     },
     {
       "path": "ruyi-workbench/app/src/09-workflow.js",
-      "sha256": "d5b0e4a3afefaa62c20985752e7bd45a132fd816f3cf9e26b7b854a435c29b1e"
+      "sha256": "73dd9de4366e56f1a867af4e8db70d0e5ae4094b9512894fc9843fd400e7159c"
     },
     {
       "path": "ruyi-workbench/app/src/09b-replan-ledger.js",
-      "sha256": "a4362169d487f4ff4432e0ea28778454e63d30426c8b574be795a9b7846ea0dd"
+      "sha256": "6abb942376aed109e14c8eaccdc40f81cb1188308ae4bb29ea46c1281511a3b1"
     },
     {
       "path": "ruyi-workbench/app/src/09c-thread-relay.js",
-      "sha256": "1697d47baf67770e9ffd396d0c4cdf5120c18d28a0298e808f9b5ce5c4274f62"
+      "sha256": "ddd7337ad097da0b7aa24c2f568328e37d3e0752ce1b4c352420e2a9bb9f9018"
     },
     {
       "path": "ruyi-workbench/app/src/09d-token-estimation.js",
@@ -2065,11 +2065,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/10-context-governance.js",
-      "sha256": "ba2b5ea48befa4aae08808aacafc30c85443979c8d04949bf52c50987a0e79c8"
+      "sha256": "bb599c09c2a1efa0e636d500357a94f0914badc452931008a48d4df54dd4e4a9"
     },
     {
       "path": "ruyi-workbench/app/src/11-native-tools.js",
-      "sha256": "60a64a40310d7696d508e16b97bb7308b4705fa31e5f85b7d62921f074b53ec2"
+      "sha256": "d257c54b627e925b40ac3f0b2181356b4c5e9c5ce07748bc3940c49d36a32b04"
     },
     {
       "path": "ruyi-workbench/app/src/11b-file-text-io.js",
@@ -2081,15 +2081,15 @@
     },
     {
       "path": "ruyi-workbench/app/src/11d-media-inspection.js",
-      "sha256": "4c917a0e831ffcb0d129d2bbc9a7f4c8ad69ff088da88b9a561dcf490e7c870f"
+      "sha256": "bc76ddec6e36ed43d70212c2bd2fa0d48da5d794f6e6cfcaa91ad7a64ebd1f12"
     },
     {
       "path": "ruyi-workbench/app/src/12-tool-dispatch.js",
-      "sha256": "ba8f0e6bf8262915aea17c0d3cac7bcbdd09358789dac5b88f733ae2b2738d7f"
+      "sha256": "071e48762e26599d5cf4acd72616d6ed809fb6641fa3c8015f21c783f6d96aec"
     },
     {
       "path": "ruyi-workbench/app/src/13-http-router.js",
-      "sha256": "fd9e696cac15f08e3c98238b7f7c62b595849d6f6a1a379f7384c1976c06a57a"
+      "sha256": "c4388cbdead97a8c5bb9141ab95a18884d310eaea4a3e5c08102d840af346637"
     },
     {
       "path": "ruyi-workbench/app/src/13aa-steward-delivery.js",
@@ -2105,11 +2105,11 @@
     },
     {
       "path": "ruyi-workbench/app/src/13ad-memory-cli-relay.js",
-      "sha256": "f7962098066264637dfd145331265487a6ad7f27a77fbd20c63eefd39cfc457b"
+      "sha256": "30004fb5ab0601b3382fc0cc20bc06f9b91a49c290aec8ba14b9ae6a21af59f5"
     },
     {
       "path": "ruyi-workbench/app/src/13ae-cli-business-services.js",
-      "sha256": "bb782375626acb0cd5459794da8a74dd7922bbf87920af8ed03fecb7c96910a6"
+      "sha256": "8ec951ae7b47e384ba5e09b235931923bf5b03f56f94162af40966566149dd31"
     },
     {
       "path": "ruyi-workbench/app/src/13af-internal-mcp-relay.js",
@@ -2161,7 +2161,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/13as-session-fulltext-consumers.js",
-      "sha256": "b11f146974e125cb91d995cf380b60018ee670472dc6f25842e192a72e306f3f"
+      "sha256": "76282caea382eb956b520809df75df2fdcc21555960cfc617b1de220496c4f67"
     },
     {
       "path": "ruyi-workbench/app/src/13at-work-data-restore-uploads.js",
@@ -2209,7 +2209,7 @@
     },
     {
       "path": "ruyi-workbench/app/src/13be-media-image-host.js",
-      "sha256": "ab9ce2e50f7f3dacd0653e684f4198b56c4c9dce0d83d3959f4ddc6a110a064f"
+      "sha256": "670a3ee8fd7dd02855be2c07509f27f32f21a9ead9aee6b121e8cd748747f265"
     },
     {
       "path": "ruyi-workbench/app/src/13c-overlay-routes.js",
@@ -2217,19 +2217,19 @@
     },
     {
       "path": "ruyi-workbench/app/src/13d-core-domain-routes.js",
-      "sha256": "f74332adbff5268bb656986217f006d598d25bb01bebcabf895a785b4126795a"
+      "sha256": "b568d41760997ce8dcd3a6345654de0a23c2d4d6002db9ed2864e3045bc3e1bd"
     },
     {
       "path": "ruyi-workbench/app/src/13e-pretender-index.js",
-      "sha256": "3989bd3bac79662a571ee74d3a5cb03b6e4b7a3cef66f322d745f9aceb396967"
+      "sha256": "7a8bbe52fdd991d35f1511904d90a0b53d9d86290533e43e4d088f5e7e76757d"
     },
     {
       "path": "ruyi-workbench/app/src/13f-native-tool-schemas.js",
-      "sha256": "ea9124e56535e2f6c20166b44219ec959d37e52ffcfa2be9d6a993772615576c"
+      "sha256": "8b22a226359474e1e603241c9fad6883f4e58c67c38096c8e076866e9bb41a86"
     },
     {
       "path": "ruyi-workbench/app/src/13g-steward.js",
-      "sha256": "271ba521a7238cb7bfda57c744ea99493159124e3cf93806a3328c8de8b0d0a6"
+      "sha256": "6c7414df5c52c47fec3c7a1c3dca2e5e3ad23bc6141a7baf8911153ad975145c"
     },
     {
       "path": "ruyi-workbench/app/src/13h-steward-runner.js",
@@ -2237,51 +2237,51 @@
     },
     {
       "path": "ruyi-workbench/app/src/13i-steward-inbox.js",
-      "sha256": "545d80e457b14c523e16ef73886def3d28245edb6be165669698ee00416c4388"
+      "sha256": "6fa6907aa61f3e8e4b5258c2aaa030d1c4d2c265da4437cdcd43c3fc733c50ca"
     },
     {
       "path": "ruyi-workbench/app/src/13j-steward-tool-base.js",
-      "sha256": "cc0c82ba04b4dbd34b9a9530b3eb5a17f1cf9625923f4bdbfa7d4508354b118a"
+      "sha256": "291637cd97aac2ac20d5d2b00236f3708655d581476ca8ea8fa6d818ee039fbb"
     },
     {
       "path": "ruyi-workbench/app/src/13k-steward-threads.js",
-      "sha256": "ef5c9c5b7e642070ce1332d4e517575f9de0f5e5fea739f9165c7b0c0e6616bb"
+      "sha256": "cccd4f1a8d2167823dbecb53a6995d92fb8615ab81b8fb3120574f04b8935563"
     },
     {
       "path": "ruyi-workbench/app/src/13l-steward-ops.js",
-      "sha256": "e94fe9da5fa6e581034f9e0d0ade05ba281f5805bff546e036f5e55d963e5cd0"
+      "sha256": "1c841b81cb3a755064a5787e9cc6c483ea47f4b2a4feebf27c4ab1e9ff304cf8"
     },
     {
       "path": "ruyi-workbench/app/src/13m-steward-runner-base.js",
-      "sha256": "37ebe304664fbb22281ff6589b27384124ec32a4d88173f3d1c649aa4e236939"
+      "sha256": "402e092c6e26e154181216293f06f8fafebc6738360ac0d96a1a62c81a1b63af"
     },
     {
       "path": "ruyi-workbench/app/src/13n-steward-arbiter.js",
-      "sha256": "a13a846ad77e6aa1d646ecd68cf40ce97c66d7dfb18da8dc4908545a59387975"
+      "sha256": "478ef236f7d4b42ca0ecf8073d3d70f2af0feea59aa9828f9c00b3104aec105a"
     },
     {
       "path": "ruyi-workbench/app/src/13o-steward-runner-prompt.js",
-      "sha256": "e82e72428d854ae9b83be346e47d01387e373b9e252606a0187db3b2cded32aa"
+      "sha256": "b675b5583607a02acbbfdcf697d7c26abbbb530ccb862fc63492c8a9e2e45210"
     },
     {
       "path": "ruyi-workbench/app/src/13p-steward-runner-actions.js",
-      "sha256": "606b5cf7c5ed01e79916540668dc85d9c32dc77f460e88494c846652f1d6949e"
+      "sha256": "6a04b5f21a03a599426322a3447e08df298f72d2ba873f11e75d427ceb94c0cd"
     },
     {
       "path": "ruyi-workbench/app/src/13q-steward-runner-turn.js",
-      "sha256": "be109155dbca35e4cad9e30f6f32f2a0b23b09c0cda06f16bc03965f5b428391"
+      "sha256": "f5192c6b9c2a59374bb64a649102432e3dcd320dbbbac49b9fbe3846eaf0776d"
     },
     {
       "path": "ruyi-workbench/app/src/13r-event-stream.js",
-      "sha256": "14e8b77f30f9d2cfaa77d84eb7257473b42beb375957c035abac533e4c687773"
+      "sha256": "32260f611f57bc844f717091e24d24dc3d35a20be4cbf65ac51705b17eeb4925"
     },
     {
       "path": "ruyi-workbench/app/src/13s-scheduler.js",
-      "sha256": "6c914145dfdc4fbac24e2dafb06192979738369719893d3096758feddf864c50"
+      "sha256": "a28e6a71592578c1ebe83b651f1fef6e3e59f22eef0bacb68fd33b2a0d0ad55d"
     },
     {
       "path": "ruyi-workbench/app/src/13t-steward-schedule.js",
-      "sha256": "bdc53c54cee4bdbbc684b77e6f0723636bf61c9923a01dc9e6850f9539f2527f"
+      "sha256": "2a312deaa220eed66a4ba88cf9eaaf1b8e8a7e58b9573533f7070850f021a9b0"
     },
     {
       "path": "ruyi-workbench/app/src/13u-migration-center.js",
@@ -2317,15 +2317,15 @@
     },
     {
       "path": "ruyi-workbench/app/src/context-governance-rules.json",
-      "sha256": "6bfb84e79db8a939e97850ef6362b78bc149add7cc22f62614b46e600fee875a"
+      "sha256": "c1233b1000eba51f5cb474b9815617354712a1376d8d6330c8c2985879a7b1c3"
     },
     {
       "path": "ruyi-workbench/app/src/manifest.json",
-      "sha256": "71d04c9ec7fc2200ca1161fba8105f6c6587ed5882e2b97a3fc3d01165c82f61"
+      "sha256": "0df0c5d5ab0854a4d28e3e53eaf023f005039d45bc7ef1b98aedbcf4e38322e8"
     },
     {
       "path": "ruyi-workbench/app/src/module-contracts.json",
-      "sha256": "e2327672b1a32f9700ef4bc2a771fb7b0fa768b7360cc9f3c05d3759de72451b"
+      "sha256": "a9662188a7c443ee2a139d0ac7dfb7c7b9b70acb8d5ed3409818082a67cc798c"
     },
     {
       "path": "ruyi-workbench/app/src/module-dependency-policy.json",
@@ -2365,7 +2365,7 @@
     },
     {
       "path": "ruyi-workbench/desktop/build-desktop.ps1",
-      "sha256": "e961299de5e91b85d69439390c60baad646bca824f2a3207bbfe231389bfcdfd"
+      "sha256": "6492b8be03ee338e67f5dfa708d31fc9803d836359956adaf2b4cbdb44bd83dd"
     },
     {
       "path": "ruyi-workbench/desktop/build-icon.ps1",
@@ -2429,11 +2429,11 @@
     },
     {
       "path": "ruyi-workbench/package-lock.json",
-      "sha256": "e337ce7f01a39ac3eb1dc545f034f6bf24bf4472016ad36e733bccea0b1d2c97"
+      "sha256": "961f830eec4283125eba3113ec447e4af6a7e2dbf540d940ef51c02962bcc7ba"
     },
     {
       "path": "ruyi-workbench/package.json",
-      "sha256": "0c6a95967f248eb595e39482c463acb5aed8a72c683e43ddfd63295148365ba1"
+      "sha256": "49efebd6d73b734b309d12f18011da9a8a0dd5748d3282a0f4527ffe86acea86"
     },
     {
       "path": "ruyi-workbench/resources/kimi-acp-compat-loader.mjs",
@@ -2477,7 +2477,7 @@
     },
     {
       "path": "ruyi-workbench/resources/native-video-read.py",
-      "sha256": "3da788988a8fb3e1db51fff8073efe6ee1e8b3ef5bcacdc40a054855f8c762ec"
+      "sha256": "6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d"
     },
     {
       "path": "ruyi-workbench/resources/offline-manifest.json",
@@ -2741,7 +2741,7 @@
     },
     {
       "path": "ruyi-workbench/semantic-runtime/gemma2-provider.cjs",
-      "sha256": "4cf940b0ed0fb9473a376b15411072ff8be17f990ceab71cac6a853914dcd465"
+      "sha256": "34d343ce5f65016ca333600b3d8edcb6038b6a76f0cbd40d3e406241f0b09866"
     },
     {
       "path": "ruyi-workbench/semantic-runtime/gemma2-resident-homes.cjs",
@@ -2901,7 +2901,7 @@
     },
     {
       "path": "ruyi-workbench/tools/build-overlay.js",
-      "sha256": "5a88dbedc88cfc2bb388995e22f0e1e0c4f27aff70d6861db8ecc7853ffefdce"
+      "sha256": "c3e41161e6c5f12a11c4d5201aed184add33f260764a85b9d33d661605f25531"
     },
     {
       "path": "ruyi-workbench/tools/bundle-gemma2.cjs",
@@ -2969,7 +2969,7 @@
     },
     {
       "path": "ruyi-workbench/tools/package-offline.ps1",
-      "sha256": "6a243b6f33dba1b578005e0497be72da6a30f7600b330f504fbedc4a850d2d0e"
+      "sha256": "12099209d8439f6e81f886cecd6c0df07c3f047cc02a8caa82ddd12fe8ad2507"
     },
     {
       "path": "ruyi-workbench/tools/prepare-full-local-media-sources.ps1",
@@ -2997,7 +2997,7 @@
     },
     {
       "path": "ruyi-workbench/app/server.js",
-      "sha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0"
+      "sha256": "e2988311e000476013c48b778f8f5dd38cc714dbb1d890f3cec3bed07a62ea1e"
     },
     {
       "path": "ruyi-workbench/app/public/js/conversation-file-links.js",
@@ -3026,6 +3026,50 @@
     {
       "path": "ruyi-workbench/tools/native-fbx/vendor/ufbx.h",
       "sha256": "f787be529af577efc04f3e3e735844a08556718dbb613d1211c2b313d72895dc"
+    },
+    {
+      "path": "ruyi-workbench/RuyiTower-Private.cmd",
+      "sha256": "c1e6af03dd3925f5a434faafac85a024656a1936be7f99566fe74ab299bca829"
+    },
+    {
+      "path": "ruyi-workbench/app/public/js/permission-summary.js",
+      "sha256": "f4bd24e1a67121e6c365eaa5282023ceabbcd6c0b88dc8d4e73160682e478f12"
+    },
+    {
+      "path": "ruyi-workbench/app/public/js/reference-player.js",
+      "sha256": "bf89d578b02d45a4494b4e15a24f6a74615c82de268083bb22106484b89bb2a0"
+    },
+    {
+      "path": "ruyi-workbench/app/src/04k-hyperlink.js",
+      "sha256": "5f43936dafca4e4fdddfe3ca5cb29c776288464d94176b9841850623cffc8250"
+    },
+    {
+      "path": "ruyi-workbench/app/src/11e-media-generation.js",
+      "sha256": "56fbde4c7cedbc0d7c57297a75338aae1ffcd9b9072be3ff5e8016b5c896d31d"
+    },
+    {
+      "path": "ruyi-workbench/app/src/11f-motion-reference.js",
+      "sha256": "3add04044569d10aad4739d311c2aeef765192db28e2a8c258db9c51f01a13fe"
+    },
+    {
+      "path": "ruyi-workbench/app/src/13l1-steward-resource-scope.js",
+      "sha256": "10a1d2db2857a3740122511fc6036ef3f5590b15227ac6adea76d7fc316f7901"
+    },
+    {
+      "path": "ruyi-workbench/desktop/TowerWindow.cs",
+      "sha256": "0c24a4777a63fc948e279eaaa7b8d961cfcff88e3368ff3d3b8d49816b239552"
+    },
+    {
+      "path": "ruyi-workbench/desktop/build-tower.ps1",
+      "sha256": "4b6e3b4c215a49c55caff88f4f3f6cf5b1921f864f228807b40ef3ef13d6e279"
+    },
+    {
+      "path": "ruyi-workbench/desktop/tower-transport.js",
+      "sha256": "f865cf632ddaced6e1f1bcba2227d013acaac0a8f6bb19cdfc88f75f99c69482"
+    },
+    {
+      "path": "ruyi-workbench/tools/verify-offline-zip.cjs",
+      "sha256": "7918928f8055437a0a0729d3f97518bbebce882aaabfd6289b741f6c74819950"
     }
   ],
   "currentWork": {
@@ -5481,28 +5525,28 @@
       "currentSourceFinalBindingsUnchanged": true
     },
     "finalWindowsCandidate": {
-      "version": "3.1.0-preview.2",
-      "products": "d766131feeba478ff445fa9d4897dec067b99153",
-      "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
+      "version": "3.1.0-preview.4",
+      "products": "31b617444b31f301cb609b7d83796b389cd12d7a",
+      "productTree": "be0b869bc5cbaa740fefea3a17eb8bd0784c59c0",
       "packageQualification": {
-        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
-        "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/package-qualification.json",
+        "sha256": "e70aec2954a0a46639117392934631a692984ccc9c9aeca55b8b06cf5f82a769"
       },
       "regression": {
-        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/regression.json",
-        "sha256": "2a3630ca480f66018c7689bb8734b82ea68959d8f4fe55d6edd7ba62f9ee9b74"
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/regression.json",
+        "sha256": "06c33d21c37f212a8541bda87b5395d19868d4411192fd7f36796dbaf4342c6c"
       },
       "sr1": "pass",
       "sr7": "pass",
       "sr8": "pass",
       "smokes": [
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
-          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/full-smoke.json",
+          "sha256": "f709b494b53e512c56f9321145fbcde2b798121bbbff5bd9ba809e6fcc88e03c"
         },
         {
-          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
-          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/slim-smoke.json",
+          "sha256": "2b6d8e6992747df09ea6f29734ef1990916c4b9449f17e626eaf93a4fef23bca"
         }
       ]
     },
@@ -5631,11 +5675,41 @@
         "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview1-windows-20261213/known-limitations.json",
         "sha256": "ac0e5267b49bb8adf465b407a6bd65ee0690ec77a8f39454f44e8b75c59d5e2f"
       }
+    },
+    "preview2WindowsCandidate": {
+      "version": "3.1.0-preview.2",
+      "products": "d766131feeba478ff445fa9d4897dec067b99153",
+      "productTree": "839cc45da9495ff072a9698341bb946b86f03e66",
+      "packageQualification": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/package-qualification.json",
+        "sha256": "df8879b1d3e8b02de4ff91e96fc60e1491a3d12113a1eb5fa3c6fbfe92f31e3d"
+      },
+      "regression": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/regression.json",
+        "sha256": "2a3630ca480f66018c7689bb8734b82ea68959d8f4fe55d6edd7ba62f9ee9b74"
+      },
+      "sr1": "pass",
+      "sr7": "pass",
+      "sr8": "pass",
+      "smokes": [
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/full-smoke.json",
+          "sha256": "c3293b74f2cdf6f540c680d04389d17211dc5b93e85483ef7f8d3c585694286a"
+        },
+        {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/slim-smoke.json",
+          "sha256": "dba4173e31c0c64205cbf4b897b5da956aa20050f7f3b121bae88065971334ce"
+        }
+      ],
+      "releaseException": {
+        "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/known-limitations.json",
+        "sha256": "cec041b1fba2d0c2351d49f0301f6d0028afa49adebabfb8d434b454d6f4d39b"
+      }
     }
   },
-  "currentStatus": "WINDOWS_X64_PREVIEW2_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
+  "currentStatus": "WINDOWS_X64_PREVIEW4_ACCEPTED_WITH_RECORDED_EXCEPTIONS",
   "releaseException": {
-    "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview2-windows-20261213/known-limitations.json",
-    "sha256": "cec041b1fba2d0c2351d49f0301f6d0028afa49adebabfb8d434b454d6f4d39b"
+    "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/preview4-windows-20261217/known-limitations.json",
+    "sha256": "3a786558245559c714fe6a31581ea8b15dc26184fab34007ea2c0f1e622357e7"
   }
 }
