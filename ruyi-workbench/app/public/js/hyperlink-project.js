@@ -8,6 +8,7 @@ import { count, positive, runId, refRun, rows, matchingPreviews, coverage, edito
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
+import { renderBrief } from './hyperlink-brief.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
@@ -101,6 +102,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
   if (history) filterRun = '';
   let activeRef = '', pinned = null, activeTrack = '', linked = '', focusPlan = '';
   let filters = {};
+  let currentTake=null;
+  const briefMemory={};
   let pickedFrame = null;
   const limit = 20;
   function showTab(key,planId='') {
@@ -116,7 +119,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     activeTrack = name;
     showTab('timeline');
   }
-  for (const key of ['library','timeline','plans','history']) {
+  for (const key of ['library','brief','timeline','plans','history']) {
     const tab = button(text(key), () => showTab(key));
     tab.dataset.section = key;
     toolbar.append(tab);
@@ -155,6 +158,11 @@ export function openHyperLinkProject({run, history = false} = {}) {
     section.setAttribute('aria-busy','true');
     stage.replaceChildren(section);
     try {
+      if (view==='brief') {
+        renderBrief(section,{query,signal,current,openClip},currentTake,briefMemory);
+        message.textContent=text('briefFooter');
+        return;
+      }
       if (view==='timeline' || view==='plans') {
         await (view==='timeline' ? renderTimeline : renderPlans)(section,{
           query, signal, activeTrack, offset, draft, pager, pickedFrame, openTrack, current, openClip, focusPlan, openPlans,
@@ -217,6 +225,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         pane.replaceChildren();
         pane.scrollTop = 0;
         if (view === 'library') {
+          currentTake=row;
           activeRef = id;
           linked = '';
           const choose=ref=>{

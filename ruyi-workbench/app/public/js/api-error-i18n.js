@@ -33,6 +33,7 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
+  'rlink.brief',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
   'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.limit', 'rlink.unavailable',
   'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',

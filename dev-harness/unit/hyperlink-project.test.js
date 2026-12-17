@@ -299,7 +299,55 @@ test('transfer checksums are order independent and every selected reference rema
   }
 });
 
-test('project view labels, message parameters and documentation mirrors stay in sync', () => {
+const preflight=import(pathToFileURL(path.join(root,'js/hyperlink-brief-model.js')).href);
+test('preflight carries only known numeric constraints, an explicit take and the original zero caps',async()=>{
+  const {briefParams,briefConstraints,defaultBudget}=await preflight;
+  const valid={activity:'stop',style:'neutral',seconds:2.25,samples:2,steps:24,query:'  abc ',constrained:true,
+    budget:{...defaultBudget,generations:0,frameSteps:0},ref:item.ref,loopMode:'travel',skeleton:'somaskel77',
+    constraints:JSON.stringify({groundMetres:0,scene:[{mode:'contact',joint:'left-foot',position:[0,0,.2]}],
+      space:[{mode:'inside',joint:'body',boxMin:[-1,-1,-1],boxMax:[1,2,1],radiusMetres:.06}],
+      biomechanics:{limits:[{metric:'trunkLean',kind:'hard',maxDegrees:45}]}})};
+  const body=briefParams({...valid,arguments:{tool:'test'},expectedRevision:3});
+  assert.equal(body.query,'abc');
+  assert.equal(body.groundMetres,0);
+  assert.equal(body.budget.generations,0);
+  assert.equal(body.budget.frameSteps,0);
+  assert.deepEqual(body.refs,[item.ref]);
+  assert.equal(body.space[0].mode,'inside');
+  assert.equal(body.biomechanics.limits[0].maxDegrees,45);
+  assert.equal('arguments' in body || 'expectedRevision' in body || 'constraints' in body,false);
+  for (const invalid of [{activity:'unsupported'},{style:'other'},{seconds:.99},{seconds:10.01},{steps:0},{steps:1001},
+    {samples:1.5},{samples:9},{query:'x'.repeat(129)},{budget:{...defaultBudget,frameSteps:3600001}},
+    {budget:{...defaultBudget,auditions:9}},{ref:'rlink:bad:1'},{skeleton:'local/path'},{loopMode:'other'}]) {
+    assert.equal(briefParams({...valid,...invalid}),null);
+  }
+  for (const raw of ['{"__proto__":{"tool":"x"}}','{"arguments":{}}','{"groundMetres":1e900}','{"space":[]}',
+    '{"limits":{"path":"test"}}','{"biomechanics":{"limits":[{"kind":"hard","metric":"path","maxDegrees":2}]}}',
+    '{"limits":{"maxPenetrationMetres":-1}}','{"biomechanics":{"limits":[{"kind":"hard","metric":"trunkLean","maxDegrees":200}]}}',
+    '{"space":[{"mode":"reach","joint":"body","position":[0,0,0]}]}',
+    '{"scene":[{"mode":"contact","joint":"left-hand","position":[0,0,1],"boxMin":false}]}',
+    '{"space":[{"mode":"inside","joint":"body","boxMin":[1],"boxMax":[1,2,3]}]}','[1]','invalid',' '.repeat(16385)]) {
+    assert.equal(briefConstraints(raw),null);
+  }
+});
+
+test('preflight projections reject active execution, changed budgets and malformed workload arithmetic',async()=>{
+  const {defaultBudget,checkedBrief}=await preflight;
+  const limits={...defaultBudget,frameSteps:2880};
+  const request={steps:24,samples:2,budget:defaultBudget};
+  const valid={briefId:'f'.repeat(64),executed:false,stage:'audition',matches:[],reasons:['verify_existing'],
+    budget:{limits,used:Object.fromEntries(Object.keys(limits).map(k=>[k,0]))},
+    estimate:{unit:'frame_steps',frames:60,candidates:2,steps:24,frameSteps:2880,previewCap:1,providerTokens:null}};
+  assert.ok(checkedBrief(valid,request));
+  for (const patch of [{executed:true},{briefId:'old'},{stage:'dispatch'},{reasons:undefined},{matches:null},
+    {budget:{limits:{...limits,generations:2},used:valid.budget.used}},{budget:{limits,used:{}}},
+    ...[{providerTokens:0},{frames:61},{frameSteps:0},{candidates:3,frameSteps:4320},{steps:48,frameSteps:5760},
+      {unit:'tokens'},{previewCap:-1}].map(p=>({estimate:{...valid.estimate,...p}}))]) {
+    assert.equal(checkedBrief({...valid,...patch},request),false);
+  }
+});
+
+test('project view labels, message parameters and documentation mirrors stay in sync', async () => {
   const entries=(directory,language)=>Object.fromEntries(Object.entries(JSON.parse(
     readFileSync(path.join(directory,language+'.json'),'utf8'))).filter(([key])=>key.startsWith('hl.')));
   const read=language=>{
@@ -308,6 +356,11 @@ test('project view labels, message parameters and documentation mirrors stay in 
     return ui;
   };
   const zh=read('zh-CN'),en=read('en-US');
+  const {activities,styles,stages,budgetMax,reasonCodes}=await preflight;
+  for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    budget:Object.keys(budgetMax),briefReason:reasonCodes})) {
+    for (const name of names) assert.ok(zh['hl.'+section+'.'+name],section+' '+name);
+  }
   assert.deepEqual(Object.keys(zh).sort(),Object.keys(en).sort());
   const vars=s=>(s.match(/{{[a-zA-Z0-9_]+}}/g)||[]).sort();
   for(const key of Object.keys(zh)) {

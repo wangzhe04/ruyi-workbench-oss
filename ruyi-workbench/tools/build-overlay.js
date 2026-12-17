@@ -54,6 +54,8 @@ const PAYLOAD_FILES = [
   'app/public/js/hyperlink-controls.js',
   'app/public/js/hyperlink-library.js',
   'app/public/js/hyperlink-catalog.js',
+  'app/public/js/hyperlink-brief-model.js',
+  'app/public/js/hyperlink-brief.js',
   'app/public/js/hyperlink-alignment.js',
   'app/public/js/hyperlink-orchestration.js',
   'app/public/js/hyperlink-transfer.js',

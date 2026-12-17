@@ -144,6 +144,20 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
+        if (data.action==='brief') {
+          const {budget,constrained,space,samples,steps,seconds}=data.brief;
+          if (hlTest.holdBrief) await new Promise(resolve=>hlTest.finishBrief=resolve);
+          const frames=Math.round(seconds*30), frameSteps=frames*samples*steps;
+          const limits={frameSteps,...budget};
+          const used=Object.fromEntries(Object.keys(limits).map(k=>[k,0]));
+          const reasons=constrained && !space?['missing_space']:!budget.auditions?['insufficient_budget']:[];
+          return json({executed:!!hlTest.badBrief,briefId:'a'.repeat(64),stage:reasons.length?'blocked':'audition',
+            reasons:reasons.length?reasons:['verify_existing','INJECT_ME'],
+            matches:reasons.length?[]:[{ref:items[1].ref,frames:120,fps:30,verified:false,previews:1},
+              {ref:items[0].ref,frames:120,fps:30,verified:true,previews:1},{ref:'INJECT_ME',frames:120,fps:30,verified:false,previews:1}],
+            budget:{limits,used},estimate:{frames,candidates:samples,steps,frameSteps,unit:'frame_steps',previewCap:limits.reviews,providerTokens:null},
+            next:{tool:'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
+        }
         if (data.action==='library') {
           if (hlTest.download==='hold') items[0].sha256='${lateHash}';
           const results=items.filter(i=>(!data.startSupport || data.startSupport===i.profile?.startSupport) &&
@@ -594,6 +608,65 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('.hl-search button');
     ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).favorite && hlTest.calls.at(-1).loopMode==='travel' && hlTest.calls.at(-1).speedMin===.55 && hlTest.calls.at(-1).speedMax===.6"),
       'speed, loop mode, favorite and tag filters are applied in the same request');
+    await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length;");
+    await click('[data-section=brief]');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief [name=reuse]').checked && !document.querySelector('.hl-brief [name=query]').value"),
+      'opening the preflight neither runs tools nor silently preselects the viewed motion or its private tags');
+    await click('.hl-brief [name=reuse]');
+    await type('.hl-brief [name=activity]','slide');
+    await type('.hl-brief [name=style]','expressive');
+    await click('[data-group=briefAdvanced] summary');
+    await type('.hl-brief textarea','{"briefId":"untrusted"}');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief form [role=alert]').hidden"),
+      'constraint text cannot alter the preflight identity or inject a tool call');
+    await type('.hl-brief textarea','');
+    await click('.hl-brief [name=constrained]');
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]')"),
+      'a missing required volume blocks reuse and describes the correction');
+    await click('[data-group=briefAdvanced] button');
+    await click('[data-group=briefBudget] summary');
+    await type('.hl-brief [name=auditions]',0);
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('budget is too low') && hlTest.calls.at(-1).brief.budget.auditions===0"),
+      'an explicit zero budget is preserved');
+    await type('.hl-brief [name=auditions]',2);
+    await evaluate("hlTest.holdBrief=true");
+    await click('.hl-brief .primary');
+    if (!await wait("typeof hlTest.finishBrief==='function'")) throw Error('held preflight');
+    await type('.hl-brief [name=seconds]',2.5);
+    await evaluate("hlTest.holdBrief=false;hlTest.finishBrief();new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+    ok(await evaluate("!document.querySelector('[data-match]') && !document.querySelector('.hl-brief .primary').disabled"),
+      'changing inputs discards delayed recommendations');
+    await evaluate("hlTest.badBrief=true");
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('.hl-estimate')"),
+      'an allegedly executed preflight is never presented as a read-only estimate');
+    await evaluate("hlTest.badBrief=false;hlTest.reject='rlink.brief'");
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('.hl-brief-result [role=alert]')?.textContent.includes('Unsupported preflight')"),
+      'preflight errors are localized');
+    await evaluate("hlTest.reject=null");
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelectorAll('[data-match]').length===1 && document.querySelector('.hl-estimate')?.textContent.includes('3600') && document.querySelector('[data-match]').dataset.match.endsWith(':2')"),
+      'only safe unverified match references and a correct frame-step product are shown');
+    ok(await evaluate("(()=>{const b=hlTest.calls.at(-1).brief;return b.refs[0].endsWith(':1') && b.activity==='slide' && b.style==='expressive' && b.budget.auditions===2 && b.biomechanics.limits[0].maxDegrees===140 && b.space[0].mode==='inside' && !('constraints' in b) && !document.querySelector('.hl-dialog').textContent.includes('INJECT_ME') && hlTest.calls.slice(hlTest.before).every(c=>c.action==='brief') && document.querySelector('#promptInput').value===hlTest.previousPrompt})()"),
+      'preflight checks use one explicit candidate and parsed constraints, never author or send prompts');
+    await click('[data-group=briefUsage] summary');
+    ok(await evaluate("[...document.querySelectorAll('.hl-brief, .hl-brief .hl-field, .hl-brief-result, .hl-brief-limit, .hl-nav')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'preflight constraints and usage fit a narrow English window');
+    await screenshot('preflight-narrow');
+    await fx.resize(1280,900);
+    await click('[data-group=briefAdvanced] summary');
+    await evaluate("document.querySelector('.hl-brief').scrollTop=0");
+    await screenshot('preflight');
+    await click('[data-match]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2'"),
+      'the match opens its exact candidate even when viewing a differently filtered library');
+    await click('[data-section=brief]');
+    ok(await evaluate("!document.querySelector('[name=reuse]').checked && document.querySelector('.hl-brief [name=seconds]').value==='2.5' && !document.querySelector('.hl-estimate')"),
+      'returning preserves input settings without silently applying a previous checkbox or estimate to a new take');
     await fx.escape();
     ok(await wait("!document.querySelector('.hl-dialog')"),'Escape closes the dialog');
     await evaluate("hlTest.reject='rlink.protected'");
