@@ -838,7 +838,8 @@ try {
   killTree(server);
   killTree(wizardServer);
   if (provider) await new Promise(resolve => provider.close(resolve));
-  try { stopRuyiTestBrowsers(); } catch { /* best effort */ }
+  try { stopRuyiTestBrowsers(profile); } catch { /* best effort */ }
+  try { stopRuyiTestBrowsers(wizardProfile); } catch { /* best effort */ }
 }
 
 console.log(fail === 0 ? 'RAIL POCKET BROWSER E2E: ALL PASS' : `RAIL POCKET BROWSER E2E: FAIL (${fail})`);
