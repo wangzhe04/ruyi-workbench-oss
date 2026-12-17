@@ -174,3 +174,35 @@ export function issueRange(issue,report) {
   return Array.isArray(pair) && pair.length===2 && frameRange(pair[0],pair[1],report?.sourceEnd) &&
     pair[0]>=report.sourceStart ? {start:pair[0],end:pair[1]} : null;
 }
+
+// The visible window may clip a cue. Align to its original start/end,
+// never to the edge of the current viewport. Keep decoder chunks coarse.
+export function cuePlacement(motion,layer,cue,edge,picked) {
+  if (!motion || !layer || !cue || !positive(motion.fps) || !count(motion.atMs) ||
+      !count(motion.inMs) || !positive(motion.outMs) || !count(layer.atMs) || !count(layer.inMs) ||
+      !['start','end'].includes(edge)) return null;
+  const source=edge==='start' ? cue.sourceStartMs : cue.sourceEndMs;
+  if (!count(source) || source<layer.inMs || source>layer.outMs) return null;
+  const atMs=layer.atMs+source-layer.inMs;
+  const min=Math.ceil(motion.inMs*motion.fps/1000);
+  let max=Math.ceil(motion.outMs*motion.fps/1000)-1;
+  if (motion.sourceWindowMs?.[1]===motion.outMs && positive(motion.sourceFrames?.[1])) max=Math.min(max,motion.sourceFrames[1]-1);
+  if (!count(min) || !count(max) || min>max) return null;
+  const retained=Boolean(picked && picked.ref===motion.ref && digest(picked.sha256) &&
+    picked.sha256===motion.sha256 && count(picked.frame) && picked.frame>=min && picked.frame<=max);
+  const suggested=Math.floor((atMs-motion.atMs+motion.inMs)*motion.fps/1000);
+  const frame=retained ? picked.frame : Math.min(max,Math.max(min,suggested));
+  return {min,max,frame,retained,atMs};
+}
+
+export function alignedEdit(reply,head,motion,layer,anchor) {
+  return reply?.revision===head.revision && reply.motionRef===motion.ref && reply.cueRef===layer.ref &&
+    reply.latestRevision===head.revision && reply.motionSha256===motion.sha256 && reply.cueSha256===layer.sha256 &&
+    reply.sourceFrame===anchor.sourceFrame && reply.cueIndex===anchor.cueIndex && reply.edge===anchor.edge &&
+    reply.motionIndex===anchor.motionIndex && reply.cueLayer===anchor.cueLayer && reply.manual===true &&
+    count(reply.frameMs) && count(reply.cueMs) && reply.frameMs-reply.cueMs===anchor.offsetMs &&
+    ['cue','chunk'].includes(reply.precision) && reply.precision===layer.precision &&
+    reply.fromMs===(anchor.move==='motion' ? motion.atMs : layer.atMs) &&
+    count(reply.fromMs) && count(reply.toMs) && reply.deltaMs===reply.toMs-reply.fromMs &&
+    reply.move===anchor.move && reply.offsetMs===anchor.offsetMs;
+}

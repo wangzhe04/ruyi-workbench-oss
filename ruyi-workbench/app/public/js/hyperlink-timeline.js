@@ -2,6 +2,7 @@ import { el } from './util.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, numberField, date, label, group, progress } from './hyperlink-controls.js';
 import { runId, trackName, rows, count, positive, digest, refRun, frameRange } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
+import { trackEditor, mountMedia, motionLanes, cueButtons, anchorEvidence } from './hyperlink-alignment.js';
 
 const identifier = value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(value);
 const times = (start,end) => text('times',{start,end});
@@ -19,13 +20,13 @@ function meter(band,start,end,lo,hi,cls) {
   band.append(bar);
 }
 
-function showLayer(host,layer,lo,hi,narrow,openClip) {
+function showLayer(host,layer,lo,hi,narrow,openClip,lanes,editor) {
   if (!layer || !frameRange(layer.atMs,layer.endMs,86400000)) return;
   const row = el('div','hl-channel');
   const info = el('div','hl-line');
   const name = identifier(layer.lane) ? layer.lane : text('layer');
   const type = Object.hasOwn(layers,layer.type) ? text(layers[layer.type]) : text('asset');
-  const anchor = el('strong','',name+' · '+type);
+  const anchor = el('strong','',(count(layer.index) ? text('laneIndex',{n:layer.index+1})+' · ' : '')+name+' · '+type);
   info.append(anchor,el('span','hl-id',times(Math.max(lo,layer.atMs),Math.min(hi,layer.endMs))));
   const band = el('div','hl-band');
   meter(band,layer.atMs,layer.endMs,lo,hi,'hl-extent');
@@ -48,9 +49,8 @@ function showLayer(host,layer,lo,hi,narrow,openClip) {
   for (const cue of cues) meter(band,cue.startMs,cue.endMs,lo,hi,'hl-cue');
   if (cues.length) {
     const {wrap,panel} = group('cueIntervals');
-    const buttons = el('div','hl-tools');
-    for (const cue of cues) buttons.append(button(times(cue.startMs,cue.endMs),()=>narrow(cue.startMs,cue.endMs)));
-    panel.append(buttons);
+    cueButtons(panel,layer,cues,narrow,lanes,editor);
+    if (cues.length<=4) wrap.open=true;
     if (layer.partial) panel.append(note(text('zoomHint')));
     row.append(wrap);
   }
@@ -193,9 +193,17 @@ export async function renderTimeline(host,ctx) {
             events.append(button(e.event+' · '+seconds(e.atMs),()=>show(Math.max(0,e.atMs-500),Math.min(data.durationMs,e.atMs+500))));
           }
           if (events.childElementCount) pane.append(events,marks);
-          for (const layer of rows(data.tracks,48)) showLayer(pane,layer,lo,hi,show,openClip);
+          const lanes=motionLanes(data);
+          const editable=data.latestRevision===head.revision;
+          const editCtx={...ctx,editAllowed:editAllowed===true};
+          const editor=editable && trackEditor(head,track,editCtx,n=>inspect(track,n));
+          anchorEvidence(pane,data.anchor);
+          for (const layer of rows(data.tracks,48)) showLayer(pane,layer,lo,hi,show,openClip,lanes,editor);
           if (!events.childElementCount && !data.tracks?.length) pane.append(note(text('noLayerInWindow')));
-          if (data.latestRevision === head.revision) addMarker(pane,track,head,[lo,hi],{...ctx,editAllowed:editAllowed===true},n=>inspect(track,n));
+          if (editor) {
+            addMarker(pane,track,head,[lo,hi],editCtx,n=>inspect(track,n));
+            mountMedia(pane,editor);
+          }
           pane.append(button(text('askSync'),()=>draft(text('syncDraft',{track,n:head.revision,start:lo,end:hi}))));
         } catch (e) { if (valid() && next===request) feedback(pane,e.detail || e); }
       }

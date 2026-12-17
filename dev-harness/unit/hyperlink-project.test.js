@@ -118,6 +118,28 @@ test('motion reports and problem links retain the exact analysis scope and clock
   for(const frames of [null,[7,20],[8,25],[20,18],[1]]) assert.equal(issueRange({frames},report),null);
 });
 
+test('cue pairing keeps source boundaries through clipped windows and requires matching preview identity', async () => {
+  const {cuePlacement,alignedEdit}=await model;
+  const motion={index:0,ref:item.ref,sha256:sourceSha256,atMs:200,inMs:100,outMs:2000,fps:30};
+  const layer={index:1,ref:'rlink:'+run+':9',sha256:'c'.repeat(64),atMs:260,inMs:100,outMs:2000,precision:'chunk'};
+  const cue={index:1,startMs:900,endMs:980,sourceStartMs:600,sourceEndMs:1000};
+  const anchor={motionIndex:0,sourceFrame:12,cueLayer:1,cueIndex:1,edge:'start',offsetMs:0,move:'motion'};
+  const picked={ref:item.ref,sha256:sourceSha256,frame:12};
+  assert.deepEqual(cuePlacement(motion,layer,cue,'start',picked),{min:3,max:59,frame:12,retained:true,atMs:760});
+  assert.equal(cuePlacement(motion,layer,cue,'end',null).atMs,1160);
+  for(const patch of [{ref:'other'},{sha256:'c'.repeat(64)},{frame:60},{frame:2}]) {
+    assert.deepEqual(cuePlacement(motion,layer,cue,'start',{...picked,...patch}),{min:3,max:59,frame:19,retained:false,atMs:760});
+  }
+  assert.equal(cuePlacement(motion,{...layer,inMs:700},cue,'start',picked),null);
+  const reply={...anchor,revision:3,latestRevision:3,manual:true,motionRef:item.ref,cueRef:layer.ref,motionSha256:sourceSha256,
+    cueSha256:layer.sha256,frameMs:760,cueMs:760,precision:'chunk',fromMs:200,toMs:460,deltaMs:260};
+  assert.equal(alignedEdit(reply,{revision:3},motion,layer,anchor),true);
+  for(const patch of [{latestRevision:4},{motionSha256:'b'.repeat(64)},{edge:'end'},{cueMs:500},{deltaMs:99},
+    {precision:'cue'},{manual:false},{sourceFrame:13}]) {
+    assert.equal(alignedEdit({...reply,...patch},{revision:3},motion,layer,anchor),false);
+  }
+});
+
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {
   const {hyperlinkSummary} = await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
   for (const locale of ['zh-CN','en-US']) {

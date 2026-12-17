@@ -26,7 +26,7 @@ const {ok} = suite;
         autoImportMcpServers:false,toolbox:{autoDiscover:true}},
       serverEnv:{RUYI_TOOLBOX_HOME:registry,RUYI_TOOLBOX_COMPONENTS_DIR:path.join(registry,'components')},
       beforeServe(f) {
-        const out = execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,...jobs],
+        const out = execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,...jobs,'--subtitle-fixture'],
           {encoding:'utf8',windowsHide:true,timeout:120000});
         const {masters,previews}=JSON.parse(out.trim().split('\n').at(-1));
         if (masters!==3 || previews!==1) throw Error('Expected three masters and one verified preview');
@@ -62,6 +62,8 @@ const {ok} = suite;
     await click(second);
     await click('.hl-player button');
     await expect("document.querySelector('.hl-player video')?.readyState>=2",'take 2 serves and decodes its bound local review');
+    await click('.hl-player-controls button:nth-of-type(3)');
+    await click('.hl-media .hl-tools button');
     await screenshot('preview');
     await click(track+' summary');
     await type(track+' input','walk');
@@ -96,7 +98,7 @@ const {ok} = suite;
     await click(plan+' form button');
     await expect("!!document.querySelector('[data-group=createPlan] .primary')",'current track matches pinned clip');
     await click(plan+' .primary');
-    await expect("!!document.querySelector('[data-group=createPlan] .hl-stack .hl-stack button:not(.primary)') && !document.querySelector('[role=alert].hl-sub')",
+    await expect("!!document.querySelector('[data-group=createPlan] .hl-stack .hl-stack button:not(.primary)') && !document.querySelector('[data-group=createPlan] [role=alert]')",
       'plan has been stored');
     await click('[data-section=plans]');
     await expect("!!document.querySelector('[data-group=plans]')",'plan appears in a separate query');
@@ -111,8 +113,31 @@ const {ok} = suite;
     await click('[data-group=interval] summary');
     await click('[data-group=interval] .hl-tools button:nth-of-type(2)');
     await expect("document.querySelectorAll('.hl-jobs li').length>=2",'impact includes both composition and track');
+    await click('[data-section=timeline]');
+    await expect("!!document.querySelector('[data-group=addMedia]')",'current revision offers an explicit media layer');
+    await click('[data-group=addMedia] summary');
+    await expect("!!document.querySelector('[data-group=addMedia] form button')",'registered SRT returned by media route');
+    await click('[data-group=addMedia] form button');
+    await expect("document.querySelectorAll('.hl-cues [aria-pressed]').length===2 && document.querySelector('.hl-revision input').value==='3'",
+      'two timed cues from registered test subtitles appear without subtitle text');
+    ok(!await fx.evaluate("document.querySelector('.hl-dialog').textContent.includes('Fixture one')"),'raw subtitle text stays out of the project panel');
+    await click('.hl-cues [aria-pressed]');
+    ok(await fx.evaluate("document.querySelector('.hl-pair input').value==='1'"),'pinned source frame is retained only for the matching motion');
+    await click('.hl-pair button');
+    await expect("!!document.querySelector('[data-group=cueIntervals] .primary')",'alignment can be previewed before committing');
+    await fx.evaluate("document.querySelector('.hl-pair').scrollIntoView({block:'center'})");
+    await screenshot('alignment-preview');
+    await click('[data-group=cueIntervals] .primary');
+    await expect("document.querySelector('.hl-anchor')?.textContent.includes('567') && document.querySelector('.hl-revision input').value==='4'",
+      'cue boundary at 600 ms moves frame 1 to it with a single rounded 567 ms adjustment');
+    await fx.evaluate("document.querySelector('.hl-anchor').scrollIntoView({block:'center'})");
+    await screenshot('alignment-saved');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) {
+    if (fx?.evaluate) {
+      const alert=await fx.evaluate("document.querySelector('.hl-dialog [role=alert]:not([hidden])')?.textContent").catch(()=>null);
+      if (alert) console.error('Panel warning',alert);
+    }
     suite.fail(e.message);
   } finally {
     if (fx) await fx.close();

@@ -99,6 +99,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
   if (history) filterRun = '';
   let activeRef = '', pinnedRef = '', activeTrack = '', linked = '';
   let filters = {};
+  let pickedFrame = null;
   const limit = 20;
   function showTab(key) {
     view = key; offset = 0; filterRun = ''; focusRun = ''; activeRef = ''; linked = '';
@@ -149,7 +150,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     try {
       if (view==='timeline' || view==='plans') {
         await (view==='timeline' ? renderTimeline : renderPlans)(section,{
-          query, signal, activeTrack, offset, draft, pager,
+          query, signal, activeTrack, offset, draft, pager, pickedFrame,
           rememberTrack:name=>{ activeTrack=name; },
           openClip:ref=>{ view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh(); },
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
@@ -329,7 +330,11 @@ export function openHyperLinkProject({run, history = false} = {}) {
       const player = el('div','hl-player');
       stage.append(player);
       const pick = button(text('pickFrame'),()=>{
-        if (count(playhead)) { intervals.setFrame(playhead); intervals.open(); }
+        if (!count(playhead)) return;
+        pickedFrame={ref:item.ref,sha256:item.sha256,frame:playhead};
+        intervals.setFrame(playhead);
+        intervals.open();
+        message.textContent=text('frameHeld',{frame:playhead});
       });
       if (aligned(preview)) tools.append(pick);
       playback = mountPlayback(player,[{label:clipTitle(item),preview}],{sessionId,signal:movie.signal,current,

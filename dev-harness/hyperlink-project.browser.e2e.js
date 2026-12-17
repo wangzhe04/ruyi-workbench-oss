@@ -90,6 +90,18 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
           {run:history[1].run,operation:'motion_editor_import',state:'review',reason:'authorization_required'}]}});
         if (data.action==='tracks') return json({tracks:[{track:'walk',revision:hlTest.rev,ref:items[0].ref,layers:2}],total:1,editAllowed:hlTest.edit});
         const current=items[hlTest.chosen], revision=data.revision||hlTest.rev;
+        const dialogue={index:1,ref:'rlink:'+history[0].run+':3',sha256:'e'.repeat(64),lane:'speech',type:'transcript',
+          atMs:0,inMs:0,outMs:2000,endMs:2000,precision:'chunk',
+          cues:[{index:0,startMs:100,endMs:880,sourceStartMs:100,sourceEndMs:880}]};
+        if (data.action==='media') return json({items:[{...dialogue,durationMs:2000,cueCount:1}],total:1});
+        if (data.action==='align') {
+          if (hlTest.blocked) return json({ok:false,code:'rlink.dependency'});
+          const a=data.anchor, cueMs=100, frameMs=cueMs+a.offsetMs, fromMs=hlTest.anchor?.toMs || 0;
+          const toMs=frameMs-Math.round(a.sourceFrame*1000/30), deltaMs=toMs-fromMs;
+          hlTest.proposed={...a,revision,latestRevision:hlTest.rev,manual:true,motionRef:current.ref,motionSha256:current.sha256,
+            cueRef:dialogue.ref,cueSha256:dialogue.sha256,precision:'chunk',frameMs,cueMs,deltaMs,fromMs,toMs,affected:[0]};
+          return json(hlTest.proposed);
+        }
         if (data.action==='selected') return json(data.track==='walk' ? {revision,latestRevision:hlTest.rev,run:current.run,
           ref:current.ref,digest:current.digest,state:'partial',layers:2} : {revision:0,latestRevision:0});
         if (data.action==='select') {
@@ -97,14 +109,18 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
           if (hlTest.conflict || data.expectedRevision!==hlTest.rev) return json({ok:false,code:'rlink.conflict'});
           if (data.planFrom) return json({plan});
           if (data.marker) hlTest.events.push(data.marker);
+          if (data.addLayer) hlTest.mediaLayer=data.addLayer;
+          if (data.anchor) hlTest.anchor=hlTest.proposed;
           hlTest.chosen=items.findIndex(a=>a.ref===data.ref);
           return json({revision:++hlTest.rev});
         }
         if (data.action==='timeline') {
           const start=data.startMs||0,end=data.endMs||4000;
-          return json({revision,latestRevision:hlTest.rev,durationMs:4000,window:[start,end],events:hlTest.events,tracks:[
-            {lane:'main',ref:current.ref,atMs:0,endMs:4000,type:'motion.clip',sourceFrames:[Math.floor(.03*start),Math.ceil(.03*end)],seams:[{startMs:400,endMs:600}]},
-            {lane:'speech',type:'transcript',atMs:0,endMs:2000,precision:'chunk',cues:[{startMs:100,endMs:880}]}
+          const anchor=revision===hlTest.rev ? hlTest.anchor : undefined;
+          return json({revision,latestRevision:hlTest.rev,durationMs:4000,window:[start,end],events:hlTest.events,anchor,tracks:[
+            {index:0,lane:'main',ref:current.ref,sha256:current.sha256,atMs:anchor?.toMs || 0,inMs:0,outMs:4000,fps:30,
+              endMs:4000,type:'motion.clip',sourceFrames:[Math.floor(.03*start),Math.ceil(.03*end)],seams:[{startMs:400,endMs:600}]},
+            dialogue,...(hlTest.mediaLayer?[{...dialogue,index:2,lane:hlTest.mediaLayer.lane}]:[])
           ]});
         }
         if (data.action==='list') return json({items:history,total:history.length});
@@ -213,9 +229,31 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await click('[data-group=addMarker] form button');
     ok(await wait("document.querySelectorAll('.hl-events button').length===2 && hlTest.rev===3 && hlTest.events[1].atMs===307 && document.querySelector('.hl-track select option:checked').textContent.includes('3')"),'saving marker appends to the current version and refreshes the track identity');
     await screenshot('timeline-dark');
+    await click('.hl-cues [aria-pressed]');
+    await type('.hl-pair input',0);
+    await evaluate('hlTest.blocked=true');
+    await click('.hl-pair button');
+    ok(await wait("document.querySelector('[data-group=cueIntervals] [role=alert]')?.textContent.includes('依赖') && !document.querySelector('[data-group=cueIntervals] .primary')"),
+      'dependent layers cannot be moved without review');
+    await evaluate('hlTest.blocked=false');
+    await click('.hl-pair button');
+    ok(await wait("!!document.querySelector('[data-group=cueIntervals] .primary') && hlTest.rev===3 && document.querySelector('[data-group=cueIntervals]').textContent.includes('区块')"),
+      'preview keeps the current revision and marks the timestamp as a decoder chunk');
+    await type('.hl-pair input',1);
+    ok(await evaluate("!document.querySelector('[data-group=cueIntervals] .primary')"),'editing a frame invalidates the prior alignment confirmation');
+    await click('.hl-pair button');
+    if (!await wait("!!document.querySelector('[data-group=cueIntervals] .primary')")) throw Error('missing alignment confirmation');
+    await click('[data-group=cueIntervals] .primary');
+    ok(await wait("document.querySelector('.hl-anchor')?.textContent.includes('67') && hlTest.rev===4 && hlTest.anchor.sourceFrame===1"),
+      'manual anchor keeps its original source frame and rounded shift');
+    await click('[data-group=addMedia] summary');
+    if (!await wait("!!document.querySelector('[data-group=addMedia] form button')")) throw Error('missing registered media');
+    await click('[data-group=addMedia] form button');
+    ok(await wait("document.querySelectorAll('.hl-channel').length===3 && hlTest.rev===5 && hlTest.mediaLayer.ref.endsWith(':3')"),
+      'adding registered media preserves previous layers');
     await type('.hl-revision input',1);
     await click('.hl-revision button');
-    ok(await wait("!!document.querySelector('.hl-channel') && !!document.querySelector('.hl-revision .hl-warn') && !document.querySelector('[data-group=addMarker]')"), 'past revisions cannot be modified');
+    ok(await wait("!!document.querySelector('.hl-channel') && !!document.querySelector('.hl-revision .hl-warn') && !document.querySelector('[data-group=addMarker], [data-group=addMedia], .hl-cues [aria-pressed]')"), 'past revisions cannot be modified');
     await evaluate('hlTest.edit=false');
     await click('[data-section=library]');
     if (!await wait("!!document.querySelector('[data-group=selectVersion]')")) throw Error('missing library after history');
@@ -237,6 +275,23 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await fx.resize(390,780);
     ok(await evaluate("[...document.querySelectorAll('.hl-dialog, .hl-nav, .hl-pane, .hl-entry, .hl-media, .hl-head')].every(n=>n.scrollWidth<=n.clientWidth+1)"), 'narrow controls and measurements fit');
     await screenshot('review-narrow');
+    await evaluate('hlTest.edit=false');
+    await click('[data-section=timeline]');
+    if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing cue on narrow screen');
+    await click('.hl-cues [aria-pressed]');
+    await click('.hl-pair button');
+    ok(await wait("document.querySelector('[data-group=cueIntervals] .primary')?.textContent.includes('Draft')"),
+      'read-only timeline projects the timing but offers a draft only');
+    ok(await evaluate("[...document.querySelectorAll('.hl-timeline, .hl-channel, .hl-pair, .hl-cues, .hl-window')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'narrow English timeline and anchor fields fit');
+    await evaluate("document.querySelector('.hl-pair').scrollIntoView({block:'center'})");
+    await screenshot('alignment-narrow');
+    await click('[data-group=cueIntervals] .primary');
+    ok(await wait("!document.querySelector('.hl-dialog') && hlTest.rev===5 && document.querySelector('#promptInput').value.includes('cueIndex=0')"),
+      'read-only alignment appends an exact cue request without saving or sending');
+    await evaluate('hlTest.edit=true');
+    await click('#hyperlinkProjectBtn');
+    if (!await wait("!!document.querySelector('.hl-pane')")) throw Error('reopen after anchor draft');
     await fx.escape();
     ok(await wait("!document.querySelector('.hl-dialog')"),'Escape closes the dialog');
     await evaluate("hlTest.reject='rlink.protected'");

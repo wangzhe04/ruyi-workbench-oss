@@ -110,6 +110,15 @@
 .hl-mark { background: var(--warn-fg); }
 .hl-cue { background: var(--accent); border-inline-end: 1px solid var(--panel-2); }
 .hl-peaks button:first-child { color: var(--warn-fg); }
+.hl-cues > .hl-tools { gap: 0; }
+.hl-cues .hl-tools > button:first-child:not(:only-child) { border-radius: var(--r-md) 0 0 var(--r-md); }
+.hl-cues .hl-tools > button[aria-pressed] { border-radius: 0 var(--r-md) var(--r-md) 0; margin-inline-start: -1px; }
+.hl-cues button[aria-pressed="true"] { color: var(--link); background: var(--accent-soft); border-color: var(--accent); }
+.hl-channel .hl-group { border-bottom: 0; }
+.hl-channel .hl-group > .hl-stack { padding-bottom: 0; }
+.hl-anchor, .hl-pair { padding: var(--sp-3); border-radius: var(--r-md); background: var(--accent-soft); }
+.hl-pair .hl-field { color: var(--ink); }
+.hl-group[data-group="addMedia"] { border-top: 0; margin-block-start: calc(-1 * var(--sp-3)); }
 .hl-dialog [role="alert"] { color: var(--warn-fg); }
 @media (max-width: 710px) {
   .hl-backdrop { padding: 8px; }

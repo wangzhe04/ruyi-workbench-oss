@@ -968,3 +968,6 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 前值 bc4031677185b5f474aee1ae4c536d479dc336a1472edfd2e3ecda6dc46caeb5;反向:.path-mid-tail 的 flex 改成 0 1 auto 时 D51 与 F3 均红。
 // 3.1 preview.4 续钉（前值 9931095d…）合并对话、工作区、工作台、隐私设置、管家会话与抽屉样式。
 // 将各层替回 8156d8b5 精确复现前值，独立扰动管家待决样式时 D51 与 F3 均拒绝。
+// HyperLink 项目视图 P0，views/hyperlink.css 增加候选审片与窄屏布局。移除该层得到 fb8ddd429 的 15fe41cc…。
+// 将该分支新增的 views/chat-narrative.css 技能进度样式还原至 Preview 4 后复现前值 3864a6c6…。
+// 单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
