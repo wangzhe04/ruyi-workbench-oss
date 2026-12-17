@@ -107,6 +107,14 @@ Object.assign(RuyiHyperLink, (() => {
   // Serialize writes in this process. A terminal receipt always wins over a
   // late progress response. A changed content digest invalidates the run.
   const writers = new Map();
+  // The reader, index and writer share one byte limit. Write the checked
+  // representation verbatim, including on a later integrity refresh.
+  async function saveReceipt(file,item) {
+    const payload=JSON.stringify(item);
+    if (Buffer.byteLength(payload)>131072) throw Error('receipt too large');
+    await atomicWriteJson(file,payload);
+    HyperLinkIndex.forget(file);
+  }
   async function put(dir, item, masterFailure=false) {
     const file = path.join(dir, item.run + '.json');
     return runKeyedChain(writers, file, async () => {
@@ -128,8 +136,7 @@ Object.assign(RuyiHyperLink, (() => {
         // rehashed it. Never advance the watermark for a late progress packet.
         if (delivered(old) && delivered(item) && item.verifiedAt> (old.verifiedAt||0)) {
           old.verifiedAt=item.verifiedAt;
-          await atomicWriteJson(file, old);
-          HyperLinkIndex.forget(file);
+          await saveReceipt(file,old);
         }
         return old;
       }
@@ -137,9 +144,7 @@ Object.assign(RuyiHyperLink, (() => {
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
-      if (Buffer.byteLength(JSON.stringify(item)) > 131072) throw Error('receipt too large');
-      await atomicWriteJson(file, item);
-      HyperLinkIndex.forget(file);
+      await saveReceipt(file,item);
       return item;
     });
   }

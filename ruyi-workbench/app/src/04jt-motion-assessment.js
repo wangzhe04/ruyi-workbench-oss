@@ -228,11 +228,12 @@ const RuyiMotionAssessment=(()=>{
     if ((signals.supportStatus==='estimated')!==(signals.doubleSupportFraction!==null)) return;
     return {activity,status:v.status,score:v.score,signals,reasons:v.reasons};
   }
+  const phase=RuyiMotionPhases;
   const order=(x,y)=>tier[x.status]-tier[y.status] ||
-    intentOrder.indexOf(x.intent?.status)-intentOrder.indexOf(y.intent?.status) ||
+    intentOrder.indexOf(x.intent?.status??x.phaseIntentStatus)-intentOrder.indexOf(y.intent?.status??y.phaseIntentStatus) ||
     Number(x.reference?.status==='inconclusive')-Number(y.reference?.status==='inconclusive') ||
     (y.selectionScore??y.score??-1)-(x.selectionScore??x.score??-1) ||
-    (y.intent?.score??0)-(x.intent?.score??0) ||
+    phase.strength(y)-phase.strength(x) ||
     (x.candidate??x.index)-(y.candidate??y.index);
   function ranking(list,masters) {
     if (!Array.isArray(list) || list.length!==masters.length || !list.length || list.length>8 ||
@@ -325,18 +326,66 @@ const RuyiMotionAssessment=(()=>{
         !link.sources.every(s=>typeof s==='string' && hash(link.sourceHashes?.[s])) ||
         v.briefId!==undefined && !hash(v.briefId)) return;
     if (v.intent!==undefined && !RuyiMotionPolicy.intents.includes(v.intent)) return;
-    const out=clean(v,['schema','count','eligibleCount','recommendedIndex','briefId','status','reviewRequired','intent']);
+    if ((v.phaseCount!==undefined || v.phasesSha256!==undefined) &&
+        (v.intent!==undefined || !integer(v.phaseCount,2,8) || v.phaseCount*v.count>24 || !hash(v.phasesSha256))) return;
+    const out=clean(v,['schema','count','eligibleCount','recommendedIndex','briefId','status','reviewRequired','intent','phaseCount','phasesSha256']);
     if (v.reference!==undefined) {
       out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
       if (!out.reference) return;
     }
     const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
+    const numKeys=[...auditionMetrics,'steps','frames','horizontalPathMetres','targetErrorMetres',...Object.keys(qualityLimits)];
+    function readMetrics(raw,lo,hi,scoped=false,frames=hi) {
+      if (!raw || typeof raw!=='object' || Array.isArray(raw)) return;
+      const values=clean(raw,numKeys);
+      const m={...values,...clean(raw,['stepSupportStatus','stepFrames','stepContext'])};
+      if (!Object.values(values).every(n=>n===null || number(n)) || !validBoxMetrics(m,hi) ||
+          !validPathMetrics(m,hi) || !validGripMetrics(m,hi) ||
+          m.forwardFraction!=null && !finite(m.forwardFraction,-1,1) ||
+          !phase.steps(m,lo,hi,scoped?frames:null)) return;
+      if (scoped && Object.entries(m).some(([key,n])=>n!==null &&
+          (key.endsWith('PeakFrame') && n<lo || key.endsWith('MeasuredFrames') && n>hi-lo))) return;
+      return m;
+    }
+    function readIssue(a,row,lo,hi,index,missing) {
+      if (a?.phaseIndex!==index) return;
+      if (missing) return a.metric==='phaseWindow' && a.value===null && a.frames===null &&
+        a.action==='missing_evidence'?clean(a,['phaseIndex','metric','value','action','frames']):undefined;
+      if (!issuesAllowed.includes(a?.metric) || !actions.includes(a.action) ||
+          a.value!==null && !number(a.value) || a.limit!==undefined && !number(a.limit) ||
+          a.joint!==undefined && !joints.includes(a.joint) ||
+          a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
+          integer(a.frames[0],lo,hi-1) && integer(a.frames[1],a.frames[0]+1,hi))) return;
+      if (a.metric==='carriedBox' && (a.value!==row.metrics.carriedBoxPenetrationMetres ||
+          (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
+            !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
+            a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
+      if (a.metric==='grip' && (a.value!==row.metrics.gripErrorMetres || !finite(a.limit,0,1) ||
+          (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
+            a.action!=='review_grip' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.gripPeakFrame ||
+            a.frames[1]-a.frames[0]!==1+Number(row.metrics.gripPeakFraction>0)))) return;
+      if (a.metric==='trajectoryXZ' && (a.value!==row.metrics.trajectoryErrorMetres ||
+          !finite(a.limit,0,1000) || (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
+            a.action!=='review_trajectory' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.trajectoryPeakFrame ||
+            a.frames[1]!==a.frames[0]+1))) return;
+      if (Object.hasOwn(motionBounds,a.metric) &&
+          (a.value!==row.metrics[motionBounds[a.metric]] || !finite(a.limit,...criterionBounds[a.metric]) ||
+            (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
+              (a.metric.includes('Max')?a.value<=a.limit:a.value>=a.limit)))) return;
+      if (a.metric==='stepsMin' || a.metric==='stepsMax') {
+        if (a.value!==row.metrics.steps || !integer(a.limit,0,9600) || a.frames!==null ||
+            (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
+              (a.metric==='stepsMin'?a.value>=a.limit:a.value<=a.limit))) return;
+      }
+      if (index && Object.hasOwn(phase.measured,a.metric) && a.value!==row.metrics[phase.measured[a.metric]]) return;
+      return clean(a,['phaseIndex','metric','action','value','limit','joint','frames']);
+    }
     out.candidates=[];
     for (const c of v.candidates) {
       if (!integer(c?.index,1,v.count) || seen.has(c.index) || c.sha256!==link.sourceHashes[link.sources[c.index-1]] ||
           typeof c.status!=='string' || !Object.hasOwn(tier,c.status) || c.eligible!==eligible(c.status) ||
-          c.score!==null && !finite(c.score,0,100) || !integer(c.issueCount,0,256) ||
+          c.score!==null && !finite(c.score,0,100) || !integer(c.issueCount,0,256*(1+(out.phaseCount||0))) ||
           !Array.isArray(c.issues) || c.issues.length!==Math.min(c.issueCount,3) ||
           c.eligible!==!c.issueCount || !c.metrics || !c.checks) return;
       seen.add(c.index);
@@ -350,49 +399,35 @@ const RuyiMotionAssessment=(()=>{
         if (!integer(c.frames,3,9600) || !finite(c.fps,1,240) || ![22,30,34,77].includes(c.joints)) return;
         Object.assign(row,clean(c,['frames','fps','joints']));
       } else if (c.status!=='inconclusive' || c.issues[0]?.action!=='missing_evidence') return;
-      row.metrics=clean(c.metrics,auditionMetrics);
+      row.metrics=readMetrics(c.metrics,0,c.frames);
+      if (!row.metrics) return;
+      const phases=phase.verify(c,out,{intent,intentOrder,readMetrics,readIssue});
+      if (!phases) return;
+      Object.assign(row,phases);
       if (out.intent) {
         row.intent=intent(c.intent,out.intent,c.frames,row.metrics);
         if (!row.intent) return;
       } else if (c.intent!==undefined) return;
-      row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
+      row.checks=clean(c.checks,['space','scene','biomechanics','criteria','phases']);
       const checks=Object.values(row.checks);
-      if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
-          !validPathMetrics(row.metrics,c.frames) || !validGripMetrics(row.metrics,c.frames) ||
-          row.metrics.forwardFraction!=null && !finite(row.metrics.forwardFraction,-1,1) ||
-          !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
+      if (!checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
       row.issues=[];
       for (const a of c.issues) {
-        if (!issuesAllowed.includes(a?.metric) || !actions.includes(a.action) ||
-            a.value!==null && !number(a.value) || a.limit!==undefined && !number(a.limit) ||
-            a.joint!==undefined && !joints.includes(a.joint) ||
-            a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
-            integer(a.frames[0],0,c.frames-1) && integer(a.frames[1],a.frames[0]+1,c.frames))) return;
-        if (a.metric==='carriedBox' && (a.value!==row.metrics.carriedBoxPenetrationMetres ||
-            (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
-              !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
-              a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
-        if (a.metric==='grip' && (a.value!==row.metrics.gripErrorMetres || !finite(a.limit,0,1) ||
-            (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
-              a.action!=='review_grip' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.gripPeakFrame ||
-              a.frames[1]-a.frames[0]!==1+Number(row.metrics.gripPeakFraction>0)))) return;
-        if (a.metric==='trajectoryXZ' && (a.value!==row.metrics.trajectoryErrorMetres ||
-            !finite(a.limit,0,1000) || (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
-              a.action!=='review_trajectory' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.trajectoryPeakFrame ||
-              a.frames[1]!==a.frames[0]+1))) return;
-        if (Object.hasOwn(motionBounds,a.metric) &&
-            (a.value!==row.metrics[motionBounds[a.metric]] || !finite(a.limit,...criterionBounds[a.metric]) ||
-              (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
-                (a.metric.includes('Max')?a.value<=a.limit:a.value>=a.limit)))) return;
-        row.issues.push(clean(a,['metric','action','value','limit','joint','frames']));
+        const p=a?.phaseIndex;
+        const detail=p===undefined?row:row.phases?.[p-1];
+        if (!detail || p!==undefined && !integer(p,1,row.phases.length)) return;
+        const issue=readIssue(a,detail,detail.startFrame??0,detail.endFrame??c.frames,p,
+          detail.endFrame>c.frames);
+        if (!issue) return;
+        row.issues.push(issue);
       }
       out.candidates.push(row);
     }
     const hits=out.candidates.filter(c=>c.eligible), first=hits[0];
     const expected=first?.status==='passed'?'passed':first || out.candidates.some(c=>c.status==='inconclusive')?'inconclusive':'failed';
-    const pick=hits.find(c=>c.intent?.status!=='conflict');
+    const pick=hits.find(c=>c.intent?.status!=='conflict' && c.phaseIntentStatus!=='conflict');
     if (expected!==out.status || hits.length!==out.eligibleCount || (pick?.index??null)!==out.recommendedIndex ||
         !same(out.candidates,[...out.candidates].sort(order))) return;
     return out;

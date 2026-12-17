@@ -45,7 +45,7 @@ const RuyiMotionPolicy=(()=>{
     });
   }
   const criterionBounds={
-    framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
+    framesMin:[3,9600],framesMax:[3,9600],stepsMin:[0,9600],stepsMax:[0,9600],speedMin:[0,1000],speedMax:[0,1000],
     startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
     apexMinMetres:[0,1000],sidewaysMinFraction:[0,1],absTurnMinDegrees:[0,36000],
     forwardMinFraction:[-1,1],forwardMaxFraction:[-1,1],
@@ -85,7 +85,7 @@ const RuyiMotionPolicy=(()=>{
             !integer(n.endFrame??9600,(n.startFrame??0)+1,9600)) return false;
         continue;
       }
-      if (!(k.startsWith('frames')||k==='maxLoopContactMismatch'?integer:finite)(n,...criterionBounds[k]) ||
+      if (!(k.startsWith('frames')||k.startsWith('steps')||k==='maxLoopContactMismatch'?integer:finite)(n,...criterionBounds[k]) ||
           k.includes('Min') && n>v[k.replace('Min','Max')] || k.startsWith('maxLoop') && !loopMode) return false;
     }
     return true;

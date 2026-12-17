@@ -4758,6 +4758,29 @@
       "requires": []
     },
     {
+      "file": "04jss-motion-phases.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionPhases"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jt-motion-assessment.js",
       "layer": "unclassified",
       "provides": [
@@ -4767,6 +4790,13 @@
         {
           "provider": "04js-motion-policy.js",
           "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jss-motion-phases.js",
+          "symbol": "RuyiMotionPhases",
           "kinds": [
             "read"
           ]

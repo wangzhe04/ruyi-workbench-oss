@@ -25,7 +25,8 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionEvidence','buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
+  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases',
+  'buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
 const entry = app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
@@ -1034,6 +1035,65 @@ test('audition preserves feasibility before scores, binds each source and reject
     x=>x.candidates[1].index=2,x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
     x=>x.candidates[1].issues[0].frames=[59,61],x=>x.candidates[1].issues[0].action='read_private_data'
   ]) assert.equal((await run(change)).rlink.state,'invalid');
+});
+
+test('phase evidence binds windows, contact events, scores and every approved threshold',()=>{
+  const {RuyiMotionPolicy:p,RuyiMotionPhases:ph,RuyiMotionAssessment:a}=app;
+  const first={startFrame:0,endFrame:30,intent:'walk',criteria:{forwardMinFraction:.5,stepsMin:1,riseMinMetres:-0}};
+  const second={endFrame:63,startFrame:30,criteria:{turnMaxDegrees:-45.2},intent:'turn'};
+  assert.equal(ph.digest([first,second]),'011e56360faf57abaa03ce15663f5abbdcc293f3048b001e67ed5cabab787657');
+  assert.equal(ph.digest([{...second,endFrame:0}]),ph.digest([{...second,endFrame:-0}]));
+  for (const rules of [{stepsMin:1.2},{stepsMax:9601},{stepsMin:4,stepsMax:2}]) assert.equal(p.criteria(rules),false);
+  assert.equal(p.criteria({stepsMin:0,stepsMax:0}),true);
+  const plan=[{startFrame:0,endFrame:30,criteria:{stepsMin:1}},{startFrame:30,endFrame:63,criteria:{turnMaxDegrees:-45.2}}];
+  const source='jobs/'+sha('phases').slice(0,32)+'/01/motion.npz',digest=sha('phases-a');
+  const phases=plan.map(({startFrame,endFrame},i)=>({index:i+1,startFrame,endFrame,status:'passed',
+    checks:{criteria:'passed'},metrics:i?{turnDegrees:-80}:{steps:1,stepFrames:[12],stepSupportStatus:'estimated'},
+    issues:[],issueCount:0}));
+  const base={schema:'ruyi.motion.audition.v1',status:'passed',count:1,phaseCount:2,phasesSha256:ph.digest(plan),
+    eligibleCount:1,recommendedIndex:1,reviewRequired:true,candidates:[{index:1,sha256:digest,frames:63,fps:30,
+      joints:77,status:'passed',eligible:true,checks:{phases:'passed'},score:78,issueCount:0,issues:[],metrics:{},phases}]};
+  const read=(edit=()=>{})=>{
+    const v=structuredClone(base);
+    edit(v.candidates[0].phases,v.candidates[0],v);
+    return a.audition({sources:[source],sourceHashes:{[source]:digest},audition:v},{},app.RuyiMotionEvidence.sameSettings);
+  };
+  assert.equal(ph.matches(read(),plan),true);
+  assert.equal(ph.matches(read(r=>r[1].metrics.turnDegrees=45),plan),false);
+  assert.equal(ph.matches(read(),[plan[0],{...plan[1],endFrame:64}]),false);
+  for (const edit of [r=>r[1].startFrame--,r=>r[0].metrics.stepFrames=[0],r=>r[0].metrics.stepFrames=[30],
+    r=>r[0].metrics.stepSupportStatus='sparse',r=>r[0].metrics.steps=0,r=>r[0].metrics.steps=null,
+    r=>r[1].checks.criteria='failed',r=>r[1].status='failed',r=>r.pop(),(r,c)=>c.checks.phases='measured',
+    (r,c)=>c.phaseIntentStatus='supported',(r,c,v)=>v.phaseCount=3,(r,c,v)=>delete v.phasesSha256])
+    assert.equal(read(edit),undefined);
+  const marked={steps:1,stepFrames:[30],stepSupportStatus:'estimated',stepContext:'source_2off_2on_v1'};
+  assert.equal(ph.steps(marked,30,63,63),true);
+  assert.equal(ph.steps(marked,0,30,63),false);
+  assert.equal(ph.steps(marked,0,63,null),false);
+  assert.equal(ph.steps({...marked,stepFrames:[62]},30,63,63),false);
+});
+
+test('largest phase grid remains readable after compact publication and a second verification',async()=>{
+  const id=sha('grid').slice(0,32),file='jobs/'+id+'/audition.json';
+  const sources=Array.from({length:12},(_,i)=>'jobs/'+sha('long'+i).slice(0,32)+'/01/motion.npz');
+  const sourceHashes=Object.fromEntries(sources.map(s=>[s,sha(s)]));
+  const plan=[{startFrame:0,endFrame:480,criteria:{stepsMin:1}},{startFrame:480,endFrame:960,criteria:{stepsMin:1}}];
+  const candidates=sources.map((s,i)=>({index:i+1,sha256:sourceHashes[s],frames:960,fps:30,joints:77,
+    status:'passed',eligible:true,checks:{phases:'passed'},score:82,issueCount:0,issues:[],metrics:{},
+    phases:plan.map(({startFrame,endFrame},j)=>({index:j+1,startFrame,endFrame,status:'passed',checks:{criteria:'passed'},
+      metrics:{steps:12,stepFrames:Array.from({length:12},(_,k)=>startFrame+12+k*30),stepSupportStatus:'estimated'},
+      issues:[],issueCount:0}))}));
+  const audition={schema:'ruyi.motion.audition.v1',status:'passed',count:12,phaseCount:2,
+    phasesSha256:app.RuyiMotionPhases.digest(plan),eligibleCount:12,recommendedIndex:1,reviewRequired:true,candidates};
+  const response={ok:true,id,state:'done',files:[file],rlink:{schema,profile:'motion',operation:'motion_audition',
+    checks:[{name:'artifact_integrity',status:'passed'},{name:'audition_constraints',status:'passed'}],sources,sourceHashes,
+    artifacts:[{type:'motion.audition',role:'metadata',bytes:333,path:file,sha256:sha('grid-report')}],audition}};
+  for (let round=0;round<2;round++) {
+    const result=await status(response);
+    assert.equal(result.rlink.state,'done');
+    const detail=await link.inspect({action:'inspect',run:result.rlink.run},ctx,config);
+    assert.equal(detail.receipt.audition.candidates[11].phases[1].metrics.stepFrames[11],822);
+  }
 });
 
 test('body checks require support, compatible ranges, unambiguous metrics and honest rankings',async()=>{
