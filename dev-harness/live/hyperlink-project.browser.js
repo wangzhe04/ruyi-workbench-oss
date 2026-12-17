@@ -86,6 +86,14 @@ const {ok} = suite;
     await expect("!!document.querySelector('#hyperlinkProjectBtn')?.getClientRects().length",'project entry is visible in the artifact panel');
     await click('#hyperlinkProjectBtn');
     await expect("document.querySelectorAll('.hl-entry').length===3",'real receipts loaded through authenticated project route');
+    await click('.hl-search [type=search]');
+    await type('.hl-search [type=search]','no-such-clip-in-this-fixture');
+    await fx.enter();
+    await expect("!!document.querySelector('.hl-empty') && document.activeElement.matches('.hl-search [type=search]')",
+      'an empty result restores focus to the replacement search field');
+    await click('.hl-empty button');
+    await expect("document.querySelectorAll('.hl-entry').length===3 && document.activeElement.matches('.hl-search [type=search]')",
+      'clearing a filter keeps keyboard focus in the dialog');
     await click(first);
     ok(await fx.evaluate("!!document.querySelector('.hl-player')")===(paired),'take 1 only uses its own review');
     await click(second);
@@ -99,6 +107,8 @@ const {ok} = suite;
     await screenshot('master');
     await click('.hl-player button');
     await expect("document.querySelector('.hl-player video')?.readyState>=2",'take 2 serves and decodes its bound local review');
+    await expect("document.activeElement.matches('.hl-player-controls button:nth-of-type(2)')",
+      'loading the review explicitly places focus on Play');
     await click('.hl-player-controls button:nth-of-type(3)');
     await click('.hl-media .hl-tools button');
     await screenshot('preview');
@@ -116,6 +126,8 @@ const {ok} = suite;
     await click(track+' .hl-stack .hl-stack button');
     await expect("!!document.querySelector('[data-group=addMarker]') && document.querySelector('.hl-revision input').value==='1'",
       'first revision starts with a timeline');
+    await expect("document.querySelector('.hl-timeline .hl-meta:not([open]) code')?.textContent.startsWith('rlink:') && !document.querySelector('.hl-timeline .hl-meta summary').textContent.includes('rlink:')",
+      'the full primary reference is available on demand and stays out of the compact timeline');
     await click('[data-group=addMarker] summary');
     await type('[data-group=addMarker] input[type=number]',322);
     await click('[data-group=addMarker] form button');
@@ -152,6 +164,12 @@ const {ok} = suite;
       await expect(`[0,1].every(i=>Math.abs(window.paintedFrames[i]*30-17)<.05)`,
         'both decoded frame callbacks report the requested frame 17');
       await screenshot('dual-sync');
+      await fx.resize(390,844);
+      await expect(`(()=>{const strip=document.querySelector('.hl-list').getBoundingClientRect();
+        return [1,2].every(n=>{const b=document.querySelector('.hl-entry[data-candidate="'+n+'"]').getBoundingClientRect();
+          return b.left>=strip.left-1 && b.right<=strip.right+1;});})()`,
+        'both chosen candidates remain fully visible after changing to a narrow view');
+      await fx.resize(1280,900);
       await click('.hl-player-controls button:first-child');
       await expect(`${players}.every(v=>!v.seeking && Math.abs(v.currentTime*30-16)<.05)`,
         'previous frame moves both real players together');

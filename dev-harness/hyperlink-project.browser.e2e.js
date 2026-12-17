@@ -251,6 +251,7 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
             next:{tool:hlTest.allowReview?'motion_audition':'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
         }
         if (data.action==='library') {
+          if (hlTest.blank) return json({items:[],total:0,editAllowed:true});
           if (hlTest.download==='hold') items[0].sha256='${lateHash}';
           const results=items.filter(i=>(!data.startSupport || data.startSupport===i.profile?.startSupport) &&
             (!data.skeleton || data.skeleton===i.skeleton) && (!data.query || i.labels?.includes(data.query) ||
@@ -277,6 +278,7 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
         if (data.action==='plan') return json({plan:{...plan,total:25,offset:0,partial:true,nodes:[
           {run:history[0].run,operation:'motion_compose',state:'reuse'},
           {run:history[1].run,operation:'motion_editor_import',state:'review',reason:'authorization_required'}]}});
+        if (data.action==='tracks' && hlTest.blank) return json({tracks:[],total:0,editAllowed:true});
         if (data.action==='tracks') return json({tracks:[{track:'walk',revision:hlTest.rev,ref:items[0].ref,layers:2}],total:1,editAllowed:hlTest.edit});
         const current=items[hlTest.chosen], revision=data.revision||hlTest.rev;
         const dialogue={index:1,ref:'rlink:'+history[0].run+':3',sha256:'e'.repeat(64),lane:'speech',type:'transcript',
@@ -1008,6 +1010,34 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     if (!await wait("!!document.querySelector('.hl-pane')")) throw Error('missing panel after review draft');
     await fx.escape();
     ok(await wait("!document.querySelector('.hl-dialog')"),'Escape closes the dialog');
+    await evaluate("hlTest.blank=true;hlTest.before=hlTest.calls.length;document.querySelector('#hyperlinkProjectBtn').focus()");
+    await fx.enter();
+    if (!await wait("!!document.querySelector('.hl-empty [data-go=brief]')")) {
+      throw Error('empty project action missing '+await evaluate("[document.activeElement.id,!!document.querySelector('.hl-dialog'),hlTest.calls.at(-1)?.action].join('/')"));
+    }
+    await fx.resize(320,568);
+    await click('.hl-empty [data-go=brief]');
+    ok(await wait("!!document.querySelector('.hl-brief') && !document.querySelector('.hl-estimate') && !document.querySelector('[name=reuse]') && hlTest.calls.length===hlTest.before+1"),
+      'an empty project can plan its first motion without a model call or automatic check');
+    await click('[data-section=timeline]');
+    if (!await wait("!!document.querySelector('[data-group=restoreTrack] summary')")) throw Error('empty timeline missing');
+    await evaluate("document.querySelector('.hl-dialog .modal-head button').focus()");
+    await fx.tab(true);
+    ok(await evaluate("document.activeElement.matches('[data-group=restoreTrack]:not([open]) > summary')"),
+      'reverse Tab lands on the final collapsed summary and skips its hidden file input');
+    await fx.tab();
+    ok(await evaluate("document.activeElement.matches('.hl-dialog .modal-head button')"),
+      'forward Tab wraps from the final summary without leaking to the workbench');
+    await fx.tab(true);
+    await fx.enter();
+    await fx.tab();
+    ok(await evaluate("document.activeElement.matches('[data-group=restoreTrack][open] input[type=file]')"),
+      'the file input becomes a tab stop only after expansion');
+    await fx.resize(1280,900);
+    await fx.escape();
+    ok(await wait("!document.querySelector('.hl-dialog') && document.activeElement.id==='hyperlinkProjectBtn'"),
+      'Escape returns to the keyboard launcher');
+    await evaluate('hlTest.blank=false');
     await evaluate("hlTest.reject='rlink.protected'");
     await click('#hyperlinkProjectBtn');
     ok(await wait("document.querySelector('.hl-content [role=alert]')?.textContent.includes('protected')"), 'protected data gets a reason instead of an empty list');

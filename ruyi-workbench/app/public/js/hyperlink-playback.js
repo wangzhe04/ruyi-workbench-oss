@@ -61,13 +61,16 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
   let cleanup = () => {}, seek = null, freeze = null, loadingNow = false;
   let frame = span.start;
   const renderLoad = failed => {
+    const restore=host.contains(document.activeElement);
     cleanup();
     loadingNow = false;
     onReady?.(false);
     if (!alive()) return;
     const hint = el('span', 'hl-sub', t('hl.' + (failed ? 'previewFailed' : 'previewPrivate')));
     if (failed) hint.setAttribute('role', 'alert');
-    host.replaceChildren(button(failed ? 'retry' : entries.length > 1 ? 'loadPair' : 'load', load), hint);
+    const trigger=button(failed ? 'retry' : entries.length > 1 ? 'loadPair' : 'load', load);
+    host.replaceChildren(trigger, hint);
+    if (restore) trigger.focus({preventScroll:true});
   };
   async function load() {
     if (!alive() || loadingNow) return;
@@ -172,7 +175,10 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     }
     const loading = el('span','hl-sub',t('file.preview.loading'));
     loading.setAttribute('role','status');
+    loading.tabIndex=-1;
+    const requested=host.contains(document.activeElement);
     host.replaceChildren(loading);
+    if (requested) loading.focus({preventScroll:true});
     const timeout = setTimeout(() => { if (alive() && !cancel.signal.aborted) renderLoad(true); }, 30000);
     cleanup = () => {
       clearTimeout(timeout);
@@ -212,9 +218,15 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
       videos.forEach(video => { video.onerror = () => renderLoad(true); });
       seek = position;
       freeze = () => { if (playing) position(sourceNow()); };
+      // Never steal focus after a background seek or if the user moved on.
+      const restore=document.activeElement===loading;
       host.replaceChildren(grid,controls);
       position(frame);
       onReady?.(true);
+      if (restore) {
+        play.focus({preventScroll:true});
+        host.scrollIntoView({block:'nearest',inline:'nearest'});
+      }
     } catch {
       if (!cancel.signal.aborted && alive()) renderLoad(true);
     }

@@ -133,6 +133,20 @@ export function openHyperLinkProject({run, history = false} = {}) {
     toolbar.append(tab);
     tabs.set(key,tab);
   }
+  // Reveal both sides when adjacent. If the pair is wider than the strip,
+  // give priority to the active clip. The horizontal order stays unchanged.
+  const compact=window.matchMedia('(max-width: 710px)');
+  function reveal(entry) {
+    if (!entry) return;
+    const near={block:'nearest',inline:'nearest'};
+    if (compact.matches && entry.dataset.role==='B') {
+      stage.querySelector('.hl-entry[data-role="A"]')?.scrollIntoView(near);
+    }
+    entry.scrollIntoView(near);
+  }
+  compact.addEventListener('change',()=>{
+    reveal(stage.querySelector('.hl-entry[aria-pressed="true"]'));
+  },{signal:lifetime.signal});
   const reload = button('', () => refresh(), 'mini hl-refresh');
   reload.title=t('common.refresh');
   reload.setAttribute('aria-label',reload.title);
@@ -164,6 +178,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
     const section = el('section','hl-content');
     section.setAttribute('aria-label',text(view));
     section.setAttribute('aria-busy','true');
+    // Replacing a focused subtree otherwise drops keyboard focus onto body.
+    const restoreSearch=stage.contains(document.activeElement) && document.activeElement.closest('.hl-search, .hl-empty');
+    if (stage.contains(document.activeElement)) tabs.get(view)?.focus({preventScroll:true});
     stage.replaceChildren(section);
     try {
       if (view==='brief') {
@@ -188,6 +205,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         showTab('library');
       };
       const resultCount = view==='library' ? mountSearch(section,filters,search,filterRun) : null;
+      if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
       let data = view === 'library'
         ? await query('library',{offset,limit,...(filterRun ? {run:filterRun} : filters)},signal)
         : await query('list',{offset},signal);
@@ -214,8 +232,15 @@ export function openHyperLinkProject({run, history = false} = {}) {
         if (view==='library' && !filterRun && Object.keys(filters).length) {
           empty.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
         } else {
+          const actions=el('div','hl-tools');
+          if (!filterRun && view==='library') {
+            const plan=button(text('planFirst'),()=>showTab('brief'),'primary');
+            plan.dataset.go='brief';
+            actions.append(plan);
+          }
+          actions.append(button(text('checkSetup'),() => draft(text('setupDraft'))));
           empty.append(heading(text(filterRun ? 'missing' : view==='library' ? 'emptyLibrary' : 'emptyHistory')),
-            note(text('emptyHelp')),button(text('checkSetup'),() => draft(text('setupDraft'))));
+            note(text('emptyHelp')),actions);
         }
         section.append(empty);
         return;
@@ -232,10 +257,11 @@ export function openHyperLinkProject({run, history = false} = {}) {
           b.setAttribute('aria-pressed',String(key===id));
           if (view==='library') {
             const role=pinned && (pinned.ref===key?'A':key===id?'B':'');
+            b.dataset.role=role || '';
             b.querySelector('.hl-role').textContent=role || '';
           }
         }
-        controls.get(id)?.scrollIntoView({block:'nearest',inline:'nearest'});
+        reveal(controls.get(id));
         const child = newDetail();
         pane.replaceChildren();
         pane.scrollTop = 0;
@@ -291,6 +317,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     } catch (e) {
       if (signal.aborted || !current()) return;
       message.textContent = '';
+      if (section.contains(document.activeElement)) tabs.get(view)?.focus({preventScroll:true});
       feedback(section,e.detail || e);
     } finally {
       section.removeAttribute('aria-busy');

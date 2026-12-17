@@ -73,12 +73,24 @@ export function focusReturnTarget(trigger, doc = globalThis.document) {
   return gear && visible(gear) ? gear : null;
 }
 
-// §4.9 helper: find the first focusable control inside a container (visible input/select/textarea/
-// button/[tabindex]≥0), preferring a real form field over a button. Returns the element or null.
+// Chromium can retain layout boxes inside collapsed details. An offsetParent
+// alone would send Shift+Tab to an invisible input and skip the summary.
+function tabStops(container) {
+  const selector = 'input:not([type="hidden"]), select, textarea, button, a[href], summary, [tabindex]';
+  return [...container.querySelectorAll(selector)].filter(node => {
+    if (node.tabIndex < 0 || node.matches?.(':disabled') || node.closest?.('[inert]')) return false;
+    if (node.checkVisibility) return node.checkVisibility({ checkVisibilityCSS: true });
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.open && !parent.querySelector(':scope > summary')?.contains(node)) return false;
+    }
+    return node.offsetParent !== null || !!node.getClientRects?.().length;
+  });
+}
+
+// §4.9 helper: prefer a real form field over a button. Returns the element or null.
 export function focusFirstInteractive(container) {
   if (!container) return null;
-  const sel = 'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-  const nodes = [...container.querySelectorAll(sel)].filter(n => n.offsetParent !== null || n === document.activeElement);
+  const nodes = tabStops(container);
   // Prefer a field the user is expected to type into over the leading ✕/close button.
   const field = nodes.find(n => /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName));
   return field || nodes[0] || null;
@@ -92,8 +104,7 @@ export function installFocusTrap(backdrop) {
   backdrop.addEventListener('keydown', e => {
     if (e.key !== 'Tab') return;
     const modal = backdrop.querySelector('.modal') || backdrop;
-    const sel = 'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const nodes = [...modal.querySelectorAll(sel)].filter(n => n.offsetParent !== null);
+    const nodes = tabStops(modal);
     if (!nodes.length) return;
     const first = nodes[0], last = nodes[nodes.length - 1];
     const active = (backdrop.ownerDocument || document).activeElement;

@@ -159,7 +159,11 @@ export async function renderTimeline(host,ctx) {
       if (!['done','partial'].includes(head.state)) {
         details.append(note(text('stale'))); return;
       }
-      if (runId(head.run) && head.run===refRun(head.ref)) details.append(note(text('selectionId',{ref:head.ref})));
+      if (runId(head.run) && head.run===refRun(head.ref)) {
+        const source=el('details','hl-meta');
+        source.append(el('summary','',text('selectionId',{ref:head.run.slice(0,8)+'…'})),el('code','',head.ref));
+        details.append(source);
+      }
       if (!positive(head.layers)) {
         details.append(note(text('noLayers')),
           button(text('draftLayers'),()=>draft(text('layersDraft',{track,n:head.revision}))));

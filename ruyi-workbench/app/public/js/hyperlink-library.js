@@ -20,7 +20,9 @@ export function mountSearch(host,filters,apply,run) {
     search.type='search';
     search.maxLength=128;
     search.value=filters.query || '';
-    search.placeholder=text('searchHint');
+    search.placeholder=text('searchLibrary');
+    search.title=text('searchHint');
+    search.setAttribute('aria-description',search.title);
     search.setAttribute('aria-label',text('searchLibrary'));
     const submit=button(text('search'));
     submit.type='submit';
