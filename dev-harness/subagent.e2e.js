@@ -78,7 +78,9 @@ function writeConfig(fakePort, subagentMaxPerTurn, permissionMode, subagentMaxCo
     // 第23波的一次性迁移会把「恰为旧默认 4」的 subagentMaxPerTurn 抬到 32(01 normalizeConfig);本件的 (c) 要用 4 当真上限,
     // 置迁移标记让 4 被视为用户有意设置。
     subagentBudgetMigrated: true,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + fakePort, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+    // Pin the scripted provider above the full tool catalog. This test owns
+    // the turn sequence and does not script a compaction request.
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + fakePort, apiKey: 'k', model: 'fake-model', contextWindow: 128000, models: [{ id: 'fake-model', label: 'Fake' }] }],
     activeProvider: 'fake',
   }, null, 2));
 }
