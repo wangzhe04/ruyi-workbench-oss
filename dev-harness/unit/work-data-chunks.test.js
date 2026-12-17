@@ -17,6 +17,37 @@ const text = 'x'.repeat(api.chunks.CHUNK_BYTES - 2) + '😀中文é\r\n\ufeff'.
 const collect = async factory => { const lines = []; for await (const line of factory()) lines.push(line.trimEnd()); return lines; };
 const encode = value => collect(api.chunks.sealFactory(value, master, binding, cap));
 const decode = (lines, expected = binding, limit = cap) => api.chunks.openLines(lines, master, expected, limit);
+
+test('restore authenticates the re-sealed sidebar and rejects changed bytes, key or scope', async () => {
+  const { assertResealedSessionIndex } = require('../work-data-production-restore.e2e');
+  const index = { ...binding, purpose: 'session', scopeId: 'sessions', recordId: 'session-index', generation: 1 };
+  const snapshot = { keys: [{ purpose: 'work-data', instanceId: index.instanceId, master }] };
+  const body = '[{"id":"sess_test","title":"synthetic"}]';
+  const seal = async (value, fields = {}) => {
+    const lines = await collect(api.chunks.sealFactory(value, master, { ...index, ...fields }, cap));
+    return Buffer.from(lines.join('\n') + '\n');
+  };
+  const original = await seal(body), rebuilt = await seal(body);
+  assert.ok(!original.equals(rebuilt));
+  const verify = bytes => assertResealedSessionIndex(api.chunks, snapshot, original, bytes);
+  await verify(original);
+  await verify(rebuilt);
+  await assert.rejects(verify(await seal(body + '\n')), /sidebar index content/);
+  await assert.rejects(verify(await seal(body.replace('synthetic', 'different'))), /sidebar index content/);
+  for (const fields of [{ recordId: 'other' }, { instanceId: 'other' }, { generation: 2 }]) {
+    await assert.rejects(verify(await seal(body, fields)), failure);
+  }
+  await assert.rejects(verify(Buffer.from(body + '\n')));
+  const duplicate = Buffer.from(rebuilt.toString('utf8').replace(/^\{/, '{"workData":"ignored",'));
+  await assert.rejects(verify(duplicate), /unambiguous records/);
+  await assert.rejects(verify(Buffer.from('bad private record\n')), { message: 'invalid sidebar index JSON' });
+  await assert.rejects(verify(rebuilt.subarray(0, -1)));
+  await assert.rejects(assertResealedSessionIndex(api.chunks, { keys: [] }, original, rebuilt), /index key/);
+  const wrongKey = { keys: [{ ...snapshot.keys[0], master: crypto.randomBytes(32) }] };
+  const foreign = await collect(api.chunks.sealFactory(body, wrongKey.keys[0].master, index, cap));
+  await assert.rejects(verify(Buffer.from(foreign.join('\n') + '\n')), failure);
+  await assert.rejects(assertResealedSessionIndex(api.chunks, wrongKey, original, rebuilt), failure);
+});
 function fixture(options = {}) {
   const file = path.join(root, crypto.randomBytes(6).toString('hex') + '.json');
   const state = { enabled: false, missing: false, instance: binding.instanceId };

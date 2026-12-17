@@ -65,6 +65,32 @@ function safeFailureLocation(error){
  return {errorName:name,failureLocation:frame?{file:'work-data-production-restore.e2e.js',line:Number(frame[1]),column:Number(frame[2])}:null};
 }
 const targetFromArgs=argv=>{a.equal(argv.length,0,'permanent E2E uses the current complete product build');return core.loadProductTarget(__dirname);};
+// Boot invalidates the sidebar index. The first listSessions() may have rebuilt
+// it by the time the successor is inspected. A new nonce changes the ciphertext,
+// so authenticate both records under the original binding and compare every
+// plaintext byte. Never include decrypted session metadata in assertion output.
+async function assertResealedSessionIndex(chunks,snapshot,archived,started){
+ const parse=text=>{
+  try{return JSON.parse(text);}catch{throw new Error('invalid sidebar index JSON');}
+ };
+ const lines=bytes=>{
+  const text=bytes.toString('utf8');
+  a.ok(text.endsWith('\n')&&Buffer.from(text).equals(bytes),'session index is a complete UTF-8 envelope');
+  const rows=text.slice(0,-1).split('\n');
+  // Match the production encoder. JSON.parse alone would discard duplicate keys.
+  a.ok(rows.every(line=>JSON.stringify(parse(line))===line),'sidebar index uses unambiguous records');
+  return rows;
+ };
+ const original=lines(archived),header=parse(original[0]);
+ const generation=/^work-data-v2\.k([1-9][0-9]?)$/.exec(header.keyId);
+ const key=snapshot.keys.find(row=>row.purpose==='work-data'&&row.instanceId===header.instanceId);
+ a.ok(generation&&key,'authenticated package carries the session index key');
+ const binding={purpose:'session',scopeId:'sessions',recordId:'session-index',schema:1,seq:1,
+  instanceId:key.instanceId,generation:Number(generation[1])};
+ const open=rows=>chunks.openLines(rows,key.master,binding,256*1024*1024);
+ const before=await open(original),after=await open(lines(started));
+ a.ok(Array.isArray(parse(before))&&before===after,'authenticated sidebar index content survives startup exactly');
+}
 
 function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotProcessTable,ownDescendants,getFreePort}){
  const ctx={unknown:false,failure:null,failureSet:false,checks:[],phase:'initialization',root,evidence,diagnostics:null};
@@ -224,11 +250,9 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
  // A normal serve boot rewrites its own runtime artifacts (runtime.json, the MCP
  // host/install mirrors, generated config, logs, the pretender projection index).
  // That set is explicit and itemized; it is not a blanket "ignore anything".
- // Derived session indexes (sessions/index.json, _search-index-v1.json, the
- // fulltext namespace) are deliberately NOT in it: no real run required those
- // allowances at observation time, and a source-side index change must stay
- // visible instead of being silently swallowed. config.json and the session head
- // are separately pinned or byte-compared and never appear here.
+ // Derived session indexes are deliberately NOT in it. A source change must
+ // stay visible. Only the restored active generation's encrypted sidebar index
+ // can be re-sealed, with a separate authenticated comparison below.
  const generationPrefix=/^\.work-data\/generations\/[a-f0-9]{48}\//i;
  function isNormalStartupArtifact(relative){
   // After enable the live root is the active generation, so a normal boot writes
@@ -524,6 +548,11 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   }
   return {settled:false,stamp:last};
  }
+ function loadIndexChunks(){
+  const source=['01h-privacy-core.js','01n-work-data-crypto.js','01r-work-data-chunks.js']
+   .map(file=>core.read(p.join(target.src,file)).bytes.toString('utf8')).join('\n');
+  return upload.loadPure(source,'WorkDataChunks');
+ }
  // The target is now the started live root: package bytes are preserved (key
  // headers re-protected, native-owner scope re-sealed), a normal-boot allowlist
  // covers its own runtime artifacts, and nothing else may appear.
@@ -564,7 +593,17 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     if(pkg.has(relative)){
      seenPackage.add(relative);
      const bytes=core.read(file).bytes;
-     if(headers.has(relative)){
+     if(encrypted&&relative==='.work-data/generations/'+successor.status.authority.id+'/sessions/index.json'){
+      const archived=pkg.get(relative);
+      const chunks=loadIndexChunks();
+      await assertResealedSessionIndex(chunks,snapshot,archived,bytes);
+      // Check before the read can repair a bad restore and again after the
+      // first listing has had a chance to rewrite the invalidated cache.
+      await sessionIds(successor);
+      const listed=core.read(file).bytes;
+      if(!listed.equals(bytes))await assertResealedSessionIndex(chunks,snapshot,archived,listed);
+      if(!listed.equals(archived))restaged.push({path:relative,packageSha256:core.H(archived),targetSha256:core.H(listed)});
+     }else if(headers.has(relative)){
       const before=JSON.parse(pkg.get(relative).toString('utf8')),after=JSON.parse(bytes.toString('utf8'));
       a.equal(after.instanceId,before.instanceId,label+': the staged key header keeps its instance');
       a.notEqual(after.protectedKey,before.protectedKey,label+': the target key header is re-protected under fresh DPAPI');
@@ -1373,5 +1412,5 @@ async function runActual(argv=process.argv.slice(2)){
   process.exit(1);
  }
 }
-module.exports={targetFromArgs,createWorld,BUDGET,runActual,safeFailureLocation};
+module.exports={targetFromArgs,createWorld,BUDGET,runActual,safeFailureLocation,assertResealedSessionIndex};
 if(require.main===module)runActual().catch(error=>{try{process.stderr.write(((error&&error.message||String(error)))+String.fromCharCode(10));}catch{}process.exitCode=1;});
