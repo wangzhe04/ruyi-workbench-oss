@@ -67,15 +67,19 @@ const promptWaitMs = new Function(pwSrc + '\nreturn promptWaitMs;')();
 // fixture's original AbortSignal. Only disk persistence and command-core fallback
 // remain isolated as before; neither consumer authority check is replaced.
 const turnOwners = new Map(), liveChildren = new Map(), consumerOrigins = new WeakMap();
-const consumerNames = ['captureInterventionConsumer', 'registerInterventionConsumer', 'assertInterventionConsumer',
-  'assertSessionExecutionOwner', 'revalidateSessionExecutionPermission'];
-const consumerSource = consumerNames.map(name => {
-  const body = functionBlock(src, name); assert.ok(body, 'real consumer function missing: ' + name); return body;
+// permission_request also derives its display target from the original invocation.
+const targetNameSource = constBlock(src, 'TOOL_INVOKE_TARGET_NAME');
+assert.ok(targetNameSource, 'TOOL_INVOKE_TARGET_NAME source unavailable');
+const dependencyNames = ['captureInterventionConsumer', 'registerInterventionConsumer', 'assertInterventionConsumer',
+  'assertSessionExecutionOwner', 'revalidateSessionExecutionPermission', 'permissionDisplayTarget', 'unwrapToolInvokeCall',
+  'normalizeToolInvokeArgs', 'toolInvokeEnvelopeRepair', 'toolInvokeInnerEnvelope'];
+const dependencySource = dependencyNames.map(name => {
+  const body = functionBlock(src, name); assert.ok(body, 'permission dependency missing: ' + name); return body;
 }).join('\n');
 const { requestNativePermission, assertInterventionConsumer } = new Function(
   'makeId', 'toolIsRevertible', 'pendingPermissions', 'setTimeout', 'clearTimeout', 'registerIntervention', 'settleIntervention',
   'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'activeChildren', 'interventionConsumerOrigins',
-  consumerSource + '\n' + permissionSource + '\nreturn { requestNativePermission, assertInterventionConsumer };'
+  targetNameSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission, assertInterventionConsumer };'
 )(makeId, toolIsRevertible, pending, setTimeoutF, clearTimeoutF, () => {}, () => {}, (_command, fallback) => fallback(),
   sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, liveChildren, consumerOrigins);
 const origin = () => ({ owner: null, reg: null, signal: new AbortController().signal });

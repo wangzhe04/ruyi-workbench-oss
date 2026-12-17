@@ -99596,8 +99596,7 @@ const STEWARD_SOURCE_EVENT_MAP = Object.freeze({
     // 用户自己(或管家替他)刚做完这个动作,不需要再被"通知"一次。登记为 null = 显式丢弃。
     mission_membership: null,
   }),
-  // ② agent run 事件日志(全 src 扫 appendAgentRunEvent 的 type 字面量,22 种)
-  agentRun: Object.freeze({
+  agentRun: Object.freeze({      // ② 运行日志，按 appendAgentRunEvent 的 type 登记
     run_created: null,            // 班组起跑
     run_end: '@runEnd',           // succeeded/stopped → done;failed/partial → failed
     run_paused: null,             // reason: 'user'(用户自己按的)/'persistence_degraded'(与下面的
@@ -99615,6 +99614,7 @@ const STEWARD_SOURCE_EVENT_MAP = Object.freeze({
     node_wait: null,
     node_settled: '@nodeSettled', // status failed/rejected → failed;其余(succeeded/skipped/…)丢弃
     node_requeued: null,          // 与 node_settled 同一行三元表达式的另一支
+    node_retry_requested: null,   // 重试请求只记运行日志，确认由待决投影通知，结果由节点结算上报
     node_wrapup_requested: null,
     node_wrapup_forced: null,
     node_idle_aborted: 'stalled',      // 节点空闲超时被中止 = 停滞

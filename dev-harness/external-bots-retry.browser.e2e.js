@@ -10,9 +10,9 @@ const PINS=Object.freeze({
  'ruyi-workbench/app/src/13x-external-channel-delivery.js':'fc8be61895159daa8b5ec219078b1c944f11fe3f3593c44a51473737348606d3',
  'ruyi-workbench/app/public/js/external-bots.js':'ae6ed77e9027153ba1f90975681d42ca8c29f50d829e356b621d2905cb384095',
  'ruyi-workbench/app/public/js/external-bot-retry-state.js':'5d265f023ceafe4fc12e769d782cd06d255995562e32cbe685d537706ad4e56a',
- 'ruyi-workbench/app/public/index.html':'a29601c4cdefe882c0d8cc0c6158db0af30a681908f99252cc0d836bb975d41a',
- 'ruyi-workbench/app/public/locales/en-US.json':'84af9c5a3eaf3c18c05b55ad6a8999d4d7f0c0a8e753224a17f8d05eefcb5bcf',
- 'ruyi-workbench/app/public/locales/zh-CN.json':'28ce8595dbe6af1220c7c9d1f367793a87c121aafb08f344cb617e9d0f1dd024',
+ 'ruyi-workbench/app/public/index.html':'431ecd96da5bb837c067e9233383fb05d17f425ea6075050282dd6bea98f3329',
+ 'ruyi-workbench/app/public/locales/en-US.json':'74ba4ae6c76a6d82127c9c2b6ebece7797249e39c3225a2c865d3db42c635cb0',
+ 'ruyi-workbench/app/public/locales/zh-CN.json':'d15743de55352cd447098ba6eee37aeb5025da2e84ea5c214148937b178f7985',
  "dev-harness/lib/browser-fixture.js":"bfd70280a012602b6ace0cb6bc68024564eababf487f76cc4fb711eb2ce19fc9",
  "dev-harness/lib/external-channel-delivery-preload.js":"983925b6c43a47be1ac831147fa37c39746c222657a824750f925669c456b63f",
  "dev-harness/lib/external-bot-fixtures.js":"52df68555db7f9c89dcf3140e9a0b8856995ed62a6418928e71befecdcf07e02"

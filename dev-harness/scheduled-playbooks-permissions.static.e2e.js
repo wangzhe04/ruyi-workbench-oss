@@ -15,6 +15,7 @@ const sched = baseline ? fs.readFileSync(path.join(baseline, '13s-scheduler.js')
 const core = read('06i-steward-core.js'), modes = read('01e-permission-modes.js'), boot = read('00-boot.js');
 const runtime = read('04-permission-runtime.js'), governance = read('10-context-governance.js'), decision = read('13d-core-domain-routes.js');
 const provider = read('09-workflow.js'), tools = read('12-tool-dispatch.js'), autonomy = read('07-autonomy.js');
+const effectKinds = read('02f-turn-effect-kinds.js');
 const fire = functionBlock(sched, 'schedulerFireOnce');
 const bindingStart = fire.indexOf('    const task = executionTask;');
 const bindingEnd = fire.indexOf('    const config = await readConfig();', bindingStart) + '    const config = await readConfig();'.length;
@@ -54,6 +55,10 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
     + functionBlock(runtime, 'captureInterventionConsumer') + '\n' + functionBlock(runtime, 'registerInterventionConsumer') + '\n'
     + functionBlock(runtime, 'assertInterventionConsumer') + '\n'
     + functionBlock(runtime, 'revalidateSessionExecutionPermission') + '\n' + functionBlock(sched, 'schedulerExecutionAuthority') + '\n'
+    + constBlock(effectKinds, 'TOOL_INVOKE_TARGET_NAME') + '\n'
+    + functionBlock(effectKinds, 'toolInvokeInnerEnvelope') + '\n' + functionBlock(effectKinds, 'toolInvokeEnvelopeRepair') + '\n'
+    + functionBlock(effectKinds, 'normalizeToolInvokeArgs') + '\n' + functionBlock(effectKinds, 'unwrapToolInvokeCall') + '\n'
+    + functionBlock(autonomy, 'permissionDisplayTarget') + '\n'
     + functionBlock(autonomy, 'requestNativePermission') + '\n' + functionBlock(tools, 'toolCall');
   const names = ['schedulerOccurrenceSnapshot', 'schedulerPermissionModeFor', 'occurrenceKey', 'stewardPermissionRank'];
   if (!baseline) names.push('schedulerExecutionAuthority', 'RUYI_EVENTS', 'turnSettlers', 'revalidateSessionExecutionPermission', 'requestNativePermission', 'toolCall', 'assertInterventionConsumer');

@@ -52,7 +52,7 @@ const rankingSlice = slice(
 );
 const flagSlice = slice(runtimeFlags, 'function memoryVectorRecallEnabled(config) {', '\n}\n', 'flag') + '\n}\n';
 
-const context = { console };
+const context = { console, path };
 vm.runInNewContext(
   'const MEMORY_RELEVANCE_MAX = 3;\n'
   + retrieval + '\n'

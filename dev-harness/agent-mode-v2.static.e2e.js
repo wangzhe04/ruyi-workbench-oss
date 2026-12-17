@@ -148,7 +148,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     && srv.agentNodeContextWindow({ engine: 'openai', model: 'llama3.1:8b' }, lanNode, {}) === 131072
     && srv.agentNodeContextWindow({ engine: 'openai', model: 'llama3.1:8b' }, { id: 'r', baseUrl: 'https://api.example.com/v1' }, {}) === srv.CONTEXT_WINDOW_FALLBACK,
     '⑥ openai 节点在本机端点不抬 1M(未知 32768 / 表原值),远端照旧');
-  ok(!/contextWindowFromTable\(node\.model\) \|\| 200000/.test(src('09-workflow.js')) && /const dsWindow = agentNodeContextWindow\(node, provider, config\);/.test(src('09-workflow.js')), '⑥ 09 runNode 用同一条链,200K 兜底已删');
+  ok(!/contextWindowFromTable\(node\.model\) \|\| 200000/.test(src('09-workflow.js')) && /const subProvider = providerForNode\(node\);\s+const dsWindow = agentNodeContextWindow\(node, subProvider, config\);/.test(src('09-workflow.js')), '⑥ 09 runNode 按节点选 provider 后计算窗口,200K 兜底已删');
 }
 
 // ⑦ 旧会话兼容

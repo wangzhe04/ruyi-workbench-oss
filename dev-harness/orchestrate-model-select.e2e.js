@@ -9,7 +9,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 'use strict';
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const { readServerSource } = require('./src-reader');
-const { functionBlock } = require('./lib/source-slice');
+const { bracedBlock, functionBlock } = require('./lib/source-slice');
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
 const { getFreePort } = require('./free-port.js');
 
@@ -69,8 +69,13 @@ ok(/model: \{ type: 'string', description: '可选。为新节点按任务难易
 // 两引擎注入 buildModelHint(带 provider)+ Claude 侧索引信道(第35波 P2: stdin indexSecs)。
 ok(/volatileExtras \+= await buildModelHint\(config, provider\);/.test(src), 'S provider 引擎在 volatile user 前缀注入 buildModelHint(带 provider)');
 ok(/const oh = buildOrchestrateHint\(wfs\);/.test(src) && /if \(oh\) indexSecs\.push\(oh\);/.test(src) && /const mh = await buildModelHint\(config, activeOpenAiProvider\(config\)\);/.test(src) && /if \(mh\) indexSecs\.push\(mh\);/.test(src), 'S Claude 引擎:编排提示与模型提示各自独立进 stdin 索引段(第35波 P2:indexSecs 注入,不再连坐丢弃、不走命令行故无需 % ! 中和)');
-// schema 描述改为"填错会失败"(不再宣称"忽略回落")。
-ok(/Omit by default so the runtime can validate and use the configured sub-agent preferred endpoint\/model/.test(src) && /fall back to the current conversation endpoint\/model/.test(src), 'S orchestrate model 描述要求默认走预检偏好→当前对话回退');
+// 限定到 DAG 节点的 model 和同一工具的 providerId，顶层简写或重试的 model 不能代替节点路由声明。
+const orchestrateTool = bracedBlock(src, /(?=\{\s*name:\s*'orchestrate_agents',\s*description:)/);
+const nodeModel = bracedBlock(bracedBlock(orchestrateTool, /\bnodes:/), /\bmodel:/);
+const providerOverride = bracedBlock(orchestrateTool, /\bproviderId:/);
+ok(/description: 'Engine-compatible override\. Default: validated sub-agent preference, then current route\.'/.test(nodeModel)
+  && /Omit by default so runtime routing can validate the configured sub-agent preference and safely fall back to the current conversation route\.'/.test(providerOverride),
+  'S orchestrate model 描述要求默认走预检偏好→当前对话回退');
 // ── 第44波(模型列表 API 化):版本化型号不再硬编码;代理 /v1/models 发现写 sidecar 缓存;Claude 组=别名∪缓存 ──
 ok(!/id: 'claude-opus-4-8'/.test(src) && !/id: 'claude-fable-5'/.test(src) && !/id: 'claude-sonnet-5'/.test(src), 'S 版本化型号不再硬编码(列表=API 返回+自定义)');
 ok(!/\{ id: 'opus',/.test(src) && !/\{ id: 'sonnet',/.test(src) && !/\{ id: 'haiku',/.test(src), 'S 44e:别名也出显示列表(MODEL_PRESETS 只剩 默认)');
