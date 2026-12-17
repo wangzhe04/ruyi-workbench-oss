@@ -431,13 +431,13 @@
       "auto",
       "bypass"
     ],
-    "nativeToolCount": 130,
+    "nativeToolCount": 131,
     "tierCounts": {
       "edit": 28,
       "exec": 26,
-      "read": 76
+      "read": 77
     },
-    "tierMapSha256": "25843aaa1f76295f55ba04cf965aeb8a0c77d345c513dd9851b32b7bbcd4d8a9"
+    "tierMapSha256": "1dc2cae7bdc0e07d5fe23e007a1e00f246b27d313dfc0e6fe28ab3da2c0345cd"
   },
   "persistence": {
     "durableJsonStoreApi": [
@@ -454,11 +454,11 @@
     ]
   },
   "routing": {
-    "decisionPoints": 204,
+    "decisionPoints": 207,
     "problems": 0,
-    "routeAuthEntries": 190,
-    "routeAuthSha256": "c89484d49b255441f7734abc80478dd6f1b555b0dd2dd8e84c6886e9d92508ae",
-    "runtimeRouteAuthSha256": "22934727841286b015f4019c712603350acaacbdca784ca8239e410793b67a92",
+    "routeAuthEntries": 193,
+    "routeAuthSha256": "f947f0958c399e398d0ad18ed472a9979777920eb029ffd6e8d8c6a4a82b3a3d",
+    "runtimeRouteAuthSha256": "460b973f497f442d97565dcbdf46c90feb76eda9b6424c316d4a82d4b4268b3d",
     "warnings": 0
   },
   "schema": 1
