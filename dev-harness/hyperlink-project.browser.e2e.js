@@ -322,14 +322,19 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
         const dialogue={index:1,ref:'rlink:'+history[0].run+':3',sha256:'e'.repeat(64),lane:'speech',type:'transcript',
           atMs:0,inMs:0,outMs:2000,endMs:2000,precision:'chunk',
           cues:[{index:0,startMs:100,endMs:880,sourceStartMs:100,sourceEndMs:880}]};
-        if (data.action==='media') return json({items:[{...dialogue,durationMs:2000,cueCount:1}],total:1});
+        if (hlTest.energy) {
+          Object.assign(dialogue,{type:'audio',precision:'energy',lane:'audio'});
+          if (hlTest.energy==='empty') dialogue.cues=[];
+        }
+        if (data.action==='media') return json({items:[{...dialogue,durationMs:2000,cueCount:dialogue.cues.length}],total:1});
         if (data.action==='suggest') {
           if (data.mode==='motion') return json({ok:false,code:'rlink.dependency'});
           const event={cueIndex:0,startMs:100,endMs:880};
           const proposal={...data,revision,latestRevision:hlTest.rev,editAllowed:hlTest.edit,
-            cueRef:dialogue.ref,cueSha256:dialogue.sha256,precision:'chunk',proposalId:'a'.repeat(64),affected:[],
+            cueRef:dialogue.ref,cueSha256:dialogue.sha256,precision:dialogue.precision,proposalId:'a'.repeat(64),affected:[],
             items:[{...event,kind:'start',event:'voice_start',atMs:100},{...event,kind:'gesture',event:'gesture',atMs:490},
               {...event,kind:'end',event:'voice_end',atMs:879}],total:3,partial:false};
+          if (hlTest.energy==='active') for (const e of proposal.items) e.event=e.event.replace('voice_','sound_');
           if (hlTest.damagedPlan) proposal.cueSha256='c'.repeat(64);
           if (hlTest.latePlan) await new Promise(resolve=>hlTest.finishPlan=resolve);
           return json(proposal);
@@ -339,7 +344,7 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
           const a=data.anchor, cueMs=100, frameMs=cueMs+a.offsetMs, fromMs=hlTest.anchor?.toMs || 0;
           const toMs=frameMs-Math.round(a.sourceFrame*1000/30), deltaMs=toMs-fromMs;
           hlTest.proposed={...a,revision,latestRevision:hlTest.rev,manual:true,motionRef:current.ref,motionSha256:current.sha256,
-            cueRef:dialogue.ref,cueSha256:dialogue.sha256,precision:'chunk',frameMs,cueMs,deltaMs,fromMs,toMs,affected:[0]};
+            cueRef:dialogue.ref,cueSha256:dialogue.sha256,precision:dialogue.precision,frameMs,cueMs,deltaMs,fromMs,toMs,affected:[0]};
           return json(hlTest.proposed);
         }
         if (data.action==='selected') return json(data.track==='walk' ? {revision,latestRevision:hlTest.rev,run:current.run,
@@ -371,11 +376,11 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
         }
         if (data.action==='timeline') {
           const start=data.startMs||0,end=data.endMs||4000;
-          const anchor=revision===hlTest.rev ? hlTest.anchor : undefined;
+          const anchor=!hlTest.energy && revision===hlTest.rev ? hlTest.anchor : undefined;
           return json({revision,latestRevision:hlTest.rev,durationMs:4000,window:[start,end],events:hlTest.events,anchor,tracks:[
             {index:0,lane:'main',ref:current.ref,sha256:current.sha256,atMs:anchor?.toMs || 0,inMs:0,outMs:4000,fps:30,
               endMs:4000,type:'motion.clip',sourceFrames:[Math.floor(.03*start),Math.ceil(.03*end)],seams:[{startMs:400,endMs:600}]},
-            dialogue,...(hlTest.mediaLayer?[{...dialogue,index:2,lane:hlTest.mediaLayer.lane}]:[])
+            dialogue,...(!hlTest.energy && hlTest.mediaLayer?[{...dialogue,index:2,lane:hlTest.mediaLayer.lane}]:[])
           ]});
         }
         if (data.action==='list') return json({items:history,total:history.length});
@@ -840,7 +845,31 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-group=cueIntervals] .primary');
     ok(await wait("!document.querySelector('.hl-dialog') && hlTest.rev===5 && document.querySelector('#promptInput').value.includes('cueIndex=0')"),
       'read-only alignment appends an exact cue request without saving or sending');
-    await evaluate('hlTest.edit=true');
+    await evaluate("hlTest.energy='empty'");
+    await click('#hyperlinkProjectBtn');
+    await click('[data-section=timeline]');
+    ok(await wait("document.querySelector('.hl-timeline')?.innerText.includes('no sound regions') && !document.querySelector('.hl-cues, [data-group=orchestrate]')"),
+      'silence gives no cue pairing or activity-based proposal');
+    await click('[data-group=addMedia] summary');
+    ok(await wait("document.querySelector('[data-group=addMedia]')?.innerText.includes('No usable sound activity') && !!document.querySelector('[data-group=addMedia] form button')"),
+      'silent audio can still be added as a media layer');
+    await evaluate("hlTest.energy='spoof'");
+    await click('.hl-refresh');
+    if (!await wait("!!document.querySelector('[data-group=orchestrate]')")) throw Error('missing sound fixture');
+    await click('[data-group=orchestrate] summary');
+    ok(await wait("!!document.querySelector('.hl-proposals [role=alert]') && !document.querySelector('[data-preview=suggestion]')"),
+      'voice markers cannot be confirmed against sound activity');
+    await evaluate("hlTest.energy='active'");
+    await click('.hl-suggest button');
+    if (!await wait("!!document.querySelector('[data-preview=suggestion]')")) throw Error('missing sound preview');
+    await click('[data-preview=suggestion]');
+    ok(await evaluate("['Estimated sound activity','Sound starts','Sound ends','Gesture'].every(t=>document.querySelector('[data-group=orchestrate]').innerText.includes(t)) && !/speech|voice|dialogue|transcript/i.test(document.querySelector('[data-group=orchestrate]').innerText) && document.querySelector('.hl-proposals .primary').innerText.includes('Draft') && hlTest.rev===5"),
+      'English energy suggestions use sound labels, preserve read-only permissions and avoid speech claims');
+    await click('.hl-cues [aria-pressed]');
+    ok(await evaluate("document.querySelector('.hl-pair').innerText.includes('Sound boundary') && [...document.querySelectorAll('.hl-pair option')].some(o=>o.textContent==='Move audio layer') && [...document.querySelectorAll('.hl-proposals,.hl-suggest,.hl-pair,.hl-channel')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'sound-specific manual controls and estimated regions fit English mobile');
+    await evaluate("hlTest.energy=null;hlTest.edit=true");
+    await fx.escape();
     await click('#hyperlinkProjectBtn');
     if (!await wait("!!document.querySelector('.hl-pane')")) throw Error('reopen after anchor draft');
     await click('[data-group=catalog] summary');

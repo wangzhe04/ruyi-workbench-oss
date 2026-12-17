@@ -1,10 +1,10 @@
 import { el } from './util.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, numberField, date, label, group, progress } from './hyperlink-controls.js';
-import { runId, trackName, rows, count, positive, digest, refRun, frameRange, cueEvents } from './hyperlink-model.js';
+import { runId, trackName, rows, count, positive, digest, refRun, frameRange, cueEvents, soundEvents, timedLayer } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
 import { trackEditor, mountMedia, motionLanes, cueButtons, anchorEvidence } from './hyperlink-alignment.js';
 import { mountTransfer, exportButton } from './hyperlink-transfer.js';
-import { mountSuggestions, suggestionEvidence } from './hyperlink-orchestration.js';
+import { mountSuggestions, suggestionEvidence, eventName } from './hyperlink-orchestration.js';
 
 const identifier = value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(value);
 const times = (start,end) => text('times',{start,end});
@@ -57,6 +57,11 @@ function showLayer(host,layer,lo,hi,narrow,openClip,lanes,editor) {
     row.append(wrap);
   }
   if (layer.precision === 'chunk') row.append(note(text('asrLimit')));
+  if (layer.type==='audio' && layer.precision==='energy') {
+    const hint=el('div','hl-tools');
+    hint.append(badge(text('precision.energy')),note(text(timedLayer(layer)?'soundHint':'soundWindowEmpty')));
+    row.append(hint);
+  }
   if (layer.precision === 'declared') row.append(note(text('declared')));
   host.append(row);
 }
@@ -199,8 +204,9 @@ export async function renderTimeline(host,ctx) {
           const visible=rows(data.events,48).filter(e=>identifier(e?.event) && count(e.atMs) && e.atMs>=lo && e.atMs<hi);
           for (const e of visible.sort((a,b)=>a.atMs-b.atMs)) {
             meter(marks,e.atMs,e.atMs+1,lo,hi,'hl-mark');
-            const kind=e.lane==='voice' && Object.keys(cueEvents).find(k=>cueEvents[k]===e.event);
-            const name=kind?text('event.'+kind):e.event;
+            const names=e.lane==='sound'?soundEvents:e.lane==='voice'?cueEvents:null;
+            const kind=names && Object.keys(names).find(k=>names[k]===e.event);
+            const name=kind?eventName(kind,names===soundEvents):e.event;
             const jump=button(name+' · '+seconds(e.atMs),()=>show(Math.max(0,e.atMs-500),Math.min(data.durationMs,e.atMs+500)));
             if (kind) jump.title=e.event;
             events.append(jump);

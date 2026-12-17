@@ -399,13 +399,25 @@ export function cuePlacement(motion,layer,cue,edge,picked) {
   return {min,max,frame,retained,atMs};
 }
 
+// One clock per source type. In particular, energy in a WAV does not
+// establish any dialogue, and silence offers no anchor in this window.
+export function timedLayer(layer) {
+  const type=layer?.type, p=layer?.precision;
+  return (type==='subtitle' && p==='cue' || type==='transcript' && p==='chunk' || type==='audio' && p==='energy') &&
+    count(layer.index) && layer.index<48 && !!refRun(layer.ref) && digest(layer.sha256) &&
+    Array.isArray(layer.cues) && layer.cues.length>0 && layer.cues.length<=32 &&
+    (layer.cueCount==null || count(layer.cueCount) && layer.cueCount>=layer.cues.length) &&
+    layer.cues.every(c=>count(c?.index) && frameRange(c.startMs,c.endMs,86400000) &&
+      frameRange(c.sourceStartMs,c.sourceEndMs,86400000));
+}
+
 export function alignedEdit(reply,head,motion,layer,anchor) {
   return reply?.revision===head.revision && reply.motionRef===motion.ref && reply.cueRef===layer.ref &&
     reply.latestRevision===head.revision && reply.motionSha256===motion.sha256 && reply.cueSha256===layer.sha256 &&
     reply.sourceFrame===anchor.sourceFrame && reply.cueIndex===anchor.cueIndex && reply.edge===anchor.edge &&
     reply.motionIndex===anchor.motionIndex && reply.cueLayer===anchor.cueLayer && reply.manual===true &&
     count(reply.frameMs) && count(reply.cueMs) && reply.frameMs-reply.cueMs===anchor.offsetMs &&
-    ['cue','chunk'].includes(reply.precision) && reply.precision===layer.precision &&
+    timedLayer(layer) && reply.precision===layer.precision &&
     reply.fromMs===(anchor.move==='motion' ? motion.atMs : layer.atMs) &&
     count(reply.fromMs) && count(reply.toMs) && reply.deltaMs===reply.toMs-reply.fromMs &&
     reply.move===anchor.move && reply.offsetMs===anchor.offsetMs;
@@ -414,19 +426,20 @@ export function alignedEdit(reply,head,motion,layer,anchor) {
 // Accept only the events the timeline service can derive from a cue. The
 // server recomputes the complete proposal and compares its digest on save.
 export const cueEvents=Object.freeze({start:'voice_start',pause:'voice_pause',gesture:'gesture',end:'voice_end'});
+export const soundEvents=Object.freeze({start:'sound_start',pause:'sound_pause',gesture:'gesture',end:'sound_end'});
 export function validSuggestion(reply,head,layer,motion,options) {
   if (!reply || !positive(head?.revision) || reply.revision!==head.revision || reply.latestRevision!==head.revision ||
       !digest(reply.proposalId) || !refRun(layer?.ref) || !digest(layer.sha256) || reply.cueRef!==layer.ref ||
-      reply.cueSha256!==layer.sha256 || !['cue','chunk'].includes(reply.precision) || reply.precision!==layer.precision ||
+      reply.cueSha256!==layer.sha256 || !timedLayer(layer) || reply.precision!==layer.precision ||
       !count(layer.index) || layer.index>=48 || reply.cueLayer!==layer.index || !Array.isArray(reply.items) ||
       !count(reply.total) || !positive(head.layers) || head.layers>48 || !Array.isArray(reply.affected) ||
       reply.items.length!==Math.min(48-head.layers,reply.total) || reply.partial!==(reply.total>reply.items.length) ||
       !['events','motion'].includes(reply.mode) || !frameRange(reply.startMs,reply.endMs,86400000) ||
       !count(reply.pauseMs) || reply.pauseMs<100 || reply.pauseMs>5000 ||
       ['cueLayer','mode','startMs','endMs','pauseMs'].some(key=>reply[key]!==options?.[key])) return false;
-  const seen=new Set();
+  const seen=new Set(), events=reply.precision==='energy'?soundEvents:cueEvents;
   for (const row of reply.items) {
-    if (!row || !Object.hasOwn(cueEvents,row.kind) || cueEvents[row.kind]!==row.event || !count(row.cueIndex) ||
+    if (!row || !Object.hasOwn(events,row.kind) || events[row.kind]!==row.event || !count(row.cueIndex) ||
         !frameRange(row.startMs,row.endMs,86400000) || !count(row.atMs) ||
         row.atMs<reply.startMs || row.atMs>=reply.endMs || seen.has(row.event+'/'+row.atMs)) return false;
     if (row.kind==='start' && row.atMs!==row.startMs ||

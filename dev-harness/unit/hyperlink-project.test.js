@@ -212,8 +212,9 @@ test('motion reports and problem links retain the exact analysis scope and clock
 test('cue pairing keeps source boundaries through clipped windows and requires matching preview identity', async () => {
   const {cuePlacement,alignedEdit}=await model;
   const motion={index:0,ref:item.ref,sha256:sourceSha256,atMs:200,inMs:100,outMs:2000,fps:30};
-  const layer={index:1,ref:'rlink:'+run+':9',sha256:'c'.repeat(64),atMs:260,inMs:100,outMs:2000,precision:'chunk'};
   const cue={index:1,startMs:900,endMs:980,sourceStartMs:600,sourceEndMs:1000};
+  const layer={index:1,ref:'rlink:'+run+':9',sha256:'c'.repeat(64),atMs:260,inMs:100,outMs:2000,
+    type:'transcript',precision:'chunk',cues:[cue]};
   const anchor={motionIndex:0,sourceFrame:12,cueLayer:1,cueIndex:1,edge:'start',offsetMs:0,move:'motion'};
   const picked={ref:item.ref,sha256:sourceSha256,frame:12};
   assert.deepEqual(cuePlacement(motion,layer,cue,'start',picked),{min:3,max:59,frame:12,retained:true,atMs:760});
@@ -225,6 +226,9 @@ test('cue pairing keeps source boundaries through clipped windows and requires m
   const reply={...anchor,revision:3,latestRevision:3,manual:true,motionRef:item.ref,cueRef:layer.ref,motionSha256:sourceSha256,
     cueSha256:layer.sha256,frameMs:760,cueMs:760,precision:'chunk',fromMs:200,toMs:460,deltaMs:260};
   assert.equal(alignedEdit(reply,{revision:3},motion,layer,anchor),true);
+  const audio={...layer,type:'audio',precision:'energy'};
+  assert.equal(alignedEdit({...reply,precision:'energy'},{revision:3},motion,audio,anchor),true);
+  assert.equal(alignedEdit(reply,{revision:3},motion,audio,anchor),false);
   for(const patch of [{latestRevision:4},{motionSha256:'b'.repeat(64)},{edge:'end'},{cueMs:500},{deltaMs:99},
     {precision:'cue'},{manual:false},{sourceFrame:13}]) {
     assert.equal(alignedEdit({...reply,...patch},{revision:3},motion,layer,anchor),false);
@@ -268,7 +272,9 @@ test('scene windows, unsupported samples and prompt sequence identities cannot c
 test('speech plans bind exact source timing, visible revision, event capacity and the proposed motion',async()=>{
   const {validSuggestion}=await model;
   const head={revision:2,layers:2}, m={index:0,ref:item.ref,sha256:sourceSha256,atMs:0,inMs:0,outMs:2000,fps:30};
-  const s={index:1,ref:'rlink:'+run+':3',sha256:'d'.repeat(64),precision:'cue'};
+  const s={index:1,ref:'rlink:'+run+':3',sha256:'d'.repeat(64),type:'subtitle',precision:'cue',
+    cues:[{index:0,startMs:600,endMs:950,sourceStartMs:600,sourceEndMs:950},
+      {index:1,startMs:1200,endMs:1500,sourceStartMs:1200,sourceEndMs:1500}]};
   const opts={cueLayer:1,mode:'events',startMs:0,endMs:2000,pauseMs:200};
   const span={startMs:600,endMs:950,cueIndex:0};
   const events=[
@@ -296,6 +302,32 @@ test('speech plans bind exact source timing, visible revision, event capacity an
   for (const patch of [{motionRef:s.ref},{motionSha256:s.sha256},{sourceFrame:0},{toMs:555},{deltaMs:0},{fromMs:1}]) {
     assert.equal(validSuggestion({...moved,shift:{...shift,...patch}},head,s,m,options),false);
   }
+});
+
+test('sound regions are usable only on a measured audio layer and cannot authorize voice events',async()=>{
+  const {timedLayer,validSuggestion}=await model;
+  const layer={index:1,ref:'rlink:'+run+':3',sha256:'e'.repeat(64),type:'audio',precision:'energy',cueCount:2,
+    cues:[{index:0,startMs:600,endMs:1000,sourceStartMs:600,sourceEndMs:1000},
+      {index:1,startMs:1800,endMs:2200,sourceStartMs:1800,sourceEndMs:2200}]};
+  const head={revision:2,layers:2}, opts={mode:'events',cueLayer:1,startMs:0,endMs:4000,pauseMs:500};
+  const p={...opts,proposalId:'a'.repeat(64),precision:'energy',cueRef:layer.ref,cueSha256:layer.sha256,items:[
+    {startMs:600,endMs:1000,cueIndex:0,kind:'start',event:'sound_start',atMs:600},
+    {startMs:600,endMs:1000,cueIndex:0,kind:'gesture',event:'gesture',atMs:800},
+    {startMs:600,endMs:1000,cueIndex:0,kind:'pause',event:'sound_pause',atMs:1000,pauseMs:800},
+    {startMs:1800,endMs:2200,cueIndex:1,kind:'end',event:'sound_end',atMs:2199}],
+    total:4,partial:false,affected:[],revision:2,latestRevision:2};
+  assert.equal(timedLayer(layer),true);
+  assert.equal(validSuggestion(p,head,layer,null,opts),true);
+  for (const patch of [{precision:'cue'},{type:'transcript'},{type:'subtitle'},{cueCount:0},{cues:[]},{cues:null},
+    {cues:[{...layer.cues[0],sourceEndMs:0}]},{cues:[{...layer.cues[0],startMs:1100}]}]) {
+    assert.equal(timedLayer({...layer,...patch}),false);
+    assert.equal(validSuggestion(p,head,{...layer,...patch},null,opts),false);
+  }
+  for (const i of [0,2,3]) {
+    const items=p.items.map((r,j)=>j===i?{...r,event:r.event.replace('sound_','voice_')}:r);
+    assert.equal(validSuggestion({...p,items},head,layer,null,opts),false);
+  }
+  assert.equal(validSuggestion({...p,precision:'cue'},head,{...layer,type:'subtitle',precision:'cue'},null,opts),false);
 });
 
 test('track-copy names skip visible collisions, including a full-length source ending in _copy',async()=>{

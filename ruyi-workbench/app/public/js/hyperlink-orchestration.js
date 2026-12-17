@@ -1,9 +1,8 @@
 import { el } from './util.js';
 import { text, note, heading, button, badge, group, numberField, label, progress, feedback } from './hyperlink-controls.js';
-import { rows, positive, count, refRun, digest, cueEvents, validSuggestion } from './hyperlink-model.js';
+import { rows, positive, count, refRun, digest, cueEvents, timedLayer, validSuggestion } from './hyperlink-model.js';
 
-const timed=layer=>['subtitle','transcript'].includes(layer?.type) && ['cue','chunk'].includes(layer.precision) &&
-  count(layer.index) && refRun(layer.ref) && digest(layer.sha256) && layer.cues?.length;
+export const eventName=(kind,sound)=>text((sound && kind!=='gesture'?'soundEvent.':'event.')+kind);
 const lane=i=>text('laneIndex',{n:i+1});
 const clock=ms=>(ms/1000).toFixed(3)+' s';
 const precision=p=>text('precision.'+p);
@@ -22,7 +21,7 @@ function counts(proposal) {
   const chips=el('div','hl-tools');
   for (const kind of Object.keys(cueEvents)) {
     const n=proposal.items.filter(e=>e.kind===kind).length;
-    if (n) chips.append(badge(text('event.'+kind)+' × '+n));
+    if (n) chips.append(badge(eventName(kind,proposal.precision==='energy')+' × '+n));
   }
   return chips;
 }
@@ -30,7 +29,7 @@ function counts(proposal) {
 function limits(host,p,n) {
   if (p.partial) host.append(badge(text('proposalLimit',{n,total:p.total}),'warn'));
   if (p.precision==='chunk') host.append(note(text('asrLimit')));
-  host.append(note(text('gestureHint')));
+  host.append(note(text(p.precision==='energy'?'soundGesture':'gestureHint')));
 }
 
 // Display a dry run in project time, including the entire shifted clip even if
@@ -73,7 +72,7 @@ function drawPreview(host,data,proposal,motion) {
     for (const e of proposal.items) {
       add(e.atMs,e.atMs+1,e.kind==='gesture'?'hl-mark':'hl-cue');
       const row=el('li','hl-line');
-      row.append(el('strong','',clock(e.atMs)+' · '+text('event.'+e.kind)),
+      row.append(el('strong','',clock(e.atMs)+' · '+eventName(e.kind,proposal.precision==='energy')),
         note(text('sourceCue',{n:e.cueIndex+1,start:e.startMs,end:e.endMs})));
       if (e.kind==='pause') row.append(badge(text('pauseLength',{ms:e.pauseMs})));
       list.append(row);
@@ -85,10 +84,13 @@ function drawPreview(host,data,proposal,motion) {
 }
 
 export function mountSuggestions(host,data,lanes,ctx) {
-  const sources=rows(data.tracks,48).filter(timed);
+  const sources=rows(data.tracks,48).filter(timedLayer);
   if (!sources.length) return;
   const {query,signal,track,head,commit,pickedFrame}=ctx;
   const {wrap,panel}=group('orchestrate');
+  if (sources.some(s=>s.precision==='energy')) {
+    wrap.querySelector('summary').textContent=text(sources.every(s=>s.precision==='energy')?'soundOrchestrate':'mixedOrchestrate');
+  }
   const [startMs,endMs]=data.window;
   const form=el('form','hl-tools hl-suggest');
   const source=field('sourceLayer',sources.map(s=>[s.index,lane(s.index)+' · '+precision(s.precision)]));
@@ -217,7 +219,7 @@ export function suggestionEvidence(host,data,head,track,ctx,inspect) {
     section.append(heading(text('historyRestored',{n:data.restoredFrom,now:head.revision})));
   }
   const published=!!p && digest(p.proposalId) && count(p.events) && p.events<=48 && count(p.cueLayer) &&
-    ['cue','chunk'].includes(p.precision) && positive(p.baseRevision) && p.baseRevision<head.revision;
+    ['cue','chunk','energy'].includes(p.precision) && positive(p.baseRevision) && p.baseRevision<head.revision;
   if (published) {
     const line=el('div','hl-tools');
     line.append(heading(text('publishedEvents',{n:p.events,base:p.baseRevision})),

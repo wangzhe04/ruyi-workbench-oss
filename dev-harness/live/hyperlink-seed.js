@@ -1,18 +1,45 @@
 'use strict';
 // Optional fixture for a disposable browser project + known trusted registry.
-// By default only requests kimodo_status and optionally registers an SRT.
+// By default only requests kimodo_status and optionally registers an SRT
+// or synthetic sound fixtures in the temporary project.
 // --audition-five=<test-session> additionally checks the five synthetic
 // actions on CPU. No model generation, repair, preview or editor calls.
 const fs=require('node:fs'), path=require('node:path');
 const {releaseEnvironment}=require('../lib/release-checks');
 const {loadServerInternals}=require('../lib/server-internals');
 const assert=require('node:assert/strict');
+function waveFixture(silent) {
+  // Five seconds, 16 kHz signed 16-bit mono PCM. Three 400 ms bursts
+  // separated by 800 ms of silence. Never opens an audio input.
+  const rate=16000, bytes=rate*5*2, buf=Buffer.alloc(bytes+44);
+  buf.write('RIFF',0);
+  buf.writeUInt32LE(bytes+36,4);
+  buf.write('WAVEfmt ',8);
+  buf.writeUInt32LE(16,16);
+  buf.writeUInt16LE(1,20);
+  buf.writeUInt16LE(1,22);
+  buf.writeUInt32LE(rate,24);
+  buf.writeUInt32LE(rate*2,28);
+  buf.writeUInt16LE(2,32);
+  buf.writeUInt16LE(16,34);
+  buf.write('data',36);
+  buf.writeUInt32LE(bytes,40);
+  if (!silent) for (const ms of [600,1800,3000]) {
+    for (let i=0;i<rate*.4;i++) {
+      buf.writeInt16LE(Math.round(6000*Math.sin(2*Math.PI*440*i/rate)),44+2*(ms*rate/1000+i));
+    }
+  }
+  return buf;
+}
+
 async function main() {
   const [home,cwd,registry,...ids]=process.argv.slice(2);
   const audition=ids.at(-1)?.startsWith('--audition-five=')?ids.pop().slice('--audition-five='.length):undefined;
   if (audition!==undefined) assert.match(audition,/^[a-zA-Z0-9_-]{1,128}$/);
   const subtitle=ids.at(-1)==='--subtitle-fixture';
   if (subtitle) ids.pop();
+  const sound=ids.at(-1)==='--sound-fixture';
+  if (sound) ids.pop();
   assert([home,cwd,registry].every(p=>p && path.isAbsolute(p)));
   assert(ids.length>0 && ids.every(id=>/^[0-9a-f]{32}$/.test(id)));
   assert(fs.existsSync(path.join(home,'config.json')) && path.dirname(cwd)===path.dirname(home));
@@ -23,6 +50,12 @@ async function main() {
   const app=loadServerInternals(['readConfig','invokeAdaptiveMcpTool','toolCall','killAllMcpClients','flushWorkbenchLogs']);
   const ctx={session:{id:audition||'rlink-seed',cwd,mcpServers:['toolbox-kimodo']},workingDir:cwd,config:await app.readConfig()};
   try {
+    if (sound) for (const silent of [true,false]) {
+      const file=silent?'silence-fixture.wav':'tones-fixture.wav';
+      fs.writeFileSync(path.join(cwd,file),waveFixture(silent),{flag:'wx'});
+      const registered=await app.toolCall('file_read',{path:file,hyperlinkAsset:true},ctx);
+      assert(registered.rlink?.run && registered.rlink.recorded!==false,'fixture WAV not registered');
+    }
     if (subtitle) {
       const file='dialogue-fixture.srt';
       fs.writeFileSync(path.join(cwd,file),

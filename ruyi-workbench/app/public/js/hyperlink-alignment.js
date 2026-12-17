@@ -1,22 +1,22 @@
 import { el } from './util.js';
 import { text, button, label, numberField, note, badge, group, date, progress, feedback } from './hyperlink-controls.js';
-import { rows, positive, count, refRun, digest, cuePlacement, alignedEdit } from './hyperlink-model.js';
+import { rows, positive, count, refRun, digest, cuePlacement, alignedEdit, timedLayer } from './hyperlink-model.js';
 
 const kinds={subtitle:'layerSubtitle',transcript:'layerTranscript',audio:'layerAudio',video:'layerVideo'};
-const precision=p=>text('precision.'+(['cue','chunk','declared'].includes(p)?p:'unknown'));
+const precision=p=>text('precision.'+(['cue','chunk','energy','declared'].includes(p)?p:'unknown'));
 const signed=n=>(n>0?'+':'')+n;
 const active=(ctx,host)=>!ctx.signal.aborted && host.isConnected;
-const moving=move=>text(move==='motion'?'moveMotion':'moveCue');
-const shiftText=a=>text('shift',{what:moving(a.move),from:a.fromMs,to:a.toMs,by:signed(a.deltaMs)});
+const moving=(move,p)=>text(move==='motion'?'moveMotion':p==='energy'?'moveSound':'moveCue');
+const shiftText=a=>text('shift',{what:moving(a.move,a.precision),from:a.fromMs,to:a.toMs,by:signed(a.deltaMs)});
 
 export function anchorEvidence(host,anchor) {
   if (!anchor || !['motion','cue'].includes(anchor.move) || !count(anchor.fromMs) || !count(anchor.toMs) ||
-      anchor.toMs-anchor.fromMs!==anchor.deltaMs || !['cue','chunk'].includes(anchor.precision)) return;
+      anchor.toMs-anchor.fromMs!==anchor.deltaMs || !['cue','chunk','energy'].includes(anchor.precision)) return;
   const summary=el('div','hl-tools hl-anchor');
   summary.append(badge(text('alignmentSaved')),note(shiftText(anchor)),badge(precision(anchor.precision)));
   if (count(anchor.sourceFrame)) summary.append(badge(text('frame',{frame:anchor.sourceFrame})));
   if (count(anchor.frameMs) && count(anchor.cueMs)) summary.append(
-    note(text('anchorTimes',{motion:anchor.frameMs,cue:anchor.cueMs})));
+    note(text(anchor.precision==='energy'?'soundTimes':'anchorTimes',{motion:anchor.frameMs,cue:anchor.cueMs})));
   host.append(summary);
 }
 
@@ -79,7 +79,8 @@ export function mountMedia(host,ctx) {
           const form=el('form','hl-tools');
           const facts=el('div','hl-tools');
           facts.append(badge(precision(item.precision)));
-          if (positive(item.cueCount)) facts.append(badge(text('cueCount',{n:item.cueCount})));
+          const sound=item.precision==='energy' && item.type==='audio';
+          if (positive(item.cueCount)) facts.append(badge(text(sound?'soundCount':'cueCount',{n:item.cueCount})));
           if (known) facts.append(badge(text('duration',{ms:item.durationMs})));
           const at=numberField('atMs',0,0,86399999);
           const duration=numberField('mediaDuration',known?item.durationMs:'',1,86400000);
@@ -102,6 +103,7 @@ export function mountMedia(host,ctx) {
             commit(status,submit,{addLayer},text('mediaDraft',{track,n:head.revision,ref:item.ref,atMs,outMs}));
           };
           details.replaceChildren(facts,form,status);
+          if (sound) details.append(note(text(positive(item.cueCount)?'soundHint':'soundEmpty')));
           if (!known) details.append(note(text('declared')));
         }
         picker.onchange=select;
@@ -142,8 +144,9 @@ function pairEditor(host,layer,cue,lanes,ctx) {
     (typeof m.lane==='string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(m.lane) ? ' · '+m.lane : '')]));
   const retained=pickedFrame && lanes.find(m=>cuePlacement(m,layer,cue,'start',pickedFrame)?.retained);
   if (retained) lane.value=String(retained.index);
-  const edge=choice('cueEdge',[['start',text('cueStart')],['end',text('cueEnd')]]);
-  const move=choice('moveLayer',[['motion',moving('motion')],['cue',moving('cue')]]);
+  const boundary=layer.precision==='energy'?'soundEdge':'cueEdge';
+  const edge=choice(boundary,[['start',text('cueStart')],['end',text('cueEnd')]]);
+  const move=choice('moveLayer',[['motion',moving('motion')],['cue',moving('cue',layer.precision)]]);
   const frame=numberField('sourceFrame',0,0,1e6);
   const offset=numberField('alignOffset',0,-60000,60000);
   const suggest=button(text('previewAlignment'));
@@ -200,7 +203,7 @@ function pairEditor(host,layer,cue,lanes,ctx) {
     }
   };
   if (lanes.length>1) form.append(label('motionLane',lane));
-  form.append(label('cueEdge',edge),label('sourceFrame',frame),label('moveLayer',move),label('alignOffset',offset),suggest);
+  form.append(label(boundary,edge),label('sourceFrame',frame),label('moveLayer',move),label('alignOffset',offset),suggest);
   host.replaceChildren(hint,form,result);
   setPoint();
   frame.focus();
@@ -209,7 +212,7 @@ function pairEditor(host,layer,cue,lanes,ctx) {
 export function cueButtons(panel,layer,cues,narrow,lanes,ctx) {
   const list=el('div','hl-tools hl-cues');
   const editor=el('div','hl-stack');
-  const canAlign=ctx && count(layer.index) && ['cue','chunk'].includes(layer.precision) && lanes.length;
+  const canAlign=ctx && timedLayer(layer) && lanes.length;
   for (const cue of cues) {
     const line=el('div','hl-tools');
     line.append(button(text('times',{start:cue.startMs,end:cue.endMs}),()=>narrow(cue.startMs,cue.endMs)));
@@ -225,5 +228,5 @@ export function cueButtons(panel,layer,cues,narrow,lanes,ctx) {
     list.append(line);
   }
   panel.append(list,editor);
-  if (ctx && !lanes.length && ['cue','chunk'].includes(layer.precision)) panel.append(note(text('noMotionHere')));
+  if (ctx && !lanes.length && timedLayer(layer)) panel.append(note(text('noMotionHere')));
 }
