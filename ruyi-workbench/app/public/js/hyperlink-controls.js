@@ -2,7 +2,7 @@ import { el, fmtTime } from './util.js';
 import { apiErrorInfo } from './net.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
-import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews } from './hyperlink-model.js';
+import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews, contactSignal } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
 export const note = caption => el('p','hl-sub',caption);
@@ -21,14 +21,21 @@ export function button(caption, action, cls = 'mini') {
 }
 export function metricList(item) {
   const metrics = candidateMetrics(item);
-  if (!metrics.length) return note(text('noMetrics'));
+  const evidence=contactSignal(item?.metrics);
+  const parts=document.createDocumentFragment();
+  if (evidence) parts.append(note(text('support.'+evidence.status)));
+  if (!metrics.length) {
+    if (!evidence) parts.append(note(text('noMetrics')));
+    return parts;
+  }
   const list = el('dl','hl-metrics');
   for (const m of metrics) {
     const term = el('div',m.exceeds ? 'hl-over' : '');
     term.append(el('dt','',text(m.key)),el('dd','',m.value + (m.unit ? ' ' + m.unit : '') + (m.exceeds ? ' · '+text('exceeds') : '')));
     list.append(term);
   }
-  return list;
+  parts.append(list);
+  return parts;
 }
 export function feedback(host, error) {
   const code = apiErrorInfo(error).code || '';

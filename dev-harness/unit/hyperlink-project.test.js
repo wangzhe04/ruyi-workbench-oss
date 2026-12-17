@@ -50,6 +50,21 @@ test('contact measurements preserve uncertainty and distinguish pair counts, len
   assert.equal(result[2].unit,'°');
 });
 
+test('support coverage distinguishes unknown evidence from zero support and bounds master diagnostics', async () => {
+  const {candidateMetrics,metricRanges,contactSignal}=await model;
+  const metrics={maxContactDriftMetres:0,contactEvidence:{status:'unavailable'}};
+  assert.deepEqual(candidateMetrics({metrics}),[]);
+  metrics.contactEvidence={status:'no_support',supportedFrames:0,sustainedFrames:0,coverage:0,longestRunFrames:0};
+  assert.deepEqual(candidateMetrics({metrics}).map(m=>m.value),[0,0,0,0]);
+  metrics.contactEvidence={status:'sparse',supportedFrames:6,sustainedFrames:3,coverage:.125,longestRunFrames:3};
+  assert.equal(contactSignal(metrics).status,'sparse');
+  assert.equal(candidateMetrics({metrics}).find(m=>m.key==='contactCoverage').value,12.5);
+  assert.deepEqual(metricRanges({frames:60,metrics:{peakPair:[5,6],rotationPeakPair:[20,21],contactPeakPair:[59,60],
+    accelerationFrame:10,penetrationFrame:60,driftWindow:[8,24],pathWindow:[1,62]}}),[
+    {key:'peakPair',start:5,end:7},{key:'rotationPeakPair',start:20,end:22},
+    {key:'driftWindow',start:8,end:24},{key:'accelerationFrame',start:10,end:11}]);
+});
+
 test('verification requires a successful editor check and a fresh done state, never the package alone', async () => {
   const {editorVerified} = await model;
   const r = {state:'done',delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:42},
@@ -223,6 +238,11 @@ test('a failed preview preserves master availability and permits a separate veri
     const labels=hyperlinkSummary('toolbox_kimodo__kimodo_generate',{ok:true,rlink},key=>key);
     assert.equal(labels[0],'hl.masterPreviewFailed');
     assert.ok(!labels.includes('hl.shortfall'));
+    const direct={ok:false,state:'partial',code:'motion.partial',rlink:{...rlink,operation:'kimodo_generate'}};
+    assert.deepEqual(hyperlinkSummary('toolbox_kimodo__kimodo_status',direct,key=>key),labels);
+    for (const patch of [{state:'failed'},{code:'rlink.stale_response'},{rlink:{...rlink,state:'invalid'}}]) {
+      assert.deepEqual(hyperlinkSummary('toolbox_kimodo__kimodo_status',{...direct,...patch},key=>key),[]);
+    }
   }
 });
 

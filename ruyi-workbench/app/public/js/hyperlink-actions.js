@@ -1,6 +1,7 @@
 import { el } from './util.js';
 import { runId, rows, positive, count,
-  markers, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection, reviewFailure } from './hyperlink-model.js';
+  markers, metricRanges, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection,
+  reviewFailure, contactSignal } from './hyperlink-model.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, clipTitle, clipKind,
   numberField, label, group, progress, partialStatus } from './hyperlink-controls.js';
 import { mountPlayback } from './hyperlink-playback.js';
@@ -32,6 +33,11 @@ function comparisons(first,second) {
     tr.append(th, el('td','',a || '—'),el('td','',b || '—'));
   }
   append('structure',clipKind(first),clipKind(second));
+  const support=item=>{
+    const evidence=contactSignal(item.metrics);
+    return evidence?text('support.'+evidence.status):'';
+  };
+  if (support(first) || support(second)) append('supportEvidence',support(first),support(second));
   const [a,b] = [first,second].map(semanticScore);
   if (a || b) {
     const show = v => v && v.value + ' · ' + v.run.slice(0,6);
@@ -288,6 +294,16 @@ export function mountIntervals(host,item,ctx,seek) {
     panel.append(line);
   }
   if (marks.length) wrap.firstChild.append(' · '+text('seams',{n:marks.length}));
+  const ranges=metricRanges(item);
+  if (ranges.length) {
+    const peaks=el('div','hl-tools hl-measurements');
+    for (const {key,start,end} of ranges) {
+      const title=key.endsWith('Pair') ? text(key,{frame:end-1}) :
+        text(key)+' · '+(end===start+1?text('frame',{frame:start}):text('coverage',{start,end:end-1}));
+      peaks.append(button(title,()=>select(start,end)));
+    }
+    panel.append(heading(text('metricRanges')),peaks);
+  }
   const requests=el('div','hl-tools');
   requests.append(button(text('askAnalysis'),()=>request('analysisDraft')),button(text('askLoop'),()=>request('loopDraft')));
   panel.append(requests,result);

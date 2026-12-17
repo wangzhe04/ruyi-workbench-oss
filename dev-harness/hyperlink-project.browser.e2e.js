@@ -33,6 +33,8 @@ const sorted=v=>Array.isArray(v)?v.map(sorted):!v || typeof v!=='object'?v:
 transfer.checksum=createHash('sha256').update(JSON.stringify(sorted(transfer))).digest('hex');
 takes[0].profile={startSupport:'left',endSupport:'both',turnDegrees:-43,horizontalPathMetres:2.4,averageSpeedMetresPerSecond:.6};
 takes[0].labels=['walk'];
+takes[0].metrics.contactEvidence={status:'sparse',supportedFrames:15,sustainedFrames:5,coverage:.125,longestRunFrames:3};
+takes[0].metrics.driftWindow=[12,24];
 takes[0].timing={lane:'cpu',totalMs:1200,firstPreviewMs:920,workerQueueMs:0,analysisMs:67,
   rounds:[{seed:42,samples:3,inferenceMs:816}]};
 takes[0].analysis={sourceStart:8,sourceEnd:26,fps:30,status:'failed',issues:[
@@ -170,6 +172,8 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await click('#hyperlinkProjectBtn');
     ok(await wait("document.querySelectorAll('.hl-entry').length===3") ,'three bound masters listed');
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('3 / 4') && document.querySelector('.hl-metrics').textContent.includes('90 mm')"), 'partial batch and continuous-contact drift visible');
+    ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('连续支撑样本较少') && document.querySelector('.hl-metrics').textContent.includes('12.5 %')"),
+      'weak support retains coverage and warns against drawing conclusions from drift');
     ok(await evaluate("hlTest.calls.length===1 && hlTest.calls[0].action==='library'"), 'opening does not load previews or dispatch tools');
     await click('.hl-player button');
     ok(await wait("document.querySelector('.hl-player video')?.readyState>=2"), 'real local H.264 preview loads after digest check');
@@ -177,6 +181,10 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await click('.hl-player-controls button:nth-of-type(3)');
     ok(await wait("Math.abs(document.querySelector('.hl-player video').currentTime-1/30)<.005"), 'single-step uses zero-based source frames');
     await screenshot('review-dark');
+    await click('[data-group=interval] summary');
+    await click('.hl-measurements button');
+    ok(await wait("document.querySelector('.hl-scrub')?.value==='12' && document.querySelectorAll('[data-group=interval] input')[1].value==='23'"),
+      'master drift window jumps to the original start and displays the inclusive last frame');
     await click('[data-group=analysis] summary');
     await click('[data-group=analysis] .hl-tools button');
     ok(await wait("document.querySelector('.hl-scrub')?.value==='13' && document.querySelector('[data-group=interval]').open"),

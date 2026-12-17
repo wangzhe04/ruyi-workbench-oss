@@ -91,7 +91,12 @@ export function hyperlinkSummary(name, result, t, tCount) {
       return [count('hyperlink.rebuild',result.tasks.length,{reused:result.reused.length})];
   }
   const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
-  if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
+  // The direct engine result keeps ok=false for a partial batch. A saved
+  // inspect response wraps that same partial receipt in a successful read.
+  const partial=name!=='hyperlink' && result?.ok===false && result.code==='motion.partial' && result.state==='partial' &&
+    link?.state==='partial' && link.profile==='motion' && link.operation==='kimodo_generate' &&
+    Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
+  if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
       !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_loop))$/.test(name)) return [];
   const labels = [];

@@ -46,9 +46,11 @@ export function candidateMetrics(item) {
   const m = item?.metrics;
   if (!m || typeof m !== 'object') return [];
   const output = [];
+  const evidence=contactSignal(m);
   for (const key of ['maxContactDriftMetres', 'maxPenetrationMetres', 'maxContactStepMetres', 'maxRootStepMetres', 'peakRotationDegrees',
     'maxContactPathMetres','maxContactNetMetres','maxRootAcceleration','peakAngularSpeedDegrees']) {
     const v = m[key];
+    if (key.startsWith('maxContact') && ['unavailable','no_support'].includes(evidence?.status)) continue;
     if (!Number.isFinite(v) || v < 0) continue;
     const length = key.endsWith('Metres');
     const limit = item.quality?.limits?.[key];
@@ -60,7 +62,37 @@ export function candidateMetrics(item) {
     // The old producer used the same key for two different counters.
     output.push({ key:'contactPairs', value:m.contactPairs }, { key:'contactChannelPairs', value:m.contactChannelPairs });
   }
+  if (evidence?.coverage!=null) {
+    output.push({key:'contactCoverage',value:Math.round(evidence.coverage*1000)/10,unit:'%'});
+    for (const key of ['supportedFrames','sustainedFrames','longestRunFrames']) {
+      if (count(evidence[key])) output.push({key,value:evidence[key]});
+    }
+  }
   return output;
+}
+
+export function contactSignal(metrics) {
+  const c=metrics?.contactEvidence;
+  if (!c) return null;
+  if (!['estimated','sparse','no_support'].includes(c.status) || !Number.isFinite(c.coverage) || c.coverage<0 || c.coverage>1 ||
+      !count(c.supportedFrames) || !count(c.longestRunFrames) || c.longestRunFrames>c.supportedFrames ||
+      c.sustainedFrames!=null && (!count(c.sustainedFrames) || c.sustainedFrames>c.supportedFrames)) return {status:'unavailable'};
+  return c;
+}
+
+export function metricRanges(item) {
+  const list=[],m=item?.metrics;
+  if (!m) return list;
+  for (const key of ['peakPair','rotationPeakPair','contactPeakPair','pathWindow','driftWindow']) {
+    const pair=m[key], adjacent=key.endsWith('Pair');
+    if (!Array.isArray(pair) || pair.length!==2 || !count(pair[1]) || (adjacent && pair[1]!==pair[0]+1)) continue;
+    const end=pair[1]+(adjacent?1:0);
+    if (frameRange(pair[0],end,item.frames)) list.push({key,start:pair[0],end});
+  }
+  for (const key of ['accelerationFrame','penetrationFrame','driftPeakFrame']) {
+    if (count(m[key]) && m[key]<item.frames) list.push({key,start:m[key],end:m[key]+1});
+  }
+  return list;
 }
 
 export function editorVerified(receipt) {
