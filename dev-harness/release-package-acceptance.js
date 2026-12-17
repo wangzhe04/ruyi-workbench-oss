@@ -439,9 +439,44 @@ function privateProviderResponse(req) {
   check(written?.tool_call_id === scenario.callIds.write && JSON.parse(written.content || '{}').ok === true, 'packaged write returns success for the exact issued tool call before final completion');
   return [...textFrames('PACKAGE_ACCEPTANCE_OK'), usageFrame(8, 4)];
 }
-async function snapshot(server, data, seeded) {
+// Raw parser errors can quote local keys and message text in the report.
+function parseUpgradeJson(bytes) {
+  try { return JSON.parse(bytes); }
+  catch { throw new Error('Invalid upgrade JSON'); }
+}
+// A history:v2 reference can initialize a shared local key during compaction
+// even when provider credential encryption is off. Only accept that key after
+// a new, content-verified tool snapshot for the continued turn (plan 147).
+function defaultOffVaultStamp(data, sessionId, turnSeq, baselineHistory) {
+  const file = path.join(data, 'credential-vault-v1.json');
+  if (!fs.existsSync(file)) return 'absent';
+  const bytes = fs.readFileSync(file);
+  const state = parseUpgradeJson(bytes);
+  if (Object.keys(state).sort().join(',') !== 'instanceId,protectedKey,records,schema' || state.schema !== 1
+      || typeof state.instanceId !== 'string' || !/^[a-f0-9]{32}$/.test(state.instanceId)
+      || typeof state.protectedKey !== 'string' || !state.protectedKey || state.protectedKey.length > 65536
+      || Buffer.from(state.protectedKey, 'base64').toString('base64') !== state.protectedKey
+      || !Array.isArray(state.records) || state.records.length !== 0) throw new Error('Unexpected default-off credential vault');
+  const toolRows = baselineHistory.trim().split(/\r?\n/).map(parseUpgradeJson)
+    .filter(row => row.role === 'tool' && row.tool_call_id && typeof row.content === 'string');
+  const dir = path.join(data, 'checkpoints', sessionId);
+  const matched = fs.existsSync(dir) && fs.readdirSync(dir).some(name => {
+    const match = /^history-(\d+)-([a-f0-9]{16})\.json\.gz$/.exec(name);
+    if (!match || Number(match[1]) !== turnSeq) return false;
+    let content;
+    try { content = require('node:zlib').gunzipSync(fs.readFileSync(path.join(dir, name))); }
+    catch { throw new Error('Unreadable upgrade checkpoint'); }
+    if (crypto.createHash('sha256').update(content).digest('hex').slice(0, 16) !== match[2]) return false;
+    const history = parseUpgradeJson(content);
+    return Array.isArray(history) && history.some(row => row?.role === 'tool'
+      && toolRows.some(old => old.tool_call_id === row.tool_call_id && old.content === row.content));
+  });
+  if (!matched) throw new Error('No matching tool snapshot for the default-off local key');
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+async function snapshot(server, data, seeded, expectEncryption) {
   const session = (await server.request('/api/sessions/' + seeded.id)).session;
-  const disk = JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8'));
+  const disk = parseUpgradeJson(fs.readFileSync(path.join(data, 'config.json'), 'utf8'));
   const cfg = await effectiveConfig(server);
   const journal = suffix => fs.readFileSync(path.join(data, 'sessions', seeded.id + suffix), 'utf8');
   const readUsage = () => Object.fromEntries((fs.existsSync(path.join(data, 'usage')) ? fs.readdirSync(path.join(data, 'usage')) : []).filter(f => f.endsWith('.jsonl')).sort().map(f => [f, fs.readFileSync(path.join(data, 'usage', f), 'utf8')]));
@@ -455,11 +490,19 @@ async function snapshot(server, data, seeded) {
   }
   check(journal('.provider.ndjson').trim().length > 0 && Object.values(usage).some(body => body.trim()), 'old conversation has persisted provider history and usage evidence');
   check(cfg.legacyReleaseAcceptance?.marker === 'preserve-v301' && cfg.permissionMode === 'bypass' && cfg.providers.some(p => p.id === 'release-fake' && p.apiKey === 'k'), 'synthetic configuration and unknown legacy field are actually present');
-  if (fs.existsSync(path.join(server.bundle, 'app/src/01k-credential-vault.js'))) {
-    if (cfg.credentialEncryptionV1 === true) check(disk.credentialRefsV1?.version === 1 && disk.providers.find(p => p.id === 'release-fake')?.apiKey === '', 'explicitly encrypted upgrade persists references while production reader returns the exact old value');
-    else check(!disk.credentialRefsV1 && disk.providers.find(p => p.id === 'release-fake')?.apiKey === 'k', 'default-off upgrade retains the exact old storage semantics until explicit opt-in');
+  if (expectEncryption !== undefined || fs.existsSync(path.join(server.bundle, 'app/src/01k-credential-vault.js'))) {
+    const stored = disk.providers.find(p => p.id === 'release-fake');
+    if (expectEncryption) check(cfg.credentialEncryptionV1 === true && disk.credentialEncryptionV1 === true
+      && disk.credentialRefsV1?.version === 1 && stored?.apiKey === '', 'explicitly encrypted upgrade persists references while production reader returns the exact old value');
+    else {
+      // Older baselines such as v3.0.3 omit the flag until the first opt-in.
+      const legacyDefault = expectEncryption === undefined && !Object.hasOwn(cfg, 'credentialEncryptionV1');
+      check((legacyDefault || cfg.credentialEncryptionV1 === false)
+        && (!Object.hasOwn(disk, 'credentialEncryptionV1') || disk.credentialEncryptionV1 === false)
+        && !Object.hasOwn(disk, 'credentialRefsV1') && stored?.apiKey === 'k', 'default-off upgrade retains the exact old storage semantics until explicit opt-in');
+    }
   }
-  return { title: session.title, messages: session.messages.map(({ role, content }) => ({ role, content })),
+  return { title: session.title, turnSeq: session.turnSeq, messages: session.messages.map(({ role, content }) => ({ role, content })),
     history: journal('.provider.ndjson'), messagesJournal: journal('.messages.ndjson'), usage, permission: cfg.permissionMode, providerKey: cfg.providers.find(p => p.id === 'release-fake').apiKey,
     legacy: cfg.legacyReleaseAcceptance, memory: fs.readFileSync(path.join(data, 'memory/global/release-upgrade.md'), 'utf8'), artifact: hash(seeded.artifact) };
 }
@@ -680,30 +723,34 @@ async function main() {
         } finally { await stop(server.child); }
       }
       const upgraded = path.join(scratch, variant + '-upgrade-data'); fs.cpSync(backup, upgraded, { recursive: true });
-      let continued;
+      let continued, vaultAfterContinuation;
       for (let restart = 0; restart < 3; restart++) {
         const current = await serve(bundle, upgraded, path.join(scratch, variant + '-upgrade-home'), true);
         try {
-          check(JSON.stringify(await snapshot(current, upgraded, seeded)) === JSON.stringify(continued || before), variant + ': upgrade/restart preserves configuration, conversation, history, usage, memory and artifact');
+          check(JSON.stringify(await snapshot(current, upgraded, seeded, false)) === JSON.stringify(continued || before), variant + ': upgrade/restart preserves configuration, conversation, history, usage, memory and artifact');
+          if (restart < 2) check(!fs.existsSync(path.join(upgraded, 'credential-vault-v1.json')), variant + ': default-off upgrade does not initialize a vault before continuation');
           if (restart === 1) {
             const memory = (await current.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
             check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), variant + ': upgraded runtime reads the old memory');
             targetFile = seeded.artifact;
             const stream = await current.request('/api/chat/stream', { sessionId: seeded.id, cwd: work, message: 'Continue the original conversation and confirm the artifact.' });
             successfulTurn(stream, variant + ': upgraded old conversation can continue');
-            continued = await snapshot(current, upgraded, seeded);
-            check(continued.history !== before.history && JSON.stringify(continued.usage) !== JSON.stringify(before.usage), variant + ': continuation persists history and usage');
+            continued = await snapshot(current, upgraded, seeded, false);
+            check(Number.isSafeInteger(before.turnSeq) && continued.turnSeq === before.turnSeq + 1 && continued.history !== before.history
+              && JSON.stringify(continued.usage) !== JSON.stringify(before.usage), variant + ': continuation persists history and usage');
+            vaultAfterContinuation = defaultOffVaultStamp(upgraded, seeded.id, continued.turnSeq, before.history);
           }
           if (restart === 2) {
-            check(!fs.existsSync(path.join(upgraded, 'credential-vault-v1.json')), variant + ': default-off upgrade and three starts do not initialize encryption');
+            check(defaultOffVaultStamp(upgraded, seeded.id, continued.turnSeq, before.history) === vaultAfterContinuation,
+              variant + ': continuation and restart keep credentials unencrypted and any tool snapshot key unchanged');
             await current.request('/api/privacy/encryption', { enabled: true });
-            check(JSON.stringify(await snapshot(current, upgraded, seeded)) === JSON.stringify(continued), variant + ': explicit encryption migration preserves all old data and the exact effective credential');
+            check(JSON.stringify(await snapshot(current, upgraded, seeded, true)) === JSON.stringify(continued), variant + ': explicit encryption migration preserves all old data and the exact effective credential');
           }
         }
         finally { await stop(current.child); }
       }
       const encryptedRestart = await serve(bundle, upgraded, path.join(scratch, variant + '-upgrade-home'), true);
-      try { check(JSON.stringify(await snapshot(encryptedRestart, upgraded, seeded)) === JSON.stringify(continued), variant + ': post-opt-in restart unlocks encrypted old credentials and preserves continuation'); }
+      try { check(JSON.stringify(await snapshot(encryptedRestart, upgraded, seeded, true)) === JSON.stringify(continued), variant + ': post-opt-in restart unlocks encrypted old credentials and preserves continuation'); }
       finally { await stop(encryptedRestart.child); }
       await journeys(bundle, variant);
     }
@@ -722,5 +769,5 @@ async function main() {
   }
 }
 module.exports = { parseArgs, versionOfTag, baselineVersionFromTag, baselineLabel, findBundleRoot, DEFAULT_BASELINE_TAG,
-  uniqueArchiveEntries, FULL_FIRST_ENSURE_TIMEOUT_MS };
+  uniqueArchiveEntries, defaultOffVaultStamp, FULL_FIRST_ENSURE_TIMEOUT_MS };
 if (require.main === module) main();

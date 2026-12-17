@@ -24,6 +24,44 @@ test('requiring the entry point starts nothing and exports the option helpers', 
   assert.equal(DEFAULT_BASELINE_TAG, 'v3.0.1');
 });
 
+test('default-off upgrade distinguishes a tool snapshot key from stored credentials', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-upgrade-vault-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }));
+  const dir = path.join(root, 'checkpoints', 'sess_test');
+  fs.mkdirSync(dir, { recursive: true });
+  const original = { role: 'tool', tool_call_id: 'old', content: 'synthetic' };
+  const stamp = () => acceptance.defaultOffVaultStamp(root, 'sess_test', 2, JSON.stringify(original) + '\n');
+  const vault = { schema: 1, instanceId: 'b'.repeat(32), protectedKey: Buffer.from('synthetic').toString('base64'), records: [] };
+  const writeVault = fields => fs.writeFileSync(path.join(root, 'credential-vault-v1.json'), JSON.stringify({ ...vault, ...fields }));
+  const checkpoint = (role, seq = 2, digest, fields) => {
+    const body = JSON.stringify([{ ...original, role, ...fields }]);
+    const tag = digest || require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0, 16);
+    fs.writeFileSync(path.join(dir, 'history-' + seq + '-' + tag + '.json.gz'), require('node:zlib').gzipSync(body));
+  };
+  assert.equal(stamp(), 'absent');
+  writeVault({});
+  assert.throws(stamp, /No matching tool snapshot/);
+  checkpoint('user');
+  checkpoint('tool', 1);
+  checkpoint('tool', 2, '0'.repeat(16));
+  checkpoint('tool', 2, undefined, { content: 'different' });
+  checkpoint('tool', 2, undefined, { tool_call_id: 'new' });
+  assert.throws(stamp, /No matching tool snapshot/);
+  checkpoint('tool');
+  const first = stamp();
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.equal(stamp(), first);
+  writeVault({ instanceId: 'c'.repeat(32) });
+  assert.notEqual(stamp(), first);
+  for (const fields of [{ records: [{}] }, { records: null }, { schema: 2 }, { instanceId: '' },
+    { protectedKey: '!' }, { protectedKey: '' }, { unexpected: true }]) {
+    writeVault(fields);
+    assert.throws(stamp, /Unexpected default-off credential vault/);
+  }
+  fs.writeFileSync(path.join(root, 'credential-vault-v1.json'), 'invalid synthetic private data');
+  assert.throws(stamp, { message: 'Invalid upgrade JSON' });
+});
+
 test('candidate and baseline ZIPs reject overlapping Windows entry names before extraction', () => {
   const entries = ['app/', 'app/server.js', 'runtime/node/node.exe', 'package.json'];
   assert.equal(acceptance.uniqueArchiveEntries(entries), true);
