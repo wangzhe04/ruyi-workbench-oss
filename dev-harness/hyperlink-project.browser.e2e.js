@@ -231,6 +231,44 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
+        if (data.action==='brief' && (data.brief.actions || data.brief.id)) {
+          if (hlTest.holdSet) await new Promise(resolve=>hlTest.finishSet=resolve);
+          const id=data.brief.id, pick=items[1];
+          const quote={unit:'frame_steps',providerTokens:null,steps:24,candidates:0,frameSteps:0,previewCap:0};
+          const zero={generations:0,candidates:0,auditions:0,frameSteps:0,repairs:0,reviews:0};
+          const meta={executed:false,reviewRequired:true,step:1,stockCount:0,briefId:'d'.repeat(64),
+            coverage:{scanned:40,total:85,considered:0,truncated:true}};
+          if (id==='a'.repeat(64)) {
+            return json({briefId:id,stage:'audition',executed:false,reasons:['verify_existing'],step:1,
+              budget:{limits:{...zero,auditions:1},used:zero},estimate:{...quote,frames:120},
+              matches:[{ref:pick.ref,sha256:pick.sha256,candidate:2,frames:120,fps:30,previews:1,verified:false}],
+              next:{tool:'motion_audition',arguments:{value:'DO_NOT_USE'}}});
+          }
+          if (id==='f'.repeat(64)) return json({ok:false,code:'rlink.brief'});
+          if (id==='c'.repeat(64)) {
+            const first={source:'library',activity:'walk',frames:120,audition:'4'.repeat(32),status:'shortlisted',
+              ref:pick.ref,sha256:pick.sha256,candidate:hlTest.changedOrdinal?1:2,intent:'supported',score:95};
+            const second={activity:'run',frames:120,audition:'3'.repeat(32),source:'library',status:'intent_unconfirmed'};
+            return json({...meta,briefId:hlTest.wrongId?'0'.repeat(64):id,stage:'stop',step:3,stockCount:2,
+              reasons:['intent_unconfirmed','insufficient_budget'],coverage:{...meta.coverage,considered:2},
+              budget:{limits:{...zero,auditions:2},used:{...zero,auditions:2}},last:{run:second.audition},
+              estimate:{...quote,frames:120,candidates:1,frameSteps:2880},missing:['run'],items:[first,second]});
+          }
+          if (id) return json(hlTest.savedSet);
+          const {actions,steps,budget}=data.brief;
+          const group=actions.map(r=>({activity:r.activity,status:'pending',frames:Math.floor(r.seconds*30+1e-8)}));
+          const missing=actions.map(r=>r.activity),frames=group.reduce((n,r)=>n+r.frames,0);
+          const estimate={...quote,frames,steps,candidates:actions.length,frameSteps:frames*steps};
+          const fits=budget.generations && budget.candidates>=actions.length && budget.auditions>=actions.length && budget.frameSteps>=estimate.frameSteps;
+          const proposal={...meta,estimate,items:group,missing,budget:{limits:budget,used:zero},
+            stage:fits?'generate':'stop',reasons:[fits?'no_match':'insufficient_budget']};
+          if (fits) {
+            proposal.next={tool:'kimodo_generate',arguments:{prompt:'DO_NOT_USE',path:'PRIVATE_FILE'}};
+            hlTest.savedSet=proposal;
+          }
+          if (hlTest.badSet) proposal.items[0].status='shortlisted';
+          return json(proposal);
+        }
         if (data.action==='brief') {
           const {budget,constrained,space,samples,steps,seconds}=data.brief;
           if (hlTest.holdBrief) await new Promise(resolve=>hlTest.finishBrief=resolve);
@@ -1019,6 +1057,113 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-empty [data-go=brief]');
     ok(await wait("!!document.querySelector('.hl-brief') && !document.querySelector('.hl-estimate') && !document.querySelector('[name=reuse]') && hlTest.calls.length===hlTest.before+1"),
       'an empty project can plan its first motion without a model call or automatic check');
+    await evaluate("hlTest.before=hlTest.calls.length;hlTest.previousPrompt=document.querySelector('#promptInput').value");
+    await click('[data-mode=set]');
+    ok(await evaluate("document.querySelectorAll('.hl-set-row input:checked').length===5 && document.querySelector('[name=stopSeconds]').valueAsNumber===2.5 && document.querySelector('.hl-brief').innerText.includes('7560') && hlTest.calls.length===hlTest.before"),
+      'opening a five-action set estimates the cap locally and starts nothing');
+    for (const key of ['walk','run','stop','turn']) await click('.hl-set-row [name='+key+']');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='walk' && !document.querySelector('.hl-brief form [role=alert]').hidden"),
+      'a one-action set is rejected before any query');
+    await click('[data-preset=game]');
+    await type('[name=turnSeconds]',10.01);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='turnSeconds'"),
+      'the individual duration field is focused on an out-of-range edit');
+    await type('[name=turnSeconds]',3);
+    await click('[name=jump]');
+    await click('[name=slide]');
+    await click('[data-group=briefBudget] summary');
+    await type('[name=auditions]',14);
+    await type('[name=frameSteps]',1000);
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result .hl-halt') && document.querySelectorAll('.hl-set-item').length===7 && document.querySelector('.hl-estimate').textContent.includes('11160') && !document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.budget.frameSteps===1000"),
+      'a cost quote above a manual cap cannot initiate a partial generation');
+    await type('[name=effort]','stock');
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('Generation is disabled') && hlTest.calls.at(-1).brief.budget.auditions===7 && hlTest.calls.at(-1).brief.budget.frameSteps===0 && !document.querySelector('[data-group=briefId]')"),
+      'stock-only checks reserve one trial per action with no work or lookup for a stopped draft');
+    await type('[name=effort]','reuse');
+    ok(await evaluate("document.querySelector('[name=frameSteps]').valueAsNumber===1000 && document.querySelector('[name=turnSeconds]').valueAsNumber===3"),
+      'explicit limits and changed lengths survive the stock-only preset');
+    await click('[data-preset=game]');
+    await type('[name=frameSteps]','');
+    await evaluate("hlTest.holdSet=true");
+    await click('.hl-brief .primary');
+    if (!await wait("typeof hlTest.finishSet==='function'")) throw Error('held action set');
+    await click('[data-mode=single]');
+    await evaluate("hlTest.holdSet=false;hlTest.finishSet();new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+    ok(await evaluate("!document.querySelector('.hl-set-item, [data-draft=brief]') && !!document.querySelector('[name=activity]')"),
+      'a superseded set cannot populate a single preflight after a mode switch');
+    await click('[data-mode=set]');
+    await evaluate('hlTest.badSet=true');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('.hl-set-item, [data-draft=brief]')"),
+      'early shortlist claims without an exact master or audition are rejected');
+    await evaluate('hlTest.badSet=false');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('.hl-set-item').length===5 && document.querySelector('.hl-brief-result').textContent.includes('Coverage is partial') && document.querySelector('.hl-estimate').innerText.includes('7560') && hlTest.calls.slice(hlTest.before).every(c=>c.action==='brief' && !c.brief.referenceRef && !c.brief.prompt && !c.brief.refs && !c.brief.returnNext)"),
+      'the five-clip request contains independent durations and transparent partial inventory coverage');
+    await click('[data-group=briefUsage] summary');
+    ok(await evaluate("[...document.querySelectorAll('.hl-brief-modes,.hl-brief,.hl-set-grid,.hl-set-row,.hl-set-list,.hl-set-item,.hl-brief-result,.hl-brief-result dd')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the set, budget and action results fit a 320-pixel English viewport');
+    await screenshot('set-gap-mobile');
+    await click('[data-mode=lookup]');
+    ok(await evaluate("document.querySelector('.hl-brief [name=id]').value==='d'.repeat(64) && !document.querySelector('[data-draft=brief]') && !hlTest.calls.at(-1).brief.id"),
+      'lookup suggests the last safe ID and waits for a user gesture');
+    await type('.hl-brief [name=id]','not a plan');
+    await click('.hl-brief .primary');
+    ok(await evaluate("document.activeElement.name==='id' && !hlTest.calls.at(-1).brief.id"),
+      'invalid identifiers stay local');
+    await type('.hl-brief [name=id]','f'.repeat(64));
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && document.querySelector('.hl-brief-result').innerText.includes('expired')"),
+      'lookup gives a recovery step for an expired plan');
+    await type('.hl-brief [name=id]','a'.repeat(64));
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-match]') && !!document.querySelector('[data-draft=brief]') && !document.querySelector('[data-copy=brief]') && Object.keys(hlTest.calls.at(-1).brief).join()==='id'"),
+      'a single lookup can open evidence but cannot invent an original request for the copy summary');
+    await type('.hl-brief [name=id]','c'.repeat(64));
+    await evaluate("hlTest.wrongId=true;hlTest.blank=false");
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-match],[data-view=clip]')"),
+      'mismatched IDs cannot show or act on a previous result');
+    await evaluate("hlTest.wrongId=false;hlTest.changedOrdinal=true");
+    await click('.hl-brief .primary');
+    if (!await wait("!!document.querySelector('[data-view=clip]')")) throw Error('missing partial result');
+    await click('[data-view=clip]');
+    ok(await wait("!!document.querySelector('.hl-content [role=alert]') && !document.querySelector('.hl-pane')"),
+      'a changed candidate ordinal is rejected even at the same reference and digest');
+    await evaluate("hlTest.changedOrdinal=false");
+    await click('[data-section=brief]');
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelectorAll('[data-view=clip]').length===1 && document.querySelectorAll('[data-view=trial]').length===2 && !document.querySelector('[data-draft=brief]') && document.querySelector('[data-activity=run]').innerText.includes('Action unconfirmed')"),
+      'a stopped plan retains only exact shortlisted assets and links both trial records');
+    await click('[data-activity=walk] [data-view=trial]');
+    ok(await wait("!!document.querySelector('.hl-audition') && hlTest.calls.at(-1).run==='4'.repeat(32)"),
+      'a trial link opens the action-specific evaluation');
+    await click('[data-section=brief]');
+    await click('.hl-brief .primary');
+    if (!await wait("!!document.querySelector('[data-view=clip]')")) throw Error('lost set ID');
+    await click('[data-view=clip]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.querySelector('.hl-meta')?.textContent.includes('2'.repeat(64))"),
+      'the assigned master reopens on its exact identity');
+    await click('[data-go=brief]');
+    ok(await evaluate("document.querySelector('[data-mode=single]').getAttribute('aria-pressed')==='true' && document.querySelector('[name=reuse]')?.checked"),
+      'choosing one library clip explicitly returns to single preflight');
+    await click('[data-mode=lookup]');
+    await type('.hl-brief [name=id]','d'.repeat(64));
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-draft=brief]') && !document.querySelector('.hl-dialog').textContent.includes('DO_NOT_USE') && document.querySelector('#promptInput').value===hlTest.previousPrompt && hlTest.calls.slice(hlTest.before).every(c=>!['select','create'].includes(c.action))"),
+      'reading a set performs no selection, prompt editing or accidental execution');
+    await click('[data-draft=brief]');
+    ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.startsWith(hlTest.previousPrompt) && document.querySelector('#promptInput').value.includes('d'.repeat(64)) && !['DO_NOT_USE','PRIVATE_FILE'].some(v=>document.querySelector('#promptInput').value.includes(v))"),
+      'a set draft appends only the checked ID for review');
+    await fx.resize(1280,900);
+    await evaluate("hlTest.blank=true;document.querySelector('#hyperlinkProjectBtn').focus()");
+    await fx.enter();
+    if (!await wait("!!document.querySelector('.hl-empty')")) throw Error('empty project after set review');
+    await fx.resize(320,568);
     await click('[data-section=timeline]');
     if (!await wait("!!document.querySelector('[data-group=restoreTrack] summary')")) throw Error('empty timeline missing');
     await evaluate("document.querySelector('.hl-dialog .modal-head button').focus()");

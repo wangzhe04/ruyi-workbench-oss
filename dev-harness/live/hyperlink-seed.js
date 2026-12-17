@@ -40,7 +40,9 @@ async function main() {
     if (audition) {
       assert.equal(lib.total,5);
       const actions=['idle','walk','run','stop','turn'].map(activity=>({activity,seconds:activity==='stop'?2.5:2}));
-      const brief={actions,device:'cpu',budget:{generations:0,candidates:0,auditions:5,frameSteps:0},returnNext:true};
+      // Use the same plan identity as the stock-only UI preset. The budget
+      // permits CPU auditions only, regardless of the default device.
+      const brief={actions,budget:{generations:0,candidates:0,auditions:5,frameSteps:0},returnNext:true};
       let p=await app.toolCall('hyperlink',{action:'brief',brief},ctx);
       const id=p.briefId;
       for (let i=0;p.next && i<5;i++) {
@@ -55,6 +57,8 @@ async function main() {
       }
       assert.equal(p.stage,'shortlist');
       assert.equal(p.budget.used.generations,0);
+      assert.equal(p.budget.used.candidates,0);
+      assert.equal(p.budget.used.frameSteps,0);
       assert.equal(p.budget.used.auditions,5);
       assert(p.items.every(r=>r.status==='shortlisted' && lib.items.some(m=>m.ref===r.ref && m.sha256===r.sha256)));
       Object.assign(summary,{briefId:id,stage:p.stage});

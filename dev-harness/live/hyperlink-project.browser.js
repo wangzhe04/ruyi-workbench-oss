@@ -10,6 +10,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const {startBrowserFixture} = require('../lib/browser-fixture');
+const {controls} = require('./hyperlink-browser-utils');
 const {createRunner} = require('../lib/harness');
 const [registry,...jobs] = process.argv.slice(2);
 const paired=jobs.length===3;
@@ -39,42 +40,7 @@ const {ok} = suite;
         f.sid=result.json.session.id;
       }
     });
-    // Hit-test the actual button after layout. HTMLElement.click() would also
-    // "succeed" on hidden or clipped controls in a collapsed panel.
-    const click = async selector => {
-      const sel=JSON.stringify(selector);
-      if (!await fx.waitForEval('!!document.querySelector('+sel+')?.getClientRects().length',200)) {
-        throw Error('Control not visible '+selector);
-      }
-      const pos=await fx.evaluate(`(async()=>{
-        const el=document.querySelector(${sel});
-        el.scrollIntoView({block:'center',inline:'nearest'});
-        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        const b=el.getBoundingClientRect();
-        const x=b.left+b.width/2,y=b.top+b.height/2;
-        return el.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
-      })()`);
-      if (!pos) throw Error('Control obstructed '+selector);
-      await fx.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...pos});
-      for (const type of ['mousePressed','mouseReleased']) {
-        await fx.cdp.send('Input.dispatchMouseEvent',{type,...pos,button:'left',clickCount:1});
-      }
-    };
-    const type = (selector,value) => fx.evaluate(`(() => {
-      const i=document.querySelector(${JSON.stringify(selector)});
-      i.value=${JSON.stringify(value)};
-      i.dispatchEvent(new Event('input',{bubbles:true}));
-    })()`);
-    const expect = async (expr,name) => {
-      if (!await fx.waitForEval(expr,200)) throw Error('Timeout waiting for '+name);
-      ok(true,name);
-    };
-    const screenshot = async name => {
-      const dir=process.env.RUYI_HYPERLINK_UI_EVIDENCE;
-      if (!dir || !path.isAbsolute(dir)) return;
-      fs.mkdirSync(dir,{recursive:true});
-      fs.writeFileSync(path.join(dir,'live-'+name+'.png'),await fx.screenshot());
-    };
+    const {click,type,expect,screenshot}=controls(fx,ok);
     const first='.hl-entry[data-candidate="1"]',second='.hl-entry[data-candidate="2"]';
     const track='[data-group=selectVersion]', plan='[data-group=createPlan]';
     const downloads=path.join(fx.root,'test-downloads');
@@ -536,6 +502,64 @@ const {ok} = suite;
     await click('.hl-brief .primary');
     await expect("document.querySelectorAll('[data-match]').length===1 && !!document.querySelector('[data-draft=brief]')",
       'zero generation budget still permits planning a CPU check on a tagged, matching motion');
+    const lookupId=()=>fx.evaluate("document.querySelector('[data-group=briefId] input')?.value");
+    const singleId=await lookupId();
+    await click('[data-mode=lookup]');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-match]').length===1 && !document.querySelector('[data-copy=brief]')",
+      'a single preflight can be reopened by ID without copying an invented input summary');
+    ok(await lookupId()===singleId,'the original single ID is retained during lookup');
+    await click('[data-mode=set]');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('.hl-set-item').length===5 && document.querySelector('.hl-brief-result').innerText.includes('建议逐项核验')",
+      'the full game preset finds compatible stock and starts with a trial proposal');
+    const setId=await lookupId();
+    const lookup=async id=>(await fx.request('POST','/api/hyperlink/project',{sessionId:fx.sid,action:'brief',brief:{id}})).json;
+    const proposed=await lookup(setId);
+    ok(setId!==singleId && proposed.executed===false && proposed.budget.limits.frameSteps===7560 &&
+      proposed.budget.limits.generations===1 && proposed.budget.limits.auditions===10 &&
+      proposed.items.map(i=>i.frames).join()==='60,60,60,75,60' && proposed.items.every(i=>i.status==='pending') &&
+      proposed.next?.tool==='motion_audition' && proposed.coverage.considered>0 && Object.values(proposed.budget.used).every(n=>n===0),
+      'the session-bound set consists of five independent durations, with no debit or implicit use of the single budget');
+    await fx.evaluate("document.querySelector('.hl-brief').scrollTop=0");
+    await screenshot('set');
+    await click('[data-mode=lookup]');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('.hl-set-item').length===5 && !!document.querySelector('[data-draft=brief]')",
+      'the real set receipt is readable from the same project and thread');
+    ok(await lookupId()===setId,'the set lookup keeps its original ID');
+    await click('[data-mode=set]');
+    await type('.hl-brief [name=effort]','stock');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('.hl-set-item').length===5 && !!document.querySelector('[data-draft=brief]')",
+      'matching stock permits an explicit trial proposal even with no model budget');
+    const onlyStock=await lookup(await lookupId());
+    ok(onlyStock.briefId!==setId && onlyStock.budget.limits.frameSteps===0 && onlyStock.budget.limits.candidates===0 &&
+      onlyStock.budget.limits.generations===0 && onlyStock.budget.limits.auditions===5 && onlyStock.stage==='audition',
+      'stock-only has zero generation credit and one trial per requested action');
+    for (const key of ['idle','walk','run','stop','turn']) await type('.hl-brief [name='+key+'Seconds]',9.5);
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('.hl-halt') && !document.querySelector('[data-group=briefId], [data-draft=brief]') && document.querySelector('.hl-estimate')?.innerText.includes('34200')",
+      'a stopped stock-only plan distinguishes the theoretical gap from an authorized proposal');
+    await fx.resize(360,740);
+    await type('.hl-brief [name=effort]','reuse');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelector('.hl-estimate')?.innerText.includes('34200')",
+      'one balanced new batch is proposed only after switching to reuse-first');
+    const emptyStock=await lookup(await lookupId());
+    ok(emptyStock.stage==='generate' && emptyStock.next?.tool==='kimodo_generate' && emptyStock.next.independent===5 &&
+      emptyStock.estimate.frames===1425 && emptyStock.estimate.frameSteps===34200 && Object.values(emptyStock.budget.used).every(n=>n===0),
+      'a gap quote uses the sum of the missing frames without multiplying by the sample count again');
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-brief,.hl-brief-modes,.hl-brief-result,.hl-set-grid,.hl-set-row,.hl-set-item')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the live Chinese stock and set results fit a narrow screen');
+    await screenshot('set-gap-mobile');
+    await fx.resize(1280,900);
+    await click('[data-mode=single]');
+    ok(await fx.evaluate("document.querySelector('[name=query]').value==='Studio Walk' && document.querySelector('[name=frameSteps]').value==='0' && !document.querySelector('.hl-set-item, [data-draft=brief]')"),
+      'switching back to a single move restores its query and zero generation cap');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-match]').length===1",
+      'returning to single preflight requires an explicit read before drafting');
     await fx.evaluate("document.querySelector('#promptInput').value='保留已有输入'");
     await click('[data-draft=brief]');
     const draft=await fx.evaluate("document.querySelector('#promptInput').value");
