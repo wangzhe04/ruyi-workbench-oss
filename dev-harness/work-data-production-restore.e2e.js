@@ -175,7 +175,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   while(Date.now()<deadline){
    if(ctx.unknown)throw Error('unknown during ready');
    a.equal(manager.inspect(handle).closeSeen,false,'normal serve exited before ready');
-   let rt=null;try{rt=core.json(p.join(base,'runtime.json'));}catch(error){if(error.code!=='ENOENT')throw error;}
+   let rt=null;try{rt=core.runtimeAtStartup(base);}catch(error){if(error.code!=='ENOENT')throw error;}
    if(rt?.pid===manager.pid(handle)){
     a.equal(rt.host,'127.0.0.1');a.ok(Number.isInteger(rt.port)&&rt.port>0&&rt.port<=65535);
     a.equal(typeof rt.token==='string'&&/^[a-f0-9]{32}$/.test(rt.token),true,'runtime token format');

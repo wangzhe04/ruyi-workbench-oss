@@ -4,6 +4,38 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const vm = require('node:vm');
 const core = require('../lib/work-data-production-upload-core');
+test('startup discards a publication race but still checks every stable file and pinned snapshot', t=>{
+  const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'ruyi-startup-probe-'));
+  const live=path.join(root,'runtime.json'), pending=path.join(root,'prepared');
+  const publish=(pid)=>fs.writeFileSync(pending,JSON.stringify({pid}));
+  const open=fs.openSync;
+  let change;
+  const hook=t.mock.method(fs,'openSync',function(file,...args){
+    if(file===live && change){const update=change;change=null;update();}
+    return open(file,...args);
+  });
+  try{
+    fs.writeFileSync(live,'{"pid":1}');
+    const pin=core.read(live).row;
+    for(const pid of [2,3456]){
+      publish(pid);
+      change=()=>fs.renameSync(pending,live);
+      assert.equal(core.runtimeAtStartup(root),null);
+      assert.equal(core.runtimeAtStartup(root).pid,pid);
+    }
+    assert.throws(()=>core.read(live,pin),{code:'ERR_ASSERTION'});
+    publish(101);
+    change=()=>fs.renameSync(pending,live);
+    assert.throws(()=>core.json(live),{code:'ERR_ASSERTION'});
+    change=()=>fs.writeFileSync(live,'{"pid":10100}');
+    assert.throws(()=>core.runtimeAtStartup(root),{code:'ERR_ASSERTION'});
+    fs.writeFileSync(live,'not JSON');
+    assert.throws(()=>core.runtimeAtStartup(root),SyntaxError);
+  }finally{
+    hook.mock.restore();
+    fs.rmSync(live,{force:true});fs.rmSync(pending,{force:true});fs.rmdirSync(root);
+  }
+});
 const { requestKind, proveUpload, proveUploadEntries, observedCdp, readMutationReceipt, acceptedJobForTracking, assertFinalEvidence, mutationDiagnostic, captureReceiver, fileBodyUnavailable, receipt, safeFailure } = require('../lib/work-data-production-browser-attach.js');
 test('browser discovery prefers Chrome for strict ownership and respects an explicit override', () => {
   const source = fs.readFileSync(require.resolve('../lib/browser-path'), 'utf8');

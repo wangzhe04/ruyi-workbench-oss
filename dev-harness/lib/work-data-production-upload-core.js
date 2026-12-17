@@ -3,7 +3,35 @@ const fs=require('node:fs'),p=require('node:path'),c=require('node:crypto'),a=re
 const H=bytes=>c.createHash('sha256').update(bytes).digest('hex'),norm=file=>process.platform==='win32'?p.resolve(file).toLowerCase():p.resolve(file),fields=['dev','ino','mode','nlink','mtimeNs','ctimeNs'];
 function physical(st){return Object.fromEntries(fields.map(k=>[k,String(st[k])]));}
 function ancestors(file){const absolute=p.resolve(file),rows=[];let at=p.parse(absolute).root;for(const part of absolute.slice(at.length).split(p.sep).filter(Boolean)){const st=fs.lstatSync(at,{bigint:true});a.ok(st.isDirectory()&&!st.isSymbolicLink());a.equal(norm(fs.realpathSync.native(at)),norm(at));rows.push({file:at,dev:String(st.dev),ino:String(st.ino)});at=p.join(at,part);}return rows;}
-function read(file,pin){const chain=ancestors(file),before=fs.lstatSync(file,{bigint:true});a.ok(before.isFile()&&!before.isSymbolicLink());a.equal(before.nlink,1n);a.equal(norm(fs.realpathSync.native(file)),norm(file));const fd=fs.openSync(file,'r');let bytes;try{const opened=fs.fstatSync(fd,{bigint:true});a.equal(opened.size,before.size);a.deepEqual(physical(opened),physical(before));bytes=fs.readFileSync(fd);for(const st of [fs.fstatSync(fd,{bigint:true}),fs.lstatSync(file,{bigint:true})]){a.equal(st.size,before.size);a.deepEqual(physical(st),physical(before));}a.deepEqual(ancestors(file),chain);}finally{fs.closeSync(fd);}const row={file:p.resolve(file),bytes:bytes.length,sha256:H(bytes),...physical(before)};if(pin){a.equal(row.bytes,pin.bytes);a.equal(row.sha256,pin.sha256);for(const k of fields)if(pin[k]!==undefined)a.equal(row[k],pin[k]);}return{bytes,row};}
+function read(file,pin){return checkedFile(file,pin,false);}
+// The previous server may have left a valid runtime.json. The new server
+// publishes by rename. Discard a raced startup probe, never the checks on
+// a completed read, a pinned backup, an authority file or a session.
+function runtimeAtStartup(base){
+ const result=checkedFile(p.join(base,'runtime.json'),undefined,true);
+ return result?JSON.parse(result.bytes):null;
+}
+function checkedFile(file,pin,starting){
+ const chain=ancestors(file),before=fs.lstatSync(file,{bigint:true});
+ a.ok(before.isFile()&&!before.isSymbolicLink());a.equal(before.nlink,1n);
+ a.equal(norm(fs.realpathSync.native(file)),norm(file));
+ const replaced=st=>starting&&st.dev===before.dev&&st.ino!==before.ino&&
+  st.isFile()&&!st.isSymbolicLink()&&st.nlink===1n;
+ const fd=fs.openSync(file,'r');let bytes;
+ try{
+  const opened=fs.fstatSync(fd,{bigint:true});
+  if(replaced(opened)){a.deepEqual(ancestors(file),chain);return null;}
+  a.equal(opened.size,before.size);a.deepEqual(physical(opened),physical(before));
+  bytes=fs.readFileSync(fd);
+  const after=fs.fstatSync(fd,{bigint:true}),visible=fs.lstatSync(file,{bigint:true});
+  if(replaced(visible)){a.deepEqual(ancestors(file),chain);return null;}
+  for(const st of [after,visible]){a.equal(st.size,before.size);a.deepEqual(physical(st),physical(before));}
+  a.deepEqual(ancestors(file),chain);
+ }finally{fs.closeSync(fd);}
+ const row={file:p.resolve(file),bytes:bytes.length,sha256:H(bytes),...physical(before)};
+ if(pin){a.equal(row.bytes,pin.bytes);a.equal(row.sha256,pin.sha256);for(const k of fields)if(pin[k]!==undefined)a.equal(row[k],pin[k]);}
+ return{bytes,row};
+}
 function json(file,pin){return JSON.parse(read(file,pin).bytes);}
 function inventory(root,{directoryMetadata=false}={}){const files=[],directories=[];function walk(dir){const before=fs.lstatSync(dir,{bigint:true});a.ok(before.isDirectory()&&!before.isSymbolicLink());const entries=fs.readdirSync(dir).sort();directories.push({file:p.resolve(dir),dev:String(before.dev),ino:String(before.ino),...(directoryMetadata?physical(before):{}),entries});for(const n of entries){const f=p.join(dir,n),st=fs.lstatSync(f);if(st.isDirectory())walk(f);else files.push(read(f).row);}a.deepEqual(fs.readdirSync(dir).sort(),entries);const now=fs.lstatSync(dir,{bigint:true});a.equal(now.dev,before.dev);a.equal(now.ino,before.ino);}walk(root);return{files,directories};}
 function samePinned(aRow,bRow){a.equal(aRow.bytes,bRow.bytes);a.equal(aRow.sha256,bRow.sha256);for(const k of fields)if(bRow[k]!==undefined)a.equal(aRow[k],bRow[k]);}
@@ -87,4 +115,4 @@ function maintenanceProgressDiagnostic(job,{elapsedMs,listener=null,workerReady=
   code:code&&/^work_data(?:_[a-z0-9]+)*\.[a-z0-9_.]{1,120}$/.test(code)?code:null,
   workerReady:typeof workerReady==='boolean'?workerReady:null,resultMatches:typeof resultMatches==='boolean'?resultMatches:null};
 }
-module.exports={maintenanceProgressDiagnostic,H,norm,physical,read,json,inventory,samePinned,assertStatus,assertNoKernelHooks,observeDifference,validateExternalCapture,validateCohortTarget,loadRootAdmission,loadProductTarget};
+module.exports={maintenanceProgressDiagnostic,H,norm,physical,read,json,runtimeAtStartup,inventory,samePinned,assertStatus,assertNoKernelHooks,observeDifference,validateExternalCapture,validateCohortTarget,loadRootAdmission,loadProductTarget};
