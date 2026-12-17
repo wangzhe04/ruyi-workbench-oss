@@ -73,7 +73,7 @@ function validItems(items,request) {
 }
 
 export function checkedSet(data,request) {
-  if (!request || !digest(data?.briefId) || data.executed!==false || data.reviewRequired!==true ||
+  if (!request || data?.sequence!==undefined || !digest(data?.briefId) || data.executed!==false || data.reviewRequired!==true ||
       !setStages.includes(data.stage) || !Array.isArray(data.reasons) || !Array.isArray(data.items) ||
       data.matches!==undefined || data.items.length<2 || data.items.length>7 || !positive(data.step) ||
       (request.id!==undefined ? request.id!==data.briefId : request.actions?.length!==data.items.length) ||

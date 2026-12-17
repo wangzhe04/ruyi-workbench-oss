@@ -1,7 +1,7 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton } from './hyperlink-controls.js';
+import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton, coverageDetails } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
-import { briefHandoff, usageDetails, renderSet } from './hyperlink-set.js';
+import { briefHandoff, usageDetails, renderBriefList } from './hyperlink-set.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
   routeModes, routeSettings, directionKeys
@@ -160,6 +160,7 @@ function preview(result,data,request,ctx) {
   estimate.append(el('strong','',work));
   estimate.append(note(e.candidates?text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):operations));
   estimate.append(note(text('briefUnit')));
+  coverageDetails(estimate,data);
   if (e.candidates && request?.samples>e.candidates) {
     estimate.append(badge(text('briefReduced',{asked:request.samples,available:e.candidates}),'warn'));
   }
@@ -211,9 +212,9 @@ export function renderBrief(host,ctx,item,memory) {
     host.querySelector('.hl-brief')?.remove();
     const local={...ctx,memory,signal:current.signal};
     if (mode==='single') renderSingle(host,local,item,memory);
-    else renderSet(host,local,mode==='lookup',preview);
+    else renderBriefList(host,local,mode,preview,item);
   };
-  for (const key of ['single','set','lookup']) {
+  for (const key of ['single','set','sequence','lookup']) {
     const tab=button(text('briefMode.'+key),()=>show(key));
     tab.dataset.mode=key;
     tabs.set(key,tab);

@@ -184,6 +184,24 @@ imports.push({run:'a'.repeat(32),state:'done',operation:'motion_audition',auditi
       issues:[{metric:'grip',action:'review_grip',value:1.116227,limit:.339588,frames:[0,2]},
         {metric:'forwardMinFraction',action:'review_intent',value:-.98755,limit:.7,frames:null}]}
   ]}});
+const footfalls={stepContext:'source_2off_2on_v1',steps:2,stepSupportStatus:'estimated',stepFrames:[60,93]};
+const firstPhase={index:1,startFrame:0,endFrame:60,status:'passed',checks:{criteria:'passed'},issueCount:0,issues:[],
+  metrics:{steps:0,stepSupportStatus:'estimated',stepFrames:[]},
+  gesture:{kind:'look-up',hand:null,status:'supported',reason:'head_pitch',metrics:{peakFrame:31,holdFrames:18,peakPitchDegrees:22.72}}};
+const lastPhase={index:2,startFrame:60,endFrame:120,status:'passed',checks:{criteria:'passed'},issueCount:0,issues:[],
+  metrics:footfalls,intent:stop,gesture:{kind:'wave',hand:'left',status:'conflict',reason:'opposite_hand',
+    metrics:{peakFrame:78,holdFrames:24,maxHeight:.51,maxForward:.41,maxReach:.93,heightDrop:-.15,lateralSpan:.25,reversals:0,handUp:-.826512}}};
+const segmented={...trialJob.audition,count:1,recommendedIndex:null,phaseCount:2,phasesSha256:'a'.repeat(64)};
+imports.push({run:'10'.repeat(16),state:'done',operation:'motion_audition',audition:{...segmented,
+  candidates:[{...best,index:1,checks:{phases:'passed'},phaseIntentStatus:'supported',phaseGestureStatus:'conflict',
+    phases:[firstPhase,lastPhase]}]}});
+const incompleteIssue={phaseIndex:2,metric:'phaseWindow',action:'missing_evidence',value:null,frames:null};
+imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audition:{...segmented,status:'inconclusive',eligibleCount:0,
+  candidates:[{...best,index:1,checks:{phases:'inconclusive'},status:'inconclusive',eligible:false,issueCount:1,issues:[incompleteIssue],
+    phaseGestureStatus:'inconclusive',phases:[firstPhase,{index:2,startFrame:60,endFrame:135,status:'inconclusive',
+      checks:{criteria:'inconclusive'},metrics:{},issueCount:1,issues:[incompleteIssue],
+      gesture:{kind:'look-up',hand:null,status:'inconclusive',reason:'window_outside_motion',metrics:{}}}]}]}});
+
 (async () => {
   let fx;
   try {
@@ -253,6 +271,45 @@ imports.push({run:'a'.repeat(32),state:'done',operation:'motion_audition',auditi
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
+        if (data.action==='brief' && data.brief.id==='7'.repeat(64)) {
+          const candidate='rlink:'+'2'.repeat(32)+':1';
+          const phases=['idle','walk','run','stop','turn'].map((activity,i)=>({index:i+1,reviewRequired:true,
+            activity,startFrame:[0,60,120,180,255][i],endFrame:[60,120,180,255,315][i]}));
+          const limits={generations:1,candidates:1,reviews:1,auditions:2,repairs:0,frameSteps:7560};
+          return json({briefId:data.brief.id,executed:false,step:4,stage:'stop',candidate,reviewRequired:true,
+            reasons:['preview_incomplete','insufficient_budget'],budget:{limits,used:{...limits,auditions:1}},
+            estimate:{frames:315,candidates:0,steps:24,previewCap:0,frameSteps:0,unit:'frame_steps',providerTokens:null,reviewsNeeded:2},
+            coverage:{frames:315,full:false,reviewedFrames:240,pending:[{startFrame:240,endFrame:315}]},
+            previews:[{ref:'rlink:'+'3'.repeat(32)+':2',startFrame:0,endFrame:hlTest.changedCoverage?236:240,full:false}],
+            sequence:{frames:315,transition:5,phases},matches:[],
+            audition:{run:'3'.repeat(32),eligible:1,total:1,measuredRef:candidate,measuredSha256:'3'.repeat(64),measuredCandidate:1,
+              phases:phases.map(p=>({index:p.index,status:'measured',intent:p.index===5?'weak':'supported'}))}});
+        }
+        if (data.action==='brief' && (data.brief.phases || data.brief.id==='8'.repeat(64))) {
+          if (data.brief.id) return json(hlTest.savedSequence);
+          const {phases,transition,steps,samples,budget}=data.brief;
+          let frames=0;
+          const group=phases.map((r,i)=>{
+            const startFrame=frames;
+            frames+=Math.floor(r.seconds*30+1e-8);
+            return {index:i+1,activity:r.activity,gesture:r.gesture,hand:r.hand,startFrame,endFrame:frames,reviewRequired:true};
+          });
+          const candidates=budget.generations?samples:0;
+          const estimate={frames,steps,candidates,frameSteps:frames*candidates*steps,
+            unit:'frame_steps',providerTokens:null,previewCap:budget.reviews};
+          const matches=items.filter(m=>m.frames===frames && (!data.brief.refs || data.brief.refs.includes(m.ref))).slice(0,2)
+            .map(m=>({ref:m.ref,sha256:m.sha256,frames:m.frames,fps:m.fps,candidate:m.candidate,previews:1,verified:false}));
+          const sequence={frames,transition,phases:group};
+          const used=Object.fromEntries(Object.keys(budget).map(k=>[k,0]));
+          const proposal={sequence,estimate,step:1,briefId:'8'.repeat(64),executed:false,budget:{limits:budget,used},matches,
+            stage:matches.length?'audition':candidates?'generate':'stop',reasons:[matches.length?'verify_existing':'no_match','INJECT_ME']};
+          if (proposal.stage!=='stop') {
+            proposal.next={tool:matches.length?'motion_audition':'kimodo_generate',arguments:{private:'DO_NOT_USE'}};
+            hlTest.savedSequence=structuredClone(proposal);
+          }
+          if (hlTest.badSequence) sequence.phases[0].reviewRequired=false;
+          return json(proposal);
+        }
         if (data.action==='brief' && (data.brief.actions || data.brief.id)) {
           if (hlTest.holdSet) await new Promise(resolve=>hlTest.finishSet=resolve);
           const id=data.brief.id, pick=items[1];
@@ -849,6 +906,35 @@ imports.push({run:'a'.repeat(32),state:'done',operation:'motion_audition',auditi
       'an interpolated grip miss opens the bound take on both bracketing frames');
     await click('[data-section=history]');
     if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after grip finding');
+    await click('.hl-entry:nth-child(14)');
+    ok(await wait("document.querySelectorAll('[data-trial-phase]').length===2 && document.querySelector('.hl-pane').innerText.includes('暂无推荐') && document.querySelector('.hl-audition li:first-child').textContent.includes('指定检查') && !document.querySelector('.hl-audition').textContent.includes('优先复核')"),
+      'a gesture conflict with passed hard checks and supported movement cues prevents recommendation');
+    await click('[data-group=trialChecks] summary');
+    await click('[data-trial-phase="1"] summary');
+    await click('[data-trial-phase="1"] [data-group=gestureMeasures] summary');
+    ok(await evaluate("['22.72°','视线方向','估算落脚次数 · 0'].every(t=>document.querySelector('[data-trial-phase]').innerText.includes(t))"),
+      'an upward head measurement is distinct from gaze and a real zero-footfall interval remains visible');
+    await click('[data-trial-phase="2"] summary');
+    await click('[data-trial-phase="2"] [data-group=gestureMeasures] summary');
+    ok(await evaluate("['另一侧手','左手','挥手','-0.15','臂长','第 78 帧','第 60 帧','首次落脚帧'].every(t=>document.querySelector('[data-trial-phase]:last-of-type').innerText.includes(t))"),
+      'phase evidence shows handedness, absolute gesture peak, signed measurements and contact at the phase boundary');
+    await click('[data-footfall="60"]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.querySelectorAll('[data-group=interval] input')[0]?.value==='60' && document.querySelectorAll('[data-group=interval] input')[1]?.value==='60'"),
+      'a boundary footfall opens exactly one frame of the bound source');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(15)')")) throw Error('missing phase evidence history');
+    await click('.hl-entry:nth-child(15)');
+    ok(await wait("document.querySelector('.hl-audition')?.textContent.includes('原动作过短') && !document.querySelector('[data-trial-phase]:last-of-type button')"),
+      'missing tail evidence cannot synthesize a gesture or a source jump');
+    await click('.hl-entry:nth-child(14)');
+    if (!await wait("!!document.querySelector('[data-trial-phase] [data-group=gestureMeasures]') && !document.querySelector('.hl-pane').textContent.includes('原动作过短')")) throw Error('phase evidence not restored');
+    await click('[data-group=trialChecks] summary');
+    await click('[data-trial-phase="2"] summary');
+    await click('[data-trial-phase="2"] [data-trial-issue]:nth-of-type(2)');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.querySelectorAll('[data-group=interval] input')[0]?.value==='78' && document.querySelectorAll('[data-group=interval] input')[1]?.value==='78'"),
+      'a gesture peak opens the right source and absolute frame without selecting a version');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after gesture finding');
     await click('.hl-entry:nth-child(4)');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
       'history never presents a master-only record as whole-job completion');
@@ -1280,7 +1366,82 @@ imports.push({run:'a'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-go=brief]');
     ok(await evaluate("document.querySelector('[data-mode=single]').getAttribute('aria-pressed')==='true' && document.querySelector('[name=reuse]')?.checked"),
       'choosing one library clip explicitly returns to single preflight');
+    await evaluate("hlTest.sequenceStart=hlTest.calls.length");
+    await click('[data-mode=sequence]');
+    ok(await evaluate("document.querySelectorAll('.hl-sequence [data-phase]').length===5 && ['315','7560','2 previews'].every(v=>document.querySelector('.hl-sequence').innerText.includes(v)) && hlTest.calls.length===hlTest.sequenceStart"),
+      'continuous game preset shows total clip frames, budget and a full coverage warning without requesting work');
+    await type('.hl-sequence [name=preset]','dialogue');
+    ok(await evaluate("[...document.querySelectorAll('.hl-sequence [name=gesture]')].map(n=>n.value).join()==',wave,point,lower-hand'"),
+      'dialogue is one take with repeated activities and explicit gestures');
+    await click('.hl-sequence [data-phase="2"] [data-edit=phase]');
+    await type('.hl-sequence [data-phase="2"] [name=gesture]','left:wave');
+    await type('.hl-sequence [data-phase="2"] [name=stepsMin]',0);
+    await type('.hl-sequence [data-phase="2"] [name=speedMax]',2);
+    await type('.hl-sequence [data-phase="2"] textarea','{"criteria":{"trajectoryXZ":{"mode":"keys","toleranceMetres":0.02,"points":[{"frame":31,"x":0,"z":0}]}}}');
+    await click('.hl-sequence [data-phase="2"] [data-move=down]');
+    await click('.hl-sequence .primary');
+    ok(await evaluate("document.activeElement.matches('[data-phase=\"3\"] textarea') && hlTest.sequenceStart===hlTest.calls.length && !document.querySelector('.hl-sequence [role=alert]').hidden"),
+      'reordering never silently shifts an absolute trajectory checkpoint into a new phase');
+    await click('.hl-sequence [data-phase="3"] [data-move=up]');
+    await click('.hl-sequence .primary');
+    ok(await wait("!!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.phases[1].criteria.speedMax===2 && hlTest.calls.at(-1).brief.phases[1].gesture==='wave' && !document.querySelector('.hl-dialog').textContent.includes('DO_NOT_USE')"),
+      'valid phase criteria survive reordering without exposing proposal arguments');
+    ok(await evaluate("hlTest.calls.at(-1).brief.phases[1].hand==='left' && hlTest.calls.at(-1).brief.phases[1].criteria.stepsMin===0 && hlTest.calls.at(-1).brief.phases[2].hand==='right'"),
+      'left and right gestures remain distinct and explicit zero footfalls are preserved');
+    await type('.hl-sequence [name=preset]','free');
+    for (let n=0;n<6;n++) await click('.hl-sequence [data-add=phase]');
+    ok(await evaluate("document.querySelectorAll('.hl-sequence [data-phase]').length===8 && document.querySelector('.hl-sequence [data-add=phase]').disabled && document.querySelector('[name=samples]').max==='3' && !document.querySelector('[data-draft=brief]')"),
+      'eight phases cap both extra rows and the allowed simultaneous candidates');
+    await type('.hl-sequence [name=preset]','dialogue');
+    ok(await evaluate("document.querySelector('.hl-sequence [data-phase=\"2\"] textarea').value.includes('trajectoryXZ')"),
+      'switching presets protects independent edits');
+    await type('.hl-sequence [name=preset]','free');
+    for (let n=0;n<6;n++) {
+      await click('.hl-sequence [data-phase="1"] [data-edit=phase]');
+      await click('.hl-sequence [data-phase="1"] [data-move=delete]');
+    }
+    await click('.hl-sequence [data-group=seqOptions] summary');
+    await evaluate("hlTest.sequenceRef=document.querySelector('.hl-sequence [name=whole]').options[1].value");
+    await type('.hl-sequence [name=whole]',await evaluate('hlTest.sequenceRef'));
+    await click('.hl-sequence .primary');
+    ok(await evaluate("document.activeElement.name==='whole' && hlTest.calls.length===hlTest.sequenceStart+1"),
+      'a whole clip with a different duration cannot be submitted as an exact match');
+    await type('.hl-sequence [name=effort]','stock');
+    await type('.hl-sequence [data-phase="2"] [name=seconds]',3);
+    await type('.hl-sequence [data-phase="2"] [name=gesture]','look-up');
+    await evaluate('hlTest.badSequence=true');
+    await click('.hl-sequence .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-draft=brief],[data-open-phase]')"),
+      'a missing phase review requirement is rejected before a handoff or a clip link');
+    await evaluate('hlTest.badSequence=false');
+    await click('.hl-sequence .primary');
+    ok(await wait("document.querySelectorAll('[data-open-phase]').length===2 && !!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.refs[0]===hlTest.sequenceRef && Object.entries(hlTest.calls.at(-1).brief.budget).every(([k,v])=>k==='auditions'?v===3:v===0)"),
+      'stock-only sequences link exact pending ranges and disable generation, repair and preview budgets');
+    ok(await evaluate("!('hand' in hlTest.calls.at(-1).brief.phases[1])"),
+      'head-only gestures omit the hand');
+    await click('.hl-sequence [data-phase="1"] [data-edit=phase]');
+    ok(await evaluate("[...document.querySelectorAll('.hl-brief-modes,.hl-brief,.hl-sequence,.hl-phase-list,.hl-phase-line,.hl-phase-edit,.hl-brief-result,.hl-brief-base,.hl-brief .hl-field')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'phase order, constraints, stock source and results fit a 320-pixel English viewport');
+    await screenshot('sequence-en-mobile');
     await click('[data-mode=lookup]');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-open-phase]') && hlTest.calls.at(-1).brief.id==='8'.repeat(64) && hlTest.calls.slice(hlTest.sequenceStart).every(c=>c.action==='brief' && !c.brief.prompt && !c.brief.actions && !c.brief.referenceRef) && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
+      'sequence continuation is read-only and preserves the thread and other preflight modes');
+    await click('[data-open-phase="2"]');
+    ok(await wait("[...document.querySelectorAll('[data-group=interval][open] input[type=number]')].slice(0,2).map(n=>n.value).join()==='30,119' && document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2'"),
+      'a whole-take phase opens the second candidate at its exact source interval');
+    await click('[data-section=brief]');
+    await click('[data-mode=lookup]');
+    await type('.hl-brief [name=id]','7'.repeat(64));
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('[data-coverage=partial]')?.innerText.includes('240–314') && document.querySelectorAll('[data-phase-result]').length===5 && document.querySelectorAll('[data-open-phase]').length===5 && !document.querySelector('[name=stockClip],[data-draft=brief]')"),
+      'measured phase results remain bound to the assessed source and label the exact preview gap without asking for another generation');
+    ok(await evaluate("[...document.querySelectorAll('.hl-brief-modes,.hl-phase-list li,.hl-brief-result,.hl-brief .hl-tools')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'measured state badges and the partial-coverage warning fit a compact screen');
+    await evaluate('hlTest.changedCoverage=true');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-open-phase],[data-draft=brief]')"),
+      'a gap cannot be understated when the final preview has been shortened');
     await type('.hl-brief [name=id]','d'.repeat(64));
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('[data-draft=brief]') && !document.querySelector('.hl-dialog').textContent.includes('DO_NOT_USE') && document.querySelector('#promptInput').value===hlTest.previousPrompt && hlTest.calls.slice(hlTest.before).every(c=>!['select','create'].includes(c.action))"),

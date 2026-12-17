@@ -3,7 +3,7 @@ import { apiErrorInfo } from './net.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
 import { beginClipboardWrite } from './disclosure-source.js';
-import { projectCopyText } from './hyperlink-brief-model.js';
+import { projectCopyText, previewCoverage } from './hyperlink-brief-model.js';
 import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews, contactSignal } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
@@ -81,6 +81,16 @@ export function badge(value, kind = '') {
 }
 export function clipTitle(item) {
   return positive(item.candidate) ? text('candidate',{n:item.candidate}) : opName(item);
+}
+export function coverageDetails(host,data) {
+  const c=previewCoverage(data,data.sequence?.frames);
+  if (!c) return;
+  const line=el('div','hl-tools');
+  line.dataset.coverage=c.full?'full':'partial';
+  line.append(badge(text('seqCovered',{n:c.reviewedFrames,total:c.frames}),c.full?'':'warn'));
+  if (c.full) line.append(note(text('seqCoveredReview')));
+  else line.append(note(text('seqGap',{start:c.reviewedFrames,end:c.frames-1})));
+  host.append(line);
 }
 export function partialStatus(item) {
   const q = item.quality;

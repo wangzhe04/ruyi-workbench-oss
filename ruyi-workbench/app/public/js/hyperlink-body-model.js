@@ -1,5 +1,6 @@
 import { count, positive, digest, refRun, rows } from './hyperlink-model.js';
 import { activities, styles, angleMetrics, cueActivities } from './hyperlink-brief-model.js';
+import { gestures } from './hyperlink-sequence-model.js';
 
 const states=['passed','failed','inconclusive','measured'];
 const within=(v,lo,hi)=>Number.isFinite(v) && v>=lo && v<=hi;
@@ -197,9 +198,113 @@ export function cueEvidence(activity,candidate) {
   return v;
 }
 
+const priority=['failed','inconclusive','passed','measured'];
+const worst=flags=>priority.find(s=>flags.includes(s))||'measured';
+const hardChecks=['criteria','limits','targets','scene','space'];
+export function footfalls(m,lo,hi,total) {
+  if (!m || !['steps','stepFrames','stepSupportStatus','stepContext'].some(k=>Object.hasOwn(m,k))) return null;
+  const {steps:n,stepFrames:events,stepSupportStatus:status}=m;
+  const shared=m.stepContext!==undefined;
+  if (shared && (m.stepContext!=='source_2off_2on_v1' || !positive(total))) return false;
+  if (!count(lo) || !positive(hi) || lo>=hi || !Array.isArray(events) ||
+      !['estimated','sparse','no_support','unavailable'].includes(status)) return false;
+  if (n===null) return !events.length && status!=='estimated'?{status,n,events}:false;
+  const first=shared?Math.max(lo,2):lo+2;
+  const end=shared?Math.min(hi,total-1):hi-1;
+  if (!count(n) || n>hi-lo || status!=='estimated' || events.length!==Math.min(n,12) ||
+      !events.every((f,i)=>frame(f,first,end) && (!i || events[i-1]<f))) return false;
+  return {status,n,events,shared};
+}
+
+export const gestureReasons={
+  supported:['sustained_raise','lateral_reversals','sustained_drop','head_pitch','forward_extension'],
+  weak:['partial_cues','transient'],
+  conflict:['no_match','opposite_hand'],
+  inconclusive:['window_outside_motion','insufficient_samples','estimated_source','unsupported_skeleton',
+    'missing_reference','head_orientation_unknown']
+};
+const supportedGesture={'stop-hand':'sustained_raise',wave:'lateral_reversals','lower-hand':'sustained_drop',
+  'look-up':'head_pitch',point:'forward_extension'};
+
+export function gestureEvidence(g,lo,hi,frames) {
+  const head=g?.kind==='look-up';
+  if (!gestures.includes(g?.kind) || (head?g.hand!==null:!['left','right'].includes(g.hand)) ||
+      !cueStates.includes(g.status) || !gestureReasons[g.status].includes(g.reason) ||
+      g.status==='supported' && supportedGesture[g.kind]!==g.reason ||
+      head && g.reason==='opposite_hand' || !head && g.reason==='head_orientation_unknown' ||
+      !count(lo) || !positive(hi) || lo>=hi || !positive(frames) ||
+      (hi>frames)!==(g.reason==='window_outside_motion')) return null;
+  const v=g.metrics;
+  if (!v || typeof v!=='object' || Array.isArray(v)) return null;
+  if (g.status==='inconclusive') return Object.keys(v).length?null:g;
+  if (!frame(v.peakFrame,lo,hi) || !count(v.holdFrames) || v.holdFrames>hi-lo) return null;
+  if (head) return within(v.peakPitchDegrees,-90,90) && Object.keys(v).length===3?g:null;
+  if (v.handUp!==null && !within(v.handUp,-1,1) || Object.keys(v).length!==9) return null;
+  return ['maxHeight','maxForward','heightDrop'].every(k=>within(v[k],-1e12,1e12)) &&
+    ['maxReach','lateralSpan'].every(k=>within(v[k],0,1e12)) && count(v.reversals) && v.reversals<hi-lo?g:null;
+}
+
+export const cueTier=c=>Math.max(cueStates.indexOf(c?.intent?.status),cueStates.indexOf(c?.phaseIntentStatus),
+  cueStates.indexOf(c?.phaseGestureStatus));
+
+function insideFinding(issue,phase,frames) {
+  if (!phase || typeof issue?.action!=='string' || issue.phaseIndex!==phase.index) return false;
+  const f=issue.frames;
+  return f==null || Array.isArray(f) && f.length===2 && count(f[0]) && positive(f[1]) &&
+    f[0]>=phase.startFrame && f[0]<f[1] && f[1]<=Math.min(phase.endFrame,frames);
+}
+
+// A recommendation belongs to one ordered set of time windows. A short
+// source may describe its missing windows but must not link to absent frames.
+function phasesValid(c,n) {
+  const list=c.phases;
+  if (!n) return list===undefined && c.checks?.phases===undefined && c.phaseIntentStatus===undefined && c.phaseGestureStatus===undefined &&
+    !c.issues.some(v=>v.phaseIndex!==undefined);
+  if (!Array.isArray(list) || list.length!==n || !positive(c.frames)) return false;
+  let previous=0,issues=0,cue=-1,gesture=-1;
+  for (const [i,p] of list.entries()) {
+    const {startFrame:lo,endFrame:hi,checks,metrics}=p||{};
+    if (p?.index!==i+1 || !count(lo) || !positive(hi) || lo<previous || hi-lo<3 || hi>9600 ||
+        !checks || typeof checks!=='object' || Array.isArray(checks) ||
+        !Object.entries(checks).every(([k,v])=>hardChecks.includes(k) && priority.slice(0,3).includes(v)) ||
+        (!p.intent && !p.gesture && !Object.keys(checks).length) || !count(p.issueCount) || p.issueCount>256 ||
+        (p.issueCount>0)!==['failed','inconclusive'].includes(p.status) || !Array.isArray(p.issues) ||
+        p.issues.length!==Math.min(p.issueCount,2) || !p.issues.every(v=>insideFinding(v,p,c.frames)) ||
+        !metrics || typeof metrics!=='object' || Array.isArray(metrics) || footfalls(metrics,lo,hi,c.frames)===false ||
+        metrics.frames!==undefined && metrics.frames!==hi-lo) return false;
+    if (hi>c.frames) {
+      if (p.status!=='inconclusive' || Object.values(checks).some(x=>x!=='inconclusive') ||
+          Object.keys(metrics).length || p.issueCount!==1 || p.issues[0]?.metric!=='phaseWindow' ||
+          p.issues[0].frames!==null || p.issues[0].value!==null || p.issues[0].action!=='missing_evidence' ||
+          p.intent && p.intent.status!=='inconclusive') return false;
+    } else if (p.status!==worst(Object.values(checks))) return false;
+    for (const key of ['trajectory','grip','carriedBox']) {
+      const peak=metrics[key+'PeakFrame'];
+      if (peak!=null && !frame(peak,lo,hi-(metrics[key+'PeakFraction']?1:0))) return false;
+    }
+    if (p.intent!==undefined) {
+      if (!cueEvidence(p.intent?.activity,{frames:hi-lo,intent:p.intent})) return false;
+      cue=Math.max(cue,cueStates.indexOf(p.intent.status));
+    }
+    if (p.gesture!==undefined) {
+      if (!gestureEvidence(p.gesture,lo,hi,c.frames)) return false;
+      gesture=Math.max(gesture,cueStates.indexOf(p.gesture.status));
+    }
+    previous=hi;
+    issues+=p.issueCount;
+  }
+  const status=worst(list.map(p=>p.status));
+  return cueStates[cue]===c.phaseIntentStatus && cueStates[gesture]===c.phaseGestureStatus &&
+    c.checks?.phases===status && c.issueCount>=issues &&
+    c.status===worst([status,c.status]) && c.issues.every(v=>v.phaseIndex===undefined ||
+      positive(v.phaseIndex) && insideFinding(v,list[v.phaseIndex-1],c.frames));
+}
+
 export function auditionEvidence(a) {
   if (a?.schema!=='ruyi.motion.audition.v1' || !positive(a.count) || a.count>12 || a.reviewRequired!==true ||
       !Array.isArray(a.candidates) || a.candidates.length!==a.count) return null;
+  if (a.phaseCount!==undefined ? !positive(a.phaseCount) || a.phaseCount<2 || a.phaseCount>8 ||
+      a.phaseCount*a.count>24 || a.intent!==undefined || !digest(a.phasesSha256) : a.phasesSha256!==undefined) return null;
   const seen=new Set();
   let last=-1;
   for (const r of a.candidates) {
@@ -211,7 +316,9 @@ export function auditionEvidence(a) {
         r.eligible && Object.values(r.checks||{}).some(status=>!['passed','measured'].includes(status)) ||
         r.ref!=null && !refRun(r.ref)) return null;
     if (a.intent!==undefined && !cueEvidence(a.intent,r) || a.intent===undefined && r.intent!==undefined) return null;
-    const tier=['passed','measured','inconclusive','failed'].indexOf(r.status)*4+cueStates.indexOf(r.intent?.status);
+    if (!phasesValid(r,a.phaseCount) || footfalls(r.metrics,0,r.frames)===false) return null;
+    const tier=['passed','measured','inconclusive','failed'].indexOf(r.status)*4+
+      Math.max(0,cueTier(r));
     if (tier<last) return null;
     last=tier;
     seen.add(r.index);
@@ -219,6 +326,6 @@ export function auditionEvidence(a) {
   const hits=a.candidates.filter(r=>r.eligible);
   if (hits.length && hits[0]!==a.candidates[0]) return null;
   const status=hits[0]?.status==='passed'?'passed':hits.length || a.candidates.some(r=>r.status==='inconclusive')?'inconclusive':'failed';
-  const pick=hits.find(r=>r.intent?.status!=='conflict');
+  const pick=hits.find(r=>cueStates[cueTier(r)]!=='conflict');
   return status===a.status && hits.length===a.eligibleCount && (pick?.index??null)===a.recommendedIndex?a:null;
 }

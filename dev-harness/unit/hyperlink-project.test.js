@@ -907,6 +907,233 @@ test('preflight projections reject active execution, changed budgets and malform
   }
 });
 
+test('footfall evidence distinguishes sparse samples, estimated zero and cross-boundary events',async()=>{
+  const {footfalls}=await anatomy;
+  const metrics={steps:0,stepSupportStatus:'estimated',stepFrames:[]};
+  assert.equal(footfalls(metrics,0,60).n,0);
+  assert.equal(footfalls({...metrics,steps:null,stepSupportStatus:'sparse'},0,60).n,null);
+  assert.equal(footfalls({},0,60),null);
+  const crossing={...metrics,steps:3,stepFrames:[30,42,59],stepContext:'source_2off_2on_v1'};
+  assert.deepEqual(footfalls(crossing,30,60,120).events,crossing.stepFrames);
+  assert.equal(footfalls(crossing,30,60,60),false);
+  assert.equal(footfalls(crossing,30,60),false);
+  for (const change of [{stepFrames:[30,30,50]},{stepFrames:[30,29,59]},{stepFrames:[30,35,60]},
+    {steps:4},{steps:null},{stepContext:undefined},{stepSupportStatus:'unavailable'}]) {
+    assert.equal(footfalls({...crossing,...change},30,60,120),false);
+  }
+  assert.equal(footfalls({...metrics,steps:20,stepFrames:Array.from({length:12},(_,i)=>i+3)},0,90).n,20);
+});
+
+test('phase impressions can block a recommendation without rewriting independent hard checks',async()=>{
+  const {auditionEvidence,cueSignals,gestureEvidence}=await anatomy;
+  const signals={...Object.fromEntries(cueSignals.map(k=>[k,0])),supportStatus:'estimated'};
+  const intent={activity:'idle',status:'supported',score:99,signals,reasons:['quiet_root']};
+  const metrics={peakFrame:16,holdFrames:10,maxHeight:.52,maxForward:.41,maxReach:.9,heightDrop:-.12,lateralSpan:.6,reversals:4,handUp:null};
+  const gesture={kind:'wave',hand:'left',status:'supported',reason:'lateral_reversals',metrics};
+  const a={index:1,startFrame:0,endFrame:30,checks:{criteria:'passed'},status:'passed',
+    metrics:{steps:0,stepSupportStatus:'estimated',stepFrames:[]},issueCount:0,issues:[],intent,gesture};
+  const b={index:2,startFrame:30,endFrame:60,checks:{},status:'measured',metrics:{},issueCount:0,issues:[],
+    gesture:{kind:'look-up',hand:null,status:'supported',reason:'head_pitch',metrics:{peakFrame:37,holdFrames:5,peakPitchDegrees:23}}};
+  const candidate={index:1,eligible:true,status:'passed',checks:{phases:'passed'},score:80,issueCount:0,issues:[],
+    sha256:item.sha256,ref:item.ref,frames:60,phaseIntentStatus:'supported',phaseGestureStatus:'supported',phases:[a,b]};
+  const r={schema:'ruyi.motion.audition.v1',count:1,eligibleCount:1,status:'passed',recommendedIndex:1,phaseCount:2,
+    reviewRequired:true,phasesSha256:'2'.repeat(64),candidates:[candidate]};
+  assert.equal(auditionEvidence(r),r);
+  const wrongHand={...gesture,status:'conflict',reason:'opposite_hand'};
+  const conflicting={...candidate,phaseGestureStatus:'conflict',phases:[{...a,gesture:wrongHand},b]};
+  assert.equal(auditionEvidence({...r,candidates:[conflicting]}),null);
+  assert.ok(auditionEvidence({...r,recommendedIndex:null,candidates:[conflicting]}));
+  const unavailable={kind:'look-up',hand:null,status:'inconclusive',reason:'head_orientation_unknown',metrics:{}};
+  assert.ok(gestureEvidence(unavailable,30,60,60));
+  assert.equal(gestureEvidence({...unavailable,metrics:{peakFrame:0}},30,60,60),null);
+  const stopHand={kind:'stop-hand',hand:'right',status:'supported',reason:'sustained_raise',metrics:{
+    peakFrame:270,holdFrames:27,reversals:0,maxHeight:-.110352,maxForward:.816494,maxReach:.978934,
+    heightDrop:.101222,lateralSpan:.1903,handUp:.606138}};
+  assert.equal(gestureEvidence(stopHand,240,300,300),stopHand);
+  assert.equal(gestureEvidence({...stopHand,metrics:{...stopHand.metrics,handUp:1.1}},240,300,300),null);
+  for (const patch of [{hand:null},{kind:'other'},{reason:'head_pitch'},{metrics:{...metrics,peakFrame:30}},
+    {metrics:{...metrics,holdFrames:31}},{metrics:{...metrics,maxReach:-.5}},{metrics:{...metrics,reversals:1.1}}]) {
+    assert.equal(gestureEvidence({...gesture,...patch},0,30,60),null);
+  }
+  for (const patch of [{intent:'walk'},{phasesSha256:null},{phaseCount:1},{phaseCount:3},
+    ...[{phaseGestureStatus:'weak'},{phaseIntentStatus:'conflict'},{checks:{phases:'failed'}},
+      {phases:[b,a]},{phases:[a,{...b,startFrame:29}]},{phases:[a,{...b,endFrame:61}]},
+      {phases:[a,{...b,metrics:{trajectoryPeakFrame:6}}]}].map(v=>({candidates:[{...candidate,...v}]}))]) {
+    assert.equal(auditionEvidence({...r,...patch}),null);
+  }
+});
+
+test('a missing tail is explicit and issue ranges cannot escape their phase',async()=>{
+  const {auditionEvidence}=await anatomy;
+  const issue={phaseIndex:2,metric:'phaseWindow',value:null,frames:null,action:'missing_evidence'};
+  const p={index:1,startFrame:0,endFrame:30,checks:{criteria:'passed'},status:'passed',issueCount:0,issues:[],metrics:{}};
+  const q={index:2,startFrame:30,endFrame:60,checks:{criteria:'inconclusive'},status:'inconclusive',issueCount:1,issues:[issue],metrics:{}};
+  const c={index:1,eligible:false,status:'inconclusive',checks:{phases:'inconclusive'},score:null,issueCount:1,issues:[issue],
+    sha256:item.sha256,frames:50,phases:[p,q]};
+  const r={schema:'ruyi.motion.audition.v1',count:1,eligibleCount:0,status:'inconclusive',recommendedIndex:null,phaseCount:2,
+    reviewRequired:true,phasesSha256:'2'.repeat(64),candidates:[c]};
+  assert.ok(auditionEvidence(r));
+  for (const patch of [{phaseIndex:3},{frames:[49,51]},{frames:[0,1]},{frames:[30,31]}]) {
+    const changed={...issue,...patch};
+    assert.equal(auditionEvidence({...r,candidates:[{...c,issues:[changed],phases:[p,{...q,issues:[changed]}]}]}),null);
+  }
+});
+
+const sequence=import(pathToFileURL(path.join(root,'js/hyperlink-sequence-model.js')).href);
+
+test('continuous takes use an absolute shared clock and charge no extra transition frames',async()=>{
+  const {sequenceLayout,sequenceRequest,sequencePresets,sampleLimit}=await sequence;
+  const {game,dialogue,free}=sequencePresets;
+  const base={phases:game,steps:24,style:'neutral',effort:'reuse',skeleton:'somaskel77',samples:1,transition:5,query:''};
+  assert.deepEqual(sequenceLayout(game).phases.map(p=>[p.startFrame,p.endFrame]),[[0,60],[60,120],[120,180],[180,255],[255,315]]);
+  assert.equal(sequenceLayout(dialogue).frames,180);
+  const plan=sequenceRequest({...base,query:'  stock  ',referenceRef:'private',prompt:'private',gestures:['ignored']}).brief;
+  assert.equal(plan.budget.frameSteps,7560);
+  assert.equal(plan.query,'stock');
+  assert.doesNotMatch(JSON.stringify(plan),/private|ignored/);
+  assert.equal(sequenceRequest({...base,transition:29,samples:4}).brief.budget.frameSteps,30240);
+  assert.deepEqual(sequenceRequest({...base,effort:'stock',caps:{generations:3,repairs:3,reviews:3,auditions:2}}).brief.budget,
+    {generations:0,candidates:0,frameSteps:0,reviews:0,repairs:0,auditions:2});
+  assert.equal(sequenceRequest({...base,caps:{frameSteps:0}}).brief.budget.frameSteps,0);
+  assert.equal(sequenceLayout([{...free[0],seconds:1.999},free[1]]).frames,89);
+  const long=Array.from({length:3},()=>({activity:'walk',seconds:10}));
+  assert.ok(sequenceRequest({...base,phases:long}).brief);
+  assert.equal(sequenceRequest({...base,phases:long,caps:{reviews:4}}).brief.budget.reviews,4);
+  assert.equal(sequenceRequest({...base,phases:long,caps:{reviews:5}}).error,'seqInvalid');
+  assert.equal(sequenceRequest({...base,phases:long,steps:1000,samples:8}).brief.budget.frameSteps,3600000);
+  const space=[{joint:'body',mode:'inside',radiusMetres:.06,boxMin:[-1,-1,-1],boxMax:[1,2,1],startFrame:45,endFrame:75}];
+  const across=sequenceRequest({...base,groundMetres:0,wholeJson:JSON.stringify({space})}).brief;
+  assert.deepEqual(across.space,space);
+  assert.equal(across.groundMetres,0);
+  for (const change of [{wholeJson:'{"prompt":"not allowed"}'},{wholeJson:'{"budget":{}}'},{groundMetres:Infinity},
+      {wholeJson:JSON.stringify({space:[{...space[0],startFrame:300,endFrame:320}]})}]) {
+    assert.equal(sequenceRequest({...base,...change}).error,'seqWholeCheck');
+  }
+  assert.equal(sequenceRequest({...base,phases:[...long,free[1]]}).error,'seqDuration');
+  for (const n of [2,3,4,5,6,7,8]) assert.equal(sampleLimit(n),Math.min(8,Math.floor(24/n)));
+  for (const patch of [{phases:[]},{phases:[free[0]]},{phases:[...game,...dialogue]},
+    ...[{activity:'dance'},{gesture:'outside'},{seconds:.99},{seconds:10.01},{seconds:NaN}].map(p=>({phases:[{...free[0],...p},free[1]]})),
+    {samples:5},{samples:1.5},{transition:0},{transition:30},{transition:1.5},{style:'invalid'},
+    {query:'x'.repeat(129)},{steps:0},{steps:1001},{caps:{generations:4}},{caps:{auditions:-1}},{caps:{unknown:1}}]) {
+    assert.equal(sequenceRequest({...base,...patch}).error,'seqInvalid');
+  }
+});
+
+test('phase checks stay inside the authored interval and are never moved with a reordered phase',async()=>{
+  const {sequenceRequest,sequencePresets}=await sequence;
+  const [a,b]=sequencePresets.free;
+  const base={steps:24,style:'neutral',effort:'reuse',skeleton:'somaskel77',samples:1,transition:5,query:''};
+  const params=(json,other={})=>sequenceRequest({...base,phases:[a,{...b,json:JSON.stringify(json),...other}]});
+  const trajectoryXZ={points:[{frame:30,x:0,z:0},{frame:59,x:0,z:2}],mode:'linear',toleranceMetres:.1};
+  const valid={criteria:{trajectoryXZ,stepsMin:0,stepsMax:2,grip:{distanceMetres:.3,toleranceMetres:.1,startFrame:30,endFrame:60}}};
+  const result=params(valid,{speedMin:.1,speedMax:2,gesture:'point'});
+  assert.deepEqual(result.brief.phases[1],{...b,gesture:'point',hand:'right',criteria:{...valid.criteria,speedMin:.1,speedMax:2}});
+  assert.equal(params({},{gesture:'point',hand:'left'}).brief.phases[1].hand,'left');
+  assert.ok(!Object.hasOwn(params({},{gesture:'look-up'}).brief.phases[1],'hand'));
+  assert.equal(params({},{hand:'left'}).error,'seqInvalid');
+  assert.equal(params({},{gesture:'look-up',hand:'right'}).error,'seqInvalid');
+  assert.equal(params({},{gesture:'wave',hand:'both'}).error,'seqInvalid');
+  assert.equal(params({},{stepsMin:1.5}).error,'seqCondition');
+  assert.equal(params({},{stepsMin:2,stepsMax:1}).error,'seqCondition');
+  assert.deepEqual(params({},{stepsMin:0,stepsMax:2}).brief.phases[1].criteria,{stepsMin:0,stepsMax:2});
+  assert.equal(sequenceRequest({...base,phases:[{...b,json:JSON.stringify(valid)},a]}).phase,0);
+  for (const json of [{prompt:'private'},{rootPath:trajectoryXZ.points},{criteria:{stepsMin:.5}},
+    {criteria:{stepsMax:9601}},{criteria:{stepsMin:3,stepsMax:2}},
+    {criteria:{trajectoryXZ:{...trajectoryXZ,points:[{frame:29,x:0,z:1}]}}},
+    {criteria:{grip:{...valid.criteria.grip,startFrame:29}}},{criteria:{grip:{...valid.criteria.grip,endFrame:61}}},
+    {targets:[{joint:'left-hand',position:[0,0,0],frame:4,toleranceMetres:.02}]}]) {
+    assert.deepEqual(params(json),{error:'seqCondition',phase:1});
+  }
+  assert.equal(params({criteria:{speedMin:.2}},{speedMin:.1}).error,'seqCondition');
+  assert.equal(params({},{speedMin:.5,speedMax:.4}).error,'seqCondition');
+});
+
+test('sequence IDs, whole clip identities, per-phase reviews and budget bounds are enforced on receipt',async()=>{
+  const {sequenceLayout,sequenceRequest,sequencePresets,checkedSequence}=await sequence;
+  const {checkedBrief}=await preflight;
+  const {checkedLookup}=await actionSet;
+  const source={ref:'rlink:'+run+':1',candidate:2,sha256:'2'.repeat(64),frames:60,fps:30,skeleton:'somaskel77'};
+  const base={phases:[{activity:'idle',seconds:1,gesture:'wave'},sequencePresets.free[1]],steps:24,style:'neutral',
+    effort:'stock',skeleton:source.skeleton,samples:1,transition:5,query:'',source};
+  const brief=sequenceRequest(base).brief;
+  assert.deepEqual(brief.refs,[source.ref]);
+  for (const patch of [{frames:61},{skeleton:'smplx22'},{fps:60},{ref:'private'},{sha256:'x'}]) {
+    assert.equal(sequenceRequest({...base,source:{...source,...patch}}).error,'seqSourceMismatch');
+  }
+  assert.equal(sequenceRequest({...base,query:'stock'}).error,'seqSourceMismatch');
+  const seq=sequenceLayout(brief.phases);
+  seq.transition=5;
+  for (const p of seq.phases) p.reviewRequired=true;
+  const match={...source,verified:false,previews:1};
+  const data={briefId:'d'.repeat(64),sequence:seq,step:1,executed:false,stage:'audition',matches:[match],reasons:[],
+    budget:{limits:brief.budget,used:{...brief.budget,auditions:0}},
+    estimate:{unit:'frame_steps',providerTokens:null,previewCap:0,steps:24,frames:60,candidates:0,frameSteps:0}};
+  const id={id:data.briefId};
+  assert.ok(checkedSequence(data,brief,source));
+  assert.ok(checkedSequence(data,id));
+  assert.ok(!checkedBrief(data));
+  assert.ok(!checkedLookup(data,id.id));
+  assert.ok(!checkedSequence(data,brief));
+  assert.ok(!checkedSequence(data,{id:'b'.repeat(64)}));
+  for (const patch of [{reviewRequired:false},{index:0},{startFrame:1},{endFrame:31},{activity:'run'},{gesture:'look-up'},{hand:'left'},{hand:undefined}]) {
+    assert.ok(!checkedSequence({...data,sequence:{...seq,phases:[{...seq.phases[0],...patch},seq.phases[1]]}},brief,source));
+  }
+  for (const patch of [{sequence:{...seq,transition:4}},{sequence:{...seq,frames:90}},{items:[]},{executed:true},
+    {stage:'generate'},{estimate:{...data.estimate,frameSteps:1}},{budget:{...data.budget,limits:{...brief.budget,reviews:1}}},
+    ...[{verified:true},{ref:'rlink:'+run+':0'},{sha256:'0'.repeat(64)},{candidate:1},{frames:59},{fps:25}]
+      .map(change=>({matches:[{...match,...change}]}))]) assert.ok(!checkedSequence({...data,...patch},brief,source));
+});
+
+test('preview coverage proves an ordered prefix and separates the remaining interval from manual approval',async()=>{
+  const {previewCoverage}=await preflight;
+  const ref='rlink:'+run+':1';
+  const head={ref,startFrame:0,endFrame:240,full:false},tail={ref:'rlink:'+run+':2',startFrame:240,endFrame:315,full:false};
+  const coverage={frames:315,reviewedFrames:240,full:false,pending:[{startFrame:240,endFrame:315}]};
+  const data={candidate:'rlink:'+run+':0',stage:'stop',coverage,previews:[head]};
+  assert.equal(previewCoverage(data,315),coverage);
+  const full={...coverage,full:true,reviewedFrames:315,pending:[]};
+  assert.equal(previewCoverage({...data,stage:'ready',coverage:full,previews:[head,tail]}),full);
+  assert.equal(previewCoverage(data,320),false);
+  for (const patch of [{stage:'ready'},{coverage:full},{coverage:{...coverage,pending:[]}},
+    {coverage:{...coverage,pending:[{startFrame:241,endFrame:315}]}},
+    {coverage:{...coverage,reviewedFrames:241}},{candidate:'private'},{previews:[tail,head]},
+    {previews:[{...head,endFrame:242}]},{previews:[{...head,startFrame:1}]},{previews:[{...head,full:true}]}]) {
+    assert.equal(previewCoverage({...data,...patch}),false);
+  }
+  assert.equal(previewCoverage({coverage:{scanned:12,total:36,considered:3,truncated:true}}),null);
+});
+
+test('sequence inspection binds the measured master and names only conflicts on valid phases',async()=>{
+  const {sequenceRequest,sequenceLayout,sequencePresets,checkedSequence,measuredSource}=await sequence;
+  const request=sequenceRequest({phases:sequencePresets.game,query:'',style:'neutral',samples:1,
+    steps:24,transition:5,skeleton:'somaskel77',effort:'reuse'}).brief;
+  const seq=sequenceLayout(request.phases);
+  seq.transition=5;
+  for (const p of seq.phases) p.reviewRequired=true;
+  const measured={run,measuredRef:'rlink:'+run+':1',measuredSha256:'1'.repeat(64),measuredCandidate:2,
+    phases:seq.phases.map(p=>({index:p.index,status:'measured',intent:'supported'}))};
+  const data={stage:'stop',step:3,briefId:'d'.repeat(64),executed:false,sequence:seq,reasons:['insufficient_budget'],
+    matches:[],budget:{limits:request.budget,used:{...request.budget,auditions:1}},
+    estimate:{frames:315,steps:24,candidates:0,frameSteps:0,previewCap:0,reviewsNeeded:2,unit:'frame_steps',providerTokens:null},
+    audition:measured};
+  const lookup={id:data.briefId};
+  assert.ok(checkedSequence(data,lookup));
+  assert.deepEqual(measuredSource(data),{ref:measured.measuredRef,sha256:measured.measuredSha256,candidate:2,frames:315,fps:30});
+  assert.equal(measuredSource({...data,audition:{...measured,measuredSha256:undefined}}),null);
+  const known={...measuredSource(data),verified:false,previews:0};
+  assert.ok(checkedSequence({...data,matches:[known]},lookup));
+  for (const patch of [{candidate:1},{sha256:'0'.repeat(64)}]) assert.ok(!checkedSequence({...data,matches:[{...known,...patch}]},lookup));
+  const blocked={...data,stage:'blocked',audition:undefined,reasons:['route_step_conflict'],
+    phaseBlockers:[{index:2,reasons:['route_step_conflict']}]};
+  assert.ok(checkedSequence(blocked,request));
+  for (const p of [{index:0},{index:6},{reasons:['unknown']}]) {
+    assert.ok(!checkedSequence({...blocked,phaseBlockers:[{...blocked.phaseBlockers[0],...p}]},request));
+  }
+  for (const patch of [{step:20},{step:19,next:{}},{candidate:'rlink:'+run+':2'},{estimate:{...data.estimate,reviewsNeeded:1}},
+    {stage:'ready',audition:{...measured,phases:measured.phases.map(p=>({...p,intent:'conflict'}))}},
+    {audition:{...measured,phases:measured.phases.slice(1)}}]) assert.ok(!checkedSequence({...data,...patch},lookup));
+});
+
 const actionSet=import(pathToFileURL(path.join(root,'js/hyperlink-set-model.js')).href);
 
 test('independent game clips share one budget without sharing single-clip settings',async()=>{
@@ -1025,8 +1252,13 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {cueKeys,cueBounds,routeModes}=await preflight;
   const {footLockReasons,cycleReasons}=await model;
   const {setStates,setStages}=await actionSet;
+  const {sequencePresets,gestures}=await sequence;
+  const {gestureReasons}=await anatomy;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
-    setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','lookup'],
+    setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
+    seqPreset:Object.keys(sequencePresets),seqGesture:gestures,
+    gestureReason:Object.values(gestureReasons).flat(),seqHand:['left','right'],
+    gestureMetric:['peakPitchDegrees','holdFrames','maxHeight','maxForward','maxReach','heightDrop','lateralSpan','reversals','handUp'],
     routeMode:routeModes,routeHint:routeModes,routeField:['fromX','fromZ','viaX','viaZ','toX','toZ','toleranceCm'],
     rigLockState:Object.keys(footLockReasons),rigLockReason:[...footLockReasons.skipped,...footLockReasons.rejected],
     rigCycleState:Object.keys(cycleReasons),rigCycleReason:[...cycleReasons.skipped,...cycleReasons.rejected],

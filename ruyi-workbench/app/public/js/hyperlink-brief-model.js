@@ -11,7 +11,7 @@ export const cueBounds={startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFr
 export const styles=['neutral','restrained','expressive'];
 export const purposes=['general','reach','sit','carry','stairs','passage','slide'];
 export const skeletons=['somaskel77','somaskel30','smplx22','g1skel34'];
-export const budgetMax={generations:3,candidates:12,repairs:3,reviews:3,auditions:8,frameSteps:3600000};
+export const budgetMax={generations:3,candidates:12,repairs:3,reviews:4,auditions:8,frameSteps:3600000};
 export const defaultBudget={generations:1,candidates:2,repairs:1,reviews:1,auditions:3};
 export const efforts=['custom','stock','one'];
 const presets={
@@ -40,7 +40,8 @@ export const reasonCodes=['missing_contact','missing_space','window_outside_moti
   'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','no_match',
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
   'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
-  'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict'];
+  'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict',
+  'sequence_requires_local_edit','preview_incomplete'];
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));
@@ -75,6 +76,7 @@ export const angleMetrics=[...both(['ElbowFlexion','KneeFlexion']),'trunkLean','
   ...bones.flatMap(name=>[name+'Swing',name+'Twist'])];
 const criteriaBounds={
   ...cueBounds,
+  stepsMin:[0,9600],stepsMax:[0,9600],
   framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
   turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
   displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
@@ -134,7 +136,7 @@ function validCriteria(c,loopMode,frames) {
       if (!exact(val,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
           !within(val.distanceMetres,0,5) || !within(val.toleranceMetres,0,1) || !span(val)) return false;
     } else if (!within(val,...criteriaBounds[key]) ||
-        (key.startsWith('frames') || key==='maxLoopContactMismatch') && !count(val) ||
+        (key.startsWith('frames') || key.startsWith('steps') || key==='maxLoopContactMismatch') && !count(val) ||
         key.startsWith('maxLoop') && !loopMode || key.includes('Min') && val>c[key.replace('Min','Max')]) return false;
   }
   return true;
@@ -287,12 +289,41 @@ export function shortlistValid(matches,choice,reference) {
   return true;
 }
 
+// Coverage counts verified preview files, never a person's approval. A
+// missing region stays missing even when the newest slice is valid on its own.
+export function previewCoverage(data,expected) {
+  const c=data?.coverage;
+  // Library scan coverage in earlier receipts has no preview information.
+  if (data?.previews===undefined && (c===undefined || c?.reviewedFrames===undefined && count(c?.scanned))) return null;
+  if (!c || !positive(c.frames) || c.frames>3600 || c.frames<=240 ||
+      expected!==undefined && c.frames!==expected || !count(c.reviewedFrames) || c.reviewedFrames>c.frames ||
+      c.full!==(c.reviewedFrames===c.frames) || c.full!==(data.stage==='ready') ||
+      !Array.isArray(c.pending) || c.pending.length!==(c.full?0:1) ||
+      !Array.isArray(data.previews) || data.previews.length>12 || !refRun(data.candidate)) return false;
+  let end=0;
+  const refs=new Set();
+  for (const p of data.previews) {
+    if (!refRun(p?.ref) || refs.has(p.ref) || p.startFrame!==end || !positive(p.endFrame) ||
+        p.endFrame>end+240 || p.endFrame<end+3 || p.endFrame>c.frames || p.full!==false) return false;
+    refs.add(p.ref);
+    end=p.endFrame;
+  }
+  if (c.reviewedFrames!==end || !c.full && (c.pending[0]?.startFrame!==end || c.pending[0]?.endFrame!==c.frames)) return false;
+  return c;
+}
+
 export function checkedBrief(data,request) {
+  return data?.sequence===undefined && checkedWork(data,request,300);
+}
+
+export function checkedWork(data,request,maxFrames) {
   const e=data?.estimate;
   if (!digest(data?.briefId) || data.executed!==false || !stages.includes(data.stage) ||
+      data.step!==undefined && (!positive(data.step) || data.step>(data.next?18:19)) ||
+      previewCoverage(data,data.sequence?.frames)===false ||
       !Array.isArray(data.matches) || !Array.isArray(data.reasons) ||
       !data.budget?.limits || !data.budget?.used || !e || e.unit!=='frame_steps' || e.providerTokens!==null ||
-      !positive(e.frames) || e.frames>300 || !count(e.candidates) || e.candidates>8 ||
+      !positive(e.frames) || e.frames>maxFrames || !count(e.candidates) || e.candidates>8 ||
       !positive(e.steps) || e.steps>1000 || e.frameSteps!==e.frames*e.candidates*e.steps ||
       !count(e.previewCap) || e.previewCap>budgetMax.reviews) return false;
   if (request && (e.steps!==request.steps || e.candidates>request.samples ||

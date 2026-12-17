@@ -571,6 +571,68 @@ const {ok} = suite;
     ok(await fx.evaluate("[...document.querySelectorAll('.hl-brief,.hl-brief-modes,.hl-brief-result,.hl-set-grid,.hl-set-row,.hl-set-item')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'the live Chinese stock and set results fit a narrow screen');
     await screenshot('set-gap-mobile');
+    await fx.resize(390,866);
+    await click('[data-mode=sequence]');
+    ok(await fx.evaluate("(()=>{const view=document.querySelector('.hl-brief'),box=view.getBoundingClientRect(),submit=view.querySelector('.primary'),b=submit.getBoundingClientRect();return !view.scrollTop && b.top>=box.top && b.bottom<=box.bottom && submit.contains(document.elementFromPoint(b.left+b.width/2,b.bottom-2)) && view.innerText.includes('315 帧') && view.innerText.includes('7560')})()"),
+      'continuous game phases expose the total and an unobstructed preflight button on mobile');
+    await click('.hl-sequence .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('.hl-brief-result .hl-phase-list li').length===5 && document.querySelector('.hl-estimate').innerText.includes('完整审片需 2 次')",
+      'a game sequence shows one quote with a multi-preview coverage warning');
+    const continuousId=await lookupId();
+    const game=await lookup(continuousId);
+    ok(continuousId!==setId && game.stage==='generate' && game.executed===false && game.sequence.frames===315 &&
+      game.sequence.transition===5 && game.sequence.phases.every(p=>p.reviewRequired) &&
+      game.sequence.phases.map(p=>p.startFrame+'-'+p.endFrame).join()==='0-60,60-120,120-180,180-255,255-315' &&
+      game.estimate.frameSteps===7560 && game.estimate.candidates===1 && game.next.tool==='kimodo_generate' &&
+      Object.values(game.budget.used).every(n=>n===0),
+      'the auth-bound continuous quote preserves five absolute contiguous windows and does not charge generation');
+    await fx.evaluate("document.querySelector('.hl-brief').scrollTop=0");
+    await screenshot('sequence-mobile');
+    await fx.resize(1280,900);
+    await type('.hl-sequence [name=preset]','free');
+    await type('.hl-sequence [name=effort]','stock');
+    await type('.hl-sequence [data-phase="1"] [name=gesture]','left:wave');
+    await type('.hl-sequence [data-phase="2"] [name=gesture]','look-up');
+    await click('.hl-sequence [data-phase="2"] [data-edit=phase]');
+    await type('.hl-sequence [data-phase="2"] [name=stepsMin]',0);
+    await type('.hl-sequence [data-phase="2"] textarea','{"limits":{"maxRootStepMetres":0.001},"criteria":{"trajectoryXZ":{"mode":"keys","points":[{"frame":30,"x":0,"z":0},{"frame":59,"x":0,"z":2}],"toleranceMetres":0.01}}}');
+    await click('.hl-sequence [data-phase="2"] [data-edit=phase]');
+    await click('.hl-sequence .primary');
+    await expect("!!document.querySelector('[data-fix-phase]') && !document.querySelector('[data-draft=brief],[data-open-phase]')",
+      'the contradictory path budget is diagnosed before a stock trial or handoff');
+    await click('[data-fix-phase="2"]');
+    ok(await fx.evaluate("document.activeElement.matches('[data-phase=\"2\"] textarea')"),
+      'the correction button focuses the second phase without changing any constraints');
+    await type('.hl-sequence [data-phase="2"] textarea','{"criteria":{"trajectoryXZ":{"mode":"keys","points":[{"frame":30,"x":0,"z":0}],"toleranceMetres":0.8}}}');
+    await click('.hl-sequence [data-group=seqOptions] summary');
+    await type('.hl-sequence [name=query]','Studio Walk');
+    await type('.hl-sequence [name=groundMetres]',0);
+    await type('.hl-sequence [name=wholeJson]','{"space":[{"joint":"body","mode":"inside","boxMin":[-4,-1,-4],"boxMax":[4,4,4],"radiusMetres":0.06,"startFrame":22,"endFrame":36}]}');
+    await click('.hl-sequence .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-open-phase]').length===2 && document.querySelector('[name=stockClip]').options.length===1",
+      'a tagged 60-frame take is offered for both repeated phases with a left-hand request and a head-only cue');
+    const sequenceId=await lookupId();
+    const phases=await lookup(sequenceId);
+    ok(phases.stage==='audition' && phases.executed===false && phases.next.tool==='motion_audition' &&
+      phases.sequence.phases[0].gesture==='wave' && phases.sequence.phases[0].hand==='left' &&
+      phases.sequence.phases[1].gesture==='look-up' && !('hand' in phases.sequence.phases[1]) &&
+      phases.matches[0].sha256===hash && phases.matches[0].candidate===2 && phases.matches[0].verified===false &&
+      Object.entries(phases.budget.limits).every(([k,v])=>k==='auditions'?v===3:v===0) &&
+      Object.values(phases.budget.used).every(n=>n===0),
+      'stock-only phase planning neither consumes credits nor certifies or changes the source');
+    await screenshot('sequence-stock');
+    await click('[data-mode=lookup]');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('[data-open-phase]').length===2 && !document.querySelector('[data-copy=brief]')",
+      'the read-only sequence receipt opens from the shared lookup');
+    ok(await lookupId()===sequenceId,'lookup preserves the authorized sequence ID');
+    await click('[data-open-phase="2"]');
+    await expect("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input[type=number]')].slice(0,2).map(n=>n.value).join()==='30,59'",
+      'phase 2 opens the matched candidate and selects only its last 30 source frames');
+    await click('[data-section=brief]');
+    await click('[data-mode=sequence]');
+    ok(await fx.evaluate("document.querySelector('[name=preset]').value==='free' && document.querySelector('[data-phase=\"1\"] [name=gesture]').value==='left:wave' && !document.querySelector('[data-draft=brief]')"),
+      'returning to a sequence restores independent user edits without reusing a prior authorization');
     await fx.resize(1280,900);
     await click('[data-mode=single]');
     ok(await fx.evaluate("document.querySelector('[name=query]').value==='Studio Walk' && document.querySelector('[name=frameSteps]').value==='0' && !document.querySelector('.hl-set-item, [data-draft=brief]')"),

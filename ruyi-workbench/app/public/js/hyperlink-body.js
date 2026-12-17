@@ -3,7 +3,8 @@ import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from '.
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
-  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence, gripEvidence } from './hyperlink-body-model.js';
+  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence, gripEvidence,
+  footfalls, cueTier, cueStates } from './hyperlink-body-model.js';
 
 const format=(n,digits=1)=>String(Number(n.toFixed(digits)));
 const mm=v=>v>0 && v<.0001?'<0.1 mm':format(v*1000)+' mm';
@@ -501,6 +502,7 @@ function trialIssueLabel(issue) {
   }
   const conditions={
     framesMin:['frames',''],framesMax:['frames',''],speedMin:['speed',' m/s'],speedMax:['speed',' m/s'],
+    stepsMin:['steps',''],stepsMax:['steps',''],
     turnMinDegrees:['turn','°'],turnMaxDegrees:['turn','°'],pathMinMetres:['path',' m'],pathMaxMetres:['path',' m'],
     displacementMinMetres:['displacement',' m'],displacementMaxMetres:['displacement',' m'],
     riseMinMetres:['rise',' m'],riseMaxMetres:['rise',' m'],maxLoopRootGapMetres:['rootGap',' m'],
@@ -579,16 +581,105 @@ function propDetails(panel,c,openClip) {
   panel.append(note(text('trial.boxScope')));
 }
 
+function footfallDetails(panel,c,openClip,lo=0,hi=c.frames) {
+  const data=footfalls(c.metrics,lo,hi,c.frames);
+  if (!data) return;
+  const {n,events}=data;
+  const line=el('div','hl-tools');
+  line.append(el('strong','',text('trialMetric.steps')+' · '+(n??text('noSignal'))));
+  for (const frame of events) {
+    const title=text('frame',{frame});
+    if (!c.ref) { line.append(badge(title)); continue; }
+    const jump=button(title,()=>openClip(c.ref,c.sha256,{ref:c.ref,sha256:c.sha256,frames:c.frames,start:frame,end:frame+1}));
+    jump.dataset.footfall=String(frame);
+    jump.setAttribute('aria-label',text('stepOpen',{frame}));
+    line.append(jump);
+  }
+  panel.append(line,note(text(n===null?'stepMissing':n>events.length?'stepLimited':'stepScope')));
+  if (data.shared) panel.append(note(text('stepShared')));
+}
+
+function trialChecks(panel,c,openClip,window) {
+  const tests=el('div','hl-tools');
+  for (const name of ['biomechanics','scene','space','criteria','limits','targets','phases']) {
+    const flag=c.checks?.[name];
+    if (['passed','failed','inconclusive','measured'].includes(flag)) {
+      tests.append(badge(text('trial.'+name)+' · '+text('analysis.'+flag),['failed','inconclusive'].includes(flag)?'warn':''));
+    }
+  }
+  if (tests.childElementCount) panel.append(tests);
+  footfallDetails(panel,c,openClip,window?.startFrame,window?.endFrame);
+  propDetails(panel,c,openClip);
+  routeDetails(panel,c,openClip);
+  const grip=gripDetails(panel,c,openClip);
+  const direction=c.metrics && Object.hasOwn(c.metrics,'forwardFraction');
+  if (direction && !c.intent && !c.issues.some(issue=>cueMetric[issue.metric]==='forwardFraction')) {
+    panel.append(note(text('cueSignal.forwardFraction')+' · '+signalValue('forwardFraction',c.metrics.forwardFraction)));
+  }
+  for (const issue of c.issues) {
+    if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ' || grip && issue.metric==='grip') continue;
+    trialFinding(panel,c,trialIssueLabel(issue),issue.frames,openClip);
+  }
+  if (direction && !c.intent) panel.append(note(text('directionHelp')));
+  if (c.issueCount>c.issues.length) panel.append(note(text(window?'phaseMore':c.phases?'trialPhaseMore':'trialMore',{n:c.issueCount})));
+}
+
+function gestureDetails(panel,summary,c,g,openClip) {
+  const name=[g.hand && text('joint.'+g.hand+'-hand'),text('seqGesture.'+g.kind)].filter(Boolean).join(' · ');
+  summary.append(' ',badge(name+' · '+text('cueState.'+g.status),g.status==='supported'?'':'warn'));
+  const title=text('gestureReason.'+g.reason);
+  const m=g.metrics;
+  if (g.status==='inconclusive') { panel.append(note(title)); return; }
+  const head=g.kind==='look-up';
+  trialFinding(panel,c,title,[m.peakFrame,m.peakFrame+1],openClip);
+  const details=group('gestureMeasures');
+  const main=head?'peakPitchDegrees':{wave:'reversals',point:'maxForward','lower-hand':'heightDrop','stop-hand':'maxHeight'}[g.kind];
+  const display=key=>m[key]===null?text('noSignal'):format(m[key],3)+(key==='peakPitchDegrees'?'°':'');
+  details.wrap.firstChild.append(' · '+text('gestureMetric.'+main)+' '+display(main));
+  const list=el('dl','hl-metrics');
+  for (const key of head?['peakPitchDegrees','holdFrames']:['maxHeight','maxForward','maxReach','heightDrop','lateralSpan','reversals','handUp','holdFrames']) {
+    const field=el('div');
+    field.append(el('dt','',text('gestureMetric.'+key)),el('dd','',display(key)));
+    list.append(field);
+  }
+  details.panel.append(list,note(text(head?'gestureHeadScope':'gestureArmScope')));
+  panel.append(details.wrap);
+}
+
+function phaseDetails(panel,c,openClip) {
+  for (const p of c.phases) {
+    const {wrap,panel:body}=group('trial.phases');
+    wrap.dataset.trialPhase=String(p.index);
+    const title=text('seqNumber',{n:p.index});
+    const summary=wrap.firstChild;
+    summary.replaceChildren(title+' · '+frameLabel(p.startFrame,p.endFrame)+' ',state(p.status));
+    panel.append(wrap);
+    if (p.endFrame>c.frames) {
+      if (p.gesture) gestureDetails(body,summary,c,p.gesture,openClip);
+      body.append(note(text('phaseMissing')));
+      continue;
+    }
+    // Do not combine top-level values or failures with a local measurement.
+    // Absolute frame numbers resolve against the same verified whole master.
+    const segment={...p,index:c.index,ref:c.ref,sha256:c.sha256,frames:c.frames};
+    if (c.ref) trialFinding(body,c,text('phaseView'),[p.startFrame,p.endFrame],openClip);
+    if (p.gesture) gestureDetails(body,summary,c,p.gesture,openClip);
+    trialChecks(body,segment,openClip,p);
+    if (p.intent) intentDetails(body,summary,p.intent);
+  }
+}
+
 export function auditionDetails(host,a,openClip) {
   if (!auditionEvidence(a)) { host.append(note(text('noSignal'))); return; }
   const reference=referenceEvidence(a);
   const list=el('ol','hl-jobs hl-audition');
   host.append(heading(text('trialCount',{hits:a.eligibleCount,total:a.count})),note(text('trialScope')));
-  if (a.intent) {
+  if (a.intent || a.phaseCount) {
     const recommendation=a.candidates.find(c=>c.index===a.recommendedIndex);
+    const cue=cueStates[cueTier(recommendation)];
     if (a.eligibleCount && !recommendation) host.append(badge(text('cueNoPick'),'warn'));
-    else if (recommendation && recommendation.intent.status!=='supported') host.append(badge(text('cueReview'),'warn'));
-    host.append(note(text('cuePurpose',{name:text('activity.'+a.intent)})));
+    else if (cue && cue!=='supported') host.append(badge(text('cueReview'),'warn'));
+    host.append(note(a.intent?text('cuePurpose',{name:text('activity.'+a.intent)}):text('phaseScope',{n:a.phaseCount})));
   }
   if (a.reference) referenceDetails(host,reference,openClip);
   host.append(list);
@@ -599,27 +690,14 @@ export function auditionDetails(host,a,openClip) {
     if (score(c)) summary.append(badge(score(c)));
     box.append(summary);
     const details=group('trialChecks');
-    const tests=el('div','hl-tools');
-    for (const name of ['biomechanics','scene','space','criteria']) {
-      const flag=c.checks?.[name];
-      if (['passed','failed','inconclusive','measured'].includes(flag)) {
-        tests.append(badge(text('trial.'+name)+' · '+text('analysis.'+flag),['failed','inconclusive'].includes(flag)?'warn':''));
-      }
-    }
-    if (tests.childElementCount) details.panel.append(tests);
-    propDetails(details.panel,c,openClip);
-    routeDetails(details.panel,c,openClip);
-    const grip=gripDetails(details.panel,c,openClip);
-    const direction=c.metrics && Object.hasOwn(c.metrics,'forwardFraction');
-    if (direction && !c.intent && !c.issues.some(issue=>cueMetric[issue.metric]==='forwardFraction')) {
-      details.panel.append(note(text('cueSignal.forwardFraction')+' · '+signalValue('forwardFraction',c.metrics.forwardFraction)));
-    }
-    for (const issue of c.issues) {
-      if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ' || grip && issue.metric==='grip') continue;
-      trialFinding(details.panel,c,trialIssueLabel(issue),issue.frames,openClip);
-    }
-    if (direction && !c.intent) details.panel.append(note(text('directionHelp')));
-    if (c.issueCount>c.issues.length) details.panel.append(note(text('trialMore',{n:c.issueCount})));
+    if (c.phases) {
+      if (c.phaseIntentStatus) summary.append(badge(text('trial.phases')+' · '+text('cueState.'+c.phaseIntentStatus),
+        c.phaseIntentStatus==='supported'?'':'warn'));
+      if (c.phaseGestureStatus) summary.append(badge(text('seqGesture')+' · '+text('cueState.'+c.phaseGestureStatus),
+        c.phaseGestureStatus==='supported'?'':'warn'));
+      trialChecks(details.panel,{...c,issues:c.issues.filter(v=>!v.phaseIndex)},openClip);
+      phaseDetails(details.panel,c,openClip);
+    } else trialChecks(details.panel,c,openClip);
     if (c.intent) intentDetails(details.panel,summary,c.intent);
     preferenceDetails(details.panel,summary,reference,c);
     if (c.index===a.recommendedIndex && (!a.reference || reference &&

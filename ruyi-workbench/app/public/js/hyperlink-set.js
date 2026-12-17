@@ -3,6 +3,8 @@ import { text, note, heading, label, numberField, group, badge, button, progress
 import { digest, rows, runId } from './hyperlink-model.js';
 import { skeletons, reasonCodes, budgetMax } from './hyperlink-brief-model.js';
 import { setActivities, setCaps, setMax, gamePreset, setFrames, setParams, checkedLookup, checkedSet } from './hyperlink-set-model.js';
+import { checkedSequence } from './hyperlink-sequence-model.js';
+import { sequenceControls, showSequence } from './hyperlink-sequence.js';
 
 const move=key=>text(key==='stop'?'setStop':'activity.'+key);
 const describe=reason=>text(reasonCodes.includes(reason)?'briefReason.'+reason:'briefUnknown');
@@ -238,7 +240,9 @@ function setControls(form,memory) {
   return {read,focus:()=>(controls.find(c=>!c.checked.checked)||controls[0]).checked.focus()};
 }
 
-export function renderSet(host,ctx,lookup,singlePreview) {
+export function renderBriefList(host,ctx,mode,singlePreview,item) {
+  const lookup=mode==='lookup';
+  const sequence=mode==='sequence';
   const wrap=el('div','hl-timeline hl-brief');
   const form=el('form','hl-stack');
   form.noValidate=true;
@@ -246,7 +250,7 @@ export function renderSet(host,ctx,lookup,singlePreview) {
   const result=el('section','hl-stack hl-channel hl-brief-result');
   result.tabIndex=-1;
   result.setAttribute('aria-label',text('briefReport'));
-  const controls=lookup?lookupControls(form,ctx.memory):setControls(form,ctx.memory);
+  const controls=lookup?lookupControls(form,ctx.memory):sequence?sequenceControls(form,ctx,item):setControls(form,ctx.memory);
   const submit=button(text(lookup?'lookupRun':'briefRun'),null,'primary');
   submit.type='submit';
   const warning=note('');
@@ -261,8 +265,8 @@ export function renderSet(host,ctx,lookup,singlePreview) {
     submit.disabled=false;
     warning.hidden=true;
     controls.read();
-    result.replaceChildren(heading(text('briefReport')),note(text(lookup?'lookupWait':'setWait')));
-    if (!lookup) result.append(note(text('setBoundaries')),note(text('briefUnit')));
+    result.replaceChildren(heading(text('briefReport')),note(text(lookup?'lookupWait':sequence?'seqWait':'setWait')));
+    if (!lookup) result.append(note(text(sequence?'seqReview':'setBoundaries')),note(text('briefUnit')));
   };
   form.addEventListener('input',changed);
   changed();
@@ -273,10 +277,10 @@ export function renderSet(host,ctx,lookup,singlePreview) {
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
       if (invalid?.closest('details')) invalid.closest('details').open=true;
-      warning.textContent=text(lookup?'lookupPattern':!invalid?'setFew':'setInvalid');
+      warning.textContent=sequence?controls.error():text(lookup?'lookupPattern':!invalid?'setFew':'setInvalid');
       warning.hidden=false;
-      if (invalid) invalid.focus();
-      else controls.focus();
+      if (!sequence && invalid) invalid.focus();
+      else controls.focus(invalid);
       return;
     }
     const id=++ticket;
@@ -286,7 +290,12 @@ export function renderSet(host,ctx,lookup,singlePreview) {
     try {
       const data=await ctx.query('brief',{brief},ctx.signal);
       if (!active(id)) return;
-      if (checkedSet(data,brief)) showSet(result,data,ctx);
+      if ((sequence || lookup) && checkedSequence(data,brief,controls.source?.())) {
+        const actions=showSequence(result,data,ctx,controls.edit);
+        result.append(usageDetails(data.budget));
+        if (data.stage!=='blocked') briefHandoff(result,actions,data,ctx);
+      }
+      else if (!sequence && checkedSet(data,brief)) showSet(result,data,ctx);
       else if (lookup && checkedLookup(data,brief.id)) singlePreview(result,data,null,ctx);
       else feedback(result,{code:'rlink.stale'});
     } catch (err) {
