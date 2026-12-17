@@ -95,7 +95,8 @@ function writeConfig(home, extra) {
     // 116-5a:本件隔离回合/工具/台账,不测线程自动摘要(它有自己的 thread-brief.e2e.js)
     stewardThreadBriefV1: false, credentialEncryptionV1: process.platform === 'win32',
     configSchema: 8, version: '1.0.0', permissionMode: 'bypass', toolLoadingMode: 'full',
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+    // Keep the scripted tool turn independent of local 32K context compaction and its summary requests.
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', contextWindow: 128000, models: [{ id: 'fake-model', label: 'Fake' }] }],
     activeProvider: 'fake',
     desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
   }, extra || {}), null, 2));

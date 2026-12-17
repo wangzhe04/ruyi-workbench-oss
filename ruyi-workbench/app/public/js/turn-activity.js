@@ -78,6 +78,7 @@ export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'raw_stdout',
   'self_check',
   'session',
+  'skill_progress', // chat-stream-runtime renders the skill checklist separately.
   'steered',
   'stderr',
   'subagent_mail_in',
