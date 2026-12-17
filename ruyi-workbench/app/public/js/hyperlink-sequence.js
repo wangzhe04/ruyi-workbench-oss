@@ -231,6 +231,17 @@ export function sequenceControls(form,ctx,item) {
   budget.panel.append(limits,note(text('briefBudgetNote')));
   form.classList.add('hl-sequence');
   form.append(base,summary,phases.editor);
+  const totals=[];
+  if (beats?.active && beats.plan.stepCount) {
+    const grid=el('div','hl-brief-base');
+    for (const key of ['wholeStepsMin','wholeStepsMax']) {
+      const field=numberField(key,values[key]??'',0,9600);
+      field.name=key;
+      totals.push(field);
+      grid.append(label(key,field));
+    }
+    form.append(grid,note(text('beatStepsHint')));
+  }
   if (beats?.active) {
     const original=group('beatOrigins');
     original.panel.append(note(text('beatSourceNote',{track:beats.track})));
@@ -250,11 +261,12 @@ export function sequenceControls(form,ctx,item) {
       if (fields.includes(field) && !field.disabled && optionalNumber(field)!==undefined) caps[field.name]=field.valueAsNumber;
     }
     const source=stock.read();
-    params=sequenceRequest({phases:rows,...source,caps,skeleton:skeleton.value,effort:effort.value,
+    const wholeCounts=Object.fromEntries(totals.map(f=>[f.name,optionalNumber(f)]));
+    params=sequenceRequest({phases:rows,...wholeCounts,...source,caps,skeleton:skeleton.value,effort:effort.value,
       groundMetres:optionalNumber(ground),wholeJson:shared.value,
       style:only?'neutral':style.value,transition:only?5:transition.valueAsNumber,
       steps:only?24:steps.valueAsNumber,samples:only?1:samples.valueAsNumber});
-    memory.fields=Object.fromEntries([preset,effort,skeleton,style,transition,steps,samples,ground,shared,stock.query,...fields].map(f=>[f.name,f.value]));
+    memory.fields=Object.fromEntries([preset,effort,skeleton,style,transition,steps,samples,ground,shared,stock.query,...fields,...totals].map(f=>[f.name,f.value]));
     count.textContent=layout?text('seqCount',{n:rows.length,time:duration(layout.frames)}):text('seqOrder');
     if (params.error) total.textContent=error();
     else {
@@ -279,6 +291,7 @@ export function sequenceControls(form,ctx,item) {
     } else if (params.phase!==undefined) phases.rows[params.phase].focus();
     else if (params.error==='seqSourceMismatch') { settings.wrap.open=true;stock.picker.focus(); }
     else if (params.error==='seqWholeCheck') { settings.wrap.open=true;shared.focus(); }
+    else if (params.error==='beatStepsError') totals[0]?.focus();
     else phases.rows[0].motion.focus();
   }
   const edit=problem=>{

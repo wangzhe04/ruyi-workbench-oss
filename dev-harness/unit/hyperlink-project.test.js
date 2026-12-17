@@ -1045,7 +1045,7 @@ test('timed beats retain the project origin, a lead-in, handedness and the singl
     {activity:'interaction',gesture:'lower-hand',hand:'right',seconds:1.3},
     {activity:'interaction',gesture:'look-up',seconds:1.2}];
   const budget={auditions:1,candidates:0,generations:0,reviews:0,repairs:0,frameSteps:0};
-  const brief={phases,budget,transition:5};
+  const brief={phases,budget,transition:5,criteria:{stepsMin:1,stepsMax:1}};
   const beats=[
     {...input.beats[0],cueMs:1200,targetMs:1200,sourceFrame:30,endFrame:66,errorMs:0},
     {...input.beats[1],cueMs:2400,targetMs:2390,sourceFrame:66,endFrame:105,errorMs:10},
@@ -1063,10 +1063,21 @@ test('timed beats retain the project origin, a lead-in, handedness and the singl
   assert.equal(draft.fields.auditions,1);
   assert.equal(draft.drafts.beats[2].stepsMin,1);
   assert.deepEqual(result.beats.map(b=>b.errorMs),[0,10,-15,0]);
-  const converted=sequenceRequest({phases:draft.drafts.beats,steps:24,style:'neutral',effort:draft.fields.effort,
-    caps:{auditions:draft.fields.auditions},skeleton:'somaskel77',samples:1,transition:draft.fields.transition,query:''}).brief;
+  const base={...draft.fields,phases:draft.drafts.beats,steps:24,style:'neutral',
+    caps:{auditions:draft.fields.auditions},skeleton:'somaskel77',samples:1,query:''};
+  const converted=sequenceRequest(base).brief;
   assert.deepEqual(converted.phases,phases);
   assert.deepEqual(converted.budget,budget);
+  assert.deepEqual(converted.criteria,brief.criteria);
+  assert.equal(check({brief:{...brief,criteria:undefined}}),null);
+  assert.equal(check({brief:{...brief,criteria:{stepsMin:1,stepsMax:3}}}),null);
+  assert.equal(sequenceRequest({...base,wholeStepsMin:2}).error,'beatStepsError');
+  assert.equal(sequenceRequest({...base,wholeStepsMax:1.5}).error,'beatStepsError');
+  const raised=sequenceRequest({...base,wholeStepsMax:3}).brief;
+  assert.deepEqual(raised.criteria,{stepsMin:1,stepsMax:3});
+  assert.deepEqual(raised.phases[2].criteria,{stepsMin:1,stepsMax:1});
+  assert.deepEqual(sequenceRequest({...base,wholeStepsMin:undefined}).brief.criteria,{stepsMax:1});
+  assert.equal(sequenceRequest({...base,wholeStepsMin:undefined,wholeStepsMax:undefined}).brief.criteria,undefined);
   draft.drafts.beats[0].seconds=8;
   assert.equal(result.phases[0].seconds,1);
   assert.doesNotMatch(JSON.stringify(draft),/private|next|arguments/);

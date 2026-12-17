@@ -87,11 +87,14 @@ export function checkedBeats(p,head,layer,input) {
   }
   if (phases.length>8 || p.brief.phases.length!==phases.length ||
       !phases.every((row,i)=>matchesPhase(p.brief.phases[i],row))) return null;
-  return {beats,phases,frames:p.frames,startMs:p.startMs,endMs:p.endMs,precision:p.precision,
+  const stepCount=beats.filter(b=>b.action==='step').length;
+  if (stepCount?!sameKeys(p.brief.criteria,{stepsMin:stepCount,stepsMax:stepCount}):p.brief.criteria!==undefined) return null;
+  return {beats,phases,stepCount,frames:p.frames,startMs:p.startMs,endMs:p.endMs,precision:p.precision,
     cueLayer:layer.index,revision:head.revision};
 }
 
 export function beatDraft(plan) {
   return {active:true,plan,drafts:{beats:plan.phases.map(p=>({...p}))},
-    fields:{preset:'beats',effort:'stock',auditions:initialBudget.auditions,transition:5}};
+    fields:{preset:'beats',effort:'stock',auditions:initialBudget.auditions,transition:5,
+      ...(plan.stepCount?{wholeStepsMin:plan.stepCount,wholeStepsMax:plan.stepCount}:{})}};
 }

@@ -73,6 +73,12 @@ export function sequenceRequest(v) {
     return {error:'seqWholeCheck'};
   }
   if (groundMetres!==undefined) shared.groundMetres=groundMetres;
+  const {wholeStepsMin:min,wholeStepsMax:max}=v;
+  if (min!==undefined || max!==undefined) {
+    if (min!==undefined && !bounded(min,9600) || max!==undefined && !bounded(max,9600) || min>max)
+      return {error:'beatStepsError'};
+    shared.criteria={...(min!==undefined?{stepsMin:min}:{}),...(max!==undefined?{stepsMax:max}:{})};
+  }
   if (!styles.includes(style) || !skeletons.includes(skeleton) || !positive(transition) || transition>29 ||
       !positive(steps) || steps>1000 || !positive(samples) || samples>sampleLimit(phases.length) ||
       typeof query!=='string' || query.length>128 || !['stock','reuse'].includes(effort) || !caps ||

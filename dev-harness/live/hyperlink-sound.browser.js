@@ -244,12 +244,20 @@ const {ok}=suite;
       'handoff opens a stock-only scratch preset without running a preflight');
     ok(await fx.evaluate("[...document.querySelectorAll('.hl-sequence [name=activity]')].map(n=>n.value).join()==='interaction,walk,interaction,interaction' && [...document.querySelectorAll('.hl-sequence [data-phase=\"2\"] [name^=steps]')].map(n=>n.value).join()==='1,1' && document.querySelector('.hl-sequence [data-phase=\"4\"] [name=gesture]').value==='look-up'"),
       'step count is fixed to one and a head-only gesture keeps no hand');
+    ok(await fx.evaluate("document.querySelector('.hl-sequence [name=wholeStepsMin]').value==='1' && document.querySelector('.hl-sequence [name=wholeStepsMax]').value==='1'"),
+      'the total step cap is preserved independently of the single-step phase');
     await click('[data-group=beatOrigins] summary');
     ok(await fx.evaluate("document.querySelector('[data-group=beatOrigins]').innerText.includes('源帧 144–269') && !document.querySelector('.hl-brief').textContent.includes('Private cue')"),
       'the timed preset retains the original frame evidence without source text');
     await click('.hl-sequence .primary');
     await expect("document.querySelector('.hl-brief-result')?.innerText.includes('未找到匹配的 270 帧整片') && !document.querySelector('[data-draft=brief]')",
       'a stock-only plan without a full-length match explains the exact length needed');
+    await type('.hl-sequence [name=wholeStepsMin]',2);
+    await click('.hl-sequence .primary');
+    ok(await fx.evaluate("document.activeElement.matches('[name=wholeStepsMin]') && !document.querySelector('.hl-estimate')"),
+      'inverted total step limits stay local');
+    await type('.hl-sequence [name=wholeStepsMin]',1);
+    await type('.hl-sequence [name=wholeStepsMax]',3);
     await type('.hl-sequence [name=preset]','free');
     await expect("document.querySelector('.hl-sequence [name=preset]')?.value==='free' && document.querySelectorAll('.hl-sequence [data-phase]').length===2",
       'the independent free sequence remains accessible');
@@ -257,7 +265,7 @@ const {ok}=suite;
     await type('.hl-sequence [data-phase="1"] [name=gesture]','left:point');
     await type('.hl-sequence [name=auditions]',4);
     await type('.hl-sequence [name=preset]','beats');
-    ok(await fx.evaluate("document.querySelector('.hl-sequence [name=auditions]').value==='1' && document.querySelectorAll('.hl-sequence [data-phase]').length===4"),
+    ok(await fx.evaluate("document.querySelector('.hl-sequence [name=auditions]').value==='1' && document.querySelectorAll('.hl-sequence [data-phase]').length===4 && document.querySelector('.hl-sequence [name=wholeStepsMax]').value==='3'"),
       'switching back into the timed preset retains its original budget');
     await click('[data-section=timeline]');
     await click(planner+' summary');
@@ -281,6 +289,8 @@ const {ok}=suite;
     await expect("document.querySelector('[data-apply=beats]')?.innerText.includes('替换') && document.querySelector('.hl-beat-result').innerText.includes('60 帧')",
       'explicit project end and offset make a 60-frame request and disclose replacement of the timed preset');
     await click('[data-apply=beats]');
+    ok(!await fx.evaluate("!!document.querySelector('.hl-sequence [name=wholeStepsMax]')"),
+      'a new draft without step beats inherits no global step limits');
     await type('.hl-sequence [name=preset]','free');
     ok(await fx.evaluate("document.querySelector('.hl-sequence [name=effort]').value==='reuse' && document.querySelector('.hl-sequence [name=auditions]').value==='4' && document.querySelector('.hl-sequence [data-phase=\"1\"] [name=gesture]').value==='left:point'"),
       'the existing custom preset and its budget survive timed draft replacement');
