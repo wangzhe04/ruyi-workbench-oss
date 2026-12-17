@@ -171,6 +171,25 @@ test('editor action set checks require an intact transition sequence and reload 
   assert.equal(playbackVerified({...r,state:'failed'}),false);
 });
 
+test('scene windows, unsupported samples and prompt sequence identities cannot create false evidence',async()=>{
+  const {sceneEvidence,promptBatch}=await model;
+  const row={index:1,startFrame:10,endFrame:15,joint:'pelvis',mode:'avoid',toleranceMetres:.005,
+    status:'failed',measuredFrames:5,missingFrames:0,violatedFrames:2,peakFrame:13,maxPenetrationMetres:.025};
+  const scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'failed',constraints:[row]};
+  assert.deepEqual(sceneEvidence(scene,8,25)[0].peaks,[{key:'maxPenetrationMetres',value:.025,frame:13}]);
+  for(const patch of [{index:0},{status:'passed'},{peakFrame:15},{measuredFrames:4},{violatedFrames:null},
+    {mode:'invalid'},{joint:'abc'},{maxPenetrationMetres:null},{maxPenetrationMetres:0}]) {
+    assert.equal(sceneEvidence({...scene,constraints:[{...row,...patch}]},8,25),null);
+  }
+  const unavailable={...row,status:'inconclusive',measuredFrames:0,missingFrames:5,peakFrame:null,
+    violatedFrames:null,maxPenetrationMetres:null};
+  assert.deepEqual(sceneEvidence({...scene,status:'inconclusive',constraints:[unavailable]},17,25)[0].peaks,[]);
+  const prompt={count:2,modelLoads:1,reuses:1,frames:[60,120]};
+  assert.equal(promptBatch({candidate:2,frames:120,promptBatch:prompt}),prompt);
+  assert.equal(promptBatch({candidate:1,frames:120,promptBatch:prompt}),null);
+  assert.equal(promptBatch({promptBatch:{...prompt,reuses:0}}),null);
+});
+
 test('speech plans bind exact source timing, visible revision, event capacity and the proposed motion',async()=>{
   const {validSuggestion}=await model;
   const head={revision:2,layers:2}, m={index:0,ref:item.ref,sha256:sourceSha256,atMs:0,inMs:0,outMs:2000,fps:30};

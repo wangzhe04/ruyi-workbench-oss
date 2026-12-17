@@ -47,6 +47,19 @@ takes[0].timing={lane:'cpu',totalMs:1200,firstPreviewMs:920,workerQueueMs:0,anal
 takes[0].analysis={sourceStart:8,sourceEnd:26,fps:30,status:'failed',issues:[
   {metric:'maxContactDriftMetres',value:.091,limit:.04,frames:[13,18]}],metrics:{maxContactDriftMetres:.091},
   targets:[{joint:'left-foot',frame:19,errorMetres:.019,toleranceMetres:.02,passed:true}]};
+const constraint={index:1,startFrame:10,endFrame:15,joint:'left-foot',mode:'contact',toleranceMetres:.005,
+  status:'failed',measuredFrames:5,missingFrames:0,violatedFrames:2,peakFrame:13,maxContactErrorMetres:.025,
+  maxPenetrationMetres:.002,maxHoverMetres:.025,hoverFrame:13,penetrationFrame:11};
+takes[0].analysis.scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'failed',constraints:[constraint]};
+takes[0].scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'passed',constraints:[
+  {...constraint,status:'passed',violatedFrames:0,maxContactErrorMetres:.002,maxHoverMetres:.002}],
+  repair:{requested:true,status:'applied',affectedFrames:10,maxCorrectionMetres:.024,
+    before:{failedCount:1,unknownCount:0,maxHoverMetres:.025},after:{failedCount:0,unknownCount:0,maxHoverMetres:.002}}};
+takes[1].delivery='scene_unmet';
+takes[1].scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'inconclusive',constraints:[
+  {...constraint,startFrame:133,endFrame:138,measuredFrames:0,missingFrames:5,violatedFrames:null,status:'inconclusive',
+    peakFrame:null,maxContactErrorMetres:null,maxPenetrationMetres:null,maxHoverMetres:null}]};
+takes[0].promptBatch={count:3,frames:[120,120,120],modelLoads:1,reuses:2};
 takes[0].loop={periodFrames:59,terminalClosureKey:true,before:{mode:'travel',rootGapMetres:.02},after:{mode:'travel',rootGapMetres:.001}};
 takes[0].repair={fixedSupport:true,evaluationSpace:'travel',status:'applied',
   stages:[{stage:'ground_lift',status:'accepted'},{stage:'foot_lock',status:'rejected',reason:'regressed_maxContactDriftMetres'}],
@@ -217,6 +230,8 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('3 / 4') && document.querySelector('.hl-metrics').textContent.includes('90 mm')"), 'partial batch and continuous-contact drift visible');
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('连续支撑样本较少') && document.querySelector('.hl-metrics').textContent.includes('12.5 %')"),
       'weak support retains coverage and warns against drawing conclusions from drift');
+    ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('提示词 1 / 3')"),
+      'batch slot requires matching candidate identity and frame count');
     ok(await evaluate("hlTest.calls.length===1 && hlTest.calls[0].action==='library'"), 'opening does not load previews or dispatch tools');
     for (const error of ['wrongHash','long','large','mime','stale']) {
       await evaluate('hlTest.download='+JSON.stringify(error));
@@ -251,6 +266,18 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('[data-group=analysis] .hl-tools button');
     ok(await wait("document.querySelector('.hl-scrub')?.value==='13' && document.querySelector('[data-group=interval]').open"),
       'range-specific issue links to the recorded source frame');
+    await click('[data-group=analysis] [data-group=scene] summary');
+    await click('[data-group=analysis] [data-peak=maxPenetrationMetres]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='11' && document.querySelectorAll('[data-group=interval] input')[1].value==='11'"),
+      'the scene penetration peak opens a single absolute source frame');
+    await click('[data-group=analysis] [data-peak=maxHoverMetres]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='13' && document.querySelector('[data-group=analysis] [data-peak=maxHoverMetres]').textContent.includes('25 mm')"),
+      'hover evidence and its own source frame remain distinct from penetration');
+    await click('.hl-pane > [data-group=scene] summary');
+    ok(await evaluate("document.querySelector('.hl-pane > [data-group=scene]').textContent.includes('24 mm') && document.querySelector('.hl-pane > [data-group=scene] table').textContent.includes('25 mm')"),
+      'master scene correction distinguishes attempted displacement and before/after measurements');
+    await evaluate("document.querySelector('.hl-pane > [data-group=scene]').scrollIntoView({block:'center'})");
+    await screenshot('scene-correction');
     await click('[data-group=loopEvidence] summary');
     ok(await evaluate("document.querySelector('[data-group=loopEvidence]').textContent.includes('20 mm') && document.querySelector('[data-group=loopEvidence]').textContent.includes('59')"),
       'loop evidence reports a closure error and period');
@@ -285,6 +312,8 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('.hl-entry:nth-child(2)');
     ok(await evaluate("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-pane').textContent.includes('附属输出待确认')"),
       'master-only verification is explicit in both the rail and candidate details');
+    ok(await evaluate("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('场景约束未满足') && document.querySelector('[data-group=scene]').textContent.includes('缺失 5 帧') && !document.querySelector('[data-peak]')"),
+      'missing scene samples retain an inconclusive status without offering invalid frame jumps');
     await evaluate('hlTest.corrupt=true');
     await click('.hl-player button');
     ok(await wait("!!document.querySelector('.hl-player [role=alert]') && !hlTest.urls.size"), 'changed video bytes never become a playback URL');
@@ -295,10 +324,10 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('.hl-peaks button:nth-child(4)');
     ok(await wait("document.querySelector('.hl-scrub')?.value==='16'"),'contact peak selects its source start');
     await click('[data-group=interval] .hl-tools button:nth-of-type(2)');
-    ok(await wait("document.querySelectorAll('.hl-jobs li').length===3 && hlTest.calls.at(-1).startFrame===16 && hlTest.calls.at(-1).endFrame===18"),'impact uses half-open range and distinguishes affected, reusable and repair jobs');
+    ok(await wait("document.querySelectorAll('[data-group=interval] .hl-jobs li').length===3 && hlTest.calls.at(-1).startFrame===16 && hlTest.calls.at(-1).endFrame===18"),'impact uses half-open range and distinguishes affected, reusable and repair jobs');
     await type('[data-group=interval] input',81);
     await click('[data-group=interval] .hl-tools button:nth-of-type(2)');
-    ok(await evaluate("!document.querySelector('.hl-jobs') && hlTest.calls.filter(c=>c.action==='impact').length===1"),'inverted selection clears stale impact and never sends a request');
+    ok(await evaluate("!document.querySelector('[data-group=interval] .hl-jobs') && hlTest.calls.filter(c=>c.action==='impact').length===1"),'inverted selection clears stale impact and never sends a request');
     await click('.hl-entry');
     await click('.hl-pinning button');
     await click('.hl-entry:nth-child(2)');

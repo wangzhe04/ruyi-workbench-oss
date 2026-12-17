@@ -237,6 +237,49 @@ export function checkedAnalysis(item) {
   return {report,full:report.sourceStart===0 && report.sourceEnd===item.frames};
 }
 
+// Constraint intervals are absolute source frames. Keep a request outside the
+// inspected range visible as inconclusive, but never offer a seek into it.
+export function sceneEvidence(scene,lo,hi) {
+  if (scene?.schema!=='ruyi.motion.scene.v1' || scene.unit!=='m' || scene.up!=='Y' ||
+      !frameRange(lo,hi,1e6) || !Array.isArray(scene.constraints) ||
+      !scene.constraints.length || scene.constraints.length>24) return null;
+  const valid=n=>Number.isFinite(n) && n>=0;
+  const output=[];
+  for (const [i,r] of scene.constraints.entries()) {
+    if (r?.index!==i+1 || !['contact','avoid'].includes(r.mode) ||
+        !['left-hand','right-hand','left-foot','right-foot','pelvis'].includes(r.joint) ||
+        !frameRange(r.startFrame,r.endFrame,1e6) || !count(r.measuredFrames) || !count(r.missingFrames) ||
+        r.missingFrames+r.measuredFrames!==r.endFrame-r.startFrame || !valid(r.toleranceMetres)) return null;
+    const start=Math.max(lo,r.startFrame), end=Math.min(hi,r.endFrame);
+    const inside=frame=>count(frame) && frame>=start && frame<end;
+    const metric=r.mode==='contact'?'maxContactErrorMetres':'maxPenetrationMetres';
+    if (r.measuredFrames) {
+      if (r.measuredFrames>end-start || !count(r.violatedFrames) || r.violatedFrames>r.measuredFrames ||
+          !inside(r.peakFrame) || !valid(r[metric]) || (r[metric]>r.toleranceMetres)!==!!r.violatedFrames) return null;
+    } else if (r.violatedFrames!=null || r.peakFrame!=null) return null;
+    if (r.status!==(r.violatedFrames?'failed':r.missingFrames?'inconclusive':'passed')) return null;
+    const peaks=[];
+    for (const [key,field] of [['maxContactErrorMetres','contactPeakFrame'],['maxPenetrationMetres','penetrationFrame'],
+      ['maxHoverMetres','hoverFrame']]) {
+      if (!r.measuredFrames || !valid(r[key])) continue;
+      const frame=key===metric?r.peakFrame:r[field];
+      peaks.push({key,value:r[key],frame:inside(frame)?frame:null});
+    }
+    output.push({row:r,peaks});
+  }
+  const state=output.some(x=>x.row.status==='failed')?'failed':
+    output.some(x=>x.row.status==='inconclusive')?'inconclusive':'passed';
+  return state===scene.status ? output : null;
+}
+
+export function promptBatch(item) {
+  const p=item?.promptBatch;
+  if (!Array.isArray(p?.frames) || !positive(p.count) || p.count<2 || p.count>8 || p.frames.length!==p.count ||
+      !p.frames.every(positive) || p.modelLoads!==1 || p.reuses!==p.count-1 ||
+      item.candidate!=null && (!positive(item.candidate) || item.frames!==p.frames[item.candidate-1])) return null;
+  return p;
+}
+
 export function issueRange(issue,report) {
   const pair=issue?.frames;
   return Array.isArray(pair) && pair.length===2 && frameRange(pair[0],pair[1],report?.sourceEnd) &&

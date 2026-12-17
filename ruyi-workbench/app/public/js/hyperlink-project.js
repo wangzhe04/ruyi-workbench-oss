@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { state } from './state.js';
 import { buildModal } from './modal.js';
 import { icon } from './icons.js';
-import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip } from './hyperlink-model.js';
+import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip, promptBatch } from './hyperlink-model.js';
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
@@ -244,6 +244,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         entry.append(line, el('span','hl-sub',clip ? clipKind(row) : date(row.updated)+' · '+row.run.slice(0,8)));
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
         if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
+        if (row.delivery==='scene_unmet') entry.append(badge(text('sceneUnmet'),'warn'));
         controls.set(id,entry);
         sidebar.append(entry);
       }
@@ -303,11 +304,14 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
     if (item.scope === 'masters') hints.append(badge(text('mastersOnly'),'warn'));
     if (item.delivery==='targets_unmet') hints.append(badge(text('targetsUnmet'),'warn'));
+    if (item.delivery==='scene_unmet') hints.append(badge(text('sceneUnmet'),'warn'));
     if (item.fidelity === 'contains_estimated_pose') hints.append(badge(t('hyperlink.estimated'),'warn'));
     if (item.fidelity === 'untracked' || !item.fidelity) hints.append(badge(text('uncertain'),'warn'));
     if (item.fidelity === 'retargeted') hints.append(badge(text('retargeted')));
     if (count(item.seed)) hints.append(badge(text('seed',{seed:item.seed})));
     if (count(item.batch) && count(item.sample)) hints.append(badge(text('sample',{batch:item.batch,n:item.sample})));
+    const batch=promptBatch(item);
+    if (batch && positive(item.candidate)) hints.append(badge(text('promptIndex',{n:item.candidate,total:batch.count})));
     const score = semanticScore(item);
     if (score) hints.append(badge(text('cosine')+' '+score.value));
     for (const label of rows(item.labels,8)) if (typeof label==='string' && /^[\p{L}\p{N}_.-]{1,48}$/u.test(label)) {
@@ -413,6 +417,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }
       if (r.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
       if (r.delivery==='targets_unmet') pane.append(badge(text('targetsUnmet'),'warn'));
+      if (r.delivery==='scene_unmet') pane.append(badge(text('sceneUnmet'),'warn'));
+      const batch=promptBatch(r);
+      if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));
       if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));
       if (r.operation==='motion_analyze' && r.state==='done') reportSummary(pane,r.analysis);
       jobTiming(pane,r.timing);

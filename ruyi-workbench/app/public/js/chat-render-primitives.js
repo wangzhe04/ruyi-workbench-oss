@@ -139,6 +139,10 @@ export function hyperlinkSummary(name, result, t, tCount) {
       && link.editor.framesChecked>0 ? 'hl.playbackVerified' : 'hl.editorUnverified'));
     if (link.scope==='masters') labels.push(t('hl.mastersOnly'));
     if (link.delivery==='targets_unmet') labels.push(t('hl.targetsUnmet'));
+    if (link.delivery==='scene_unmet') labels.push(t('hl.sceneUnmet'));
+    const scene=Array.isArray(link.checks) && link.checks.find(c=>c?.name==='scene_constraints');
+    if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
+      labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
     if (['passed','failed','measured','inconclusive'].includes(link.analysis?.status))
       labels.push(t('hl.analysis')+' · '+t('hl.analysis.'+link.analysis.status));
     if (link.state==='done' && link.quality?.passed===true && Array.isArray(link.quality.attempts))

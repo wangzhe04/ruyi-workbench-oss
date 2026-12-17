@@ -68,6 +68,7 @@ export function showComparison(host,a,b,ctx) {
     pick.dataset.choice=role;
     buttons.append(pick);
     if (item.scope==='masters') choices.append(badge(role+' · '+text('mastersOnly'),'warn'));
+    if (item.delivery==='scene_unmet') choices.append(badge(role+' · '+text('sceneUnmet'),'warn'));
     if (item.state==='partial') choices.append(note(role+' · '+partialStatus(item)));
   }
   host.append(choices);

@@ -193,7 +193,7 @@ const {ok} = suite;
     await expect("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2'",'source clip reopened by its exact track reference');
     await click('[data-group=interval] summary');
     await click('[data-group=interval] .hl-tools button:nth-of-type(2)');
-    await expect("document.querySelectorAll('.hl-jobs li').length>=2",'impact includes both composition and track');
+    await expect("document.querySelectorAll('[data-group=interval] .hl-jobs li').length>=2",'impact includes both composition and track');
     await click('[data-section=timeline]');
     await expect("!!document.querySelector('[data-group=addMedia]')",'current revision offers an explicit media layer');
     await click('[data-group=addMedia] summary');

@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
 import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
-  candidateMetrics, playbackVerified } from './hyperlink-model.js';
+  candidateMetrics, playbackVerified, sceneEvidence } from './hyperlink-model.js';
 
 export function mountSearch(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools');
@@ -130,6 +130,65 @@ function loopEvidence(host,cycle) {
   if (panel.childElementCount) host.append(wrap);
 }
 
+const millimetres=v=>v>0 && v<.0001?'<0.1 mm':number(v*1000,1)+' mm';
+function sceneDetails(host,scene,lo,hi,select) {
+  if (!scene) return;
+  const {wrap,panel}=group('scene');
+  host.append(wrap);
+  const parts=sceneEvidence(scene,lo,hi);
+  if (!parts) {
+    wrap.firstChild.append(' · ',badge(text('analysis.inconclusive'),'warn'));
+    panel.append(note(text('noSignal')));
+    return;
+  }
+  const state=s=>badge(text('analysis.'+s),s==='passed'?'':'warn');
+  wrap.firstChild.append(' · ',state(scene.status));
+  panel.append(note(text('sceneScope')));
+  const list=el('ol','hl-jobs');
+  for (const {row:r,peaks} of parts) {
+    const line=el('li','hl-line');
+    const group=el('div','hl-stack');
+    const label=el('div','hl-tools');
+    label.append(el('strong','',r.index+' · '+text('joint.'+r.joint)+' · '+text('scene.'+r.mode)),
+      state(r.status),note(text('coverage',{start:r.startFrame,end:r.endFrame-1})));
+    const info=el('div','hl-tools');
+    info.append(note(text('sceneTolerance',{value:millimetres(r.toleranceMetres)})));
+    if (count(r.violatedFrames)) info.append(badge(text('violatedFrames',{n:r.violatedFrames}),r.violatedFrames?'warn':''));
+    if (r.missingFrames) info.append(badge(text('missingSamples',{n:r.missingFrames}),'warn'));
+    group.append(label,info);
+    const links=el('div','hl-tools');
+    for (const p of peaks) {
+      const caption=text('scene.'+p.key)+' '+millimetres(p.value)+(p.frame==null?'':' · '+text('frame',{frame:p.frame}));
+      if (count(p.frame) && select) {
+        const jump=button(caption,()=>select(p.frame,p.frame+1));
+        jump.dataset.peak=p.key;
+        links.append(jump);
+      } else links.append(note(caption));
+    }
+    if (links.childElementCount) group.append(links);
+    line.append(group);
+    list.append(line);
+  }
+  panel.append(list);
+  const fix=scene.repair;
+  if (!fix?.requested || !['applied','unchanged','rejected'].includes(fix.status) ||
+      !count(fix.affectedFrames) || !measured(fix.maxCorrectionMetres)) return;
+  panel.append(heading(text('sceneRepair')+' · '+text('repair.'+fix.status)),
+    note(text('sceneCorrection',{n:fix.affectedFrames,value:millimetres(fix.maxCorrectionMetres)})));
+  const table=el('table','hl-compare');
+  const cols=table.createTHead().insertRow();
+  for (const key of ['comparison','before','after']) cols.append(el('th','',text(key)));
+  const body=table.createTBody();
+  for (const key of ['failedCount','unknownCount','maxContactErrorMetres','maxPenetrationMetres','maxHoverMetres']) {
+    const values=[fix.before?.[key],fix.after?.[key]];
+    if (!values.some(measured)) continue;
+    const row=body.insertRow();
+    row.append(el('th','',text('scene.'+key)));
+    for (const v of values) row.append(el('td','',!measured(v)?'—':key.endsWith('Metres')?millimetres(v):String(v)));
+  }
+  if (body.rows.length) panel.append(table);
+}
+
 function analysisDetails(host,checked,select) {
   const {report,full}=checked;
   const {wrap,panel}=group('analysis');
@@ -150,6 +209,7 @@ function analysisDetails(host,checked,select) {
   if (report.issues?.length>40) panel.append(note(text('partialList')));
   if (report.metrics) panel.append(metricList({metrics:report.metrics,quality:{limits:report.limits}}));
   targetRows(panel,report.targets,report.sourceStart,report.sourceEnd,select);
+  sceneDetails(panel,report.scene,report.sourceStart,report.sourceEnd,select);
   loopEvidence(panel,report.loop);
   host.append(wrap);
 }
@@ -159,6 +219,7 @@ export function motionDetails(host,item,intervals) {
   const profile=trajectory(item.profile) || (checked?.full && trajectory(checked.report.profile));
   if (profile) host.append(profile);
   const select=(start,end)=>intervals.select(start,end);
+  sceneDetails(host,item.scene,0,item.frames,select);
   if (checked) analysisDetails(host,checked,select);
   loopEvidence(host,item.loop);
   repairEvidence(host,item.repair);
@@ -240,6 +301,7 @@ export function reportSummary(host,report) {
       text(measured(issue.value)?'exceeds':'noSignal'))));
   }
   loopEvidence(host,report.loop);
+  sceneDetails(host,report.scene,report.sourceStart,report.sourceEnd);
 }
 
 export function playbackDetails(host,receipt) {
