@@ -66,6 +66,22 @@ const RuyiMotionEvidence=(()=>{
       status:repair.status,affectedFrames:repair.affectedFrames,maxCorrectionMetres:repair.maxCorrectionMetres,
       before:project(repair.before,[...sceneKeys,'failedCount','unknownCount']),after:summary}};
   }
+  // Monocular orientation is an observation, never proof of depth, tracking
+  // identity or a safe edit. A legacy report has no orientation evidence.
+  function facing(v,frames,corrected) {
+    const unavailable={status:'unavailable',reviewRequired:true};
+    if (!integer(frames,2,240) || !v || typeof v.reviewRequired!=='boolean' ||
+        !['auto','front','back'].includes(v.requested) || !['front','back','unknown'].includes(v.initialFacing) ||
+        !['guided','estimated','ambiguous','side_view'].includes(v.status) ||
+        !integer(v.correctionFrames,0,frames) || v.correctionFrames!==corrected ||
+        !integer(v.unreliableFrames,0,frames) || !integer(v.projectionCrossings,0,frames-1) ||
+        v.status==='guided' && (v.requested==='auto' || v.requested!==v.initialFacing) ||
+        v.status==='side_view' && v.initialFacing!=='unknown') return unavailable;
+    const uncertain=v.status==='ambiguous' || v.status==='side_view' || v.initialFacing==='unknown' ||
+      v.projectionCrossings>0 || v.unreliableFrames*5>frames;
+    return {requested:v.requested,status:v.status,initialFacing:v.initialFacing,reviewRequired:v.reviewRequired||uncertain,
+      correctionFrames:v.correctionFrames,unreliableFrames:v.unreliableFrames,projectionCrossings:v.projectionCrossings};
+  }
   function promptBatch(v,masters) {
     if (!integer(v?.count,2,8) || v.count!==masters.length || !Array.isArray(v.frames) || v.frames.length!==v.count ||
         !masters.every((a,i)=>a.candidate===i+1 && integer(a.frames,1,9600) && v.frames[i]===a.frames) ||
@@ -272,5 +288,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing});
 })();

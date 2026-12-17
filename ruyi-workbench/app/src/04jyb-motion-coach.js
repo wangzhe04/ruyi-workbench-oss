@@ -14,6 +14,7 @@ const RuyiMotionCoach=(()=>{
     preflight:'Check activity, duration, actor profile, root travel, start/end speed, support, contact windows, prop dimensions and clearance before sampling. Ask for missing required geometry.',
     rules:'biomechanics.limits accepts up to 24 records {metric,kind:hard|soft,minDegrees?,maxDegrees?,maxSpeedDegreesPerSecond?,maxChangeDegreesPerFrame?,weight?}. Weight is soft-only. Do not infer hard limits from style.',
     evidence:'Use inspect with query "motion" for short evidence, or "motion:upperSpineTwist,leftKneeFlexion" for up to 8 measured channels. Omit query for the full receipt. Verify source hashes again before delivery.',
+    video:'For a video reference inspect facingEvidence. Check shoulders and hips through occlusions and turns. If ambiguous, confirm the initial view. Do not infer true depth or use a proxy as a game-ready master.',
     jointMetrics:policy.angles,
     ...format
   };
@@ -40,6 +41,13 @@ const RuyiMotionCoach=(()=>{
     if (!metrics) return problem('range','Use motion or motion: followed by up to eight distinct joint metrics.');
     const common={...take(r,['schema','profile','run','jobId','state','operation','digest']),
       summaryOnly:true,reviewRequired:true};
+    if (r.facingEvidence) {
+      const f=r.facingEvidence;
+      const action=f.status==='side_view'?'Use an unobstructed three-quarter view.':
+        f.status==='ambiguous'||f.status==='unavailable'?'Confirm initial facing before choosing front or back.':
+        f.projectionCrossings?'Check left and right through each turn.':'Check the projected motion against the source.';
+      return {...common,facingEvidence:f,proxy:true,note:action+' Monocular depth and limb identity require visual review.'};
+    }
     if (r.analysis) {
       const a=r.analysis, b=a.biomechanics;
       const view={...take(a,['skeleton','sourceStart','sourceEnd','fps','status','numericStatus']),

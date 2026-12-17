@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
+  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionEvidence','buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
 const entry = app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
@@ -589,6 +589,75 @@ test('cue proposals are pinned, reversible edits with bounded gestures, silence,
   assert.equal((await read('selected')).revision,8);
 });
 
+test('multiple cue anchors use a single rigid shift per layer, stop on impossible timing and publish atomically',async()=>{
+  const c=contextFor(fs.mkdtempSync(path.join(root,'many-cues-')));
+  const file=path.join(c.workingDir,'hidden.srt');
+  fs.writeFileSync(file,'1\n00:00:00,600 --> 00:00:01,200\nnever publish this\n\n2\n00:00:02,000 --> 00:00:02,700\ntwo\n');
+  const cue=(await link.asset(file,c,config)).rlink.artifacts[0];
+  const a=(await status(complete('b3'.repeat(16)),c)).rlink,b=(await status(complete('b4'.repeat(16),sha('other take')),c)).rlink;
+  const ref=a.artifacts[0].ref;
+  const layers=[{ref,atMs:50,inMs:100,outMs:1800},{ref:b.artifacts[0].ref,atMs:90},{ref:cue.ref,atMs:100,lane:'cc'}];
+  const read=(action,other={})=>link.inspect({track:'anchors',action,...other},c,config);
+  const write=(expectedRevision,extra)=>link.inspect({track:'anchors',run:a.run,digest:a.digest,ref,expectedRevision,...extra},c,config,true);
+  assert.equal((await write(0,{layers})).revision,1);
+  const anchors=[{motionIndex:0,sourceFrame:10,cueIndex:0,edge:'start'},
+    {motionIndex:0,sourceFrame:28,cueIndex:0,edge:'end'},
+    {motionIndex:1,sourceFrame:30,cueIndex:1,edge:'start'}];
+  const params={mode:'anchors',cueLayer:2,anchors};
+  const preview=suggestion=>read('suggest',{suggestion});
+  const initial=await preview(params);
+  assert.equal(initial.ok,true,JSON.stringify(initial));
+  assert.deepEqual(initial.shifts.map(r=>[r.motionIndex,r.toMs,r.deltaMs]),[[0,467,417],[1,1100,1010]]);
+  assert.deepEqual(initial.anchors.map(r=>[r.frameMs,r.cueMs,r.errorMs]),[[700,700,0],[1300,1300,0],[2100,2100,0]]);
+  assert.equal(initial.precision,'cue');
+  assert(!JSON.stringify(initial).includes('never publish this'));
+  const varied={...params,anchors:anchors.map((r,i)=>i===1?{...r,offsetMs:4}:r)};
+  const conflict=await preview(varied);
+  assert.equal(conflict.code,'rlink.timing');
+  assert.equal(conflict.minimumErrorMs,2);
+  for (const variation of [{mode:'motion'},{toleranceMs:1001},{anchors:[]},{anchors:[anchors[0]]},
+    {anchors:[...anchors,anchors[0]]},{anchors:[anchors[1],{...anchors[2],move:'cue'}]},
+    {anchors:[anchors[2],{...anchors[0],sourceFrame:0}]},{anchors:Array(25).fill(anchors[0])}])
+    assert.equal((await preview({...params,...variation})).ok,false);
+  const tolerated={...varied,toleranceMs:2};
+  const plan=await preview(tolerated);
+  assert.deepEqual(plan.anchors.map(r=>r.errorMs),[2,-2,0]);
+  assert.equal(plan.maxErrorMs,2);
+  assert.deepEqual(plan.affected,[0,1]);
+  const approve=(rev,p)=>write(rev,{preserveLayers:true,suggestion:{...p,proposalId:plan.proposalId}});
+  assert.equal((await approve(1,params)).code,'rlink.conflict');
+  assert.equal((await read('selected')).revision,1);
+  assert.equal((await approve(1,tolerated)).revision,2);
+  const saved=await read('timeline');
+  assert.equal(saved.suggestion.maxErrorMs,2);
+  assert.deepEqual(saved.tracks.map(t=>t.atMs),[469,1100,100]);
+  assert.equal(saved.events.length,0);
+  assert.equal((await preview(tolerated)).affected.length,0);
+  assert.equal((await approve(2,tolerated)).code,'rlink.conflict');
+  assert.equal((await write(2,{restoreRevision:1})).revision,3);
+  assert.deepEqual((await read('timeline')).tracks.map(t=>t.atMs),[50,90,100]);
+  assert.equal((await write(3,{preserveLayers:true,anchor:{...anchors[0],cueLayer:2}})).revision,4);
+  assert.equal((await preview(tolerated)).code,'rlink.anchor');
+  assert.equal((await write(4,{layers:[...layers,{ref:cue.ref,atMs:0,dependsOn:[1]}]})).revision,5);
+  assert.equal((await preview(params)).code,'rlink.dependency');
+  const pinned=await preview({...params,toleranceMs:1,anchors:anchors.map((p,i)=>i===2?{...p,offsetMs:-1009}:p)});
+  assert.equal(pinned.ok,true);
+  assert.deepEqual(pinned.shifts.map(s=>[s.toMs,s.maxErrorMs]),[[467,0],[90,1]]);
+  // The exact target of one frame wants to start the clip at -1ms. Zero is
+  // the closest feasible start and is valid only with an explicit tolerance.
+  const edge={mode:'anchors',cueLayer:2,anchors:[{...anchors[0],offsetMs:-468},{...anchors[1],offsetMs:-467}]};
+  const impossible=await preview(edge);
+  assert.equal(impossible.code,'rlink.timing');
+  assert.equal(impossible.minimumErrorMs,1);
+  const fit=await preview({...edge,toleranceMs:1});
+  assert.equal(fit.ok,true);
+  assert.deepEqual(fit.shifts.map(s=>[s.toMs,s.maxErrorMs]),[[0,1]]);
+  assert.deepEqual(fit.anchors.map(a=>a.errorMs),[1,0]);
+  assert.equal((await read('align',{anchor:{...edge.anchors[0],cueLayer:2}})).code,'rlink.timing');
+  assert.equal((await write(5,{preserveLayers:true,suggestion:{...edge,toleranceMs:1,proposalId:fit.proposalId}})).revision,6);
+  assert.deepEqual((await read('timeline')).tracks.map(t=>t.atMs),[0,90,100,0]);
+});
+
 test('master-only proof stays isolated from full delivery failure and never restores a preview implicitly',async()=>{
   const context=contextFor(fs.mkdtempSync(path.join(root,'recover-')));
   const initial=complete('74'.repeat(16));
@@ -1122,6 +1191,54 @@ async function controlled(work) {
 }
 
 const pair=()=>[{activity:'walk',seconds:2},{activity:'run',seconds:2}];
+test('video orientation distinguishes missing, ambiguous and guided evidence and cannot carry untrusted report details',async()=>{
+  const facing={requested:'auto',status:'ambiguous',initialFacing:'front',reviewRequired:false,
+    correctionFrames:34,unreliableFrames:8,projectionCrossings:0};
+  const check=app.RuyiMotionEvidence.facing;
+  const unknown={status:'unavailable',reviewRequired:true};
+  assert.deepEqual(check(undefined,59,0),unknown);
+  for (const patch of [{status:'ok'},{status:'guided'},{status:'side_view'},{unreliableFrames:-1},
+      {correctionFrames:33},{projectionCrossings:59},{requested:'unspecified'},{initialFacing:'left'}])
+    assert.deepEqual(check({...facing,...patch},59,34),unknown);
+  assert.equal(check({...facing,requested:'front',status:'guided'},59,34).reviewRequired,false);
+  assert.equal(check({...facing,status:'estimated',projectionCrossings:1},59,34).reviewRequired,true);
+  assert.equal(check({...facing,status:'estimated',unreliableFrames:13},59,34).reviewRequired,true);
+  const context=contextFor(fs.mkdtempSync(path.join(root,'video-facing-')));
+  const id=sha('video').slice(0,32), file='motions/'+id+'/review.mp4', hash=sha('video-bytes');
+  const payload={ok:true,id,state:'done',files:[file],result:{source:'video',sideCorrections:34,
+    sourceSha256:hash,frameCount:59,fps:30,facingEvidence:{...facing,message:'fixture-private-detail'}},
+    rlink:{schema,operation:'kimodo_review',profile:'motion',sources:['inbox/fixture-private-detail.mp4'],
+      sourceHashes:{'inbox/fixture-private-detail.mp4':hash},checks:[{name:'artifact_integrity',status:'passed'}],
+      artifacts:[{role:'preview',type:'video',bytes:18000,sha256:sha(file),path:file,frames:59,fps:30,sourceSha256:hash}]}};
+  const result=await status(payload,context);
+  assert.equal(result.ok,true);
+  const evidence={...facing,reviewRequired:true};
+  assert.deepEqual(result.rlink.facingEvidence,evidence);
+  const read=await link.inspect({action:'inspect',run:result.rlink.run,query:'motion'},context,config);
+  assert.equal(read.receipt.proxy,true);
+  assert.deepEqual(read.receipt.facingEvidence,evidence);
+  assert(!JSON.stringify(read).includes('fixture-private-detail'));
+  assert(!JSON.stringify(result.rlink).includes('fixture-private-detail'));
+  const other=contextFor(fs.mkdtempSync(path.join(root,'video-mismatch-')));
+  payload.result.sourceSha256=sha('changed');
+  assert.deepEqual((await status(payload,other)).rlink.facingEvidence,unknown);
+});
+test('the direct reference worker keeps only numeric orientation hints and labels unknown measurements',async()=>{
+  const dir=path.join(registry,'motion-reference.json');
+  fs.writeFileSync(dir,JSON.stringify({schema:1,id:'motion-reference',kind:'worker',version:'0.2.0',protocol:'ruyi.motion.v1',
+    run:{cwd:root,command:process.execPath,args:['--version']}}));
+  try {
+    app.invalidateToolboxCache();
+    const f={'review.mp4':Buffer.from('synthetic'), 'motion.json':Buffer.from('{}')};
+    const r=await link.reference(f,{source:'video',sideCorrections:0,frameCount:12,fps:30},ctx,config);
+    assert(r.run);
+    const read=await link.inspect({action:'inspect',run:r.run,query:'motion'},ctx,config);
+    assert.deepEqual(read.receipt.facingEvidence,{status:'unavailable',reviewRequired:true});
+    assert.equal(read.receipt.proxy,true);
+    const b=await link.reference(f,{source:'kimodo',sideCorrections:0,frameCount:12,fps:30},ctx,config);
+    assert(!b.facingEvidence);
+  } finally { fs.unlinkSync(dir);app.invalidateToolboxCache(); }
+});
 async function inventory(c,seed) {
   const job=complete(sha(seed).slice(0,32),sha(seed+'-clip'));
   Object.assign(job.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated',candidate:1});

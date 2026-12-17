@@ -203,6 +203,10 @@ Object.assign(RuyiHyperLink, (() => {
     if (Array.isArray(link.sources)) item.sources = link.sources.slice(0, 128)
       .map(s => safePath(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
     if (link.profile==='asset' && link.timeline) item.timeline=link.timeline;
+    if (link.profile==='reference' && link.facingEvidence) {
+      item.facingEvidence=RuyiMotionEvidence.facing(link.facingEvidence,
+        artifacts.find(a=>a.type==='video')?.frames,link.facingEvidence.correctionFrames);
+    }
     if (link.profile === 'asr' && link.timeline) {
       item.legacy = link.origin === 'legacy';
       item.durationSource = link.durationSource === 'pcm' ? 'pcm' : 'component';
@@ -274,7 +278,9 @@ Object.assign(RuyiHyperLink, (() => {
       role: name === 'review.mp4' ? 'preview' : name === 'report.json' ? 'metadata' : 'proxy',
       sha256: sha(data), bytes: data.length, frames: summary.frameCount, fps: summary.fps, joints: 15
     }));
-    return capture({ schema, profile: 'reference', artifacts, checks: [{ name: 'worker_format', status: 'passed' }] }, ctx, config);
+    const facing=summary.source==='video'?RuyiMotionEvidence.facing(summary.facingEvidence,summary.frameCount,summary.sideCorrections):null;
+    return capture({ schema, profile: 'reference', artifacts, checks: [{ name: 'worker_format', status: 'passed' }],
+      ...(facing?{facingEvidence:facing}:{}) }, ctx, config);
   }
   const shortBatch = row=>row.quality?.mode==='per_candidate' && row.quality.passed===false &&
     row.quality.acceptedCount>0 && row.quality.acceptedCount<row.quality.targetAccepted;
@@ -604,6 +610,13 @@ Object.assign(RuyiHyperLink, (() => {
       row = { ...compact(link, runFor(id), identity), jobId: id, legacy: !!link.legacy };
       if (jobs.has(link.operation)) row.operation = link.operation;
       if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
+      if (row.operation==='kimodo_review' && result.result?.source==='video') {
+        const review=result.result;
+        const video=row.artifacts.find(a=>a.type==='video' && a.role==='preview');
+        const paired=video && video.frames===review.frameCount && video.fps===review.fps &&
+          digestPattern.test(video.sourceSha256) && video.sourceSha256===review.sourceSha256;
+        row.facingEvidence=RuyiMotionEvidence.facing(paired && review.facingEvidence,video?.frames,review.sideCorrections);
+      }
       if (link.promptBatch!==undefined) {
         const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
         row.promptBatch=RuyiMotionEvidence.promptBatch(link.promptBatch,masters);
@@ -1295,6 +1308,7 @@ Object.assign(RuyiHyperLink, (() => {
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
       brief:RuyiMotionBrief.capabilities,
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
+      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. Decoder chunks cannot identify word boundaries.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
       catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
       localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
@@ -1327,7 +1341,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (head === damaged) unreadable.add(name);
         return head;
       };
-      const align=(layers,anchor)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem});
+      const align=(layers,anchor,measureOnly)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem},measureOnly);
       const suggest=(head,revision,params)=>hyperlinkCuePlan(head,args.track,revision,params,lookup,{resolveRef,bounded,maxMs,problem,align,sha});
       const inventory=async()=>{
         const current=await HyperLinkIndex.scan(dir,await fsp.readdir(dir),read,damaged,ctx);
@@ -1528,16 +1542,19 @@ Object.assign(RuyiHyperLink, (() => {
           const options=args.suggestion;
           if (!args.preserveLayers || !head?.layers || head.ref!==ref || head.digest!==item.digest || !options ||
               typeof options!=='object' || Array.isArray(options) || !digestPattern.test(options.proposalId) ||
-              Object.keys(options).some(k=>!['proposalId','cueLayer','motionIndex','sourceFrame','startMs','endMs','pauseMs','mode'].includes(k)))
+              Object.keys(options).some(k=>!['proposalId','cueLayer','motionIndex','sourceFrame','startMs','endMs','pauseMs','mode','anchors','toleranceMs'].includes(k)))
             return problem('layers','Save only a previewed cue proposal on the current revision.');
           const result=await suggest(head,revision,options);
           if (!result.ok) return result;
           const {proposalId,items,precision,cueLayer,total,partial,mode,shift}=result;
           if (proposalId!==options.proposalId) return problem('conflict','The cue proposal changed. Preview it again.');
-          if (!items.length && !shift?.deltaMs) return problem('layers','No new events or shifts fit this revision.');
+          if (!items.length && !shift?.deltaMs && !result.shifts?.some(s=>s.deltaMs)) return problem('layers','No new events or shifts fit this revision.');
           if (shift?.deltaMs) proposed[shift.motionIndex].atMs=shift.toMs;
+          for (const s of result.shifts||[]) proposed[s.motionIndex].atMs=s.toMs;
           for (const {event,atMs} of items) proposed.push({event,atMs,lane:'voice'});
           suggestion={proposalId,precision,cueLayer,total,partial,mode,shift,events:items.length,baseRevision:revision};
+          if (mode==='anchors') Object.assign(suggestion,{anchors:result.anchors,shifts:result.shifts,
+            cueRef:result.cueRef,cueSha256:result.cueSha256,toleranceMs:result.toleranceMs,maxErrorMs:result.maxErrorMs});
         }
         if (args.addLayer!==undefined || args.anchor!==undefined) {
           if (!args.preserveLayers || !head?.layers || ref!==head.ref || head.digest!==item.digest)
@@ -1616,7 +1633,7 @@ Object.assign(RuyiHyperLink, (() => {
           }
         }
         if (typeof args.query==='string' && /^motion(?::|$)/.test(args.query)) {
-          if (row.profile!=='motion' || !delivered(row) || row.legacy)
+          if (!['motion','reference'].includes(row.profile) || !delivered(row) || row.legacy)
             return problem('unavailable','Only delivered motion evidence has a summary.');
           const summary=RuyiMotionCoach.describe(receipt,args.query,problem);
           if (summary?.ok===false) return summary;

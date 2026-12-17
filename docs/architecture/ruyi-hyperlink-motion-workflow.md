@@ -180,6 +180,29 @@
 
 直接使用 `kimodo_generate.promptBatch` 可以手动指定不同的英文提示。这条高级入口绕过受控简报的预算，需独立核算生成和复核开支。
 
+## 把多个动作时刻对到同一段配音
+
+1. 确认 `file_read` 对工程中的音频、SRT 或 WebVTT 使用了 `hyperlinkAsset:true`。通过 `audio_transcribe` 取得的 `precision:chunk` 是解码窗口。不要把一整个窗口平均分配给几句口令。字幕边界是制作者提供的时间，仍需听音核对。
+2. 先用 `hyperlink_select` 保存带层的时间线。举例来说，0 号层是主动作，1 号层是带时间的字幕，2 号是原音频，3 号是转写结果并依赖 2。用 `hyperlink` 的 `action:timeline` 确认轨道号、版本和各层的 `index`。源帧和字幕序号从 0 开始。超出预览窗口时，按 `sourceStartMs` 查原始时间。
+3. 预演时传入 `action:suggest`、`track`、`revision` 和 `suggestion`。下例是两处对齐点，可增加到 24 处，支持多个动作层。正的 `offsetMs` 使动作晚于指定边界。以 30 fps 的 282 帧短片为例，五次动作混合中点或起点为 0、56、107、159、226 帧，对应字幕起点为 0、1867、3567、5300、7533 毫秒。
+
+```js
+const suggestion = {
+  mode: 'anchors', cueLayer: 1, toleranceMs: 0,
+  anchors: [
+    {motionIndex: 0, sourceFrame: 0, cueIndex: 0, edge: 'start'},
+    {motionIndex: 0, sourceFrame: 56, cueIndex: 1, edge: 'start'}
+  ]
+}
+```
+
+4. 每个动作层只计算一次整体平移，保留帧率、剪辑和动作速度。检查 `shifts`、各点 `errorMs` 和最大偏差 `maxErrorMs`。同一段存在矛盾时，先核实 `minimumErrorMs`，必要时拆分片段。容差是明确的验收选择，范围 0 至 1,000 毫秒，默认 0。已有手动对齐点和依赖层不会被自动挪动。
+5. 确认后以同一主件的 `run/ref/digest`、同一 `track`、`expectedRevision`、`preserveLayers:true` 和原 `suggestion` 加返回的 `proposalId` 调用 `hyperlink_select`。版本或方案不一致会拒绝。复核新时间线的层起点与实际音画，原始音频与动作文件都不被重写。恢复可以显式指定 `restoreRevision`。
+
+## 视频参考的朝向
+
+先检查 `facingEvidence`。缺少朝向证据的旧结果、背转正、接近侧身或遮挡片段应在原始画面与骨架预览间逐段核对，特别关注腕、踝左右是否跳变。新版参考提取会跨帧比较肩髋朝向，起始方向提示仍允许人物转身。单机位的 15 关节点是参考姿态，不能直接证明人物深度、指尖、脚底接触或角色网格避障。即使投影误差很低，也要针对目标角色重新做检查。
+
 ## 交付前
 
 - 比较同一候选、相同源摘要、相同时间窗的预览。组合、重定向或修正后要重新检查。

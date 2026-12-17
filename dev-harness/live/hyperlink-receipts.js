@@ -39,6 +39,12 @@ async function main() {
       const item=(await app.RuyiHyperLink.inspect({action:'inspect',run:result.rlink.run},ctx,config)).receipt;
       assert.equal(item.operation,manifest.operation);
       assert.equal(item.artifacts.length,manifest.artifacts.length);
+      if (manifest.operation==='kimodo_review' && raw.result?.source==='video') {
+        const info=await app.RuyiHyperLink.inspect({action:'inspect',run:item.run,query:'motion'},ctx,config);
+        assert(info.ok && info.receipt.summaryOnly && info.receipt.reviewRequired && info.receipt.proxy);
+        assert.deepEqual(info.receipt.facingEvidence,raw.result.facingEvidence||{status:'unavailable',reviewRequired:true});
+        assert(!JSON.stringify(info.receipt).includes('inbox/'));
+      }
       if (manifest.audition || manifest.analysis || manifest.editor?.targetRig) {
         const short=await app.RuyiHyperLink.inspect({action:'inspect',run:item.run,
           query:'motion:leftKneeFlexion,upperSpineTwist'},ctx,config);

@@ -1,6 +1,6 @@
 // One editable sync point binds a named decoder chunk or a subtitle cue to
 // one source frame, in the selected revision. No subtitle text is persisted.
-async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,problem}) {
+async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,problem},measureOnly=false) {
   if (!a || typeof a!=='object' || Array.isArray(a) ||
       Object.keys(a).some(k=>!['motionIndex','sourceFrame','cueLayer','cueIndex','edge','offsetMs','move'].includes(k)) ||
       !bounded(a.motionIndex,layers.length-1) || !bounded(a.cueLayer,layers.length-1) || a.motionIndex===a.cueLayer ||
@@ -26,10 +26,10 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
   const move=a.move||'motion', offsetMs=a.offsetMs??0, index=move==='motion'?a.motionIndex:a.cueLayer;
   const deltaMs=move==='motion'?cueAt+offsetMs-frameAt:frameAt-offsetMs-cueAt;
   const affected=[index], layer=layers[index], fromMs=layer.atMs, toMs=fromMs+deltaMs;
-  if (!bounded(toMs,maxMs-1) || toMs+layer.outMs-layer.inMs>maxMs)
+  if (!measureOnly && (!bounded(toMs,maxMs-1) || toMs+layer.outMs-layer.inMs>maxMs))
     return problem('timing','This shift falls outside the project. Move the other layer or add lead-in time.');
   for (const [i,l] of layers.entries()) if (l.dependsOn?.some(parent=>affected.includes(parent))) affected.push(i);
-  if (deltaMs && (affected.length>1 || layer.dependsOn?.length))
+  if (!measureOnly && deltaMs && (affected.length>1 || layer.dependsOn?.length))
     return problem('dependency','Explicitly edit dependent layers before shifting this event.');
   const anchor={motionIndex:a.motionIndex,sourceFrame:a.sourceFrame,cueLayer:a.cueLayer,cueIndex:a.cueIndex,edge:a.edge,
     move,offsetMs,deltaMs,fromMs,toMs,affected,precision:c.row.profile==='asr'?'chunk':'cue',manual:true,
@@ -43,6 +43,68 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
 // Both preview and publication compute the proposal from the current ledger.
 async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,bounded,maxMs,problem,align,sha}) {
   const {layers}=head, {cueLayer,motionIndex,sourceFrame,startMs=0,endMs=maxMs,pauseMs=500,mode='events'}=options;
+  if (mode==='anchors') {
+    const {anchors,toleranceMs=0}=options;
+    if (!Array.isArray(anchors) || anchors.length<2 || anchors.length>24 || !bounded(toleranceMs,1000) ||
+        !bounded(cueLayer,layers.length-1) ||
+        Object.keys(options).some(k=>!['mode','cueLayer','anchors','toleranceMs','proposalId'].includes(k)))
+      return problem('anchor','Specify a timed layer and 2 to 24 frame-to-cue anchors. Use a tolerance from 0 to 1000 ms.');
+    const groups=new Map(),seen=new Set(),points=[];
+    // Read all source points on the same clock before checking the resulting
+    // move. An exact individual target can be outside the project even when
+    // a shared legal offset satisfies every point within its tolerance.
+    for (const a of anchors) {
+      if (!a || typeof a!=='object' || Array.isArray(a) ||
+          Object.keys(a).some(k=>!['motionIndex','sourceFrame','cueIndex','edge','offsetMs'].includes(k)))
+        return problem('anchor','Choose a source frame and cue edge for each anchor.');
+      const p=await align(layers,{...a,cueLayer,move:'motion'},true);
+      if (!p.ok) return p;
+      const key=p.motionIndex+'/'+p.sourceFrame;
+      if (seen.has(key)) return problem('anchor','A source frame can have only one cue target.');
+      seen.add(key);
+      if (!groups.has(p.motionIndex)) groups.set(p.motionIndex,[]);
+      groups.get(p.motionIndex).push(p);
+      points.push(p);
+    }
+    const shifts=[],verified=[];
+    let maxErrorMs=0;
+    for (const [i,group] of groups) {
+      // The integer midpoint minimizes the largest residual for one rigid
+      // offset. Prefer the value nearest zero in a tie. Never time-stretch.
+      const deltas=group.map(p=>p.deltaMs);
+      const sum=Math.min(...deltas)+Math.max(...deltas);
+      const first=group[0],layer=layers[i];
+      const manual=head.anchor && [head.anchor.cueLayer,head.anchor.motionIndex].includes(i);
+      const dependent=first.affected.length>1 || layer.dependsOn?.length;
+      const maximum=maxMs-layer.outMs+layer.inMs-first.fromMs;
+      const deltaMs=manual || dependent ? 0 : Math.max(-first.fromMs,Math.min(maximum,Math.trunc(sum/2)))||0;
+      const residual=Math.max(...deltas.map(n=>Math.abs(n-deltaMs)));
+      if (residual>toleranceMs && manual)
+        return problem('anchor','Preserve the existing manual sync point or edit it explicitly.');
+      if (residual>toleranceMs && dependent)
+        return problem('dependency','Explicitly edit dependent layers before shifting this event.');
+      if (residual>toleranceMs)
+        return problem('timing','The requested cues cannot share one offset. Check timing or split this clip.',
+          {motionIndex:i,minimumErrorMs:residual,toleranceMs});
+      maxErrorMs=Math.max(maxErrorMs,residual);
+      shifts.push({motionIndex:i,motionRef:first.motionRef,motionSha256:first.motionSha256,
+        fromMs:first.fromMs,toMs:first.fromMs+deltaMs,deltaMs,maxErrorMs:residual});
+      for (const p of group) {
+        const errorMs=deltaMs-p.deltaMs;
+        verified.push({motionIndex:i,sourceFrame:p.sourceFrame,cueIndex:p.cueIndex,edge:p.edge,offsetMs:p.offsetMs,
+          cueMs:p.cueMs,frameMs:p.frameMs+errorMs,errorMs});
+      }
+    }
+    const {precision,cueRef,cueSha256}=points[0];
+    if (points.some(p=>p.precision!==precision || p.cueRef!==cueRef || p.cueSha256!==cueSha256))
+      return problem('conflict','Cue content changed while measuring the alignment.');
+    const proposal={mode,cueLayer,precision,cueRef,cueSha256,toleranceMs,maxErrorMs,anchors:verified,shifts,
+      affected:shifts.filter(s=>s.deltaMs).map(s=>s.motionIndex),items:[],total:0,partial:false};
+    return {ok:true,proposalId:sha(JSON.stringify(['cue-anchors/v1',track,revision,head.ref,head.digest,
+      layers,head.anchor,proposal])),...proposal};
+  }
+  if (options.anchors!==undefined || options.toleranceMs!==undefined)
+    return problem('anchor','Use anchors and toleranceMs only with mode=anchors.');
   if (!bounded(cueLayer,layers.length-1) || !bounded(startMs,maxMs-1) || !bounded(endMs,maxMs) || endMs<=startMs ||
       !bounded(pauseMs,5000) || pauseMs<100 || !['events','motion'].includes(mode))
     return problem('timing','Choose a cue layer, a valid window and a pause of 100 to 5000 ms.');

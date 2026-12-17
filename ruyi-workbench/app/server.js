@@ -38645,7 +38645,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
 
 // One editable sync point binds a named decoder chunk or a subtitle cue to
 // one source frame, in the selected revision. No subtitle text is persisted.
-async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,problem}) {
+async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,problem},measureOnly=false) {
   if (!a || typeof a!=='object' || Array.isArray(a) ||
       Object.keys(a).some(k=>!['motionIndex','sourceFrame','cueLayer','cueIndex','edge','offsetMs','move'].includes(k)) ||
       !bounded(a.motionIndex,layers.length-1) || !bounded(a.cueLayer,layers.length-1) || a.motionIndex===a.cueLayer ||
@@ -38671,10 +38671,10 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
   const move=a.move||'motion', offsetMs=a.offsetMs??0, index=move==='motion'?a.motionIndex:a.cueLayer;
   const deltaMs=move==='motion'?cueAt+offsetMs-frameAt:frameAt-offsetMs-cueAt;
   const affected=[index], layer=layers[index], fromMs=layer.atMs, toMs=fromMs+deltaMs;
-  if (!bounded(toMs,maxMs-1) || toMs+layer.outMs-layer.inMs>maxMs)
+  if (!measureOnly && (!bounded(toMs,maxMs-1) || toMs+layer.outMs-layer.inMs>maxMs))
     return problem('timing','This shift falls outside the project. Move the other layer or add lead-in time.');
   for (const [i,l] of layers.entries()) if (l.dependsOn?.some(parent=>affected.includes(parent))) affected.push(i);
-  if (deltaMs && (affected.length>1 || layer.dependsOn?.length))
+  if (!measureOnly && deltaMs && (affected.length>1 || layer.dependsOn?.length))
     return problem('dependency','Explicitly edit dependent layers before shifting this event.');
   const anchor={motionIndex:a.motionIndex,sourceFrame:a.sourceFrame,cueLayer:a.cueLayer,cueIndex:a.cueIndex,edge:a.edge,
     move,offsetMs,deltaMs,fromMs,toMs,affected,precision:c.row.profile==='asr'?'chunk':'cue',manual:true,
@@ -38688,6 +38688,68 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
 // Both preview and publication compute the proposal from the current ledger.
 async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,bounded,maxMs,problem,align,sha}) {
   const {layers}=head, {cueLayer,motionIndex,sourceFrame,startMs=0,endMs=maxMs,pauseMs=500,mode='events'}=options;
+  if (mode==='anchors') {
+    const {anchors,toleranceMs=0}=options;
+    if (!Array.isArray(anchors) || anchors.length<2 || anchors.length>24 || !bounded(toleranceMs,1000) ||
+        !bounded(cueLayer,layers.length-1) ||
+        Object.keys(options).some(k=>!['mode','cueLayer','anchors','toleranceMs','proposalId'].includes(k)))
+      return problem('anchor','Specify a timed layer and 2 to 24 frame-to-cue anchors. Use a tolerance from 0 to 1000 ms.');
+    const groups=new Map(),seen=new Set(),points=[];
+    // Read all source points on the same clock before checking the resulting
+    // move. An exact individual target can be outside the project even when
+    // a shared legal offset satisfies every point within its tolerance.
+    for (const a of anchors) {
+      if (!a || typeof a!=='object' || Array.isArray(a) ||
+          Object.keys(a).some(k=>!['motionIndex','sourceFrame','cueIndex','edge','offsetMs'].includes(k)))
+        return problem('anchor','Choose a source frame and cue edge for each anchor.');
+      const p=await align(layers,{...a,cueLayer,move:'motion'},true);
+      if (!p.ok) return p;
+      const key=p.motionIndex+'/'+p.sourceFrame;
+      if (seen.has(key)) return problem('anchor','A source frame can have only one cue target.');
+      seen.add(key);
+      if (!groups.has(p.motionIndex)) groups.set(p.motionIndex,[]);
+      groups.get(p.motionIndex).push(p);
+      points.push(p);
+    }
+    const shifts=[],verified=[];
+    let maxErrorMs=0;
+    for (const [i,group] of groups) {
+      // The integer midpoint minimizes the largest residual for one rigid
+      // offset. Prefer the value nearest zero in a tie. Never time-stretch.
+      const deltas=group.map(p=>p.deltaMs);
+      const sum=Math.min(...deltas)+Math.max(...deltas);
+      const first=group[0],layer=layers[i];
+      const manual=head.anchor && [head.anchor.cueLayer,head.anchor.motionIndex].includes(i);
+      const dependent=first.affected.length>1 || layer.dependsOn?.length;
+      const maximum=maxMs-layer.outMs+layer.inMs-first.fromMs;
+      const deltaMs=manual || dependent ? 0 : Math.max(-first.fromMs,Math.min(maximum,Math.trunc(sum/2)))||0;
+      const residual=Math.max(...deltas.map(n=>Math.abs(n-deltaMs)));
+      if (residual>toleranceMs && manual)
+        return problem('anchor','Preserve the existing manual sync point or edit it explicitly.');
+      if (residual>toleranceMs && dependent)
+        return problem('dependency','Explicitly edit dependent layers before shifting this event.');
+      if (residual>toleranceMs)
+        return problem('timing','The requested cues cannot share one offset. Check timing or split this clip.',
+          {motionIndex:i,minimumErrorMs:residual,toleranceMs});
+      maxErrorMs=Math.max(maxErrorMs,residual);
+      shifts.push({motionIndex:i,motionRef:first.motionRef,motionSha256:first.motionSha256,
+        fromMs:first.fromMs,toMs:first.fromMs+deltaMs,deltaMs,maxErrorMs:residual});
+      for (const p of group) {
+        const errorMs=deltaMs-p.deltaMs;
+        verified.push({motionIndex:i,sourceFrame:p.sourceFrame,cueIndex:p.cueIndex,edge:p.edge,offsetMs:p.offsetMs,
+          cueMs:p.cueMs,frameMs:p.frameMs+errorMs,errorMs});
+      }
+    }
+    const {precision,cueRef,cueSha256}=points[0];
+    if (points.some(p=>p.precision!==precision || p.cueRef!==cueRef || p.cueSha256!==cueSha256))
+      return problem('conflict','Cue content changed while measuring the alignment.');
+    const proposal={mode,cueLayer,precision,cueRef,cueSha256,toleranceMs,maxErrorMs,anchors:verified,shifts,
+      affected:shifts.filter(s=>s.deltaMs).map(s=>s.motionIndex),items:[],total:0,partial:false};
+    return {ok:true,proposalId:sha(JSON.stringify(['cue-anchors/v1',track,revision,head.ref,head.digest,
+      layers,head.anchor,proposal])),...proposal};
+  }
+  if (options.anchors!==undefined || options.toleranceMs!==undefined)
+    return problem('anchor','Use anchors and toleranceMs only with mode=anchors.');
   if (!bounded(cueLayer,layers.length-1) || !bounded(startMs,maxMs-1) || !bounded(endMs,maxMs) || endMs<=startMs ||
       !bounded(pauseMs,5000) || pauseMs<100 || !['events','motion'].includes(mode))
     return problem('timing','Choose a cue layer, a valid window and a pause of 100 to 5000 ms.');
@@ -38814,6 +38876,22 @@ const RuyiMotionEvidence=(()=>{
     return {schema:v.schema,unit:'m',up:'Y',constraints,...summary,repair:{requested:repair.requested,
       status:repair.status,affectedFrames:repair.affectedFrames,maxCorrectionMetres:repair.maxCorrectionMetres,
       before:project(repair.before,[...sceneKeys,'failedCount','unknownCount']),after:summary}};
+  }
+  // Monocular orientation is an observation, never proof of depth, tracking
+  // identity or a safe edit. A legacy report has no orientation evidence.
+  function facing(v,frames,corrected) {
+    const unavailable={status:'unavailable',reviewRequired:true};
+    if (!integer(frames,2,240) || !v || typeof v.reviewRequired!=='boolean' ||
+        !['auto','front','back'].includes(v.requested) || !['front','back','unknown'].includes(v.initialFacing) ||
+        !['guided','estimated','ambiguous','side_view'].includes(v.status) ||
+        !integer(v.correctionFrames,0,frames) || v.correctionFrames!==corrected ||
+        !integer(v.unreliableFrames,0,frames) || !integer(v.projectionCrossings,0,frames-1) ||
+        v.status==='guided' && (v.requested==='auto' || v.requested!==v.initialFacing) ||
+        v.status==='side_view' && v.initialFacing!=='unknown') return unavailable;
+    const uncertain=v.status==='ambiguous' || v.status==='side_view' || v.initialFacing==='unknown' ||
+      v.projectionCrossings>0 || v.unreliableFrames*5>frames;
+    return {requested:v.requested,status:v.status,initialFacing:v.initialFacing,reviewRequired:v.reviewRequired||uncertain,
+      correctionFrames:v.correctionFrames,unreliableFrames:v.unreliableFrames,projectionCrossings:v.projectionCrossings};
   }
   function promptBatch(v,masters) {
     if (!integer(v?.count,2,8) || v.count!==masters.length || !Array.isArray(v.frames) || v.frames.length!==v.count ||
@@ -39021,7 +39099,7 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing});
 })();
 
 // Compile a bounded, user-authored motion brief before costly work. A
@@ -39307,6 +39385,7 @@ const RuyiMotionCoach=(()=>{
     preflight:'Check activity, duration, actor profile, root travel, start/end speed, support, contact windows, prop dimensions and clearance before sampling. Ask for missing required geometry.',
     rules:'biomechanics.limits accepts up to 24 records {metric,kind:hard|soft,minDegrees?,maxDegrees?,maxSpeedDegreesPerSecond?,maxChangeDegreesPerFrame?,weight?}. Weight is soft-only. Do not infer hard limits from style.',
     evidence:'Use inspect with query "motion" for short evidence, or "motion:upperSpineTwist,leftKneeFlexion" for up to 8 measured channels. Omit query for the full receipt. Verify source hashes again before delivery.',
+    video:'For a video reference inspect facingEvidence. Check shoulders and hips through occlusions and turns. If ambiguous, confirm the initial view. Do not infer true depth or use a proxy as a game-ready master.',
     jointMetrics:policy.angles,
     ...format
   };
@@ -39333,6 +39412,13 @@ const RuyiMotionCoach=(()=>{
     if (!metrics) return problem('range','Use motion or motion: followed by up to eight distinct joint metrics.');
     const common={...take(r,['schema','profile','run','jobId','state','operation','digest']),
       summaryOnly:true,reviewRequired:true};
+    if (r.facingEvidence) {
+      const f=r.facingEvidence;
+      const action=f.status==='side_view'?'Use an unobstructed three-quarter view.':
+        f.status==='ambiguous'||f.status==='unavailable'?'Confirm initial facing before choosing front or back.':
+        f.projectionCrossings?'Check left and right through each turn.':'Check the projected motion against the source.';
+      return {...common,facingEvidence:f,proxy:true,note:action+' Monocular depth and limb identity require visual review.'};
+    }
     if (r.analysis) {
       const a=r.analysis, b=a.biomechanics;
       const view={...take(a,['skeleton','sourceStart','sourceEnd','fps','status','numericStatus']),
@@ -40573,6 +40659,10 @@ Object.assign(RuyiHyperLink, (() => {
     if (Array.isArray(link.sources)) item.sources = link.sources.slice(0, 128)
       .map(s => safePath(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
     if (link.profile==='asset' && link.timeline) item.timeline=link.timeline;
+    if (link.profile==='reference' && link.facingEvidence) {
+      item.facingEvidence=RuyiMotionEvidence.facing(link.facingEvidence,
+        artifacts.find(a=>a.type==='video')?.frames,link.facingEvidence.correctionFrames);
+    }
     if (link.profile === 'asr' && link.timeline) {
       item.legacy = link.origin === 'legacy';
       item.durationSource = link.durationSource === 'pcm' ? 'pcm' : 'component';
@@ -40644,7 +40734,9 @@ Object.assign(RuyiHyperLink, (() => {
       role: name === 'review.mp4' ? 'preview' : name === 'report.json' ? 'metadata' : 'proxy',
       sha256: sha(data), bytes: data.length, frames: summary.frameCount, fps: summary.fps, joints: 15
     }));
-    return capture({ schema, profile: 'reference', artifacts, checks: [{ name: 'worker_format', status: 'passed' }] }, ctx, config);
+    const facing=summary.source==='video'?RuyiMotionEvidence.facing(summary.facingEvidence,summary.frameCount,summary.sideCorrections):null;
+    return capture({ schema, profile: 'reference', artifacts, checks: [{ name: 'worker_format', status: 'passed' }],
+      ...(facing?{facingEvidence:facing}:{}) }, ctx, config);
   }
   const shortBatch = row=>row.quality?.mode==='per_candidate' && row.quality.passed===false &&
     row.quality.acceptedCount>0 && row.quality.acceptedCount<row.quality.targetAccepted;
@@ -40974,6 +41066,13 @@ Object.assign(RuyiHyperLink, (() => {
       row = { ...compact(link, runFor(id), identity), jobId: id, legacy: !!link.legacy };
       if (jobs.has(link.operation)) row.operation = link.operation;
       if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
+      if (row.operation==='kimodo_review' && result.result?.source==='video') {
+        const review=result.result;
+        const video=row.artifacts.find(a=>a.type==='video' && a.role==='preview');
+        const paired=video && video.frames===review.frameCount && video.fps===review.fps &&
+          digestPattern.test(video.sourceSha256) && video.sourceSha256===review.sourceSha256;
+        row.facingEvidence=RuyiMotionEvidence.facing(paired && review.facingEvidence,video?.frames,review.sideCorrections);
+      }
       if (link.promptBatch!==undefined) {
         const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
         row.promptBatch=RuyiMotionEvidence.promptBatch(link.promptBatch,masters);
@@ -41665,6 +41764,7 @@ Object.assign(RuyiHyperLink, (() => {
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
       brief:RuyiMotionBrief.capabilities,
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
+      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. Decoder chunks cannot identify word boundaries.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
       catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
       localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
@@ -41697,7 +41797,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (head === damaged) unreadable.add(name);
         return head;
       };
-      const align=(layers,anchor)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem});
+      const align=(layers,anchor,measureOnly)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem},measureOnly);
       const suggest=(head,revision,params)=>hyperlinkCuePlan(head,args.track,revision,params,lookup,{resolveRef,bounded,maxMs,problem,align,sha});
       const inventory=async()=>{
         const current=await HyperLinkIndex.scan(dir,await fsp.readdir(dir),read,damaged,ctx);
@@ -41898,16 +41998,19 @@ Object.assign(RuyiHyperLink, (() => {
           const options=args.suggestion;
           if (!args.preserveLayers || !head?.layers || head.ref!==ref || head.digest!==item.digest || !options ||
               typeof options!=='object' || Array.isArray(options) || !digestPattern.test(options.proposalId) ||
-              Object.keys(options).some(k=>!['proposalId','cueLayer','motionIndex','sourceFrame','startMs','endMs','pauseMs','mode'].includes(k)))
+              Object.keys(options).some(k=>!['proposalId','cueLayer','motionIndex','sourceFrame','startMs','endMs','pauseMs','mode','anchors','toleranceMs'].includes(k)))
             return problem('layers','Save only a previewed cue proposal on the current revision.');
           const result=await suggest(head,revision,options);
           if (!result.ok) return result;
           const {proposalId,items,precision,cueLayer,total,partial,mode,shift}=result;
           if (proposalId!==options.proposalId) return problem('conflict','The cue proposal changed. Preview it again.');
-          if (!items.length && !shift?.deltaMs) return problem('layers','No new events or shifts fit this revision.');
+          if (!items.length && !shift?.deltaMs && !result.shifts?.some(s=>s.deltaMs)) return problem('layers','No new events or shifts fit this revision.');
           if (shift?.deltaMs) proposed[shift.motionIndex].atMs=shift.toMs;
+          for (const s of result.shifts||[]) proposed[s.motionIndex].atMs=s.toMs;
           for (const {event,atMs} of items) proposed.push({event,atMs,lane:'voice'});
           suggestion={proposalId,precision,cueLayer,total,partial,mode,shift,events:items.length,baseRevision:revision};
+          if (mode==='anchors') Object.assign(suggestion,{anchors:result.anchors,shifts:result.shifts,
+            cueRef:result.cueRef,cueSha256:result.cueSha256,toleranceMs:result.toleranceMs,maxErrorMs:result.maxErrorMs});
         }
         if (args.addLayer!==undefined || args.anchor!==undefined) {
           if (!args.preserveLayers || !head?.layers || ref!==head.ref || head.digest!==item.digest)
@@ -41986,7 +42089,7 @@ Object.assign(RuyiHyperLink, (() => {
           }
         }
         if (typeof args.query==='string' && /^motion(?::|$)/.test(args.query)) {
-          if (row.profile!=='motion' || !delivered(row) || row.legacy)
+          if (!['motion','reference'].includes(row.profile) || !delivered(row) || row.legacy)
             return problem('unavailable','Only delivered motion evidence has a summary.');
           const summary=RuyiMotionCoach.describe(receipt,args.query,problem);
           if (summary?.ok===false) return summary;
