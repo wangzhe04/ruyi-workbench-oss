@@ -4,7 +4,9 @@ export const activities=['general','walk','idle','run','turn','stop','slide','ju
 export const cueActivities=['idle','walk','run','turn','stop','jump','slide'];
 export const cueKeys={stop:['startSpeedMin','endSpeedMax','brakingMinFraction'],jump:['apexMinMetres'],
   turn:['absTurnMinDegrees'],slide:['sidewaysMinFraction']};
+export const directionKeys=['forwardMinFraction','forwardMaxFraction'];
 export const cueBounds={startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
+  forwardMinFraction:[-1,1],forwardMaxFraction:[-1,1],
   sidewaysMinFraction:[0,1],apexMinMetres:[0,1000],absTurnMinDegrees:[0,36000]};
 export const styles=['neutral','restrained','expressive'];
 export const purposes=['general','reach','sit','carry','stairs','passage','slide'];
@@ -38,7 +40,7 @@ export const reasonCodes=['missing_contact','missing_space','window_outside_moti
   'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','no_match',
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
   'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
-  'reference_unavailable','skeleton_mismatch','duplicate_reference'];
+  'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict'];
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));
@@ -209,7 +211,7 @@ export function referenceSource(item) {
 // Conflicting advanced values require a choice, never an implicit overwrite.
 export function cueConstraints(activity,values,criteria={}) {
   const keys=Object.hasOwn(cueKeys,activity)?cueKeys[activity]:[];
-  if (!exact(values,keys)) return null;
+  if (!exact(values,[...keys,...directionKeys])) return null;
   const merged={...criteria};
   for (const [key,value] of Object.entries(values)) {
     const scaled=key.endsWith('Fraction')?value/100:value;
@@ -217,7 +219,7 @@ export function cueConstraints(activity,values,criteria={}) {
         Object.hasOwn(merged,key) && Math.abs(merged[key]-scaled)>1e-10) return null;
     merged[key]=scaled;
   }
-  return merged;
+  return merged.forwardMinFraction>merged.forwardMaxFraction?null:merged;
 }
 
 export function referenceProblem(source,target,skeleton) {

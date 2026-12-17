@@ -52,6 +52,9 @@ const constraint={index:1,startFrame:10,endFrame:15,joint:'left-foot',mode:'cont
   status:'failed',measuredFrames:5,missingFrames:0,violatedFrames:2,peakFrame:13,maxContactErrorMetres:.025,
   maxPenetrationMetres:.002,maxHoverMetres:.025,hoverFrame:13,penetrationFrame:11};
 takes[0].analysis.scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'failed',constraints:[constraint]};
+takes[0].analysis.scene.constraints.push({index:2,joint:'pelvis',mode:'avoid',startFrame:21,endFrame:23,
+  status:'failed',toleranceMetres:0,measuredFrames:2,missingFrames:0,violatedFrames:0,violatedIntervals:1,
+  peakFrame:21,peakFraction:.5,maxPenetrationMetres:.006,penetrationFraction:.5,penetrationFrame:21});
 takes[0].scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'passed',constraints:[
   {...constraint,status:'passed',violatedFrames:0,maxContactErrorMetres:.002,maxHoverMetres:.002}],
   repair:{requested:true,status:'applied',affectedFrames:10,maxCorrectionMetres:.024,
@@ -81,7 +84,10 @@ const obstacle={index:1,startFrame:10,endFrame:21,joint:'left-arm',mode:'avoid',
   status:'failed',violatedFrames:0,violatedIntervals:1,unresolvedIntervals:0,peakFrame:15,peakFraction:.5,
   peakSegment:[4,5],maxPenetrationMetres:.016,maxReachErrorMetres:null,boxMin:[-1,0,1],boxMax:[1,2,2],radiusMetres:.06};
 takes[0].analysis.space={schema:'ruyi.motion.space.v1',interpolation:'linear_joint_positions',unit:'m',up:'Y',
-  status:'failed',failedCount:1,unknownCount:0,constraints:[obstacle]};
+  status:'failed',failedCount:2,unknownCount:0,constraints:[obstacle,
+    {index:2,joint:'left-hand',mode:'reach',startFrame:23,endFrame:25,toleranceMetres:.001,measuredFrames:2,
+      missingFrames:0,status:'failed',violatedFrames:0,violatedIntervals:1,unresolvedIntervals:0,peakFrame:23,
+      peakFraction:.5,maxReachErrorMetres:.016453,minReachMetres:.01645,maxReachMetres:.55833,reason:'out_of_reach'}]};
 takes[1].biomechanics={...human,status:'measured',eligible:true,hardFailures:0,sourceStart:0,sourceEnd:120,
   support:{source:'fk_velocity_height',status:'sparse'},angles:undefined,limits:undefined,highlights:[]};
 takes[1].ranking={candidate:2,status:'measured',eligible:true,score:99.35,rank:1};
@@ -125,7 +131,7 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
       reference:{...similar,phaseOffsetFraction:-.125,score:100,components:{pose:100,dynamics:100,tempo:100,phase:100,support:100}}}
   ]}});
 const signals={startSpeedMetresPerSecond:4.849087,middleSpeedMetresPerSecond:3.612747,endSpeedMetresPerSecond:.294064,
-  brakingFraction:.939357,apexMetres:.000856,sidewaysFraction:.048029,absTurnDegrees:5.641081,
+  brakingFraction:.939357,apexMetres:.000856,sidewaysFraction:.048029,forwardFraction:.987063,absTurnDegrees:5.641081,
   footLiftMetres:.062099,stepAlternations:6,doubleSupportFraction:.266667,supportStatus:'estimated'};
 const stop={activity:'stop',status:'supported',score:96.035,signals,reasons:['travelling','slowing']};
 const moving={activity:'stop',status:'conflict',score:0,signals:{...signals,brakingFraction:0,endSpeedMetresPerSecond:5},
@@ -161,6 +167,22 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     {...trialJob.audition.candidates[1],ref:takes[0].ref,issueCount:1,checks:{criteria:'failed'},
       metrics:{trajectoryErrorMetres:.10376,trajectoryPeakFrame:13,trajectoryMeasuredFrames:60},
       issues:[{metric:'trajectoryXZ',action:'review_trajectory',value:.10376,limit:.05,frames:[13,14]}]}
+  ]}});
+const cycleClosure={schema:'ruyi.motion.target-cycle.v1',status:'applied',reason:'improved',
+  periodFrames:56,adjustedTracks:2,maxCorrectionDegrees:.0054526705,
+  beforeAngularVelocityGapDegreesPerSecond:.3271696357,afterAngularVelocityGapDegreesPerSecond:.0003911956,
+  nativeBoundaryErrorDegrees:.0000092623};
+imports.push({...imports[0],run:'6'.repeat(32),editor:{...nativeReadback,frames:57,source:undefined,
+  targetRig:{...targetRig,comparison:{...comparison,framesChecked:57},footLock:undefined,cycleClosure}}});
+imports.push({run:'a'.repeat(32),state:'done',operation:'motion_audition',audition:{...trialJob.audition,
+  status:'inconclusive',eligibleCount:0,recommendedIndex:null,candidates:[
+    {...best,eligible:false,status:'inconclusive',checks:{criteria:'inconclusive'},issueCount:1,
+      metrics:{forwardFraction:null,gripErrorMetres:null,gripPeakFrame:null,gripPeakFraction:null},
+      issues:[{metric:'forwardMinFraction',action:'missing_evidence',value:null,limit:0,frames:null}]},
+    {...trialJob.audition.candidates[1],ref:takes[0].ref,issueCount:2,checks:{criteria:'failed'},
+      metrics:{forwardFraction:-.98755,gripErrorMetres:1.116227,gripPeakFrame:0,gripPeakFraction:.647528},
+      issues:[{metric:'grip',action:'review_grip',value:1.116227,limit:.339588,frames:[0,2]},
+        {metric:'forwardMinFraction',action:'review_intent',value:-.98755,limit:.7,frames:null}]}
   ]}});
 (async () => {
   let fx;
@@ -457,6 +479,9 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-group=analysis] [data-peak=maxHoverMetres]');
     ok(await wait("document.querySelector('.hl-scrub').value==='13' && document.querySelector('[data-group=analysis] [data-peak=maxHoverMetres]').textContent.includes('25 mm')"),
       'hover evidence and its own source frame remain distinct from penetration');
+    await click('[data-group=analysis] [data-group=scene] li:nth-child(2) [data-peak=maxPenetrationMetres]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='21' && document.querySelectorAll('[data-group=interval] input')[1].value==='22' && ['帧间穿入 1 次','6 mm','50%'].every(t=>document.querySelector('[data-group=analysis] [data-group=scene] li:nth-child(2)').textContent.includes(t))"),
+      'a collision between sampled poses opens both source frames even when neither endpoint is inside');
     await click('[data-group=analysis] [data-group=body] summary');
     ok(await evaluate("(()=>{const n=document.querySelector('[data-group=body]');return n.textContent.includes('硬性要求未达标 1 项') && n.textContent.includes('左膝屈曲') && !n.textContent.includes('99.4') && n.querySelectorAll('.hl-support-band span').length===3})()"),
       'a high soft score never hides a failed knee limit and support segments preserve source order');
@@ -482,6 +507,9 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-inspect=space]');
     ok(await wait("document.querySelector('.hl-scrub').value==='15' && document.querySelectorAll('[data-group=interval] input')[1].value==='16'"),
       'an interpolated peak selects both original frames');
+    await click('[data-group=analysis] [data-group=space] li:nth-child(2) [data-inspect=space]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='23' && document.querySelectorAll('[data-group=interval] input')[1].value==='24' && ['帧间超出可达范围','16.5 mm','50%'].every(t=>document.querySelector('[data-group=analysis] [data-group=space] li:nth-child(2)').textContent.includes(t))"),
+      'an out-of-reach interval has its own finding and both source frames');
     await evaluate("document.querySelector('[data-group=space]').scrollIntoView({block:'center'})");
     await screenshot('space-interpolation');
     await click('.hl-pane > [data-group=scene] summary');
@@ -714,6 +742,12 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-group=rig] summary');
     ok(await evaluate("['57','-13 mm','P95 3 mm'].every(s=>document.querySelector('[data-group=rig]').textContent.includes(s))"),
       'retargeted support evidence keeps signed height offsets and percentiles');
+    await click('.hl-entry:nth-child(12)');
+    ok(await wait("!!document.querySelector('[data-group=rigCycle]:not([open])')"),
+      'character loop adjustment is available on demand for explicit native reports');
+    await click('[data-group=rigCycle] summary');
+    ok(await evaluate("['微调 2 条轨道','0.005453°','0.32717°','0.000391°','56 帧','0.000009°','仍需审片'].every(t=>document.querySelector('[data-group=rigCycle]').innerText.includes(t))"),
+      'loop readback keeps the small corrections and technical velocity gap distinct from visual review');
     await click('.hl-entry:nth-child(10)');
     ok(await wait("document.querySelector('[data-group=rigComparison]')?.textContent.includes('未采用') && !document.querySelector('[data-group=rigComparison]').textContent.includes('修正前') && !document.querySelector('[data-rig-peak]')"),
       'a rejected correction and an unbound character cannot claim an improvement or open an arbitrary source');
@@ -788,7 +822,7 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
       'a stop gets priority over an otherwise higher-scoring candidate that keeps travelling');
     await click('.hl-audition li:first-child [data-group=trialChecks] summary');
     await click('.hl-audition li:first-child [data-group=cueSignals] summary');
-    ok(await evaluate("['4.849 → 3.613 → 0.294 m/s','93.94%','明显减速','26.67%'].every(t=>document.querySelector('.hl-audition li:first-child').innerText.includes(t))"),
+    ok(await evaluate("['4.849 → 3.613 → 0.294 m/s','93.94%','明显减速','26.67%','前进 98.71%'].every(t=>document.querySelector('.hl-audition li:first-child').innerText.includes(t))"),
       'speed windows, braking percentage, support and the underlying movement cue are visible');
     await click('.hl-entry:nth-child(8)');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('暂无推荐') && !document.querySelector('.hl-audition').textContent.includes('优先复核') && document.querySelector('.hl-audition li:last-child').textContent.includes('下限 95%')"),
@@ -804,6 +838,17 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
       'route evidence opens exactly the measured error frame in the original motion');
     await click('[data-section=history]');
     if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after route finding');
+    await click('.hl-entry:nth-child(13)');
+    ok(await wait("document.querySelector('.hl-audition li:first-child')?.textContent.includes('前进占比 · 未测得') && !document.querySelector('.hl-audition li:first-child [data-trial-issue]')"),
+      'unmeasured direction and missing grip cannot appear as measured zero or frame zero');
+    await click('.hl-audition li:last-child [data-group=trialChecks] summary');
+    ok(await evaluate("['双手间距误差','1116.2 mm','64.753%','倒退 -98.76%','前进 70%'].every(t=>document.querySelector('.hl-audition li:last-child').innerText.includes(t))"),
+      'grip interpolation and a signed backwards result remain distinct from the forward acceptance limit');
+    await click('[data-trial-issue]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='1' && document.querySelector('.hl-scrub')?.value==='0' && document.querySelectorAll('[data-group=interval] input')[1].value==='1'"),
+      'an interpolated grip miss opens the bound take on both bracketing frames');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after grip finding');
     await click('.hl-entry:nth-child(4)');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
       'history never presents a master-only record as whole-job completion');
@@ -999,6 +1044,16 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await screenshot('route-mobile');
     await type('.hl-brief [name=style]','expressive');
     await click('[data-group=briefAdvanced] summary');
+    await type('.hl-brief [name=forwardMaxFraction]',-101);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='forwardMaxFraction' && !document.querySelector('.hl-brief form [role=alert]').hidden"),
+      'invalid signed travel limits are rejected before network use');
+    await type('.hl-brief [name=forwardMaxFraction]',-50);
+    await type('.hl-brief [name=forwardMinFraction]',0);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='forwardMaxFraction' && document.querySelector('.hl-brief form [role=alert]').innerText.includes('cannot exceed')"),
+      'an inverted travel range treats an explicit zero as a real bound');
+    await type('.hl-brief [name=forwardMinFraction]','');
     await type('.hl-brief textarea','{"criteria":{"sidewaysMinFraction":0.5}}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-brief form [role=alert]').textContent.includes('different values')"),
@@ -1016,7 +1071,7 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]') && !document.querySelector('[data-draft=brief]')"),
       'a missing required volume blocks reuse and describes the correction');
-    ok(await evaluate("hlTest.calls.at(-1).brief.criteria.sidewaysMinFraction===.8 && !('cues' in hlTest.calls.at(-1).brief)"),
+    ok(await evaluate("hlTest.calls.at(-1).brief.criteria.sidewaysMinFraction===.8 && hlTest.calls.at(-1).brief.criteria.forwardMaxFraction===-.5 && !('cues' in hlTest.calls.at(-1).brief)"),
       'a percentage input is passed once to the exact criterion in fractional units');
     ok(await evaluate("(()=>{const b=hlTest.calls.at(-1).brief;return b.pathMode==='linear' && b.pathToleranceMetres===.05 && b.rootPath[1].frame===29 && b.rootPath[2].z===2 && !('route' in b)})()"),
       'visible route coordinates and centimetres project to an exact frame path and metre tolerance');
@@ -1024,6 +1079,7 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     ok(await wait("document.querySelector('.hl-brief-result textarea[readonly]')?.value.includes('working area') && document.activeElement.selectionStart===0 && document.activeElement.selectionEnd===document.activeElement.value.length"),
       'a blocked preflight offers a selected, read-only manual summary when clipboard access is unavailable');
     await evaluate("hlTest.copyBlocked=false");
+    await type('.hl-brief [name=forwardMaxFraction]','');
     await type('[name=routeMode]','off');
     await click('[data-group=routeTitle] summary');
     await click('[data-group=briefAdvanced] button');

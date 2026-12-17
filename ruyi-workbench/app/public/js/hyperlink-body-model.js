@@ -81,7 +81,8 @@ export function spaceEvidence(v,lo,hi) {
         !within(row.toleranceMetres,0,.25) || ![row.measuredFrames,row.missingFrames,row.violatedIntervals,row.unresolvedIntervals].every(count) ||
         row.measuredFrames+row.missingFrames!==row.endFrame-row.startFrame ||
         row.violatedIntervals+row.unresolvedIntervals>=row.endFrame-row.startFrame ||
-        row.mode!=='avoid' && (row.violatedIntervals || row.unresolvedIntervals) ||
+        row.mode==='inside' && (row.violatedIntervals || row.unresolvedIntervals) ||
+        row.violatedIntervals+row.unresolvedIntervals>Math.max(0,row.measuredFrames-1) ||
         row.status!==state(row.violatedFrames || row.violatedIntervals,row.missingFrames || row.unresolvedIntervals)) return null;
     const key=row.mode==='reach'?'maxReachErrorMetres':'maxPenetrationMetres';
     const low=Math.max(row.startFrame,lo), high=Math.min(row.endFrame,hi);
@@ -94,7 +95,7 @@ export function spaceEvidence(v,lo,hi) {
     if (!count(row.violatedFrames) || row.measuredFrames>high-low || row.violatedFrames>row.measuredFrames ||
         !Number.isFinite(row[key]) || row[key]<0 || (row[key]>row.toleranceMetres)!==(row.status==='failed') ||
         !frame(row.peakFrame,low,high) || !within(row.peakFraction,0,1) || row.peakFraction===1 ||
-        row.peakFraction && (row.mode!=='avoid' || row.peakFrame+1>=high)) return null;
+        row.peakFraction && (row.mode==='inside' || row.peakFrame+1>=high || row.measuredFrames<2)) return null;
     out.push({row,key,start:row.peakFrame,end:row.peakFrame+(row.peakFraction?2:1)});
   }
   const failed=out.filter(p=>p.row.status==='failed').length, unknown=out.filter(p=>p.row.status==='inconclusive').length;
@@ -145,6 +146,19 @@ export function trajectoryEvidence(c) {
   return {error,start,measured,limit:issue?.limit};
 }
 
+export function gripEvidence(c) {
+  const m=c?.metrics;
+  if (!m || !['gripErrorMetres','gripPeakFrame','gripPeakFraction'].some(k=>Object.hasOwn(m,k))) return null;
+  const {gripErrorMetres:error,gripPeakFrame:start,gripPeakFraction:fraction=0}=m;
+  if (!within(error,0,1e6) || !frame(start,0,c.frames) || !within(fraction,0,1) ||
+      fraction===1 || fraction && start+1>=c.frames) return {missing:true};
+  const end=start+(fraction?2:1),issue=c?.issues?.find(i=>i.metric==='grip');
+  if (issue && (issue.action!=='review_grip' || issue.value!==error || !within(issue.limit,0,1) ||
+      error<=issue.limit || !Array.isArray(issue.frames) || issue.frames.length!==2 ||
+      issue.frames[0]!==start || issue.frames[1]!==end)) return {missing:true};
+  return {error,start,end,fraction,limit:issue?.limit};
+}
+
 export function propEvidence(c) {
   const m=c?.metrics;
   if (!m || !Object.hasOwn(m,'carriedBoxPenetrationMetres')) return null;
@@ -162,7 +176,7 @@ export const cueReasons=['quiet_root','travelling','little_travel','alternating_
   'steady_pace','slowing','still_moving','clear_turn','little_turn','lift_and_land','little_lift',
   'lateral_motion','little_lateral','support_uncertain','weak_cues','missing_evidence'];
 export const cueSignals=['startSpeedMetresPerSecond','middleSpeedMetresPerSecond','endSpeedMetresPerSecond',
-  'brakingFraction','apexMetres','sidewaysFraction','absTurnDegrees','footLiftMetres','stepAlternations','doubleSupportFraction'];
+  'brakingFraction','apexMetres','sidewaysFraction','forwardFraction','absTurnDegrees','footLiftMetres','stepAlternations','doubleSupportFraction'];
 
 export function cueEvidence(activity,candidate) {
   const v=candidate?.intent;
@@ -176,8 +190,9 @@ export function cueEvidence(activity,candidate) {
       (s.supportStatus==='estimated')!==(s.doubleSupportFraction!==null)) return null;
   for (const key of cueSignals) {
     const n=s[key];
+    if (key==='forwardFraction' && n===undefined) continue; // Older receipts.
     if (n===null) continue;
-    if (key==='stepAlternations'?!frame(n,0,candidate.frames):!within(n,0,key.endsWith('Fraction')?1:1e12)) return null;
+    if (key==='stepAlternations'?!frame(n,0,candidate.frames):!within(n,key==='forwardFraction'?-1:0,key.endsWith('Fraction')?1:1e12)) return null;
   }
   return v;
 }

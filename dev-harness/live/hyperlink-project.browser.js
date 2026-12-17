@@ -418,6 +418,16 @@ const {ok} = suite;
     await screenshot('style-reference-mobile');
     await fx.resize(1280,900);
     await type(fields+'referenceRef]','');
+    await type(fields+'forwardMaxFraction]',-70);
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && !document.querySelector('.hl-halt') && document.querySelector('[data-group=briefAdvanced] summary')?.textContent.includes('已限制前进占比')",
+      'the live service accepts an explicit mostly-backwards upper limit without a JSON editor');
+    await type(fields+'forwardMaxFraction]','');
+    await type(fields+'constraints]','{"biomechanics":{"limits":[{"metric":"leftKneeFlexion","kind":"hard","maxDegrees":-1}]}}');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('.hl-halt') && document.querySelector('.hl-brief-result')?.textContent.includes('测量定义') && !document.querySelector('[data-draft=brief]')",
+      'an impossible hard angle range is explained before an execution draft');
+    await type(fields+'constraints]','');
     await click('[data-group=briefAdvanced] summary');
     for (const [activity,values] of [
       ['stop',{startSpeedMin:1,endSpeedMax:.5,brakingMinFraction:70}],
@@ -465,6 +475,10 @@ const {ok} = suite;
     await click('.hl-brief .primary');
     await expect("!!document.querySelector('.hl-halt') && document.querySelector('.hl-brief-result')?.textContent.includes('冲突') && !document.querySelector('[data-draft=brief]')",
       'an incompatible speed cap blocks the trip before a draft can be created');
+    await type(fields+'constraints]','{"limits":{"maxRootStepMetres":0.01}}');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('.hl-halt') && document.querySelector('.hl-brief-result')?.textContent.includes('每帧步长上限') && !document.querySelector('[data-draft=brief]')",
+      'a path requiring an impossible per-frame step exposes the actionable route conflict');
     await type(fields+'routeMode]','off');
     await click('[data-group=routeTitle] summary');
     await type(fields+'constraints]','{"criteria":{"trajectoryXZ":{"points":[{"frame":59,"x":1,"z":2}],"mode":"keys","toleranceMetres":0.05}}}');

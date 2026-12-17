@@ -157,6 +157,25 @@ export function footLockEvidence(rig,c) {
   return v;
 }
 
+export const cycleReasons={applied:['improved'],skipped:['already_closed','not_motion_loop','protected'],
+  rejected:['source_not_closed','target_not_closed','outside_scope','correction_limit','quality_guard']};
+export function cycleEvidence(rig,c) {
+  const v=rig?.cycleClosure;
+  if (!c || rig?.footLock || v?.schema!=='ruyi.motion.target-cycle.v1' ||
+      !Object.hasOwn(cycleReasons,v.status) || !cycleReasons[v.status].includes(v.reason)) return null;
+  const {beforeAngularVelocityGapDegreesPerSecond:before,afterAngularVelocityGapDegreesPerSecond:after,
+    maxCorrectionDegrees:angle,nativeBoundaryErrorDegrees:gap,adjustedTracks:tracks,periodFrames:n}=v;
+  if (v.status==='applied'?!positive(tracks) || tracks>6 || !Number.isFinite(angle) || angle<=0 || angle>.01 ||
+      !(before>.05) || !(after<=.05):tracks!==0 || angle!==0) return null;
+  if (v.reason==='not_motion_loop' || v.reason==='source_not_closed') {
+    return [before,after,gap,n].every(value=>value===null)?v:null;
+  }
+  if (!positive(n) || n<5 || n>9599 || n!==c.framesChecked-1 || !Number.isFinite(gap) || gap<0 || gap>.001 ||
+      [before,after].some(value=>!Number.isFinite(value) || value<0 || value>43200) ||
+      v.reason==='already_closed' && (before>.05 || after>.05)) return null;
+  return v;
+}
+
 export function editorVerified(receipt) {
   return receipt?.state === 'done' && receipt.delivery === 'editor_asset_reloaded'
     && receipt.editor?.reloaded === true && positive(receipt.editor.tracks)
@@ -346,17 +365,30 @@ export function sceneEvidence(scene,lo,hi) {
     const start=Math.max(lo,r.startFrame), end=Math.min(hi,r.endFrame);
     const inside=frame=>count(frame) && frame>=start && frame<end;
     const metric=r.mode==='contact'?'maxContactErrorMetres':'maxPenetrationMetres';
+    const swept=['violatedIntervals','peakFraction','penetrationFraction'].some(k=>Object.hasOwn(r,k));
+    if (swept) {
+      const location=(fraction,frame,available)=>available?inside(frame) && valid(fraction) && fraction<1 &&
+        (!fraction || !r.position && r.measuredFrames>=2 && frame+1<end):fraction===null;
+      if (!count(r.violatedIntervals) || r.violatedIntervals>Math.max(0,r.measuredFrames-1) ||
+          r.violatedIntervals && (r.position || !r.peakFraction && !r.violatedFrames) ||
+          !location(r.peakFraction,r.peakFrame,r.measuredFrames) ||
+          !location(r.penetrationFraction,r.penetrationFrame,valid(r.maxPenetrationMetres)) ||
+          r.peakFraction && (r.peakFraction!==r.penetrationFraction || r.peakFrame!==r.penetrationFrame ||
+            r[metric]!==r.maxPenetrationMetres)) return null;
+    }
+    const failed=!!(r.violatedFrames || r.violatedIntervals);
     if (r.measuredFrames) {
       if (r.measuredFrames>end-start || !count(r.violatedFrames) || r.violatedFrames>r.measuredFrames ||
-          !inside(r.peakFrame) || !valid(r[metric]) || (r[metric]>r.toleranceMetres)!==!!r.violatedFrames) return null;
+          !inside(r.peakFrame) || !valid(r[metric]) || (r[metric]>r.toleranceMetres)!==failed) return null;
     } else if (r.violatedFrames!=null || r.peakFrame!=null) return null;
-    if (r.status!==(r.violatedFrames?'failed':r.missingFrames?'inconclusive':'passed')) return null;
+    if (r.status!==(failed?'failed':r.missingFrames?'inconclusive':'passed')) return null;
     const peaks=[];
     for (const [key,field] of [['maxContactErrorMetres','contactPeakFrame'],['maxPenetrationMetres','penetrationFrame'],
       ['maxHoverMetres','hoverFrame']]) {
       if (!r.measuredFrames || !valid(r[key])) continue;
       const frame=key===metric?r.peakFrame:r[field];
-      peaks.push({key,value:r[key],frame:inside(frame)?frame:null});
+      const fraction=key===metric?r.peakFraction:key==='maxPenetrationMetres'?r.penetrationFraction:null;
+      peaks.push({key,value:r[key],frame:inside(frame)?frame:null,...(fraction?{fraction}:{})});
     }
     output.push({row:r,peaks});
   }

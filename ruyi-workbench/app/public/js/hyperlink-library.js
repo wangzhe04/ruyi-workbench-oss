@@ -3,7 +3,7 @@ import { catalogFilters } from './hyperlink-catalog.js';
 import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
 import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
-  candidateMetrics, playbackVerified, sceneEvidence, rigEvidence, footLockEvidence } from './hyperlink-model.js';
+  candidateMetrics, playbackVerified, sceneEvidence, rigEvidence, footLockEvidence, cycleEvidence } from './hyperlink-model.js';
 
 export function mountSearch(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools');
@@ -160,13 +160,16 @@ function sceneDetails(host,scene,lo,hi,select) {
     const info=el('div','hl-tools');
     info.append(note(text('sceneTolerance',{value:millimetres(r.toleranceMetres)})));
     if (count(r.violatedFrames)) info.append(badge(text('violatedFrames',{n:r.violatedFrames}),r.violatedFrames?'warn':''));
+    if (r.violatedIntervals) info.append(badge(text('space.violatedIntervals',{n:r.violatedIntervals}),'warn'));
     if (r.missingFrames) info.append(badge(text('missingSamples',{n:r.missingFrames}),'warn'));
     group.append(label,info);
     const links=el('div','hl-tools');
     for (const p of peaks) {
-      const caption=text('scene.'+p.key)+' '+millimetres(p.value)+(p.frame==null?'':' · '+text('frame',{frame:p.frame}));
+      const location=p.fraction?text('spaceInterpolation',{start:p.frame,end:p.frame+1,n:number(p.fraction*100,3)}):
+        count(p.frame)?text('frame',{frame:p.frame}):'';
+      const caption=text('scene.'+p.key)+' '+millimetres(p.value)+(location?' · '+location:'');
       if (count(p.frame) && select) {
-        const jump=button(caption,()=>select(p.frame,p.frame+1));
+        const jump=button(caption,()=>select(p.frame,p.frame+(p.fraction?2:1)));
         jump.dataset.peak=p.key;
         links.append(jump);
       } else links.append(note(caption));
@@ -357,6 +360,25 @@ function footLockSummary(panel,rig,comparison) {
   }
 }
 
+function cycleSummary(panel,rig,c) {
+  if (!rig.cycleClosure) return;
+  const cycle=cycleEvidence(rig,c);
+  if (!cycle) { panel.append(note(text('rigCycleMissing'))); return; }
+  const {wrap,panel:details}=group('rigCycle');
+  wrap.firstChild.append(' · ',badge(text('rigCycleState.'+cycle.status),cycle.status==='rejected'?'warn':''));
+  const precise=v=>v>0 && v<.000001?'<0.000001':number(v,6);
+  if (cycle.status==='applied') {
+    details.append(note(text('rigCycleCorrection',{n:cycle.adjustedTracks,angle:precise(cycle.maxCorrectionDegrees)})));
+  } else details.append(note(text('rigCycleReason.'+cycle.reason)));
+  if (cycle.periodFrames!==null) {
+    details.append(note(text('rigCycleVelocity',{before:precise(cycle.beforeAngularVelocityGapDegreesPerSecond),
+      after:precise(cycle.afterAngularVelocityGapDegreesPerSecond)})),
+      note(text('rigCycleReadback',{n:cycle.periodFrames,gap:precise(cycle.nativeBoundaryErrorDegrees)})),
+      note(text('rigCycleScope')));
+  }
+  panel.append(wrap);
+}
+
 function rigComparison(host,evidence,rig,openClip) {
   const {comparison:c,source}=evidence;
   const {wrap,panel}=group('rigComparison');
@@ -402,6 +424,7 @@ function rigComparison(host,evidence,rig,openClip) {
   jump('native',text('rigMetric.native')+' · '+rigDistance(c.nativePositionMaxMetres),c.nativePeakFrame);
   peak.panel.append(note(text('rigPeakScope')));
   panel.append(peak.wrap);
+  cycleSummary(panel,rig,c);
   host.append(wrap);
 }
 

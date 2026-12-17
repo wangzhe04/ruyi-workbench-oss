@@ -3,7 +3,7 @@ import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from '.
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
-  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence } from './hyperlink-body-model.js';
+  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence, gripEvidence } from './hyperlink-body-model.js';
 
 const format=(n,digits=1)=>String(Number(n.toFixed(digits)));
 const mm=v=>v>0 && v<.0001?'<0.1 mm':format(v*1000)+' mm';
@@ -233,7 +233,8 @@ export function spaceDetails(host,data,lo,hi,select) {
     if (count(r.violatedFrames)) counts.append(badge(text('violatedFrames',{n:r.violatedFrames}),r.violatedFrames?'warn':''));
     if (r.missingFrames) counts.append(badge(text('missingSamples',{n:r.missingFrames}),'warn'));
     for (const name of ['violatedIntervals','unresolvedIntervals']) if (r[name]) {
-      counts.append(badge(text('space.'+name,{n:r[name]}),'warn'));
+      const label=r.mode==='reach' && name==='violatedIntervals'?'space.reachIntervals':'space.'+name;
+      counts.append(badge(text(label,{n:r[name]}),'warn'));
     }
     stack.append(title,counts);
     if (reasons.includes(r.reason)) stack.append(note(text('spaceReason.'+r.reason)));
@@ -335,7 +336,7 @@ function reviewPeaks(item) {
     }
     for (const part of sceneEvidence(r.scene,start,end) || []) {
       if (part.row.status==='failed') add(text('joint.'+part.row.joint)+' · '+text('scene.'+part.row.mode),
-        {start:part.row.peakFrame,end:part.row.peakFrame+1},1);
+        {start:part.row.peakFrame,end:part.row.peakFrame+(part.row.peakFraction?2:1)},1);
     }
   }
   return peaks.sort((a,b)=>a.priority-b.priority);
@@ -447,8 +448,15 @@ function preferenceDetails(panel,summary,source,c) {
 
 const cueMetric={startSpeedMin:'startSpeedMetresPerSecond',endSpeedMax:'endSpeedMetresPerSecond',
   brakingMinFraction:'brakingFraction',sidewaysMinFraction:'sidewaysFraction',
+  forwardMinFraction:'forwardFraction',forwardMaxFraction:'forwardFraction',
   apexMinMetres:'apexMetres',absTurnMinDegrees:'absTurnDegrees'};
 function signalValue(key,n) {
+  if (key==='forwardFraction') {
+    if (!Number.isFinite(n) || n < -1 || n>1) return text('directionMissing');
+    if (n===0) return '0%';
+    const value=Math.abs(n)<.0001?(n<0?'>−0.01':'<0.01'):format(n*100,2);
+    return text(n>0?'directionForwards':'directionBackwards',{n:value});
+  }
   if (!Number.isFinite(n)) return '—';
   if (key.endsWith('Fraction')) return format(n*100,2)+'%';
   if (key.endsWith('MetresPerSecond')) return format(n,3)+' m/s';
@@ -474,11 +482,13 @@ function intentDetails(panel,summary,v) {
   wrap.firstChild.append(' · ',text('cueSignal.'+top)+' '+signalValue(top,s[top]));
   const list=el('dl','hl-metrics');
   for (const key of cueSignals) {
+    if (key==='forwardFraction' && !Object.hasOwn(s,key)) continue;
     const row=el('div');
     row.append(el('dt','',text('cueSignal.'+key)),el('dd','',signalValue(key,s[key])));
     list.append(row);
   }
   body.append(list,note(text('cueScope')));
+  if (Object.hasOwn(s,'forwardFraction')) body.append(note(text('directionHelp')));
   panel.append(wrap);
 }
 
@@ -542,6 +552,17 @@ function routeDetails(panel,c,openClip) {
   trialFinding(panel,c,title,[record.start,record.start+1],openClip);
 }
 
+function gripDetails(panel,c,openClip) {
+  const g=gripEvidence(c);
+  if (!g) return false;
+  if (g.missing) { panel.append(note(text('trialMetric.grip')+' · '+text('noSignal')));return true; }
+  let title=text('trialMetric.grip')+' · '+mm(g.error);
+  if (Number.isFinite(g.limit)) title+=' · '+text('sceneTolerance',{value:mm(g.limit)});
+  trialFinding(panel,c,title,[g.start,g.end],openClip);
+  if (g.fraction) panel.append(note(text('spaceInterpolation',{start:g.start,end:g.end-1,n:format(g.fraction*100,3)})));
+  return true;
+}
+
 function propDetails(panel,c,openClip) {
   const measurement=propEvidence(c);
   const issue=c.issues.find(i=>i.metric==='carriedBox');
@@ -588,10 +609,16 @@ export function auditionDetails(host,a,openClip) {
     if (tests.childElementCount) details.panel.append(tests);
     propDetails(details.panel,c,openClip);
     routeDetails(details.panel,c,openClip);
+    const grip=gripDetails(details.panel,c,openClip);
+    const direction=c.metrics && Object.hasOwn(c.metrics,'forwardFraction');
+    if (direction && !c.intent && !c.issues.some(issue=>cueMetric[issue.metric]==='forwardFraction')) {
+      details.panel.append(note(text('cueSignal.forwardFraction')+' · '+signalValue('forwardFraction',c.metrics.forwardFraction)));
+    }
     for (const issue of c.issues) {
-      if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ') continue;
+      if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ' || grip && issue.metric==='grip') continue;
       trialFinding(details.panel,c,trialIssueLabel(issue),issue.frames,openClip);
     }
+    if (direction && !c.intent) details.panel.append(note(text('directionHelp')));
     if (c.issueCount>c.issues.length) details.panel.append(note(text('trialMore',{n:c.issueCount})));
     if (c.intent) intentDetails(details.panel,summary,c.intent);
     preferenceDetails(details.panel,summary,reference,c);

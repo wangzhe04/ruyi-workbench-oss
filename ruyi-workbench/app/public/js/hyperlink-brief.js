@@ -4,7 +4,7 @@ import { positive, rows, refRun, runId } from './hyperlink-model.js';
 import { briefHandoff, usageDetails, renderSet } from './hyperlink-set.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
-  routeModes, routeSettings
+  routeModes, routeSettings, directionKeys
 } from './hyperlink-brief-model.js';
 
 const example = {
@@ -270,14 +270,18 @@ function renderSingle(host,ctx,item,memory) {
   }
   const cues=group('cueLimits');
   const cueGrid=el('div','hl-brief-limit');
+  const directionGrid=el('div','hl-tools');
+  const directionChip=badge(text('directionSet'));
   const controls=[];
   for (const [key,[low,high]] of Object.entries(cueBounds)) {
-    const control=numberField('cueLimit.'+key,values[key]??'',low,key.endsWith('Fraction')?high*100:high);
+    const scale=key.endsWith('Fraction')?100:1;
+    const control=numberField('cueLimit.'+key,values[key]??'',low*scale,high*scale);
     control.name=key;
     control.step='any';
     const holder=label('cueLimit.'+key,control);
-    cueGrid.append(holder);
-    controls.push({key,control,holder});
+    const direction=directionKeys.includes(key);
+    (direction?directionGrid:cueGrid).append(holder);
+    controls.push({key,control,holder,direction});
   }
   const cueCount=badge('');
   cues.wrap.firstChild.append(' ',cueCount);
@@ -311,7 +315,7 @@ function renderSingle(host,ctx,item,memory) {
   const referenceLabel=label('briefReference',reference);
   const referenceInfo=note(text(choices.size?'referenceHelp':'referenceNeed'));
   const referenceChip=badge('');
-  advanced.wrap.firstChild.append(' ',referenceChip);
+  advanced.wrap.firstChild.append(' ',referenceChip,' ',directionChip);
   const skeleton=el('select');
   skeleton.name='skeleton';
   skeleton.add(new Option(text('briefSkeleton'),''));
@@ -333,7 +337,8 @@ function renderSingle(host,ctx,item,memory) {
   });
   const clear=button(text('briefClear'),()=>{ json.value=''; changed(); });
   edit.append(sample,clear);
-  advanced.panel.append(referenceLabel,referenceInfo,kinds,toggle(text('briefConstrained'),'constrained',values.constrained===true),
+  advanced.panel.append(referenceLabel,referenceInfo,kinds,directionGrid,note(text('directionInput')),
+    toggle(text('briefConstrained'),'constrained',values.constrained===true),
     toggle(text('briefLock'),'lockFeet',values.lockFeet===true),
     label('briefJson',json),edit,note(text('briefJsonNote')));
   const submit=button(text('briefRun'),null,'primary');
@@ -382,7 +387,9 @@ function renderSingle(host,ctx,item,memory) {
     const keys=Object.hasOwn(cueKeys,fields.activity)?cueKeys[fields.activity]:[];
     cues.wrap.hidden=!keys.length;
     let required=0;
-    for (const {key,control,holder} of controls) {
+    directionChip.hidden=!directionKeys.some(key=>fields[key]!=='');
+    for (const {key,control,holder,direction} of controls) {
+      if (direction) continue;
       holder.hidden=control.disabled=!keys.includes(key);
       if (!control.disabled && control.value) ++required;
     }
@@ -433,17 +440,18 @@ function renderSingle(host,ctx,item,memory) {
       const parsed=briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);
       const conflict=parsed && !cueConstraints(v.activity,cueValues,parsed.criteria);
       const routeConflict=parsed && !invalid && !routeSettings(path.read(),seconds.valueAsNumber,parsed);
-      const field=invalid || (!parsed || conflict || routeConflict?json:skeleton);
-      const parent=field.closest('details');
+      const directionOrder=cueValues.forwardMinFraction>cueValues.forwardMaxFraction;
+      const target=invalid || (directionOrder?field('forwardMaxFraction'):!parsed || conflict || routeConflict?json:skeleton);
+      const parent=target.closest('details');
       if (parent) parent.open=true;
-      if (conflict) cues.wrap.open=true;
+      if (conflict && !directionOrder && !cues.wrap.hidden) cues.wrap.open=true;
       if (routeConflict) path.wrap.open=true;
-      const error=invalid && path.wrap.contains(invalid)?'routeBad':routeConflict?'routeConflict':
+      const error=directionGrid.contains(target)?'directionInvalid':invalid && path.wrap.contains(invalid)?'routeBad':routeConflict?'routeConflict':
         invalid && cueGrid.contains(invalid)?'cueLimitBad':conflict?'cueLimitConflict':!parsed?'briefBadJson':'briefBad';
       warning.textContent=text(error);
-      field.closest('label')?.after(warning);
+      target.closest('label')?.after(warning);
       warning.hidden=false;
-      field.focus();
+      target.focus();
       return;
     }
     const id=++ticket;

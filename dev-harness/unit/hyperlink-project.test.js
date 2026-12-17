@@ -198,6 +198,31 @@ test('catalog editing binds a single take and independent revision, with Unicode
   }
 });
 
+test('character loop readback separates tiny approved corrections from skipped and rejected cases',async()=>{
+  const {cycleEvidence}=await model;
+  const c={framesChecked:57};
+  const applied={schema:'ruyi.motion.target-cycle.v1',status:'applied',reason:'improved',adjustedTracks:2,
+    maxCorrectionDegrees:.00545267,periodFrames:56,beforeAngularVelocityGapDegreesPerSecond:.327169636,
+    afterAngularVelocityGapDegreesPerSecond:.000391196,nativeBoundaryErrorDegrees:.000009262};
+  const read=(patch={},extra={})=>cycleEvidence({...extra,cycleClosure:{...applied,...patch}},c);
+  assert.deepEqual(read(),applied);
+  const skipped={status:'skipped',reason:'already_closed',adjustedTracks:0,maxCorrectionDegrees:0,
+    beforeAngularVelocityGapDegreesPerSecond:.00244,afterAngularVelocityGapDegreesPerSecond:.00245};
+  assert.equal(read(skipped).status,'skipped');
+  assert.equal(read({...skipped,reason:'target_not_closed',status:'rejected'}).status,'rejected');
+  const none={periodFrames:null,beforeAngularVelocityGapDegreesPerSecond:null,afterAngularVelocityGapDegreesPerSecond:null,
+    nativeBoundaryErrorDegrees:null};
+  assert.equal(read({...skipped,...none,reason:'not_motion_loop'}).status,'skipped');
+  assert.equal(read({...skipped,...none,status:'rejected',reason:'source_not_closed'}).status,'rejected');
+  for(const patch of [{periodFrames:57},{status:'skipped'},{reason:'quality_guard'},{adjustedTracks:7},{adjustedTracks:0},
+    {maxCorrectionDegrees:.01001},{beforeAngularVelocityGapDegreesPerSecond:.05},{afterAngularVelocityGapDegreesPerSecond:.051},
+    {nativeBoundaryErrorDegrees:.0011},{nativeBoundaryErrorDegrees:null},{...skipped,adjustedTracks:1},
+    {...skipped,reason:'not_motion_loop'},{...skipped,afterAngularVelocityGapDegreesPerSecond:.06}]) {
+    assert.equal(read(patch),null);
+  }
+  assert.equal(read({},{footLock:{}}),null);
+});
+
 test('motion reports and problem links retain the exact analysis scope and clock', async () => {
   const {checkedAnalysis,issueRange}=await model;
   const report={sourceStart:8,sourceEnd:24,status:'failed',fps:30};
@@ -267,6 +292,21 @@ test('scene windows, unsupported samples and prompt sequence identities cannot c
   assert.equal(promptBatch({candidate:2,frames:120,promptBatch:prompt}),prompt);
   assert.equal(promptBatch({candidate:1,frames:120,promptBatch:prompt}),null);
   assert.equal(promptBatch({promptBatch:{...prompt,reuses:0}}),null);
+});
+
+test('scene collisions can fall entirely between two sampled frames',async()=>{
+  const {sceneEvidence}=await model;
+  const row={index:1,joint:'pelvis',mode:'avoid',startFrame:45,endFrame:47,toleranceMetres:0,status:'failed',
+    measuredFrames:2,missingFrames:0,violatedFrames:0,violatedIntervals:1,peakFrame:45,peakFraction:.5,
+    maxPenetrationMetres:.006,penetrationFrame:45,penetrationFraction:.5};
+  const scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',status:'failed'};
+  const read=patch=>sceneEvidence({...scene,constraints:[{...row,...patch}]},0,60);
+  assert.deepEqual(read()[0].peaks,[{key:'maxPenetrationMetres',value:.006,frame:45,fraction:.5}]);
+  for (const patch of [{peakFrame:46,penetrationFrame:46},{peakFraction:0},{penetrationFraction:.6},
+    {peakFraction:1,penetrationFraction:1},{position:[0,0,0]},{violatedIntervals:0},{violatedIntervals:2},
+    {missingFrames:1,measuredFrames:1},{status:'passed'}]) assert.equal(read(patch),null);
+  const contact=read({mode:'contact',maxContactErrorMetres:.006})[0];
+  assert.equal(contact.peaks.every(r=>r.fraction===.5),true);
 });
 
 test('speech plans bind exact source timing, visible revision, event capacity and the proposed motion',async()=>{
@@ -472,6 +512,9 @@ test('swept collisions use bracketing frames while uncertain and missing interva
   const s={schema:'ruyi.motion.space.v1',unit:'m',up:'Y',interpolation:'linear_joint_positions',
     status:'failed',failedCount:1,unknownCount:0,constraints:[row]};
   assert.deepEqual(spaceEvidence(s,10,20),[{row,key:'maxPenetrationMetres',start:18,end:20}]);
+  const reach={...row,joint:'left-hand',mode:'reach',maxReachErrorMetres:.01645,maxPenetrationMetres:null};
+  assert.deepEqual(spaceEvidence({...s,constraints:[reach]},10,20),[{row:reach,key:'maxReachErrorMetres',start:18,end:20}]);
+  assert.equal(spaceEvidence({...s,constraints:[{...reach,measuredFrames:1,missingFrames:8}]},10,20),null);
   for (const patch of [{peakFrame:19},{peakFraction:1},{peakFrame:10},{mode:'inside'},{violatedIntervals:0},
     {missingFrames:1},{maxPenetrationMetres:0},{status:'passed'},{joint:'untrusted'}]) {
     assert.equal(spaceEvidence({...s,constraints:[{...row,...patch}]},10,20),null);
@@ -515,7 +558,13 @@ test('movement cues rank below hard checks but can leave compatible inventory wi
   const uncertain={...intent,status:'inconclusive',score:null,reasons:['missing_evidence'],
     signals:{...signals,supportStatus:'sparse',doubleSupportFraction:null}};
   assert.equal(cueEvidence('stop',{...first,intent:uncertain}),uncertain);
+  for (const forwardFraction of [undefined,null,-1,-.98755,0,.98706,1]) {
+    const sample={...intent,signals:{...signals,forwardFraction}};
+    if (forwardFraction===undefined) delete sample.signals.forwardFraction;
+    assert.equal(cueEvidence('stop',{...first,intent:sample}),sample);
+  }
   for (const p of [{activity:'walk'},{reasons:[]},{reasons:['user text']},{status:'weak'},{score:100.1},
+    {signals:{...signals,forwardFraction:-1.0001}},{signals:{...signals,forwardFraction:'0'}},
     {score:null},{signals:{...signals,brakingFraction:1.1}},{signals:{...signals,stepAlternations:60}},
     {signals:{...signals,supportStatus:'sparse'}},{signals:{...signals,absTurnDegrees:-1}}]) {
     assert.equal(cueEvidence('stop',{...first,intent:{...intent,...p}}),null);
@@ -712,6 +761,21 @@ test('carried boxes accept only bounded geometry and positive time windows',asyn
     {obstacles:[{...obstacle,source:'file'}]}]) assert.equal(parse(patch),null);
 });
 
+test('grip checks preserve missing evidence, measured zero and both sides of an interpolated peak',async()=>{
+  const {gripEvidence}=await anatomy;
+  const metrics={gripErrorMetres:1.11623,gripPeakFrame:0,gripPeakFraction:.647528};
+  const issue={metric:'grip',action:'review_grip',value:1.11623,limit:.33958,frames:[0,2]};
+  const read=(patch={},issues=[issue])=>gripEvidence({frames:3,metrics:{...metrics,...patch},issues});
+  assert.deepEqual(read(),{error:1.11623,start:0,end:2,fraction:.647528,limit:.33958});
+  assert.equal(read({gripPeakFraction:undefined,gripErrorMetres:0},[]).error,0);
+  assert.equal(read({gripPeakFraction:0,gripErrorMetres:.3},[]).end,1);
+  assert.equal(read({gripErrorMetres:null,gripPeakFrame:null,gripPeakFraction:null},[]).missing,true);
+  for(const patch of [{gripPeakFrame:2},{gripErrorMetres:0},{gripPeakFraction:1},{gripPeakFraction:null},{gripPeakFraction:-1}]) {
+    assert.equal(read(patch).missing,true);
+  }
+  assert.equal(read({},[{...issue,frames:[0,1]}]).missing,true);
+});
+
 test('optional numerical criteria accept percentages locally and reject ambiguous advanced settings',async()=>{
   const {briefParams,briefConstraints,defaultBudget,cueConstraints}=await preflight;
   const fields={activity:'stop',style:'neutral',seconds:2,samples:2,steps:24,query:'',constraints:'',
@@ -725,6 +789,15 @@ test('optional numerical criteria accept percentages locally and reject ambiguou
   assert.deepEqual(cueConstraints('slide',{sidewaysMinFraction:81.5}),{sidewaysMinFraction:.815});
   assert.deepEqual(cueConstraints('turn',{absTurnMinDegrees:0}),{absTurnMinDegrees:0});
   assert.deepEqual(cueConstraints('jump',{apexMinMetres:.2}),{apexMinMetres:.2});
+  assert.deepEqual(cueConstraints('walk',{forwardMinFraction:-100,forwardMaxFraction:-75}),
+    {forwardMinFraction:-1,forwardMaxFraction:-.75});
+  assert.deepEqual(cueConstraints('general',{forwardMaxFraction:0}),{forwardMaxFraction:0});
+  assert.equal(cueConstraints('turn',{forwardMaxFraction:-10},{forwardMinFraction:0}),null);
+  assert.equal(cueConstraints('stop',{forwardMinFraction:-101}),null);
+  assert.equal(cueConstraints('walk',{forwardMinFraction:0,forwardMaxFraction:-1}),null);
+  assert.equal(briefParams({...fields,cues:{forwardMinFraction:70}}).criteria.forwardMinFraction,.7);
+  assert.equal(briefConstraints('{"criteria":{"forwardMinFraction":-0.75,"forwardMaxFraction":0}}').criteria.forwardMaxFraction,0);
+  assert.equal(briefConstraints('{"criteria":{"forwardMinFraction":0.75,"forwardMaxFraction":0}}'),null);
   for (const invalid of [{brakingMinFraction:101},{startSpeedMin:NaN},{endSpeedMax:-.001},{startSpeedMin:'3'},{other:true}]) {
     assert.equal(briefParams({...fields,cues:invalid}),null);
   }
@@ -950,12 +1023,13 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
   const {cueKeys,cueBounds,routeModes}=await preflight;
-  const {footLockReasons}=await model;
+  const {footLockReasons,cycleReasons}=await model;
   const {setStates,setStages}=await actionSet;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','lookup'],
     routeMode:routeModes,routeHint:routeModes,routeField:['fromX','fromZ','viaX','viaZ','toX','toZ','toleranceCm'],
     rigLockState:Object.keys(footLockReasons),rigLockReason:[...footLockReasons.skipped,...footLockReasons.rejected],
+    rigCycleState:Object.keys(cycleReasons),rigCycleReason:[...cycleReasons.skipped,...cycleReasons.rejected],
     rigMetric:['wrist','ankle','height','native'],joint:['left','right'].flatMap(s=>['foot','toes','ankle','wrist'].map(k=>s+'-'+k)),
     cueSignal:cueSignals,cueState:cueStates,cueReason:cueReasons,cueHelp:Object.keys(cueKeys),cueLimit:Object.keys(cueBounds),
     effort:efforts,effortHint:efforts.filter(k=>k!=='custom'),
