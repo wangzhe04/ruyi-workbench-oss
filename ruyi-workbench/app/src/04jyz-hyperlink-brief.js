@@ -240,7 +240,8 @@ const RuyiMotionBrief=(()=>{
       }
       const auditionStep=[...history].reverse().find(e=>e.claim.tool==='motion_audition');
       const audit=auditionStep?.row?.audition;
-      if (!audit || audit.briefId!==id || audit.intent!==p.checks.intent || !phase.matches(audit,p.checks.phases) ||
+      if (!audit || audit.briefId!==id || audit.intent!==p.checks.intent ||
+          !phase.matches(audit,p.checks.phases,p.checks.groundMetres) ||
           !['motion_audition','kimodo_review'].includes(claim.tool))
         return stop('stop','scope_changed');
       if (audit.reference?.sourceSha256!==reference?.sha256 || reference &&
@@ -262,7 +263,7 @@ const RuyiMotionBrief=(()=>{
             c.eligible && (c.status!=='passed' || c.checks.criteria!=='passed' || !c.checks.biomechanics ||
             ['scene','space'].some(k=>p.checks[k] && c.checks[k]!=='passed') ||
             p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
-            !criteriaPassed(c,p.checks.criteria)))
+            !criteriaPassed(c,p.checks.criteria,p.checks.groundMetres)))
           return stop('stop','scope_changed');
         assessed.push({c,master:{...master,previews:source.previews||[]}});
       }
@@ -277,6 +278,7 @@ const RuyiMotionBrief=(()=>{
       output.audition={run:auditionStep.row.run,eligible:audit.eligibleCount,total:audit.count,
         ...(audit.intent?{intent:audit.intent}:{}),
         shortlist:assessed.slice(0,3).map(({c,master:m})=>({ref:m.ref,status:c.status,score:c.score,
+          ...(c.metrics?.footClearance?{footClearance:c.metrics.footClearance}:{}),
           ...(c.intent?{intentStatus:c.intent.status,intentScore:c.intent.score,reasons:c.intent.reasons}:{}),
           ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
       if (p.sequence) {
@@ -488,7 +490,7 @@ const RuyiMotionBrief=(()=>{
       if (!revision.supports(spec,tools))
         return invalid('The current Motion Engine lacks the requested edit. Update it before submitting.');
       if (!sequence.supports(spec,auditionFields))
-        return invalid('This Motion Engine cannot verify the requested phases, gesture or step counts. Update the component first.');
+        return invalid('This Motion Engine cannot verify the requested phases, gesture, step counts or foot clearance. Update the component first.');
       if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
@@ -534,7 +536,10 @@ const RuyiMotionBrief=(()=>{
     }
     return {inspect,submission:prepare};
   }
-  function criteriaPassed(c,limits) {
+  function criteriaPassed(c,limits,ground) {
+    if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
+        c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||
+        !shape.finite(c.metrics.maxSixPointPenetrationMetres,0,limits.maxSixPointPenetrationMetres))) return false;
     if ((limits.stepsMin!==undefined || limits.stepsMax!==undefined) &&
         !shape.integer(c.metrics.steps,limits.stepsMin??0,limits.stepsMax??9600)) return false;
     const path=limits.trajectoryXZ;

@@ -144,6 +144,10 @@ const RuyiMotionEvidence=(()=>{
         v.contactSource!=='fk_velocity_height' || !Array.isArray(v.issues) || v.issues.length>184) return;
     const checked=targets(v.targets,v.sourceStart,v.sourceEnd), metrics=metricsView(v.metrics);
     if (!checked || !v.limits || !v.metrics) return;
+    if (v.metrics.footClearance!==undefined) {
+      metrics.footClearance=RuyiMotionAssessment.footClearance(v.metrics.footClearance,v.sourceStart,v.sourceEnd,v.joints);
+      if (!metrics.footClearance || metrics.footClearance.groundMetres!==v.metrics.groundMetres) return;
+    }
     const measured=v.scene!==undefined?scene(v.scene,v.sourceStart,v.sourceEnd):null;
     if (v.scene!==undefined && !measured) return;
     const body=v.space!==undefined?RuyiMotionAssessment.space(v.space,v.sourceStart,v.sourceEnd):null;
@@ -300,7 +304,8 @@ const RuyiMotionEvidence=(()=>{
     if (v?.schema!=='ruyi.motion.timing.v1' || !['cpu','worker','serial'].includes(v.lane) || !finite(v.totalMs)) return;
     const rounds=Array.isArray(v.rounds)?v.rounds.slice(0,8).filter(r=>integer(r?.seed,0,0xffffffff) && integer(r.samples,1,8) &&
       finite(r.inferenceMs)).map(({seed,samples,inferenceMs})=>({seed,samples,inferenceMs})):[];
-    return {lane:v.lane,...project(v,['startupMs','workerQueueMs','gpuQueueMs','modelLoadMs','inferenceMs','exportMs',
+    return {lane:v.lane,...(['interactive','normal','background'].includes(v.priority)?{priority:v.priority}:{}),
+      ...project(v,['startupMs','workerQueueMs','gpuQueueMs','modelLoadMs','inferenceMs','exportMs',
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }

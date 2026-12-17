@@ -70,13 +70,14 @@ const RuyiMotionPhases=(()=>{
     pathMinMetres:'horizontalPathMetres',pathMaxMetres:'horizontalPathMetres',
     displacementMinMetres:'displacementMetres',displacementMaxMetres:'displacementMetres',
     riseMinMetres:'riseMetres',riseMaxMetres:'riseMetres',stepsMin:'steps',stepsMax:'steps',
+    maxSixPointPenetrationMetres:'maxSixPointPenetrationMetres',
     startSpeedMin:'startSpeedMetresPerSecond',endSpeedMax:'endSpeedMetresPerSecond',
     brakingMinFraction:'brakingFraction',apexMinMetres:'apexMetres',sidewaysMinFraction:'sidewaysFraction',
     absTurnMinDegrees:'absTurnDegrees',forwardMinFraction:'forwardFraction',forwardMaxFraction:'forwardFraction',
     trajectoryXZ:'trajectoryErrorMetres',grip:'gripErrorMetres',carriedBox:'carriedBoxPenetrationMetres'};
   // Recheck the numbers against the exact approved brief, not only the
   // hash and the producer's status. Missing support never counts as 0.
-  function matches(audit,phases) {
+  function matches(audit,phases,ground) {
     if (!phases) return !audit.phaseCount;
     if (audit.phaseCount!==phases.length || audit.phasesSha256!==digest(phases)) return false;
     return audit.candidates.every(c=>c.phases?.length===phases.length && phases.every((p,i)=>{
@@ -85,6 +86,8 @@ const RuyiMotionPhases=(()=>{
           p.gesture!==r.gesture?.kind || p.gesture && p.gesture!=='look-up' && (p.hand??'right')!==r.gesture?.hand ||
           hard.some(k=>!!p[k]!==Object.hasOwn(r.checks,k))) return false;
       if (p.endFrame>c.frames) return r.status==='inconclusive';
+      if (p.criteria?.maxSixPointPenetrationMetres!==undefined &&
+          (!Number.isFinite(ground) || r.metrics.footClearance?.groundMetres!==ground)) return false;
       if (p.criteria) {
         const findings=[];
         for (const [key,raw] of Object.entries(p.criteria)) {
@@ -142,8 +145,10 @@ const RuyiMotionPhases=(()=>{
         if (v.status!=='inconclusive' || Object.values(v.checks).some(x=>x!=='inconclusive') ||
             v.issueCount!==1 || v.issues[0]?.metric!=='phaseWindow' || !fields(v.metrics,[])) return;
       } else if (summary(Object.values(v.checks))!==v.status) return;
-      const metrics=readMetrics(v.metrics,lo,hi,true,c.frames);
+      const metrics=readMetrics(v.metrics,lo,hi,true,c.frames,c.joints);
       if (!metrics || metrics.frames!==undefined && metrics.frames!==hi-lo) return;
+      if (metrics.footClearance && (!v.checks.criteria ||
+          metrics.footClearance.status==='unavailable' && v.checks.criteria==='passed')) return;
       const row={index,startFrame:lo,endFrame:hi,status:v.status,checks:v.checks,metrics,issueCount:v.issueCount,issues:[]};
       if (v.gesture!==undefined) {
         if (!validGesture(v.gesture,lo,hi,missing)) return;
@@ -177,6 +182,7 @@ const RuyiMotionPhases=(()=>{
   }
   function report(c) {
     return (c.phases||[]).map(p=>({index:p.index,status:p.status,...(p.intent?{intent:p.intent.status}:{}),
+      ...(p.metrics?.footClearance?{footClearance:p.metrics.footClearance}:{}),
       ...(p.metrics?.stepFrames?{steps:p.metrics.steps,stepFrames:p.metrics.stepFrames}:{}),
       ...(p.intent?.activity==='step'?{step:{reason:p.intent.reasons[0],
         ...Object.fromEntries(stepKeys.filter(k=>p.intent.signals[k]!==null).map(k=>[k,p.intent.signals[k]]))}}:{}),

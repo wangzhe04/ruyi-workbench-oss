@@ -46,6 +46,7 @@ const RuyiMotionPolicy=(()=>{
   }
   const criterionBounds={
     framesMin:[3,9600],framesMax:[3,9600],stepsMin:[0,9600],stepsMax:[0,9600],speedMin:[0,1000],speedMax:[0,1000],
+    maxSixPointPenetrationMetres:[0,10],
     startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
     apexMinMetres:[0,1000],sidewaysMinFraction:[0,1],absTurnMinDegrees:[0,36000],
     forwardMinFraction:[-1,1],forwardMaxFraction:[-1,1],

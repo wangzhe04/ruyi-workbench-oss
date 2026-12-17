@@ -141,7 +141,9 @@ const RuyiMotionIntent=(()=>{
           !(c.grip && (!prop || overlap(c.grip,prop))) && !['left-hand','right-hand'].every(k=>
             contacts.some(r=>r.joint===k && (!prop || overlap(r,prop)))))) reasons.add('missing_contact');
     if ((constrained || purpose==='passage') && !space.some(r=>r.mode!=='reach')) reasons.add('missing_space');
-    if (limits?.maxPenetrationMetres!==undefined && groundMetres===undefined) reasons.add('ground_required');
+    if ((limits?.maxPenetrationMetres!==undefined || c.maxSixPointPenetrationMetres!==undefined) &&
+        groundMetres===undefined) reasons.add('ground_required');
+    if (c.maxSixPointPenetrationMetres!==undefined && skeleton!=='somaskel77') reasons.add('unsupported_rig');
     // These are the domains of the measured quantities, not anatomy or an
     // artistic style guide. A soft preference never prevents an audition.
     for (const r of biomechanics.limits||[]) {

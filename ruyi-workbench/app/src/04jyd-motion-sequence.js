@@ -171,12 +171,17 @@ const RuyiMotionSequence=(()=>{
     return {startFrame:start,endFrame:start+size};
   }
   function supports(plan,properties) {
+    if (plan.actions) return plan.actions.every(r=>supports(r,properties));
     const counts=c=>c?.stepsMin!==undefined || c?.stepsMax!==undefined;
+    const feet=(c,props)=>c?.maxSixPointPenetrationMetres===undefined ||
+      !!props?.criteria?.properties?.maxSixPointPenetrationMetres;
+    if (!feet(plan.checks?.criteria,properties)) return false;
     if (counts(plan.checks?.criteria) && (!properties?.criteria?.properties?.stepsMin ||
         !properties.criteria.properties.stepsMax)) return false;
     if (!plan.sequence) return true;
     const shape=properties?.phases?.items?.properties;
     return !!shape?.startFrame && !!shape.endFrame && plan.checks.phases.every(p=>
+      feet(p.criteria,shape) &&
       (p.intent!=='step' || shape.intent?.enum?.includes('step')) &&
       (!p.gesture || shape.gesture?.enum?.includes(p.gesture) && (!p.hand || shape.hand?.enum?.includes(p.hand))) &&
       (!counts(p.criteria) || shape.criteria?.properties?.stepsMin && shape.criteria.properties.stepsMax));

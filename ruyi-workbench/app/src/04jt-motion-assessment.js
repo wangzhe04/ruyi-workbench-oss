@@ -317,13 +317,27 @@ const RuyiMotionAssessment=(()=>{
     return finite(error,0,1e6) && integer(peak,0,frames-1) &&
       (fraction===undefined || finite(fraction,0,1) && fraction<1 && (!fraction || peak+1<frames));
   }
-  const auditionMetrics=[...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+  const six='maxSixPointPenetrationMetres';
+  const points=['left','right'].flatMap(side=>['ankle','toe-base','toe-end'].map(part=>side+'-'+part));
+  function footClearance(v,lo,hi,count) {
+    const keys=['status','points','minimumMetres','firstPeakFrame','side','joint','groundMetres','maxPenetrationMetres'];
+    if (!v || Array.isArray(v) || typeof v!=='object' || Object.keys(v).length!==keys.length ||
+        !keys.every(k=>Object.hasOwn(v,k))) return;
+    const {groundMetres:g,minimumMetres:y,maxPenetrationMetres:d,firstPeakFrame:f,side,joint}=v;
+    if (g!==null && !finite(g,-10000,10000)) return;
+    if (v.status==='unavailable' && v.points===4 && [y,d,f,side,joint].every(x=>x===null)) return clean(v,keys);
+    if (v.status!=='measured' || count!==77 || v.points!==6 || !integer(f,lo,hi-1) ||
+        !points.includes(joint) || joint.split('-')[0]!==side || !finite(y,-1e5,1e5) ||
+        d!==(g===null?null:Math.max(0,g-y))) return;
+    return clean(v,keys);
+  }
+  const auditionMetrics=[six,...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
     'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path','review_carried_box','review_intent','review_trajectory'];
+    'review_loop','review_path','review_carried_box','review_intent','review_trajectory','review_foot_clearance'];
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
@@ -343,10 +357,15 @@ const RuyiMotionAssessment=(()=>{
     const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     const numKeys=[...auditionMetrics,'steps','frames','horizontalPathMetres','targetErrorMetres',...Object.keys(qualityLimits)];
-    function readMetrics(raw,lo,hi,scoped=false,frames=hi) {
+    function readMetrics(raw,lo,hi,scoped=false,frames=hi,count) {
       if (!raw || typeof raw!=='object' || Array.isArray(raw)) return;
       const values=clean(raw,numKeys);
       const m={...values,...clean(raw,['stepSupportStatus','stepFrames','stepContext'])};
+      if (raw.footClearance!==undefined || Object.hasOwn(raw,six)) {
+        const proof=footClearance(raw.footClearance,lo,hi,count);
+        if (!proof || proof.groundMetres===null || proof.maxPenetrationMetres!==m[six]) return;
+        m.footClearance=proof;
+      }
       if (!Object.values(values).every(n=>n===null || number(n)) || !validBoxMetrics(m,hi) ||
           !validPathMetrics(m,hi) || !validGripMetrics(m,hi) ||
           m.forwardFraction!=null && !finite(m.forwardFraction,-1,1) ||
@@ -361,9 +380,17 @@ const RuyiMotionAssessment=(()=>{
         a.action==='missing_evidence'?clean(a,['phaseIndex','metric','value','action','frames']):undefined;
       if (!issuesAllowed.includes(a?.metric) || !actions.includes(a.action) ||
           a.value!==null && !number(a.value) || a.limit!==undefined && !number(a.limit) ||
-          a.joint!==undefined && !joints.includes(a.joint) ||
+          a.joint!==undefined && !(a.metric===six?points:joints).includes(a.joint) ||
+          a.action==='review_foot_clearance' && a.metric!==six ||
           a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
           integer(a.frames[0],lo,hi-1) && integer(a.frames[1],a.frames[0]+1,hi))) return;
+      if (a.metric===six) {
+        const f=row.metrics.footClearance;
+        if (!f || a.value!==row.metrics[six] || !finite(a.limit,0,10) ||
+            (a.value===null?a.action!=='missing_evidence' || a.frames!==null || a.joint!==undefined:
+              a.action!=='review_foot_clearance' || !(a.value>a.limit) || a.joint!==f.joint ||
+              a.frames?.[0]!==f.firstPeakFrame || a.frames[1]!==f.firstPeakFrame+1)) return;
+      }
       if (a.metric==='carriedBox' && (a.value!==row.metrics.carriedBoxPenetrationMetres ||
           (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
             !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
@@ -406,7 +433,7 @@ const RuyiMotionAssessment=(()=>{
         if (!integer(c.frames,3,9600) || !finite(c.fps,1,240) || ![22,30,34,77].includes(c.joints)) return;
         Object.assign(row,clean(c,['frames','fps','joints']));
       } else if (c.status!=='inconclusive' || c.issues[0]?.action!=='missing_evidence') return;
-      row.metrics=readMetrics(c.metrics,0,c.frames);
+      row.metrics=readMetrics(c.metrics,0,c.frames,false,c.frames,c.joints);
       if (!row.metrics) return;
       const phases=phase.verify(c,out,{intent,intentOrder,readMetrics,readIssue});
       if (!phases) return;
@@ -416,6 +443,8 @@ const RuyiMotionAssessment=(()=>{
         if (!row.intent) return;
       } else if (c.intent!==undefined) return;
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria','phases']);
+      if (row.metrics.footClearance && (!row.checks.criteria ||
+          row.metrics.footClearance.status==='unavailable' && row.checks.criteria==='passed')) return;
       const checks=Object.values(row.checks);
       if (!checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
@@ -569,5 +598,5 @@ const RuyiMotionAssessment=(()=>{
     return clean(v,['schema','status','reason','periodFrames','adjustedTracks','maxCorrectionDegrees',
       'beforeAngularVelocityGapDegreesPerSecond','afterAngularVelocityGapDegreesPerSecond','nativeBoundaryErrorDegrees']);
   }
-  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison,footLock,cycleClosure});
+  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison,footLock,cycleClosure,footClearance});
 })();

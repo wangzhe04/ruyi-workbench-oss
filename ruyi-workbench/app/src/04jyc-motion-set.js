@@ -118,6 +118,7 @@ const RuyiMotionSet=(()=>{
   }
   function select(item,master,pick) {
     Object.assign(item,{status:'shortlisted',ref:master.ref,sha256:master.sha256,
+      ...(pick.metrics?.footClearance?{footClearance:pick.metrics.footClearance}:{}),
       ...(master.candidate?{candidate:master.candidate}:{}),score:pick.score,intent:pick.intent.status});
   }
   async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule}) {
@@ -178,7 +179,7 @@ const RuyiMotionSet=(()=>{
         if (!m || m.sha256!==c.sha256 || c.frames!==undefined && (m.frames!==c.frames || m.fps!==c.fps) ||
             c.eligible && (c.frames!==r.frames || c.status!=='passed' || c.checks.criteria!=='passed' ||
               !c.checks.biomechanics || r.checks.biomechanics.limits?.some(rule=>rule.kind==='hard') && c.checks.biomechanics!=='passed' ||
-              !criteriaPassed(c,r.checks.criteria))) return stop('stop','scope_changed');
+              !criteriaPassed(c,r.checks.criteria,r.checks.groundMetres))) return stop('stop','scope_changed');
       }
       if (a.status==='passed' && pick?.eligible && pick.intent?.status==='supported') {
         if (source==='library') {

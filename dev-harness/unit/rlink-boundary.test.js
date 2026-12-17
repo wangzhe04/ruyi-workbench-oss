@@ -1679,6 +1679,112 @@ test('a body revision cannot expand its window, spend on the entire take or skip
   assert.equal((await getBrief({costs:ids},c)).ok,false);
 }));
 
+function footSample(g=0,y=-.01,index=42) {
+  return {status:'measured',points:6,groundMetres:g,side:'right',joint:'right-toe-end',minimumMetres:y,
+    maxPenetrationMetres:g===null?null:Math.max(0,g-y),firstPeakFrame:index};
+}
+
+test('six-point clearance requires real toe ends and an exact ground, side and absolute frame',()=>{
+  const {RuyiMotionAssessment:a,RuyiMotionPhases:phase,RuyiMotionEvidence:ev}=app;
+  const source='jobs/'+sha('six').slice(0,32)+'/01/motion.npz',digest=sha('sole');
+  const metric='maxSixPointPenetrationMetres';
+  const plan=[{startFrame:0,endFrame:30,criteria:{framesMin:30}},
+    {startFrame:30,endFrame:60,criteria:{[metric]:.012}}];
+  const read=(edit=()=>{})=>{
+    const phases=plan.map(({startFrame,endFrame},i)=>({index:i+1,startFrame,endFrame,status:'passed',
+      checks:{criteria:'passed'},metrics:i?{footClearance:footSample(),[metric]:.01}:{frames:30},issues:[],issueCount:0}));
+    const row={index:1,sha256:digest,frames:60,fps:30,joints:77,status:'passed',eligible:true,
+      checks:{phases:'passed',criteria:'passed'},score:99,issueCount:0,issues:[],metrics:structuredClone(phases[1].metrics),phases};
+    const audition={schema:'ruyi.motion.audition.v1',status:'passed',count:1,phaseCount:2,phasesSha256:phase.digest(plan),
+      eligibleCount:1,recommendedIndex:1,reviewRequired:true,candidates:[row]};
+    edit(row,phases[1].metrics,audition);
+    return a.audition({sources:[source],sourceHashes:{[source]:digest},audition},{},ev.sameSettings);
+  };
+  const actual=read();
+  assert(phase.matches(actual,plan,0));
+  assert(!phase.matches(actual,plan,1));
+  assert(!phase.matches(actual,plan));
+  assert.deepEqual(phase.report(actual.candidates[0])[1].footClearance,footSample());
+  assert.deepEqual(a.footClearance(footSample(null),30,60,77),footSample(null));
+  for (const part of [{firstPeakFrame:29},{firstPeakFrame:60},{side:'left'},{points:4},{joint:'right-hip'},
+    {minimumMetres:.01},{groundMetres:.003},{maxPenetrationMetres:0},{note:'extra'}])
+    assert(!read((r,m)=>Object.assign(m.footClearance,part)),JSON.stringify(part));
+  for (const edit of [r=>r.joints=22,(r,m)=>delete m[metric],(r,m)=>delete m.footClearance,
+    r=>delete r.metrics.footClearance,r=>r.metrics[metric]=0,(r,m)=>m.footClearance=footSample(null)])
+    assert(!read(edit));
+  const failure=change=>read((r,m,audit)=>{
+    const issue={metric,action:'review_foot_clearance',joint:'right-toe-end',value:.01,limit:0,frames:[42,43]};
+    change?.(issue);
+    Object.assign(r,{eligible:false,status:'failed',issueCount:1,issues:[issue]});
+    r.checks.criteria='failed';
+    Object.assign(audit,{eligibleCount:0,status:'failed',recommendedIndex:null});
+  });
+  assert(failure());
+  for (const invalid of [{joint:'left-toe-end'},{frames:[41,42]},{frames:[42,44]},{action:'review_ground'},
+    {value:0},{limit:.01},{limit:-1},{frames:null}]) assert(!failure(issue=>Object.assign(issue,invalid)));
+  assert.equal(ev.timing({schema:'ruyi.motion.timing.v1',lane:'cpu',priority:'background',totalMs:25}).priority,'background');
+  assert.equal(ev.timing({schema:'ruyi.motion.timing.v1',lane:'cpu',priority:'other',totalMs:25}).priority,undefined);
+});
+
+test('no six-point work is admitted without a plane, compatible rig and capable engine',()=>controlled(async(c,sent)=>{
+  const metric='maxSixPointPenetrationMetres',criteria={[metric]:.02};
+  const action={activity:'walk',seconds:2,groundMetres:0,criteria};
+  const phases=[{activity:'walk',seconds:1,criteria},{activity:'idle',seconds:1}];
+  const actions=[action,{activity:'turn',seconds:2}];
+  for (const input of [{criteria},{phases},{actions:[{activity:'walk',seconds:2,criteria},actions[1]]},
+    {...action,skeleton:'smplx22'},{phases,skeleton:'g1skel34',groundMetres:0}]) {
+    const result=await getBrief(input,c);
+    assert.equal(result.stage,'blocked',JSON.stringify(result));
+    assert.equal(result.next,undefined);
+  }
+  for (const value of [-1,10.01,null,'0'])
+    assert.equal((await getBrief({...action,criteria:{[metric]:value}},c)).ok,false);
+  for (const request of [action,{phases,groundMetres:0},{actions}]) {
+    const first=await getBrief(request,c);
+    assert.equal(first.stage,'generate',JSON.stringify(first));
+    assert.equal((await runner(first,c)).ok,false);
+  }
+  assert.equal(sent.length,0);
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  fields.criteria.properties[metric]={type:'number'};
+  const first=await getBrief({...action,budget:{reviews:0}},c);
+  assert((await runner(first,c)).ok);
+  const next=await getBrief({id:first.briefId},c);
+  assert.equal(next.stage,'audition');
+  assert((await runner(next,c)).ok);
+  assert.equal(sent.find(t=>t.name==='motion_audition').args.criteria[metric],.02);
+  const result=await getBrief({id:first.briefId},c);
+  assert.equal(result.stage,'stop');
+  assert.deepEqual(result.reasons,['scope_changed']);
+}));
+
+test('six-point authorization uses the declared ground even if the candidate is marked passed',()=>controlled(async(c)=>{
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  const metric='maxSixPointPenetrationMetres';
+  fields.criteria.properties[metric]={type:'number'};
+  const original=client.callTool;
+  client.callTool=async(name,args)=>{
+    const result=await original(name,args);
+    if (name==='motion_audition') {
+      const f=footSample();
+      Object.assign(result.rlink.audition.candidates[0].metrics,{[metric]:f.maxPenetrationMetres,footClearance:f});
+    }
+    return result;
+  };
+  for (const [groundMetres,limit,ok] of [[.01,.01,false],[0,.009,false],[0,.01,true]]) {
+    const draft=await getBrief({seconds:2,groundMetres,criteria:{[metric]:limit},budget:{reviews:0}},c);
+    assert((await runner(draft,c)).ok);
+    const audit=await getBrief({id:draft.briefId},c);
+    assert((await runner(audit,c)).ok);
+    const result=await getBrief({id:draft.briefId},c);
+    if (!ok) assert.deepEqual(result.reasons,['scope_changed']);
+    else {
+      assert(result.candidate,JSON.stringify(result));
+      assert.deepEqual(result.audition.shortlist[0].footClearance,footSample());
+    }
+  }
+}));
+
 test('single-step evidence needs a complete takeoff and landing plus the stance foot, not alternating gait',()=>{
   const {RuyiMotionPhases:phase,RuyiMotionAssessment:a}=app;
   const source='jobs/'+sha('step').slice(0,32)+'/01/motion.npz',digest=sha('step-performer');

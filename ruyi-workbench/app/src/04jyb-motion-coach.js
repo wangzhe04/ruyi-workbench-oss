@@ -7,6 +7,7 @@ const RuyiMotionCoach=(()=>{
     'shoulderPelvisYaw','upperSpineTwist','trunkLean','pelvisTilt'];
   const format={
     axes:'World Y up. Frames start at zero and windows exclude the end. Distances use metres.',
+    feet:'On somaskel77 use groundMetres and criteria.maxSixPointPenetrationMetres to check both ankles, toe bases and tips. Test the skinned shoes and interpolated frames on the target rig too.',
     angles:'Degrees. Straight flexion is 0. Yaw compares the pelvis and shoulders. Twist uses the rig neutral bone axis. Signed values wrap at ±180.',
     meaning:'Measured values are clip-specific. A reference percentile is a preference, never a clinical or universal anatomical bound. Missing data is not a zero.'
   };
@@ -34,7 +35,7 @@ const RuyiMotionCoach=(()=>{
     return take(m,['steps','stepFrames','stepSupportStatus','maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
       'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
       'forwardFraction','sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','carriedBoxPenetrationMetres',
-      'carriedBoxPeakFrame','carriedBoxPeakFraction']);
+      'carriedBoxPeakFrame','carriedBoxPeakFraction','footClearance']);
   }
   function describe(r,query,problem) {
     const metrics=requested(query);
