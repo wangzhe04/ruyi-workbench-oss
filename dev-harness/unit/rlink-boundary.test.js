@@ -1106,12 +1106,163 @@ async function controlled(work) {
       }
       const done=complete(id,sha(id+'bytes'));
       Object.assign(done.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated',candidate:1});
+      if (args.promptBatch) {
+        const count=args.segments.length;
+        const frames=args.segments.map(s=>Math.floor(s.seconds*30+1e-8));
+        done.rlink.promptBatch={count,frames,reuses:count-1,modelLoads:1,maxSeconds:900};
+        done.rlink.artifacts=frames.map((n,i)=>({...done.rlink.artifacts[0],candidate:i+1,frames:n,
+          path:'jobs/'+id+'/0'+(i+1)+'/motion.npz',sha256:sha(id+'motion'+i)}));
+        done.files=done.rlink.artifacts.map(a=>a.path);
+      }
       statusById.set(id,done);
       return {ok:true,id,state:'running',stage:'queued'};
     };
     return await work(scoped,sent,statusById);
   } finally { client.tools=tools;client.callTool=call; }
 }
+
+const pair=()=>[{activity:'walk',seconds:2},{activity:'run',seconds:2}];
+async function inventory(c,seed) {
+  const job=complete(sha(seed).slice(0,32),sha(seed+'-clip'));
+  Object.assign(job.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated',candidate:1});
+  return (await status(job,c)).rlink.artifacts[0].ref;
+}
+test('independent sets reject incompatible claims and strictly reserve total frame-steps and enough auditions',()=>controlled(async(c,sent)=>{
+  const caps=await link.inspect({action:'capabilities',query:'actions'},c,c.config);
+  assert.equal(caps.ok,true);
+  const demo=await getBrief(caps.brief.example.brief,c);
+  assert.equal(demo.stage,'generate');
+  assert.equal(demo.estimate.frameSteps,7560);
+  assert.equal(demo.next.independent,5);
+  const actions=pair();
+  for (const brief of [{actions:[]},{actions:[actions[0],actions[0]]},{actions,extras:true},{actions,refs:[1]},
+      {actions,budget:{auditions:15}},{actions,budget:{reviews:1}},{actions,budget:0},{actions,steps:0},
+      {actions:[actions[0],{activity:'general',seconds:2}]},
+      {actions:[{...actions[0],criteria:{framesMax:1}},actions[1]]},
+      {actions:[actions[0],{...actions[1],rootPath:[]}]}])
+    assert.equal((await getBrief(brief,c)).code,'rlink.brief',JSON.stringify(brief));
+  assert.equal((await getBrief({actions},c,'merge these')).code,'rlink.brief');
+  for (const budget of [{auditions:1},{generations:0},{frameSteps:2879},{candidates:1}]) {
+    const p=await getBrief({actions,budget},c);
+    assert.equal(p.stage,'stop');
+    assert.equal(p.next,undefined);
+    assert.deepEqual(p.reasons,['insufficient_budget']);
+  }
+  const conflict=await getBrief({actions:[{...actions[0],criteria:{displacementMinMetres:6,speedMax:1}},actions[1]]},c);
+  assert.equal(conflict.stage,'blocked');
+  assert.equal(conflict.blockers[0].activity,'walk');
+  assert.equal(sent.length,0);
+}));
+test('an independent set bills one load and two samples, resumes by identity, and never selects, previews or imports',()=>controlled(async(c,sent)=>{
+  const brief={actions:pair(),returnNext:true,device:'cpu',budget:{frameSteps:2880,auditions:2}};
+  const plan=await getBrief(brief,c), id=plan.briefId;
+  const segments=plan.next.arguments.segments;
+  assert.equal(plan.next.independent,2);
+  for (const extras of [{segments:[...segments].reverse()},{promptBatch:{maxSeconds:3600}},{device:'cuda'},{samples:2}])
+    assert.equal((await runner(plan,c,extras)).code,'rlink.brief');
+  assert.equal(sent.length,0);
+  const first=await runner(plan,c,{rlinkWait:0});
+  assert.equal(first.pending,true);
+  assert.equal(sent[0].args.promptBatch.maxSeconds,900);
+  assert.equal(sent[0].args.device,'cpu');
+  assert.equal(sent[0].args.samples,1);
+  assert.equal((await runner(plan,c)).code,'rlink.brief');
+  const resumed=await getBrief({id,returnNext:true},c);
+  assert.equal(resumed.stage,'resume');
+  const checked=await runner(resumed,c);
+  assert.equal(checked.stage,'audition');
+  assert.equal(checked.checking,'walk');
+  assert.match(checked.next.arguments.motions[0],/\/01\/motion\.npz$/);
+  const second=await runner(checked,c);
+  assert.equal(second.checking,'run');
+  assert.match(second.next.arguments.motions[0],/\/02\/motion\.npz$/);
+  const done=await runner(second,c);
+  assert.equal(done.stage,'shortlist');
+  assert.equal(done.reviewRequired,true);
+  assert.equal(done.next,undefined);
+  assert.equal(new Set(done.items.map(i=>i.ref)).size,2);
+  assert.deepEqual(done.items,(await getBrief(brief,c)).items);
+  assert.deepEqual(done.budget.used,{generations:1,candidates:2,repairs:0,reviews:0,auditions:2,frameSteps:2880});
+  assert.deepEqual(sent.map(x=>x.name),['kimodo_generate','kimodo_status','motion_audition','motion_audition']);
+}));
+test('global matching gives the scarce source to its only suitable role before spending on model work',()=>controlled(async(c,sent)=>{
+  const refs=[await inventory(c,'versatile'),await inventory(c,'walk-only')];
+  const call=client.callTool;
+  client.callTool=async(name,args)=>{
+    const r=await call(name,args);
+    if (name==='motion_audition' && args.intent==='run') r.rlink.audition.candidates[1].intent=motionCue('run','conflict');
+    return r;
+  };
+  const plan=await getBrief({actions:pair(),refs,returnNext:true},c);
+  const walk=await runner(plan,c);
+  const end=await runner(walk,c);
+  assert.equal(end.stage,'shortlist');
+  assert.deepEqual(end.items.map(m=>m.ref),[refs[1],refs[0]]);
+  assert.deepEqual(end.items.map(m=>m.sha256),[sha('walk-only-clip'),sha('versatile-clip')]);
+  assert.equal(end.budget.used.generations,0);
+  assert.equal(end.budget.used.auditions,2);
+  assert.equal(sent.some(x=>x.name==='kimodo_generate'),false);
+}));
+test('only the unfilled role is proposed and a repeated source cannot fill two roles',()=>controlled(async(c,sent)=>{
+  const refs=[await inventory(c,'only-take')];
+  const plan=await getBrief({actions:pair(),refs,returnNext:true},c);
+  const v=await runner(await runner(plan,c),c);
+  assert.equal(v.stage,'generate');
+  assert.deepEqual(v.missing,['run']);
+  const before=await getBrief({id:plan.briefId},c);
+  assert.equal(before.items[0].ref,refs[0]);
+  assert.equal(before.items[1].status,'duplicate_master');
+  assert.equal(before.estimate.frameSteps,1440);
+  const fresh=await runner(v,c,{rlinkWait:0});
+  assert.equal(fresh.pending,true);
+  assert.equal(sent.at(-1).args.promptBatch,undefined);
+  assert.equal(sent.at(-1).args.segments.length,1);
+  const next=await runner(fresh,c);
+  const end=await runner(next,c);
+  assert.equal(end.stage,'shortlist');
+  assert.deepEqual(end.items.map(i=>i.source),['library','generated']);
+  assert.equal(end.items[0].ref,refs[0]);
+  assert.equal(end.budget.used.candidates,1);
+}));
+
+test('sets cap automatic discovery, prefer a rare duration and keep matching provisional until all roles have evidence',()=>controlled(async(c,sent)=>{
+  const rare=complete(sha('rarity').slice(0,32),sha('75f'));
+  Object.assign(rare.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated',candidate:1,frames:75});
+  await status(rare,c);
+  for (let i=0;i<14;i++) await inventory(c,'alternative'+i);
+  const actions=[pair()[0],{activity:'stop',seconds:2.5}];
+  const plan=await getBrief({actions,budget:{generations:0}},c);
+  assert.deepEqual(plan.coverage,{scanned:15,total:15,considered:12,truncated:true});
+  assert.equal(plan.budget.limits.frameSteps,0);
+  assert.equal(plan.next.arguments.motions.length,11);
+  assert.equal((await runner(plan,c)).ok,true);
+  const part=await getBrief({id:plan.briefId},c);
+  assert.equal(part.items[0].status,'matching');
+  assert.equal(part.items[0].ref,undefined);
+  assert.deepEqual(part.next.arguments.motions,rare.files);
+  assert.equal(sent.filter(t=>t.name==='motion_audition').length,1);
+  assert.equal(sent.some(t=>t.name==='kimodo_generate'),false);
+}));
+
+test('a foreign master, incomplete set, receipt mutation or resubmitted batch cannot be approved as a shortlist',()=>controlled(async(c,sent,cache)=>{
+  const other=contextFor(fs.mkdtempSync(path.join(root,'other-set-')));
+  const foreign=await inventory(other,'irrelevant');
+  assert.equal((await getBrief({actions:pair(),refs:[foreign]},c)).code,'rlink.brief');
+  const start=await getBrief({actions:pair(),returnNext:true},c);
+  const pending=await runner(start,c,{rlinkWait:0});
+  const task=cache.get(pending.id);
+  task.rlink.artifacts[0].frames=30;
+  task.rlink.promptBatch.frames[0]=30;
+  const stale=await runner(pending,c);
+  assert.equal(stale.stage,'stop');
+  assert.deepEqual(stale.reasons,['scope_changed']);
+  assert.equal(stale.next,undefined);
+  assert.equal((await runner(start,c)).code,'rlink.brief');
+  assert.equal(sent.filter(t=>t.name==='kimodo_generate').length,1);
+  assert.equal(sent.some(t=>t.name==='motion_audition'),false);
+  const revisit=await getBrief({id:start.briefId},other);
+  assert.equal(revisit.code,'rlink.brief');
+}));
 
 test('planning is read-only, with feasibility before placement, audition and model work',()=>controlled(async(c,sent)=>{
   const inside={mode:'inside',joint:'body',radiusMetres:.1,boxMin:[0,0,0],boxMax:[1,2,1]};

@@ -1186,7 +1186,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs) {
+  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs, frameCounts) {
     if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
         args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
@@ -1200,7 +1200,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (row?.profile!=='motion'||!delivered(row)||row.legacy) continue;
       for (const a of row.artifacts||[]) {
         if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
-          if (!onlyRefs || onlyRefs.has(a.ref)) masters.push({row,a});
+          if ((!onlyRefs || onlyRefs.has(a.ref)) && (!frameCounts || frameCounts.has(a.frames))) masters.push({row,a});
           if (!row.scope) full.add(a.path+'/'+a.sha256);
         } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
           const key=a.sourceSha256;
@@ -1285,6 +1285,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    if (!select && args.action==='capabilities' && args.query==='actions')
+      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
+        brief:RuyiMotionSet.capabilities};
     if (!select && args.action==='capabilities' && args.query==='motion')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionBrief.capabilities,measurements:RuyiMotionCoach.guide};
@@ -1335,7 +1338,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (select && args.catalog!==undefined) return catalog().save(args);
       if (!select && args.action==='brief') {
         const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
-          qualityLimits,resolveRef,delivered,problem,search:(options,refs)=>candidates(dir,lookup,options,ctx,names,catalog(),refs)});
+          qualityLimits,resolveRef,delivered,problem,
+          search:(options,refs,sizes)=>candidates(dir,lookup,options,ctx,names,catalog(),refs,sizes)});
         return counted(await flow.inspect(args.brief,args.prompt));
       }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));

@@ -23,6 +23,7 @@ const RuyiMotionBrief=(()=>{
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     maximum:intent.maxima,
+    sets:'Use query=actions on capabilities for 2–7 independent movement clips in one bounded brief. Single clips use activity. Sets use actions.',
     evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
     follow:'Use brief.returnNext=true to receive the next proposal in each reply. Only after authorization call next.tool on toolbox-kimodo with next.arguments including rlinkBrief. Resume with brief {id:briefId}. Poll pending jobs by kimodo_status. Never restart to bypass a limit. A shortlist still needs visual review and separate import authorization.'
   };
@@ -105,7 +106,8 @@ const RuyiMotionBrief=(()=>{
         if (n===1) current=claim.plan;
         if (!current || identify(current.intent)!==id || !Array.isArray(current.sources) || current.sources.length>12) return;
         for (const k of keys) {
-          if (!shape.integer(claim.cost?.[k],0,intent.maxima[k])) return;
+          const maxima=current.intent.actions?RuyiMotionSet.maxima:intent.maxima;
+          if (!shape.integer(claim.cost?.[k],0,maxima[k])) return;
           used[k]+=claim.cost[k];
           if (used[k]>current.intent.budget[k]) return;
         }
@@ -133,6 +135,13 @@ const RuyiMotionBrief=(()=>{
     async function decide(id,state,prompt) {
       const {plan:{intent:p,sources,reference},history,used,prev}=state;
       const latest=history.at(-1), limits=p.budget, step=history.length+1;
+      const propose=(output,stage,reason,tool,required,expanded,cost,flags={})=>{
+        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
+        const ticket={id,step,signature};
+        const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
+        return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
+      };
+      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose});
       const remain=k=>limits[k]-used[k];
       const count=remain('generations') && remain('auditions')?
         Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
@@ -152,12 +161,7 @@ const RuyiMotionBrief=(()=>{
         if (sources.some(x=>x.sha256===active.sha256)) return stop('blocked','duplicate_reference');
         output.reference={ref:active.ref,sha256:active.sha256,frames:active.frames,advisoryOnly:true};
       }
-      const schedule=(stage,reason,tool,required,expanded,cost,flags={})=>{
-        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
-        const ticket={id,step,signature};
-        const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
-        return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
-      };
+      const schedule=(...args)=>propose(output,...args);
       const audition=(masters,reason)=>{
         if (remain('auditions')<1) return stop('stop','insufficient_budget');
         const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
@@ -324,6 +328,14 @@ const RuyiMotionBrief=(()=>{
       if (brief?.id!==undefined) {
         if (!isId(brief.id) || !shape.fields(brief,['id'])) return invalid('Use brief {id} to resume a controlled workflow.');
         id=brief.id;
+      } else if (brief?.actions!==undefined) {
+        const body=prompt===undefined && RuyiMotionSet.compile(brief,qualityLimits,sha);
+        if (!body || Buffer.byteLength(stable(body))>32768)
+          return invalid('Check the action set, durations and shared budget. See capabilities with query=actions.');
+        id=identify(body);
+        const stock=RuyiMotionSet.blockers(body).length?{sources:[]}:await RuyiMotionSet.stock(body,{search,candidate});
+        if (!stock) return invalid('Check stock references, unique masters, skeleton and requested durations.');
+        initial={intent:body,...stock};
       } else {
         const body=intent.compile(brief,prompt,qualityLimits,sha);
         if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. See hyperlink capabilities.');
@@ -362,6 +374,11 @@ const RuyiMotionBrief=(()=>{
         next.next.arguments.rlinkBrief.returnNext=true;
       } else delete next.next;
       if (output.candidate) next.candidate=output.candidate;
+      if (output.items) {
+        if (!output.next) next.items=output.items;
+        if (output.checking) next.checking=output.checking;
+        if (output.missing) next.missing=output.missing;
+      }
       if (output.preview) next.preview=output.preview;
       if (output.audition) next.shortlist=output.audition.shortlist;
       return next;

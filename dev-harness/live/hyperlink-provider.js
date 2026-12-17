@@ -57,6 +57,47 @@ async function main() {
       }
       return wire.decodeCompletion(r.parsed);
     }
+    if (process.argv[2]==='--five-plan') {
+      const file=process.argv[3];
+      assert(file && path.isAbsolute(file) && file.endsWith('.json') && !fs.existsSync(file));
+      const caps=await app.toolCall('hyperlink',{action:'capabilities',query:'actions'},ctx);
+      assert(caps.ok && caps.brief?.supported?.includes('stop'));
+      const dialog=[{role:'system',content:app.getPromptPack('zh-CN').capability.motionBrief+
+        ' 已经拿到成套制作规则。按用户给出的顺序、数量、时长，必须直接调用一次 hyperlink 工具，action=brief 做只读预检。不输出文本或代码。'+JSON.stringify(caps.brief)},
+        {role:'user',content:'给原创 Godot 角色做一套分开的待机、走路、跑步、急停和转身动作。只有急停两秒半，其他每条两秒。先从库里选，最多补一批、总共五条，只要候选清单，暂时不用预览或导入。'}];
+      const plan=await request('five-plan',dialog,[{type:'function',function:{...tools[0].function,
+        description:'Preflight independent clips with action=brief and brief.actions. Read-only, includes the local inventory.'}}]);
+      console.log('CHECK five request',plan.toolCalls.length,'tools');
+      assert.equal(plan.toolCalls.length,1);
+      const call=plan.toolCalls[0];
+      assert.equal(call.name,'hyperlink');
+      const requestArgs=JSON.parse(call.rawArgs);
+      assert.equal(requestArgs.action,'brief');
+      const {actions}=requestArgs.brief;
+      assert.deepEqual(actions,['idle','walk','run','stop','turn'].map(activity=>({activity,seconds:activity==='stop'?2.5:2})));
+      const raw=await app.toolCall('hyperlink',{action:'brief',brief:requestArgs.brief},ctx);
+      const given=requestArgs.brief.budget||{};
+      console.log('PREFLIGHT',raw.stage||raw.code,(raw.reasons||[]).join(','),JSON.stringify({
+        fieldCount:Object.keys(requestArgs.brief).length,budgetFields:Object.keys(given).length,
+        numeric:Object.fromEntries(Object.keys(caps.brief.maximum).filter(k=>Number.isFinite(given[k])).map(k=>[k,given[k]]))
+      }));
+      assert.equal(raw.stage,'generate');
+      assert.equal(raw.budget.limits.generations,1);
+      assert.equal(raw.budget.limits.candidates,5);
+      // Project and hardware policy never come from the provider.
+      const cost={generations:1,candidates:5,repairs:0,reviews:0,auditions:5,frameSteps:7560};
+      const brief={actions,device:'cpu',steps:24,seed:42,budget:cost,returnNext:true};
+      const proposal=await app.toolCall('hyperlink',{action:'brief',brief},ctx);
+      assert.equal(proposal.stage,'generate');
+      assert.equal(proposal.estimate.frameSteps,7560);
+      assert.equal(proposal.next.independent,5);
+      assert.equal(proposal.executed,false);
+      const spec={brief,inputs:[],cost,stages:['generate',...Array(5).fill('audition'),'shortlist'],
+        sources:Array(5).fill('generated'),providerUsage:usage};
+      fs.writeFileSync(file,JSON.stringify(spec,null,2)+'\n',{encoding:'utf8',flag:'wx',mode:0o600});
+      console.log('PASS validated five-action proposal. No engine calls.');
+      return;
+    }
     if (process.argv[2]==='--walk-plan') {
       // Export only the small, validated synthetic case for the isolated
       // economy harness. Its separate generation switch remains mandatory.

@@ -29,10 +29,15 @@ async function main() {
   const stop=async()=>{await app.killAllMcpClients();await app.flushWorkbenchLogs();};
   const start=Date.now();
   try {
-    const refs=[];
+    const refs=[],masters=new Map();
+    const retain=result=>{
+      for (const a of result.rlink.artifacts||[])
+        if (a.role==='master' && a.type==='motion.clip') masters.set(a.ref,{...a,id:result.id});
+      return result;
+    };
     const masterRef=async({id,candidate=1,mastersOnly=false})=>{
       assert.match(id,/^[a-f0-9]{32}$/);
-      const status=checked(await mcp('kimodo_status',{id,...(mastersOnly?{scope:'masters'}:{})}));
+      const status=retain(checked(await mcp('kimodo_status',{id,...(mastersOnly?{scope:'masters'}:{})})));
       const asset=status.rlink.artifacts.find(a=>a.role==='master' && (a.candidate||1)===candidate);
       assert(asset);
       return asset.ref;
@@ -68,7 +73,7 @@ async function main() {
       assert.equal(ack.state,'done');
       assert.equal(ack.briefId,id);
       jobs.push(ack.id);
-      const full=checked(await mcp('kimodo_status',{id:ack.id}));
+      const full=retain(checked(await mcp('kimodo_status',{id:ack.id})));
       assert.equal(full.rlink.operation,tool==='kimodo_status'?'kimodo_review':tool);
       compactBytes+=bytes(ack);
       fullBytes+=bytes(full);
@@ -95,6 +100,7 @@ async function main() {
         assert.equal(ack.stage,refreshed.stage);
         assert.deepEqual(ack.next,refreshed.next);
         assert.deepEqual(ack.preview,refreshed.preview);
+        if (!ack.next) assert.deepEqual(ack.items,refreshed.items);
         assert.deepEqual(ack.budget,refreshed.budget);
         assert.equal(ack.candidate,refreshed.candidate);
         inlineSteps++;
@@ -114,6 +120,34 @@ async function main() {
     assert.equal(repeated.stage,plan.stage);
     assert.deepEqual(repeated.budget.used,plan.budget.used);
     assert.equal(repeated.briefId,id);
+    if (brief.actions) {
+      assert.deepEqual(repeated.items,plan.items);
+      assert.deepEqual(plan.items.map(r=>r.activity),brief.actions.map(r=>r.activity));
+      if (spec.sources) assert.deepEqual(plan.items.map(r=>r.source),spec.sources);
+      const shortlist=plan.items.filter(i=>i.status==='shortlisted');
+      const taken=new Set();
+      console.log('SELECTION',JSON.stringify(plan.items.map(({activity,status,source,score,ref})=>
+        ({activity,status,source,score,ordinal:masters.get(ref)?.candidate}))));
+      const actions=[];
+      for (const item of shortlist) {
+        const take=masters.get(item.ref);
+        assert(take && item.intent==='supported' && take.frames===item.frames);
+        assert.match(take.path,/^jobs\/[a-f0-9]{32}\/(?:\d\d\/)?motion\.npz$/);
+        assert.match(take.sha256,/^[a-f0-9]{64}$/);
+        assert(!taken.has(take.sha256));
+        taken.add(take.sha256);
+        actions.push({name:item.activity[0].toUpperCase()+item.activity.slice(1),path:take.path,sha256:take.sha256});
+      }
+      const requested=process.argv.slice(4).find(v=>v.startsWith('--selection='));
+      if (requested) {
+        const target=requested.slice(12);
+        assert(path.isAbsolute(target) && target.endsWith('.json'));
+        assert.equal(plan.stage,'shortlist');
+        assert.deepEqual(actions.map(r=>r.name).sort(),['Idle','Run','Stop','Turn','Walk']);
+        fs.writeFileSync(target,JSON.stringify({schema:'ruyi.motion.selection.v1',actions},null,2)+'\n',
+          {encoding:'utf8',flag:'wx',mode:0o600});
+      }
+    }
     assert.equal((await inspect({action:'tracks'})).tracks?.length||0,0);
     assert(fullBytes>compactBytes || !jobs.length);
     console.log('PASS',JSON.stringify({stages,jobs,cost:plan.budget.used,compactBytes,fullBytes,inlineSteps,

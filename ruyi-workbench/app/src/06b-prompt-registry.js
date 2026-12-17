@@ -148,7 +148,7 @@ const PROMPT_ZH = {
 
   // [能力层] - !identityOnly
   capability: {
-    motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs、关节偏好、接触与空间约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。硬约束失败或证据缺失不能放行。风格分仅供排序。预算耗尽就停，先看局部修正。ready 仍需看预览和目标角色回读，导入另需授权。',
+    motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。成套独立动作加 query=actions，shortlist 只供审片。单动作使用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs、关节偏好、接触与空间约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。硬约束失败或证据缺失不能放行。风格分仅供排序。预算耗尽就停，先看局部修正。ready 仍需看预览和目标角色回读，导入另需授权。',
     line: ({ netStr, deskN, gitStr, rgStr }) => `当前能力：${netStr}；桌面操控工具 ${deskN} 个；${gitStr}；${rgStr}。`,
     subagentConcurrency: ({ concurrent, total }) => `子代理编排：orchestrate_agents 是唯一的代理启动入口。一个 run 内最多 ${concurrent} 个节点并行，本回合累计最多启动 ${total} 个节点。有依赖的任务写在同一次调用的 nodes 里用 dependsOn 表达（前序结论会自动注入下游节点上下文），不要拆成多次调用手工串联。你收到的是交付信封（runId、每节点 status/summary/artifacts、usage），不是全文；需要全文用 agent_result。`,
     subagentOrchestrate: '若完整依赖图在开始时已知，一次调用 orchestrate_agents 提交全部节点；运行时会自动并行就绪节点、等待依赖并持久化进度。单个独立子任务直接写顶层 {task, role?, toolTier?, background?}。',
@@ -542,7 +542,7 @@ const PROMPT_EN = {
   noTools: 'Currently in a no-tool, pure-conversation mode; if asked to read/write files, reason from content the user pasted, or give exact steps.',
 
   capability: {
-    motionBrief: 'For motion work use hyperlink action=capabilities, then action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs, joint preferences, timed contacts and clearance as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. Never waive failed or unknown hard checks. Style is advisory. Prefer local repair and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately.',
+    motionBrief: 'For motion work use hyperlink action=capabilities. Add query=actions for independent sets. A shortlist needs review. Single clips use action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs, joint preferences, timed contacts and clearance as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. Never waive failed or unknown hard checks. Style is advisory. Prefer local repair and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately.',
     line: ({ netStr, deskN, gitStr, rgStr }) => `Current capabilities: ${netStr}; ${deskN} desktop-control tools; ${gitStr}; ${rgStr}.`,
     subagentConcurrency: ({ concurrent, total }) => `Sub-agent orchestration: orchestrate_agents is the only agent launch tool. At most ${concurrent} nodes run in parallel within one run, and at most ${total} nodes may be started in this turn. Express dependent tasks as nodes with dependsOn inside ONE call (upstream conclusions are auto-injected into downstream node context) instead of chaining separate calls by hand. You receive a delivery envelope (runId, per-node status/summary/artifacts, usage), not full text; use agent_result for the full output.`,
     subagentOrchestrate: 'If the full dependency graph is known upfront, submit all nodes in a single orchestrate_agents call; the runtime auto-parallels ready nodes, waits for dependencies, and persists progress. For one independent subtask just pass top-level {task, role?, toolTier?, background?}.',

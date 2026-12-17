@@ -39375,6 +39375,257 @@ const RuyiMotionCoach=(()=>{
   return Object.freeze({guide,describe});
 })();
 
+// Multi-action preflight shares the existing journal, identity, dispatch
+// checks and per-tool approvals. A set is a shortlist of independent clips.
+// Asset selection, repairs, playback and imports remain explicit operations.
+const RuyiMotionSet=(()=>{
+  const shape=RuyiMotionPolicy, intent=RuyiMotionIntent;
+  const maxima={...intent.maxima,generations:1,candidates:7,repairs:0,reviews:0,auditions:14};
+  const capabilities={
+    actions:'For 2–7 different standard moves use brief.actions instead of activity and prompt. Each item has activity, seconds (1–10) and optional style, criteria, loopMode, limits, groundMetres or biomechanics. Exact duration at 30 fps. No scene, props, path or custom text here. Use single briefs for those.',
+    example:{action:'brief',brief:{actions:[{activity:'idle',seconds:2},{activity:'walk',seconds:2},{activity:'run',seconds:2},
+      {activity:'stop',seconds:2.5},{activity:'turn',seconds:2}],budget:{generations:1,candidates:5,auditions:10},returnNext:true}},
+    supported:shape.intents,maximum:maxima,
+    budget:'Place budget inside brief. Supply generations (0 or 1) and candidates (one per missing action, 7 maximum). If omitted the default is one batch and at most one new sample per requested activity. Use zero for both to check only existing clips.',
+    use:'Use refs for a known pool (up to 12); otherwise scan matching local stock. One audition per activity with eligible stock. Generate missing actions together only if all fit, one sample per gap. Audition drafts separately. A shortlist still needs review. Check each selection with a single brief using its ref. No repair, preview or import in this budget.'
+  };
+  const descriptions={
+    idle:'A person stands at ease, shifts their weight slightly, with arms lowered by their sides.',
+    walk:'A person walks forward naturally, swinging their arms.',
+    run:'A person runs straight forward with quick strides and swinging arms.',
+    stop:'A person runs forward for a few steps, brakes quickly and comes to a standstill.',
+    turn:'A standing person turns ninety degrees in place and comes to a stop.'
+  };
+  function compile(raw,quality,sha) {
+    if (!shape.fields(raw,['actions','steps','seed','device','skeleton','budget','refs']) ||
+        !shape.list(raw.actions,7) || raw.actions.length<2 || !shape.fields(raw.budget??{},Object.keys(maxima)) ||
+        Object.entries(raw.budget||{}).some(([k,v])=>!shape.integer(v,0,maxima[k]))) return;
+    const {actions,steps=24,seed=42,device='auto',skeleton='somaskel77',refs=[]}=raw;
+    const rows=[];
+    for (const item of actions) {
+      if (!shape.fields(item,['activity','seconds','style','criteria','limits','groundMetres','loopMode','biomechanics']) ||
+          !shape.intents.includes(item.activity) || rows.some(r=>r.activity===item.activity) ||
+          !shape.finite(item.seconds,1,10) || item.criteria?.trajectoryXZ || item.criteria?.grip ||
+          item.criteria?.carriedBox || item.criteria?.framesMin!==undefined || item.criteria?.framesMax!==undefined) return;
+      const p=intent.compile({...item,steps,seed,device,skeleton,refs,samples:1,budget:{repairs:0,reviews:0}},undefined,quality,sha);
+      if (!p) return;
+      rows.push({activity:p.activity,style:p.style,frames:p.frames,seconds:p.seconds,checks:p.checks});
+    }
+    const total=rows.reduce((n,r)=>n+r.frames,0);
+    const budget={generations:1,candidates:rows.length,repairs:0,reviews:0,auditions:rows.length*2,
+      frameSteps:total*steps,...raw.budget};
+    if ((!budget.generations || !budget.candidates) && raw.budget?.frameSteps===undefined) budget.frameSteps=0;
+    return {version:1,actions:rows,steps,seed,device,skeleton,refs,budget};
+  }
+  const part=(p,r)=>({...r,steps:p.steps,seed:p.seed,device:p.device,skeleton:p.skeleton,refs:p.refs,budget:p.budget,
+    purpose:r.activity==='slide'?'slide':'general'});
+  function blockers(p) {
+    return p.actions.flatMap(r=>intent.blockers(part(p,r)).map(reason=>({activity:r.activity,reason})));
+  }
+  async function stock(p,{search,candidate}) {
+    const explicit=p.refs.length>0, keys=explicit?new Set(p.refs):undefined;
+    const sizes=new Set(p.actions.map(r=>r.frames));
+    const result=await search({action:'library',skeleton:p.skeleton,limit:40},keys,sizes);
+    if (!result?.ok) return;
+    const inputs=explicit?p.refs:result.items.filter(m=>sizes.has(m.frames)).map(m=>m.ref);
+    const pool=[],labels=new Map();
+    for (const ref of inputs) {
+      const x=await candidate(ref);
+      if (!x || x.skeleton!==p.skeleton || !sizes.has(x.frames) || pool.some(m=>m.sha256===x.sha256)) {
+        if (explicit) return;
+        continue;
+      }
+      pool.push(x);
+      const m=result.items.find(i=>i.ref===ref);
+      const tags=[m?.biomechanics?.activity,m?.catalog?.category,...(m?.catalog?.tags||[])];
+      labels.set(x,tags.filter(t=>typeof t==='string').map(t=>t.trim().toLowerCase()));
+    }
+    // Leave room for rare durations and tagged motions when the twelve
+    // newest masters happen to all be e.g. different drafts of the walk.
+    // Tags can change evaluation order but can never pass an audition.
+    const sources=[];
+    if (pool.length>12) {
+      for (const role of p.actions) {
+        const group=pool.filter(m=>m.frames===role.frames && !sources.includes(m));
+        const preferred=group.find(m=>labels.get(m).includes(role.activity))||group[0];
+        if (preferred) sources.push(preferred);
+      }
+    }
+    for (const m of pool) if (sources.length<12 && !sources.includes(m)) sources.push(m);
+    const scanned=result.items.length,total=result.total;
+    return {sources,coverage:{scanned,total,considered:sources.length,truncated:total>scanned || pool.length>12}};
+  }
+  // Never combine the segments into one long animation. Verify the receipt's
+  // ordinal, independent sample count, frame count and rig before ranking.
+  function batch(p,missing) {
+    const segments=[];
+    let model;
+    for (const r of missing) {
+      const item=part(p,r), text=descriptions[r.activity]||intent.promptFor(item);
+      const spec=intent.generation(item,1,0,text);
+      if (!spec) return;
+      model=spec.model;
+      segments.push(spec.segments[0]);
+    }
+    return {segments,device:p.device,model,seed:p.seed,steps:p.steps,samples:1,review:false,
+      ...(segments.length>1?{promptBatch:{maxSeconds:900}}:{})};
+  }
+  // Dynamic programming over at most 7 action bits, not permutations of 12
+  // files. Prefer coverage to score. A distinct SHA can enter a match once.
+  function assign(items,choices) {
+    const edges=new Map();
+    for (const [i,options] of choices.entries()) for (const option of options) {
+      const key=option.master.sha256;
+      if (!edges.has(key)) edges.set(key,[]);
+      edges.get(key).push({i,...option});
+    }
+    const states=new Map([[0,{score:0,edges:[]}]]);
+    for (const group of edges.values()) {
+      for (const [mask,state] of [...states]) for (const edge of group) {
+        const bit=1<<edge.i;
+        if (mask&bit) continue;
+        const next=mask|bit,score=state.score+(edge.pick.score??0);
+        if (!states.has(next) || states.get(next).score<score)
+          states.set(next,{score,edges:[...state.edges,edge]});
+      }
+    }
+    const [best]=[...states.values()].sort((a,b)=>b.edges.length-a.edges.length || b.score-a.score);
+    for (const {i,master,pick} of best.edges) select(items[i],master,pick);
+    return new Set(best.edges.map(e=>e.master.sha256));
+  }
+  function select(item,master,pick) {
+    Object.assign(item,{status:'shortlisted',ref:master.ref,sha256:master.sha256,
+      ...(master.candidate?{candidate:master.candidate}:{}),score:pick.score,intent:pick.intent.status});
+  }
+  async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule}) {
+    const {plan:{intent:p,sources},history,used}=state;
+    const items=p.actions.map(r=>({activity:r.activity,frames:r.frames,status:'pending'}));
+    const estimate={unit:'frame_steps',steps:p.steps,candidates:0,frameSteps:0,previewCap:0,providerTokens:null};
+    const output={ok:true,schema,briefId:id,executed:false,step:history.length+1,items,
+      reviewRequired:true,budget:{limits:p.budget,used},estimate,stockCount:sources.length,
+      coverage:state.plan.coverage||{scanned:sources.length,total:sources.length,considered:sources.length,truncated:false}};
+    const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
+    const issues=blockers(p);
+    if (issues.length) {
+      output.blockers=issues;
+      return stop('blocked',...new Set(issues.map(x=>x.reason)));
+    }
+    const choices=items.map(()=>[]);
+    let seen;
+    let cursor=0;
+    // Replay the recipe in order. In particular, never infer a role from a
+    // filename or from the number of successfully materialized candidates.
+    const consume=(tool,args,cost)=>{
+      const entry=history[cursor++];
+      if (!entry) return {};
+      const {claim,row}=entry;
+      if (claim.tool!==tool || claim.fingerprint!==hash({tool,args}) || hash(claim.cost)!==hash({...zero(),...cost}))
+        return {halt:stop('stop','scope_changed')};
+      output.last={jobId:claim.jobId,run:claim.run,tool:claim.tool,state:row?.state||'unknown'};
+      if (!row || ['running','submitting','cancelling','unknown'].includes(row.state)) {
+        output.next={tool:'kimodo_status',arguments:{id:claim.jobId,rlinkWait:120,
+          rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
+        return {halt:stop('resume')};
+      }
+      if (!delivered(row) || row.operation!==tool) return {halt:stop('stop','retry_blocked')};
+      return {row};
+    };
+    const enough=cost=>Object.entries(cost).every(([key,n])=>used[key]+n<=p.budget[key]);
+    const audition=(r,pool,source)=>{
+      const item=items.find(i=>i.activity===r.activity);
+      const motions=pool.map(x=>x.path),expectedSources=Object.fromEntries(pool.map(x=>[x.path,x.sha256]));
+      const args={...r.checks,motions,briefId:id,expectedSources},cost={auditions:1};
+      const {halt,row}=consume('motion_audition',args,cost);
+      if (halt) return halt;
+      if (!row) {
+        if (!enough(cost)) return stop('stop','insufficient_budget');
+        output.checking=r.activity;
+        return schedule(output,'audition',source==='library'?'verify_existing':'verify_generated',
+          'motion_audition',{motions},args,cost);
+      }
+      const a=row.audition;
+      if (!a || a.briefId!==id || a.intent!==r.activity || a.reference || a.count!==pool.length ||
+          row.sources?.length!==pool.length || pool.some((x,i)=>x.path!==row.sources[i] || row.sourceHashes?.[x.path]!==x.sha256))
+        return stop('stop','scope_changed');
+      item.audition=row.run;
+      item.source=source;
+      const pick=a.candidates.find(c=>c.index===a.recommendedIndex);
+      for (const c of a.candidates) {
+        const m=pool[c.index-1];
+        if (!m || m.sha256!==c.sha256 || c.frames!==undefined && (m.frames!==c.frames || m.fps!==c.fps) ||
+            c.eligible && (c.frames!==r.frames || c.status!=='passed' || c.checks.criteria!=='passed' ||
+              !c.checks.biomechanics || r.checks.biomechanics.limits?.some(rule=>rule.kind==='hard') && c.checks.biomechanics!=='passed' ||
+              !criteriaPassed(c,r.checks.criteria))) return stop('stop','scope_changed');
+      }
+      if (a.status==='passed' && pick?.eligible && pick.intent?.status==='supported') {
+        if (source==='library') {
+          for (const c of a.candidates) if (c.eligible && c.intent?.status==='supported')
+            choices[items.indexOf(item)].push({master:pool[c.index-1],pick:c});
+          item.status='matching';
+          return;
+        }
+        const master=pool[pick.index-1];
+        if (seen.has(master.sha256)) {
+          item.status='duplicate_master';
+          return;
+        }
+        seen.add(master.sha256);
+        select(item,master,pick);
+        return;
+      }
+      if (a.status==='inconclusive' || a.candidates.every(c=>c.intent?.status==='inconclusive' ||
+          c.issues.some(i=>i.action==='missing_evidence' || i.action==='sparse_evidence'))) {
+        item.status='missing_evidence';
+      } else {
+        item.status=a.eligibleCount?'intent_unconfirmed':'hard_failure';
+      }
+    };
+    for (const m of sources) {
+      const x=await candidate(m.ref);
+      if (!x || hash(x)!==hash(m)) return stop('blocked','source_unavailable');
+    }
+    for (const r of p.actions) {
+      const pool=sources.filter(x=>x.frames===r.frames);
+      if (pool.length) {
+        const result=audition(r,pool,'library');
+        if (result) return result;
+      }
+    }
+    seen=assign(items,choices);
+    for (const item of items) if (item.status==='matching') item.status='duplicate_master';
+    const missing=p.actions.filter((r,i)=>!['shortlisted','missing_evidence'].includes(items[i].status));
+    if (missing.length) {
+      const frames=missing.reduce((n,r)=>n+r.frames,0);
+      const cost={generations:1,candidates:missing.length,frameSteps:frames*p.steps};
+      const args=batch(p,missing);
+      if (!args) return stop('stop','unsupported_rig');
+      const {halt,row}=consume('kimodo_generate',args,cost);
+      if (halt) return halt;
+      if (!row) {
+        Object.assign(estimate,{frames,candidates:missing.length,frameSteps:cost.frameSteps});
+        output.missing=missing.map(r=>r.activity);
+        if (!enough({...cost,auditions:missing.length})) return stop('stop','insufficient_budget');
+        return schedule(output,'generate','no_match','kimodo_generate',{segments:args.segments},args,cost,
+          {model:args.model,seed:args.seed,independent:missing.length});
+      }
+      const masters=row.artifacts.filter(a=>a.role==='master');
+      if (masters.length!==missing.length || (missing.length>1?row.promptBatch?.count!==missing.length:!!row.promptBatch))
+        return stop('stop','scope_changed');
+      for (const [index,r] of missing.entries()) {
+        const m=await candidate(masters[index].ref);
+        if (!m || m.candidate!==index+1 || m.skeleton!==p.skeleton || m.frames!==r.frames)
+          return stop('stop','scope_changed');
+        const result=audition(r,[m],'generated');
+        if (result) return result;
+      }
+    }
+    if (cursor!==history.length) return stop('stop','scope_changed');
+    const reasons=[...new Set(items.filter(i=>i.status!=='shortlisted').map(i=>i.status))];
+    return reasons.length?stop('stop',...reasons):stop('shortlist','review_required');
+  }
+  return Object.freeze({compile,stock,blockers,decide,capabilities,maxima});
+})();
+
 // HyperLink controlled workflow. Planning is read-only. The first authorized
 // MCP submit pins a sanitized brief. Later steps spend one immutable slot each.
 // No secrets, paths outside validated job masters, query strings or prompts.
@@ -39400,6 +39651,7 @@ const RuyiMotionBrief=(()=>{
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     maximum:intent.maxima,
+    sets:'Use query=actions on capabilities for 2–7 independent movement clips in one bounded brief. Single clips use activity. Sets use actions.',
     evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
     follow:'Use brief.returnNext=true to receive the next proposal in each reply. Only after authorization call next.tool on toolbox-kimodo with next.arguments including rlinkBrief. Resume with brief {id:briefId}. Poll pending jobs by kimodo_status. Never restart to bypass a limit. A shortlist still needs visual review and separate import authorization.'
   };
@@ -39482,7 +39734,8 @@ const RuyiMotionBrief=(()=>{
         if (n===1) current=claim.plan;
         if (!current || identify(current.intent)!==id || !Array.isArray(current.sources) || current.sources.length>12) return;
         for (const k of keys) {
-          if (!shape.integer(claim.cost?.[k],0,intent.maxima[k])) return;
+          const maxima=current.intent.actions?RuyiMotionSet.maxima:intent.maxima;
+          if (!shape.integer(claim.cost?.[k],0,maxima[k])) return;
           used[k]+=claim.cost[k];
           if (used[k]>current.intent.budget[k]) return;
         }
@@ -39510,6 +39763,13 @@ const RuyiMotionBrief=(()=>{
     async function decide(id,state,prompt) {
       const {plan:{intent:p,sources,reference},history,used,prev}=state;
       const latest=history.at(-1), limits=p.budget, step=history.length+1;
+      const propose=(output,stage,reason,tool,required,expanded,cost,flags={})=>{
+        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
+        const ticket={id,step,signature};
+        const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
+        return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
+      };
+      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose});
       const remain=k=>limits[k]-used[k];
       const count=remain('generations') && remain('auditions')?
         Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
@@ -39529,12 +39789,7 @@ const RuyiMotionBrief=(()=>{
         if (sources.some(x=>x.sha256===active.sha256)) return stop('blocked','duplicate_reference');
         output.reference={ref:active.ref,sha256:active.sha256,frames:active.frames,advisoryOnly:true};
       }
-      const schedule=(stage,reason,tool,required,expanded,cost,flags={})=>{
-        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
-        const ticket={id,step,signature};
-        const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
-        return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
-      };
+      const schedule=(...args)=>propose(output,...args);
       const audition=(masters,reason)=>{
         if (remain('auditions')<1) return stop('stop','insufficient_budget');
         const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
@@ -39701,6 +39956,14 @@ const RuyiMotionBrief=(()=>{
       if (brief?.id!==undefined) {
         if (!isId(brief.id) || !shape.fields(brief,['id'])) return invalid('Use brief {id} to resume a controlled workflow.');
         id=brief.id;
+      } else if (brief?.actions!==undefined) {
+        const body=prompt===undefined && RuyiMotionSet.compile(brief,qualityLimits,sha);
+        if (!body || Buffer.byteLength(stable(body))>32768)
+          return invalid('Check the action set, durations and shared budget. See capabilities with query=actions.');
+        id=identify(body);
+        const stock=RuyiMotionSet.blockers(body).length?{sources:[]}:await RuyiMotionSet.stock(body,{search,candidate});
+        if (!stock) return invalid('Check stock references, unique masters, skeleton and requested durations.');
+        initial={intent:body,...stock};
       } else {
         const body=intent.compile(brief,prompt,qualityLimits,sha);
         if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. See hyperlink capabilities.');
@@ -39739,6 +40002,11 @@ const RuyiMotionBrief=(()=>{
         next.next.arguments.rlinkBrief.returnNext=true;
       } else delete next.next;
       if (output.candidate) next.candidate=output.candidate;
+      if (output.items) {
+        if (!output.next) next.items=output.items;
+        if (output.checking) next.checking=output.checking;
+        if (output.missing) next.missing=output.missing;
+      }
       if (output.preview) next.preview=output.preview;
       if (output.audition) next.shortlist=output.audition.shortlist;
       return next;
@@ -41288,7 +41556,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs) {
+  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs, frameCounts) {
     if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
         args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
@@ -41302,7 +41570,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (row?.profile!=='motion'||!delivered(row)||row.legacy) continue;
       for (const a of row.artifacts||[]) {
         if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
-          if (!onlyRefs || onlyRefs.has(a.ref)) masters.push({row,a});
+          if ((!onlyRefs || onlyRefs.has(a.ref)) && (!frameCounts || frameCounts.has(a.frames))) masters.push({row,a});
           if (!row.scope) full.add(a.path+'/'+a.sha256);
         } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
           const key=a.sourceSha256;
@@ -41387,6 +41655,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    if (!select && args.action==='capabilities' && args.query==='actions')
+      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
+        brief:RuyiMotionSet.capabilities};
     if (!select && args.action==='capabilities' && args.query==='motion')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionBrief.capabilities,measurements:RuyiMotionCoach.guide};
@@ -41437,7 +41708,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (select && args.catalog!==undefined) return catalog().save(args);
       if (!select && args.action==='brief') {
         const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
-          qualityLimits,resolveRef,delivered,problem,search:(options,refs)=>candidates(dir,lookup,options,ctx,names,catalog(),refs)});
+          qualityLimits,resolveRef,delivered,problem,
+          search:(options,refs,sizes)=>candidates(dir,lookup,options,ctx,names,catalog(),refs,sizes)});
         return counted(await flow.inspect(args.brief,args.prompt));
       }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
@@ -51170,7 +51442,7 @@ const PROMPT_ZH = {
 
   // [能力层] - !identityOnly
   capability: {
-    motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs、关节偏好、接触与空间约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。硬约束失败或证据缺失不能放行。风格分仅供排序。预算耗尽就停，先看局部修正。ready 仍需看预览和目标角色回读，导入另需授权。',
+    motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。成套独立动作加 query=actions，shortlist 只供审片。单动作使用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs、关节偏好、接触与空间约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。硬约束失败或证据缺失不能放行。风格分仅供排序。预算耗尽就停，先看局部修正。ready 仍需看预览和目标角色回读，导入另需授权。',
     line: ({ netStr, deskN, gitStr, rgStr }) => `当前能力：${netStr}；桌面操控工具 ${deskN} 个；${gitStr}；${rgStr}。`,
     subagentConcurrency: ({ concurrent, total }) => `子代理编排：orchestrate_agents 是唯一的代理启动入口。一个 run 内最多 ${concurrent} 个节点并行，本回合累计最多启动 ${total} 个节点。有依赖的任务写在同一次调用的 nodes 里用 dependsOn 表达（前序结论会自动注入下游节点上下文），不要拆成多次调用手工串联。你收到的是交付信封（runId、每节点 status/summary/artifacts、usage），不是全文；需要全文用 agent_result。`,
     subagentOrchestrate: '若完整依赖图在开始时已知，一次调用 orchestrate_agents 提交全部节点；运行时会自动并行就绪节点、等待依赖并持久化进度。单个独立子任务直接写顶层 {task, role?, toolTier?, background?}。',
@@ -51564,7 +51836,7 @@ const PROMPT_EN = {
   noTools: 'Currently in a no-tool, pure-conversation mode; if asked to read/write files, reason from content the user pasted, or give exact steps.',
 
   capability: {
-    motionBrief: 'For motion work use hyperlink action=capabilities, then action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs, joint preferences, timed contacts and clearance as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. Never waive failed or unknown hard checks. Style is advisory. Prefer local repair and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately.',
+    motionBrief: 'For motion work use hyperlink action=capabilities. Add query=actions for independent sets. A shortlist needs review. Single clips use action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs, joint preferences, timed contacts and clearance as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. Never waive failed or unknown hard checks. Style is advisory. Prefer local repair and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately.',
     line: ({ netStr, deskN, gitStr, rgStr }) => `Current capabilities: ${netStr}; ${deskN} desktop-control tools; ${gitStr}; ${rgStr}.`,
     subagentConcurrency: ({ concurrent, total }) => `Sub-agent orchestration: orchestrate_agents is the only agent launch tool. At most ${concurrent} nodes run in parallel within one run, and at most ${total} nodes may be started in this turn. Express dependent tasks as nodes with dependsOn inside ONE call (upstream conclusions are auto-injected into downstream node context) instead of chaining separate calls by hand. You receive a delivery envelope (runId, per-node status/summary/artifacts, usage), not full text; use agent_result for the full output.`,
     subagentOrchestrate: 'If the full dependency graph is known upfront, submit all nodes in a single orchestrate_agents call; the runtime auto-parallels ready nodes, waits for dependencies, and persists progress. For one independent subtask just pass top-level {task, role?, toolTier?, background?}.',

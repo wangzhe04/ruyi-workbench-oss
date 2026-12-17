@@ -4914,6 +4914,29 @@
       ]
     },
     {
+      "file": "04jyc-motion-set.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionSet"
+      ],
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jya-motion-intent.js",
+          "symbol": "RuyiMotionIntent",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jyz-hyperlink-brief.js",
       "layer": "unclassified",
       "provides": [
@@ -4965,6 +4988,13 @@
         {
           "provider": "04jya-motion-intent.js",
           "symbol": "RuyiMotionIntent",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyc-motion-set.js",
+          "symbol": "RuyiMotionSet",
           "kinds": [
             "read"
           ]
@@ -5178,6 +5208,13 @@
         {
           "provider": "04jyb-motion-coach.js",
           "symbol": "RuyiMotionCoach",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyc-motion-set.js",
+          "symbol": "RuyiMotionSet",
           "kinds": [
             "read"
           ]
