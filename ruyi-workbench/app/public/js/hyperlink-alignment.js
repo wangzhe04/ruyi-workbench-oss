@@ -1,6 +1,7 @@
 import { el } from './util.js';
 import { text, button, label, numberField, note, badge, group, date, progress, feedback } from './hyperlink-controls.js';
 import { rows, positive, count, refRun, digest, cuePlacement, alignedEdit, timedLayer } from './hyperlink-model.js';
+import { pointEditor } from './hyperlink-anchors.js';
 
 const kinds={subtitle:'layerSubtitle',transcript:'layerTranscript',audio:'layerAudio',video:'layerVideo'};
 const precision=p=>text('precision.'+(['cue','chunk','energy','declared'].includes(p)?p:'unknown'));
@@ -137,7 +138,7 @@ export function motionLanes(data) {
     positive(m.fps) && count(m.inMs) && positive(m.outMs) && digest(m.sha256));
 }
 
-function pairEditor(host,layer,cue,lanes,ctx) {
+function pairEditor(host,layer,cue,lanes,ctx,points) {
   const {head,track,query,signal,editAllowed,commit,pickedFrame}=ctx;
   const form=el('form','hl-tools hl-pair');
   const lane=choice('motionLane',lanes.map(m=>[m.index,text('laneIndex',{n:m.index+1})+
@@ -150,18 +151,25 @@ function pairEditor(host,layer,cue,lanes,ctx) {
   const frame=numberField('sourceFrame',0,0,1e6);
   const offset=numberField('alignOffset',0,-60000,60000);
   const suggest=button(text('previewAlignment'));
+  const collect=button(text('pointAdd'),()=>{
+    if (move.value!=='motion' || !form.reportValidity() || !selected()) return;
+    invalidate();
+    points.add({motionIndex:selected().index,sourceFrame:frame.valueAsNumber,cueIndex:cue.index,
+      edge:edge.value,offsetMs:offset.valueAsNumber});
+  });
+  collect.dataset.addPoint='';
   suggest.type='submit';
   frame.required=offset.required=true;
   const hint=note(''), result=el('div','hl-stack');
   result.setAttribute('aria-live','polite');
   let ticket=0;
   function selected() { return lanes.find(m=>m.index===Number(lane.value)); }
-  function invalidate() { ticket++; result.replaceChildren(); }
+  function invalidate() { ticket++;result.replaceChildren();points.invalidate(); }
   function setPoint() {
     invalidate();
     const motion=selected();
     const placement=cuePlacement(motion,layer,cue,edge.value,pickedFrame);
-    suggest.disabled=!placement;
+    suggest.disabled=collect.disabled=!placement;
     if (!placement) { hint.textContent=text('clippedCue');return; }
     frame.min=String(placement.min);
     frame.max=String(placement.max);
@@ -170,12 +178,13 @@ function pairEditor(host,layer,cue,lanes,ctx) {
       text(placement.retained?'heldFrame':'suggestedFrame');
   }
   lane.onchange=edge.onchange=setPoint;
-  move.onchange=invalidate;
+  move.onchange=()=>{collect.hidden=move.value!=='motion';invalidate();};
   frame.oninput=offset.oninput=invalidate;
   form.onsubmit=async e=>{
     e.preventDefault();
     const motion=selected(), sourceFrame=frame.valueAsNumber, offsetMs=offset.valueAsNumber;
     if (!motion || !count(sourceFrame) || !Number.isSafeInteger(offsetMs) || Math.abs(offsetMs)>60000) return;
+    points.invalidate();
     const token=++ticket;
     const anchor={motionIndex:motion.index,sourceFrame,cueLayer:layer.index,cueIndex:cue.index,
       edge:edge.value,offsetMs,move:move.value};
@@ -203,7 +212,7 @@ function pairEditor(host,layer,cue,lanes,ctx) {
     }
   };
   if (lanes.length>1) form.append(label('motionLane',lane));
-  form.append(label(boundary,edge),label('sourceFrame',frame),label('moveLayer',move),label('alignOffset',offset),suggest);
+  form.append(label(boundary,edge),label('sourceFrame',frame),label('moveLayer',move),label('alignOffset',offset),suggest,collect);
   host.replaceChildren(hint,form,result);
   setPoint();
   frame.focus();
@@ -213,13 +222,14 @@ export function cueButtons(panel,layer,cues,narrow,lanes,ctx) {
   const list=el('div','hl-tools hl-cues');
   const editor=el('div','hl-stack');
   const canAlign=ctx && timedLayer(layer) && lanes.length;
+  const points=canAlign && pointEditor(layer,lanes,ctx);
   for (const cue of cues) {
     const line=el('div','hl-tools');
     line.append(button(text('times',{start:cue.startMs,end:cue.endMs}),()=>narrow(cue.startMs,cue.endMs)));
     if (canAlign && count(cue.index)) {
       const open=button(text('alignCue'),()=>{
         for (const b of list.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed',String(b===open));
-        pairEditor(editor,layer,cue,lanes,ctx);
+        pairEditor(editor,layer,cue,lanes,ctx,points);
       });
       open.setAttribute('aria-pressed','false');
       open.setAttribute('aria-label',text('alignCueAt',{start:cue.startMs,end:cue.endMs}));
@@ -228,5 +238,6 @@ export function cueButtons(panel,layer,cues,narrow,lanes,ctx) {
     list.append(line);
   }
   panel.append(list,editor);
+  if (points) panel.append(points.host);
   if (ctx && !lanes.length && timedLayer(layer)) panel.append(note(text('noMotionHere')));
 }

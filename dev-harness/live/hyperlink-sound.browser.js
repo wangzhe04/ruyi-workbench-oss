@@ -104,6 +104,57 @@ const {ok}=suite;
     await click('.hl-history-action .primary');
     await expect("document.querySelector('.hl-revision input')?.value==='4' && !document.querySelector('.hl-events') && !!document.querySelector('.hl-cues')",
       'undo restores unshifted motion with sound intact');
+    const collect='[data-add-point]',preview='.hl-points form button',tolerance='.hl-points input';
+    const edge=async value=>fx.evaluate("(()=>{const s=document.querySelector('.hl-pair select');s.value="+
+      JSON.stringify(value)+";s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    await click('.hl-cues [aria-pressed]');
+    await type('.hl-pair input',1);
+    await click(collect);
+    ok(await fx.evaluate("document.querySelector('.hl-points form button').disabled && document.querySelectorAll('.hl-points li').length===1"),
+      'the first collected point is local and cannot be submitted alone');
+    await click(collect);
+    ok(await fx.evaluate("document.querySelector('.hl-points [role=status]').innerText.includes('只能使用一次') && document.querySelectorAll('.hl-points li').length===1"),
+      'a repeated source frame is rejected without dropping previous points');
+    await edge('end');
+    await type('.hl-pair input',12);
+    await click(collect);
+    ok(await fx.evaluate("document.querySelector('.hl-points form button').disabled && document.querySelector('.hl-points [role=status]').innerText.includes('17 毫秒') && document.querySelector('.hl-points input').value==='0'"),
+      'a 33 ms mismatch requires at least 17 ms error and never silently changes tolerance');
+    await type(tolerance,17);
+    await click(preview);
+    await expect("!!document.querySelector('.hl-points .primary') && ['583','+16 毫秒','-17 毫秒'].every(t=>document.querySelector('.hl-points .hl-proposal-preview')?.innerText.includes(t))",
+      'two points move a single clip by 583 ms and disclose both signed errors');
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-points,.hl-points .hl-line,.hl-points .hl-group,.hl-points .hl-proposal-preview')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'per-point results fit the narrow sound layer');
+    await type(tolerance,16);
+    ok(await fx.evaluate("!document.querySelector('.hl-points .primary') && document.querySelector('.hl-points form button').disabled"),
+      'changing the tolerance invalidates a previous approval');
+    await click('.hl-points li:nth-child(2) button');
+    await type('.hl-pair input',13);
+    await click(collect);
+    await type(tolerance,0);
+    await click(preview);
+    await expect("!!document.querySelector('.hl-points .primary') && document.querySelector('.hl-points .hl-proposal-preview').innerText.includes('最大误差 0 毫秒')",
+      'an exact replacement pair previews zero error');
+    ok((await query('selected',{track:'sound'})).revision===4,'no preview has modified the track');
+    await fx.evaluate("document.querySelector('.hl-points').scrollIntoView({block:'start'})");
+    await screenshot('sound-points-mobile');
+    await click('.hl-points .primary');
+    await expect("document.querySelector('.hl-revision input')?.value==='5' && document.querySelector('.hl-published')?.innerText.includes('最大误差 0 毫秒') && !document.querySelector('.hl-events')",
+      'one confirmation publishes the shift without adding markers');
+    const aligned=await read(5);
+    ok(aligned.tracks[0].atMs===567 && aligned.tracks[1].atMs===0 && aligned.suggestion.mode==='anchors' &&
+      aligned.suggestion.precision==='energy' && aligned.suggestion.anchors.map(a=>a.frameMs).join()==='600,1000',
+      'saved evidence binds the original source boundaries and leaves audio in place');
+    await click('.hl-published [data-group=pointTimes] summary');
+    ok(await fx.evaluate("document.querySelectorAll('.hl-published li').length===2 && !document.querySelector('.hl-published').innerText.includes('手势')"),
+      'published timing evidence lists both points without suggesting gestures');
+    await click('.hl-history-action button');
+    await click('.hl-history-action .primary');
+    await expect("document.querySelector('.hl-revision input')?.value==='6' && !!document.querySelector('.hl-cues')",
+      'multi-point undo creates a new revision');
+    ok((await read(6)).tracks[0].atMs===0 && (await read(5)).tracks[0].atMs===567,
+      'undo keeps the published shift in history while restoring the original clip');
     await fx.resize(1240,900);
     await click('.hl-cues [aria-pressed]');
     await type('.hl-pair input',1);
@@ -111,10 +162,10 @@ const {ok}=suite;
     await expect("!!document.querySelector('[data-group=cueIntervals] .primary') && document.querySelector('.hl-pair')?.innerText.includes('声音边界')",
       'a measured sound boundary can be previewed as a manual sync point');
     await click('[data-group=cueIntervals] .primary');
-    await expect("document.querySelector('.hl-revision input')?.value==='5' && ['声音活动估计','声音边界 600','567'].every(t=>document.querySelector('.hl-anchor')?.innerText.includes(t))",
+    await expect("document.querySelector('.hl-revision input')?.value==='7' && ['声音活动估计','声音边界 600','567'].every(t=>document.querySelector('.hl-anchor')?.innerText.includes(t))",
       'manual alignment moves the motion by 567 ms and retains sound evidence');
     await click('[data-download=track]');
-    const file=path.join(downloads,'HyperLink-sound-r5.json');
+    const file=path.join(downloads,'HyperLink-sound-r7.json');
     for (let retry=0;retry<100 && !fs.existsSync(file);retry++) await new Promise(resolve=>setTimeout(resolve,100));
     const raw=fs.readFileSync(file,'utf8'),manifest=JSON.parse(raw);
     const audio=manifest.assets.find(a=>a.type==='audio');

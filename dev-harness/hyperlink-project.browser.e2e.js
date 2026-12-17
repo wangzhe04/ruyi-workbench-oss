@@ -328,6 +328,18 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
         }
         if (data.action==='media') return json({items:[{...dialogue,durationMs:2000,cueCount:dialogue.cues.length}],total:1});
         if (data.action==='suggest') {
+          if (data.suggestion?.mode==='anchors') {
+            if (hlTest.blockPoints) return json({ok:false,code:'rlink.dependency'});
+            const s=data.suggestion;
+            const proposal={...s,revision,latestRevision:hlTest.rev,editAllowed:hlTest.edit,proposalId:'a'.repeat(64),
+              precision:dialogue.precision,cueRef:dialogue.ref,cueSha256:dialogue.sha256,items:[],total:0,partial:false,
+              maxErrorMs:0,affected:[0],shifts:[{motionIndex:0,motionRef:current.ref,motionSha256:current.sha256,
+                fromMs:0,toMs:100,deltaMs:100,maxErrorMs:0}],
+              anchors:s.anchors.map(a=>({...a,errorMs:0,cueMs:a.edge==='start'?100:880,frameMs:100+Math.round(a.sourceFrame*1000/30)}))};
+            if (hlTest.wrongPoints) proposal.shifts[0].motionSha256='a'.repeat(64);
+            if (hlTest.delayPoints) await new Promise(resolve=>hlTest.releasePoints=resolve);
+            return json(proposal);
+          }
           if (data.mode==='motion') return json({ok:false,code:'rlink.dependency'});
           const event={cueIndex:0,startMs:100,endMs:880};
           const proposal={...data,revision,latestRevision:hlTest.rev,editAllowed:hlTest.edit,
@@ -868,8 +880,40 @@ imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-cues [aria-pressed]');
     ok(await evaluate("document.querySelector('.hl-pair').innerText.includes('Sound boundary') && [...document.querySelectorAll('.hl-pair option')].some(o=>o.textContent==='Move audio layer') && [...document.querySelectorAll('.hl-proposals,.hl-suggest,.hl-pair,.hl-channel')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'sound-specific manual controls and estimated regions fit English mobile');
+    const selectEdge=async(index,value)=>evaluate("(()=>{const s=document.querySelectorAll('.hl-pair select')["+index+"];s.value="+JSON.stringify(value)+";s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    await selectEdge(1,'cue');
+    ok(await evaluate("document.querySelector('[data-add-point]').hidden"),'moving the timing source stays a single-point edit');
+    await selectEdge(1,'motion');
+    await type('.hl-pair input',0);
+    await click('[data-add-point]');
+    await selectEdge(0,'end');
+    await type('.hl-pair input',21);
+    await type('.hl-pair .hl-field:nth-child(4) input',-80);
+    await click('[data-add-point]');
+    ok(await evaluate("!document.querySelector('.hl-points form button').disabled && document.querySelectorAll('.hl-points li').length===2"),
+      'an explicit negative offset lets a second assigned frame share the shift');
+    for (const flag of ['blockPoints','wrongPoints']) {
+      await evaluate('hlTest.'+flag+'=true');
+      await click('.hl-points form button');
+      ok(await wait("!!document.querySelector('.hl-points [role=alert]') && !document.querySelector('.hl-points .primary')"),
+        'batch '+flag+' cannot turn into a confirmation or a draft');
+      await evaluate('hlTest.'+flag+'=false');
+    }
+    await evaluate('hlTest.delayPoints=true');
+    await click('.hl-points form button');
+    if (!await wait("!!hlTest.releasePoints")) throw Error('missing deferred sync reply');
+    await type('.hl-points input',1);
+    await evaluate('hlTest.delayPoints=false;hlTest.releasePoints()');
+    ok(await evaluate("!document.querySelector('.hl-points .primary') && !document.querySelector('.hl-points .hl-proposal-preview')"),
+      'a response for an outdated tolerance cannot be acted on');
+    await click('.hl-points form button');
+    ok(await wait("document.querySelector('.hl-points .primary')?.innerText.includes('Draft') && [...document.querySelectorAll('.hl-points,.hl-points .hl-line,.hl-points .hl-proposal-preview,.hl-points .hl-group')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'multi-point sync fits the narrow English view and respects read-only mode');
+    await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length");
+    await click('.hl-points .primary');
+    ok(await wait("!document.querySelector('.hl-dialog') && hlTest.calls.length===hlTest.before && hlTest.rev===5 && document.querySelector('#promptInput').value.startsWith(hlTest.previousPrompt) && ['anchors','toleranceMs','-80','proposalId'].every(t=>document.querySelector('#promptInput').value.includes(t))"),
+      'an explicit read-only draft keeps previous input and the exact points without transmitting or saving');
     await evaluate("hlTest.energy=null;hlTest.edit=true");
-    await fx.escape();
     await click('#hyperlinkProjectBtn');
     if (!await wait("!!document.querySelector('.hl-pane')")) throw Error('reopen after anchor draft');
     await click('[data-group=catalog] summary');

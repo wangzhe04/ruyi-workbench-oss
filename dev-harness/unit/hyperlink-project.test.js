@@ -330,6 +330,53 @@ test('sound regions are usable only on a measured audio layer and cannot authori
   assert.equal(validSuggestion({...p,precision:'cue'},head,{...layer,type:'subtitle',precision:'cue'},null,opts),false);
 });
 
+test('multi-point preview binds each clock and source even when the server groups interleaved clips',async()=>{
+  const {measurePoints,anchorEvidenceValid,validPointPlan}=await import(pathToFileURL(path.join(root,'js/hyperlink-anchor-model.js')).href);
+  const head={revision:7,layers:3};
+  const m={index:0,ref:item.ref,sha256:item.sha256,atMs:0,inMs:0,outMs:2000,fps:30};
+  const b={...m,index:2,ref:'rlink:'+run+':2',sha256:'b'.repeat(64),atMs:200,inMs:100};
+  const layer={index:1,ref:'rlink:'+run+':3',sha256:'d'.repeat(64),type:'audio',precision:'energy',
+    atMs:100,inMs:100,outMs:2000,cues:[{index:0,startMs:700,endMs:800,sourceStartMs:600,sourceEndMs:1000}]};
+  const a={motionIndex:0,sourceFrame:1,cueIndex:0,edge:'start',offsetMs:0};
+  const c={...a,motionIndex:2,sourceFrame:6,offsetMs:10};
+  const d={...a,sourceFrame:12,edge:'end'};
+  const opts={mode:'anchors',cueLayer:1,toleranceMs:17,anchors:[a,c,d]};
+  const proposal={mode:'anchors',cueLayer:1,precision:'energy',proposalId:'c'.repeat(64),
+    cueRef:layer.ref,cueSha256:layer.sha256,toleranceMs:17,maxErrorMs:17,revision:7,latestRevision:7,
+    items:[],total:0,partial:false,affected:[0,2],anchors:[
+      {...a,cueMs:600,frameMs:616,errorMs:16},{...d,cueMs:1000,frameMs:983,errorMs:-17},
+      {...c,cueMs:600,frameMs:610,errorMs:0}],shifts:[
+      {motionIndex:0,motionRef:m.ref,motionSha256:m.sha256,fromMs:0,toMs:583,deltaMs:583,maxErrorMs:17},
+      {motionIndex:2,motionRef:b.ref,motionSha256:b.sha256,fromMs:200,toMs:510,deltaMs:310,maxErrorMs:0}]};
+  const check=(patch={},source=layer,options=opts)=>validPointPlan({...proposal,...patch},head,source,[m,b],options);
+  assert.equal(measurePoints(layer,[m,b],opts.anchors).minimumMs,17);
+  assert.equal(anchorEvidenceValid(proposal),true);
+  assert.equal(check(),true);
+  for (const [type,precision] of [['subtitle','cue'],['transcript','chunk']]) {
+    assert.equal(check({precision},{...layer,type,precision}),true);
+  }
+  for (const patch of [{proposalId:'bad'},{revision:6},{latestRevision:8},{mode:'events'},{precision:'cue'},{cueLayer:0},
+    {cueSha256:m.sha256},{cueRef:b.ref},{total:1},{items:[{}]},{partial:true},{affected:[0]},{affected:[2,0]},
+    {anchors:[]},{anchors:null},{anchors:[proposal.anchors[0],proposal.anchors[0]]},{shifts:[]},
+    {shift:{}},{maxErrorMs:16},{toleranceMs:16},{toleranceMs:1001}]) {
+    assert.equal(check(patch),false,JSON.stringify(patch));
+  }
+  for (const patch of [{sourceFrame:2},{cueIndex:3},{edge:'end'},{motionIndex:2},{frameMs:600},{errorMs:-16},
+    {cueMs:599,frameMs:615},{offsetMs:3},{sourceFrame:null},{edge:'unknown'}]) {
+    assert.equal(check({anchors:[{...proposal.anchors[0],...patch},...proposal.anchors.slice(1)]}),false);
+  }
+  for (const patch of [{motionRef:b.ref},{motionSha256:b.sha256},{motionIndex:2},{fromMs:1,toMs:584},
+    {toMs:0},{deltaMs:16},{maxErrorMs:15}]) {
+    assert.equal(check({shifts:[{...proposal.shifts[0],...patch},proposal.shifts[1]]}),false);
+  }
+  for (const anchors of [[a],[a,a],[a,{...d,sourceFrame:60}],[a,{...d,offsetMs:-60001}],Array(25).fill(a)]) {
+    assert.equal(check({},layer,{...opts,anchors}),false);
+  }
+  assert.equal(check({},layer,{...opts,toleranceMs:18}),false);
+  assert.equal(check({},{...layer,inMs:700}),false);
+  assert.equal(measurePoints(layer,[m],[{...a,sourceFrame:30}]).minimumMs,400);
+});
+
 test('track-copy names skip visible collisions, including a full-length source ending in _copy',async()=>{
   const {copyTrackName,trackName}=await model;
   assert.equal(copyTrackName('walk'), 'walk_copy');
