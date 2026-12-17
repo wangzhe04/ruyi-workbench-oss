@@ -985,3 +985,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 将该层替回 3f664c74b 复现前值 a0d7ecb0…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 本地动作库，views/hyperlink.css 增加候选分类、标签、收藏和组合检索样式。
 // 将该层替回 b746e8633 复现前值 c6fa4812…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+// HyperLink 2.0 生成前预检，views/hyperlink.css 增加只读预算设置、复用建议与窄屏提示。
+// 将该层替回 cd1b8ff43 复现前值 11d399d8…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。

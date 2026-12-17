@@ -541,6 +541,21 @@ test('carried boxes accept only bounded geometry and positive time windows',asyn
     {obstacles:[{...obstacle,source:'file'}]}]) assert.equal(parse(patch),null);
 });
 
+test('compute presets derive temporary ceilings from the original limits without re-enabling disabled work',async()=>{
+  const {defaultBudget,presetLimits}=await preflight;
+  const manual={samples:4,budget:{...defaultBudget,repairs:0,reviews:0,frameSteps:571}};
+  const copy=structuredClone(manual);
+  assert.deepEqual(presetLimits('stock',manual),{samples:1,budget:{generations:0,candidates:0,repairs:0,reviews:0,auditions:1,frameSteps:0}});
+  assert.deepEqual(presetLimits('one',manual),{samples:1,budget:{generations:1,candidates:1,repairs:0,reviews:0,auditions:2,frameSteps:571}});
+  assert.deepEqual(presetLimits('custom',manual),copy);
+  assert.deepEqual(copy,manual);
+  const zero={samples:2,budget:{generations:0,candidates:0,repairs:0,reviews:0,auditions:0,frameSteps:0}};
+  for (const mode of ['stock','one']) assert.deepEqual(presetLimits(mode,zero).budget,zero.budget);
+  for (const options of [{...manual,samples:0},{...manual,budget:{...manual.budget,reviews:-1}},
+    {...manual,budget:{...manual.budget,frameSteps:NaN}},{samples:1}]) assert.equal(presetLimits('stock',options),null);
+  assert.equal(presetLimits('other',manual),null);
+});
+
 test('preflight projections reject active execution, changed budgets and malformed workload arithmetic',async()=>{
   const {defaultBudget,checkedBrief}=await preflight;
   const limits={...defaultBudget,frameSteps:2880};
@@ -549,6 +564,14 @@ test('preflight projections reject active execution, changed budgets and malform
     budget:{limits,used:Object.fromEntries(Object.keys(limits).map(k=>[k,0]))},
     estimate:{unit:'frame_steps',frames:60,candidates:2,steps:24,frameSteps:2880,previewCap:1,providerTokens:null}};
   assert.ok(checkedBrief(valid,request));
+  for (const [key,stage] of [['generations','generate'],['auditions','audition'],['repairs','repair'],['reviews','review']]) {
+    const noMore={...valid.budget,limits:{...limits,[key]:0}};
+    assert.equal(checkedBrief({...valid,stage,budget:noMore},null),false);
+  }
+  const zero={...valid,budget:{...valid.budget,limits:{...limits,generations:0}},
+    estimate:{...valid.estimate,candidates:0,frameSteps:0}};
+  assert.equal(checkedBrief(zero,null),true);
+  assert.equal(checkedBrief({...zero,stage:'generate'},null),false);
   for (const patch of [{executed:true},{briefId:'old'},{stage:'dispatch'},{reasons:undefined},{matches:null},
     {budget:{limits:{...limits,generations:2},used:valid.budget.used}},{budget:{limits,used:{}}},
     ...[{providerTokens:0},{frames:61},{frameSteps:0},{candidates:3,frameSteps:4320},{steps:48,frameSteps:5760},
@@ -566,9 +589,10 @@ test('project view labels, message parameters and documentation mirrors stay in 
     return ui;
   };
   const zh=read('zh-CN'),en=read('en-US');
-  const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes}=await preflight;
+  const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
   const {styleComponents,styleReasons}=await anatomy;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    effort:efforts,effortHint:efforts.filter(k=>k!=='custom'),
     stylePart:styleComponents,styleReason:styleReasons,refSource:['A','current','saved'],
     purpose:purposes,purposeTip:purposes.filter(k=>k!=='general'),
     budget:Object.keys(budgetMax),briefReason:reasonCodes,bioMetric:angleMetrics})) {

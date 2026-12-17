@@ -106,6 +106,10 @@
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2);
 }
 .hl-brief .hl-field select[name="referenceRef"] { width: 100%; }
+.hl-brief-lookup .hl-field:first-child { flex: 1 1 21ch; }
+.hl-brief-lookup .hl-field:last-child { flex: 1 0 14ch; }
+.hl-brief .hl-brief-lookup select { width: 100%; }
+.hl-brief input[readonly] { background: var(--panel-2); color: var(--ink-2); }
 .hl-brief [role="alert"] { grid-column: 1 / -1; }
 .hl-brief form > .hl-field, .hl-brief .hl-stack > .hl-field,
 .hl-brief :is(.hl-brief-base, .hl-brief-limit) .hl-field > :is(input, select) { width: 100%; }

@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
-import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, reasonCodes, briefParams, briefConstraints,
+import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid } from './hyperlink-brief-model.js';
 
 const example = {
@@ -48,15 +48,42 @@ function toggle(caption,name,checked) {
   return field;
 }
 
+function copyReport(result,active,lines) {
+  const copied=el('div','hl-stack');
+  copied.setAttribute('role','status');
+  const copy=button(text('copyBrief'),async()=>{
+    if (!active() || !result.contains(copy) || copy.disabled) return;
+    copy.disabled=true;
+    const report=lines.join('\n');
+    try {
+      await navigator.clipboard.writeText(report);
+      if (active() && result.contains(copy)) copied.replaceChildren(note(text('briefCopied')));
+    } catch {
+      if (!active() || !result.contains(copy)) return;
+      const field=el('textarea');
+      field.readOnly=true;
+      field.rows=lines.length+1;
+      field.value=report;
+      field.setAttribute('aria-label',text('copyBrief'));
+      copied.replaceChildren(note(text('manualBrief')),field);
+      field.select();
+    } finally { copy.disabled=false; }
+  });
+  copy.dataset.copy='brief';
+  const actions=el('div','hl-tools');
+  actions.append(copy);
+  result.append(actions,copied);
+  return actions;
+}
+
 function preview(result,data,request,ctx) {
   const {stage,reasons,budget,estimate:e}=data;
   const summary=el('div','hl-stack');
   const status=heading(text('briefStage.'+stage));
   status.setAttribute('role','status');
   summary.append(status);
-  for (const reason of new Set(rows(reasons,24))) {
-    summary.append(note(text(reasonCodes.includes(reason)?'briefReason.'+reason:'briefUnknown')));
-  }
+  const explanations=[...new Set(rows(reasons,24).map(r=>text(reasonCodes.includes(r)?'briefReason.'+r:'briefUnknown')))];
+  for (const line of explanations) summary.append(note(line));
   if (stage==='blocked' || stage==='stop') status.classList.add('hl-halt');
   if (data.reference) {
     const advisory=note(text('briefAdvisory',{hash:data.reference.sha256.slice(0,8)}));
@@ -64,10 +91,12 @@ function preview(result,data,request,ctx) {
     summary.append(advisory);
   }
   const estimate=el('div','hl-stack hl-estimate');
-  estimate.append(el('strong','',text(stage==='generate'?'briefWork':'briefPotential',{n:e.frameSteps})),
-    note(text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap})),
-    note(text('briefUnit')));
-  if (request.samples>e.candidates) {
+  const work=e.candidates?text(stage==='generate'?'briefWork':'briefPotential',{n:e.frameSteps}):text('briefNone');
+  const operations=text('briefOps',{auditions:budget.limits.auditions,repairs:budget.limits.repairs,reviews:budget.limits.reviews});
+  estimate.append(el('strong','',work));
+  estimate.append(note(e.candidates?text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):operations));
+  estimate.append(note(text('briefUnit')));
+  if (e.candidates && request.samples>e.candidates) {
     estimate.append(badge(text('briefReduced',{asked:request.samples,available:e.candidates}),'warn'));
   }
   const details=group('briefUsage');
@@ -79,8 +108,12 @@ function preview(result,data,request,ctx) {
   }
   details.panel.append(list);
   result.replaceChildren(summary,estimate,details.wrap);
-  if (stage==='blocked') return;
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
+  // Only local labels and checked counts are shareable. Omit tags, paths,
+  // content IDs, hashes, custom constraints and any returned tool input.
+  const lines=[text('briefSummary',{name:text('activity.'+request.activity),frames:e.frames}),
+    status.textContent,...explanations.slice(0,2),work,operations,text('briefUnit')];
+  if (stage==='blocked') { copyReport(result,active,lines); return; }
   if (runId(data.audition?.run)) {
     const trial=button(text('briefTrial'),()=>{ if (active()) ctx.history(data.audition.run); });
     result.append(trial);
@@ -90,6 +123,7 @@ function preview(result,data,request,ctx) {
   }
   const matches=data.matches;
   if (matches.length) {
+    lines.splice(2,0,text('briefFound',{n:matches.length}));
     const group=el('section','hl-stack');
     group.append(heading(text('briefMatches')),note(text('briefMatchNote')));
     for (const m of matches) {
@@ -104,12 +138,14 @@ function preview(result,data,request,ctx) {
   }
   const expected={generate:'kimodo_generate',audition:'motion_audition',repair:'motion_compose',
     review:'kimodo_review',resume:'kimodo_status'}[stage];
+  const actions=copyReport(result,active,lines);
   if (expected && data.next?.tool===expected) {
     const draft=button(text('briefDraftBtn'),()=>{
       if (active() && result.contains(draft)) ctx.draft(text('briefDraft',{id:data.briefId}));
     });
     draft.dataset.draft='brief';
-    result.append(draft,note(text('briefLifetime')));
+    actions.prepend(draft);
+    result.append(note(text('briefLifetime')));
   }
 }
 
@@ -151,7 +187,12 @@ export function renderBrief(host,ctx,item,memory) {
   query.maxLength=128;
   query.placeholder=text('briefQueryHint');
   query.value=values.query||'';
-  form.append(top,base,goal,label('briefQuery',query));
+  const lookup=el('div','hl-tools hl-brief-lookup');
+  const effort=options('effort',efforts,'effort.',values.effort);
+  const effect=note('');
+  effect.setAttribute('role','status');
+  lookup.append(label('briefQuery',query),label('effort',effort));
+  form.append(top,base,goal,lookup,effect);
   if (item) {
     const name=clipTitle(item)+' · '+item.run.slice(0,8);
     form.append(toggle(text('briefUse',{name}),'reuse',memory.ref===item.ref && memory.sha===item.sha256));
@@ -214,11 +255,35 @@ export function renderBrief(host,ctx,item,memory) {
   form.append(budget.wrap,advanced.wrap,warning,submit);
   wrap.append(form,result);
   host.append(wrap);
+  const field=name=>form.elements.namedItem(name);
+  const number=name=>field(name).valueAsNumber;
+  const limitNames=Object.keys(budgetMax);
+  const configured=()=>Object.fromEntries(limitNames
+    .filter(key=>key!=='frameSteps' || field(key).value!=='' || field(key).validity.badInput)
+    .map(key=>[key,number(key)]));
+  const budgetFields=['samples',...limitNames].map(field);
+  const lockPreset=()=>{
+    for (const input of budgetFields) input.readOnly=effort.value!=='custom';
+    for (const key of ['samples','steps']) field(key).closest('label').hidden=effort.value==='stock';
+    effect.hidden=effort.value==='custom';
+    effect.textContent=effect.hidden?'':text('effortHint.'+effort.value);
+  };
+  lockPreset();
+  effort.addEventListener('input',()=>{
+    const original=memory.customLimits || {samples:number('samples'),budget:configured()};
+    const adjusted=presetLimits(effort.value,original);
+    if (!adjusted) { effort.value='custom'; return; }
+    memory.customLimits=effort.value==='custom'?null:original;
+    field('samples').value=adjusted.samples;
+    for (const key of limitNames) field(key).value=adjusted.budget[key]??'';
+    lockPreset();
+  });
   let ticket=0;
   function changed() {
     ++ticket;
     submit.disabled=false;
     warning.hidden=true;
+    effort.disabled=budgetFields.some(input=>!input.validity.valid) || !field('steps').validity.valid;
     sample.disabled=!!json.value.trim();
     clear.disabled=!json.value;
     const fields={};
@@ -251,13 +316,16 @@ export function renderBrief(host,ctx,item,memory) {
       reference.focus();
       return;
     }
-    const number=name=>form.elements.namedItem(name).valueAsNumber;
-    const limits={};
-    for (const key of Object.keys(budgetMax)) {
-      if (key!=='frameSteps' || v[key]!=='' || form.elements.namedItem(key).validity.badInput) limits[key]=number(key);
+    if (effort.value==='stock' && !memory.ref && !v.query.trim() && v.activity==='general' && v.purpose==='general') {
+      warning.textContent=text('stockNeedsSource');
+      lookup.after(warning);
+      warning.hidden=false;
+      query.focus();
+      return;
     }
-    const brief=briefParams({...v,ref:memory.ref,query:memory.ref?'':v.query.trim(),skeleton:v.skeleton.trim(),
-      steps:number('steps'),samples:number('samples'),seconds:number('seconds'),budget:limits});
+    const limits=presetLimits(effort.value,memory.customLimits||{samples:number('samples'),budget:configured()});
+    const brief=limits && briefParams({...v,...limits,ref:memory.ref,query:memory.ref?'':v.query.trim(),
+      skeleton:v.skeleton.trim(),steps:number('steps'),seconds:number('seconds')});
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
       const badJSON=!briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);

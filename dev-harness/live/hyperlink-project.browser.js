@@ -344,6 +344,26 @@ const {ok} = suite;
     ok(await fx.evaluate("[...document.querySelectorAll('.hl-catalog, .hl-labels, .hl-delivery')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'saved catalog details fit the mobile candidate view');
     await screenshot('catalog-mobile');
+    await click('[data-go=brief]');
+    await expect("document.querySelector('.hl-brief [name=reuse]')?.checked && document.activeElement.name==='effort' && !document.querySelector('.hl-estimate')",
+      'a direct library shortcut selects one master without launching a preflight');
+    await type('.hl-brief [name=effort]','stock');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('[data-match]').length===1 && document.querySelector('.hl-estimate')?.textContent.includes('0 帧步') && !!document.querySelector('[data-draft=brief]')",
+      'the stock preset checks one selected master with no generation, repair or preview budget');
+    await click('[data-group=briefUsage] summary');
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-brief-result dd')].map(i=>i.innerText).join(',')==='0 / 0,0 / 0,0 / 0,0 / 0,0 / 1,0 / 0'"),
+      'the server confirms a single CPU check and no other spend');
+    await fx.evaluate("document.querySelector('.hl-brief').scrollTop=0");
+    await screenshot('stock-mobile');
+    await type('.hl-brief [name=effort]','one');
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-estimate')?.textContent.includes('1440') && document.querySelector('.hl-brief [name=repairs]')?.value==='0'",
+      'the one-take preset halves the initial 2880 frame-step maximum and disables repairs');
+    await type('.hl-brief [name=effort]','custom');
+    ok(await fx.evaluate("!document.querySelector('.hl-estimate') && document.querySelector('.hl-brief [name=samples]').value==='2' && !document.querySelector('.hl-brief [name=frameSteps]').value"),
+      'leaving a preset restores the original editable limits');
+    await click('.hl-brief [name=reuse]');
     await click('[data-section=timeline]');
     await expect("!!document.querySelector('.hl-revision') && ![...document.querySelectorAll('.hl-track select option')].some(o=>o.value==='library') && document.querySelector('.hl-revision input').value==='5'",
       'catalog-only edits create no track or timeline revisions');
@@ -373,6 +393,13 @@ const {ok} = suite;
     await click('[data-group=briefUsage] summary');
     await fx.evaluate("document.querySelector('.hl-brief').scrollTop=0");
     await screenshot('preflight');
+    // Keep the live browser away from the user's system clipboard. Only the
+    // final clipboard write is intercepted, after the real route returns.
+    await fx.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(text){window.testSummary=text}}})");
+    await click('[data-copy=brief]');
+    await expect("window.testSummary?.includes('2880') && window.testSummary.includes('本次未执行任务') && !window.testSummary.includes('Studio Walk') && !window.testSummary.includes('rlink:')",
+      'the localized summary reports the live maximum without private search terms or source references');
+    await fx.evaluate("delete navigator.clipboard;delete window.testSummary");
     await click('[data-match]');
     await expect("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.querySelector('.hl-meta code:nth-of-type(2)').textContent.endsWith("+JSON.stringify(hash)+")",
       'a preflight match returns to the verified take and exact digest');

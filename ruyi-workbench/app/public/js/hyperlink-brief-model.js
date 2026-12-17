@@ -6,6 +6,28 @@ export const purposes=['general','reach','sit','carry','stairs','passage','slide
 export const skeletons=['somaskel77','somaskel30','smplx22','g1skel34'];
 export const budgetMax={generations:3,candidates:12,repairs:3,reviews:3,auditions:8,frameSteps:3600000};
 export const defaultBudget={generations:1,candidates:2,repairs:1,reviews:1,auditions:3};
+export const efforts=['custom','stock','one'];
+const presets={
+  stock:{generations:0,candidates:0,repairs:0,reviews:0,auditions:1,frameSteps:0},
+  one:{generations:1,candidates:1,repairs:0,reviews:1,auditions:2}
+};
+
+// Apply a temporary ceiling to the user's original settings. Switching
+// presets must never restore a disabled operation or raise an explicit cap.
+export function presetLimits(mode,original) {
+  if (!efforts.includes(mode) || !positive(original?.samples) || original.samples>8) return null;
+  const budget={};
+  for (const [key,max] of Object.entries(budgetMax)) {
+    const n=original.budget?.[key], cap=presets[mode]?.[key];
+    if (key==='frameSteps' && n===undefined) {
+      if (cap!==undefined) budget[key]=cap;
+      continue;
+    }
+    if (!count(n) || n>max) return null;
+    budget[key]=cap===undefined?n:Math.min(n,cap);
+  }
+  return {samples:mode==='custom'?original.samples:1,budget};
+}
 export const stages=['blocked','audition','generate','repair','review','stop','ready','resume'];
 export const reasonCodes=['missing_contact','missing_space','window_outside_motion','box_too_small','contact_conflict',
   'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','no_match',
@@ -127,13 +149,17 @@ export function briefConstraints(input,seconds=2,loopMode='') {
   } catch { return null; }
 }
 
-export function referenceSource(item) {
+export function inventorySource(item) {
   if (!validClip(item) || item.fps!==30 || item.frames<3 || item.frames>3600 ||
       !['generated','native_skeleton','retargeted'].includes(item.fidelity) ||
-      !['somaskel77','somaskel30','smplx22'].includes(item.skeleton) ||
+      !skeletons.includes(item.skeleton) ||
       !Array.isArray(item.checks) || !item.checks.some(c=>c?.name==='artifact_integrity' && c.status==='passed')) return null;
   const {ref,sha256,run,skeleton,candidate,operation,frames}=item;
   return {ref,sha256,run,skeleton,candidate,operation,frames};
+}
+
+export function referenceSource(item) {
+  return item?.skeleton==='g1skel34'?null:inventorySource(item);
 }
 
 export function referenceProblem(source,target,skeleton) {
@@ -207,6 +233,11 @@ export function checkedBrief(data,request) {
     if (!count(limit) || limit>max || !count(used) || used>limit) return false;
     if (request?.budget?.[key]!==undefined && limit!==request.budget[key]) return false;
   }
+  const available=k=>data.budget.limits[k]-data.budget.used[k]>0;
+  if ((e.candidates || data.stage==='generate') && (!available('generations') || !available('auditions'))) return false;
+  if (data.stage==='generate' && !e.candidates || data.stage==='audition' && !available('auditions') ||
+      data.stage==='repair' && !(available('repairs') && available('auditions')) ||
+      data.stage==='review' && (!available('reviews') || !e.previewCap)) return false;
   return e.previewCap<=data.budget.limits.reviews-data.budget.used.reviews &&
     e.frameSteps<=data.budget.limits.frameSteps-data.budget.used.frameSteps &&
     e.candidates<=data.budget.limits.candidates-data.budget.used.candidates;

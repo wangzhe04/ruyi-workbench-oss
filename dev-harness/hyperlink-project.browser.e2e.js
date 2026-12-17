@@ -195,8 +195,10 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
         if (data.action==='brief') {
           const {budget,constrained,space,samples,steps,seconds}=data.brief;
           if (hlTest.holdBrief) await new Promise(resolve=>hlTest.finishBrief=resolve);
-          const frames=Math.floor(seconds*30+1e-8), frameSteps=frames*samples*steps;
-          const limits={frameSteps,...budget};
+          const frames=Math.floor(seconds*30+1e-8);
+          const limits={frameSteps:frames*budget.candidates*steps,...budget};
+          const candidates=!budget.auditions || !budget.generations?0:Math.min(samples,budget.candidates,Math.floor(limits.frameSteps/(frames*steps)));
+          const frameSteps=frames*candidates*steps;
           const used=Object.fromEntries(Object.keys(limits).map(k=>[k,0]));
           const reasons=constrained && !space?['missing_space']:!budget.auditions?['insufficient_budget']:[];
           const source=data.brief.refs || data.brief.referenceRef?items[0]:items[1];
@@ -206,7 +208,7 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
             reference:style && {ref:style.ref,sha256:hlTest.changedStyle?source.sha256:style.sha256,frames:style.frames,advisoryOnly:true},
             reasons:reasons.length?reasons:['verify_existing','INJECT_ME'],
             matches:reasons.length?[]:hlTest.badMatches?[{...hit,ref:items[1].ref},{...hit,verified:true},{...hit,ref:'INJECT_ME'}]:[hit],
-            budget:{limits,used},estimate:{frames,candidates:samples,steps,frameSteps,unit:'frame_steps',previewCap:limits.reviews,providerTokens:null},
+            budget:{limits,used},estimate:{frames,candidates,steps,frameSteps,unit:'frame_steps',previewCap:limits.reviews,providerTokens:null},
             next:{tool:hlTest.allowReview?'motion_audition':'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
         }
         if (data.action==='library') {
@@ -748,7 +750,26 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-section=brief]');
     ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief [name=reuse]').checked && !document.querySelector('.hl-brief [name=query]').value"),
       'opening the preflight neither runs tools nor silently preselects the viewed motion or its private tags');
-    await click('.hl-brief [name=reuse]');
+    await type('.hl-brief [name=effort]','stock');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='query' && !document.querySelector('.hl-brief form [role=alert]').hidden"),
+      'stock-only planning requires a source or lookup before any network request');
+    await click('[data-section=library]');
+    if (!await wait("!!document.querySelector('[data-go=brief]')")) throw Error('missing quick preflight');
+    await evaluate("hlTest.before=hlTest.calls.length");
+    await click('[data-go=brief]');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('[name=reuse]').checked && !document.querySelector('.hl-brief [name=query]').value && document.activeElement.name==='effort'"),
+      'the direct entry carries only the current master and starts no work');
+    await click('.hl-brief .primary');
+    ok(await wait("hlTest.calls.at(-1).brief?.budget.generations===0 && hlTest.calls.at(-1).brief.budget.frameSteps===0 && document.querySelector('.hl-estimate')?.textContent.includes('0 frame-steps') && !document.querySelector('.hl-estimate .hl-warn')"),
+      'a stock-only preset uses no generation work or warnings about a missing new candidate');
+    await type('.hl-brief [name=effort]','one');
+    ok(await evaluate("!document.querySelector('.hl-estimate') && document.querySelector('[name=repairs]').readOnly && document.querySelector('[name=repairs]').value==='0' && document.querySelector('[name=samples]').value==='1'"),
+      'the single-take preset updates visible limits and invalidates previous results');
+    await type('.hl-brief [name=effort]','custom');
+    ok(await evaluate("!document.querySelector('[name=repairs]').readOnly && document.querySelector('[name=repairs]').value==='1' && document.querySelector('[name=samples]').value==='2' && document.querySelector('[name=frameSteps]').value===''"),
+      'manual settings, including the automatic frame-step cap, survive multiple temporary presets');
+    await evaluate("hlTest.before=hlTest.calls.length");
     await type('.hl-brief [name=activity]','slide');
     await type('.hl-brief [name=style]','expressive');
     await click('[data-group=briefAdvanced] summary');
@@ -761,6 +782,10 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]') && !document.querySelector('[data-draft=brief]')"),
       'a missing required volume blocks reuse and describes the correction');
+    await click('[data-copy=brief]');
+    ok(await wait("document.querySelector('.hl-brief-result textarea[readonly]')?.value.includes('working area') && document.activeElement.selectionStart===0 && document.activeElement.selectionEnd===document.activeElement.value.length"),
+      'a blocked preflight offers a selected, read-only manual summary when clipboard access is unavailable');
+    await evaluate("hlTest.copyBlocked=false");
     await click('[data-group=briefAdvanced] button');
     await click('[data-group=briefBudget] summary');
     await type('.hl-brief [name=auditions]',0);
@@ -845,6 +870,9 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.purpose==='passage' && hlTest.calls.at(-1).brief.rootPath[1].frame===74 && hlTest.calls.at(-1).brief.referenceRef.endsWith(':2')"),
       'passage example fits the requested duration and returns an explicit review action');
+    await click('[data-copy=brief]');
+    ok(await wait("hlTest.copied?.includes('No work submitted') && hlTest.copied.includes('3600') && !['INJECT_ME','PrivateQuery','rootPath','boxMin','rlink:','a'.repeat(32),'2'.repeat(16)].some(s=>hlTest.copied.includes(s)) && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
+      'the copied summary uses only localized costs, limits and reasons, with no IDs, tags, free text or model input');
     await click('[data-draft=brief]');
     ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.startsWith(hlTest.previousPrompt) && document.querySelector('#promptInput').value.includes('a'.repeat(64)) && !['INJECT_ME','PrivateQuery','rootPath','boxMin'].some(s=>document.querySelector('#promptInput').value.includes(s))"),
       'a review draft appends only the validated ID without forwarding raw constraints, search terms or tool arguments');

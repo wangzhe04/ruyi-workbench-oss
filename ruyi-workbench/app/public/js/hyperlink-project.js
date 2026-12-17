@@ -9,7 +9,7 @@ import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { renderBrief } from './hyperlink-brief.js';
-import { referenceSource } from './hyperlink-brief-model.js';
+import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
 import { auditionDetails, constraintWarnings, evidenceShortcut } from './hyperlink-body.js';
 import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
@@ -356,7 +356,18 @@ export function openHyperLinkProject({run, history = false} = {}) {
     }
     if (hints.childElementCount) pane.append(hints);
     const delivery=el('section','hl-stack hl-delivery');
-    mountDelivery(delivery,item,ctx);
+    const direct=inventorySource(item);
+    mountDelivery(delivery,item,{...ctx,preflight:direct && (()=>{
+      if (signal.aborted || !current() || currentTake?.ref!==item.ref || currentTake.sha256!==item.sha256) return;
+      const fields=briefMemory.fields??={};
+      fields.skeleton ||= direct.skeleton;
+      const seconds=item.frames/item.fps;
+      if (seconds>=1 && seconds<=10) fields.seconds ??= seconds;
+      briefMemory.ref=direct.ref;
+      briefMemory.sha=direct.sha256;
+      showTab('brief');
+      modal.backdrop.querySelector('.hl-brief [name=effort]')?.focus({preventScroll:true});
+    })});
     mountSelection(delivery,item,ctx);
     mountCatalog(delivery,item,{...ctx,openClip,catalogChanged,refresh,filtered:!filterRun && !!(filters.favorite || filters.query)});
     pane.append(delivery);

@@ -72,7 +72,13 @@ export function mountDelivery(host,item,ctx) {
     if (active()) ctx.draft(text('deliveryDraft',{ref:item.ref,sha256:item.sha256}));
   });
   ask.dataset.draft='delivery';
-  tools.append(download,copy,ask);
+  tools.append(download);
+  if (ctx.preflight) {
+    const preflight=button(text('quickBrief'),ctx.preflight);
+    preflight.dataset.go='brief';
+    tools.append(preflight);
+  }
+  tools.append(copy,ask);
   host.append(tools,status,copied);
 }
 
