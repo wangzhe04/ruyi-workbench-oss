@@ -314,6 +314,35 @@ const {ok} = suite;
     await click('.hl-history-action .primary');
     await expect("document.querySelector('.hl-revision input')?.value==='5' && document.querySelectorAll('.hl-events button').length===6",
       'an explicit restore copies historical events into a new current revision');
+    await click('[data-section=library]');
+    await click(second);
+    await click('[data-group=catalog] summary');
+    await type('.hl-catalog [name=category]','行走');
+    await type('.hl-catalog [name=tags]','测试，Studio Walk,studio walk');
+    await click('.hl-catalog input[type=checkbox]');
+    await click('.hl-catalog button');
+    await expect("document.querySelector('[data-group=catalog] summary')?.textContent.includes('★') && document.querySelector('.hl-catalog [name=tags]').value==='测试, Studio Walk'",
+      'saving Chinese and English labels deduplicates tags with a single catalog revision');
+    await screenshot('catalog');
+    await click(first);
+    await click('[data-group=catalog] summary');
+    ok(await fx.evaluate("!document.querySelector('.hl-catalog input[type=checkbox]').checked && !document.querySelector('.hl-catalog [name=category]').value"),
+      'the other candidate in the same generation remains untagged');
+    await type('.hl-search input[type=search]','行走 studio');
+    await click('.hl-search [aria-expanded]');
+    await click('.hl-advanced input[type=checkbox]');
+    await click('.hl-search button');
+    await expect("document.querySelectorAll('.hl-entry').length===1 && document.querySelector('.hl-entry').dataset.candidate==='2' && document.querySelector('.hl-labels').textContent.includes('行走')",
+      'a new server query matches both the category and a tag on the favorite only');
+    await fx.resize(360,740);
+    await click('[data-group=catalog] summary');
+    await fx.evaluate("document.querySelector('.hl-catalog').scrollIntoView({block:'center'})");
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-catalog, .hl-labels, .hl-delivery')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'saved catalog details fit the mobile candidate view');
+    await screenshot('catalog-mobile');
+    await click('[data-section=timeline]');
+    await expect("!!document.querySelector('.hl-revision') && ![...document.querySelectorAll('.hl-track select option')].some(o=>o.value==='library') && document.querySelector('.hl-revision input').value==='5'",
+      'catalog-only edits create no track or timeline revisions');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) {
     if (fx?.evaluate) {

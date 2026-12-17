@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip, promptBatch } from './hyperlink-model.js';
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
+import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
@@ -224,7 +225,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
             controls.get(ref).click();
             pane.querySelector('[data-download=master]:enabled, [data-copy=ref]')?.focus({preventScroll:true});
           };
-          displayClip(pane,row,child,data.editAllowed === true,choose);
+          const catalogChanged=item=>catalogLine(controls.get(id),item.catalog);
+          displayClip(pane,row,child,data.editAllowed === true,choose,catalogChanged);
         } else {
           focusRun = '';
           showHistory(pane,id,child);
@@ -245,6 +247,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
         if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
         if (row.delivery==='scene_unmet') entry.append(badge(text('sceneUnmet'),'warn'));
+        if (clip) catalogLine(entry,row.catalog);
         controls.set(id,entry);
         sidebar.append(entry);
       }
@@ -259,7 +262,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       section.removeAttribute('aria-busy');
     }
   }
-  function displayClip(pane,item,signal,editAllowed,choose) {
+  function displayClip(pane,item,signal,editAllowed,choose,catalogChanged) {
     const ctx = {sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans,choose};
     const head = el('div','hl-head');
     const summary = el('div');
@@ -321,6 +324,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     const delivery=el('section','hl-stack hl-delivery');
     mountDelivery(delivery,item,ctx);
     mountSelection(delivery,item,ctx);
+    mountCatalog(delivery,item,{...ctx,openClip,catalogChanged,refresh,filtered:!filterRun && !!(filters.favorite || filters.query)});
     pane.append(delivery);
     const previews = matchingPreviews(item);
     const stage = el('section','hl-media');

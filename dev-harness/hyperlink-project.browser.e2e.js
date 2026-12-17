@@ -16,6 +16,7 @@ function take(n) {
   const preview = {ref:'rlink:'+reader+':'+n,candidate:n,type:'video',role:'preview',sha256:mediaHash,
     sourceSha256:sha256,sourceFps:30,sourceStart:0,sourceEnd:30,fps:30,frames:30,joints:15,frameAligned:true,bytes:video.length};
   return {run,jobId,ref:'rlink:'+run+':'+n,sha256,type:'motion.clip',role:'master',state:'partial',operation:'kimodo_generate',
+    catalog:{revision:0,tags:[],category:'',favorite:false},
     digest:'d'.repeat(64),candidate:n,frames:120,fps:30,joints:77,skeleton:'somaskel77',seed:41+n,batch:1,sample:n,fidelity:'generated',
     quality:{passed:false,acceptedCount:3,targetAccepted:4,limits:{maxContactDriftMetres:.10}},
     metrics:{maxRootStepMetres:.023,peakRotationDegrees:38.346,maxContactDriftMetres:.09,maxContactStepMetres:.003,contactPairs:30,contactChannelPairs:120},
@@ -146,7 +147,11 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
         if (data.action==='library') {
           if (hlTest.download==='hold') items[0].sha256='${lateHash}';
           const results=items.filter(i=>(!data.startSupport || data.startSupport===i.profile?.startSupport) &&
-            (!data.skeleton || data.skeleton===i.skeleton) && (!data.query || i.labels?.includes(data.query)));
+            (!data.skeleton || data.skeleton===i.skeleton) && (!data.query || i.labels?.includes(data.query) ||
+              i.catalog.category===data.query || i.catalog.tags.includes(data.query)) &&
+            (!data.favorite || i.catalog.favorite) && (!data.loopMode || data.loopMode===i.loop?.after?.mode) &&
+            (data.speedMin==null || i.profile?.averageSpeedMetresPerSecond>=data.speedMin) &&
+            (data.speedMax==null || i.profile?.averageSpeedMetresPerSecond<=data.speedMax));
           return json({items:results,total:results.length,offset:0,editAllowed:hlTest.edit});
         }
         if (data.action==='compare') {
@@ -199,6 +204,15 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
         }
         if (data.action==='select') {
           if (!hlTest.edit) throw Error('read-only select');
+          if (data.catalog) {
+            const source=items.find(i=>i.ref===data.ref);
+            if (!source || source.digest!==data.digest || source.run!==data.run || data.track!=='library' ||
+              data.preserveLayers || data.layers) throw Error('candidate binding');
+            if (hlTest.conflict || source.catalog.revision!==data.expectedRevision) return json({ok:false,code:'rlink.conflict'});
+            const catalog={...data.catalog,revision:source.catalog.revision+1};
+            if (!hlTest.wrongCard) source.catalog=catalog;
+            return json({ref:hlTest.wrongCard?items[1].ref:data.ref,run:data.run,catalog,scope:'catalog_only'});
+          }
           if (hlTest.conflict || data.expectedRevision!==hlTest.rev) return json({ok:false,code:'rlink.conflict'});
           if (data.planFrom) return json({plan});
           if (data.marker) hlTest.events.push(data.marker);
@@ -481,6 +495,8 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await evaluate('hlTest.edit=false');
     await click('[data-section=library]');
     if (!await wait("!!document.querySelector('[data-group=selectVersion]')")) throw Error('missing library after history');
+    ok(await evaluate("!!document.querySelector('[data-group=catalog]') && !document.querySelector('.hl-catalog')"),
+      'read-only catalog offers no edits and does not expose user-authored labels to an agent');
     await click('[data-group=selectVersion] summary');
     await type('[data-group=selectVersion] input','new');
     await click('[data-group=selectVersion] form button');
@@ -542,6 +558,42 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await evaluate('hlTest.edit=true');
     await click('#hyperlinkProjectBtn');
     if (!await wait("!!document.querySelector('.hl-pane')")) throw Error('reopen after anchor draft');
+    await click('[data-group=catalog] summary');
+    await type('.hl-catalog [name=tags]','a,b,c,d,e,f,g,h,i');
+    await click('.hl-catalog button');
+    ok(await evaluate("!!document.querySelector('[data-group=catalog] [role=alert]') && !hlTest.calls.some(c=>c.catalog)"),
+      'more than eight tags cannot leave the browser');
+    for (const flag of ['conflict','wrongCard']) {
+      await type('.hl-catalog [name=category]','步行');
+      await type('.hl-catalog [name=tags]','Turn,TURN，慢速');
+      await evaluate('hlTest.'+flag+'=true');
+      await click('.hl-catalog button');
+      ok(await wait("document.querySelector('.hl-catalog button')?.disabled && !!document.querySelector('[data-group=catalog] .hl-stack .hl-stack button') && !document.querySelector('.hl-labels') && hlTest.rev===5"),
+        'a catalog '+flag+' fails closed without replacing or cross-binding candidate metadata');
+      await evaluate('hlTest.'+flag+'=false');
+      await click('.hl-refresh');
+      if (!await wait("!!document.querySelector('[data-group=catalog]')")) throw Error('catalog reload failed');
+      await click('[data-group=catalog] summary');
+    }
+    await type('.hl-catalog [name=category]','步行');
+    await type('.hl-catalog [name=tags]','Turn,TURN，慢速');
+    await click('.hl-catalog input[type=checkbox]');
+    await click('.hl-catalog button');
+    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.at(-1).catalog.tags.length===2 && hlTest.rev===5"),
+      'favorite and deduplicated tags apply only to one candidate without affecting the active revision');
+    await click('.hl-search [aria-expanded]');
+    await type('.hl-advanced [name=speedMin]',.7);
+    await type('.hl-advanced [name=speedMax]',.6);
+    await click('.hl-search button');
+    ok(await evaluate("!document.querySelector('.hl-advanced [role=alert]').hidden && !hlTest.calls.some(c=>c.speedMin!=null)"),
+      'inverted decimal speeds cannot be submitted');
+    await type('.hl-advanced [name=speedMin]',.55);
+    await type('.hl-advanced [name=loopMode]','travel');
+    await type('.hl-search input[type=search]','慢速');
+    await click('.hl-advanced input[type=checkbox]');
+    await click('.hl-search button');
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).favorite && hlTest.calls.at(-1).loopMode==='travel' && hlTest.calls.at(-1).speedMin===.55 && hlTest.calls.at(-1).speedMax===.6"),
+      'speed, loop mode, favorite and tag filters are applied in the same request');
     await fx.escape();
     ok(await wait("!document.querySelector('.hl-dialog')"),'Escape closes the dialog');
     await evaluate("hlTest.reject='rlink.protected'");

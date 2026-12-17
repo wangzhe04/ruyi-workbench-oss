@@ -118,8 +118,33 @@ test('library filters reject invalid bounds and avoid silently normalizing unrec
   const {libraryFilter}=await model;
   assert.deepEqual(libraryFilter({query:'  walk ',framesMin:'60',startSupport:'unknown',framesMax:'',endSupport:''}),
     {query:'walk',framesMin:60,startSupport:'unknown'});
-  for (const input of [{framesMin:'1.1'},{framesMin:3,framesMax:'2'},{startSupport:'ground'},{skeleton:'../../file'}]) {
+  assert.deepEqual(libraryFilter({speedMin:'0',speedMax:'1.125',loopMode:'travel',favorite:true}),
+    {speedMin:0,speedMax:1.125,loopMode:'travel',favorite:true});
+  for (const input of [{framesMin:'1.1'},{framesMin:3,framesMax:'2'},{startSupport:'ground'},{skeleton:'../../file'},
+    {speedMin:1,speedMax:0.9},{speedMin:-1},{speedMax:'Infinity'},{speedMax:1001},{loopMode:'bad'}]) {
     assert.equal(libraryFilter(input),null);
+  }
+});
+
+test('catalog editing binds a single take and independent revision, with Unicode-normalized unique tags',async()=>{
+  const {validCatalog,editCatalog,catalogRequest,matchesCatalog}=await model;
+  const catalog={revision:3,category:'行走',favorite:false,tags:[]};
+  const clip={...item,digest:'5'.repeat(64),catalog};
+  const next=editCatalog('  Walk  ','Left，Ｌｅｆｔ, left 、 脚步 - 1,转身',true);
+  assert.deepEqual(next,{category:'Walk',favorite:true,tags:['Left','脚步 - 1','转身']});
+  for (const value of ['0,1,2,3,4,5,6,7,8','a'.repeat(25),'<svg>','../folder','_name','line\nbreak']) {
+    assert.equal(editCatalog('',value,false),null);
+  }
+  assert.equal(validCatalog({...catalog,tags:['turn','Turn']}),false);
+  assert.equal(catalogRequest({...clip,catalog:{...catalog,unavailable:true}},next),null);
+  assert.equal(catalogRequest({...clip,ref:'rlink:'+'b'.repeat(32)+':1'},next),null);
+  const args=catalogRequest(clip,next);
+  assert.deepEqual(args,{track:'library',run:clip.run,digest:clip.digest,ref:clip.ref,expectedRevision:3,catalog:next});
+  const response={ref:clip.ref,run:clip.run,scope:'catalog_only',catalog:{...next,revision:4}};
+  assert.equal(matchesCatalog(response,args),true);
+  for (const patch of [{ref:'rlink:'+run+':2'},{run:'c'.repeat(32)},{scope:'selection_only'},
+    {catalog:{...next,revision:3}},{catalog:{...next,revision:4,favorite:false}}]) {
+    assert.equal(matchesCatalog({...response,...patch},args),false);
   }
 });
 

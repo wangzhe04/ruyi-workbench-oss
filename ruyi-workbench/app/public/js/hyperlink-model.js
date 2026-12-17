@@ -209,7 +209,7 @@ export function selection(item,track,current,original) {
   return current.revision ? {...base,preserveLayers:true} : {...base,layers:[{ref:item.ref,atMs:0,lane:'main'}]};
 }
 
-export function libraryFilter({query,framesMin,framesMax,skeleton,startSupport,endSupport}) {
+export function libraryFilter({query,framesMin,framesMax,skeleton,startSupport,endSupport,favorite,speedMin,speedMax,loopMode}) {
   const args={};
   if (query?.trim()) args.query=query.trim().slice(0,128);
   if (skeleton?.trim()) {
@@ -222,11 +222,54 @@ export function libraryFilter({query,framesMin,framesMax,skeleton,startSupport,e
     args[name]=Number(value);
   }
   if (args.framesMin > args.framesMax) return null;
+  for (const [name,value] of Object.entries({speedMin,speedMax})) {
+    if (value==='' || value==null) continue;
+    const n=Number(value);
+    if (!Number.isFinite(n) || n<0 || n>1000) return null;
+    args[name]=n;
+  }
+  if (args.speedMin>args.speedMax || (loopMode && !['travel','inPlace'].includes(loopMode))) return null;
+  if (loopMode) args.loopMode=loopMode;
+  if (favorite===true) args.favorite=true;
   for (const [key,value] of Object.entries({startSupport,endSupport})) {
     if (value && !supportPhases.includes(value)) return null;
     if (value) args[key]=value;
   }
   return args;
+}
+
+const labelValue=v=>typeof v==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]{0,23}$/u.test(v) && v===v.trim();
+const tagKey=v=>v.normalize('NFKC').toLowerCase();
+export function validCatalog(card) {
+  return !!card && count(card.revision) && card.revision<=999999999 && !card.unavailable &&
+    typeof card.favorite==='boolean' && (card.category==='' || labelValue(card.category)) &&
+    Array.isArray(card.tags) && card.tags.length<=8 && card.tags.every(labelValue) &&
+    new Set(card.tags.map(tagKey)).size===card.tags.length;
+}
+export function editCatalog(category,value,favorite) {
+  if (typeof category!=='string' || typeof value!=='string' || typeof favorite!=='boolean') return null;
+  const tags=new Map();
+  for (const raw of value.split(/[,，、]/)) {
+    const tag=raw.trim();
+    if (tag && !tags.has(tagKey(tag))) tags.set(tagKey(tag),tag);
+  }
+  const card={category:category.trim(),tags:Array.from(tags.values()),favorite};
+  return validCatalog({...card,revision:0})?card:null;
+}
+
+export function catalogRequest(item,card) {
+  if (!validClip(item) || !digest(item.digest) || !validCatalog(item.catalog) || item.catalog.revision>=999999999 ||
+      !card || !validCatalog({...card,revision:0})) return null;
+  const {category,tags,favorite}=card;
+  return {track:'library',ref:item.ref,run:item.run,digest:item.digest,expectedRevision:item.catalog.revision,
+    catalog:{category,tags:[...tags],favorite}};
+}
+
+export function matchesCatalog(reply,args) {
+  const card=reply?.catalog;
+  return !!args && reply?.ref===args.ref && reply?.run===args.run && reply.scope==='catalog_only' && validCatalog(card) &&
+    card.revision===args.expectedRevision+1 && card.favorite===args.catalog.favorite && card.category===args.catalog.category &&
+    card.tags.length===args.catalog.tags.length && card.tags.every((t,i)=>t===args.catalog.tags[i]);
 }
 
 export function checkedAnalysis(item) {

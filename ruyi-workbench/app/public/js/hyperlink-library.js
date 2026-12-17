@@ -1,4 +1,5 @@
 import { el } from './util.js';
+import { catalogFilters } from './hyperlink-catalog.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
 import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
   candidateMetrics, playbackVerified, sceneEvidence } from './hyperlink-model.js';
@@ -49,14 +50,16 @@ export function mountSearch(host,filters,apply,run) {
     const warning=note('');
     warning.hidden=true;
     warning.setAttribute('role','alert');
-    advanced.append(label('skeleton',skeleton),label('framesMin',min),label('framesMax',max),start,end,warning);
+    advanced.append(label('skeleton',skeleton),label('framesMin',min),label('framesMax',max),start,end);
+    const annotation=catalogFilters(advanced,filters);
+    advanced.append(warning);
     form.append(search,submit,expand);
     if (Object.keys(filters).length) form.append(clear);
     form.append(size,advanced);
     form.onsubmit=e=>{
       e.preventDefault();
       const next=libraryFilter({query:search.value,framesMin:min.value,framesMax:max.value,skeleton:skeleton.value,
-        startSupport:start.lastChild.value,endSupport:end.lastChild.value});
+        startSupport:start.lastChild.value,endSupport:end.lastChild.value,...annotation()});
       if (!next) {
         warning.textContent=text('badFilter');
         warning.hidden=false;
