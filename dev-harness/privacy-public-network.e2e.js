@@ -65,7 +65,9 @@ async function check(label, task) { try { await task(); t.ok(true, label); } cat
         const secret = 'SYNTHETIC-NETWORK-CREDENTIAL-' + prefix + '-' + 'Z'.repeat(24);
         const source = path.join(work, prefix + '.json'); fs.writeFileSync(source, JSON.stringify({ password: secret }));
         await app.mutateConfig(config => Object.assign(config, {
-          activeProvider: 'public-fixture', providers: [{ id: 'public-fixture', type: 'openai-compat', apiStyle: 'chat', model: 'synthetic-model', baseUrl: fake.url + '/v1', apiKey: 'SYNTHETIC-MODEL-KEY' }],
+          // Keep the fixed tool transcript within one context. A summary
+          // request must not advance this synthetic provider's next step.
+          activeProvider: 'public-fixture', providers: [{ id: 'public-fixture', type: 'openai-compat', apiStyle: 'chat', model: 'synthetic-model', contextWindow: 128000, baseUrl: fake.url + '/v1', apiKey: 'SYNTHETIC-MODEL-KEY' }],
           searchBackendMigrated: true, searchBackend: { type: 'deepseek', baseUrl: endpoint, apiKey: 'SYNTHETIC-SEARCH-KEY' },
           privacyModeV1: mode, privacyTechnicalV1: true, privacyRulesV1: [], credentialEncryptionV1: true, defaultWorkspace: work, permissionMode: 'bypass', toolLoadingMode: 'full',
           importAgentInstructions: false, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, bridgeExternalToolsToProvider: false, externalMcpServers: [], desktopMcp: { enabled: false, autodetect: false },
