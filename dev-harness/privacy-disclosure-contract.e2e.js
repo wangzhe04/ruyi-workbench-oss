@@ -43,7 +43,9 @@ async function check(label, task) { try { await task(); t.ok(true, label); } cat
         const prefix = mode + (child ? '-child' : '-main');
         const source = path.join(work, prefix + '-source.json'), target = path.join(work, prefix + '-target.txt'), copy = path.join(work, prefix + '-copy.txt'), moved = path.join(work, prefix + '-moved.txt');
         const secret = 'SYNTHETIC-LOCAL-CREDENTIAL-' + prefix + '-' + 'A'.repeat(24); fs.writeFileSync(source, JSON.stringify({ password: secret }));
-        await app.mutateConfig(config => Object.assign(config, { activeProvider: 'disclosure-fixture', providers: [{ id: 'disclosure-fixture', type: 'openai-compat', apiStyle: 'chat', model: 'synthetic-model', baseUrl: fake.url + '/v1', apiKey: 'SYNTHETIC-ENDPOINT-KEY' }],
+        // The fixed tool sequence must fit with the full catalog. A forced
+        // compaction is a separate non-streaming request with no tool calls.
+        await app.mutateConfig(config => Object.assign(config, { activeProvider: 'disclosure-fixture', providers: [{ id: 'disclosure-fixture', type: 'openai-compat', apiStyle: 'chat', model: 'synthetic-model', contextWindow: 128000, baseUrl: fake.url + '/v1', apiKey: 'SYNTHETIC-ENDPOINT-KEY' }],
           privacyModeV1: mode, privacyTechnicalV1: true, privacyRulesV1: [], credentialEncryptionV1: true, defaultWorkspace: work, permissionMode: 'bypass', toolLoadingMode: 'full',
           importAgentInstructions: false, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, bridgeExternalToolsToProvider: false, externalMcpServers: [], desktopMcp: { enabled: false, autodetect: false },
           stewardEnabledV1: false, stewardThreadBriefV1: false, schedulerEnabledV1: false, runtimeOptimizationShadowV1: false, contextAutoCompactEnabled: false, memoryAutoProposeEnabled: false, missionAutoContinue: false,
