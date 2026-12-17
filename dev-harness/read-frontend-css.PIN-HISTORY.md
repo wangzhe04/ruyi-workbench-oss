@@ -971,3 +971,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // HyperLink 项目视图 P0，views/hyperlink.css 增加候选审片与窄屏布局。移除该层得到 fb8ddd429 的 15fe41cc…。
 // 将该分支新增的 views/chat-narrative.css 技能进度样式还原至 Preview 4 后复现前值 3864a6c6…。
 // 单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+// HyperLink 项目视图 P1，views/hyperlink.css 增加同步对比、选段、时间轴与重建计划的响应式布局。
+// 将该层替回 3035acd4c 复现前值 992e6694…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。

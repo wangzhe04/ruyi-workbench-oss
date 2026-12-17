@@ -219,3 +219,61 @@ export function alignedEdit(reply,head,motion,layer,anchor) {
     count(reply.fromMs) && count(reply.toMs) && reply.deltaMs===reply.toMs-reply.fromMs &&
     reply.move===anchor.move && reply.offsetMs===anchor.offsetMs;
 }
+
+export const manifestBytes = 60*1024;
+const namedFields = (value,names) => value && typeof value==='object' && !Array.isArray(value) &&
+  Object.keys(value).every(key=>names.includes(key));
+function canonical(value,depth=0) {
+  if (depth>12) throw Error('manifest depth');
+  if (Array.isArray(value)) return '['+value.map(item=>canonical(item,depth+1)).join(',')+']';
+  if (value && typeof value==='object') return '{'+Object.keys(value).sort()
+    .map(key=>JSON.stringify(key)+':'+canonical(value[key],depth+1)).join(',')+'}';
+  return JSON.stringify(value);
+}
+
+// Reject unrelated documents and damaged files before posting anything. The
+// project service still validates every field and rechecks every binding.
+export async function checkedManifest(data) {
+  try {
+    if (!namedFields(data,['schema','track','revision','assets','layers','primary','anchor','checksum']) ||
+        data.schema!=='ruyi.hyperlink.selection.v1' || !trackName(data.track) || !positive(data.revision) ||
+        data.revision>999999999 || !digest(data.checksum) || !Array.isArray(data.assets) ||
+        !data.assets.length || data.assets.length>48 || !Array.isArray(data.layers) ||
+        !data.layers.length || data.layers.length>48) return false;
+    const token=v=>typeof v==='string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(v);
+    for (const [index,a] of data.assets.entries()) {
+      if (!namedFields(a,['key','type','role','sha256','profile','bytes','fps','frames','joints','skeleton','fidelity',
+        'sourceSha256','sourceStart','sourceEnd','sourceFps','frameAligned','studioPath','audioSha256','timingSha256']) ||
+        a.key!=='a'+(index+1) || !digest(a.sha256) || !positive(a.bytes) || !token(a.type) || !token(a.role) ||
+        !['motion','asset','asr','reference'].includes(a.profile)) return false;
+    }
+    const keys=new Set(data.assets.map(a=>a.key));
+    if (!keys.has(data.primary) || !data.layers.some(l=>l?.key===data.primary)) return false;
+    for (const l of data.layers) {
+      if (!count(l?.atMs) || !token(l.lane)) return false;
+      if (l.event!==undefined) {
+        if (!namedFields(l,['lane','event','atMs']) || !token(l.event)) return false;
+      } else if (!namedFields(l,['key','lane','atMs','inMs','outMs','dependsOn']) || !keys.has(l.key)) return false;
+    }
+    if (data.anchor!==undefined && !namedFields(data.anchor,['motionIndex','sourceFrame','cueLayer','cueIndex','edge','offsetMs','move'])) return false;
+    const {checksum,...body}=data;
+    const encoder=new TextEncoder();
+    if (encoder.encode(JSON.stringify(data)).byteLength>manifestBytes) return false;
+    const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(canonical(body)));
+    return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')===checksum;
+  } catch { return false; }
+}
+
+export function bindSelection(manifest,reply) {
+  if (!reply?.ready || !digest(reply.selection?.digest) || !Array.isArray(reply.items) ||
+      reply.items.length!==manifest.assets.length) return null;
+  const bindings={};
+  for (const [i,row] of reply.items.entries()) {
+    const a=manifest.assets[i];
+    if (row?.state!=='bound' || row.key!==a.key || row.sha256!==a.sha256 || row.type!==a.type || !refRun(row.ref)) return null;
+    bindings[a.key]=row.ref;
+  }
+  const {run,ref,digest:hash}=reply.selection;
+  if (!runId(run) || run!==refRun(ref) || ref!==bindings[manifest.primary]) return null;
+  return {run,ref,digest:hash,manifest,bindings};
+}

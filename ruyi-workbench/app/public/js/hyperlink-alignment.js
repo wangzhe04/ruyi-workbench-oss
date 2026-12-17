@@ -15,6 +15,8 @@ export function anchorEvidence(host,anchor) {
   const summary=el('div','hl-tools hl-anchor');
   summary.append(badge(text('alignmentSaved')),note(shiftText(anchor)),badge(precision(anchor.precision)));
   if (count(anchor.sourceFrame)) summary.append(badge(text('frame',{frame:anchor.sourceFrame})));
+  if (count(anchor.frameMs) && count(anchor.cueMs)) summary.append(
+    note(text('anchorTimes',{motion:anchor.frameMs,cue:anchor.cueMs})));
   host.append(summary);
 }
 

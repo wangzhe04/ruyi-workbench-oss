@@ -119,6 +119,14 @@
 .hl-anchor, .hl-pair { padding: var(--sp-3); border-radius: var(--r-md); background: var(--accent-soft); }
 .hl-pair .hl-field { color: var(--ink); }
 .hl-group[data-group="addMedia"] { border-top: 0; margin-block-start: calc(-1 * var(--sp-3)); }
+.hl-group[data-group="restoreTrack"] { border-top: 0; margin-block-start: calc(-1 * var(--sp-3)); }
+.hl-group[data-group="restoreTrack"] :is(.hl-id, .hl-field, select) { max-width: 100%; overflow-wrap: anywhere; }
+.hl-group[data-group="restoreTrack"] input[type="file"] { padding: 0; border: 0; border-radius: 0; cursor: pointer; }
+.hl-group[data-group="restoreTrack"] input::file-selector-button {
+  font: inherit; padding: 6px 10px; color: var(--ink); background: var(--panel-2); cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-md); margin-inline-end: var(--sp-2);
+}
+.hl-transfer-status:empty { display: none; }
 .hl-dialog [role="alert"] { color: var(--warn-fg); }
 @media (max-width: 710px) {
   .hl-backdrop { padding: 8px; }

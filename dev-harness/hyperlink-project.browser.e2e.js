@@ -22,6 +22,12 @@ function take(n) {
     previews:[n === 3 ? {...preview,candidate:1} : preview]};
 }
 const takes = [take(1),take(2),take(3)];
+const transfer={schema:'ruyi.hyperlink.selection.v1',track:'walk',revision:5,primary:'a1',
+  assets:[{key:'a1',profile:'motion',role:'master',type:'motion.clip',sha256:takes[2].sha256,bytes:333}],
+  layers:[{key:'a1',lane:'main',atMs:0,inMs:0,outMs:4000}]};
+const sorted=v=>Array.isArray(v)?v.map(sorted):!v || typeof v!=='object'?v:
+  Object.fromEntries(Object.keys(v).sort().map(k=>[k,sorted(v[k])]));
+transfer.checksum=createHash('sha256').update(JSON.stringify(sorted(transfer))).digest('hex');
 takes[0].profile={startSupport:'left',endSupport:'both',turnDegrees:-43,horizontalPathMetres:2.4,averageSpeedMetresPerSecond:.6};
 takes[0].labels=['walk'];
 takes[0].analysis={sourceStart:8,sourceEnd:26,fps:30,status:'failed',issues:[
@@ -63,8 +69,16 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await evaluate(`(() => {
       const request = window.fetch.bind(window);
       const items = ${JSON.stringify(takes)}, history = ${JSON.stringify(imports)};
+      const transfer = ${JSON.stringify(transfer)};
       const media=Uint8Array.from(atob('${video.toString('base64')}'), c=>c.charCodeAt(0));
       window.hlTest={calls:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}]};
+      hlTest.attach=(body=transfer)=>{
+        const input=document.querySelector('[data-group=restoreTrack] input[type=file]');
+        const files=new DataTransfer();
+        files.items.add(new File([JSON.stringify(body)],'transfer.json',{type:'application/json'}));
+        input.files=files.files;
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      };
       const store=URL.createObjectURL.bind(URL),release=URL.revokeObjectURL.bind(URL);
       URL.createObjectURL=blob=>{ const url=store(blob); if (blob.type==='video/mp4') hlTest.urls.add(url); return url; };
       URL.revokeObjectURL=url=>{ hlTest.urls.delete(url); release(url); };
@@ -111,7 +125,13 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
           return json(hlTest.proposed);
         }
         if (data.action==='selected') return json(data.track==='walk' ? {revision,latestRevision:hlTest.rev,run:current.run,
-          ref:current.ref,digest:current.digest,state:'partial',layers:2} : {revision:0,latestRevision:0});
+          ref:current.ref,digest:current.digest,state:'partial',layers:2,editAllowed:hlTest.edit} : {revision:0,latestRevision:0,editAllowed:hlTest.edit});
+        if (data.action==='rebind') {
+          const choices=[current,{...current,ref:'rlink:'+current.run+':9'}].map(({ref,run})=>({ref,run}));
+          const selected=choices.find(c=>c.ref===data.bindings?.a1);
+          return json({ready:!!selected,editAllowed:hlTest.edit,selection:selected && {...selected,digest:current.digest},
+            items:[{...transfer.assets[0],state:hlTest.missing?'missing':selected?'bound':'ambiguous',ref:selected?.ref,choices}]});
+        }
         if (data.action==='select') {
           if (!hlTest.edit) throw Error('read-only select');
           if (hlTest.conflict || data.expectedRevision!==hlTest.rev) return json({ok:false,code:'rlink.conflict'});
@@ -265,6 +285,27 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await type('.hl-revision input',1);
     await click('.hl-revision button');
     ok(await wait("!!document.querySelector('.hl-channel') && !!document.querySelector('.hl-revision .hl-warn') && !document.querySelector('[data-group=addMarker], [data-group=addMedia], .hl-cues [aria-pressed]')"), 'past revisions cannot be modified');
+    await click('[data-group=restoreTrack] summary');
+    await evaluate("hlTest.attach({content:'untrusted text'})");
+    ok(await wait("!!document.querySelector('[data-group=restoreTrack] [role=alert]') && !hlTest.calls.some(c=>c.action==='rebind') && !document.querySelector('.hl-project').textContent.includes('untrusted text')"),
+      'unrelated JSON rejected locally before the binding request');
+    await evaluate("hlTest.missing=true;hlTest.attach()");
+    ok(await wait("!!document.querySelector('[data-group=restoreTrack] .hl-jobs li') && !document.querySelector('.hl-restore')"),
+      'missing assets cannot advance to the target track');
+    await evaluate("hlTest.missing=false;hlTest.attach()");
+    ok(await wait("document.querySelector('[data-group=restoreTrack] select')?.options.length===3 && !document.querySelector('.hl-restore')"),
+      'same-digest choices are explicit, never resolved by recency');
+    await evaluate("document.querySelector('[data-group=restoreTrack] select').selectedIndex=1");
+    await click('[data-group=restoreTrack] button');
+    ok(await wait("document.querySelector('.hl-restore input')?.value==='walk_copy'"),'rebound selection defaults to a separate track');
+    await type('.hl-restore input','walk');
+    await click('.hl-restore button');
+    if (!await wait("!!document.querySelector('[data-group=restoreTrack] .primary')")) throw Error('missing explicit transfer save');
+    await evaluate('hlTest.conflict=true');
+    await click('[data-group=restoreTrack] .primary');
+    ok(await wait("!!document.querySelector('[data-group=restoreTrack] [role=alert]') && hlTest.calls.at(-1).bindings.a1.endsWith(':3') && hlTest.calls.at(-1).expectedRevision===5 && hlTest.rev===5"),
+      'an existing track cannot be overwritten after a revision conflict and the chosen reference is pinned');
+    await evaluate('hlTest.conflict=false');
     await evaluate('hlTest.edit=false');
     await click('[data-section=library]');
     if (!await wait("!!document.querySelector('[data-group=selectVersion]')")) throw Error('missing library after history');
@@ -292,6 +333,12 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await evaluate('hlTest.edit=false');
     await click('[data-section=timeline]');
     if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing cue on narrow screen');
+    await click('[data-group=restoreTrack] summary');
+    await evaluate("hlTest.attach()");
+    if (!await wait("!!document.querySelector('[data-group=restoreTrack] select')")) throw Error('missing ambiguity picker');
+    ok(await evaluate("[...document.querySelectorAll('[data-group=restoreTrack], .hl-jobs, .hl-line')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'ambiguous references fit the narrow transfer view');
+    await click('[data-group=restoreTrack] summary');
     await click('.hl-cues [aria-pressed]');
     await click('.hl-pair button');
     ok(await wait("document.querySelector('[data-group=cueIntervals] .primary')?.textContent.includes('Draft')"),

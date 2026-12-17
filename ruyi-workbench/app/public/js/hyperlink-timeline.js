@@ -3,6 +3,7 @@ import { text, note, heading, button, opName, statusText, badge, feedback, numbe
 import { runId, trackName, rows, count, positive, digest, refRun, frameRange } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
 import { trackEditor, mountMedia, motionLanes, cueButtons, anchorEvidence } from './hyperlink-alignment.js';
+import { mountTransfer, exportButton } from './hyperlink-transfer.js';
 
 const identifier = value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(value);
 const times = (start,end) => text('times',{start,end});
@@ -123,6 +124,7 @@ export async function renderTimeline(host,ctx) {
   wrap.append(form);
   if (total>80) wrap.append(pager(total,80));
   if (positive(unreadable)) wrap.append(note(text('unreadable',{n:unreadable})));
+  mountTransfer(wrap,{...ctx,editAllowed:editAllowed===true});
   wrap.append(details);
   host.append(wrap);
   let ticket = 0;
@@ -161,6 +163,7 @@ export async function renderTimeline(host,ctx) {
           button(text('draftLayers'),()=>draft(text('layersDraft',{track,n:head.revision}))));
         return;
       }
+      exportButton(track,head.revision,controls,ctx);
       let request = 0;
       const pane = el('div','hl-stack');
       details.append(pane);

@@ -80,13 +80,13 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// HyperLink 项目视图 P1，views/hyperlink.css 增加同步对比、选段、时间轴与重建计划的响应式布局。
-// 将该层替回 3035acd4c 复现前值 992e6694…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 动作库，views/hyperlink.css 增加项目检索、帧数及支撑范围筛选与窄屏布局。
 // 将该层替回 2f7d99588 复现前值 ffe20bb2…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 跨媒体对齐，views/hyperlink.css 增加字幕区间、偏移预估与锚点记录的窄屏换行样式。
 // 将该层替回 bf494474d 复现前值 0bedcbfc…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '5b7542d48dffbc3066182b76228bbfa9d00f51d7f22567d7f44da18d000d2c8d';
+// HyperLink 2.0 清单迁移，views/hyperlink.css 增加文件选择器和长素材引用的换行样式。
+// 将该层替回 adeda31bc 复现前值 5b7542d4…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '13c68bb9bd0f94ad351f10a90ed90025c00321106c003a9c1b0e837e88f687bf';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

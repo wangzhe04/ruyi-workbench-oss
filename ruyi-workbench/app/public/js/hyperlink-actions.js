@@ -86,7 +86,7 @@ export function showComparison(host,a,b,ctx) {
       for (const id of reuse.filter(runId)) lines.push({title:text('reusePossible'),code:id.slice(0,8)});
       tasks.replaceChildren(lines.length ? jobList(lines) : note(text('noRebuild')), note(text('recheck')));
       if (plan.tasks?.length > 80 || plan.reused?.length > 80 || positive(plan.unreadable)) tasks.append(note(text('partialList')));
-      if (actions.length) mountSelection(tasks,b,ctx,a);
+      if (actions.length || reuse.length) mountSelection(tasks,b,ctx,a);
     } catch (e) { if (!signal.aborted) feedback(tasks,e.detail || e); }
     finally { inspect.disabled = false; }
   });

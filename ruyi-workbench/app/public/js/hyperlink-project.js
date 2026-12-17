@@ -150,7 +150,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     try {
       if (view==='timeline' || view==='plans') {
         await (view==='timeline' ? renderTimeline : renderPlans)(section,{
-          query, signal, activeTrack, offset, draft, pager, pickedFrame,
+          query, signal, activeTrack, offset, draft, pager, pickedFrame, openTrack, current,
           rememberTrack:name=>{ activeTrack=name; },
           openClip:ref=>{ view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh(); },
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }

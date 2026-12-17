@@ -2,6 +2,7 @@
 require('../lib/self-isolate-home.js');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { readFileSync } = require('node:fs');
@@ -153,6 +154,34 @@ test('editor action set checks require an intact transition sequence and reload 
   }
   assert.equal(playbackVerified({...r,checks:[]}),false);
   assert.equal(playbackVerified({...r,state:'failed'}),false);
+});
+
+test('transfer checksums are order independent and every selected reference remains pinned', async () => {
+  const {checkedManifest,bindSelection}=await model;
+  const body={schema:'ruyi.hyperlink.selection.v1',assets:[
+    {key:'a1',type:'motion.clip',role:'master',profile:'motion',sha256:sourceSha256,bytes:1200},
+    {key:'a2',type:'subtitle',role:'source',profile:'asset',sha256:'d'.repeat(64),bytes:200}],
+    primary:'a1',track:'walk',revision:4,layers:[
+      {lane:'main',atMs:567,key:'a1',inMs:0,outMs:2000},{lane:'marks',event:'beat',atMs:322},
+      {lane:'subtitle',atMs:0,key:'a2',inMs:0,outMs:1500}]};
+  const sort=v=>Array.isArray(v)?v.map(sort):!v || typeof v!=='object'?v:
+    Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])]));
+  const sign=o=>({...o,checksum:createHash('sha256').update(JSON.stringify(sort(o))).digest('hex')});
+  const manifest=sign(body);
+  assert.equal(await checkedManifest(manifest),true);
+  assert.equal(await checkedManifest(sort(manifest)),true);
+  for(const bad of [{...manifest,track:'tampered'},sign({...body,layers:[]}),sign({...body,rawText:'untrusted'}),
+    sign({...body,assets:body.assets.slice().reverse()}),sign({...body,primary:'a9'}),null]) {
+    assert.equal(await checkedManifest(bad),false);
+  }
+  const reply={ready:true,selection:{run,digest:'a'.repeat(64),ref:item.ref},
+    items:body.assets.map((row,i)=>({...row,ref:'rlink:'+run+':'+i,state:'bound'}))};
+  assert.deepEqual(bindSelection(manifest,reply).bindings,{a1:item.ref,a2:'rlink:'+run+':1'});
+  assert.equal(bindSelection(manifest,{...reply,ready:false}),null);
+  assert.equal(bindSelection(manifest,{...reply,selection:{...reply.selection,ref:reply.items[1].ref}}),null);
+  for(const patch of [{state:'ambiguous'},{sha256:sourceSha256},{type:'audio'},{ref:'../motion'}]) {
+    assert.equal(bindSelection(manifest,{...reply,items:[reply.items[0],{...reply.items[1],...patch}]}),null);
+  }
 });
 
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {

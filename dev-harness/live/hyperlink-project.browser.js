@@ -132,6 +132,38 @@ const {ok} = suite;
       'cue boundary at 600 ms moves frame 1 to it with a single rounded 567 ms adjustment');
     await fx.evaluate("document.querySelector('.hl-anchor').scrollIntoView({block:'center'})");
     await screenshot('alignment-saved');
+    const downloads=path.join(fx.root,'test-downloads');
+    fs.mkdirSync(downloads,{recursive:true});
+    await fx.cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+    await click('[data-download=track]');
+    const file=path.join(downloads,'HyperLink-walk-r4.json');
+    for (let retry=0;retry<100 && !fs.existsSync(file);retry++) await new Promise(resolve=>setTimeout(resolve,100));
+    if (!fs.existsSync(file)) throw Error('selection manifest was not downloaded');
+    const raw=fs.readFileSync(file,'utf8');
+    const manifest=JSON.parse(raw);
+    ok(manifest.schema==='ruyi.hyperlink.selection.v1' && manifest.assets.length===2 && manifest.layers.length===3 &&
+      manifest.anchor?.sourceFrame===1 && !raw.includes('Fixture one') && !raw.includes(fx.root),
+      'downloaded manifest contains file identities, timing and the source frame without local paths or subtitle text');
+    await click('[data-group=restoreTrack] summary');
+    const {root}=await fx.cdp.send('DOM.getDocument');
+    const {nodeId}=await fx.cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'[data-group=restoreTrack] input[type=file]'});
+    await fx.cdp.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+    await expect("document.querySelector('.hl-restore input')?.value==='walk_copy' && document.querySelectorAll('[data-group=restoreTrack] .hl-jobs li').length===2",
+      'rebind resolves each registered artifact and proposes a separate track');
+    await click('.hl-restore button');
+    await expect("!!document.querySelector('[data-group=restoreTrack] .primary')",'no revision is created until a separate confirmation');
+    await fx.evaluate("document.querySelector('.hl-restore').scrollIntoView({block:'center'})");
+    await screenshot('rebind');
+    await click('[data-group=restoreTrack] .primary');
+    await expect("!!document.querySelector('[data-group=restoreTrack] .hl-restore + .hl-stack button:not(.primary)') && !document.querySelector('[data-group=restoreTrack] [role=alert]')",
+      'second explicit action saves the verified transfer');
+    await click('[data-group=restoreTrack] .hl-restore + .hl-stack button');
+    await expect("document.querySelector('.hl-track input')?.value==='walk_copy' && document.querySelector('.hl-revision input')?.value==='1' && !!document.querySelector('.hl-anchor') && document.querySelectorAll('.hl-cues [aria-pressed]').length===2",
+      'reopened track contains the original cue anchor, layers and timing');
+    await type('.hl-track input','walk');
+    await click('.hl-track button');
+    await expect("document.querySelector('.hl-revision input')?.value==='4' && document.querySelector('.hl-anchor')?.textContent.includes('567')",
+      'source track stays at revision 4 with the original timing adjustment');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) {
     if (fx?.evaluate) {
