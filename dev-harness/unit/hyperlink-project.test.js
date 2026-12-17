@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
 const root = path.resolve(__dirname,'../../ruyi-workbench/app/public');
 const model = import(pathToFileURL(path.join(root,'js/hyperlink-model.js')).href);
 const run = 'a'.repeat(32), sourceSha256 = 'a'.repeat(64);
@@ -181,6 +181,48 @@ test('transfer checksums are order independent and every selected reference rema
   assert.equal(bindSelection(manifest,{...reply,selection:{...reply.selection,ref:reply.items[1].ref}}),null);
   for(const patch of [{state:'ambiguous'},{sha256:sourceSha256},{type:'audio'},{ref:'../motion'}]) {
     assert.equal(bindSelection(manifest,{...reply,items:[reply.items[0],{...reply.items[1],...patch}]}),null);
+  }
+});
+
+test('project view labels, message parameters and documentation mirrors stay in sync', () => {
+  const entries=(directory,language)=>Object.fromEntries(Object.entries(JSON.parse(
+    readFileSync(path.join(directory,language+'.json'),'utf8'))).filter(([key])=>key.startsWith('hl.')));
+  const read=language=>{
+    const ui=entries(path.join(root,'locales'),language);
+    assert.deepEqual(entries(path.resolve(__dirname,'../../docs/i18n/locales'),language),ui);
+    return ui;
+  };
+  const zh=read('zh-CN'),en=read('en-US');
+  assert.deepEqual(Object.keys(zh).sort(),Object.keys(en).sort());
+  const vars=s=>(s.match(/{{[a-zA-Z0-9_]+}}/g)||[]).sort();
+  for(const key of Object.keys(zh)) {
+    assert.ok(zh[key]?.trim() && en[key]?.trim(),key);
+    assert.deepEqual(vars(zh[key]),vars(en[key]),key);
+  }
+  const js=path.join(root,'js');
+  for(const file of readdirSync(js).filter(name=>name.startsWith('hyperlink-') && name.endsWith('.js'))) {
+    for(const m of readFileSync(path.join(js,file),'utf8').matchAll(/\b(?:text|group|label|numberField)\(\s*'([a-zA-Z][\w.-]*)'/g)) {
+      if (!m[1].endsWith('.')) assert.ok(zh['hl.'+m[1]],file+' '+m[1]);
+    }
+  }
+});
+
+test('a failed preview preserves master availability and permits a separate verified review', async () => {
+  const {reviewFailure,matchingPreviews,validClip}=await model;
+  const {hyperlinkSummary}=await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
+  const failed={...item,state:'partial',reviewUnavailable:{candidate:1,reason:'preview_failed'}};
+  assert.equal(validClip(failed),true);
+  assert.equal(reviewFailure(failed).applies,true);
+  assert.equal(reviewFailure({...failed,candidate:2}).applies,false);
+  assert.deepEqual(matchingPreviews(failed),[]);
+  const later={...preview,ref:'rlink:'+'f'.repeat(32)+':1'};
+  assert.deepEqual(matchingPreviews({...failed,previews:[preview,later]}),[later]);
+  for (const quality of [undefined,{passed:true,acceptedCount:1,targetAccepted:1}]) {
+    const rlink={...failed,schema:'ruyi.hyperlink.v1',profile:'motion',quality,artifacts:[item],
+      checks:[{name:'preview_unavailable',status:'not_verified'}]};
+    const labels=hyperlinkSummary('toolbox_kimodo__kimodo_generate',{ok:true,rlink},key=>key);
+    assert.equal(labels[0],'hl.masterPreviewFailed');
+    assert.ok(!labels.includes('hl.shortfall'));
   }
 });
 

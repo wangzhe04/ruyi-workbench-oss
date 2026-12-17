@@ -163,6 +163,29 @@ export function motionDetails(host,item,intervals) {
   loopEvidence(host,item.loop);
   repairEvidence(host,item.repair);
   targetRows(host,item.targets,0,item.frames,select);
+  jobTiming(host,item.timing);
+}
+
+const clockValue = value=>value>=1000 ? number(value/1000,2)+' s' : number(value,1)+' ms';
+export function jobTiming(host,timing) {
+  if (!measured(timing?.totalMs) || !['cpu','worker','serial'].includes(timing.lane)) return;
+  const {wrap,panel}=group('timing');
+  wrap.firstChild.append(' · '+text('lane.'+timing.lane)+' · '+clockValue(timing.totalMs));
+  const list=el('dl','hl-metrics');
+  for (const key of ['firstPreviewMs','startupMs','workerQueueMs','gpuQueueMs','modelLoadMs','inferenceMs','analysisMs',
+    'validationMs','exportMs','editorMs','previewMs']) {
+    if (!measured(timing[key]) || key==='firstPreviewMs' && timing[key]>timing.totalMs) continue;
+    const part=el('div');
+    part.append(el('dt','',text('timing.'+key)),el('dd','',clockValue(timing[key])));
+    list.append(part);
+  }
+  if (list.childElementCount) panel.append(list);
+  for (const [i,round] of rows(timing.rounds,4).entries()) {
+    if (count(round?.seed) && positive(round.samples) && measured(round.inferenceMs)) panel.append(
+      note(text('roundTime',{n:i+1,seed:round.seed,count:round.samples,time:clockValue(round.inferenceMs)})));
+  }
+  panel.append(note(text('timingScope')));
+  host.append(wrap);
 }
 
 function repairEvidence(host,repair) {
@@ -249,5 +272,12 @@ export function editorDetails(host,editor) {
   panel.append(note(text('rigInfo',{mapped:rig.mapped,n:rig.skinnedMeshes,scale:number(rig.scale,5),mode:text('root.'+rig.rootMotion)})),
     note(text('rigError',{position:number(rig.maxPositionErrorMetres*1000,2),rotation:number(rig.maxRotationErrorDegrees,2)})),
     note('SHA-256  '+rig.profile));
+  if (count(rig.supportFrames)) {
+    const support=el('div','hl-tools');
+    support.append(badge(text('rigSupport',{n:rig.supportFrames})));
+    if (Number.isFinite(rig.heightOffsetMetres)) support.append(badge(text('heightOffset',{value:number(rig.heightOffsetMetres*1000,2)})));
+    if (rig.supportFrames && measured(rig.supportHeightP95Metres)) support.append(badge(text('heightP95',{value:number(rig.supportHeightP95Metres*1000,2)})));
+    panel.append(support);
+  }
   host.append(wrap);
 }

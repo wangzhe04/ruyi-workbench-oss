@@ -22,6 +22,9 @@ function take(n) {
     previews:[n === 3 ? {...preview,candidate:1} : preview]};
 }
 const takes = [take(1),take(2),take(3)];
+takes[2].quality={passed:true,acceptedCount:3,targetAccepted:3};
+takes[2].reviewUnavailable={candidate:3,reason:'preview_failed'};
+takes[2].checks=[{name:'preview_unavailable',status:'not_verified'}];
 const transfer={schema:'ruyi.hyperlink.selection.v1',track:'walk',revision:5,primary:'a1',
   assets:[{key:'a1',profile:'motion',role:'master',type:'motion.clip',sha256:takes[2].sha256,bytes:333}],
   layers:[{key:'a1',lane:'main',atMs:0,inMs:0,outMs:4000}]};
@@ -30,6 +33,8 @@ const sorted=v=>Array.isArray(v)?v.map(sorted):!v || typeof v!=='object'?v:
 transfer.checksum=createHash('sha256').update(JSON.stringify(sorted(transfer))).digest('hex');
 takes[0].profile={startSupport:'left',endSupport:'both',turnDegrees:-43,horizontalPathMetres:2.4,averageSpeedMetresPerSecond:.6};
 takes[0].labels=['walk'];
+takes[0].timing={lane:'cpu',totalMs:1200,firstPreviewMs:920,workerQueueMs:0,analysisMs:67,
+  rounds:[{seed:42,samples:3,inferenceMs:816}]};
 takes[0].analysis={sourceStart:8,sourceEnd:26,fps:30,status:'failed',issues:[
   {metric:'maxContactDriftMetres',value:.091,limit:.04,frames:[13,18]}],metrics:{maxContactDriftMetres:.091},
   targets:[{joint:'left-foot',frame:19,errorMetres:.019,toleranceMetres:.02,passed:true}]};
@@ -40,6 +45,8 @@ takes[0].repair={fixedSupport:true,evaluationSpace:'travel',status:'applied',
 const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_editor_import',state:'done',
   delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:78,sampledFrames:[0,59,119]},checks:[{name:'editor_asset_reload',status:'passed'}]},
   {run:'c'.repeat(32),jobId:'1'.repeat(32),operation:'motion_editor_import',state:'failed'}];
+imports[0].editor.targetRig={profile:'a'.repeat(64),skinnedMeshes:2,mapped:60,scale:1,rootMotion:'travel',
+  maxPositionErrorMetres:.02,maxRotationErrorDegrees:.3,supportFrames:57,heightOffsetMetres:-.013,supportHeightP95Metres:.003};
 imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_playback',state:'done',
   delivery:'editor_playback_verified',checks:[{name:'editor_asset_reload',status:'passed'}],editor:{engine:'godot',reloaded:true,
     profile:'b'.repeat(64),sha256:'c'.repeat(64),revision:'e'.repeat(64),names:['walk','stop'],framesChecked:77,
@@ -156,6 +163,10 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
         throw Error('unmatched action: '+data.action);
       };
     })()`);
+    if (!await evaluate("!!document.querySelector('#toolPane [data-tab=artifacts]')?.getClientRects().length")) await click('#toggleToolsBtn');
+    await click('#toolPane [data-tab=artifacts]');
+    ok(await wait("document.querySelector('#tab-artifacts')?.classList.contains('active') && !!document.querySelector('#hyperlinkProjectBtn')?.getClientRects().length"),
+      'project entry is visible from the workbench artifact panel');
     await click('#hyperlinkProjectBtn');
     ok(await wait("document.querySelectorAll('.hl-entry').length===3") ,'three bound masters listed');
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('3 / 4') && document.querySelector('.hl-metrics').textContent.includes('90 mm')"), 'partial batch and continuous-contact drift visible');
@@ -176,6 +187,9 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await click('[data-group=repairEvidence] summary');
     ok(await evaluate("document.querySelector('[data-group=repairEvidence]').textContent.includes('4 mm') && document.querySelector('[data-group=repairEvidence]').textContent.includes('已撤回')"),
       'repair distinguishes rejected stages from delivered measurements');
+    await click('[data-group=timing] summary');
+    ok(await evaluate("['CPU','1.2 s','920 ms','816 ms'].every(s=>document.querySelector('[data-group=timing]').textContent.includes(s))"),
+      'job timing keeps first preview and round inference times distinct');
     await click('.hl-search [aria-expanded]');
     await type('.hl-search input[type=search]','walk');
     await type('.hl-advanced input[type=text]','somaskel77');
@@ -194,6 +208,8 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('reset filters');
     await click('.hl-entry:nth-child(3)');
     ok(await evaluate("hlTest.urls.size===0 && !document.querySelector('.hl-player') && document.querySelector('.hl-pane').textContent.includes('暂无匹配')"), 'switch revokes the blob and mismatched candidate is unavailable');
+    ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('主动作可用，预览生成失败') && !document.querySelector('.hl-pane').textContent.includes('未达目标')"),
+      'a rendering failure does not turn an accepted master into an insufficient batch');
     await click('.hl-entry:nth-child(2)');
     await evaluate('hlTest.corrupt=true');
     await click('.hl-player button');
@@ -316,6 +332,9 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await evaluate('hlTest.edit=true');
     await click('.hl-nav [data-section=history]');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('工程已回读验证') && !hlTest.urls.size"), 'project reload evidence requires a verified receipt');
+    await click('[data-group=rig] summary');
+    ok(await evaluate("['57','-13 mm','P95 3 mm'].every(s=>document.querySelector('[data-group=rig]').textContent.includes(s))"),
+      'retargeted support evidence keeps signed height offsets and percentiles');
     await click('.hl-entry:nth-child(3)');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('walk → stop') && !!document.querySelector('[data-group=transitionEvidence]') && !document.querySelector('.hl-media button')"),
       'verified editor action set has its own evidence and never offers a single-asset retry');

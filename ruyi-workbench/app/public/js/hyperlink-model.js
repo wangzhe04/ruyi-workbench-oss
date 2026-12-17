@@ -16,12 +16,23 @@ export function validClip(item) {
     && (item.candidate == null || positive(item.candidate));
 }
 
+// A partial delivery can still have met every requested motion-quality target.
+export function reviewFailure(item) {
+  if (item?.state!=='partial') return null;
+  const info=item.reviewUnavailable || rows(item.checks).find(c=>c?.name==='preview_unavailable' && c.status==='not_verified');
+  if (info?.reason!=='preview_failed') return null;
+  return {candidate:positive(info.candidate)?info.candidate:null,
+    applies:!positive(item.candidate) || !positive(info.candidate) || item.candidate===info.candidate};
+}
+
 // The proxy can come from another review job. Its own artifact hash is distinct
 // from the identity of the master it depicts. Old unbound MP4s cannot be guessed.
 export function matchingPreviews(item) {
   if (!validClip(item)) return [];
+  const failed=reviewFailure(item)?.applies;
   return rows(item.previews, 128).filter(p => p?.type === 'video' && p.role === 'preview'
     && refRun(p.ref) && digest(p.sha256) && p.sourceSha256 === item.sha256
+    && !(failed && refRun(p.ref)===item.run)
     && p.sourceFps === item.fps && count(p.sourceStart) && positive(p.sourceEnd)
     && p.sourceEnd <= item.frames && p.sourceEnd > p.sourceStart
     && positive(p.fps) && positive(p.frames)

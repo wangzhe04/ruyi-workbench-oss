@@ -103,8 +103,17 @@ export function hyperlinkSummary(name, result, t, tCount) {
   } else if (result.pending) {
     labels.push(t('hyperlink.pending'));
   } else if ((link.state === 'done' || link.state === 'partial') && Array.isArray(link.artifacts)) {
-    if (link.state === 'partial') labels.push(Number.isSafeInteger(link.quality?.acceptedCount) && Number.isSafeInteger(link.quality?.targetAccepted)
-      ? t('hl.shortfall',{accepted:link.quality.acceptedCount,target:link.quality.targetAccepted}) : t('hl.state.partial'));
+    if (link.state==='partial') {
+      const q=link.quality;
+      if (Number.isSafeInteger(q?.acceptedCount) && q.acceptedCount>=0 && Number.isSafeInteger(q?.targetAccepted) && q.acceptedCount<q.targetAccepted) {
+        labels.push(t('hl.shortfall',{accepted:q.acceptedCount,target:q.targetAccepted}));
+      }
+      if (link.reviewUnavailable?.reason==='preview_failed' || Array.isArray(link.checks) &&
+          link.checks.some(c=>c?.name==='preview_unavailable' && c.status==='not_verified' && c.reason==='preview_failed')) {
+        labels.push(t('hl.masterPreviewFailed'));
+      }
+      if (!labels.length) labels.push(t('hl.state.partial'));
+    }
     const master = link.artifacts.find(a => a?.type === 'motion.clip' && a.role === 'master');
     if (Number.isSafeInteger(master?.joints) && Number.isSafeInteger(master.frames)) {
       labels.push(t('hyperlink.motion', {joints:master.joints,frames:master.frames}));

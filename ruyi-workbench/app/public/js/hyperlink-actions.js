@@ -1,8 +1,8 @@
 import { el } from './util.js';
 import { runId, rows, positive, count,
-  markers, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection } from './hyperlink-model.js';
+  markers, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection, reviewFailure } from './hyperlink-model.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, clipTitle, clipKind,
-  numberField, label, group, progress } from './hyperlink-controls.js';
+  numberField, label, group, progress, partialStatus } from './hyperlink-controls.js';
 import { mountPlayback } from './hyperlink-playback.js';
 
 const title = item => clipTitle(item) + ' · ' + item.run.slice(0,6);
@@ -54,6 +54,8 @@ function comparisons(first,second) {
 export function showComparison(host,a,b,ctx) {
   const {signal, draft, query} = ctx;
   const pair = bestPair(a,b);
+  for (const item of [a,b]) if (reviewFailure(item)?.applies) host.append(
+    note(title(item)+' · '+partialStatus(item)));
   const stage = el('section','hl-media');
   host.append(stage);
   if (pair) {

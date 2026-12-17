@@ -2,7 +2,7 @@ import { el, fmtTime } from './util.js';
 import { apiErrorInfo } from './net.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
-import { count, positive, candidateMetrics, skeletonName } from './hyperlink-model.js';
+import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
 export const note = caption => el('p','hl-sub',caption);
@@ -45,8 +45,16 @@ export function clipTitle(item) {
 }
 export function partialStatus(item) {
   const q = item.quality;
-  return count(q?.acceptedCount) && positive(q?.targetAccepted) ?
-    text('shortfall',{accepted:q.acceptedCount,target:q.targetAccepted}) : statusText('partial');
+  const messages=[];
+  if (count(q?.acceptedCount) && positive(q?.targetAccepted) && q.acceptedCount<q.targetAccepted) {
+    messages.push(text('shortfall',{accepted:q.acceptedCount,target:q.targetAccepted}));
+  }
+  const failed=reviewFailure(item);
+  if (failed) {
+    if (!failed.applies) messages.push(text('otherPreviewFailed',{n:failed.candidate}));
+    else messages.push(text(matchingPreviews(item).length ? 'laterPreview' : 'masterPreviewFailed'));
+  }
+  return messages.join(' · ') || statusText('partial');
 }
 export function clipKind(item) {
   const name = skeletonName(item.skeleton) ? item.skeleton : '';

@@ -8,7 +8,7 @@ import { count, positive, runId, refRun, rows, matchingPreviews, coverage, edito
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
-import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary } from './hyperlink-library.js';
+import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
 import { text, note, heading, button, opName, statusText, date, metricList, feedback, badge,
   clipTitle, clipKind, partialStatus } from './hyperlink-controls.js';
 function receiptNote(item) {
@@ -391,6 +391,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (r.delivery==='targets_unmet') pane.append(badge(text('targetsUnmet'),'warn'));
       if (r.scope==='masters') pane.append(badge(text('mastersOnly'),'warn'));
       if (r.operation==='motion_analyze' && r.state==='done') reportSummary(pane,r.analysis);
+      jobTiming(pane,r.timing);
       if (r.state === 'invalid') pane.append(note(text('stale')));
       if (r.legacy) pane.append(note(t('hyperlink.legacy')));
       const masters = rows(r.artifacts,128).filter(a => a?.type==='motion.clip' && a.role==='master');
