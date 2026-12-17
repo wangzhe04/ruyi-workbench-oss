@@ -138,6 +138,11 @@ test('[cache layers] changed reference generation drops bound thinking before se
 });
 
 
+function selectionFingerprintSource(source) {
+  const key = source.match(/^\s*const skillSelectionKey = [^\n]+;/m)?.[0];
+  assert.ok(key,'evaluate the live selection fingerprint in this isolated scope');
+  return key + '\n';
+}
 test('[cache layers] async capture revalidates skill revocation, current provider models, and budgets one generation', async () => {
   const vm = require('node:vm');
   const { bracedBlock } = require('../lib/source-slice');
@@ -151,6 +156,7 @@ test('[cache layers] async capture revalidates skill revocation, current provide
     caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, stewardPrompt: null,
     sys: 'BASE', cachePrompt: null, catalogReferences: '', parallelRules: 'HOST', volatileExtras: '', turnPolicyExtras: 'TURN POLICY',
     memoryTurnTail: 'MEMORY TAIL', cacheSkillConfig: {}, cacheSkillSelection: '',
+    partialSkills: [], skillChars: 24000, skillSequence: null,
     buildVolatileParts: (_p, _t, _c, _cfg, pm, skills) => ({ full: 'legacy', rules: 'RULE', references: pm.text + skills.map(s => s.description).join(''), turn: 'STATE' }),
     effectiveSkillSelection: srv.effectiveSkillSelection, readConfig: async () => current,
     readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
@@ -158,7 +164,7 @@ test('[cache layers] async capture revalidates skill revocation, current provide
     neutralizeAuthoredText: x => x, getAgentWorkflows: async () => [], buildOrchestrateHint: () => '',
     buildModelHint: async (_config, p) => { if (revoke) context.session.skills = []; return p.models.join(','); } };
   vm.createContext(context);
-  vm.runInContext(render + '\n' + refresh + '\nthis.refresh = refreshCachePromptScope;', context);
+  vm.runInContext(selectionFingerprintSource(source) + render + '\n' + refresh + '\nthis.refresh = refreshCachePromptScope;', context);
   await context.refresh();
   assert.ok(context.cachePrompt.references.includes('CURRENT'));
   assert.ok(!context.cachePrompt.references.includes('STALE'));
@@ -811,6 +817,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
       session: { id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }],
         mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
       currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],
+      partialSkills: [], skillChars: 24000, skillSequence: null,
       promptMemoryConflicts: null, promptMemoryStatus: null, initialTools: tools, caps: {}, workingDir: root,
       useCachePromptLayers: true, stewardVolatile: false, useVolatileTail: true, sys: 'BASE',
       cachePrompt: null, cachePromptPrefix: null, cacheSkillConfig: {}, cacheSkillSelection: '[]',
@@ -824,7 +831,8 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
       sessionNotesInjectEnabled: () => true, buildSessionNotesInjectPrompt: () => context.notes,
       logEvent() {}, activeTraceId: 'cache-layer-fixture' };
     vm.createContext(context);
-    vm.runInContext(append + '\n' + references + '\nthis.append=appendPromptToLastUserMessage;\n'
+    vm.runInContext(selectionFingerprintSource(source) + 'cacheSkillSelection = skillSelectionKey(cacheSkillConfig);\n'
+      + append + '\n' + references + '\nthis.append=appendPromptToLastUserMessage;\n'
       + bracedBlock(source, 'const prepareSessionNotesPrompt =') + '\n' + bracedBlock(source, 'const renderPromptLayers =')
       + '\n' + bracedBlock(source, 'const buildBodyWithLayout =') + '\nthis.render=renderPromptLayers;this.build=buildBodyWithLayout;', context);
     context.render(); await context.build(true);

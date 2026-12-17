@@ -73,6 +73,15 @@ function beforeRetention(value) {
   assert.equal(hash(value),history.baseSha256);return value;
 }
 function beforeCollaborationAuth(value) {
+  // HyperLink project queries and preview reads were added together after
+  // collaboration. Reduce only the complete reviewed token-only registry.
+  if (hash(value)==='2cbc765fc46db96ddd6c3f34e737e35969e9252c93663794e344b2131ce83b7c') {
+    const rows=["  { m: 'POST', p: '/api/hyperlink/project', auth: 'token' },",
+      "  { m: 'POST', p: '/api/hyperlink/preview', auth: 'token' },"].join('\n')+'\n';
+    assert.equal(value.split(rows).length,2);
+    value=value.replace(rows,'');
+    assert.equal(hash(value),'a564b5e33330bf7b5035162e455127c307a7080055c5c4165e45b0797c24c571');
+  }
   // Both collaboration POSTs entered the same registry together. Only that
   // complete revision can be reduced to the preceding image-auth registry.
   if (hash(value) !== 'a564b5e33330bf7b5035162e455127c307a7080055c5c4165e45b0797c24c571') return value;
