@@ -1,14 +1,16 @@
-import { count, positive, digest, refRun, skeletonName } from './hyperlink-model.js';
+import { count, positive, digest, refRun } from './hyperlink-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];
 export const styles=['neutral','restrained','expressive'];
+export const purposes=['general','reach','sit','carry','stairs','passage','slide'];
+export const skeletons=['somaskel77','somaskel30','smplx22','g1skel34'];
 export const budgetMax={generations:3,candidates:12,repairs:3,reviews:3,auditions:8,frameSteps:3600000};
 export const defaultBudget={generations:1,candidates:2,repairs:1,reviews:1,auditions:3};
 export const stages=['blocked','audition','generate','repair','review','stop','ready','resume'];
 export const reasonCodes=['missing_contact','missing_space','window_outside_motion','box_too_small','contact_conflict',
   'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','no_match',
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
-  'verify_edit','confirmed_preview','scope_changed'];
+  'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig'];
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));
@@ -41,12 +43,54 @@ const both=names=>['left','right'].flatMap(side=>names.map(name=>side+name));
 const bones=['lowerSpine','middleSpine','upperSpine','neck',...both(['UpperArm','Forearm','Wrist','Thigh','Shin','Ankle'])];
 export const angleMetrics=[...both(['ElbowFlexion','KneeFlexion']),'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw',
   ...bones.flatMap(name=>[name+'Swing',name+'Twist'])];
-export function briefConstraints(input) {
+const criteriaBounds={
+  framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
+  turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
+  displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
+  maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],
+  maxLoopRotationDegrees:[0,180],maxLoopContactMismatch:[0,4]
+};
+const span=r=>[r.startFrame,r.endFrame].every(n=>n===undefined || count(n)) &&
+  (r.startFrame??0)<(r.endFrame??9600) && (r.endFrame??9600)<=9600;
+function validCriteria(c,loopMode) {
+  if (!exact(c,['grip',...Object.keys(criteriaBounds)]) || !Object.keys(c).length) return false;
+  for (const [key,val] of Object.entries(c)) {
+    if (key==='grip') {
+      if (!exact(val,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
+          !within(val.distanceMetres,0,5) || !within(val.toleranceMetres,0,1) || !span(val)) return false;
+    } else if (!within(val,...criteriaBounds[key]) ||
+        (key.startsWith('frames') || key==='maxLoopContactMismatch') && !count(val) ||
+        key.startsWith('maxLoop') && !loopMode || key.includes('Min') && val>c[key.replace('Min','Max')]) return false;
+  }
+  return true;
+}
+
+function motionInputs(o,seconds,loopMode) {
+  if (o.criteria!==undefined && !validCriteria(o.criteria,loopMode)) return false;
+  if (o.targets!==undefined) {
+    if (!Array.isArray(o.targets) || !o.targets.length || o.targets.length>32 || !o.targets.every(t=>
+        exact(t,['joint','frame','position','toleranceMetres','falloffFrames']) && limbs.includes(t.joint) &&
+        vector(t.position) && count(t.frame) && t.frame<9600 &&
+        (t.toleranceMetres===undefined || within(t.toleranceMetres,0,10)) &&
+        (t.falloffFrames===undefined || positive(t.falloffFrames) && t.falloffFrames<=120)) ||
+        new Set(o.targets.map(t=>t.joint+'/'+t.frame)).size!==o.targets.length) return false;
+  }
+  if (o.fixedReach!==undefined && (!Array.isArray(o.fixedReach) || !o.fixedReach.length || o.fixedReach.length>12 ||
+      !o.fixedReach.every(r=>exact(r,['joint','anchor','maxMetres','startFrame','endFrame']) && limbs.includes(r.joint) &&
+        vector(r.anchor) && within(r.maxMetres,0,10) && span(r)))) return false;
+  const frames=Math.floor(seconds*30+1e-8);
+  return o.rootPath===undefined || Array.isArray(o.rootPath) && o.rootPath.length>=2 && o.rootPath.length<=64 &&
+    o.rootPath.every((p,i,path)=>exact(p,['frame','x','z']) && count(p.frame) && p.frame<frames &&
+      (!i || p.frame>path[i-1].frame) && within(p.x,-10000,10000) && within(p.z,-10000,10000));
+}
+
+export function briefConstraints(input,seconds=2,loopMode='') {
   if (typeof input!=='string' || input.length>16384) return null;
   if (!input.trim()) return {};
   try {
     const o=JSON.parse(input);
-    if (!exact(o,['scene','space','limits','biomechanics','groundMetres']) ||
+    if (!exact(o,['scene','space','limits','biomechanics','groundMetres','criteria','targets','rootPath','fixedReach']) ||
+        !motionInputs(o,seconds,loopMode) ||
         o.groundMetres!==undefined && !within(o.groundMetres,-10000,10000)) return null;
     for (const name of ['scene','space']) {
       if (o[name]===undefined) continue;
@@ -71,10 +115,11 @@ export function briefConstraints(input) {
 }
 
 export function briefParams(v) {
-  const {activity,style,seconds,steps,samples,loopMode,skeleton,query,ref,budget,constrained}=v;
+  const {activity,style,purpose='general',seconds,steps,samples,loopMode,skeleton,query,ref,budget,constrained,lockFeet=false}=v;
   if (!activities.includes(activity) || !styles.includes(style) || !Number.isFinite(seconds) || seconds<1 || seconds>10 ||
       !positive(steps) || steps>1000 || !positive(samples) || samples>8 || ![undefined,'','travel','inPlace'].includes(loopMode) ||
-      (skeleton && !skeletonName(skeleton)) || typeof query!=='string' || query.length>128 ||
+      (skeleton && !skeletons.includes(skeleton)) || typeof query!=='string' || query.length>128 ||
+      !purposes.includes(purpose) || typeof lockFeet!=='boolean' ||
       (ref!=null && !refRun(ref)) || !budget || typeof constrained!=='boolean') return null;
   const limits={};
   for (const [key,max] of Object.entries(budgetMax)) {
@@ -83,9 +128,10 @@ export function briefParams(v) {
     if (!count(value) || value>max) return null;
     limits[key]=value;
   }
-  const extra=briefConstraints(v.constraints);
+  const extra=briefConstraints(v.constraints,seconds,loopMode);
   if (!extra) return null;
   return {activity,style,seconds,steps,samples,budget:limits,...extra,
+    ...(purpose!=='general'?{purpose}:{}),...(lockFeet?{lockFeet:true}:{}),
     ...(skeleton?{skeleton}:{}),...(loopMode?{loopMode}:{}),...(query.trim()?{query:query.trim()}:{}),
     ...(ref?{refs:[ref]}:{}),...(constrained?{constrained:true}:{})};
 }
@@ -98,12 +144,15 @@ export function checkedBrief(data,request) {
       !positive(e.frames) || e.frames>300 || !count(e.candidates) || e.candidates>8 ||
       !positive(e.steps) || e.steps>1000 || e.frameSteps!==e.frames*e.candidates*e.steps ||
       !count(e.previewCap) || e.previewCap>budgetMax.reviews) return false;
-  if (request && (e.steps!==request.steps || e.candidates>request.samples)) return false;
+  if (request && (e.steps!==request.steps || e.candidates>request.samples ||
+      request.seconds!==undefined && e.frames!==Math.floor(request.seconds*30+1e-8))) return false;
   for (const [key,max] of Object.entries(budgetMax)) {
     const limit=data.budget.limits[key];
     const used=data.budget.used[key];
-    if (!count(limit) || limit>max || !count(used) || used>max) return false;
+    if (!count(limit) || limit>max || !count(used) || used>limit) return false;
     if (request?.budget?.[key]!==undefined && limit!==request.budget[key]) return false;
   }
-  return true;
+  return e.previewCap<=data.budget.limits.reviews-data.budget.used.reviews &&
+    e.frameSteps<=data.budget.limits.frameSteps-data.budget.used.frameSteps &&
+    e.candidates<=data.budget.limits.candidates-data.budget.used.candidates;
 }

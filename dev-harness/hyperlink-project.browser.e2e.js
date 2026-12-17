@@ -180,16 +180,16 @@ imports.push(trialJob);
         if (data.action==='brief') {
           const {budget,constrained,space,samples,steps,seconds}=data.brief;
           if (hlTest.holdBrief) await new Promise(resolve=>hlTest.finishBrief=resolve);
-          const frames=Math.round(seconds*30), frameSteps=frames*samples*steps;
+          const frames=Math.floor(seconds*30+1e-8), frameSteps=frames*samples*steps;
           const limits={frameSteps,...budget};
           const used=Object.fromEntries(Object.keys(limits).map(k=>[k,0]));
           const reasons=constrained && !space?['missing_space']:!budget.auditions?['insufficient_budget']:[];
           return json({executed:!!hlTest.badBrief,briefId:'a'.repeat(64),stage:reasons.length?'blocked':'audition',
             reasons:reasons.length?reasons:['verify_existing','INJECT_ME'],
-            matches:reasons.length?[]:[{ref:items[1].ref,frames:120,fps:30,verified:false,previews:1},
+            matches:reasons.length?[]:[{ref:items[1].ref,sha256:items[1].sha256,candidate:2,frames:120,fps:30,verified:false,previews:1},
               {ref:items[0].ref,frames:120,fps:30,verified:true,previews:1},{ref:'INJECT_ME',frames:120,fps:30,verified:false,previews:1}],
             budget:{limits,used},estimate:{frames,candidates:samples,steps,frameSteps,unit:'frame_steps',previewCap:limits.reviews,providerTokens:null},
-            next:{tool:'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
+            next:{tool:hlTest.allowReview?'motion_audition':'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
         }
         if (data.action==='library') {
           if (hlTest.download==='hold') items[0].sha256='${lateHash}';
@@ -724,7 +724,7 @@ imports.push(trialJob);
     await type('.hl-brief textarea','');
     await click('.hl-brief [name=constrained]');
     await click('.hl-brief .primary');
-    ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]')"),
+    ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]') && !document.querySelector('[data-draft=brief]')"),
       'a missing required volume blocks reuse and describes the correction');
     await click('[data-group=briefAdvanced] button');
     await click('[data-group=briefBudget] summary');
@@ -752,6 +752,8 @@ imports.push(trialJob);
     await click('.hl-brief .primary');
     ok(await wait("document.querySelectorAll('[data-match]').length===1 && document.querySelector('.hl-estimate')?.textContent.includes('3600') && document.querySelector('[data-match]').dataset.match.endsWith(':2')"),
       'only safe unverified match references and a correct frame-step product are shown');
+    ok(await evaluate("!document.querySelector('[data-draft=brief]') && document.querySelector('[data-match]').textContent.includes('Take 2')"),
+      'a mismatched proposed tool is never accepted and artifact offsets are not shown as candidate ordinals');
     ok(await evaluate("(()=>{const b=hlTest.calls.at(-1).brief;return b.refs[0].endsWith(':1') && b.activity==='slide' && b.style==='expressive' && b.budget.auditions===2 && b.biomechanics.limits[0].maxDegrees===140 && b.space[0].mode==='inside' && !('constraints' in b) && !document.querySelector('.hl-dialog').textContent.includes('INJECT_ME') && hlTest.calls.slice(hlTest.before).every(c=>c.action==='brief') && document.querySelector('#promptInput').value===hlTest.previousPrompt})()"),
       'preflight checks use one explicit candidate and parsed constraints, never author or send prompts');
     await click('[data-group=briefUsage] summary');
@@ -768,6 +770,24 @@ imports.push(trialJob);
     await click('[data-section=brief]');
     ok(await evaluate("!document.querySelector('[name=reuse]').checked && document.querySelector('.hl-brief [name=seconds]').value==='2.5' && !document.querySelector('.hl-estimate')"),
       'returning preserves input settings without silently applying a previous checkbox or estimate to a new take');
+    await click('[data-group=briefAdvanced] summary');
+    await type('.hl-brief [name=purpose]','passage');
+    await type('.hl-brief [name=query]','PrivateQuery');
+    await type('.hl-brief textarea','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":75,"x":0,"z":1}]}');
+    await click('.hl-brief .primary');
+    ok(await evaluate("!document.querySelector('.hl-brief form [role=alert]').hidden && !hlTest.calls.at(-1).brief"),
+      'root trajectory samples must be strictly ordered inside the requested duration');
+    await type('.hl-brief textarea','');
+    await click('[data-group=briefAdvanced] button');
+    await evaluate("hlTest.allowReview=true");
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.purpose==='passage' && hlTest.calls.at(-1).brief.rootPath[1].frame===74"),
+      'passage example fits the requested duration and returns an explicit review action');
+    await click('[data-draft=brief]');
+    ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.startsWith(hlTest.previousPrompt) && document.querySelector('#promptInput').value.includes('a'.repeat(64)) && !['INJECT_ME','PrivateQuery','rootPath','boxMin'].some(s=>document.querySelector('#promptInput').value.includes(s))"),
+      'a review draft appends only the validated ID without forwarding raw constraints, search terms or tool arguments');
+    await click('#hyperlinkProjectBtn');
+    if (!await wait("!!document.querySelector('.hl-pane')")) throw Error('missing panel after review draft');
     await fx.escape();
     ok(await wait("!document.querySelector('.hl-dialog')"),'Escape closes the dialog');
     await evaluate("hlTest.reject='rlink.protected'");

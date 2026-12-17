@@ -343,6 +343,78 @@ const {ok} = suite;
     await click('[data-section=timeline]');
     await expect("!!document.querySelector('.hl-revision') && ![...document.querySelectorAll('.hl-track select option')].some(o=>o.value==='library') && document.querySelector('.hl-revision input').value==='5'",
       'catalog-only edits create no track or timeline revisions');
+    await click('[data-section=brief]');
+    await click('.hl-brief [name=reuse]');
+    await click('[data-group=briefAdvanced] summary');
+    await click('[name=constrained]');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('.hl-brief-result .hl-halt') && !document.querySelector('[data-match]')",
+      'requiring absent constraints stops the plan before it can suggest a reusable source');
+    await click('[name=constrained]');
+    await click('[data-group=briefAdvanced] summary');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('[data-match]').length===1 && document.querySelector('.hl-estimate')?.textContent.includes('2880') && document.querySelector('.hl-brief-result').textContent.includes('尚未')",
+      'preflight checks one explicit take and estimates the requested work without claiming constraint verification');
+    await click('[data-group=briefUsage] summary');
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-brief, .hl-brief-result, .hl-brief-limit, .hl-nav')].every(n=>n.scrollWidth<=n.clientWidth+1) && [...document.querySelectorAll('.hl-brief-result dd')].every(n=>n.textContent.startsWith('0 / '))"),
+      'read-only preflight usage remains zero and fits mobile');
+    await fx.evaluate("document.querySelector('.hl-brief-result').scrollIntoView({block:'start'})");
+    await screenshot('preflight-mobile');
+    await fx.resize(1280,900);
+    await click('.hl-brief [name=reuse]');
+    await type('.hl-brief [name=query]','Studio Walk');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('[data-match]').length===1 && !!document.querySelector('.hl-estimate')",
+      'looking up a newly saved tag finds a single candidate');
+    await click('[data-group=briefUsage] summary');
+    await fx.evaluate("document.querySelector('.hl-brief').scrollTop=0");
+    await screenshot('preflight');
+    await click('[data-match]');
+    await expect("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.querySelector('.hl-meta code:nth-of-type(2)').textContent.endsWith("+JSON.stringify(hash)+")",
+      'a preflight match returns to the verified take and exact digest');
+    await click('[data-section=brief]');
+    await click('[data-group=briefAdvanced] summary');
+    const fields='.hl-brief [name=';
+    for (const purpose of ['reach','sit','stairs','passage','carry','slide']) {
+      await type(fields+'purpose]',purpose);
+      await click('[data-group=briefAdvanced] button');
+      await click('.hl-brief .primary');
+      await expect("!!document.querySelector('[data-draft=brief]') && !!document.querySelector('.hl-estimate') && !document.querySelector('.hl-halt')",
+        purpose+' constraint example passes a live plan check with no execution');
+      await click('[data-group=briefAdvanced] button:nth-of-type(2)');
+    }
+    await click('[name=lockFeet]');
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief-result')?.textContent.includes('锁脚') && !document.querySelector('[data-draft=brief]')",
+      'intentional sliding with foot locking is blocked before it can result in an action');
+    await click('[name=lockFeet]');
+    await type(fields+'purpose]','general');
+    await click('[data-group=briefAdvanced] summary');
+    await click('[data-group=briefBudget] summary');
+    await type(fields+'frameSteps]',1440);
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-estimate')?.textContent.includes('剩余预算支持 1 条') && !!document.querySelector('[data-draft=brief]')",
+      'a 1440-frame-step cap reduces the generation estimate from two takes to one');
+    await type(fields+'frameSteps]',0);
+    await type(fields+'query]','does-not-exist');
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-halt') && !document.querySelector('[data-draft=brief]') && document.querySelector('.hl-estimate')?.textContent.includes('0 帧步')",
+      'a zero compute budget with no matching clip cannot result in a generation draft');
+    await type(fields+'query]','Studio Walk');
+    await click('.hl-brief .primary');
+    await expect("document.querySelectorAll('[data-match]').length===1 && !!document.querySelector('[data-draft=brief]')",
+      'zero generation budget still permits planning a CPU check on a tagged, matching motion');
+    await fx.evaluate("document.querySelector('#promptInput').value='保留已有输入'");
+    await click('[data-draft=brief]');
+    const draft=await fx.evaluate("document.querySelector('#promptInput').value");
+    const id=/brief\.id=([a-f0-9]{64})/.exec(draft)?.[1];
+    if (!id) throw Error('Missing exact controlled workflow identity');
+    ok(draft.startsWith('保留已有输入\n') && !draft.includes('Studio Walk') && !draft.includes('rootPath') && !draft.includes('jobs/'),
+      'review draft preserves text and omits conditions, query and source paths');
+    const resumed=(await fx.request('POST','/api/hyperlink/project',{sessionId:fx.sid,action:'brief',brief:{id}})).json;
+    ok(resumed.ok===true && resumed.executed===false && resumed.stage==='audition' && resumed.briefId===id &&
+      resumed.matches.length===1 && resumed.estimate.frameSteps===0 && Object.values(resumed.budget.used).every(n=>n===0),
+      'the draft ID retrieves the same unspent read-only proposal from this isolated thread');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) {
     if (fx?.evaluate) {
@@ -352,6 +424,8 @@ const {ok} = suite;
       if (status) console.error('Selection state',status);
       const plan=await fx.evaluate("document.querySelector('.hl-proposals')?.innerText?.slice(0,400)").catch(()=>null);
       if (plan) console.error('Proposal state',plan);
+      const preflight=await fx.evaluate("document.querySelector('.hl-brief-result')?.innerText?.slice(0,400)").catch(()=>null);
+      if (preflight) console.error('Preflight state',preflight);
     }
     suite.fail(e.message);
   } finally {

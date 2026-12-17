@@ -163,7 +163,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
     stage.replaceChildren(section);
     try {
       if (view==='brief') {
-        renderBrief(section,{query,signal,current,openClip},currentTake,briefMemory);
+        renderBrief(section,{query,signal,current,openClip,draft,
+          history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
+        },currentTake,briefMemory);
         message.textContent=text('briefFooter');
         return;
       }

@@ -414,6 +414,34 @@ test('preflight carries only known numeric constraints, an explicit take and the
   }
 });
 
+test('purpose-specific fields validate ordered paths, targets, fixed anchors, grips and loop criteria',async()=>{
+  const {briefParams,briefConstraints,defaultBudget,purposes}=await preflight;
+  const target={joint:'left-hand',frame:20,position:[-.3,1,.5],falloffFrames:1,toleranceMetres:.015};
+  const fixed={joint:'left-hand',anchor:[-.2,1.5,.2],maxMetres:.65};
+  const path=[{frame:0,x:0,z:0},{frame:59,x:0,z:2}];
+  const criteria={framesMin:60,framesMax:60,speedMin:.3,speedMax:3,pathMinMetres:1,pathMaxMetres:3,
+    turnMinDegrees:-20,turnMaxDegrees:20,displacementMinMetres:1,riseMinMetres:-.5,riseMaxMetres:.5,
+    maxLoopContactMismatch:2,grip:{distanceMetres:.4,toleranceMetres:.03,startFrame:19,endFrame:23}};
+  const vals={activity:'walk',style:'neutral',seconds:2,samples:2,steps:24,query:'',constrained:false,
+    loopMode:'travel',skeleton:'somaskel77',budget:defaultBudget,
+    constraints:JSON.stringify({targets:[target],fixedReach:[fixed],rootPath:path,criteria})};
+  for (const purpose of purposes) {
+    const brief=briefParams({...vals,purpose});
+    assert.equal(brief.purpose??'general',purpose);
+    assert.deepEqual(brief.criteria,criteria);
+    assert.deepEqual(brief.rootPath,path);
+  }
+  for (const change of [{loopMode:''},{purpose:'unknown'},{lockFeet:'yes'},{skeleton:'arbitrary'},
+    {seconds:1.99},{constraints:'{"device":"auto"}'}]) assert.equal(briefParams({...vals,...change}),null);
+  for (const obj of [{rootPath:path.toReversed()},{rootPath:[path[0],path[0]]},{rootPath:[path[0],{...path[1],y:2}]},
+    {targets:[target,target]},{targets:[{...target,position:[1,2]}]},{targets:[{...target,falloffFrames:0}]},
+    {fixedReach:[{...fixed,anchor:null}]},{fixedReach:[{...fixed,maxMetres:11}]},
+    {criteria:{...criteria,speedMin:5}},{criteria:{...criteria,grip:{...criteria.grip,toleranceMetres:2}}},
+    {criteria:{...criteria,framesMax:10.5}},{criteria:{...criteria,maxLoopContactMismatch:5}}]) {
+    assert.equal(briefConstraints(JSON.stringify(obj),2,'travel'),null);
+  }
+});
+
 test('preflight projections reject active execution, changed budgets and malformed workload arithmetic',async()=>{
   const {defaultBudget,checkedBrief}=await preflight;
   const limits={...defaultBudget,frameSteps:2880};
@@ -439,8 +467,9 @@ test('project view labels, message parameters and documentation mirrors stay in 
     return ui;
   };
   const zh=read('zh-CN'),en=read('en-US');
-  const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics}=await preflight;
+  const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes}=await preflight;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    purpose:purposes,purposeTip:purposes.filter(k=>k!=='general'),
     budget:Object.keys(budgetMax),briefReason:reasonCodes,bioMetric:angleMetrics})) {
     for (const name of names) assert.ok(zh['hl.'+section+'.'+name],section+' '+name);
   }
