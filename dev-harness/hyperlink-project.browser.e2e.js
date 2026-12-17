@@ -124,6 +124,20 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
       checks:{biomechanics:'passed',criteria:'failed'},
       reference:{...similar,phaseOffsetFraction:-.125,score:100,components:{pose:100,dynamics:100,tempo:100,phase:100,support:100}}}
   ]}});
+const signals={startSpeedMetresPerSecond:4.849087,middleSpeedMetresPerSecond:3.612747,endSpeedMetresPerSecond:.294064,
+  brakingFraction:.939357,apexMetres:.000856,sidewaysFraction:.048029,absTurnDegrees:5.641081,
+  footLiftMetres:.062099,stepAlternations:6,doubleSupportFraction:.266667,supportStatus:'estimated'};
+const stop={activity:'stop',status:'supported',score:96.035,signals,reasons:['travelling','slowing']};
+const moving={activity:'stop',status:'conflict',score:0,signals:{...signals,brakingFraction:0,endSpeedMetresPerSecond:5},
+  reasons:['travelling','still_moving']};
+const best=trialJob.audition.candidates[0];
+imports.push({run:'8'.repeat(32),state:'done',operation:'motion_audition',audition:{...trialJob.audition,
+  intent:'stop',eligibleCount:2,candidates:[{...best,intent:stop,score:61},
+    {...best,index:1,intent:moving,ref:takes[0].ref,sha256:takes[0].sha256,score:100}]}});
+imports.push({run:'9'.repeat(32),state:'done',operation:'motion_audition',audition:{...trialJob.audition,
+  intent:'stop',recommendedIndex:null,candidates:[{...best,intent:moving},{...trialJob.audition.candidates[1],
+    intent:stop,issues:[{metric:'brakingMinFraction',action:'review_intent',value:.939357,limit:.95,frames:null}],
+    issueCount:1,checks:{criteria:'failed'}}]}});
 (async () => {
   let fx;
   try {
@@ -151,9 +165,10 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
       const transfer = ${JSON.stringify(transfer)};
       const media=Uint8Array.from(atob('${video.toString('base64')}'), c=>c.charCodeAt(0));
       window.hlTest={calls:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}],masters:0};
-      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(value){
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async write(entries){
         if (hlTest.copyBlocked) throw Error('blocked');
-        hlTest.copied=value;
+        if (entries.length!==1 || entries[0].types.join()!=='text/plain') throw Error('unexpected clipboard type');
+        hlTest.copied=await (await entries[0].getType('text/plain')).text();
       }}});
       hlTest.attach=(body=transfer)=>{
         const input=document.querySelector('[data-group=restoreTrack] input[type=file]');
@@ -654,6 +669,16 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
       'a prop collision opens exactly the original master and both frames bounding the interpolated peak');
     await click('[data-section=history]');
     if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after bound collision');
+    await click('.hl-entry:nth-child(7)');
+    ok(await wait("document.querySelector('.hl-audition li:first-child')?.textContent.includes('停步 · 特征吻合') && document.querySelector('.hl-audition li:first-child').textContent.includes('优先复核') && !document.querySelector('.hl-audition li:last-child').textContent.includes('优先复核')"),
+      'a stop gets priority over an otherwise higher-scoring candidate that keeps travelling');
+    await click('.hl-audition li:first-child [data-group=trialChecks] summary');
+    await click('.hl-audition li:first-child [data-group=cueSignals] summary');
+    ok(await evaluate("['4.849 → 3.613 → 0.294 m/s','93.94%','明显减速','26.67%'].every(t=>document.querySelector('.hl-audition li:first-child').innerText.includes(t))"),
+      'speed windows, braking percentage, support and the underlying movement cue are visible');
+    await click('.hl-entry:nth-child(8)');
+    ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('暂无推荐') && !document.querySelector('.hl-audition').textContent.includes('优先复核') && document.querySelector('.hl-audition li:last-child').textContent.includes('下限 95%')"),
+      'no clip is recommended when a feasible take conflicts and the matching take misses a hard limit');
     await click('.hl-entry:nth-child(4)');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
       'history never presents a master-only record as whole-job completion');
@@ -771,8 +796,18 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
       'manual settings, including the automatic frame-step cap, survive multiple temporary presets');
     await evaluate("hlTest.before=hlTest.calls.length");
     await type('.hl-brief [name=activity]','slide');
+    await click('[data-group=cueLimits] summary');
+    await type('.hl-brief [name=sidewaysMinFraction]',101);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='sidewaysMinFraction' && !document.querySelector('.hl-brief form [role=alert]').hidden"),
+      'invalid percentages stay local and focus the numeric input');
+    await type('.hl-brief [name=sidewaysMinFraction]',80);
     await type('.hl-brief [name=style]','expressive');
     await click('[data-group=briefAdvanced] summary');
+    await type('.hl-brief textarea','{"criteria":{"sidewaysMinFraction":0.5}}');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-brief form [role=alert]').textContent.includes('different values')"),
+      'advanced constraints cannot silently overwrite visible acceptance requirements');
     await type('.hl-brief textarea','{"briefId":"untrusted"}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief form [role=alert]').hidden"),
@@ -782,6 +817,8 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]') && !document.querySelector('[data-draft=brief]')"),
       'a missing required volume blocks reuse and describes the correction');
+    ok(await evaluate("hlTest.calls.at(-1).brief.criteria.sidewaysMinFraction===.8 && !('cues' in hlTest.calls.at(-1).brief)"),
+      'a percentage input is passed once to the exact criterion in fractional units');
     await click('[data-copy=brief]');
     ok(await wait("document.querySelector('.hl-brief-result textarea[readonly]')?.value.includes('working area') && document.activeElement.selectionStart===0 && document.activeElement.selectionEnd===document.activeElement.value.length"),
       'a blocked preflight offers a selected, read-only manual summary when clipboard access is unavailable');
@@ -870,6 +907,7 @@ imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.purpose==='passage' && hlTest.calls.at(-1).brief.rootPath[1].frame===74 && hlTest.calls.at(-1).brief.referenceRef.endsWith(':2')"),
       'passage example fits the requested duration and returns an explicit review action');
+    await evaluate("document.querySelector('.hl-brief-result h4').textContent='INJECT_ME'");
     await click('[data-copy=brief]');
     ok(await wait("hlTest.copied?.includes('No work submitted') && hlTest.copied.includes('3600') && !['INJECT_ME','PrivateQuery','rootPath','boxMin','rlink:','a'.repeat(32),'2'.repeat(16)].some(s=>hlTest.copied.includes(s)) && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
       'the copied summary uses only localized costs, limits and reasons, with no IDs, tags, free text or model input');

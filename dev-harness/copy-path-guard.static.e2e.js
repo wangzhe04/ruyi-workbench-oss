@@ -165,6 +165,27 @@ ok(!/navigator\??\.clipboard/.test(copyPrimitives) && ['block', 'pre', 'copy'].e
   && copyPolicy.includes('await validatedCopy(request,') && copyPolicy.includes('expectedMessageHash'),
   '② 消息/代码/工具统一经来源与proof验证；未知来源OFF也须宿主proof，暂停OFF不能复制原文');
 const bootCopySource = read(PUBLIC, 'js', 'boot-failure.js');
+// HyperLink uses the shared activation reservation. Only a bound master
+// reference or a local summary of verified counts may reach that reservation.
+const hyperlinkControls = read(jsDir, 'hyperlink-controls.js');
+const hyperlinkWrite = functionBlock(hyperlinkControls, 'projectCopyButton');
+const hyperlinkCopy = functionBlock(read(jsDir, 'hyperlink-brief-model.js'), 'projectCopyText');
+const hyperlinkModules = fs.readdirSync(jsDir).filter(n => /^hyperlink-.*\.js$/.test(n));
+const hyperlinkSites = hyperlinkModules.flatMap(n => [...read(jsDir,n).matchAll(/\bbeginClipboardWrite\s*\(/g)].map(() => n));
+ok(hyperlinkSites.length===1 && hyperlinkSites[0]==='hyperlink-controls.js' &&
+  hyperlinkWrite.includes('const safe=projectCopyText(source,text)') && hyperlinkWrite.includes('if (!safe)') &&
+  hyperlinkWrite.includes("clipboard.resolve(new Blob([safe],{type:'text/plain'}))") &&
+  hyperlinkWrite.includes('if (!active() || projectCopyText(source,text)!==safe) return') &&
+  hyperlinkWrite.includes('field.readOnly=true') && hyperlinkWrite.includes('field.value=safe') &&
+  !/navigator|writeText|textContent|innerText|innerHTML/.test(hyperlinkWrite) &&
+  (hyperlinkWrite.match(/\.resolve\(/g)||[]).length===1 && (hyperlinkWrite.match(/\.value\s*=/g)||[]).length===1,
+  '② HyperLink 仅在当前视图允许复制，单次纯文本写入和被拒后的只读内容必须来自同一安全投影');
+ok(hyperlinkCopy.includes("source?.kind==='ref'") && hyperlinkCopy.includes('validClip(clip)') &&
+  hyperlinkCopy.includes('clip.ref===source.ref && clip.sha256===source.sha256?clip.ref:null') &&
+  hyperlinkCopy.includes("source?.kind!=='brief'") && hyperlinkCopy.includes('checkedBrief(data,request)') &&
+  hyperlinkCopy.includes('activities.includes(request?.activity)') && hyperlinkCopy.includes('reasonCodes.includes(r)') &&
+  !/\.query|\.path|\.next|\.arguments|\.criteria|\.tags|\.prompt|\.briefId|\.value|innerText|textContent|JSON\.stringify/.test(hyperlinkCopy),
+  '② HyperLink 只复制绑定的主动作引用，或经校验的预检用量与本地固定说明，拒绝路径、工具输入及用户原文');
 ok(!/writeText|selectNodeContents|knownOff|privacyState/.test(bootCopySource) && bootCopySource.includes('safeBootDiagText(err)') && bootCopySource.includes('beginClipboardWrite()'),
   '② 启动诊断按钮一律固定安全摘要，无原文复制或自动选择回退');
 // This narrow exception cannot expand into copying passwords, files, commands or arbitrary form values.

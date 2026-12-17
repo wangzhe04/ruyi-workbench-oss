@@ -1,6 +1,11 @@
 import { count, positive, digest, refRun, validClip } from './hyperlink-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];
+export const cueActivities=['idle','walk','run','turn','stop','jump','slide'];
+export const cueKeys={stop:['startSpeedMin','endSpeedMax','brakingMinFraction'],jump:['apexMinMetres'],
+  turn:['absTurnMinDegrees'],slide:['sidewaysMinFraction']};
+export const cueBounds={startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
+  sidewaysMinFraction:[0,1],apexMinMetres:[0,1000],absTurnMinDegrees:[0,36000]};
 export const styles=['neutral','restrained','expressive'];
 export const purposes=['general','reach','sit','carry','stairs','passage','slide'];
 export const skeletons=['somaskel77','somaskel30','smplx22','g1skel34'];
@@ -67,6 +72,7 @@ const bones=['lowerSpine','middleSpine','upperSpine','neck',...both(['UpperArm',
 export const angleMetrics=[...both(['ElbowFlexion','KneeFlexion']),'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw',
   ...bones.flatMap(name=>[name+'Swing',name+'Twist'])];
 const criteriaBounds={
+  ...cueBounds,
   framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
   turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
   displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
@@ -162,6 +168,21 @@ export function referenceSource(item) {
   return item?.skeleton==='g1skel34'?null:inventorySource(item);
 }
 
+// The simple controls use percentages. Both paths produce the same API units.
+// Conflicting advanced values require a choice, never an implicit overwrite.
+export function cueConstraints(activity,values,criteria={}) {
+  const keys=Object.hasOwn(cueKeys,activity)?cueKeys[activity]:[];
+  if (!exact(values,keys)) return null;
+  const merged={...criteria};
+  for (const [key,value] of Object.entries(values)) {
+    const scaled=key.endsWith('Fraction')?value/100:value;
+    if (!Number.isFinite(value) || !within(scaled,...cueBounds[key]) ||
+        Object.hasOwn(merged,key) && Math.abs(merged[key]-scaled)>1e-10) return null;
+    merged[key]=scaled;
+  }
+  return merged;
+}
+
 export function referenceProblem(source,target,skeleton) {
   if (!source) return '';
   if (source.ref===target?.ref || source.sha256===target?.sha256) return 'duplicate_reference';
@@ -194,6 +215,11 @@ export function briefParams(v) {
   }
   const extra=briefConstraints(v.constraints,seconds,loopMode);
   if (!extra) return null;
+  if (v.cues!==undefined) {
+    const criteria=cueConstraints(activity,v.cues,extra.criteria);
+    if (!criteria) return null;
+    if (Object.keys(criteria).length) extra.criteria=criteria;
+  }
   return {activity,style,seconds,steps,samples,budget:limits,...extra,
     ...(purpose!=='general'?{purpose}:{}),...(lockFeet?{lockFeet:true}:{}),
     ...(referenceRef?{referenceRef}:{}),
@@ -241,4 +267,25 @@ export function checkedBrief(data,request) {
   return e.previewCap<=data.budget.limits.reviews-data.budget.used.reviews &&
     e.frameSteps<=data.budget.limits.frameSteps-data.budget.used.frameSteps &&
     e.candidates<=data.budget.limits.candidates-data.budget.used.candidates;
+}
+
+// Only an exact master reference or typed counts and local labels are allowed
+// in a copy. Never derive the text from a mutable DOM node or raw response.
+export function projectCopyText(source,label) {
+  if (source?.kind==='ref') {
+    const clip=source.item;
+    return validClip(clip) && clip.ref===source.ref && clip.sha256===source.sha256?clip.ref:null;
+  }
+  if (source?.kind!=='brief') return null;
+  const {data,request}=source;
+  if (!activities.includes(request?.activity) || !checkedBrief(data,request) || data.matches.length>12) return null;
+  const {stage,estimate:e,budget:{limits}}=data;
+  const reasons=[...new Set(data.reasons.slice(0,24).filter(r=>reasonCodes.includes(r)))].slice(0,2);
+  const lines=[label('briefSummary',{name:label('activity.'+request.activity),frames:e.frames}),
+    label('briefStage.'+stage)];
+  if (stage!=='blocked' && data.matches.length) lines.push(label('briefFound',{n:data.matches.length}));
+  lines.push(...reasons.map(r=>label('briefReason.'+r)),
+    e.candidates?label(stage==='generate'?'briefWork':'briefPotential',{n:e.frameSteps}):label('briefNone'),
+    label('briefOps',{auditions:limits.auditions,repairs:limits.repairs,reviews:limits.reviews}),label('briefUnit'));
+  return lines.join('\n');
 }

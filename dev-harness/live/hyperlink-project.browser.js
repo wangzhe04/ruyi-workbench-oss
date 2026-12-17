@@ -395,7 +395,7 @@ const {ok} = suite;
     await screenshot('preflight');
     // Keep the live browser away from the user's system clipboard. Only the
     // final clipboard write is intercepted, after the real route returns.
-    await fx.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(text){window.testSummary=text}}})");
+    await fx.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async write(items){window.testSummary=await (await items[0].getType('text/plain')).text()}}})");
     await click('[data-copy=brief]');
     await expect("window.testSummary?.includes('2880') && window.testSummary.includes('本次未执行任务') && !window.testSummary.includes('Studio Walk') && !window.testSummary.includes('rlink:')",
       'the localized summary reports the live maximum without private search terms or source references');
@@ -434,6 +434,23 @@ const {ok} = suite;
     await screenshot('style-reference-mobile');
     await fx.resize(1280,900);
     await type(fields+'referenceRef]','');
+    await click('[data-group=briefAdvanced] summary');
+    for (const [activity,values] of [
+      ['stop',{startSpeedMin:1,endSpeedMax:.5,brakingMinFraction:70}],
+      ['jump',{apexMinMetres:.2}],['turn',{absTurnMinDegrees:60}],['slide',{sidewaysMinFraction:75}]
+    ]) {
+      await type(fields+'activity]',activity);
+      if (activity==='stop') await click('[data-group=cueLimits] summary');
+      for (const [key,value] of Object.entries(values)) await type(fields+key+']',value);
+      await click('.hl-brief .primary');
+      await expect("!!document.querySelector('[data-draft=brief]') && !document.querySelector('.hl-halt') && document.querySelectorAll('[data-group=cueLimits] input:enabled').length==="+Object.keys(values).length,
+        activity+' accepts human-readable movement requirements with no JSON');
+      if (activity==='stop') await screenshot('stop-requirements');
+    }
+    await type(fields+'activity]','general');
+    ok(await fx.evaluate("document.querySelector('[data-group=cueLimits]').hidden && !document.querySelector('[data-group=cueLimits] input:enabled') && !document.querySelector('.hl-estimate')"),
+      'inactive requirements are withdrawn when the movement type changes');
+    await click('[data-group=briefAdvanced] summary');
     await click('[name=reuse]');
     for (const purpose of ['reach','sit','stairs','passage','carry','slide']) {
       await type(fields+'purpose]',purpose);

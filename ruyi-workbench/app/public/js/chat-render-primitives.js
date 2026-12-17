@@ -151,6 +151,8 @@ export function hyperlinkSummary(name, result, t, tCount) {
     if (trial?.reviewRequired===true && Number.isSafeInteger(trial.count) && trial.count>0 && trial.count<=12 &&
         Number.isSafeInteger(trial.eligibleCount) && trial.eligibleCount>=0 && trial.eligibleCount<=trial.count) {
       labels.push(t('hl.trialCount',{hits:trial.eligibleCount,total:trial.count}));
+      if (trial.eligibleCount && trial.recommendedIndex===null &&
+          ['idle','walk','run','turn','stop','jump','slide'].includes(trial.intent)) labels.push(t('hl.cueNoPick'));
     }
     if (['passed','failed','measured','inconclusive'].includes(link.analysis?.status))
       labels.push(t('hl.analysis')+' · '+t('hl.analysis.'+link.analysis.status));

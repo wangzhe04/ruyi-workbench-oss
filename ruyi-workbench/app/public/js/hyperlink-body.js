@@ -1,9 +1,9 @@
 import { el } from './util.js';
-import { count, positive, rows, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
+import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
-import { angleMetrics } from './hyperlink-brief-model.js';
+import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
-  styleComparison, styleReasons, styleComponents, propEvidence } from './hyperlink-body-model.js';
+  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals } from './hyperlink-body-model.js';
 
 const format=(n,digits=1)=>String(Number(n.toFixed(digits)));
 const mm=v=>v>0 && v<.0001?'<0.1 mm':format(v*1000)+' mm';
@@ -399,7 +399,7 @@ function referenceNote(info) {
   return text('styleReason.'+(styleReasons.includes(info?.reason)?info.reason:'insufficient_evidence'));
 }
 
-function referenceDetails(host,source) {
+function referenceDetails(host,source,openClip) {
   const {wrap,panel}=group('styleReference');
   const ready=source?.status==='ready';
   wrap.firstChild.append(' · ',badge(text(ready?'styleReady':'analysis.inconclusive'),ready?'':'warn'));
@@ -410,6 +410,11 @@ function referenceDetails(host,source) {
       badge(text('joints',{n:source.joints})),badge(text('styleAngles',{n:source.angleCount})),
       el('span','hl-id','SHA-256 · '+source.sourceSha256.slice(0,12)));
     panel.append(labels);
+    if (refRun(source.ref)) {
+      const open=button(text('openReference'),()=>openClip(source.ref,source.sourceSha256));
+      open.dataset.go='reference';
+      panel.append(open);
+    }
   }
   panel.append(note(text('styleScope')));
   host.append(wrap);
@@ -440,8 +445,50 @@ function preferenceDetails(panel,summary,source,c) {
   }
 }
 
+const cueMetric={startSpeedMin:'startSpeedMetresPerSecond',endSpeedMax:'endSpeedMetresPerSecond',
+  brakingMinFraction:'brakingFraction',sidewaysMinFraction:'sidewaysFraction',
+  apexMinMetres:'apexMetres',absTurnMinDegrees:'absTurnDegrees'};
+function signalValue(key,n) {
+  if (!Number.isFinite(n)) return '—';
+  if (key.endsWith('Fraction')) return format(n*100,2)+'%';
+  if (key.endsWith('MetresPerSecond')) return format(n,3)+' m/s';
+  if (key.endsWith('Metres')) return mm(n);
+  return format(n,2)+(key.endsWith('Degrees')?'°':'');
+}
+
+function intentDetails(panel,summary,v) {
+  const name=text('activity.'+v.activity);
+  summary.append(badge(name+' · '+text('cueState.'+v.status),v.status==='supported'?'':'warn'));
+  const why=el('div','hl-tools');
+  if (Number.isFinite(v.score)) why.append(el('strong','',text('cueScore',{n:format(v.score)})));
+  for (const reason of v.reasons) why.append(badge(text('cueReason.'+reason)));
+  panel.append(why);
+  const s=v.signals;
+  if (['stop','walk','run'].includes(v.activity)) {
+    const speeds=cueSignals.slice(0,3).map(key=>Number.isFinite(s[key])?format(s[key],3):'—');
+    panel.append(note(text('cueSpeed',{values:speeds.join(' → ')})));
+  }
+  const top={stop:'brakingFraction',turn:'absTurnDegrees',jump:'apexMetres',slide:'sidewaysFraction',
+    walk:'stepAlternations',run:'stepAlternations',idle:'doubleSupportFraction'}[v.activity];
+  const {wrap,panel:body}=group('cueSignals');
+  wrap.firstChild.append(' · ',text('cueSignal.'+top)+' '+signalValue(top,s[top]));
+  const list=el('dl','hl-metrics');
+  for (const key of cueSignals) {
+    const row=el('div');
+    row.append(el('dt','',text('cueSignal.'+key)),el('dd','',signalValue(key,s[key])));
+    list.append(row);
+  }
+  body.append(list,note(text('cueScope')));
+  panel.append(wrap);
+}
+
 function trialIssueLabel(issue) {
   const key=issue.metric;
+  if (typeof key==='string' && Object.hasOwn(cueBounds,key)) {
+    const name=cueMetric[key];
+    const limit=Number.isFinite(issue.limit)?' · '+text(key.includes('Min')?'bodyMin':'bodyMax',{n:signalValue(name,issue.limit)}):'';
+    return text('cueSignal.'+name)+' · '+signalValue(name,issue.value)+limit;
+  }
   const conditions={
     framesMin:['frames',''],framesMax:['frames',''],speedMin:['speed',' m/s'],speedMax:['speed',' m/s'],
     turnMinDegrees:['turn','°'],turnMaxDegrees:['turn','°'],pathMinMetres:['path',' m'],pathMaxMetres:['path',' m'],
@@ -507,7 +554,13 @@ export function auditionDetails(host,a,openClip) {
   const reference=referenceEvidence(a);
   const list=el('ol','hl-jobs hl-audition');
   host.append(heading(text('trialCount',{hits:a.eligibleCount,total:a.count})),note(text('trialScope')));
-  if (a.reference) referenceDetails(host,reference);
+  if (a.intent) {
+    const recommendation=a.candidates.find(c=>c.index===a.recommendedIndex);
+    if (a.eligibleCount && !recommendation) host.append(badge(text('cueNoPick'),'warn'));
+    else if (recommendation && recommendation.intent.status!=='supported') host.append(badge(text('cueReview'),'warn'));
+    host.append(note(text('cuePurpose',{name:text('activity.'+a.intent)})));
+  }
+  if (a.reference) referenceDetails(host,reference,openClip);
   host.append(list);
   for (const c of a.candidates) {
     const row=el('li','hl-line'), box=el('div','hl-stack'), summary=el('div','hl-tools');
@@ -530,6 +583,7 @@ export function auditionDetails(host,a,openClip) {
       trialFinding(details.panel,c,trialIssueLabel(issue),issue.frames,openClip);
     }
     if (c.issueCount>c.issues.length) details.panel.append(note(text('trialMore',{n:c.issueCount})));
+    if (c.intent) intentDetails(details.panel,summary,c.intent);
     preferenceDetails(details.panel,summary,reference,c);
     if (c.index===a.recommendedIndex && (!a.reference || reference &&
         (c.reference?.status==='inconclusive' || styleComparison(reference,c)))) summary.append(badge(text('trialFirst')));

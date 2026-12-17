@@ -1,5 +1,5 @@
 import { el } from './util.js';
-import { text, button, note, badge, label, group, progress, feedback } from './hyperlink-controls.js';
+import { text, button, note, badge, label, group, progress, feedback, projectCopyButton } from './hyperlink-controls.js';
 import { refRun, runId, rows, count, trackName, copyTrackName, manifestBytes, checkedManifest, bindSelection } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
 import { masterBlob, maxArtifactBytes } from './hyperlink-playback.js';
@@ -50,24 +50,7 @@ export function mountDelivery(host,item,ctx) {
     download.disabled=true;
     status.append(note(text('masterTooLarge')));
   }
-  const copy=button(text('copyRef'),async()=>{
-    if (!active() || copy.disabled) return;
-    copy.disabled=true;
-    try {
-      await navigator.clipboard.writeText(item.ref);
-      if (active()) copied.replaceChildren(note(text('refCopied')));
-    } catch {
-      if (!active()) return;
-      const input=el('input');
-      input.type='text';
-      input.readOnly=true;
-      input.value=item.ref;
-      input.setAttribute('aria-label',text('copyRef'));
-      copied.replaceChildren(note(text('manualCopy')),input);
-      input.select();
-    } finally { copy.disabled=false; }
-  });
-  copy.dataset.copy='ref';
+  const copy=projectCopyButton({kind:'ref',item,ref:item.ref,sha256:item.sha256},copied,active);
   const ask=button(text('draftDelivery'),()=>{
     if (active()) ctx.draft(text('deliveryDraft',{ref:item.ref,sha256:item.sha256}));
   });

@@ -369,6 +369,30 @@ test('CPU auditions preserve input numbers, eligibility and explicit review befo
     {candidates:[first,{...other,eligible:true}]}]) assert.equal(auditionEvidence({...r,...patch}),null);
 });
 
+test('movement cues rank below hard checks but can leave compatible inventory without a recommendation',async()=>{
+  const {cueEvidence,auditionEvidence,cueSignals}=await anatomy;
+  const signals={...Object.fromEntries(cueSignals.map(k=>[k,0])),supportStatus:'estimated',brakingFraction:.94};
+  const intent={activity:'stop',status:'supported',score:96.035,signals,reasons:['travelling','slowing']};
+  const first={index:2,eligible:true,status:'passed',score:61,issueCount:0,issues:[],sha256:item.sha256,ref:item.ref,frames:60,intent};
+  const other={...first,index:1,score:100,sha256:'b'.repeat(64),intent:{...intent,status:'conflict',score:10,reasons:['still_moving']}};
+  const trial={schema:'ruyi.motion.audition.v1',count:2,eligibleCount:2,status:'passed',recommendedIndex:2,
+    reviewRequired:true,intent:'stop',candidates:[first,other]};
+  assert.equal(auditionEvidence(trial),trial);
+  assert.equal(auditionEvidence({...trial,candidates:[other,first]}),null);
+  assert.equal(auditionEvidence({...trial,recommendedIndex:1}),null);
+  const conflict={...trial,candidates:[other],count:1,eligibleCount:1,recommendedIndex:null};
+  assert.equal(auditionEvidence(conflict),conflict);
+  assert.equal(auditionEvidence({...conflict,recommendedIndex:1}),null);
+  const uncertain={...intent,status:'inconclusive',score:null,reasons:['missing_evidence'],
+    signals:{...signals,supportStatus:'sparse',doubleSupportFraction:null}};
+  assert.equal(cueEvidence('stop',{...first,intent:uncertain}),uncertain);
+  for (const p of [{activity:'walk'},{reasons:[]},{reasons:['user text']},{status:'weak'},{score:100.1},
+    {score:null},{signals:{...signals,brakingFraction:1.1}},{signals:{...signals,stepAlternations:60}},
+    {signals:{...signals,supportStatus:'sparse'}},{signals:{...signals,absTurnDegrees:-1}}]) {
+    assert.equal(cueEvidence('stop',{...first,intent:{...intent,...p}}),null);
+  }
+});
+
 test('reference scores combine available measurements only and preserve failed eligibility',async()=>{
   const {referenceEvidence,styleComparison}=await anatomy;
   const reference={schema:'ruyi.motion.reference.v1',weight:.35,status:'ready',advisoryOnly:true,sourceSha256:'c'.repeat(64),
@@ -415,6 +439,8 @@ test('motion cards report simultaneous failures and distinguish audition finding
   assert.ok(labels.includes('hl.bodyUnmet') && labels.includes('hl.spaceUnmet') && labels.some(k=>k.includes('hl.scene')));
   const trial={...link,operation:'motion_audition',checks:[],delivery:null,audition:{reviewRequired:true,count:4,eligibleCount:1}};
   assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_audition',{ok:true,rlink:trial},key=>key),['hl.trialCount']);
+  Object.assign(trial.audition,{intent:'turn',recommendedIndex:null});
+  assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_audition',{ok:true,rlink:trial},key=>key),['hl.trialCount','hl.cueNoPick']);
   trial.audition.eligibleCount=5;
   assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_audition',{ok:true,rlink:trial},key=>key),[]);
 });
@@ -541,6 +567,26 @@ test('carried boxes accept only bounded geometry and positive time windows',asyn
     {obstacles:[{...obstacle,source:'file'}]}]) assert.equal(parse(patch),null);
 });
 
+test('optional numerical criteria accept percentages locally and reject ambiguous advanced settings',async()=>{
+  const {briefParams,briefConstraints,defaultBudget,cueConstraints}=await preflight;
+  const fields={activity:'stop',style:'neutral',seconds:2,samples:2,steps:24,query:'',constraints:'',
+    cues:{startSpeedMin:1,endSpeedMax:.5,brakingMinFraction:70},budget:defaultBudget,constrained:false};
+  const wanted={startSpeedMin:1,endSpeedMax:.5,brakingMinFraction:.7};
+  assert.deepEqual(briefParams(fields).criteria,wanted);
+  assert.deepEqual(briefParams({...fields,constraints:'{"criteria":{"brakingMinFraction":0.7,"framesMin":3}}'}).criteria,{...wanted,framesMin:3});
+  assert.equal(briefParams({...fields,constraints:'{"criteria":{"brakingMinFraction":0.8}}'}),null);
+  assert.equal(briefParams({...fields,activity:'idle'}),null);
+  assert.equal(briefParams({...fields,cues:{}}).criteria,undefined);
+  assert.deepEqual(cueConstraints('slide',{sidewaysMinFraction:81.5}),{sidewaysMinFraction:.815});
+  assert.deepEqual(cueConstraints('turn',{absTurnMinDegrees:0}),{absTurnMinDegrees:0});
+  assert.deepEqual(cueConstraints('jump',{apexMinMetres:.2}),{apexMinMetres:.2});
+  for (const invalid of [{brakingMinFraction:101},{startSpeedMin:NaN},{endSpeedMax:-.001},{startSpeedMin:'3'},{other:true}]) {
+    assert.equal(briefParams({...fields,cues:invalid}),null);
+  }
+  for (const criteria of [{brakingMinFraction:70},{startSpeedMin:1001},{endSpeedMax:-1},{sidewaysMinFraction:1.01},
+    {apexMinMetres:1001},{absTurnMinDegrees:36001}]) assert.equal(briefConstraints(JSON.stringify({criteria})),null);
+});
+
 test('compute presets derive temporary ceilings from the original limits without re-enabling disabled work',async()=>{
   const {defaultBudget,presetLimits}=await preflight;
   const manual={samples:4,budget:{...defaultBudget,repairs:0,reviews:0,frameSteps:571}};
@@ -554,6 +600,32 @@ test('compute presets derive temporary ceilings from the original limits without
   for (const options of [{...manual,samples:0},{...manual,budget:{...manual.budget,reviews:-1}},
     {...manual,budget:{...manual.budget,frameSteps:NaN}},{samples:1}]) assert.equal(presetLimits('stock',options),null);
   assert.equal(presetLimits('other',manual),null);
+});
+
+test('copy allowlist rechecks the master and builds reports only from safe labels and bounded numbers',async()=>{
+  const {projectCopyText,defaultBudget}=await preflight;
+  const ref={kind:'ref',item,ref:item.ref,sha256:item.sha256};
+  assert.equal(projectCopyText(ref),item.ref);
+  for (const change of [{kind:'arbitrary'},{sha256:'d'.repeat(64)},{item:{...item,role:'source'}},
+    ...['C:/Private/example','file:///tmp/input','rlink:00:1',item.ref+'/file',item.ref+'\n'].map(path=>({item:{...item,ref:path},ref:path}))]) {
+    assert.equal(projectCopyText({...ref,...change}),null);
+  }
+  const secret='never-export-this';
+  const label=(key,values)=>key+' '+Object.values(values||{}).join(' ');
+  const limits={...defaultBudget,frameSteps:2880};
+  const request={activity:'walk',query:secret,criteria:{private:secret},steps:24,samples:2,budget:defaultBudget};
+  const data={stage:'audition',briefId:'f'.repeat(64),matches:[{path:secret,ref:item.ref}],executed:false,
+    reasons:['verify_existing',secret],next:{arguments:{value:secret}},
+    estimate:{unit:'frame_steps',frames:60,steps:24,candidates:2,frameSteps:2880,previewCap:1,providerTokens:null},
+    budget:{limits,used:Object.fromEntries(Object.keys(limits).map(k=>[k,0]))}};
+  const source={kind:'brief',data,request};
+  const content=projectCopyText(source,label);
+  assert.ok(content.includes('2880') && content.includes('activity.walk') && content.includes('briefReason.verify_existing'));
+  for (const deny of [secret,data.briefId,item.ref,item.sha256]) assert.equal(content.includes(deny),false);
+  for (const change of [{kind:'unknown'},{request:{...request,activity:secret}},{data:{...data,stage:secret}},
+    {data:{...data,executed:true}},{data:{...data,estimate:{...data.estimate,frameSteps:secret}}}]) {
+    assert.equal(projectCopyText({...source,...change},label),null);
+  }
 });
 
 test('preflight projections reject active execution, changed budgets and malformed workload arithmetic',async()=>{
@@ -590,8 +662,10 @@ test('project view labels, message parameters and documentation mirrors stay in 
   };
   const zh=read('zh-CN'),en=read('en-US');
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
-  const {styleComponents,styleReasons}=await anatomy;
+  const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
+  const {cueKeys,cueBounds}=await preflight;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    cueSignal:cueSignals,cueState:cueStates,cueReason:cueReasons,cueHelp:Object.keys(cueKeys),cueLimit:Object.keys(cueBounds),
     effort:efforts,effortHint:efforts.filter(k=>k!=='custom'),
     stylePart:styleComponents,styleReason:styleReasons,refSource:['A','current','saved'],
     purpose:purposes,purposeTip:purposes.filter(k=>k!=='general'),

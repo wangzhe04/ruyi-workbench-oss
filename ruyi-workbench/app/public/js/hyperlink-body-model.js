@@ -1,5 +1,5 @@
 import { count, positive, digest, refRun, rows } from './hyperlink-model.js';
-import { activities, styles, angleMetrics } from './hyperlink-brief-model.js';
+import { activities, styles, angleMetrics, cueActivities } from './hyperlink-brief-model.js';
 
 const states=['passed','failed','inconclusive','measured'];
 const within=(v,lo,hi)=>Number.isFinite(v) && v>=lo && v<=hi;
@@ -143,10 +143,36 @@ export function propEvidence(c) {
   return {loss,start,end:start+(fraction?2:1),fraction,obstacle:m.carriedBoxObstacle};
 }
 
+export const cueStates=['supported','weak','inconclusive','conflict'];
+export const cueReasons=['quiet_root','travelling','little_travel','alternating_steps','no_alternation','fast_pace',
+  'steady_pace','slowing','still_moving','clear_turn','little_turn','lift_and_land','little_lift',
+  'lateral_motion','little_lateral','support_uncertain','weak_cues','missing_evidence'];
+export const cueSignals=['startSpeedMetresPerSecond','middleSpeedMetresPerSecond','endSpeedMetresPerSecond',
+  'brakingFraction','apexMetres','sidewaysFraction','absTurnDegrees','footLiftMetres','stepAlternations','doubleSupportFraction'];
+
+export function cueEvidence(activity,candidate) {
+  const v=candidate?.intent;
+  if (!cueActivities.includes(activity) || v?.activity!==activity || !cueStates.includes(v.status) ||
+      !Array.isArray(v.reasons) || !v.reasons.length || v.reasons.length>4 || !v.reasons.every(r=>cueReasons.includes(r))) return null;
+  const s=v.signals;
+  if (v.status==='inconclusive'?v.score!==null || !v.reasons.includes('missing_evidence'):
+      !positive(candidate.frames) || !within(v.score,0,100) || v.reasons.includes('missing_evidence') ||
+      v.status!==(v.score>=70?'supported':v.score>=25?'weak':'conflict')) return null;
+  if (!['estimated','sparse','no_support','unavailable'].includes(s?.supportStatus) ||
+      (s.supportStatus==='estimated')!==(s.doubleSupportFraction!==null)) return null;
+  for (const key of cueSignals) {
+    const n=s[key];
+    if (n===null) continue;
+    if (key==='stepAlternations'?!frame(n,0,candidate.frames):!within(n,0,key.endsWith('Fraction')?1:1e12)) return null;
+  }
+  return v;
+}
+
 export function auditionEvidence(a) {
   if (a?.schema!=='ruyi.motion.audition.v1' || !positive(a.count) || a.count>12 || a.reviewRequired!==true ||
       !Array.isArray(a.candidates) || a.candidates.length!==a.count) return null;
   const seen=new Set();
+  let last=-1;
   for (const r of a.candidates) {
     if (!positive(r?.index) || r.index>a.count || seen.has(r.index) || !digest(r.sha256) ||
         !states.includes(r.status) || r.eligible!==['measured','passed'].includes(r.status) ||
@@ -155,10 +181,15 @@ export function auditionEvidence(a) {
         r.issues.some(v=>typeof v?.action!=='string') ||
         r.eligible && Object.values(r.checks||{}).some(status=>!['passed','measured'].includes(status)) ||
         r.ref!=null && !refRun(r.ref)) return null;
+    if (a.intent!==undefined && !cueEvidence(a.intent,r) || a.intent===undefined && r.intent!==undefined) return null;
+    const tier=['passed','measured','inconclusive','failed'].indexOf(r.status)*4+cueStates.indexOf(r.intent?.status);
+    if (tier<last) return null;
+    last=tier;
     seen.add(r.index);
   }
   const hits=a.candidates.filter(r=>r.eligible);
   if (hits.length && hits[0]!==a.candidates[0]) return null;
   const status=hits[0]?.status==='passed'?'passed':hits.length || a.candidates.some(r=>r.status==='inconclusive')?'inconclusive':'failed';
-  return status===a.status && hits.length===a.eligibleCount && (hits[0]?.index??null)===a.recommendedIndex?a:null;
+  const pick=hits.find(r=>r.intent?.status!=='conflict');
+  return status===a.status && hits.length===a.eligibleCount && (pick?.index??null)===a.recommendedIndex?a:null;
 }

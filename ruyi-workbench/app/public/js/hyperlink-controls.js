@@ -2,6 +2,8 @@ import { el, fmtTime } from './util.js';
 import { apiErrorInfo } from './net.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
+import { beginClipboardWrite } from './disclosure-source.js';
+import { projectCopyText } from './hyperlink-brief-model.js';
 import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews, contactSignal } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
@@ -18,6 +20,36 @@ export function button(caption, action, cls = 'mini') {
   b.type = 'button';
   b.onclick = action;
   return b;
+}
+
+export function projectCopyButton(source,output,current) {
+  const summary=source.kind==='brief';
+  const title=text(summary?'copyBrief':'copyRef');
+  const active=()=>current() && copy.isConnected && output.isConnected;
+  const copy=button(title,async()=>{
+    if (!active() || copy.disabled) return;
+    output.replaceChildren();
+    const safe=projectCopyText(source,text);
+    if (!safe) { feedback(output,{code:'rlink.stale'}); return; }
+    copy.disabled=true;
+    try {
+      const clipboard=beginClipboardWrite();
+      clipboard.resolve(new Blob([safe],{type:'text/plain'}));
+      await clipboard.pending;
+      if (active()) output.append(note(text(summary?'briefCopied':'refCopied')));
+    } catch {
+      if (!active() || projectCopyText(source,text)!==safe) return;
+      const field=el(summary?'textarea':'input');
+      field.readOnly=true;
+      if (summary) field.rows=safe.split('\n').length+1;
+      field.value=safe;
+      field.setAttribute('aria-label',title);
+      output.append(note(text(summary?'manualBrief':'manualCopy')),field);
+      field.select();
+    } finally { copy.disabled=false; }
+  });
+  copy.dataset.copy=summary?'brief':'ref';
+  return copy;
 }
 export function metricList(item) {
   const metrics = candidateMetrics(item);

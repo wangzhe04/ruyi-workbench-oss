@@ -1,8 +1,9 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle } from './hyperlink-controls.js';
+import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
-  checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid } from './hyperlink-brief-model.js';
+  checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints
+} from './hyperlink-brief-model.js';
 
 const example = {
   groundMetres:0, limits:{maxPenetrationMetres:0.01},
@@ -48,28 +49,10 @@ function toggle(caption,name,checked) {
   return field;
 }
 
-function copyReport(result,active,lines) {
+function copyReport(result,active,data,request) {
   const copied=el('div','hl-stack');
   copied.setAttribute('role','status');
-  const copy=button(text('copyBrief'),async()=>{
-    if (!active() || !result.contains(copy) || copy.disabled) return;
-    copy.disabled=true;
-    const report=lines.join('\n');
-    try {
-      await navigator.clipboard.writeText(report);
-      if (active() && result.contains(copy)) copied.replaceChildren(note(text('briefCopied')));
-    } catch {
-      if (!active() || !result.contains(copy)) return;
-      const field=el('textarea');
-      field.readOnly=true;
-      field.rows=lines.length+1;
-      field.value=report;
-      field.setAttribute('aria-label',text('copyBrief'));
-      copied.replaceChildren(note(text('manualBrief')),field);
-      field.select();
-    } finally { copy.disabled=false; }
-  });
-  copy.dataset.copy='brief';
+  const copy=projectCopyButton({kind:'brief',data,request},copied,active);
   const actions=el('div','hl-tools');
   actions.append(copy);
   result.append(actions,copied);
@@ -109,11 +92,7 @@ function preview(result,data,request,ctx) {
   details.panel.append(list);
   result.replaceChildren(summary,estimate,details.wrap);
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
-  // Only local labels and checked counts are shareable. Omit tags, paths,
-  // content IDs, hashes, custom constraints and any returned tool input.
-  const lines=[text('briefSummary',{name:text('activity.'+request.activity),frames:e.frames}),
-    status.textContent,...explanations.slice(0,2),work,operations,text('briefUnit')];
-  if (stage==='blocked') { copyReport(result,active,lines); return; }
+  if (stage==='blocked') { copyReport(result,active,data,request); return; }
   if (runId(data.audition?.run)) {
     const trial=button(text('briefTrial'),()=>{ if (active()) ctx.history(data.audition.run); });
     result.append(trial);
@@ -123,7 +102,6 @@ function preview(result,data,request,ctx) {
   }
   const matches=data.matches;
   if (matches.length) {
-    lines.splice(2,0,text('briefFound',{n:matches.length}));
     const group=el('section','hl-stack');
     group.append(heading(text('briefMatches')),note(text('briefMatchNote')));
     for (const m of matches) {
@@ -138,7 +116,7 @@ function preview(result,data,request,ctx) {
   }
   const expected={generate:'kimodo_generate',audition:'motion_audition',repair:'motion_compose',
     review:'kimodo_review',resume:'kimodo_status'}[stage];
-  const actions=copyReport(result,active,lines);
+  const actions=copyReport(result,active,data,request);
   if (expected && data.next?.tool===expected) {
     const draft=button(text('briefDraftBtn'),()=>{
       if (active() && result.contains(draft)) ctx.draft(text('briefDraft',{id:data.briefId}));
@@ -197,6 +175,22 @@ export function renderBrief(host,ctx,item,memory) {
     const name=clipTitle(item)+' · '+item.run.slice(0,8);
     form.append(toggle(text('briefUse',{name}),'reuse',memory.ref===item.ref && memory.sha===item.sha256));
   }
+  const cues=group('cueLimits');
+  const cueGrid=el('div','hl-brief-limit');
+  const controls=[];
+  for (const [key,[low,high]] of Object.entries(cueBounds)) {
+    const control=numberField('cueLimit.'+key,values[key]??'',low,key.endsWith('Fraction')?high*100:high);
+    control.name=key;
+    control.step='any';
+    const holder=label('cueLimit.'+key,control);
+    cueGrid.append(holder);
+    controls.push({key,control,holder});
+  }
+  const cueCount=badge('');
+  cues.wrap.firstChild.append(' ',cueCount);
+  const cueHelp=note('');
+  cues.panel.append(cueGrid,cueHelp);
+  form.append(cues.wrap);
   const budget=group('briefBudget');
   const fields=el('div','hl-brief-limit');
   for (const [key,limit] of Object.entries(budgetMax)) {
@@ -289,6 +283,16 @@ export function renderBrief(host,ctx,item,memory) {
     const fields={};
     for (const f of form.elements) if (f.name) fields[f.name]=f.type==='checkbox'?f.checked:f.value;
     memory.fields=fields;
+    const keys=Object.hasOwn(cueKeys,fields.activity)?cueKeys[fields.activity]:[];
+    cues.wrap.hidden=!keys.length;
+    let required=0;
+    for (const {key,control,holder} of controls) {
+      holder.hidden=control.disabled=!keys.includes(key);
+      if (!control.disabled && control.value) ++required;
+    }
+    cueHelp.textContent=keys.length?text('cueHelp.'+fields.activity):'';
+    cueCount.hidden=required===0;
+    cueCount.textContent=text('cueLimitCount',{n:required});
     memory.ref=fields.reuse?item?.ref:null;
     memory.sha=fields.reuse?item?.sha256:null;
     memory.reference=choices.get(reference.value);
@@ -324,15 +328,19 @@ export function renderBrief(host,ctx,item,memory) {
       return;
     }
     const limits=presetLimits(effort.value,memory.customLimits||{samples:number('samples'),budget:configured()});
-    const brief=limits && briefParams({...v,...limits,ref:memory.ref,query:memory.ref?'':v.query.trim(),
+    const cueValues=Object.fromEntries(controls.filter(({control})=>!control.disabled && control.value!=='')
+      .map(({key,control})=>[key,control.valueAsNumber]));
+    const brief=limits && briefParams({...v,...limits,cues:cueValues,ref:memory.ref,query:memory.ref?'':v.query.trim(),
       skeleton:v.skeleton.trim(),steps:number('steps'),seconds:number('seconds')});
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
-      const badJSON=!briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);
-      const field=invalid || (badJSON?json:skeleton);
+      const parsed=briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);
+      const conflict=parsed && !cueConstraints(v.activity,cueValues,parsed.criteria);
+      const field=invalid || (!parsed || conflict?json:skeleton);
       const parent=field.closest('details');
       if (parent) parent.open=true;
-      warning.textContent=text(badJSON?'briefBadJson':'briefBad');
+      if (conflict) cues.wrap.open=true;
+      warning.textContent=text(invalid && cueGrid.contains(invalid)?'cueLimitBad':conflict?'cueLimitConflict':!parsed?'briefBadJson':'briefBad');
       field.closest('label')?.after(warning);
       warning.hidden=false;
       field.focus();
