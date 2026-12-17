@@ -196,7 +196,7 @@ test('finite image auth inverse preserves complete registries and refuses partia
  const helper=require('../lib/external-bots-source-history'),history=require('../fixtures/media-image-auth/history.json');
  const registry=fs.readFileSync(p.join(repo,history.sourcePath),'utf8'),sha=value=>c.createHash('sha256').update(value).digest('hex');
  const current=helper.beforeCollaborationAuth(registry);
- for(const endpoint of ['/api/session/thread-batch','/api/session/workspace-group','/api/hyperlink/project','/api/hyperlink/preview']){
+ for(const endpoint of ['/api/session/thread-batch','/api/session/workspace-group','/api/hyperlink/project','/api/hyperlink/preview','/api/hyperlink/master']){
    const row="  { m: 'POST', p: '"+endpoint+"', auth: 'token' },\n";
    a.equal(registry.split(row).length,2); a.equal(current.includes(row),false);
    for(const changed of [registry.replace(row,''),registry.replace(row,row+row),registry.replace(row,row.replace("'token'","'none'"))]){

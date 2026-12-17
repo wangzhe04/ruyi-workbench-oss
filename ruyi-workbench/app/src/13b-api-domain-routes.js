@@ -47,13 +47,13 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 // Project review is local and never starts an engine. Engine operations still
 // use the authorized tool dispatcher. Session, workspace and registry come
 // from the host rather than request data.
-async function handleHyperLinkProject(req,res,video) {
+async function handleHyperLinkProject(req,res,media) {
   const body=await readJsonBody(req);
   const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
   if (!id) return send(res,apiSessionIdInvalid());
-  const select=!video && body.action==='select';
-  if (!video && !['capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align'].includes(body.action))
+  const select=!media && body.action==='select';
+  if (!media && !['capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
+      'graph','impact','rebuild','plans','plan','select','media','align','export','rebind'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
   const state=async()=>{
@@ -73,13 +73,16 @@ async function handleHyperLinkProject(req,res,video) {
       const now=await state();
       return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
     };
-    const result=video?await RuyiHyperLink.preview(body,ctx,config):
+    const result=media==='master'?await RuyiHyperLink.master(body,ctx,config):
+      media==='preview'?await RuyiHyperLink.preview(body,ctx,config):
       await RuyiHyperLink.inspect(body,ctx,config,select);
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
-    if (video) {
-      if (!result) return send(res,apiFailure('rlink.stale',{},'The preview could not be verified.',409));
-      return send(res,{status:200,headers:{'content-type':'video/mp4','content-length':result.length,
-        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:result});
+    if (media) {
+      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
+      const master=media==='master',bytes=master?result.bytes:result;
+      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':'video/mp4','content-length':bytes.length,
+        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
+        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
     }
     if (!result.ok) return send(res,apiFailure(result.code||'rlink.unavailable',{},result.error,
       result.code==='rlink.conflict'?409:400));
@@ -88,7 +91,8 @@ async function handleHyperLinkProject(req,res,video) {
 }
 async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return handleHyperLinkProject(req,res,false);
-  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,true);
+  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,'preview');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return handleHyperLinkProject(req,res,'master');
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers

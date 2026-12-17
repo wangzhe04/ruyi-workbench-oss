@@ -1,3 +1,30 @@
+// Both the quick proposal and the saved plan must propagate every input edge.
+// A disjoint direct slice can still be affected through a second parent.
+function hyperlinkAffectedBranches({rows,byFrom},old,next,{reuseCandidate,missesEdit,ctx,maxNodes=Infinity}) {
+  const edit=next.row.replaceRange;
+  const verified=edit?.source===old.a.path && next.row.sourceHashes?.[old.a.path]===old.a.sha256;
+  const queue=[old.row.run], seen=new Set(queue), kinds=new Map();
+  for (let i=0;i<queue.length;i++) {
+    ctx.signal?.throwIfAborted();
+    for (const e of byFrom.get(queue[i])||[]) {
+      if (!['input','editorial'].includes(e.kind) || e.to===next.row.run || e.to===old.row.run ||
+          i===0 && e.ref!==old.a.ref || !rows.has(e.to)) continue;
+      const row=rows.get(e.to);
+      if (e.kind==='editorial') {
+        if (!kinds.has(e.to)) kinds.set(e.to,'editorial');
+      } else if (!i && reuseCandidate(row) && (old.a.sha256===next.a.sha256 ||
+          verified && e.spans?.length && e.spans.every(s=>missesEdit(s,edit.startFrame,edit.endFrame)))) {
+        if (kinds.get(e.to)!=='rebuild') kinds.set(e.to,'reuse');
+      } else {
+        kinds.set(e.to,'rebuild');
+        if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+      }
+      if (kinds.size>maxNodes) return null;
+    }
+  }
+  return kinds;
+}
+
 // Plans hold only references, dependency kinds and fingerprints. Actual engine
 // acknowledgements live in the regular ledger and are the sole progress source.
 // No agent, page or plan file is trusted to assert completion or grant a write.
@@ -29,35 +56,15 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
     return head && head!==damaged && visible(head) && head.ref===spec.ref && head.digest===spec.headDigest;
   }
   async function create(args,graph,head) {
-    const {rows,byFrom,byTo}=graph;
+    const {rows,byTo}=graph;
     const old=await resolveRef(lookup,args.planFrom), next=await resolveRef(lookup,args.ref);
-    if (!matches(old?.a,next?.a) || old.a.ref===next.a.ref || next.row.run!==args.run ||
+    if (!matches(old?.a,next?.a) || old.a.path===next.a.path || next.row.run!==args.run ||
         old.row.profile!=='motion' || next.row.profile!=='motion' || next.row.digest!==args.digest ||
         head && old.row.digest!==head.digest || ![old,next].every(x=>rows.has(x.row.run) && stamp(rows.get(x.row.run))===stamp(x.row)))
       return problem('replacement','Select two matching, verified 30 fps master refs.');
-    const edit=next.row.replaceRange;
-    const verified=edit?.source===old.a.path && next.row.sourceHashes?.[old.a.path]===old.a.sha256;
-    const queue=[old.row.run], seen=new Set(queue), kinds=new Map(), inputs=new Map();
-    // Skip only a proven *direct* side branch. A second affected parent can
-    // still upgrade that same node in a diamond to a full rebuild.
-    for (let i=0;i<queue.length;i++) {
-      ctx.signal?.throwIfAborted();
-      for (const e of byFrom.get(queue[i])||[]) {
-        if (!['input','editorial'].includes(e.kind) || e.to===next.row.run || e.to===old.row.run ||
-            i===0 && e.ref!==old.a.ref || !rows.has(e.to)) continue;
-        const row=rows.get(e.to);
-        if (e.kind==='editorial') {
-          if (!kinds.has(e.to)) kinds.set(e.to,'editorial');
-        } else if (!i && reuseCandidate(row) && (old.a.sha256===next.a.sha256 ||
-            verified && e.spans?.length && e.spans.every(s=>missesEdit(s,edit.startFrame,edit.endFrame)))) {
-          if (kinds.get(e.to)!=='rebuild') kinds.set(e.to,'reuse');
-        } else {
-          kinds.set(e.to,'rebuild');
-          if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
-        }
-        if (kinds.size>maxNodes) return problem('limit','Split this change into smaller plans.');
-      }
-    }
+    const kinds=hyperlinkAffectedBranches(graph,old,next,{reuseCandidate,missesEdit,ctx,maxNodes});
+    if (!kinds) return problem('limit','Split this change into smaller plans.');
+    const inputs=new Map();
     const pinned=new Set([old.row.run,next.row.run,...kinds.keys()]);
     for (const [run,kind] of kinds) {
       const parents=new Set();
@@ -111,11 +118,12 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
     return args;
   }
   function boundResult(row,original,args) {
+    const {clips,expectedSources,idempotencyKey,...settings}=args;
     if (!reuseCandidate(row) || row.operation!=='motion_compose' || !matches(master(row),master(original)) ||
-        !row.settings || !args.clips.length || row.timeline?.ranges?.length!==args.clips.length ||
-        Object.keys(row.sourceHashes||{}).length!==Object.keys(args.expectedSources).length ||
-        !Object.entries(args.expectedSources).every(([p,hash])=>row.sourceHashes?.[p]===hash) ||
-        !Object.keys(original.settings).every(k=>JSON.stringify(row.settings[k])===JSON.stringify(original.settings[k]))) return false;
+        !row.settings || !clips.length || row.timeline?.ranges?.length!==clips.length ||
+        Object.keys(row.sourceHashes||{}).length!==Object.keys(expectedSources).length ||
+        !Object.entries(expectedSources).every(([p,hash])=>row.sourceHashes?.[p]===hash) ||
+        !RuyiMotionEvidence.sameSettings(settings,{expectedFrames:master(row).frames,...row.settings})) return false;
     let end=0;
     return args.clips.every((c,i)=>{
       const r=row.timeline.ranges[i];
@@ -125,7 +133,7 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
         r.startFrame===start && r.endExclusive===end;
     }) && end===args.expectedFrames;
   }
-  async function resolveNode(node,original,request,saved) {
+  async function resolveNode(original,request,saved) {
     // A retry is offered only for a proven terminal failure. Unknown submissions
     // always resolve by the original job id first. Never dispatch in this module.
     let args=request;
@@ -147,6 +155,9 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
       }
       if (['running','cancelling','submitting','unknown'].includes(result.state)) return {state:'running',resultRun:run,resume};
       if (!boundResult(result,original,args)) return {state:'review',reason:'unverified',resultRun:run};
+      // The deterministic job may predate this plan. Revalidate its files as
+      // strictly as a cached branch before offering any dependent request.
+      if (!(result.verifiedAt>saved.created)) return {state:'review',reason:'unverified',resultRun:run,resume};
       return {state:'done',resultRun:run,resultRef:master(result).ref,digest:result.digest,verifiedAt:result.verifiedAt,
         artifact:master(result),updated:result.updated};
     }
@@ -174,7 +185,10 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
     }
     const getMaster=value=>rows.get(parseRef(value)[1])?.artifacts?.find(a=>a.ref===value && a.role==='master');
     const old=getMaster(ref),fresh=getMaster(replacement);
-    if (!matches(old,fresh)) stale=true;
+    if (!matches(old,fresh) || old.path===fresh.path) stale=true;
+    // Explicit source selections may be a recovered master or one accepted
+    // member of a partial batch. This never upgrades the whole downstream job.
+    if (!stale) paths.set(old.path,old);
     const replacements=new Map([[ref,fresh]]), states=new Map(), nodes=[];
     for (const n of spec.nodes) {
       ctx.signal?.throwIfAborted();
@@ -191,7 +205,7 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
       else if (!n.parents.every(p=>['done','reuse'].includes(states.get(p)))) outcome={state:'waiting',reason:'blocked'};
       else {
         const request=makeRequest(row,paths,replacements);
-        outcome=request?await resolveNode(n,row,request,saved):{state:'review',reason:'parameters_missing'};
+        outcome=request?await resolveNode(row,request,saved):{state:'review',reason:'parameters_missing'};
         if (outcome.artifact) replacements.set(master(row).ref,outcome.artifact);
       }
       const {artifact,updated:changed,...fields}=outcome;

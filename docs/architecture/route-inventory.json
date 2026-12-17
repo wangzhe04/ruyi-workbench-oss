@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-17T12:03:33.392Z",
+  "generatedAt": "2026-12-17T12:37:45.790Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -22,10 +22,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 192,
-    "decisionPoints": 206,
+    "routeAuthEntries": 193,
+    "decisionPoints": 207,
     "byKind": {
-      "exact": 179,
+      "exact": 180,
       "prefix": 15,
       "regex": 12
     },
@@ -624,6 +624,12 @@
     {
       "m": "POST",
       "p": "/api/hyperlink/preview",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/hyperlink/master",
       "auth": "token",
       "prefix": false
     },
@@ -3799,6 +3805,22 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\hyperlink-project.browser.e2e.js",
+        "dev-harness\\unit\\external-bots-retry-api.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/hyperlink/master",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
         "dev-harness\\unit\\external-bots-retry-api.test.js"
       ]
     },

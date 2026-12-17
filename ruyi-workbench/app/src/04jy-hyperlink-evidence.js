@@ -54,16 +54,25 @@ const RuyiMotionEvidence=(()=>{
           !(value===null || finite(value)) || !finite(limit) ||
           frames!==null && !framelist(frames,v.sourceStart,v.sourceEnd) ||
           !['review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
-            'review_effector','missing_evidence'].includes(action)) return;
-      issues.push({metric,value,limit,frames,action,...(joint(issue.joint)?{joint:issue.joint}:{})});
+            'review_effector','missing_evidence','sparse_evidence'].includes(action)) return;
+      issues.push({metric,value,limit,frames,action,...(joint(issue.joint)?{joint:issue.joint}:{}),
+        ...(action==='sparse_evidence' && finite(issue.observedValue)?{observedValue:issue.observedValue}:{})});
     }
     const expected=Object.entries(v.limits);
     if (!expected.every(([k,n])=>Object.hasOwn(limits,k) && finite(n,0,limits[k]))) return;
-    const failures=expected.filter(([k,n])=>!finite(metrics[k]) || metrics[k]>n);
+    const failures=expected.filter(([k,n])=>!finite(metrics[k]) || metrics[k]>n ||
+      (k.startsWith('maxContact') && metrics.contactEvidence?.status!=='estimated'));
     const missed=checked.filter(t=>!t.passed);
     const state=!expected.length && !checked.length?'measured':!failures.length && !missed.length?'passed':
-      missed.length || failures.some(([k])=>finite(metrics[k]))?'failed':'inconclusive';
+      missed.length || failures.some(([k,n])=>finite(metrics[k]) && metrics[k]>n)?'failed':'inconclusive';
     if (v.status!==state || issues.length!==failures.length+missed.length) return;
+    for (const [k,n] of failures) {
+      const value=metrics[k];
+      if (!issues.some(i=>i.metric===k && i.limit===n && (finite(value) && value>n?i.value===value:
+          i.value===null && (finite(value)?i.action==='sparse_evidence' && i.observedValue===value:i.action==='missing_evidence')))) return;
+    }
+    if (!missed.every(t=>issues.some(i=>i.metric==='targetErrorMetres' && i.joint===t.joint && i.frames?.[0]===t.frame &&
+        i.value===t.errorMetres && i.limit===t.toleranceMetres))) return;
     return {status:v.status,frames:v.frames,fps:v.fps,sourceStart:v.sourceStart,sourceEnd:v.sourceEnd,
       joints:v.joints,skeleton:v.skeleton,contactSource:v.contactSource,metrics,limits:Object.fromEntries(expected),issues,
       targets:checked,profile:profile(v.profile),loop:cycle(v.loop)};
@@ -85,7 +94,7 @@ const RuyiMotionEvidence=(()=>{
     if (!input || typeof input!=='object' || Array.isArray(input)) return;
     const out={};
     for (const [k,v] of Object.entries(input)) {
-      if (['alignHeading','stabilizeFeet','blender','unreal','repair','lockFeet'].includes(k) && typeof v==='boolean' ||
+      if (['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet'].includes(k) && typeof v==='boolean' ||
           k==='rootMotion' && ['travel','inPlace','pelvis'].includes(v) ||
           k==='loopMode' && ['travel','inPlace'].includes(v) ||
           k==='groundMetres' && finite(v,-10000,10000) ||
@@ -97,17 +106,29 @@ const RuyiMotionEvidence=(()=>{
     }
     return out;
   }
+  // A receipt must attest exactly the requested settings. Key order may
+  // change across MCP/Python and JSON serialization, array order must not.
+  function sameSettings(a,b) {
+    if (a===b) return true;
+    if (!a || !b || typeof a!=='object' || typeof b!=='object' || Array.isArray(a)!==Array.isArray(b)) return false;
+    const keys=Object.keys(a);
+    return keys.length===Object.keys(b).length && keys.every(k=>Object.hasOwn(b,k) && sameSettings(a[k],b[k]));
+  }
   function repair(v,metricsView) {
-    if (!v || !['applied','unchanged'].includes(v.status) || !Array.isArray(v.stages) || v.stages.length>3 ||
+    if (!v || !['applied','unchanged'].includes(v.status) || !Array.isArray(v.stages) || v.stages.length>4 ||
         v.fixedSupport!==true || v.evaluationSpace!=='travel') return;
     const stages=[];
     for (const s of v.stages) {
-      if (!['root_spike','ground_lift','foot_lock'].includes(s?.stage) ||
+      if (!['root_spike','ground_lift','foot_lock','seam_root'].includes(s?.stage) ||
           !['accepted','rejected','skipped'].includes(s.status)) return;
-      stages.push({stage:s.stage,status:s.status,...(typeof s.reason==='string' &&
-        /^(regressed_[a-zA-Z]{1,40}|missing_evidence|no_measured_improvement)$/.test(s.reason)?{reason:s.reason}:{})});
+      const ranges=Array.isArray(s.changedRanges)?s.changedRanges.slice(0,256).filter(r=>framelist(r,0,3600)):[];
+      stages.push({stage:s.stage,status:s.status,...project(s,['maxCorrectionMetres','peakFrame','affectedFrames']),
+        ...(ranges.length?{changedRanges:ranges}:{}),...(typeof s.reason==='string' &&
+        /^(regressed_[a-zA-Z]{1,40}|missing_evidence|sparse_evidence|missing_ground|no_correction|no_measured_improvement)$/.test(s.reason)?
+          {reason:s.reason}:{})});
     }
-    return {status:v.status,stages,fixedSupport:true,evaluationSpace:'travel',before:metricsView(v.before),
+    return {status:v.status,stages,fixedSupport:true,evaluationSpace:'travel',lockFeet:v.lockFeet===true,
+      repairSeams:v.repairSeams===true,contactEvidence:metricsView(v).contactEvidence,before:metricsView(v.before),
       after:metricsView(v.after),delivered:metricsView(v.delivered)};
   }
   function playback(v,row,submitted) {
@@ -142,7 +163,16 @@ const RuyiMotionEvidence=(()=>{
     return {engine:v.engine,project:v.project,asset:v.asset,profile:v.profile,revision:v.revision,bytes:v.bytes,
       sha256:v.sha256,reloaded:true,skinnedMeshes:v.skinnedMeshes,framesChecked:v.framesChecked,names:v.names,
       transitions:v.transitions,blendFrames:v.blendFrames,maxRootStepMetres:v.maxRootStepMetres,
-      peakRotationDegrees:v.peakRotationDegrees,seams,sourceAssets:v.sourceAssets.map(({asset,sha256})=>({asset,sha256}))};
+      peakRotationDegrees:v.peakRotationDegrees,seams,sourceAssets:v.sourceAssets.map(({asset,sha256})=>({asset,sha256})),
+      ...Object.fromEntries(['rootPeakFrame','rotationPeakFrame'].filter(k=>integer(v[k],0,v.framesChecked-1)).map(k=>[k,v[k]]))};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,repair,playback});
+  function timing(v) {
+    if (v?.schema!=='ruyi.motion.timing.v1' || !['cpu','worker','serial'].includes(v.lane) || !finite(v.totalMs)) return;
+    const rounds=Array.isArray(v.rounds)?v.rounds.slice(0,4).filter(r=>integer(r?.seed,0,0xffffffff) && integer(r.samples,1,8) &&
+      finite(r.inferenceMs)).map(({seed,samples,inferenceMs})=>({seed,samples,inferenceMs})):[];
+    return {lane:v.lane,...project(v,['startupMs','workerQueueMs','gpuQueueMs','modelLoadMs','inferenceMs','exportMs',
+      'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
+      firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
+  }
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing});
 })();

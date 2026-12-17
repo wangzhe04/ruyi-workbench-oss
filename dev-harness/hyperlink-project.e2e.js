@@ -24,11 +24,14 @@ const app=loadServerInternals(['handleApi','RUNTIME','createSession','loadSessio
 const server=http.createServer((req,res)=>app.handleApi(req,res,req.url).catch(()=>{res.writeHead(500);res.end();}));
 const id='b2'.repeat(16), asset='motions/'+id+'/review.mp4', assetPath=path.join(engine,'studio',asset);
 const master='jobs/'+id+'/01/motion.npz';
+const masterFile=path.join(engine,'studio',master), npz=Buffer.from('parent');
+fs.mkdirSync(path.dirname(masterFile),{recursive:true});
+fs.writeFileSync(masterFile,npz);
 fs.mkdirSync(path.dirname(assetPath),{recursive:true});
 fs.writeFileSync(assetPath,video);
 const status={ok:true,id,state:'done',files:[master,asset],rlink:{schema:'ruyi.hyperlink.v1',profile:'motion',
   operation:'kimodo_generate',checks:[{name:'artifact_integrity',status:'passed'}],artifacts:[
-    {path:master,role:'master',type:'motion.clip',frames:60,fps:30,joints:77,candidate:1,bytes:128,sha256:hash('parent')},
+    {path:master,role:'master',type:'motion.clip',frames:60,fps:30,joints:77,candidate:1,bytes:npz.length,sha256:hash(npz)},
     {path:asset,role:'preview',type:'video',frames:30,fps:30,sourceStart:0,sourceEnd:30,sourceFps:30,frameAligned:true,
       sourceSha256:hash('parent'),candidate:1,sha256:hash(video),bytes:video.length}
   ]}};
@@ -48,11 +51,28 @@ const status={ok:true,id,state:'done',files:[master,asset],rlink:{schema:'ruyi.h
       {method:'POST',headers:{'content-type':'application/json','x-wcw-token':token},body:JSON.stringify({sessionId,...body})});
     ok((await post({action:'library'},'project','wrong')).status===403,'no project metadata without a token');
     ok((await post({},'preview','wrong')).status===403,'no preview without a token');
+    ok((await post({},'master','wrong')).status===403,'no master without a token');
     ok((await post({action:'library',sessionId:'../escape'})).status===400,'session traversal denied');
     ok((await post({action:'motion_editor_import'})).status===400,'project API has no engine execution path');
     const list=await (await post({action:'library'})).json();
     ok(list.ok && list.editAllowed && list.items?.length===1,'session-scoped project and edit mode');
     const {ref,run,digest,previews}=list.items[0], preview={ref:previews[0].ref,sha256:previews[0].sha256};
+    const requested={ref,sha256:hash(npz)};
+    const data=await post(requested,'master');
+    ok(data.ok && data.headers.get('content-type')==='application/octet-stream' &&
+      data.headers.get('content-disposition')==='attachment; filename="Ruyi-b2b2b2b2-1.npz"' &&
+      data.headers.get('cache-control')==='no-store' && Buffer.from(await data.arrayBuffer()).equals(npz),
+      'master is an independently verified attachment');
+    ok(!(await post({path:masterFile,sha256:hash(npz)},'master')).ok,'download has no caller-controlled path');
+    ok(!(await post({...requested,sha256:hash('other')},'master')).ok,'wrong master digest denied');
+    ok(!(await post(preview,'master')).ok && !(await post(requested,'preview')).ok,'media types cannot be interchanged');
+    const alias=masterFile+'.alias';
+    fs.linkSync(masterFile,alias);
+    ok(!(await post(requested,'master')).ok,'master hard links rejected');
+    fs.unlinkSync(alias);
+    fs.writeFileSync(masterFile,Buffer.from('edited'));
+    ok(!(await post(requested,'master')).ok,'same-length master edit rejected');
+    fs.writeFileSync(masterFile,npz);
     const selection={action:'select',ref,run,digest,expectedRevision:0,track:'walk',layers:[{ref,atMs:0}]};
     ok((await post(selection)).ok,'selection through the API');
     ok((await post(selection)).status===409,'stale selection conflict');
@@ -67,6 +87,7 @@ const status={ok:true,id,state:'done',files:[master,asset],rlink:{schema:'ruyi.h
     ok(!(await post({path:assetPath,sha256:hash(video)},'preview')).ok,'caller cannot supply its own file name');
     const alternative=await app.createSession({title:'other',cwd:engine});
     ok(!(await post({...preview,sessionId:alternative.id,cwd},'preview')).ok,'a different workspace cannot claim the preview');
+    ok(!(await post({...requested,sessionId:alternative.id,cwd},'master')).ok,'a different workspace cannot claim the master');
     const modified=Buffer.from(video); modified[modified.length-1]^=1;
     fs.writeFileSync(assetPath,modified);
     ok(!(await post(preview,'preview')).ok,'same-size video change rejected');
@@ -78,6 +99,7 @@ const status={ok:true,id,state:'done',files:[master,asset],rlink:{schema:'ruyi.h
     updated.mcpServers=[];
     await app.saveSession(updated);
     ok(!(await post({...preview,mcpServers:[serverId]},'preview')).ok,'MCP restriction is read from the saved session');
+    ok(!(await post({...requested,mcpServers:[serverId]},'master')).ok,'cannot override master visibility');
     ok((await (await post({action:'library'})).json()).total===0,'restricted library does not reveal hidden jobs');
     process.env.RUYI_HYPERLINK='0';
     ok((await post({action:'list'})).status===403,'feature off disables the UI endpoints');

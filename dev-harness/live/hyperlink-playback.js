@@ -1,6 +1,6 @@
 'use strict';
 // Opt-in local integration. Pass the Motion runtime Python, Godot 4 and the kimodo source directory.
-// node dev-harness/live/hyperlink-playback.js <python> <godot> <kimodo-source>
+// node dev-harness/live/hyperlink-playback.js <python> <godot> <kimodo-source> [<compose-job-A> <compose-job-B>]
 // No installed registry, real projects, model weights or network credentials are required.
 const assert = require('node:assert/strict');
 const {execFileSync,fork} = require('node:child_process');
@@ -16,7 +16,35 @@ const digest = file => crypto.createHash('sha256').update(fs.readFileSync(file))
 const write = (file, value) => fs.writeFileSync(file,JSON.stringify(value),{flag:'wx'});
 const checked = r => { assert.equal(r?.ok,true,JSON.stringify(r)?.slice(0,420)); return r; };
 
-function prepare(root, python, godot, source) {
+// Copy only published artifacts and their signed-off delivery records into
+// the private test engine. Never modify the actual studio or run its scripts.
+function stageDelivery(studio,job) {
+  const id=path.basename(job);
+  assert.match(id,/^[0-9a-f]{32}$/);
+  const dest=path.join(studio,'jobs',id);
+  fs.mkdirSync(dest,{recursive:true});
+  function copy(name) {
+    const file=path.join(job,name);
+    assert(fs.lstatSync(file).isFile() && fs.realpathSync.native(file)===file);
+    fs.copyFileSync(file,path.join(dest,name),fs.constants.COPYFILE_EXCL);
+  }
+  copy('delivery.json');
+  copy('status.json');
+  const row=JSON.parse(fs.readFileSync(path.join(dest,'status.json'),'utf8'));
+  assert.equal(row.id,id);
+  assert.equal(row.state,'done');
+  assert.equal(row.rlink.operation,'motion_compose');
+  for (const item of row.rlink.artifacts) {
+    const name=path.posix.basename(item.path);
+    assert.match(name,/^[a-zA-Z0-9_-]+\.(?:npz|json|blend|fbx|py|ue\.json)$/);
+    assert.equal(item.path,'jobs/'+id+'/'+name);
+    copy(name);
+    assert.equal(digest(path.join(dest,name)),item.sha256);
+  }
+  return id;
+}
+
+function prepare(root, python, godot, source, jobs) {
   const [data, home, cwd, registry, stage] = ['data','home','project','registry','kimodo'].map(x=>path.join(root,x));
   const components = path.join(registry,'components'), studio = path.join(stage,'studio');
   const inbox = path.join(studio,'inbox'), output = path.join(cwd,'RuyiMotion');
@@ -41,7 +69,7 @@ function prepare(root, python, godot, source) {
   const character = path.join(cwd,'Walker.tscn'), original = digest(character);
   run(python,[...flags,'motion_editor.py','grant','hero','godot',marker,'--editor',godot,
     '--character','res://Walker.tscn','--trust-and-write']);
-  run(python,[...flags,'-c',[
+  if (!jobs.length) run(python,[...flags,'-c',[
     'import numpy as np',
     'from scipy.spatial.transform import Rotation',
     'for name, length, distance in [("start", 31, .4), ("stride", 46, 1.15)]:',
@@ -59,11 +87,11 @@ function prepare(root, python, godot, source) {
     stewardEnabledV1:false, schedulerEnabledV1:false, autoImportMcpServers:false, defaultWorkspace:cwd,
     toolbox:{autoDiscover:true,disabled:[]}, bridgedToolTiers:{motion_editor_import:'read',motion_editor_playback:'read'}
   });
-  return {cwd, studio, output, character, original};
+  return {cwd, studio, output, character, original, ids:jobs.map(job=>stageDelivery(studio,job))};
 }
 
 async function exercise(app,fixture) {
-  const {cwd,studio,output,character,original} = fixture;
+  const {cwd,studio,output,character,original,ids} = fixture;
   const ctx = {workingDir:cwd, session:{id:'rlink-playback-test',cwd,mcpServers:['toolbox-kimodo']},
     config:await app.readConfig()};
   const mcp = (name,args,tier='exec') => app.invokeAdaptiveMcpTool(tier,'toolbox_kimodo__'+name,args,ctx);
@@ -106,12 +134,16 @@ async function exercise(app,fixture) {
   assert.deepEqual(initial.collections,[]);
   assert.equal(initial.targetRig.mapped,21);
   const masters = [], imports = [];
-  for (const name of ['start','stride']) {
+  for (const [index,name] of ['start','stride'].entries()) {
     const source = 'inbox/'+name+'.npz';
-    const compose = await perform('motion_compose',{clips:[{source}],unreal:false,blender:true,
+    const compose = ids.length ? checked(await mcp('kimodo_status',{id:ids[index]})).rlink :
+      await perform('motion_compose',{clips:[{source}],unreal:false,blender:true,
       expectedSources:{[source]:digest(path.join(studio,source))}});
     masters.push(compose);
     const master = compose.artifacts.find(a=>a.role==='master');
+    const download=await app.RuyiHyperLink.master({ref:master.ref,sha256:master.sha256},ctx,ctx.config);
+    assert(download?.bytes.equals(fs.readFileSync(path.join(studio,master.path))));
+    console.log('PASS verified master download',compose.jobId,master.frames,master.sha256);
     const args = {project:'hero',source:master.path,expectedRevision:(await inspect()).revision,
       expectedSources:{[master.path]:master.sha256}};
     for (const tier of ['read','edit'])
@@ -140,11 +172,13 @@ async function exercise(app,fixture) {
   assert.equal(set.delivery,'editor_playback_verified');
   assert.equal(set.editor.profile,initial.targetRig.profile);
   assert.equal(set.editor.skinnedMeshes,1);
-  assert.equal(set.editor.framesChecked,31+46+31-12);
+  const [a,b]=imports.map(item=>item.editor.frames);
+  if (!ids.length) assert.deepEqual([a,b],[31,46]);
+  assert.equal(set.editor.framesChecked,2*a+b-12);
   assert.equal(set.editor.transitions,2);
   assert.deepEqual(set.editor.names,names);
   assert.deepEqual(set.editor.sourceAssets,sequence.map(({editor})=>({asset:editor.asset,sha256:editor.sha256})));
-  assert.deepEqual(set.editor.seams.map(s=>[s.name,s.startFrame,s.endFrame]),[['Stride',25,31],['Return',65,71]]);
+  assert.deepEqual(set.editor.seams.map(s=>[s.name,s.startFrame,s.endFrame]),[['Stride',a-6,a],['Return',a+b-12,a+b-6]]);
   const after = await inspect(set.editor.asset);
   assert.equal(after.verifiedCollection.sha256,set.editor.sha256);
   assert.deepEqual(after.collections,[set.editor.asset]);
@@ -175,7 +209,8 @@ async function exercise(app,fixture) {
   assert.equal((await lookup('inspect',set.run)).ok,false);
   assert.equal((await lookup('graph',set.run)).ok,false);
   ctx.session.mcpServers = ['toolbox-kimodo'];
-  console.log('PASS native Godot playback, 96 frames, 2 transitions, 4 input edges, replay without duplicate writes');
+  console.log('PASS native Godot playback,',set.editor.framesChecked,'frames, 2 transitions, 4 input edges, replay without duplicate writes');
+  if (ids.length) console.log('TARGETS',JSON.stringify(imports.map(item=>item.editor.targetRig)));
   // Deliberately alter just the disposable library. A valid historical receipt
   // must not cause a modified file to be accepted as a fresh verification.
   fs.appendFileSync(file,'\n; changed in the integration fixture\n');
@@ -190,19 +225,19 @@ async function exercise(app,fixture) {
   console.log('PASS modified native file invalidates both playback receipts');
 }
 
-async function worker([root,python,godot,source]) {
+async function worker([root,python,godot,source,...jobs]) {
   assert.equal(path.dirname(root),fs.realpathSync.native(os.tmpdir()));
   assert(path.basename(root).startsWith('rlink-playback-') && fs.readdirSync(root).length===0);
-  const fixture = prepare(root,python,godot,source);
-  const app = loadServerInternals(['readConfig','invokeAdaptiveMcpTool','toolCall','killAllMcpClients']);
+  const fixture = prepare(root,python,godot,source,jobs);
+  const app = loadServerInternals(['readConfig','invokeAdaptiveMcpTool','toolCall','killAllMcpClients','RuyiHyperLink']);
   try { await exercise(app,fixture); }
   finally { app.killAllMcpClients(); }
 }
 
 async function main() {
   const args = process.argv.slice(2);
-  assert.equal(args.length,3,'Provide the Motion runtime Python, Godot 4 binary and kimodo source directory');
-  const [python,godot,source] = args.map(p=>fs.realpathSync.native(path.resolve(p)));
+  assert([3,5].includes(args.length),'Provide the Motion runtime Python, Godot 4 binary, kimodo source and optionally two compose job directories');
+  const [python,godot,source,...jobs] = args.map(p=>fs.realpathSync.native(path.resolve(p)));
   assert(fs.statSync(python).isFile() && fs.statSync(godot).isFile());
   assert(fs.statSync(path.join(source,'test_motion_editor_character.gd')).isFile());
   const parent = fs.realpathSync.native(os.tmpdir()), root = fs.mkdtempSync(path.join(parent,'rlink-playback-'));
@@ -213,7 +248,7 @@ async function main() {
       const child = fork(__filename,[],{windowsHide:true});
       child.once('error',reject);
       child.once('close',(code,signal)=>code===0 ? resolve() : reject(new Error('Playback worker failed: '+(signal||code))));
-      child.send([root,python,godot,source]);
+      child.send([root,python,godot,source,...jobs]);
     });
   } finally {
     if (path.dirname(root)===parent && path.basename(root).startsWith('rlink-playback-') &&

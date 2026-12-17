@@ -4750,6 +4750,38 @@
       ]
     },
     {
+      "file": "04jv-hyperlink-index.js",
+      "layer": "unclassified",
+      "provides": [
+        "HyperLinkIndex"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04jw-hyperlink-transfer.js",
+      "layer": "unclassified",
+      "provides": [
+        "createHyperLinkTransfer",
+        "hyperlinkPreviewMatches"
+      ],
+      "requires": []
+    },
+    {
       "file": "04jx-hyperlink-sync.js",
       "layer": "unclassified",
       "provides": [
@@ -4769,7 +4801,8 @@
       "file": "04jz-hyperlink-plans.js",
       "layer": "unclassified",
       "provides": [
-        "createHyperLinkPlanner"
+        "createHyperLinkPlanner",
+        "hyperlinkAffectedBranches"
       ],
       "requires": [
         {
@@ -4792,6 +4825,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -4803,13 +4843,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fs",
           "kinds": [
             "read"
           ]
@@ -4913,6 +4946,27 @@
           ]
         },
         {
+          "provider": "04jv-hyperlink-index.js",
+          "symbol": "HyperLinkIndex",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jw-hyperlink-transfer.js",
+          "symbol": "createHyperLinkTransfer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jw-hyperlink-transfer.js",
+          "symbol": "hyperlinkPreviewMatches",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04jx-hyperlink-sync.js",
           "symbol": "hyperlinkAlignment",
           "kinds": [
@@ -4929,6 +4983,13 @@
         {
           "provider": "04jz-hyperlink-plans.js",
           "symbol": "createHyperLinkPlanner",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jz-hyperlink-plans.js",
+          "symbol": "hyperlinkAffectedBranches",
           "kinds": [
             "call"
           ]

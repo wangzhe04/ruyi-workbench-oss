@@ -302,6 +302,30 @@ test('partial batches are never success, can only be selected explicitly and mus
   assert.equal((await link.inspect({action:'library'},context,config)).total,0);
 });
 
+test('an automatic preview failure is partial even when every motion master passed its numerical checks',async()=>{
+  for (const withQuality of [false,true]) {
+    const context=contextFor(fs.mkdtempSync(path.join(root,'review-partial-')));
+    const batch=complete('7b'.repeat(16));
+    batch.code='motion.partial';
+    batch.state='partial';
+    const cause={candidate:1,reason:'preview_failed'};
+    batch.rlink.checks.push({name:'preview_unavailable',status:'not_verified',...cause});
+    Object.assign(batch.rlink.artifacts[0],{candidate:1,metrics:{maxRootStepMetres:.28}});
+    if (withQuality) {
+      batch.rlink.quality={mode:'strict',acceptedCount:1,targetAccepted:1,passed:true,limits:{maxRootStepMetres:.4},attempts:[]};
+      batch.rlink.checks.push({name:'numerical_quality',status:'passed'});
+    }
+    const reply=await status(batch,context);
+    assert.equal(reply.ok,false);
+    assert.equal(reply.rlink.state,'partial');
+    const lib=await link.inspect({action:'library'},context,config);
+    assert.deepEqual(lib.items[0].reviewUnavailable,cause);
+    assert.equal(lib.items[0].previews.length,0);
+    batch.rlink.checks[1].candidate=2;
+    assert.equal((await status(batch,context)).rlink.state,'invalid');
+  }
+});
+
 test('rebuild pins an affected diamond, verifies the side branch, and resumes through terminal retries by ID',async()=>{
   const context=contextFor(fs.mkdtempSync(path.join(root,'plans-')));
   const read=args=>link.inspect(args,context,config);
@@ -368,6 +392,12 @@ test('rebuild pins an affected diamond, verifies the side branch, and resumes th
   await deliver(c);
   assert.equal((await read(query)).plan.state,'done');
   const second=await write({...bind,track:'other',expectedRevision:0});
+  const verifyAgain=second.plan.nodes.find(n=>n.run===hit.run);
+  assert.equal(verifyAgain.reason,'unverified');
+  assert.equal(verifyAgain.resume.id,retry.retry.resume.id);
+  assert.equal(second.plan.nodes.find(n=>n.run===child.run).state,'waiting');
+  await deliver(retry.retry);
+  assert.equal((await read({action:'plan',planId:second.plan.id})).plan.nodes.find(n=>n.run===hit.run).state,'done');
   assert.equal((await write({...select,expectedRevision:1})).revision,2);
   const stale=(await read(query)).plan;
   assert.equal(stale.state,'stale');
@@ -510,6 +540,7 @@ test('master-only proof stays isolated from full delivery failure and never rest
   assert.equal((await status(scoped,context)).code,'rlink.scope');
   const proof=await call(scoped);
   assert.equal(proof.rlink.scope,'masters');
+  assert.equal((await link.inspect({action:'list'},context,config)).items.find(item=>item.run===proof.rlink.run).scope,'masters');
   assert.notEqual(proof.rlink.run,original.run);
   const library=()=>link.inspect({action:'library'},context,config);
   assert.equal((await library()).items[0].run,original.run);
@@ -522,6 +553,117 @@ test('master-only proof stays isolated from full delivery failure and never rest
   assert.deepEqual(recovered.previews,[]);
   assert.equal((await call({...missing,scope:'masters'})).rlink.state,'invalid');
   assert.equal((await library()).total,0);
+});
+
+function recoveryFixture() {
+  const context=contextFor(fs.mkdtempSync(path.join(root,'master-fallback-')));
+  const read=args=>link.inspect(args,context,config);
+  const write=args=>link.inspect(args,context,config,true);
+  const submit=value=>status(value,context);
+  const base=complete('c1'.repeat(16),sha('base'));
+  const a=base.rlink.artifacts[0];
+  const failure={ok:true,id:base.id,state:'failed',code:'motion.artifact_changed'};
+  const scoped=structuredClone(base);
+  scoped.scope=scoped.rlink.scope='masters';
+  scoped.code='motion.master_verified';
+  scoped.rlink.originDigest=sha('sealed-delivery');
+  scoped.rlink.checks.push({name:'master_integrity',status:'passed'},{name:'auxiliary_integrity',status:'not_verified'});
+  const verify=async(value=scoped)=>{
+    response=value;
+    return (await link.call(client,{serverId,toolName:'kimodo_status'},{id:base.id,scope:'masters'},context)).rlink;
+  };
+  const patch=complete('c2'.repeat(16),sha('replacement'));
+  Object.assign(patch.rlink,{sources:[a.path],sourceHashes:{[a.path]:a.sha256},
+    replaceRange:{source:a.path,startFrame:20,endFrame:30,generatedFrames:10,preservedFrames:50}});
+  patch.rlink.checks.push({name:'outside_unchanged',status:'passed'});
+  const compose=(id,clips,settings={unreal:false})=>{
+    const value=complete(id,sha(id));
+    let end=0;
+    const sourceHashes={};
+    const ranges=clips.map(([m,start,stop,blend=0])=>{
+      sourceHashes[m.path]=m.sha256;
+      const startFrame=end-blend;
+      end=startFrame+stop-start;
+      return {source:m.path,sourceStart:start,sourceEnd:stop,sourceFps:30,startFrame,endExclusive:end};
+    });
+    value.rlink.artifacts[0].frames=end;
+    Object.assign(value.rlink,{operation:'motion_compose',settings,sources:Object.keys(sourceHashes),sourceHashes,timeline:{ranges}});
+    return value;
+  };
+  const bind=(prev,next)=>({track:'review',expectedRevision:0,planFrom:prev.artifacts[0].ref,
+    run:next.run,digest:next.digest,ref:next.artifacts[0].ref});
+  return {context,read,write,submit,base,a,failure,verify,patch,compose,bind};
+}
+
+test('a failed master check revokes the full receipt and aliases cannot be compared or used as a replacement',async()=>{
+  const {read,write,submit,base,failure,verify,bind}=recoveryFixture();
+  const original=(await submit(base)).rlink;
+  const proof=await verify();
+  const ref=original.artifacts[0].ref, alias=proof.artifacts[0].ref;
+  assert.equal((await read({action:'compare',ref,otherRef:alias})).code,'rlink.candidate');
+  assert.equal((await read({action:'rebuild',ref,replacement:alias})).code,'rlink.replacement');
+  assert.equal((await write(bind(original,proof))).code,'rlink.replacement');
+  await verify({...failure,scope:'masters'});
+  assert.equal((await read({action:'library'})).total,0);
+  assert.equal((await read({action:'compose',clips:[{ref}]})).ok,false);
+  assert.equal((await write({track:'copy',expectedRevision:0,run:original.run,digest:original.digest,ref})).ok,false);
+  assert.equal((await submit(base)).rlink.state,'invalid');
+});
+
+test('an explicit verified master can feed a plan and its separate preview after losing only the auxiliary files',async()=>{
+  const {context,read,write,submit,base,a,failure,verify,patch,compose,bind}=recoveryFixture();
+  await submit(base);
+  const proof=await verify(), replacement=(await submit(patch)).rlink;
+  const cut=(await submit(compose('c3'.repeat(16),[[a,20,50]]))).rlink;
+  await submit(failure);
+  const plan=await write(bind(proof,replacement));
+  const task=plan.plan.nodes.find(n=>n.run===cut.run);
+  assert.equal(task.state,'ready');
+  assert.equal(task.arguments.clips[0].source,replacement.artifacts[0].path);
+  const v=complete('c4'.repeat(16));
+  const bytes=Buffer.from('registered independent review');
+  const preview={path:'motions/'+v.id+'/review.mp4',type:'video',role:'preview',sourceSha256:a.sha256,
+    sourceStart:0,sourceEnd:30,sourceFps:30,frameAligned:true,fps:30,frames:30,bytes:bytes.length,sha256:sha(bytes)};
+  Object.assign(v.rlink,{operation:'kimodo_review',sources:[a.path],sourceHashes:{[a.path]:a.sha256},artifacts:[preview]});
+  v.files=[preview.path];
+  const file=path.join(root,'studio',preview.path);
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file,bytes);
+  const item=(await submit(v)).rlink.artifacts[0];
+  assert.deepEqual(await link.preview(item,context,config),bytes);
+  await verify({...failure,scope:'masters'});
+  assert.equal(await link.preview(item,context,config),null);
+  assert.equal((await read({action:'plan',planId:plan.plan.id})).plan.state,'stale');
+});
+
+test('rebuild and saved plans propagate an indirect hit even when the direct slice misses the edit',async()=>{
+  const {read,submit,write,base,a,patch,compose,bind}=recoveryFixture();
+  const original=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
+  const hit=(await submit(compose('c5'.repeat(16),[[a,20,50]]))).rlink;
+  const both=(await submit(compose('c6'.repeat(16),[[a,0,20],[hit.artifacts[0],0,20,4]]))).rlink;
+  const args=bind(original,replacement);
+  const proposed=await read({action:'rebuild',ref:args.planFrom,replacement:args.ref});
+  assert.deepEqual(proposed.reused,[]);
+  assert.equal(proposed.tasks.find(t=>t.run===hit.run).action,'recompose');
+  const blocked=proposed.tasks.find(t=>t.run===both.run);
+  assert.equal(blocked.reason,'blocked');
+  assert.equal(blocked.arguments,undefined);
+  const plan=await write(args);
+  assert.equal(plan.plan.nodes.find(n=>n.run===both.run).state,'waiting');
+});
+
+test('a matching result ID cannot complete a plan when additional settings changed the motion',async()=>{
+  const {read,submit,write,base,a,patch,compose,bind}=recoveryFixture();
+  const original=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
+  await submit(compose('c7'.repeat(16),[[a,20,50]]));
+  const {plan}=await write(bind(original,replacement));
+  const task=plan.nodes[0];
+  assert.equal(task.state,'ready');
+  await submit(compose(task.resume.id,[[replacement.artifacts[0],20,50]],
+    {unreal:false,expectedFrames:30,repair:true,rootMotion:'inPlace'}));
+  const current=(await read({action:'plan',planId:plan.id})).plan;
+  assert.equal(current.state,'review');
+  assert.equal(current.nodes[0].reason,'unverified');
 });
 
 test('negative analysis is diagnostic evidence, and can never claim a different master or a false pass',async()=>{
@@ -546,6 +688,113 @@ test('negative analysis is diagnostic evidence, and can never claim a different 
   analysis.status='passed';
   assert.equal((await status(job,context)).rlink.state,'invalid');
   assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis,undefined);
+});
+
+test('portable timelines rebind verified local files, never import capabilities or auto-pick ambiguous candidates',async()=>{
+  const left=contextFor(fs.mkdtempSync(path.join(root,'left-'))),right=contextFor(fs.mkdtempSync(path.join(root,'right-')));
+  const read=(context,action,args={})=>link.inspect({action,track:'take',...args},context,config);
+  const write=(context,args)=>link.inspect({track:'take',expectedRevision:0,...args},context,config,true);
+  const clip=async (context,id)=> (await status(complete(id.repeat(16),sha('identical bytes')),context)).rlink;
+  async function captions(context,name) {
+    const file=path.join(context.workingDir,name+'.srt');
+    fs.writeFileSync(file,'1\n00:00:00,600 --> 00:00:01,200\nunshared dialogue');
+    return (await link.asset(file,context,config)).rlink.artifacts[0].ref;
+  }
+  const source=await clip(left,'a1'), old=source.artifacts[0].ref, sub=await captions(left,'hidden');
+  const choose={ref:old,run:source.run,digest:source.digest};
+  assert.equal((await write(left,{...choose,layers:[{ref:old,atMs:0},{ref:sub,lane:'cc',atMs:0},{event:'beat',atMs:800}]})).revision,1);
+  const anchor={motionIndex:0,sourceFrame:1,cueLayer:1,cueIndex:0,edge:'start'};
+  assert.equal((await write(left,{...choose,preserveLayers:true,expectedRevision:1,anchor})).revision,2);
+  const manifest=JSON.parse(JSON.stringify((await read(left,'export')).manifest));
+  assert.equal(manifest.schema,'ruyi.hyperlink.selection.v1');
+  assert.equal(manifest.assets.length,2);
+  assert(!/unshared|hidden|rlink:|identity|token|grant|credential|projectId|[A-Z]:[\\\/]/.test(JSON.stringify(manifest)));
+  const preview=bindings=>read(right,'rebind',{manifest,bindings});
+  const missing=await preview();
+  assert.equal(missing.ready,false);
+  assert(missing.items.every(a=>a.state==='missing'));
+  const match=await clip(right,'a2');
+  const cap=await captions(right,'renamed');
+  const single=await preview();
+  assert.equal(single.ready,true);
+  assert.equal(single.selection.ref,match.artifacts[0].ref);
+  await clip(right,'a3');
+  const ambiguous=await preview();
+  assert.equal(ambiguous.ready,false);
+  assert.equal(ambiguous.items[0].state,'ambiguous');
+  assert.equal((await write(right,{...single.selection,manifest})).code,'rlink.binding');
+  assert.equal((await preview({a1:old})).code,'rlink.binding');
+  const bindings={a1:single.selection.ref};
+  assert.equal((await preview(bindings)).ready,true);
+  const bad={...manifest,checksum:'0'.repeat(64)};
+  assert.equal((await read(right,'rebind',{manifest:bad})).code,'rlink.manifest');
+  const encode=v=>Array.isArray(v)?'['+v.map(encode).join(',')+']':v && typeof v==='object'?
+    '{'+Object.keys(v).sort().map(key=>JSON.stringify(key)+':'+encode(v[key])).join(',')+'}':JSON.stringify(v);
+  for (const change of [v=>{v.grant=true;},v=>{v.assets[0].studioPath='../outside';},v=>{v.layers[0].ref=old;},
+    v=>{v.layers[1].dependsOn=[1];},v=>{v.assets[0].key='__proto__';},v=>{v.anchor.sourceFrame=4;}]) {
+    const f=structuredClone(manifest);
+    delete f.checksum;
+    change(f);
+    f.checksum=sha(encode(f));
+    assert.equal((await write(right,{...single.selection,manifest:f,bindings})).ok,false);
+  }
+  const imported=await write(right,{...single.selection,manifest,bindings});
+  assert.equal(imported.revision,1,JSON.stringify(imported));
+  const timeline=await read(right,'timeline');
+  assert.equal(timeline.tracks[0].atMs,567);
+  assert.equal(timeline.anchor.cueRef,cap);
+  assert.equal(timeline.anchor.motionRef,match.artifacts[0].ref);
+  assert.equal(timeline.events[0].event,'beat');
+  assert.equal((await read(left,'selected')).revision,2);
+  assert.equal((await write(right,{...single.selection,manifest,bindings})).code,'rlink.conflict');
+  assert.equal((await link.inspect({action:'rebind',manifest},right,{...config,workDataEncryptionV1:true})).code,'rlink.protected');
+});
+
+test('a warm project index rechecks identities, replaced bytes, damage, hard links and deletion',async()=>{
+  const cwd=fs.mkdtempSync(path.join(root,'index-')),context=contextFor(cwd);
+  const v=complete('77'.repeat(16));
+  const {run}=(await status(v,context)).rlink;
+  const list=async(c=context)=>link.inspect({action:'library'},c,c.config);
+  const file=path.join(storeOf(cwd),run+'.json');
+  const contents=fs.readFileSync(file,'utf8');
+  assert.equal((await list()).total,1);
+  const now=Date.now;
+  let opens=0;
+  try {
+    Date.now=()=>now()+6000;
+    await stubbed('open',(original,name,...rest)=>{
+      if (name===file) opens++;
+      return original(name,...rest);
+    },async()=>{
+      assert.equal((await list()).total,1);
+      const warm=opens;
+      assert.equal((await list()).total,1);
+      assert.equal(opens,warm,'stable entries avoid opening the file again');
+    });
+  } finally {Date.now=now;}
+  assert.equal((await list({...context,session:{...context.session,mcpServers:[]}})).total,0);
+  const swapped=path.join(storeOf(cwd),'swap.tmp');
+  const replacement=contents.replace(/("state"\s*:\s*)"done"/,'$1"lost"');
+  assert.equal(JSON.parse(replacement).state,'lost');
+  fs.writeFileSync(swapped,replacement);
+  assert.equal(fs.statSync(swapped).size,fs.statSync(file).size);
+  fs.renameSync(swapped,file);
+  assert.equal((await list()).total,0);
+  for (let n=0;n<8;n++) {
+    fs.writeFileSync(file,contents);
+    assert.equal((await list()).total,1);
+    fs.writeFileSync(file,replacement);
+    assert.equal((await list()).total,0);
+  }
+  fs.writeFileSync(file,contents);
+  fs.linkSync(file,swapped);
+  assert.equal((await list()).unreadable,1);
+  fs.unlinkSync(swapped);
+  assert.equal((await list()).total,1);
+  fs.writeFileSync(file,'{');
+  assert.equal((await list()).unreadable,1);
+  fs.unlinkSync(file);
+  assert.equal((await list()).total,0);
 });
 
 test('timeline, subtitle and source scope enforce permissions and exclude arbitrary text',async()=>{

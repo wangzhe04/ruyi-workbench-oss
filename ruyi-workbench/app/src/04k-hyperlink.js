@@ -76,35 +76,52 @@ Object.assign(RuyiHyperLink, (() => {
   // non-files, oversized files and empty revision claims are never copied.
   // Transient I/O errors still propagate.
   const damaged = Object.freeze({ damaged: true });
-  async function read(dir, name) {
+  async function read(dir, name, known) {
     const file = path.join(dir, name);
     let text;
+    let handle;
     try {
-      const st = await fsp.lstat(file);
-      if (!st.isFile() || st.nlink !== 1 || !st.size || st.size > 131072) return damaged;
-      text = await fsp.readFile(file, 'utf8');
+      const st=known||await fsp.lstat(file,{bigint:true});
+      if (!st.isFile() || st.nlink!==1n || st.size<1n || st.size>131072n) return damaged;
+      handle=await fsp.open(file,'r');
+      const compare=s=>s.isFile() && s.nlink===1n && s.dev===st.dev && s.ino===st.ino && s.size===st.size &&
+        s.mtimeNs===st.mtimeNs && s.ctimeNs===st.ctimeNs;
+      if (!compare(await handle.stat({bigint:true}))) return damaged;
+      const buf=Buffer.alloc(Number(st.size));
+      let pos=0;
+      while (pos<buf.length) {
+        const count=(await handle.read(buf,pos,buf.length-pos,pos)).bytesRead;
+        if (!count) return damaged;
+        pos+=count;
+      }
+      if (!compare(await handle.stat({bigint:true}))) return damaged;
+      text=buf.toString('utf8');
     } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    finally { if (handle) await handle.close(); }
     let value = null;
     try { value = JSON.parse(text); } catch { /* settled damage */ }
     if (value?.schema === schema && idPattern.test(value.run)) return value;
-    await fsp.copyFile(file, file + '.corrupt', fs.constants.COPYFILE_EXCL).catch(() => {});
+    await fsp.writeFile(file+'.corrupt',text,{flag:'wx',mode:0o600}).catch(()=>{});
     return damaged;
   }
   // Serialize writes in this process. A terminal receipt always wins over a
   // late progress response. A changed content digest invalidates the run.
   const writers = new Map();
-  async function put(dir, item) {
+  async function put(dir, item, masterFailure=false) {
     const file = path.join(dir, item.run + '.json');
     return runKeyedChain(writers, file, async () => {
       let old = await read(dir, item.run + '.json');
       if (old === damaged) old = null;
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
+      // A master-only probe of an editor report or a review has no masters to
+      // verify and must not revoke the independent delivery.
+      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>a.role==='master' && a.type==='motion.clip'))) return old;
       if (old?.state === 'invalid') return old;
       if (delivered(old) && (['invalid','failed','cancelled'].includes(item.state) ||
           delivered(item) && (item.digest !== old.digest || old.state!==item.state ||
             ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
               old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
-            old.settings && Object.keys(old.settings).some(k=>JSON.stringify(old.settings[k])!==JSON.stringify(item.settings?.[k]))))) {
+            old.settings && !RuyiMotionEvidence.sameSettings(old.settings,item.settings)))) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
         // A plan may only rely on a cached side branch after the engine
@@ -112,6 +129,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (delivered(old) && delivered(item) && item.verifiedAt> (old.verifiedAt||0)) {
           old.verifiedAt=item.verifiedAt;
           await atomicWriteJson(file, old);
+          HyperLinkIndex.forget(file);
         }
         return old;
       }
@@ -121,6 +139,7 @@ Object.assign(RuyiHyperLink, (() => {
       item.updated = Date.now();
       if (Buffer.byteLength(JSON.stringify(item)) > 131072) throw Error('receipt too large');
       await atomicWriteJson(file, item);
+      HyperLinkIndex.forget(file);
       return item;
     });
   }
@@ -148,6 +167,7 @@ Object.assign(RuyiHyperLink, (() => {
       for (const key of ['seed','batch','sample','batchSize']) if (bounded(a[key],key==='seed'?0xffffffff:64)) row[key]=a[key];
       if (a.metrics && typeof a.metrics==='object') row.metrics=metricsView(a.metrics);
       if (a.profile) row.profile=RuyiMotionEvidence.profile(a.profile);
+      if (typeof a.generationFingerprint==='string' && digestPattern.test(a.generationFingerprint)) row.generationFingerprint=a.generationFingerprint;
       if (a.loop) row.loop=RuyiMotionEvidence.loop(a.loop,a.frames);
       if (a.targets) row.targets=RuyiMotionEvidence.targets(a.targets,0,a.frames);
       if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
@@ -248,9 +268,10 @@ Object.assign(RuyiHyperLink, (() => {
     }));
     return capture({ schema, profile: 'reference', artifacts, checks: [{ name: 'worker_format', status: 'passed' }] }, ctx, config);
   }
+  const shortBatch = row=>row.quality?.mode==='per_candidate' && row.quality.passed===false &&
+    row.quality.acceptedCount>0 && row.quality.acceptedCount<row.quality.targetAccepted;
   const delivered = row => row?.state==='done' || row?.state==='partial' && row?.operation==='kimodo_generate' &&
-    row.quality?.mode==='per_candidate' && row.quality.passed===false && row.quality.acceptedCount>0 &&
-    row.quality.acceptedCount<row.quality.targetAccepted;
+    (shortBatch(row) || row.reviewUnavailable?.reason==='preview_failed');
   function manifestFor(status) {
     const link = status.rlink;
     const files = status.files;
@@ -549,6 +570,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (link) {
       row = { ...compact(link, runFor(id), identity), jobId: id, legacy: !!link.legacy };
       if (jobs.has(link.operation)) row.operation = link.operation;
+      if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
       if (mastersOnly) { row.scope='masters'; row.originDigest=link.originDigest; }
       if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
         digestPattern.test(link.sourceHashes[p])).map(p => [p, link.sourceHashes[p]]));
@@ -579,6 +601,12 @@ Object.assign(RuyiHyperLink, (() => {
               bounded(rig.skinnedMeshes,4096) && [rig.maxPositionErrorMetres,rig.maxRotationErrorDegrees].every(v=>Number.isFinite(v)&&v>=0)) {
             row.editor.targetRig={profile:rig.profile,mapped:rig.mapped,scale:rig.scale,rootMotion:rig.rootMotion,
               skinnedMeshes:rig.skinnedMeshes,maxPositionErrorMetres:rig.maxPositionErrorMetres,maxRotationErrorDegrees:rig.maxRotationErrorDegrees};
+            if (bounded(rig.supportFrames,frames)) {
+              row.editor.targetRig.supportFrames=rig.supportFrames;
+              if (Number.isFinite(rig.heightOffsetMetres)) row.editor.targetRig.heightOffsetMetres=rig.heightOffsetMetres;
+              if (rig.supportFrames && Number.isFinite(rig.supportHeightP95Metres) && rig.supportHeightP95Metres>=0)
+                row.editor.targetRig.supportHeightP95Metres=rig.supportHeightP95Metres;
+            }
           }
           row.delivery='editor_asset_reloaded';
         }
@@ -613,13 +641,21 @@ Object.assign(RuyiHyperLink, (() => {
         else row.state='invalid';
       }
       if (link.quality) row.quality=qualityView(link.quality);
+      const previewCheck=link.checks?.find(c=>c.name==='preview_unavailable');
       if (result.state==='partial') {
         const masters=row.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');
-        if (row.state==='done' && result.code==='motion.partial' && delivered({...row,state:'partial'}) &&
-            row.checks.some(c=>c.name==='numerical_quality' && c.status==='partial') &&
-            masters.length===row.quality.acceptedCount && masters.every((m,i)=>m.candidate===i+1 && m.metrics)) row.state='partial';
+        if (previewCheck && previewCheck.status==='not_verified' && bounded(previewCheck.candidate,8) && previewCheck.candidate>0 &&
+            previewCheck.reason===(masters.length>=previewCheck.candidate?'preview_failed':'candidate_not_accepted') &&
+            !row.artifacts.some(a=>a.role==='preview' || a.role==='proxy'))
+          row.reviewUnavailable={candidate:previewCheck.candidate,reason:previewCheck.reason};
+        const approved=shortBatch(row)?
+          row.checks.some(c=>c.name==='numerical_quality' && c.status==='partial') && masters.length===row.quality.acceptedCount:
+          row.reviewUnavailable?.reason==='preview_failed' && (!link.quality || row.quality?.passed===true &&
+            row.checks.some(c=>c.name==='numerical_quality' && c.status==='passed') && masters.length===row.quality.acceptedCount);
+        if (row.state==='done' && row.operation==='kimodo_generate' && result.code==='motion.partial' && approved &&
+            (!previewCheck || row.reviewUnavailable) && masters.length>0 && masters.every((m,i)=>m.candidate===i+1 && m.metrics)) row.state='partial';
         else row.state='invalid';
-      } else if (row.quality?.passed===false) row.state='invalid';
+      } else if (row.quality?.passed===false || previewCheck) row.state='invalid';
     } else {
       const state = result.code === 'motion.artifact_changed' || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
@@ -628,6 +664,12 @@ Object.assign(RuyiHyperLink, (() => {
       if (lastQueue && ['running','cancelling'].includes(state)) row.queue = lastQueue;
     }
     if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality);
+    if (dir && mastersOnly && result.scope==='masters' && result.state==='failed' && result.code==='motion.artifact_changed') {
+      // An auxiliary failure can leave verified masters intact. Failure to
+      // verify the masters themselves revokes both views of those same bytes.
+      try { await put(dir,{...base(id),run:short(identity+'/'+id),state:'invalid'},true); }
+      catch { return problem('unavailable','Could not invalidate the master delivery.'); }
+    }
     if (delivered(row) && !row.legacy && (name==='kimodo_status' || polled)) row.verifiedAt=Date.now();
     const received = row.state;
     row = await save(row);
@@ -644,6 +686,16 @@ Object.assign(RuyiHyperLink, (() => {
     'rotationJoint','contactPeakChannel','driftPeakFrame','driftChannel','penetrationFrame','maxRootAcceleration','accelerationFrame','peakAngularSpeedDegrees'];
   function metricsView(obj) {
     const result=Object.fromEntries(metricKeys.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
+    const contact=obj?.contactEvidence;
+    if (contact?.status==='unavailable') result.contactEvidence={status:'unavailable',source:'unavailable',
+      supportedFrames:null,sustainedFrames:null,coverage:null,longestRunFrames:null};
+    else if (['no_support','sparse','estimated'].includes(contact?.status) &&
+        typeof contact.source==='string' && token.test(contact.source) && bounded(contact.supportedFrames,9600) &&
+        bounded(contact.longestRunFrames,contact.supportedFrames) && Number.isFinite(contact.coverage) && contact.coverage>=0 && contact.coverage<=1) {
+      const {source,status,supportedFrames,coverage,longestRunFrames}=contact;
+      result.contactEvidence={source,status,supportedFrames,coverage,longestRunFrames,
+        sustainedFrames:bounded(contact.sustainedFrames,supportedFrames)?contact.sustainedFrames:null};
+    }
     for (const k of ['peakPair','rotationPeakPair','contactPeakPair','pathWindow','driftWindow']) {
       const a=obj?.[k];
       if (Array.isArray(a) && a.length===2 && bounded(a[0],9599) && bounded(a[1],9600) &&
@@ -998,12 +1050,14 @@ Object.assign(RuyiHyperLink, (() => {
       const old=origin?.a, fresh=replacement?.a;
       if (!old || !fresh || !old.path || !fresh.path || old.role!=='master' || fresh.role!=='master' ||
           old.type!=='motion.clip'||fresh.type!==old.type||old.joints!==fresh.joints||old.frames!==fresh.frames||
-          old.fps!==30||fresh.fps!==30) return problem('replacement','Use two matched full skeleton master refs.');
+          old.fps!==30||fresh.fps!==30||old.path===fresh.path||old.fidelity==='contains_estimated_pose'||
+          fresh.fidelity==='contains_estimated_pose') return problem('replacement','Use two distinct matched full skeleton master refs.');
       // Skipping work needs producer evidence, never trust an asserted edit window.
       const edit=replacement.row.replaceRange;
       const verified=edit?.source===old.path && replacement.row.sourceHashes?.[old.path]===old.sha256;
       if (interval && !(verified && args.startFrame<=edit.startFrame && args.endFrame>=edit.endFrame))
         return problem('range','Use the producer-verified replacement range or omit it.');
+      const kinds=hyperlinkAffectedBranches({rows,byFrom},origin,replacement,{reuseCandidate,missesEdit,ctx});
       const tasks=[],reused=[];
       for(const to of new Set((byFrom.get(focus.run)||[]).filter(e=>e.kind==='input'&&e.ref===old.ref).map(e=>e.to))) {
         const row=rows.get(to);
@@ -1013,10 +1067,9 @@ Object.assign(RuyiHyperLink, (() => {
           tasks.push({run:to,action:'review',operation:row.operation,reason:'delivery_unavailable',state:row.state});
           continue;
         }
-        const affected=influenceRanges(row)?.filter(r=>r.source===old.path);
-        if (fresh.sha256===old.sha256 || verified && affected?.length &&
-            affected.every(r=>missesEdit(r,edit.startFrame,edit.endFrame))) {
-          reused.push(to); continue;
+        if (kinds.get(to)==='reuse') { reused.push(to); continue; }
+        if ((byTo.get(to)||[]).some(e=>e.kind==='input' && kinds.get(e.from)==='rebuild')) {
+          tasks.push({run:to,action:'review',operation:row.operation,reason:'blocked'}); continue;
         }
         if (row.operation!=='motion_compose' || !row.settings || row.settings.incomplete || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
           tasks.push({run:to,action:'review',operation:row.operation});continue;
@@ -1025,7 +1078,7 @@ Object.assign(RuyiHyperLink, (() => {
         for (const [i,r] of ranges.entries()) {
           const current=byPath.get(r.source);
           const input=r.source===old.path?replacement:current;
-          if (input?.row?.state!=='done'||!current||current.a.sha256!==row.sourceHashes?.[r.source]) return problem('stale','Refresh upstream receipts.');
+          if (!delivered(input?.row)||!current||current.a.sha256!==row.sourceHashes?.[r.source]) return problem('stale','Refresh upstream receipts.');
           selected.set(input.a.ref,input.a);
           clips.push({ref:input.a.ref,startFrame:r.sourceStart,endFrame:r.sourceEnd,...(i?{blendFrames:ranges[i-1].endExclusive-r.startFrame}:{})});
         }
@@ -1052,7 +1105,7 @@ Object.assign(RuyiHyperLink, (() => {
   function influenceRanges(row) {
     const actual=row.timeline?.ranges;
     if (row.operation!=='motion_loop' || !row.settings?.searchFrames) return actual;
-    const requested=row.timeline.requestedRanges;
+    const requested=row.timeline?.requestedRanges;
     if (actual?.length!==1 || requested?.length!==1 || requested[0].source!==actual[0].source ||
         requested[0].sourceFps!==actual[0].sourceFps || requested[0].sourceStart>actual[0].sourceStart ||
         requested[0].sourceEnd<actual[0].sourceEnd) return;
@@ -1060,9 +1113,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx) {
+  async function candidates(dir, lookup, args, ctx, names) {
     const masters=[], previews=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
-    for (const name of await fsp.readdir(dir)) {
+    for (const name of names||await fsp.readdir(dir)) {
       if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
       ctx.signal?.throwIfAborted();
       const row=await lookup(name.slice(0,32));
@@ -1110,22 +1163,19 @@ Object.assign(RuyiHyperLink, (() => {
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
     const limit=bounded(args.limit,40) && args.limit && !wanted?args.limit:20;
     const items=hits.slice(offset,offset+limit).map(({row,a})=>{
-      const matches=(previews.get(a.sha256)||[]).filter(({row:producer,a:p})=>
-        (producer.run===row.run ? p.candidate===a.candidate :
-          producer.operation==='kimodo_review' && producer.sourceHashes?.[a.path]===a.sha256) &&
-        (p.candidate===undefined || p.candidate===a.candidate) && p.sourceFps===a.fps && p.sourceEnd<=a.frames);
+      const matches=(previews.get(a.sha256)||[]).filter(({row:producer,a:p})=>hyperlinkPreviewMatches(producer,p,row,a));
       const score=scores.get(a.path);
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
-        scope:row.scope,delivery:row.delivery,timing:row.timing,
+        scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,labels:row.labels,
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         previews:matches.sort((x,y)=>y.row.updated-x.row.updated).slice(0,8).map(p=>p.a)};
     });
     if (wanted) {
       const compared=wanted.map(ref=>items.find(a=>a.ref===ref));
-      if (wanted[0]===wanted[1] || compared.some(x=>!x)) return problem('candidate','Use two distinct visible master references.');
+      if (compared.some(x=>!x) || compared[0].path===compared[1].path) return problem('candidate','Use two distinct visible master references.');
       return {ok:true,schema,cached:true,candidates:compared};
     }
     return {ok:true,schema,cached:true,items,total:hits.length,offset};
@@ -1146,11 +1196,14 @@ Object.assign(RuyiHyperLink, (() => {
   }
   const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
+    if (!enabled(config) || config?.workDataEncryptionV1) HyperLinkIndex.clear();
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
-      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align'], localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
+      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align'],
+      selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
+      localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
       alignment:'Preview align with track, revision, anchor {motionIndex,sourceFrame,cueLayer,cueIndex,edge:start|end,offsetMs?,move:motion|cue}. Save via hyperlink_select preserveLayers + anchor. Chunks are not word timestamps.',
       plans:'hyperlink_select planFrom saves a plan without changing a track. Inspect planId to resume. Require separate authorization for editor work.',
       patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
@@ -1160,9 +1213,13 @@ Object.assign(RuyiHyperLink, (() => {
       const dir = await project(ctx);
       const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
       const unreadable = new Set();
+      const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
+        args.action==='compare' && (args.ref || args.otherRef));
+      const names=summary?await fsp.readdir(dir):null;
+      const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;
       const lookup = async id => {
         if (typeof id !== 'string' || !idPattern.test(id)) return null;
-        const row = await read(dir, id + '.json');
+        const row = index?index.get(id):await read(dir, id + '.json');
         if (row === damaged) { unreadable.add(id); return null; }
         return row?.run === id && visible(row) ? row : null;
       };
@@ -1175,14 +1232,21 @@ Object.assign(RuyiHyperLink, (() => {
         if (head === damaged) unreadable.add(name);
         return head;
       };
+      const align=(layers,anchor)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem});
+      const inventory=async()=>{
+        const current=await HyperLinkIndex.scan(dir,await fsp.readdir(dir),read,damaged,ctx);
+        return Array.from(current.values()).filter(visible);
+      };
+      const transfer=()=>createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bounded,token,safePath,parseRef,delivered,align,inventory});
+      if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
       const planner=()=>createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,lookup,ctx,resolveRef,
         reuseCandidate,missesEdit,proposal,idPattern,parseRef,damaged,bounded});
       if (!select && ['plan','plans'].includes(args.action)) return counted(await planner().inspect(args));
       if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef)))
-        return counted(await candidates(dir,lookup,args,ctx));
+        return counted(await candidates(dir,lookup,args,ctx,names));
       if (!select && args.action==='media') {
         const media=[];
-        for (const name of await fsp.readdir(dir)) {
+        for (const name of names) {
           ctx.signal?.throwIfAborted();
           if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
           const row=await lookup(name.slice(0,32));
@@ -1215,7 +1279,6 @@ Object.assign(RuyiHyperLink, (() => {
         return counted({ok:true,schema,tracks:tracks.sort((a,b)=>a.track.localeCompare(b.track)).slice(offset,offset+80),offset,total:tracks.length});
       }
       if (!select && args.action === 'list') {
-        const names = await fsp.readdir(dir);
         const ids = names.filter(n => /^[a-f0-9]{32}\.json$/.test(n));
         const latest = [];
         for (const id of ids) {
@@ -1223,7 +1286,7 @@ Object.assign(RuyiHyperLink, (() => {
           const item = await lookup(id.slice(0,32));
           if (!item || args.profile && args.profile !== item.profile) continue;
           const { run, jobId, operation, profile, state, updated, stage, delivery } = item;
-          latest.push({ run, jobId, operation, profile, state, updated, stage, delivery, artifacts: item.artifacts?.length || 0 });
+          latest.push({ run, jobId, operation, profile, state, updated, stage, delivery, scope:item.scope, artifacts: item.artifacts?.length || 0 });
         }
         latest.sort((a,b) => b.updated-a.updated);
         const offset = bounded(args.offset, 1e6) ? args.offset : 0;
@@ -1242,9 +1305,9 @@ Object.assign(RuyiHyperLink, (() => {
         }
         return proposal(args, selected);
       }
-      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,await fsp.readdir(dir),lookup,visible,ctx,readHead));
+      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,names||await fsp.readdir(dir),lookup,visible,ctx,readHead));
       if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
-      if (select || ['selected','timeline','align'].includes(args.action)) {
+      if (select || ['selected','timeline','align','export'].includes(args.action)) {
         if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
         // Keep the snapshot and publication in one queue per canonical project and track.
@@ -1266,7 +1329,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (head === damaged) {
           if (!select) return problem('damaged', 'This selection revision is unreadable. Select again to create a newer revision.', {revision:requested, latestRevision:revision});
         } else if (head && !visible(head)) return missing();
-        const align=(layers,anchor)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem});
+        if (!select && args.action==='export') return transfer().exportSelection(head,args.track,requested);
         if (!select && ['timeline','align'].includes(args.action)) {
           if (!head?.layers) return problem('timeline','This revision has no timeline. Save layers with hyperlink_select.');
           const primary=await lookup(head.run);
@@ -1291,18 +1354,31 @@ Object.assign(RuyiHyperLink, (() => {
             (args.ref === undefined && masters.length > 1)) return problem('candidate', 'Select a specific ref from this run.');
         const ref = args.ref ?? masters[0]?.ref ?? (item.artifacts.length===1 ? item.artifacts[0].ref : undefined);
         if (!ref) return problem('candidate','Select an explicit artifact ref.');
-        const operations=['marker','anchor','addLayer','planFrom'].filter(k=>args[k]!==undefined);
+        const operations=['marker','anchor','addLayer','planFrom','manifest'].filter(k=>args[k]!==undefined);
         if (operations.length>1) return problem('layers','Use one timeline change per revision.');
         if (args.planFrom!==undefined) {
           if (head===damaged || revision && head?.ref!==args.planFrom || !args.ref || args.marker!==undefined ||
               args.layers!==undefined || args.preserveLayers) return problem('conflict','Use the current ref and revision to save a plan without changing layers.');
           // The track lock is already held. Read immutable heads directly here.
-          const graph=await dependencyView({ref:args.planFrom,action:'plan_snapshot'},dir,names,lookup,visible,ctx,
+          const snapshot=await HyperLinkIndex.scan(dir,names,read,damaged,ctx);
+          const fromSnapshot=async id=>{
+            const row=snapshot.get(id);
+            if (row===damaged) unreadable.add(id);
+            return row?.run===id && visible(row)?row:null;
+          };
+          const graph=await dependencyView({ref:args.planFrom,action:'plan_snapshot'},dir,names,fromSnapshot,visible,ctx,
             (key,n)=>read(dir,key+n+'.json'));
           if (!graph.ok) return graph;
           return planner().create(args,graph,head);
         }
         let layers, proposed=args.layers, anchor;
+        if (args.manifest!==undefined) {
+          if (!args.ref || args.preserveLayers || proposed!==undefined) return problem('manifest','Import one verified timeline at a time.');
+          const imported=await transfer().rebind(args,true);
+          if (!imported.ok) return imported;
+          proposed=imported.layers;
+          anchor=imported.anchor;
+        }
         if (args.preserveLayers && proposed!==undefined) return problem('layers','Choose either preserveLayers or explicit layers.');
         if (args.preserveLayers && head?.layers) {
           if (ref!==head.ref) {
@@ -1396,9 +1472,9 @@ Object.assign(RuyiHyperLink, (() => {
       return problem('action','Unknown operation.');
     } catch { return problem('unavailable','Project receipt storage unavailable.'); }
   }
-  // This token-gated local player accepts receipt references only. The browser
+  // Token-gated local downloads accept receipt references only. The browser
   // cannot choose a root, path, file extension, arbitrary MCP server or command.
-  async function preview(args,ctx,config) {
+  async function artifactBytes(args,ctx,config,master) {
     const entry=entryFor(config,ctx), parsed=parseRef(args.ref);
     if (!enabled(config)||config.workDataEncryptionV1||!parsed||!entry?.cwd ||
         !path.isAbsolute(entry.cwd)||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
@@ -1410,21 +1486,29 @@ Object.assign(RuyiHyperLink, (() => {
     const match=await resolveRef(lookup,args.ref);
     if (!match || !idPattern.test(match.row.jobId)) return null;
     const {row,a}=match;
-    if (a.sha256!==args.sha256 || a.type!=='video'||a.role!=='preview'||!a.sourceSha256||!a.sourceEnd||
-        a.path!=='motions/'+row.jobId+'/review.mp4' || !bounded(a.bytes,128*1024*1024) || !a.bytes) return null;
-    const parent=row.operation==='kimodo_generate'?row:
-      row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&
-      row.sourceHashes?.[row.sources[0]]===a.sourceSha256 ? await lookup(short(identity+'/'+row.sources[0].split('/')[1])) : null;
-    if (!delivered(parent) || !parent.artifacts.some(m=>m.role==='master' && m.type==='motion.clip' &&
-        m.sha256===a.sourceSha256 && m.fps===a.sourceFps && a.sourceEnd<=m.frames &&
-        (parent===row?m.candidate===a.candidate:m.path===row.sources[0] && (a.candidate===undefined || m.candidate===a.candidate)))) return null;
+    if (a.sha256!==args.sha256 || !bounded(a.bytes,128*1024*1024) || !a.bytes || !safePath(a.path) ||
+        a.path.split('/')[1]!==row.jobId || !row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) return null;
+    let parent=row;
+    if (master) {
+      if (!['kimodo_generate','motion_compose','motion_loop'].includes(row.operation) ||
+          a.role!=='master' || a.type!=='motion.clip' || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(a.path)) return null;
+    } else {
+      if (row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&
+          row.sourceHashes?.[row.sources[0]]===a.sourceSha256) {
+        const job=identity+'/'+row.sources[0].split('/')[1];
+        parent=await lookup(short(job));
+        if (!delivered(parent)) parent=await lookup(short(job+'/masters'));
+      }
+      if (!delivered(parent) || parent.legacy || !parent.artifacts.some(m=>hyperlinkPreviewMatches(row,a,parent,m))) return null;
+    }
+    const parts=a.path.split('/'), name=parts.pop();
     let folder=await fsp.realpath(entry.cwd);
-    for (const part of ['studio','motions',row.jobId]) {
+    for (const part of ['studio',...parts]) {
       folder=path.join(folder,part);
       const st=await fsp.lstat(folder);
       if (!st.isDirectory()||st.isSymbolicLink()) return null;
     }
-    const file=path.join(folder,'review.mp4'), before=await fsp.lstat(file);
+    const file=path.join(folder,name), before=await fsp.lstat(file);
     if (!before.isFile()||before.nlink!==1||before.size!==a.bytes||await fsp.realpath(file)!==file) return null;
     const handle=await fsp.open(file,'r');
     try {
@@ -1437,14 +1521,21 @@ Object.assign(RuyiHyperLink, (() => {
         if (!part.bytesRead) return null;
         count+=part.bytesRead;
       }
-      if ((await handle.stat()).size!==bytes.length || sha(bytes)!==args.sha256 ||
-          !delivered(await lookup(row.run)) || !delivered(await lookup(parent.run))) return null;
-      return bytes;
+      const after=await handle.stat(), latest=await fsp.lstat(file);
+      if (after.size!==bytes.length || after.nlink!==1 || !latest.isFile() || latest.dev!==after.dev || latest.ino!==after.ino ||
+          after.mtimeMs!==st.mtimeMs || after.ctimeMs!==st.ctimeMs || sha(bytes)!==args.sha256) return null;
+      for (const saved of new Set([row,parent])) {
+        const current=await lookup(saved.run);
+        if (!delivered(current) || current.digest!==saved.digest) return null;
+      }
+      return master?{bytes,name:'Ruyi-'+row.jobId.slice(0,8)+'-'+(bounded(a.candidate,8)&&a.candidate||'clip')+'.npz'}:bytes;
     } finally { await handle.close(); }
   }
+  const preview=(args,ctx,config)=>artifactBytes(args,ctx,config,false);
+  const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
       ...['asset','motion','asr','reference'].map(p=>scopeFor(p,config,ctx))])) : '';
   }
-  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, scopeStamp };
+  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, scopeStamp };
 })());
