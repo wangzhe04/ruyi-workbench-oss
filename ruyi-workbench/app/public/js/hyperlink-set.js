@@ -5,6 +5,7 @@ import { skeletons, reasonCodes, budgetMax } from './hyperlink-brief-model.js';
 import { setActivities, setCaps, setMax, gamePreset, setFrames, setParams, checkedLookup, checkedSet } from './hyperlink-set-model.js';
 import { checkedSequence } from './hyperlink-sequence-model.js';
 import { sequenceControls, showSequence } from './hyperlink-sequence.js';
+import { verifyTimingSource, rememberTiming } from './hyperlink-timing.js';
 
 const move=key=>text(key==='stop'?'setStop':'activity.'+key);
 const describe=reason=>text(reasonCodes.includes(reason)?'briefReason.'+reason:'briefUnknown');
@@ -288,10 +289,16 @@ export function renderBriefList(host,ctx,mode,singlePreview,item) {
     submit.disabled=true;
     result.replaceChildren(progress());
     try {
+      if (controls.timing?.active()) {
+        const verified=await verifyTimingSource(ctx,controls.source());
+        if (!active(id)) return;
+        if (!verified) { feedback(result,{code:'rlink.stale'});return; }
+      }
       const data=await ctx.query('brief',{brief},ctx.signal);
       if (!active(id)) return;
       if ((sequence || lookup) && checkedSequence(data,brief,controls.source?.())) {
-        const actions=showSequence(result,data,ctx,controls.edit);
+        if (sequence) rememberTiming(ctx.memory,data,brief);
+        const actions=showSequence(result,data,ctx,controls.edit,brief);
         result.append(usageDetails(data.budget));
         if (data.stage!=='blocked') briefHandoff(result,actions,data,ctx);
       }

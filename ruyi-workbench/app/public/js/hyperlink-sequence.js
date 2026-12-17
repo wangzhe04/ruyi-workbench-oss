@@ -4,6 +4,7 @@ import { runId, refRun } from './hyperlink-model.js';
 import { styles, skeletons, inventorySource, budgetMax, reasonCodes } from './hyperlink-brief-model.js';
 import { phaseActivities, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
 import { beatEvidence, gestureInput, gestureChoice } from './hyperlink-dialogue.js';
+import { timingEditor, showTiming } from './hyperlink-timing.js';
 
 const options=(name,pairs,value)=>{
   const control=el('select');
@@ -248,24 +249,28 @@ export function sequenceControls(form,ctx,item) {
     beatEvidence(original.panel,beats.plan);
     form.append(original.wrap);
   }
-  form.append(settings.wrap,budget.wrap);
+  const timing=timingEditor(form,ctx,memory,true);
+  form.append(settings.wrap,timing.wrap,budget.wrap);
   let params;
   function read() {
     const {phases:rows,layout}=phases.read();
-    const only=effort.value==='stock';
+    const source=stock.read();
+    const editing=timing.sync(source.source,layout,optionalNumber(ground));
+    const only=editing || effort.value==='stock';
+    effort.disabled=effort.closest('label').hidden=budget.wrap.hidden=editing;
     const caps={};
     samples.max=String(sampleLimit(rows.length));
     for (const field of [steps,samples,transition,style,...fields]) {
-      field.disabled=only && field.name!=='auditions';
+      field.disabled=editing || only && field.name!=='auditions';
       field.closest('label').hidden=field.disabled;
       if (fields.includes(field) && !field.disabled && optionalNumber(field)!==undefined) caps[field.name]=field.valueAsNumber;
     }
-    const source=stock.read();
     const wholeCounts=Object.fromEntries(totals.map(f=>[f.name,optionalNumber(f)]));
-    params=sequenceRequest({phases:rows,...wholeCounts,...source,caps,skeleton:skeleton.value,effort:effort.value,
+    params=sequenceRequest({phases:rows,...wholeCounts,...source,caps,skeleton:skeleton.value,effort:only?'stock':effort.value,
       groundMetres:optionalNumber(ground),wholeJson:shared.value,
       style:only?'neutral':style.value,transition:only?5:transition.valueAsNumber,
       steps:only?24:steps.valueAsNumber,samples:only?1:samples.valueAsNumber});
+    if (editing && params.brief) params=timing.apply(params.brief);
     memory.fields=Object.fromEntries([preset,effort,skeleton,style,transition,steps,samples,ground,shared,stock.query,...fields,...totals].map(f=>[f.name,f.value]));
     count.textContent=layout?text('seqCount',{n:rows.length,time:duration(layout.frames)}):text('seqOrder');
     if (params.error) total.textContent=error();
@@ -288,7 +293,8 @@ export function sequenceControls(form,ctx,item) {
     if (invalid) {
       phases.rows.find(r=>r.row.contains(invalid) && invalid.closest('.hl-phase-edit'))?.reveal();
       invalid.focus();
-    } else if (params.phase!==undefined) phases.rows[params.phase].focus();
+    } else if (params.error?.startsWith('map')) timing.focus();
+    else if (params.phase!==undefined) phases.rows[params.phase].focus();
     else if (params.error==='seqSourceMismatch') { settings.wrap.open=true;stock.picker.focus(); }
     else if (params.error==='seqWholeCheck') { settings.wrap.open=true;shared.focus(); }
     else if (params.error==='beatStepsError') totals[0]?.focus();
@@ -298,7 +304,7 @@ export function sequenceControls(form,ctx,item) {
     if (problem.reasons.includes('ground_required')) { settings.wrap.open=true;ground.focus(); }
     else phases.rows[problem.index-1]?.focus();
   };
-  return {read,error,focus,source:()=>memory.source,edit};
+  return {read,error,focus,source:()=>memory.source,edit,timing};
 }
 
 const describe=r=>text(reasonCodes.includes(r)?'briefReason.'+r:'briefUnknown');
@@ -312,7 +318,7 @@ function phaseStatus(p) {
   return line;
 }
 
-export function showSequence(result,data,ctx,edit) {
+export function showSequence(result,data,ctx,edit,request) {
   const {sequence:seq,stage,estimate:e,matches}=data;
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
   const status=heading(text('briefStage.'+stage));
@@ -334,6 +340,7 @@ export function showSequence(result,data,ctx,edit) {
   result.append(work);
   if (seq.frames>240) work.append(note(previewNote(seq.frames,data.budget.limits.reviews)));
   coverageDetails(work,data);
+  showTiming(result,data,ctx,request);
   const measured=measuredSource(data);
   if (stage!=='blocked') {
     if (runId(data.audition?.run)) actions.append(button(text('briefTrial'),()=>{ if (active()) ctx.history(data.audition.run); }));

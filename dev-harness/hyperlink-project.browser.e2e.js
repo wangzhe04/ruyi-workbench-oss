@@ -271,6 +271,25 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
+        if (data.action==='brief' && data.brief.id==='6'.repeat(64)) {
+          const proposal=structuredClone(hlTest.savedSequence);
+          const source=proposal.matches[0];
+          delete proposal.next;
+          Object.assign(proposal,{stage:'stop',step:2,reasons:['timing_suggested'],audition:{run:'a'.repeat(32),
+            measuredRef:source.ref,measuredSha256:source.sha256,measuredCandidate:source.candidate,
+            phases:[{index:1,status:'passed',intent:'conflict'},{index:2,status:'passed',gesture:'supported'}]}});
+          proposal.budget.used.auditions=1;
+          const keys=[[11,11],[12,12],[18,18.52083],[24,24.66667],[30,31.0625],[36,37.83333],
+            [42,45.10417],[48,53],[56,58.5],[61,58.5],[84,84]].map(([frame,sourceFrame])=>({frame,sourceFrame}));
+          proposal.timeMapSuggestion={schema:'ruyi.motion.time-map-suggestion.v1',advisoryOnly:true,reviewRequired:true,
+            sourceRef:source.ref,sourceSha256:hlTest.badAdvice?'b'.repeat(64):source.sha256,phaseIndex:1,
+            authorization:{startFrame:0,endFrame:120,maxRootOffsetMetres:.35},trialCount:1,rechecked:true,
+            status:'proposed',reason:'improved_stop',trialStatus:'passed',phaseIntentStatus:'weak',phaseGestureStatus:'supported',
+            before:{status:'conflict',score:0,endSpeedMetresPerSecond:1.260481,brakingFraction:.79368},
+            after:{status:'supported',score:76.327,endSpeedMetresPerSecond:.479588,brakingFraction:.921499},
+            timeMap:{startFrame:0,endFrame:120,keys},holdFrames:6,holdSourceFrame:58.5,maxRootOffsetMetres:.311323};
+          return json(proposal);
+        }
         if (data.action==='brief' && data.brief.id==='7'.repeat(64)) {
           const candidate='rlink:'+'2'.repeat(32)+':1';
           const phases=['idle','walk','run','stop','turn'].map((activity,i)=>({index:i+1,reviewRequired:true,
@@ -305,7 +324,12 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
             stage:matches.length?'audition':candidates?'generate':'stop',reasons:[matches.length?'verify_existing':'no_match','INJECT_ME']};
           if (proposal.stage!=='stop') {
             proposal.next={tool:matches.length?'motion_audition':'kimodo_generate',arguments:{private:'DO_NOT_USE'}};
-            hlTest.savedSequence=structuredClone(proposal);
+            if (data.brief.suggestTimeMap) proposal.briefId='6'.repeat(64);
+            if (data.brief.timeMap) {
+              proposal.stage='repair';
+              proposal.reasons=['local_edit'];
+              proposal.next.tool='motion_compose';
+            } else hlTest.savedSequence=structuredClone(proposal);
           }
           if (hlTest.badSequence) sequence.phases[0].reviewRequired=false;
           return json(proposal);
@@ -1538,6 +1562,60 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-open-phase],[data-draft=brief]')"),
       'a gap cannot be understated when the final preview has been shortened');
+    await click('[data-mode=sequence]');
+    await type('.hl-sequence [data-phase="1"] [name=activity]','stop');
+    await type('.hl-sequence [data-phase="1"] [name=seconds]',2);
+    await type('.hl-sequence [data-phase="2"] [name=activity]','general');
+    await type('.hl-sequence [data-phase="2"] [name=seconds]',2);
+    await click('[data-group=localTiming] summary');
+    await type('[data-time=mode]','suggest');
+    await evaluate('hlTest.localStart=hlTest.calls.length');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.localStart && !document.querySelector('.hl-sequence [role=alert]').hidden && document.activeElement.dataset.time==='seqGround'"),
+      'the source ground is required for retiming and is never assumed to be zero');
+    await type('[data-time=seqGround]',0);
+    await type('[data-time=mapMaxOffset]',.35);
+    await type('[data-time=last]',59);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.localStart && !document.querySelector('[data-draft=brief]')"),
+      'stop advice leaves at least one frame after the stop before consulting the host');
+    await type('[data-time=last]',119);
+    await evaluate('hlTest.staleTrial=true');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && hlTest.calls.length===hlTest.localStart+1 && hlTest.calls.at(-1).action==='library'"),
+      'a matching source reference with a changed hash cannot start a timing preflight');
+    await evaluate('hlTest.staleTrial=false');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-time=request]') && !!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.suggestTimeMap.endFrame===120 && Object.entries(hlTest.calls.at(-1).brief.budget).every(([k,v])=>v===(k==='auditions'?1:0))"),
+      'stop advice reserves only one audition on one exact source and does not start it');
+    await click('[data-mode=lookup]');
+    await evaluate('hlTest.badAdvice=true');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-advice],[data-time=load]')"),
+      'a stale suggestion cannot attach to a different source with the same number of frames');
+    await evaluate('hlTest.badAdvice=false');
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('[data-advice=proposed]')?.innerText.includes('58.5') && !!document.querySelector('[data-time=load]') && !document.querySelector('[data-draft=brief]')"),
+      'a validated CPU estimate shows fractional hold timing without promoting it to an authorized edit');
+    await evaluate('hlTest.loadStart=hlTest.calls.length');
+    await click('[data-time=load]');
+    ok(await evaluate("hlTest.loadStart===hlTest.calls.length && document.querySelector('[data-time=mode]').value==='keys' && document.querySelectorAll('[data-time=mapOut]').length===11 && document.activeElement.dataset.time==='mapOut' && document.querySelector('[data-time=seqGround]').value==='0' && document.querySelector('[name=whole]').value===hlTest.sequenceRef && !document.querySelector('[data-draft=brief]')"),
+      'loading a suggestion preserves the editable source and checks without posting a new plan');
+    ok(await evaluate("[...document.querySelectorAll('.hl-map-keys li,.hl-map-keys label,.hl-route-plot,[data-group=localTiming]')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'manual keys, removal buttons and timing curve fit a narrow screen');
+    await type('[data-time=mapOrigin]',45);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.loadStart===hlTest.calls.length && !document.querySelector('[data-draft=brief]')"),
+      'backwards source time is rejected locally even with other valid keys');
+    await type('[data-time=mapOrigin]',11);
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-time=request]') && !!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.timeMap.keys[8].sourceFrame===58.5 && !hlTest.calls.at(-1).brief.suggestTimeMap && hlTest.calls.at(-1).brief.budget.repairs===1 && hlTest.calls.at(-1).brief.budget.generations===0 && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
+      'an explicit new preflight requests one timing edit without generation or prompt mutation');
+    await click('[data-mode=lookup]');
+    await type('.hl-brief [name=id]','6'.repeat(64));
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-advice=proposed]') && !document.querySelector('[data-time=load]')"),
+      'the earlier advice remains readable but cannot overwrite an edited form');
     await type('.hl-brief [name=id]','d'.repeat(64));
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('[data-draft=brief]') && !document.querySelector('.hl-dialog').textContent.includes('DO_NOT_USE') && document.querySelector('#promptInput').value===hlTest.previousPrompt && hlTest.calls.slice(hlTest.before).every(c=>!['select','create'].includes(c.action))"),

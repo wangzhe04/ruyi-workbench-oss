@@ -1,4 +1,5 @@
 import { el } from './util.js';
+import { timingEvidence } from './hyperlink-timing.js';
 import { catalogFilters } from './hyperlink-catalog.js';
 import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
@@ -237,6 +238,7 @@ export function motionDetails(host,item,intervals) {
   if (checked) analysisDetails(host,checked,select);
   loopEvidence(host,item.loop);
   repairEvidence(host,item.repair);
+  timingEvidence(host,item,select);
   targetRows(host,item.targets,0,item.frames,select);
   jobTiming(host,item.timing);
 }

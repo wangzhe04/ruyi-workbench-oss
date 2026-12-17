@@ -1378,7 +1378,9 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {sequencePresets,gestures}=await sequence;
   const {gestureReasons}=await anatomy;
   const {beatIssues}=await dialogue;
+  const {timeReasons}=await timing;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    mapAdviceReason:timeReasons,mapChoice:['regression','accepted','missing_evidence','no_change'],
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
     seqPreset:[...Object.keys(sequencePresets),'beats'],seqGesture:gestures,beatIssue:beatIssues,
     gestureReason:Object.values(gestureReasons).flat(),seqHand:['left','right'],
@@ -1431,6 +1433,124 @@ test('a failed preview preserves master availability and permits a separate veri
       assert.deepEqual(hyperlinkSummary('toolbox_kimodo__kimodo_status',{...direct,...patch},key=>key),[]);
     }
   }
+});
+
+const timing=import(pathToFileURL(path.join(root,'js/hyperlink-timing-model.js')).href);
+
+test('timing keys preserve the endpoints and reject extrema hidden between output frames',async()=>{
+  const {timeCurve}=await timing;
+  const map={startFrame:0,endFrame:5,keys:[{frame:2,sourceFrame:2.5}]};
+  const shape=timeCurve(map,5);
+  assert.deepEqual([shape.samples[0],shape.samples[2],shape.samples[4]],[0,2.5,4]);
+  assert.ok(Math.abs(shape.maxRate-1.3912037037037037)<1e-12);
+  assert.equal(shape.maxShiftFrames,.5);
+  assert.equal(shape.holdFrames,0);
+  const keys=(...tuples)=>tuples.map(([frame,sourceFrame])=>({frame,sourceFrame}));
+  for (const [patch,error] of [
+    [{startFrame:-1},'mapWindow'],[{endFrame:4},'mapWindow'],[{endFrame:61},'mapWindow'],
+    [{keys:[]},'mapCount'],[{keys:Array(17).fill(map.keys[0])},'mapCount'],
+    [{keys:keys([0,1])},'mapBounds'],[{keys:keys([3,4])},'mapBounds'],[{keys:keys([1.1,1.5])},'mapBounds'],
+    [{keys:keys([2,NaN])},'mapBounds'],[{keys:keys([1,1],[1,2])},'mapOrder'],
+    [{keys:keys([1,2],[2,1])},'mapOrder'],[{keys:keys([2,2])},'mapUnchanged'],
+    // Both secants are below 2× but the derivative reaches 2.17×.
+    [{keys:keys([1,1.8])},'mapRate'],[{endFrame:30,keys:keys([3,.1])},'mapRate']
+  ]) assert.equal(timeCurve({...map,...patch},60).error,error);
+  const interior=Array.from({length:16},(_,i)=>({frame:i+4,sourceFrame:i+4.1}));
+  assert.equal(timeCurve({...map,endFrame:30,keys:interior},30).samples.length,30);
+});
+
+const sourceTake={...item,operation:'kimodo_generate',fidelity:'generated',skeleton:'somaskel77',frames:120,
+  checks:[{name:'artifact_integrity',status:'passed'}]};
+const stopLayout={frames:120,phases:[{index:1,activity:'stop',startFrame:0,endFrame:60},
+  {index:2,activity:'general',startFrame:60,endFrame:120}]};
+
+test('local timing budgets are independent, single-source, bounded and never generate',async()=>{
+  const {timeCurve,timingSource,timingRequest,stopPhase}=await timing;
+  const {inventorySource}=await preflight;
+  const source=inventorySource(sourceTake);
+  assert.ok(timingSource(source));
+  for (const patch of [{operation:'motion_editor_import'},{fps:29},{joints:30},{fidelity:'contains_estimated_pose'},
+    {frames:901},{frames:29},{sha256:'invalid'},{delivery:'time_map_reverted'},{timeMap:{status:'reverted'}}])
+    assert.ok(!timingSource({...source,...patch}));
+  assert.equal(inventorySource({...sourceTake,delivery:'time_map_reverted'}),null);
+  const base={seconds:4,refs:[source.ref],steps:24,samples:2,criteria:{speedMax:5}};
+  const options={mode:'keys',startFrame:30,endFrame:60,groundMetres:0,keys:[{frame:40,sourceFrame:40.5}]};
+  const req=timingRequest(base,source,null,options).brief;
+  assert.equal(timeCurve(req.timeMap,120).samples[10],40.5);
+  assert.deepEqual(req.budget,{generations:0,candidates:0,auditions:1,repairs:1,reviews:0,frameSteps:0});
+  assert.equal(req.criteria.speedMax,5);
+  assert.equal(req.samples,1);
+  for (const patch of [{seconds:3},{skeleton:'somaskel30'},{lockFeet:true},{rootPath:[]},{patch:{}},{query:'X'},
+    {refs:[source.ref,source.ref]},{refs:[]},{groundMetres:1},{suggestTimeMap:{}},{referenceRef:'other'}])
+    assert.ok(timingRequest({...base,...patch},source,null,options).error);
+  const group={phases:[{activity:'stop',seconds:2},{activity:'general',seconds:2}],refs:[source.ref]};
+  const ask={mode:'suggest',startFrame:0,endFrame:61,maxRootOffsetMetres:.35,groundMetres:0};
+  const valid=timingRequest(group,source,stopLayout,ask).brief;
+  assert.deepEqual(valid.budget,{...req.budget,repairs:0});
+  assert.deepEqual(valid.suggestTimeMap,{startFrame:0,endFrame:61,maxRootOffsetMetres:.35});
+  assert.ok(!valid.timeMap);
+  for (const patch of [{endFrame:60},{startFrame:1},{groundMetres:undefined},{groundMetres:10001},{endFrame:121},
+    {maxRootOffsetMetres:0},{maxRootOffsetMetres:1.01},{maxRootOffsetMetres:NaN}])
+    assert.ok(timingRequest(group,source,stopLayout,{...ask,...patch}).error);
+  for (const patch of [{frames:601},{frames:60},{phases:[]},{phases:[...stopLayout.phases,stopLayout.phases[0]]}])
+    assert.equal(stopPhase({...stopLayout,...patch}),null);
+});
+
+test('a proposed stop is a rechecked trial tied to the window, hash and six-frame hold',async()=>{
+  const {timeSuggestion,timingReceipt,timeReasons}=await timing;
+  const authorization={startFrame:0,endFrame:120,maxRootOffsetMetres:.35};
+  const keys=[[11,11],[12,12],[18,18.52083],[24,24.66667],[30,31.0625],[36,37.83333],
+    [42,45.10417],[48,53],[56,58.5],[61,58.5],[84,84]].map(([frame,sourceFrame])=>({frame,sourceFrame}));
+  const common={schema:'ruyi.motion.time-map-suggestion.v1',advisoryOnly:true,reviewRequired:true,
+    sourceRef:item.ref,sourceSha256,authorization,phaseIndex:1};
+  const advice={...common,status:'proposed',reason:'improved_stop',trialCount:1,rechecked:true,
+    timeMap:{startFrame:0,endFrame:120,keys},holdFrames:6,holdSourceFrame:58.5,maxRootOffsetMetres:.311323,
+    trialStatus:'passed',phaseIntentStatus:'weak',before:{status:'conflict',score:0,endSpeedMetresPerSecond:1.260481,
+      brakingFraction:.79368},after:{status:'supported',score:76.327,endSpeedMetresPerSecond:.479588,brakingFraction:.921499}};
+  assert.ok(timeSuggestion(advice,stopLayout,sourceTake));
+  for (const patch of [{sourceSha256:'c'.repeat(64)},{trialCount:0},{trialCount:7},{advisoryOnly:false},{phaseIndex:2},
+    {holdFrames:5},{holdSourceFrame:59},{phaseIntentStatus:'conflict'},{rechecked:false},{maxRootOffsetMetres:.4},
+    {authorization:{...authorization,endFrame:119}},{after:{...advice.after,score:69}},
+    {after:{...advice.after,endSpeedMetresPerSecond:1.1}},{timeMap:{...advice.timeMap,keys:keys.slice(0,8)}}])
+    assert.equal(timeSuggestion({...advice,...patch},stopLayout,sourceTake),false);
+  for (const reason of timeReasons) {
+    const trialCount=['guard_rejected','offset_limit','no_progress','constraints_unmet'].includes(reason)?1:0;
+    const unavailable={...common,status:'unavailable',trialCount,reason,rechecked:reason==='constraints_unmet'};
+    assert.ok(timeSuggestion(unavailable,stopLayout,sourceTake));
+    assert.ok(!timeSuggestion({...unavailable,timeMap:advice.timeMap},stopLayout,sourceTake));
+  }
+  const data={matches:[sourceTake],sequence:stopLayout,timeMapSuggestion:advice,
+    stage:'stop',estimate:{frames:120},reasons:['timing_suggested'],
+    audition:{measuredRef:item.ref,measuredSha256:sourceSha256}};
+  assert.ok(timingReceipt(data,{refs:[sourceTake.ref],suggestTimeMap:authorization}));
+  for (const patch of [{matches:[{...sourceTake,sha256:'c'.repeat(64)}]},{matches:[],audition:null},
+    {audition:{...data.audition,measuredSha256:'d'.repeat(64)}},{stage:'ready'},{reasons:['timing_unavailable']},
+    {timeMap:{}},{patch:{}},{timeMapSuggestion:null}]) assert.ok(!timingReceipt({...data,...patch}));
+});
+
+test('timing guards distinguish delivery, rollback, missing measurements and support loss',async()=>{
+  const {timeEvidence,mapMetrics,timingReceipt}=await timing;
+  const original={contactPairs:11,contactStatus:'estimated',doubleSupportFrames:5,
+    ...Object.fromEntries(mapMetrics.map(k=>[k,.01]))};
+  const report={schema:'ruyi.motion.time-map.v1',interpolation:'monotone_cubic',status:'applied',reason:'accepted',
+    startFrame:30,endFrame:60,guardStartFrame:29,guardEndFrame:61,holdFrames:0,maxShiftFrames:.5,
+    maxRootOffsetMetres:.02,lostSupportFrames:0,lostSupportRuns:0,regressions:[],minRate:.6,maxRate:1.4,
+    before:original,trial:{...original,maxRootStepMetres:.009}};
+  assert.ok(timeEvidence(report,120));
+  const worse={...report,status:'reverted',reason:'regression',trial:{...original,maxPenetrationMetres:.012},
+    regressions:['maxPenetrationMetres']};
+  const sparse={...report,status:'reverted',reason:'missing_evidence',trial:{...original,contactStatus:'sparse'}};
+  assert.ok(timeEvidence(worse,120));
+  assert.ok(timeEvidence(sparse,120));
+  assert.ok(timeEvidence({...worse,lostSupportFrames:1,regressions:[...worse.regressions,'lostSupportFrames']},120));
+  for (const patch of [{trial:worse.trial}, {trial:sparse.trial},{status:'reverted'},
+    {regressions:['maxPenetrationMetres']},{maxRate:2.01},{minRate:-.1},{guardStartFrame:28},{lostSupportRuns:1}])
+    assert.ok(!timeEvidence({...report,...patch},120));
+  const receipt={timeMap:{...worse,sourceRef:item.ref,sourceSha256,ref:'rlink:'+run+':2'},
+    stage:'stop',reasons:['time_map_reverted'],
+    matches:[sourceTake],estimate:{frames:120}};
+  assert.ok(timingReceipt(receipt));
+  assert.ok(!timingReceipt({...receipt,timeMap:{...receipt.timeMap,ref:item.ref}}));
 });
 
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {

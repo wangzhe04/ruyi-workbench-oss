@@ -1,4 +1,5 @@
 import { el } from './util.js';
+import { revertedTime } from './hyperlink-timing-model.js';
 import { text, button, note, badge, label, group, progress, feedback, projectCopyButton } from './hyperlink-controls.js';
 import { refRun, runId, rows, count, trackName, copyTrackName, manifestBytes, checkedManifest, bindSelection } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
@@ -61,7 +62,8 @@ export function mountDelivery(host,item,ctx) {
     preflight.dataset.go='brief';
     tools.append(preflight);
   }
-  tools.append(copy,ask);
+  tools.append(copy);
+  if (!revertedTime(item)) tools.append(ask);
   host.append(tools,status,copied);
 }
 

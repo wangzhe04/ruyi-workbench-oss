@@ -1,4 +1,5 @@
 import { el } from './util.js';
+import { revertedTime } from './hyperlink-timing-model.js';
 import { runId, rows, positive, count,
   markers, metricRanges, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection,
   contactSignal, copyTrackName } from './hyperlink-model.js';
@@ -130,6 +131,7 @@ export function trackInput(value='') {
 }
 
 export function mountSelection(host,item,ctx,original) {
+  if (revertedTime(item) || revertedTime(original)) return;
   const {signal,query,draft,editAllowed,openTrack} = ctx;
   const {wrap,panel} = group(original ? 'createPlan' : 'selectVersion');
   const form = el('form','hl-tools');
@@ -315,7 +317,17 @@ export function mountIntervals(host,item,ctx,seek) {
   };
   tools.append(label('first',from),label('last',to),
     button(text('seek'),()=>{const v=range(); if (v) select(v.startFrame,v.endFrame); else update();}),
-    button(text('impact'),()=>impact()),button(text('askRange'),()=>request('rangeDraft')));
+    button(text('impact'),()=>impact()));
+  if (ctx.beginTiming) {
+    const edit=button(text('mapEdit'),()=>{
+      const v=range();
+      if (v) ctx.beginTiming(v);
+      else update();
+    });
+    edit.dataset.go='timing';
+    tools.append(edit);
+  }
+  if (!revertedTime(item)) tools.append(button(text('askRange'),()=>request('rangeDraft')));
   panel.append(note(text('rangeHint')),band,tools,hint);
   for (const seam of marks) {
     const mark = el('span','hl-mark');
@@ -339,7 +351,8 @@ export function mountIntervals(host,item,ctx,seek) {
     panel.append(heading(text('metricRanges')),peaks);
   }
   const requests=el('div','hl-tools');
-  requests.append(button(text('askAnalysis'),()=>request('analysisDraft')),button(text('askLoop'),()=>request('loopDraft')));
+  requests.append(button(text('askAnalysis'),()=>request('analysisDraft')));
+  if (!revertedTime(item)) requests.append(button(text('askLoop'),()=>request('loopDraft')));
   panel.append(requests,result);
   host.append(wrap);
   update();

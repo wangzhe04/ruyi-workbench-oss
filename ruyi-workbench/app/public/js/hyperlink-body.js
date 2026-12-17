@@ -1,4 +1,5 @@
 import { el } from './util.js';
+import { auditionTiming } from './hyperlink-timing.js';
 import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
@@ -682,6 +683,7 @@ export function auditionDetails(host,a,openClip) {
     host.append(note(a.intent?text('cuePurpose',{name:text('activity.'+a.intent)}):text('phaseScope',{n:a.phaseCount})));
   }
   if (a.reference) referenceDetails(host,reference,openClip);
+  auditionTiming(host,a,openClip);
   host.append(list);
   for (const c of a.candidates) {
     const row=el('li','hl-line'), box=el('div','hl-stack'), summary=el('div','hl-tools');

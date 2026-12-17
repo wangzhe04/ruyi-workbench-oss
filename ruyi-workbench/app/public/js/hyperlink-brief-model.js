@@ -1,4 +1,5 @@
 import { count, positive, digest, refRun, validClip } from './hyperlink-model.js';
+import { timingReceipt, revertedTime } from './hyperlink-timing-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];
 export const cueActivities=['idle','walk','run','turn','stop','jump','slide'];
@@ -41,7 +42,7 @@ export const reasonCodes=['missing_contact','missing_space','window_outside_moti
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
   'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
   'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict',
-  'sequence_requires_local_edit','preview_incomplete'];
+  'sequence_requires_local_edit','preview_incomplete','local_edit','timing_suggested','timing_unavailable','time_map_reverted'];
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));
@@ -197,12 +198,12 @@ export function briefConstraints(input,seconds=2,loopMode='') {
 }
 
 export function inventorySource(item) {
-  if (!validClip(item) || item.fps!==30 || item.frames<3 || item.frames>3600 ||
+  if (!validClip(item) || revertedTime(item) || item.fps!==30 || item.frames<3 || item.frames>3600 ||
       !['generated','native_skeleton','retargeted'].includes(item.fidelity) ||
       !skeletons.includes(item.skeleton) ||
       !Array.isArray(item.checks) || !item.checks.some(c=>c?.name==='artifact_integrity' && c.status==='passed')) return null;
-  const {ref,sha256,run,skeleton,candidate,operation,frames}=item;
-  return {ref,sha256,run,skeleton,candidate,operation,frames};
+  const {ref,sha256,run,skeleton,candidate,operation,frames,fps,joints,fidelity}=item;
+  return {ref,sha256,run,skeleton,candidate,operation,frames,fps,joints,fidelity};
 }
 
 export function referenceSource(item) {
@@ -320,7 +321,7 @@ export function checkedWork(data,request,maxFrames) {
   const e=data?.estimate;
   if (!digest(data?.briefId) || data.executed!==false || !stages.includes(data.stage) ||
       data.step!==undefined && (!positive(data.step) || data.step>(data.next?18:19)) ||
-      previewCoverage(data,data.sequence?.frames)===false ||
+      previewCoverage(data,data.sequence?.frames)===false || !timingReceipt(data,request) ||
       !Array.isArray(data.matches) || !Array.isArray(data.reasons) ||
       !data.budget?.limits || !data.budget?.used || !e || e.unit!=='frame_steps' || e.providerTokens!==null ||
       !positive(e.frames) || e.frames>maxFrames || !count(e.candidates) || e.candidates>8 ||

@@ -160,6 +160,9 @@
 }
 .hl-route-plot svg { width: 100%; color: var(--link); }
 .hl-route-plot strong { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.hl-map-keys > li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; }
+.hl-map-keys .hl-field input[type="number"], .hl-brief [data-time="mode"] { width: 100%; }
+.hl-map-keys button { min-width: 32px; min-height: 32px; }
 .hl-brief .hl-brief-lookup input[type="number"] { width: 100%; }
 .hl-brief [data-group="routeTitle"] .hl-brief-limit { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hl-brief input[readonly] { background: var(--panel-2); color: var(--ink-2); }

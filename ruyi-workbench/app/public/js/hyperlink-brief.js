@@ -2,6 +2,7 @@ import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton, coverageDetails } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
 import { briefHandoff, usageDetails, renderBriefList } from './hyperlink-set.js';
+import { timingEditor, showTiming, verifyTimingSource } from './hyperlink-timing.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
   routeModes, routeSettings, directionKeys
@@ -165,6 +166,7 @@ function preview(result,data,request,ctx) {
     estimate.append(badge(text('briefReduced',{asked:request.samples,available:e.candidates}),'warn'));
   }
   result.replaceChildren(summary,estimate,usageDetails(budget));
+  showTiming(result,data,ctx,request);
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
   if (stage==='blocked') { copyReport(result,active,data,request); return; }
   if (runId(data.audition?.run)) {
@@ -210,7 +212,10 @@ export function renderBrief(host,ctx,item,memory) {
     memory.mode=mode;
     for (const [key,tab] of tabs) tab.setAttribute('aria-pressed',String(mode===key));
     host.querySelector('.hl-brief')?.remove();
-    const local={...ctx,memory,signal:current.signal,reload:()=>show(mode,true)};
+    const local={...ctx,memory,signal:current.signal,reload:()=>show(mode,true),openSequence:()=>{
+      show('sequence',true);
+      host.querySelector('[data-time=mapOut]')?.focus();
+    }};
     if (mode==='single') renderSingle(host,local,item,memory);
     else renderBriefList(host,local,mode,preview,item);
     if (refresh) host.querySelector('.hl-sequence [name=preset]')?.focus();
@@ -270,6 +275,8 @@ function renderSingle(host,ctx,item,memory) {
     const name=clipTitle(item)+' · '+item.run.slice(0,8);
     form.append(toggle(text('briefUse',{name}),'reuse',memory.ref===item.ref && memory.sha===item.sha256));
   }
+  const timing=timingEditor(form,ctx,memory,false);
+  form.append(timing.wrap);
   const cues=group('cueLimits');
   const cueGrid=el('div','hl-brief-limit');
   const directionGrid=el('div','hl-tools');
@@ -379,7 +386,6 @@ function renderSingle(host,ctx,item,memory) {
     ++ticket;
     submit.disabled=false;
     warning.hidden=true;
-    effort.disabled=budgetFields.some(input=>!input.validity.valid) || !field('steps').validity.valid;
     sample.disabled=!!json.value.trim();
     clear.disabled=!json.value;
     const fields={};
@@ -400,6 +406,16 @@ function renderSingle(host,ctx,item,memory) {
     cueCount.textContent=text('cueLimitCount',{n:required});
     memory.ref=fields.reuse?item?.ref:null;
     memory.sha=fields.reuse?item?.sha256:null;
+    const editing=timing.sync(memory.ref?referenceSource(item):null,null,
+      briefConstraints(json.value,seconds.valueAsNumber,fields.loopMode)?.groundMetres);
+    lockPreset();
+    for (const input of [...budgetFields,field('steps')]) input.disabled=editing;
+    effort.closest('label').hidden=budget.wrap.hidden=editing;
+    effort.disabled=editing || budgetFields.some(input=>!input.validity.valid) || !field('steps').validity.valid;
+    if (editing) {
+      effect.hidden=true;
+      for (const key of ['samples','steps']) field(key).closest('label').hidden=true;
+    }
     memory.reference=choices.get(reference.value);
     referenceChip.hidden=!memory.reference;
     referenceChip.textContent=memory.reference?clipTitle(memory.reference)+' · '+memory.reference.run.slice(0,6):'';
@@ -432,11 +448,25 @@ function renderSingle(host,ctx,item,memory) {
       query.focus();
       return;
     }
-    const limits=presetLimits(effort.value,memory.customLimits||{samples:number('samples'),budget:configured()});
+    const editing=timing.active();
+    const limits=editing?{samples:1,budget:defaultBudget}:
+      presetLimits(effort.value,memory.customLimits||{samples:number('samples'),budget:configured()});
     const cueValues=Object.fromEntries(controls.filter(({control})=>!control.disabled && control.value!=='')
       .map(({key,control})=>[key,control.valueAsNumber]));
-    const brief=limits && briefParams({...v,...limits,cues:cueValues,route:path.read(),ref:memory.ref,query:memory.ref?'':v.query.trim(),
-      skeleton:v.skeleton.trim(),steps:number('steps'),seconds:number('seconds')});
+    let brief=limits && briefParams({...v,...limits,cues:cueValues,route:path.read(),ref:memory.ref,query:memory.ref?'':v.query.trim(),
+      skeleton:v.skeleton.trim(),steps:editing?24:number('steps'),seconds:number('seconds')});
+    if (brief && editing) {
+      const local=timing.apply(brief);
+      const invalid=timing.wrap.querySelector(':invalid');
+      if (local.error || invalid) {
+        warning.textContent=text(local.error||'mapInvalid');
+        timing.wrap.after(warning);
+        warning.hidden=false;
+        timing.focus(invalid);
+        return;
+      }
+      brief=local.brief;
+    }
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
       const parsed=briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);
@@ -460,6 +490,11 @@ function renderSingle(host,ctx,item,memory) {
     submit.disabled=true;
     result.replaceChildren(progress());
     try {
+      if (editing) {
+        const verified=await verifyTimingSource(ctx,referenceSource(item));
+        if (id!==ticket || !active()) return;
+        if (!verified) { feedback(result,{code:'rlink.stale'});return; }
+      }
       if (source) {
         // A previously selected reference can outlive the library page it
         // came from. Recheck its exact identity before binding a new plan.

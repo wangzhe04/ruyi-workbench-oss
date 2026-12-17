@@ -9,6 +9,7 @@ import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { renderBrief } from './hyperlink-brief.js';
+import { timingSource, revertedTime } from './hyperlink-timing-model.js';
 import { beatDraft } from './hyperlink-dialogue-model.js';
 import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
 import { auditionDetails, constraintWarnings, evidenceShortcut } from './hyperlink-body.js';
@@ -187,7 +188,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (view==='brief') {
         renderBrief(section,{query,signal,current,openClip,draft,pinned:pinned?.source,
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
-        },currentTake,briefMemory);
+        },revertedTime(currentTake)?null:currentTake,briefMemory);
         message.textContent=text('briefFooter');
         return;
       }
@@ -376,6 +377,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (pinned?.ref === item.ref) pane.append(note(text('pinned')));
     pane.append(error);
     const hints = el('div','hl-tools');
+    if (revertedTime(item)) hints.append(badge(text('mapRevertedNotice'),'warn'));
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
     if (item.scope === 'masters') hints.append(badge(text('mastersOnly'),'warn'));
     if (item.delivery==='targets_unmet') hints.append(badge(text('targetsUnmet'),'warn'));
@@ -396,6 +398,23 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (hints.childElementCount) pane.append(hints);
     const delivery=el('section','hl-stack hl-delivery');
     const direct=inventorySource(item);
+    if (timingSource(direct)) ctx.beginTiming=range=>{
+      if (signal.aborted || !current() || currentTake?.ref!==direct.ref || currentTake.sha256!==direct.sha256) return;
+      const sequence=direct.frames>300;
+      const memory=sequence?(briefMemory.beats?.active?briefMemory.beats:briefMemory.sequence??={drafts:{}}):briefMemory;
+      const fields=memory.fields??={};
+      fields.skeleton=direct.skeleton;
+      if (sequence) memory.source=direct;
+      else {
+        memory.ref=direct.ref;
+        memory.sha=direct.sha256;
+        fields.seconds=direct.frames/30;
+      }
+      memory.local={key:direct.ref+'@'+direct.sha256,mode:'off',open:true,first:range.startFrame,last:range.endFrame-1};
+      briefMemory.mode=sequence?'sequence':'single';
+      showTab('brief');
+      modal.backdrop.querySelector('[data-time=mode]')?.focus();
+    };
     mountDelivery(delivery,item,{...ctx,preflight:direct && (()=>{
       if (signal.aborted || !current() || currentTake?.ref!==item.ref || currentTake.sha256!==item.sha256) return;
       const fields=briefMemory.fields??={};
@@ -424,8 +443,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
       const preview = previews[index];
       stage.replaceChildren();
       if (!preview) {
-        stage.append(heading(text('unreviewed')), note(text('noPreview')),
-          button(text('askReview'), () => draft(text('reviewDraft',{ref:item.ref}))));
+        stage.append(heading(text('unreviewed')), note(text('noPreview')));
+        if (!revertedTime(item)) stage.append(button(text('askReview'), () => draft(text('reviewDraft',{ref:item.ref}))));
         return;
       }
       const range = coverage(preview);

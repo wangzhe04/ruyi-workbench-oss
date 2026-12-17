@@ -629,10 +629,57 @@ const {ok} = suite;
     await click('[data-open-phase="2"]');
     await expect("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input[type=number]')].slice(0,2).map(n=>n.value).join()==='30,59'",
       'phase 2 opens the matched candidate and selects only its last 30 source frames');
-    await click('[data-section=brief]');
+    await expect("document.querySelector('.hl-player video')?.readyState>=2 && document.querySelector('[data-group=interval][open] input')?.value==='30'",
+      'the selected interval survives loading and positioning its bound review');
+    await click('[data-go=timing]');
+    await expect("document.activeElement?.dataset.time==='mode' && document.querySelector('[data-time=mode]').value==='off' && document.querySelector('[data-time=first]').value==='30' && document.querySelector('[data-time=last]').value==='59' && !document.querySelector('[data-draft=brief]')",
+      'a source interval opens local edits without enabling a method or reusing an old draft');
+    await type('[data-time=mode]','keys');
+    await type('[data-time=seqGround]',0);
+    await type('[data-time=mapOut]',40);
+    await type('[data-time=mapOrigin]',53);
+    await click('.hl-brief .primary');
+    ok(await fx.evaluate("!document.querySelector('.hl-estimate,[data-draft=brief]') && document.querySelector('.hl-brief [role=alert]').innerText.includes('速率')"),
+      'a timing curve that would exceed twice the source rate cannot reach a preflight');
+    await type('[data-time=mapOrigin]',40.5);
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-time=request]') && !!document.querySelector('[data-draft=brief]') && document.querySelector('[data-time=request]').innerText.includes('30–59')",
+      'a half-frame edit reaches an authenticated preflight on the selected interval');
+    const timeId=await lookupId();
+    const timing=await lookup(timeId);
+    ok(timing.executed===false && timing.stage==='repair' && timing.reasons.includes('local_edit') &&
+      timing.estimate.frameSteps===0 && timing.estimate.frames===60 && timing.matches[0]?.sha256===hash &&
+      timing.next.tool==='motion_compose' && timing.next.arguments.timeMap.keys[0].sourceFrame===40.5 &&
+      Object.entries(timing.budget.limits).every(([k,v])=>v===(['repairs','auditions'].includes(k)?1:0)) &&
+      Object.values(timing.budget.used).every(v=>v===0),'timing reserves one repair and one check without issuing either call');
+    await fx.evaluate("document.querySelector('[data-group=localTiming]').scrollIntoView({block:'center'})");
+    await screenshot('timing-keys');
+    await fx.resize(360,760);
+    await fx.evaluate("document.querySelector('[data-group=localTiming]').scrollIntoView({block:'center'})");
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-map-keys li,[data-group=localTiming],.hl-route-plot,.hl-brief-result')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'a timing key and its shift graph fit a 360px viewport');
+    await screenshot('timing-keys-mobile');
+    await fx.resize(1280,900);
+    await type('[data-time=mode]','off');
+    await click('[name=reuse]');
     await click('[data-mode=sequence]');
     ok(await fx.evaluate("document.querySelector('[name=preset]').value==='free' && document.querySelector('[data-phase=\"1\"] [name=gesture]').value==='left:wave' && !document.querySelector('[data-draft=brief]')"),
       'returning to a sequence restores independent user edits without reusing a prior authorization');
+    await type('.hl-sequence [name=whole]',phases.matches[0].ref);
+    await type('.hl-sequence [data-phase="1"] [name=activity]','stop');
+    await click('[data-group=localTiming] summary');
+    await type('[data-time=mode]','suggest');
+    await type('[data-time=mapMaxOffset]',.35);
+    await click('.hl-sequence .primary');
+    await expect("!!document.querySelector('[data-time=request]') && !!document.querySelector('[data-draft=brief]') && document.querySelector('[data-time=seqGround]').readOnly",
+      'a stop suggestion inherits the same known ground as the full sequence');
+    const advice=await lookup(await lookupId());
+    ok(advice.stage==='audition' && advice.executed===false && advice.matches[0].sha256===hash &&
+      advice.next.tool==='motion_audition' && advice.sequence.phases[0].activity==='stop' &&
+      advice.sequence.phases[0].hand==='left' && advice.sequence.phases[1].gesture==='look-up' &&
+      Object.entries(advice.budget.limits).every(([k,v])=>v===(k==='auditions'?1:0)) &&
+      Object.values(advice.budget.used).every(v=>v===0),'a stop estimate retains the handed gesture and costs no generation or repair');
+    await type('[data-time=mode]','off');
     await fx.resize(1280,900);
     await click('[data-mode=single]');
     ok(await fx.evaluate("document.querySelector('[name=query]').value==='Studio Walk' && document.querySelector('[name=frameSteps]').value==='0' && !document.querySelector('.hl-set-item, [data-draft=brief]')"),
