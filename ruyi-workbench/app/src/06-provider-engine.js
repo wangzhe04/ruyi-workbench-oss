@@ -2450,6 +2450,11 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   add('turn', getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr }));
   const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
+  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
+      (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
+      enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
+    add('rules',getPromptPack(config && config.locale).capability.motionBrief);
+  }
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
   }

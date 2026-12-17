@@ -31,9 +31,10 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'HyperLink 2. Cached. Recheck with kimodo_status. No edits.',
+    description: 'Start motion with brief {activity,seconds}. Recheck via kimodo_status.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
-      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest'] },
+      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief'] },
+      brief:{type:'object'},
       suggestion:{type:'object'},
       anchor:{type:'object'},startSupport:{type:'string'},endSupport:{type:'string'},
       speedMin:{type:'number',minimum:0},speedMax:{type:'number',minimum:0},favorite:{type:'boolean'},
@@ -54,7 +55,7 @@ const MCP_TOOLS = [
       unreal: { type:'boolean' }, stabilizeFeet: { type:'boolean' },
       clips: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', additionalProperties: false,
         required: ['ref'], properties: {
-          ref: { type:'string', description:'rlink:<run>:<index> of a motion.clip master' },
+          ref: { type:'string', description:'rlink:<run>:<index>' },
           startFrame: { type:'integer', minimum:0 }, endFrame: { type:'integer', minimum:3, description:'Exclusive' },
           blendFrames: { type:'integer', minimum:3, maximum:120 }
         } } }
@@ -65,7 +66,7 @@ const MCP_TOOLS = [
     description: 'Select or plan. Read selected first. See capabilities.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
-      ref: { type:'string' }, planFrom:{type:'string',description:'Old ref. Only save a rebuild plan.'},
+      ref: { type:'string' }, planFrom:{type:'string',description:'Plan from old ref.'},
       preserveLayers:{type:'boolean'},anchor:{type:'object'},addLayer:{type:'object'},marker:{type:'object'},
       suggestion:{type:'object'},restoreRevision:{type:'integer',minimum:1},
       catalog:{type:'object'},

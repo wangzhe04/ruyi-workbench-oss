@@ -1,0 +1,111 @@
+'use strict';
+// Opt-in integration with a disposable Motion 2 registry and generated test
+// assets. It can submit CPU analysis, local corrections and Blender previews.
+// Inference additionally requires --allow-generation. No provider or uploads.
+// Usage: node dev-harness/live/hyperlink-economy.js <registry> <case.json>
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {releaseEnvironment}=require('../lib/release-checks');
+const {loadServerInternals}=require('../lib/server-internals');
+const bytes=x=>Buffer.byteLength(JSON.stringify(x));
+const checked=result=>{assert.equal(result?.ok,true,JSON.stringify(result).slice(0,550));return result;};
+async function main() {
+  const [registry,fixture,permission]=process.argv.slice(2);
+  const spec=JSON.parse(fs.readFileSync(fixture,'utf8').replace(/^\uFEFF/,''));
+  const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'ruyi-rlink-economy-'));
+  const [data,home,cwd,components]=['data','home','work','components'].map(n=>path.join(root,n));
+  for (const f of [data,home,cwd,components]) fs.mkdirSync(f);
+  fs.copyFileSync(path.resolve(registry,'components','kimodo.json'),path.join(components,'kimodo.json'));
+  for (const key of Object.keys(process.env)) if (/KEY|TOKEN|AUTH|SECRET|PASSWORD|CREDENTIAL/i.test(key)) delete process.env[key];
+  Object.assign(process.env,releaseEnvironment(home,data),{RUYI_TOOLBOX_HOME:root,RUYI_TOOLBOX_COMPONENTS_DIR:components,
+    RUYI_HYPERLINK:'1',HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1'});
+  fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({privacyModeV1:'off',toolbox:{autoDiscover:true},
+    desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],stewardEnabledV1:false,schedulerEnabledV1:false,
+    autoImportMcpServers:false,defaultWorkspace:cwd}));
+  const load=()=>loadServerInternals(['readConfig','toolCall','invokeAdaptiveMcpTool','killAllMcpClients','flushWorkbenchLogs']);
+  let app=load();
+  const ctx={workingDir:cwd,session:{id:'economy',cwd,mcpServers:['toolbox-kimodo']},config:await app.readConfig()};
+  const mcp=(tool,args)=>app.invokeAdaptiveMcpTool('exec','toolbox_kimodo__'+tool,args,ctx);
+  const inspect=args=>app.toolCall('hyperlink',args,ctx);
+  const stop=async()=>{await app.killAllMcpClients();await app.flushWorkbenchLogs();};
+  const start=Date.now();
+  try {
+    const refs=[];
+    const masterRef=async({id,candidate=1})=>{
+      assert.match(id,/^[a-f0-9]{32}$/);
+      const status=checked(await mcp('kimodo_status',{id}));
+      const asset=status.rlink.artifacts.find(a=>a.role==='master' && (a.candidate||1)===candidate);
+      assert(asset);
+      return asset.ref;
+    };
+    for (const item of spec.inputs||[]) refs.push(await masterRef(item));
+    const brief={...spec.brief,...(refs.length?{refs}:{}),...(spec.reference?{referenceRef:await masterRef(spec.reference)}:{})};
+    const preview=()=>inspect({action:'brief',brief,...(spec.prompt?{prompt:spec.prompt}:{})});
+    let plan=checked(await preview());
+    const id=plan.briefId,stages=[],jobs=[];
+    let compactBytes=0,fullBytes=0,restarts=0,modelCalls=0;
+    for (let i=0;i<=19;i++) {
+      stages.push(plan.stage);
+      console.log('STAGE',plan.stage,plan.reasons.join(','),plan.audition?.eligible,plan.audition?.total,plan.candidate||'');
+      if (!plan.next) break;
+      const {tool,arguments:input}=plan.next;
+      assert(['motion_audition','motion_compose','kimodo_review','kimodo_generate','kimodo_status'].includes(tool));
+      if (tool==='kimodo_generate') {
+        assert.equal(permission,'--allow-generation');
+        assert.equal(brief.device,'cpu');
+        assert.equal(++modelCalls,1);
+      }
+      let ack=checked(await mcp(tool,{...input,rlinkWait:180}));
+      let polls=0;
+      while (ack.pending && polls++<8) {
+        assert.equal(ack.next.tool,'kimodo_status');
+        ack=checked(await mcp(ack.next.tool,ack.next.arguments));
+      }
+      assert.equal(ack.state,'done');
+      assert.equal(ack.briefId,id);
+      jobs.push(ack.id);
+      const full=checked(await mcp('kimodo_status',{id:ack.id}));
+      assert.equal(full.rlink.operation,tool==='kimodo_status'?'kimodo_review':tool);
+      compactBytes+=bytes(ack);
+      fullBytes+=bytes(full);
+      const measured=full.rlink.audition;
+      const clip=full.rlink.artifacts.find(a=>a.role==='master');
+      console.log('EVIDENCE',JSON.stringify({tool,id:ack.id,bytes:[bytes(ack),bytes(full)],ms:full.rlink.timing?.totalMs,
+        ...(measured?{counts:[measured.eligibleCount,measured.count],first:measured.recommendedIndex,
+          peak:measured.candidates[0].metrics,issues:measured.candidates[0].issues,
+          style:measured.candidates[0].reference,selection:measured.candidates[0].selectionScore}:{}),
+        ...(clip?{frames:clip.frames,sha256:clip.sha256,scene:clip.scene?.status,space:clip.space?.status,
+          pose:clip.biomechanics?.status,repair:clip.scene?.repair?.status}:{})}));
+      // A new host instance must reconstruct state without the preview cache.
+      if (!restarts++ && spec.restart!==false) {
+        await stop();
+        app=load();
+        ctx.config=await app.readConfig();
+      }
+      const replay=await mcp(tool,{...input,rlinkWait:0});
+      assert.equal(replay.ok,false,'A stale ticket must not dispatch work');
+      assert.equal(replay.code,'rlink.brief');
+      plan=checked(await inspect({action:'brief',brief:{id},...(spec.prompt?{prompt:spec.prompt}:{})}));
+    }
+    assert.deepEqual(stages,spec.stages);
+    assert.equal(plan.reviewRequired,true);
+    assert.equal(plan.executed,false);
+    for (const [k,n] of Object.entries(spec.cost||{})) assert.equal(plan.budget.used[k],n,k);
+    if (spec.winner!==undefined) assert.equal(plan.candidate,refs[spec.winner-1]);
+    if (spec.reference) assert.equal(plan.reference?.status,spec.referenceStatus||'ready');
+    if (spec.eligible!==undefined) assert.equal(plan.audition?.eligible,spec.eligible);
+    if (spec.fullPreview!==undefined) assert.equal(plan.preview?.full,spec.fullPreview);
+    const repeated=checked(await preview());
+    assert.equal(repeated.stage,plan.stage);
+    assert.deepEqual(repeated.budget.used,plan.budget.used);
+    assert.equal(repeated.briefId,id);
+    assert.equal((await inspect({action:'tracks'})).tracks?.length||0,0);
+    assert(fullBytes>compactBytes || !jobs.length);
+    console.log('PASS',JSON.stringify({stages,jobs,cost:plan.budget.used,compactBytes,fullBytes,
+      durationMs:Date.now()-start,preview:plan.preview,reviewRequired:plan.reviewRequired}));
+  } finally {
+    await stop();
+    if (path.dirname(root)===fs.realpathSync.native(os.tmpdir()) && path.basename(root).startsWith('ruyi-rlink-economy-') &&
+        fs.realpathSync.native(root)===root) fs.rmSync(root,{recursive:true,force:true,maxRetries:5});
+  }
+}
+main().catch(error=>{console.error(error.stack);process.exitCode=1;});

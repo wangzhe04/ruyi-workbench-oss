@@ -743,7 +743,7 @@ function toolPackForName(name, bridgedRoute) {
 const TOOL_RETRIEVAL_HINTS = Object.freeze({
   file_read: { capabilities: ['workspace.file.read', 'image.view', 'document.read', 'video.sample'], aliases: ['读取文件', '查看文件', '读文件', '读取图片', '查看图像', '看图', '视觉输入', '读取文档', '读取PDF', '视频抽帧', '看视频', '听音频', 'read workspace file', 'read image', 'view image', 'view image vision', 'vision', 'video frames', 'sample video', 'watch video', 'listen to audio'] },
   motion_build: { capabilities: ['motion.retarget', 'workspace.file.write'], aliases: ['视频姿态', '重定向', '骨骼动画', 'K动画', '参考动作', 'Blender', 'motion capture', 'Kimodo'] },
-  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录'] },
+  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录', '动作预检', 'Kimodo', 'motion audition', '动作预算'] },
   hyperlink_select: { capabilities: ['toolbox.select'], aliases: ['选择版本', '选择候选', 'select candidate'] },
   motion_search: { capabilities: ['motion.search', 'workspace.file.read'], aliases: ['动作库', '动作检索', '复用动作', 'motion library'] },
   media_generate: { capabilities: ['video.generate', 'audio.generate', 'speech.synthesize', 'workspace.file.write'], aliases: ['生成视频', '文生视频', '参考视频', '建模参考', 'K动画', '生成音频', '语音合成', '音效', 'generate video', 'sound effects', 'text to speech'] },
@@ -951,6 +951,8 @@ function classifyToolPacks(message, attachments, config) {
   // routerLink/userLink, and 时间轴 is also a UI component. Anchor on the product name, its record nouns, or rlink as a word.
   if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|作业|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink\s*\{\s*["']?action["']?\s*:|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|\bselect\s+candidate\b(?!\s+from\b))/i.test(s)) add('hyperlink');
   if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
+  if (/(?:\bkimodo\b|\bruyi[ _-]*motion(?:[ _-]*engine)?\b|\bmotion_audition\b|动作预检|动作预算|动作选片|动作资产|角色动作|动作引擎|骨骼动画|滑脚|足部锁定|穿模|(?:角色|人物).{0,20}(?:搬箱|持物|转身|急停|走路|行走|跑步|待机|坐下)|(?:生成|制作|做).{0,12}(?:待机|跑步|走路|转身)动作|(?:skeletal|character) animation|foot[ -]?sliding|motion[ -]?capture)/i.test(s) &&
+      config && enabledToolboxComponents(config).some(c=>c.kind==='mcp' && c.id==='kimodo')) add('hyperlink');
   return [...packs];
 }
 

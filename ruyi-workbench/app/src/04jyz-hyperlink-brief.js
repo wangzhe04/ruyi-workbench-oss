@@ -1,0 +1,389 @@
+// HyperLink controlled workflow. Planning is read-only. The first authorized
+// MCP submit pins a sanitized brief. Later steps spend one immutable slot each.
+// No secrets, paths outside validated job masters, query strings or prompts.
+const RuyiMotionBrief=(()=>{
+  const drafts=new Map(), locks=new Map();
+  const shape=RuyiMotionPolicy, intent=RuyiMotionIntent;
+  const isId=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
+  const zero=()=>Object.fromEntries(Object.keys(intent.maxima).map(k=>[k,0]));
+  const stable=v=>JSON.stringify(v,(_,x)=>x && typeof x==='object' && !Array.isArray(x)?
+    Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+  const matchesDigest=(x,y)=>x.path===y.path && x.sha256===y.sha256;
+  const keys=['generations','candidates','repairs','reviews','auditions','frameSteps'];
+  const capabilities={
+    action:'First run hyperlink action=brief with brief {activity,seconds,style?,purpose?,samples?,steps?,budget?,refs?,query?,referenceRef?,...constraints}. Put optional English prompt in top-level prompt.',
+    activities:shape.activities,styles:shape.styles,purposes:intent.purposes,
+    constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
+    reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
+    carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
+    budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
+    missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
+    maximum:intent.maxima,
+    follow:'Only after authorization call next.tool with next.arguments including rlinkBrief. Recheck with brief {id:briefId}. Use kimodo_status for pending jobs. Never restart to bypass a limit. A shortlist needs visual review, not automatic import.'
+  };
+  function remember(id,value) {
+    const now=Date.now();
+    for (const [key,x] of drafts) if (now>=x.expires || key===id) drafts.delete(key);
+    while (drafts.size>=64) drafts.delete(drafts.keys().next().value);
+    drafts.set(id,{value,expires:now+15*60*1000});
+  }
+  function create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,resolveRef,delivered,problem,search}) {
+    const scope=sha(stable([dir,identity,ctx.session?.id||'']));
+    const invalid=(message,extra)=>problem('brief',message,extra);
+    const name=(id,step)=>'brief-'+id+'-'+String(step).padStart(2,'0')+'.json';
+    const hash=v=>sha(stable(v));
+    const identify=plan=>hash({scope,plan});
+    const lookup=async run=>{
+      const row=await read(dir,run+'.json');
+      return row?.run===run && row.identity===identity && row.profile==='motion'?row:null;
+    };
+    async function candidate(ref) {
+      const x=await resolveRef(lookup,ref);
+      if (!x || !x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') ||
+          x.a.role!=='master' || x.a.type!=='motion.clip' || !isId(x.a.sha256) || x.a.fps!==30 ||
+          !shape.integer(x.a.frames,3,3600) || !/^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) ||
+          !['generated','native_skeleton','retargeted'].includes(x.a.fidelity) || !intent.schemas.includes(x.a.skeleton)) return null;
+      return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
+        ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
+    }
+    async function shortlist(plan,query,reference) {
+      const explicit=plan.refs.length>0;
+      // A class or an explicit source is a retrieval hint, never a pass.
+      const term=query.trim() || (plan.purpose!=='general'?plan.purpose:plan.activity!=='general'?plan.activity:'');
+      if (!term && !explicit) return [];
+      const entries=explicit?plan.refs.map(ref=>({ref})):
+        (await search({action:'library',query:term,skeleton:plan.skeleton,limit:40,
+          framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax})).items;
+      const selected=[];
+      for (const m of entries) {
+        const a=await candidate(m.ref);
+        if (!explicit && reference && reference.sha256===a?.sha256) continue;
+        if (!a || a.skeleton!==plan.skeleton || selected.some(old=>old.sha256===a.sha256)) {
+          if (explicit) return null;
+          continue;
+        }
+        selected.push({...a,previews:(m.previews||[]).map(p=>p.ref).slice(0,3)});
+        if (selected.length===12) break;
+      }
+      if (explicit && selected.length) {
+        const runs=[...new Set(selected.map(m=>m.ref.split(':')[1]))];
+        for (const run of runs) {
+          const {items}=await search({action:'library',run,limit:40});
+          for (const a of selected) {
+            const item=items.find(m=>m.ref===a.ref);
+            if (item) a.previews=item.previews.map(p=>p.ref).slice(0,3);
+          }
+        }
+      }
+      return selected;
+    }
+    async function records(id,first) {
+      const used=zero(), history=[];
+      let current=first, prev=id, ended=false;
+      // Refuse holes in a damaged journal. No budget reset after a process
+      // restart, a cancelled submit or an ambiguous provider response.
+      const claims=(await fsp.readdir(dir)).filter(f=>f.startsWith('brief-'+id+'-') && f.endsWith('.json'));
+      if (claims.length>17) return;
+      for (let n=1;n<=claims.length;n++) {
+        const claim=await read(dir,name(id,n));
+        if (!claim || claim===damaged || claim.identity!==identity || claim.scope!==scope || claim.briefId!==id ||
+            claim.step!==n || claim.prev!==prev || !isId(claim.checksum) || !isId(claim.fingerprint)) return;
+        const {checksum,...body}=claim;
+        if (checksum!==hash(body) || claim.run!==short(identity+'/'+claim.jobId) ||
+            claim.jobId!==short(schema+'/motion/'+short([id,n,claim.fingerprint].join('/')))) return;
+        if (n===1) current=claim.plan;
+        if (!current || identify(current.intent)!==id || !Array.isArray(current.sources) || current.sources.length>12) return;
+        for (const k of keys) {
+          if (!shape.integer(claim.cost?.[k],0,intent.maxima[k])) return;
+          used[k]+=claim.cost[k];
+          if (used[k]>current.intent.budget[k]) return;
+        }
+        const row=await lookup(claim.run);
+        if (row && row.jobId!==claim.jobId || ended) return;
+        if (!delivered(row)) ended=true;
+        history.push({claim,row});
+        prev=checksum;
+      }
+      if (!current) {
+        const draft=drafts.get(id);
+        if (draft && draft.expires>Date.now()) current=draft.value;
+      }
+      if (!current || identify(current.intent)!==id) return;
+      return {plan:current,history,used,prev};
+    }
+    async function verifiedPreview(master,after) {
+      for (const ref of master.previews||[]) {
+        const x=await resolveRef(lookup,ref);
+        if (!x || x.a.sourceSha256!==master.sha256 || x.a.role!=='preview' || x.a.type!=='video' ||
+            x.a.sourceStart!==0 || x.a.sourceEnd!==master.frames || !x.a.frameAligned) continue;
+        return {ref,id:x.row.jobId,fresh:x.row.verifiedAt>=after};
+      }
+    }
+    async function decide(id,state,prompt) {
+      const {plan:{intent:p,sources,reference},history,used,prev}=state;
+      const latest=history.at(-1), limits=p.budget, step=history.length+1;
+      const remain=k=>limits[k]-used[k];
+      const count=remain('generations') && remain('auditions')?
+        Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
+      const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
+        matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,previews:x.previews.length,verified:false})),
+        budget:{limits,used},estimate:{unit:'frame_steps',frames:p.frames,candidates:count,steps:p.steps,
+          frameSteps:count*p.frames*p.steps,previewCap:remain('reviews'),providerTokens:null},
+        guidance:intent.guide(p),reviewRequired:true,step};
+      const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
+      const blocked=intent.blockers(p);
+      if (blocked.length) return stop('blocked',...blocked);
+      if (p.referenceRef) {
+        const active=await candidate(p.referenceRef);
+        if (!active || !reference || !matchesDigest(active,reference)) return stop('blocked','reference_unavailable');
+        if (active.skeleton!==p.skeleton) return stop('blocked','skeleton_mismatch');
+        if (sources.some(x=>x.sha256===active.sha256)) return stop('blocked','duplicate_reference');
+        output.reference={ref:active.ref,sha256:active.sha256,frames:active.frames,advisoryOnly:true};
+      }
+      const schedule=(stage,reason,tool,required,expanded,cost,flags={})=>{
+        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
+        const ticket={id,step,signature};
+        const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
+        return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
+      };
+      const audition=(masters,reason)=>{
+        if (remain('auditions')<1) return stop('stop','insufficient_budget');
+        const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
+        const args={...p.checks,motions,briefId:id,expectedSources};
+        if (reference) {
+          if (masters.some(m=>m.sha256===reference.sha256)) return stop('stop','duplicate_reference');
+          args.reference=reference.path;
+          expectedSources[reference.path]=reference.sha256;
+        }
+        return schedule('audition',reason,'motion_audition',{motions},args,{auditions:1});
+      };
+      const generate=reason=>{
+        if (!count || !remain('generations') || !remain('auditions')) return stop('stop','insufficient_budget');
+        const text=intent.promptFor(p,prompt);
+        const args=intent.generation(p,count,used.generations,text);
+        if (!args) return stop('stop','unsupported_rig');
+        // Permit a third draft only after a verifiable reduction in hard
+        // failures. A better preference score cannot justify another batch.
+        if (used.generations>=2) {
+          const costs=history.filter((e,i)=>e.row?.audition && history[i-1]?.claim.tool==='kimodo_generate')
+            .map(e=>Math.min(...e.row.audition.candidates.map(c=>c.issueCount)));
+          if (costs.length<2 || costs.at(-1)>=costs.at(-2)) return stop('stop','retry_blocked');
+        }
+        return schedule('generate',reason,'kimodo_generate',{segments:[{text,seconds:p.seconds}]},args,
+          {generations:1,candidates:count,frameSteps:count*p.frames*p.steps},
+          {promptRequired:!!p.promptHash && !text,model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
+      };
+      if (!latest) {
+        if (sources.length===0) return generate('no_match');
+        for (const x of sources) {
+          const now=await candidate(x.ref);
+          if (!now || !matchesDigest(x,now)) return stop('blocked','source_unavailable');
+        }
+        return audition(sources,'verify_existing');
+      }
+      const {claim,row}=latest;
+      output.last={jobId:claim.jobId,run:claim.run,tool:claim.tool,state:row?.state||'unknown'};
+      if (!row || ['running','submitting','cancelling','unknown'].includes(row.state)) {
+        const result=stop('resume');
+        result.output.next={tool:'kimodo_status',arguments:{id:claim.jobId,rlinkWait:120,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
+        return result;
+      }
+      if (!delivered(row) || row.operation!==claim.tool) return stop('stop','retry_blocked');
+      if (claim.tool==='kimodo_generate' || claim.tool==='motion_compose') {
+        const masters=[];
+        for (const m of row.artifacts.filter(a=>a.role==='master')) {
+          const x=await candidate(m.ref);
+          if (!x || x.skeleton!==p.skeleton) return stop('stop','source_unavailable');
+          masters.push(x);
+        }
+        if (!masters.length || masters.length>(claim.cost.candidates||1)) return stop('stop','scope_changed');
+        const old=history.slice(0,-1).flatMap(e=>e.row?.audition?.candidates||[]);
+        if (masters.every(m=>old.some(c=>c.sha256===m.sha256))) return stop('stop','retry_blocked');
+        return audition(masters,claim.tool==='kimodo_generate'?'verify_generated':'verify_edit');
+      }
+      const auditionStep=[...history].reverse().find(e=>e.claim.tool==='motion_audition');
+      const audit=auditionStep?.row?.audition;
+      if (!audit || audit.briefId!==id || !['motion_audition','kimodo_review'].includes(claim.tool))
+        return stop('stop','scope_changed');
+      if (audit.reference?.sourceSha256!==reference?.sha256 || reference &&
+          (auditionStep.row.sources?.at(-1)!==reference.path || audit.reference.frames!==reference.frames ||
+            audit.reference.fps!==reference.fps || audit.reference.skeleton!==reference.skeleton))
+        return stop('stop','scope_changed');
+      if (reference) Object.assign(output.reference,{status:audit.reference.status,reason:audit.reference.reason});
+      const before=history[history.indexOf(auditionStep)-1];
+      const pool=before?before.row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip'):sources;
+      if (pool.length!==audit.count || pool.some((a,i)=>a.path!==auditionStep.row.sources?.[i] ||
+          auditionStep.row.sourceHashes?.[a.path]!==a.sha256)) return stop('stop','scope_changed');
+      const assessed=[];
+      for (const c of audit.candidates) {
+        const path=auditionStep.row.sources?.[c.index-1];
+        const source=pool.find(a=>a.sha256===c.sha256 && a.path===path);
+        const master=source && await candidate(source.ref);
+        if (!master || !matchesDigest(source,master) || master.skeleton!==p.skeleton ||
+            c.frames!==undefined && (c.frames!==master.frames || c.fps!==master.fps) ||
+            c.eligible && (c.status!=='passed' || c.checks.criteria!=='passed' || !c.checks.biomechanics ||
+            ['scene','space'].some(k=>p.checks[k] && c.checks[k]!=='passed') ||
+            p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
+            p.checks.criteria.carriedBox && !boxPassed(c,p.checks.criteria.carriedBox)))
+          return stop('stop','scope_changed');
+        assessed.push({c,master:{...master,previews:source.previews||[]}});
+      }
+      const {c,master}=assessed[0];
+      output.audition={run:auditionStep.row.run,eligible:audit.eligibleCount,total:audit.count,
+        shortlist:assessed.slice(0,3).map(({c,master:m})=>({ref:m.ref,status:c.status,score:c.score,
+          ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
+      if (audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex) {
+        output.candidate=master.ref;
+        if (claim.tool==='kimodo_review') {
+          const video=row.artifacts.find(a=>a.role==='preview' && a.type==='video' && a.sourceSha256===master.sha256);
+          if (!video || row.sourceHashes?.[master.path]!==master.sha256 || video.sourceStart!==0 ||
+              !video.frameAligned || video.sourceEnd!==Math.min(master.frames,240)) return stop('stop','scope_changed');
+          output.preview={ref:video.ref,startFrame:0,endFrame:video.sourceEnd,full:master.frames===video.sourceEnd};
+          return stop('ready','confirmed_preview');
+        }
+        const preview=await verifiedPreview(master,auditionStep.row.created);
+        if (preview) {
+          if (!preview.fresh) {
+            output.next={tool:'kimodo_status',arguments:{id:preview.id,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
+            return stop('resume','review_required');
+          }
+          output.preview={ref:preview.ref,startFrame:0,endFrame:master.frames,full:true};
+          return stop('ready','confirmed_preview');
+        }
+        if (!remain('reviews')) return stop('stop','review_required','insufficient_budget');
+        const required={source:master.path};
+        return schedule('review','review_required','kimodo_review',required,{...required,
+          seconds:Math.min(240,master.frames)/30,fps:30,sourceFps:30,start:0,expectedSources:{[master.path]:master.sha256}},{reviews:1});
+      }
+      if (claim.tool==='kimodo_review') return stop('stop','scope_changed');
+      if (audit.status==='inconclusive' || assessed.every(({c})=>c.issues.some(i=>
+        i.action==='missing_evidence'||i.action==='sparse_evidence'))) return stop('stop','missing_evidence');
+      if (remain('repairs') && remain('auditions')) {
+        for (const {c:loser,master:base} of assessed) {
+          const fix=intent.repair(p,loser,base);
+          if (!fix || history.some(e=>e.claim.tool==='motion_compose' && e.row?.sourceHashes?.[base.path]===base.sha256)) continue;
+          // Re-evaluate after an edit. Another correction requires clear
+          // progress. A change in a soft score is not enough to keep editing.
+          const previous=history.slice(0,-1).reverse().find(e=>e.claim.tool==='motion_audition');
+          if (previous && history.at(-2)?.claim.tool==='motion_compose') {
+            const inputs=history.at(-2).row.sourceHashes||{};
+            const before=previous.row.audition.candidates.find(x=>Object.values(inputs).includes(x.sha256));
+            if (!before || loser.issueCount>=before.issueCount) continue;
+          }
+          output.repairSource=base.ref;
+          return schedule('repair','hard_failure','motion_compose',{clips:fix.clips},fix,{repairs:1});
+        }
+      }
+      // Do not spend on fresh samples to resolve missing evidence. Deliberate
+      // re-sampling only varies the seed and respects all declared ceilings.
+      if (remain('generations') && remain('candidates') && remain('auditions')) return generate('hard_failure');
+      return stop('stop','hard_failure','insufficient_budget');
+    }
+    async function inspect(brief,prompt) {
+      if (!identity || !ctx.session?.id) return invalid('Enable the Motion Engine for this session first.');
+      let id,initial;
+      if (brief?.id!==undefined) {
+        if (!isId(brief.id) || !shape.fields(brief,['id'])) return invalid('Use brief {id} to resume a controlled workflow.');
+        id=brief.id;
+      } else {
+        const body=intent.compile(brief,prompt,qualityLimits,sha);
+        if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. See hyperlink capabilities.');
+        id=identify(body);
+        const blocked=intent.blockers(body);
+        const reference=!blocked.length && body.referenceRef?await candidate(body.referenceRef):undefined;
+        const sources=blocked.length?[]:await shortlist(body,brief.query||'',reference);
+        initial={intent:body,sources:sources||[],...(reference?{reference}:{})};
+        if (!sources) {
+          const {output}=await decide(id,{plan:initial,history:[],used:zero(),prev:id},prompt);
+          delete output.next;
+          return {...output,stage:'blocked',reasons:['source_unavailable']};
+        }
+      }
+      const state=await records(id,initial);
+      if (!state) return invalid('No accessible complete brief. Recheck project, session and component before retrying.');
+      if (prompt!==undefined && (typeof prompt!=='string' || sha(prompt.trim())!==state.plan.intent.promptHash))
+        return invalid('The prompt changed. Inspect the existing brief and account for earlier work first.');
+      const {output}=await decide(id,state,prompt);
+      if (!state.history.length && initial && output.next) remember(id,initial);
+      return output;
+    }
+    async function submission(tool,input,ticket) {
+      if (!identity || !ctx.session?.id || !shape.fields(ticket,['id','step','signature']) || !isId(ticket.id) ||
+          !isId(ticket.signature) || !shape.integer(ticket.step,1,17)) return invalid('Invalid motion brief ticket.');
+      const {id,step}=ticket;
+      const state=await records(id);
+      if (!state) return invalid('Brief is missing, damaged or outside this session. No work submitted.');
+      if (tool==='kimodo_status') {
+        const saved=state.history[step-1]?.claim;
+        if (!saved || saved.signature!==ticket.signature || !shape.fields(input,['id','wait']))
+          return invalid('Resume the exact pending job.');
+        if (saved.jobId!==input.id) {
+          const {output}=await decide(id,state);
+          if (output.stage!=='resume' || output.next?.arguments.id!==input.id ||
+              !RuyiMotionEvidence.sameSettings(output.next.arguments.rlinkBrief,ticket))
+            return invalid('Resume the exact pending job or its matching preview.');
+        }
+        return {ok:true,expanded:input,compact:true};
+      }
+      const text=tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
+      const spec=state.plan.intent;
+      if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||
+          spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
+      const planned=await decide(id,state,text);
+      const action=planned.output.next;
+      if (!planned.expanded || !action || action.tool!==tool || !RuyiMotionEvidence.sameSettings(action.arguments.rlinkBrief,ticket))
+        return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage});
+      const {rlinkBrief,...required}=action.arguments;
+      if (!RuyiMotionEvidence.sameSettings(input,required)) return invalid('The controlled step accepts only its proposed arguments.');
+      const fingerprint=hash({tool,args:planned.expanded});
+      if (state.history.some(e=>e.claim.fingerprint===fingerprint)) return invalid('This operation was already attempted. Inspect the previous evidence.');
+      const idempotencyKey=short([id,step,fingerprint].join('/'));
+      const jobId=short(schema+'/motion/'+idempotencyKey);
+      const claim={schema,scope,identity,step,briefId:id,tool,fingerprint,signature:ticket.signature,prev:state.prev,
+        jobId,run:short(identity+'/'+jobId),cost:planned.cost,...(step===1?{plan:state.plan}:{})};
+      const receipt={...claim,checksum:hash(claim)};
+      const reserve=async()=>runKeyedChain(locks,path.join(dir,id),async()=>{
+        const fresh=await records(id);
+        if (!fresh || fresh.prev!==state.prev || hash(fresh.plan)!==hash(state.plan))
+          return invalid('Budget changed before submission. Recheck the brief.');
+        const final=await decide(id,fresh,text);
+        if (!final.expanded || hash(final.expanded)!==hash(planned.expanded))
+          return invalid('Inputs changed before submission. Nothing sent.');
+        const file=path.join(dir,name(id,step));
+        let handle;
+        try {
+          ctx.signal?.throwIfAborted();
+          handle=await fsp.open(file,'wx',0o600);
+          await handle.writeFile(JSON.stringify(receipt),'utf8');
+          await handle.sync();
+          drafts.delete(id);
+        } catch {
+          return invalid('Could not reserve a unique durable budget slot. No engine work was submitted.');
+        } finally { await handle?.close(); }
+      });
+      return {ok:true,expanded:{...planned.expanded,idempotencyKey},reserve,compact:true};
+    }
+    return {inspect,submission};
+  }
+  function boxPassed(c,box) {
+    const m=c.metrics;
+    return shape.finite(m?.carriedBoxPenetrationMetres,0,box.toleranceMetres??0) &&
+      m.carriedBoxMeasuredFrames===(box.endFrame??c.frames)-(box.startFrame??0);
+  }
+  function compact(ticket,row,base,pending) {
+    // Keep the full receipt local. Re-read it only when a diagnostic calls for it.
+    const short={...base,schema:row.schema,profile:'motion',run:row.run,jobId:row.jobId,state:row.state};
+    if (row.operation) short.operation=row.operation;
+    const result={ok:row.state==='done'||pending,state:row.state,id:row.jobId,rlink:short,
+      briefId:ticket.id,next:{tool:'hyperlink',arguments:{action:'brief',brief:{id:ticket.id}}},reviewRequired:true};
+    if (row.audition) result.eligibility={status:row.audition.status,eligible:row.audition.eligibleCount,
+      total:row.audition.count,recommendedIndex:row.audition.recommendedIndex};
+    if (pending) {
+      result.pending=true;
+      result.next={tool:'kimodo_status',arguments:{id:row.jobId,rlinkWait:120,rlinkBrief:ticket}};
+    }
+    if (row.state==='partial') result.partial=true;
+    return result;
+  }
+  return Object.freeze({create,compact,capabilities,clear:()=>drafts.clear()});
+})();

@@ -25,6 +25,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
+  'RuyiMotionAssessment','RuyiMotionBrief','buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
 const entry = app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
@@ -1043,6 +1044,271 @@ test('timeline, subtitle and source scope enforce permissions and exclude arbitr
   const m4v=await register('take.m4v','mock media');
   assert.equal(m4v.ok,true,JSON.stringify(m4v));
   assert.equal(m4v.rlink.artifacts[0].type,'video');
+});
+
+const getBrief=(brief,context=ctx,prompt)=>link.inspect({action:'brief',brief,prompt},context,context.config);
+const runner=(plan,context=ctx,extra={})=>link.call(client,{serverId,toolName:plan.next.tool},
+  {...plan.next.arguments,...extra},context);
+async function controlled(work) {
+  const tools=client.tools,call=client.callTool, sent=[];
+  const statusById=new Map();
+  try {
+    const scoped=contextFor(fs.mkdtempSync(path.join(root,'controlled-')));
+    client.tools=['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].map(name=>({
+      name,inputSchema:{type:'object',properties:{expectedSources:{type:'object'},idempotencyKey:{type:'string'},device:{enum:['cpu','auto']}}}}));
+    client.callTool=async(name,args)=>{
+      sent.push({name,args});
+      if (name==='kimodo_status') return statusById.get(args.id)||response;
+      const id=sha(schema+'/motion/'+args.idempotencyKey).slice(0,32);
+      if (name==='motion_audition') {
+        const file='jobs/'+id+'/audition.json';
+        const candidates=args.motions.map((path,i)=>({index:i+1,sha256:args.expectedSources[path],frames:60,fps:30,joints:77,
+          status:'passed',eligible:true,score:90-i,checks:{criteria:'passed',biomechanics:'measured'},
+          issueCount:0,issues:[],metrics:{maxRootAcceleration:5}}));
+        const audition={schema:'ruyi.motion.audition.v1',reviewRequired:true,status:'passed',briefId:args.briefId,
+          count:candidates.length,eligibleCount:candidates.length,recommendedIndex:1,candidates};
+        return {ok:true,id,state:'done',files:[file],rlink:{schema,operation:name,profile:'motion',audition,
+          sources:args.motions,sourceHashes:args.expectedSources,
+          artifacts:[{type:'motion.audition',role:'metadata',bytes:100,path:file,sha256:sha(file)}],
+          checks:[{name:'artifact_integrity',status:'passed'},{name:'audition_constraints',status:'passed'}]}};
+      }
+      if (name==='kimodo_review') {
+        const file='motions/'+id+'/review.mp4';
+        return {ok:true,id,state:'done',files:[file],rlink:{schema,operation:name,profile:'motion',
+          sources:[args.source],sourceHashes:args.expectedSources,checks:[{name:'artifact_integrity',status:'passed'}],
+          artifacts:[{role:'preview',type:'video',bytes:1000,sha256:sha(file),path:file,frames:60,fps:30,sourceStart:0,
+            sourceEnd:60,sourceFps:30,frameAligned:true,sourceSha256:args.expectedSources[args.source]}]}};
+      }
+      const done=complete(id,sha(id+'bytes'));
+      Object.assign(done.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated',candidate:1});
+      statusById.set(id,done);
+      return {ok:true,id,state:'running',stage:'queued'};
+    };
+    return await work(scoped,sent,statusById);
+  } finally { client.tools=tools;client.callTool=call; }
+}
+
+test('planning is read-only, with feasibility before placement, audition and model work',()=>controlled(async(c,sent)=>{
+  const inside={mode:'inside',joint:'body',radiusMetres:.1,boxMin:[0,0,0],boxMax:[1,2,1]};
+  const contact={mode:'contact',joint:'right-hand',position:[.5,1,.5],toleranceMetres:.005,startFrame:5,endFrame:15};
+  for (const [input,reason] of [
+    [{activity:'interaction'},'missing_contact'],[{purpose:'carry'},'missing_contact'],
+    [{purpose:'stairs',scene:[contact]},'missing_contact'],[{purpose:'passage'},'missing_space'],
+    [{limits:{maxPenetrationMetres:.02}},'ground_required'],[{space:[{...inside,boxMax:[.15,2,2]}]},'box_too_small'],
+    [{scene:[contact,{...contact,position:[.6,1,.5]}]},'contact_conflict'],
+    [{scene:[contact],space:[{...inside,mode:'avoid'}]},'contact_blocked'],
+    [{scene:[{...contact,endFrame:61}]},'window_outside_motion'],
+    [{scene:[contact],fixedReach:[{joint:contact.joint,anchor:[-2,1,.5],maxMetres:.75}]},'reach_exceeded'],
+    [{skeleton:'smplx22',biomechanics:{limits:[{metric:'leftWristTwist',kind:'hard',maxDegrees:60}]}},'unsupported_rig'],
+    [{activity:'slide',lockFeet:true},'intent_conflict'],[{criteria:{speedMax:.1,displacementMinMetres:1}},'intent_conflict']
+  ]) {
+    const result=await getBrief(input,c);
+    assert.equal(result.stage,'blocked',JSON.stringify(result));
+    assert(result.reasons.includes(reason),reason);
+    assert.equal(result.next,undefined);
+  }
+  for (const bad of [null,[],{steps:0},{samples:9},{budget:{reviews:-1}},{budget:{unknown:2}},
+    {rootPath:[{frame:30,x:1,z:1},{frame:30,x:2,z:3}]},{criteria:{speedMin:1,speedMax:.8}},
+    {biomechanics:{limits:[{metric:'hip',kind:'hard',maxDegrees:121}]}},{query:42},{id:'../secret'},{apiKey:'fake'}])
+    assert.equal((await getBrief(bad,c)).code,'rlink.brief');
+  const zero=await getBrief({activity:'walk',budget:{generations:0}},c);
+  assert.equal(zero.stage,'stop');
+  assert.equal(zero.estimate.frameSteps,0);
+  assert.equal((await getBrief({activity:'walk',budget:{auditions:0}},c)).estimate.frameSteps,0);
+  const plan=await getBrief({activity:'walk',seconds:4.1,samples:4,steps:20,budget:{frameSteps:4920}},c);
+  assert.equal(plan.stage,'generate');
+  assert.match(plan.next.arguments.segments[0].text,/walks/);
+  assert.equal(plan.estimate.frames,123);
+  assert.equal(plan.estimate.candidates,2);
+  assert.equal(plan.estimate.frameSteps,4920);
+  assert.equal(plan.estimate.providerTokens,null);
+  assert.equal(sent.length,0);
+  assert.equal(fs.readdirSync(storeOf(c.workingDir)).filter(x=>x.startsWith('brief-')).length,0);
+}));
+
+test('controlled tickets pin a single submission through contention, resume and preview without keeping the prompt',()=>controlled(async(c,sent)=>{
+  const prompt='An original character walks naturally past an unmarked reference.';
+  const request={activity:'walk',style:'restrained',seed:71,steps:12,samples:2,query:'PRIVATE TAG',
+    device:'cpu',rootPath:[{frame:0,x:0,z:0},{frame:59,x:0,z:1.5}],budget:{candidates:1}};
+  const plan=await getBrief(request,c,prompt),id=plan.briefId;
+  assert.equal(plan.stage,'generate',JSON.stringify(plan));
+  assert.equal((await getBrief({id},c)).next.promptRequired,true);
+  const wrong={...c,session:{...c.session,id:'not-owner'}};
+  assert.equal((await getBrief({id},wrong)).ok,false);
+  assert.equal((await runner(plan,wrong)).ok,false);
+  assert.equal((await runner(plan,c,{samples:8})).ok,false);
+  assert.equal((await runner(plan,c,{segments:[{text:'Someone runs.',seconds:2}]})).ok,false);
+  assert.equal((await runner(plan,{...c,canPoll:()=>false})).ok,false);
+  assert.equal(sent.length,0);
+  const results=await Promise.all([runner(plan,c,{rlinkWait:0}),runner(plan,c,{rlinkWait:0})]);
+  assert.equal(sent.length,1,JSON.stringify(results));
+  assert.equal(results.filter(r=>r.pending).length,1);
+  assert.equal(sent[0].args.samples,1);
+  assert.equal(sent[0].args.review,false);
+  assert.equal(sent[0].args.constraints[0].type,'root2d');
+  assert.deepEqual(sent[0].args.constraints[0].smooth_root_2d,[[0,0],[0,1.5]]);
+  assert.equal(sent[0].args.rlinkBrief,undefined);
+  assert.equal((await runner(plan,c)).ok,false);
+  const pending=await getBrief({id},c);
+  assert.equal(pending.stage,'resume',JSON.stringify(pending));
+  assert.equal(pending.budget.used.frameSteps,720);
+  assert.equal((await runner(pending,c,{id:'9'.repeat(32)})).ok,false);
+  const done=await runner(pending,c);
+  assert.equal(done.state,'done',JSON.stringify(done));
+  assert(!JSON.stringify(done).includes('motion.npz'));
+  const audit=await getBrief({id},c);
+  assert.equal(audit.stage,'audition',JSON.stringify(audit));
+  const scored=await runner(audit,c);
+  assert.equal(scored.eligibility.eligible,1,JSON.stringify(scored));
+  assert.equal(scored.eligibility.recommendedIndex,1);
+  const review=await getBrief({id},c);
+  assert.equal(review.stage,'review',JSON.stringify(review));
+  assert.equal((await runner(review,c)).state,'done');
+  const ready=await getBrief({id},c);
+  assert.equal(ready.stage,'ready',JSON.stringify(ready));
+  assert.equal(ready.preview.full,true);
+  assert.equal(ready.reviewRequired,true);
+  assert.equal(ready.next,undefined);
+  assert.equal((await getBrief(request,c,prompt)).stage,'ready');
+  assert.equal((await runner(review,c)).ok,false);
+  assert.deepEqual(sent.map(x=>x.name),['kimodo_generate','kimodo_status','motion_audition','kimodo_review']);
+  const dir=storeOf(c.workingDir);
+  for (const f of fs.readdirSync(dir)) {
+    const payload=fs.readFileSync(path.join(dir,f),'utf8');
+    assert(!payload.includes(prompt) && !payload.toUpperCase().includes('PRIVATE TAG'));
+  }
+  const rootClaim=path.join(dir,'brief-'+id+'-01.json');
+  const damaged=JSON.parse(fs.readFileSync(rootClaim,'utf8'));
+  damaged.cost.frameSteps=0;
+  fs.writeFileSync(rootClaim,JSON.stringify(damaged));
+  assert.equal((await getBrief({id},c)).ok,false);
+  assert.equal((await runner(plan,c)).ok,false);
+  assert.equal(sent.length,4);
+}));
+
+test('reuse can finish with a zero model budget and cannot upgrade a stale path into a new audition',()=>controlled(async(c,sent)=>{
+  const first=complete(sha('reuse-in-brief').slice(0,32));
+  Object.assign(first.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const a=(await status(first,c)).rlink.artifacts[0];
+  const plan=await getBrief({activity:'walk',refs:[a.ref],budget:{generations:0,candidates:0,reviews:0}},c);
+  assert.equal(plan.stage,'audition',JSON.stringify(plan));
+  assert.equal(plan.estimate.frameSteps,0);
+  assert.equal(plan.matches[0].verified,false);
+  const attempted=await runner(plan,c);
+  assert.equal(attempted.eligibility.eligible,1);
+  assert.equal(sent[1].args.expectedSources[a.path],a.sha256);
+  const final=await getBrief({id:plan.briefId},c);
+  assert.equal(final.stage,'stop');
+  assert.equal(final.candidate,a.ref);
+  assert.equal(final.budget.used.generations,0);
+  assert(final.reasons.includes('review_required'));
+  const another=await getBrief({activity:'idle',refs:[a.ref]},c);
+  const stale=complete(first.id,sha('changed'));
+  assert.equal((await status(stale,c)).rlink.state,'invalid');
+  assert.equal((await runner(another,c)).ok,false);
+  assert.equal((await getBrief({id:plan.briefId},c)).stage,'stop');
+  assert.equal(sent.filter(x=>x.name==='motion_audition').length,1);
+}));
+
+test('the agent sees motion planning guidance only when a current engine and its project tools are offered',()=>{
+  const file=path.join(registry,'kimodo.json'), prior=fs.readFileSync(file);
+  const tools=[{type:'function',function:{name:'hyperlink'}}];
+  const prompt=(cfg,catalog=tools)=>app.buildVolatileParts({model:'fixture'},catalog,{},cfg);
+  try {
+    assert.doesNotMatch(prompt(config),/rlinkBrief/);
+    fs.writeFileSync(file,JSON.stringify({...JSON.parse(prior),version:'2.0.0'}));
+    app.invalidateToolboxCache();
+    for (const locale of ['en-US','zh-CN']) {
+      assert.match(prompt({...config,locale}),/rlinkBrief/);
+      assert.match(prompt({...config,locale}),/motion_audition/);
+    }
+    for (const excluded of [{privacyModeV1:'strict'},{workDataEncryptionV1:true},{toolbox:{disabled:['kimodo']}}])
+      assert.doesNotMatch(prompt({...config,...excluded}),/rlinkBrief/);
+    assert.doesNotMatch(prompt(config,[]),/rlinkBrief/);
+    for (const title of ['做一套角色走路、转身和急停','Ruyi Motion Engine','请检查滑脚','skeletal animation']) {
+      assert(app.classifyToolPacks(title,[],config).includes('hyperlink'));
+      assert(!app.classifyToolPacks(title,[],disabled.config).includes('hyperlink'));
+    }
+    assert(!app.classifyToolPacks('What is the motion of the moon?',[],config).includes('hyperlink'));
+  } finally { fs.writeFileSync(file,prior);app.invalidateToolboxCache(); }
+});
+
+test('fixed hand contacts can rule out an impossible prop without guessing body dimensions',()=>controlled(async(c,sent)=>{
+  const left={joint:'left-hand',mode:'contact',position:[-.3,1,0],startFrame:10,endFrame:20,toleranceMetres:.01};
+  const right={...left,joint:'right-hand',position:[.3,1,0]};
+  const box={anchor:'both-hands',sizeMetres:[.8,.3,.4],offsetMetres:[0,0,.5],
+    obstacles:[{boxMin:[.32,.8,.4],boxMax:[.5,1.3,.6]}]};
+  const plan=(props,scene=[left,right])=>getBrief({activity:'walk',purpose:'carry',scene,
+    criteria:{grip:{distanceMetres:.6,toleranceMetres:.025},carriedBox:{...box,...props}}},c);
+  assert((await plan({})).reasons.includes('contact_blocked'));
+  assert.equal((await plan({sizeMetres:[.6,.3,.4]})).stage,'generate');
+  assert.equal((await plan({toleranceMetres:.07})).stage,'generate');
+  assert.equal((await plan({},[left,{...right,startFrame:20,endFrame:35}])).stage,'generate');
+  assert((await plan({startFrame:60})).reasons.includes('window_outside_motion'));
+  for (const bad of [{anchor:'pelvis'},{sizeMetres:[1,1,0]},{sizeMetres:[10,2,11]},{obstacles:[]},
+    {obstacles:[{boxMin:[0,1,0],boxMax:[1,1,1]}]},{toleranceMetres:.251},{offsetMetres:[0,0,11]}])
+    assert.equal((await plan(bad)).ok,false);
+  assert.equal(sent.length,0);
+}));
+
+test('the optional reference is outside the shortlist, pinned to the source and never silently lost',()=>controlled(async(c,sent)=>{
+  const sample=async(label,digest=sha(label),skeleton='somaskel77')=>{
+    const row=complete(sha('ref/'+label).slice(0,32),digest);
+    Object.assign(row.rlink.artifacts[0],{fidelity:'generated',skeleton,candidate:1});
+    return (await status(row,c)).rlink.artifacts[0];
+  };
+  const a=await sample('draft'),b=await sample('guide'),same=await sample('copy',a.sha256);
+  const plan=r=>getBrief({activity:'walk',refs:[a.ref],referenceRef:r},c);
+  const p=await plan(b.ref);
+  assert.equal(p.stage,'audition');
+  assert.deepEqual(p.next.arguments.motions,[a.path]);
+  assert.equal(p.matches[0].sha256,a.sha256);
+  assert.equal(p.matches[0].candidate,1);
+  assert.equal(p.reference?.sha256,b.sha256);
+  assert((await plan(a.ref)).reasons.includes('duplicate_reference'));
+  assert((await plan(same.ref)).reasons.includes('duplicate_reference'));
+  assert((await plan('rlink:'+'e'.repeat(32)+':0')).reasons.includes('reference_unavailable'));
+  assert.equal((await plan('C:/guide.npz')).ok,false);
+  // The deliberately old fixture omits the reference in its reply.
+  await runner(p,c);
+  assert.deepEqual(sent.at(-1).args.expectedSources,{[a.path]:a.sha256,[b.path]:b.sha256});
+  assert.equal(sent.at(-1).args.reference,b.path);
+  assert.equal((await getBrief({id:p.briefId},c)).stage,'stop');
+}));
+
+test('audition rejects invented style votes, invalid wrist timing and swapped or missing reference bindings',()=>{
+  const names=['a','b','guide'].map(k=>'jobs/'+sha(k).slice(0,32)+'/motion.npz');
+  const sourceHashes=Object.fromEntries(names.map(s=>[s,sha(s)]));
+  const metric=['leftElbowFlexion','rightElbowFlexion','leftKneeFlexion','rightKneeFlexion',
+    'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw'];
+  const reference={schema:'ruyi.motion.reference.v1',status:'ready',advisoryOnly:true,sourceSha256:sha(names[2]),weight:.35,
+    angleCount:metric.length,frames:60,fps:30,joints:77,skeleton:'somaskel77',angles:metric.map(key=>({
+      metric:key,p05Degrees:10,p50Degrees:25,p95Degrees:40,spanDegrees:30}))};
+  Object.assign(reference.angles.at(-1),{p05Degrees:170,p50Degrees:-179,p95Degrees:-160});
+  const candidates=[1,2].map(i=>({index:i,sha256:sha(names[i-1]),frames:60,fps:30,joints:77,score:90,selectionScore:76,
+    checks:{criteria:'passed'},status:'passed',eligible:true,issues:[],issueCount:0,
+    reference:{status:'compared',score:50,phaseOffsetFraction:.125,
+      components:{pose:50,dynamics:50,tempo:50,phase:50,support:null}},
+    metrics:{carriedBoxPenetrationMetres:.001,carriedBoxObstacle:1,carriedBoxPeakFrame:40,
+      carriedBoxPeakFraction:.75,carriedBoxMeasuredFrames:60}}));
+  const body={schema:'ruyi.motion.audition.v1',status:'passed',count:2,eligibleCount:2,recommendedIndex:1,
+    reference,candidates,reviewRequired:true};
+  const run=mutate=>{
+    const v=structuredClone(body);
+    mutate(v,v.candidates[0]);
+    return app.RuyiMotionAssessment.audition({audition:v,sources:names,sourceHashes},{},require('node:util').isDeepStrictEqual);
+  };
+  assert.equal(run(()=>{}).reference.angles.length,8);
+  for (const bad of [v=>delete v.reference,v=>v.reference.weight=1,v=>v.reference.advisoryOnly=false,
+    v=>v.reference.sourceSha256=sha(names[0]),v=>v.reference.angles[0].metric='unknown',
+    v=>v.reference.angles[0].spanDegrees=-30,(v,c)=>c.reference.components.support=99,
+    (v,c)=>c.reference.phaseOffsetFraction=.6,(v,c)=>c.reference.score=100,(v,c)=>c.selectionScore=100,
+    (v,c)=>c.metrics.carriedBoxPeakFrame=59,(v,c)=>c.metrics.carriedBoxPeakFraction=1,
+    (v,c)=>c.metrics.carriedBoxObstacle=0,(v,c)=>c.metrics.carriedBoxMeasuredFrames=0])
+    assert.equal(run(bad),undefined);
+  const partial=app.RuyiMotionBrief.compact({id:sha('x')},{state:'partial'}, {},false);
+  assert.equal(partial.ok,false);
+  assert.equal(partial.partial,true);
 });
 
 test('a refused or interrupted submission leaves no phantom submitting job', async()=>{

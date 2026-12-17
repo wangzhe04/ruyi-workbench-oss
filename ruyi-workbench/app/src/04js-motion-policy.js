@@ -50,9 +50,23 @@ const RuyiMotionPolicy=(()=>{
     maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],
     maxLoopRotationDegrees:[0,180],maxLoopContactMismatch:[0,4]
   };
+  function carriedBox(v) {
+    return fields(v,['anchor','sizeMetres','offsetMetres','obstacles','toleranceMetres','startFrame','endFrame']) &&
+      ['both-hands','left-hand','right-hand'].includes(v.anchor) &&
+      vector(v.sizeMetres) && v.sizeMetres.every(n=>n>0 && n<=10) &&
+      (v.offsetMetres===undefined || vector(v.offsetMetres) && v.offsetMetres.every(n=>Math.abs(n)<=10)) &&
+      integer(v.startFrame??0,0,9599) && integer(v.endFrame??9600,(v.startFrame??0)+1,9600) &&
+      finite(v.toleranceMetres??0,0,.25) && list(v.obstacles,24) &&
+      v.obstacles.every(b=>fields(b,['boxMin','boxMax']) && vector(b.boxMin) &&
+        vector(b.boxMax) && b.boxMin.every((x,i)=>x<b.boxMax[i]));
+  }
   function criteria(v,loopMode) {
-    if (!fields(v,['grip',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    if (!fields(v,['grip','carriedBox',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
     for (const [k,n] of Object.entries(v)) {
+      if (k==='carriedBox') {
+        if (!carriedBox(n)) return false;
+        continue;
+      }
       if (k==='grip') {
         if (!fields(n,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
             !finite(n.distanceMetres,0,5) || !finite(n.toleranceMetres,0,1) || !integer(n.startFrame??0,0,9599) ||

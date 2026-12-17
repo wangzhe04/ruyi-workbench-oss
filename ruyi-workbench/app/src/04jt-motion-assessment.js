@@ -198,7 +198,9 @@ const RuyiMotionAssessment=(()=>{
     return rows;
   }
   const tier={passed:0,measured:1,inconclusive:2,failed:3};
-  const order=(x,y)=>tier[x.status]-tier[y.status] || (y.score??-1)-(x.score??-1) ||
+  const order=(x,y)=>tier[x.status]-tier[y.status] ||
+    Number(x.reference?.status==='inconclusive')-Number(y.reference?.status==='inconclusive') ||
+    (y.selectionScore??y.score??-1)-(x.selectionScore??x.score??-1) ||
     (x.candidate??x.index)-(y.candidate??y.index);
   function ranking(list,masters) {
     if (!Array.isArray(list) || list.length!==masters.length || !list.length || list.length>8 ||
@@ -207,22 +209,81 @@ const RuyiMotionAssessment=(()=>{
       .sort(order).map((m,i)=>({...m,rank:i+1}));
     if (rows.every((r,i)=>Object.entries(r).every(([k,v])=>list[i]?.[k]===v))) return rows;
   }
-  const auditionMetrics=['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+  const boxMetrics=['carriedBoxPenetrationMetres','carriedBoxPeakFrame','carriedBoxPeakFraction',
+    'carriedBoxObstacle','carriedBoxMeasuredFrames'];
+  function validBoxMetrics(m,frames) {
+    if (!boxMetrics.some(k=>k in m)) return true;
+    const {carriedBoxPenetrationMetres:value,carriedBoxPeakFrame:peak,carriedBoxPeakFraction:fraction,
+      carriedBoxObstacle:obstacle,carriedBoxMeasuredFrames:count}=m;
+    if (!integer(count,0,frames)) return false;
+    if (!value) return value===(count?0:null) && peak===null && fraction===null && obstacle===null;
+    return count>0 && finite(value,0,1e6) && integer(obstacle,1,24) &&
+      integer(peak,0,frames-1) && finite(fraction,0,1) && fraction<1 && (!fraction || peak+1<frames && count>1);
+  }
+  const reasons=['unsupported_skeleton','estimated_source','static_motion','insufficient_evidence'];
+  const weights={pose:.24,dynamics:.26,tempo:.22,phase:.20,support:.08};
+  function reference(v,digest) {
+    if (v?.schema!=='ruyi.motion.reference.v1' || v.advisoryOnly!==true || v.weight!==.35 ||
+        v.sourceSha256!==digest || !integer(v.frames,3,9600) || !finite(v.fps,1,240) ||
+        !integer(v.joints,22,77) || ({smplx22:22,somaskel30:30,somaskel77:77,g1skel34:34})[v.skeleton]!==v.joints ||
+        !Array.isArray(v.angles) || v.angleCount!==v.angles.length || v.angleCount>angles.length ||
+        !(v.status==='ready' && v.reason===undefined && v.joints!==34 && v.frames>=6 && v.angleCount>=8 ||
+          v.status==='inconclusive' && reasons.includes(v.reason) && !v.angleCount)) return;
+    const out=clean(v,['schema','sourceSha256','advisoryOnly','weight','status','reason','frames','fps','joints','skeleton','angleCount']);
+    out.angles=[];
+    const seen=new Set(), keys=['p05Degrees','p50Degrees','p95Degrees'];
+    for (const a of v.angles) {
+      if (!angles.includes(a?.metric) || seen.has(a.metric) || !keys.every(k=>finite(a[k],-180,180)) ||
+          !finite(a.spanDegrees,0,360)) return;
+      // Signed intervals may cross the wrap point. Do not flatten them into
+      // ordinary min/max limits or reject a legitimate 179 -> -179 interval.
+      const arc=a.p95Degrees-a.p05Degrees;
+      if (![arc,arc+360].some(x=>Math.abs(x-a.spanDegrees)<=.0002)) return;
+      seen.add(a.metric);
+      out.angles.push(clean(a,['metric','spanDegrees',...keys]));
+    }
+    return out;
+  }
+  function comparison(c,ref) {
+    const v=c.reference, keys=Object.keys(weights);
+    if (!v?.components || !keys.every(k=>Object.hasOwn(v.components,k))) return;
+    const components=clean(v.components,keys);
+    if (v.status==='inconclusive') {
+      if (![...reasons,'skeleton_mismatch','reference_unavailable'].includes(v.reason) ||
+          v.score!==null || v.phaseOffsetFraction!==null || keys.some(k=>components[k]!==null) ||
+          c.selectionScore!==c.score) return;
+    } else {
+      if (v.status!=='compared' || v.reason!==undefined || ref.status!=='ready' || c.joints!==ref.joints ||
+          !finite(v.score,0,100) || !finite(c.selectionScore,0,100) || !finite(v.phaseOffsetFraction,-.125,.125) ||
+          !keys.every(k=>finite(components[k],0,100) || k==='support' && components[k]===null)) return;
+      const present=keys.filter(k=>components[k]!==null);
+      const score=present.reduce((n,k)=>n+components[k]*weights[k],0)/present.reduce((n,k)=>n+weights[k],0);
+      if (Math.abs(v.score-score)>.000501 ||
+          Math.abs(c.selectionScore-(c.score===null?v.score:.65*c.score+.35*v.score))>.000501) return;
+    }
+    return {...clean(v,['status','score','reason','phaseOffsetFraction']),components};
+  }
+  const auditionMetrics=[...boxMetrics,'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
     'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path'];
+    'review_loop','review_path','review_carried_box'];
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
         !Array.isArray(v.candidates) || v.candidates.length!==v.count || v.reviewRequired!==true ||
-        !Array.isArray(link.sources) || link.sources.length!==v.count || new Set(link.sources).size!==v.count ||
+        !Array.isArray(link.sources) || link.sources.length!==v.count+Number(v.reference!==undefined) ||
+        new Set(link.sources).size!==link.sources.length ||
         !link.sources.every(s=>typeof s==='string' && hash(link.sourceHashes?.[s])) ||
         v.briefId!==undefined && !hash(v.briefId)) return;
     const out=clean(v,['schema','count','eligibleCount','recommendedIndex','briefId','status','reviewRequired']);
-    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip',...angles,...Object.keys(qualityLimits),
+    if (v.reference!==undefined) {
+      out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
+      if (!out.reference) return;
+    }
+    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     out.candidates=[];
     for (const c of v.candidates) {
@@ -233,6 +294,11 @@ const RuyiMotionAssessment=(()=>{
           c.eligible!==!c.issueCount || !c.metrics || !c.checks) return;
       seen.add(c.index);
       const row=clean(c,['index','sha256','status','eligible','score','issueCount']);
+      if (out.reference) {
+        row.reference=comparison(c,out.reference);
+        if (!row.reference || c.sha256===out.reference.sourceSha256) return;
+        row.selectionScore=c.selectionScore;
+      } else if (c.reference!==undefined || c.selectionScore!==undefined) return;
       if (c.frames!==undefined) {
         if (!integer(c.frames,3,9600) || !finite(c.fps,1,240) || ![22,30,34,77].includes(c.joints)) return;
         Object.assign(row,clean(c,['frames','fps','joints']));
@@ -240,7 +306,7 @@ const RuyiMotionAssessment=(()=>{
       row.metrics=clean(c.metrics,auditionMetrics);
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
       const checks=Object.values(row.checks);
-      if (!Object.values(row.metrics).every(n=>n===null || number(n)) ||
+      if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
           !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
@@ -251,6 +317,10 @@ const RuyiMotionAssessment=(()=>{
             a.joint!==undefined && !joints.includes(a.joint) ||
             a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
             integer(a.frames[0],0,c.frames-1) && integer(a.frames[1],a.frames[0]+1,c.frames))) return;
+        if (a.metric==='carriedBox' && (a.value!==row.metrics.carriedBoxPenetrationMetres ||
+            (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
+              !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
+              a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
         row.issues.push(clean(a,['metric','action','value','limit','joint','frames']));
       }
       out.candidates.push(row);

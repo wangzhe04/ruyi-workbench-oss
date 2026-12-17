@@ -375,7 +375,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (bridge.serverId !== server || !client.toolboxKimodo) return client.callTool(name, input, undefined, { signal });
     const entry = entryFor(ctx.config, ctx);
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
-    const { rlinkWait, ...args } = input || {};
+    const { rlinkWait, rlinkBrief, ...requested } = input || {};
+    let args=requested,managed;
     const identity = motionIdentity(entry);
     if (!connections.has(client)) connections.set(client, { snapshot:null });
     const connection = connections.get(client);
@@ -404,7 +405,10 @@ Object.assign(RuyiHyperLink, (() => {
       }
       // Do not write a 'submitting' receipt for work refused at admission.
       try {
-        if (prepare) await prepare();
+        if (prepare) {
+          const failure=await prepare();
+          if (failure) { slot?.release(); refused=failure; return refused; }
+        }
         signal?.throwIfAborted();
       } catch (error) { slot?.release(); throw error; }
       const dispatch = async () => {
@@ -446,6 +450,9 @@ Object.assign(RuyiHyperLink, (() => {
       + 'complete in the engine. ' + (id ? 'Check job ' + id + ' with kimodo_status before repeating anything.' : 'Check its jobs before repeating the call.'),
       { ...(id ? { id } : {}), ...extra });
     const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(typeof value?.id === 'string' && idPattern.test(value.id) ? value.id : '') : result; };
+    if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted ||
+        !['motion_audition','kimodo_generate','motion_compose','kimodo_review','kimodo_status'].includes(name)))
+      return problem('brief','Controlled work needs the original visible project, session and tool.');
     if (!jobs.has(name) && !['kimodo_status', 'kimodo_cancel'].includes(name)) return direct(input);
     if (!enabled(ctx.config) || !ctx.session || ctx.restricted) return direct(args);
     const active = config => {
@@ -458,13 +465,24 @@ Object.assign(RuyiHyperLink, (() => {
     const budget = rlinkWait ?? (jobs.has(name) ? 120 : 0);
     const properties = client.tools.find(t => t.name === name)?.inputSchema?.properties;
     const modern = jobs.has(name) && properties?.idempotencyKey && properties.expectedSources;
+    let dir;
+    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual engine is still usable */ }
+    if (rlinkBrief!==undefined) {
+      if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(client,'kimodo_status') ||
+          !client.tools.some(t=>t.name==='motion_audition') || name!=='kimodo_status' && !modern)
+        return problem('brief','Use an accessible Motion 2 session with protected submissions and status access.');
+      try {
+        managed=await RuyiMotionBrief.create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,
+          resolveRef,delivered,problem}).submission(name,args,rlinkBrief);
+      } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
+      if (!managed.ok) return managed;
+      args=managed.expanded;
+    }
     if (modern && args.idempotencyKey === undefined) args.idempotencyKey = crypto.randomBytes(16).toString('hex');
     const anticipated = modern && typeof args.idempotencyKey === 'string' && idPattern.test(args.idempotencyKey)
       ? short(schema + '/motion/' + args.idempotencyKey) : jobs.has(name) ? null : args.id;
     const mastersOnly=name==='kimodo_status' && args.scope==='masters';
     const runFor = id => short(identity + '/' + id + (mastersOnly?'/masters':''));
-    let dir;
-    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual engine is still usable */ }
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
       try { return await put(dir, row); } catch { return { ...row, recorded: false }; }
@@ -476,7 +494,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (ctx.recheck) await ctx.recheck();
       const current = await readConfig();
       if (current.workDataEncryptionV1) dir = null;
-      return active(current) && (!polling || ctx.canPoll(current));
+      return active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current));
     };
     const revoked = () => problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
     // Reconcile at most one older submission from this exact session, project
@@ -497,7 +515,14 @@ Object.assign(RuyiHyperLink, (() => {
     if (!await authorize(false)) return problem('changed', 'Permission or connection changed before submission. Nothing was sent.');
     signal?.throwIfAborted();
     let result = await rpc(name, args, modern && anticipated ? async () => {
-      await save({ ...base(anticipated), state: 'submitting' });
+      if (managed) {
+        const failed=await managed.reserve();
+        if (failed) return failed;
+        if (!await authorize(false)) return problem('changed','Access changed. The slot is reserved but nothing was sent.');
+      }
+      const opening=await save({ ...base(anticipated), state: 'submitting' });
+      if (managed && (opening.recorded===false || opening.state!=='submitting'))
+        return problem('brief','Cannot establish a fresh durable motion job. No work submitted.');
       // An interrupt while the receipt was written means nothing is sent:
       // record that this submission never reached the engine.
       if (signal?.aborted) {
@@ -707,6 +732,7 @@ Object.assign(RuyiHyperLink, (() => {
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...view(row), ...(pending ? { reason, resume: { tool: 'kimodo_status', id, rlinkWait: 120, ...(mastersOnly?{scope:'masters'}:{}) } } : {}) };
     if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
+    if (managed) return RuyiMotionBrief.compact(rlinkBrief,row,pending?{reason,resume:rlink.resume}:{},pending);
     return { ...result, ok: row.state === 'done' || pending, rlink,
       ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
   }
@@ -1197,7 +1223,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (args.run && args.run!==row.run || args.skeleton && args.skeleton!==a.skeleton ||
           args.framesMin>a.frames || args.framesMax<a.frames) return false;
       const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,
-        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,card.category,...card.tags].join(' ').toLowerCase();
+        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,
+        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags].join(' ').toLowerCase();
       return filters.every(word=>text.includes(word));
     }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
@@ -1237,12 +1264,13 @@ Object.assign(RuyiHyperLink, (() => {
   }
   const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
-    if (!enabled(config) || config?.workDataEncryptionV1) HyperLinkIndex.clear();
+    if (!enabled(config) || config?.workDataEncryptionV1) { HyperLinkIndex.clear(); RuyiMotionBrief.clear(); }
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
-      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest'],
+      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
+      brief:RuyiMotionBrief.capabilities,
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
       catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
@@ -1257,6 +1285,7 @@ Object.assign(RuyiHyperLink, (() => {
       const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
+        args.action==='brief' && !args.brief?.id ||
         args.action==='compare' && (args.ref || args.otherRef));
       const names=summary?await fsp.readdir(dir):null;
       const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;
@@ -1284,6 +1313,11 @@ Object.assign(RuyiHyperLink, (() => {
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bounded,token,safePath,parseRef,delivered,align,inventory});
       const catalog=()=>createHyperLinkCatalog({schema,dir,ctx,lookup,visible,read,resolveRef,sha,bounded,problem,damaged,trackChains});
       if (select && args.catalog!==undefined) return catalog().save(args);
+      if (!select && args.action==='brief') {
+        const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
+          qualityLimits,resolveRef,delivered,problem,search:options=>candidates(dir,lookup,options,ctx,names,catalog())});
+        return counted(await flow.inspect(args.brief,args.prompt));
+      }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
       const planner=()=>createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,lookup,ctx,resolveRef,
         reuseCandidate,missesEdit,proposal,idPattern,parseRef,damaged,bounded});
@@ -1531,22 +1565,31 @@ Object.assign(RuyiHyperLink, (() => {
       if (!row) return missing();
       if (args.action === 'inspect') {
         const receipt=view(row);
+        const localMaster=async (p,digest)=>{
+          if (!p || !digest || row.sourceHashes?.[p]!==digest) return;
+          for (const suffix of ['','/masters']) {
+            const source=await lookup(short(row.identity+'/'+p.split('/')[1]+suffix));
+            if (!delivered(source) || source.legacy ||
+                !source.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) continue;
+            const m=source.artifacts.find(a=>a.path===p && a.role==='master' && a.type==='motion.clip' && a.sha256===digest);
+            if (m) return {ref:m.ref,sha256:m.sha256,frames:m.frames,fps:m.fps};
+          }
+        };
+        if (row.operation==='motion_editor_import' && row.editor && delivered(row)) {
+          const p=row.sources?.[0], m=await localMaster(p,row.sourceHashes?.[p]);
+          if (m && m.frames===row.editor.frames && m.fps===row.editor.fps) receipt.editor={...row.editor,source:m};
+        }
         if (row.audition) {
           const items=[];
           for (const c of row.audition.candidates) {
-            const path=row.sources.find(p=>row.sourceHashes?.[p]===c.sha256);
-            let match;
-            if (path && Object.values(row.sourceHashes).filter(d=>d===c.sha256).length===1) {
-              for (const suffix of ['','/masters']) {
-                const source=await lookup(short(row.identity+'/'+path.split('/')[1]+suffix));
-                if (!delivered(source)) continue;
-                match=source.artifacts.find(a=>a.path===path && a.role==='master' && a.sha256===c.sha256)?.ref;
-                if (match) break;
-              }
-            }
-            items.push(match?{...c,ref:match}:c);
+            const match=await localMaster(row.sources[c.index-1],c.sha256);
+            items.push(match?{...c,ref:match.ref}:c);
           }
           receipt.audition={...row.audition,candidates:items};
+          if (row.audition.reference) {
+            const r=row.audition.reference,m=await localMaster(row.sources.at(-1),r.sourceSha256);
+            if (m && m.frames===r.frames && m.fps===r.fps) receipt.audition.reference={...r,ref:m.ref};
+          }
         }
         return { ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined };
       }

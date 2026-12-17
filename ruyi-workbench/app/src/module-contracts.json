@@ -4875,6 +4875,80 @@
       ]
     },
     {
+      "file": "04jya-motion-intent.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionIntent"
+      ],
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04jyz-hyperlink-brief.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionBrief"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jya-motion-intent.js",
+          "symbol": "RuyiMotionIntent",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jz-hyperlink-plans.js",
       "layer": "unclassified",
       "provides": [
@@ -5074,6 +5148,13 @@
         {
           "provider": "04jy-hyperlink-evidence.js",
           "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyz-hyperlink-brief.js",
+          "symbol": "RuyiMotionBrief",
           "kinds": [
             "read"
           ]
@@ -7710,6 +7791,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "collectBridgedTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "enabledToolboxComponents",
           "kinds": [
             "call"
           ]

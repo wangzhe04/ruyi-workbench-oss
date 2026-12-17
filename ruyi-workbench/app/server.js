@@ -32219,12 +32219,15 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
         ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','kimodo_status'].includes(t.name);
       const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
+      const guided=tracked && ['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].includes(t.name);
       tools.push({
         type: 'function',
         function: {
           name: bridgedName,
-          description: (t.description || t.name) + (tracked ? ' Ruyi HyperLink waits on submit. Check state before polling. Resume pending jobs by id via kimodo_status with rlinkWait. Never resubmit. Use hyperlink to inspect or plan verified edits.' : ''),
+          description: (t.description || t.name) + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
+            (t.name==='kimodo_generate' && guided?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.':''),
           parameters: tracked ? { ...parameters, properties: { ...parameters.properties,
+            ...(guided?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{}),
             rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } } : parameters,
         },
       });
@@ -37731,9 +37734,23 @@ const RuyiMotionPolicy=(()=>{
     maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],
     maxLoopRotationDegrees:[0,180],maxLoopContactMismatch:[0,4]
   };
+  function carriedBox(v) {
+    return fields(v,['anchor','sizeMetres','offsetMetres','obstacles','toleranceMetres','startFrame','endFrame']) &&
+      ['both-hands','left-hand','right-hand'].includes(v.anchor) &&
+      vector(v.sizeMetres) && v.sizeMetres.every(n=>n>0 && n<=10) &&
+      (v.offsetMetres===undefined || vector(v.offsetMetres) && v.offsetMetres.every(n=>Math.abs(n)<=10)) &&
+      integer(v.startFrame??0,0,9599) && integer(v.endFrame??9600,(v.startFrame??0)+1,9600) &&
+      finite(v.toleranceMetres??0,0,.25) && list(v.obstacles,24) &&
+      v.obstacles.every(b=>fields(b,['boxMin','boxMax']) && vector(b.boxMin) &&
+        vector(b.boxMax) && b.boxMin.every((x,i)=>x<b.boxMax[i]));
+  }
   function criteria(v,loopMode) {
-    if (!fields(v,['grip',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    if (!fields(v,['grip','carriedBox',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
     for (const [k,n] of Object.entries(v)) {
+      if (k==='carriedBox') {
+        if (!carriedBox(n)) return false;
+        continue;
+      }
       if (k==='grip') {
         if (!fields(n,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
             !finite(n.distanceMetres,0,5) || !finite(n.toleranceMetres,0,1) || !integer(n.startFrame??0,0,9599) ||
@@ -37949,7 +37966,9 @@ const RuyiMotionAssessment=(()=>{
     return rows;
   }
   const tier={passed:0,measured:1,inconclusive:2,failed:3};
-  const order=(x,y)=>tier[x.status]-tier[y.status] || (y.score??-1)-(x.score??-1) ||
+  const order=(x,y)=>tier[x.status]-tier[y.status] ||
+    Number(x.reference?.status==='inconclusive')-Number(y.reference?.status==='inconclusive') ||
+    (y.selectionScore??y.score??-1)-(x.selectionScore??x.score??-1) ||
     (x.candidate??x.index)-(y.candidate??y.index);
   function ranking(list,masters) {
     if (!Array.isArray(list) || list.length!==masters.length || !list.length || list.length>8 ||
@@ -37958,22 +37977,81 @@ const RuyiMotionAssessment=(()=>{
       .sort(order).map((m,i)=>({...m,rank:i+1}));
     if (rows.every((r,i)=>Object.entries(r).every(([k,v])=>list[i]?.[k]===v))) return rows;
   }
-  const auditionMetrics=['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+  const boxMetrics=['carriedBoxPenetrationMetres','carriedBoxPeakFrame','carriedBoxPeakFraction',
+    'carriedBoxObstacle','carriedBoxMeasuredFrames'];
+  function validBoxMetrics(m,frames) {
+    if (!boxMetrics.some(k=>k in m)) return true;
+    const {carriedBoxPenetrationMetres:value,carriedBoxPeakFrame:peak,carriedBoxPeakFraction:fraction,
+      carriedBoxObstacle:obstacle,carriedBoxMeasuredFrames:count}=m;
+    if (!integer(count,0,frames)) return false;
+    if (!value) return value===(count?0:null) && peak===null && fraction===null && obstacle===null;
+    return count>0 && finite(value,0,1e6) && integer(obstacle,1,24) &&
+      integer(peak,0,frames-1) && finite(fraction,0,1) && fraction<1 && (!fraction || peak+1<frames && count>1);
+  }
+  const reasons=['unsupported_skeleton','estimated_source','static_motion','insufficient_evidence'];
+  const weights={pose:.24,dynamics:.26,tempo:.22,phase:.20,support:.08};
+  function reference(v,digest) {
+    if (v?.schema!=='ruyi.motion.reference.v1' || v.advisoryOnly!==true || v.weight!==.35 ||
+        v.sourceSha256!==digest || !integer(v.frames,3,9600) || !finite(v.fps,1,240) ||
+        !integer(v.joints,22,77) || ({smplx22:22,somaskel30:30,somaskel77:77,g1skel34:34})[v.skeleton]!==v.joints ||
+        !Array.isArray(v.angles) || v.angleCount!==v.angles.length || v.angleCount>angles.length ||
+        !(v.status==='ready' && v.reason===undefined && v.joints!==34 && v.frames>=6 && v.angleCount>=8 ||
+          v.status==='inconclusive' && reasons.includes(v.reason) && !v.angleCount)) return;
+    const out=clean(v,['schema','sourceSha256','advisoryOnly','weight','status','reason','frames','fps','joints','skeleton','angleCount']);
+    out.angles=[];
+    const seen=new Set(), keys=['p05Degrees','p50Degrees','p95Degrees'];
+    for (const a of v.angles) {
+      if (!angles.includes(a?.metric) || seen.has(a.metric) || !keys.every(k=>finite(a[k],-180,180)) ||
+          !finite(a.spanDegrees,0,360)) return;
+      // Signed intervals may cross the wrap point. Do not flatten them into
+      // ordinary min/max limits or reject a legitimate 179 -> -179 interval.
+      const arc=a.p95Degrees-a.p05Degrees;
+      if (![arc,arc+360].some(x=>Math.abs(x-a.spanDegrees)<=.0002)) return;
+      seen.add(a.metric);
+      out.angles.push(clean(a,['metric','spanDegrees',...keys]));
+    }
+    return out;
+  }
+  function comparison(c,ref) {
+    const v=c.reference, keys=Object.keys(weights);
+    if (!v?.components || !keys.every(k=>Object.hasOwn(v.components,k))) return;
+    const components=clean(v.components,keys);
+    if (v.status==='inconclusive') {
+      if (![...reasons,'skeleton_mismatch','reference_unavailable'].includes(v.reason) ||
+          v.score!==null || v.phaseOffsetFraction!==null || keys.some(k=>components[k]!==null) ||
+          c.selectionScore!==c.score) return;
+    } else {
+      if (v.status!=='compared' || v.reason!==undefined || ref.status!=='ready' || c.joints!==ref.joints ||
+          !finite(v.score,0,100) || !finite(c.selectionScore,0,100) || !finite(v.phaseOffsetFraction,-.125,.125) ||
+          !keys.every(k=>finite(components[k],0,100) || k==='support' && components[k]===null)) return;
+      const present=keys.filter(k=>components[k]!==null);
+      const score=present.reduce((n,k)=>n+components[k]*weights[k],0)/present.reduce((n,k)=>n+weights[k],0);
+      if (Math.abs(v.score-score)>.000501 ||
+          Math.abs(c.selectionScore-(c.score===null?v.score:.65*c.score+.35*v.score))>.000501) return;
+    }
+    return {...clean(v,['status','score','reason','phaseOffsetFraction']),components};
+  }
+  const auditionMetrics=[...boxMetrics,'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
     'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path'];
+    'review_loop','review_path','review_carried_box'];
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
         !Array.isArray(v.candidates) || v.candidates.length!==v.count || v.reviewRequired!==true ||
-        !Array.isArray(link.sources) || link.sources.length!==v.count || new Set(link.sources).size!==v.count ||
+        !Array.isArray(link.sources) || link.sources.length!==v.count+Number(v.reference!==undefined) ||
+        new Set(link.sources).size!==link.sources.length ||
         !link.sources.every(s=>typeof s==='string' && hash(link.sourceHashes?.[s])) ||
         v.briefId!==undefined && !hash(v.briefId)) return;
     const out=clean(v,['schema','count','eligibleCount','recommendedIndex','briefId','status','reviewRequired']);
-    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip',...angles,...Object.keys(qualityLimits),
+    if (v.reference!==undefined) {
+      out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
+      if (!out.reference) return;
+    }
+    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     out.candidates=[];
     for (const c of v.candidates) {
@@ -37984,6 +38062,11 @@ const RuyiMotionAssessment=(()=>{
           c.eligible!==!c.issueCount || !c.metrics || !c.checks) return;
       seen.add(c.index);
       const row=clean(c,['index','sha256','status','eligible','score','issueCount']);
+      if (out.reference) {
+        row.reference=comparison(c,out.reference);
+        if (!row.reference || c.sha256===out.reference.sourceSha256) return;
+        row.selectionScore=c.selectionScore;
+      } else if (c.reference!==undefined || c.selectionScore!==undefined) return;
       if (c.frames!==undefined) {
         if (!integer(c.frames,3,9600) || !finite(c.fps,1,240) || ![22,30,34,77].includes(c.joints)) return;
         Object.assign(row,clean(c,['frames','fps','joints']));
@@ -37991,7 +38074,7 @@ const RuyiMotionAssessment=(()=>{
       row.metrics=clean(c.metrics,auditionMetrics);
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
       const checks=Object.values(row.checks);
-      if (!Object.values(row.metrics).every(n=>n===null || number(n)) ||
+      if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
           !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
@@ -38002,6 +38085,10 @@ const RuyiMotionAssessment=(()=>{
             a.joint!==undefined && !joints.includes(a.joint) ||
             a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
             integer(a.frames[0],0,c.frames-1) && integer(a.frames[1],a.frames[0]+1,c.frames))) return;
+        if (a.metric==='carriedBox' && (a.value!==row.metrics.carriedBoxPenetrationMetres ||
+            (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
+              !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
+              a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
         row.issues.push(clean(a,['metric','action','value','limit','joint','frames']));
       }
       out.candidates.push(row);
@@ -38825,6 +38912,640 @@ const RuyiMotionEvidence=(()=>{
   return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch});
 })();
 
+// Compile a bounded, user-authored motion brief before costly work. A
+// dimensional impossibility is a blocker. A missing artistic preference is
+// not. Positions are world-space metres relative to the source origin, Y up.
+const RuyiMotionIntent=(()=>{
+  const {finite,integer,list,vector,fields,activities,styles,angles,criteria,effectors}=RuyiMotionPolicy;
+  const maxima=Object.freeze({generations:3,candidates:12,repairs:3,reviews:3,auditions:8,frameSteps:3600000});
+  const purposes=['general','reach','sit','carry','stairs','passage','slide'];
+  const schemas=['somaskel77','somaskel30','smplx22','g1skel34'];
+  const hints={
+    general:'Check the action and silhouette at the target scale. Compare only clips of the same intent.',
+    idle:'Check balanced weight transfer, relaxed changes and the loop. Keep deliberate asymmetry.',
+    walk:'Check alternating stance, pelvis and shoulder timing, travel and the support foot. Verify the cycle in motion.',
+    run:'Allow flight. Watch landing, cadence and braking. Sparse contact labels cannot certify foot lock.',
+    stop:'Check the approach, weight shift, braking and final balance. Preserve the last planted foot.',
+    turn:'Check the signed turn, look direction and step pivot. Check shoulder and hip motion separately.',
+    jump:'Separate anticipation, takeoff, flight and landing. Floor contact is not expected during flight.',
+    interaction:'Bind the contact joint, approach, hold and release frames. Inspect fingers and the prop on the actual rig.',
+    dance:'Preserve accents, intended asymmetry and exaggerated timing. Use the chosen reference for soft limits.',
+    reach:'Check real contact over the hold, elbow bend, and the approach and release. Reach alone does not imply contact.',
+    sit:'Use a pelvis proxy and the seat top. Check foot contact, seat depth and standing clearance on the actual mesh.',
+    carry:'Check wrist separation during the hold, shoulder motion and obstacle clearance. Inspect hand and object rotations.',
+    stairs:'Check each tread and foot separately, riser clearance and net rise. A single floor plane cannot model steps.',
+    passage:'Check the full swept body at narrow turns. Include clothing, carried objects and safety margins in radii.',
+    slide:'Preserve intentional gliding. Do not lock the sliding limb or rate it by ordinary walking slip.'
+  };
+  const labels={
+    general:'A person moves naturally.',idle:'A person stands at ease, subtly shifting weight.',
+    walk:'A person walks forward naturally with alternating steps and relaxed arm swing.',
+    run:'A person runs forward with quick strides and a natural arm swing.',
+    stop:'A person takes a few quick steps, brakes and comes to a balanced stop.',
+    turn:'A person turns in place with a step and settles.',
+    jump:'A person bends the knees, jumps upward and lands with a controlled recovery.',
+    interaction:'A person approaches a target and makes a deliberate contact.',
+    dance:'A person dances with rhythmic steps and coordinated upper body motion.',
+    slide:'A person glides sideways with deliberate sliding footwork.',
+    reach:'A person reaches toward a target, makes contact and holds briefly.',
+    carry:'A person carries a box steadily with both hands while walking.',
+    stairs:'A person walks up steps with alternating feet.',
+    sit:'A person backs up to a seat, bends the hips and knees, sits and settles.',
+    passage:'A person carefully walks through a narrow passage.'
+  };
+  const optionKeys=['activity','style','purpose','seconds','steps','samples','loopMode','skeleton','budget','constrained',
+    'query','refs','limits','scene','space','biomechanics','targets','criteria','groundMetres','rootPath','fixedReach',
+    'lockFeet','seed','device','referenceRef'];
+  const pick=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
+  function compile(raw,prompt,qualityLimits,sha) {
+    if (!fields(raw,optionKeys) ||
+        prompt!==undefined && (typeof prompt!=='string' || !prompt.trim() || prompt.length>420 || /[\r\n\0]/.test(prompt))) return;
+    const validRef=r=>typeof r==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(r);
+    const {activity='general',style='neutral',purpose=activity==='slide'?'slide':'general',seconds=2,steps=24,samples=2,
+      query='',refs=[],budget={},constrained=false,skeleton='somaskel77',lockFeet=false,seed=42,device='auto'}=raw;
+    if (!activities.includes(activity) || !styles.includes(style) || !purposes.includes(purpose) ||
+        !finite(seconds,1,10) || !integer(steps,1,1000) || !integer(samples,1,8) || !integer(seed,0,0xffffffff) ||
+        !['auto','cuda','cpu'].includes(device) || !schemas.includes(skeleton) ||
+        typeof constrained!=='boolean' || typeof lockFeet!=='boolean' ||
+        typeof query!=='string' || query.length>128 || !Array.isArray(refs) || refs.length>12 ||
+        new Set(refs).size!==refs.length || !refs.every(validRef) ||
+        raw.referenceRef!==undefined && !validRef(raw.referenceRef) ||
+        !fields(budget,Object.keys(maxima)) || Object.entries(budget).some(([k,n])=>!integer(n,0,maxima[k])) ||
+        raw.loopMode!==undefined && !['travel','inPlace'].includes(raw.loopMode) ||
+        raw.groundMetres!==undefined && !finite(raw.groundMetres,-10000,10000) ||
+        raw.biomechanics!==undefined && (!fields(raw.biomechanics,['limits']) || !RuyiMotionPolicy.biomechanics(raw.biomechanics)) ||
+        raw.space!==undefined && !RuyiMotionPolicy.space(raw.space) ||
+        raw.scene!==undefined && !RuyiMotionEvidence.sceneRequest(raw.scene) ||
+        raw.targets!==undefined && !RuyiMotionEvidence.validTargets(raw.targets) ||
+        raw.limits!==undefined && (!fields(raw.limits,Object.keys(qualityLimits)) || !Object.keys(raw.limits).length ||
+          Object.entries(raw.limits).some(([k,n])=>!finite(n,0,qualityLimits[k]))) ||
+        raw.criteria!==undefined && !criteria(raw.criteria,raw.loopMode)) return;
+    const frames=Math.floor(seconds*30+1e-8);
+    if (raw.rootPath!==undefined && (!list(raw.rootPath,64) || raw.rootPath.length<2 ||
+        !raw.rootPath.every((p,i,arr)=>fields(p,['frame','x','z']) &&
+          integer(p.frame,i?arr[i-1].frame+1:0,frames-1) && finite(p.x,-10000,10000) && finite(p.z,-10000,10000)))) return;
+    if (raw.fixedReach!==undefined && (!list(raw.fixedReach,12) || !raw.fixedReach.every(r=>
+        fields(r,['joint','anchor','maxMetres','startFrame','endFrame']) && effectors.includes(r.joint) && vector(r.anchor) &&
+        finite(r.maxMetres,0,10) && integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600)))) return;
+    const cap={generations:1,candidates:samples,repairs:1,reviews:1,auditions:3,...budget};
+    if (cap.frameSteps===undefined) cap.frameSteps=Math.min(maxima.frameSteps,steps*frames*cap.candidates);
+    const checks=pick(raw,['groundMetres','loopMode','limits','scene','space','targets']);
+    checks.biomechanics={activity,style,...raw.biomechanics};
+    checks.criteria={...raw.criteria};
+    if (!('framesMin' in checks.criteria || 'framesMax' in checks.criteria))
+      Object.assign(checks.criteria,{framesMin:frames,framesMax:frames});
+    return {version:1,activity,style,purpose,frames,seconds,steps,samples,skeleton,budget:cap,refs,lockFeet,constrained,
+      device,seed,checks,...pick(raw,['rootPath','fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
+      ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{})};
+  }
+  const distance=(v,w)=>Math.hypot(...v.map((x,i)=>x-w[i]));
+  const overlap=(a,b)=>(a.startFrame??0)<(b.endFrame??9600) && (b.startFrame??0)<(a.endFrame??9600);
+  function signedGap(p,box) {
+    const d=p.map((x,i)=>Math.max(box.boxMin[i]-x,x-box.boxMax[i]));
+    return Math.hypot(...d.map(x=>Math.max(0,x)))+Math.min(0,Math.max(...d));
+  }
+  // At a specified contact the wrist can move only inside its tolerance
+  // ball. For two wrists the midpoint can move by at most the mean of the
+  // tolerances. Test the prop centre against the expanded obstacle, only
+  // when all contact clocks actually overlap. Otherwise let FK decide.
+  function impossibleCarry(prop,contacts) {
+    if (!prop) return false;
+    const points=contacts.filter(r=>r.position && overlap(r,prop));
+    const either=prop.anchor==='both-hands';
+    for (const a of points) {
+      if (a.joint!==(either?'left-hand':prop.anchor)) continue;
+      const partners=either?points.filter(r=>r.joint==='right-hand' && overlap(a,r)):[a];
+      for (const b of partners) {
+        const centre=a.position.map((v,i)=>(v+b.position[i])/2+(prop.offsetMetres?.[i]??0));
+        const allowance=((a.toleranceMetres??.005)+(b.toleranceMetres??.005))/2+(prop.toleranceMetres??0);
+        if (prop.obstacles.some(o=>-signedGap(centre,{
+          boxMin:o.boxMin.map((x,i)=>x-prop.sizeMetres[i]/2),
+          boxMax:o.boxMax.map((x,i)=>x+prop.sizeMetres[i]/2)
+        })>allowance+1e-6)) return true;
+      }
+    }
+    return false;
+  }
+  function blockers(plan) {
+    const {activity,purpose,frames,skeleton,checks,constrained,lockFeet}=plan;
+    const {biomechanics,criteria:c,limits,groundMetres,targets=[],scene=[],space=[]}=checks;
+    const reasons=new Set();
+    const fixed=plan.fixedReach||[], points=targets.map(t=>({...t,mode:'contact',startFrame:t.frame,
+      endFrame:t.frame+1,toleranceMetres:t.toleranceMetres??.02}));
+    const contacts=[...scene.filter(r=>r.mode==='contact'),...points];
+    const prop=c.carriedBox;
+    if (impossibleCarry(prop,contacts)) reasons.add('contact_blocked');
+    if (plan.referenceRef && plan.refs.includes(plan.referenceRef)) reasons.add('duplicate_reference');
+    if (plan.referenceRef && skeleton==='g1skel34') reasons.add('unsupported_rig');
+    if ((activity==='interaction' && purpose!=='carry' || ['reach','sit','stairs'].includes(purpose)) && !contacts.length ||
+        purpose==='reach' && !contacts.some(r=>r.joint.endsWith('-hand')) ||
+        purpose==='sit' && !contacts.some(r=>r.joint==='pelvis') ||
+        purpose==='stairs' && !contacts.some(r=>r.joint.endsWith('-foot')) ||
+        purpose==='carry' && (prop && prop.anchor!=='both-hands' ?
+          !contacts.some(r=>r.joint===prop.anchor && overlap(r,prop)) :
+          !(c.grip && (!prop || overlap(c.grip,prop))) && !['left-hand','right-hand'].every(k=>
+            contacts.some(r=>r.joint===k && (!prop || overlap(r,prop)))))) reasons.add('missing_contact');
+    if ((constrained || purpose==='passage') && !space.some(r=>r.mode!=='reach')) reasons.add('missing_space');
+    if (limits?.maxPenetrationMetres!==undefined && groundMetres===undefined) reasons.add('ground_required');
+    if (lockFeet && (purpose==='slide' || activity==='slide')) reasons.add('intent_conflict');
+    if (skeleton==='g1skel34' && (space.some(r=>r.mode==='reach' || ['head','body'].includes(r.joint)) || lockFeet) ||
+        biomechanics.limits?.some(r=>r.kind==='hard' && (skeleton==='g1skel34' ||
+          skeleton==='smplx22' && r.metric.includes('Wrist')))) reasons.add('unsupported_rig');
+    for (const r of [...scene,...points,...space,...fixed,...[c.grip,prop].filter(Boolean)])
+      if ((r.endFrame??frames)>frames || (r.startFrame??0)>=frames) reasons.add('window_outside_motion');
+    const delta=(frames-1)/30;
+    if (c.framesMin>frames || c.framesMax<frames || c.displacementMinMetres>c.pathMaxMetres ||
+        c.pathMinMetres>c.speedMax*delta || c.displacementMinMetres>c.speedMax*delta ||
+        c.pathMaxMetres<c.speedMin*delta) reasons.add('intent_conflict');
+    const inside=space.filter(r=>r.mode==='inside');
+    for (const a of inside) for (const b of inside) {
+      if (a.joint!==b.joint || !overlap(a,b)) continue;
+      if (a.boxMin.some((x,i)=>x+a.radiusMetres-(a.toleranceMetres??0)>
+          b.boxMax[i]-b.radiusMetres+(b.toleranceMetres??0)+1e-9)) reasons.add('box_too_small');
+    }
+    for (const a of contacts) {
+      if (!a.position) continue;
+      const tol=a.toleranceMetres??.005;
+      for (const b of contacts) {
+        if (a.joint===b.joint && a!==b && overlap(a,b)) {
+          const error=b.position?distance(a.position,b.position):Math.abs(signedGap(a.position,b)-(b.radiusMetres??0));
+          if (error>tol+(b.toleranceMetres??.005)+1e-9) reasons.add('contact_conflict');
+        }
+        if (c.grip && a.joint==='left-hand' && b.joint==='right-hand' && b.position && overlap(a,b) &&
+            overlap(a,c.grip) && overlap(b,c.grip) &&
+            Math.abs(distance(a.position,b.position)-c.grip.distanceMetres)>tol+(b.toleranceMetres??.005)+c.grip.toleranceMetres+1e-9)
+          reasons.add('contact_conflict');
+      }
+      for (const b of fixed) if (b.joint===a.joint && overlap(a,b) &&
+          distance(a.position,b.anchor)>b.maxMetres+tol+1e-9) reasons.add('reach_exceeded');
+      for (const b of [...scene.filter(r=>r.mode==='avoid'),...space.filter(r=>r.mode!=='reach')]) {
+        if (!overlap(a,b) || b.joint!==a.joint && b.joint!=='body') continue;
+        const allowance=tol+(b.toleranceMetres??(scene.includes(b) ? .005 : 0));
+        const residual=b.mode==='inside'?Math.max(...a.position.map((v,i)=>Math.max(b.boxMin[i]-v,v-b.boxMax[i]))):
+          -signedGap(a.position,b);
+        if (residual+(b.radiusMetres??0)>allowance+1e-9) reasons.add('contact_blocked');
+      }
+    }
+    return [...reasons];
+  }
+  function guide(plan) {
+    return [...new Set([hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])])];
+  }
+  function promptFor(plan,prompt) {
+    if (plan.promptHash) return prompt?.trim()||'';
+    if (plan.purpose==='carry' && plan.checks.criteria.carriedBox && plan.checks.criteria.carriedBox.anchor!=='both-hands')
+      return 'A person carries an object steadily with the '+plan.checks.criteria.carriedBox.anchor.replace('-',' ')+'.';
+    return plan.purpose!=='general' && labels[plan.purpose] || labels[plan.activity];
+  }
+  function generation(plan,count,round,text) {
+    const model={somaskel77:'Kimodo-SOMA-RP-v1.2',smplx22:'Kimodo-SMPLX-RP-v1',g1skel34:'Kimodo-G1-RP-v1'}[plan.skeleton];
+    if (!model) return;
+    const {checks,steps,device,seed,rootPath}=plan;
+    // A draft that needs IK is still a draft. Hard scene, wrist and numerical
+    // bounds are re-evaluated together on the *whole* NPZ before review.
+    const canEdit=plan.budget.repairs>0;
+    const cues=[];
+    if (plan.style!=='neutral') cues.push(plan.style==='restrained'?'Use restrained gestures.':'Use expressive gestures.');
+    if (plan.constrained || plan.purpose==='passage') cues.push('Keep the limbs close to the body.');
+    if (checks.criteria.grip) cues.push('Keep the hands steady at a fixed distance apart.');
+    const hand=(checks.scene||[]).find(r=>r.joint.endsWith('-hand') && r.mode==='contact') ||
+      checks.targets?.find(t=>t.joint.endsWith('-hand'));
+    if (hand) cues.push('Reach with the '+hand.joint.replace('-',' ')+'.');
+    const segments=[{text:[text,...cues].join(' ').slice(0,512),seconds:plan.seconds}];
+    const args={segments,samples:count,seed:(seed+round)>>>0,model,steps,device,review:false};
+    if (rootPath) args.constraints=[{type:'root2d',frame_indices:rootPath.map(k=>k.frame),smooth_root_2d:rootPath.map(k=>[k.x,k.z])}];
+    if (canEdit) {
+      const soft=(checks.biomechanics.limits||[]).filter(rule=>rule.kind==='soft');
+      args.biomechanics={activity:plan.activity,style:plan.style,...(soft.length?{limits:soft}:{})};
+    } else {
+      Object.assign(args,pick(checks,['biomechanics','scene','space']));
+    }
+    // Never allow an internal refill to exceed the reserved candidate count.
+    if (!canEdit && (checks.limits || checks.scene || checks.space || checks.biomechanics.limits?.some(r=>r.kind==='hard')))
+      args.quality={mode:'per_candidate',attempts:1,targetAccepted:count,maxTotalSamples:count,
+        ...checks.limits,...pick(checks,['groundMetres'])};
+    return args;
+  }
+  function repair(plan,row,master) {
+    const checks=plan.checks, codes=row.issues.map(r=>r.action);
+    if (row.status!=='failed' || row.issueCount>row.issues.length ||
+        codes.some(s=>['missing_evidence','sparse_evidence','review_path','review_grip','review_reach','review_space_collision'].includes(s))) return;
+    const fix={blender:false,unreal:false,expectedFrames:master.frames,...pick(checks,['groundMetres','biomechanics','space','scene','targets'])};
+    let changed=false;
+    for (const issue of row.issues) {
+      if (issue.action==='review_loop' && checks.loopMode && master.frames>=6) {
+        fix.loopMode=checks.loopMode;
+      } else if (['review_scene_collision','review_scene_contact'].includes(issue.action) &&
+          effectors.includes(issue.joint) && issue.value-issue.limit<=.080001) {
+        fix.repairScene=true;
+      } else if (issue.action==='review_effector' && fix.targets) {
+        // motion_compose applies the entire explicit target list.
+      } else if (['review_angle','review_speed','review_change'].includes(issue.action) && angles.includes(issue.metric)) {
+        fix.repairBiomechanics=true;
+      } else if (['review_ground','review_root','review_acceleration'].includes(issue.action)) {
+        fix.repair=true;
+      } else if (['review_contact','review_support'].includes(issue.action) && plan.lockFeet) {
+        fix.lockFeet=true;
+      } else return;
+      changed=true;
+    }
+    if (!changed) return;
+    if (plan.skeleton==='g1skel34' && (fix.lockFeet || fix.repairScene || fix.repairBiomechanics || fix.targets)) return;
+    return {clips:[{source:master.path}],...fix,expectedSources:{[master.path]:master.sha256}};
+  }
+  return Object.freeze({maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
+})();
+
+// HyperLink controlled workflow. Planning is read-only. The first authorized
+// MCP submit pins a sanitized brief. Later steps spend one immutable slot each.
+// No secrets, paths outside validated job masters, query strings or prompts.
+const RuyiMotionBrief=(()=>{
+  const drafts=new Map(), locks=new Map();
+  const shape=RuyiMotionPolicy, intent=RuyiMotionIntent;
+  const isId=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
+  const zero=()=>Object.fromEntries(Object.keys(intent.maxima).map(k=>[k,0]));
+  const stable=v=>JSON.stringify(v,(_,x)=>x && typeof x==='object' && !Array.isArray(x)?
+    Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+  const matchesDigest=(x,y)=>x.path===y.path && x.sha256===y.sha256;
+  const keys=['generations','candidates','repairs','reviews','auditions','frameSteps'];
+  const capabilities={
+    action:'First run hyperlink action=brief with brief {activity,seconds,style?,purpose?,samples?,steps?,budget?,refs?,query?,referenceRef?,...constraints}. Put optional English prompt in top-level prompt.',
+    activities:shape.activities,styles:shape.styles,purposes:intent.purposes,
+    constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
+    reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
+    carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
+    budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
+    missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
+    maximum:intent.maxima,
+    follow:'Only after authorization call next.tool with next.arguments including rlinkBrief. Recheck with brief {id:briefId}. Use kimodo_status for pending jobs. Never restart to bypass a limit. A shortlist needs visual review, not automatic import.'
+  };
+  function remember(id,value) {
+    const now=Date.now();
+    for (const [key,x] of drafts) if (now>=x.expires || key===id) drafts.delete(key);
+    while (drafts.size>=64) drafts.delete(drafts.keys().next().value);
+    drafts.set(id,{value,expires:now+15*60*1000});
+  }
+  function create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,resolveRef,delivered,problem,search}) {
+    const scope=sha(stable([dir,identity,ctx.session?.id||'']));
+    const invalid=(message,extra)=>problem('brief',message,extra);
+    const name=(id,step)=>'brief-'+id+'-'+String(step).padStart(2,'0')+'.json';
+    const hash=v=>sha(stable(v));
+    const identify=plan=>hash({scope,plan});
+    const lookup=async run=>{
+      const row=await read(dir,run+'.json');
+      return row?.run===run && row.identity===identity && row.profile==='motion'?row:null;
+    };
+    async function candidate(ref) {
+      const x=await resolveRef(lookup,ref);
+      if (!x || !x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') ||
+          x.a.role!=='master' || x.a.type!=='motion.clip' || !isId(x.a.sha256) || x.a.fps!==30 ||
+          !shape.integer(x.a.frames,3,3600) || !/^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) ||
+          !['generated','native_skeleton','retargeted'].includes(x.a.fidelity) || !intent.schemas.includes(x.a.skeleton)) return null;
+      return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
+        ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
+    }
+    async function shortlist(plan,query,reference) {
+      const explicit=plan.refs.length>0;
+      // A class or an explicit source is a retrieval hint, never a pass.
+      const term=query.trim() || (plan.purpose!=='general'?plan.purpose:plan.activity!=='general'?plan.activity:'');
+      if (!term && !explicit) return [];
+      const entries=explicit?plan.refs.map(ref=>({ref})):
+        (await search({action:'library',query:term,skeleton:plan.skeleton,limit:40,
+          framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax})).items;
+      const selected=[];
+      for (const m of entries) {
+        const a=await candidate(m.ref);
+        if (!explicit && reference && reference.sha256===a?.sha256) continue;
+        if (!a || a.skeleton!==plan.skeleton || selected.some(old=>old.sha256===a.sha256)) {
+          if (explicit) return null;
+          continue;
+        }
+        selected.push({...a,previews:(m.previews||[]).map(p=>p.ref).slice(0,3)});
+        if (selected.length===12) break;
+      }
+      if (explicit && selected.length) {
+        const runs=[...new Set(selected.map(m=>m.ref.split(':')[1]))];
+        for (const run of runs) {
+          const {items}=await search({action:'library',run,limit:40});
+          for (const a of selected) {
+            const item=items.find(m=>m.ref===a.ref);
+            if (item) a.previews=item.previews.map(p=>p.ref).slice(0,3);
+          }
+        }
+      }
+      return selected;
+    }
+    async function records(id,first) {
+      const used=zero(), history=[];
+      let current=first, prev=id, ended=false;
+      // Refuse holes in a damaged journal. No budget reset after a process
+      // restart, a cancelled submit or an ambiguous provider response.
+      const claims=(await fsp.readdir(dir)).filter(f=>f.startsWith('brief-'+id+'-') && f.endsWith('.json'));
+      if (claims.length>17) return;
+      for (let n=1;n<=claims.length;n++) {
+        const claim=await read(dir,name(id,n));
+        if (!claim || claim===damaged || claim.identity!==identity || claim.scope!==scope || claim.briefId!==id ||
+            claim.step!==n || claim.prev!==prev || !isId(claim.checksum) || !isId(claim.fingerprint)) return;
+        const {checksum,...body}=claim;
+        if (checksum!==hash(body) || claim.run!==short(identity+'/'+claim.jobId) ||
+            claim.jobId!==short(schema+'/motion/'+short([id,n,claim.fingerprint].join('/')))) return;
+        if (n===1) current=claim.plan;
+        if (!current || identify(current.intent)!==id || !Array.isArray(current.sources) || current.sources.length>12) return;
+        for (const k of keys) {
+          if (!shape.integer(claim.cost?.[k],0,intent.maxima[k])) return;
+          used[k]+=claim.cost[k];
+          if (used[k]>current.intent.budget[k]) return;
+        }
+        const row=await lookup(claim.run);
+        if (row && row.jobId!==claim.jobId || ended) return;
+        if (!delivered(row)) ended=true;
+        history.push({claim,row});
+        prev=checksum;
+      }
+      if (!current) {
+        const draft=drafts.get(id);
+        if (draft && draft.expires>Date.now()) current=draft.value;
+      }
+      if (!current || identify(current.intent)!==id) return;
+      return {plan:current,history,used,prev};
+    }
+    async function verifiedPreview(master,after) {
+      for (const ref of master.previews||[]) {
+        const x=await resolveRef(lookup,ref);
+        if (!x || x.a.sourceSha256!==master.sha256 || x.a.role!=='preview' || x.a.type!=='video' ||
+            x.a.sourceStart!==0 || x.a.sourceEnd!==master.frames || !x.a.frameAligned) continue;
+        return {ref,id:x.row.jobId,fresh:x.row.verifiedAt>=after};
+      }
+    }
+    async function decide(id,state,prompt) {
+      const {plan:{intent:p,sources,reference},history,used,prev}=state;
+      const latest=history.at(-1), limits=p.budget, step=history.length+1;
+      const remain=k=>limits[k]-used[k];
+      const count=remain('generations') && remain('auditions')?
+        Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
+      const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
+        matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,previews:x.previews.length,verified:false})),
+        budget:{limits,used},estimate:{unit:'frame_steps',frames:p.frames,candidates:count,steps:p.steps,
+          frameSteps:count*p.frames*p.steps,previewCap:remain('reviews'),providerTokens:null},
+        guidance:intent.guide(p),reviewRequired:true,step};
+      const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
+      const blocked=intent.blockers(p);
+      if (blocked.length) return stop('blocked',...blocked);
+      if (p.referenceRef) {
+        const active=await candidate(p.referenceRef);
+        if (!active || !reference || !matchesDigest(active,reference)) return stop('blocked','reference_unavailable');
+        if (active.skeleton!==p.skeleton) return stop('blocked','skeleton_mismatch');
+        if (sources.some(x=>x.sha256===active.sha256)) return stop('blocked','duplicate_reference');
+        output.reference={ref:active.ref,sha256:active.sha256,frames:active.frames,advisoryOnly:true};
+      }
+      const schedule=(stage,reason,tool,required,expanded,cost,flags={})=>{
+        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
+        const ticket={id,step,signature};
+        const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
+        return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
+      };
+      const audition=(masters,reason)=>{
+        if (remain('auditions')<1) return stop('stop','insufficient_budget');
+        const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
+        const args={...p.checks,motions,briefId:id,expectedSources};
+        if (reference) {
+          if (masters.some(m=>m.sha256===reference.sha256)) return stop('stop','duplicate_reference');
+          args.reference=reference.path;
+          expectedSources[reference.path]=reference.sha256;
+        }
+        return schedule('audition',reason,'motion_audition',{motions},args,{auditions:1});
+      };
+      const generate=reason=>{
+        if (!count || !remain('generations') || !remain('auditions')) return stop('stop','insufficient_budget');
+        const text=intent.promptFor(p,prompt);
+        const args=intent.generation(p,count,used.generations,text);
+        if (!args) return stop('stop','unsupported_rig');
+        // Permit a third draft only after a verifiable reduction in hard
+        // failures. A better preference score cannot justify another batch.
+        if (used.generations>=2) {
+          const costs=history.filter((e,i)=>e.row?.audition && history[i-1]?.claim.tool==='kimodo_generate')
+            .map(e=>Math.min(...e.row.audition.candidates.map(c=>c.issueCount)));
+          if (costs.length<2 || costs.at(-1)>=costs.at(-2)) return stop('stop','retry_blocked');
+        }
+        return schedule('generate',reason,'kimodo_generate',{segments:[{text,seconds:p.seconds}]},args,
+          {generations:1,candidates:count,frameSteps:count*p.frames*p.steps},
+          {promptRequired:!!p.promptHash && !text,model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
+      };
+      if (!latest) {
+        if (sources.length===0) return generate('no_match');
+        for (const x of sources) {
+          const now=await candidate(x.ref);
+          if (!now || !matchesDigest(x,now)) return stop('blocked','source_unavailable');
+        }
+        return audition(sources,'verify_existing');
+      }
+      const {claim,row}=latest;
+      output.last={jobId:claim.jobId,run:claim.run,tool:claim.tool,state:row?.state||'unknown'};
+      if (!row || ['running','submitting','cancelling','unknown'].includes(row.state)) {
+        const result=stop('resume');
+        result.output.next={tool:'kimodo_status',arguments:{id:claim.jobId,rlinkWait:120,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
+        return result;
+      }
+      if (!delivered(row) || row.operation!==claim.tool) return stop('stop','retry_blocked');
+      if (claim.tool==='kimodo_generate' || claim.tool==='motion_compose') {
+        const masters=[];
+        for (const m of row.artifacts.filter(a=>a.role==='master')) {
+          const x=await candidate(m.ref);
+          if (!x || x.skeleton!==p.skeleton) return stop('stop','source_unavailable');
+          masters.push(x);
+        }
+        if (!masters.length || masters.length>(claim.cost.candidates||1)) return stop('stop','scope_changed');
+        const old=history.slice(0,-1).flatMap(e=>e.row?.audition?.candidates||[]);
+        if (masters.every(m=>old.some(c=>c.sha256===m.sha256))) return stop('stop','retry_blocked');
+        return audition(masters,claim.tool==='kimodo_generate'?'verify_generated':'verify_edit');
+      }
+      const auditionStep=[...history].reverse().find(e=>e.claim.tool==='motion_audition');
+      const audit=auditionStep?.row?.audition;
+      if (!audit || audit.briefId!==id || !['motion_audition','kimodo_review'].includes(claim.tool))
+        return stop('stop','scope_changed');
+      if (audit.reference?.sourceSha256!==reference?.sha256 || reference &&
+          (auditionStep.row.sources?.at(-1)!==reference.path || audit.reference.frames!==reference.frames ||
+            audit.reference.fps!==reference.fps || audit.reference.skeleton!==reference.skeleton))
+        return stop('stop','scope_changed');
+      if (reference) Object.assign(output.reference,{status:audit.reference.status,reason:audit.reference.reason});
+      const before=history[history.indexOf(auditionStep)-1];
+      const pool=before?before.row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip'):sources;
+      if (pool.length!==audit.count || pool.some((a,i)=>a.path!==auditionStep.row.sources?.[i] ||
+          auditionStep.row.sourceHashes?.[a.path]!==a.sha256)) return stop('stop','scope_changed');
+      const assessed=[];
+      for (const c of audit.candidates) {
+        const path=auditionStep.row.sources?.[c.index-1];
+        const source=pool.find(a=>a.sha256===c.sha256 && a.path===path);
+        const master=source && await candidate(source.ref);
+        if (!master || !matchesDigest(source,master) || master.skeleton!==p.skeleton ||
+            c.frames!==undefined && (c.frames!==master.frames || c.fps!==master.fps) ||
+            c.eligible && (c.status!=='passed' || c.checks.criteria!=='passed' || !c.checks.biomechanics ||
+            ['scene','space'].some(k=>p.checks[k] && c.checks[k]!=='passed') ||
+            p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
+            p.checks.criteria.carriedBox && !boxPassed(c,p.checks.criteria.carriedBox)))
+          return stop('stop','scope_changed');
+        assessed.push({c,master:{...master,previews:source.previews||[]}});
+      }
+      const {c,master}=assessed[0];
+      output.audition={run:auditionStep.row.run,eligible:audit.eligibleCount,total:audit.count,
+        shortlist:assessed.slice(0,3).map(({c,master:m})=>({ref:m.ref,status:c.status,score:c.score,
+          ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
+      if (audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex) {
+        output.candidate=master.ref;
+        if (claim.tool==='kimodo_review') {
+          const video=row.artifacts.find(a=>a.role==='preview' && a.type==='video' && a.sourceSha256===master.sha256);
+          if (!video || row.sourceHashes?.[master.path]!==master.sha256 || video.sourceStart!==0 ||
+              !video.frameAligned || video.sourceEnd!==Math.min(master.frames,240)) return stop('stop','scope_changed');
+          output.preview={ref:video.ref,startFrame:0,endFrame:video.sourceEnd,full:master.frames===video.sourceEnd};
+          return stop('ready','confirmed_preview');
+        }
+        const preview=await verifiedPreview(master,auditionStep.row.created);
+        if (preview) {
+          if (!preview.fresh) {
+            output.next={tool:'kimodo_status',arguments:{id:preview.id,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
+            return stop('resume','review_required');
+          }
+          output.preview={ref:preview.ref,startFrame:0,endFrame:master.frames,full:true};
+          return stop('ready','confirmed_preview');
+        }
+        if (!remain('reviews')) return stop('stop','review_required','insufficient_budget');
+        const required={source:master.path};
+        return schedule('review','review_required','kimodo_review',required,{...required,
+          seconds:Math.min(240,master.frames)/30,fps:30,sourceFps:30,start:0,expectedSources:{[master.path]:master.sha256}},{reviews:1});
+      }
+      if (claim.tool==='kimodo_review') return stop('stop','scope_changed');
+      if (audit.status==='inconclusive' || assessed.every(({c})=>c.issues.some(i=>
+        i.action==='missing_evidence'||i.action==='sparse_evidence'))) return stop('stop','missing_evidence');
+      if (remain('repairs') && remain('auditions')) {
+        for (const {c:loser,master:base} of assessed) {
+          const fix=intent.repair(p,loser,base);
+          if (!fix || history.some(e=>e.claim.tool==='motion_compose' && e.row?.sourceHashes?.[base.path]===base.sha256)) continue;
+          // Re-evaluate after an edit. Another correction requires clear
+          // progress. A change in a soft score is not enough to keep editing.
+          const previous=history.slice(0,-1).reverse().find(e=>e.claim.tool==='motion_audition');
+          if (previous && history.at(-2)?.claim.tool==='motion_compose') {
+            const inputs=history.at(-2).row.sourceHashes||{};
+            const before=previous.row.audition.candidates.find(x=>Object.values(inputs).includes(x.sha256));
+            if (!before || loser.issueCount>=before.issueCount) continue;
+          }
+          output.repairSource=base.ref;
+          return schedule('repair','hard_failure','motion_compose',{clips:fix.clips},fix,{repairs:1});
+        }
+      }
+      // Do not spend on fresh samples to resolve missing evidence. Deliberate
+      // re-sampling only varies the seed and respects all declared ceilings.
+      if (remain('generations') && remain('candidates') && remain('auditions')) return generate('hard_failure');
+      return stop('stop','hard_failure','insufficient_budget');
+    }
+    async function inspect(brief,prompt) {
+      if (!identity || !ctx.session?.id) return invalid('Enable the Motion Engine for this session first.');
+      let id,initial;
+      if (brief?.id!==undefined) {
+        if (!isId(brief.id) || !shape.fields(brief,['id'])) return invalid('Use brief {id} to resume a controlled workflow.');
+        id=brief.id;
+      } else {
+        const body=intent.compile(brief,prompt,qualityLimits,sha);
+        if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. See hyperlink capabilities.');
+        id=identify(body);
+        const blocked=intent.blockers(body);
+        const reference=!blocked.length && body.referenceRef?await candidate(body.referenceRef):undefined;
+        const sources=blocked.length?[]:await shortlist(body,brief.query||'',reference);
+        initial={intent:body,sources:sources||[],...(reference?{reference}:{})};
+        if (!sources) {
+          const {output}=await decide(id,{plan:initial,history:[],used:zero(),prev:id},prompt);
+          delete output.next;
+          return {...output,stage:'blocked',reasons:['source_unavailable']};
+        }
+      }
+      const state=await records(id,initial);
+      if (!state) return invalid('No accessible complete brief. Recheck project, session and component before retrying.');
+      if (prompt!==undefined && (typeof prompt!=='string' || sha(prompt.trim())!==state.plan.intent.promptHash))
+        return invalid('The prompt changed. Inspect the existing brief and account for earlier work first.');
+      const {output}=await decide(id,state,prompt);
+      if (!state.history.length && initial && output.next) remember(id,initial);
+      return output;
+    }
+    async function submission(tool,input,ticket) {
+      if (!identity || !ctx.session?.id || !shape.fields(ticket,['id','step','signature']) || !isId(ticket.id) ||
+          !isId(ticket.signature) || !shape.integer(ticket.step,1,17)) return invalid('Invalid motion brief ticket.');
+      const {id,step}=ticket;
+      const state=await records(id);
+      if (!state) return invalid('Brief is missing, damaged or outside this session. No work submitted.');
+      if (tool==='kimodo_status') {
+        const saved=state.history[step-1]?.claim;
+        if (!saved || saved.signature!==ticket.signature || !shape.fields(input,['id','wait']))
+          return invalid('Resume the exact pending job.');
+        if (saved.jobId!==input.id) {
+          const {output}=await decide(id,state);
+          if (output.stage!=='resume' || output.next?.arguments.id!==input.id ||
+              !RuyiMotionEvidence.sameSettings(output.next.arguments.rlinkBrief,ticket))
+            return invalid('Resume the exact pending job or its matching preview.');
+        }
+        return {ok:true,expanded:input,compact:true};
+      }
+      const text=tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
+      const spec=state.plan.intent;
+      if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||
+          spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
+      const planned=await decide(id,state,text);
+      const action=planned.output.next;
+      if (!planned.expanded || !action || action.tool!==tool || !RuyiMotionEvidence.sameSettings(action.arguments.rlinkBrief,ticket))
+        return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage});
+      const {rlinkBrief,...required}=action.arguments;
+      if (!RuyiMotionEvidence.sameSettings(input,required)) return invalid('The controlled step accepts only its proposed arguments.');
+      const fingerprint=hash({tool,args:planned.expanded});
+      if (state.history.some(e=>e.claim.fingerprint===fingerprint)) return invalid('This operation was already attempted. Inspect the previous evidence.');
+      const idempotencyKey=short([id,step,fingerprint].join('/'));
+      const jobId=short(schema+'/motion/'+idempotencyKey);
+      const claim={schema,scope,identity,step,briefId:id,tool,fingerprint,signature:ticket.signature,prev:state.prev,
+        jobId,run:short(identity+'/'+jobId),cost:planned.cost,...(step===1?{plan:state.plan}:{})};
+      const receipt={...claim,checksum:hash(claim)};
+      const reserve=async()=>runKeyedChain(locks,path.join(dir,id),async()=>{
+        const fresh=await records(id);
+        if (!fresh || fresh.prev!==state.prev || hash(fresh.plan)!==hash(state.plan))
+          return invalid('Budget changed before submission. Recheck the brief.');
+        const final=await decide(id,fresh,text);
+        if (!final.expanded || hash(final.expanded)!==hash(planned.expanded))
+          return invalid('Inputs changed before submission. Nothing sent.');
+        const file=path.join(dir,name(id,step));
+        let handle;
+        try {
+          ctx.signal?.throwIfAborted();
+          handle=await fsp.open(file,'wx',0o600);
+          await handle.writeFile(JSON.stringify(receipt),'utf8');
+          await handle.sync();
+          drafts.delete(id);
+        } catch {
+          return invalid('Could not reserve a unique durable budget slot. No engine work was submitted.');
+        } finally { await handle?.close(); }
+      });
+      return {ok:true,expanded:{...planned.expanded,idempotencyKey},reserve,compact:true};
+    }
+    return {inspect,submission};
+  }
+  function boxPassed(c,box) {
+    const m=c.metrics;
+    return shape.finite(m?.carriedBoxPenetrationMetres,0,box.toleranceMetres??0) &&
+      m.carriedBoxMeasuredFrames===(box.endFrame??c.frames)-(box.startFrame??0);
+  }
+  function compact(ticket,row,base,pending) {
+    // Keep the full receipt local. Re-read it only when a diagnostic calls for it.
+    const short={...base,schema:row.schema,profile:'motion',run:row.run,jobId:row.jobId,state:row.state};
+    if (row.operation) short.operation=row.operation;
+    const result={ok:row.state==='done'||pending,state:row.state,id:row.jobId,rlink:short,
+      briefId:ticket.id,next:{tool:'hyperlink',arguments:{action:'brief',brief:{id:ticket.id}}},reviewRequired:true};
+    if (row.audition) result.eligibility={status:row.audition.status,eligible:row.audition.eligibleCount,
+      total:row.audition.count,recommendedIndex:row.audition.recommendedIndex};
+    if (pending) {
+      result.pending=true;
+      result.next={tool:'kimodo_status',arguments:{id:row.jobId,rlinkWait:120,rlinkBrief:ticket}};
+    }
+    if (row.state==='partial') result.partial=true;
+    return result;
+  }
+  return Object.freeze({create,compact,capabilities,clear:()=>drafts.clear()});
+})();
+
 // Both the quick proposal and the saved plan must propagate every input edge.
 // A disjoint direct slice can still be affected through a second parent.
 function hyperlinkAffectedBranches({rows,byFrom},old,next,{reuseCandidate,missesEdit,ctx,maxNodes=Infinity}) {
@@ -39452,7 +40173,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (bridge.serverId !== server || !client.toolboxKimodo) return client.callTool(name, input, undefined, { signal });
     const entry = entryFor(ctx.config, ctx);
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
-    const { rlinkWait, ...args } = input || {};
+    const { rlinkWait, rlinkBrief, ...requested } = input || {};
+    let args=requested,managed;
     const identity = motionIdentity(entry);
     if (!connections.has(client)) connections.set(client, { snapshot:null });
     const connection = connections.get(client);
@@ -39481,7 +40203,10 @@ Object.assign(RuyiHyperLink, (() => {
       }
       // Do not write a 'submitting' receipt for work refused at admission.
       try {
-        if (prepare) await prepare();
+        if (prepare) {
+          const failure=await prepare();
+          if (failure) { slot?.release(); refused=failure; return refused; }
+        }
         signal?.throwIfAborted();
       } catch (error) { slot?.release(); throw error; }
       const dispatch = async () => {
@@ -39523,6 +40248,9 @@ Object.assign(RuyiHyperLink, (() => {
       + 'complete in the engine. ' + (id ? 'Check job ' + id + ' with kimodo_status before repeating anything.' : 'Check its jobs before repeating the call.'),
       { ...(id ? { id } : {}), ...extra });
     const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(typeof value?.id === 'string' && idPattern.test(value.id) ? value.id : '') : result; };
+    if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted ||
+        !['motion_audition','kimodo_generate','motion_compose','kimodo_review','kimodo_status'].includes(name)))
+      return problem('brief','Controlled work needs the original visible project, session and tool.');
     if (!jobs.has(name) && !['kimodo_status', 'kimodo_cancel'].includes(name)) return direct(input);
     if (!enabled(ctx.config) || !ctx.session || ctx.restricted) return direct(args);
     const active = config => {
@@ -39535,13 +40263,24 @@ Object.assign(RuyiHyperLink, (() => {
     const budget = rlinkWait ?? (jobs.has(name) ? 120 : 0);
     const properties = client.tools.find(t => t.name === name)?.inputSchema?.properties;
     const modern = jobs.has(name) && properties?.idempotencyKey && properties.expectedSources;
+    let dir;
+    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual engine is still usable */ }
+    if (rlinkBrief!==undefined) {
+      if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(client,'kimodo_status') ||
+          !client.tools.some(t=>t.name==='motion_audition') || name!=='kimodo_status' && !modern)
+        return problem('brief','Use an accessible Motion 2 session with protected submissions and status access.');
+      try {
+        managed=await RuyiMotionBrief.create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,
+          resolveRef,delivered,problem}).submission(name,args,rlinkBrief);
+      } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
+      if (!managed.ok) return managed;
+      args=managed.expanded;
+    }
     if (modern && args.idempotencyKey === undefined) args.idempotencyKey = crypto.randomBytes(16).toString('hex');
     const anticipated = modern && typeof args.idempotencyKey === 'string' && idPattern.test(args.idempotencyKey)
       ? short(schema + '/motion/' + args.idempotencyKey) : jobs.has(name) ? null : args.id;
     const mastersOnly=name==='kimodo_status' && args.scope==='masters';
     const runFor = id => short(identity + '/' + id + (mastersOnly?'/masters':''));
-    let dir;
-    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual engine is still usable */ }
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
       try { return await put(dir, row); } catch { return { ...row, recorded: false }; }
@@ -39553,7 +40292,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (ctx.recheck) await ctx.recheck();
       const current = await readConfig();
       if (current.workDataEncryptionV1) dir = null;
-      return active(current) && (!polling || ctx.canPoll(current));
+      return active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current));
     };
     const revoked = () => problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
     // Reconcile at most one older submission from this exact session, project
@@ -39574,7 +40313,14 @@ Object.assign(RuyiHyperLink, (() => {
     if (!await authorize(false)) return problem('changed', 'Permission or connection changed before submission. Nothing was sent.');
     signal?.throwIfAborted();
     let result = await rpc(name, args, modern && anticipated ? async () => {
-      await save({ ...base(anticipated), state: 'submitting' });
+      if (managed) {
+        const failed=await managed.reserve();
+        if (failed) return failed;
+        if (!await authorize(false)) return problem('changed','Access changed. The slot is reserved but nothing was sent.');
+      }
+      const opening=await save({ ...base(anticipated), state: 'submitting' });
+      if (managed && (opening.recorded===false || opening.state!=='submitting'))
+        return problem('brief','Cannot establish a fresh durable motion job. No work submitted.');
       // An interrupt while the receipt was written means nothing is sent:
       // record that this submission never reached the engine.
       if (signal?.aborted) {
@@ -39784,6 +40530,7 @@ Object.assign(RuyiHyperLink, (() => {
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...view(row), ...(pending ? { reason, resume: { tool: 'kimodo_status', id, rlinkWait: 120, ...(mastersOnly?{scope:'masters'}:{}) } } : {}) };
     if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
+    if (managed) return RuyiMotionBrief.compact(rlinkBrief,row,pending?{reason,resume:rlink.resume}:{},pending);
     return { ...result, ok: row.state === 'done' || pending, rlink,
       ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
   }
@@ -40274,7 +41021,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (args.run && args.run!==row.run || args.skeleton && args.skeleton!==a.skeleton ||
           args.framesMin>a.frames || args.framesMax<a.frames) return false;
       const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,
-        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,card.category,...card.tags].join(' ').toLowerCase();
+        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,
+        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags].join(' ').toLowerCase();
       return filters.every(word=>text.includes(word));
     }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
@@ -40314,12 +41062,13 @@ Object.assign(RuyiHyperLink, (() => {
   }
   const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
-    if (!enabled(config) || config?.workDataEncryptionV1) HyperLinkIndex.clear();
+    if (!enabled(config) || config?.workDataEncryptionV1) { HyperLinkIndex.clear(); RuyiMotionBrief.clear(); }
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
-      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest'],
+      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
+      brief:RuyiMotionBrief.capabilities,
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
       catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
@@ -40334,6 +41083,7 @@ Object.assign(RuyiHyperLink, (() => {
       const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
+        args.action==='brief' && !args.brief?.id ||
         args.action==='compare' && (args.ref || args.otherRef));
       const names=summary?await fsp.readdir(dir):null;
       const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;
@@ -40361,6 +41111,11 @@ Object.assign(RuyiHyperLink, (() => {
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bounded,token,safePath,parseRef,delivered,align,inventory});
       const catalog=()=>createHyperLinkCatalog({schema,dir,ctx,lookup,visible,read,resolveRef,sha,bounded,problem,damaged,trackChains});
       if (select && args.catalog!==undefined) return catalog().save(args);
+      if (!select && args.action==='brief') {
+        const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
+          qualityLimits,resolveRef,delivered,problem,search:options=>candidates(dir,lookup,options,ctx,names,catalog())});
+        return counted(await flow.inspect(args.brief,args.prompt));
+      }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
       const planner=()=>createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,lookup,ctx,resolveRef,
         reuseCandidate,missesEdit,proposal,idPattern,parseRef,damaged,bounded});
@@ -40608,22 +41363,31 @@ Object.assign(RuyiHyperLink, (() => {
       if (!row) return missing();
       if (args.action === 'inspect') {
         const receipt=view(row);
+        const localMaster=async (p,digest)=>{
+          if (!p || !digest || row.sourceHashes?.[p]!==digest) return;
+          for (const suffix of ['','/masters']) {
+            const source=await lookup(short(row.identity+'/'+p.split('/')[1]+suffix));
+            if (!delivered(source) || source.legacy ||
+                !source.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) continue;
+            const m=source.artifacts.find(a=>a.path===p && a.role==='master' && a.type==='motion.clip' && a.sha256===digest);
+            if (m) return {ref:m.ref,sha256:m.sha256,frames:m.frames,fps:m.fps};
+          }
+        };
+        if (row.operation==='motion_editor_import' && row.editor && delivered(row)) {
+          const p=row.sources?.[0], m=await localMaster(p,row.sourceHashes?.[p]);
+          if (m && m.frames===row.editor.frames && m.fps===row.editor.fps) receipt.editor={...row.editor,source:m};
+        }
         if (row.audition) {
           const items=[];
           for (const c of row.audition.candidates) {
-            const path=row.sources.find(p=>row.sourceHashes?.[p]===c.sha256);
-            let match;
-            if (path && Object.values(row.sourceHashes).filter(d=>d===c.sha256).length===1) {
-              for (const suffix of ['','/masters']) {
-                const source=await lookup(short(row.identity+'/'+path.split('/')[1]+suffix));
-                if (!delivered(source)) continue;
-                match=source.artifacts.find(a=>a.path===path && a.role==='master' && a.sha256===c.sha256)?.ref;
-                if (match) break;
-              }
-            }
-            items.push(match?{...c,ref:match}:c);
+            const match=await localMaster(row.sources[c.index-1],c.sha256);
+            items.push(match?{...c,ref:match.ref}:c);
           }
           receipt.audition={...row.audition,candidates:items};
+          if (row.audition.reference) {
+            const r=row.audition.reference,m=await localMaster(row.sources.at(-1),r.sourceSha256);
+            if (m && m.frames===r.frames && m.fps===r.fps) receipt.audition.reference={...r,ref:m.ref};
+          }
         }
         return { ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined };
       }
@@ -49621,6 +50385,11 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   add('turn', getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr }));
   const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
+  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
+      (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
+      enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
+    add('rules',getPromptPack(config && config.locale).capability.motionBrief);
+  }
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
   }
@@ -49933,7 +50702,7 @@ function appendMemorySection(base, memSec, limit) {
 // 138(W9 提示词审查,对照 Anthropic/OpenAI 提示词指南与 Codex/Gemini CLI/Cline/OpenHands 的公开提示词提炼的原则):
 //   普通包三处 —— toolProtocol.rules 补「改完用工具核实、没核实不说完成」;questioning 补「何时该问、何时先做」;
 //   answerShape 补「只说查证过的事」;onDemand 压缩。管家 stable 重写(见 steward 段头注)。文字改了 → bump。
-const PROMPT_PACK_VERSION = '2026-w138-5'; // Ordinary pack version; steward-only changes keep this value.
+const PROMPT_PACK_VERSION = '2026-w138-6'; // Ordinary pack adds a conditional Motion 2 workflow.
 
 // C4(61 号文):「用户已在界面撤销」那一行告知(包里的 revertNotice)的入参归并与路径缩写,两个语言包共用。
 // revertNoticeTurns:02 的撤销记录(announced:false)→ [{ turnSeq, modified:{paths,total}|null, created:{paths,total}|null }](回合升序)。
@@ -50070,6 +50839,7 @@ const PROMPT_ZH = {
 
   // [能力层] - !identityOnly
   capability: {
+    motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs、关节偏好、接触与空间约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。硬约束失败或证据缺失不能放行。风格分仅供排序。预算耗尽就停，先看局部修正。ready 仍需看预览和目标角色回读，导入另需授权。',
     line: ({ netStr, deskN, gitStr, rgStr }) => `当前能力：${netStr}；桌面操控工具 ${deskN} 个；${gitStr}；${rgStr}。`,
     subagentConcurrency: ({ concurrent, total }) => `子代理编排：orchestrate_agents 是唯一的代理启动入口。一个 run 内最多 ${concurrent} 个节点并行，本回合累计最多启动 ${total} 个节点。有依赖的任务写在同一次调用的 nodes 里用 dependsOn 表达（前序结论会自动注入下游节点上下文），不要拆成多次调用手工串联。你收到的是交付信封（runId、每节点 status/summary/artifacts、usage），不是全文；需要全文用 agent_result。`,
     subagentOrchestrate: '若完整依赖图在开始时已知，一次调用 orchestrate_agents 提交全部节点；运行时会自动并行就绪节点、等待依赖并持久化进度。单个独立子任务直接写顶层 {task, role?, toolTier?, background?}。',
@@ -50463,6 +51233,7 @@ const PROMPT_EN = {
   noTools: 'Currently in a no-tool, pure-conversation mode; if asked to read/write files, reason from content the user pasted, or give exact steps.',
 
   capability: {
+    motionBrief: 'For motion work use hyperlink action=capabilities, then action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs, joint preferences, timed contacts and clearance as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. Never waive failed or unknown hard checks. Style is advisory. Prefer local repair and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately.',
     line: ({ netStr, deskN, gitStr, rgStr }) => `Current capabilities: ${netStr}; ${deskN} desktop-control tools; ${gitStr}; ${rgStr}.`,
     subagentConcurrency: ({ concurrent, total }) => `Sub-agent orchestration: orchestrate_agents is the only agent launch tool. At most ${concurrent} nodes run in parallel within one run, and at most ${total} nodes may be started in this turn. Express dependent tasks as nodes with dependsOn inside ONE call (upstream conclusions are auto-injected into downstream node context) instead of chaining separate calls by hand. You receive a delivery envelope (runId, per-node status/summary/artifacts, usage), not full text; use agent_result for the full output.`,
     subagentOrchestrate: 'If the full dependency graph is known upfront, submit all nodes in a single orchestrate_agents call; the runtime auto-parallels ready nodes, waits for dependencies, and persists progress. For one independent subtask just pass top-level {task, role?, toolTier?, background?}.',
@@ -63126,7 +63897,7 @@ function toolPackForName(name, bridgedRoute) {
 const TOOL_RETRIEVAL_HINTS = Object.freeze({
   file_read: { capabilities: ['workspace.file.read', 'image.view', 'document.read', 'video.sample'], aliases: ['读取文件', '查看文件', '读文件', '读取图片', '查看图像', '看图', '视觉输入', '读取文档', '读取PDF', '视频抽帧', '看视频', '听音频', 'read workspace file', 'read image', 'view image', 'view image vision', 'vision', 'video frames', 'sample video', 'watch video', 'listen to audio'] },
   motion_build: { capabilities: ['motion.retarget', 'workspace.file.write'], aliases: ['视频姿态', '重定向', '骨骼动画', 'K动画', '参考动作', 'Blender', 'motion capture', 'Kimodo'] },
-  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录'] },
+  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录', '动作预检', 'Kimodo', 'motion audition', '动作预算'] },
   hyperlink_select: { capabilities: ['toolbox.select'], aliases: ['选择版本', '选择候选', 'select candidate'] },
   motion_search: { capabilities: ['motion.search', 'workspace.file.read'], aliases: ['动作库', '动作检索', '复用动作', 'motion library'] },
   media_generate: { capabilities: ['video.generate', 'audio.generate', 'speech.synthesize', 'workspace.file.write'], aliases: ['生成视频', '文生视频', '参考视频', '建模参考', 'K动画', '生成音频', '语音合成', '音效', 'generate video', 'sound effects', 'text to speech'] },
@@ -63334,6 +64105,8 @@ function classifyToolPacks(message, attachments, config) {
   // routerLink/userLink, and 时间轴 is also a UI component. Anchor on the product name, its record nouns, or rlink as a word.
   if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|作业|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink\s*\{\s*["']?action["']?\s*:|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|\bselect\s+candidate\b(?!\s+from\b))/i.test(s)) add('hyperlink');
   if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
+  if (/(?:\bkimodo\b|\bruyi[ _-]*motion(?:[ _-]*engine)?\b|\bmotion_audition\b|动作预检|动作预算|动作选片|动作资产|角色动作|动作引擎|骨骼动画|滑脚|足部锁定|穿模|(?:角色|人物).{0,20}(?:搬箱|持物|转身|急停|走路|行走|跑步|待机|坐下)|(?:生成|制作|做).{0,12}(?:待机|跑步|走路|转身)动作|(?:skeletal|character) animation|foot[ -]?sliding|motion[ -]?capture)/i.test(s) &&
+      config && enabledToolboxComponents(config).some(c=>c.kind==='mcp' && c.id==='kimodo')) add('hyperlink');
   return [...packs];
 }
 
@@ -92937,9 +93710,10 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'HyperLink 2. Cached. Recheck with kimodo_status. No edits.',
+    description: 'Start motion with brief {activity,seconds}. Recheck via kimodo_status.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
-      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest'] },
+      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief'] },
+      brief:{type:'object'},
       suggestion:{type:'object'},
       anchor:{type:'object'},startSupport:{type:'string'},endSupport:{type:'string'},
       speedMin:{type:'number',minimum:0},speedMax:{type:'number',minimum:0},favorite:{type:'boolean'},
@@ -92960,7 +93734,7 @@ const MCP_TOOLS = [
       unreal: { type:'boolean' }, stabilizeFeet: { type:'boolean' },
       clips: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', additionalProperties: false,
         required: ['ref'], properties: {
-          ref: { type:'string', description:'rlink:<run>:<index> of a motion.clip master' },
+          ref: { type:'string', description:'rlink:<run>:<index>' },
           startFrame: { type:'integer', minimum:0 }, endFrame: { type:'integer', minimum:3, description:'Exclusive' },
           blendFrames: { type:'integer', minimum:3, maximum:120 }
         } } }
@@ -92971,7 +93745,7 @@ const MCP_TOOLS = [
     description: 'Select or plan. Read selected first. See capabilities.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
-      ref: { type:'string' }, planFrom:{type:'string',description:'Old ref. Only save a rebuild plan.'},
+      ref: { type:'string' }, planFrom:{type:'string',description:'Plan from old ref.'},
       preserveLayers:{type:'boolean'},anchor:{type:'object'},addLayer:{type:'object'},marker:{type:'object'},
       suggestion:{type:'object'},restoreRevision:{type:'integer',minimum:1},
       catalog:{type:'object'},
@@ -97427,7 +98201,7 @@ async function handleHyperLinkProject(req,res,media) {
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
   if (!media && !['capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','export','rebind'].includes(body.action))
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
   const state=async()=>{

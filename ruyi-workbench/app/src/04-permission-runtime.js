@@ -3156,12 +3156,15 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
         ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','kimodo_status'].includes(t.name);
       const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
+      const guided=tracked && ['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].includes(t.name);
       tools.push({
         type: 'function',
         function: {
           name: bridgedName,
-          description: (t.description || t.name) + (tracked ? ' Ruyi HyperLink waits on submit. Check state before polling. Resume pending jobs by id via kimodo_status with rlinkWait. Never resubmit. Use hyperlink to inspect or plan verified edits.' : ''),
+          description: (t.description || t.name) + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
+            (t.name==='kimodo_generate' && guided?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.':''),
           parameters: tracked ? { ...parameters, properties: { ...parameters.properties,
+            ...(guided?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{}),
             rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } } : parameters,
         },
       });
