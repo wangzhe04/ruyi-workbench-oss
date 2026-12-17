@@ -227,6 +227,7 @@ const RuyiMotionEvidence=(()=>{
           k==='rootMotion' && ['travel','inPlace','pelvis'].includes(v) ||
           k==='loopMode' && ['travel','inPlace'].includes(v) ||
           k==='groundMetres' && finite(v,-10000,10000) ||
+          k==='timeMap' && RuyiMotionTiming.curve(v) ||
           k==='phaseSearchFrames' && integer(v,0,30) || k==='searchFrames' && integer(v,0,60) ||
           k==='expectedFrames' && integer(v,3,3600) ||
           ['blendFrames','loopBlendFrames'].includes(k) && integer(v,3,120) ||

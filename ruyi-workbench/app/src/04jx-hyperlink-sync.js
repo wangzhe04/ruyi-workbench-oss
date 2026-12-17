@@ -177,8 +177,12 @@ async function hyperlinkDialoguePlan(layers,options,lookup,{resolveRef,bounded,m
     else phases.push({activity:'interaction',seconds,gesture:b.action,...(b.hand?{hand:b.hand}:{})});
   }
   const budget={generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0};
+  // In a step-by-step acting draft the named steps account for the whole
+  // blocking. A landing outside the selected walk must still be counted.
+  const steps=beats.filter(b=>b.action==='step').length;
+  const blocking=steps?{criteria:{stepsMin:steps,stepsMax:steps}}:{};
   return {ok:true,mode:'dialogue',precision,cueLayer,cueRef:record.a.ref,cueSha256:record.a.sha256,
-    startMs,endMs,frames,beats,brief:{phases,transition:5,budget}};
+    startMs,endMs,frames,beats,brief:{phases,transition:5,...blocking,budget}};
 }
 
 // Preview and publication derive timing from the requested ledger revision.

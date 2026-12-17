@@ -4,6 +4,7 @@
 const RuyiMotionBrief=(()=>{
   const drafts=new Map(), locks=new Map();
   const shape=RuyiMotionPolicy, intent=RuyiMotionIntent, sequence=RuyiMotionSequence, phase=RuyiMotionPhases;
+  const revision=RuyiMotionRevision;
   const maxSteps=intent.maxima.generations+intent.maxima.auditions+intent.maxima.repairs+intent.maxima.reviews;
   const isId=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
   const zero=()=>Object.fromEntries(Object.keys(intent.maxima).map(k=>[k,0]));
@@ -25,6 +26,7 @@ const RuyiMotionBrief=(()=>{
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     sequence:'For one timed take with 2 to 8 distinct phases use capabilities query=sequence. For independent reusable clips use query=actions.',
+    edits:'Use capabilities query=edits for read-only stop advice, retiming, or a bounded body patch on one approved master.',
     maximum:intent.maxima,
     sets:'Use query=actions on capabilities for 2–7 independent movement clips in one bounded brief. Single clips use activity. Sets use actions.',
     evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
@@ -36,7 +38,7 @@ const RuyiMotionBrief=(()=>{
     while (drafts.size>=64) drafts.delete(drafts.keys().next().value);
     drafts.set(id,{value,expires:now+15*60*1000});
   }
-  function create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,resolveRef,delivered,problem,search,auditionFields}) {
+  function create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,resolveRef,delivered,problem,search,auditionFields,tools}) {
     const scope=sha(stable([dir,identity,ctx.session?.id||'']));
     const invalid=(message,extra)=>problem('brief',message,extra);
     const name=(id,step)=>'brief-'+id+'-'+String(step).padStart(2,'0')+'.json';
@@ -48,7 +50,7 @@ const RuyiMotionBrief=(()=>{
     };
     async function candidate(ref) {
       const x=await resolveRef(lookup,ref);
-      if (!x || !x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') ||
+      if (!x || x.a.timeMap?.status==='reverted' || !x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') ||
           x.a.role!=='master' || x.a.type!=='motion.clip' || !isId(x.a.sha256) || x.a.fps!==30 ||
           !shape.integer(x.a.frames,3,3600) || !/^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) ||
           !['generated','native_skeleton','retargeted'].includes(x.a.fidelity) || !intent.schemas.includes(x.a.skeleton)) return null;
@@ -83,7 +85,7 @@ const RuyiMotionBrief=(()=>{
       for (const m of entries) {
         const a=await candidate(m.ref);
         if (!explicit && reference && reference.sha256===a?.sha256) continue;
-        if (!a || a.skeleton!==plan.skeleton || plan.sequence && a.frames!==plan.frames || selected.some(old=>old.sha256===a.sha256)) {
+        if (!a || a.skeleton!==plan.skeleton || (plan.sequence || plan.edit) && a.frames!==plan.frames || selected.some(old=>old.sha256===a.sha256)) {
           if (explicit) return null;
           continue;
         }
@@ -146,13 +148,14 @@ const RuyiMotionBrief=(()=>{
       };
       if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose});
       const remain=k=>limits[k]-used[k];
+      const work=revision.generationFrames(p);
       const count=remain('generations') && remain('auditions')?
-        Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
+        Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(work*p.steps)))):0;
       const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
         matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,
           previews:x.previews.length,verified:false,...(x.discovered?{discovered:true}:{})})),
         budget:{limits,used},estimate:{unit:'frame_steps',frames:p.frames,candidates:count,steps:p.steps,
-          frameSteps:count*p.frames*p.steps,previewCap:remain('reviews'),providerTokens:null},
+          frameSteps:count*work*p.steps,previewCap:remain('reviews'),providerTokens:null},
         guidance:intent.guide(p),reviewRequired:true,step};
       const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
       const blocked=intent.blockers(p);
@@ -161,6 +164,11 @@ const RuyiMotionBrief=(()=>{
         blocked.push(...sequence.blockers(p,output));
       }
       if (blocked.length) return stop('blocked',...new Set(blocked));
+      if (p.edit) {
+        if (p.edit.patch) output.estimate.generatedFrames=work;
+        const issue=await revision.evidence(p,state,output,candidate);
+        if (issue) return stop(issue==='source_unavailable'?'blocked':'stop',issue);
+      }
       if (p.referenceRef) {
         const active=await candidate(p.referenceRef);
         if (!active || !reference || !matchesDigest(active,reference)) return stop('blocked','reference_unavailable');
@@ -173,6 +181,7 @@ const RuyiMotionBrief=(()=>{
         if (remain('auditions')<1) return stop('stop','insufficient_budget');
         const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
         const args={...p.checks,motions,briefId:id,expectedSources};
+        if (p.edit?.suggestTimeMap) args.suggestTimeMap=p.edit.suggestTimeMap;
         if (reference) {
           if (masters.some(m=>m.sha256===reference.sha256)) return stop('stop','duplicate_reference');
           args.reference=reference.path;
@@ -200,6 +209,7 @@ const RuyiMotionBrief=(()=>{
           {promptRequired:!!p.promptHash && !text,model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
       };
       if (!latest) {
+        if (p.edit) return revision.begin(p,sources[0],prompt,{schedule,stop,audition,count,output});
         if (sources.length===0) return generate('no_match');
         for (const x of sources) {
           const now=await candidate(x.ref);
@@ -256,19 +266,28 @@ const RuyiMotionBrief=(()=>{
         assessed.push({c,master:{...master,previews:source.previews||[]}});
       }
       const {c,master}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
+      if (audit.timeMapSuggestion || p.edit?.suggestTimeMap) {
+        const advice=audit.timeMapSuggestion;
+        if (!advice || !p.edit?.suggestTimeMap || advice.sourceSha256!==master.sha256 ||
+            !RuyiMotionEvidence.sameSettings(advice.authorization,p.edit.suggestTimeMap))
+          return stop('stop','scope_changed');
+        output.timeMapSuggestion={...advice,sourceRef:master.ref};
+      }
       output.audition={run:auditionStep.row.run,eligible:audit.eligibleCount,total:audit.count,
         ...(audit.intent?{intent:audit.intent}:{}),
         shortlist:assessed.slice(0,3).map(({c,master:m})=>({ref:m.ref,status:c.status,score:c.score,
           ...(c.intent?{intentStatus:c.intent.status,intentScore:c.intent.score,reasons:c.intent.reasons}:{}),
           ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
       if (p.sequence) {
-        output.audition.phases=sequence.report(c);
+        output.audition.phases=phase.report(c);
         output.audition.measuredRef=master.ref;
         output.audition.measuredSha256=master.sha256;
         if (master.candidate) output.audition.measuredCandidate=master.candidate;
         if (phase.cueStatus(c) && phase.cueStatus(c)!=='supported')
           output.guidance.push('Resolve weak or contrary phase cues on this take before using it.');
       }
+      if (output.timeMapSuggestion) return stop('stop',output.timeMapSuggestion.status==='proposed'?
+        'timing_suggested':'timing_unavailable');
       if ((audit.intent || audit.phaseCount) && audit.eligibleCount && !audit.recommendedIndex) {
         if (p.sequence) return stop('stop','intent_conflict','sequence_requires_local_edit');
         // A database full of the wrong action must not trigger its preview.
@@ -379,8 +398,7 @@ const RuyiMotionBrief=(()=>{
         if (!stock) return invalid('Check stock references, unique masters, skeleton and requested durations.');
         initial={intent:body,...stock};
       } else {
-        const body=brief?.phases!==undefined ? prompt===undefined && sequence.compile(brief,qualityLimits,sha)
-          : intent.compile(brief,prompt,qualityLimits,sha);
+        const body=revision.compile(brief,prompt,qualityLimits,sha);
         if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. See hyperlink capabilities.');
         id=identify(body);
         const blocked=intent.blockers(body);
@@ -424,6 +442,9 @@ const RuyiMotionBrief=(()=>{
         if (output.missing) next.missing=output.missing;
       }
       if (output.preview) next.preview=output.preview;
+      if (output.timeMapSuggestion) next.timeMapSuggestion=output.timeMapSuggestion;
+      if (output.timeMap) next.timeMap=output.timeMap;
+      if (output.patch) next.patch=output.patch;
       if (output.coverage) Object.assign(next,{coverage:output.coverage,previews:output.previews});
       if (output.audition?.phases) Object.assign(next,{phases:output.audition.phases,auditionRun:output.audition.run});
       if (output.audition) next.shortlist=output.audition.shortlist;
@@ -449,6 +470,8 @@ const RuyiMotionBrief=(()=>{
       }
       const text=tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
       const spec=state.plan.intent;
+      if (!revision.supports(spec,tools))
+        return invalid('The current Motion Engine lacks the requested edit. Update it before submitting.');
       if (!sequence.supports(spec,auditionFields))
         return invalid('This Motion Engine cannot verify the requested phases, gesture or step counts. Update the component first.');
       if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||

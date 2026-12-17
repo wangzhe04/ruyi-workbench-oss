@@ -101,7 +101,9 @@ function createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,looku
   }
   function makeRequest(row,paths,replacements) {
     const ranges=row.timeline?.ranges, output=master(row);
-    if (row.operation!=='motion_compose' || !output || !row.settings || row.settings.incomplete ||
+    // Timing keys are approved for a particular take. Its replacement
+    // can have different support, speed and contact events at those frames.
+    if (row.operation!=='motion_compose' || !output || !row.settings || row.settings.incomplete || row.settings.timeMap ||
         !ranges?.length || ranges.some(r=>r.sourceFps!==30 || !r.source)) return null;
     const selected=new Map(),clips=[];
     for (const [i,r] of ranges.entries()) {

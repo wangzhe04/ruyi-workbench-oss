@@ -95,7 +95,7 @@ const RuyiMotionSequence=(()=>{
     if (failures.length) output.phaseBlockers=failures;
     return failures.flatMap(p=>p.reasons);
   }
-  function phrase(p,local) {
+  function phrase(p,local,plan,i) {
     let text=base.promptFor(local);
     if (p.activity==='run') text='The person accelerates into a run and continues forward.';
     if (p.activity==='stop') text='The person brakes promptly to a complete stop and stays balanced and still.';
@@ -107,13 +107,36 @@ const RuyiMotionSequence=(()=>{
         ' about '+Math.round(Math.abs((lo+hi)/2))+' degrees':'';
       text='The person turns'+amount+direction+' in place and settles.';
     }
+    // Bridge explicit raise/lower beats without inserting free arm swing
+    // in the middle. An unrelated gesture with that hand ends the hold.
+    const phases=plan.sequence.phases;
+    const held=[];
+    for (const side of ['left','right']) {
+      const uses=q=>q.hand===side;
+      const busy=local.checks.scene?.some(r=>r.mode==='contact' && r.joint===side+'-hand') ||
+        local.checks.targets?.some(r=>r.joint===side+'-hand') || local.checks.criteria.grip ||
+        local.checks.criteria.carriedBox;
+      if (!busy && p.hand!==side && phases.slice(0,i).reverse().find(uses)?.gesture==='stop-hand' &&
+          phases.slice(i+1).find(uses)?.gesture==='lower-hand') held.push(side);
+    }
+    if (held.length || p.gesture || local.checks.scene?.some(r=>r.mode==='contact' && r.joint.endsWith('-hand')) ||
+        local.checks.targets?.some(r=>r.joint.endsWith('-hand'))) {
+      text=text.replace(' and relaxed arm swing','').replace(' and a natural arm swing','');
+    }
     if (p.gesture) {
       const hand='the '+p.hand+' hand';
       const gesture={'stop-hand':'raises '+hand+' with the palm outward to signal stop',
         wave:'raises '+hand+' and waves it side to side',point:'extends '+hand+' to point ahead',
         'lower-hand':'gently lowers '+hand+' to the side','look-up':'lifts the head and looks up'}[p.gesture];
-      text=(p.activity==='general' || p.activity==='interaction'?'':text+' ')+'The person '+gesture+'.';
+      const c=local.checks.criteria;
+      const stationary=p.activity==='interaction' && !local.checks.scene && !local.checks.targets && !local.checks.space &&
+        !c.trajectoryXZ && !plan.rootPath && !c.grip && !c.carriedBox &&
+        !(c.stepsMin>0 || c.displacementMinMetres>0 || c.pathMinMetres>0 || c.startSpeedMin>0 ||
+          c.forwardMinFraction>0 || c.forwardMaxFraction<0 || c.riseMinMetres>0 || c.apexMinMetres>0);
+      text=(p.activity==='general' || p.activity==='interaction'?'':text+' ')+
+        (stationary?'Standing in place with both feet planted, the person ':'The person ')+gesture+'.';
     }
+    for (const side of held) text+=' Keep the '+side+' hand raised, palm outward.';
     return text;
   }
   function generate(plan,count,round) {
@@ -122,7 +145,7 @@ const RuyiMotionSequence=(()=>{
     args.transition=plan.sequence.transition;
     args.segments=plan.sequence.phases.map((p,i)=>{
       const local=normalized(plan,i);
-      const [segment]=base.generation(local,1,round,phrase(p,local)).segments;
+      const [segment]=base.generation(local,1,round,phrase(p,local,plan,i)).segments;
       return segment;
     });
     return args;
@@ -133,10 +156,6 @@ const RuyiMotionSequence=(()=>{
     if (plan.sequence.phases.some(p=>p.activity==='interaction' && !p.gesture))
       output.guidance.push('Unspecified interactions need contact and prop evidence before functional use.');
     output.estimate.reviewsNeeded=Math.ceil(plan.frames/240);
-  }
-  function report(c) {
-    return (c.phases||[]).map(p=>({index:p.index,status:p.status,...(p.intent?{intent:p.intent.status}:{}),
-      ...(p.gesture?{gesture:p.gesture.status}:{}),...(p.issues.length?{issue:p.issues[0].metric}:{})}));
   }
   function range(frames,start) {
     const left=frames-start;
@@ -155,5 +174,5 @@ const RuyiMotionSequence=(()=>{
       (!p.gesture || shape.gesture?.enum?.includes(p.gesture) && (!p.hand || shape.hand?.enum?.includes(p.hand))) &&
       (!counts(p.criteria) || shape.criteria?.properties?.stepsMin && shape.criteria.properties.stepsMax));
   }
-  return Object.freeze({capabilities,compile,capacity,blockers,generate,notes,report,range,supports});
+  return Object.freeze({capabilities,compile,capacity,blockers,generate,notes,range,supports});
 })();

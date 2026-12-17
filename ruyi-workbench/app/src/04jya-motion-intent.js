@@ -227,6 +227,9 @@ const RuyiMotionIntent=(()=>{
   }
   function promptFor(plan,prompt) {
     if (plan.promptHash) return prompt?.trim()||'';
+    const c=plan.checks.criteria;
+    if (plan.activity==='walk' && plan.purpose==='general' && c.stepsMax===1 && c.stepsMin===1)
+      return 'From a standstill the person shifts weight, steps forward once and stops with the other foot planted.';
     if (plan.purpose==='carry' && plan.checks.criteria.carriedBox && plan.checks.criteria.carriedBox.anchor!=='both-hands')
       return 'A person carries an object steadily with the '+plan.checks.criteria.carriedBox.anchor.replace('-',' ')+'.';
     return plan.purpose!=='general' && labels[plan.purpose] || labels[plan.activity];
@@ -245,7 +248,10 @@ const RuyiMotionIntent=(()=>{
     } else if (checks.criteria.forwardMinFraction>0 && !/\bforward\b/i.test(text))
       cues.push('Travel forward relative to the facing direction.');
     if (plan.style!=='neutral') cues.push(plan.style==='restrained'?'Use restrained gestures.':'Use expressive gestures.');
-    if (checks.criteria.stepsMin>0 && checks.criteria.stepsMin===checks.criteria.stepsMax)
+    // For a take, the step total and the per-phase count are separate
+    // measurements. Only the local prompt should prescribe its own steps.
+    if (checks.criteria.stepsMin>0 && checks.criteria.stepsMin===checks.criteria.stepsMax &&
+        !(checks.criteria.stepsMin===1 && /steps (?:forward|backward) once/.test(text)))
       cues.push(checks.criteria.stepsMin===1?'Take exactly one step and settle.':
         'Take exactly '+checks.criteria.stepsMin+' distinct steps.');
     if (plan.activity==='turn' && (checks.criteria.turnMinDegrees>0 || checks.criteria.turnMaxDegrees<0))

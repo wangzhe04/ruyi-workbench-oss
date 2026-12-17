@@ -31,7 +31,7 @@ const RuyiMotionCoach=(()=>{
     }));
   }
   function facts(m) {
-    return take(m,['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+    return take(m,['steps','stepFrames','stepSupportStatus','maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
       'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
       'forwardFraction','sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','carriedBoxPenetrationMetres',
       'carriedBoxPeakFrame','carriedBoxPeakFraction']);
@@ -66,9 +66,12 @@ const RuyiMotionCoach=(()=>{
         omittedCount:Math.max(0,a.count-3),shortlist:a.candidates.slice(0,3).map(c=>({
           ...take(c,['index','ref','sha256','status','score','selectionScore','eligible','issueCount']),
           issues:c.issues.slice(0,2),metrics:facts(c.metrics),
+          ...(c.phases?{phases:RuyiMotionPhases.report(c)}:{}),
           ...(c.intent?{intent:take(c.intent,['activity','status','score','reasons'])}:{}),
           ...(c.reference?{reference:take(c.reference,['status','score','reason'])}:{})
         }))};
+      if (a.timeMapSuggestion) view.timeMapSuggestion={...a.timeMapSuggestion,
+        ...(a.candidates[0]?.ref?{sourceRef:a.candidates[0].ref}:{})};
       if (a.reference) {
         view.reference={...take(a.reference,['status','reason','ref','sourceSha256','weight','advisoryOnly','skeleton','frames','fps']),
           angles:sample(a.reference.angles,metrics,['p05Degrees','p50Degrees','p95Degrees','spanDegrees'])};
@@ -81,9 +84,15 @@ const RuyiMotionCoach=(()=>{
     }
     if (r.artifacts?.some(a=>a.type==='motion.clip')) {
       const masters=r.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');
+      const reverted=masters.some(m=>m.timeMap?.status==='reverted');
       return {...common,count:masters.length,masters:masters.map(m=>({...take(m,['ref','sha256','candidate','frames','fps','skeleton','fidelity']),
+        ...(m.timeMap?{sourceSha256:m.sourceSha256,timeMap:take(m.timeMap,['status','reason','regressions',
+          'startFrame','endFrame','holdFrames','maxRootOffsetMetres','lostSupportFrames','lostSupportRuns'])}:{}),
         metrics:facts(m.metrics),biomechanics:take(m.biomechanics,['status','eligible','score','hardFailures','softWarnings'])})),
-        next:'Use a brief with refs to audition these exact sources before selection.'};
+        ...(r.replaceRange?{patch:take(r.replaceRange,['startFrame','endFrame','bodyPart','strength','blendFrames',
+          'generatedFrames','preservedFrames'])}:{}),
+        next:reverted?'This trial was rolled back. Keep the original. Inspect its guard before revising.':
+          'Use a brief with refs to audition these exact sources before selection.'};
     }
     return problem('unavailable','No motion observation for this receipt. Inspect without a query for the original delivery.');
   }

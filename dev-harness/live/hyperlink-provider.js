@@ -87,6 +87,7 @@ async function main() {
       assert.equal(args.suggestion?.mode,'dialogue');
       const draft=await app.toolCall('hyperlink',args,ctx);
       assert(draft.ok && draft.precision==='cue' && draft.frames===270);
+      assert.deepEqual(draft.brief.criteria,{stepsMin:1,stepsMax:1});
       assert(!JSON.stringify(draft).includes('local-only'));
       assert.deepEqual(draft.beats.map(b=>[b.cueIndex,b.edge,b.action,b.hand,b.sourceFrame,b.errorMs]),[
         [0,'start','stop-hand','right',0,0],[1,'start','step',undefined,45,0],

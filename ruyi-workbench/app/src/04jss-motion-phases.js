@@ -152,5 +152,10 @@ const RuyiMotionPhases=(()=>{
         c.status!==summary([worst,c.status])) return;
     return {phases,...(cue?{phaseIntentStatus:cue}:{}),...(signal?{phaseGestureStatus:signal}:{})};
   }
-  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture});
+  function report(c) {
+    return (c.phases||[]).map(p=>({index:p.index,status:p.status,...(p.intent?{intent:p.intent.status}:{}),
+      ...(p.metrics?.stepFrames?{steps:p.metrics.steps,stepFrames:p.metrics.stepFrames}:{}),
+      ...(p.gesture?{gesture:p.gesture.status}:{}),...(p.issues.length?{issue:p.issues[0].metric}:{})}));
+  }
+  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report});
 })();

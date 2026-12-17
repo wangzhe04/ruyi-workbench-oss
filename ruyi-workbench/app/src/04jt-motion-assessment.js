@@ -430,6 +430,10 @@ const RuyiMotionAssessment=(()=>{
     const pick=hits.find(c=>phase.cueStatus(c)!=='conflict');
     if (expected!==out.status || hits.length!==out.eligibleCount || (pick?.index??null)!==out.recommendedIndex ||
         !same(out.candidates,[...out.candidates].sort(order))) return;
+    if (v.timeMapSuggestion!==undefined) {
+      out.timeMapSuggestion=RuyiMotionTiming.suggestion(v.timeMapSuggestion,out,same);
+      if (!out.timeMapSuggestion) return;
+    }
     return out;
   }
   // Compact generation summaries and detailed diagnostic evidence both
@@ -442,6 +446,7 @@ const RuyiMotionAssessment=(()=>{
       const found=row.checks.filter(c=>c.name===name);
       return status?found.length===1 && found[0].status===status:found.length===0;
     };
+    if (!RuyiMotionTiming.reconcile(row,link,check)) return false;
     if (row.operation==='motion_audition') {
       row.audition=audition(link,limits,evidence.sameSettings);
       const a=row.artifacts[0];

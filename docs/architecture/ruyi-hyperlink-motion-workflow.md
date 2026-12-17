@@ -225,6 +225,60 @@
 
 一次 300 帧实测中，走路落脚在第 26、51 帧，转向约 +97°。急停段首尾平均速度从 6.11 降到 1.26 m/s，末尾仍在移动。系统保留了急停冲突。把第 246–293 帧的右臂换成示停后，分别要求挥手和示停能选中不同母片，错误的左手要求不能放行。该结果只代表这对本地素材。
 
+## 更改一条已有动作
+
+用 `hyperlink` 的 `action=capabilities`、`query=edits` 读取选项。先核对整条母片的来源、时长、哈希和骨架。单动作用 `seconds`，连续镜头用原来的 `phases`，`refs` 里只放一个完整的 30 fps NPZ 母片。还要保留验收时的场景、轨迹容差、接触、空间、姿势和节奏条件。不能用已回退的副本、估算姿态或未确认的裁切段作为起点。以下例子中的引用需要替换为实际库存值。
+
+### 急停不稳时，先问是否值得变速
+
+```javascript
+{
+  "action":"brief",
+  "brief":{
+    "refs":["<原片 ref>"],"groundMetres":0,
+    "phases":[
+      {"activity":"walk","seconds":2,"criteria":{"stepsMin":2,"stepsMax":2}},
+      {"activity":"run","seconds":2},
+      {"activity":"stop","seconds":2,"criteria":{"endSpeedMax":0.55}},
+      {"activity":"turn","seconds":2,"criteria":{"turnMinDegrees":65,"turnMaxDegrees":105}},
+      {"activity":"interaction","seconds":2,"gesture":"wave","hand":"right"}
+    ],
+    "suggestTimeMap":{"startFrame":120,"endFrame":240,"maxRootOffsetMetres":0.35},
+    "budget":{"generations":0,"candidates":0,"auditions":1,"reviews":0,"repairs":0,"frameSteps":0},
+    "returnNext":true
+  }
+}
+```
+
+这里只允许一次本机试片。要先确认一次 `motion_audition` 调用。窗口包括整段急停和急停后的恢复时间，限 5 至 240 帧，整片最多 600 帧，必须有且仅有一段急停。最多试算六条曲线。地面高度和根轨迹最大偏移都用米。偏移上限是用户对试算的限制，不能替代逐帧的碰撞、定点或手部接触要求。身边有障碍物时要分别描述这些条件。只给出根引导线时需要补充 `pathToleranceMetres`。
+
+读取 `timeMapSuggestion`。原件的合格数、判定和推荐不变。若结果为 `unavailable`，根据原因回看其他段的冲突、地面和支撑证据、恢复时间或偏移限制。不要放宽容差。若为 `proposed`，比较 `before`、`after`、`maxRootOffsetMetres` 和 `phaseIntentStatus`。提案仅预测急停和受检条件，不保证目标角色网格、道具或镜头构图。
+
+### 确认后才做局部变速
+
+沿用同一 `sourceRef`，比对 `sourceSha256`，保留原条件。移除 `suggestTimeMap`，把建议中的 `timeMap` 作为新请求的 `brief.timeMap`。预算设为一次修复和至少一次试片，可另给预览额度。也可以明确手填时间点。比如 `{"startFrame":0,"endFrame":60,"keys":[{"frame":15,"sourceFrame":16},{"frame":25,"sourceFrame":27.5},{"frame":30,"sourceFrame":27.5},{"frame":45,"sourceFrame":45}]}` 中，输出 25 到 30 帧取同一源时刻。左右端点固定，内部 1 至 16 个目标帧严格递增，原片时间可停驻但不能倒放，整个插值的瞬时速率限 0 至 2 倍。
+
+认可预检后才能提交 `motion_compose`。成功时只产生一份新的完整主件，按原条件再试整片，保留原件以供 A/B 对照。窗口外的根和本地旋转要一致，足部标记和辅助通道可能重算。若 `timeMap.status` 为 `reverted`，`trial` 只代表未采用的试算，查看 `reason` 和 `regressions`。回退副本保留诊断，不参与选片、替换或上轨。上游换片后，先重新核对支撑和时间点，不沿用旧曲线自动重建。
+
+### 只重做某一侧手臂
+
+```javascript
+{
+  "action":"brief",
+  "prompt":"The person raises the right hand with the palm outward and holds it still.",
+  "brief":{
+    "refs":["<原片 ref>"],"seconds":10,"steps":24,"samples":1,
+    "patch":{"startFrame":246,"endFrame":294,"bodyPart":"right-arm","strength":0.8,"blendFrames":10},
+    "budget":{"generations":1,"candidates":1,"repairs":0,"auditions":1,"reviews":2,"frameSteps":1152},
+    "returnNext":true
+  }
+}
+```
+
+此处只演示单动作字段。修订连续镜头时用原来的整组 `phases` 替换 `seconds`。若导演要把挥手改为示停，也要先在新预检中明确这个意图变更，保留其他段的约束。仅支持 22 和 77 关节人体骨架。英文说明与 `brief` 同级，单行不超过 420 个字符。部位可以指定躯干上下半身、头、左右臂、手或腿，选整身需要另行明确。强度为 0.01 至 1，窗口 30 至 300 帧，两侧各预留 2 到 120 帧的过渡且不得重叠。
+
+这里只允许一次 48 帧的生成，计 48 × 24 = 1152 帧步。完成后检查 `outside_unchanged`，局部遮罩还要检查 `unselected_unchanged`。完整审片要覆盖 300 帧，核对入点、出点、手掌朝向、双脚、根轨迹及道具接触。这个流程不会把局部预算转去重抽整片。在会话内按 `brief.id` 恢复，不重复提交。编辑、审片和写入角色工程各自需要授权。
+
 ## 按对白预排动作
 
 先在 `timeline` 查看所选版本的层号、裁切区间和时间来源。向用户核对每个动作的意图和用手习惯。只有字幕边界、转写分块边界或声音活动边界可以作为这里的计时依据。对白里的情绪和表演重音仍然需要导演判断。下面例子使用第 1 层的三段字幕，工程时间分别为 0–1200、1500–3300、4800–9000 毫秒。各索引从零起算。
@@ -242,6 +296,8 @@
 ```
 
 返回 270 帧的草案。举手、迈一步、放手和抬头各段从第 0、45、99、144 帧开始。这里的帧号是意图起点。还要看实测着地帧和手腕高度、方向，确认角色在正确时间做出了动作。可以指定 `wave`、`point`、`pause`，或用每拍的 `offsetMs` 补预备时间。手势默认右手。读回 `precision`、`cueRef`、`cueSha256`、`targetMs`、`sourceFrame` 和 `errorMs` 核对来源与取整误差。换过录音、裁切或移动图层后从新版本重新预排。
+
+草案中每个 `step` 都会加上单段精确一步的条件。存在迈步时，还会把这些步数的总和作为整片落脚次数，防止后续手势段继续走动。若台词间另有走位，请在试片前编辑整片和对应分段的条件。先示停、后放下同一只手时，兼容的中间段会沿用举手提示。指定了抓握或物体接触时要优先核对目标手的位置。
 
 可用 `startMs` 和 `endMs` 指定工程上的起止，默认从第一拍开始，到最后一个可见时间段结束。首拍前的空白作为待机占一段。每段取整后限 30 至 300 帧，共 2 至 8 段，整片最多 30 秒。若边界已被裁掉、顺序反了、间隔过短或过长，按 `beatIndex` 和 `reason` 调整选点，不自动合并或挪动原锚点。
 

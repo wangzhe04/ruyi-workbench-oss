@@ -79,6 +79,27 @@ async function main() {
       fullBytes+=bytes(full);
       const measured=full.rlink.audition;
       const clip=full.rlink.artifacts.find(a=>a.role==='master');
+      if (brief.suggestTimeMap && measured) {
+        const advice=measured.timeMapSuggestion;
+        assert.equal(advice?.advisoryOnly,true);
+        assert.equal(advice.sourceSha256,masters.get(refs[0]).sha256);
+        assert.deepEqual(advice.authorization,brief.suggestTimeMap);
+        if (spec.advice) assert.equal(advice.reason,spec.advice);
+        console.log('ADVICE',JSON.stringify({status:advice.status,reason:advice.reason,count:advice.trialCount,
+          before:advice.before,after:advice.after,offset:advice.maxRootOffsetMetres}));
+      }
+      if (brief.timeMap && clip) {
+        assert.deepEqual(full.rlink.settings.timeMap,brief.timeMap);
+        assert.equal(clip.sourceSha256,masters.get(refs[0]).sha256);
+        assert.equal(clip.timeMap.status,spec.timing||'applied');
+        console.log('TIMING',JSON.stringify({status:clip.timeMap.status,reason:clip.timeMap.reason,
+          hold:clip.timeMap.holdFrames,regressions:clip.timeMap.regressions,offset:clip.timeMap.maxRootOffsetMetres}));
+      }
+      if (brief.patch && clip) {
+        assert.equal(full.rlink.sourceHashes[full.rlink.replaceRange.source],masters.get(refs[0]).sha256);
+        for (const [k,v] of Object.entries(brief.patch)) assert.equal(full.rlink.replaceRange[k],v);
+        assert.equal(full.rlink.replaceRange.generatedFrames*brief.steps,ack.budget.used.frameSteps);
+      }
       if (brief.phases && measured) {
         assert.equal(measured.phaseCount,brief.phases.length);
         console.log('PHASES',JSON.stringify(measured.candidates.map(c=>({index:c.index,eligible:c.eligible,
@@ -108,6 +129,7 @@ async function main() {
         assert.deepEqual(ack.coverage,refreshed.coverage);
         assert.deepEqual(ack.previews,refreshed.previews);
         assert.deepEqual(ack.phases,refreshed.audition?.phases);
+        for (const field of ['timeMapSuggestion','timeMap','patch']) assert.deepEqual(ack[field],refreshed[field]);
         if (!ack.next) assert.deepEqual(ack.items,refreshed.items);
         assert.deepEqual(ack.budget,refreshed.budget);
         assert.equal(ack.candidate,refreshed.candidate);
@@ -137,6 +159,10 @@ async function main() {
     assert.equal(repeated.briefId,id);
     assert.deepEqual(repeated.coverage,plan.coverage);
     if (brief.phases) assert.deepEqual(repeated.audition?.phases,plan.audition?.phases);
+    for (const field of ['timeMapSuggestion','timeMap','patch']) {
+      assert.deepEqual(repeated[field],plan[field]);
+      if (brief[field==='timeMapSuggestion'?'suggestTimeMap':field]) assert.equal(plan[field]?.sourceRef,refs[0]);
+    }
     if (brief.actions) {
       assert.deepEqual(repeated.items,plan.items);
       assert.deepEqual(plan.items.map(r=>r.activity),brief.actions.map(r=>r.activity));

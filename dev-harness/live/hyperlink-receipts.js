@@ -39,6 +39,18 @@ async function main() {
       const item=(await app.RuyiHyperLink.inspect({action:'inspect',run:result.rlink.run},ctx,config)).receipt;
       assert.equal(item.operation,manifest.operation);
       assert.equal(item.artifacts.length,manifest.artifacts.length);
+      if (manifest.settings?.timeMap) {
+        const master=item.artifacts.find(a=>a.role==='master' && a.type==='motion.clip');
+        assert.deepEqual(item.settings.timeMap,manifest.settings.timeMap);
+        assert.deepEqual(master.timeMap,manifest.artifacts.find(a=>a.path===master.path).timeMap);
+        assert.equal(master.sourceSha256,item.sourceHashes[item.sources[0]]);
+        assert.equal(item.delivery==='time_map_reverted',master.timeMap.status==='reverted');
+        const short=await app.RuyiHyperLink.inspect({action:'inspect',run:item.run,query:'motion'},ctx,config);
+        assert.equal(short.receipt.masters[0].timeMap.status,master.timeMap.status);
+        assert.equal(short.receipt.masters[0].sourceSha256,master.sourceSha256);
+      }
+      if (manifest.audition?.timeMapSuggestion)
+        assert.deepEqual(item.audition.timeMapSuggestion,manifest.audition.timeMapSuggestion);
       if (manifest.operation==='kimodo_review' && raw.result?.source==='video') {
         const info=await app.RuyiHyperLink.inspect({action:'inspect',run:item.run,query:'motion'},ctx,config);
         assert(info.ok && info.receipt.summaryOnly && info.receipt.reviewRequired && info.receipt.proxy);
@@ -55,6 +67,8 @@ async function main() {
           assert.equal(short.receipt.audition.recommendedIndex,manifest.audition.recommendedIndex);
           assert.equal(short.receipt.audition.shortlist.length,Math.min(manifest.audition.count,3));
           assert.equal(short.receipt.audition.omittedCount,Math.max(0,manifest.audition.count-3));
+          if (manifest.audition.timeMapSuggestion)
+            assert.equal(short.receipt.audition.timeMapSuggestion.reason,manifest.audition.timeMapSuggestion.reason);
           if (manifest.audition.reference) assert.equal(short.receipt.audition.reference.sourceSha256,manifest.audition.reference.sourceSha256);
         }
         if (manifest.editor?.targetRig) {

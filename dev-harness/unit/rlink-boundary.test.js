@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases',
+  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionTiming',
   'buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
@@ -616,6 +616,15 @@ test('an explicit dialogue draft uses visible cue edges, keeps the ledger read-o
     {activity:'walk',seconds:1.8,criteria:{stepsMin:1,stepsMax:1}},
     {activity:'interaction',seconds:1.5,gesture:'lower-hand',hand:'left'},{activity:'interaction',seconds:4.2,gesture:'look-up'}]);
   assert.deepEqual(draft.brief.budget,{generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0});
+  assert.deepEqual(draft.brief.criteria,{stepsMin:1,stepsMax:1});
+  const acting=await getBrief({...draft.brief,budget:{generations:1,candidates:1,reviews:0,repairs:0,auditions:1},
+    phases:draft.brief.phases.map(p=>p.hand?{...p,hand:'right'}:p)},c);
+  assert.equal(acting.stage,'generate',JSON.stringify(acting));
+  const prompts=acting.next.arguments.segments.map(s=>s.text);
+  assert.match(prompts[1],/steps forward once.*right hand raised/);
+  assert.doesNotMatch(prompts.join(' '),/arm swing|alternating steps/);
+  assert([0,2,3].every(i=>prompts[i].includes('feet planted')));
+  assert.doesNotMatch(prompts[2],/hand raised/);
   assert(!draft.proposalId && !JSON.stringify(draft).includes('private-'));
   const lead=await preview({...plan,startMs:0,beats:[beats[0],{...beats[1],offsetMs:7},
     {...beats[2],action:'pause',hand:undefined},beats[3]]});
@@ -1116,6 +1125,73 @@ test('audition preserves feasibility before scores, binds each source and reject
   ]) assert.equal((await run(change)).rlink.state,'invalid');
 });
 
+const timeCurve=()=>({startFrame:0,endFrame:60,keys:[{frame:15,sourceFrame:16},
+  {frame:25,sourceFrame:27.5},{frame:30,sourceFrame:27.5},{frame:45,sourceFrame:45}]});
+function timeReport(spec,regression=false) {
+  const before={maxRootStepMetres:.06,maxRootAcceleration:5,maxHorizontalAcceleration:5,peakRotationDegrees:12,
+    maxContactStepMetres:.01,maxContactDriftMetres:.04,maxContactPathMetres:.1,maxPenetrationMetres:.002,
+    contactPairs:38,doubleSupportFrames:9,contactStatus:'estimated'};
+  return {schema:'ruyi.motion.time-map.v1',interpolation:'monotone_cubic',...app.RuyiMotionTiming.curve(spec,60),
+    maxRootOffsetMetres:.2,before,trial:{...before,maxPenetrationMetres:regression ? .003 : .002},
+    lostSupportFrames:0,lostSupportRuns:0,status:regression?'reverted':'applied',
+    reason:regression?'regression':'accepted',regressions:regression?['maxPenetrationMetres']:[]};
+}
+
+test('timing validation checks interpolated rate, guard coverage, contact loss and measured regressions',()=>{
+  const {curve,report}=app.RuyiMotionTiming;
+  const spec=timeCurve(),keys=spec.keys,shape=curve(spec,60);
+  assert.equal(shape.holdFrames,6);
+  assert.equal(shape.minRate,0);
+  assert(shape.maxRate>1 && shape.maxRate<=2);
+  const read=(change={},fallback=false)=>report({...timeReport(spec,fallback),...change},spec,60);
+  const normal=read();
+  assert.equal(normal.status,'applied');
+  assert.equal(read({},true).status,'reverted');
+  assert.equal(curve(spec,59),undefined);
+  for (const edit of [{startFrame:-1},{endFrame:4},{keys:[]},{keys:[keys[0],keys[0]]},
+    {keys:[{frame:59,sourceFrame:55}]},{keys:[{frame:1,sourceFrame:0}]},
+    {keys:[{frame:20,sourceFrame:20}]},{keys:[{frame:25.5,sourceFrame:25}]},
+    {keys:[{frame:22,sourceFrame:27},{frame:25,sourceFrame:25}]},
+    {keys:[{frame:20,sourceFrame:39}]},{keys:[{frame:2,sourceFrame:2.5,text:'extra'}]},
+    {keys:[{frame:19,sourceFrame:NaN}]},{keys:Array(17).fill(keys[0])}]) assert.equal(curve({...spec,...edit}),undefined);
+  for (const change of [{holdFrames:5},{guardStartFrame:5},{guardEndFrame:53},{status:'reverted'},{reason:'regression'},
+    {minRate:-.01},{maxRate:1},{maxShiftFrames:0},{lostSupportRuns:1},{lostSupportFrames:1},
+    {regressions:['maxRootAcceleration']},{note:'hidden'},
+    {trial:{...normal.before,contactStatus:'sparse'}},{before:{...normal.before,maxContactDriftMetres:null}},
+    {trial:{...normal.before,maxRootAcceleration:6}},{before:{...normal.before,contactPairs:60}}])
+    assert.equal(read(change),undefined,JSON.stringify(change));
+  assert.equal(read({lostSupportRuns:1,regressions:['maxPenetrationMetres','lostSupportRuns']},true).status,'reverted');
+  assert.equal(read({trial:{...normal.before,contactStatus:'sparse'},reason:'missing_evidence',status:'reverted'}).status,'reverted');
+});
+
+test('an optional stop timing suggestion is bounded by the original take, blockers and measured brake',()=>{
+  const phase={index:1,startFrame:120,endFrame:180,checks:{},status:'measured',intent:{activity:'stop',status:'conflict',
+    score:5,signals:{startSpeedMetresPerSecond:4,endSpeedMetresPerSecond:1.2,brakingFraction:.7}}};
+  const c={phases:[phase,{index:2,startFrame:180,endFrame:300,status:'passed'}],checks:{phases:'passed'},
+    status:'passed',frames:300,fps:30,joints:77,sha256:sha('timing advice')};
+  const auth={startFrame:120,endFrame:240,maxRootOffsetMetres:.25};
+  const id={schema:'ruyi.motion.time-map-suggestion.v1',reviewRequired:true,advisoryOnly:true,sourceSha256:c.sha256,
+    authorization:auth,phaseIndex:1,trialCount:1,rechecked:true};
+  const value={...id,status:'proposed',reason:'improved_stop',timeMap:{"startFrame":120,"endFrame":240,"keys":[{"frame":131,"sourceFrame":131},{"frame":132,"sourceFrame":132},{"frame":138,"sourceFrame":138.52083},{"frame":144,"sourceFrame":144.66667},{"frame":150,"sourceFrame":151.0625},{"frame":156,"sourceFrame":157.83333},{"frame":162,"sourceFrame":165.10417},{"frame":168,"sourceFrame":173},{"frame":176,"sourceFrame":178.5},{"frame":181,"sourceFrame":178.5},{"frame":204,"sourceFrame":204}]},
+    holdFrames:6,holdSourceFrame:178.5,
+    before:{status:'conflict',score:5,endSpeedMetresPerSecond:1.2,brakingFraction:.7},
+    after:{status:'supported',score:78,endSpeedMetresPerSecond:.45,brakingFraction:.88},
+    maxRootOffsetMetres:.21,trialStatus:'passed',phaseIntentStatus:'supported'};
+  const validate=(v,candidate=c)=>app.RuyiMotionTiming.suggestion(v,{count:1,candidates:[candidate]},app.RuyiMotionEvidence.sameSettings);
+  assert.deepEqual(validate(value),value);
+  const no={...id,status:'unavailable',reason:'constraints_unmet'};
+  assert.deepEqual(validate(no),no);
+  assert(!validate({...no,timeMap:timeCurve()}));
+  assert(!validate({...no,rechecked:false}));
+  for (const change of [{advisoryOnly:false},{sourceSha256:sha('other')},{reviewRequired:false},{phaseIndex:2},
+    {trialCount:7},{authorization:{...auth,endFrame:29}},{holdFrames:7},{holdSourceFrame:177.5},
+    {phaseIntentStatus:'conflict'},{maxRootOffsetMetres:.26},{before:{...value.before,score:0}},
+    {after:{...value.after,brakingFraction:.6}},{after:{...value.after,endSpeedMetresPerSecond:1.1}},
+    {trialStatus:'measured'},{rechecked:false},{notes:'private'}]) assert(!validate({...value,...change}),JSON.stringify(change));
+  for (const change of [{frames:601},{joints:34},{checks:{space:'failed'}},
+    {phases:[phase,{...c.phases[1],gesture:{status:'conflict'}}]}]) assert(!validate(value,{...c,...change}));
+});
+
 test('phase evidence binds windows, contact events, scores and every approved threshold',()=>{
   const {RuyiMotionPolicy:p,RuyiMotionPhases:ph,RuyiMotionAssessment:a}=app;
   const first={startFrame:0,endFrame:30,intent:'walk',criteria:{forwardMinFraction:.5,stepsMin:1,riseMinMetres:-0}};
@@ -1428,6 +1504,152 @@ async function controlled(work) {
     return await work(scoped,sent,statusById);
   } finally { client.tools=tools;client.callTool=call; }
 }
+
+test('a timing repair consumes exactly one edit and preserves original and rollback evidence',()=>controlled(async(c,sent)=>{
+  const first=complete(sha('timing-brief').slice(0,32));
+  Object.assign(first.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const a=(await status(first,c)).rlink.artifacts[0];
+  const base={seconds:2,refs:[a.ref],timeMap:timeCurve(),groundMetres:0,budget:{reviews:0}};
+  const original=client.callTool;
+  const tools=client.tools.find(t=>t.name==='motion_compose').inputSchema.properties;
+  const plan=await getBrief(base,c);
+  assert.equal(plan.stage,'repair',JSON.stringify(plan));
+  assert.equal(plan.estimate.frameSteps,0);
+  assert.deepEqual(plan.budget.limits,{generations:0,candidates:0,repairs:1,reviews:0,auditions:1,frameSteps:0});
+  assert.equal((await runner(plan,c)).ok,false);
+  tools.timeMap={};
+  assert.equal((await runner(plan,c,{timeMap:{...timeCurve(),startFrame:1}})).ok,false);
+  assert.equal(sent.length,1);
+  let regression=false;
+  client.callTool=async(name,args)=>{
+    if (name!=='motion_compose') return original(name,args);
+    const {expectedSources,clips,idempotencyKey,timeMap,groundMetres,expectedFrames,blender,unreal}=args;
+    assert.deepEqual(clips,[{source:a.path}]);
+    assert.deepEqual(expectedSources,{[a.path]:a.sha256});
+    const id=sha(schema+'/motion/'+idempotencyKey).slice(0,32);
+    const result=complete(id,sha(id));
+    Object.assign(result.rlink.artifacts[0],{fidelity:'native_skeleton',skeleton:'somaskel77',
+      sourceSha256:a.sha256,timeMap:timeReport(timeMap,regression)});
+    Object.assign(result.rlink,{operation:name,sources:[a.path],sourceHashes:expectedSources,
+      timeline:{ranges:[{source:a.path,sourceStart:0,sourceEnd:60,sourceFps:30,startFrame:0,endExclusive:60}]},
+      settings:{timeMap,groundMetres,expectedFrames,blender,unreal}});
+    result.rlink.checks.push({name:'outside_unchanged',status:'passed'},
+      {name:'time_map_guard',status:regression?'failed':'passed'});
+    return result;
+  };
+  const revised=await runner(plan,c);
+  assert(revised.ok,JSON.stringify(revised));
+  const next=await getBrief({id:plan.briefId},c);
+  assert.equal(next.stage,'audition',JSON.stringify(next));
+  assert.equal(next.timeMap.status,'applied');
+  assert.notEqual(next.timeMap.ref,a.ref);
+  assert.equal(next.timeMap.sourceRef,a.ref);
+  assert.equal(next.timeMap.sourceSha256,a.sha256);
+  await runner(next,c);
+  const final=await getBrief(base,c);
+  assert.equal(final.stage,'stop');
+  assert.deepEqual(final.timeMap,next.timeMap);
+  assert.equal(final.candidate,next.timeMap.ref);
+  assert.deepEqual(final.budget.used,plan.budget.limits);
+  assert.equal((await runner(plan,c)).ok,false);
+  regression=true;
+  const altered={...base,groundMetres:.01};
+  assert((await runner(await getBrief(altered,c),c)).ok);
+  const failed=await getBrief(altered,c);
+  assert.equal(failed.timeMap.status,'reverted');
+  assert.deepEqual(failed.reasons,['time_map_reverted']);
+  assert.equal(failed.budget.used.auditions,0);
+  assert(!failed.next && !failed.candidate);
+  assert.equal((await getBrief({...base,refs:[failed.timeMap.ref]},c)).stage,'blocked');
+  const library=await link.inspect({action:'library'},c,config);
+  const undo=library.items.find(m=>m.ref===failed.timeMap.ref);
+  assert.equal(undo.timeMap.reason,'regression');
+  assert.equal(undo.delivery,'time_map_reverted');
+  assert.equal(undo.sourceSha256,a.sha256);
+  assert.equal((await link.inspect({action:'compose',clips:[{ref:undo.ref}]},c,config)).ok,false);
+  assert.equal((await link.inspect({action:'patch',ref:undo.ref,startFrame:10,endFrame:40,prompt:'Wave.'},c,config)).ok,false);
+  const save={track:'rolled-back',expectedRevision:0,run:undo.run,ref:undo.ref,digest:undo.digest};
+  assert.equal((await link.inspect(save,c,config,true)).code,'rlink.candidate');
+  assert.equal((await link.inspect({...save,run:a.ref.split(':')[1],ref:a.ref,digest:library.items.find(m=>m.ref===a.ref).digest,
+    layers:[{ref:a.ref,atMs:0},{ref:undo.ref,atMs:20}]},c,config,true)).code,'rlink.candidate');
+  assert.equal((await getBrief({...base,budget:{repairs:0}},c)).stage,'stop');
+  assert.equal((await getBrief({...base,seconds:3},c)).stage,'blocked');
+  for (const change of [{refs:[]},{groundMetres:undefined},{timeMap:{...timeCurve(),endFrame:61}},
+    {timeMap:{...timeCurve(),keys:[]}},{timeMap:null},{lockFeet:true},{suggestTimeMap:{}},
+    {skeleton:'g1skel34'},{query:'unrelated'}])
+    assert.equal((await getBrief({...base,...change},c)).ok,false,JSON.stringify(change));
+}));
+
+test('a body revision cannot expand its window, spend on the entire take or skip re-audition',()=>controlled(async(c,sent)=>{
+  const first=complete(sha('body-brief').slice(0,32));
+  Object.assign(first.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const a=(await status(first,c)).rlink.artifacts[0];
+  const patch={startFrame:15,endFrame:45,bodyPart:'right-arm',strength:.8,blendFrames:8};
+  const prompt='The actor waves with the right hand.';
+  const spec={phases:[{activity:'walk',seconds:1},{activity:'turn',seconds:1}],refs:[a.ref],steps:24,
+    returnNext:true,patch,budget:{generations:1,candidates:1,reviews:0,frameSteps:720}};
+  const preflight=(change={},text=prompt)=>getBrief({...spec,...change},c,text);
+  const plan=await preflight();
+  assert.equal(plan.stage,'generate',JSON.stringify(plan));
+  assert.equal(plan.estimate.frames,60);
+  assert.equal(plan.estimate.generatedFrames,30);
+  assert.equal(plan.estimate.frameSteps,720);
+  assert.equal(plan.budget.limits.repairs,0);
+  const {replaceRange,segments}=plan.next.arguments;
+  assert.deepEqual(replaceRange,{...patch,source:a.path});
+  assert.deepEqual(segments,[{text:prompt,seconds:1}]);
+  assert.equal((await runner(plan,c)).ok,false);
+  client.tools.find(t=>t.name==='kimodo_generate').inputSchema.properties.replaceRange={};
+  for (const change of [{replaceRange:{...replaceRange,bodyPart:'fullbody'}},{segments:[{text:prompt,seconds:2}]},
+    {segments:[{text:'Other prompt',seconds:1}]},{quality:{attempts:2}},{device:'cuda'}])
+    assert.equal((await runner(plan,c,change)).ok,false);
+  assert.equal(sent.length,1);
+  for (const change of [{frameSteps:719},{generations:0},{candidates:0},{auditions:0}]) {
+    const limited=await preflight({budget:{...spec.budget,...change}});
+    assert.equal(limited.stage,'stop');
+    assert(!limited.next);
+  }
+  for (const change of [{endFrame:44},{startFrame:-1},{bodyPart:'nose'},{strength:0},{blendFrames:16},{source:a.path}])
+    assert.equal((await preflight({patch:{...patch,...change}})).ok,false);
+  for (const change of [{refs:[]},{samples:2},{skeleton:'somaskel30'},{timeMap:timeCurve()},{lockFeet:true}])
+    assert.equal((await preflight(change)).ok,false);
+  assert.equal((await preflight({},'')).ok,false);
+  assert.equal((await preflight({},'private\ntext')).ok,false);
+  const original=client.callTool;
+  client.callTool=async(name,args)=>{
+    if (name!=='kimodo_generate') return original(name,args);
+    assert.deepEqual(args.replaceRange,replaceRange);
+    assert.deepEqual(args.expectedSources,{[a.path]:a.sha256});
+    assert.equal(args.quality.attempts,1);
+    assert.equal(args.review,false);
+    const id=sha(schema+'/motion/'+args.idempotencyKey).slice(0,32);
+    const result=complete(id,sha(id));
+    Object.assign(result.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77',seed:args.seed});
+    Object.assign(result.rlink,{sources:[a.path],sourceHashes:args.expectedSources,
+      replaceRange:{...args.replaceRange,generatedFrames:30,preservedFrames:30}});
+    result.rlink.checks.push({name:'outside_unchanged',status:'passed'},{name:'unselected_unchanged',status:'passed'});
+    return result;
+  };
+  const audit=await runner(plan,c);
+  assert.equal(audit.stage,'audition',JSON.stringify(audit));
+  assert.equal(audit.patch.sourceRef,a.ref);
+  assert.equal(audit.patch.generatedFrames,30);
+  assert.equal(audit.patch.preservedFrames,30);
+  assert.equal(audit.budget.used.frameSteps,720);
+  const final=await runner(audit,c);
+  assert.equal(final.stage,'stop',JSON.stringify(final));
+  assert.equal(final.candidate,audit.patch.ref);
+  assert.deepEqual(final.patch,audit.patch);
+  const listing=(await link.inspect({action:'library'},c,config)).items.find(m=>m.ref===audit.patch.ref);
+  assert.deepEqual(listing.patch,{...patch,sourceSha256:a.sha256,generatedFrames:30,preservedFrames:30});
+  assert.deepEqual(final.budget.used,plan.budget.limits);
+  const job=sent.find(s=>s.name==='motion_audition');
+  assert.equal(job.args.phases.at(-1).endFrame,60);
+  assert.notEqual(job.args.motions[0],a.path);
+  const journal=path.join(storeOf(c.workingDir),'brief-'+plan.briefId+'-01.json');
+  assert(!fs.readFileSync(journal,'utf8').includes(prompt));
+  assert.equal((await runner(plan,c)).ok,false);
+}));
 
 test('continuous take binds the whole plan and pays for only the missing review windows',()=>controlled(async(c,sent)=>{
   const phases=[{activity:'walk',seconds:2},{activity:'run',seconds:2},{activity:'stop',seconds:2},

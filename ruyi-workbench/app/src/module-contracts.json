@@ -4758,6 +4758,22 @@
       "requires": []
     },
     {
+      "file": "04jsa-motion-timing.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionTiming"
+      ],
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jss-motion-phases.js",
       "layer": "unclassified",
       "provides": [
@@ -4790,6 +4806,13 @@
         {
           "provider": "04js-motion-policy.js",
           "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jsa-motion-timing.js",
+          "symbol": "RuyiMotionTiming",
           "kinds": [
             "read"
           ]
@@ -4899,6 +4922,13 @@
           ]
         },
         {
+          "provider": "04jsa-motion-timing.js",
+          "symbol": "RuyiMotionTiming",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jt-motion-assessment.js",
           "symbol": "RuyiMotionAssessment",
           "kinds": [
@@ -4940,6 +4970,13 @@
         {
           "provider": "04js-motion-policy.js",
           "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jss-motion-phases.js",
+          "symbol": "RuyiMotionPhases",
           "kinds": [
             "read"
           ]
@@ -4986,6 +5023,50 @@
         {
           "provider": "04jya-motion-intent.js",
           "symbol": "RuyiMotionIntent",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04jye-motion-revision.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionRevision"
+      ],
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jsa-motion-timing.js",
+          "symbol": "RuyiMotionTiming",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jya-motion-intent.js",
+          "symbol": "RuyiMotionIntent",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyd-motion-sequence.js",
+          "symbol": "RuyiMotionSequence",
           "kinds": [
             "read"
           ]
@@ -5065,6 +5146,13 @@
         {
           "provider": "04jyd-motion-sequence.js",
           "symbol": "RuyiMotionSequence",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jye-motion-revision.js",
+          "symbol": "RuyiMotionRevision",
           "kinds": [
             "read"
           ]
@@ -5220,6 +5308,13 @@
           ]
         },
         {
+          "provider": "04jsa-motion-timing.js",
+          "symbol": "RuyiMotionTiming",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jt-motion-assessment.js",
           "symbol": "RuyiMotionAssessment",
           "kinds": [
@@ -5299,6 +5394,13 @@
         {
           "provider": "04jyd-motion-sequence.js",
           "symbol": "RuyiMotionSequence",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jye-motion-revision.js",
+          "symbol": "RuyiMotionRevision",
           "kinds": [
             "read"
           ]

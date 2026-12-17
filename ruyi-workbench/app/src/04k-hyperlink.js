@@ -160,7 +160,7 @@ Object.assign(RuyiHyperLink, (() => {
       } catch { /* in use, already gone or replaced */ }
     }
   }
-  function artifact(a, i, run) {
+  function artifact(a, i, run, settings) {
     const row = { ref: 'rlink:' + run + ':' + i, type: typeof a?.type === 'string' && token.test(a.type) ? a.type : 'file',
       role: typeof a?.role === 'string' && token.test(a.role) ? a.role : 'unknown' };
     if (typeof a?.fidelity === 'string' && token.test(a.fidelity)) row.fidelity = a.fidelity;
@@ -181,6 +181,10 @@ Object.assign(RuyiHyperLink, (() => {
       if (a.spaceSummary) row.spaceSummary=RuyiMotionAssessment.summary(a.spaceSummary,true);
       if (a.biomechanics) row.biomechanics=RuyiMotionAssessment.biomechanics(a.biomechanics,0,a.frames,a.fps);
       if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
+      if (a.timeMap && typeof a.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
+        row.timeMap=RuyiMotionTiming.report(a.timeMap,settings?.timeMap,a.frames);
+        row.sourceSha256=a.sourceSha256;
+      }
     }
     if (['proxy','preview'].includes(row.role) && typeof a?.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
       row.sourceSha256=a.sourceSha256;
@@ -199,7 +203,7 @@ Object.assign(RuyiHyperLink, (() => {
     return row;
   }
   function compact(link, run, identity) {
-    const artifacts = (Array.isArray(link.artifacts) ? link.artifacts : []).slice(0, 128).map((a,i) => artifact(a, i, run));
+    const artifacts = (Array.isArray(link.artifacts) ? link.artifacts : []).slice(0, 128).map((a,i) => artifact(a, i, run,link.settings));
     const checks = (Array.isArray(link.checks) ? link.checks : []).slice(0, 24)
       .filter(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status))
       .map(c => ({ name: c.name, status: c.status }));
@@ -262,6 +266,7 @@ Object.assign(RuyiHyperLink, (() => {
         !(['scene_constraints','space_constraints','biomechanics_limits'].includes(c.name) &&
           ['motion_analyze','motion_loop','motion_compose'].includes(link.operation)) &&
         !(c.name==='audition_constraints' && link.operation==='motion_audition') &&
+        !(c.name==='time_map_guard' && link.operation==='motion_compose') &&
         !(link.operation==='motion_analyze' && c.name==='analysis_limits') &&
         !(['motion_loop','motion_compose'].includes(link.operation) && c.name==='effector_targets'))) item.state = 'invalid';
     return item;
@@ -484,7 +489,7 @@ Object.assign(RuyiHyperLink, (() => {
         return problem('brief','Use an accessible Motion 2 session with protected submissions and status access.');
       try {
         managed=await RuyiMotionBrief.create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,
-          resolveRef,delivered,problem,auditionFields:client.tools.find(t=>t.name==='motion_audition')?.inputSchema?.properties})
+          resolveRef,delivered,problem,tools:client.tools,auditionFields:client.tools.find(t=>t.name==='motion_audition')?.inputSchema?.properties})
           .submission(name,args,rlinkBrief);
       } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
       if (!managed.ok) return managed;
@@ -720,14 +725,16 @@ Object.assign(RuyiHyperLink, (() => {
       }
       if (!row.legacy && !RuyiMotionAssessment.reconcile(row,link,qualityLimits,RuyiMotionEvidence)) row.state='invalid';
       if (row.operation==='kimodo_generate' && link.replaceRange) {
-        const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1}=link.replaceRange;
+        const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1,blendFrames}=link.replaceRange;
         if (safePath(source) && row.sourceHashes?.[source] && bounded(startFrame,9599) && bounded(endFrame,9600) &&
             endFrame>startFrame && endFrame-startFrame===generatedFrames && bounded(preservedFrames,9600) &&
             row.artifacts.some(a=>a.role==='master' && a.frames===generatedFrames+preservedFrames && a.frames>=endFrame) &&
             row.checks.some(c=>c.name==='outside_unchanged' && c.status==='passed') &&
             bodyParts.has(bodyPart) && Number.isFinite(strength) && strength>=.01 && strength<=1 &&
+            (blendFrames===undefined || bounded(blendFrames,Math.min(120,Math.floor(generatedFrames/2))) && blendFrames>=2) &&
             (bodyPart==='fullbody'||row.checks.some(c=>c.name==='unselected_unchanged' && c.status==='passed')))
-          row.replaceRange={source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart,strength};
+          row.replaceRange={source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart,strength,
+            ...(blendFrames!==undefined?{blendFrames}:{})};
         else row.state='invalid';
       }
       if (link.quality) row.quality=qualityView(link.quality);
@@ -817,6 +824,7 @@ Object.assign(RuyiHyperLink, (() => {
     let frames = 0, lastFrames = 0, previousOverlap = 0, robot = null;
     for (let i=0; i<args.clips.length; ++i) {
       const c = args.clips[i], a = selected.get(c?.ref);
+      if (a?.timeMap?.status==='reverted') return problem('candidate','This timing edit was rolled back. Use the original master.');
       if (a?.fidelity === 'contains_estimated_pose') return problem('precision', 'Estimated poses are proxy-derived. Use original masters for a verified edit.');
       if (!a || a.role !== 'master' || a.type !== 'motion.clip' || !a.path?.endsWith('/motion.npz') ||
           !a.sha256 || !a.frames || a.fps !== 30 || ![22,30,34,77].includes(a.joints)) return problem('precision', 'Use a verified 30 fps NPZ master. Legacy paths remain available via motion_compose.');
@@ -928,6 +936,8 @@ Object.assign(RuyiHyperLink, (() => {
       }
       const found = !l.event && await resolveRef(lookup,l.ref);
       if (!found) return problem('stale','A timeline layer is unavailable or changed.');
+      if (saving && found.a.timeMap?.status==='reverted')
+        return problem('candidate','This timing edit was rolled back. Add the original master instead.');
       const {row,a} = found;
       const timed = a.fps && a.frames;
       const known = timed ? Math.ceil(a.frames*1000/a.fps) : row.timeline?.durationMs;
@@ -1014,6 +1024,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   function patchPlan(args, item) {
     const a = item?.a;
+    if (a?.timeMap?.status==='reverted') return problem('candidate','Patch the original master after rollback.');
     const startFrame=args.startFrame, endFrame=args.endFrame, n=endFrame-startFrame;
     if (item?.row?.profile!=='motion' || a.type!=='motion.clip' || a.role!=='master' || !safePath(a.path) || a.fps!==30 ||
         !['generated','native_skeleton','retargeted'].includes(a.fidelity)) return problem('precision','Use a full, verified engine master.');
@@ -1033,7 +1044,8 @@ Object.assign(RuyiHyperLink, (() => {
       unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
   }
   function reuseCandidate(row) {
-    return row?.state==='done' && !row.scope && !row.legacy && !['targets_unmet','scene_unmet','space_unmet','biomechanics_unmet'].includes(row.delivery) && row.artifacts?.length>0 &&
+    return row?.state==='done' && !row.scope && !row.legacy &&
+      !['targets_unmet','scene_unmet','space_unmet','biomechanics_unmet','time_map_reverted'].includes(row.delivery) && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
   }
@@ -1150,6 +1162,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (args.action==='rebuild') {
       const replacement=await resolveRef(lookup,args.replacement);
       const old=origin?.a, fresh=replacement?.a;
+      if (fresh?.timeMap?.status==='reverted') return problem('candidate','A rollback cannot replace the original master.');
       if (!old || !fresh || !old.path || !fresh.path || old.role!=='master' || fresh.role!=='master' ||
           old.type!=='motion.clip'||fresh.type!==old.type||old.joints!==fresh.joints||old.frames!==fresh.frames||
           old.fps!==30||fresh.fps!==30||old.path===fresh.path||old.fidelity==='contains_estimated_pose'||
@@ -1172,6 +1185,9 @@ Object.assign(RuyiHyperLink, (() => {
         if (kinds.get(to)==='reuse') { reused.push(to); continue; }
         if ((byTo.get(to)||[]).some(e=>e.kind==='input' && kinds.get(e.from)==='rebuild')) {
           tasks.push({run:to,action:'review',operation:row.operation,reason:'blocked'}); continue;
+        }
+        if (row.settings?.timeMap) {
+          tasks.push({run:to,action:'review',operation:row.operation,reason:'timing_source_changed'});continue;
         }
         if (row.operation!=='motion_compose' || !row.settings || row.settings.incomplete || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
           tasks.push({run:to,action:'review',operation:row.operation});continue;
@@ -1280,7 +1296,10 @@ Object.assign(RuyiHyperLink, (() => {
       const score=scores.get(a.path);
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
+      const patch=row.replaceRange && {...row.replaceRange,sourceSha256:row.sourceHashes?.[row.replaceRange.source]};
+      if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
+        ...(patch?{patch}:{}),
         scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
@@ -1314,6 +1333,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    if (!select && args.action==='capabilities' && args.query==='edits')
+      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
+        brief:RuyiMotionRevision.capabilities};
     if (!select && args.action==='capabilities' && args.query==='sequence')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionSequence.capabilities};
@@ -1490,6 +1512,8 @@ Object.assign(RuyiHyperLink, (() => {
         let item = await lookup(args.run);
         if (!item) return missing();
         if (!delivered(item) || item.legacy || item.digest !== args.digest || !item.artifacts?.length) return problem('stale','A completed matching receipt is required.');
+        if (item.artifacts.some(a=>a.timeMap?.status==='reverted'))
+          return problem('candidate','This edit was rolled back. Select the original master.');
         const masters = item.artifacts.filter(a => a.role === 'master');
         if (item.state==='partial' && !masters.some(a=>a.ref===args.ref)) return problem('candidate','Explicitly select one accepted master from the incomplete batch.');
         if ((args.ref !== undefined && !item.artifacts.some(a => a.ref === args.ref)) ||
