@@ -120,11 +120,72 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
   return {ok:true,...anchor};
 }
 
-// Derive timings from cue boundaries only. Do not infer word timestamps,
-// emotional emphasis or phonemes from text or from an ASR decoder chunk.
-// Both preview and publication compute the proposal from the current ledger.
+// Compile only the timings and the caller's explicit acting choices. An ASR
+// chunk or an energy interval cannot decide which word or speaker owns a cue.
+// This read-only draft has no confirmation token and never edits the ledger.
+async function hyperlinkDialoguePlan(layers,options,lookup,{resolveRef,bounded,maxMs,problem}) {
+  const {cueLayer,beats:input}=options;
+  const invalid=(beatIndex,reason)=>problem('timing','Check dialogue order, visible cue edges and phase durations.',
+    {beatIndex,reason});
+  if (!bounded(cueLayer,layers.length-1) || !Array.isArray(input) || input.length<2 || input.length>8 ||
+      Object.keys(options).some(k=>!['mode','cueLayer','beats','startMs','endMs'].includes(k)))
+    return invalid(0,'duration');
+  const layer=layers[cueLayer],record=await resolveRef(lookup,layer.ref);
+  const precision=hyperlinkCuePrecision(record),cues=record?.row.timeline?.segments;
+  if (!precision || !cues?.length) return invalid(0,'outside');
+  const offset=layer.atMs-layer.inMs,beats=[],phases=[];
+  const visible=s=>s.startMs<layer.outMs && s.endMs>layer.inMs;
+  const handGestures=['stop-hand','lower-hand','wave','point'];
+  for (const [i,raw] of input.entries()) {
+    if (!raw || typeof raw!=='object' || Array.isArray(raw) ||
+        Object.keys(raw).some(k=>!['cueIndex','edge','action','hand','offsetMs'].includes(k))) return invalid(i,'outside');
+    const {cueIndex,edge,offsetMs=0,action}=raw;
+    const sided=handGestures.includes(action);
+    if (!bounded(cueIndex,cues.length-1) || !['start','end'].includes(edge) ||
+        !Number.isSafeInteger(offsetMs) || Math.abs(offsetMs)>60000 ||
+        !sided && !['look-up','step','pause'].includes(action) ||
+        raw.hand!==undefined && (!sided || !['left','right'].includes(raw.hand))) return invalid(i,'outside');
+    const cue=cues[cueIndex],time=cue[edge==='start'?'startMs':'endMs'];
+    if (!visible(cue) || time<layer.inMs || time>layer.outMs) return invalid(i,'outside');
+    const cueMs=time+offset,targetMs=cueMs+offsetMs;
+    if (!bounded(targetMs,maxMs-1)) return invalid(i,'outside');
+    if (i && targetMs<=beats.at(-1).targetMs) return invalid(i,'order');
+    beats.push({cueIndex,edge,offsetMs,action,...(sided?{hand:raw.hand??'right'}:{}),cueMs,targetMs});
+  }
+  const {startMs=beats[0].targetMs,endMs=Math.min(layer.outMs,Math.max(...cues.filter(visible).map(s=>s.endMs)))+offset}=options;
+  if (!bounded(startMs,maxMs-1) || !bounded(endMs,maxMs) || startMs>=endMs) return invalid(0,'duration');
+  const frameAt=ms=>Math.round(((ms-startMs)*30)/1000);
+  const frames=frameAt(endMs);
+  if (frames>900 || frames<1 || endMs-startMs>30000) return invalid(beats.length-1,'duration');
+  for (const [i,b] of beats.entries()) {
+    if (b.targetMs<startMs || b.targetMs>=endMs) return invalid(i,'outside');
+    b.sourceFrame=frameAt(b.targetMs);
+    b.errorMs=startMs+Math.round((b.sourceFrame*1000)/30)-b.targetMs;
+  }
+  const lead=beats[0].sourceFrame;
+  if (beats[0].targetMs>startMs) {
+    if (lead<30 || lead>300) return invalid(0,lead<30?'short':'long');
+    if (beats.length===8) return invalid(0,'duration');
+    phases.push({activity:'idle',seconds:lead/30});
+  }
+  for (const [i,b] of beats.entries()) {
+    b.endFrame=beats[i+1]?.sourceFrame??frames;
+    const count=b.endFrame-b.sourceFrame,seconds=count/30;
+    if (count<30 || count>300) return invalid(i,count<30?'short':'long');
+    if (b.action==='pause') phases.push({activity:'idle',seconds});
+    else if (b.action==='step') phases.push({activity:'walk',seconds,criteria:{stepsMin:1,stepsMax:1}});
+    else phases.push({activity:'interaction',seconds,gesture:b.action,...(b.hand?{hand:b.hand}:{})});
+  }
+  const budget={generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0};
+  return {ok:true,mode:'dialogue',precision,cueLayer,cueRef:record.a.ref,cueSha256:record.a.sha256,
+    startMs,endMs,frames,beats,brief:{phases,transition:5,budget}};
+}
+
+// Preview and publication derive timing from the requested ledger revision.
+// Only the event and anchor modes can be published.
 async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,bounded,maxMs,problem,align,sha}) {
   const {layers}=head, {cueLayer,motionIndex,sourceFrame,startMs=0,endMs=maxMs,pauseMs=500,mode='events'}=options;
+  if (mode==='dialogue') return hyperlinkDialoguePlan(layers,options,lookup,{resolveRef,bounded,maxMs,problem});
   if (mode==='anchors') {
     const {anchors,toleranceMs=0}=options;
     if (!Array.isArray(anchors) || anchors.length<2 || anchors.length>24 || !bounded(toleranceMs,1000) ||

@@ -246,7 +246,8 @@ const RuyiMotionIntent=(()=>{
       cues.push('Travel forward relative to the facing direction.');
     if (plan.style!=='neutral') cues.push(plan.style==='restrained'?'Use restrained gestures.':'Use expressive gestures.');
     if (checks.criteria.stepsMin>0 && checks.criteria.stepsMin===checks.criteria.stepsMax)
-      cues.push('Take exactly '+checks.criteria.stepsMin+' distinct steps.');
+      cues.push(checks.criteria.stepsMin===1?'Take exactly one step and settle.':
+        'Take exactly '+checks.criteria.stepsMin+' distinct steps.');
     if (plan.activity==='turn' && (checks.criteria.turnMinDegrees>0 || checks.criteria.turnMaxDegrees<0))
       cues.push(checks.criteria.turnMinDegrees>0?'Turn left.':'Turn right.');
     if (plan.constrained || plan.purpose==='passage') cues.push('Keep the limbs close to the body.');

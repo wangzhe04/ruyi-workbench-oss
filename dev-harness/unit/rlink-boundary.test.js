@@ -590,6 +590,63 @@ test('cue proposals are pinned, reversible edits with bounded gestures, silence,
   assert.equal((await read('selected')).revision,8);
 });
 
+test('an explicit dialogue draft uses visible cue edges, keeps the ledger read-only and spends nothing',async()=>{
+  const c=contextFor(fs.mkdtempSync(path.join(root,'draft-dialogue-')));
+  const file=path.join(c.workingDir,'timing.srt');
+  fs.writeFileSync(file,['1\n00:00:00,000 --> 00:00:01,200\nprivate-one',
+    '2\n00:00:01,500 --> 00:00:03,300\nprivate-two','3\n00:00:04,800 --> 00:00:09,000\nprivate-three'].join('\n\n')+'\n');
+  const cue=(await link.asset(file,c,config)).rlink.artifacts[0];
+  const a=(await status(complete('b9'.repeat(16)),c)).rlink;
+  const ref=a.artifacts[0].ref,track='script',layers=[{ref,atMs:0},{ref:cue.ref,atMs:1200}];
+  const save=(expectedRevision,extra)=>link.inspect({track,ref,run:a.run,digest:a.digest,expectedRevision,...extra},c,config,true);
+  assert.equal((await save(0,{layers})).revision,1);
+  const preview=(suggestion,revision=1)=>link.inspect({track,action:'suggest',revision,suggestion},c,config);
+  const beats=[{cueIndex:0,edge:'start',action:'stop-hand'},{cueIndex:1,edge:'start',action:'step'},
+    {cueIndex:1,edge:'end',action:'lower-hand',hand:'left'},{cueIndex:2,edge:'start',action:'look-up'}];
+  const plan={mode:'dialogue',cueLayer:1,beats};
+  const draft=await preview(plan);
+  assert.equal(draft.ok,true,JSON.stringify(draft));
+  assert.equal(draft.precision,'cue');
+  assert.equal(draft.cueRef,cue.ref);
+  assert.equal(draft.cueSha256,cue.sha256);
+  assert.deepEqual([draft.startMs,draft.endMs,draft.frames],[1200,10200,270]);
+  assert.deepEqual(draft.beats.map(b=>[b.sourceFrame,b.endFrame,b.errorMs,b.hand]),[
+    [0,45,0,'right'],[45,99,0,undefined],[99,144,0,'left'],[144,270,0,undefined]]);
+  assert.deepEqual(draft.brief.phases,[{activity:'interaction',seconds:1.5,gesture:'stop-hand',hand:'right'},
+    {activity:'walk',seconds:1.8,criteria:{stepsMin:1,stepsMax:1}},
+    {activity:'interaction',seconds:1.5,gesture:'lower-hand',hand:'left'},{activity:'interaction',seconds:4.2,gesture:'look-up'}]);
+  assert.deepEqual(draft.brief.budget,{generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0});
+  assert(!draft.proposalId && !JSON.stringify(draft).includes('private-'));
+  const lead=await preview({...plan,startMs:0,beats:[beats[0],{...beats[1],offsetMs:7},
+    {...beats[2],action:'pause',hand:undefined},beats[3]]});
+  assert.equal(lead.frames,306);
+  assert.equal(lead.beats[1].errorMs,-7);
+  assert.equal(lead.brief.phases[3].activity,'idle');
+  assert.deepEqual(lead.brief.phases[0],{activity:'idle',seconds:1.2});
+  for (const [change,i,reason] of [
+    [{cueLayer:0},0,'outside'],[{extra:'field'},0,'duration'],[{beats:[beats[0]]},0,'duration'],
+    [{beats:[beats[0],{...beats[1],cueIndex:3}]},1,'outside'],
+    [{beats:[beats[0],{...beats[1],text:'private-'}]},1,'outside'],
+    [{beats:[beats[0],{...beats[1],hand:'right'}]},1,'outside'],
+    [{beats:[beats[0],{...beats[1],action:'dance'}]},1,'outside'],
+    [{beats:[beats[0],{...beats[1],offsetMs:-535}]},0,'short'],
+    [{beats:[beats[0],beats[0]]},1,'order'],[{beats:[beats[1],beats[0]]},1,'order'],
+    [{startMs:1199},0,'short'],[{startMs:1201},0,'outside'],[{endMs:16500},3,'long'],[{endMs:31201},3,'duration'],
+    [{startMs:0,beats:Array.from({length:8},(_,k)=>({...beats[0],offsetMs:k*1000}))},0,'duration'],
+  ]) {
+    const r=await preview({...plan,...change});
+    assert.deepEqual([r.ok,r.code,r.beatIndex,r.reason],[false,'rlink.timing',i,reason],JSON.stringify({change,r}));
+  }
+  assert.equal((await save(1,{preserveLayers:true,suggestion:{...plan,proposalId:sha('forged')}})).ok,false);
+  assert.equal((await link.inspect({action:'timeline',track},c,config)).revision,1);
+  assert.equal((await save(1,{layers:[layers[0],{ref:cue.ref,atMs:1500,inMs:300,outMs:6000}]})).revision,2);
+  const cropped=await preview(plan,2);
+  assert.deepEqual([cropped.beatIndex,cropped.reason],[0,'outside']);
+  const visible=await preview({...plan,beats:beats.slice(1)},2);
+  assert.deepEqual([visible.startMs,visible.endMs,visible.frames],[2700,7200,135]);
+  assert.equal((await preview(plan)).revision,1);
+});
+
 test('multiple cue anchors use a single rigid shift per layer, stop on impossible timing and publish atomically',async()=>{
   const c=contextFor(fs.mkdtempSync(path.join(root,'many-cues-')));
   const file=path.join(c.workingDir,'hidden.srt');

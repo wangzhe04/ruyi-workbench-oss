@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 164,
-    "providedSymbols": 4826,
+    "providedSymbols": 4827,
     "requiredSymbols": 4707,
     "edges": 1042,
     "forwardEdges": 67,
@@ -5019,6 +5019,7 @@
         "hyperlinkAlignment",
         "hyperlinkCuePlan",
         "hyperlinkCuePrecision",
+        "hyperlinkDialoguePlan",
         "hyperlinkWaveform"
       ],
       "requires": []

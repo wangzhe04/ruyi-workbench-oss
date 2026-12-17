@@ -4879,6 +4879,7 @@
         "hyperlinkAlignment",
         "hyperlinkCuePlan",
         "hyperlinkCuePrecision",
+        "hyperlinkDialoguePlan",
         "hyperlinkWaveform"
       ],
       "requires": []

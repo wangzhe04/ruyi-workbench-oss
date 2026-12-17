@@ -57,6 +57,51 @@ async function main() {
       }
       return wire.decodeCompletion(r.parsed);
     }
+    if (process.argv[2]==='--dialogue-plan') {
+      const file=process.argv[3];
+      assert(file && path.isAbsolute(file) && file.endsWith('.json') && !fs.existsSync(file));
+      const timing=[[0,1200],[1500,3300],[4800,9000]];
+      const tc=ms=>'00:00:'+String(Math.floor(ms/1000)).padStart(2,'0')+','+String(ms%1000).padStart(3,'0');
+      const subtitle=path.join(cwd,'timing.srt');
+      fs.writeFileSync(subtitle,timing.map(([a,b],i)=>(i+1)+'\n'+tc(a)+' --> '+tc(b)+'\nlocal-only-'+i+'\n').join('\n'));
+      const cue=(await app.RuyiHyperLink.asset(subtitle,ctx,config)).rlink.artifacts[0];
+      const ref=receipt.artifacts[0].ref;
+      const selected=await app.RuyiHyperLink.inspect({track:'dialogue',expectedRevision:0,ref,run:receipt.run,
+        digest:receipt.digest,layers:[{ref,atMs:0},{ref:cue.ref,atMs:0}]},ctx,config,true);
+      assert.equal(selected.revision,1);
+      const caps=await app.toolCall('hyperlink',{action:'capabilities',query:'sequence'},ctx);
+      assert(caps.brief?.dialogue);
+      const response=await request('dialogue-plan',[
+        {role:'system',content:'已有以下对话镜头规则和已选字幕。只调用一次 hyperlink(action=suggest) 做只读草案，不输出文本或代码。'+
+          '使用完整的 suggestion.beats 数组，cueIndex 从零开始。不要转写字幕，没要求偏移就不要加。'+caps.brief.dialogue+
+          ' Gestures: '+caps.brief.gestures.join(',')+'. Active track: dialogue, revision: 1, cueLayer: 1. Cue times ms: '+JSON.stringify(timing)},
+        {role:'user',content:'给原创角色安排“等一下！你先别走。其实……我有一件事想告诉你。”三个字幕片段的动作。'+
+          '第一句开始举右手示意停下，第二句开始迈一步，第二句结束时放下右手，第三句开始抬头。给我四个动作的时间草案。'}],
+        [{type:'function',function:{...tools[0].function,description:'Draft a dialogue with action=suggest, track, revision and suggestion {mode:"dialogue",cueLayer,beats}.'}}]);
+      assert.equal(response.toolCalls.length,1);
+      const call=response.toolCalls[0],args=JSON.parse(call.rawArgs);
+      assert.equal(call.name,'hyperlink');
+      assert.equal(args.action,'suggest');
+      assert.equal(args.track,'dialogue');
+      assert.equal(args.revision,1);
+      assert.equal(args.suggestion?.mode,'dialogue');
+      const draft=await app.toolCall('hyperlink',args,ctx);
+      assert(draft.ok && draft.precision==='cue' && draft.frames===270);
+      assert(!JSON.stringify(draft).includes('local-only'));
+      assert.deepEqual(draft.beats.map(b=>[b.cueIndex,b.edge,b.action,b.hand,b.sourceFrame,b.errorMs]),[
+        [0,'start','stop-hand','right',0,0],[1,'start','step',undefined,45,0],
+        [1,'end','lower-hand','right',99,0],[2,'start','look-up',undefined,144,0]]);
+      const dry=await app.toolCall('hyperlink',{action:'brief',brief:draft.brief},ctx);
+      assert.equal(dry.stage,'stop');
+      assert.equal(dry.budget.limits.generations,0);
+      assert.equal(dry.estimate.frameSteps,0);
+      assert.equal(dry.next,undefined);
+      const spec={brief:draft.brief,inputs:[],stages:['stop'],cost:dry.budget.used,
+        timing:draft.beats,providerUsage:usage};
+      fs.writeFileSync(file,JSON.stringify(spec,null,2)+'\n',{encoding:'utf8',flag:'wx',mode:0o600});
+      console.log('PASS synthetic dialogue -> four distinct acting cues -> 270 frames, no generation or edits.');
+      return;
+    }
     if (process.argv[2]==='--sequence-plan') {
       const file=process.argv[3];
       assert(file && path.isAbsolute(file) && file.endsWith('.json') && !fs.existsSync(file));

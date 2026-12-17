@@ -86,8 +86,11 @@ async function handleHyperLinkProject(req,res,media) {
     }
     if (!result.ok) {
       const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
-      const params=!select && body.action==='suggest' && Array.isArray(conflicts) ?
-        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:{};
+      const suggest=!select && body.action==='suggest';
+      const params=suggest && Array.isArray(conflicts) ?
+        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
+        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
+          {beatIndex:result.beatIndex,reason:result.reason}:{};
       return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
         result.code==='rlink.conflict'?409:400));
     }
