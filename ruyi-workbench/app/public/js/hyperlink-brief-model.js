@@ -1,5 +1,5 @@
 import { count, positive, digest, refRun, validClip } from './hyperlink-model.js';
-import { timingReceipt, revertedTime } from './hyperlink-timing-model.js';
+import { timingReceipt, revertedTime, patchReceipt } from './hyperlink-timing-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];
 export const cueActivities=['idle','walk','run','turn','stop','jump','slide'];
@@ -325,7 +325,8 @@ export function checkedWork(data,request,maxFrames) {
       !Array.isArray(data.matches) || !Array.isArray(data.reasons) ||
       !data.budget?.limits || !data.budget?.used || !e || e.unit!=='frame_steps' || e.providerTokens!==null ||
       !positive(e.frames) || e.frames>maxFrames || !count(e.candidates) || e.candidates>8 ||
-      !positive(e.steps) || e.steps>1000 || e.frameSteps!==e.frames*e.candidates*e.steps ||
+      !positive(e.steps) || e.steps>1000 || !patchReceipt(data,request) ||
+      e.frameSteps!==(e.generatedFrames??e.frames)*e.candidates*e.steps ||
       !count(e.previewCap) || e.previewCap>budgetMax.reviews) return false;
   if (request && (e.steps!==request.steps || e.candidates>request.samples ||
       request.seconds!==undefined && e.frames!==Math.floor(request.seconds*30+1e-8))) return false;

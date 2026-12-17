@@ -159,7 +159,7 @@ function preview(result,data,request,ctx) {
   const work=e.candidates?text(stage==='generate'?'briefWork':'briefPotential',{n:e.frameSteps}):text('briefNone');
   const operations=text('briefOps',{auditions:budget.limits.auditions,repairs:budget.limits.repairs,reviews:budget.limits.reviews});
   estimate.append(el('strong','',work));
-  estimate.append(note(e.candidates?text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):operations));
+  estimate.append(note(e.candidates?text('briefFormula',{frames:e.generatedFrames??e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):operations));
   estimate.append(note(text('briefUnit')));
   coverageDetails(estimate,data);
   if (e.candidates && request?.samples>e.candidates) {
@@ -455,6 +455,7 @@ function renderSingle(host,ctx,item,memory) {
       .map(({key,control})=>[key,control.valueAsNumber]));
     let brief=limits && briefParams({...v,...limits,cues:cueValues,route:path.read(),ref:memory.ref,query:memory.ref?'':v.query.trim(),
       skeleton:v.skeleton.trim(),steps:editing?24:number('steps'),seconds:number('seconds')});
+    let prompt;
     if (brief && editing) {
       const local=timing.apply(brief);
       const invalid=timing.wrap.querySelector(':invalid');
@@ -466,6 +467,7 @@ function renderSingle(host,ctx,item,memory) {
         return;
       }
       brief=local.brief;
+      prompt=local.prompt;
     }
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
@@ -509,7 +511,7 @@ function renderSingle(host,ctx,item,memory) {
           return;
         }
       }
-      const data=await ctx.query('brief',{brief},signal);
+      const data=await ctx.query('brief',{brief,...(prompt?{prompt}:{})},signal);
       if (id!==ticket || !active()) return;
       if (!checkedBrief(data,brief)) throw new Error();
       if (!referenceProof(data,source) || data.stage!=='blocked' && !shortlistValid(data.matches,brief.refs?item:null,source)) {
@@ -517,6 +519,7 @@ function renderSingle(host,ctx,item,memory) {
         return;
       }
       preview(result,data,brief,ctx);
+      if (prompt) timing.offer(result,data,brief,prompt);
     } catch (err) {
       if (id!==ticket || !active()) return;
       feedback(result,err.detail || err);

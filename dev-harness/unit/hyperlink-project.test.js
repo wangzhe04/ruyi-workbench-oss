@@ -1553,6 +1553,62 @@ test('timing guards distinguish delivery, rollback, missing measurements and sup
   assert.ok(!timingReceipt({...receipt,timeMap:{...receipt.timeMap,ref:item.ref}}));
 });
 
+test('a body redo charges the chosen window, keeps the original checks and isolates the user description',async()=>{
+  const {timingRequest,patchPrompt,patchParts}=await timing;
+  const base={seconds:4,refs:[item.ref],samples:2,steps:30,limits:{maxRootStepMetres:.25}};
+  const options={mode:'patch',startFrame:30,endFrame:60,bodyPart:'right-arm',blendFrames:15,
+    strength:.8,steps:24,prompt:'  Raise the right arm.  '};
+  const {brief,prompt}=timingRequest(base,sourceTake,null,options);
+  assert.equal(prompt,'Raise the right arm.');
+  assert.ok(!JSON.stringify(brief).includes(prompt));
+  assert.deepEqual(brief.patch,{startFrame:30,endFrame:60,bodyPart:'right-arm',blendFrames:15,strength:.8});
+  assert.equal(brief.samples,1);
+  assert.deepEqual(brief.limits,base.limits);
+  assert.deepEqual(brief.budget,{generations:1,candidates:1,repairs:0,reviews:0,auditions:1,frameSteps:720});
+  for (const bodyPart of patchParts) assert.ok(timingRequest(base,sourceTake,null,{...options,bodyPart}).brief);
+  for (const bad of [null,10,'','  ','抬右手','a'.repeat(421),'raise\nhand','turn\u202Eback','prefix\0suffix','motion\u2028second'])
+    assert.equal(patchPrompt(bad),null);
+  for (const bad of [{startFrame:31},{endFrame:121},{strength:0},{strength:1.01},{steps:null},{steps:1.2},
+    {steps:1001},{blendFrames:16},{blendFrames:1},{prompt:'中文'},{bodyPart:'unknown'}])
+    assert.ok(timingRequest(base,sourceTake,null,{...options,...bad}).error);
+  assert.ok(timingRequest(base,{...sourceTake,joints:30,skeleton:'somaskel30'},null,options).error);
+  assert.ok(timingRequest(base,{...sourceTake,joints:22,skeleton:'smplx22'},null,options).brief);
+  const long={...sourceTake,frames:315};
+  const sequence={phases:[{activity:'walk',seconds:5},{activity:'turn',seconds:5.5}],refs:[item.ref]};
+  assert.equal(timingRequest(sequence,long,{frames:315},{...options,endFrame:315,startFrame:14}).error,'patchWindow');
+  assert.equal(timingRequest(sequence,long,{frames:315},{...options,endFrame:315,startFrame:15,blendFrames:120})
+    .brief.budget.frameSteps,7200);
+});
+
+test('body edit receipts reject changed sources, excess budgets, expanded billing windows and mismatched results',async()=>{
+  const {timingRequest,patchEvidence}=await timing;
+  const {checkedBrief,projectCopyText}=await preflight;
+  const {brief}=timingRequest({seconds:4,refs:[item.ref],activity:'general'},sourceTake,null,
+    {mode:'patch',startFrame:12,endFrame:60,bodyPart:'right-arm',blendFrames:10,strength:.8,steps:24,prompt:'Lift the right arm.'});
+  const limits=brief.budget,used=Object.fromEntries(Object.keys(limits).map(k=>[k,0]));
+  const estimate={unit:'frame_steps',frames:120,generatedFrames:48,candidates:1,steps:24,frameSteps:1152,previewCap:0,providerTokens:null};
+  const quote={briefId:'e'.repeat(64),estimate,executed:false,stage:'generate',matches:[sourceTake],reasons:['local_edit'],
+    budget:{limits,used},next:{tool:'kimodo_generate',arguments:{private:'FORBIDDEN'}}};
+  assert.ok(checkedBrief(quote,brief));
+  const report=projectCopyText({kind:'brief',request:brief,data:quote},(key,v)=>JSON.stringify([key,v]));
+  assert.ok(report.includes('1152') && !report.includes('Lift') && !report.includes('FORBIDDEN'));
+  for (const change of [{generatedFrames:49},{generatedFrames:undefined},{frameSteps:2880},{frames:121},
+    {generatedFrames:121},{generatedFrames:29},{candidates:0}])
+    assert.ok(!checkedBrief({...quote,estimate:{...estimate,...change}},brief));
+  for (const change of [{generations:2},{candidates:2},{repairs:1},{frameSteps:2880}])
+    assert.ok(!checkedBrief({...quote,budget:{limits:{...limits,...change},used}},null));
+  const patch={...brief.patch,sourceRef:item.ref,sourceSha256,ref:'rlink:'+run+':1',generatedFrames:48,preservedFrames:72};
+  assert.ok(patchEvidence(patch,120));
+  const result={...quote,patch,stage:'audition',estimate:{...estimate,candidates:0,frameSteps:0},
+    budget:{limits,used:{...used,candidates:1,generations:1,frameSteps:1152}}};
+  assert.ok(checkedBrief(result,brief));
+  assert.ok(checkedBrief(result,null));
+  for (const change of [{sourceRef:patch.ref},{sourceSha256:'e'.repeat(64)},{ref:item.ref},
+    {generatedFrames:60},{preservedFrames:60},{blendFrames:29},{bodyPart:'unknown'}])
+    assert.ok(!checkedBrief({...result,patch:{...patch,...change}},null));
+  assert.ok(!checkedBrief({...result,patch:{...patch,bodyPart:'head'}},brief));
+});
+
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {
   const {hyperlinkSummary} = await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
   for (const locale of ['zh-CN','en-US']) {

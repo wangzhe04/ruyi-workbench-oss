@@ -276,7 +276,7 @@ export function sequenceControls(form,ctx,item) {
     if (params.error) total.textContent=error();
     else {
       const {budget,samples,steps}=params.brief;
-      const work=layout.frames*steps;
+      const work=(params.brief.patch?params.brief.patch.endFrame-params.brief.patch.startFrame:layout.frames)*steps;
       const takes=budget.generations && budget.auditions?Math.min(samples,budget.candidates,Math.floor(budget.frameSteps/work)):0;
       total.textContent=text('seqTotal',{auditions:budget.auditions,frameSteps:takes*work});
     }
@@ -293,7 +293,7 @@ export function sequenceControls(form,ctx,item) {
     if (invalid) {
       phases.rows.find(r=>r.row.contains(invalid) && invalid.closest('.hl-phase-edit'))?.reveal();
       invalid.focus();
-    } else if (params.error?.startsWith('map')) timing.focus();
+    } else if (params.error?.startsWith('map') || params.error?.startsWith('patch')) timing.focus();
     else if (params.phase!==undefined) phases.rows[params.phase].focus();
     else if (params.error==='seqSourceMismatch') { settings.wrap.open=true;stock.picker.focus(); }
     else if (params.error==='seqWholeCheck') { settings.wrap.open=true;shared.focus(); }
@@ -304,7 +304,7 @@ export function sequenceControls(form,ctx,item) {
     if (problem.reasons.includes('ground_required')) { settings.wrap.open=true;ground.focus(); }
     else phases.rows[problem.index-1]?.focus();
   };
-  return {read,error,focus,source:()=>memory.source,edit,timing};
+  return {read,error,focus,source:()=>memory.source,edit,timing,prompt:()=>params?.prompt};
 }
 
 const describe=r=>text(reasonCodes.includes(r)?'briefReason.'+r:'briefUnknown');
@@ -326,7 +326,7 @@ export function showSequence(result,data,ctx,edit,request) {
   if (stage==='blocked' || stage==='stop') status.classList.add('hl-halt');
   const work=el('div','hl-stack hl-estimate');
   const title=e.candidates?text(stage==='generate'?'briefWork':'briefPotential',{n:e.frameSteps}):text('briefNone');
-  work.append(el('strong','',title),note(e.candidates?text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):
+  work.append(el('strong','',title),note(e.candidates?text('briefFormula',{frames:e.generatedFrames??e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):
     text('briefOps',data.budget.limits)),note(text('briefUnit')));
   const actions=el('div','hl-tools');
   result.replaceChildren(status);

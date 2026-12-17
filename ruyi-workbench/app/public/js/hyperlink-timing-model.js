@@ -88,6 +88,67 @@ function authorized(seq,v) {
     v.maxRootOffsetMetres>0 && v.maxRootOffsetMetres<=1;
 }
 
+export const patchParts=['head','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg',
+  'upper-body','lower-body','fullbody'];
+
+export function patchSource(s) {
+  return timingSource(s) && [22,77].includes(s.joints);
+}
+
+// The only free-form text is submitted as a top-level field. Keep it out
+// of the reusable brief object, browser storage, and the ordinary draft.
+export function patchPrompt(value) {
+  return typeof value==='string' && /[A-Za-z]/.test(value) && value.length<=420 &&
+    !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/.test(value)?value.trim():null;
+}
+
+function patchProblem(v,frames) {
+  const n=v.endFrame-v.startFrame;
+  if (!frameRange(v.startFrame,v.endFrame,frames) || n<30 || n>300) return 'patchWindow';
+  if (!patchParts.includes(v.bodyPart)) return 'patchPartError';
+  if (!between(v.strength,.01,1)) return 'patchStrengthError';
+  if (!positive(v.blendFrames) || !between(v.blendFrames,2,Math.min(120,Math.floor(n/2)))) return 'patchBlendError';
+  return '';
+}
+
+export function patchEvidence(v,frames) {
+  return !!v && digest(v.sourceSha256) && !patchProblem(v,frames) && v.generatedFrames===v.endFrame-v.startFrame &&
+    v.preservedFrames===frames-v.generatedFrames;
+}
+
+function patchRequest(base,source,v) {
+  if (!patchSource(source)) return {error:'patchSource'};
+  const {startFrame,endFrame,bodyPart,strength,blendFrames,steps}=v;
+  const patch={startFrame,endFrame,bodyPart,strength,blendFrames};
+  const error=patchProblem(patch,source.frames);
+  if (error) return {error};
+  if (!positive(steps) || steps>1000) return {error:'patchStepsError'};
+  const prompt=patchPrompt(v.prompt);
+  if (!prompt) return {error:'patchPromptError'};
+  const budget={generations:1,candidates:1,repairs:0,reviews:0,auditions:1,frameSteps:(endFrame-startFrame)*steps};
+  const brief={...base,steps,samples:1,budget,skeleton:source.skeleton,patch};
+  if (new TextEncoder().encode(JSON.stringify({brief,prompt})).length>60*1024) return {error:'seqTooLarge'};
+  return {brief,prompt};
+}
+
+export function patchReceipt(data,request) {
+  const {patch,estimate:e,budget:{limits}}=data;
+  const n=e.generatedFrames;
+  if (n===undefined && !patch) return !request?.patch || data.stage==='blocked';
+  if (!positive(n) || n<30 || n>Math.min(300,e.frames) || limits.generations>1 || limits.candidates>1 ||
+      limits.repairs!==0 || limits.auditions>1 || limits.frameSteps>n*e.steps ||
+      data.timeMap!==undefined || data.timeMapSuggestion!==undefined || !Array.isArray(data.matches) || data.matches.length>1)
+    return false;
+  if (request && (!request.patch || request.patch.endFrame-request.patch.startFrame!==n ||
+      request.refs?.length!==1 || data.matches.length && data.matches[0].ref!==request.refs[0])) return false;
+  if (patch===undefined) return true;
+  const source=data.matches[0];
+  return patchEvidence(patch,e.frames) && patch.generatedFrames===n && !!refRun(patch.sourceRef) &&
+    !!refRun(patch.ref) && patch.ref!==patch.sourceRef && source?.ref===patch.sourceRef &&
+    source.sha256===patch.sourceSha256 && source.frames===e.frames && source.fps===30 &&
+    (!request || Object.entries(request.patch).every(([key,value])=>patch[key]===value));
+}
+
 export function timingRequest(base,source,seq,v) {
   const frames=seq?.frames??Math.floor(base?.seconds*30+1e-8);
   if (!base || !timingSource(source) || source.frames!==frames || base.refs?.length!==1 ||
@@ -95,6 +156,7 @@ export function timingRequest(base,source,seq,v) {
       !!base.phases!==!!seq || base.referenceRef || base.query || base.patch || base.timeMap || base.suggestTimeMap ||
       base.lockFeet || base.rootPath && base.pathToleranceMetres===undefined && !base.criteria?.trajectoryXZ)
     return {error:'mapSource'};
+  if (v?.mode==='patch') return patchRequest(base,source,v);
   const groundMetres=v?.groundMetres??base.groundMetres;
   if (!between(groundMetres,-10000,10000) || base.groundMetres!==undefined && groundMetres!==base.groundMetres)
     return {error:'mapGround'};

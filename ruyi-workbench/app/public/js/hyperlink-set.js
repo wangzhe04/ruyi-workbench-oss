@@ -294,13 +294,15 @@ export function renderBriefList(host,ctx,mode,singlePreview,item) {
         if (!active(id)) return;
         if (!verified) { feedback(result,{code:'rlink.stale'});return; }
       }
-      const data=await ctx.query('brief',{brief},ctx.signal);
+      const prompt=controls.prompt?.();
+      const data=await ctx.query('brief',{brief,...(prompt?{prompt}:{})},ctx.signal);
       if (!active(id)) return;
       if ((sequence || lookup) && checkedSequence(data,brief,controls.source?.())) {
         if (sequence) rememberTiming(ctx.memory,data,brief);
         const actions=showSequence(result,data,ctx,controls.edit,brief);
         result.append(usageDetails(data.budget));
         if (data.stage!=='blocked') briefHandoff(result,actions,data,ctx);
+        if (prompt) controls.timing.offer(result,data,brief,prompt);
       }
       else if (!sequence && checkedSet(data,brief)) showSet(result,data,ctx);
       else if (lookup && checkedLookup(data,brief.id)) singlePreview(result,data,null,ctx);

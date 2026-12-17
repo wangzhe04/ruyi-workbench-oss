@@ -325,7 +325,13 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
           if (proposal.stage!=='stop') {
             proposal.next={tool:matches.length?'motion_audition':'kimodo_generate',arguments:{private:'DO_NOT_USE'}};
             if (data.brief.suggestTimeMap) proposal.briefId='6'.repeat(64);
-            if (data.brief.timeMap) {
+            if (data.brief.patch) {
+              proposal.stage='generate';
+              proposal.reasons=['local_edit'];
+              proposal.next.tool='kimodo_generate';
+              estimate.generatedFrames=data.brief.patch.endFrame-data.brief.patch.startFrame;
+              estimate.frameSteps=estimate.generatedFrames*steps;
+            } else if (data.brief.timeMap) {
               proposal.stage='repair';
               proposal.reasons=['local_edit'];
               proposal.next.tool='motion_compose';
@@ -1260,19 +1266,19 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='forwardMaxFraction' && document.querySelector('.hl-brief form [role=alert]').innerText.includes('cannot exceed')"),
       'an inverted travel range treats an explicit zero as a real bound');
     await type('.hl-brief [name=forwardMinFraction]','');
-    await type('.hl-brief textarea','{"criteria":{"sidewaysMinFraction":0.5}}');
+    await type('.hl-brief [name=constraints]','{"criteria":{"sidewaysMinFraction":0.5}}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-brief form [role=alert]').textContent.includes('different values')"),
       'advanced constraints cannot silently overwrite visible acceptance requirements');
-    await type('.hl-brief textarea','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":59,"x":0,"z":1}]}');
+    await type('.hl-brief [name=constraints]','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":59,"x":0,"z":1}]}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-brief form [role=alert]').textContent.includes('path or tolerance conflicts')"),
       'conflicting advanced paths never replace a visible route');
-    await type('.hl-brief textarea','{"briefId":"untrusted"}');
+    await type('.hl-brief [name=constraints]','{"briefId":"untrusted"}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief form [role=alert]').hidden"),
       'constraint text cannot alter the preflight identity or inject a tool call');
-    await type('.hl-brief textarea','');
+    await type('.hl-brief [name=constraints]','');
     await click('.hl-brief [name=constrained]');
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('.hl-brief-result')?.textContent.includes('working area') && !document.querySelector('[data-match]') && !document.querySelector('[data-draft=brief]')"),
@@ -1358,11 +1364,11 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await evaluate('hlTest.staleTrial=false');
     await type('.hl-brief [name=purpose]','passage');
     await type('.hl-brief [name=query]','PrivateQuery');
-    await type('.hl-brief textarea','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":75,"x":0,"z":1}]}');
+    await type('.hl-brief [name=constraints]','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":75,"x":0,"z":1}]}');
     await click('.hl-brief .primary');
     ok(await evaluate("!document.querySelector('.hl-brief form [role=alert]').hidden && !hlTest.calls.at(-1).brief"),
       'root trajectory samples must be strictly ordered inside the requested duration');
-    await type('.hl-brief textarea','');
+    await type('.hl-brief [name=constraints]','');
     await click('[data-group=briefAdvanced] button');
     await evaluate("hlTest.allowReview=true;hlTest.changedStyle=true");
     await click('.hl-brief .primary');
@@ -1616,6 +1622,28 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('[data-advice=proposed]') && !document.querySelector('[data-time=load]')"),
       'the earlier advice remains readable but cannot overwrite an edited form');
+    await click('[data-mode=sequence]');
+    await type('[data-time=mode]','patch');
+    await type('[data-time=part]','right-arm');
+    await type('[data-time=first]',20);
+    await type('[data-time=last]',49);
+    await type('[data-time=prompt]','PRIVATE PATCH\nSECOND LINE');
+    await evaluate('hlTest.patchStart=hlTest.calls.length');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.patchStart && document.activeElement.dataset.time==='prompt' && !document.querySelector('[data-time=attach]')"),
+      'multi-line patch text cannot become a run or draft');
+    await type('[data-time=prompt]','Raise the right hand. PRIVATE PATCH');
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-time=attach]') && hlTest.calls.at(-1).prompt.endsWith('PRIVATE PATCH') && !hlTest.calls.at(-1).brief.prompt && hlTest.calls.at(-1).brief.budget.frameSteps===720 && !document.querySelector('#promptInput').value.includes('PRIVATE PATCH')"),
+      'patch text stays separate from the bounded preflight and thread until expressly attached');
+    await click('[data-group=patchInclude] summary');
+    await evaluate("document.querySelector('[data-time=review]').textContent='MUTATED'");
+    await click('[data-time=attach]');
+    ok(await evaluate("!!document.querySelector('.hl-dialog') && !document.querySelector('[data-time=attach]') && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
+      'altering the displayed prompt prevents use of the explicit attach action');
+    await click('[data-mode=lookup]');
+    ok(await evaluate("!document.querySelector('.hl-dialog').textContent.includes('PRIVATE PATCH')"),
+      'switching to another preflight removes body-edit text');
     await type('.hl-brief [name=id]','d'.repeat(64));
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('[data-draft=brief]') && !document.querySelector('.hl-dialog').textContent.includes('DO_NOT_USE') && document.querySelector('#promptInput').value===hlTest.previousPrompt && hlTest.calls.slice(hlTest.before).every(c=>!['select','create'].includes(c.action))"),

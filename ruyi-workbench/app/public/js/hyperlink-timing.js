@@ -1,8 +1,9 @@
 import { el } from './util.js';
 import { text, note, heading, button, badge, numberField, label, group, clipTitle } from './hyperlink-controls.js';
-import { refRun, rows } from './hyperlink-model.js';
+import { refRun, rows, digest } from './hyperlink-model.js';
 import { referenceSource } from './hyperlink-brief-model.js';
-import { timingSource, timeCurve, stopPhase, timingRequest, mapMetrics, timeEvidence, timeSuggestion } from './hyperlink-timing-model.js';
+import { timingSource, timeCurve, stopPhase, timingRequest, mapMetrics, timeEvidence, timeSuggestion,
+  patchSource, patchParts, patchPrompt, patchEvidence } from './hyperlink-timing-model.js';
 
 const rounded=(n,places=3)=>Number(n.toFixed(places));
 const mm=n=>rounded(n*1000,2)+' mm';
@@ -43,6 +44,88 @@ function showCurve(host,map,curve) {
   host.append(graph);
 }
 
+const partName=part=>text(['upper-body','lower-body'].includes(part)?'patchPart.'+part:'joint.'+(part==='fullbody'?'body':part));
+const examples={
+  head:'Tilt the head upward gently, then settle.',
+  'left-arm':'Raise the left arm to signal a stop, then hold it steady.',
+  'right-arm':'Raise the right arm to signal a stop, then hold it steady.',
+  'left-hand':'Turn the left wrist slightly outward, then return to neutral.',
+  'right-hand':'Turn the right wrist slightly outward, then return to neutral.',
+  'left-leg':'Lift the left foot slightly and put it back down.',
+  'right-leg':'Lift the right foot slightly and put it back down.',
+  'upper-body':'Relax the shoulders and slowly lower both arms.',
+  'lower-body':'Bend the knees slightly and straighten up again.',
+  fullbody:'Slowly shift weight to the left and return to a steady stance.'
+};
+
+function patchEditor(prior,number,changed) {
+  const wrap=el('div','hl-stack');
+  const part=el('select');
+  part.dataset.time='part';
+  part.add(new Option(text('patchChoose'),''));
+  for (const value of patchParts) part.add(new Option(partName(value),value));
+  part.value=prior.bodyPart??'';
+  const strength=number('patchStrength',prior.strength??.8,.01,1,true);
+  const blend=number('patchBlend',prior.blendFrames??6,2,120);
+  const steps=number('briefSteps',prior.steps??24,1,1000);
+  const description=el('textarea');
+  description.dataset.time='prompt';
+  description.dir='ltr';
+  description.rows=2;
+  description.spellcheck=false;
+  description.autocomplete='off';
+  description.maxLength=420;
+  const sample=button(text('patchExample'),()=>{
+    if (!part.value || description.value) return;
+    description.value=examples[part.value];
+    changed();
+    description.focus();
+  });
+  sample.dataset.time='example';
+  const grid=el('div','hl-brief-base');
+  grid.append(label('patchStrength',strength),label('patchBlend',blend),label('briefSteps',steps));
+  const work=heading('');
+  work.setAttribute('role','status');
+  const detail=el('div','hl-tools');
+  detail.append(sample,work);
+  wrap.append(label('patchPart',part),grid,label('patchPrompt',description),detail,note(text('patchDetails')));
+  const values=()=>({bodyPart:part.value,strength:strength.value,blendFrames:blend.value,steps:steps.value});
+  const snapshot=()=>({bodyPart:part.value,strength:strength.valueAsNumber,blendFrames:blend.valueAsNumber,
+    steps:steps.valueAsNumber,prompt:description.value});
+  function sync(active,length) {
+    wrap.hidden=!active;
+    for (const input of [part,strength,blend,steps,description]) {
+      input.disabled=!active;
+      input.required=active;
+    }
+    if (!active) description.value='';
+    blend.max=String(Number.isSafeInteger(length)?Math.min(120,Math.max(2,Math.floor(length/2))):120);
+    sample.disabled=!part.value || !!description.value;
+    work.textContent=length>=30 && length<=300 && Number.isSafeInteger(length) && steps.validity.valid?
+      text('patchWork',{n:length,value:length*steps.valueAsNumber}):text('patchWindow');
+  }
+  const focus={patchPartError:part,patchBlendError:blend,patchStrengthError:strength,patchStepsError:steps,patchPromptError:description};
+  return {wrap,values,snapshot,sync,focus,description};
+}
+
+function showPatch(host,p,frames,select,planned=false) {
+  if (!p) return;
+  if (!planned && !patchEvidence(p,frames)) { host.append(note(text('patchEvidenceUnknown')));return; }
+  const {wrap,panel}=group(planned?'patchPlan':'patchResult');
+  wrap.firstChild.append(' · '+partName(p.bodyPart)+' · '+span(p.startFrame,p.endFrame));
+  wrap.open=planned;
+  const n=p.endFrame-p.startFrame;
+  panel.append(note(text('patchRange',{n,keep:frames-n,frames})),note(text('patchSettings',{strength:p.strength,blend:p.blendFrames})));
+  if (!planned) panel.append(note(text('patchOrigin',{sha:p.sourceSha256.slice(0,8)})),note(text('patchReview')));
+  if (select) panel.append(button(span(p.startFrame,p.endFrame),()=>select(p.startFrame,p.endFrame)));
+  host.append(wrap);
+}
+
+export function revisionEvidence(host,item,select) {
+  if (item.patch) showPatch(host,item.patch,item.frames,select);
+  if (item.timeMap) timingEvidence(host,item,select);
+}
+
 // Mode-specific controls are separate from regular budgets. Merely opening
 // the panel, selecting a range or seeing a suggestion never requests a tool.
 export function timingEditor(form,ctx,memory,sequence) {
@@ -55,6 +138,7 @@ export function timingEditor(form,ctx,memory,sequence) {
   mode.add(new Option(text('mapOff'),'off'));
   mode.add(new Option(text('mapManual'),'keys'));
   if (sequence) mode.add(new Option(text('mapSuggest'),'suggest'));
+  mode.add(new Option(text('patchMode'),'patch'));
   mode.value=prior.mode||'off';
   const cost=note('');
   const identity=note('');
@@ -79,7 +163,9 @@ export function timingEditor(form,ctx,memory,sequence) {
   plot.setAttribute('aria-live','polite');
   const entries=[];
   const changed=()=>form.dispatchEvent(new Event('input'));
-  let identityKey=prior.key,source,layout,range,attempt;
+  const patch=patchEditor(prior.patch||{},number,changed);
+  const formState=()=>JSON.stringify([...form.querySelectorAll('input,select,textarea')].map(f=>[f.value,f.checked,f.disabled]));
+  let identityKey=prior.key,source,layout,range,attempt,mark;
   function addKey(k) {
     const li=el('li','hl-line');
     const out=number('mapOut',k?.frame??'',1,898),src=number('mapOrigin',k?.sourceFrame??'',0,899,true);
@@ -105,7 +191,7 @@ export function timingEditor(form,ctx,memory,sequence) {
   });
   add.dataset.time='add';
   keys.append(note(text('mapHint')),list,add);
-  fields.append(cost,grid,keys,plot,note(text('mapSupport')));
+  fields.append(cost,grid,patch.wrap,keys,plot,note(text('mapSupport')));
   panel.append(identity,label('mapMethod',mode),stopNote,fields);
   if (prior.open) wrap.open=true;
   const active=()=>mode.value!=='off';
@@ -128,6 +214,7 @@ export function timingEditor(form,ctx,memory,sequence) {
     wrap.hidden=!bound && !editable;
     const stop=stopPhase(seq);
     if (sequence) mode.querySelector('[value=suggest]').disabled=!stop;
+    mode.querySelector('[value=patch]').disabled=!patchSource(s);
     if (bound && !editable && identityKey!==key) {
       identityKey=key;
       first.value='0';
@@ -140,8 +227,10 @@ export function timingEditor(form,ctx,memory,sequence) {
     }
     identity.textContent=bound?text('mapSourceClip',{name:clipTitle(s),n:s.frames,sha:s.sha256.slice(0,8)}):text('mapSource');
     const suggest=mode.value==='suggest';
+    const replacing=mode.value==='patch';
     fields.hidden=chip.hidden=!editable;
-    keys.hidden=suggest;
+    keys.hidden=suggest || replacing;
+    ground.closest('label').hidden=replacing;
     cap.hidden=!suggest;
     first.max=last.max=String((s?.frames||900)-1);
     if (baseGround!==undefined && Number.isFinite(baseGround)) {
@@ -151,16 +240,17 @@ export function timingEditor(form,ctx,memory,sequence) {
       ground.value='';
       ground.readOnly=false;
     }
-    stopNote.hidden=!sequence || mode.value==='keys';
+    stopNote.hidden=!sequence || mode.value==='keys' || replacing;
     stopNote.textContent=stop?text('mapStopSpan',{span:span(stop.startFrame,stop.endFrame)}):text('mapStop');
-    chip.textContent=text(suggest?'mapSuggest':'mapManual');
-    cost.textContent=text(suggest?'mapSuggestCost':'mapRepairCost');
+    chip.textContent=text(replacing?'patchMode':suggest?'mapSuggest':'mapManual');
+    cost.textContent=text(replacing?'patchCost':suggest?'mapSuggestCost':'mapRepairCost');
     const startFrame=first.valueAsNumber,endFrame=last.valueAsNumber+1;
+    patch.sync(replacing,endFrame-startFrame);
     const tuple=e=>({frame:e.out.valueAsNumber,sourceFrame:e.src.valueAsNumber});
     range={mode:mode.value,startFrame,endFrame,groundMetres:ground.value===''?undefined:ground.valueAsNumber,
-      keys:entries.map(tuple),maxRootOffsetMetres:distance.valueAsNumber};
+      keys:entries.map(tuple),maxRootOffsetMetres:distance.valueAsNumber,...(replacing?patch.snapshot():{})};
     for (const f of [first,last,ground,distance]) {
-      f.disabled=!editable || f===distance && !suggest;
+      f.disabled=!editable || f===distance && !suggest || f===ground && replacing;
       f.required=!f.disabled;
     }
     for (const [i,e] of entries.entries()) {
@@ -168,37 +258,64 @@ export function timingEditor(form,ctx,memory,sequence) {
       e.remove.disabled=entries.length<=1;
       e.remove.setAttribute('aria-label',text('mapRemove',{n}));
       for (const [field,label] of [[e.out,'mapOut'],[e.src,'mapOrigin']]) {
-        field.disabled=!editable || suggest;
+        field.disabled=!editable || suggest || replacing;
         field.required=!field.disabled;
         field.setAttribute('aria-label',text('mapPoint',{n,field:text(label)}));
       }
     }
     add.disabled=entries.length>=16;
     plot.replaceChildren();
-    if (editable && !suggest && bound) {
+    if (editable && !suggest && !replacing && bound) {
       const map={startFrame,endFrame,keys:range.keys};
       const curve=timeCurve(map,s.frames);
       if (!curve.error) showCurve(plot,map,curve);
       else if (entries.every(e=>e.out.value && e.src.value)) plot.append(note(text(curve.error)));
     }
     memory.local={key:identityKey,open:wrap.open,mode:mode.value,first:first.value,last:last.value,
-      ground:ground.value,distance:distance.value,keys:entries.map(e=>({frame:e.out.value,sourceFrame:e.src.value}))};
+      ground:ground.value,distance:distance.value,patch:patch.values(),
+      keys:entries.map(e=>({frame:e.out.value,sourceFrame:e.src.value}))};
     return editable;
   }
   function apply(brief) {
     if (!active()) return {brief};
+    mark=mode.value==='patch'?formState():null;
     attempt=identityKey!==source?.ref+'@'+source?.sha256?{error:'mapSource'}:
       timingRequest(brief,source,layout,range);
     return attempt;
   }
   function focus(invalid) {
     wrap.open=true;
-    const target=invalid || (attempt?.error==='mapGround'?ground:attempt?.error==='mapAuth'?distance:
+    const target=invalid || patch.focus[attempt?.error] ||
+      (attempt?.error==='patchWindow'?first:attempt?.error==='patchSource'?mode:
+      attempt?.error==='mapGround'?ground:attempt?.error==='mapAuth'?distance:
       attempt?.error==='mapWindow'?first:attempt?.error==='mapSource' || attempt?.error==='mapStop'?mode:
       entries[attempt?.i??0]?.out);
     (target||mode).focus();
   }
-  return {wrap,active,sync,apply,focus,memory};
+  function offer(host,data,brief,prompt) {
+    if (!brief.patch || data.stage!=='generate' || data.next?.tool!=='kimodo_generate' || data.matches?.length!==1 ||
+        data.matches[0].sha256!==source?.sha256 || data.matches[0].ref!==source?.ref || !digest(data.briefId)) return;
+    const active=()=>form.isConnected && host.isConnected && ctx.current() && !ctx.signal.aborted &&
+      mode.value==='patch' && attempt?.brief===brief && mark===formState() &&
+      patchPrompt(patch.description.value)===prompt;
+    if (!active()) return;
+    const {wrap,panel}=group('patchInclude');
+    const exact=el('p','hl-sub',prompt);
+    exact.dir='ltr';
+    exact.dataset.time='review';
+    const attach=button(text('patchAttach'),()=>{
+      if (!active() || !host.contains(attach) || exact.textContent!==prompt) {
+        attach.replaceWith(note(text('patchChanged')));
+        return;
+      }
+      const draft=text('briefDraft',{id:data.briefId})+'\n'+text('patchDraft')+' '+JSON.stringify(prompt);
+      ctx.draft(draft);
+    });
+    attach.dataset.time='attach';
+    panel.append(note(text('patchDisclosure')),exact,attach);
+    host.append(wrap);
+  }
+  return {wrap,active,sync,apply,focus,memory,offer};
 }
 
 function keySummary(host,map,frames) {
@@ -220,7 +337,7 @@ function trialValue(name,value) {
   return mm(value);
 }
 
-export function timingEvidence(host,item,select) {
+function timingEvidence(host,item,select) {
   const v=item.timeMap;
   if (!v) return;
   if (!timeEvidence(v,item.frames)) {
@@ -310,6 +427,22 @@ export function applicableTiming(memory,data) {
 export function showTiming(host,data,ctx,request) {
   const advice=data.timeMapSuggestion,trial=data.timeMap;
   const active=()=>host.isConnected && !ctx.signal.aborted && ctx.current();
+  if (data.patch || request?.patch || data.estimate.generatedFrames!==undefined) {
+    const {frames,generatedFrames:n}=data.estimate;
+    if (data.patch) {
+      const p=data.patch;
+      showPatch(host,p,frames);
+      const links=el('div','hl-tools');
+      links.append(button(text('mapOpen'),()=>{
+        if (active()) ctx.openClip(p.sourceRef,p.sourceSha256,{ref:p.sourceRef,sha256:p.sourceSha256,frames,fps:30,
+          start:p.startFrame,end:p.endFrame});
+      }),button(text('mapResult'),()=>{ if (active()) ctx.openClip(p.ref); }));
+      host.append(links);
+    } else if (request?.patch) showPatch(host,request.patch,frames,null,true);
+    else host.append(note(text('patchRange',{n,keep:frames-n,frames})));
+    if (data.stage==='generate') host.append(note(text('patchIdOnly')));
+    return;
+  }
   if (trial) {
     timingEvidence(host,{timeMap:trial,frames:data.estimate.frames});
     const open=button(text('mapResult'),()=>{ if (active()) ctx.openClip(trial.ref); });

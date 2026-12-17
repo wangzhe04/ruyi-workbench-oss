@@ -9,14 +9,15 @@ const {startBrowserFixture}=require('../lib/browser-fixture');
 const {createRunner}=require('../lib/harness');
 const {controls}=require('./hyperlink-browser-utils');
 const [registry,...jobs]=process.argv.slice(2);
+const pairedEdit=jobs.length===5;
 const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
 
 (async()=>{
   let fx;
   try {
     if (!path.isAbsolute(registry||'') || !fs.existsSync(path.join(registry,'components','kimodo.json')) ||
-        jobs.length!==4 || new Set(jobs).size!==jobs.length || jobs.some(id=>!/^[a-f0-9]{32}$/.test(id))) {
-      throw Error('Usage: node dev-harness/live/hyperlink-edits.browser.js <absolute-test-registry> <source-id> <audition-id> <applied-id> <reverted-id>');
+        ![4,5].includes(jobs.length) || new Set(jobs).size!==jobs.length || jobs.some(id=>!/^[a-f0-9]{32}$/.test(id))) {
+      throw Error('Usage: node dev-harness/live/hyperlink-edits.browser.js <absolute-test-registry> <source-id> <audition-id> <applied-id> <reverted-id> [patch-id]');
     }
     fx=await startBrowserFixture({ok,prefix:'ruyi-hl-edits-',
       config:{stewardEnabledV1:false,uiMode:'pro',permissionMode:'acceptEdits',autoImportMcpServers:false,toolbox:{autoDiscover:true}},
@@ -24,21 +25,21 @@ const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
       beforeServe(f){
         const result=execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,...jobs],
           {encoding:'utf8',windowsHide:true,timeout:120000});
-        if (JSON.parse(result.trim().split('\n').at(-1)).masters!==3) throw Error('Expected three registered masters');
+        if (JSON.parse(result.trim().split('\n').at(-1)).masters!==jobs.length-1) throw Error('Unexpected master count');
       },
       async prepare(f) {
         const req=await f.request('POST','/api/sessions',{cwd:f.work,title:'HyperLink',mcpServers:['toolbox-kimodo']});
         f.sid=req.json.session.id;
       }
     });
-    const {click,expect,screenshot}=controls(fx,ok);
+    const {click,type,expect,screenshot}=controls(fx,ok);
     const query=async action=>(await fx.request('POST','/api/hyperlink/project',{sessionId:fx.sid,action})).json;
     const show=i=>click('.hl-entry:nth-child('+(i+1)+')');
     await expect('state?.currentSession?.id === '+JSON.stringify(fx.sid),'isolated thread is active');
     if (!await fx.evaluate("!!document.querySelector('#toolPane [data-tab=artifacts]')?.getClientRects().length")) await click('#toggleToolsBtn');
     await click('#toolPane [data-tab=artifacts]');
     await click('#hyperlinkProjectBtn');
-    await expect("document.querySelectorAll('.hl-entry').length===3",'the source, edit and reverted copy all remain inspectable');
+    await expect("document.querySelectorAll('.hl-entry').length==="+(jobs.length-1),'the source, edit and reverted copy all remain inspectable');
     const library=await query('library');
     const source=library.items.find(i=>i.jobId===jobs[0]);
     if (!source) throw Error('Source not in test inventory');
@@ -68,11 +69,92 @@ const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
         status+' measurements fit at 320px');
       await fx.resize(1280,900);
     }
+    if (pairedEdit) {
+      const index=library.items.findIndex(i=>i.jobId===jobs[4]);
+      const edit=library.items[index]?.patch;
+      if (!edit || edit.sourceSha256!==source.sha256 || source.frames>300) throw Error('Need a matching short body edit');
+      await show(index);
+      await click('[data-group=patchResult] summary');
+      const stats=await fx.evaluate("document.querySelector('[data-group=patchResult]').innerText");
+      ok([edit.generatedFrames,edit.preservedFrames,edit.blendFrames,edit.strength,edit.sourceSha256.slice(0,8)]
+        .every(n=>stats.includes(String(n))),'the actual body edit shows the generated scope and source hash');
+      await click('[data-group=patchResult] button');
+      await expect("document.querySelector('[data-group=interval][open] input')?.value==='"+edit.startFrame+"'",
+        'the delivered body edit opens the exact replacement range');
+      await show(library.items.indexOf(source));
+      await click('[data-group=interval] summary');
+      await type('[data-group=interval] label:nth-of-type(1) input',edit.startFrame);
+      await type('[data-group=interval] label:nth-of-type(2) input',edit.endFrame-1);
+      await click('[data-go=timing]');
+      await type('[data-time=mode]','patch');
+      await type('[data-time=part]',edit.bodyPart);
+      await type('[data-time=patchStrength]',edit.strength);
+      await type('[data-time=patchBlend]',edit.blendFrames);
+      await click('[data-time=example]');
+      const description=await fx.evaluate("document.querySelector('[data-time=prompt]').value");
+      ok(!!description && await fx.evaluate("document.querySelector('[data-time=example]').disabled && !document.querySelector('[data-draft=brief]')"),
+        'an explicit example fills the local field only and cannot overwrite an existing description');
+      await click('.hl-brief .primary');
+      await expect("!!document.querySelector('[data-group=patchPlan]') && !!document.querySelector('[data-group=patchInclude]') && !!document.querySelector('[data-draft=brief]')",
+        'a partial redo reports an unspent quote and separate text disclosure');
+      const id=await fx.evaluate("document.querySelector('[data-group=briefId] input').value");
+      const quote=(await fx.request('POST','/api/hyperlink/project',{sessionId:fx.sid,action:'brief',brief:{id}})).json;
+      ok(quote.ok && quote.executed===false && quote.stage==='generate' && quote.estimate.frames===source.frames &&
+        quote.estimate.generatedFrames===edit.generatedFrames && quote.estimate.frameSteps===edit.generatedFrames*24 &&
+        quote.budget.limits.frameSteps===quote.estimate.frameSteps && quote.budget.limits.candidates===1 &&
+        quote.budget.limits.generations===1 && !quote.budget.limits.repairs && quote.budget.limits.auditions===1 &&
+        Object.values(quote.budget.used).every(n=>n===0) && quote.next?.promptRequired===true && !JSON.stringify(quote).includes(description),
+        'only the selected frames count toward model work and ID lookup cannot recover the description');
+      await fx.resize(360,740);
+      await fx.evaluate("document.querySelector('[data-group=localTiming]').scrollIntoView({block:'center'})");
+      await screenshot('patch-mobile');
+      ok(await fx.evaluate("[...document.querySelectorAll('[data-group=localTiming] .hl-field, [data-group=patchPlan], .hl-brief-result')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+        'the body-edit controls and quote fit at 360px');
+      await fx.resize(1280,900);
+      await click('[data-mode=lookup]');
+      await click('.hl-brief .primary');
+      await expect("!!document.querySelector('[data-draft=brief]') && !document.querySelector('[data-time=attach]') && !document.querySelector('.hl-brief').textContent.includes("+JSON.stringify(description)+")",
+        'reopening a patch by ID exposes only the ordinary ID draft');
+      await click('[data-mode=single]');
+      ok(await fx.evaluate("document.querySelector('[data-time=prompt]').value==='' && !document.querySelector('[data-time=attach]')"),
+        'leaving the form clears the description without restoring a stale authorization');
+      await click('[data-mode=sequence]');
+      await type('.hl-sequence [name=preset]','free');
+      for (const i of [1,2]) await type('.hl-sequence [data-phase="'+i+'"] [name=seconds]',source.frames/60);
+      await click('[data-group=seqOptions] summary');
+      await type('[name=whole]',source.ref);
+      await type('.hl-sequence [name=skeleton]',source.skeleton);
+      await click('[data-group=localTiming] summary');
+      await type('[data-time=mode]','patch');
+      await type('[data-time=part]',edit.bodyPart);
+      await type('[data-time=first]',edit.startFrame);
+      await type('[data-time=last]',edit.endFrame-1);
+      await type('[data-time=patchBlend]',edit.blendFrames);
+      await type('[data-time=prompt]',description);
+      await click('.hl-sequence .primary');
+      await expect("!!document.querySelector('[data-group=patchInclude]') && document.querySelector('.hl-estimate').innerText.includes('"+(24*edit.generatedFrames)+"')",
+        'a sequence edit also charges only the selected window');
+      await click('[data-group=patchInclude] summary');
+      ok(await fx.evaluate("document.querySelector('[data-time=review]').innerText==="+JSON.stringify(description)+" && document.querySelector('#promptInput').value===''"),
+        'before attachment the exact text is shown and the composer remains untouched');
+      await type('[data-time=patchStrength]',.7);
+      ok(await fx.evaluate("!document.querySelector('[data-time=attach],[data-draft=brief]')"),
+        'editing strength invalidates both draft controls');
+      await click('.hl-sequence .primary');
+      await click('[data-group=patchInclude] summary');
+      await fx.evaluate("document.querySelector('#promptInput').value='Keep this note'");
+      await click('[data-time=attach]');
+      const draft=await fx.evaluate("document.querySelector('#promptInput').value");
+      ok(draft.startsWith('Keep this note\n') && draft.includes(JSON.stringify(description)) && /brief\.id=[0-9a-f]{64}/.test(draft) &&
+        !draft.includes('jobs/') && !draft.includes(source.ref),'only explicit attachment appends the quoted description and authorized preflight ID');
+      await click('#hyperlinkProjectBtn');
+      await expect("document.querySelectorAll('.hl-entry').length===4",'the four registered masters are unchanged after drafting');
+    }
     const history=await query('list');
     const index=history.items.findIndex(i=>i.operation==='motion_audition');
     if (index<0) throw Error('Missing audition');
     await click('[data-section=history]');
-    await expect("document.querySelectorAll('.hl-entry').length===4",'four jobs are registered');
+    await expect("document.querySelectorAll('.hl-entry').length==="+jobs.length,'all supplied jobs are registered');
     await show(index);
     await expect("!!document.querySelector('[data-advice=proposed] [data-time=open]') && !document.querySelector('[data-time=load],[data-draft=brief]')",
       'historical advice links to the source without authorizing an edit or overwriting a different form');
@@ -83,7 +165,7 @@ const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
     await click('[data-time=open]');
     await expect("!!document.querySelector('[data-group=interval][open]') && document.querySelectorAll('.hl-entry').length===1",
       'stop advice opens a source-bound range in the original');
-    ok((await query('list')).total===4 && (await query('tracks')).total===0,'inspecting advice and trial values created no jobs or tracks');
+    ok((await query('list')).total===jobs.length && (await query('tracks')).total===0,'inspecting advice and trial values created no jobs or tracks');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch(e) {
     suite.fail(e.message);
