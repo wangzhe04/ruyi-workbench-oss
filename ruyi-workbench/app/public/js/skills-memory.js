@@ -455,6 +455,23 @@ function buildSkillRow(s, i, enabled, resident) {
     detail.onclick = e => { e.stopPropagation(); openSkillDetail(s); };
     foot.appendChild(detail);
   }
+  if (sessionOn && enabled.size > 1) {
+    const index = [...enabled].indexOf(s.id);
+    const order = el('div', 'skill-order');
+    order.appendChild(el('span', '', t('skills.order', { n: index + 1, total: enabled.size })));
+    for (const delta of [-1, 1]) {
+      const button = el('button', 'skill-detail-btn', delta < 0 ? '↑' : '↓');
+      button.title = t(delta < 0 ? 'skills.earlier' : 'skills.later');
+      button.setAttribute('aria-label', button.title);
+      button.disabled = pending || index + delta < 0 || index + delta >= enabled.size;
+      button.onclick = e => {
+        e.stopPropagation();
+        skillToggles.enqueue(s.id, session => doToggleSkill(s, session, delta));
+      };
+      order.appendChild(button);
+    }
+    it.appendChild(order);
+  }
   const toggle = el('button', 'skill-toggle' + (sessionOn ? ' on' : ''), pending ? '…' : sessionOn ? t('skills.enabledForSession') : unavailable ? t('skills.unavailable') : t('skills.enableForSession'));
   toggle.disabled = pending || (unavailable && !sessionOn);
   toggle.onclick = e => { e.stopPropagation(); toggleSkill(s); };
@@ -621,21 +638,27 @@ function toggleSkill(entry) {
   if (!state.currentSession) { toast(t('skills.toast.selectSession'), 'err'); return; }
   skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
 }
-async function doToggleSkill(entry, session) {
+async function doToggleSkill(entry, session, delta = 0) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)
   const on = cur.includes(entry.id);
   if (!on && entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return false; }
   let next;
-  if (on) next = cur.filter(x => x !== entry.id);
+  if (delta) {
+    const i = cur.indexOf(entry.id);
+    if (i < 0 || !cur[i + delta]) return;
+    next = cur.slice();
+    [next[i], next[i + delta]] = [next[i + delta], next[i]];
+  } else if (on) next = cur.filter(x => x !== entry.id);
   else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return false; } next = cur.concat(entry.id); }
   try {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(id => ({ id, source: '' }));
-    const saved = new Set(session.skills.map(s => typeof s === 'string' ? s : s.id));
-    if (saved.size !== next.length || next.some(id => !saved.has(id))) {
+    const saved = session.skills.map(s => typeof s === 'string' ? s : s.id);
+    if (saved.length !== next.length || next.some((id, i) => saved[i] !== id)) {
       toast(t('skills.toast.unavailable'), 'err');
       return false;
     }
+    if (delta) return;
     const name = skillDisplayName(entry);
     return on ? t('skills.toast.disabled', { name }) : t('skills.toast.enabled', { name });
   } catch (e) { toast(t('skills.toast.updateFailed', { reason: apiErrText(e) }), 'err'); return false; }

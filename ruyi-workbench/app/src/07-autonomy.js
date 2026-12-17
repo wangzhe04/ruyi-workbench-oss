@@ -369,6 +369,14 @@ function buildOpenAiTools(config, caps, opts) {
         file: { type: 'string', description: '可选。技能目录内的相对路径(见清单)。提供后返回该文件内容而非清单;仅限该技能目录内。' },
       }, required: ['id'] },
     } });
+    if (opts.skillSequence) out.push({ type: 'function', function: {
+      name: 'skill_step',
+      description: 'Report the current selected skill only after checking its work. Wait for the returned next id before starting the next skill.',
+      parameters: { type: 'object', properties: {
+        id: { type: 'string' },
+        status: { type: 'string', enum: ['completed', 'skipped', 'blocked'] },
+      }, required: ['id', 'status'] },
+    } });
   }
   // 团队模式 v2 (A1): propose_task —— 子代理提案追加节点(元工具,provider 引擎,read tier)。仅在工作流子回合且池
   // 策略非 off 时注册(offer 由调用方 opts.proposeTaskEnabled 门控,仿 skill_read/代理工具的 enable 门)。不进
@@ -491,7 +499,7 @@ const NATIVE_TOOL_TIER = {
   steward_schedule_list: 'read',
   steward_schedule_create: 'edit', steward_schedule_pause: 'edit', steward_schedule_resume: 'edit',
   steward_schedule_run_now: 'edit', steward_schedule_delete: 'edit',
-  skill_read: 'read', // v1 技能体系: 只读已启用技能的 SKILL.md + 目录清单(路径受限该技能目录内)→ auto-allow
+  skill_step: 'read', skill_read: 'read', // v1 技能体系: 只读已启用技能的 SKILL.md + 目录清单(路径受限该技能目录内)→ auto-allow
   // 61 号文 C1:Playbook / 技能清单与 Playbook 步骤文本 —— 只读如意自己的注册表与模板目录,零副作用 → auto-allow。
   // 「读到模板」不等于「被授权照做」:照做须用户点名或明确同意,由结果 note + 系统提示尾行讲明,不靠把它们归成 edit。
   playbook_list: 'read', playbook_read: 'read', skill_list: 'read',
@@ -686,7 +694,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   powershell_run: 'shell', script_run: 'shell', shell_start: 'shell', shell_send: 'shell', shell_poll: 'shell', shell_kill: 'shell', shell_list: 'shell',
   web_search: 'web', web_fetch: 'web', http_request: 'web', http_download: 'web', browser_open: 'web',
   desktop_screenshot: 'desktop', keyboard_send_keys: 'desktop', office_open: 'office',
-  archive_zip: 'archive', archive_unzip: 'archive', spawn_agent: 'agents', orchestrate_agents: 'agents', wait_agents: 'agents', agent_result: 'agents', send_to_agent: 'agents', skill_read: 'skills',
+  archive_zip: 'archive', archive_unzip: 'archive', spawn_agent: 'agents', orchestrate_agents: 'agents', wait_agents: 'agents', agent_result: 'agents', send_to_agent: 'agents', skill_read: 'skills', skill_step: 'skills',
   playbook_list: 'skills', playbook_read: 'skills', skill_list: 'skills', // 61 号文 C1:不进 PROVIDER_STARTER_TOOLS(起手工具影响前缀缓存),说到 Playbook/技能时 classifyToolPacks 带出
   mcp_list: 'integrations', mcp_resource: 'integrations', mcp_configure: 'integrations',
   // 116c: 管家工具族全部归 steward 包 —— 普通会话的 classifyToolPacks 永远不会路由到这个包
@@ -1502,7 +1510,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     for (const n of ['media_generate', 'file_read', 'audio_inspect']) activeNames.add(n);
   }
   // 显式交办的小工具集首轮可用。大型连接器仍走搜索与按名加载，避免一次塞进上百份 schema。
-  if (!full && opts?.selectedSkills) activeNames.add('skill_read');
+  if (!full && opts?.selectedSkills) { activeNames.add('skill_read'); activeNames.add('skill_step'); }
   if (!full && (opts?.selectedMcp || opts?.priorityMcp?.length)) {
     const selected = catalog.filter(x => x.bridged && (opts.selectedMcp || opts.priorityMcp.includes(bridgedRoute?.[x.name]?.serverId)));
     if (selected.length <= 8) for (const item of selected) activeNames.add(item.name);

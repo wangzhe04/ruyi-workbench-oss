@@ -46,15 +46,49 @@ function countCjkCodeUnits(str) {
   }
   return n;
 }
+// 固定长度逐块查找，覆盖工具 JSON 中部的编码串。只替换这些块的 ASCII 预算。
+// 数字和字母在常见 tokenizer 中分开编码，交替时每个字符都可能独占一个 token。
+// 64 字符 = 一行常见的 base64 / 一条 SHA256。普通标识符、重复填充不提价。
+function countDenseText(str, state) {
+  const blocks = /[A-Za-z0-9+/_.,:="\-\r\n\t ]{64}/g;
+  let chars = 0, tokens = 0, end = 0;
+  while (blocks.test(str)) {
+    end = blocks.lastIndex;
+    let digits = 0, upper = 0, lower = 0, switches = 0, prev = -1, hex = 0, spaces = 0, commas = 0;
+    for (let i = end - 64; i < end; i++) {
+      const c = str.charCodeAt(i);
+      const digit = c >= 48 && c <= 57 ? 1 : 0;
+      if (c === 32 || c === 9) spaces++;
+      if (c === 44) commas++;
+      if (digit || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)) hex++;
+      if (digit) digits++;
+      else if (c >= 65 && c <= 90) upper++;
+      else if (c >= 97 && c <= 122) lower++;
+      if (prev >= 0 && prev !== digit) switches++;
+      prev = digit;
+    }
+    // 纯数字常按 2–3 位合并。CSV 中分隔符也占 token，UUID 还包含短十六进制段。
+    if (digits >= 56) tokens += Math.ceil(digits / 2.75) + (64 - digits);
+    else if (digits >= 28 && digits + commas + spaces >= 60) tokens += Math.ceil(digits / 3) + (64 - digits);
+    else if (spaces <= 3 && (switches >= 8 || (upper >= 8 && lower >= 8 && digits >= 2))) {
+      const mixed = hex === 64 ? 40 : hex >= 54 ? 44 : 48;
+      tokens += Math.max(mixed, switches + 1);
+    } else continue;
+    chars += 64;
+  }
+  if (state) state.tail = str.slice(Math.max(end, str.length - 63));
+  return chars ? { chars, tokens } : null;
+}
 function estimateTextTokens(str) {
   if (typeof str !== 'string' || !str) return 0;
   const cjk = countCjkCodeUnits(str);
-  // 105e: 开关关 = 现状两桶,同样的输入同样的输出(逐字节一致);开时先分类再套桶因子。
-  return tokensFromTextCounts(str.length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(str) : null);
+  const dense = str.length >= 64 && countDenseText(str);
+  return tokensFromTextCounts(str.length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(str) : null, dense);
 }
 // 估算公式的唯一一处:bucket 为 null = 两桶(开关关);否则按桶套因子。直算与记忆表两条路都从这里出数,
 // 原料(ascii、cjk、bucket)相同则结果逐位相同 —— 记忆表只存原料,不存乘过因子/校准系数的结果。
-function tokensFromTextCounts(ascii, cjk, bucket) {
+function tokensFromTextCounts(ascii, cjk, bucket, dense) {
+  if (dense) return dense.tokens + tokensFromTextCounts(ascii - dense.chars, cjk, bucket);
   if (bucket === null) return ascii / 3.6 + cjk / 1.5;
   const divisor = bucket === 'json' ? ESTIMATION_RULES.factors.json : bucket === 'code' ? ESTIMATION_RULES.factors.code : 3.6;
   return ascii / divisor + cjk / 1.5; // CJK 字符在所有桶中保持 ÷1.5
@@ -101,7 +135,7 @@ function tokenEstimateMemoEntry(str) {
     }
     memo.chars -= entry.str.length; // 采样撞了、内容不同:丢掉旧条目,按未命中重算
   }
-  entry = { str, cjk: countCjkCodeUnits(str), bucket: undefined };
+  entry = { str, cjk: countCjkCodeUnits(str), dense: countDenseText(str), bucket: undefined };
   if (str.length > TOKEN_ESTIMATE_MEMO_MAX_CHARS) return entry; // 单条就超总量:这次用、不进表
   memo.map.set(key, entry);
   memo.chars += str.length;
@@ -115,13 +149,14 @@ function tokenEstimateMemoEntry(str) {
   return entry;
 }
 // 与 estimateTextTokens 同入同出(逐位同值),只是原料按内容记忆。
-function estimateTextTokensMemo(str) {
+function estimateTextTokensMemo(str, breakdown) {
   if (typeof str !== 'string' || !str) return 0;
   if (str.length < TOKEN_ESTIMATE_MEMO_MIN_CHARS) return estimateTextTokens(str);
   const entry = tokenEstimateMemoEntry(str);
-  if (!estimateBucketsV1On) return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, null);
+  if (breakdown && entry.dense) breakdown.dense += entry.dense.tokens;
+  if (!estimateBucketsV1On) return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, null, entry.dense);
   if (entry.bucket === undefined) entry.bucket = classifyTextForEstimate(str);
-  return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, entry.bucket);
+  return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, entry.bucket, entry.dense);
 }
 // 105e 三桶分类器 —— 确定性、廉价、零 LLM。采样头+尾各 ≤sampleChars 字符:
 //   trim 后 JSON.parse 成功(仅未被采样截断时)、或结构字符 {}[]":, 密度 ≥ 阈值 → json;
@@ -210,15 +245,18 @@ function classifyTextForEstimate(str) {
 function createStreamingTextEstimate() {
   const width = ESTIMATION_RULES.sampleChars;
   let length = 0, cjk = 0, sample = '';
+  const dense = { tail: '', chars: 0, tokens: 0 };
   return {
     append(delta) {
       length += delta.length;
       cjk += countCjkCodeUnits(delta);
+      const block = countDenseText(dense.tail + delta, dense);
+      if (block) { dense.chars += block.chars; dense.tokens += block.tokens; }
       sample += delta;
       if (sample.length > 4 * width) sample = sample.slice(0, width) + ' ' + sample.slice(-width);
     },
     tokens() {
-      return tokensFromTextCounts(length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(sample) : null);
+      return tokensFromTextCounts(length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(sample) : null, dense.chars ? dense : null);
     },
   };
 }
@@ -242,34 +280,35 @@ function estimateContentTokensBy(content, textTokens) {
 }
 // history: provider-history array (or [system, ...providerHistory] — callers may prepend a {role:'system'}
 // message). systemPrompt: optional extra system string to count on top (kept for direct/unit callers).
-function estimateHistoryTokens(history, systemPrompt, tools) {
-  if (!Array.isArray(history)) return typeof systemPrompt === 'string' ? Math.round(estimateTextTokensMemo(systemPrompt)) : 0;
+function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
+  const textTokens = breakdown ? str => estimateTextTokensMemo(str, breakdown) : estimateTextTokensMemo;
+  if (!Array.isArray(history)) return typeof systemPrompt === 'string' ? Math.round(textTokens(systemPrompt)) : 0;
   let t = 0;
   for (const m of history) {
     if (!m || typeof m !== 'object') continue;
     t += 40; // per-message structural overhead (role/formatting/delimiters)
-    t += estimateContentTokensBy(m.content, estimateTextTokensMemo);
+    t += estimateContentTokensBy(m.content, textTokens);
     // DeepSeek Responses thinking mode requires prior reasoning to be replayed after a
     // tool call. It is therefore part of the real next-request payload and budget.
     if (typeof m.reasoning_content === 'string' && m.reasoning_content) {
-      t += estimateTextTokensMemo(m.reasoning_content);
+      t += textTokens(m.reasoning_content);
     }
     // assistant tool_calls: the function arguments are real payload sent to the model — count them.
     if (Array.isArray(m.tool_calls)) {
       for (const tc of m.tool_calls) {
         const fn = tc && tc.function;
-        if (fn && typeof fn.arguments === 'string') t += estimateTextTokensMemo(fn.arguments);
-        if (fn && typeof fn.name === 'string') t += estimateTextTokensMemo(fn.name);
+        if (fn && typeof fn.arguments === 'string') t += textTokens(fn.arguments);
+        if (fn && typeof fn.name === 'string') t += textTokens(fn.name);
       }
     }
     // 对抗轮(P2-4):Responses-API input items 在 content 之外还携带 function_call.arguments 与
     // function_call_output.output(工具参数/工具结果是真实发送给模型的载荷,必须计入估算;
     // 此前 responses 分支的 promptTokensEst 低估了这些 token)。
-    if (typeof m.arguments === 'string' && m.arguments) t += estimateTextTokensMemo(m.arguments);
-    if (typeof m.output === 'string' && m.output) t += estimateTextTokensMemo(m.output);
-    if (typeof m.name === 'string' && m.name && m.type === 'function_call') t += estimateTextTokensMemo(m.name);
+    if (typeof m.arguments === 'string' && m.arguments) t += textTokens(m.arguments);
+    if (typeof m.output === 'string' && m.output) t += textTokens(m.output);
+    if (typeof m.name === 'string' && m.name && m.type === 'function_call') t += textTokens(m.name);
   }
-  if (typeof systemPrompt === 'string' && systemPrompt) t += estimateTextTokensMemo(systemPrompt);
+  if (typeof systemPrompt === 'string' && systemPrompt) t += textTokens(systemPrompt);
   if (Array.isArray(tools) && tools.length) t += estimateToolSchemaTokens(tools);
   return Math.round(t);
 }

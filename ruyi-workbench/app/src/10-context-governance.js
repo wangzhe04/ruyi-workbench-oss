@@ -425,7 +425,10 @@ function learnedWindowCap(provider, model) {
 function calibratedEstimate(provider, model, messages, tools, sample) {
   // 同一轮压缩只取一次系数，避免等待摘要期间其他会话更新校准值造成虚假的收益。
   const factor = sample ? (sample.factor ??= estimateFactor(provider, model)) : estimateFactor(provider, model);
-  return Math.round(estimateHistoryTokens(messages, '', tools) * factor);
+  // 普通对话学出的低系数不应打折高密度编码段。
+  const breakdown = { dense: 0 };
+  const raw = estimateHistoryTokens(messages, '', tools, breakdown);
+  return Math.round(raw * factor + breakdown.dense * Math.max(0, 1 - factor));
 }
 
 // context 类 400 判定(45b):HTTP 400/413/422 + 上下文/长度【共现】语义。宁可漏判(不压)不误判(乱压历史)。
@@ -517,16 +520,18 @@ function toolResultFieldFloor(cap) {
   return Math.max(200, Math.min(TOOL_RESULT_FIELD_FLOOR, Math.floor(cap * TOOL_RESULT_FIELD_FLOOR / TOOL_RESULT_CAP)));
 }
 
-// 预算(字符)按估算 token 折算:同一批字符里 CJK 占比越高,能放的字符越少。只在串够长时才扫一遍(O(n),无分配)。
+// 预算(字符)按估算 token 折算。CJK 与高密度编码按实际占比收紧。
 // 收紧后的字符下限与上限同比例(今日 24000/60000):小窗口缩了上限,下限不能反把它顶回去。
 function toolResultCharCap(s, cap = TOOL_RESULT_CAP) {
   const minCap = Math.min(TOOL_RESULT_MIN_CAP, Math.floor(cap * TOOL_RESULT_MIN_CAP / TOOL_RESULT_CAP));
   if (typeof s !== 'string' || s.length <= minCap) return cap;
   const cjk = countCjkCodeUnits(s);
-  if (!cjk) return cap;
+  const dense = countDenseText(s);
+  if (!cjk && !dense) return cap;
   const ratio = cjk / s.length;
   const budgetTokens = tokensFromTextCounts(cap, 0, null);
-  const tokensPerChar = tokensFromTextCounts(1 - ratio, ratio, null);
+  const tokensPerChar = dense ? tokensFromTextCounts(s.length - cjk, cjk, null, dense) / s.length
+    : tokensFromTextCounts(1 - ratio, ratio, null);
   return Math.max(minCap, Math.min(cap, Math.floor(budgetTokens / tokensPerChar)));
 }
 

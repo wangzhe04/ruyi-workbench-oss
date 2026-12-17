@@ -60760,6 +60760,14 @@ function buildOpenAiTools(config, caps, opts) {
         file: { type: 'string', description: '可选。技能目录内的相对路径(见清单)。提供后返回该文件内容而非清单;仅限该技能目录内。' },
       }, required: ['id'] },
     } });
+    if (opts.skillSequence) out.push({ type: 'function', function: {
+      name: 'skill_step',
+      description: 'Report the current selected skill only after checking its work. Wait for the returned next id before starting the next skill.',
+      parameters: { type: 'object', properties: {
+        id: { type: 'string' },
+        status: { type: 'string', enum: ['completed', 'skipped', 'blocked'] },
+      }, required: ['id', 'status'] },
+    } });
   }
   // 团队模式 v2 (A1): propose_task —— 子代理提案追加节点(元工具,provider 引擎,read tier)。仅在工作流子回合且池
   // 策略非 off 时注册(offer 由调用方 opts.proposeTaskEnabled 门控,仿 skill_read/代理工具的 enable 门)。不进
@@ -60882,7 +60890,7 @@ const NATIVE_TOOL_TIER = {
   steward_schedule_list: 'read',
   steward_schedule_create: 'edit', steward_schedule_pause: 'edit', steward_schedule_resume: 'edit',
   steward_schedule_run_now: 'edit', steward_schedule_delete: 'edit',
-  skill_read: 'read', // v1 技能体系: 只读已启用技能的 SKILL.md + 目录清单(路径受限该技能目录内)→ auto-allow
+  skill_step: 'read', skill_read: 'read', // v1 技能体系: 只读已启用技能的 SKILL.md + 目录清单(路径受限该技能目录内)→ auto-allow
   // 61 号文 C1:Playbook / 技能清单与 Playbook 步骤文本 —— 只读如意自己的注册表与模板目录,零副作用 → auto-allow。
   // 「读到模板」不等于「被授权照做」:照做须用户点名或明确同意,由结果 note + 系统提示尾行讲明,不靠把它们归成 edit。
   playbook_list: 'read', playbook_read: 'read', skill_list: 'read',
@@ -61077,7 +61085,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   powershell_run: 'shell', script_run: 'shell', shell_start: 'shell', shell_send: 'shell', shell_poll: 'shell', shell_kill: 'shell', shell_list: 'shell',
   web_search: 'web', web_fetch: 'web', http_request: 'web', http_download: 'web', browser_open: 'web',
   desktop_screenshot: 'desktop', keyboard_send_keys: 'desktop', office_open: 'office',
-  archive_zip: 'archive', archive_unzip: 'archive', spawn_agent: 'agents', orchestrate_agents: 'agents', wait_agents: 'agents', agent_result: 'agents', send_to_agent: 'agents', skill_read: 'skills',
+  archive_zip: 'archive', archive_unzip: 'archive', spawn_agent: 'agents', orchestrate_agents: 'agents', wait_agents: 'agents', agent_result: 'agents', send_to_agent: 'agents', skill_read: 'skills', skill_step: 'skills',
   playbook_list: 'skills', playbook_read: 'skills', skill_list: 'skills', // 61 号文 C1:不进 PROVIDER_STARTER_TOOLS(起手工具影响前缀缓存),说到 Playbook/技能时 classifyToolPacks 带出
   mcp_list: 'integrations', mcp_resource: 'integrations', mcp_configure: 'integrations',
   // 116c: 管家工具族全部归 steward 包 —— 普通会话的 classifyToolPacks 永远不会路由到这个包
@@ -61893,7 +61901,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     for (const n of ['media_generate', 'file_read', 'audio_inspect']) activeNames.add(n);
   }
   // 显式交办的小工具集首轮可用。大型连接器仍走搜索与按名加载，避免一次塞进上百份 schema。
-  if (!full && opts?.selectedSkills) activeNames.add('skill_read');
+  if (!full && opts?.selectedSkills) { activeNames.add('skill_read'); activeNames.add('skill_step'); }
   if (!full && (opts?.selectedMcp || opts?.priorityMcp?.length)) {
     const selected = catalog.filter(x => x.bridged && (opts.selectedMcp || opts.priorityMcp.includes(bridgedRoute?.[x.name]?.serverId)));
     if (selected.length <= 8) for (const item of selected) activeNames.add(item.name);
@@ -67095,15 +67103,49 @@ function countCjkCodeUnits(str) {
   }
   return n;
 }
+// 固定长度逐块查找，覆盖工具 JSON 中部的编码串。只替换这些块的 ASCII 预算。
+// 数字和字母在常见 tokenizer 中分开编码，交替时每个字符都可能独占一个 token。
+// 64 字符 = 一行常见的 base64 / 一条 SHA256。普通标识符、重复填充不提价。
+function countDenseText(str, state) {
+  const blocks = /[A-Za-z0-9+/_.,:="\-\r\n\t ]{64}/g;
+  let chars = 0, tokens = 0, end = 0;
+  while (blocks.test(str)) {
+    end = blocks.lastIndex;
+    let digits = 0, upper = 0, lower = 0, switches = 0, prev = -1, hex = 0, spaces = 0, commas = 0;
+    for (let i = end - 64; i < end; i++) {
+      const c = str.charCodeAt(i);
+      const digit = c >= 48 && c <= 57 ? 1 : 0;
+      if (c === 32 || c === 9) spaces++;
+      if (c === 44) commas++;
+      if (digit || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)) hex++;
+      if (digit) digits++;
+      else if (c >= 65 && c <= 90) upper++;
+      else if (c >= 97 && c <= 122) lower++;
+      if (prev >= 0 && prev !== digit) switches++;
+      prev = digit;
+    }
+    // 纯数字常按 2–3 位合并。CSV 中分隔符也占 token，UUID 还包含短十六进制段。
+    if (digits >= 56) tokens += Math.ceil(digits / 2.75) + (64 - digits);
+    else if (digits >= 28 && digits + commas + spaces >= 60) tokens += Math.ceil(digits / 3) + (64 - digits);
+    else if (spaces <= 3 && (switches >= 8 || (upper >= 8 && lower >= 8 && digits >= 2))) {
+      const mixed = hex === 64 ? 40 : hex >= 54 ? 44 : 48;
+      tokens += Math.max(mixed, switches + 1);
+    } else continue;
+    chars += 64;
+  }
+  if (state) state.tail = str.slice(Math.max(end, str.length - 63));
+  return chars ? { chars, tokens } : null;
+}
 function estimateTextTokens(str) {
   if (typeof str !== 'string' || !str) return 0;
   const cjk = countCjkCodeUnits(str);
-  // 105e: 开关关 = 现状两桶,同样的输入同样的输出(逐字节一致);开时先分类再套桶因子。
-  return tokensFromTextCounts(str.length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(str) : null);
+  const dense = str.length >= 64 && countDenseText(str);
+  return tokensFromTextCounts(str.length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(str) : null, dense);
 }
 // 估算公式的唯一一处:bucket 为 null = 两桶(开关关);否则按桶套因子。直算与记忆表两条路都从这里出数,
 // 原料(ascii、cjk、bucket)相同则结果逐位相同 —— 记忆表只存原料,不存乘过因子/校准系数的结果。
-function tokensFromTextCounts(ascii, cjk, bucket) {
+function tokensFromTextCounts(ascii, cjk, bucket, dense) {
+  if (dense) return dense.tokens + tokensFromTextCounts(ascii - dense.chars, cjk, bucket);
   if (bucket === null) return ascii / 3.6 + cjk / 1.5;
   const divisor = bucket === 'json' ? ESTIMATION_RULES.factors.json : bucket === 'code' ? ESTIMATION_RULES.factors.code : 3.6;
   return ascii / divisor + cjk / 1.5; // CJK 字符在所有桶中保持 ÷1.5
@@ -67150,7 +67192,7 @@ function tokenEstimateMemoEntry(str) {
     }
     memo.chars -= entry.str.length; // 采样撞了、内容不同:丢掉旧条目,按未命中重算
   }
-  entry = { str, cjk: countCjkCodeUnits(str), bucket: undefined };
+  entry = { str, cjk: countCjkCodeUnits(str), dense: countDenseText(str), bucket: undefined };
   if (str.length > TOKEN_ESTIMATE_MEMO_MAX_CHARS) return entry; // 单条就超总量:这次用、不进表
   memo.map.set(key, entry);
   memo.chars += str.length;
@@ -67164,13 +67206,14 @@ function tokenEstimateMemoEntry(str) {
   return entry;
 }
 // 与 estimateTextTokens 同入同出(逐位同值),只是原料按内容记忆。
-function estimateTextTokensMemo(str) {
+function estimateTextTokensMemo(str, breakdown) {
   if (typeof str !== 'string' || !str) return 0;
   if (str.length < TOKEN_ESTIMATE_MEMO_MIN_CHARS) return estimateTextTokens(str);
   const entry = tokenEstimateMemoEntry(str);
-  if (!estimateBucketsV1On) return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, null);
+  if (breakdown && entry.dense) breakdown.dense += entry.dense.tokens;
+  if (!estimateBucketsV1On) return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, null, entry.dense);
   if (entry.bucket === undefined) entry.bucket = classifyTextForEstimate(str);
-  return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, entry.bucket);
+  return tokensFromTextCounts(str.length - entry.cjk, entry.cjk, entry.bucket, entry.dense);
 }
 // 105e 三桶分类器 —— 确定性、廉价、零 LLM。采样头+尾各 ≤sampleChars 字符:
 //   trim 后 JSON.parse 成功(仅未被采样截断时)、或结构字符 {}[]":, 密度 ≥ 阈值 → json;
@@ -67259,15 +67302,18 @@ function classifyTextForEstimate(str) {
 function createStreamingTextEstimate() {
   const width = ESTIMATION_RULES.sampleChars;
   let length = 0, cjk = 0, sample = '';
+  const dense = { tail: '', chars: 0, tokens: 0 };
   return {
     append(delta) {
       length += delta.length;
       cjk += countCjkCodeUnits(delta);
+      const block = countDenseText(dense.tail + delta, dense);
+      if (block) { dense.chars += block.chars; dense.tokens += block.tokens; }
       sample += delta;
       if (sample.length > 4 * width) sample = sample.slice(0, width) + ' ' + sample.slice(-width);
     },
     tokens() {
-      return tokensFromTextCounts(length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(sample) : null);
+      return tokensFromTextCounts(length - cjk, cjk, estimateBucketsV1On ? classifyTextForEstimate(sample) : null, dense.chars ? dense : null);
     },
   };
 }
@@ -67291,34 +67337,35 @@ function estimateContentTokensBy(content, textTokens) {
 }
 // history: provider-history array (or [system, ...providerHistory] — callers may prepend a {role:'system'}
 // message). systemPrompt: optional extra system string to count on top (kept for direct/unit callers).
-function estimateHistoryTokens(history, systemPrompt, tools) {
-  if (!Array.isArray(history)) return typeof systemPrompt === 'string' ? Math.round(estimateTextTokensMemo(systemPrompt)) : 0;
+function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
+  const textTokens = breakdown ? str => estimateTextTokensMemo(str, breakdown) : estimateTextTokensMemo;
+  if (!Array.isArray(history)) return typeof systemPrompt === 'string' ? Math.round(textTokens(systemPrompt)) : 0;
   let t = 0;
   for (const m of history) {
     if (!m || typeof m !== 'object') continue;
     t += 40; // per-message structural overhead (role/formatting/delimiters)
-    t += estimateContentTokensBy(m.content, estimateTextTokensMemo);
+    t += estimateContentTokensBy(m.content, textTokens);
     // DeepSeek Responses thinking mode requires prior reasoning to be replayed after a
     // tool call. It is therefore part of the real next-request payload and budget.
     if (typeof m.reasoning_content === 'string' && m.reasoning_content) {
-      t += estimateTextTokensMemo(m.reasoning_content);
+      t += textTokens(m.reasoning_content);
     }
     // assistant tool_calls: the function arguments are real payload sent to the model — count them.
     if (Array.isArray(m.tool_calls)) {
       for (const tc of m.tool_calls) {
         const fn = tc && tc.function;
-        if (fn && typeof fn.arguments === 'string') t += estimateTextTokensMemo(fn.arguments);
-        if (fn && typeof fn.name === 'string') t += estimateTextTokensMemo(fn.name);
+        if (fn && typeof fn.arguments === 'string') t += textTokens(fn.arguments);
+        if (fn && typeof fn.name === 'string') t += textTokens(fn.name);
       }
     }
     // 对抗轮(P2-4):Responses-API input items 在 content 之外还携带 function_call.arguments 与
     // function_call_output.output(工具参数/工具结果是真实发送给模型的载荷,必须计入估算;
     // 此前 responses 分支的 promptTokensEst 低估了这些 token)。
-    if (typeof m.arguments === 'string' && m.arguments) t += estimateTextTokensMemo(m.arguments);
-    if (typeof m.output === 'string' && m.output) t += estimateTextTokensMemo(m.output);
-    if (typeof m.name === 'string' && m.name && m.type === 'function_call') t += estimateTextTokensMemo(m.name);
+    if (typeof m.arguments === 'string' && m.arguments) t += textTokens(m.arguments);
+    if (typeof m.output === 'string' && m.output) t += textTokens(m.output);
+    if (typeof m.name === 'string' && m.name && m.type === 'function_call') t += textTokens(m.name);
   }
-  if (typeof systemPrompt === 'string' && systemPrompt) t += estimateTextTokensMemo(systemPrompt);
+  if (typeof systemPrompt === 'string' && systemPrompt) t += textTokens(systemPrompt);
   if (Array.isArray(tools) && tools.length) t += estimateToolSchemaTokens(tools);
   return Math.round(t);
 }
@@ -69049,6 +69096,7 @@ function syncProviderHistoryFromDisplay(session) {
 // 所以代理调用这些名字时在入口【解开】,等价于直调、走同一条特判与同一套闸。
 // C2 scratchpad_write 同列:它不在 MCP_TOOLS 里,12 的代理目录找不到它(只会回 unknown-tool),解开成直调才走主回合那条路。
 const PROXY_UNWRAP_TARGETS = new Set([
+  'skill_step', 'skill_read',
   'todo_write', 'mission_update', 'request_user_input', 'list_tools', 'tool_search', 'tool_load',
   'orchestrate_agents', 'spawn_agent', 'wait_agents', 'agent_result', 'scratchpad_write',
 ]);
@@ -69114,7 +69162,7 @@ function retierToolInvokeCall(tc, catalog, bridgedRoute, config) {
 // C2 scratchpad_write 有意【不】在此列:它只写模型自己的会话草稿(不进界面步骤条、不进任务账本、不动用户文件),计划阶段边查边记
 // 正是它的用处;列进来的话 [file_read, scratchpad_write] 这种批会被整批拒掉。
 const PLAN_DISCOVERY_BLOCKED_TOOLS = new Set([
-  'permission_prompt', 'todo_write', 'mission_update',
+  'permission_prompt', 'todo_write', 'mission_update', 'skill_step',
   'propose_task', 'send_to_agent', 'orchestrate_agents', 'wait_agents',
 ]);
 function planDiscoveryToolBatchAllowed(toolCalls, bridgedRoute, config) {
@@ -69149,7 +69197,7 @@ function providerTurnIncompleteReason({ finishReason = '', text = '', loopAborte
 
 // Only native reads can run in this pool. A proxy to a bridge must also take the serial path for
 // desktop/browser leases and interruptible HyperLink waits. The caller filters invalid arguments.
-const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
+const PARALLEL_UNSAFE = new Set(['skill_step', 'list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
 function isParallelNativeRead(tc, bridgedRoute) {
   if (!tc?.name || PARALLEL_UNSAFE.has(tc.name) || unwrapProxiedControlCall(tc) !== tc
       || resolveBridge(bridgedRoute, tc.name) || nativeToolTier(tc.name) !== 'read') return false;
@@ -69179,6 +69227,82 @@ function planParallelReadIsland(calls, isSafeRead, isRefused) {
     break;                                                                                   // 阻塞:岛到此为止
   }
   return island.length >= 2 ? island : [];
+}
+
+// 多选技能仅在服务商主回合串行推进。正文投递、分页证据和模型回执分别记录。
+// 不推断任意文件写入的业务含义，也不因缺回执重放可能已有副作用的工具。
+function createSkillSequence(ids, publish) {
+  const rows = ids.map(id => ({ id, state: 'pending', guide: 'pending', resources: 0, actions: 0 }));
+  const active = () => rows.find(r => r.state === 'pending' || r.state === 'running');
+  const snapshot = () => rows.map(r => ({ ...r }));
+  const emit = () => publish(snapshot());
+  let next = 0, initialized = false;
+  const failures = new Set();
+  function sync(entries, partial) {
+    const prior = active();
+    let changed = !initialized;
+    for (const row of rows) {
+      if (!['pending', 'running'].includes(row.state)) continue;
+      const present = entries.some(e => e.sessionSelected && e.id === row.id);
+      if (!present) { row.state = 'unavailable'; changed = true; continue; }
+      const guide = partial.includes(row.id) ? 'partial' : 'inline';
+      if (row.guide !== 'read' && row.guide !== guide) { row.guide = guide; changed = true; }
+    }
+    if (prior !== active()) { next = 0; failures.clear(); }
+    initialized = true;
+    if (changed) emit();
+  }
+  function policy() {
+    const row = active();
+    if (!row) return 'Selected skill queue closed. Do not repeat completed steps.';
+    return 'Selected skills in order: ' + rows.map(r => r.id + '=' + r.state).join(', ') +
+      '. Current: ' + row.id + '. Apply relevant skills ONE AT A TIME in this order. Only read and perform the current skill. ' +
+      'Finish its requested operations and check results BEFORE calling skill_step(id,status). ' +
+      'Use completed for success, skipped for irrelevant steps, blocked for obstacles. Never claim unperformed work. ' +
+      'Wait for the tool result before starting the next skill. Close the last step before your final answer. Do not repeat prior actions.';
+  }
+  function control(name, args, writes) {
+    const row = active();
+    const id = String(args?.id || '').trim();
+    const reject = error => ({ ok: false, current: row?.id || null, error });
+    if (name === 'skill_read' && ids.includes(id) && id !== row?.id)
+      return reject('Only read the current skill. Finish it with skill_step before starting the next.');
+    if (writes && row?.guide === 'partial')
+      return reject('Read the current SKILL.md to the end before modifying anything, or skip an irrelevant skill.');
+    if (name !== 'skill_step') return null;
+    if (!row || id !== row.id) return reject('Out of order or duplicate skill_step.');
+    if (!['completed', 'skipped', 'blocked'].includes(args.status)) return reject('Invalid skill status.');
+    if (args.status === 'completed') {
+      if (row.guide === 'partial') return reject('Read SKILL.md with skill_read from offset ' + next + ' to the end first.');
+      if (failures.size) return reject('Unresolved tool failure. Retry the failed operation or report blocked.');
+    }
+    row.state = args.status;
+    next = 0; failures.clear();
+    emit();
+    return { ok: true, id, status: row.state, next: active()?.id || null };
+  }
+  function observe(name, args, result) {
+    const row = active();
+    if (!row || !result || (name === 'skill_read' && result.id !== row.id && args?.id !== row.id)) return;
+    if (result.ok === false) { failures.add(name); row.state = 'running'; emit(); return; }
+    failures.delete(name);
+    if (name === 'skill_read') {
+      if (!result.ok || result.id !== row.id) return;
+      if (result.file) row.resources++;
+      else if ((result.offset ?? args.offset ?? 0) === next) {
+        if (result.truncated === false) row.guide = 'read';
+        else if (result.nextOffset > next) next = result.nextOffset;
+      }
+    } else row.actions++;
+    row.state = 'running';
+    emit();
+  }
+  function finish() {
+    for (const row of rows) if (['pending', 'running'].includes(row.state)) row.state = 'unconfirmed';
+    emit();
+    return snapshot();
+  }
+  return { sync, policy, control, observe, finish };
 }
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
@@ -69515,7 +69639,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // allowDesktopTools = 修前逐字行为。管家会话自己永远走不到这条支路的「true」那一边:它的 kind
   // 是 'steward',上面那一支只给它 steward_* 工具面,桌面工具压根不在候选里。
   // C2(61 号文):会话草稿本 scratchpad_write 只发给普通会话的主回合(管家会话不传 scratchpadEnabled;子代理走 08,也不传)。
-  const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0, desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+  const skillOrder = [...new Set((Array.isArray(session.skills) ? session.skills : [])
+    .map(s => typeof s === 'string' ? s : s?.id).filter(id => typeof id === 'string' && SKILL_ID_RE.test(id)))];
+  const skillSequence = !isStewardTurn && skillOrder.length > 1 && enabledSkillEntries.some(e => e.sessionSelected)
+    ? createSkillSequence(skillOrder, items => onEvent({ type: 'skill_progress', items })) : null;
+  const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0, skillSequence: !!skillSequence, desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
   // v0.7d line 2: also expose external/desktop MCP tools (bridged via in-process MCP stdio clients).
   // Done ONCE per turn (not per iteration). route maps bridgedName -> {serverId,toolName}.
   let bridged = { tools: [], route: {} };
@@ -69699,6 +69827,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
     turnVolatile = (stewardVolatile ? stewardPrompt.volatile : useCachePromptLayers ? parts.turn : parts)
       + ((useCachePromptLayers ? turnPolicyExtras : volatileExtras) ? '\n\n' + (useCachePromptLayers ? turnPolicyExtras : volatileExtras) : '');
+    if (skillSequence) {
+      skillSequence.sync(currentSkillEntries, partialSkills);
+      turnVolatile += '\n\n' + skillSequence.policy();
+    }
     budgetPrompt = [sys, cachePrompt && cachePrompt.rules, cachePrompt && cachePrompt.references, turnVolatile].filter(Boolean).join('\n\n');
     budgetPromptFull = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
   };
@@ -69707,7 +69839,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // Budget, media preview, send and transport retries share it; never refresh to a larger body after budgeting.
   const refreshCachePromptScope = async () => {
     if (stewardVolatile) return;
-    if (!useCachePromptLayers && skillSelectionKey(config) === cacheSkillSelection) return;
+    if (!useCachePromptLayers && skillSelectionKey(config) === cacheSkillSelection) {
+      if (skillSequence) renderPromptLayers();
+      return;
+    }
     const currentConfig = await readConfig();
     cacheSkillConfig = currentConfig;
     cacheSkillSelection = skillSelectionKey(currentConfig);
@@ -71167,7 +71302,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let parallelReadResults = null;
         let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
-        if (localToolCalls.length > 1) {
+        if (localToolCalls.length > 1 && !skillSequence) {
           const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute));
           // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
           const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
@@ -71210,6 +71345,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
         // 本批已应答的 id 只看【本批】的记录:toolCalls 是整回合的,服务商跨迭代复用 id(call_1 每轮都有)时,
         // 按整回合判会把本批还没应答的 call_1 当成「已答」而漏补配对,留下孤儿 tool_call。
+        let skillBatchStopped = false;
         const batchToolCallsStart = toolCalls.length;
         const offeredToolNames = new Set(allTools.map(t => t && t.function && t.function.name).filter(Boolean));
         for (const tc0 of localToolCalls) {
@@ -71282,10 +71418,27 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             onEvent({ type: 'tool_result', id: tc.id, content: argsRefused, isError: true });
             toolCalls.push({ id: tc.id, name: tc.name, input: args, result: argsRefused });
             session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, argsRefused) });
+            if (skillSequence) skillBatchStopped = true;
             await notifyToolHookEnd(tc, argsRefused, iter, 'args_invalid');
             touch();
             if (reg.state !== 'running') { aborted = true; ok = false; break; }
             continue;
+          }
+          // 与实际工具共用逐条配对路径。拒绝跨项调用时也为同批后续调用补齐失败结果。
+          if (skillSequence) {
+            const decision = skillBatchStopped
+              ? { ok: false, error: 'Skill boundary. Check the previous result before continuing. This call did not run.' }
+              : skillSequence.control(tc.name, args, nativeToolTier(tc.name) !== 'read');
+            if (decision) {
+              skillBatchStopped = true;
+              onEvent({ type: 'tool_result', id: tc.id, content: decision, isError: !decision.ok });
+              toolCalls.push({ id: tc.id, name: tc.name, input: args, result: decision });
+              session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, decision) });
+              await notifyToolHookEnd(tc, decision, iter);
+              touch();
+              if (reg.state !== 'running') { aborted = true; ok = false; break; }
+              continue;
+            }
           }
           // 同一调用本回合被压缩省略后又重取:第 2 次在结果上附提醒(见下方 compactionWarning),第 3 次起不执行。
           // 轮询原语(loopAbortExempt)本来就是反复调、结果被压掉也无妨,不计。
@@ -71399,6 +71552,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             toolCalls.push({ id: tc.id, name: tc.name, input: args, result: shownAgentResult });
             session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj, 0, contextWindow) });   // 与普通工具同一窗口口径(agent_result 的页已按 resultCap 缩,不会被挖洞)
             markToolProgress(tc, resultObj, iter);
+            skillSequence?.observe(tc.name, args, resultObj);
             await notifyToolHookEnd(tc, resultObj, iter, 'agent_orchestration');
             touch();
             if (reg.state !== 'running') { aborted = true; ok = false; break; }
@@ -71623,6 +71777,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // N3: 只有 providerHistory 那份是有界的;SSE 事件与落盘的 toolCalls[].result 原先是完整的 240KB–2MB
           // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
           // 历史/hook/指纹仍用完整 resultObj。小结果原样返回(同一引用)。
+          skillSequence?.observe(tc.name, args, resultObj);
+          if (skillSequence && isErr) skillBatchStopped = true;
           const shownResult = await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id });
           onEvent({ type: 'tool_result', id: tc.id, content: shownResult, isError: isErr });
           toolCalls.push({ id: tc.id, name: tc.name, input: args, result: shownResult });
@@ -71898,6 +72054,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     });
     if (incomplete.length) onEvent({ type: 'stderr', text: '[技能] 以下技能只附带了部分说明，本轮未记录到完整的 skill_read 读取：' + incomplete.join('、') });
   }
+  const skillProgress = skillSequence?.finish();
   const resourceGap = pendingThreadResources(resourceUsage);
   const resourceFailure = ok && !aborted && !planRejected && !!resourceGap;
   if (resourceFailure) {
@@ -71987,6 +72144,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     role: 'assistant', content: finalText, thinking: thinkingText.trim() || undefined,
     turnSeq: session.turnSeq,
     toolCalls: toolCalls.length ? toolCalls : undefined,
+    ...(skillProgress ? { skillProgress } : {}),
     segments: turnSegments.snapshot(),
     turnSummary, // v0.8-S3
     usage: usageObj || undefined, createdAt: nowIso(), source: wasStopped ? 'aborted' : ('provider:' + provider.id),
@@ -73012,7 +73170,10 @@ function learnedWindowCap(provider, model) {
 function calibratedEstimate(provider, model, messages, tools, sample) {
   // 同一轮压缩只取一次系数，避免等待摘要期间其他会话更新校准值造成虚假的收益。
   const factor = sample ? (sample.factor ??= estimateFactor(provider, model)) : estimateFactor(provider, model);
-  return Math.round(estimateHistoryTokens(messages, '', tools) * factor);
+  // 普通对话学出的低系数不应打折高密度编码段。
+  const breakdown = { dense: 0 };
+  const raw = estimateHistoryTokens(messages, '', tools, breakdown);
+  return Math.round(raw * factor + breakdown.dense * Math.max(0, 1 - factor));
 }
 
 // context 类 400 判定(45b):HTTP 400/413/422 + 上下文/长度【共现】语义。宁可漏判(不压)不误判(乱压历史)。
@@ -73104,16 +73265,18 @@ function toolResultFieldFloor(cap) {
   return Math.max(200, Math.min(TOOL_RESULT_FIELD_FLOOR, Math.floor(cap * TOOL_RESULT_FIELD_FLOOR / TOOL_RESULT_CAP)));
 }
 
-// 预算(字符)按估算 token 折算:同一批字符里 CJK 占比越高,能放的字符越少。只在串够长时才扫一遍(O(n),无分配)。
+// 预算(字符)按估算 token 折算。CJK 与高密度编码按实际占比收紧。
 // 收紧后的字符下限与上限同比例(今日 24000/60000):小窗口缩了上限,下限不能反把它顶回去。
 function toolResultCharCap(s, cap = TOOL_RESULT_CAP) {
   const minCap = Math.min(TOOL_RESULT_MIN_CAP, Math.floor(cap * TOOL_RESULT_MIN_CAP / TOOL_RESULT_CAP));
   if (typeof s !== 'string' || s.length <= minCap) return cap;
   const cjk = countCjkCodeUnits(s);
-  if (!cjk) return cap;
+  const dense = countDenseText(s);
+  if (!cjk && !dense) return cap;
   const ratio = cjk / s.length;
   const budgetTokens = tokensFromTextCounts(cap, 0, null);
-  const tokensPerChar = tokensFromTextCounts(1 - ratio, ratio, null);
+  const tokensPerChar = dense ? tokensFromTextCounts(s.length - cjk, cjk, null, dense) / s.length
+    : tokensFromTextCounts(1 - ratio, ratio, null);
   return Math.max(minCap, Math.min(cap, Math.floor(budgetTokens / tokensPerChar)));
 }
 

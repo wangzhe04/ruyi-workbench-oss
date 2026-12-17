@@ -388,6 +388,7 @@ const {
   attachMemoryBadge: createMemoryBadgeAttacher({ t }), noteMaintenanceFailure: (error, message) => { const box = $('promptInput'); if (maintenanceGate.noteFailure(error) && message && box && !box.value.trim()) { box.value = message; autoGrow(box); updateSendBtn(); } },
   renderStaleBadgeInto, // 125-P2:缓存徽标,同一趟补渲染(判据只看结构化字段 fromCache/ts)。
   renderSessions: (...args) => renderSessions(...args),
+  renderSkillProgress: (...args) => renderSkillProgress(...args),
   renderStaticMessage: (...args) => renderStaticMessage(...args),
   renderStepBar: (...args) => renderStepBar(...args),
   safeStringify,
@@ -599,7 +600,7 @@ const {
   narrativeQuestionCard,
   narrativeSemanticCard,
   narrativeToolAnchor,
-  renderStaticMessage,
+  renderSkillProgress, renderStaticMessage,
   turnToolIndexCard,
   messageAttachmentStrip,
 } = createChatStaticRenderer({

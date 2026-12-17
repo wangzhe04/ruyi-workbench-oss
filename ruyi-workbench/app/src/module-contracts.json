@@ -11623,6 +11623,7 @@
         "TOKEN_ESTIMATE_MEMO_MIN_CHARS",
         "classifyTextForEstimate",
         "countCjkCodeUnits",
+        "countDenseText",
         "countEstimateKeywords",
         "createStreamingTextEstimate",
         "estimateBucketsV1On",
@@ -11673,6 +11674,7 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "createSkillSequence",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -11805,6 +11807,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SKILL_ID_RE",
           "kinds": [
             "read"
           ]
@@ -15613,6 +15622,13 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "countCjkCodeUnits",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
+          "symbol": "countDenseText",
           "kinds": [
             "call"
           ]

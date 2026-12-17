@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 150,
-    "providedSymbols": 4804,
-    "requiredSymbols": 4650,
+    "providedSymbols": 4806,
+    "requiredSymbols": 4652,
     "edges": 1003,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -11797,6 +11797,7 @@
         "TOKEN_ESTIMATE_MEMO_MIN_CHARS",
         "classifyTextForEstimate",
         "countCjkCodeUnits",
+        "countDenseText",
         "countEstimateKeywords",
         "createStreamingTextEstimate",
         "estimateBucketsV1On",
@@ -11849,6 +11850,7 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "createSkillSequence",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -11981,6 +11983,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SKILL_ID_RE",
           "kinds": [
             "read"
           ]
@@ -15793,6 +15802,13 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "countCjkCodeUnits",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
+          "symbol": "countDenseText",
           "kinds": [
             "call"
           ]
@@ -42141,6 +42157,7 @@
         "MemoryCliHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
+        "SKILL_ID_RE",
         "SubAgentMemoryHooks",
         "TOOL_TIER_RANK",
         "ThreadRelayHooks",
@@ -43142,6 +43159,7 @@
         "CONTEXT_WINDOW_FALLBACK",
         "EVAPORATED_PREFIX",
         "countCjkCodeUnits",
+        "countDenseText",
         "estimateContentTokens",
         "estimateHistoryTokens",
         "estimateTextTokens",

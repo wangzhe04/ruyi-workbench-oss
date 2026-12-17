@@ -112,7 +112,7 @@ export function createChatStreamRuntime(deps = {}) {
     renderStaleBadgeInto = () => {},
     renderResumeBanner,
     renderSessions,
-    renderStaticMessage,
+    renderSkillProgress, renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
     scrollMessagesToBottom,
@@ -1432,6 +1432,16 @@ export function createChatStreamRuntime(deps = {}) {
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
+      case 'skill_progress': {
+        if (!live || evt.subagentId) break;
+        const box = renderSkillProgress(evt.items, live.skillProgress);
+        if (box && !live.skillProgress) {
+          live.skillProgress = box;
+          live.main.insertBefore(box, live.narrative);
+        }
+        maybeScrollToBottom();
+        break;
+      }
       case 'tool_use': {
         if (!evt.subagentId) live.thinkingActive = false; // 子代理的 tool_use 不收口父回合的思考块(见 isThinkingNarrativeBoundary)
         const card = toolCard({ name: evt.name, input: evt.input });
