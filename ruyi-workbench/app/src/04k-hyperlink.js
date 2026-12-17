@@ -170,6 +170,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (typeof a.generationFingerprint==='string' && digestPattern.test(a.generationFingerprint)) row.generationFingerprint=a.generationFingerprint;
       if (a.loop) row.loop=RuyiMotionEvidence.loop(a.loop,a.frames);
       if (a.targets) row.targets=RuyiMotionEvidence.targets(a.targets,0,a.frames);
+      if (a.scene) row.scene=RuyiMotionEvidence.scene(a.scene,0,a.frames);
       if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
     }
     if (['proxy','preview'].includes(row.role) && typeof a?.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
@@ -245,6 +246,7 @@ Object.assign(RuyiHyperLink, (() => {
     // A negative result is valid diagnostic evidence. Keep the measured
     // issue, never turn a failed constraint into a positive delivery check.
     if (checks.some(c => c.status === 'invalid' || c.status==='failed' &&
+        !(c.name==='scene_constraints' && ['motion_analyze','motion_loop','motion_compose'].includes(link.operation)) &&
         !(link.operation==='motion_analyze' && c.name==='analysis_limits') &&
         !(['motion_loop','motion_compose'].includes(link.operation) && c.name==='effector_targets'))) item.state = 'invalid';
     return item;
@@ -571,6 +573,11 @@ Object.assign(RuyiHyperLink, (() => {
       row = { ...compact(link, runFor(id), identity), jobId: id, legacy: !!link.legacy };
       if (jobs.has(link.operation)) row.operation = link.operation;
       if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
+      if (link.promptBatch!==undefined) {
+        const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
+        row.promptBatch=RuyiMotionEvidence.promptBatch(link.promptBatch,masters);
+        if (!row.promptBatch || row.operation!=='kimodo_generate') row.state='invalid';
+      }
       if (mastersOnly) { row.scope='masters'; row.originDigest=link.originDigest; }
       if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
         digestPattern.test(link.sourceHashes[p])).map(p => [p, link.sourceHashes[p]]));
@@ -619,15 +626,31 @@ Object.assign(RuyiHyperLink, (() => {
       if (row.operation==='motion_analyze') {
         const a=link.artifacts[0], src=row.sources?.[0];
         const analysis=RuyiMotionEvidence.analysis(link.analysis,metricsView,qualityLimits);
+        const numeric=analysis?.numericStatus??analysis?.status;
         if (!analysis || row.sources?.length!==1 || !a?.sourceSha256 || !digestPattern.test(a.sourceSha256) ||
             (row.sourceHashes?.[src]||src)!==a.sourceSha256 || !a.path.endsWith('/analysis.json') ||
-            !['measured','passed'].includes(analysis.status) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===analysis.status))
+            !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric))
           row.state='invalid';
         else row.analysis=analysis;
       }
       if (['motion_compose','motion_loop'].includes(row.operation) && link.settings) {
         row.settings=RuyiMotionEvidence.settings(link.settings);
         if (row.checks.some(c=>c.name==='effector_targets' && c.status==='failed')) row.delivery='targets_unmet';
+      }
+      const scenes=row.checks.filter(c=>c.name==='scene_constraints');
+      const authored=link.artifacts.filter(a=>a.scene!==undefined);
+      const diagnostic=row.operation==='motion_analyze';
+      if (scenes.length || authored.length || link.settings?.scene!==undefined || link.settings?.repairScene ||
+          link.analysis?.scene!==undefined) {
+        const file=authored[0];
+        const measured=diagnostic ? row.analysis?.scene :
+          file && RuyiMotionEvidence.scene(file.scene,0,file.frames,row.settings?.scene);
+        if (!measured || scenes.length!==1 || measured.status!==scenes[0].status ||
+            (diagnostic ? authored.length || measured.repair.requested :
+              !['motion_compose','motion_loop'].includes(row.operation) || authored.length!==1 || file.role!=='master' ||
+              !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene))
+          row.state='invalid';
+        else if (!diagnostic && measured.status!=='passed') row.delivery='scene_unmet';
       }
       if (row.operation==='kimodo_generate' && link.replaceRange) {
         const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1}=link.replaceRange;
@@ -931,7 +954,7 @@ Object.assign(RuyiHyperLink, (() => {
       unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
   }
   function reuseCandidate(row) {
-    return row?.state==='done' && !row.scope && !row.legacy && row.delivery!=='targets_unmet' && row.artifacts?.length>0 &&
+    return row?.state==='done' && !row.scope && !row.legacy && !['targets_unmet','scene_unmet'].includes(row.delivery) && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
   }
@@ -1113,7 +1136,12 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx, names) {
+  async function candidates(dir, lookup, args, ctx, names, catalog) {
+    if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
+        args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
+        [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
+        args.speedMin>args.speedMax || args.framesMin>args.framesMax)
+      return problem('range','Use an ordered speed range in metres per second, frame range and a valid loop mode.');
     const masters=[], previews=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
     for (const name of names||await fsp.readdir(dir)) {
       if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
@@ -1148,16 +1176,21 @@ Object.assign(RuyiHyperLink, (() => {
     };
     const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
     const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
+    const annotations=await catalog.load(names,wanted?masters.filter(m=>wanted.includes(m.a.ref)):masters);
     const hits=masters.filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
       if (!args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
+      const card=annotations(row,a);
+      const speed=profile?.averageSpeedMetresPerSecond;
+      if (args.favorite===true && !card.favorite || args.loopMode && args.loopMode!==a.loop?.after?.mode ||
+          args.speedMin!==undefined && !(speed>=args.speedMin) || args.speedMax!==undefined && !(speed<=args.speedMax)) return false;
       if (args.startSupport && profile?.startSupport!==args.startSupport ||
           args.endSupport && profile?.endSupport!==args.endSupport) return false;
       if (args.run && args.run!==row.run || args.skeleton && args.skeleton!==a.skeleton ||
           args.framesMin>a.frames || args.framesMax<a.frames) return false;
       const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,
-        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,...(row.labels||[])].join(' ').toLowerCase();
+        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,card.category,...card.tags].join(' ').toLowerCase();
       return filters.every(word=>text.includes(word));
     }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
@@ -1168,8 +1201,8 @@ Object.assign(RuyiHyperLink, (() => {
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
-        scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,labels:row.labels,
+        scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         previews:matches.sort((x,y)=>y.row.updated-x.row.updated).slice(0,8).map(p=>p.a)};
     });
@@ -1201,8 +1234,10 @@ Object.assign(RuyiHyperLink, (() => {
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
-      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align'],
+      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest'],
+      suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
+      catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
       localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
       alignment:'Preview align with track, revision, anchor {motionIndex,sourceFrame,cueLayer,cueIndex,edge:start|end,offsetMs?,move:motion|cue}. Save via hyperlink_select preserveLayers + anchor. Chunks are not word timestamps.',
       plans:'hyperlink_select planFrom saves a plan without changing a track. Inspect planId to resume. Require separate authorization for editor work.',
@@ -1233,17 +1268,20 @@ Object.assign(RuyiHyperLink, (() => {
         return head;
       };
       const align=(layers,anchor)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem});
+      const suggest=(head,revision,params)=>hyperlinkCuePlan(head,args.track,revision,params,lookup,{resolveRef,bounded,maxMs,problem,align,sha});
       const inventory=async()=>{
         const current=await HyperLinkIndex.scan(dir,await fsp.readdir(dir),read,damaged,ctx);
         return Array.from(current.values()).filter(visible);
       };
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bounded,token,safePath,parseRef,delivered,align,inventory});
+      const catalog=()=>createHyperLinkCatalog({schema,dir,ctx,lookup,visible,read,resolveRef,sha,bounded,problem,damaged,trackChains});
+      if (select && args.catalog!==undefined) return catalog().save(args);
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
       const planner=()=>createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,lookup,ctx,resolveRef,
         reuseCandidate,missesEdit,proposal,idPattern,parseRef,damaged,bounded});
       if (!select && ['plan','plans'].includes(args.action)) return counted(await planner().inspect(args));
       if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef)))
-        return counted(await candidates(dir,lookup,args,ctx,names));
+        return counted(await candidates(dir,lookup,args,ctx,names,catalog()));
       if (!select && args.action==='media') {
         const media=[];
         for (const name of names) {
@@ -1307,7 +1345,7 @@ Object.assign(RuyiHyperLink, (() => {
       }
       if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,names||await fsp.readdir(dir),lookup,visible,ctx,readHead));
       if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
-      if (select || ['selected','timeline','align','export'].includes(args.action)) {
+      if (select || ['selected','timeline','align','export','suggest'].includes(args.action)) {
         if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
         // Keep the snapshot and publication in one queue per canonical project and track.
@@ -1330,14 +1368,19 @@ Object.assign(RuyiHyperLink, (() => {
           if (!select) return problem('damaged', 'This selection revision is unreadable. Select again to create a newer revision.', {revision:requested, latestRevision:revision});
         } else if (head && !visible(head)) return missing();
         if (!select && args.action==='export') return transfer().exportSelection(head,args.track,requested);
-        if (!select && ['timeline','align'].includes(args.action)) {
+        if (!select && ['timeline','align','suggest'].includes(args.action)) {
           if (!head?.layers) return problem('timeline','This revision has no timeline. Save layers with hyperlink_select.');
           const primary=await lookup(head.run);
           if (!delivered(primary) || primary.digest!==head.digest) return problem('stale','Primary selection changed.');
           const view=await timeline(head.layers,lookup,args);
           if (!view.ok) return view;
           if (args.action==='align') return {...await align(head.layers,args.anchor),revision:requested,latestRevision:revision};
-          return {...view,anchor:head.anchor,revision:requested,latestRevision:revision};
+          if (args.action==='suggest') {
+            const options=args.suggestion===undefined?args:args.suggestion;
+            if (!options || typeof options!=='object' || Array.isArray(options)) return problem('timing','Supply cue options.');
+            return {...await suggest(head,requested,options),revision:requested,latestRevision:revision};
+          }
+          return {...view,anchor:head.anchor,suggestion:head.suggestion,restoredFrom:head.restoredFrom,revision:requested,latestRevision:revision};
         }
         if (!select) {
           const current = head && await lookup(head.run);
@@ -1345,16 +1388,16 @@ Object.assign(RuyiHyperLink, (() => {
             state: current?.state, digest: current?.digest, layers:head?.layers?.length };
         }
         if (args.expectedRevision !== revision) return problem('conflict', 'Selection changed. Read the selected revision before retrying.', {revision});
-        const item = await lookup(args.run);
+        let item = await lookup(args.run);
         if (!item) return missing();
         if (!delivered(item) || item.legacy || item.digest !== args.digest || !item.artifacts?.length) return problem('stale','A completed matching receipt is required.');
         const masters = item.artifacts.filter(a => a.role === 'master');
         if (item.state==='partial' && !masters.some(a=>a.ref===args.ref)) return problem('candidate','Explicitly select one accepted master from the incomplete batch.');
         if ((args.ref !== undefined && !item.artifacts.some(a => a.ref === args.ref)) ||
             (args.ref === undefined && masters.length > 1)) return problem('candidate', 'Select a specific ref from this run.');
-        const ref = args.ref ?? masters[0]?.ref ?? (item.artifacts.length===1 ? item.artifacts[0].ref : undefined);
+        let ref = args.ref ?? masters[0]?.ref ?? (item.artifacts.length===1 ? item.artifacts[0].ref : undefined);
         if (!ref) return problem('candidate','Select an explicit artifact ref.');
-        const operations=['marker','anchor','addLayer','planFrom','manifest'].filter(k=>args[k]!==undefined);
+        const operations=['marker','anchor','addLayer','planFrom','manifest','suggestion','restoreRevision'].filter(k=>args[k]!==undefined);
         if (operations.length>1) return problem('layers','Use one timeline change per revision.');
         if (args.planFrom!==undefined) {
           if (head===damaged || revision && head?.ref!==args.planFrom || !args.ref || args.marker!==undefined ||
@@ -1371,7 +1414,7 @@ Object.assign(RuyiHyperLink, (() => {
           if (!graph.ok) return graph;
           return planner().create(args,graph,head);
         }
-        let layers, proposed=args.layers, anchor;
+        let layers, proposed=args.layers, anchor, suggestion, restoredFrom;
         if (args.manifest!==undefined) {
           if (!args.ref || args.preserveLayers || proposed!==undefined) return problem('manifest','Import one verified timeline at a time.');
           const imported=await transfer().rebind(args,true);
@@ -1398,6 +1441,37 @@ Object.assign(RuyiHyperLink, (() => {
           }
           proposed=head.layers.map(l=>l.ref===head.ref?{...l,ref}:l);
           anchor=head.anchor;
+        }
+        if (args.restoreRevision!==undefined) {
+          if (!bounded(args.restoreRevision,revision-1) || !args.restoreRevision || args.layers!==undefined ||
+              !head || head.ref!==ref || head.run!==item.run || head.digest!==item.digest)
+            return problem('conflict','Restore an earlier revision from the current selection.');
+          const previous=await read(dir,prefix+args.restoreRevision+'.json');
+          if (!previous || previous===damaged || !visible(previous)) return missing();
+          const source=await resolveRef(lookup,previous.ref);
+          if (!source || source.row.run!==previous.run || source.row.digest!==previous.digest)
+            return problem('stale','The original selected file is no longer available.');
+          item=source.row;
+          ref=source.a.ref;
+          proposed=previous.layers;
+          anchor=previous.anchor;
+          suggestion=previous.suggestion;
+          restoredFrom=args.restoreRevision;
+        }
+        if (args.suggestion!==undefined) {
+          const options=args.suggestion;
+          if (!args.preserveLayers || !head?.layers || head.ref!==ref || head.digest!==item.digest || !options ||
+              typeof options!=='object' || Array.isArray(options) || !digestPattern.test(options.proposalId) ||
+              Object.keys(options).some(k=>!['proposalId','cueLayer','motionIndex','sourceFrame','startMs','endMs','pauseMs','mode'].includes(k)))
+            return problem('layers','Save only a previewed cue proposal on the current revision.');
+          const result=await suggest(head,revision,options);
+          if (!result.ok) return result;
+          const {proposalId,items,precision,cueLayer,total,partial,mode,shift}=result;
+          if (proposalId!==options.proposalId) return problem('conflict','The cue proposal changed. Preview it again.');
+          if (!items.length && !shift?.deltaMs) return problem('layers','No new events or shifts fit this revision.');
+          if (shift?.deltaMs) proposed[shift.motionIndex].atMs=shift.toMs;
+          for (const {event,atMs} of items) proposed.push({event,atMs,lane:'voice'});
+          suggestion={proposalId,precision,cueLayer,total,partial,mode,shift,events:items.length,baseRevision:revision};
         }
         if (args.addLayer!==undefined || args.anchor!==undefined) {
           if (!args.preserveLayers || !head?.layers || ref!==head.ref || head.digest!==item.digest)
@@ -1436,14 +1510,14 @@ Object.assign(RuyiHyperLink, (() => {
         ctx.signal?.throwIfAborted();
         try { await (await fsp.open(dest, 'wx', 0o600)).close(); }
         catch (e) { if (e.code === 'EEXIST') return problem('conflict', 'Selection already advanced.', {revision:revision+1}); throw e; }
-        try { await atomicWriteJson(dest, {schema,run,profile,identity,digest,ref,layers,anchor,track:args.track}, { syncBeforeRename: true, mode: 0o600 }); }
+        try { await atomicWriteJson(dest, {schema,run,profile,identity,digest,ref,layers,anchor,suggestion,restoredFrom,track:args.track}, { syncBeforeRename: true, mode: 0o600 }); }
         catch {
           // Withdraw only the claim, never a published head. A claim that
           // cannot be withdrawn reads as damaged and the next selection skips it.
           try { if (!(await fsp.lstat(dest)).size) await fsp.unlink(dest); } catch { /* reported below */ }
           return problem('unpublished', 'The selection was not recorded. Read the selected revision before retrying.');
         }
-        return { ok: true, schema, revision: revision+1, run, ref, ...(anchor?{anchor}:{}), scope: 'selection_only' };
+        return { ok: true, schema, revision:revision+1, run, ref, digest, ...(anchor?{anchor}:{}), suggestion,restoredFrom,scope:'selection_only' };
       }
       const row = await lookup(args.run);
       if (!row) return missing();

@@ -4750,6 +4750,43 @@
       ]
     },
     {
+      "file": "04ju-hyperlink-catalog.js",
+      "layer": "unclassified",
+      "provides": [
+        "createHyperLinkCatalog"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jv-hyperlink-index.js",
       "layer": "unclassified",
       "provides": [
@@ -4785,7 +4822,8 @@
       "file": "04jx-hyperlink-sync.js",
       "layer": "unclassified",
       "provides": [
-        "hyperlinkAlignment"
+        "hyperlinkAlignment",
+        "hyperlinkCuePlan"
       ],
       "requires": []
     },
@@ -4946,6 +4984,13 @@
           ]
         },
         {
+          "provider": "04ju-hyperlink-catalog.js",
+          "symbol": "createHyperLinkCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04jv-hyperlink-index.js",
           "symbol": "HyperLinkIndex",
           "kinds": [
@@ -4969,6 +5014,13 @@
         {
           "provider": "04jx-hyperlink-sync.js",
           "symbol": "hyperlinkAlignment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jx-hyperlink-sync.js",
+          "symbol": "hyperlinkCuePlan",
           "kinds": [
             "call"
           ]

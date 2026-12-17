@@ -1,0 +1,65 @@
+'use strict';
+// Replay supplied local engine status.json responses at the Workbench MCP
+// boundary. Tests the host's interpretation, not the underlying files. Opt in
+// with trusted synthetic/benchmark receipts only. No provider or networking.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const assert=require('node:assert/strict');
+const {releaseEnvironment}=require('../lib/release-checks');
+const {loadServerInternals}=require('../lib/server-internals');
+async function main() {
+  const input=process.argv.slice(2);
+  assert(input.length>0 && input.length<256);
+  const temp=fs.realpathSync.native(os.tmpdir()),root=fs.mkdtempSync(path.join(temp,'ruyi-rlink-replay-'));
+  const [data,registry,project]=['data','components','project'].map(name=>path.join(root,name));
+  for (const dir of [data,registry,project]) fs.mkdirSync(dir);
+  Object.assign(process.env,releaseEnvironment(path.join(root,'home'),data),{
+    RUYI_TOOLBOX_HOME:root,RUYI_TOOLBOX_COMPONENTS_DIR:registry,RUYI_HYPERLINK:'1'});
+  const config={privacyModeV1:'off',toolbox:{autoDiscover:true,disabled:[]},desktopMcp:{enabled:false,autodetect:false},
+    externalMcpServers:[],autoImportMcpServers:false,stewardEnabledV1:false,schedulerEnabledV1:false};
+  fs.writeFileSync(path.join(data,'config.json'),JSON.stringify(config));
+  fs.writeFileSync(path.join(registry,'kimodo.json'),JSON.stringify({
+    schema:1,id:'kimodo',kind:'mcp',version:'2.0.0',run:{cwd:root,command:process.execPath,args:['--version']}}));
+  const app=loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
+    'mcpClientFingerprints','flushWorkbenchLogs']);
+  const serverId='toolbox-kimodo';
+  const ctx={session:{id:'replay',cwd:project,mcpServers:[serverId]},config,workingDir:project,canPoll:()=>true};
+  const entry=app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
+  let response;
+  const client={id:serverId,toolboxKimodo:true,tools:[{name:'kimodo_status'}],async callTool(){return response;}};
+  app.mcpClients.set(serverId,client);
+  app.mcpClientFingerprints.set(serverId,app.mcpEntryFingerprint(entry));
+  try {
+    for (const file of input) {
+      const raw=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+      const {id,state,rlink:manifest,scope}=raw;
+      assert(['done','partial'].includes(state) && manifest);
+      response={...raw,ok:true};
+      const result=await app.RuyiHyperLink.call(client,{serverId,toolName:'kimodo_status'},{id,...(scope?{scope}:{})},ctx);
+      assert.equal(result.rlink?.state,state,manifest.operation+' '+id+' '+(result.code||''));
+      const item=(await app.RuyiHyperLink.inspect({action:'inspect',run:result.rlink.run},ctx,config)).receipt;
+      assert.equal(item.operation,manifest.operation);
+      assert.equal(item.artifacts.length,manifest.artifacts.length);
+      if (manifest.promptBatch) assert.deepEqual(item.promptBatch,manifest.promptBatch);
+      if (manifest.analysis) {
+        assert.equal(item.analysis.status,manifest.analysis.status);
+        assert.equal(item.analysis.scene?.status,manifest.analysis.scene?.status);
+      }
+      for (const [i,a] of manifest.artifacts.entries()) {
+        const local=item.artifacts[i];
+        assert.equal(local.sha256,a.sha256);
+        if (a.scene) {
+          assert.equal(local.scene.status,a.scene.status);
+          assert.equal(local.scene.constraints.length,a.scene.constraints.length);
+          assert.equal(item.delivery==='scene_unmet',a.scene.status!=='passed');
+        }
+      }
+      console.log('PASS',id,item.operation,item.state,item.delivery,manifest.analysis?.status||'');
+    }
+  } finally {
+    app.mcpClients.delete(serverId);
+    await app.flushWorkbenchLogs();
+    if (path.dirname(root)===temp && path.basename(root).startsWith('ruyi-rlink-replay-') && fs.realpathSync.native(root)===root)
+      fs.rmSync(root,{recursive:true,force:true,maxRetries:5});
+  }
+}
+main().catch(error=>{console.error(error.stack);process.exitCode=1;});

@@ -37,3 +37,67 @@ async function hyperlinkAlignment(layers,a,lookup,{resolveRef,bounded,maxMs,prob
     frameMs:frameAt+(move==='motion'?deltaMs:0),cueMs:cueAt+(move==='cue'?deltaMs:0)};
   return {ok:true,...anchor};
 }
+
+// Derive timings from cue boundaries only. Do not infer word timestamps,
+// emotional emphasis or phonemes from text or from an ASR decoder chunk.
+// Both preview and publication compute the proposal from the current ledger.
+async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,bounded,maxMs,problem,align,sha}) {
+  const {layers}=head, {cueLayer,motionIndex,sourceFrame,startMs=0,endMs=maxMs,pauseMs=500,mode='events'}=options;
+  if (!bounded(cueLayer,layers.length-1) || !bounded(startMs,maxMs-1) || !bounded(endMs,maxMs) || endMs<=startMs ||
+      !bounded(pauseMs,5000) || pauseMs<100 || !['events','motion'].includes(mode))
+    return problem('timing','Choose a cue layer, a valid window and a pause of 100 to 5000 ms.');
+  const layer=layers[cueLayer], text=await resolveRef(lookup,layer?.ref);
+  const asr=text?.row.profile==='asr' && text.row.timeline?.precision==='chunk';
+  if (!(asr || text?.a.type==='subtitle') || !text.row.timeline?.segments?.length)
+    return problem('anchor','Use a timed subtitle or speech layer.');
+  const precision=asr?'chunk':'cue', offset=layer.atMs-layer.inMs;
+  const spans=[];
+  for (const [cueIndex,cue] of text.row.timeline.segments.entries()) {
+    const lo=Math.max(layer.inMs,cue.startMs), hi=Math.min(layer.outMs,cue.endMs);
+    if (hi>lo && hi+offset>startMs && lo+offset<endMs)
+      spans.push({cueIndex,startMs:lo+offset,endMs:hi+offset,fullStart:lo===cue.startMs,fullEnd:hi===cue.endMs});
+  }
+  spans.sort((a,b)=>a.startMs-b.startMs||a.endMs-b.endMs||a.cueIndex-b.cueIndex);
+  if (!spans.length) return problem('timing','The selected window contains no speech.');
+  const existing=new Set(layers.filter(l=>l.event).map(l=>l.event+'/'+l.atMs));
+  const items=[];
+  function add(kind,event,atMs,span,extra={}) {
+    const key=event+'/'+atMs;
+    if (atMs<startMs || atMs>=endMs || existing.has(key)) return;
+    existing.add(key);
+    items.push({kind,event,atMs,cueIndex:span.cueIndex,startMs:span.startMs,endMs:span.endMs,...extra});
+  }
+  let previous;
+  for (const span of spans) {
+    if (previous && span.startMs-previous.endMs>=pauseMs)
+      add('pause','voice_pause',previous.endMs,previous,{pauseMs:span.startMs-previous.endMs});
+    if (span.fullStart && (!previous || span.startMs-previous.endMs>=pauseMs))
+      add('start','voice_start',span.startMs,span);
+    if (span.endMs-span.startMs>=100 && span.fullStart && span.fullEnd)
+      add('gesture','gesture',Math.floor((span.startMs+span.endMs)/2),span);
+    if (!previous || previous.endMs<span.endMs) previous=span;
+  }
+  if (previous.fullEnd) add('end','voice_end',previous.endMs-1,previous);
+  items.sort((a,b)=>a.atMs-b.atMs||a.cueIndex-b.cueIndex);
+  let shift;
+  if (mode==='motion') {
+    const first=spans.find(s=>s.fullStart && s.startMs>=startMs);
+    if (!first || !bounded(motionIndex,layers.length-1))
+      return problem('anchor','Choose a visible cue start and a master layer.');
+    const motion=layers[motionIndex], selected=await resolveRef(lookup,motion.ref);
+    if (!selected?.a?.fps) return problem('anchor','Choose a framed master.');
+    const source=sourceFrame??Math.ceil(motion.inMs*selected.a.fps/1000);
+    const point=await align(layers,{motionIndex,sourceFrame:source,cueLayer,cueIndex:first.cueIndex,edge:'start'});
+    if (!point.ok) return point;
+    if (point.deltaMs && head.anchor && [head.anchor.cueLayer,head.anchor.motionIndex].includes(motionIndex))
+      return problem('anchor','Preserve the manual sync point or edit it explicitly.');
+    shift={motionIndex,motionRef:point.motionRef,motionSha256:point.motionSha256,fromMs:point.fromMs,toMs:point.toMs,
+      deltaMs:point.deltaMs,sourceFrame:source};
+  }
+  const capacity=48-layers.length;
+  const proposal={precision,cueLayer,cueRef:text.a.ref,cueSha256:text.a.sha256,mode,startMs,endMs,pauseMs,
+    total:items.length,partial:items.length>capacity,items:items.slice(0,capacity),
+    affected:shift?.deltaMs?[motionIndex]:[],...(shift?{shift}:{})};
+  const proposalId=sha(JSON.stringify(['cue-plan/v1',track,revision,head.ref,head.digest,layers,head.anchor,proposal]));
+  return {ok:true,proposalId,...proposal};
+}

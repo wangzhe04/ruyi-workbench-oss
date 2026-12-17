@@ -523,6 +523,71 @@ test('manual frame alignment preserves cue precision and history, and cannot shi
   assert.equal((await read('align',{anchor})).code,'rlink.timing');
 });
 
+test('cue proposals are pinned, reversible edits with bounded gestures, silence, duplicate suppression and no transcript',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'cue-plan-')));
+  const file=path.join(context.workingDir,'take.srt');
+  fs.writeFileSync(file,'1\n00:00:00,600 --> 00:00:01,200\nprivate words\n\n2\n00:00:02,000 --> 00:00:02,700\nsilence\n');
+  const cue=(await link.asset(file,context,config)).rlink.artifacts[0];
+  const master=(await status(complete('ad'.repeat(16)),context)).rlink;
+  const ref=master.artifacts[0].ref;
+  const read=(action,extra={})=>link.inspect({track:'voice',action,...extra},context,config);
+  const write=(expectedRevision,extra={})=>link.inspect({track:'voice',expectedRevision,run:master.run,digest:master.digest,ref,...extra},context,config,true);
+  const layers=[{ref,atMs:30},{ref:cue.ref,atMs:100}];
+  assert.equal((await write(0,{layers})).revision,1);
+  const params={cueLayer:1,motionIndex:0,sourceFrame:1,pauseMs:500,mode:'motion'};
+  const preview=await read('suggest',params);
+  assert.equal(preview.precision,'cue');
+  assert.equal(preview.shift.toMs,667);
+  assert.equal(preview.shift.deltaMs,637);
+  assert.equal(preview.cueSha256,cue.sha256);
+  assert.equal(preview.partial,false);
+  assert.deepEqual(preview.items.map(i=>[i.event,i.atMs]),[['voice_start',700],['gesture',1000],
+    ['voice_pause',1300],['voice_start',2100],['gesture',2450],['voice_end',2799]]);
+  assert.equal(preview.items[2].pauseMs,800);
+  assert.equal((await read('selected')).revision,1);
+  assert(!JSON.stringify(preview).includes('private words'));
+  assert.equal((await read('suggest',{...params,pauseMs:1000})).total,4);
+  assert.deepEqual((await read('suggest',{cueLayer:1,startMs:950,endMs:1050})).items.map(i=>i.atMs),[1000]);
+  for (const bad of [{cueLayer:0},{pauseMs:1},{mode:'replace'},{motionIndex:1},{sourceFrame:60}])
+    assert.equal((await read('suggest',{...params,...bad})).ok,false);
+  const suggestion={...params,proposalId:preview.proposalId};
+  for (const changed of [{items:[]},{pauseMs:501},{proposalId:'0'.repeat(64)},{sourceFrame:2}])
+    assert.equal((await write(1,{preserveLayers:true,suggestion:{...suggestion,...changed}})).ok,false);
+  const committed=await write(1,{preserveLayers:true,suggestion});
+  assert.equal(committed.revision,2);
+  const current=await read('timeline');
+  assert.equal(current.suggestion.events,6);
+  assert.equal(current.events.length,6);
+  assert.equal(current.tracks[0].atMs,667);
+  assert.equal((await read('suggest',params)).total,0);
+  assert.equal((await write(2,{preserveLayers:true,suggestion})).code,'rlink.conflict');
+  assert.equal((await write(2,{restoreRevision:2})).ok,false);
+  assert.equal((await write(2,{restoreRevision:1})).revision,3);
+  const restored=await read('timeline');
+  assert.equal(restored.restoredFrom,1);
+  assert.equal(restored.tracks[0].atMs,30);
+  assert.equal(restored.events.length,0);
+  assert.equal((await read('timeline',{revision:2})).events.length,6);
+  assert.equal((await write(3,{layers:[layers[0],{...layers[1],dependsOn:[0]}]})).revision,4);
+  assert.equal((await read('suggest',params)).code,'rlink.dependency');
+  assert.equal((await write(4,{layers:[...layers,...Array.from({length:45},(_,atMs)=>({event:'beat',atMs}))]})).revision,5);
+  const bounded=await read('suggest',{cueLayer:1});
+  assert.equal(bounded.total,6);
+  assert.equal(bounded.partial,true);
+  assert.equal(bounded.items.length,1);
+  assert.equal((await write(5,{preserveLayers:true,suggestion:{cueLayer:1,proposalId:bounded.proposalId}})).revision,6);
+  assert.equal((await read('timeline')).events.length,46);
+  assert.equal((await write(6,{restoreRevision:2,marker:{event:'wrong',atMs:0}})).ok,false);
+  const fresh=(await status(complete('ae'.repeat(16)),context)).rlink;
+  const choose={ref:fresh.artifacts[0].ref,run:fresh.run,digest:fresh.digest};
+  assert.equal((await write(6,{...choose,layers:[{ref:choose.ref,atMs:0}]})).revision,7);
+  assert.equal((await write(7,{...choose,restoreRevision:1})).ref,ref);
+  assert.equal((await read('timeline')).tracks[0].ref,ref);
+  await status({id:fresh.jobId,state:'failed',ok:true,code:'motion.artifact_changed'},context);
+  assert.equal((await write(8,{restoreRevision:7})).code,'rlink.stale');
+  assert.equal((await read('selected')).revision,8);
+});
+
 test('master-only proof stays isolated from full delivery failure and never restores a preview implicitly',async()=>{
   const context=contextFor(fs.mkdtempSync(path.join(root,'recover-')));
   const initial=complete('74'.repeat(16));
@@ -664,6 +729,91 @@ test('a matching result ID cannot complete a plan when additional settings chang
   const current=(await read({action:'plan',planId:plan.id})).plan;
   assert.equal(current.state,'review');
   assert.equal(current.nodes[0].reason,'unverified');
+});
+
+test('catalog annotations follow candidate identity, survive a master-only recovery and do not grant a track selection',async()=>{
+  const {read,write,submit,verify,base,failure}=recoveryFixture();
+  const profile={startSupport:'right',endSupport:'both',averageSpeedMetresPerSecond:1.3,turnDegrees:10,horizontalPathMetres:2.6};
+  const info=base.rlink.artifacts[0];
+  info.profile=profile;
+  const initial=(await submit(base)).rlink;
+  const identical=complete('c8'.repeat(16),info.sha256);
+  await submit(identical);
+  const ref=initial.artifacts[0].ref;
+  const catalog={category:'行走',tags:['Forward','慢走'],favorite:true};
+  const args={track:'library',expectedRevision:0,run:initial.run,digest:initial.digest,ref,catalog};
+  for (const invalid of [{category:'C:/private'},{tags:['tag','Tag']},{tags:['a\nb']},{tags:['a'.repeat(25)]},
+      {tags:Array.from({length:9},(_,i)=>'t'+i)},{tags:['</script>']},{favorite:1},{title:'arbitrary'}])
+    assert.equal((await write({...args,catalog:{...catalog,...invalid}})).code,'rlink.range');
+  assert.equal((await write({...args,layers:[{ref,atMs:0}]})).ok,false);
+  assert.equal((await write({...args,digest:sha('not-this-master')})).code,'rlink.stale');
+  const saves=await Promise.all([write(args),write(args)]);
+  assert.equal(saves.filter(x=>x.ok).length,1);
+  assert.equal(saves.find(x=>!x.ok).code,'rlink.conflict');
+  assert.equal((await read({action:'selected',track:'library'})).revision,0);
+  const query={action:'library',favorite:true,query:'行走 forward',speedMin:1.2,speedMax:1.4};
+  const result=await read(query);
+  assert.equal(result.total,1);
+  assert.equal(result.items[0].ref,ref);
+  assert.equal(result.items[0].catalog.revision,1);
+  assert.equal((await read({...query,speedMin:1.35})).total,0);
+  assert.equal((await read({...query,speedMin:2})).code,'rlink.range');
+  assert.equal((await read({action:'library',speedMin:0})).total,1);
+  const proof=await verify();
+  await submit(failure);
+  const restored=await read({action:'library',query:'慢走'});
+  assert.equal(restored.total,1);
+  assert.equal(restored.items[0].ref,proof.artifacts[0].ref);
+  assert.equal(restored.items[0].catalog.revision,1);
+  assert.equal((await write({...args,expectedRevision:1})).ok,false);
+  assert.equal((await write({...args,run:proof.run,ref:proof.artifacts[0].ref,digest:proof.digest,expectedRevision:1,
+    catalog:{category:'',tags:[],favorite:false}})).catalog.revision,2);
+  assert.equal((await read({action:'library',favorite:true})).total,0);
+});
+
+test('a shared model batch must bind its own ordered durations and account for every reuse',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'batch-')));
+  const value=complete('8c'.repeat(16));
+  const a=value.rlink.artifacts[0];
+  a.candidate=1;
+  const second={...a,candidate:2,frames:30,path:a.path.replace('/01/','/02/'),sha256:sha('two')};
+  value.rlink.artifacts.push(second);
+  value.files.push(second.path);
+  const b=value.rlink.promptBatch={count:2,modelLoads:1,reuses:1,frames:[60,30],maxSeconds:900,untrusted:'private data'};
+  const done=await status(value,context);
+  assert.equal(done.ok,true);
+  const items=(await link.inspect({action:'library'},context,config)).items;
+  assert.equal(items.length,2);
+  assert.deepEqual(items[0].promptBatch,{count:2,modelLoads:1,reuses:1,frames:[60,30],maxSeconds:900});
+  assert(!JSON.stringify(items).includes('private data'));
+  b.frames.reverse();
+  assert.equal((await status(value,context)).rlink.state,'invalid');
+});
+
+test('scene violations remain diagnostic and cannot be reused as a passed delivery or claim a different box',async()=>{
+  const {read,submit,base,a,patch,compose}=recoveryFixture();
+  const origin=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
+  const spec={mode:'avoid',joint:'pelvis',boxMin:[-1,-1,-1],boxMax:[1,1,1]};
+  const result={status:'failed',failedCount:1,unknownCount:0,maxPenetrationMetres:.12,maxContactErrorMetres:null,maxHoverMetres:null};
+  const row={...spec,index:1,startFrame:0,endFrame:20,radiusMetres:0,toleranceMetres:.005,measuredFrames:20,missingFrames:0,
+    status:'failed',violatedFrames:2,peakFrame:14,penetrationFrame:14,maxPenetrationMetres:.12,maxContactErrorMetres:null,maxHoverMetres:null};
+  const item=compose('ce'.repeat(16),[[a,0,20]],{unreal:false,scene:[spec]});
+  item.rlink.artifacts[0].scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',...result,constraints:[row],
+    repair:{status:'not_requested',requested:false,affectedFrames:0,maxCorrectionMetres:0,before:result,after:result}};
+  item.rlink.checks.push({name:'scene_constraints',status:'failed'});
+  const answer=(await submit(item)).rlink;
+  assert.equal(answer.state,'done');
+  assert.equal(answer.delivery,'scene_unmet');
+  const options=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
+  assert.deepEqual(options.reused,[]);
+  assert.equal(options.tasks[0].reason,'delivery_unavailable');
+  for (const vary of [v=>{v.rlink.artifacts[0].scene.status='passed';},v=>{v.rlink.settings.scene[0].boxMax=[2,2,2];},
+      v=>{v.rlink.artifacts[0].scene.constraints[0].peakFrame=999;},v=>{v.rlink.checks.pop();}]) {
+    const changed=structuredClone(item);
+    vary(changed);
+    const ctx=contextFor(fs.mkdtempSync(path.join(root,'scene-')));
+    assert.equal((await status(changed,ctx)).rlink.state,'invalid');
+  }
 });
 
 test('negative analysis is diagnostic evidence, and can never claim a different master or a false pass',async()=>{

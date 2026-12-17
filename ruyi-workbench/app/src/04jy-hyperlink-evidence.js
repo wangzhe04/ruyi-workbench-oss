@@ -6,6 +6,72 @@ const RuyiMotionEvidence=(()=>{
   const integer=(v,min,max)=>Number.isInteger(v) && finite(v,min,max);
   const sha=v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v);
   const joint=v=>['left-hand','right-hand','left-foot','right-foot'].includes(v);
+  const sceneJoint=v=>joint(v) || v==='pelvis';
+  const vector=v=>Array.isArray(v) && v.length===3 && v.every(n=>finite(n,-10000,10000));
+  function sceneRequest(v) {
+    if (!Array.isArray(v) || !integer(v.length,1,24)) return false;
+    return v.every(r=>r && Object.keys(r).every(k=>['joint','mode','position','boxMin','boxMax','radiusMetres',
+      'toleranceMetres','startFrame','endFrame'].includes(k)) && sceneJoint(r.joint) &&
+      ['contact','avoid'].includes(r.mode) && integer(r.startFrame??0,0,9599) &&
+      integer(r.endFrame??9600,(r.startFrame??0)+1,9600) && finite(r.toleranceMetres??.005,0,.25) &&
+      finite(r.radiusMetres??0,0,.25) && !Object.values(r).includes(null) &&
+      (r.position!==undefined?vector(r.position) && r.mode==='contact' && !r.radiusMetres &&
+        r.boxMin===undefined && r.boxMax===undefined:vector(r.boxMin) && vector(r.boxMax) &&
+        r.boxMin.every((n,i)=>n<r.boxMax[i])));
+  }
+  const sceneKeys=['maxPenetrationMetres','maxContactErrorMetres','maxHoverMetres'];
+  function scene(v,lo,hi,expected) {
+    if (v?.schema!=='ruyi.motion.scene.v1' || v.unit!=='m' || v.up!=='Y' || !integer(hi,lo+1,9600) ||
+        !Array.isArray(v.constraints) || !integer(v.constraints.length,1,24) ||
+        expected && (!sceneRequest(expected) || expected.length!==v.constraints.length)) return;
+    const constraints=[];
+    for (const [i,r] of v.constraints.entries()) {
+      if (r?.index!==i+1) return;
+      const spec={joint:r.joint,mode:r.mode,startFrame:r.startFrame,endFrame:r.endFrame,radiusMetres:r.radiusMetres,
+        toleranceMetres:r.toleranceMetres,...(r.position?{position:r.position}:{boxMin:r.boxMin,boxMax:r.boxMax})};
+      if (!sceneRequest([spec]) || !framelist([r.startFrame,r.endFrame],0,9600) || !finite(r.toleranceMetres,0,.25) ||
+          !finite(r.radiusMetres,0,.25) || expected && !sameSettings(spec,{startFrame:lo,endFrame:hi,
+            radiusMetres:0,toleranceMetres:.005,...expected[i]})) return;
+      const start=Math.max(lo,r.startFrame),end=Math.min(hi,r.endFrame);
+      const {measuredFrames,missingFrames,violatedFrames,peakFrame}=r;
+      if (!integer(measuredFrames,0,Math.max(0,end-start)) || missingFrames!==r.endFrame-r.startFrame-measuredFrames ||
+          !sceneKeys.every(k=>r[k]===null || finite(r[k]))) return;
+      const peak=r[r.mode==='contact'?'maxContactErrorMetres':'maxPenetrationMetres'];
+      if (measuredFrames ? !integer(violatedFrames,0,measuredFrames) || !integer(peakFrame,start,end-1) ||
+          !finite(peak) || (peak>r.toleranceMetres)!==!!violatedFrames :
+          violatedFrames!==null || peakFrame!==null || peak!==null) return;
+      const status=violatedFrames?'failed':missingFrames?'inconclusive':'passed';
+      if (status!==r.status) return;
+      const entry={index:i+1,...spec,status,measuredFrames,missingFrames,violatedFrames,peakFrame};
+      for (const key of sceneKeys) entry[key]=r[key];
+      for (const key of ['penetrationFrame','contactPeakFrame','hoverFrame'])
+        if (integer(r[key],start,end-1)) entry[key]=r[key];
+      constraints.push(entry);
+    }
+    const failedCount=constraints.filter(r=>r.status==='failed').length;
+    const unknownCount=constraints.filter(r=>r.status==='inconclusive').length;
+    const status=failedCount?'failed':unknownCount?'inconclusive':'passed';
+    if (v.status!==status || v.failedCount!==failedCount || v.unknownCount!==unknownCount) return;
+    const summary={status,failedCount,unknownCount};
+    for (const k of sceneKeys) {
+      const measured=constraints.map(r=>r[k]).filter(n=>n!==null);
+      summary[k]=measured.length?Math.max(...measured):null;
+      if (summary[k]!==v[k]) return;
+    }
+    const repair=v.repair;
+    if (!repair || typeof repair.requested!=='boolean' || !sameSettings(summary,repair.after) ||
+        !(repair.requested?['unchanged','applied'].includes(repair.status):repair.status==='not_requested') ||
+        !integer(repair.affectedFrames,0,hi-lo) || !finite(repair.maxCorrectionMetres,0,.081)) return;
+    return {schema:v.schema,unit:'m',up:'Y',constraints,...summary,repair:{requested:repair.requested,
+      status:repair.status,affectedFrames:repair.affectedFrames,maxCorrectionMetres:repair.maxCorrectionMetres,
+      before:project(repair.before,[...sceneKeys,'failedCount','unknownCount']),after:summary}};
+  }
+  function promptBatch(v,masters) {
+    if (!integer(v?.count,2,8) || v.count!==masters.length || !Array.isArray(v.frames) || v.frames.length!==v.count ||
+        !masters.every((a,i)=>a.candidate===i+1 && integer(a.frames,1,9600) && v.frames[i]===a.frames) ||
+        v.modelLoads!==1 || v.reuses!==v.count-1 || !finite(v.maxSeconds,1,3600)) return;
+    return {count:v.count,frames:v.frames,modelLoads:1,reuses:v.reuses,maxSeconds:v.maxSeconds};
+  }
   const support=v=>['left','right','both','none','unknown'].includes(v);
   const framelist=(p,lo,hi)=>Array.isArray(p) && p.length===2 && integer(p[0],lo,hi-1) && integer(p[1],p[0]+1,hi);
   const project=(o,keys,lo=0)=>Object.fromEntries(keys.filter(k=>finite(o?.[k],lo)).map(k=>[k,o[k]]));
@@ -44,12 +110,27 @@ const RuyiMotionEvidence=(()=>{
     if (v?.schema!=='ruyi.motion.analysis.v1' || !['measured','passed','inconclusive','failed'].includes(v.status) ||
         !framelist([v.sourceStart,v.sourceEnd],0,9600) || v.frames!==v.sourceEnd-v.sourceStart ||
         !finite(v.fps,0.01,240) || !integer(v.joints,1,1024) || !/^[a-zA-Z0-9_.-]{1,48}$/.test(v.skeleton) ||
-        v.contactSource!=='fk_velocity_height' || !Array.isArray(v.issues) || v.issues.length>40) return;
+        v.contactSource!=='fk_velocity_height' || !Array.isArray(v.issues) || v.issues.length>64) return;
     const checked=targets(v.targets,v.sourceStart,v.sourceEnd), metrics=metricsView(v.metrics);
     if (!checked || !v.limits || !v.metrics) return;
+    const measured=v.scene!==undefined?scene(v.scene,v.sourceStart,v.sourceEnd):null;
+    if (v.scene!==undefined && !measured) return;
     const issues=[];
+    const sceneIssues=new Set();
     for (const issue of v.issues) {
       const {metric,value,limit,frames,action}=issue||{};
+      if (metric==='sceneContactErrorMetres' || metric==='scenePenetrationMetres') {
+        const r=measured?.constraints[issue.index-1], contact=r?.mode==='contact';
+        if (!r || sceneIssues.has(issue.index) || r.index!==issue.index || r.status==='passed' || r.joint!==issue.joint ||
+            r.toleranceMetres!==limit || contact!==(metric==='sceneContactErrorMetres')) return;
+        if (r.status==='inconclusive' ? value!==null || frames!==null || action!=='missing_evidence' :
+            value!==(contact?r.maxContactErrorMetres:r.maxPenetrationMetres) ||
+            action!==(contact?'review_scene_contact':'review_scene_collision') ||
+            !sameSettings(frames,[r.peakFrame,r.peakFrame+1])) return;
+        issues.push({metric,value,limit,frames,action,joint:r.joint,index:r.index});
+        sceneIssues.add(issue.index);
+        continue;
+      }
       if ((!Object.hasOwn(limits,metric) && metric!=='targetErrorMetres') ||
           !(value===null || finite(value)) || !finite(limit) ||
           frames!==null && !framelist(frames,v.sourceStart,v.sourceEnd) ||
@@ -65,7 +146,10 @@ const RuyiMotionEvidence=(()=>{
     const missed=checked.filter(t=>!t.passed);
     const state=!expected.length && !checked.length?'measured':!failures.length && !missed.length?'passed':
       missed.length || failures.some(([k,n])=>finite(metrics[k]) && metrics[k]>n)?'failed':'inconclusive';
-    if (v.status!==state || issues.length!==failures.length+missed.length) return;
+    const combined=!measured?state:state==='failed'||measured.failedCount?'failed':
+      state==='inconclusive'||measured.unknownCount?'inconclusive':'passed';
+    if (v.status!==combined || measured && (v.numericStatus!==state || sceneIssues.size!==measured.failedCount+measured.unknownCount) ||
+        issues.length!==failures.length+missed.length+sceneIssues.size) return;
     for (const [k,n] of failures) {
       const value=metrics[k];
       if (!issues.some(i=>i.metric===k && i.limit===n && (finite(value) && value>n?i.value===value:
@@ -75,7 +159,7 @@ const RuyiMotionEvidence=(()=>{
         i.value===t.errorMetres && i.limit===t.toleranceMetres))) return;
     return {status:v.status,frames:v.frames,fps:v.fps,sourceStart:v.sourceStart,sourceEnd:v.sourceEnd,
       joints:v.joints,skeleton:v.skeleton,contactSource:v.contactSource,metrics,limits:Object.fromEntries(expected),issues,
-      targets:checked,profile:profile(v.profile),loop:cycle(v.loop)};
+      targets:checked,profile:profile(v.profile),loop:cycle(v.loop),...(measured?{scene:measured,numericStatus:state}:{})};
   }
   function validTargets(list) {
     if (!Array.isArray(list) || !list.length || list.length>32) return false;
@@ -94,7 +178,8 @@ const RuyiMotionEvidence=(()=>{
     if (!input || typeof input!=='object' || Array.isArray(input)) return;
     const out={};
     for (const [k,v] of Object.entries(input)) {
-      if (['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet'].includes(k) && typeof v==='boolean' ||
+      if (['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene'].includes(k) && typeof v==='boolean' ||
+          k==='scene' && sceneRequest(v) ||
           k==='rootMotion' && ['travel','inPlace','pelvis'].includes(v) ||
           k==='loopMode' && ['travel','inPlace'].includes(v) ||
           k==='groundMetres' && finite(v,-10000,10000) ||
@@ -168,11 +253,11 @@ const RuyiMotionEvidence=(()=>{
   }
   function timing(v) {
     if (v?.schema!=='ruyi.motion.timing.v1' || !['cpu','worker','serial'].includes(v.lane) || !finite(v.totalMs)) return;
-    const rounds=Array.isArray(v.rounds)?v.rounds.slice(0,4).filter(r=>integer(r?.seed,0,0xffffffff) && integer(r.samples,1,8) &&
+    const rounds=Array.isArray(v.rounds)?v.rounds.slice(0,8).filter(r=>integer(r?.seed,0,0xffffffff) && integer(r.samples,1,8) &&
       finite(r.inferenceMs)).map(({seed,samples,inferenceMs})=>({seed,samples,inferenceMs})):[];
     return {lane:v.lane,...project(v,['startupMs','workerQueueMs','gpuQueueMs','modelLoadMs','inferenceMs','exportMs',
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,promptBatch});
 })();
