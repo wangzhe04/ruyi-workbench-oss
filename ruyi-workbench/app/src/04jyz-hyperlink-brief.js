@@ -27,6 +27,7 @@ const RuyiMotionBrief=(()=>{
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     sequence:'For one timed take with 2 to 8 distinct phases use capabilities query=sequence. For independent reusable clips use query=actions.',
     edits:'Use capabilities query=edits for read-only stop advice, retiming, or a bounded body patch on one approved master.',
+    costs:'For a read-only total, call action=brief with brief {costs:[briefId,...]} for 1 to 12 briefs in this session. Counts reserved work, engine observations and distinct measured outcomes. Provider tokens are separate.',
     maximum:intent.maxima,
     sets:'Use query=actions on capabilities for 2–7 independent movement clips in one bounded brief. Single clips use activity. Sets use actions.',
     evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
@@ -94,12 +95,12 @@ const RuyiMotionBrief=(()=>{
       }
       return selected;
     }
-    async function records(id,first) {
+    async function records(id,first,entries) {
       const used=zero(), history=[];
       let current=first, prev=id, ended=false;
       // Refuse holes in a damaged journal. No budget reset after a process
       // restart, a cancelled submit or an ambiguous provider response.
-      const claims=(await fsp.readdir(dir)).filter(f=>f.startsWith('brief-'+id+'-') && f.endsWith('.json'));
+      const claims=(entries||await fsp.readdir(dir)).filter(f=>f.startsWith('brief-'+id+'-') && f.endsWith('.json'));
       if (claims.length>maxSteps) return;
       for (let n=1;n<=claims.length;n++) {
         const claim=await read(dir,name(id,n));
@@ -378,6 +379,20 @@ const RuyiMotionBrief=(()=>{
     }
     async function inspect(brief,prompt) {
       if (!identity || !ctx.session?.id) return invalid('Enable the Motion Engine for this session first.');
+      if (brief?.costs!==undefined) {
+        const ids=brief.costs;
+        if (prompt!==undefined || !shape.fields(brief,['costs']) || !shape.list(ids,12) || !ids.every(isId))
+          return invalid('Supply only costs with one to twelve brief IDs in this session.');
+        const entries=await fsp.readdir(dir),states=new Map();
+        for (const id of new Set(ids)) {
+          const state=await records(id,undefined,entries);
+          if (!state) return invalid('One or more brief journals are missing, unreadable or outside this session.');
+          states.set(id,state);
+        }
+        const costs=RuyiMotionCosts.summarize(states);
+        if (!costs) return invalid('The requested journals disagree about engine work.');
+        return {ok:true,schema,executed:false,costs};
+      }
       // A presentation preference must never create another budget.
       const inline=brief?.returnNext===true;
       if (brief?.returnNext!==undefined) {

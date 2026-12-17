@@ -613,7 +613,7 @@ test('an explicit dialogue draft uses visible cue edges, keeps the ledger read-o
   assert.deepEqual(draft.beats.map(b=>[b.sourceFrame,b.endFrame,b.errorMs,b.hand]),[
     [0,45,0,'right'],[45,99,0,undefined],[99,144,0,'left'],[144,270,0,undefined]]);
   assert.deepEqual(draft.brief.phases,[{activity:'interaction',seconds:1.5,gesture:'stop-hand',hand:'right'},
-    {activity:'walk',seconds:1.8,criteria:{stepsMin:1,stepsMax:1}},
+    {activity:'step',seconds:1.8,criteria:{stepsMin:1,stepsMax:1}},
     {activity:'interaction',seconds:1.5,gesture:'lower-hand',hand:'left'},{activity:'interaction',seconds:4.2,gesture:'look-up'}]);
   assert.deepEqual(draft.brief.budget,{generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0});
   assert.deepEqual(draft.brief.criteria,{stepsMin:1,stepsMax:1});
@@ -1560,6 +1560,19 @@ test('a timing repair consumes exactly one edit and preserves original and rollb
   assert.deepEqual(failed.reasons,['time_map_reverted']);
   assert.equal(failed.budget.used.auditions,0);
   assert(!failed.next && !failed.candidate);
+  const initial=sent.length;
+  const bill=await getBrief({costs:[plan.briefId,failed.briefId,plan.briefId]},c);
+  assert.equal(bill.executed,false);
+  assert.equal(sent.length,initial);
+  assert.equal(bill.costs.briefs.length,2);
+  assert.equal(bill.costs.jobs,3);
+  assert.deepEqual(bill.costs.reserved,{...plan.budget.limits,repairs:2});
+  assert.equal(bill.costs.timingEdits.rolledBack,1);
+  assert.equal(bill.costs.engine.missingJobs,3);
+  assert.equal(bill.costs.engine.summedMs,null);
+  assert.equal(bill.costs.generation.reservedFrameStepsPerPass,null);
+  assert.equal(bill.costs.providerTokens,null);
+  assert(!JSON.stringify(bill).includes(a.path));
   assert.equal((await getBrief({...base,refs:[failed.timeMap.ref]},c)).stage,'blocked');
   const library=await link.inspect({action:'library'},c,config);
   const undo=library.items.find(m=>m.ref===failed.timeMap.ref);
@@ -1640,6 +1653,14 @@ test('a body revision cannot expand its window, spend on the entire take or skip
   assert.equal(final.stage,'stop',JSON.stringify(final));
   assert.equal(final.candidate,audit.patch.ref);
   assert.deepEqual(final.patch,audit.patch);
+  const summary=await getBrief({costs:[plan.briefId]},c);
+  assert.equal(summary.costs.jobs,2);
+  assert.deepEqual(summary.costs.reserved,plan.budget.limits);
+  assert.equal(summary.costs.generation.distinctOutputs,1);
+  assert.equal(summary.costs.generation.passedAtLeastOnce,1);
+  assert.equal(summary.costs.generation.reservedFrameStepsPerPass,720);
+  assert.equal(summary.costs.providerTokens,null);
+  assert(!JSON.stringify(summary).includes(prompt));
   const listing=(await link.inspect({action:'library'},c,config)).items.find(m=>m.ref===audit.patch.ref);
   assert.deepEqual(listing.patch,{...patch,sourceSha256:a.sha256,generatedFrames:30,preservedFrames:30});
   assert.deepEqual(final.budget.used,plan.budget.limits);
@@ -1649,6 +1670,89 @@ test('a body revision cannot expand its window, spend on the entire take or skip
   const journal=path.join(storeOf(c.workingDir),'brief-'+plan.briefId+'-01.json');
   assert(!fs.readFileSync(journal,'utf8').includes(prompt));
   assert.equal((await runner(plan,c)).ok,false);
+  const ids=[plan.briefId];
+  for (const input of [{costs:[]},{costs:[...ids,sha('unknown')]},{costs:Array(13).fill(plan.briefId)},
+    {costs:ids,id:plan.briefId},{costs:ids,returnNext:true},{costs:[1]}]) assert.equal((await getBrief(input,c)).ok,false);
+  assert.equal((await getBrief({costs:ids},c,prompt)).ok,false);
+  assert.equal((await getBrief({costs:ids},{...c,session:{...c.session,id:'another'}})).ok,false);
+  fs.appendFileSync(journal,'!');
+  assert.equal((await getBrief({costs:ids},c)).ok,false);
+}));
+
+test('single-step evidence needs a complete takeoff and landing plus the stance foot, not alternating gait',()=>{
+  const {RuyiMotionPhases:phase,RuyiMotionAssessment:a}=app;
+  const source='jobs/'+sha('step').slice(0,32)+'/01/motion.npz',digest=sha('step-performer');
+  const plan=[{startFrame:0,endFrame:30,criteria:{framesMin:30}},
+    {startFrame:30,endFrame:75,criteria:{stepsMin:1,stepsMax:1},intent:'step'}];
+  const signals={...motionCue().signals,forwardFraction:.72,stepFoot:'right',takeoffFrame:41,landingFrame:64,
+    swingLiftMetres:.05,swingTravelMetres:.47,stanceDriftMetres:.005};
+  const sample=plan.map(({startFrame,endFrame},i)=>({index:i+1,startFrame,endFrame,status:'passed',
+    checks:{criteria:'passed'},metrics:i?{steps:1,stepFrames:[64],stepSupportStatus:'estimated',stepContext:'source_2off_2on_v1'}:
+    {frames:30},issues:[],issueCount:0}));
+  sample[1].intent={activity:'step',status:'supported',score:90,reasons:['single_step'],signals};
+  const read=(edit=()=>{})=>{
+    const row={index:1,sha256:digest,frames:75,fps:30,joints:77,status:'passed',eligible:true,
+      checks:{phases:'passed'},score:95,issueCount:0,issues:[],metrics:{},phases:structuredClone(sample),phaseIntentStatus:'supported'};
+    const audition={schema:'ruyi.motion.audition.v1',status:'passed',count:1,phaseCount:2,phasesSha256:phase.digest(plan),
+      eligibleCount:1,recommendedIndex:1,reviewRequired:true,candidates:[row]};
+    edit(row.phases[1].intent.signals,row.phases[1].intent,row,audition);
+    return a.audition({sources:[source],sourceHashes:{[source]:digest},audition},{},app.RuyiMotionEvidence.sameSettings);
+  };
+  const actual=read();
+  assert(phase.matches(actual,plan));
+  assert.equal(phase.matches(actual,[plan[0],{...plan[1],intent:'walk'}]),false);
+  const brief=phase.report(actual.candidates[0])[1];
+  assert.equal(brief.step.stepFoot,'right');
+  assert.equal(brief.step.takeoffFrame,41);
+  assert.equal(brief.step.landingFrame,64);
+  assert.equal(brief.step.stanceDriftMetres,.005);
+  assert.deepEqual(brief.stepFrames,[64]);
+  for (const change of [{landingFrame:63},{takeoffFrame:62},{takeoffFrame:18},{stepFoot:null},{stepFoot:'both'},
+    {stanceDriftMetres:-.001},{swingLiftMetres:0},{swingTravelMetres:null},{text:'hidden'}])
+    assert(!read(s=>Object.assign(s,change)),JSON.stringify(change));
+  for (const edit of [s=>delete s.stepFoot,(_,v)=>v.score=80,(_,v)=>v.reasons=['subtle_step'],
+    (_,v)=>v.reasons=['single_step','missing_evidence'],(_,v)=>v.activity='walk',
+    (_,v,c)=>c.phases[1].checks={},(_,v,c)=>delete c.phases[1].metrics.steps])
+    assert.equal(read(edit),undefined);
+  const weak=read((s,v,c)=>{
+    v.score=55;
+    v.status=c.phaseIntentStatus='weak';
+    v.reasons=['subtle_step'];
+  });
+  assert.equal(weak.candidates[0].phases[1].intent.score,55);
+  const uncertain=read((s,v,c)=>{
+    for (const k of phase.stepKeys) s[k]=null;
+    v.score=null;
+    v.status=c.phaseIntentStatus='inconclusive';
+    v.reasons=['step_window'];
+  });
+  assert.deepEqual(phase.report(uncertain.candidates[0])[1].step,{reason:'step_window'});
+});
+
+test('a one-step phase checks engine support before paying and cannot accept another step count',()=>controlled(async(c,sent)=>{
+  const step={activity:'step',seconds:1.5};
+  const phases=[step,{activity:'idle',seconds:1.5}];
+  const draft=await getBrief({phases},c);
+  assert.equal(draft.stage,'generate');
+  assert.equal(draft.sequence.phases[0].activity,'step');
+  assert.match(draft.next.arguments.segments[0].text,/steps forward once/);
+  assert.equal((await runner(draft,c)).ok,false);
+  assert.equal(sent.length,0);
+  for (const criteria of [{stepsMin:0},{stepsMax:2},{stepsMin:2,stepsMax:2},{stepsMin:1,stepsMax:null}])
+    assert.equal((await getBrief({phases:[{...step,criteria},phases[1]]},c)).ok,false);
+  const classic=await getBrief({phases:[{activity:'walk',seconds:1.5,criteria:{stepsMin:1,stepsMax:1}},phases[1]]},c);
+  assert.notEqual(classic.briefId,draft.briefId);
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  fields.phases.items.properties.intent={enum:['walk','step','idle']};
+  assert((await runner(draft,c)).ok);
+  const next=await getBrief({id:draft.briefId},c);
+  assert.equal(next.stage,'audition',JSON.stringify(next));
+  await runner(next,c);
+  const args=sent.find(s=>s.name==='motion_audition').args;
+  assert.equal(args.phases[0].intent,'step');
+  assert.deepEqual(args.phases[0].criteria,{stepsMin:1,stepsMax:1});
+  // A legacy-style response with only a walking score is insufficient.
+  assert.equal((await getBrief({id:draft.briefId},c)).stage,'stop');
 }));
 
 test('continuous take binds the whole plan and pays for only the missing review windows',()=>controlled(async(c,sent)=>{

@@ -5074,6 +5074,22 @@
       ]
     },
     {
+      "file": "04jyf-motion-costs.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionCosts"
+      ],
+      "requires": [
+        {
+          "provider": "04jss-motion-phases.js",
+          "symbol": "RuyiMotionPhases",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jyz-hyperlink-brief.js",
       "layer": "unclassified",
       "provides": [
@@ -5153,6 +5169,13 @@
         {
           "provider": "04jye-motion-revision.js",
           "symbol": "RuyiMotionRevision",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyf-motion-costs.js",
+          "symbol": "RuyiMotionCosts",
           "kinds": [
             "read"
           ]

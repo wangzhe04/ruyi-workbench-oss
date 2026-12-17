@@ -173,7 +173,7 @@ async function hyperlinkDialoguePlan(layers,options,lookup,{resolveRef,bounded,m
     const count=b.endFrame-b.sourceFrame,seconds=count/30;
     if (count<30 || count>300) return invalid(i,count<30?'short':'long');
     if (b.action==='pause') phases.push({activity:'idle',seconds});
-    else if (b.action==='step') phases.push({activity:'walk',seconds,criteria:{stepsMin:1,stepsMax:1}});
+    else if (b.action==='step') phases.push({activity:'step',seconds,criteria:{stepsMin:1,stepsMax:1}});
     else phases.push({activity:'interaction',seconds,gesture:b.action,...(b.hand?{hand:b.hand}:{})});
   }
   const budget={generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0};

@@ -3,7 +3,7 @@
 const RuyiMotionSequence=(()=>{
   const policy=RuyiMotionPolicy, base=RuyiMotionIntent;
   const cues=['stop-hand','wave','lower-hand','look-up','point'];
-  const activity=[...policy.intents,'general','interaction'];
+  const activity=[...policy.intents,'step','general','interaction'];
   const allowed=['activity','seconds','gesture','hand','criteria','limits','targets','scene','space'];
   const evaluations=24;
   const capacity=n=>Math.floor(evaluations/n);
@@ -13,6 +13,7 @@ const RuyiMotionSequence=(()=>{
       {activity:'run',seconds:2},{activity:'stop',seconds:2},{activity:'turn',seconds:2,criteria:{turnMinDegrees:65,turnMaxDegrees:105}},
       {activity:'interaction',seconds:2,gesture:'wave',hand:'right'}],budget:{generations:0,candidates:0,reviews:0},returnNext:true}},
     activities:activity,gestures:cues,
+    step:'Use activity=step for one foot transfer between two double stances. It fixes the phase to one landing. For repeating locomotion use walk. Check takeoff and landing plus support drift. Specify travel direction separately.',
     dialogue:'For a visible caption, ASR chunk or energy track, call {"action":"suggest","track":"<id>","revision":1,"suggestion":{"mode":"dialogue","cueLayer":1,"beats":[{"cueIndex":0,"edge":"start","action":"point","hand":"left"},{"cueIndex":0,"edge":"end","action":"pause"}]}}. Replace the example beats with ALL requested gestures, step or pause (2 to 8). Optional offsetMs per beat, startMs/endMs on suggestion. Confirm precision and check stock with the editable zero-generation brief. Never infer word boundaries from chunks or sound.',
     rule:'2 to 8 ordered phases. Each 1 to 10 seconds, total at most 900 frames. Use absolute [startFrame,endFrame) throughout. Optional per-phase criteria, limits, targets, scene and space. A fixed walk count uses matching stepsMin and stepsMax, not diffusion steps. Landings need support evidence.',
     gesture:'For hand gestures optional hand defaults to right. Omit hand for look-up. Kinematic cues never certify finger shape, expression or gaze. Inspect every cue.',
@@ -32,6 +33,11 @@ const RuyiMotionSequence=(()=>{
           part.gesture!==undefined && !cues.includes(part.gesture) ||
           part.hand!==undefined && (!part.gesture || part.gesture==='look-up' || !['left','right'].includes(part.hand))) return;
       const {activity:kind,gesture,hand='right',seconds,...constraints}=part;
+      if (kind==='step') {
+        if (part.criteria!==undefined && !policy.criteria(part.criteria) ||
+            (part.criteria?.stepsMin??1)!==1 || (part.criteria?.stepsMax??1)!==1) return;
+        constraints.criteria={...part.criteria,stepsMin:1,stepsMax:1};
+      }
       // Reuse the same dimensions and shape checks as a single action. Do
       // not let its implicit duration rule replace a user's shot-level bounds.
       const checked=base.compile({seconds,...constraints},undefined,qualityLimits,sha);
@@ -45,7 +51,7 @@ const RuyiMotionSequence=(()=>{
           [...part.targets||[],...part.criteria?.trajectoryXZ?.points||[]].some(x=>x.frame<startFrame || x.frame>=endFrame)) return;
       const action=gesture?{gesture,...(gesture==='look-up'?{}:{hand})}:{};
       phases.push({index:phases.length+1,startFrame,endFrame,activity:kind,...action,reviewRequired:true});
-      const measured=policy.intents.includes(kind);
+      const measured=kind==='step' || policy.intents.includes(kind);
       const row={startFrame,endFrame,...(measured?{intent:kind}:{}),...constraints,...action};
       if (!measured && !row.criteria) row.criteria={framesMin:checked.frames};
       checks.push(row);
@@ -82,7 +88,7 @@ const RuyiMotionSequence=(()=>{
     if (Object.keys(limits).length) checks.limits=limits;
     // A gesture by itself has no object contact. Timed contact and collision
     // checks still apply whenever specified.
-    const kind=part.activity==='interaction' && (part.gesture || !targets.length && !checks.scene)?'general':part.activity;
+    const kind=part.activity==='step'?'walk':part.activity==='interaction' && (part.gesture || !targets.length && !checks.scene)?'general':part.activity;
     return {...plan,activity:kind,checks,frames,seconds:frames/30,rootPath:undefined,
       fixedReach:project(plan.fixedReach),constrained:false};
   }
@@ -171,6 +177,7 @@ const RuyiMotionSequence=(()=>{
     if (!plan.sequence) return true;
     const shape=properties?.phases?.items?.properties;
     return !!shape?.startFrame && !!shape.endFrame && plan.checks.phases.every(p=>
+      (p.intent!=='step' || shape.intent?.enum?.includes('step')) &&
       (!p.gesture || shape.gesture?.enum?.includes(p.gesture) && (!p.hand || shape.hand?.enum?.includes(p.hand))) &&
       (!counts(p.criteria) || shape.criteria?.properties?.stepsMin && shape.criteria.properties.stepsMax));
   }

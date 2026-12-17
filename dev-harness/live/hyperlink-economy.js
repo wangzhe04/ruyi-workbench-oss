@@ -158,6 +158,21 @@ async function main() {
     assert.deepEqual(repeated.budget.used,plan.budget.used);
     assert.equal(repeated.briefId,id);
     assert.deepEqual(repeated.coverage,plan.coverage);
+    if (jobs.length) {
+      const ledger=checked(await inspect({action:'brief',brief:{costs:[id,id]}}));
+      const bill=ledger.costs;
+      assert.equal(ledger.executed,false);
+      assert.equal(bill.providerTokens,null);
+      assert.deepEqual(bill.reserved,plan.budget.used);
+      assert.equal(bill.briefs.length,1);
+      assert.equal(bill.jobs,Object.entries(bill.reserved).filter(([k])=>!['frameSteps','candidates'].includes(k))
+        .reduce((n,[,v])=>n+v,0));
+      assert.equal(bill.states.unresolved,0);
+      if (spec.timing==='reverted') assert.equal(bill.timingEdits.rolledBack,1);
+      if (spec.advice==='improved_stop') assert.equal(bill.timingEdits.proposals,1);
+      console.log('COSTS',JSON.stringify({jobs:bill.jobs,timed:bill.engine.measuredJobs,ms:bill.engine.summedMs,
+        batch:bill.batch,checks:bill.auditions,generated:bill.generation}));
+    }
     if (brief.phases) assert.deepEqual(repeated.audition?.phases,plan.audition?.phases);
     for (const field of ['timeMapSuggestion','timeMap','patch']) {
       assert.deepEqual(repeated[field],plan[field]);

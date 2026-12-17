@@ -103,6 +103,26 @@ const RuyiMotionPhases=(()=>{
       return true;
     }));
   }
+  // One deliberate transfer has no repeating gait. Count the landing in
+  // the source time base and require the other foot to carry the stance.
+  const stepKeys=['stepFoot','takeoffFrame','landingFrame','swingLiftMetres','swingTravelMetres','stanceDriftMetres'];
+  const scores={single_step:90,subtle_step:55,in_place:45,stance_unsteady:35,step_count:0,
+    two_foot_takeoff:0,sliding_foot:0,ground_conflict:0,apex_contact:0,missing_evidence:null,support_uncertain:null,step_window:null};
+  function stepEvidence(v,metrics,lo,hi,incomplete) {
+    const s=v.signals,reason=v.reasons[0],count=metrics.steps;
+    if (v.reasons.length!==1 || typeof reason!=='string' || !Object.hasOwn(scores,reason) ||
+        scores[reason]!==v.score || incomplete && reason!=='missing_evidence') return false;
+    if (!['single_step','subtle_step','stance_unsteady','in_place','sliding_foot'].includes(reason)) {
+      return stepKeys.every(k=>s[k]===null) && (reason!=='step_count' || integer(count,0,hi-lo) && count!==1) &&
+        (reason!=='two_foot_takeoff' || count===1) && (reason!=='apex_contact' || count>1);
+    }
+    const {takeoffFrame:a,landingFrame:b}=s;
+    return count===1 && metrics.stepFrames?.length===1 && metrics.stepFrames[0]===b &&
+      s.supportStatus==='estimated' && ['left','right'].includes(s.stepFoot) &&
+      integer(a,lo+2,hi-4) && integer(b,a+2,hi-2) &&
+      stepKeys.slice(3).every(k=>finite(s[k],0,1e6)) && (reason!=='single_step' ||
+      b-a>=3 && s.swingLiftMetres>0 && s.swingTravelMetres>0);
+  }
   function verify(c,out,options) {
     const {intent,intentOrder,readMetrics,readIssue}=options;
     if (!out.phaseCount) return c.phases===undefined && c.checks.phases===undefined &&
@@ -130,9 +150,12 @@ const RuyiMotionPhases=(()=>{
         row.gesture=v.gesture;
       }
       if (v.intent!==undefined) {
-        if (!intents.includes(v.intent?.activity)) return;
+        const step=v.intent?.activity==='step';
+        if (!step && !intents.includes(v.intent?.activity) || step && !v.checks.criteria) return;
         row.intent=intent(v.intent,v.intent.activity,hi-lo,metrics);
-        if (!row.intent || missing && row.intent.status!=='inconclusive') return;
+        if (!row.intent || missing && row.intent.status!=='inconclusive' ||
+            step && (!stepEvidence(row.intent,metrics,lo,hi,missing) ||
+              !missing && (metrics.steps===undefined || metrics.steps!==1 && v.checks.criteria==='passed'))) return;
       }
       for (const a of v.issues) {
         const issue=readIssue(a,row,lo,hi,index,missing);
@@ -155,7 +178,9 @@ const RuyiMotionPhases=(()=>{
   function report(c) {
     return (c.phases||[]).map(p=>({index:p.index,status:p.status,...(p.intent?{intent:p.intent.status}:{}),
       ...(p.metrics?.stepFrames?{steps:p.metrics.steps,stepFrames:p.metrics.stepFrames}:{}),
+      ...(p.intent?.activity==='step'?{step:{reason:p.intent.reasons[0],
+        ...Object.fromEntries(stepKeys.filter(k=>p.intent.signals[k]!==null).map(k=>[k,p.intent.signals[k]]))}}:{}),
       ...(p.gesture?{gesture:p.gesture.status}:{}),...(p.issues.length?{issue:p.issues[0].metric}:{})}));
   }
-  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report});
+  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report,stepKeys});
 })();

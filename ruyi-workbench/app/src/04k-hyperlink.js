@@ -1363,7 +1363,7 @@ Object.assign(RuyiHyperLink, (() => {
       const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
-        args.action==='brief' && !args.brief?.id ||
+        args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
         args.action==='compare' && (args.ref || args.otherRef));
       const names=summary?await fsp.readdir(dir):null;
       const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;

@@ -209,10 +209,17 @@ const RuyiMotionAssessment=(()=>{
   const signalKeys=[...new Set([...Object.values(motionBounds),'middleSpeedMetresPerSecond','footLiftMetres',
     'stepAlternations','doubleSupportFraction','supportStatus'])];
   function intent(v,activity,frames,metrics) {
+    const step=activity==='step';
     if (v?.activity!==activity || !intentOrder.includes(v.status) || !v.signals ||
-        !Array.isArray(v.reasons) || !integer(v.reasons.length,1,4) || !v.reasons.every(s=>intentReasons.includes(s))) return;
+        !Array.isArray(v.reasons) || !integer(v.reasons.length,1,4) ||
+        !step && !v.reasons.every(s=>intentReasons.includes(s))) return;
     const signals=clean(v.signals,signalKeys);
-    if (v.status==='inconclusive' ? v.score!==null || !v.reasons.includes('missing_evidence') :
+    if (step) {
+      if (Object.keys(v.signals).length!==signalKeys.length+phase.stepKeys.length ||
+          ![...signalKeys,...phase.stepKeys].every(k=>Object.hasOwn(v.signals,k))) return;
+      Object.assign(signals,clean(v.signals,phase.stepKeys));
+    } else if (phase.stepKeys.some(k=>Object.hasOwn(v.signals,k))) return;
+    if (v.status==='inconclusive' ? v.score!==null || !step && !v.reasons.includes('missing_evidence') :
         !finite(v.score,0,100) || v.status!==(v.score>=70?'supported':v.score>=25?'weak':'conflict') ||
           !frames || v.reasons.includes('missing_evidence')) return;
     for (const k of signalKeys) {

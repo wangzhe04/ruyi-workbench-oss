@@ -38051,6 +38051,26 @@ const RuyiMotionPhases=(()=>{
       return true;
     }));
   }
+  // One deliberate transfer has no repeating gait. Count the landing in
+  // the source time base and require the other foot to carry the stance.
+  const stepKeys=['stepFoot','takeoffFrame','landingFrame','swingLiftMetres','swingTravelMetres','stanceDriftMetres'];
+  const scores={single_step:90,subtle_step:55,in_place:45,stance_unsteady:35,step_count:0,
+    two_foot_takeoff:0,sliding_foot:0,ground_conflict:0,apex_contact:0,missing_evidence:null,support_uncertain:null,step_window:null};
+  function stepEvidence(v,metrics,lo,hi,incomplete) {
+    const s=v.signals,reason=v.reasons[0],count=metrics.steps;
+    if (v.reasons.length!==1 || typeof reason!=='string' || !Object.hasOwn(scores,reason) ||
+        scores[reason]!==v.score || incomplete && reason!=='missing_evidence') return false;
+    if (!['single_step','subtle_step','stance_unsteady','in_place','sliding_foot'].includes(reason)) {
+      return stepKeys.every(k=>s[k]===null) && (reason!=='step_count' || integer(count,0,hi-lo) && count!==1) &&
+        (reason!=='two_foot_takeoff' || count===1) && (reason!=='apex_contact' || count>1);
+    }
+    const {takeoffFrame:a,landingFrame:b}=s;
+    return count===1 && metrics.stepFrames?.length===1 && metrics.stepFrames[0]===b &&
+      s.supportStatus==='estimated' && ['left','right'].includes(s.stepFoot) &&
+      integer(a,lo+2,hi-4) && integer(b,a+2,hi-2) &&
+      stepKeys.slice(3).every(k=>finite(s[k],0,1e6)) && (reason!=='single_step' ||
+      b-a>=3 && s.swingLiftMetres>0 && s.swingTravelMetres>0);
+  }
   function verify(c,out,options) {
     const {intent,intentOrder,readMetrics,readIssue}=options;
     if (!out.phaseCount) return c.phases===undefined && c.checks.phases===undefined &&
@@ -38078,9 +38098,12 @@ const RuyiMotionPhases=(()=>{
         row.gesture=v.gesture;
       }
       if (v.intent!==undefined) {
-        if (!intents.includes(v.intent?.activity)) return;
+        const step=v.intent?.activity==='step';
+        if (!step && !intents.includes(v.intent?.activity) || step && !v.checks.criteria) return;
         row.intent=intent(v.intent,v.intent.activity,hi-lo,metrics);
-        if (!row.intent || missing && row.intent.status!=='inconclusive') return;
+        if (!row.intent || missing && row.intent.status!=='inconclusive' ||
+            step && (!stepEvidence(row.intent,metrics,lo,hi,missing) ||
+              !missing && (metrics.steps===undefined || metrics.steps!==1 && v.checks.criteria==='passed'))) return;
       }
       for (const a of v.issues) {
         const issue=readIssue(a,row,lo,hi,index,missing);
@@ -38103,9 +38126,11 @@ const RuyiMotionPhases=(()=>{
   function report(c) {
     return (c.phases||[]).map(p=>({index:p.index,status:p.status,...(p.intent?{intent:p.intent.status}:{}),
       ...(p.metrics?.stepFrames?{steps:p.metrics.steps,stepFrames:p.metrics.stepFrames}:{}),
+      ...(p.intent?.activity==='step'?{step:{reason:p.intent.reasons[0],
+        ...Object.fromEntries(stepKeys.filter(k=>p.intent.signals[k]!==null).map(k=>[k,p.intent.signals[k]]))}}:{}),
       ...(p.gesture?{gesture:p.gesture.status}:{}),...(p.issues.length?{issue:p.issues[0].metric}:{})}));
   }
-  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report});
+  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report,stepKeys});
 })();
 
 // The host only keeps measurements with explicit units, checked counts and
@@ -38319,10 +38344,17 @@ const RuyiMotionAssessment=(()=>{
   const signalKeys=[...new Set([...Object.values(motionBounds),'middleSpeedMetresPerSecond','footLiftMetres',
     'stepAlternations','doubleSupportFraction','supportStatus'])];
   function intent(v,activity,frames,metrics) {
+    const step=activity==='step';
     if (v?.activity!==activity || !intentOrder.includes(v.status) || !v.signals ||
-        !Array.isArray(v.reasons) || !integer(v.reasons.length,1,4) || !v.reasons.every(s=>intentReasons.includes(s))) return;
+        !Array.isArray(v.reasons) || !integer(v.reasons.length,1,4) ||
+        !step && !v.reasons.every(s=>intentReasons.includes(s))) return;
     const signals=clean(v.signals,signalKeys);
-    if (v.status==='inconclusive' ? v.score!==null || !v.reasons.includes('missing_evidence') :
+    if (step) {
+      if (Object.keys(v.signals).length!==signalKeys.length+phase.stepKeys.length ||
+          ![...signalKeys,...phase.stepKeys].every(k=>Object.hasOwn(v.signals,k))) return;
+      Object.assign(signals,clean(v.signals,phase.stepKeys));
+    } else if (phase.stepKeys.some(k=>Object.hasOwn(v.signals,k))) return;
+    if (v.status==='inconclusive' ? v.score!==null || !step && !v.reasons.includes('missing_evidence') :
         !finite(v.score,0,100) || v.status!==(v.score>=70?'supported':v.score>=25?'weak':'conflict') ||
           !frames || v.reasons.includes('missing_evidence')) return;
     for (const k of signalKeys) {
@@ -39225,7 +39257,7 @@ async function hyperlinkDialoguePlan(layers,options,lookup,{resolveRef,bounded,m
     const count=b.endFrame-b.sourceFrame,seconds=count/30;
     if (count<30 || count>300) return invalid(i,count<30?'short':'long');
     if (b.action==='pause') phases.push({activity:'idle',seconds});
-    else if (b.action==='step') phases.push({activity:'walk',seconds,criteria:{stepsMin:1,stepsMax:1}});
+    else if (b.action==='step') phases.push({activity:'step',seconds,criteria:{stepsMin:1,stepsMax:1}});
     else phases.push({activity:'interaction',seconds,gesture:b.action,...(b.hand?{hand:b.hand}:{})});
   }
   const budget={generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0};
@@ -40345,7 +40377,7 @@ const RuyiMotionSet=(()=>{
 const RuyiMotionSequence=(()=>{
   const policy=RuyiMotionPolicy, base=RuyiMotionIntent;
   const cues=['stop-hand','wave','lower-hand','look-up','point'];
-  const activity=[...policy.intents,'general','interaction'];
+  const activity=[...policy.intents,'step','general','interaction'];
   const allowed=['activity','seconds','gesture','hand','criteria','limits','targets','scene','space'];
   const evaluations=24;
   const capacity=n=>Math.floor(evaluations/n);
@@ -40355,6 +40387,7 @@ const RuyiMotionSequence=(()=>{
       {activity:'run',seconds:2},{activity:'stop',seconds:2},{activity:'turn',seconds:2,criteria:{turnMinDegrees:65,turnMaxDegrees:105}},
       {activity:'interaction',seconds:2,gesture:'wave',hand:'right'}],budget:{generations:0,candidates:0,reviews:0},returnNext:true}},
     activities:activity,gestures:cues,
+    step:'Use activity=step for one foot transfer between two double stances. It fixes the phase to one landing. For repeating locomotion use walk. Check takeoff and landing plus support drift. Specify travel direction separately.',
     dialogue:'For a visible caption, ASR chunk or energy track, call {"action":"suggest","track":"<id>","revision":1,"suggestion":{"mode":"dialogue","cueLayer":1,"beats":[{"cueIndex":0,"edge":"start","action":"point","hand":"left"},{"cueIndex":0,"edge":"end","action":"pause"}]}}. Replace the example beats with ALL requested gestures, step or pause (2 to 8). Optional offsetMs per beat, startMs/endMs on suggestion. Confirm precision and check stock with the editable zero-generation brief. Never infer word boundaries from chunks or sound.',
     rule:'2 to 8 ordered phases. Each 1 to 10 seconds, total at most 900 frames. Use absolute [startFrame,endFrame) throughout. Optional per-phase criteria, limits, targets, scene and space. A fixed walk count uses matching stepsMin and stepsMax, not diffusion steps. Landings need support evidence.',
     gesture:'For hand gestures optional hand defaults to right. Omit hand for look-up. Kinematic cues never certify finger shape, expression or gaze. Inspect every cue.',
@@ -40374,6 +40407,11 @@ const RuyiMotionSequence=(()=>{
           part.gesture!==undefined && !cues.includes(part.gesture) ||
           part.hand!==undefined && (!part.gesture || part.gesture==='look-up' || !['left','right'].includes(part.hand))) return;
       const {activity:kind,gesture,hand='right',seconds,...constraints}=part;
+      if (kind==='step') {
+        if (part.criteria!==undefined && !policy.criteria(part.criteria) ||
+            (part.criteria?.stepsMin??1)!==1 || (part.criteria?.stepsMax??1)!==1) return;
+        constraints.criteria={...part.criteria,stepsMin:1,stepsMax:1};
+      }
       // Reuse the same dimensions and shape checks as a single action. Do
       // not let its implicit duration rule replace a user's shot-level bounds.
       const checked=base.compile({seconds,...constraints},undefined,qualityLimits,sha);
@@ -40387,7 +40425,7 @@ const RuyiMotionSequence=(()=>{
           [...part.targets||[],...part.criteria?.trajectoryXZ?.points||[]].some(x=>x.frame<startFrame || x.frame>=endFrame)) return;
       const action=gesture?{gesture,...(gesture==='look-up'?{}:{hand})}:{};
       phases.push({index:phases.length+1,startFrame,endFrame,activity:kind,...action,reviewRequired:true});
-      const measured=policy.intents.includes(kind);
+      const measured=kind==='step' || policy.intents.includes(kind);
       const row={startFrame,endFrame,...(measured?{intent:kind}:{}),...constraints,...action};
       if (!measured && !row.criteria) row.criteria={framesMin:checked.frames};
       checks.push(row);
@@ -40424,7 +40462,7 @@ const RuyiMotionSequence=(()=>{
     if (Object.keys(limits).length) checks.limits=limits;
     // A gesture by itself has no object contact. Timed contact and collision
     // checks still apply whenever specified.
-    const kind=part.activity==='interaction' && (part.gesture || !targets.length && !checks.scene)?'general':part.activity;
+    const kind=part.activity==='step'?'walk':part.activity==='interaction' && (part.gesture || !targets.length && !checks.scene)?'general':part.activity;
     return {...plan,activity:kind,checks,frames,seconds:frames/30,rootPath:undefined,
       fixedReach:project(plan.fixedReach),constrained:false};
   }
@@ -40513,6 +40551,7 @@ const RuyiMotionSequence=(()=>{
     if (!plan.sequence) return true;
     const shape=properties?.phases?.items?.properties;
     return !!shape?.startFrame && !!shape.endFrame && plan.checks.phases.every(p=>
+      (p.intent!=='step' || shape.intent?.enum?.includes('step')) &&
       (!p.gesture || shape.gesture?.enum?.includes(p.gesture) && (!p.hand || shape.hand?.enum?.includes(p.hand))) &&
       (!counts(p.criteria) || shape.criteria?.properties?.stepsMin && shape.criteria.properties.stepsMax));
   }
@@ -40646,6 +40685,94 @@ const RuyiMotionRevision=(()=>{
   return Object.freeze({compile,capabilities,supports,generationFrames,begin,evidence});
 })();
 
+// A reservation is a ceiling already charged to a controlled brief. It
+// survives a lost reply. Engine durations come from terminal receipts only.
+// The provider can bill the surrounding conversation independently.
+const RuyiMotionCosts=(()=>{
+  const keys=['generations','candidates','repairs','reviews','auditions','frameSteps'];
+  const clocks=['totalMs','workerQueueMs','gpuQueueMs','modelLoadMs','inferenceMs','exportMs',
+    'previewMs','analysisMs','validationMs'];
+  const zero=()=>Object.fromEntries(keys.map(k=>[k,0]));
+  const places=n=>Math.round(n*1000)/1000;
+  const ratio=(value,n)=>n?places(value/n):null;
+  function summarize(states) {
+    const reserved=zero(),jobs=new Set(),sources=new Set(),generated=new Set();
+    const technical=new Set(),supported=new Set(),selected=new Set();
+    const counts={done:0,partial:0,failed:0,cancelled:0,unresolved:0};
+    const timing={},observations={};
+    let proposals=0,trials=0,rolledBack=0,checks=0,modelLoads=0,reuses=0,batches=0;
+    const briefs=[];
+    for (const [id,state] of states) {
+      const {history,plan:{intent:p}}=state, totals=zero();
+      const kind=p.actions?'set':p.edit?.suggestTimeMap?'advice':p.edit?.timeMap?'timing':
+        p.edit?.patch?'patch':p.sequence?'sequence':'clip';
+      let ms=0,measured=0;
+      for (const {row,claim} of history) {
+        if (jobs.has(claim.run) || row?.operation && row.operation!==claim.tool) return;
+        jobs.add(claim.run);
+        for (const k of keys) {
+          reserved[k]+=claim.cost[k];
+          totals[k]+=claim.cost[k];
+        }
+        const status=row?.state;
+        if (!['done','partial','failed','cancelled'].includes(status)) {counts.unresolved++;continue;}
+        counts[status]++;
+        if (row.timing && Number.isFinite(row.timing.totalMs)) {
+          ms+=row.timing.totalMs;
+          measured++;
+          for (const k of clocks) if (Number.isFinite(row.timing[k])) {
+            timing[k]=(timing[k]||0)+row.timing[k];
+            observations[k]=(observations[k]||0)+1;
+          }
+        }
+        if (status!=='done' && status!=='partial') continue;
+        if (claim.tool==='kimodo_generate') {
+          if (row.promptBatch) {
+            batches++;
+            modelLoads+=row.promptBatch.modelLoads;
+            reuses+=row.promptBatch.reuses;
+          }
+          for (const a of row.artifacts)
+            if (a.type==='motion.clip' && a.role==='master') generated.add(a.sha256);
+        }
+        if (row.artifacts?.some(a=>a.timeMap?.status==='reverted')) rolledBack++;
+        const audit=row.audition;
+        if (!audit || audit.briefId!==id || claim.tool!=='motion_audition') continue;
+        if (audit.timeMapSuggestion) {
+          trials+=audit.timeMapSuggestion.trialCount;
+          if (audit.timeMapSuggestion.status==='proposed') proposals++;
+        }
+        for (const c of audit.candidates) {
+          checks++;
+          sources.add(c.sha256);
+          if (c.status!=='passed' || !c.eligible) continue;
+          technical.add(c.sha256);
+          if (RuyiMotionPhases.cueStatus(c)==='supported') supported.add(c.sha256);
+          if (c.index===audit.recommendedIndex) selected.add(c.sha256);
+        }
+      }
+      briefs.push({id,kind,jobs:history.length,reserved:totals,measuredJobs:measured,
+        engineMs:measured?places(ms):null});
+    }
+    const timed=observations.totalMs||0,all=jobs.size>0 && timed===jobs.size;
+    const generatedPasses=[...generated].filter(h=>technical.has(h)).length;
+    const generatedSupported=[...generated].filter(h=>supported.has(h)).length;
+    return {schema:'ruyi.motion.costs.v1',briefs,reserved,jobs:jobs.size,states:counts,
+      providerTokens:null,providerBilling:'not_attributed',engine:{measuredJobs:timed,missingJobs:jobs.size-timed,
+        summedMs:timed?places(timing.totalMs):null,complete:all,stages:clocks.slice(1).filter(k=>observations[k])
+          .map(k=>({name:k,ms:places(timing[k]),observations:observations[k]}))},
+      batch:{reported:batches,modelLoads:batches?modelLoads:null,reuses:batches?reuses:null},
+      timingEdits:{proposals,trials,rolledBack},
+      auditions:{checks,distinctSources:sources.size,passedAtLeastOnce:technical.size,
+        supportedAtLeastOnce:supported.size,recommendedAtLeastOnce:selected.size},
+      generation:{distinctOutputs:generated.size,passedAtLeastOnce:generatedPasses,supportedAtLeastOnce:generatedSupported,
+        reservedFrameStepsPerPass:ratio(reserved.frameSteps,generatedPasses),
+        reservedFrameStepsPerSupported:ratio(reserved.frameSteps,generatedSupported)},
+      reviewRequired:true};
+  }
+  return Object.freeze({summarize});
+})();
+
 // HyperLink controlled workflow. Planning is read-only. The first authorized
 // MCP submit pins a sanitized brief. Later steps spend one immutable slot each.
 // No secrets, paths outside validated job masters, query strings or prompts.
@@ -40675,6 +40802,7 @@ const RuyiMotionBrief=(()=>{
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     sequence:'For one timed take with 2 to 8 distinct phases use capabilities query=sequence. For independent reusable clips use query=actions.',
     edits:'Use capabilities query=edits for read-only stop advice, retiming, or a bounded body patch on one approved master.',
+    costs:'For a read-only total, call action=brief with brief {costs:[briefId,...]} for 1 to 12 briefs in this session. Counts reserved work, engine observations and distinct measured outcomes. Provider tokens are separate.',
     maximum:intent.maxima,
     sets:'Use query=actions on capabilities for 2–7 independent movement clips in one bounded brief. Single clips use activity. Sets use actions.',
     evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
@@ -40742,12 +40870,12 @@ const RuyiMotionBrief=(()=>{
       }
       return selected;
     }
-    async function records(id,first) {
+    async function records(id,first,entries) {
       const used=zero(), history=[];
       let current=first, prev=id, ended=false;
       // Refuse holes in a damaged journal. No budget reset after a process
       // restart, a cancelled submit or an ambiguous provider response.
-      const claims=(await fsp.readdir(dir)).filter(f=>f.startsWith('brief-'+id+'-') && f.endsWith('.json'));
+      const claims=(entries||await fsp.readdir(dir)).filter(f=>f.startsWith('brief-'+id+'-') && f.endsWith('.json'));
       if (claims.length>maxSteps) return;
       for (let n=1;n<=claims.length;n++) {
         const claim=await read(dir,name(id,n));
@@ -41026,6 +41154,20 @@ const RuyiMotionBrief=(()=>{
     }
     async function inspect(brief,prompt) {
       if (!identity || !ctx.session?.id) return invalid('Enable the Motion Engine for this session first.');
+      if (brief?.costs!==undefined) {
+        const ids=brief.costs;
+        if (prompt!==undefined || !shape.fields(brief,['costs']) || !shape.list(ids,12) || !ids.every(isId))
+          return invalid('Supply only costs with one to twelve brief IDs in this session.');
+        const entries=await fsp.readdir(dir),states=new Map();
+        for (const id of new Set(ids)) {
+          const state=await records(id,undefined,entries);
+          if (!state) return invalid('One or more brief journals are missing, unreadable or outside this session.');
+          states.set(id,state);
+        }
+        const costs=RuyiMotionCosts.summarize(states);
+        if (!costs) return invalid('The requested journals disagree about engine work.');
+        return {ok:true,schema,executed:false,costs};
+      }
       // A presentation preference must never create another budget.
       const inline=brief?.returnNext===true;
       if (brief?.returnNext!==undefined) {
@@ -42834,7 +42976,7 @@ Object.assign(RuyiHyperLink, (() => {
       const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
-        args.action==='brief' && !args.brief?.id ||
+        args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
         args.action==='compare' && (args.ref || args.otherRef));
       const names=summary?await fsp.readdir(dir):null;
       const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;
