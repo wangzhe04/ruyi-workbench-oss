@@ -138,6 +138,21 @@ imports.push({run:'9'.repeat(32),state:'done',operation:'motion_audition',auditi
   intent:'stop',recommendedIndex:null,candidates:[{...best,intent:moving},{...trialJob.audition.candidates[1],
     intent:stop,issues:[{metric:'brakingMinFraction',action:'review_intent',value:.939357,limit:.95,frames:null}],
     issueCount:1,checks:{criteria:'failed'}}]}});
+const comparison={schema:'ruyi.motion.rig-comparison.v1',framesChecked:120,supportFrames:57,supportRuns:6,
+  wristOffsetP95Metres:.04436,wristOffsetMaxMetres:.04951,wristPeakFrame:28,wristPeakSide:'left',
+  ankleOffsetP95Metres:.04645,ankleOffsetMaxMetres:.04663,anklePeakFrame:29,anklePeakSide:'left',
+  nativePositionMaxMetres:.0000006,nativePeakFrame:54,supportHeightP95Metres:.00478,
+  supportHeightMaxMetres:.01333,supportPeakFrame:56,supportPeakJoint:'right-toes',
+  scaledSourceDriftMetres:.00792,targetDriftMetres:.00892,driftPeakFrame:17,driftPeakJoint:'left-toes',driftWindow:[13,23]};
+const locked={schema:'ruyi.motion.foot-lock.v1',status:'applied',reason:'improved',adjustedFrames:26,adjustedRuns:2,
+  maxCorrectionMetres:.00482,maxRotationDegrees:1.879,beforeDriftMetres:.01182,afterDriftMetres:.00892};
+const targetRig={...imports[0].editor.targetRig,comparison,footLock:locked};
+const nativeReadback={...imports[0].editor,targetRig,engine:'godot',frames:120,fps:30,
+  source:{ref:takes[0].ref,sha256:takes[0].sha256,frames:120,fps:30}};
+imports.push({...imports[0],run:'d'.repeat(32),editor:nativeReadback});
+imports.push({...imports[0],run:'5'.repeat(32),editor:{...nativeReadback,source:undefined,targetRig:{...targetRig,
+  footLock:{...locked,status:'rejected',reason:'quality_guard',adjustedFrames:0,adjustedRuns:0,
+    maxCorrectionMetres:0,maxRotationDegrees:0,beforeDriftMetres:.008919}}}});
 (async () => {
   let fx;
   try {
@@ -235,6 +250,7 @@ imports.push({run:'9'.repeat(32),state:'done',operation:'motion_audition',auditi
             (data.speedMin==null || i.profile?.averageSpeedMetresPerSecond>=data.speedMin) &&
             (data.speedMax==null || i.profile?.averageSpeedMetresPerSecond<=data.speedMax));
           if (hlTest.staleTrial) return json({items:results.map(r=>({...r,sha256:'e'.repeat(64)})),total:results.length});
+          if (hlTest.changedRate) return json({items:results.map(r=>({...r,fps:60})),total:results.length});
           return json({items:results,total:results.length,offset:0,editAllowed:hlTest.edit});
         }
         if (data.action==='compare') {
@@ -632,6 +648,38 @@ imports.push({run:'9'.repeat(32),state:'done',operation:'motion_audition',auditi
     await click('[data-group=rig] summary');
     ok(await evaluate("['57','-13 mm','P95 3 mm'].every(s=>document.querySelector('[data-group=rig]').textContent.includes(s))"),
       'retargeted support evidence keeps signed height offsets and percentiles');
+    await click('.hl-entry:nth-child(10)');
+    ok(await wait("document.querySelector('[data-group=rigComparison]')?.textContent.includes('未采用') && !document.querySelector('[data-group=rigComparison]').textContent.includes('修正前') && !document.querySelector('[data-rig-peak]')"),
+      'a rejected correction and an unbound character cannot claim an improvement or open an arbitrary source');
+    await click('.hl-entry:nth-child(9)');
+    ok(await wait("document.querySelector('[data-group=rigComparison]')?.textContent.includes('角色锁脚已应用') && ['26 帧','11.82 mm','8.92 mm','7.92 mm','4.78 mm','44.36 mm','120 帧','<0.001 mm'].every(s=>document.querySelector('[data-group=rigComparison]').textContent.includes(s)) && !document.querySelector('[data-group=rig]').textContent.includes('P95 3 mm')"),
+      'native character readback separates planned adjustment, scaled source drift and measured drift from legacy height samples');
+    await click('[data-group=rigPeaks] summary');
+    ok(await evaluate("document.querySelector('[data-rig-peak=drift]')?.textContent.includes('左脚趾') && document.querySelector('[data-rig-peak=height]').textContent.includes('右脚趾') && document.querySelector('[data-rig-peak=window]').textContent.includes('13–22')"),
+      'the peak joint and exact sustained interval stay attached to each diagnostic');
+    await evaluate('hlTest.changedRate=true');
+    await click('[data-rig-peak=window]');
+    ok(await wait("!!document.querySelector('.hl-content [role=alert]') && !document.querySelector('.hl-pane')"),
+      'a changed source frame rate rejects the time-based jump even if the stored digest is the same');
+    await evaluate('hlTest.changedRate=false');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(9)')")) throw Error('missing character diagnosis after stale metadata');
+    await click('.hl-entry:nth-child(9)');
+    if (!await wait("!!document.querySelector('[data-rig-peak=window]')")) throw Error('missing support span');
+    await click('[data-group=rigPeaks] summary');
+    await click('[data-rig-peak=window]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='1' && document.querySelector('.hl-scrub')?.value==='13' && document.querySelectorAll('[data-group=interval] input')[1].value==='22'"),
+      'the support interval opens the bound source on its first frame with the full inclusive range selected');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(9)')")) throw Error('missing character diagnostic');
+    await click('.hl-entry:nth-child(9)');
+    if (!await wait("!!document.querySelector('[data-rig-peak=drift]')")) throw Error('missing character source');
+    await click('[data-group=rigPeaks] summary');
+    await click('[data-rig-peak=drift]');
+    ok(await wait("document.querySelector('.hl-scrub')?.value==='17' && document.querySelectorAll('[data-group=interval] input')[1].value==='17'"),
+      'the target drift peak itself can be examined separately from the contact span');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(5)')")) throw Error('missing audition after character checks');
     await click('.hl-entry:nth-child(5)');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('可供复核 1 / 2 条') && document.querySelectorAll('[data-trial]').length===1 && document.querySelector('.hl-audition li:first-child').textContent.includes('输入 2')"),
       'the audition displays the original source index and only offers an exact linked take');

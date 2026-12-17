@@ -3,7 +3,7 @@ import { catalogFilters } from './hyperlink-catalog.js';
 import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
 import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
-  candidateMetrics, playbackVerified, sceneEvidence } from './hyperlink-model.js';
+  candidateMetrics, playbackVerified, sceneEvidence, rigEvidence, footLockEvidence } from './hyperlink-model.js';
 
 export function mountSearch(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools');
@@ -336,21 +336,91 @@ export function playbackDetails(host,receipt) {
   panel.append(wrap);
 }
 
-export function editorDetails(host,editor) {
+const rigDistance=v=>v>0 && v<.000001?'<0.001 mm':number(v*1000,v<.0001?3:2)+' mm';
+
+function footLockSummary(panel,rig,comparison) {
+  if (!rig.footLock) return;
+  const lock=footLockEvidence(rig,comparison);
+  if (!lock) { panel.append(note(text('rigLockMissing'))); return; }
+  const pair=el('div','hl-tools');
+  const applied=lock.status==='applied';
+  pair.append(badge(text('rigLockState.'+lock.status),applied?'':'warn'));
+  if (applied) {
+    pair.append(el('strong','',text('rigLockDrift',{before:rigDistance(lock.beforeDriftMetres),after:rigDistance(lock.afterDriftMetres)})));
+    panel.append(pair,note(text('rigLockDetails',{n:lock.adjustedFrames,runs:lock.adjustedRuns,
+      distance:rigDistance(lock.maxCorrectionMetres),angle:number(lock.maxRotationDegrees,3)})));
+  } else {
+    pair.append(note(text('rigLockReason.'+lock.reason)));
+    panel.append(pair);
+  }
+}
+
+function rigComparison(host,evidence,rig,openClip) {
+  const {comparison:c,source}=evidence;
+  const {wrap,panel}=group('rigComparison');
+  wrap.open=true;
+  wrap.firstChild.append(' · ',text('rigCoverage',{n:c.framesChecked}));
+  footLockSummary(panel,rig,c);
+  const support=el('div','hl-tools');
+  support.append(badge(text('rigSupport',{n:c.supportFrames})),badge(text('rigRuns',{n:c.supportRuns})));
+  if (c.driftWindow) support.append(el('strong','',text('rigDrift',{source:rigDistance(c.scaledSourceDriftMetres),
+    target:rigDistance(c.targetDriftMetres)})));
+  else support.append(note(text(!c.supportFrames?'rigNoSupport':rig.rootMotion==='inPlace'?'rigNoTravel':'rigNoRuns')));
+  panel.append(support);
+  const metrics=el('dl','hl-metrics');
+  const row=(name,metres)=>{
+    const line=el('div');
+    line.append(el('dt','',text('rigMetric.'+name)),el('dd','',rigDistance(metres)));
+    metrics.append(line);
+  };
+  row('wrist',c.wristOffsetP95Metres);
+  row('ankle',c.ankleOffsetP95Metres);
+  if (c.supportFrames) row('height',c.supportHeightP95Metres);
+  row('native',c.nativePositionMaxMetres);
+  panel.append(metrics,note(text('rigScope')));
+  const peak=group('rigPeaks');
+  const jump=(key,caption,start,end=start+1)=>{
+    const title=caption+' · '+(end===start+1?text('frame',{frame:start}):text('coverage',{start,end:end-1}));
+    if (!source) { peak.panel.append(note(title)); return; }
+    const action=button(title,()=>openClip(source.ref,source.sha256,{...source,start,end}));
+    action.dataset.rigPeak=key;
+    peak.panel.append(action);
+  };
+  peak.panel.append(note(text(source?'rigOpenSource':'rigUnbound')));
+  if (c.driftWindow) {
+    jump('drift',text('rigDriftPeak')+' · '+text('joint.'+c.driftPeakJoint)+' · '+rigDistance(c.targetDriftMetres),c.driftPeakFrame);
+    jump('window',text('rigWindow'),...c.driftWindow);
+  }
+  if (c.supportFrames) jump('height',text('rigHeightPeak')+' · '+text('joint.'+c.supportPeakJoint)+' · '+
+    rigDistance(c.supportHeightMaxMetres),c.supportPeakFrame);
+  for (const kind of ['wrist','ankle']) {
+    const joint=c[kind+'PeakSide']+'-'+kind;
+    jump(kind,text('joint.'+joint)+' · '+rigDistance(c[kind+'OffsetMaxMetres']),c[kind+'PeakFrame']);
+  }
+  jump('native',text('rigMetric.native')+' · '+rigDistance(c.nativePositionMaxMetres),c.nativePeakFrame);
+  peak.panel.append(note(text('rigPeakScope')));
+  panel.append(peak.wrap);
+  host.append(wrap);
+}
+
+export function editorDetails(host,editor,openClip) {
   const rig=editor?.targetRig;
   if (!digest(rig?.profile) || !count(rig.mapped) || !count(rig.skinnedMeshes) || !(rig.scale>0) ||
       !Number.isFinite(rig.scale) || !['travel','inPlace'].includes(rig.rootMotion) || !measured(rig.maxPositionErrorMetres) ||
       !measured(rig.maxRotationErrorDegrees)) return;
+  const evidence=rigEvidence(editor);
+  if (evidence) rigComparison(host,evidence,rig,openClip);
+  else if (rig.comparison) host.append(note(text('rigMissing')));
   const {wrap,panel}=group('rig');
   panel.append(note(text('rigInfo',{mapped:rig.mapped,n:rig.skinnedMeshes,scale:number(rig.scale,5),mode:text('root.'+rig.rootMotion)})),
     note(text('rigError',{position:number(rig.maxPositionErrorMetres*1000,2),rotation:number(rig.maxRotationErrorDegrees,2)})),
     note('SHA-256  '+rig.profile));
   if (count(rig.supportFrames)) {
     const support=el('div','hl-tools');
-    support.append(badge(text('rigSupport',{n:rig.supportFrames})));
+    if (!evidence) support.append(badge(text('rigSupport',{n:rig.supportFrames})));
     if (Number.isFinite(rig.heightOffsetMetres)) support.append(badge(text('heightOffset',{value:number(rig.heightOffsetMetres*1000,2)})));
-    if (rig.supportFrames && measured(rig.supportHeightP95Metres)) support.append(badge(text('heightP95',{value:number(rig.supportHeightP95Metres*1000,2)})));
-    panel.append(support);
+    if (!evidence && rig.supportFrames && measured(rig.supportHeightP95Metres)) support.append(badge(text('heightP95',{value:number(rig.supportHeightP95Metres*1000,2)})));
+    if (support.childElementCount) panel.append(support);
   }
   host.append(wrap);
 }

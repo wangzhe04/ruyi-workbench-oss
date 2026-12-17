@@ -146,6 +146,12 @@
 .hl-support-band span { background: var(--hl-phase); }
 .hl-audition .hl-stack, .hl-group[data-group="space"] .hl-jobs .hl-stack { width: 100%; }
 .hl-audition .hl-metrics { width: 100%; grid-template-columns: repeat(auto-fit,minmax(min(95px,100%),1fr)); }
+.hl-group[data-group="rigComparison"] .hl-metrics {
+  width: 100%; grid-template-columns: repeat(auto-fit,minmax(min(128px,100%),1fr));
+}
+.hl-group[data-group="rigComparison"] strong { text-wrap: balance; overflow-wrap: anywhere; }
+.hl-group[data-group="rigComparison"] .hl-group { border-bottom: 0; }
+.hl-media > [data-group="rigComparison"] + .hl-group { border-top: 0; margin-top: 0; }
 .hl-audition .hl-group, .hl-group[data-group="space"] .hl-jobs .hl-group { border: none; }
 .hl-audition .hl-group > summary, .hl-group[data-group="space"] .hl-jobs summary { padding-block: var(--sp-1); }
 .hl-pair-peaks button { text-align: start; }

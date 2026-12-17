@@ -107,6 +107,56 @@ export function metricRanges(item) {
   return list;
 }
 
+const rigFoot=['left-foot','right-foot','left-toes','right-toes'];
+const rigMetres=n=>Number.isFinite(n) && n>=0 && n<=1e6;
+const ordered=(p95,peak)=>rigMetres(p95) && rigMetres(peak) && p95<=peak;
+
+export function rigEvidence(editor) {
+  const rig=editor?.targetRig, c=rig?.comparison, frames=editor?.frames;
+  const frame=n=>count(n) && n<frames;
+  if (editor?.engine!=='godot' || editor.reloaded!==true || editor.fps!==30 ||
+      !positive(frames) || frames<3 || frames>3600 || !['travel','inPlace'].includes(rig?.rootMotion) ||
+      c?.schema!=='ruyi.motion.rig-comparison.v1' || c.framesChecked!==frames ||
+      !rigMetres(c.nativePositionMaxMetres) || c.nativePositionMaxMetres>.002 || !frame(c.nativePeakFrame) ||
+      !count(c.supportFrames) || c.supportFrames>frames || !count(c.supportRuns) || c.supportRuns>c.supportFrames*4) return null;
+  for (const joint of ['wrist','ankle']) {
+    if (!ordered(c[joint+'OffsetP95Metres'],c[joint+'OffsetMaxMetres']) || !frame(c[joint+'PeakFrame']) ||
+        !['left','right'].includes(c[joint+'PeakSide'])) return null;
+  }
+  if (!c.supportFrames) {
+    if ([c.supportHeightP95Metres,c.supportHeightMaxMetres,c.supportPeakFrame,c.supportPeakJoint].some(v=>v!==null)) return null;
+  } else if (!ordered(c.supportHeightP95Metres,c.supportHeightMaxMetres) ||
+      !frame(c.supportPeakFrame) || !rigFoot.includes(c.supportPeakJoint)) return null;
+  const window=c.driftWindow;
+  if (!c.supportRuns || rig.rootMotion==='inPlace') {
+    if ([c.scaledSourceDriftMetres,c.targetDriftMetres,c.driftPeakFrame,c.driftPeakJoint,window].some(v=>v!==null)) return null;
+  } else if (!rigMetres(c.scaledSourceDriftMetres) || !rigMetres(c.targetDriftMetres) ||
+      !Array.isArray(window) || window.length!==2 || !frame(window[0]) || !count(window[1]) || window[1]>frames ||
+      window[1]-window[0]<2 || window[1]-window[0]>c.supportFrames || !frame(c.driftPeakFrame) ||
+      c.driftPeakFrame<window[0] || c.driftPeakFrame>=window[1] || !rigFoot.includes(c.driftPeakJoint)) return null;
+  const source=editor.source;
+  const bound=refRun(source?.ref) && digest(source.sha256) && source.frames===frames && source.fps===editor.fps;
+  return {comparison:c,source:bound?source:null};
+}
+
+export const footLockReasons={applied:['improved'],skipped:['no_sustained_contact','protected','no_extra_drift','unsupported_pose'],
+  rejected:['unreachable','quality_guard']};
+export function footLockEvidence(rig,c) {
+  const v=rig?.footLock;
+  if (!c || rig?.rootMotion!=='travel' || v?.schema!=='ruyi.motion.foot-lock.v1' ||
+      !Object.hasOwn(footLockReasons,v.status) || !footLockReasons[v.status].includes(v.reason) ||
+      !count(v.adjustedFrames) || v.adjustedFrames>c.framesChecked || !count(v.adjustedRuns) ||
+      v.adjustedRuns>c.supportRuns || !rigMetres(v.maxCorrectionMetres) || v.maxCorrectionMetres>.030001 ||
+      !rigMetres(v.maxRotationDegrees) || v.maxRotationDegrees>5 || v.afterDriftMetres!==c.targetDriftMetres) return null;
+  const {beforeDriftMetres:before,afterDriftMetres:after}=v;
+  if (after===null?before!==null:!rigMetres(before) || !rigMetres(after)) return null;
+  if (v.status==='applied') {
+    if (!v.adjustedFrames || !v.adjustedRuns || !v.maxCorrectionMetres || !v.maxRotationDegrees ||
+        !rigMetres(c.nativePositionMaxMetres) || c.nativePositionMaxMetres>.0001 || before===null || !(before>after)) return null;
+  } else if (v.adjustedFrames || v.adjustedRuns || v.maxCorrectionMetres || v.maxRotationDegrees) return null;
+  return v;
+}
+
 export function editorVerified(receipt) {
   return receipt?.state === 'done' && receipt.delivery === 'editor_asset_reloaded'
     && receipt.editor?.reloaded === true && positive(receipt.editor.tracks)

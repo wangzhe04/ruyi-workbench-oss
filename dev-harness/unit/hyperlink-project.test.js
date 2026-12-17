@@ -73,6 +73,56 @@ test('verification requires a successful editor check and a fresh done state, ne
   for (const patch of [{delivery:'ue_package_only'},{editor:{}},{state:'failed'},{checks:[]}]) assert.equal(editorVerified({...r,...patch}),false);
 });
 
+test('native rig evidence requires full coverage and distinguishes missing foot drift from zero',async()=>{
+  const {rigEvidence}=await model;
+  const c={schema:'ruyi.motion.rig-comparison.v1',framesChecked:60,supportFrames:55,supportRuns:9,
+    wristOffsetP95Metres:.04568,wristOffsetMaxMetres:.04747,wristPeakSide:'left',wristPeakFrame:15,
+    ankleOffsetP95Metres:.04525,ankleOffsetMaxMetres:.04637,anklePeakSide:'left',anklePeakFrame:26,
+    nativePositionMaxMetres:.0000009,nativePeakFrame:34,supportHeightP95Metres:.01101,
+    supportHeightMaxMetres:.01355,supportPeakFrame:38,supportPeakJoint:'left-foot',
+    scaledSourceDriftMetres:.0178,targetDriftMetres:.02665,driftPeakFrame:21,driftPeakJoint:'right-toes',driftWindow:[0,23]};
+  const source={ref:item.ref,sha256:item.sha256,frames:60,fps:30};
+  const read=(changes={},more={},rootMotion='travel')=>rigEvidence({engine:'godot',frames:60,fps:30,reloaded:true,
+    targetRig:{comparison:{...c,...changes},rootMotion},source,...more});
+  assert.deepEqual(read(),{comparison:c,source});
+  for (const bad of [{ref:'unsafe'},{sha256:'path'},{frames:61},{fps:29}]) {
+    assert.equal(read({},{source:{...source,...bad}}).source,null);
+  }
+  for (const change of [{engine:'ue'},{frames:59},{fps:60},{reloaded:false}]) assert.equal(read({},change),null);
+  for (const change of [{nativePeakFrame:-1},{nativePositionMaxMetres:.0021},{wristPeakSide:'other'},{anklePeakFrame:60},
+    {wristOffsetP95Metres:.1},{supportHeightMaxMetres:-1},{supportPeakJoint:'head'},{supportFrames:61},
+    {driftWindow:[0,21]},{driftWindow:[20,61]},{driftWindow:[21,22]},{supportRuns:0},{supportFrames:0},
+    {driftPeakJoint:'left-hand'},{targetDriftMetres:null}]) assert.equal(read(change),null);
+  const noDrift={scaledSourceDriftMetres:null,targetDriftMetres:null,driftPeakFrame:null,driftPeakJoint:null,driftWindow:null};
+  assert.equal(read({},{},'inPlace'),null);
+  assert.equal(read(noDrift,{},'inPlace').comparison.targetDriftMetres,null);
+  assert.equal(read({...noDrift,supportRuns:0}).comparison.driftWindow,null);
+  assert.equal(read({...noDrift,supportFrames:0,supportRuns:0,supportHeightP95Metres:null,
+    supportHeightMaxMetres:null,supportPeakFrame:null,supportPeakJoint:null}).comparison.supportPeakFrame,null);
+});
+
+test('character foot locking reports improvement only when supported by the native target readback',async()=>{
+  const {footLockEvidence}=await model;
+  const c={framesChecked:60,supportRuns:9,targetDriftMetres:.02665,nativePositionMaxMetres:.0000008};
+  const applied={schema:'ruyi.motion.foot-lock.v1',status:'applied',reason:'improved',adjustedFrames:53,adjustedRuns:2,
+    beforeDriftMetres:.03608,afterDriftMetres:.02665,maxCorrectionMetres:.01006,maxRotationDegrees:1.527};
+  const read=patch=>footLockEvidence({rootMotion:'travel',footLock:{...applied,...patch}},c);
+  assert.equal(footLockEvidence(null,c),null);
+  assert.equal(footLockEvidence({rootMotion:'travel',footLock:applied},{...c,nativePositionMaxMetres:.000101}),null);
+  assert.deepEqual(read(),applied);
+  for (const change of [{status:'skipped'},{reason:'unreachable'},{adjustedFrames:0},{adjustedRuns:10},
+    {afterDriftMetres:.02664},{beforeDriftMetres:.02},{maxCorrectionMetres:.035},{maxRotationDegrees:6}]) {
+    assert.equal(read(change),null);
+  }
+  const inactive={status:'skipped',reason:'no_extra_drift',adjustedFrames:0,adjustedRuns:0,
+    beforeDriftMetres:.026649,maxCorrectionMetres:0,maxRotationDegrees:0};
+  assert.equal(read(inactive).status,'skipped');
+  assert.equal(read({...inactive,status:'rejected',reason:'quality_guard'}).status,'rejected');
+  assert.equal(footLockEvidence({rootMotion:'inPlace',footLock:applied},c),null);
+  assert.equal(footLockEvidence({rootMotion:'travel',footLock:{...applied,...inactive,reason:'no_sustained_contact',
+    beforeDriftMetres:null,afterDriftMetres:null}},{...c,targetDriftMetres:null,supportRuns:0}).status,'skipped');
+});
+
 test('paired review requires aligned motion and uses the widest intersecting source spans', async () => {
   const {bestPair, semanticScore} = await model;
   const later = {...preview,sourceStart:45,sourceEnd:75};
@@ -664,7 +714,10 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
   const {cueKeys,cueBounds}=await preflight;
+  const {footLockReasons}=await model;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    rigLockState:Object.keys(footLockReasons),rigLockReason:[...footLockReasons.skipped,...footLockReasons.rejected],
+    rigMetric:['wrist','ankle','height','native'],joint:['left','right'].flatMap(s=>['foot','toes','ankle','wrist'].map(k=>s+'-'+k)),
     cueSignal:cueSignals,cueState:cueStates,cueReason:cueReasons,cueHelp:Object.keys(cueKeys),cueLimit:Object.keys(cueBounds),
     effort:efforts,effortHint:efforts.filter(k=>k!=='custom'),
     stylePart:styleComponents,styleReason:styleReasons,refSource:['A','current','saved'],

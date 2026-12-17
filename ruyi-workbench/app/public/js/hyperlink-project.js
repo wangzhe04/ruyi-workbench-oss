@@ -113,6 +113,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
   const limit = 20;
   function showTab(key,planId='') {
     view = key; offset = 0; filterRun = ''; focusRun = ''; activeRef = ''; linked = '';
+    linkedSha=''; linkedRange=null;
     focusPlan=planId;
     refresh();
   }
@@ -200,7 +201,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (signal.aborted || !current()) return;
       const total = count(data.total) ? data.total : 0;
       if (view==='library' && linked && linkedSha &&
-          !rows(data.items,limit).some(r=>r?.ref===linked && r.sha256===linkedSha && validClip(r))) {
+          !rows(data.items,limit).some(r=>r?.ref===linked && r.sha256===linkedSha && validClip(r) &&
+            (!linkedRange || linkedRange.frames===r.frames && (linkedRange.fps===undefined || linkedRange.fps===r.fps)))) {
         throw errorCode({code:'rlink.stale'});
       }
       if (offset && offset >= total) { offset = 0; return refresh(); }
@@ -267,7 +269,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         const scoped=row.scope==='masters';
         line.append(caption,clip ? el('span','hl-id',row.run.slice(0,6)) :
           badge(scoped && row.state==='done' ? text('masterReceipt') : statusText(row.state),scoped || row.state==='invalid' ? 'warn' : ''));
-        entry.append(line, el('span','hl-sub',clip ? clipKind(row) : date(row.updated)+' · '+row.run.slice(0,8)));
+        entry.append(line, el('span','hl-sub',clip ? clipKind(row) : [date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
         if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
         const warnings=constraintWarnings(row);
@@ -438,7 +440,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
     }
     pane.append(records);
     if (range?.ref===item.ref && range.sha256===item.sha256 && range.frames===item.frames &&
-        count(range.start) && count(range.end) && range.start<range.end && range.end<=item.frames) {
+        (range.fps===undefined || range.fps===item.fps) && count(range.start) && count(range.end) &&
+        range.start<range.end && range.end<=item.frames) {
       intervals.select(range.start,range.end);
     }
   }
@@ -462,7 +465,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
           const frames = rows(r.editor.sampledFrames,16).filter(count);
           group.append(note(t('hyperlink.editor.other',{count:r.editor.tracks}) + (frames.length ? ' · '+text('samples',{frames:frames.join(', ')}) : '')));
           group.append(note(text('checkLimit')));
-          editorDetails(group,r.editor);
+          editorDetails(group,r.editor,openClip);
         } else group.append(note(text('recoveryHint')));
         const importId = r.editor?.verifyOnlyId || r.jobId;
         if (runId(importId)) group.append(button(text('verifyDraftBtn'), () => draft(text('verifyDraft',{job:importId}))));
