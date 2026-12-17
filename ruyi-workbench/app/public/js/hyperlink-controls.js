@@ -1,7 +1,8 @@
 import { el, fmtTime } from './util.js';
 import { apiErrorInfo } from './net.js';
+import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
-import { count, positive, candidateMetrics } from './hyperlink-model.js';
+import { count, positive, candidateMetrics, skeletonName } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
 export const note = caption => el('p','hl-sub',caption);
@@ -31,9 +32,8 @@ export function metricList(item) {
 }
 export function feedback(host, error) {
   const code = apiErrorInfo(error).code || '';
-  const key = ({ 'rlink.protected':'protected','rlink.disabled':'disabled','rlink.conflict':'conflict',
-    'rlink.stale':'stale','rlink.damaged':'damaged','rlink.not_found':'missing','rlink.layers':'layers' })[code];
-  const warning = note(text(typeof key === 'string' ? key : error?.status === 403 ? 'denied' : 'unavailable'));
+  const key = code.startsWith('rlink.') && apiErrorCopyKey(code);
+  const warning = note(key ? t(key) : text(error?.status === 403 ? 'denied' : 'unavailable'));
   warning.setAttribute('role','alert');
   host.replaceChildren(warning);
 }
@@ -49,7 +49,7 @@ export function partialStatus(item) {
     text('shortfall',{accepted:q.acceptedCount,target:q.targetAccepted}) : statusText('partial');
 }
 export function clipKind(item) {
-  const name = typeof item.skeleton === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(item.skeleton) ? item.skeleton : '';
+  const name = skeletonName(item.skeleton) ? item.skeleton : '';
   const skeleton = ({somaskel77:'SOMA 77',somaskel30:'SOMA 30',g1skel34:'G1 34',smplx22:'SMPL-X 22'})[name];
   return (typeof skeleton === 'string' ? skeleton : name || text('joints',{n:item.joints})) +
     ' · ' + (item.frames/item.fps).toFixed(2) + ' s';

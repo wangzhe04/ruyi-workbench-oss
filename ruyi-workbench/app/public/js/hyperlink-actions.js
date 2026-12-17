@@ -266,14 +266,14 @@ export function mountIntervals(host,item,ctx,seek) {
       if (nav.childElementCount) result.append(nav);
     } catch (e) { if (!signal.aborted && token===ticket) feedback(result,e.detail || e); }
   }
-  const request = () => {
+  const request = key => {
     const bounds=range();
     if (!bounds) { update(); return; }
-    draft(text('rangeDraft',{ref:item.ref,...bounds}));
+    draft(text(key,{ref:item.ref,...bounds}));
   };
   tools.append(label('first',from),label('last',to),
     button(text('seek'),()=>{const v=range(); if (v) select(v.startFrame,v.endFrame); else update();}),
-    button(text('impact'),()=>impact()),button(text('askRange'),request));
+    button(text('impact'),()=>impact()),button(text('askRange'),()=>request('rangeDraft')));
   panel.append(note(text('rangeHint')),band,tools,hint);
   for (const seam of marks) {
     const mark = el('span','hl-mark');
@@ -286,8 +286,15 @@ export function mountIntervals(host,item,ctx,seek) {
     panel.append(line);
   }
   if (marks.length) wrap.firstChild.append(' · '+text('seams',{n:marks.length}));
-  panel.append(result);
+  const requests=el('div','hl-tools');
+  requests.append(button(text('askAnalysis'),()=>request('analysisDraft')),button(text('askLoop'),()=>request('loopDraft')));
+  panel.append(requests,result);
   host.append(wrap);
   update();
-  return {setFrame, open:()=>{wrap.open=true;}};
+  return {setFrame, open:()=>{wrap.open=true;}, select:(start,end)=>{
+    wrap.open=true;
+    select(start,end);
+    wrap.scrollIntoView({block:'center'});
+    from.focus({preventScroll:true});
+  }};
 }

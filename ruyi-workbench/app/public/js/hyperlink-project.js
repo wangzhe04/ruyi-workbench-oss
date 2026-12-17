@@ -8,6 +8,7 @@ import { count, positive, runId, refRun, rows, matchingPreviews, coverage, edito
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
+import { mountSearch, motionDetails, editorDetails } from './hyperlink-library.js';
 import { text, note, heading, button, opName, statusText, date, metricList, feedback, badge,
   clipTitle, clipKind, partialStatus } from './hyperlink-controls.js';
 function receiptNote(item) {
@@ -97,6 +98,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
   let focusRun = history ? filterRun : '';
   if (history) filterRun = '';
   let activeRef = '', pinnedRef = '', activeTrack = '', linked = '';
+  let filters = {};
   const limit = 20;
   function showTab(key) {
     view = key; offset = 0; filterRun = ''; focusRun = ''; activeRef = ''; linked = '';
@@ -155,8 +157,14 @@ export function openHyperLinkProject({run, history = false} = {}) {
         if (!signal.aborted) message.textContent=text('cached');
         return;
       }
+      const search = next => {
+        if (!current() || signal.aborted) return;
+        filters=next;
+        showTab('library');
+      };
+      const resultCount = view==='library' ? mountSearch(section,filters,search,filterRun) : null;
       let data = view === 'library'
-        ? await query('library',{offset,limit,...(filterRun ? {run:filterRun} : {})},signal)
+        ? await query('library',{offset,limit,...(filterRun ? {run:filterRun} : filters)},signal)
         : await query('list',{offset},signal);
       if (view==='library' && linked && !rows(data.items,limit).some(r=>r?.ref===linked && validClip(r))) {
         // A reference on a later page or one no longer available must never
@@ -170,11 +178,15 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (offset && offset >= total) { offset = 0; return refresh(); }
       message.textContent = text('cached') + (positive(data.unreadable) ? ' · '+text('unreadable',{n:data.unreadable}) : '');
       const list = rows(data.items,limit).filter(row => view==='library' ? validClip(row) : runId(row?.run));
-      if (view === 'library' && filterRun) section.append(button(text('allClips'), () => showTab('library'),'mini hl-reset'));
+      resultCount?.(total);
       if (!list.length && !(view === 'history' && focusRun)) {
         const empty = el('div','hl-empty');
-        empty.append(heading(text(filterRun ? 'missing' : view==='library' ? 'emptyLibrary' : 'emptyHistory')),
-          note(text('emptyHelp')),button(text('checkSetup'),() => draft(text('setupDraft'))));
+        if (view==='library' && !filterRun && Object.keys(filters).length) {
+          empty.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
+        } else {
+          empty.append(heading(text(filterRun ? 'missing' : view==='library' ? 'emptyLibrary' : 'emptyHistory')),
+            note(text('emptyHelp')),button(text('checkSetup'),() => draft(text('setupDraft'))));
+        }
         section.append(empty);
         return;
       }
@@ -273,6 +285,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     pane.append(error);
     const hints = el('div','hl-tools');
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
+    if (item.scope === 'masters') hints.append(badge(text('mastersOnly'),'warn'));
     if (item.fidelity === 'contains_estimated_pose') hints.append(badge(t('hyperlink.estimated'),'warn'));
     if (item.fidelity === 'untracked' || !item.fidelity) hints.append(badge(text('uncertain'),'warn'));
     if (item.fidelity === 'retargeted') hints.append(badge(text('retargeted')));
@@ -280,6 +293,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (count(item.batch) && count(item.sample)) hints.append(badge(text('sample',{batch:item.batch,n:item.sample})));
     const score = semanticScore(item);
     if (score) hints.append(badge(text('cosine')+' '+score.value));
+    for (const label of rows(item.labels,8)) if (typeof label==='string' && /^[\p{L}\p{N}_.-]{1,48}$/u.test(label)) {
+      hints.append(badge('#'+label));
+    }
     if (hints.childElementCount) pane.append(hints);
     const previews = matchingPreviews(item);
     const stage = el('section','hl-media');
@@ -328,6 +344,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       return playback?.seek(frame) || false;
     });
     pane.append(heading(text('evidence')),metricList(item));
+    motionDetails(pane,item,intervals);
     if (item.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
     if (rows(item.checks).some(c => c?.name === 'seam_sliding' && c.status === 'inconclusive')) pane.append(note(t('hyperlink.contact')));
     mountSelection(pane,item,ctx);
@@ -353,6 +370,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
           const frames = rows(r.editor.sampledFrames,16).filter(count);
           group.append(note(t('hyperlink.editor.other',{count:r.editor.tracks}) + (frames.length ? ' · '+text('samples',{frames:frames.join(', ')}) : '')));
           group.append(note(text('checkLimit')));
+          editorDetails(group,r.editor);
         } else group.append(note(text('recoveryHint')));
         const importId = r.editor?.verifyOnlyId || r.jobId;
         if (runId(importId)) group.append(button(text('verifyDraftBtn'), () => draft(text('verifyDraft',{job:importId}))));

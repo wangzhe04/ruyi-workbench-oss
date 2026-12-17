@@ -5,6 +5,8 @@ export const refRun = ref => typeof ref === 'string' && /^rlink:([a-f0-9]{32}):\
 export const count = n => Number.isSafeInteger(n) && n >= 0;
 export const positive = n => count(n) && n > 0;
 export const trackName = name => typeof name === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(name);
+export const skeletonName = name => typeof name === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(name);
+export const supportPhases = ['both','left','right','none','unknown'];
 export const rows = (items, limit = 40) => Array.isArray(items) ? items.slice(0, limit) : [];
 
 export function validClip(item) {
@@ -33,13 +35,15 @@ export function candidateMetrics(item) {
   const m = item?.metrics;
   if (!m || typeof m !== 'object') return [];
   const output = [];
-  for (const key of ['maxContactDriftMetres', 'maxPenetrationMetres', 'maxContactStepMetres', 'maxRootStepMetres', 'peakRotationDegrees']) {
+  for (const key of ['maxContactDriftMetres', 'maxPenetrationMetres', 'maxContactStepMetres', 'maxRootStepMetres', 'peakRotationDegrees',
+    'maxContactPathMetres','maxContactNetMetres','maxRootAcceleration','peakAngularSpeedDegrees']) {
     const v = m[key];
     if (!Number.isFinite(v) || v < 0) continue;
-    const angle = key.endsWith('Degrees');
+    const length = key.endsWith('Metres');
     const limit = item.quality?.limits?.[key];
-    output.push({ key, value: Math.round(v * (angle ? 10 : 10000)) / 10,
-      unit: angle ? '°' : 'mm', exceeds: Number.isFinite(limit) && v > limit });
+    const unit = length ? 'mm' : key==='maxRootAcceleration' ? 'm/s²' : key==='peakAngularSpeedDegrees' ? '°/s' : '°';
+    output.push({ key, value: Math.round(v * (length ? 10000 : 10)) / 10,
+      unit, exceeds: Number.isFinite(limit) && v > limit });
   }
   if (count(m.contactChannelPairs) && count(m.contactPairs)) {
     // The old producer used the same key for two different counters.
@@ -135,4 +139,38 @@ export function selection(item,track,current,original) {
     return {...base,planFrom:original.ref};
   }
   return current.revision ? {...base,preserveLayers:true} : {...base,layers:[{ref:item.ref,atMs:0,lane:'main'}]};
+}
+
+export function libraryFilter({query,framesMin,framesMax,skeleton,startSupport,endSupport}) {
+  const args={};
+  if (query?.trim()) args.query=query.trim().slice(0,128);
+  if (skeleton?.trim()) {
+    if (!skeletonName(skeleton.trim())) return null;
+    args.skeleton=skeleton.trim();
+  }
+  for (const [name,value] of Object.entries({framesMin,framesMax})) {
+    if (value==='' || value==null) continue;
+    if (!positive(Number(value)) || Number(value)>1e6) return null;
+    args[name]=Number(value);
+  }
+  if (args.framesMin > args.framesMax) return null;
+  for (const [key,value] of Object.entries({startSupport,endSupport})) {
+    if (value && !supportPhases.includes(value)) return null;
+    if (value) args[key]=value;
+  }
+  return args;
+}
+
+export function checkedAnalysis(item) {
+  const report=item?.analysis;
+  if (!report || !frameRange(report.sourceStart,report.sourceEnd,item.frames) ||
+      (report.fps!=null && report.fps!==item.fps) ||
+      !['measured','inconclusive','passed','failed'].includes(report.status)) return null;
+  return {report,full:report.sourceStart===0 && report.sourceEnd===item.frames};
+}
+
+export function issueRange(issue,report) {
+  const pair=issue?.frames;
+  return Array.isArray(pair) && pair.length===2 && frameRange(pair[0],pair[1],report?.sourceEnd) &&
+    pair[0]>=report.sourceStart ? {start:pair[0],end:pair[1]} : null;
 }

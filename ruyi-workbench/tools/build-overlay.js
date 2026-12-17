@@ -52,6 +52,7 @@ const PAYLOAD_FILES = [
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-model.js',
   'app/public/js/hyperlink-controls.js',
+  'app/public/js/hyperlink-library.js',
   'app/public/js/hyperlink-actions.js',
   'app/public/js/hyperlink-timeline.js',
   'app/public/js/hyperlink-playback.js',

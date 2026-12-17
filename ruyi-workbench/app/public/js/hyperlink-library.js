@@ -1,0 +1,176 @@
+import { el } from './util.js';
+import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
+import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter } from './hyperlink-model.js';
+
+export function mountSearch(host,filters,apply,run) {
+  const form=el('form','hl-search hl-tools');
+  form.setAttribute('role','search');
+  form.setAttribute('aria-label',text('searchLibrary'));
+  const clear=button(text('clear'),()=>apply({}));
+  const size=el('span','hl-sub');
+  size.setAttribute('role','status');
+  const advanced=el('div','hl-tools hl-advanced');
+  if (run) {
+    form.append(button(text('allClips'),()=>apply({})),badge(text('jobClips',{run:run.slice(0,8)})),size);
+  } else {
+    const search=el('input');
+    search.type='search';
+    search.maxLength=128;
+    search.value=filters.query || '';
+    search.placeholder=text('searchHint');
+    search.setAttribute('aria-label',text('searchLibrary'));
+    const submit=button(text('search'));
+    submit.type='submit';
+    const extra=Object.keys(filters).filter(k=>k!=='query').length;
+    const expand=button(text('filter')+(extra ? ' · '+extra : ''),()=>{
+      advanced.hidden=!advanced.hidden;
+      expand.setAttribute('aria-expanded',String(!advanced.hidden));
+    });
+    advanced.hidden=true;
+    advanced.id='hl-filter-fields';
+    expand.setAttribute('aria-expanded','false');
+    expand.setAttribute('aria-controls',advanced.id);
+    const skeleton=el('input');
+    skeleton.maxLength=48;
+    skeleton.type='text';
+    skeleton.value=filters.skeleton || '';
+    skeleton.placeholder='somaskel77';
+    const min=numberField('framesMin',filters.framesMin ?? '',1,1e6);
+    const max=numberField('framesMax',filters.framesMax ?? '',1,1e6);
+    function support(name) {
+      const picker=el('select');
+      picker.add(new Option(text('all'), ''));
+      for (const phase of supportPhases) picker.add(new Option(text('phase.'+phase),phase));
+      picker.value=filters[name] || '';
+      return label(name,picker);
+    }
+    const start=support('startSupport'), end=support('endSupport');
+    const warning=note('');
+    warning.hidden=true;
+    warning.setAttribute('role','alert');
+    advanced.append(label('skeleton',skeleton),label('framesMin',min),label('framesMax',max),start,end,warning);
+    form.append(search,submit,expand);
+    if (Object.keys(filters).length) form.append(clear);
+    form.append(size,advanced);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const next=libraryFilter({query:search.value,framesMin:min.value,framesMax:max.value,skeleton:skeleton.value,
+        startSupport:start.lastChild.value,endSupport:end.lastChild.value});
+      if (!next) {
+        warning.textContent=text('badFilter');
+        warning.hidden=false;
+        if (advanced.hidden) expand.click();
+        return;
+      }
+      apply(next);
+    };
+  }
+  host.append(form);
+  return total=>{ size.textContent=text('resultCount',{n:total}); };
+}
+
+const number = (value,digits=2) => Number(value.toFixed(digits)).toString();
+const measured = value => Number.isFinite(value) && value>=0;
+const metricName = new Set(['maxContactDriftMetres','maxPenetrationMetres','maxContactStepMetres','maxRootStepMetres',
+  'peakRotationDegrees','maxContactPathMetres','maxRootAcceleration','peakAngularSpeedDegrees','targetErrorMetres']);
+const limbs = new Set(['left-hand','right-hand','left-foot','right-foot']);
+function trajectory(profile) {
+  const line=el('div','hl-tools');
+  if (supportPhases.includes(profile?.startSupport) && supportPhases.includes(profile?.endSupport)) {
+    line.append(badge(text('support',{start:text('phase.'+profile.startSupport),end:text('phase.'+profile.endSupport)})));
+  }
+  if (measured(profile?.horizontalPathMetres)) line.append(badge(text('path',{n:number(profile.horizontalPathMetres)})));
+  if (measured(profile?.averageSpeedMetresPerSecond)) line.append(badge(text('speed',{n:number(profile.averageSpeedMetresPerSecond)})));
+  if (Number.isFinite(profile?.turnDegrees)) line.append(badge(text('turn',{n:number(profile.turnDegrees,1)})));
+  return line.childElementCount ? line : null;
+}
+
+function targetRows(host,targets,from,to,select) {
+  const list=el('ul','hl-jobs');
+  for (const row of rows(targets,32)) {
+    if (!count(row?.frame) || row.frame<from || row.frame>=to || !limbs.has(row.joint) ||
+        !measured(row.errorMetres) || !measured(row.toleranceMetres)) continue;
+    const item=el('li','hl-line');
+    const passed=row.passed===true && row.errorMetres<=row.toleranceMetres;
+    item.append(button(text('targetFrame',{frame:row.frame,joint:text('joint.'+row.joint)}),()=>select(row.frame,row.frame+1)),
+      badge(text('targetError',{error:number(row.errorMetres*1000,1),limit:number(row.toleranceMetres*1000,1)}),passed ? '' : 'warn'));
+    if (row.reachClamped===true) item.append(badge(text('clamped'),'warn'));
+    list.append(item);
+  }
+  if (list.childElementCount) host.append(heading(text('targets')),list);
+  if (targets?.length>32) host.append(note(text('partialList')));
+}
+
+function loopEvidence(host,cycle) {
+  const after=cycle?.after || cycle;
+  if (!after || !['travel','inPlace'].includes(after.mode)) return;
+  const {wrap,panel}=group('loopEvidence');
+  const fields=[
+    ['rootGapMetres',1000,'mm'],['rotationGapDegrees',1,'°'],['footGapMetres',1000,'mm'],
+    ['rootVelocityGapMetresPerSecond',1,'m/s'],['angularVelocityGapDegreesPerSecond',1,'°/s'],['contactMismatchChannels',1,'']
+  ];
+  const table=el('table','hl-compare');
+  const labels=table.createTHead().insertRow();
+  const before=cycle.before;
+  labels.append(el('th','',text('root.'+after.mode)));
+  if (before) labels.append(el('th','',text('before')));
+  labels.append(el('th','',text(before ? 'after' : 'measured')));
+  const body=table.createTBody();
+  for (const [key,factor,unit] of fields) {
+    if (!measured(before?.[key]) && !measured(after[key])) continue;
+    const row=body.insertRow();
+    row.append(el('th','',text(key)));
+    for (const source of (before ? [before,after] : [after])) row.append(el('td','',measured(source[key])
+      ? number(source[key]*factor,2)+(unit?' '+unit:'') : '—'));
+  }
+  if (cycle.terminalClosureKey===true && positive(cycle.periodFrames)) panel.append(note(text('period',{n:cycle.periodFrames})));
+  if (body.rows.length) panel.append(table);
+  if (cycle.search?.supportMismatch===true) panel.append(note(text('cycleSupport')));
+  if (panel.childElementCount) host.append(wrap);
+}
+
+function analysisDetails(host,checked,select) {
+  const {report,full}=checked;
+  const {wrap,panel}=group('analysis');
+  const warn=['inconclusive','failed'].includes(report.status);
+  wrap.firstChild.append(' · ',badge(text('analysis.'+report.status),warn ? 'warn' : ''));
+  panel.append(note(text('analysisScope',{start:report.sourceStart,end:report.sourceEnd-1})));
+  const trajectoryLine=trajectory(report.profile);
+  if (!full && trajectoryLine) panel.append(trajectoryLine);
+  const issues=el('div','hl-tools');
+  for (const issue of rows(report.issues,40)) {
+    if (!metricName.has(issue?.metric)) continue;
+    const range=issueRange(issue,report);
+    const name=text(issue.metric);
+    if (range) issues.append(button(name+' · '+text('coverage',{start:range.start,end:range.end-1}),()=>select(range.start,range.end)));
+    else issues.append(badge(name+' · '+text(measured(issue.value) ? 'exceeds' : 'noSignal'),'warn'));
+  }
+  if (issues.childElementCount) panel.append(issues);
+  if (report.issues?.length>40) panel.append(note(text('partialList')));
+  if (report.metrics) panel.append(metricList({metrics:report.metrics,quality:{limits:report.limits}}));
+  targetRows(panel,report.targets,report.sourceStart,report.sourceEnd,select);
+  loopEvidence(panel,report.loop);
+  host.append(wrap);
+}
+
+export function motionDetails(host,item,intervals) {
+  const checked=checkedAnalysis(item);
+  const profile=trajectory(item.profile) || (checked?.full && trajectory(checked.report.profile));
+  if (profile) host.append(profile);
+  const select=(start,end)=>intervals.select(start,end);
+  if (checked) analysisDetails(host,checked,select);
+  loopEvidence(host,item.loop);
+  targetRows(host,item.targets,0,item.frames,select);
+}
+
+export function editorDetails(host,editor) {
+  const rig=editor?.targetRig;
+  if (!digest(rig?.profile) || !count(rig.mapped) || !count(rig.skinnedMeshes) || !(rig.scale>0) ||
+      !Number.isFinite(rig.scale) || !['travel','inPlace'].includes(rig.rootMotion) || !measured(rig.maxPositionErrorMetres) ||
+      !measured(rig.maxRotationErrorDegrees)) return;
+  const {wrap,panel}=group('rig');
+  panel.append(note(text('rigInfo',{mapped:rig.mapped,n:rig.skinnedMeshes,scale:number(rig.scale,5),mode:text('root.'+rig.rootMotion)})),
+    note(text('rigError',{position:number(rig.maxPositionErrorMetres*1000,2),rotation:number(rig.maxRotationErrorDegrees,2)})),
+    note('SHA-256  '+rig.profile));
+  host.append(wrap);
+}

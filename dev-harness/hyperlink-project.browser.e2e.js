@@ -22,6 +22,12 @@ function take(n) {
     previews:[n === 3 ? {...preview,candidate:1} : preview]};
 }
 const takes = [take(1),take(2),take(3)];
+takes[0].profile={startSupport:'left',endSupport:'both',turnDegrees:-43,horizontalPathMetres:2.4,averageSpeedMetresPerSecond:.6};
+takes[0].labels=['walk'];
+takes[0].analysis={sourceStart:8,sourceEnd:26,fps:30,status:'failed',issues:[
+  {metric:'maxContactDriftMetres',value:.091,limit:.04,frames:[13,18]}],metrics:{maxContactDriftMetres:.091},
+  targets:[{joint:'left-foot',frame:19,errorMetres:.019,toleranceMetres:.02,passed:true}]};
+takes[0].loop={periodFrames:59,terminalClosureKey:true,before:{mode:'travel',rootGapMetres:.02},after:{mode:'travel',rootGapMetres:.001}};
 const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_editor_import',state:'done',
   delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:78,sampledFrames:[0,59,119]},checks:[{name:'editor_asset_reload',status:'passed'}]},
   {run:'c'.repeat(32),jobId:'1'.repeat(32),operation:'motion_editor_import',state:'failed'}];
@@ -66,7 +72,11 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
-        if (data.action==='library') return json({items,total:items.length,offset:0,editAllowed:hlTest.edit});
+        if (data.action==='library') {
+          const results=items.filter(i=>(!data.startSupport || data.startSupport===i.profile?.startSupport) &&
+            (!data.skeleton || data.skeleton===i.skeleton) && (!data.query || i.labels?.includes(data.query)));
+          return json({items:results,total:results.length,offset:0,editAllowed:hlTest.edit});
+        }
         if (data.action==='compare') return json({candidates:[data.ref,data.otherRef].map(ref=>items.find(a=>a.ref===ref))});
         if (data.action==='impact') return json({nodes:[history[0]],downstream:[history[0].run],needsRepair:[history[1].run],reusable:['2'.repeat(32)]});
         if (data.action==='rebuild') return json({tasks:[{run:history[0].run,action:'recompose'}],reused:[history[1].run]});
@@ -112,6 +122,29 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await click('.hl-player-controls button:nth-of-type(3)');
     ok(await wait("Math.abs(document.querySelector('.hl-player video').currentTime-1/30)<.005"), 'single-step uses zero-based source frames');
     await screenshot('review-dark');
+    await click('[data-group=analysis] summary');
+    await click('[data-group=analysis] .hl-tools button');
+    ok(await wait("document.querySelector('.hl-scrub')?.value==='13' && document.querySelector('[data-group=interval]').open"),
+      'range-specific issue links to the recorded source frame');
+    await click('[data-group=loopEvidence] summary');
+    ok(await evaluate("document.querySelector('[data-group=loopEvidence]').textContent.includes('20 mm') && document.querySelector('[data-group=loopEvidence]').textContent.includes('59')"),
+      'loop evidence reports a closure error and period');
+    await click('.hl-search [aria-expanded]');
+    await type('.hl-search input[type=search]','walk');
+    await type('.hl-advanced input[type=text]','somaskel77');
+    await type('.hl-advanced input[type=number]',130);
+    await type('.hl-advanced .hl-field:nth-child(3) input',120);
+    await click('.hl-search button');
+    ok(await evaluate("!document.querySelector('.hl-advanced [role=alert]').hidden && hlTest.calls.filter(c=>c.action==='library').length===1"),
+      'invalid frame filters stay local');
+    await type('.hl-advanced input[type=number]',90);
+    await type('.hl-advanced select','left');
+    await click('.hl-search button');
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).query==='walk' && hlTest.calls.at(-1).framesMin===90 && hlTest.calls.at(-1).framesMax===120 && hlTest.calls.at(-1).startSupport==='left'"),
+      'library combines text, frame and support filters');
+    await screenshot('library-dark');
+    await click('.hl-search button:nth-of-type(3)');
+    if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('reset filters');
     await click('.hl-entry:nth-child(3)');
     ok(await evaluate("hlTest.urls.size===0 && !document.querySelector('.hl-player') && document.querySelector('.hl-pane').textContent.includes('暂无匹配')"), 'switch revokes the blob and mismatched candidate is unavailable');
     await click('.hl-entry:nth-child(2)');

@@ -98,6 +98,26 @@ test('new tracks start with one explicit layer, replacements keep layers and pla
   assert.equal(selection(item,'walk',existing),null);
 });
 
+test('library filters reject invalid bounds and avoid silently normalizing unrecognized support phases', async () => {
+  const {libraryFilter}=await model;
+  assert.deepEqual(libraryFilter({query:'  walk ',framesMin:'60',startSupport:'unknown',framesMax:'',endSupport:''}),
+    {query:'walk',framesMin:60,startSupport:'unknown'});
+  for (const input of [{framesMin:'1.1'},{framesMin:3,framesMax:'2'},{startSupport:'ground'},{skeleton:'../../file'}]) {
+    assert.equal(libraryFilter(input),null);
+  }
+});
+
+test('motion reports and problem links retain the exact analysis scope and clock', async () => {
+  const {checkedAnalysis,issueRange}=await model;
+  const report={sourceStart:8,sourceEnd:24,status:'failed',fps:30};
+  assert.deepEqual(checkedAnalysis({...item,analysis:report}),{report,full:false});
+  assert.equal(checkedAnalysis({...item,analysis:{...report,fps:60}}),null);
+  assert.equal(checkedAnalysis({...item,analysis:{...report,sourceEnd:241}}),null);
+  assert.equal(checkedAnalysis({...item,analysis:{...report,sourceStart:0,sourceEnd:240}}).full,true);
+  assert.deepEqual(issueRange({frames:[9,20]},report),{start:9,end:20});
+  for(const frames of [null,[7,20],[8,25],[20,18],[1]]) assert.equal(issueRange({frames},report),null);
+});
+
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {
   const {hyperlinkSummary} = await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
   for (const locale of ['zh-CN','en-US']) {
