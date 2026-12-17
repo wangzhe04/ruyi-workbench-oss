@@ -33,9 +33,14 @@ async function main() {
   let retryWithCurrentText = false;
   const shared = { ready: false, written: false, childConflict: false, parentConflict: false };
   const fake = await startFakeProvider({async handler(r) {
+    // Auxiliary requests can quote the task. Only the actual chat turns may
+    // enter a file barrier or simulate an external edit.
+    if (!r.stream && !r.tools.length) return textFrames('ok');
     const task = r.messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
     const results = r.messages.filter(m => m.role === 'tool');
-    if (task.includes('ACROSS-RUNS-WRITER')) {
+    // A parent follow-up can contain both children’s task names in a notice.
+    const across = task.match(/ACROSS-RUNS-(WRITER|PEER|PARENT)/)?.[1];
+    if (across === 'WRITER') {
       if (!results.length) {
         await until('second run starts', () => shared.ready);
         return toolCallFrames('file_write',{path:'across.txt',content:'first run'},'write_across');
@@ -43,7 +48,7 @@ async function main() {
       shared.written = JSON.parse(results.at(-1).content).ok;
       return textFrames('done');
     }
-    if (task.includes('ACROSS-RUNS-PEER')) {
+    if (across === 'PEER') {
       shared.ready = true;
       if (!results.length) {
         await until('first run wrote', () => shared.written);
@@ -52,13 +57,17 @@ async function main() {
       shared.childConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && task.includes('across.txt');
       return textFrames('done');
     }
-    if (task.includes('ACROSS-RUNS-PARENT')) {
+    if (across === 'PARENT') {
       if (results.length < 2) {
         const tag = results.length ? 'PEER' : 'WRITER';
         return toolCallFrames('orchestrate_agents',{background:true,nodes:[{id:'same',task:'ACROSS-RUNS-'+tag,toolTier:'edit'}]},'start_'+tag);
       }
       if (results.length === 2) {
         await until('simultaneous child write', () => shared.written);
+        // Let the peer finish its stale write before testing the parent.
+        // Two concurrent model calls for this path can otherwise hit the
+        // short resource_busy lease before the persistent version check.
+        await until('peer version check', () => shared.childConflict);
         return toolCallFrames('file_write',{path:'across.txt',content:'stale parent'},'write_parent');
       }
       shared.parentConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && task.includes('同会话代理的文件变更') && task.includes('across.txt');
@@ -120,8 +129,17 @@ async function main() {
           return call('file_edit', { path: file, oldText: retryWithCurrentText ? current.trimEnd() : 'value = pending', newText: 'value = ' + side });
         }
         assert.match(current, overlap ? /^value = pending/ : /left = pending\s+right = pending/);
-        patchEntered.set(file, (patchEntered.get(file) || 0) + 1);
-        await until('both nodes read the same initial revision', () => patchEntered.get(file) === 2);
+        if (!patchEntered.has(file)) patchEntered.set(file, new Set());
+        const readers = patchEntered.get(file);
+        readers.add(node);
+        await until('both nodes read the same initial revision', () => readers.size === 2);
+        // Preserve the same stale input in both calls, but wait for the first
+        // edit's actual result so a short resource_busy lease cannot mask the
+        // disjoint-text merge or the overlapping-text conflict.
+        if (side === 'right') {
+          const first = overlap ? 'OVERLAP-LEFT' : 'PATCH-LEFT';
+          await until('first edit committed to ' + file, () => reports.some(r => r.node === first && r.result.ok));
+        }
         const oldText = (overlap ? 'value' : side) + ' = pending';
         const newText = overlap ? 'value = ' + side : side + ' = done';
         return call('file_edit',{path:file,oldText,newText});
