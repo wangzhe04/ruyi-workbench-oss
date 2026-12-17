@@ -39022,7 +39022,7 @@ async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,b
       groups.get(p.motionIndex).push(p);
       points.push(p);
     }
-    const shifts=[],verified=[];
+    const shifts=[],verified=[],conflicts=[];
     let maxErrorMs=0;
     for (const [i,group] of groups) {
       // The integer midpoint minimizes the largest residual for one rigid
@@ -39033,27 +39033,35 @@ async function hyperlinkCuePlan(head,track,revision,options,lookup,{resolveRef,b
       const manual=head.anchor && [head.anchor.cueLayer,head.anchor.motionIndex].includes(i);
       const dependent=first.affected.length>1 || layer.dependsOn?.length;
       const maximum=maxMs-layer.outMs+layer.inMs-first.fromMs;
-      const deltaMs=manual || dependent ? 0 : Math.max(-first.fromMs,Math.min(maximum,Math.trunc(sum/2)))||0;
+      const free=Math.max(-first.fromMs,Math.min(maximum,Math.trunc(sum/2)))||0;
+      const deltaMs=manual || dependent ? 0 : free;
       const residual=Math.max(...deltas.map(n=>Math.abs(n-deltaMs)));
-      if (residual>toleranceMs && manual)
-        return problem('anchor','Preserve the existing manual sync point or edit it explicitly.');
-      if (residual>toleranceMs && dependent)
-        return problem('dependency','Explicitly edit dependent layers before shifting this event.');
-      if (residual>toleranceMs)
-        return problem('timing','The requested cues cannot share one offset. Check timing or split this clip.',
-          {motionIndex:i,minimumErrorMs:residual,toleranceMs});
       maxErrorMs=Math.max(maxErrorMs,residual);
       shifts.push({motionIndex:i,motionRef:first.motionRef,motionSha256:first.motionSha256,
         fromMs:first.fromMs,toMs:first.fromMs+deltaMs,deltaMs,maxErrorMs:residual});
+      const projected=[];
       for (const p of group) {
         const errorMs=deltaMs-p.deltaMs;
-        verified.push({motionIndex:i,sourceFrame:p.sourceFrame,cueIndex:p.cueIndex,edge:p.edge,offsetMs:p.offsetMs,
-          cueMs:p.cueMs,frameMs:p.frameMs+errorMs,errorMs});
+        const point={sourceFrame:p.sourceFrame,cueIndex:p.cueIndex,edge:p.edge,offsetMs:p.offsetMs,
+          cueMs:p.cueMs,frameMs:p.frameMs+errorMs,errorMs};
+        verified.push({motionIndex:i,...point});
+        projected.push({...point,outsideTolerance:Math.abs(errorMs)>toleranceMs});
       }
+      if (residual>toleranceMs) conflicts.push({motionIndex:i,lock:manual?'manual':dependent?'dependency':'none',
+        deltaMs,minimumErrorMs:residual,minimumFreeErrorMs:Math.max(...deltas.map(n=>Math.abs(n-free))),points:projected});
     }
     const {precision,cueRef,cueSha256}=points[0];
     if (points.some(p=>p.precision!==precision || p.cueRef!==cueRef || p.cueSha256!==cueSha256))
       return problem('conflict','Cue content changed while measuring the alignment.');
+    if (conflicts.length) {
+      // Explain all failing groups at once. The result carries no writable
+      // proposal ID and cannot edit a track, including an existing anchor.
+      const {motionIndex,lock}=conflicts[0];
+      const detail={motionIndex,precision,toleranceMs,minimumErrorMs:maxErrorMs,conflicts};
+      if (lock==='manual') return problem('anchor','Preserve the existing manual sync point or edit it explicitly.',detail);
+      if (lock==='dependency') return problem('dependency','Explicitly edit dependent layers before shifting this event.',detail);
+      return problem('timing','The requested cues cannot share one offset. Check timing or split this clip.',detail);
+    }
     const proposal={mode,cueLayer,precision,cueRef,cueSha256,toleranceMs,maxErrorMs,anchors:verified,shifts,
       affected:shifts.filter(s=>s.deltaMs).map(s=>s.motionIndex),items:[],total:0,partial:false};
     return {ok:true,proposalId:sha(JSON.stringify(['cue-anchors/v1',track,revision,head.ref,head.digest,
@@ -99532,8 +99540,13 @@ async function handleHyperLinkProject(req,res,media) {
         ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
         'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
     }
-    if (!result.ok) return send(res,apiFailure(result.code||'rlink.unavailable',{},result.error,
-      result.code==='rlink.conflict'?409:400));
+    if (!result.ok) {
+      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
+      const params=!select && body.action==='suggest' && Array.isArray(conflicts) ?
+        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:{};
+      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
+        result.code==='rlink.conflict'?409:400));
+    }
     return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
   } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
 }

@@ -616,6 +616,18 @@ test('multiple cue anchors use a single rigid shift per layer, stop on impossibl
   const conflict=await preview(varied);
   assert.equal(conflict.code,'rlink.timing');
   assert.equal(conflict.minimumErrorMs,2);
+  assert.equal(conflict.proposalId,undefined);
+  assert.equal(conflict.conflicts.length,1);
+  assert.equal(conflict.conflicts[0].lock,'none');
+  assert.equal(conflict.conflicts[0].minimumFreeErrorMs,2);
+  assert.deepEqual(conflict.conflicts[0].points.map(p=>[p.sourceFrame,p.frameMs,p.errorMs,p.outsideTolerance]),
+    [[10,702,2,true],[28,1302,-2,true]]);
+  const multiple=await preview({...varied,anchors:varied.anchors.concat({...anchors[2],sourceFrame:31})});
+  assert.equal(multiple.minimumErrorMs,17);
+  assert.deepEqual(multiple.conflicts.map(v=>[v.motionIndex,v.minimumErrorMs,v.points.length]),[[0,2,2],[1,17,2]]);
+  assert.equal(multiple.precision,'cue');
+  assert.equal((await read('timeline')).revision,1);
+  assert(!JSON.stringify(multiple).includes('never publish this'));
   for (const variation of [{mode:'motion'},{toleranceMs:1001},{anchors:[]},{anchors:[anchors[0]]},
     {anchors:[...anchors,anchors[0]]},{anchors:[anchors[1],{...anchors[2],move:'cue'}]},
     {anchors:[anchors[2],{...anchors[0],sourceFrame:0}]},{anchors:Array(25).fill(anchors[0])}])
@@ -638,9 +650,19 @@ test('multiple cue anchors use a single rigid shift per layer, stop on impossibl
   assert.equal((await write(2,{restoreRevision:1})).revision,3);
   assert.deepEqual((await read('timeline')).tracks.map(t=>t.atMs),[50,90,100]);
   assert.equal((await write(3,{preserveLayers:true,anchor:{...anchors[0],cueLayer:2}})).revision,4);
-  assert.equal((await preview(tolerated)).code,'rlink.anchor');
+  const manual=await preview(tolerated);
+  assert.equal(manual.code,'rlink.anchor');
+  assert.equal(manual.conflicts[0].lock,'manual');
+  assert.equal(manual.conflicts[0].deltaMs,0);
+  assert.equal(manual.conflicts[0].minimumFreeErrorMs,2);
+  assert.equal(manual.minimumErrorMs,4);
   assert.equal((await write(4,{layers:[...layers,{ref:cue.ref,atMs:0,dependsOn:[1]}]})).revision,5);
-  assert.equal((await preview(params)).code,'rlink.dependency');
+  const protectedLayer=await preview(params);
+  assert.equal(protectedLayer.code,'rlink.dependency');
+  assert.equal(protectedLayer.conflicts[0].lock,'dependency');
+  assert.equal(protectedLayer.conflicts[0].deltaMs,0);
+  assert.equal(protectedLayer.minimumErrorMs,1010);
+  assert.equal(protectedLayer.conflicts[0].minimumFreeErrorMs,0);
   const pinned=await preview({...params,toleranceMs:1,anchors:anchors.map((p,i)=>i===2?{...p,offsetMs:-1009}:p)});
   assert.equal(pinned.ok,true);
   assert.deepEqual(pinned.shifts.map(s=>[s.toMs,s.maxErrorMs]),[[467,0],[90,1]]);

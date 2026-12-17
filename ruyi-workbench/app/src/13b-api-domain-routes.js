@@ -84,8 +84,13 @@ async function handleHyperLinkProject(req,res,media) {
         ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
         'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
     }
-    if (!result.ok) return send(res,apiFailure(result.code||'rlink.unavailable',{},result.error,
-      result.code==='rlink.conflict'?409:400));
+    if (!result.ok) {
+      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
+      const params=!select && body.action==='suggest' && Array.isArray(conflicts) ?
+        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:{};
+      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
+        result.code==='rlink.conflict'?409:400));
+    }
     return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
   } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
 }
