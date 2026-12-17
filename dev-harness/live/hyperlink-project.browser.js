@@ -450,7 +450,44 @@ const {ok} = suite;
     await type(fields+'activity]','general');
     ok(await fx.evaluate("document.querySelector('[data-group=cueLimits]').hidden && !document.querySelector('[data-group=cueLimits] input:enabled') && !document.querySelector('.hl-estimate')"),
       'inactive requirements are withdrawn when the movement type changes');
+    await click('[data-group=routeTitle] summary');
+    await type(fields+'routeMode]','guide');
+    await type(fields+'toX]',1);
+    await type(fields+'toZ]',2.5);
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief-result')?.textContent.includes('实际轨迹不参与验收') && !!document.querySelector('[data-draft=brief]')",
+      'a guidance-only path does not claim measured route acceptance');
+    await type(fields+'routeMode]','keys');
+    await type(fields+'toleranceCm]',5);
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief-result')?.textContent.includes('2 个关键点') && !!document.querySelector('[data-draft=brief]')",
+      'a key-only request checks the specified endpoints');
+    await type(fields+'routeMode]','linear');
+    await type(fields+'viaX]',1);
+    await type(fields+'viaZ]',.5);
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief-result')?.textContent.includes('3 个关键点，允许偏差 5 厘米') && !!document.querySelector('[data-draft=brief]')",
+      'a typed bend plans a linear per-frame check with an explicit tolerance');
+    await fx.evaluate("document.querySelector('[data-group=routeTitle]').scrollIntoView({block:'center'})");
+    await screenshot('route');
+    await fx.resize(360,740);
+    await fx.evaluate("document.querySelector('[data-group=routeTitle]').scrollIntoView({block:'center'})");
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-route-plot,[data-group=routeTitle] .hl-field')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the route and its controls fit a narrow mobile dialog');
+    await screenshot('route-mobile');
+    await fx.resize(1280,900);
     await click('[data-group=briefAdvanced] summary');
+    await type(fields+'constraints]','{"criteria":{"speedMax":0.1}}');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('.hl-halt') && document.querySelector('.hl-brief-result')?.textContent.includes('冲突') && !document.querySelector('[data-draft=brief]')",
+      'an incompatible speed cap blocks the trip before a draft can be created');
+    await type(fields+'routeMode]','off');
+    await click('[data-group=routeTitle] summary');
+    await type(fields+'constraints]','{"criteria":{"trajectoryXZ":{"points":[{"frame":59,"x":1,"z":2}],"mode":"keys","toleranceMetres":0.05}}}');
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief-result')?.textContent.includes('1 个关键点') && !!document.querySelector('[data-draft=brief]')",
+      'one formal measured point works independently of the simple endpoint editor');
+    await type(fields+'constraints]','');
     await click('[name=reuse]');
     for (const purpose of ['reach','sit','stairs','passage','carry','slide']) {
       await type(fields+'purpose]',purpose);

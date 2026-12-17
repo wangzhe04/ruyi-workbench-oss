@@ -3,7 +3,7 @@ import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from '.
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
-  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals } from './hyperlink-body-model.js';
+  styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence } from './hyperlink-body-model.js';
 
 const format=(n,digits=1)=>String(Number(n.toFixed(digits)));
 const mm=v=>v>0 && v<.0001?'<0.1 mm':format(v*1000)+' mm';
@@ -533,6 +533,15 @@ function trialFinding(panel,c,title,f,openClip) {
   panel.append(jump);
 }
 
+function routeDetails(panel,c,openClip) {
+  const record=trajectoryEvidence(c);
+  if (!record) return;
+  if (record.missing) { panel.append(note(text('routeMissing'))); return; }
+  let title=text('routeError',{n:record.measured,value:mm(record.error)});
+  if (Number.isFinite(record.limit)) title+=' · '+text('sceneTolerance',{value:mm(record.limit)});
+  trialFinding(panel,c,title,[record.start,record.start+1],openClip);
+}
+
 function propDetails(panel,c,openClip) {
   const measurement=propEvidence(c);
   const issue=c.issues.find(i=>i.metric==='carriedBox');
@@ -578,8 +587,9 @@ export function auditionDetails(host,a,openClip) {
     }
     if (tests.childElementCount) details.panel.append(tests);
     propDetails(details.panel,c,openClip);
+    routeDetails(details.panel,c,openClip);
     for (const issue of c.issues) {
-      if (issue.metric==='carriedBox') continue;
+      if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ') continue;
       trialFinding(details.panel,c,trialIssueLabel(issue),issue.frames,openClip);
     }
     if (c.issueCount>c.issues.length) details.panel.append(note(text('trialMore',{n:c.issueCount})));

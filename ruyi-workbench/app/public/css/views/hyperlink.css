@@ -109,6 +109,14 @@
 .hl-brief-lookup .hl-field:first-child { flex: 1 1 21ch; }
 .hl-brief-lookup .hl-field:last-child { flex: 1 0 14ch; }
 .hl-brief .hl-brief-lookup select { width: 100%; }
+.hl-route-plot {
+  display: grid; grid-template-columns: minmax(90px, 32%) minmax(0, 1fr); align-items: center;
+  gap: var(--sp-3); border-radius: var(--r-md); background: var(--panel-2); padding: var(--sp-2);
+}
+.hl-route-plot svg { width: 100%; color: var(--link); }
+.hl-route-plot strong { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.hl-brief .hl-brief-lookup input[type="number"] { width: 100%; }
+.hl-brief [data-group="routeTitle"] .hl-brief-limit { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hl-brief input[readonly] { background: var(--panel-2); color: var(--ink-2); }
 .hl-brief [role="alert"] { grid-column: 1 / -1; }
 .hl-brief form > .hl-field, .hl-brief .hl-stack > .hl-field,

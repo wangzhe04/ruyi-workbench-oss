@@ -91,10 +91,42 @@ function carriedBox(r) {
     r.obstacles.every(b=>exact(b,['boxMin','boxMax']) && vector(b.boxMin) && vector(b.boxMax) &&
       b.boxMin.every((n,i)=>n<b.boxMax[i]));
 }
-function validCriteria(c,loopMode) {
-  if (!exact(c,['grip','carriedBox',...Object.keys(criteriaBounds)]) || !Object.keys(c).length) return false;
+export const routeModes=['off','guide','keys','linear'];
+function pathPoints(points,frames,min) {
+  return positive(frames) && Array.isArray(points) && points.length>=min && points.length<=64 &&
+    points.every((p,i)=>exact(p,['frame','x','z']) && count(p.frame) && p.frame<frames &&
+      (!i || p.frame>points[i-1].frame) && within(p.x,-10000,10000) && within(p.z,-10000,10000));
+}
+const samePath=(a,b)=>a.length===b.length && a.every((p,i)=>
+  p.x===b[i].x && p.z===b[i].z && p.frame===b[i].frame);
+
+export function routeSettings(input,seconds,advanced={}) {
+  if (!input || !routeModes.includes(input.mode) || !within(seconds,1,10)) return null;
+  if (input.mode==='off') return {};
+  const n=Math.floor(seconds*30+1e-8), rootPath=[{frame:0,x:input.fromX,z:input.fromZ}];
+  if (input.viaX!==undefined || input.viaZ!==undefined) {
+    rootPath.push({frame:Math.floor((n-1)/2),x:input.viaX,z:input.viaZ});
+  }
+  rootPath.push({frame:n-1,x:input.toX,z:input.toZ});
+  const existing=advanced.criteria?.trajectoryXZ;
+  const previous=advanced.rootPath||existing?.points;
+  if (!pathPoints(rootPath,n,2) || previous && !samePath(previous,rootPath)) return null;
+  const otherLimit=advanced.pathToleranceMetres??existing?.toleranceMetres;
+  if (input.mode==='guide') return otherLimit===undefined?{rootPath}:null;
+  if (!within(input.toleranceCm,0,100000)) return null;
+  const tolerance=input.toleranceCm/100;
+  if (otherLimit!==undefined && (otherLimit!==tolerance ||
+      (advanced.pathMode??existing?.mode??'keys')!==input.mode)) return null;
+  return {rootPath,pathToleranceMetres:tolerance,pathMode:input.mode};
+}
+
+function validCriteria(c,loopMode,frames) {
+  if (!exact(c,['grip','carriedBox','trajectoryXZ',...Object.keys(criteriaBounds)]) || !Object.keys(c).length) return false;
   for (const [key,val] of Object.entries(c)) {
-    if (key==='carriedBox') {
+    if (key==='trajectoryXZ') {
+      if (!exact(val,['mode','points','toleranceMetres']) || !['keys','linear'].includes(val.mode) ||
+          !within(val.toleranceMetres,0,1000) || !pathPoints(val.points,frames,1)) return false;
+    } else if (key==='carriedBox') {
       if (!carriedBox(val)) return false;
     } else if (key==='grip') {
       if (!exact(val,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
@@ -107,7 +139,8 @@ function validCriteria(c,loopMode) {
 }
 
 function motionInputs(o,seconds,loopMode) {
-  if (o.criteria!==undefined && !validCriteria(o.criteria,loopMode)) return false;
+  const frames=Math.floor(seconds*30+1e-8);
+  if (o.criteria!==undefined && !validCriteria(o.criteria,loopMode,frames)) return false;
   if (o.targets!==undefined) {
     if (!Array.isArray(o.targets) || !o.targets.length || o.targets.length>32 || !o.targets.every(t=>
         exact(t,['joint','frame','position','toleranceMetres','falloffFrames']) && limbs.includes(t.joint) &&
@@ -119,10 +152,13 @@ function motionInputs(o,seconds,loopMode) {
   if (o.fixedReach!==undefined && (!Array.isArray(o.fixedReach) || !o.fixedReach.length || o.fixedReach.length>12 ||
       !o.fixedReach.every(r=>exact(r,['joint','anchor','maxMetres','startFrame','endFrame']) && limbs.includes(r.joint) &&
         vector(r.anchor) && within(r.maxMetres,0,10) && span(r)))) return false;
-  const frames=Math.floor(seconds*30+1e-8);
-  return o.rootPath===undefined || Array.isArray(o.rootPath) && o.rootPath.length>=2 && o.rootPath.length<=64 &&
-    o.rootPath.every((p,i,path)=>exact(p,['frame','x','z']) && count(p.frame) && p.frame<frames &&
-      (!i || p.frame>path[i-1].frame) && within(p.x,-10000,10000) && within(p.z,-10000,10000));
+  const {rootPath,pathToleranceMetres:t,pathMode,criteria}=o;
+  if (rootPath===undefined) return t===undefined && pathMode===undefined;
+  if (!pathPoints(rootPath,frames,2) || t!==undefined && !within(t,0,1000) ||
+      pathMode!==undefined && (t===undefined || !['keys','linear'].includes(pathMode))) return false;
+  const check=criteria?.trajectoryXZ;
+  return !check || samePath(rootPath,check.points) &&
+    (t===undefined || check.toleranceMetres===t && check.mode===(pathMode??'keys'));
 }
 
 export function briefConstraints(input,seconds=2,loopMode='') {
@@ -130,7 +166,8 @@ export function briefConstraints(input,seconds=2,loopMode='') {
   if (!input.trim()) return {};
   try {
     const o=JSON.parse(input);
-    if (!exact(o,['scene','space','limits','biomechanics','groundMetres','criteria','targets','rootPath','fixedReach']) ||
+    if (!exact(o,['scene','space','limits','biomechanics','groundMetres','criteria','targets',
+        'rootPath','pathMode','pathToleranceMetres','fixedReach']) ||
         !motionInputs(o,seconds,loopMode) ||
         o.groundMetres!==undefined && !within(o.groundMetres,-10000,10000)) return null;
     for (const name of ['scene','space']) {
@@ -215,6 +252,11 @@ export function briefParams(v) {
   }
   const extra=briefConstraints(v.constraints,seconds,loopMode);
   if (!extra) return null;
+  if (v.route!==undefined) {
+    const route=routeSettings(v.route,seconds,extra);
+    if (!route) return null;
+    Object.assign(extra,route);
+  }
   if (v.cues!==undefined) {
     const criteria=cueConstraints(activity,v.cues,extra.criteria);
     if (!criteria) return null;

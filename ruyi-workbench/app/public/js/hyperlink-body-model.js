@@ -131,6 +131,20 @@ export function styleComparison(reference,c) {
   return r;
 }
 
+export function trajectoryEvidence(c) {
+  const m=c?.metrics;
+  const issue=c?.issues?.find(i=>i.metric==='trajectoryXZ');
+  if (!m || !['trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames'].some(k=>Object.hasOwn(m,k))) {
+    return issue?{missing:true}:null;
+  }
+  const {trajectoryErrorMetres:error,trajectoryPeakFrame:start,trajectoryMeasuredFrames:measured}=m;
+  if (!positive(measured) || measured>c.frames || !frame(start,0,c.frames) || !within(error,0,1e12)) return {missing:true};
+  if (issue && (issue.value!==error || issue.action!=='review_trajectory' || !within(issue.limit,0,1000) ||
+      error<=issue.limit || !Array.isArray(issue.frames) || issue.frames.length!==2 ||
+      issue.frames[0]!==start || issue.frames[1]!==start+1)) return {missing:true};
+  return {error,start,measured,limit:issue?.limit};
+}
+
 export function propEvidence(c) {
   const m=c?.metrics;
   if (!m || !Object.hasOwn(m,'carriedBoxPenetrationMetres')) return null;

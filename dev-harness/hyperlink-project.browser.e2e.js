@@ -153,6 +153,15 @@ imports.push({...imports[0],run:'d'.repeat(32),editor:nativeReadback});
 imports.push({...imports[0],run:'5'.repeat(32),editor:{...nativeReadback,source:undefined,targetRig:{...targetRig,
   footLock:{...locked,status:'rejected',reason:'quality_guard',adjustedFrames:0,adjustedRuns:0,
     maxCorrectionMetres:0,maxRotationDegrees:0,beforeDriftMetres:.008919}}}});
+imports.push({run:'0'.repeat(32),state:'done',operation:'motion_audition',audition:{...trialJob.audition,
+  status:'inconclusive',eligibleCount:0,recommendedIndex:null,candidates:[
+    {...best,eligible:false,status:'inconclusive',checks:{criteria:'inconclusive'},issueCount:1,
+      metrics:{trajectoryErrorMetres:null,trajectoryPeakFrame:null,trajectoryMeasuredFrames:0},
+      issues:[{metric:'trajectoryXZ',action:'missing_evidence',value:null,limit:.05,frames:null}]},
+    {...trialJob.audition.candidates[1],ref:takes[0].ref,issueCount:1,checks:{criteria:'failed'},
+      metrics:{trajectoryErrorMetres:.10376,trajectoryPeakFrame:13,trajectoryMeasuredFrames:60},
+      issues:[{metric:'trajectoryXZ',action:'review_trajectory',value:.10376,limit:.05,frames:[13,14]}]}
+  ]}});
 (async () => {
   let fx;
   try {
@@ -727,6 +736,17 @@ imports.push({...imports[0],run:'5'.repeat(32),editor:{...nativeReadback,source:
     await click('.hl-entry:nth-child(8)');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('暂无推荐') && !document.querySelector('.hl-audition').textContent.includes('优先复核') && document.querySelector('.hl-audition li:last-child').textContent.includes('下限 95%')"),
       'no clip is recommended when a feasible take conflicts and the matching take misses a hard limit');
+    await click('.hl-entry:nth-child(11)');
+    ok(await wait("document.querySelector('.hl-audition li:first-child')?.textContent.includes('缺少有效的水平路径测量') && !document.querySelector('.hl-audition li:first-child [data-trial-issue]')"),
+      'missing route measurements never appear as zero path error or a jump to frame zero');
+    await click('.hl-audition li:last-child [data-group=trialChecks] summary');
+    ok(await evaluate("['已测 60 帧','103.8 mm','50 mm','第 13 帧'].every(t=>document.querySelector('[data-trial-issue]').innerText.includes(t))"),
+      'a failed route exposes its measured frame count, peak error and threshold');
+    await click('[data-trial-issue]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='1' && document.querySelector('.hl-scrub')?.value==='13' && document.querySelectorAll('[data-group=interval] input')[1].value==='13'"),
+      'route evidence opens exactly the measured error frame in the original motion');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after route finding');
     await click('.hl-entry:nth-child(4)');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
       'history never presents a master-only record as whole-job completion');
@@ -850,12 +870,30 @@ imports.push({...imports[0],run:'5'.repeat(32),editor:{...nativeReadback,source:
     ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='sidewaysMinFraction' && !document.querySelector('.hl-brief form [role=alert]').hidden"),
       'invalid percentages stay local and focus the numeric input');
     await type('.hl-brief [name=sidewaysMinFraction]',80);
+    await click('[data-group=routeTitle] summary');
+    await type('[name=routeMode]','linear');
+    await type('[name=toX]',1.5);
+    await type('[name=toZ]',2);
+    await type('[name=toleranceCm]',5);
+    await type('[name=viaX]',.5);
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.activeElement.name==='viaZ' && !document.querySelector('.hl-route-plot svg')"),
+      'partial waypoints neither render a route nor start a plan');
+    await type('[name=viaZ]',1);
+    ok(await evaluate("document.querySelector('.hl-route-plot')?.innerText.includes('0 → 29 → 59') && document.querySelector('.hl-route-plot svg polyline').getAttribute('points').split(' ').length===3 && [...document.querySelectorAll('[data-group=routeTitle],.hl-route-plot,[data-group=routeTitle] .hl-field')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the narrow map plots three scaled waypoints and the actual middle source frame');
+    await evaluate("document.querySelector('[data-group=routeTitle]').scrollIntoView({block:'center'})");
+    await screenshot('route-mobile');
     await type('.hl-brief [name=style]','expressive');
     await click('[data-group=briefAdvanced] summary');
     await type('.hl-brief textarea','{"criteria":{"sidewaysMinFraction":0.5}}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-brief form [role=alert]').textContent.includes('different values')"),
       'advanced constraints cannot silently overwrite visible acceptance requirements');
+    await type('.hl-brief textarea','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":59,"x":0,"z":1}]}');
+    await click('.hl-brief .primary');
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-brief form [role=alert]').textContent.includes('path or tolerance conflicts')"),
+      'conflicting advanced paths never replace a visible route');
     await type('.hl-brief textarea','{"briefId":"untrusted"}');
     await click('.hl-brief .primary');
     ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief form [role=alert]').hidden"),
@@ -867,10 +905,14 @@ imports.push({...imports[0],run:'5'.repeat(32),editor:{...nativeReadback,source:
       'a missing required volume blocks reuse and describes the correction');
     ok(await evaluate("hlTest.calls.at(-1).brief.criteria.sidewaysMinFraction===.8 && !('cues' in hlTest.calls.at(-1).brief)"),
       'a percentage input is passed once to the exact criterion in fractional units');
+    ok(await evaluate("(()=>{const b=hlTest.calls.at(-1).brief;return b.pathMode==='linear' && b.pathToleranceMetres===.05 && b.rootPath[1].frame===29 && b.rootPath[2].z===2 && !('route' in b)})()"),
+      'visible route coordinates and centimetres project to an exact frame path and metre tolerance');
     await click('[data-copy=brief]');
     ok(await wait("document.querySelector('.hl-brief-result textarea[readonly]')?.value.includes('working area') && document.activeElement.selectionStart===0 && document.activeElement.selectionEnd===document.activeElement.value.length"),
       'a blocked preflight offers a selected, read-only manual summary when clipboard access is unavailable');
     await evaluate("hlTest.copyBlocked=false");
+    await type('[name=routeMode]','off');
+    await click('[data-group=routeTitle] summary');
     await click('[data-group=briefAdvanced] button');
     await click('[data-group=briefBudget] summary');
     await type('.hl-brief [name=auditions]',0);

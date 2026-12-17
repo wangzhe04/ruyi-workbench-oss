@@ -2,7 +2,8 @@ import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
-  checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints
+  checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
+  routeModes, routeSettings
 } from './hyperlink-brief-model.js';
 
 const example = {
@@ -49,6 +50,77 @@ function toggle(caption,name,checked) {
   return field;
 }
 
+function routePlot(host,path,linear) {
+  const make=(tag,attrs)=>{
+    const shape=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for (const [key,v] of Object.entries(attrs)) shape.setAttribute(key,String(v));
+    return shape;
+  };
+  const axes=['x','z'].map(k=>path.map(p=>p[k]));
+  const [mx,mz]=axes.map(ns=>(Math.min(...ns)+Math.max(...ns))/2);
+  const [dx,dz]=axes.map(ns=>Math.max(...ns)-Math.min(...ns));
+  const scale=1/Math.max(dx/130,dz/70,1e-8);
+  const points=path.map(p=>[75+(p.x-mx)*scale,45-(p.z-mz)*scale]);
+  const svg=make('svg',{viewBox:'0 0 150 90','aria-hidden':'true'});
+  svg.append(make('polyline',{fill:'none',stroke:'currentColor','stroke-width':2,
+    points:points.map(pair=>pair.join(',')).join(' '),'stroke-dasharray':linear?'none':'4 3'}));
+  points.forEach(([x,y],i)=>{
+    if (i===points.length-1) svg.append(make('path',{fill:'currentColor',d:'M '+x+' '+(y-4)+' l 4 4 -4 4 -4 -4 Z'}));
+    else svg.append(make('circle',{cx:x,cy:y,r:i?3:6,fill:'var(--panel-2)',stroke:'currentColor','stroke-width':2}));
+  });
+  const length=path.reduce((n,p,i)=>i?n+Math.hypot(p.x-path[i-1].x,p.z-path[i-1].z):0,0);
+  const caption=el('div','hl-stack');
+  caption.append(el('strong','',text('routeLength',{n:Number(length.toFixed(3))})),
+    note(text('routeMap',{frames:path.map(p=>p.frame).join(' → ')})));
+  host.replaceChildren(svg,caption);
+}
+
+function pathEditor(values,seconds) {
+  const {wrap,panel}=group('routeTitle');
+  const marker=badge('');
+  wrap.firstChild.append(' ',marker);
+  const mode=options('routeMode',routeModes,'routeMode.',values.routeMode);
+  const controls=new Map();
+  const make=(key,value,min=-10000,max=10000)=>{
+    const input=numberField('routeField.'+key,values[key]??value,min,max);
+    input.name=key;
+    input.step='any';
+    controls.set(key,input);
+    return label('routeField.'+key,input);
+  };
+  const pair=el('div','hl-tools hl-brief-lookup');
+  const tolerance=make('toleranceCm','',0,100000);
+  pair.append(label('routeMode',mode),tolerance);
+  const grid=el('div','hl-brief-limit');
+  for (const axis of ['X','Z']) grid.append(make('from'+axis,0),make('via'+axis,''),make('to'+axis,''));
+  const help=note('');
+  const plot=el('div','hl-route-plot');
+  panel.append(pair,help,grid,plot);
+  const read=()=>{
+    const v={mode:mode.value};
+    for (const [key,input] of controls) if (!input.disabled && input.value!=='') v[key]=input.valueAsNumber;
+    return v;
+  };
+  function update() {
+    const active=mode.value!=='off';
+    const check=['keys','linear'].includes(mode.value);
+    marker.hidden=grid.hidden=!active;
+    marker.textContent=active?text('routeMode.'+mode.value):'';
+    help.textContent=text('routeHint.'+mode.value);
+    tolerance.hidden=!check;
+    const via=!!(controls.get('viaX').value || controls.get('viaZ').value);
+    for (const [key,input] of controls) {
+      input.disabled=!active || key==='toleranceCm' && !check;
+      input.required=!input.disabled && (!key.startsWith('via') || via);
+    }
+    const route=routeSettings(read(),seconds.valueAsNumber);
+    plot.hidden=!route?.rootPath;
+    if (!plot.hidden) routePlot(plot,route.rootPath,mode.value==='linear');
+    else plot.replaceChildren();
+  }
+  return {wrap,read,update};
+}
+
 function copyReport(result,active,data,request) {
   const copied=el('div','hl-stack');
   copied.setAttribute('role','status');
@@ -68,6 +140,13 @@ function preview(result,data,request,ctx) {
   const explanations=[...new Set(rows(reasons,24).map(r=>text(reasonCodes.includes(r)?'briefReason.'+r:'briefUnknown')))];
   for (const line of explanations) summary.append(note(line));
   if (stage==='blocked' || stage==='stop') status.classList.add('hl-halt');
+  const route=request.criteria?.trajectoryXZ;
+  if (request.rootPath || route) {
+    const mode=route?.mode??(request.pathToleranceMetres===undefined?'guide':request.pathMode??'keys');
+    const tolerance=route?.toleranceMetres??request.pathToleranceMetres;
+    summary.append(note(text('routeMode.'+mode)+' · '+(mode==='guide'?text('routeUnverified'):
+      text('routeReview',{n:(route?.points||request.rootPath).length,value:Number((tolerance*100).toFixed(6))}))));
+  }
   if (data.reference) {
     const advisory=note(text('briefAdvisory',{hash:data.reference.sha256.slice(0,8)}));
     advisory.dataset.reference=data.reference.ref;
@@ -191,6 +270,8 @@ export function renderBrief(host,ctx,item,memory) {
   const cueHelp=note('');
   cues.panel.append(cueGrid,cueHelp);
   form.append(cues.wrap);
+  const path=pathEditor(values,seconds);
+  form.append(path.wrap);
   const budget=group('briefBudget');
   const fields=el('div','hl-brief-limit');
   for (const [key,limit] of Object.entries(budgetMax)) {
@@ -283,6 +364,7 @@ export function renderBrief(host,ctx,item,memory) {
     const fields={};
     for (const f of form.elements) if (f.name) fields[f.name]=f.type==='checkbox'?f.checked:f.value;
     memory.fields=fields;
+    path.update();
     const keys=Object.hasOwn(cueKeys,fields.activity)?cueKeys[fields.activity]:[];
     cues.wrap.hidden=!keys.length;
     let required=0;
@@ -330,17 +412,21 @@ export function renderBrief(host,ctx,item,memory) {
     const limits=presetLimits(effort.value,memory.customLimits||{samples:number('samples'),budget:configured()});
     const cueValues=Object.fromEntries(controls.filter(({control})=>!control.disabled && control.value!=='')
       .map(({key,control})=>[key,control.valueAsNumber]));
-    const brief=limits && briefParams({...v,...limits,cues:cueValues,ref:memory.ref,query:memory.ref?'':v.query.trim(),
+    const brief=limits && briefParams({...v,...limits,cues:cueValues,route:path.read(),ref:memory.ref,query:memory.ref?'':v.query.trim(),
       skeleton:v.skeleton.trim(),steps:number('steps'),seconds:number('seconds')});
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
       const parsed=briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);
       const conflict=parsed && !cueConstraints(v.activity,cueValues,parsed.criteria);
-      const field=invalid || (!parsed || conflict?json:skeleton);
+      const routeConflict=parsed && !invalid && !routeSettings(path.read(),seconds.valueAsNumber,parsed);
+      const field=invalid || (!parsed || conflict || routeConflict?json:skeleton);
       const parent=field.closest('details');
       if (parent) parent.open=true;
       if (conflict) cues.wrap.open=true;
-      warning.textContent=text(invalid && cueGrid.contains(invalid)?'cueLimitBad':conflict?'cueLimitConflict':!parsed?'briefBadJson':'briefBad');
+      if (routeConflict) path.wrap.open=true;
+      const error=invalid && path.wrap.contains(invalid)?'routeBad':routeConflict?'routeConflict':
+        invalid && cueGrid.contains(invalid)?'cueLimitBad':conflict?'cueLimitConflict':!parsed?'briefBadJson':'briefBad';
+      warning.textContent=text(error);
       field.closest('label')?.after(warning);
       warning.hidden=false;
       field.focus();

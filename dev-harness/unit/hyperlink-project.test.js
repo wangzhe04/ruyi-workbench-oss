@@ -466,6 +466,22 @@ test('reference scores combine available measurements only and preserve failed e
   }
 });
 
+test('measured path peaks require the reported frame and distinguish zero error from absent measurements',async()=>{
+  const {trajectoryEvidence}=await anatomy;
+  const metrics={trajectoryErrorMetres:.10376,trajectoryMeasuredFrames:60,trajectoryPeakFrame:13};
+  const issue={action:'review_trajectory',metric:'trajectoryXZ',frames:[13,14],limit:.05,value:.10376};
+  const read=(changes,override)=>trajectoryEvidence({frames:60,metrics:{...metrics,...changes},issues:[{...issue,...override}]});
+  assert.deepEqual(read(),{error:.10376,start:13,measured:60,limit:.05});
+  assert.equal(trajectoryEvidence({frames:60,metrics:{},issues:[]}),null);
+  assert.deepEqual(trajectoryEvidence({frames:60,metrics:{trajectoryErrorMetres:0,trajectoryMeasuredFrames:1,trajectoryPeakFrame:0},
+    issues:[]}),{error:0,start:0,measured:1,limit:undefined});
+  for (const changes of [{trajectoryErrorMetres:-1},{trajectoryPeakFrame:60},{trajectoryMeasuredFrames:61},
+    {trajectoryPeakFrame:null,trajectoryMeasuredFrames:0,trajectoryErrorMetres:null}]) assert.deepEqual(read(changes),{missing:true});
+  for (const changes of [{frames:[12,14]},{frames:[13,15]},{action:'missing_evidence'},{value:.1},{limit:.12}]) {
+    assert.deepEqual(read({},changes),{missing:true});
+  }
+});
+
 test('carried object evidence distinguishes unmeasured, zero, frame and between-frame peaks',async()=>{
   const {propEvidence}=await anatomy;
   const metrics={carriedBoxPenetrationMetres:.035,carriedBoxMeasuredFrames:20,
@@ -637,6 +653,43 @@ test('optional numerical criteria accept percentages locally and reject ambiguou
     {apexMinMetres:1001},{absTurnMinDegrees:36001}]) assert.equal(briefConstraints(JSON.stringify({criteria})),null);
 });
 
+test('horizontal path guidance is separate from key and per-frame acceptance, with a shared coordinate model',async()=>{
+  const {briefParams,briefConstraints,defaultBudget,routeSettings}=await preflight;
+  const route={fromX:0,fromZ:0,toX:1,toZ:2,mode:'guide'};
+  const rootPath=[{frame:0,x:0,z:0},{frame:59,x:1,z:2}];
+  const fields={activity:'walk',style:'neutral',seconds:2,samples:2,steps:24,query:'',constraints:'',
+    budget:defaultBudget,constrained:false};
+  const read=changes=>briefParams({...fields,route:{...route,...changes}});
+  assert.deepEqual(routeSettings(route,2),{rootPath});
+  assert.deepEqual(routeSettings({...route,mode:'off'},2),{});
+  assert.equal(read().pathToleranceMetres,undefined);
+  const keys=read({mode:'keys',toleranceCm:0});
+  assert.equal(keys.pathToleranceMetres,0);
+  const linear=read({mode:'linear',viaX:1,viaZ:.5,toleranceCm:5});
+  assert.deepEqual(linear.rootPath,[rootPath[0],{frame:29,x:1,z:.5},rootPath[1]]);
+  assert.equal(linear.pathMode,'linear');
+  assert.equal(linear.pathToleranceMetres,.05);
+  assert.equal('route' in linear || 'toleranceCm' in linear,false);
+  for (const changes of [{fromX:10001},{toZ:NaN},{viaX:0},{viaZ:0},{mode:'linear'},{mode:'keys',toleranceCm:-.01},
+    {mode:'keys',toleranceCm:100001},{mode:'unsupported'}]) assert.equal(read(changes),null);
+  const trajectoryXZ={points:rootPath,mode:'keys',toleranceMetres:.05};
+  const parse=obj=>briefConstraints(JSON.stringify(obj),2);
+  const criteria={trajectoryXZ};
+  assert.deepEqual(parse({criteria,rootPath,pathToleranceMetres:.05}).criteria,criteria);
+  assert.ok(parse({criteria:{trajectoryXZ:{...trajectoryXZ,points:[rootPath[1]]}}}));
+  for (const obj of [{criteria,rootPath,pathToleranceMetres:.051},{criteria,rootPath,pathMode:'linear',pathToleranceMetres:.05},
+    {criteria,rootPath:[rootPath[0],{...rootPath[1],z:3}]},{pathToleranceMetres:0},{rootPath,pathMode:'keys'},
+    {rootPath:[rootPath[0]]},{rootPath,pathToleranceMetres:null},{rootPath,pathToleranceMetres:1001}]) {
+    assert.equal(parse(obj),null);
+  }
+  for(const patch of [{points:[]},{points:[rootPath[0],rootPath[0]]},{points:[{...rootPath[1],frame:60}]},
+    {points:[{...rootPath[0],y:0}]},{mode:'other'},{toleranceMetres:-1},{device:'unsafe'}]) {
+    assert.equal(parse({criteria:{trajectoryXZ:{...trajectoryXZ,...patch}}}),null);
+  }
+  assert.equal(routeSettings(route,2,{criteria}),null);
+  assert.ok(routeSettings({...route,mode:'keys',toleranceCm:5},2,{criteria}));
+});
+
 test('compute presets derive temporary ceilings from the original limits without re-enabling disabled work',async()=>{
   const {defaultBudget,presetLimits}=await preflight;
   const manual={samples:4,budget:{...defaultBudget,repairs:0,reviews:0,frameSteps:571}};
@@ -713,9 +766,10 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const zh=read('zh-CN'),en=read('en-US');
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
-  const {cueKeys,cueBounds}=await preflight;
+  const {cueKeys,cueBounds,routeModes}=await preflight;
   const {footLockReasons}=await model;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    routeMode:routeModes,routeHint:routeModes,routeField:['fromX','fromZ','viaX','viaZ','toX','toZ','toleranceCm'],
     rigLockState:Object.keys(footLockReasons),rigLockReason:[...footLockReasons.skipped,...footLockReasons.rejected],
     rigMetric:['wrist','ankle','height','native'],joint:['left','right'].flatMap(s=>['foot','toes','ankle','wrist'].map(k=>s+'-'+k)),
     cueSignal:cueSignals,cueState:cueStates,cueReason:cueReasons,cueHelp:Object.keys(cueKeys),cueLimit:Object.keys(cueBounds),

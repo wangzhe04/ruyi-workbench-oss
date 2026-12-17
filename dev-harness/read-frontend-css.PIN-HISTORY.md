@@ -989,3 +989,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 将该层替回 cd1b8ff43 复现前值 11d399d8…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 人体证据，views/hyperlink.css 增加关节示意、支撑色带、空间提示与试用检查布局。
 // 将该层替回 1f7ce152a 复现前值 0688cb8f…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+// HyperLink 2.0 参考动作，views/hyperlink.css 调整预检选项、参考分项与窄屏提示。
+// 将该层替回 b296633ec 复现前值 780ffe3d…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
