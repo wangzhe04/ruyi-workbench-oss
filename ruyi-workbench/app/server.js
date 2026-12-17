@@ -38265,7 +38265,29 @@ const RuyiMotionAssessment=(()=>{
     return clean(v,['schema','status','reason','adjustedFrames','adjustedRuns','maxCorrectionMetres',
       'maxRotationDegrees','beforeDriftMetres','afterDriftMetres']);
   }
-  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison,footLock});
+  // A small, opted-in correction of two keys on the native target. The
+  // velocity threshold belongs to this readback check, not to anatomy.
+  function cycleClosure(v,rig) {
+    const c=rig?.comparison;
+    if (!c || rig.footLock || v?.schema!=='ruyi.motion.target-cycle.v1') return;
+    const {reason,status,periodFrames,adjustedTracks,maxCorrectionDegrees,
+      beforeAngularVelocityGapDegreesPerSecond:before,afterAngularVelocityGapDegreesPerSecond:after,
+      nativeBoundaryErrorDegrees:gap}=v;
+    if (reason==='improved') {
+      if (status!=='applied' || !integer(adjustedTracks,1,6) || !finite(maxCorrectionDegrees,0,.01) ||
+          !maxCorrectionDegrees || !(before>.05) || !(after<=.05)) return;
+    } else if (adjustedTracks!==0 || maxCorrectionDegrees!==0 ||
+        !(status==='skipped' && ['not_motion_loop','already_closed','protected'].includes(reason) ||
+          status==='rejected' && ['source_not_closed','target_not_closed','outside_scope','correction_limit','quality_guard'].includes(reason))) return;
+    if (reason==='not_motion_loop' || reason==='source_not_closed') {
+      if ([periodFrames,before,after,gap].some(n=>n!==null)) return;
+    } else if (periodFrames!==c.framesChecked-1 || !integer(periodFrames,5,9599) ||
+        !finite(gap,0,.001) || !finite(before,0,43200) || !finite(after,0,43200) ||
+        reason==='already_closed' && (before>.05 || after>.05)) return;
+    return clean(v,['schema','status','reason','periodFrames','adjustedTracks','maxCorrectionDegrees',
+      'beforeAngularVelocityGapDegreesPerSecond','afterAngularVelocityGapDegreesPerSecond','nativeBoundaryErrorDegrees']);
+  }
+  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison,footLock,cycleClosure});
 })();
 
 // Versioned, user-authored labels are separate from producer evidence. A
@@ -41207,6 +41229,11 @@ Object.assign(RuyiHyperLink, (() => {
             const lock=RuyiMotionAssessment.footLock(rig.footLock,row.editor.targetRig);
             if (!lock) row.state='invalid';
             else row.editor.targetRig.footLock=lock;
+          }
+          if (rig?.cycleClosure!==undefined) {
+            const cycle=RuyiMotionAssessment.cycleClosure(rig.cycleClosure,row.editor.targetRig);
+            if (!cycle) row.state='invalid';
+            else row.editor.targetRig.cycleClosure=cycle;
           }
           row.delivery='editor_asset_reloaded';
         }

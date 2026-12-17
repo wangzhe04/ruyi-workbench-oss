@@ -1816,6 +1816,26 @@ test('target rig diagnostics distinguish native reload, hand and ankle offsets, 
     {beforeDriftMetres:.01},{afterDriftMetres:.003},{status:'skipped'},{reason:'unreachable'}])
     assert.equal(verify(bad),undefined);
   assert.equal(verify({},'inPlace'),undefined);
+  const cycle={schema:'ruyi.motion.target-cycle.v1',status:'applied',reason:'improved',adjustedTracks:2,
+    maxCorrectionDegrees:.005,periodFrames:59,beforeAngularVelocityGapDegreesPerSecond:.33,
+    afterAngularVelocityGapDegreesPerSecond:.0004,nativeBoundaryErrorDegrees:.00001};
+  const close=(fields={},rig={})=>app.RuyiMotionAssessment.cycleClosure({...cycle,...fields},{comparison:m,...rig});
+  assert.deepEqual(close({localPath:'ignore'}),cycle);
+  for (const bad of [{periodFrames:60},{periodFrames:57},{adjustedTracks:0},{adjustedTracks:7},
+    {maxCorrectionDegrees:.011},{maxCorrectionDegrees:'0'},{beforeAngularVelocityGapDegreesPerSecond:.03},
+    {afterAngularVelocityGapDegreesPerSecond:.06},{nativeBoundaryErrorDegrees:.002},{reason:'not_motion_loop'},
+    {reason:'quality_guard'},{reason:'anything'},{status:'rejected'}]) assert.equal(close(bad),undefined);
+  assert.equal(close({},{footLock:lock}),undefined);
+  assert.equal(close({},{comparison:undefined}),undefined);
+  const skipped={status:'skipped',reason:'already_closed',adjustedTracks:0,maxCorrectionDegrees:0,
+    beforeAngularVelocityGapDegreesPerSecond:.01};
+  assert.deepEqual(close(skipped),{...cycle,...skipped});
+  assert.equal(close({...skipped,afterAngularVelocityGapDegreesPerSecond:.051}),undefined);
+  const absent={...skipped,reason:'not_motion_loop',periodFrames:null,nativeBoundaryErrorDegrees:null,
+    beforeAngularVelocityGapDegreesPerSecond:null,afterAngularVelocityGapDegreesPerSecond:null};
+  assert.deepEqual(close(absent),{...cycle,...absent});
+  assert.equal(close({...absent,periodFrames:59}),undefined);
+  assert.equal(close({...absent,reason:'source_not_closed',status:'rejected'}).reason,'source_not_closed');
 });
 
 test('a generation route is a cue until an actual root check is requested, and equivalent clocks share the budget',()=>controlled(async(c,sent)=>{

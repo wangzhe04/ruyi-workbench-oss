@@ -670,6 +670,11 @@ Object.assign(RuyiHyperLink, (() => {
             if (!lock) row.state='invalid';
             else row.editor.targetRig.footLock=lock;
           }
+          if (rig?.cycleClosure!==undefined) {
+            const cycle=RuyiMotionAssessment.cycleClosure(rig.cycleClosure,row.editor.targetRig);
+            if (!cycle) row.state='invalid';
+            else row.editor.targetRig.cycleClosure=cycle;
+          }
           row.delivery='editor_asset_reloaded';
         }
       }

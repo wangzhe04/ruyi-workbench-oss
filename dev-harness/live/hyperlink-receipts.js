@@ -57,7 +57,11 @@ async function main() {
           assert.equal(short.receipt.audition.omittedCount,Math.max(0,manifest.audition.count-3));
           if (manifest.audition.reference) assert.equal(short.receipt.audition.reference.sourceSha256,manifest.audition.reference.sourceSha256);
         }
-        if (manifest.editor?.targetRig) assert.deepEqual(short.receipt.editor.targetRig,item.editor.targetRig);
+        if (manifest.editor?.targetRig) {
+          assert.deepEqual(short.receipt.editor.targetRig,item.editor.targetRig);
+          for (const field of ['footLock','cycleClosure','comparison'])
+            assert.deepEqual(item.editor.targetRig?.[field],manifest.editor.targetRig[field]);
+        }
         if (manifest.analysis?.biomechanics?.angles) {
           for (const k of ['leftKneeFlexion','upperSpineTwist']) {
             const original=manifest.analysis.biomechanics.angles.find(r=>r.metric===k);
