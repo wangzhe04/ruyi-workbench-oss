@@ -1187,6 +1187,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // —— 与主回合(09)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
+      const estimateRequest = () => estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', tools);
       const sent = await withTransientRetry({
         maxRetries: mediaEndpoint ? 0 : 3,
         isAborted: () => Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
@@ -1195,6 +1196,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         attempt: callModel,
         classify: c => {
           if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) { toolsRetried = true; useTools = false; return 'again'; }
+          if (c.disconnected && contextRecoveryReason(c, provider, subModel, config, estimateRequest)) return 'done';
           return providerCallIsTransient(c) ? 'retry' : 'done';
         },
       }).finally(preparedToolMedia.clear);
@@ -1205,9 +1207,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
       // the final call is folded again here so the classification below sees a uniform httpError.
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
+      const recovery = contextRecoveryReason(call, provider, subModel, config, estimateRequest);
+      if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       if (call.httpError) {
         // 第32波: 首次传输/超时失败后,若已有检查点,自动恢复续跑(不重做已完成工具调用)
-        if (!mediaEndpoint && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+        if (!mediaEndpoint && !recovery && !call.text && !call.reasoning && !call.toolCalls?.length && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           checkpointRestored = true;
           subHistory.length = 0;
           for (const m of savepoint.subHistory) subHistory.push(JSON.parse(JSON.stringify(m)));
@@ -1231,12 +1235,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // inside a tool_result). Classify a likely over-window 400 and hand the parent a clean, actionable
         // message + hint instead. (Full subHistory compaction is a documented leftover, not done here.)
         const he = String(call.httpError || '');
-        const isOverWindow = /^HTTP 400\b/.test(he) && isContextOverflowError(he, { legacySubagentFallback: true });
+        const isOverWindow = recovery === 'overflow';
         // 第45波 45c(对称 45b):over-window 不再是终态 —— 强制压缩 subHistory(L1 蒸发 + L2 预算化摘要)
         // 并重试本迭代一次。maybeCompactSubHistory 只在迭代边界触发,单条巨型工具结果可在边界前爆窗。
-        if (!mediaEndpoint && isOverWindow && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+        if (!mediaEndpoint && recovery && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           overWindowRetried = true;
-          const estNow = estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]);
+          const estNow = estimateRequest();
           const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
@@ -1257,14 +1261,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
             if (parentSession) recordCompactUsage(parentSession, forced.summaryProvider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
-            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
-            pendingOvershootLearn = Math.round(estNow * estimateFactor(provider, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
+            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
+            skipAutoCompactOnce = true;
+            if (isOverWindow && !/^HTTP 413\b/.test(he)) pendingOvershootLearn = Math.round(estNow * estimateFactor(provider, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
             subCompactState.watermark = 0;
             subOk = true; subErr = '';
             iter--; continue;
           }
           if (forced.level === 1) { // L2 失败但 L1 有斩获,试最后一次;下一迭代跳过自动压缩(几秒前 L2 刚失败过)
-            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
+            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
             subOk = true; subErr = '';
             iter--; continue;

@@ -17,6 +17,10 @@ process.env.RUYI_HOME = root;
 const { isContextOverflowError } = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 
 const OVERFLOW = [
+  'Provider stream error: context_length_exceeded',
+  'Responses failed: prompt too long',
+  'HTTP 422: 上下文已满',
+  'HTTP 400: context_overflow',
   // 审计 t11 新增覆盖
   'HTTP 400: {"error":{"message":"Input tokens exceed the configured limit of 131072 tokens. Your messages resulted in 140000 tokens."}}',
   'HTTP 400: {"error":{"message":"input is too long for requested model"}}',
@@ -33,6 +37,9 @@ const OVERFLOW = [
   'HTTP 400: {"error":{"message":"input too long"}}',
 ];
 const NOT_OVERFLOW = [
+  'HTTP 429: maximum context length 400 tokens',
+  'HTTP 503: upstream HTTP 400: input too long',
+  'Provider stream error: invalid tool schema',
   'HTTP 400: {"error":{"message":"Invalid schema for function \'file_read\': In context=(\'properties\', \'path\'), \'type\' is required","type":"invalid_request_error"}}',
   'HTTP 400: {"error":{"message":"function calling is not supported in this context"}}',
   'HTTP 400: {"error":{"message":"max_tokens exceeds the configured limit of 8192"}}',

@@ -91,11 +91,11 @@ test('threshold boundary: 799999 skips; 800000 triggers with main 1M and keeps l
   assert.equal(session.claudeSessionId, '');
 });
 
-test('default threshold triggers at 950000 on a 1M native session with an external compactor', async () => {
+test('default threshold triggers at 850000 on a 1M native session with an external compactor', async () => {
   const trigger = agentTrigger(), config = configFor();
   delete config.autoCompactThreshold;
-  assert.equal(await trigger.run(sessionAt(949999), config), false);
-  assert.equal(await trigger.run(sessionAt(950000), config), true);
+  assert.equal(await trigger.run(sessionAt(849999), config), false);
+  assert.equal(await trigger.run(sessionAt(850000), config), true);
   assert.equal(trigger.calls.length, 1);
 });
 

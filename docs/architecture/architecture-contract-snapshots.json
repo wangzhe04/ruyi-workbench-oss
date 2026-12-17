@@ -421,7 +421,7 @@
       "subagent": "10a288244c5a4dc5c4097d8f20717d32f65d72c252a150c86d9e8b8ce5ca5803"
     },
     "ruleSchema": 1,
-    "rulesSha256": "d5b4fd8faef0a646b770db1d91247d1be81a3524359e278be7a2cbdcfac28931"
+    "rulesSha256": "2cf0350864a7bf06ecadd0a63a471c774d60a86773b122314635b09afcc870c5"
   },
   "permission": {
     "modes": [

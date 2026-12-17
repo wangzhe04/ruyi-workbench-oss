@@ -2061,8 +2061,10 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     // AbortError handling runs. A connect/TLS-class failure is surfaced structurally for the failover decision;
     // anything else is re-thrown to preserve the existing error path & attribution.
     if (e && e.name === 'AbortError') throw e;
-    const reason = failoverConnectReason(e);
-    if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason, text: '', reasoning: '', toolCalls: [] };
+    const disconnected = providerConnectionReset(e);
+    const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
+    if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,
+      ...(disconnected ? { disconnected: true } : {}), text: '', reasoning: '', toolCalls: [] };
     throw e;
   }
   touch();
@@ -2081,8 +2083,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsSemantics = /tool|function/i.test(t);
     // 例外:报文带【确凿】的超窗信号(OpenAI 的 code context_length_exceeded / "maximum context length")时超窗优先。
     // OpenAI 的超窗报文会写 "…11000 in the functions. Please reduce the length of the messages or functions",
-    // 按下面的 tools-first 顺序会被当成「工具被拒」:整回合去掉工具重打、永远不压缩。tools 拒绝报文不会带这两个短语。
-    const definiteOverflow = /context_length_exceeded|maximum context length/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
+    // 按下面的 tools-first 顺序会被当成「工具被拒」:整回合去掉工具重打、永远不压缩。tools 拒绝报文不会带这些超窗标记。
+    const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
     if (definiteOverflow) {
       return { httpError: `HTTP 400${t ? ': ' + redact(t.slice(0, 500)) : ''}`, contextOverflow: true, text: '', reasoning: '', toolCalls: [] };
     }
@@ -2126,10 +2128,11 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const failoverStatus = (res && FAILOVER_HTTP_STATUSES.has(res.status)) ? res.status : undefined;
     // 「工具被拒」只在 400 / 422(请求体校验类)时才有意义:修前对【所有】非 ok 状态都按 /tool|function/ 打标,
     // 一发 500 的正文里带 "function dispatcher" 就让 09 整回合去掉工具重打、回合还报 ok:true。
-    const toolsRejectedStatus = Boolean(res && (res.status === 400 || res.status === 422));
+    const overflow = res && isContextOverflowError('HTTP ' + res.status + ': ' + d);
+    const toolsRejectedStatus = !overflow && Boolean(res && (res.status === 400 || res.status === 422));
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && /tool|function/i.test(d), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
+    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && /tool|function/i.test(d), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
   }
   // Non-streaming fallback: single JSON body. The protocol decoder normalizes it to the same
   // { text, reasoning, toolCalls } shape so every caller is protocol-agnostic.
@@ -2138,7 +2141,13 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   const contentType = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '');
   const jsonBody = /\bjson\b/i.test(contentType) && !/event-stream/i.test(contentType);
   if (!res.body || typeof res.body.getReader !== 'function' || jsonBody) {
-    const j = await res.json().catch(() => null);
+    let j;
+    try { j = await res.json(); }
+    catch (error) {
+      if (error?.name === 'AbortError' || ctrl?.signal.aborted) throw error;
+      if (providerConnectionReset(error)) return { httpError: providerThrownErrorText(error), disconnected: true, text: '', reasoning: '', toolCalls: [] };
+      j = null;
+    }
     const d = wire.decodeCompletion(j, { requestModel: body.model });
     // 回体本身装着失败(200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal):与流式分支一致地报 httpError。
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
@@ -2201,6 +2210,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       // 把它并进 message(原错误对象照旧上抛,name / cause / 栈都在):回合的 errorMsg 与 errorClass 才看得出这是掉线。
       // 中止(用户 Stop / 看门狗)原样上抛,09 靠 e.name === 'AbortError' 认它。
       if (e && e.name !== 'AbortError' && e.cause) { try { e.message = providerThrownErrorText(e); } catch { /* 只读 message:保持原样 */ } }
+      if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
+        const partial = wireDecoder.finish();
+        if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
+          return { ...partial, httpError: e.message, disconnected: true };
+        }
+      }
       throw e;
     }
     if (r.done) break;
@@ -2221,6 +2236,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // message_stop)也没有 finish_reason —— 上游中途断了。修前半截回答被当作完整的成功回复落盘;现在走 httpError
   // (不带状态码,调用方不会重打,防重放)。有 finish_reason 的(个别网关省掉 [DONE])照旧算完整。
   if (!done && !out.httpError && !out.finishReason) {
+    if (!out.text && !out.reasoning && !out.toolCalls?.length) out.disconnected = true;
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
   }
   return out;

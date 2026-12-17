@@ -4391,6 +4391,7 @@
         "providerBaseWithV1",
         "providerCallIsTransient",
         "providerCompletionUrl",
+        "providerConnectionReset",
         "providerModelPostOnce",
         "providerPostJsonOnce",
         "providerRequestHeaders",
@@ -10153,6 +10154,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerConnectionReset",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerModelPostOnce",
           "kinds": [
             "call"
@@ -11423,6 +11431,13 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "compactionRefetchWarning",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "contextRecoveryReason",
           "kinds": [
             "call"
           ]
@@ -13820,6 +13835,20 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "contextObservationKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "contextRecoveryReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "createCompactionRefetchGuard",
           "kinds": [
             "call"
@@ -13835,13 +13864,6 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "estimateFactor",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "isContextOverflowError",
           "kinds": [
             "call"
           ]
@@ -14467,6 +14489,7 @@
         "contextCalibrationStore",
         "contextObservationKey",
         "contextProbeEntry",
+        "contextRecoveryReason",
         "contextWindowFromTable",
         "contextWindowOverrideKey",
         "cowToolResultParent",
@@ -14592,6 +14615,7 @@
         "summaryTaskEvidenceScope",
         "summaryTaskSourceHistory",
         "summaryTaskSourceRole",
+        "summaryTranscript",
         "summaryUnsupportedParameterFields",
         "toolImageMime",
         "toolResultBudgetChars",
@@ -15335,6 +15359,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerConnectionReset",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerModelPostOnce",
           "kinds": [
             "call"
@@ -15350,6 +15381,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "providerReasoningEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireContextExceeded",
           "kinds": [
             "call"
           ]

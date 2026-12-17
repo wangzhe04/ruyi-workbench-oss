@@ -245,6 +245,11 @@ function providerThrownErrorText(e) {
   const extra = [causeCode, causeMsg].filter(part => part && !msg.includes(part)).join(' ');
   return extra ? `${msg} (${extra})` : msg;
 }
+function providerConnectionReset(error) {
+  if (error?.name === 'AbortError') return false;
+  return /\b(?:ECONNRESET|UND_ERR_SOCKET|EPIPE|terminated)\b|socket hang up|other side closed/i
+    .test(String(error?.code || '') + ' ' + providerThrownErrorText(error));
+}
 // 服务商地址是不是本机 / 局域网:回环、RFC1918、链路本地、CGNAT、*.local 等内网后缀、单标签主机名(`ollama`、`nas`)。
 // 这类端点能应答只说明「本机/内网通」,证明不了公网可达 —— 联网探测不能拿它当锚点(06 networkAnchors)。解析不了 → false(按公网处理,保持原行为)。
 const PROVIDER_LAN_HOST_SUFFIXES = ['.localhost', '.local', '.lan', '.internal', '.localdomain', '.home.arpa'];

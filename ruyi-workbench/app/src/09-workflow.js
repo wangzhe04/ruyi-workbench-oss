@@ -2216,6 +2216,19 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const freezeRoute = crypto.createHash('sha256').update(JSON.stringify([provider.id, base, apiStyle, model])).digest('hex');
   const routeScope = JSON.stringify([session.id, freezeRoute]);
   const routes = Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.slice(0, 8) : [];
+  // 推理和签名只能回放给生成它们的路由。旧会话用上次冻结工具表的路由补记归属。
+  // 原文保留，切回原模型时仍可恢复推理链。meta 不会写进协议请求体。
+  const bindReplayRoute = (row, key) => {
+    if ((row.reasoning_content || row.providerBlocks) && !row.meta?.replayRoute) {
+      row.meta = { ...row.meta, replayRoute: key };
+    }
+    return row;
+  };
+  const replayFields = call => bindReplayRoute(wire.assistantHistoryFields(call), freezeRoute);
+  const previousRoute = routes[0]?.key;
+  if (/^[a-f0-9]{64}$/.test(previousRoute || '')) {
+    for (const row of session.providerHistory) if (row?.role === 'assistant') bindReplayRoute(row, previousRoute);
+  }
   const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
   const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
     freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
@@ -2554,6 +2567,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (viewHistory[i]?.role === 'user') cacheUserOffset++;
       msgs.push(viewHistory[i]);
     }
+    // 只处理最终请求副本，保留审计视图中的参数及工具配对。
+    for (let i = 1; i < msgs.length; i++) {
+      const row = msgs[i];
+      if (row?.role !== 'assistant' || !row.meta?.replayRoute || row.meta.replayRoute === freezeRoute) continue;
+      const { reasoning_content, providerBlocks, ...visible } = row;
+      msgs[i] = visible;
+    }
     if (includePreparedMedia) preparedToolMedia.append(msgs);
     if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
     const loadedTools = toolLoading.current();
@@ -2633,6 +2653,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   let thinkingText = '';
   let usageObj = null;
+  // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
+  let previousUsage = session.messages.findLast(row => row.role === 'assistant' || row.source === 'compact')?.usage;
   // v1.8: server-side tool items (web_search_call) to echo verbatim into the NEXT request's `input`.
   // Kept OUT of providerHistory on purpose — Responses wants web_search_call echoed as-is (server restores
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
@@ -3023,7 +3045,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       cacheUsage: { ...cacheUsage },
       contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
+      contextRoute: contextObservationKey(requestProvider, model),
     };
+    previousUsage = usageObj;
   };
   const toolBudget = resolveToolIterationBudget(config.openaiMaxToolIterations, message, {
     driverAuto,
@@ -3410,8 +3434,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 本机 / 局域网端点:判预算之前按需重探服务端的运行时窗口(缓存新鲜时立即返回;同端点+模型 60s 节流;远端不探)。
       // 修前主回合从不探测,10 分钟 TTL 一过就悄悄退回 1M 猜测值,而本机服务端超窗是静默截断、学不到。
       await refreshLocalContextProbe(requestProvider, model);
+      let observedTokens = !previousUsage?.estimated && previousUsage?.contextRoute === contextObservationKey(requestProvider, model)
+        ? Number(previousUsage.contextTokens) || 0 : 0;
+      previousUsage = null;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens})) {
+        observedTokens = 0;
         touch();
         await refreshScratchpadPrompt('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
@@ -3536,7 +3564,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
         attempt: () => streamWithFailover(requestBody, mediaEndpoint),
-        classify: c => (providerCallIsTransient(c) ? 'retry' : 'done'),
+        // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
+        classify: c => {
+          if (c.disconnected && contextRecoveryReason(c, requestProvider, model, config, () => estBeforeCall, observedTokens)) return 'done';
+          return providerCallIsTransient(c) ? 'retry' : 'done';
+        },
         onRetry: (c, n) => {
           econTotals.modelCallAttempts += 1;
           touch();
@@ -3547,6 +3579,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }).finally(preparedToolMedia.clear);
       if (sent.aborted) { aborted = true; ok = false; break; }
       const call = sent.result;
+      const recovery = contextRecoveryReason(call, requestProvider, model, config, () => estBeforeCall, observedTokens);
+      if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       const llmMs = Date.now() - tLlm0;
       if (toolSchemaChanged && econOn) {
         try {
@@ -3582,8 +3616,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 45f 对抗轮修订:① 事件/系统消息只在【确有压缩成果】后广播(P2-4:零成果时不再虚报);
         // ② 窗口学习(45d(b))改【重试成功才落账】(P1-1:误判不再永久压窗);
         // ③ L1-only 重试置 skipAutoCompactOnce,下一迭代不再白跑一次 L2(P2-5)。
-        if (!mediaEndpoint && !contextRetried && isContextOverflowError(call.httpError)) {
+        if (!mediaEndpoint && !contextRetried && recovery && reg.state === 'running' && !ctrl?.signal.aborted) {
           contextRetried = true;
+          const reason = recovery === 'disconnect' ? '接近上下文上限时连接中断' : '服务端判定上下文超限';
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
           let precompactGuard=null;const forced = await runForcedOverflowCompaction({
             history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider: requestProvider, model, config,
@@ -3599,6 +3634,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           if (forced.aborted || reg.state !== 'running') { aborted = true; ok = false; break; }
           if (forced.level === 2) {
             session.providerHistory = forced.reseeded;
+            session.autoCompactWatermark = 0;
+            skipAutoCompactOnce = true;
             recordCompactUsage(session, forced.summaryProvider, forced.sc);
             await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
@@ -3607,11 +3644,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
               beforeTokens: estBeforeCall, afterTokens: afterForced,
-              note: '服务端判定上下文超限(HTTP 400),已重建摘要并重试。',
+              note: reason + '，已重建摘要并重试。',
             });
             // 重试成功后落 45d(b) 学习(见 call 成功路径)。落的是【校准后】的估算:学到的窗口上限拿来跟 calibratedEstimate
             // 比预算,用原始估算学的话,因子 < 1 时学到的上限比真实窗口还大,刚超过窗口的历史下一次照样不压。
-            pendingOvershootLearn = { provider: requestProvider, estimate: Math.round(estBeforeCall * estimateFactor(requestProvider, model)) };
+            if (recovery === 'overflow' && !/^HTTP 413\b/.test(call.httpError)) pendingOvershootLearn = { provider: requestProvider, estimate: Math.round(estBeforeCall * estimateFactor(requestProvider, model)) };
             await saveSession(session, turnSaveOpts).catch(() => {});
             await refreshScratchpadPrompt('compaction'); // C2:同上方自动压缩
             touch();
@@ -3623,7 +3660,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', evaporated: forced.evaporated,
               beforeTokens: estBeforeCall, afterTokens: afterForced,
-              note: '服务端判定上下文超限(HTTP 400),已蒸发旧工具结果并重试。',
+              note: reason + '，已蒸发旧工具结果并重试。',
             });
             skipAutoCompactOnce = true; // P2-5:下一迭代不再白跑一次 L2(几秒前刚失败过)
             await saveSession(session, turnSaveOpts).catch(() => {});
@@ -3631,7 +3668,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
-          onEvent({ type: 'stderr', text: '[provider] 上下文超限且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
+          onEvent({ type: 'stderr', text: '[provider] ' + reason + '且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
         }
         ok = false; errorMsg = call.httpError; break;
       }
@@ -3664,7 +3701,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
           // The model spoke a plan and stopped — record it in history so the context stays coherent for the
           // post-approval continuation, then pause for the decision.
-          if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...wire.assistantHistoryFields(call) });
+          if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...replayFields(call) });
           await saveSession(session, turnSaveOpts);
           touch(); // feed the idle watchdog at the pause boundary (the plan's own permissionTimeoutMs governs the wait)
           let decision;
@@ -3700,7 +3737,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         } else if (call.toolCalls && call.toolCalls.length) {
           // A mixed batch is refused as a unit: executing its reads could leak partial evidence into a request
           // whose modifying half was never authorized, and one paired result per call keeps history valid.
-          session.providerHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls, { sessionId: session.id }) });
+          session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls, { sessionId: session.id }) });
           for (const tc of call.toolCalls) {
             let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
             const refuse = { ok: false, error: '计划模式:请先提交 PLAN: 开头的计划' };
@@ -3773,7 +3810,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
         for (const stc of serverToolCalls) await surfaceServerSearchCall(stc, call.serverSearchInline !== true);
         // Push the assistant turn (with its LOCAL tool_calls), then run each tool and push its result.
-        if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { sessionId: session.id }) });
+        if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { sessionId: session.id }) });
         // v0.9-S7 视觉回路: a tool screenshot (bridged desktop tool returning image/…) is turned into a user
         // image message — but that message may ONLY be appended AFTER the whole tool batch closes (连续性铁律:
         // no user message wedged between an assistant.tool_calls and its role:'tool' replies). So we collect the
@@ -4363,7 +4400,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         continue;                     // loop: let the model react to the tool results
       }
       // No tool calls → final answer for this turn.
-      if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...wire.assistantHistoryFields(call) });
+      if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...replayFields(call) });
       // 回答命中输出上限被截断:修前与完整回答无从区分。给用户一句看得见的提示(只进显示正文,不进 providerHistory)。
       // 另两种「没说完」各有各的原因与建议,不能混进「输出上限 → 发继续」:内容安全策略拦截(换个说法)、上下文窗口满了(先压缩 / 新开线程;
       // 此时发「继续」只会让窗口更满)。修前 Responses 的 content_filter 与 Anthropic 的窗口超限都被归一成 length,chat 的 content_filter

@@ -357,9 +357,9 @@ function defaultConfig() {
     // this HARD: only tools whose native tier is 'read' or 'edit' survive — exec/desktop tools can NEVER be
     // persistently allowed (only session-scoped, held in the front-end). A bad entry is dropped silently.
     toolAllowRules: {},
-    // v0.8-S5: auto-compaction trigger — when est(history) > autoCompactThreshold × provider.contextWindow
+    // v0.8-S5: auto-compaction trigger — when est(history) >= autoCompactThreshold × provider.contextWindow
     // at an iteration boundary, the two-level compactor runs (evaporate → summary). Clamped 0.5..0.95.
-    autoCompactThreshold: 0.95,
+    autoCompactThreshold: 0.85,
     // v0.8-S6: network-probe target for the capability matrix (§7.2). '' = probe the active provider's
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.

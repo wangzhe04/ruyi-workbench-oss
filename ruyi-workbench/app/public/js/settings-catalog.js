@@ -91,7 +91,7 @@ export const SETTINGS_CATALOG = Object.freeze([
   {
     id: 'setcatContext', tab: 'limits', titleKey: 'settings.catalog.context.title',
     fields: [
-      { key: 'autoCompactThreshold', type: 'number', scale: PCT, min: 50, max: 95, unitKey: 'settings.catalog.unit.percent', fallback: 0.95 },
+      { key: 'autoCompactThreshold', type: 'number', scale: PCT, min: 50, max: 95, unitKey: 'settings.catalog.unit.percent', fallback: 0.85 },
       { key: 'shellSessionMax', type: 'number', min: 1, max: 24, fallback: 6 },
     ],
   },

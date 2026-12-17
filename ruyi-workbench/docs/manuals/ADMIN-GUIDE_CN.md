@@ -522,7 +522,7 @@ python -X utf8 tests\smoke_v13.py       # 语义 / 审计 / 降级
 | **流断线 / failover 提示** | 前端收到 `failover` 事件即说明主端点预首字节不可用、已切备用（连接失败或 502/503/504）。若备用也不通会最终报错。SSE 正文已开始后的中断不会切端点（防重放），需重发本轮。 |
 | **搜索后端不通** | 检查 `searchBackend.type` 与对应的 baseUrl（searxng/custom 必填）/ apiKey（bing/brave 必填，tavily 必填、bocha 可选）。搜索后端是**受信端点不过 SSRF**，但仍需网络可达。断网时 web_fetch 会回落本地 webcache（`fromCache:true`）。 |
 | **PDF 字体 / CID 回退** | `write_pdf`（ACC 工具）在无微软雅黑 / 宋体的机器上会回退到内置 `STSong-Light`（CID，零外部文件，阅读器侧渲染中文），属**预期行为**；返回的 `font` 字段标明实际所用字体。reportlab 缺失则整个 `write_pdf` 优雅降级（不影响其它工具）。 |
-| **性能 / 大会话** | 长会话渲染 v1.0-S7 已做消息虚拟化 / 分页；上下文接近窗口上限时自动 / 手动压缩（`autoCompactThreshold` 默认 0.8 × `contextWindow`），压缩前把 providerHistory 快照存 `checkpoints/<sid>/history-*.json.gz`。 |
+| **性能 / 大会话** | 长会话渲染 v1.0-S7 已做消息虚拟化 / 分页；上下文接近窗口上限时自动 / 手动压缩（`autoCompactThreshold` 默认 0.85 × `contextWindow`，已有设置保留），压缩前把 providerHistory 快照存 `checkpoints/<sid>/history-*.json.gz`。 |
 | **权限弹窗超时** | 权限 / 提问弹窗**默认不限时**：`permissionTimeoutMs` 与 `questionTimeoutMs` 出厂为 0，一直挂着等你，弹窗收进右下角小窗。设了时限（设置 → 通用 → 权限与安全 →「等你回话的时限」；权限 5–600 秒、提问 1–60 分钟）则到点权限请求按**拒绝**、提问按取消（不替用户放权）。定时任务无人值守时另按 `schedulerAskWaitMinutes`（出厂 30 分钟）到点拒绝。 |
 
 ---

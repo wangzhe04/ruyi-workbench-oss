@@ -27,7 +27,10 @@ test('one thread switches chat → responses → anthropic → chat and restores
   const { startFakeProvider } = require('../lib/fake-openai-provider');
   const requests = [];
   const fake = await startFakeProvider({
-    handler(req) { if (req.stream) requests.push(['chat', req.body]); return 'ok'; },
+    handler(req) {
+      if (req.stream) requests.push(['chat', req.body]);
+      return { status: 200, json: { choices: [{ finish_reason: 'stop', message: { content: 'ok', reasoning_content: 'CHAT_PRIVATE' } }] } };
+    },
     async fallback(req, res) {
       if (req.method !== 'POST') { res.writeHead(200); return res.end(); }
       const chunks = [];
@@ -38,7 +41,8 @@ test('one thread switches chat → responses → anthropic → chat and restores
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(api === 'anthropic'
         ? { type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }
-        : { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }] }));
+        : { status: 'completed', output: [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: 'RESPONSES_PRIVATE' }] },
+          { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }] }));
     },
   });
   try {
@@ -77,6 +81,14 @@ test('one thread switches chat → responses → anthropic → chat and restores
       const raw = JSON.stringify(body);
       assert.ok(!/prompt_cache_key|prompt_cache_breakpoint/.test(raw), 'no OpenAI-only fields on local gateways');
       assert.equal(raw.includes('cache_control'), api === 'anthropic');
+    }
+    assert.ok(JSON.stringify(requests[3][1]).includes('CHAT_PRIVATE'), 'chat can replay its own reasoning after switching back');
+    assert.ok(JSON.stringify(requests[4][1]).includes('RESPONSES_PRIVATE'), 'Responses can replay its own reasoning after switching back');
+    for (const [api, body] of requests) {
+      const raw = JSON.stringify(body);
+      assert.ok(!raw.includes('replayRoute'), 'route marker is internal');
+      if (api !== 'chat') assert.ok(!raw.includes('CHAT_PRIVATE'), api + ' cannot replay Chat reasoning');
+      if (api !== 'responses') assert.ok(!raw.includes('RESPONSES_PRIVATE'), api + ' cannot replay Responses reasoning');
     }
     assert.equal(saved.toolSchemaRoutes.length, 3);
     assert.ok(!JSON.stringify(saved.toolSchemaRoutes).includes(fake.url));

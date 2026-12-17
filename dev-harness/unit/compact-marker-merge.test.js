@@ -252,6 +252,24 @@ test('L1 无斩获、L2 失败:也落水位,贴线不再每个迭代边界重打
   assert.equal(summaryCalls.n, 2);
 });
 
+test('同一路由在阈值处触发，失败水位在过期或切换摘要路由后不再挡住下一次尝试', async () => {
+  const session = { id: 'wm', messages: [], providerHistory: [{ role: 'user', content: '短' }] };
+  const budget = 0.8 * 131072;
+  const attempts = async () => {
+    const h = autoCompactHarness([budget]);
+    await h.turn(session);
+    return h.snapshots.length;
+  };
+  assert.equal(await attempts(), 1);
+  assert.equal(await attempts(), 0);
+  session.autoCompactWatermarkUntil = Date.now() - 1;
+  assert.equal(await attempts(), 1);
+  session.autoCompactWatermarkKey = srv.CompactionPlan.watermarkKey({
+    compactProviderId: 'other', providers: [{ id: 'other', apiStyle: 'anthropic', model: 's' }],
+  }, { id: 'p', model: 'm' }, 'm', budget);
+  assert.equal(await attempts(), 1);
+});
+
 test('低水位升级的两道闸:摘要服务刚失败过 → 冷却期内不为腾余量再碰它;重播种压不到低水位以下 → 不升(都退回 L1 算够)', async () => {
   const budget = 0.8 * 131072;
   const low = Math.max(Math.floor(budget * 0.75), Math.floor(3000 + (budget - 3000) * 0.75));

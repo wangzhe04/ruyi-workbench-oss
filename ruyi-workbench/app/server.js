@@ -4645,9 +4645,9 @@ function defaultConfig() {
     // this HARD: only tools whose native tier is 'read' or 'edit' survive — exec/desktop tools can NEVER be
     // persistently allowed (only session-scoped, held in the front-end). A bad entry is dropped silently.
     toolAllowRules: {},
-    // v0.8-S5: auto-compaction trigger — when est(history) > autoCompactThreshold × provider.contextWindow
+    // v0.8-S5: auto-compaction trigger — when est(history) >= autoCompactThreshold × provider.contextWindow
     // at an iteration boundary, the two-level compactor runs (evaporate → summary). Clamped 0.5..0.95.
-    autoCompactThreshold: 0.95,
+    autoCompactThreshold: 0.85,
     // v0.8-S6: network-probe target for the capability matrix (§7.2). '' = probe the active provider's
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
@@ -34176,6 +34176,11 @@ function providerThrownErrorText(e) {
   const extra = [causeCode, causeMsg].filter(part => part && !msg.includes(part)).join(' ');
   return extra ? `${msg} (${extra})` : msg;
 }
+function providerConnectionReset(error) {
+  if (error?.name === 'AbortError') return false;
+  return /\b(?:ECONNRESET|UND_ERR_SOCKET|EPIPE|terminated)\b|socket hang up|other side closed/i
+    .test(String(error?.code || '') + ' ' + providerThrownErrorText(error));
+}
 // 服务商地址是不是本机 / 局域网:回环、RFC1918、链路本地、CGNAT、*.local 等内网后缀、单标签主机名(`ollama`、`nas`)。
 // 这类端点能应答只说明「本机/内网通」,证明不了公网可达 —— 联网探测不能拿它当锚点(06 networkAnchors)。解析不了 → false(按公网处理,保持原行为)。
 const PROVIDER_LAN_HOST_SUFFIXES = ['.localhost', '.local', '.lan', '.internal', '.localdomain', '.home.arpa'];
@@ -35171,10 +35176,11 @@ function providerWireContentFiltered(finishReason) {
   return String(finishReason || '').toLowerCase() === 'content_filter';
 }
 function providerWireContextExceeded(finishReason) {
-  return String(finishReason || '').toLowerCase() === 'context_exceeded';
+  return /^(?:model_)?context_(?:(?:length|window)_)?exceeded$/i.test(String(finishReason || ''));
 }
-// Responses 的 incomplete 原因 → finishReason:内容安全拦截单列,其余(max_output_tokens、缺省)仍是 length。
+// Responses 的 incomplete 原因单列上下文与内容拦截，输出上限和缺省仍是 length。
 function responsesIncompleteFinishReason(reason) {
+  if (providerWireContextExceeded(reason)) return 'context_exceeded';
   return /content[_-]?filter/i.test(String(reason || '')) ? 'content_filter' : 'length';
 }
 function providerWireFailureDetail(payload) {
@@ -35286,7 +35292,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
       if (evt.usage) lastUsage = evt.usage;
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
-      if (evt.error && !evt.choices) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
+      if (evt.error && !evt.choices?.length) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
       const ch = evt.choices && evt.choices[0];
       if (!ch) return false;
       if (ch.finish_reason) finishReason = ch.finish_reason;
@@ -35307,7 +35313,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
       }
       // finish_reason:'error'(vLLM 等在生成中途出错时这样收尾):同样是失败,不是一个正常结束的回答。
       if (String(ch.finish_reason || '').toLowerCase() === 'error' && !streamError) {
-        streamError = providerWireStreamErrorText({ type: 'error', message: 'finish_reason=error' }, emitted);
+        streamError = providerWireStreamErrorText(ch.error || evt.error || { type: 'error', message: 'finish_reason=error' }, emitted);
       }
       return false;
     },
@@ -35350,7 +35356,9 @@ function responsesOutputText(payload) {
 // 错误含 context / length / token 语义时带 HTTP 400 前缀,让 45b 强压重试能识别(对抗轮 P1-3 / P2-1 / P2-3)。
 function responsesFailedText(resp) {
   const err = resp && (resp.error || resp.last_error);
-  const em = (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
+  // 错误文案可能只有“缩短请求”，保留超窗码供重试分类。
+  const em = providerWireContextExceeded(err?.code) ? [err.code, err.message].filter(Boolean).join(' ')
+    : (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
   const said = 'Responses failed' + (em ? ': ' + ProviderWireHooks.redact(String(em).slice(0, 400)) : ' (no error detail)');
   return /context|length|token/i.test(said) ? 'HTTP 400: ' + said : said;
 }
@@ -35369,7 +35377,8 @@ function decodeResponsesCompletion(j) {
     }
   }
   const status = j && j.status;
-  const failureText = String(status || '').toLowerCase() === 'failed' ? responsesFailedText(j) : '';
+  const failureText = String(status || '').toLowerCase() === 'failed' ? responsesFailedText(j)
+    : j?.error && !out.length ? providerWireStreamErrorText(j.error, false, 'Provider error') : '';
   return providerWireDecoded(j, {
     text: responsesOutputText(j), reasoning, toolCalls: toolCalls.filter(t => t.name),
     finishReason: status === 'incomplete' ? responsesIncompleteFinishReason(j.incomplete_details && j.incomplete_details.reason) : (status === 'failed' ? 'error' : 'stop'),
@@ -41704,7 +41713,7 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   const nativeStatus = cliAdapter.contextStatus;
   const nativeCompact = cliAdapter.nativeCompact;
   try {
-    const threshold = Number(config.autoCompactThreshold) || 0.95;
+    const threshold = Number(config.autoCompactThreshold) || 0.85;
     if (config.compactProviderId) {
       let used = lastSessionContextTokens(session);
       const contextMeta = await agentConversationContextMeta({ ...config, agentCliType: cliAdapter.id }, session);
@@ -62415,8 +62424,10 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     // AbortError handling runs. A connect/TLS-class failure is surfaced structurally for the failover decision;
     // anything else is re-thrown to preserve the existing error path & attribution.
     if (e && e.name === 'AbortError') throw e;
-    const reason = failoverConnectReason(e);
-    if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason, text: '', reasoning: '', toolCalls: [] };
+    const disconnected = providerConnectionReset(e);
+    const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
+    if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,
+      ...(disconnected ? { disconnected: true } : {}), text: '', reasoning: '', toolCalls: [] };
     throw e;
   }
   touch();
@@ -62435,8 +62446,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsSemantics = /tool|function/i.test(t);
     // 例外:报文带【确凿】的超窗信号(OpenAI 的 code context_length_exceeded / "maximum context length")时超窗优先。
     // OpenAI 的超窗报文会写 "…11000 in the functions. Please reduce the length of the messages or functions",
-    // 按下面的 tools-first 顺序会被当成「工具被拒」:整回合去掉工具重打、永远不压缩。tools 拒绝报文不会带这两个短语。
-    const definiteOverflow = /context_length_exceeded|maximum context length/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
+    // 按下面的 tools-first 顺序会被当成「工具被拒」:整回合去掉工具重打、永远不压缩。tools 拒绝报文不会带这些超窗标记。
+    const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
     if (definiteOverflow) {
       return { httpError: `HTTP 400${t ? ': ' + redact(t.slice(0, 500)) : ''}`, contextOverflow: true, text: '', reasoning: '', toolCalls: [] };
     }
@@ -62480,10 +62491,11 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const failoverStatus = (res && FAILOVER_HTTP_STATUSES.has(res.status)) ? res.status : undefined;
     // 「工具被拒」只在 400 / 422(请求体校验类)时才有意义:修前对【所有】非 ok 状态都按 /tool|function/ 打标,
     // 一发 500 的正文里带 "function dispatcher" 就让 09 整回合去掉工具重打、回合还报 ok:true。
-    const toolsRejectedStatus = Boolean(res && (res.status === 400 || res.status === 422));
+    const overflow = res && isContextOverflowError('HTTP ' + res.status + ': ' + d);
+    const toolsRejectedStatus = !overflow && Boolean(res && (res.status === 400 || res.status === 422));
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && /tool|function/i.test(d), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
+    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && /tool|function/i.test(d), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
   }
   // Non-streaming fallback: single JSON body. The protocol decoder normalizes it to the same
   // { text, reasoning, toolCalls } shape so every caller is protocol-agnostic.
@@ -62492,7 +62504,13 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   const contentType = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '');
   const jsonBody = /\bjson\b/i.test(contentType) && !/event-stream/i.test(contentType);
   if (!res.body || typeof res.body.getReader !== 'function' || jsonBody) {
-    const j = await res.json().catch(() => null);
+    let j;
+    try { j = await res.json(); }
+    catch (error) {
+      if (error?.name === 'AbortError' || ctrl?.signal.aborted) throw error;
+      if (providerConnectionReset(error)) return { httpError: providerThrownErrorText(error), disconnected: true, text: '', reasoning: '', toolCalls: [] };
+      j = null;
+    }
     const d = wire.decodeCompletion(j, { requestModel: body.model });
     // 回体本身装着失败(200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal):与流式分支一致地报 httpError。
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
@@ -62555,6 +62573,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       // 把它并进 message(原错误对象照旧上抛,name / cause / 栈都在):回合的 errorMsg 与 errorClass 才看得出这是掉线。
       // 中止(用户 Stop / 看门狗)原样上抛,09 靠 e.name === 'AbortError' 认它。
       if (e && e.name !== 'AbortError' && e.cause) { try { e.message = providerThrownErrorText(e); } catch { /* 只读 message:保持原样 */ } }
+      if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
+        const partial = wireDecoder.finish();
+        if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
+          return { ...partial, httpError: e.message, disconnected: true };
+        }
+      }
       throw e;
     }
     if (r.done) break;
@@ -62575,6 +62599,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // message_stop)也没有 finish_reason —— 上游中途断了。修前半截回答被当作完整的成功回复落盘;现在走 httpError
   // (不带状态码,调用方不会重打,防重放)。有 finish_reason 的(个别网关省掉 [DONE])照旧算完整。
   if (!done && !out.httpError && !out.finishReason) {
+    if (!out.text && !out.reasoning && !out.toolCalls?.length) out.disconnected = true;
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
   }
   return out;
@@ -64599,6 +64624,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // —— 与主回合(09)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
+      const estimateRequest = () => estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', tools);
       const sent = await withTransientRetry({
         maxRetries: mediaEndpoint ? 0 : 3,
         isAborted: () => Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
@@ -64607,6 +64633,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         attempt: callModel,
         classify: c => {
           if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) { toolsRetried = true; useTools = false; return 'again'; }
+          if (c.disconnected && contextRecoveryReason(c, provider, subModel, config, estimateRequest)) return 'done';
           return providerCallIsTransient(c) ? 'retry' : 'done';
         },
       }).finally(preparedToolMedia.clear);
@@ -64617,9 +64644,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
       // the final call is folded again here so the classification below sees a uniform httpError.
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
+      const recovery = contextRecoveryReason(call, provider, subModel, config, estimateRequest);
+      if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       if (call.httpError) {
         // 第32波: 首次传输/超时失败后,若已有检查点,自动恢复续跑(不重做已完成工具调用)
-        if (!mediaEndpoint && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+        if (!mediaEndpoint && !recovery && !call.text && !call.reasoning && !call.toolCalls?.length && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           checkpointRestored = true;
           subHistory.length = 0;
           for (const m of savepoint.subHistory) subHistory.push(JSON.parse(JSON.stringify(m)));
@@ -64643,12 +64672,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // inside a tool_result). Classify a likely over-window 400 and hand the parent a clean, actionable
         // message + hint instead. (Full subHistory compaction is a documented leftover, not done here.)
         const he = String(call.httpError || '');
-        const isOverWindow = /^HTTP 400\b/.test(he) && isContextOverflowError(he, { legacySubagentFallback: true });
+        const isOverWindow = recovery === 'overflow';
         // 第45波 45c(对称 45b):over-window 不再是终态 —— 强制压缩 subHistory(L1 蒸发 + L2 预算化摘要)
         // 并重试本迭代一次。maybeCompactSubHistory 只在迭代边界触发,单条巨型工具结果可在边界前爆窗。
-        if (!mediaEndpoint && isOverWindow && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+        if (!mediaEndpoint && recovery && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           overWindowRetried = true;
-          const estNow = estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]);
+          const estNow = estimateRequest();
           const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
@@ -64669,14 +64698,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
             if (parentSession) recordCompactUsage(parentSession, forced.summaryProvider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
-            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
-            pendingOvershootLearn = Math.round(estNow * estimateFactor(provider, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
+            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
+            skipAutoCompactOnce = true;
+            if (isOverWindow && !/^HTTP 413\b/.test(he)) pendingOvershootLearn = Math.round(estNow * estimateFactor(provider, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
             subCompactState.watermark = 0;
             subOk = true; subErr = '';
             iter--; continue;
           }
           if (forced.level === 1) { // L2 失败但 L1 有斩获,试最后一次;下一迭代跳过自动压缩(几秒前 L2 刚失败过)
-            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
+            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
             subOk = true; subErr = '';
             iter--; continue;
@@ -69488,6 +69518,19 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const freezeRoute = crypto.createHash('sha256').update(JSON.stringify([provider.id, base, apiStyle, model])).digest('hex');
   const routeScope = JSON.stringify([session.id, freezeRoute]);
   const routes = Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.slice(0, 8) : [];
+  // 推理和签名只能回放给生成它们的路由。旧会话用上次冻结工具表的路由补记归属。
+  // 原文保留，切回原模型时仍可恢复推理链。meta 不会写进协议请求体。
+  const bindReplayRoute = (row, key) => {
+    if ((row.reasoning_content || row.providerBlocks) && !row.meta?.replayRoute) {
+      row.meta = { ...row.meta, replayRoute: key };
+    }
+    return row;
+  };
+  const replayFields = call => bindReplayRoute(wire.assistantHistoryFields(call), freezeRoute);
+  const previousRoute = routes[0]?.key;
+  if (/^[a-f0-9]{64}$/.test(previousRoute || '')) {
+    for (const row of session.providerHistory) if (row?.role === 'assistant') bindReplayRoute(row, previousRoute);
+  }
   const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
   const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
     freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
@@ -69826,6 +69869,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (viewHistory[i]?.role === 'user') cacheUserOffset++;
       msgs.push(viewHistory[i]);
     }
+    // 只处理最终请求副本，保留审计视图中的参数及工具配对。
+    for (let i = 1; i < msgs.length; i++) {
+      const row = msgs[i];
+      if (row?.role !== 'assistant' || !row.meta?.replayRoute || row.meta.replayRoute === freezeRoute) continue;
+      const { reasoning_content, providerBlocks, ...visible } = row;
+      msgs[i] = visible;
+    }
     if (includePreparedMedia) preparedToolMedia.append(msgs);
     if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
     const loadedTools = toolLoading.current();
@@ -69905,6 +69955,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   let thinkingText = '';
   let usageObj = null;
+  // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
+  let previousUsage = session.messages.findLast(row => row.role === 'assistant' || row.source === 'compact')?.usage;
   // v1.8: server-side tool items (web_search_call) to echo verbatim into the NEXT request's `input`.
   // Kept OUT of providerHistory on purpose — Responses wants web_search_call echoed as-is (server restores
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
@@ -70295,7 +70347,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       cacheUsage: { ...cacheUsage },
       contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
+      contextRoute: contextObservationKey(requestProvider, model),
     };
+    previousUsage = usageObj;
   };
   const toolBudget = resolveToolIterationBudget(config.openaiMaxToolIterations, message, {
     driverAuto,
@@ -70682,8 +70736,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 本机 / 局域网端点:判预算之前按需重探服务端的运行时窗口(缓存新鲜时立即返回;同端点+模型 60s 节流;远端不探)。
       // 修前主回合从不探测,10 分钟 TTL 一过就悄悄退回 1M 猜测值,而本机服务端超窗是静默截断、学不到。
       await refreshLocalContextProbe(requestProvider, model);
+      let observedTokens = !previousUsage?.estimated && previousUsage?.contextRoute === contextObservationKey(requestProvider, model)
+        ? Number(previousUsage.contextTokens) || 0 : 0;
+      previousUsage = null;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens})) {
+        observedTokens = 0;
         touch();
         await refreshScratchpadPrompt('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
@@ -70808,7 +70866,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
         attempt: () => streamWithFailover(requestBody, mediaEndpoint),
-        classify: c => (providerCallIsTransient(c) ? 'retry' : 'done'),
+        // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
+        classify: c => {
+          if (c.disconnected && contextRecoveryReason(c, requestProvider, model, config, () => estBeforeCall, observedTokens)) return 'done';
+          return providerCallIsTransient(c) ? 'retry' : 'done';
+        },
         onRetry: (c, n) => {
           econTotals.modelCallAttempts += 1;
           touch();
@@ -70819,6 +70881,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }).finally(preparedToolMedia.clear);
       if (sent.aborted) { aborted = true; ok = false; break; }
       const call = sent.result;
+      const recovery = contextRecoveryReason(call, requestProvider, model, config, () => estBeforeCall, observedTokens);
+      if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       const llmMs = Date.now() - tLlm0;
       if (toolSchemaChanged && econOn) {
         try {
@@ -70854,8 +70918,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 45f 对抗轮修订:① 事件/系统消息只在【确有压缩成果】后广播(P2-4:零成果时不再虚报);
         // ② 窗口学习(45d(b))改【重试成功才落账】(P1-1:误判不再永久压窗);
         // ③ L1-only 重试置 skipAutoCompactOnce,下一迭代不再白跑一次 L2(P2-5)。
-        if (!mediaEndpoint && !contextRetried && isContextOverflowError(call.httpError)) {
+        if (!mediaEndpoint && !contextRetried && recovery && reg.state === 'running' && !ctrl?.signal.aborted) {
           contextRetried = true;
+          const reason = recovery === 'disconnect' ? '接近上下文上限时连接中断' : '服务端判定上下文超限';
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
           let precompactGuard=null;const forced = await runForcedOverflowCompaction({
             history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider: requestProvider, model, config,
@@ -70871,6 +70936,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           if (forced.aborted || reg.state !== 'running') { aborted = true; ok = false; break; }
           if (forced.level === 2) {
             session.providerHistory = forced.reseeded;
+            session.autoCompactWatermark = 0;
+            skipAutoCompactOnce = true;
             recordCompactUsage(session, forced.summaryProvider, forced.sc);
             await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
@@ -70879,11 +70946,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
               beforeTokens: estBeforeCall, afterTokens: afterForced,
-              note: '服务端判定上下文超限(HTTP 400),已重建摘要并重试。',
+              note: reason + '，已重建摘要并重试。',
             });
             // 重试成功后落 45d(b) 学习(见 call 成功路径)。落的是【校准后】的估算:学到的窗口上限拿来跟 calibratedEstimate
             // 比预算,用原始估算学的话,因子 < 1 时学到的上限比真实窗口还大,刚超过窗口的历史下一次照样不压。
-            pendingOvershootLearn = { provider: requestProvider, estimate: Math.round(estBeforeCall * estimateFactor(requestProvider, model)) };
+            if (recovery === 'overflow' && !/^HTTP 413\b/.test(call.httpError)) pendingOvershootLearn = { provider: requestProvider, estimate: Math.round(estBeforeCall * estimateFactor(requestProvider, model)) };
             await saveSession(session, turnSaveOpts).catch(() => {});
             await refreshScratchpadPrompt('compaction'); // C2:同上方自动压缩
             touch();
@@ -70895,7 +70962,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', evaporated: forced.evaporated,
               beforeTokens: estBeforeCall, afterTokens: afterForced,
-              note: '服务端判定上下文超限(HTTP 400),已蒸发旧工具结果并重试。',
+              note: reason + '，已蒸发旧工具结果并重试。',
             });
             skipAutoCompactOnce = true; // P2-5:下一迭代不再白跑一次 L2(几秒前刚失败过)
             await saveSession(session, turnSaveOpts).catch(() => {});
@@ -70903,7 +70970,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
-          onEvent({ type: 'stderr', text: '[provider] 上下文超限且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
+          onEvent({ type: 'stderr', text: '[provider] ' + reason + '且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
         }
         ok = false; errorMsg = call.httpError; break;
       }
@@ -70936,7 +71003,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
           // The model spoke a plan and stopped — record it in history so the context stays coherent for the
           // post-approval continuation, then pause for the decision.
-          if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...wire.assistantHistoryFields(call) });
+          if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...replayFields(call) });
           await saveSession(session, turnSaveOpts);
           touch(); // feed the idle watchdog at the pause boundary (the plan's own permissionTimeoutMs governs the wait)
           let decision;
@@ -70972,7 +71039,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         } else if (call.toolCalls && call.toolCalls.length) {
           // A mixed batch is refused as a unit: executing its reads could leak partial evidence into a request
           // whose modifying half was never authorized, and one paired result per call keeps history valid.
-          session.providerHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls, { sessionId: session.id }) });
+          session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls, { sessionId: session.id }) });
           for (const tc of call.toolCalls) {
             let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
             const refuse = { ok: false, error: '计划模式:请先提交 PLAN: 开头的计划' };
@@ -71045,7 +71112,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
         for (const stc of serverToolCalls) await surfaceServerSearchCall(stc, call.serverSearchInline !== true);
         // Push the assistant turn (with its LOCAL tool_calls), then run each tool and push its result.
-        if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { sessionId: session.id }) });
+        if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { sessionId: session.id }) });
         // v0.9-S7 视觉回路: a tool screenshot (bridged desktop tool returning image/…) is turned into a user
         // image message — but that message may ONLY be appended AFTER the whole tool batch closes (连续性铁律:
         // no user message wedged between an assistant.tool_calls and its role:'tool' replies). So we collect the
@@ -71635,7 +71702,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         continue;                     // loop: let the model react to the tool results
       }
       // No tool calls → final answer for this turn.
-      if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...wire.assistantHistoryFields(call) });
+      if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...replayFields(call) });
       // 回答命中输出上限被截断:修前与完整回答无从区分。给用户一句看得见的提示(只进显示正文,不进 providerHistory)。
       // 另两种「没说完」各有各的原因与建议,不能混进「输出上限 → 发继续」:内容安全策略拦截(换个说法)、上下文窗口满了(先压缩 / 新开线程;
       // 此时发「继续」只会让窗口更满)。修前 Responses 的 content_filter 与 Anthropic 的窗口超限都被归一成 length,chat 的 content_filter
@@ -72573,7 +72640,7 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
     overflow: {
       statuses: [400, 413, 422],
       statusOnly: [413],
-      pattern: 'context.{0,20}(length|window|limit|token)|(length|window|limit|token).{0,20}context|maximum.{0,20}(token|length)|length.{0,12}exceed|prompt.{0,12}too.{0,4}long|prompt\\s+is\\s+too\\s+long|too_many_tokens|tokens\\s*>|input\\s+(is\\s+)?too\\s+long|input.{0,8}length.{0,30}(should be|range|限制)|上下文.{0,8}(超限|过长|超出)|长度超限|超出.{0,4}长度|(input|prompt).{0,20}exceeds?\\s+the\\s+configured\\s+limit|request\\s+entity\\s+too\\s+large|payload\\s+too\\s+large',
+      pattern: 'context[_ -](exceeded|overflow|too[_ -]long)|context.{0,20}(length|window|limit|token)|(length|window|limit|token).{0,20}context|maximum.{0,20}(token|length)|length.{0,12}exceed|prompt.{0,12}too.{0,4}long|prompt\\s+is\\s+too\\s+long|too_many_tokens|tokens\\s*>|input\\s+(is\\s+)?too\\s+long|input.{0,8}length.{0,30}(should be|range|限制)|上下文.{0,8}(超限|过长|超出|已满|耗尽)|超过.{0,6}上下文|输入.{0,4}(过长|超限)|长度超限|超出.{0,4}长度|(input|prompt).{0,20}exceeds?\\s+the\\s+configured\\s+limit|request\\s+entity\\s+too\\s+large|payload\\s+too\\s+large',
       flags: 'i',
       legacySubagentPattern: 'context|token|length|maximum|too\\s*long|too\\s*large|exceed',
       legacySubagentLongErrorChars: 400,
@@ -72657,8 +72724,8 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
     // estimation / 105g factTable / 105h refine)都是 additive 不 bump;`schema` 那道闸拦的是
     // 结构不兼容,新增可选键不是。25 号文 §1.2 写的是「版本号 +1」,这里显式按仓内既成惯例走,
     // 理由记在 44 号文 §7。
-    // 默认 L1 低水位是 95% 预算的 75%，另计固定提示和工具开销。
-    compactionPlan: { defaultThreshold: 0.95, tailBudgetRatio: 0.5, minimumTailTokens: 1, l1ProtectRatio: 0.25, l1ProtectMinTokens: 4000, l1ProtectMaxTokens: 32000, reattachRatio: 0.1, reattachMaxTokens: 8000, reattachHeadLines: 40, reattachMaxFiles: 8, l1SufficientRatio: 0.75 },
+    // 默认 L1 低水位是 85% 预算的 75%，另计固定提示和工具开销。
+    compactionPlan: { defaultThreshold: 0.85, tailBudgetRatio: 0.5, minimumTailTokens: 1, l1ProtectRatio: 0.25, l1ProtectMinTokens: 4000, l1ProtectMaxTokens: 32000, reattachRatio: 0.1, reattachMaxTokens: 8000, reattachHeadLines: 40, reattachMaxFiles: 8, l1SufficientRatio: 0.75 },
     // 105e: 估算分桶因子与分类阈值(JSON/代码比散文 token 密度高,拍定保守默认),由
     // noteEstimateSample EMA 用真实 usage 校准;样本 <3 时 estimateFactor=1 即纯静态估算。
     // 与 context-governance-rules.json 的 estimation 块逐字同构(additive)。
@@ -72908,14 +72975,24 @@ function isContextOverflowError(httpError, options = {}) {
   const s = String(httpError || '');
   const lead = /^\s*HTTP\s+(\d{3})\b/.exec(s);
   if (lead && CONTEXT_OVERFLOW_STATUS_ONLY.has(Number(lead[1]))) return true;
-  const hasStatus = [...CONTEXT_OVERFLOW_STATUSES].some(status => new RegExp(`\\b${status}\\b`).test(s));
-  if (!hasStatus) return false;
+  const hasStatus = lead && CONTEXT_OVERFLOW_STATUSES.has(Number(lead[1]));
+  // SSE 和 HTTP 200 错误信封有时只有协议错误码。不要从正文中的 token 数量猜状态码。
+  if (!hasStatus && (lead || !/^(?:(?:Provider|Anthropic) (?:stream )?error|Responses failed):/i.test(s))) return false;
   if (CONTEXT_OVERFLOW_PATTERNS.test(s)) return true;
   if (options.legacySubagentFallback === true && /\b400\b/.test(s)) {
     const legacy = new RegExp(CONTEXT_GOVERNANCE_RULES.overflow.legacySubagentPattern, 'i');
     return legacy.test(s) || s.length > CONTEXT_GOVERNANCE_RULES.overflow.legacySubagentLongErrorChars;
   }
   return false;
+}
+
+// 只重试尚未输出的请求。连接被重置并不能证明超窗，须同时接近窗口，且不能用来学习窗口上限。
+function contextRecoveryReason(call, provider, model, config, estimate, observedTokens = 0) {
+  if (!call || call.text || call.reasoning || call.toolCalls?.length || call.toolsRejected) return '';
+  if (call.contextOverflow || providerWireContextExceeded(call.finishReason) || isContextOverflowError(call.httpError)) return 'overflow';
+  if (call.disconnected && Math.max(observedTokens, estimate() * estimateFactor(provider, model)) >=
+      CONTEXT_GOVERNANCE_RULES.compactionPlan.defaultThreshold * providerConversationContextWindow(config, provider, model)) return 'disconnect';
+  return '';
 }
 
 // 工具结果预算随【实际生效窗口】缩放(见 TOOL-RESULT-SHRINK 区间的 toolResultBudgetChars)。窗口 ≥ 128K 或未知时一律是下面
@@ -75323,6 +75400,26 @@ async function economicsShadowEnabledCached() { // 60s 内缓存,避免压缩路
 
 // 105j: summary call policy-aware implementation. It keeps the historical six-argument signature while all
 // callers gain the same bounded reasoning/output policy and one-shot compatibility fallback.
+// 摘要请求没有工具定义。只在已保护、已封存的副本上生成文本记录，三种协议看到相同的历史。
+// 保留内部 role 和 meta 供分块和证据校验，出站时再去掉元数据，避免把工具结果当成用户指令。
+function summaryTranscript(history) {
+  return (Array.isArray(history) ? history : []).filter(Boolean).map(message => {
+    const { role, content, tool_calls, tool_call_id, meta } = message;
+    let body = Array.isArray(content) ? content.map(part => {
+      if (typeof part === 'string') return part;
+      if (typeof part?.text === 'string') return part.text;
+      return /image/i.test(part?.type || '') ? '[图片]' : '[非文本附件]';
+    }).join('\n') : typeof content === 'string' ? content : JSON.stringify(content ?? '');
+    for (const call of Array.isArray(tool_calls) ? tool_calls : []) {
+      if (!call) continue;
+      body += '\n[工具调用] ' + JSON.stringify({ id: call.id, name: call.function?.name, arguments: call.function?.arguments });
+    }
+    if (role === 'tool') body = '[工具结果 ' + (tool_call_id || '') + ']\n' + body;
+    if (role === 'system' || role === 'developer') body = '[历史系统消息]\n' + body;
+    return { role, content: body || '[空消息]', ...(meta ? { meta } : {}) };
+  });
+}
+
 async function singleSummaryCall(provider, messages, model, econCtx, promptOverride, extraSignal, config) {
   const wire = providerWireProtocol(provider); // 58 号批 1:端点、请求头、请求体、回体解析都问协议登记表
   const summaryPrompt = typeof promptOverride === 'string' && promptOverride ? promptOverride : summaryPromptWithGuidance(config);
@@ -75333,12 +75430,22 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
     ? econCtx.summaryStage
     : (promptOverride ? 'repair' : ((econCtx && Number(econCtx.chunkIndex) >= 1000) ? 'reduce' : ((econCtx && econCtx.chunkIndex != null) ? 'map' : 'single')));
   const policy = resolveSummaryCallPolicy(provider, model, wire.id, stage);
+  const requestMessages = [{ role: 'system', content: sysIdentity },
+    ...messages.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content })),
+    { role: 'user', content: summaryPrompt }];
+  const promptTokensEst = estimateHistoryTokens(requestMessages);
+  const window = providerConversationContextWindow(config, provider, model);
+  const outputRoom = Math.max(256, window - promptTokensEst - Math.min(2048, Math.ceil(window * 0.05)));
+  const fitOutput = body => {
+    if (body && Number(body[wire.outputTokensField]) > outputRoom) wire.applyOutputLimit(body, outputRoom, { provider });
+    return body;
+  };
   const makeBody = () => {
-    const body = wire.encodeMessages({ model, messages: [{ role: 'system', content: sysIdentity }, ...messages, { role: 'user', content: summaryPrompt }], stream: false, instructions: sysIdentity, provider });
+    const body = wire.encodeMessages({ model, messages: requestMessages, stream: false, instructions: sysIdentity, provider });
     applySummaryCallPolicy(body, policy, { provider });
     const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
     wire.applyTemperature(body, temp, { url: chatUrl });
-    return body;
+    return fitOutput(body);
   };
   if (!chatUrl || !model || typeof fetch !== 'function') {
     return { ok: false, error: !chatUrl ? 'provider base URL is not set' : (!model ? 'no model selected for this provider' : 'fetch unavailable'), summaryPolicy: summaryCallPolicyMetadata(policy) };
@@ -75349,6 +75456,7 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
     if (/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname) || /ollama/i.test(String(provider && (provider.id + ' ' + provider.label) || ''))) timeoutMs = 300000;
   } catch { /* retain remote default */ }
   const attempts = [];
+  let resetRetried = false;
   let compatibilityRetried = false;
   let outputRetried = false;
   let nextBody = null;   // 兼容重打 / 输出升档交回的下一份请求体;只有首发现编
@@ -75393,9 +75501,10 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       if (!res || !res.ok) {
         let d = ''; if (res) { try { d = await res.text(); } catch { /* ignore */ } }
         const detail = `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 300)) : ''}`;
-        const failed = { ok: false, error: detail, promptTokensEst: estimateHistoryTokens(bodyObj.messages || bodyObj.input) };
+        const overflow = isContextOverflowError('HTTP ' + res?.status + ': ' + d);
+        const failed = { ok: false, error: overflow && !isContextOverflowError(detail) ? 'HTTP ' + res.status + ': context_length_exceeded' : detail, promptTokensEst };
         econDone(failed); attempts.push(failed);
-        const retryBody = compatibilityRetried ? null
+        const retryBody = compatibilityRetried || overflow ? null
           : summaryCompatRetryBody({ policy, wire, body: bodyObj, status: res && res.status, raw: d, detail, url: chatUrl, rebuild: makeBody });
         if (retryBody) {
           compatibilityRetried = true;
@@ -75404,15 +75513,16 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
         }
         return finish(failed);
       }
-      const payload = await res.json().catch(() => null);
+      const payload = await res.json().catch(error => { if (error instanceof SyntaxError) return null; throw error; });
       // 105j:非流式回体按协议解析(04i decodeCompletion)。尤其要保留 status/incomplete_details/usage,不能把
       // reasoning-only 或命中输出上限的响应误报成普通 empty summary。
       const decoded = wire.decodeCompletion(payload);
       const summary = decoded.text.trim();
       const usage = decoded.usage;
-      const promptTokensEst = estimateHistoryTokens(bodyObj.messages || bodyObj.input);
       let result;
-      if (decoded.failed) {
+      if (providerWireContextExceeded(decoded.finishReason) || isContextOverflowError(decoded.failureText)) {
+        result = { ok: false, error: 'Provider error: context_length_exceeded', usage, promptTokensEst };
+      } else if (decoded.failed) {
         const detail = decoded.failedDetail;
         result = { ok: false, error: `provider returned failed summary${detail ? ': ' + redact(detail.slice(0, 300)) : ''}`, usage, promptTokensEst };
       } else if (decoded.incomplete) {
@@ -75425,7 +75535,7 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       }
       econDone(result); attempts.push(result);
       const escalated = result.incomplete && !outputRetried ? summaryEscalatedBody(bodyObj, policy, { provider }) : null;
-      if (escalated) {
+      if (fitOutput(escalated) && escalated[wire.outputTokensField] > bodyObj[wire.outputTokensField]) {
         outputRetried = true;
         nextBody = escalated;
         continue;
@@ -75434,7 +75544,14 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
     } catch (e) {
       const cancelledBySibling = e && e.name === 'AbortError' && extraSignal && extraSignal.aborted && !(ctrl && ctrl.signal.aborted);
       const failed = { ok: false, error: (e && e.name === 'AbortError') ? (cancelledBySibling ? 'summary request cancelled (sibling chunk failed)' : `summary request timed out (${Math.round(timeoutMs / 1000)}s)`) : ((e && e.message) || 'summary request failed'), ...(cancelledBySibling ? { cancelledBySibling: true } : {}) };
-      econDone(failed); attempts.push(failed); return finish(failed);
+      econDone(failed); attempts.push(failed);
+      // 摘要没有执行工具。连接重置只在同一端点、同一请求体上补发一次，停止和超时均不重试。
+      if (!resetRetried && !mergedSignal?.aborted && providerConnectionReset(e)) {
+        resetRetried = true;
+        nextBody = bodyObj;
+        continue;
+      }
+      return finish(failed);
     } finally { if (timer) clearTimeout(timer); }
   }
 }
@@ -75474,7 +75591,7 @@ async function providerSummaryCallCore(provider, history, opts) {
   // 45a:摘要输入预算 = 窗口 × 50%(余量留给输出+系统层;窗口缺省 64K 时预算 32K)。
   // 105f:开关开时预算 = 窗口 − reserve(分量见 summarySingleShotReserveTokens),余量不再一刀切半价。
   const singleOn = summarySingleShotEnabled(opts && opts.config);
-  const summaryWindow = providerContextWindow(provider, model);
+  const summaryWindow = providerConversationContextWindow(opts?.config, provider, model);
   const budget = Math.max(4000, singleOn
     ? summaryWindow - summarySingleShotReserveTokens(opts && opts.config)
     : Math.floor(summaryWindow * SUMMARY_INPUT_BUDGET_RATIO));
@@ -75498,8 +75615,9 @@ async function providerSummaryCallCore(provider, history, opts) {
   const singleEstimate = estimateHistoryTokens(Array.isArray(fitted.messages) ? fitted.messages : []);
   // 105f:开关开时上限走可配置档位(默认 32K≈旧常量),关时保持 22-S0 常量 32000 逐字节不变。
   const singleCap = singleOn ? summarySingleShotCap(opts && opts.config, provider, model) : SUMMARY_SINGLE_SHOT_MAX_EST;
-  const forceChunks = !fitted.needsMapReduce && singleEstimate > singleCap; // 肥单发 → 分块,让每次真实尝试远离超时悬崖
+  const forceChunks = singleEstimate > singleCap || Boolean(opts?.retryChunkCap); // 肥单发 → 分块,让每次真实尝试远离超时悬崖
   let degradedFromSingle = false;
+  const singleAttempts = [];
   if (!fitted.needsMapReduce && !forceChunks) {
     const sc = await singleSummaryCall(provider, fitted.messages, model, ectxBase, promptOverride || undefined, stopSignal, opts && opts.config);
     if (sc.ok && fitted.droppedMiddle) sc.droppedMiddle = fitted.droppedMiddle;
@@ -75508,17 +75626,14 @@ async function providerSummaryCallCore(provider, history, opts) {
     // map-reduce;其余失败(超时/5xx/非超窗 400/校验失败)原样上浮,调用方保留 L1 降级。失败调用
     // 已由 singleSummaryCall 的 econ 账目计入成本(105 总门「额外失败调用计入成本」)。
     if (sc.ok || !singleOn || !isContextOverflowError(sc.error)) return sc;
+    singleAttempts.push(sc);
     degradedFromSingle = true;
   }
   // map-reduce:分组 → 逐组摘要 → 总摘要。任一组失败即整体失败(错误原样上浮,调用方保留 L1 降级)。
-  let chunks = chunkHistoryByBudget(history, (forceChunks || degradedFromSingle)
-    ? Math.min(budget, Math.max(4000, Math.floor(singleCap * 0.75))) // 22-S0:肥单发分块时压低每组目标;105f 400 降级同目标(单发已证明该量级越窗)
-    : budget);
-  if (chunks.length <= 1) {
-    const sc = await singleSummaryCall(provider, chunks[0] || [], model, ectxBase, promptOverride || undefined, stopSignal, opts && opts.config);
-    if (sc.ok && !promptOverride && !validateStructuredSummary(sc.summary)) return { ok: false, error: 'structured summary validation failed (missing sections); 降级保留原文' };
-    return sc;
-  }
+  // 用实际失败的输入量收紧分段上限。只按配置上限打折会把较短的失败请求原样再发一次。
+  const chunkCap = Math.min(opts?.retryChunkCap || Infinity, Math.floor(singleCap * 0.75),
+    degradedFromSingle ? Math.max(256, Math.floor(singleEstimate / 2)) : Infinity);
+  if (degradedFromSingle && singleEstimate <= chunkCap) return { ok: false, error: 'Provider error: context_length_exceeded' };
   // 105g: 开关开且真实分块时构建全局事实表注入消息(确定性抽取,零新增 LLM 调用);
   // 开关关时两条消息皆 null,分段/汇总请求体与现状逐字节一致。
   const factTable = summaryFactTableEnabled(opts && opts.config)
@@ -75535,8 +75650,8 @@ async function providerSummaryCallCore(provider, history, opts) {
   const mapRoom = stageRoom(mapPrompt, factChunkMsg);
   const reduceRoom = stageRoom(reducePrompt, factReduceMsg);
   if (mapRoom <= 0 || reduceRoom <= 0) return { ok: false, error: 'summary instructions exceed input budget; preserving original history' };
-  chunks = chunkHistoryByBudget(taskSources ? taskSources.messages : history,
-    Math.min(mapRoom, (forceChunks || degradedFromSingle) ? Math.max(1, Math.floor(singleCap * 0.75)) : mapRoom), taskSources && taskSources.indexes);
+  const chunks = chunkHistoryByBudget(taskSources ? taskSources.messages : history,
+    Math.min(mapRoom, chunkCap), taskSources && taskSources.indexes);
   if (chunks.some(chunk => estimateHistoryTokens(chunk) > mapRoom)) return { ok: false, error: 'summary source fragment exceeds input budget; preserving original history' };
   let evidenceRejected = 0;
   const adoptMapEvidence = (result, chunk) => {
@@ -75583,7 +75698,7 @@ async function providerSummaryCallCore(provider, history, opts) {
     }
     if (refineFailure && stopSignal && stopSignal.aborted) return summaryStoppedResult();
     if (!refineFailure) {
-      aggregateSummaryCalls(current, refineCalls);
+      aggregateSummaryCalls(current, [...singleAttempts, ...refineCalls]);
       current.mapReduce = {
         chunks: chunks.length,
         rounds: Math.max(1, chunks.length - 1),
@@ -75613,7 +75728,18 @@ async function providerSummaryCallCore(provider, history, opts) {
     rememberCall(factChunkMsg ? [...chunks[ci], factChunkMsg] : chunks[ci], { ...ectxBase, chunkIndex: ci + 1, summaryStage: 'map' }, failCtrl && failCtrl.signal, mapPrompt)
       .then(result => { adoptMapEvidence(result, chunks[ci]); result.fromChunk = ci + 1; result.toChunk = ci + 1; return result; }), failCtrl);
   const firstChunkFail = pickSummaryFailure(initialCalls); // 跳过未派发空位,按块序取真实失败
-  if (firstChunkFail) return firstChunkFail;
+  if (firstChunkFail) {
+    // 小窗口端点也可能在直接分块时才报超窗。至多重新分块一次，已付费用量合并入账。
+    if (singleOn && !opts?.retryChunkCap && !stopSignal?.aborted && isContextOverflowError(firstChunkFail.error)) {
+      const rejected = estimateHistoryTokens(chunks[firstChunkFail.fromChunk - 1]);
+      if (rejected >= 1024) {
+        const retry = await providerSummaryCallCore(provider, history, { ...opts, retryChunkCap: Math.floor(rejected / 2) });
+        if (retry.ok) aggregateSummaryCalls(retry, [...singleAttempts, ...refineCalls, ...calls, retry]);
+        return retry;
+      }
+    }
+    return firstChunkFail;
+  }
   let partialResults = initialCalls;
   let final = null;
   let reductionLevels = 0;
@@ -75649,7 +75775,7 @@ async function providerSummaryCallCore(provider, history, opts) {
   if (!final.ok) return final;
   if (!promptOverride && !validateStructuredSummary(final.summary)) return { ok: false, error: 'structured summary validation failed (missing sections); 降级保留原文' };
   // 所有 refine 尝试(若有)与 reduce 轮都纳入一次压缩的 aux 用量，避免降级后把额外尝试成本藏掉。
-  aggregateSummaryCalls(final, [...refineCalls, ...calls]);
+  aggregateSummaryCalls(final, [...singleAttempts, ...refineCalls, ...calls]);
   final.mapReduce = {
     chunks: chunks.length,
     rounds: Math.max(1, calls.length - chunks.length),
@@ -75676,6 +75802,7 @@ async function providerSummaryCall(provider, history, opts) {
   }
   history=await sealObservationHistoryReferences(opts?.privacyHistoryOwner?.id||opts?.auxCtx?.sessionId||'',history);
   if(summaryStopSignal(opts)?.aborted)return summaryStoppedResult();
+  history = summaryTranscript(history);
   const sc = await providerSummaryCallCore(provider, history, opts);
   // 失败发生在回合被停之后 = 是停止取消了它(fetch 的 AbortError 会被 singleSummaryCall 记成超时/兄弟块失败):统一标
   // aborted,调用方据此不把它算成「摘要服务坏了」(不进冷却、不武装滞回水位)。
@@ -76454,6 +76581,10 @@ const CompactionPlan = (() => {
       const latestRead = history.findLastIndex((row, i) => row !== source[i]);
       boundary = historyUnitStarts(history).findLast(i => i <= latestRead) || 0;
     }
+    // 只有摘要成功后才使用这个切口。保留整对工具调用或整对交给摘要，避免单个巨大结果撑爆重试。
+    if (boundary > 0 && boundary < history.length && estimateHistoryTokens(history.slice(boundary)) > budget) boundary = history.length;
+    // 整段历史装得下尾预算时 boundary=0 原来会抹掉当前追问，尤其是窗口估大后走强压的情况。
+    if (!boundary && options.pendingInput && history.length > 1 && history.at(-1)?.role === 'user') boundary = history.length - 1;
     const task = history.find(message => message && message.role === 'user') || history[0] || null;
     return Object.freeze({
       schema: 1,
@@ -76479,6 +76610,11 @@ const CompactionPlan = (() => {
       ? '已了解原任务与以上摘要,继续推进。'
       : (forced ? '收到,已基于摘要继续。' : '收到，已基于摘要继续。');
     const kept = (plan && plan.kept) || [];
+    // 超长首问已完整参与分段摘要。不要把整篇粘贴材料再次塞回刚腾出的窗口。
+    let taskText = compactionTaskText(plan && plan.task);
+    if (!subagent && plan?.tailBudget && estimateTextTokens(taskText) > plan.tailBudget) {
+      taskText = '[首条输入过长，任务和约束见下方摘要]';
+    }
     // 126-111b:按单元退化保留时,kept 可能以 assistant 打头(「assistant(tool_calls) ＋ 其 tool 回复」
     // 就是一个完整单元)。直接拼上去会出现 [assistant(收到), assistant(tool_calls)] 两条连续 assistant,
     // 破部分 provider 的交替契约 —— 所以插一条桥接 user 消息把话头接回来。
@@ -76499,7 +76635,7 @@ const CompactionPlan = (() => {
       : '';
     const indexBlock = extras && extras.toolIndex ? '\n\n' + String(extras.toolIndex) : '';
     return [
-      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + compactionTaskText(plan && plan.task) + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
+      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + taskText + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
       { role: 'assistant', content: acknowledgement },
       ...bridged,
     ];
@@ -76511,7 +76647,17 @@ const CompactionPlan = (() => {
       tailBudget: plan.tailBudget, boundary: plan.boundary, keptCount: plan.kept.length,
     };
   }
-  return Object.freeze({ create, reseed, snapshot, approaching, continuity });
+  // 水位只适用于同一对话预算和摘要端点。旧版本无归属的水位不能阻止新路由第一次压缩。
+  function watermarkKey(config, provider, model, budget) {
+    const target = resolveCompactionProvider(config, provider, model);
+    return JSON.stringify([contextObservationKey(provider, model), budget, contextObservationKey(target.provider, target.model)]);
+  }
+  function setWatermark(session, key, tokens) {
+    session.autoCompactWatermark = tokens;
+    session.autoCompactWatermarkKey = key;
+    session.autoCompactWatermarkUntil = Date.now() + COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS;
+  }
+  return Object.freeze({ create, reseed, snapshot, approaching, continuity, watermarkKey, setWatermark, summaryKey: contextObservationKey });
 })();
 
 // ── 上下文压缩的共用内核:主回合与子代理同一份判据与步骤 ─────────────────────────────────────────────────
@@ -76550,13 +76696,15 @@ async function runAutoCompaction(ctx) {
   // (每次快照写盘 + 全量存盘 + 追加标记,token 却没降)。水位与预算取大者,窗口放大后不阻碍再压。
   const rearmMargin = Math.max(2000, Math.round(window * 0.02));
   const wm = Number(watermark);
-  const armedBudget = Number.isFinite(wm) && wm > 0 ? Math.max(budget, wm + rearmMargin) : budget;
+  // 小窗口的 2K 滞回和失败时的高水位都不能把重试线推到窗口之外。
+  const armedBudget = Number.isFinite(wm) && wm > 0 ? Math.max(budget, Math.min(window * 0.95, wm + rearmMargin)) : budget;
   const sysMsg = { role: 'system', content: String(sys || '') };
   const calibration = {};
   const estimate = (rows = history) => calibratedEstimate(provider, model, [sysMsg, ...rows], tools, calibration); // 45d(a):校准后估算判预算(含 tools 口径)
-  const before = estimate();
+  // 最近一次实际用量能先于 EMA 发现低估。只作本次触发依据，L1/L2 改写后重新估算。
+  const before = Math.max(estimate(), ctx.observedTokens || 0);
   const early = CompactionPlan.approaching(ctx, before, rearmMargin, calibration.factor);
-  if (!early && before <= armedBudget) return { compacted: false, level: 0, before };
+  if (!early && before < armedBudget) return { compacted: false, level: 0, before };
 
   if (config.runtimeOptimizationShadowV1 === true && config.runtimeObservationReducerV1 !== true) {
     try {
@@ -76618,11 +76766,11 @@ async function runAutoCompaction(ctx) {
 
   // ── Level 2: summary reseed (still over budget) ─────────────────────────────────────────────────
   if (early) return { compacted: false, level: 0, before };
-  const before2 = estimate();
+  const before2 = compacted ? estimate() : before;
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const summaryProvider = compactTarget.provider;
-  const summaryKey = String((summaryProvider && (summaryProvider.id || summaryProvider.baseUrl)) || '') + '|' + String(compactTarget.model || (summaryProvider && summaryProvider.model) || '');
-  const plan = CompactionPlan.create({ scope, trigger: 'auto', history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...planOpts });
+  const summaryKey = CompactionPlan.summaryKey(summaryProvider, compactTarget.model);
+  const plan = CompactionPlan.create({ scope, trigger: 'auto', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...planOpts });
   // 「低水位升级」= L1 已经回到预算以内、只为腾余量才升 L2(修前这里就停了)。它是优化,不是必需,所以两道闸任一不过
   // 就退回修前行为(L1 算够):
   //   ① 这个摘要服务商最近失败过 → 不为腾余量去碰它。否则摘要端点坏着时,L1 落在 低水位~预算 之间、失败后水位又低于
@@ -76737,7 +76885,7 @@ async function runForcedOverflowCompaction(ctx) {
     return { level: evaporated > 0 ? 1 : 0, evaporated, aborted: true };
   }
   if (sc && sc.ok) {
-    const plan = CompactionPlan.create({ scope, trigger: 'forced_400', history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(scope === 'main' ? { conversationWindow: true } : {}) });
+    const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(scope === 'main' ? { conversationWindow: true } : {}) });
     const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
     const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
@@ -76914,7 +77062,7 @@ async function runProviderCompact(sessionId, opts = {}) {
       fresh.providerHistory = work;
       const marker = upsertCompactMarker(fresh, { kind: 'provider-manual', label: '已压缩上下文', evaporated, saved: beforeTokens - afterL1, beforeTokens, afterTokens: afterL1 });
       if (marker) marker.usage = contextUsage(afterL1);
-      fresh.autoCompactWatermark = l1Total; // 手动压缩后同样进入滞回期
+      CompactionPlan.setWatermark(fresh, CompactionPlan.watermarkKey(config, provider, model, budgetPlan.budget), l1Total); // 手动压缩后同样进入滞回期
     });
     if (!saved.ok) return saved;
     logEvent({ kind: 'provider_compact', sessionId: session.id, level: 1, evaporated, beforeTokens, afterTokens: afterL1 });
@@ -76955,7 +77103,8 @@ async function runProviderCompact(sessionId, opts = {}) {
     afterTokens = estimateHistoryTokens(fresh.providerHistory);
     const marker = upsertCompactMarker(fresh, { kind: 'provider-manual', label: '已压缩上下文', evaporated, reseeded: true, beforeTokens, afterTokens, retention: retained.meta });
     if (marker) marker.usage = contextUsage(afterTokens);
-    fresh.autoCompactWatermark = calibratedEstimate(provider, model, [sysMsg, ...fresh.providerHistory], promptShape.tools);
+    CompactionPlan.setWatermark(fresh, CompactionPlan.watermarkKey(config, provider, model, budgetPlan.budget),
+      calibratedEstimate(provider, model, [sysMsg, ...fresh.providerHistory], promptShape.tools));
     fresh.providerHistoryCursor = fresh.messages.length;
   });
   if (!saved.ok) return saved;
@@ -76988,8 +77137,11 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       try { stewardBudget = Number(StewardHooks.contextBudget(session, config, window)) || 0; } catch { stewardBudget = 0; }
     }
     const budget = stewardBudget > 0 ? stewardBudget : budgetPlan.budget;
+    const key = CompactionPlan.watermarkKey(config, provider, model, budget);
+    const watermark = session.autoCompactWatermarkKey === key && Date.now() < session.autoCompactWatermarkUntil
+      ? session.autoCompactWatermark : 0;
     let precompactGuard=null;const r = await runAutoCompaction({
-      history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark: session.autoCompactWatermark,
+      history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark, observedTokens: ownerOptions?.observedTokens,
       canRecall: ownerOptions?.canRecall,
       // 128b:撤回之前读出来的那份(垂死回合)不写快照 —— 快照按回合号落名,撤回之后的会话迟早会再走到同一个回合号。
       snapshot: async()=>{if(sessionObjectIsStale(session))return '';if(ownerOptions?.executionOwner)precompactGuard=await observationCommitBeforeCompact(session,history,config,ownerOptions.executionOwner,signal,ownerOptions.saveOptions);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
@@ -77012,8 +77164,8 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       session.providerHistory = r.reseeded;
       upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2, retention: r.retention });
     }
-    if (r.compacted) { session.autoCompactWatermark = r.watermark; await saveSession(session, { dropIfTurnSuperseded: true, writer: 'auto-compact' }).catch(() => {}); }
-    else if (r.summaryFailed && Number.isFinite(Number(r.watermark))) session.autoCompactWatermark = r.watermark; // 随回合收尾的正常存盘落下
+    if (r.compacted || r.summaryFailed) CompactionPlan.setWatermark(session, key, r.watermark);
+    if (r.compacted) await saveSession(session, { dropIfTurnSuperseded: true, writer: 'auto-compact' }).catch(() => {});
     return r.compacted;
   } catch (e) {
     if(e?.observationPrecompactGuardFailure)throw e;

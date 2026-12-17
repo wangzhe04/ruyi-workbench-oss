@@ -264,15 +264,18 @@ const prov = { id: '__context_governance_fixture__', model: 'm', contextWindow: 
     const sub = mk();
     const first = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {}, state });
     ok(first === true && state.watermark > 0 && state.watermark < 800, `A(6) 压完记下滞回水位(${state.watermark})`);
-    sub.push({ role: 'user', content: 'Y'.repeat(3000) });            // 估算越过 800 的预算,但没越过 水位 + 2000
+    sub.push({ role: 'user', content: 'Y'.repeat(2200) });            // 超过 800，仍低于 95% 安全线
     let ev = 0;
     const second = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => { ev++; }, state });
     ok(second === false && ev === 0, 'A(6) 水位以内不再压(零事件、零摘要调用)');
     const control = mk();
     await maybeCompactSubHistory({ subHistory: control, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
-    control.push({ role: 'user', content: 'Y'.repeat(3000) });
+    control.push({ role: 'user', content: 'Y'.repeat(2200) });
     const third = await maybeCompactSubHistory({ subHistory: control, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
     ok(third === true, 'A(6) 对照:不带水位的同一份历史会再压一次');
+    sub.at(-1).content = 'Y'.repeat(3000);
+    const full = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {}, state });
+    ok(full === true, 'A(6) 满窗时原有滞回水位不再阻止自动压缩');
   }
 
   // ============ A2: base64 图片字段专用处理 ============

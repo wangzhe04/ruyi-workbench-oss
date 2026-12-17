@@ -229,10 +229,11 @@ function providerWireContentFiltered(finishReason) {
   return String(finishReason || '').toLowerCase() === 'content_filter';
 }
 function providerWireContextExceeded(finishReason) {
-  return String(finishReason || '').toLowerCase() === 'context_exceeded';
+  return /^(?:model_)?context_(?:(?:length|window)_)?exceeded$/i.test(String(finishReason || ''));
 }
-// Responses 的 incomplete 原因 → finishReason:内容安全拦截单列,其余(max_output_tokens、缺省)仍是 length。
+// Responses 的 incomplete 原因单列上下文与内容拦截，输出上限和缺省仍是 length。
 function responsesIncompleteFinishReason(reason) {
+  if (providerWireContextExceeded(reason)) return 'context_exceeded';
   return /content[_-]?filter/i.test(String(reason || '')) ? 'content_filter' : 'length';
 }
 function providerWireFailureDetail(payload) {
@@ -344,7 +345,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
       if (evt.usage) lastUsage = evt.usage;
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
-      if (evt.error && !evt.choices) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
+      if (evt.error && !evt.choices?.length) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
       const ch = evt.choices && evt.choices[0];
       if (!ch) return false;
       if (ch.finish_reason) finishReason = ch.finish_reason;
@@ -365,7 +366,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
       }
       // finish_reason:'error'(vLLM 等在生成中途出错时这样收尾):同样是失败,不是一个正常结束的回答。
       if (String(ch.finish_reason || '').toLowerCase() === 'error' && !streamError) {
-        streamError = providerWireStreamErrorText({ type: 'error', message: 'finish_reason=error' }, emitted);
+        streamError = providerWireStreamErrorText(ch.error || evt.error || { type: 'error', message: 'finish_reason=error' }, emitted);
       }
       return false;
     },
@@ -408,7 +409,9 @@ function responsesOutputText(payload) {
 // 错误含 context / length / token 语义时带 HTTP 400 前缀,让 45b 强压重试能识别(对抗轮 P1-3 / P2-1 / P2-3)。
 function responsesFailedText(resp) {
   const err = resp && (resp.error || resp.last_error);
-  const em = (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
+  // 错误文案可能只有“缩短请求”，保留超窗码供重试分类。
+  const em = providerWireContextExceeded(err?.code) ? [err.code, err.message].filter(Boolean).join(' ')
+    : (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
   const said = 'Responses failed' + (em ? ': ' + ProviderWireHooks.redact(String(em).slice(0, 400)) : ' (no error detail)');
   return /context|length|token/i.test(said) ? 'HTTP 400: ' + said : said;
 }
@@ -427,7 +430,8 @@ function decodeResponsesCompletion(j) {
     }
   }
   const status = j && j.status;
-  const failureText = String(status || '').toLowerCase() === 'failed' ? responsesFailedText(j) : '';
+  const failureText = String(status || '').toLowerCase() === 'failed' ? responsesFailedText(j)
+    : j?.error && !out.length ? providerWireStreamErrorText(j.error, false, 'Provider error') : '';
   return providerWireDecoded(j, {
     text: responsesOutputText(j), reasoning, toolCalls: toolCalls.filter(t => t.name),
     finishReason: status === 'incomplete' ? responsesIncompleteFinishReason(j.incomplete_details && j.incomplete_details.reason) : (status === 'failed' ? 'error' : 'stop'),
