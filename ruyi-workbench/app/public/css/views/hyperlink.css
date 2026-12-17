@@ -99,9 +99,29 @@
 }
 .hl-catalog .hl-field:nth-child(2) { flex: 1 1 21ch; }
 .hl-dialog .hl-catalog input[name="tags"] { width: 100%; }
+.hl-brief-modes { padding: var(--sp-2) var(--sp-4) 0; flex: none; gap: 0; }
+.hl-brief-modes button { border-radius: 0; margin-inline-start: -1px; }
+.hl-brief-modes button:first-child { border-radius: var(--r-md) 0 0 var(--r-md); margin-inline-start: 0; }
+.hl-brief-modes button:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
+.hl-brief-modes button[aria-pressed="true"] {
+  background: var(--accent-soft); color: var(--link); border-color: var(--accent); font-weight: 600; z-index: 1;
+}
+.hl-brief-modes button:focus-visible { z-index: 2; }
+.hl-brief .hl-field > .hl-lookup, .hl-brief [data-group="briefId"] input { width: 100%; font-family: var(--mono); }
+.hl-set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(218px,100%), 1fr)); gap: var(--sp-2) var(--sp-4); }
+.hl-set-row {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(70px,10ch) 10ch; align-items: center;
+  gap: var(--sp-1); padding-block: 2px; border-bottom: 1px solid var(--line);
+}
+.hl-set-row input[type="number"] { width: 100%; padding-inline: var(--sp-1); }
+.hl-set-row .hl-toggle { overflow-wrap: anywhere; }
+.hl-set-row .hl-sub { font-variant-numeric: tabular-nums; text-align: end; font-size: var(--fs-xs); }
+.hl-set-item { border-top: 1px solid var(--line); padding-block: var(--sp-2); }
+.hl-set-item .hl-line + .hl-line { margin-top: var(--sp-1); }
+.hl-set-item:last-child { padding-bottom: 0; }
 .hl-brief {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: var(--sp-5); align-items: start; min-height: 0;
+  gap: var(--sp-5); align-items: start; min-height: 0; scroll-padding-block: var(--sp-3);
 }
 .hl-brief .hl-brief-base, .hl-brief .hl-brief-limit {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2);
@@ -235,6 +255,8 @@
   .hl-nav { gap: var(--sp-1); flex-wrap: wrap; flex: none; }
   .hl-nav button { padding-inline: 6px; flex: none; }
   .hl-nav .hl-refresh span { display: none; }
+  .hl-brief-modes { padding-inline: var(--sp-3); }
+  .hl-brief-modes button { flex: 1; padding-inline: 4px; }
   .hl-brief { grid-template-columns: minmax(0,1fr); }
   .hl-brief .hl-brief-base, .hl-brief .hl-brief-limit { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%),1fr)); }
   .hl-stack.hl-angle { grid-template-columns: minmax(50px, 22%) minmax(0,1fr); align-items: start; gap: var(--sp-2); }

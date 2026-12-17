@@ -993,3 +993,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 将该层替回 b296633ec 复现前值 780ffe3d…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 限制生成用量，views/hyperlink.css 增加预检方案和只读上限的状态。
 // 将该层替回 5d2fcb8ad 复现前值 e121f287…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+// HyperLink 2.0 角色回读，views/hyperlink.css 补充逐帧量测和锁脚状态的自适应排列。
+// 将该层替回 e4c0e388e 复现前值 1dc42f74…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。

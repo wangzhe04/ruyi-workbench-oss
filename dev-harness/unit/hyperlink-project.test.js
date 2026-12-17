@@ -755,6 +755,110 @@ test('preflight projections reject active execution, changed budgets and malform
   }
 });
 
+const actionSet=import(pathToFileURL(path.join(root,'js/hyperlink-set-model.js')).href);
+
+test('independent game clips share one budget without sharing single-clip settings',async()=>{
+  const {setParams,setFrames,gamePreset,setActivities}=await actionSet;
+  const actions=Object.entries(gamePreset).map(([activity,seconds])=>({activity,seconds}));
+  const base={actions,effort:'reuse',steps:24,skeleton:'somaskel77'};
+  const plan=setParams({...base,ref:'private',constraints:'private',actions:actions.map(r=>({...r,prompt:'private'}))});
+  assert.deepEqual(plan,{actions,steps:24,skeleton:base.skeleton,
+    budget:{generations:1,candidates:5,frameSteps:7560,auditions:10,repairs:0,reviews:0}});
+  assert.deepEqual(setParams({...base,effort:'stock'}).budget,
+    {generations:0,candidates:0,frameSteps:0,auditions:5,repairs:0,reviews:0});
+  assert.deepEqual(setParams({...base,caps:{auditions:2,candidates:1,frameSteps:1800}}).budget,
+    {generations:1,candidates:1,frameSteps:1800,auditions:2,repairs:0,reviews:0});
+  assert.equal(setFrames(2.499),74);
+  for (const key of ['auditions','candidates','frameSteps']) {
+    const limited=setParams({...base,caps:{[key]:0}}).budget;
+    assert.equal(limited[key],0);
+    assert.equal(limited.generations+limited.candidates+limited.frameSteps,0);
+  }
+  assert.deepEqual(setParams({...base,actions:setActivities.map(activity=>({activity,seconds:10})),steps:1000}).budget,
+    {generations:1,candidates:7,auditions:14,frameSteps:2100000,repairs:0,reviews:0});
+  for (const patch of [{actions:[]},{actions:[actions[0]]},{actions:[...actions,actions[0]]},
+    {actions:[...actions,{activity:'dance',seconds:1}]},{steps:.1},{steps:0},{steps:1001},
+    {effort:'unknown'},{skeleton:'invalid'},{caps:{generations:2}},{caps:{candidates:8}},
+    {caps:{auditions:15}},{caps:{frameSteps:-1}},{caps:{frameSteps:3600001}},{caps:{auditions:NaN}},
+    ...[.99,10.01,null,NaN,Infinity,'3'].map(seconds=>({actions:[...actions,{activity:'jump',seconds}]}))]) {
+    assert.equal(setParams({...base,...patch}),null);
+  }
+});
+
+test('set preflight distinguishes the cost of missing clips from work allowed under the remaining budget',async()=>{
+  const {checkedSet,setParams}=await actionSet;
+  const args={actions:[{activity:'walk',seconds:2},{activity:'stop',seconds:2.5}],steps:24,skeleton:'somaskel77'};
+  const request=setParams({...args,effort:'reuse'}), stock=setParams({...args,effort:'stock'});
+  const used=Object.fromEntries(Object.keys(request.budget).map(k=>[k,0]));
+  const estimate={unit:'frame_steps',providerTokens:null,previewCap:0,steps:24,candidates:2,frames:135,frameSteps:3240};
+  const data={briefId:'d'.repeat(64),executed:false,step:1,reviewRequired:true,stage:'generate',reasons:['no_match'],
+    items:[{activity:'walk',frames:60,status:'pending'},{activity:'stop',frames:75,status:'pending'}],
+    coverage:{scanned:0,total:0,considered:0,truncated:false},stockCount:0,
+    estimate,missing:['walk','stop'],budget:{limits:request.budget,used},next:{tool:'kimodo_generate'}};
+  const id={id:data.briefId};
+  assert.ok(checkedSet(data,request));
+  assert.ok(checkedSet(data,id));
+  assert.equal(checkedSet(data,{id:'e'.repeat(64)}),false);
+  const stopped={...data,stage:'stop',reasons:['insufficient_budget'],next:undefined,budget:{limits:stock.budget,used}};
+  assert.ok(checkedSet(stopped,stock));
+  assert.equal(checkedSet({...data,budget:stopped.budget},stock),false);
+  const noCost={...estimate,candidates:0,frames:undefined,frameSteps:0};
+  assert.ok(checkedSet({...data,stage:'blocked',next:undefined,estimate:noCost,missing:undefined,
+    blockers:[{activity:'stop',reason:'intent_conflict'}]},request));
+  for (const patch of [{executed:true},{step:2},{reviewRequired:false},{stage:'shortlist',next:undefined},
+    {next:{tool:'motion_editor_import'}},{matches:[]},{items:[]},{items:[...data.items].reverse()},
+    {missing:['walk','walk']},{missing:['jump','stop']},{coverage:{...data.coverage,total:41}},
+    {coverage:{scanned:41,total:41,considered:0,truncated:false}},{stockCount:1},
+    {budget:{limits:{...request.budget,frameSteps:3241},used}},
+    {budget:{limits:request.budget,used:{...used,repairs:1}}},
+    ...[{frames:74},{candidates:1},{steps:25},{frameSteps:3241},{previewCap:1},{providerTokens:0}].map(p=>({estimate:{...estimate,...p}}))]) {
+    assert.equal(checkedSet({...data,...patch},request),false);
+  }
+});
+
+test('set lookup permits only globally assigned, distinct, evidence-backed clips and exact single IDs',async()=>{
+  const {checkedSet,checkedLookup,setParams}=await actionSet;
+  const request=setParams({actions:[{activity:'walk',seconds:2},{activity:'turn',seconds:2}],
+    steps:24,skeleton:'somaskel77',effort:'stock'});
+  const used={...request.budget,auditions:2};
+  const rows=['walk','turn'].map((activity,i)=>({activity,frames:60,status:'shortlisted',intent:'supported',
+    ref:'rlink:'+run+':'+i,sha256:['a','b'][i].repeat(64),candidate:i+1,score:97.1,source:'library',audition:String(i).repeat(32)}));
+  const data={briefId:'e'.repeat(64),executed:false,step:3,reviewRequired:true,stage:'shortlist',reasons:['review_required'],
+    items:rows,coverage:{scanned:40,total:61,considered:12,truncated:true},stockCount:12,budget:{limits:request.budget,used},
+    estimate:{unit:'frame_steps',providerTokens:null,previewCap:0,steps:24,candidates:0,frameSteps:0}};
+  const id={id:data.briefId};
+  assert.ok(checkedSet(data,id));
+  assert.equal(checkedLookup(data,id.id),false);
+  for (const patch of [{ref:rows[0].ref},{ref:'file:///tmp'},{sha256:rows[0].sha256},{sha256:undefined},
+    {score:101},{frames:0},{candidate:9},{candidate:0},{source:'unknown'},{audition:'old'},
+    {intent:'weak'},{status:'matching'},{status:'pending'},{activity:'walk'}]) {
+    assert.equal(checkedSet({...data,items:[rows[0],{...rows[1],...patch}]},id),false);
+  }
+  const waiting={...data,stage:'audition',checking:'turn',step:2,next:{tool:'motion_audition'},
+    budget:{limits:request.budget,used:{...used,auditions:1}},items:[
+      {activity:'walk',frames:60,status:'matching',source:'library',audition:run},
+      {activity:'turn',frames:60,status:'pending'}]};
+  assert.ok(checkedSet(waiting,id));
+  assert.equal(checkedSet({...waiting,checking:'walk'},id),false);
+  assert.equal(checkedSet({...waiting,checking:'run'},id),false);
+  assert.equal(checkedSet({...waiting,items:[rows[0],waiting.items[1]],reasons:['verify_existing']},id),false);
+  assert.equal(checkedSet({...data,stage:'stop',items:[waiting.items[0],rows[1]]},id),false);
+  assert.equal(checkedSet({...data,items:[rows[0],{...rows[1],audition:rows[0].audition}]},id),false);
+  assert.equal(checkedSet({...data,items:[rows[0],{...rows[1],source:'generated'}]},id),false);
+  assert.equal(checkedSet({...data,step:2,budget:waiting.budget},id),false);
+  const after={...data,step:4,items:[rows[0],{...rows[1],source:'generated'}],
+    budget:{used:{...used,generations:1,candidates:1,frameSteps:1440},
+      limits:{...used,generations:1,candidates:2,frameSteps:2880}}};
+  assert.ok(checkedSet(after,id));
+  assert.equal(checkedSet({...after,budget:{...after.budget,used:{...after.budget.used,frameSteps:0}}},id),false);
+  const {items,...base}=data;
+  const single={...base,stage:'ready',matches:[],estimate:{...base.estimate,frames:60}};
+  assert.ok(checkedLookup(single,id.id));
+  assert.equal(checkedLookup(single,'d'.repeat(64)),false);
+  assert.equal(checkedLookup({...single,reference:{advisoryOnly:false}},id.id),false);
+  assert.equal(checkedLookup({...single,matches:[{ref:rows[0].ref}]},id.id),false);
+});
+
 test('project view labels, message parameters and documentation mirrors stay in sync', async () => {
   const entries=(directory,language)=>Object.fromEntries(Object.entries(JSON.parse(
     readFileSync(path.join(directory,language+'.json'),'utf8'))).filter(([key])=>key.startsWith('hl.')));
@@ -768,7 +872,9 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
   const {cueKeys,cueBounds,routeModes}=await preflight;
   const {footLockReasons}=await model;
+  const {setStates,setStages}=await actionSet;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','lookup'],
     routeMode:routeModes,routeHint:routeModes,routeField:['fromX','fromZ','viaX','viaZ','toX','toZ','toleranceCm'],
     rigLockState:Object.keys(footLockReasons),rigLockReason:[...footLockReasons.skipped,...footLockReasons.rejected],
     rigMetric:['wrist','ankle','height','native'],joint:['left','right'].flatMap(s=>['foot','toes','ankle','wrist'].map(k=>s+'-'+k)),

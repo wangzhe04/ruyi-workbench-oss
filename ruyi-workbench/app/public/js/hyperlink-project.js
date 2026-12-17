@@ -220,7 +220,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
       const total = count(data.total) ? data.total : 0;
       if (view==='library' && linked && linkedSha &&
           !rows(data.items,limit).some(r=>r?.ref===linked && r.sha256===linkedSha && validClip(r) &&
-            (!linkedRange || linkedRange.frames===r.frames && (linkedRange.fps===undefined || linkedRange.fps===r.fps)))) {
+            (!linkedRange || linkedRange.frames===r.frames && (linkedRange.fps===undefined || linkedRange.fps===r.fps) &&
+              (linkedRange.candidate===undefined || linkedRange.candidate===r.candidate)))) {
         throw errorCode({code:'rlink.stale'});
       }
       if (offset && offset >= total) { offset = 0; return refresh(); }
@@ -234,7 +235,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         } else {
           const actions=el('div','hl-tools');
           if (!filterRun && view==='library') {
-            const plan=button(text('planFirst'),()=>showTab('brief'),'primary');
+            const plan=button(text('planFirst'),()=>{ briefMemory.mode='single'; showTab('brief'); },'primary');
             plan.dataset.go='brief';
             actions.append(plan);
           }
@@ -394,6 +395,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (seconds>=1 && seconds<=10) fields.seconds ??= seconds;
       briefMemory.ref=direct.ref;
       briefMemory.sha=direct.sha256;
+      briefMemory.mode='single';
       showTab('brief');
       modal.backdrop.querySelector('.hl-brief [name=effort]')?.focus({preventScroll:true});
     })});

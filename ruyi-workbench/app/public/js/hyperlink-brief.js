@@ -1,6 +1,7 @@
 import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
+import { briefHandoff, usageDetails, renderSet } from './hyperlink-set.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
   routeModes, routeSettings
@@ -122,10 +123,11 @@ function pathEditor(values,seconds) {
 }
 
 function copyReport(result,active,data,request) {
+  const actions=el('div','hl-tools');
+  if (!request) return actions;
   const copied=el('div','hl-stack');
   copied.setAttribute('role','status');
   const copy=projectCopyButton({kind:'brief',data,request},copied,active);
-  const actions=el('div','hl-tools');
   actions.append(copy);
   result.append(actions,copied);
   return actions;
@@ -140,8 +142,8 @@ function preview(result,data,request,ctx) {
   const explanations=[...new Set(rows(reasons,24).map(r=>text(reasonCodes.includes(r)?'briefReason.'+r:'briefUnknown')))];
   for (const line of explanations) summary.append(note(line));
   if (stage==='blocked' || stage==='stop') status.classList.add('hl-halt');
-  const route=request.criteria?.trajectoryXZ;
-  if (request.rootPath || route) {
+  const route=request?.criteria?.trajectoryXZ;
+  if (request?.rootPath || route) {
     const mode=route?.mode??(request.pathToleranceMetres===undefined?'guide':request.pathMode??'keys');
     const tolerance=route?.toleranceMetres??request.pathToleranceMetres;
     summary.append(note(text('routeMode.'+mode)+' · '+(mode==='guide'?text('routeUnverified'):
@@ -158,18 +160,10 @@ function preview(result,data,request,ctx) {
   estimate.append(el('strong','',work));
   estimate.append(note(e.candidates?text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap}):operations));
   estimate.append(note(text('briefUnit')));
-  if (e.candidates && request.samples>e.candidates) {
+  if (e.candidates && request?.samples>e.candidates) {
     estimate.append(badge(text('briefReduced',{asked:request.samples,available:e.candidates}),'warn'));
   }
-  const details=group('briefUsage');
-  const list=el('dl','hl-metrics');
-  for (const key of Object.keys(budgetMax)) {
-    const row=el('div');
-    row.append(el('dt','',text('budget.'+key)),el('dd','',budget.used[key]+' / '+budget.limits[key]));
-    list.append(row);
-  }
-  details.panel.append(list);
-  result.replaceChildren(summary,estimate,details.wrap);
+  result.replaceChildren(summary,estimate,usageDetails(budget));
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
   if (stage==='blocked') { copyReport(result,active,data,request); return; }
   if (runId(data.audition?.run)) {
@@ -193,23 +187,43 @@ function preview(result,data,request,ctx) {
     }
     result.append(group);
   }
-  const expected={generate:'kimodo_generate',audition:'motion_audition',repair:'motion_compose',
-    review:'kimodo_review',resume:'kimodo_status'}[stage];
   const actions=copyReport(result,active,data,request);
-  if (expected && data.next?.tool===expected) {
-    const draft=button(text('briefDraftBtn'),()=>{
-      if (active() && result.contains(draft)) ctx.draft(text('briefDraft',{id:data.briefId}));
-    });
-    draft.dataset.draft='brief';
-    actions.prepend(draft);
-    result.append(note(text('briefLifetime')));
-  }
+  if (!request) result.append(actions);
+  briefHandoff(result,actions,data,ctx);
 }
 
 // A preflight only projects local evidence. Returned tool arguments, arbitrary
 // reasons and authored constraint text never become executable UI or a draft.
 // An explicit review draft passes only the validated brief ID.
 export function renderBrief(host,ctx,item,memory) {
+  const modes=el('div','hl-tools hl-brief-modes');
+  modes.setAttribute('role','group');
+  modes.setAttribute('aria-label',text('briefModes'));
+  const tabs=new Map();
+  let current;
+  ctx.signal.addEventListener('abort',()=>current?.abort(),{once:true});
+  const show=mode=>{
+    if (ctx.signal.aborted || !ctx.current() || mode===memory.mode && current) return;
+    current?.abort();
+    current=new AbortController();
+    memory.mode=mode;
+    for (const [key,tab] of tabs) tab.setAttribute('aria-pressed',String(mode===key));
+    host.querySelector('.hl-brief')?.remove();
+    const local={...ctx,memory,signal:current.signal};
+    if (mode==='single') renderSingle(host,local,item,memory);
+    else renderSet(host,local,mode==='lookup',preview);
+  };
+  for (const key of ['single','set','lookup']) {
+    const tab=button(text('briefMode.'+key),()=>show(key));
+    tab.dataset.mode=key;
+    tabs.set(key,tab);
+    modes.append(tab);
+  }
+  host.append(modes);
+  show(memory.mode||'single');
+}
+
+function renderSingle(host,ctx,item,memory) {
   const {signal}=ctx;
   const active=()=>!signal.aborted && host.isConnected && ctx.current();
   const wrap=el('div','hl-timeline hl-brief');
