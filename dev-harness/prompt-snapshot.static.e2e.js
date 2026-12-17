@@ -127,7 +127,7 @@ ok(typeof srv.PROMPT_PACK_VERSION === 'string' && /^20\d\d-w\d+-\d+$/.test(srv.P
 const renderBudget = require('./lib/source-slice').bracedBlock(src, 'const renderPromptLayers =');
 const budgetRows = [false, true].map(useCachePromptLayers => {
   const context = { provider, initialTools: tools, caps, config, currentProjectMemory: { text: 'PROJECT BUDGET MARKER' },
-    currentSkillEntries: skillEntries, promptMemoryEntries: [], session: {}, promptMemoryConflicts: null,
+    skillChars: 12000, partialSkills: [], currentSkillEntries: skillEntries, promptMemoryEntries: [], session: {}, promptMemoryConflicts: null,
     promptMemoryStatus: null, currentPlaybookEntries: [], buildVolatileParts: srv.buildVolatileParts,
     stewardVolatile: false, useCachePromptLayers, cachePrompt: null, catalogReferences: 'CATALOG BUDGET MARKER',
     parallelRules: 'HOST BUDGET MARKER', sys: stable, turnPolicyExtras: 'TURN POLICY', volatileExtras: 'TURN POLICY', memoryTurnTail: 'MEMORY BUDGET MARKER' };

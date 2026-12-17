@@ -4266,7 +4266,17 @@ async function readSkillDir(baseDir, source, caps) {
     }
     const file = path.join(dir, 'SKILL.md');
     let raw = '';
-    try { const st = await fsp.stat(file); if (!st.isFile() || st.size > 256 * 1024) continue; raw = await fsp.readFile(file, 'utf8'); } catch { continue; }
+    try {
+      // 允许整个技能目录是联接，但 SKILL.md 本身不能指向目录外的私人文件。
+      const local = await fsp.lstat(file);
+      if (local.isSymbolicLink()) {
+        const rel = path.relative(await fsp.realpath(dir), await fsp.realpath(file));
+        if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      }
+      const st = local.isSymbolicLink() ? await fsp.stat(file) : local;
+      if (!st.isFile() || st.size > 256 * 1024) continue;
+      raw = await fsp.readFile(file, 'utf8');
+    } catch { continue; }
     const meta = docMeta(raw); // { name, description(含 firstParaDesc 回退) }
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
@@ -4319,6 +4329,8 @@ async function claudePluginSkillDirs() {
   }
   return out;
 }
+// 交办核验只接受同一回合、同一版本从头连续读到结尾。分页进度不进存档。
+const skillReadProgress = new WeakMap();
 async function readEnabledSkill(args, ctx, migrationOwned = false) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
     return MigrationHooks.withSkillRead(() => readEnabledSkill(args, ctx, true));
@@ -4340,6 +4352,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   try { registry = await loadSkillRegistry(cwd, cfg, undefined, true); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
   const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
   if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
+  if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
   // P2-2: 来源锁定 —— 启用时记录了 source,若注册表现解析出的来源不一致(换 cwd 后被项目技能顶替等)→ 明确拒绝。
   if (wantSource && entry.source !== wantSource) {
     return { ok: false, id, error: `技能 ${id} 来源已变化(启用时为 ${wantSource},现为 ${entry.source || '未知'}),已暂停;请在技能库重新启用该技能。` };
@@ -4348,7 +4361,9 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   const dirReal = await realpathForContainment(dir);
   // P3-1: 传了 file(相对路径)→ 返回该文件内容(截 20000)而非清单;复用同款目录内守卫(path.relative 不得越界)。
   const fileArg = String(args.file || '').trim();
-  if (fileArg) {
+  const manifestArg = fileArg && path.relative(path.join(dir, 'SKILL.md'), path.resolve(dir, fileArg)) === '';
+  if (fileArg && !manifestArg) {
+    if (args.offset != null) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，不能与 file 合用' };
     const fabs = path.resolve(dir, fileArg);
     const frel = path.relative(dir, fabs);
     if (frel.startsWith('..') || path.isAbsolute(frel)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };
@@ -4362,10 +4377,17 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     if (fileTruncated) fileContent = fileContent.slice(0, 20000);
     return { ok: true, id, name: entry.name, dir, file: frel.split(path.sep).join('/'), content: fileContent, truncated: fileTruncated };
   }
-  let content = '';
-  try { content = String(await fsp.readFile(path.join(dir, 'SKILL.md'), 'utf8')); } catch { content = ''; }
-  const truncated = content.length > 20000;
-  if (truncated) content = content.slice(0, 20000);
+  let raw;
+  try {
+    const real = await fsp.realpath(path.join(dir, 'SKILL.md'));
+    const rel = path.relative(dirReal, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, id, error: 'SKILL.md 路径越界' };
+    raw = await fsp.readFile(real, 'utf8');
+  } catch { return { ok: false, id, error: '无法读取 SKILL.md' }; }
+  const offset = args.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= raw.length || !raw.trim()) {
+    return { ok: false, id, error: 'SKILL.md 为空或 offset 越界' };
+  }
   const files = [];
   const walk = async (d, depth) => {
     if (depth > 2 || files.length >= 50) return;
@@ -4381,11 +4403,42 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     }
   };
   try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
-  if (session?.resourceUsage && content.trim()) recordThreadResource(session, 'skills', id, { ok: true });
-  return {
-    ok: true, id, name: entry.name, dir, content, truncated, files,
-    note: '需要读取清单中的某个文件时,再次调用 skill_read 并额外传 file 参数(相对该技能目录的路径),即返回该文件内容。',
-  };
+  // 必须在确定 nextOffset 前适配序列化预算，否则通用工具收缩会从一页中间挖掉文字。
+  const flat = ctx?.contextWindow > 0 ? toolBudgetFor(ctx)() : 0;
+  let length = Math.min(20000, raw.length - offset);
+  while (length > 0) {
+    if (offset + length < raw.length && /[\uD800-\uDBFF]/.test(raw[offset + length - 1])) length--;
+    if (!length) break;
+    const end = offset + length;
+    const truncated = end < raw.length;
+    const page = {
+      ok: true, id, name: entry.name, dir, content: raw.slice(offset, end), truncated, files, offset,
+      ...(truncated ? { nextOffset: end } : {}),
+      note: truncated ? '说明尚未读完。用同一 id 和 offset=nextOffset 继续读取，直到 truncated=false。' : '可用 skill_read 的 file 参数读取清单中的相对路径。',
+    };
+    const encoded = JSON.stringify(page);
+    if (!flat || encoded.length <= toolResultCharCap(encoded, flat)) {
+      if (session?.resourceUsage && session.turnSeq === session.resourceUsage.turnSeq) {
+        const usage = session.resourceUsage;
+        let progress = skillReadProgress.get(usage);
+        if (!progress) skillReadProgress.set(usage, progress = new Map());
+        const version = crypto.createHash('sha256').update(dirReal).update('\0').update(raw).digest('hex');
+        const last = progress.get(id);
+        if (!offset || (last && last.turn === session.turnSeq && last.version === version && last.next === offset)) {
+          if (truncated) progress.set(id, { turn: session.turnSeq, version, next: end });
+          else {
+            progress.delete(id);
+            recordThreadResource(session, 'skills', id, { ok: true });
+          }
+        }
+      }
+      return page;
+    }
+    // 优先保障说明本身。过长的目录清单缩短后仍可按文件名读取。
+    if (files.length && JSON.stringify(files).length > flat / 5) files.length = Math.floor(files.length / 2);
+    else length = Math.floor(length * 0.75);
+  }
+  return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
 async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
@@ -4478,6 +4531,8 @@ function effectiveSkillSelection(session, config) {
 async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMismatch) {
   const enabled = effectiveSkillSelection(session, config);
   if (!enabled.length) return [];
+  const selected = new Set((Array.isArray(session?.skills) ? session.skills : [])
+    .map(s => typeof s === 'string' ? s : s?.id));
   let registry = [];
   try { registry = await loadSkillRegistry(cwd, config, caps); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
@@ -4486,12 +4541,15 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
     const id = typeof raw === 'string' ? raw : String((raw && raw.id) || '');
     const source = typeof raw === 'string' ? '' : String((raw && raw.source) || '');
     const e = byId.get(id);
-    if (!e || e.available === false) continue; // 缺失/不可用 → 不注入
+    if (!e || e.available === false) {
+      if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
+      continue;
+    }
     if (source && e.source !== source) { // 来源被调包 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }
-    out.push(e);
+    out.push(selected.has(id) ? { ...e, sessionSelected: true } : e);
   }
   return out;
 }

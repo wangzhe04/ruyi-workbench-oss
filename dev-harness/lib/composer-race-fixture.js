@@ -24,7 +24,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function fixture({ imageApi } = {}) {
+function fixture({ imageApi, waitForSkillSelection } = {}) {
   class Element {
     constructor() { this.value = ''; this.children = []; this.dataset = {}; this.style = {}; this.events = []; this.isConnected = true; this.classList = { add() {}, remove() {}, toggle() {} }; }
     append(...items) { this.children.push(...items); }
@@ -59,6 +59,7 @@ function fixture({ imageApi } = {}) {
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),
     api: (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
+    waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,
     el: () => new Element(), autoGrow() {}, isProviderMode: () => true,

@@ -2518,7 +2518,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [技能层]
   if (Array.isArray(skillEntries) && skillEntries.length) {
-    const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config);
+    const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars, options?.partialSkills);
     if (skillSec) add('references', skillSec);
   }
   // [Playbook 索引层] - 108b · 紧跟技能层之后、记忆层之前
@@ -2572,16 +2572,16 @@ function buildProviderSystemPrompt(provider, model, cwd, tools, caps, config, pr
 
 // v1 技能体系: 生成紧凑技能索引段，供两个引擎注入系统提示。engine==='claude' → 每行附 SKILL.md 绝对路径，
 // 说明用 Read 工具读取路径下的 SKILL.md 及其目录内脚本/资源；否则(provider) → 每行附 [id]，说明用 skill_read
-// 工具按需读取全文。每技能一行「- <name>：<description ≤160字>」。整段上限 3000 字符(超出截断加省略行)。
+// 工具按需读取全文。每技能一行「- <name>：<description ≤160字>」。索引上限 3000 字符，会话手选正文另计预算。
 // 只认 kind==='skill' 且带 dir 的条目;其余(command/playbook)不进系统提示。
-function buildSkillsPromptSection(enabledSkills, engine, config) {
+function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24000, partialSkills) {
   const skills = (Array.isArray(enabledSkills) ? enabledSkills : []).filter(s => s && s.kind === 'skill' && s.dir);
   if (!skills.length) return '';
   const isClaude = engine === 'claude';
   // P2-1: 声明式表头 —— 技能 name/description 来自不可信 SKILL.md,明确降级为「参考资料」,不得覆盖以上任何守则;
   // 技能行包进 <skill-index> 围栏(不可信带),并中和技能名/描述里可能伪造围栏的 <skill-index> / </skill-index> 记号
   // (同 project-memory 的 fence 手法,把尖括号换成方括号)。
-  const fence = t => neutralizeFenceTag(t, 'skill-index'); // P2-8: 单一事实源见 00-boot.js
+  const fence = t => neutralizeAuthoredText(neutralizeFenceTag(t, 'skill-index')); // P2-8: 单一事实源见 00-boot.js
   const header = isClaude ? getPromptPack(config && config.locale).skillsHeader.claude : getPromptPack(config && config.locale).skillsHeader.provider;
   const body = [];
   for (const s of skills) {
@@ -2595,7 +2595,31 @@ function buildSkillsPromptSection(enabledSkills, engine, config) {
   let text = body.join('\n');
   const budget = 3000 - header.length - OPEN.length - CLOSE.length;
   if (text.length > budget) text = text.slice(0, Math.max(0, budget - TRUNC.length)) + TRUNC;
-  return header + OPEN + text + CLOSE;
+  const index = header + OPEN + text + CLOSE;
+  // 复用来源和能力校验过的注册表快照。常驻项只展示索引；显式选择逐项给出正文。
+  // 先分配短文档，再把剩余额度平分给长文档，输出仍按用户选取的顺序。
+  const selected = skills.filter(s => s.sessionSelected).map(s => ({
+    id: s.id, dir: s.dir, body: neutralizeAuthoredText(redact(s.detail || '')),
+    clipped: (s.detail || '').length >= 12000,
+  }));
+  if (!selected.length) return index;
+  const sorted = selected.slice().sort((a, b) => a.body.length - b.body.length);
+  let remaining = Math.max(0, bodyBudget);
+  for (const [i, item] of sorted.entries()) {
+    let take = Math.min(item.body.length, Math.floor(remaining / (sorted.length - i)));
+    if (take && /[\uD800-\uDBFF]/.test(item.body[take - 1])) take--;
+    item.clipped ||= take < item.body.length || !take;
+    item.body = item.body.slice(0, take);
+    remaining -= take;
+  }
+  const pack = getPromptPack(config?.locale).skillsHeader;
+  const sections = selected.map(item => {
+    if (item.clipped && partialSkills) partialSkills.push(item.id);
+    const ref = isClaude ? ' ' + fence(path.join(item.dir, 'SKILL.md')) : '';
+    return '[' + item.id + ']' + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
+  });
+  return [index, isClaude ? pack.selectedCli : pack.selectedProvider, '<skill-references>',
+    ...sections, '</skill-references>'].join('\n');
 }
 
 // 作者写的文本(Playbook / 技能的标题、描述、正文)进模型前的统一中和:所有尖括号换成方括号,伪造围栏 / 伪造标签一并失效。

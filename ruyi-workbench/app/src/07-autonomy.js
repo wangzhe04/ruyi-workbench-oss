@@ -362,9 +362,10 @@ function buildOpenAiTools(config, caps, opts) {
   if (opts && opts.skillsEnabled) {
     out.push({ type: 'function', function: {
       name: 'skill_read',
-      description: '读取一个已启用技能的说明与目录。默认(仅传 id)返回 SKILL.md 全文 + 该技能目录内的文件清单;需要读取清单中的某个文件时,再次调用本工具并额外传 file(相对该技能目录的路径),返回该文件内容。仅能读取当前会话已启用的技能;id 为系统提示技能索引里方括号内的技能 id。',
+      description: '读取一个已启用技能的说明与目录。默认传 id 返回 SKILL.md 和目录清单。若 truncated=true，用同一 id 和 offset=nextOffset 续读至结束;需要读取清单中的某个文件时,再次调用本工具并额外传 file(相对该技能目录的路径),返回该文件内容。仅能读取当前会话已启用的技能;id 为系统提示技能索引里方括号内的技能 id。',
       parameters: { type: 'object', properties: {
         id: { type: 'string', description: '技能 id(见系统提示的技能索引)' },
+        offset: { type: 'integer', minimum: 0, description: '续读 SKILL.md 时传上页的 nextOffset，不与 file 同用' },
         file: { type: 'string', description: '可选。技能目录内的相对路径(见清单)。提供后返回该文件内容而非清单;仅限该技能目录内。' },
       }, required: ['id'] },
     } });

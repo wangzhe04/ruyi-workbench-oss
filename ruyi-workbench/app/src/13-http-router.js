@@ -225,16 +225,22 @@ async function setSessionSkillsCore(sessionId, skills) {
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-  const cleaned = sessionSkillRecords(registry, skills);
-  // 128b:落盘走 mutateSession —— 撤回插在 load 与 save 之间时,在新读的副本上重放这一改动,而不是被闸静默丢掉、
-  // 照样回 ok:true(cleaned 只依赖 cwd 与注册表,撤回不改 cwd,重放安全)。
+  const requested = sessionSkillRecords(registry, skills);
+  // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
+  // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
-  try { written = await mutateSession(session.id, fresh => { fresh.skills = cleaned; }, { writer: 'session_skills' }); }
+  try {
+    written = await mutateSession(session.id, fresh => {
+      const pinned = new Map((fresh.skills || []).filter(s => s?.source).map(s => [s.id, s.source]));
+      fresh.skills = requested.map(s => ({ id: s.id, source: pinned.get(s.id) || s.source }));
+    }, { writer: 'session_skills' });
+  }
   catch (error) {
     if (error && error.code === 'session.rewound_during_write') return { ok: false, error: error.code, status: 409 };
     throw error;
   }
   if (!written.session) return { ok: false, error: 'session not found' };
+  const cleaned = written.session.skills;
   // P2-3: 若该会话正有活动回合(内存另持一份 session 快照),同步把新启用集写进该活动 session,避免回合收尾整体
   // saveSession 覆盖本次变更(与两个 turn 函数收尾前的磁盘合并互为兜底)。
   { const reg = activeChildren.get(session.id); if (reg && reg.session && reg.session !== written.session) reg.session.skills = cleaned; }

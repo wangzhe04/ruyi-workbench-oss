@@ -1730,7 +1730,7 @@
   "skills.group.playbooks": "Playbooks",
   "skills.group.playbooksDescription": "Task cards on the home screen",
   "skills.group.skills": "Skills",
-  "skills.group.skillsDescription": "Specialist workflows for complex tasks",
+  "skills.group.skillsDescription": "Thread selections share instructions with the model. Resident skills load on demand.",
   "skills.group.unavailable": "Unavailable",
   "skills.groupNavigation": "Group navigation",
   "skills.keepResident": "Keep resident",

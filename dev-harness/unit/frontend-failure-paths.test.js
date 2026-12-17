@@ -371,6 +371,40 @@ test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；
   hint.remove(); button.remove(); list.remove();
 });
 
+test('发送等待连续选择的全部技能落盘，写失败时不交给模型', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession.cwd });
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
+  const oldSession = state.currentSession;
+  const gates = [deferred(), deferred(), deferred()], posts = [];
+  ctx.after(() => { for (const g of gates) g.resolve({ ok: true }); search.remove(); list.remove(); state.currentSession = oldSession; });
+  const rows = ['one', 'two'].map(id => ({ id, name: id, kind: 'skill', source: 'project' }));
+  state.currentSession = { id: 'queued', cwd: 'project-a' };
+  apiHandler = (url, options = {}) => {
+    if (!url.endsWith('/api/session/skills')) return { ok: true, skills: rows };
+    posts.push(JSON.parse(options.body).skills);
+    return gates[posts.length - 1].promise;
+  };
+  const pick = i => list.querySelectorAll('.skill-toggle:not(.resident)')[i].click();
+  await domain.openSkillPanel();
+  pick(0); pick(1);
+  let sent = false;
+  const ready = domain.waitForSkillSelection().then(ok => { sent = ok; });
+  gates[0].resolve({ ok: true, skills: rows.slice(0, 1) });
+  await flush();
+  assert.deepEqual(posts, [['one'], ['one', 'two']]);
+  assert.equal(sent, false);
+  gates[1].resolve({ ok: true, skills: rows });
+  await ready;
+  assert.equal(sent, true);
+  pick(0);
+  const failed = domain.waitForSkillSelection();
+  await flush();
+  gates[2].reject(new Error('update failed'));
+  assert.equal(await failed, false);
+});
+
 for (const kind of ['skills', 'memories']) {
   test(`排队的 ${kind} 开关不串到另一条线程，另一条线程的同名开关也不必排队`, async ctx => {
     const { state } = await load('state.js');

@@ -5,7 +5,7 @@
   "summary": {
     "modules": 150,
     "providedSymbols": 4804,
-    "requiredSymbols": 4649,
+    "requiredSymbols": 4650,
     "edges": 1003,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -17685,6 +17685,13 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "toolResultBudgetChars",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "toolResultCharCap",
           "kinds": [
             "call"
           ]
@@ -43618,7 +43625,8 @@
         "providerTurnQuotaKey",
         "rehydrateObservation",
         "searchObservationSnapshots",
-        "toolResultBudgetChars"
+        "toolResultBudgetChars",
+        "toolResultCharCap"
       ],
       "direction": "backward"
     },

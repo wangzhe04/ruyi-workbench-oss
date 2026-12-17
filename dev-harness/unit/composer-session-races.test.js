@@ -4,6 +4,19 @@ const assert = require('node:assert/strict');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('failed skill save while synchronizing the context window stops send and preserves the draft', async () => {
+  let saving = true;
+  const fx = fixture({ waitForSkillSelection: async () => !saving });
+  fx.choose('A');
+  fx.preflight = deferred();
+  fx.send('keep this draft');
+  saving = false; // the failed save has left the queue by the time preflight settles
+  fx.preflight.resolve();
+  await tick();
+  assert.equal(fx.streams.length, 0);
+  assert.equal(fx.nodes.promptInput.value, 'keep this draft');
+});
+
 for (const reply of ['success', 'failure', 'no-live', 'network']) {
   for (const back of [false, true]) {
     test(`steer ${reply}: A→B${back ? '→A' : ''} keeps new draft and never paints/retries old request`, async () => {

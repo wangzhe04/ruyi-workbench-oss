@@ -166,6 +166,7 @@ const {
   saveAsMemory,
   settingsSkillsApi, suggestMemoryFromTurn, restoreMemoryProposalCard,
   updateSkillBadge,
+  waitForSkillSelection,
 } = createSkillsMemoryDomain({
   apiErrText,
   currentWorkspace: () => currentWorkspace(),
@@ -326,6 +327,7 @@ const {
   updateAgentTeamButton,
   updateSendBtn,
 } = createChatStreamRuntime({
+  waitForSkillSelection,
   openThreadBatch: id => openThreadBatchModal(id),
   $,
   api,

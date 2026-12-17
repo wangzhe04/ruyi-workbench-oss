@@ -354,9 +354,9 @@ evidence pop-over), and the thread drawer on the right only once they are all cl
 
 ## 6. Skills, memories, usage, and workflows
 
-Skills are reusable expert workflows. Use **Enable for chat** for temporary needs or **Keep resident** to make a
-skill available across chats. Resident skills still use progressive loading: only a compact index is always present,
-and the full guide is opened when relevant. Each skill card can show its complete workflow and quality checks.
+**Enable for chat** includes each selected skill’s instructions as reference material for the current model. Sending waits for pending selections to save. Short guides fit first and longer guides share the remaining space. A `PARTIAL` label tells the model to read the rest. Scripts and supporting files are loaded on demand. Check custom skills for private material before sharing them with a provider.
+
+**Keep resident** makes a skill available across chats through a short index. The model can open the guide when relevant. If both switches are on, **Enable for chat** takes precedence.
 
 Built-in commands insert the same editable full task template in both engines (in Claude Code they exist only as
 `/offline-toolkit:name`, once the installer has added the plugin); your own commands in `~/.claude/commands` insert

@@ -1730,7 +1730,7 @@
   "skills.group.playbooks": "一键任务",
   "skills.group.playbooksDescription": "首页任务卡",
   "skills.group.skills": "技能",
-  "skills.group.skillsDescription": "复杂任务的专家流程",
+  "skills.group.skillsDescription": "本线程启用会把技能说明发给模型，常驻技能按需读取",
   "skills.group.unavailable": "已失效",
   "skills.groupNavigation": "技能分组导航",
   "skills.keepResident": "设为常驻",

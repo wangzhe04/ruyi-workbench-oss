@@ -228,14 +228,24 @@ function createToggleQueue(render, projectKey = () => '') {
     queue.tail = queue.tail.then(async () => {
       if (owner !== target()) { toast(t('session.threadBatch.changed')); return; }
       const message = await run(state.currentSession);
+      if (message === false) queue.failed = true;
       if (message && owner === target()) toast(message);
     }).finally(() => {
       queue.pending.delete(key);
       if (!queue.pending.size) queues.delete(owner);
       if (owner === target()) render();
-    }).catch(e => toast(apiErrText(e), 'err'));
+    }).catch(e => { queue.failed = true; toast(apiErrText(e), 'err'); });
   }
-  return { enqueue, pending: key => queues.get(target())?.pending.has(key) };
+  async function settled() {
+    const owner = target();
+    while (queues.has(owner)) {
+      const queue = queues.get(owner);
+      await queue.tail;
+      if (queue.failed || owner !== target()) return false;
+    }
+    return true;
+  }
+  return { enqueue, settled, pending: key => queues.get(target())?.pending.has(key) };
 }
 const skillToggles = createToggleQueue(() => { renderSkillList(); updateSkillBadge(); });
 // P2-2: session.skills 元素为 {id, source}(或旧裸字符串);统一取出 id 列表。
@@ -614,16 +624,21 @@ function toggleSkill(entry) {
 async function doToggleSkill(entry, session) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)
   const on = cur.includes(entry.id);
-  if (!on && entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return; }
+  if (!on && entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return false; }
   let next;
   if (on) next = cur.filter(x => x !== entry.id);
-  else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return; } next = cur.concat(entry.id); }
+  else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return false; } next = cur.concat(entry.id); }
   try {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(id => ({ id, source: '' }));
+    const saved = new Set(session.skills.map(s => typeof s === 'string' ? s : s.id));
+    if (saved.size !== next.length || next.some(id => !saved.has(id))) {
+      toast(t('skills.toast.unavailable'), 'err');
+      return false;
+    }
     const name = skillDisplayName(entry);
     return on ? t('skills.toast.disabled', { name }) : t('skills.toast.enabled', { name });
-  } catch (e) { toast(t('skills.toast.updateFailed', { reason: apiErrText(e) }), 'err'); }
+  } catch (e) { toast(t('skills.toast.updateFailed', { reason: apiErrText(e) }), 'err'); return false; }
 }
 // composer 技能按钮的数量徽标(已启用技能数)。会话切换/启用变更时刷新。
 function updateSkillBadge() {
@@ -1518,5 +1533,6 @@ async function openMemoryEditModal(m) {
     saveAsMemory,
     suggestMemoryFromTurn,
     updateSkillBadge,
+    waitForSkillSelection: skillToggles.settled,
   });
 }

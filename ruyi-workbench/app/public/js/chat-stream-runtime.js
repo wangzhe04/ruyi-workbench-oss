@@ -123,6 +123,7 @@ export function createChatStreamRuntime(deps = {}) {
     state,
     suggestMemoryFromTurn = async () => {},
     syncContextWindowManual = async () => {},
+    waitForSkillSelection = async () => true,
     switchSettingsTab,
     t,
     thinkingPanel,
@@ -732,7 +733,11 @@ export function createChatStreamRuntime(deps = {}) {
     try {
       // Migrate a browser-only manual window before the server decides whether this turn needs compacting.
       // On failure preserve the draft/attachments and do not send with a different context limit.
-      try { await syncContextWindowManual(); }
+      // 发送时立即订阅正在保存的技能，防止其他预检完成前失败的队列已被移除。
+      try {
+        const [saved] = await Promise.all([waitForSkillSelection(), syncContextWindowManual()]);
+        if (!saved) return;
+      }
       catch (e) { toast(apiErrText(e), 'err'); return; }
       // await 期间换了会话:这句话是对着原来那条会话打的,不能发进新打开的这条。不发、不清输入框,由用户决定。
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
@@ -745,6 +750,9 @@ export function createChatStreamRuntime(deps = {}) {
       const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();
       try { await prepareProtectedImages(Array.isArray(options.attachments) ? options.attachments : state.attachments, imageSessionId); }
       catch (error) { toast(apiErrText(error), 'err'); return; }
+      if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
+      // 等当前线程的多选请求全部落盘，再由服务端截取启用集。失败或换线程时保留草稿。
+      if (!await waitForSkillSelection()) return;
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
     } finally { sendPreflight = false; }
 

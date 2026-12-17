@@ -15,7 +15,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-tool-loading-cache-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), root));
 process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR = '1';
 const srv = require('../lib/server-internals').loadServerInternals(['defaultConfig', 'buildOpenAiTools', 'createToolLoadingState', 'classifyToolPacks', 'flushWorkbenchLogs',
-  'createSession', 'loadSession', 'runSessionTurn', 'toolSchemaFreezeBySessionMap', 'layoutShadowPrevBySessionMap']);
+  'createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'toolSchemaFreezeBySessionMap', 'layoutShadowPrevBySessionMap']);
 after(async () => { await srv.flushWorkbenchLogs({ allowFailure: true }); fs.rmSync(root, { recursive: true, force: true }); });
 
 const cfg = srv.defaultConfig();
@@ -56,6 +56,13 @@ test('one thread switches chat → responses → anthropic → chat and restores
       toolLoadingMode: 'auto', autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
     }));
     const session = await srv.createSession({ cwd, title: 'test routes' });
+    session.skills = ['first-selected', 'last-selected'].map(id => {
+      const dir = path.join(cwd, '.ruyi', 'skills', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ' + id + '\ndescription: test route\n---\nTASK_BODY_' + id);
+      return { id, source: 'project' };
+    });
+    await srv.saveSession(session);
     const first = 'CHAT_ORIGINAL_' + 'x'.repeat(4200);
     const asks = [first, '请修改 src/a.js 修复 bug', '帮我读取这个文件'];
     for (const i of [0,1,2,0,1,2,1,0,2]) {
@@ -72,6 +79,10 @@ test('one thread switches chat → responses → anthropic → chat and restores
     for (let i = 0; i < 3; i++) assert.equal(schema(i), schema(i + 3), 'restored tool order for ' + providers[i].apiStyle);
     for (const [i, j] of [[1, 6], [0, 7], [2, 8]]) assert.equal(schema(i), schema(j), 'reverse switch');
     const saved = await srv.loadSession(session.id);
+    assert.ok(!JSON.stringify(saved.providerHistory).includes('TASK_BODY_'), 'references are only attached at send time');
+    for (const [api, body] of requests) {
+      for (const { id } of session.skills) assert.equal(JSON.stringify(body).split('TASK_BODY_' + id).length, 2, api + ' includes ' + id + ' once');
+    }
     const original = saved.providerHistory.find(m => m.role === 'user').content;
     assert.ok(original.startsWith(first)); // includes the immutable local send time
     assert.equal(requests[3][1].messages.find(m => m.role === 'user').content, original);

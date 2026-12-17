@@ -2165,8 +2165,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let caps = await capsPending;
   // v1 技能体系: 解析本会话启用且可用的技能条目(供系统提示技能层 + 决定是否注册 skill_read 工具)。
   // P2-2: onSourceMismatch —— 某技能的注册表来源与启用时锁定的 source 不一致(换 cwd 被顶替)→ 跳过注入 + 通知一次。
+  // 会话级选择授权附带正文，常驻只附带索引。两者有重复 id 时也要能识别取消操作。
+  const skillSelectionKey = cfg => JSON.stringify([session.skills, cfg.residentSkills]);
+  const skillSelectionAtLoad = skillSelectionKey(config);
   const enabledSkillEntries = await resolveEnabledSkillEntries(session, config, workingDir, caps,
-    (id, was, now) => { try { onEvent({ type: 'stderr', text: `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
+    (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
   ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
   // 角色库在这里先取(它可能抛错);桥接目录排在可能抛错的两步(技能 work_data、角色库)之后才起跑 —— 审查 建议 3:
   // 一个随后就抛错、根本不会发请求的回合不该先为它拉起 MCP 子进程(共用已在飞的扫描不算)。
@@ -2233,7 +2236,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
     freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
     priorityMcp: resourcePlan?.requiredMcpServers?.length ? resourcePlan.requiredMcpServers : resourcePlan?.preferredMcpServers,
-    selectedMcp: Array.isArray(session.mcpServers), selectedSkills: !!(session.brief?.skills?.length || session.stewardQuick?.skills?.length),
+    selectedMcp: Array.isArray(session.mcpServers), selectedSkills: enabledSkillEntries.some(entry => entry.sessionSelected),
   });
   const syncSessionToolSchemaNames = () => {
     const names = toolLoading.frozenNames();
@@ -2345,15 +2348,18 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const stewardVolatile = !!(stewardPrompt && typeof stewardPrompt.volatile === 'string');
   const useCachePromptLayers = !stewardVolatile && wire.preferVolatileTail(model);
   let cachePrompt = null, cachePromptPrefix = null;
-  let cacheSkillConfig = config, cacheSkillSelection = JSON.stringify(effectiveSkillSelection(session, config));
+  let cacheSkillConfig = config, cacheSkillSelection = skillSelectionAtLoad;
+  const partialSkills = [];
+  const skillChars = Math.min(24000, Math.floor(providerConversationContextWindow(config, provider, model) * 0.12));
   let currentProjectMemory = projectMemory, currentSkillEntries = enabledSkillEntries, currentPlaybookEntries = playbookEntries;
   let promptMemoryEntries = enabledMemoryEntries, promptMemoryConflicts = enabledMemoryConflicts, promptMemoryStatus = memoryPreflight.status;
   let memoryTurnTail = stewardVolatile ? '' : buildMemoryTurnSection(enabledMemoryEntries, 'openai', config, enabledMemoryConflicts, memoryPreflight.status);
   let turnVolatile, budgetPrompt, budgetPromptFull;
   const renderPromptLayers = () => {
+    partialSkills.length = 0;
     const parts = stewardVolatile ? null : buildVolatileParts(provider, initialTools, caps, config, currentProjectMemory,
       currentSkillEntries, promptMemoryEntries, session.mission, promptMemoryConflicts, promptMemoryStatus,
-      currentPlaybookEntries, { session }, { memoryTurnTail: true, cacheLayers: useCachePromptLayers });
+      currentPlaybookEntries, { session }, { memoryTurnTail: true, cacheLayers: useCachePromptLayers, skillChars, partialSkills });
     if (useCachePromptLayers) {
       const references = [parts.references, catalogReferences].filter(Boolean).join('\n\n');
       const rules = [parts.rules, parallelRules].filter(Boolean).join('\n\n');
@@ -2369,13 +2375,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // Capture one current reference generation per iteration, before compaction and budget gates.
   // Budget, media preview, send and transport retries share it; never refresh to a larger body after budgeting.
   const refreshCachePromptScope = async () => {
-    if (!useCachePromptLayers) return;
+    if (stewardVolatile) return;
+    if (!useCachePromptLayers && skillSelectionKey(config) === cacheSkillSelection) return;
     const currentConfig = await readConfig();
     cacheSkillConfig = currentConfig;
-    cacheSkillSelection = JSON.stringify(effectiveSkillSelection(session, currentConfig));
-    currentProjectMemory = await readProjectMemory(workingDir).catch(() => null);
+    cacheSkillSelection = skillSelectionKey(currentConfig);
+    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir).catch(() => null);
     currentSkillEntries = await resolveEnabledSkillEntries(session, currentConfig, workingDir, caps)
       .catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+    if (!useCachePromptLayers) { renderPromptLayers(); return; }
     currentPlaybookEntries = (await loadAllPlaybooks().catch(() => []))
       .map(pb => ({ id: pb.id, title: pb.title || pb.id, description: pb.desc || '', ...evalPlaybookAvailability(pb, caps) }));
     catalogReferences = '';
@@ -2387,7 +2395,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const currentProvider = (currentConfig.providers || []).find(p => p.id === provider.id);
       if (currentProvider) catalogReferences += await buildModelHint(currentConfig, currentProvider);
     }
-    if (JSON.stringify(effectiveSkillSelection(session, currentConfig)) !== cacheSkillSelection) currentSkillEntries = [];
+    if (skillSelectionKey(currentConfig) !== cacheSkillSelection) currentSkillEntries = [];
     renderPromptLayers();
   };
   // Context governance budgets every layer regardless of wire placement (legacy user prefix or Claude layers).
@@ -2514,7 +2522,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.
     // A revoked skill or memory selection must not survive an intervening await.
-    if (useCachePromptLayers && JSON.stringify(effectiveSkillSelection(session, cacheSkillConfig)) !== cacheSkillSelection) {
+    if (!stewardVolatile && skillSelectionKey(cacheSkillConfig) !== cacheSkillSelection) {
       currentSkillEntries = [];
       renderPromptLayers();
     }
@@ -4544,6 +4552,21 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // (分类先于落盘助手消息算:失败段要带着它写进 segments。)
   // 被中止、被拒计划的回合同样记下「派出去了」:后台子代理与回合 abort 脱钩,照样会跑完。
   const resourceDelegated = !!resourceUsage && resourceWorkDelegated();
+  // 没有连续读完整份说明时只报告事实，避免自动重跑已经产生副作用的任务。
+  if (partialSkills.length && ok && !aborted && !planRejected) {
+    const incomplete = partialSkills.filter(id => {
+      let next = 0;
+      for (const tc of toolCalls) {
+        if (tc.name !== 'skill_read' || tc.input?.id !== id || !tc.result?.ok) continue;
+        if (tc.input.file && tc.input.file !== 'SKILL.md') continue;
+        if ((tc.input.offset ?? 0) !== next) continue;
+        if (tc.result.truncated === false) return false;
+        if (tc.result.nextOffset > next) next = tc.result.nextOffset;
+      }
+      return true;
+    });
+    if (incomplete.length) onEvent({ type: 'stderr', text: '[技能] 以下技能只附带了部分说明，本轮未记录到完整的 skill_read 读取：' + incomplete.join('、') });
+  }
   const resourceGap = pendingThreadResources(resourceUsage);
   const resourceFailure = ok && !aborted && !planRejected && !!resourceGap;
   if (resourceFailure) {
