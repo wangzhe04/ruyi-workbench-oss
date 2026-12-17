@@ -4933,6 +4933,13 @@
           ]
         },
         {
+          "provider": "04jt-motion-assessment.js",
+          "symbol": "RuyiMotionAssessment",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jy-hyperlink-evidence.js",
           "symbol": "RuyiMotionEvidence",
           "kinds": [

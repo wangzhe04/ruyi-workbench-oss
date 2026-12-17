@@ -11,15 +11,18 @@ const RuyiMotionBrief=(()=>{
   const matchesDigest=(x,y)=>x.path===y.path && x.sha256===y.sha256;
   const keys=['generations','candidates','repairs','reviews','auditions','frameSteps'];
   const capabilities={
-    action:'First run hyperlink action=brief with brief {activity,seconds,style?,purpose?,samples?,steps?,budget?,refs?,query?,referenceRef?,...constraints}. Put optional English prompt in top-level prompt.',
+    action:'Use hyperlink action=brief. It searches the library first. Put an optional short English action sentence in top-level prompt. All motion constraints belong INSIDE brief. Frame numbers are zero-based at 30fps. Include only known fields.',
+    example:{action:'brief',prompt:'A person jogs ahead.',brief:{activity:'run',style:'neutral',seconds:3,
+      rootPath:[{frame:0,x:0,z:0},{frame:89,x:0,z:6}],samples:3,budget:{generations:1,candidates:3,reviews:1},returnNext:true}},
     activities:shape.activities,styles:shape.styles,purposes:intent.purposes,
     constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
     reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
+    intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate. For a stop specify criteria {startSpeedMin,endSpeedMax,brakingMinFraction}. For turn, jump or slide use absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     maximum:intent.maxima,
-    follow:'Only after authorization call next.tool with next.arguments including rlinkBrief. Recheck with brief {id:briefId}. Use kimodo_status for pending jobs. Never restart to bypass a limit. A shortlist needs visual review, not automatic import.'
+    follow:'Use brief.returnNext=true to receive the next proposal in each reply. Only after authorization call next.tool on toolbox-kimodo with next.arguments including rlinkBrief. Resume with brief {id:briefId}. Poll pending jobs by kimodo_status. Never restart to bypass a limit. A shortlist still needs visual review and separate import authorization.'
   };
   function remember(id,value) {
     const now=Date.now();
@@ -203,7 +206,8 @@ const RuyiMotionBrief=(()=>{
       }
       const auditionStep=[...history].reverse().find(e=>e.claim.tool==='motion_audition');
       const audit=auditionStep?.row?.audition;
-      if (!audit || audit.briefId!==id || !['motion_audition','kimodo_review'].includes(claim.tool))
+      if (!audit || audit.briefId!==id || audit.intent!==p.checks.intent ||
+          !['motion_audition','kimodo_review'].includes(claim.tool))
         return stop('stop','scope_changed');
       if (audit.reference?.sourceSha256!==reference?.sha256 || reference &&
           (auditionStep.row.sources?.at(-1)!==reference.path || audit.reference.frames!==reference.frames ||
@@ -224,14 +228,25 @@ const RuyiMotionBrief=(()=>{
             c.eligible && (c.status!=='passed' || c.checks.criteria!=='passed' || !c.checks.biomechanics ||
             ['scene','space'].some(k=>p.checks[k] && c.checks[k]!=='passed') ||
             p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
-            p.checks.criteria.carriedBox && !boxPassed(c,p.checks.criteria.carriedBox)))
+            !criteriaPassed(c,p.checks.criteria)))
           return stop('stop','scope_changed');
         assessed.push({c,master:{...master,previews:source.previews||[]}});
       }
-      const {c,master}=assessed[0];
+      const {c,master}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
       output.audition={run:auditionStep.row.run,eligible:audit.eligibleCount,total:audit.count,
+        ...(audit.intent?{intent:audit.intent}:{}),
         shortlist:assessed.slice(0,3).map(({c,master:m})=>({ref:m.ref,status:c.status,score:c.score,
+          ...(c.intent?{intentStatus:c.intent.status,intentScore:c.intent.score,reasons:c.intent.reasons}:{}),
           ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
+      if (audit.intent && audit.eligibleCount && !audit.recommendedIndex) {
+        // A database full of the wrong action must not trigger its preview.
+        // At most one already-budgeted fresh batch may resolve a library miss.
+        if (claim.tool==='motion_audition' && used.generations===0 && remain('generations') && count && remain('auditions'))
+          return generate('intent_conflict');
+        return stop('stop','intent_conflict');
+      }
+      if (c.intent && c.intent.status!=='supported')
+        output.guidance.push('Movement evidence is weak or missing. Confirm the requested action and timing visually.');
       if (audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex) {
         output.candidate=master.ref;
         if (claim.tool==='kimodo_review') {
@@ -281,6 +296,13 @@ const RuyiMotionBrief=(()=>{
     }
     async function inspect(brief,prompt) {
       if (!identity || !ctx.session?.id) return invalid('Enable the Motion Engine for this session first.');
+      // A presentation preference must never create another budget.
+      const inline=brief?.returnNext===true;
+      if (brief?.returnNext!==undefined) {
+        if (typeof brief.returnNext!=='boolean' || Array.isArray(brief)) return invalid('Use a boolean returnNext flag.');
+        const {returnNext,...rest}=brief;
+        brief=rest;
+      }
       let id,initial;
       if (brief?.id!==undefined) {
         if (!isId(brief.id) || !shape.fields(brief,['id'])) return invalid('Use brief {id} to resume a controlled workflow.');
@@ -304,8 +326,28 @@ const RuyiMotionBrief=(()=>{
       if (prompt!==undefined && (typeof prompt!=='string' || sha(prompt.trim())!==state.plan.intent.promptHash))
         return invalid('The prompt changed. Inspect the existing brief and account for earlier work first.');
       const {output}=await decide(id,state,prompt);
+      if (inline && output.next) output.next.arguments.rlinkBrief.returnNext=true;
       if (!state.history.length && initial && output.next) remember(id,initial);
       return output;
+    }
+    // Never execute here. Returning the next bounded proposal with the
+    // current receipt saves a provider round trip while preserving the same
+    // tool permission, evidence validation, argument binding and wx claim.
+    async function advance(ticket,receipt) {
+      if (!ticket.returnNext || !receipt.ok || receipt.pending) return receipt;
+      const state=await records(ticket.id);
+      if (!state || state.history.length!==ticket.step) return receipt;
+      const {output}=await decide(ticket.id,state);
+      if (output.step!==ticket.step+1 || output.stage==='resume' && output.next?.arguments.id===receipt.id) return receipt;
+      const next={...receipt,stage:output.stage,reasons:output.reasons,budget:output.budget};
+      if (output.next) {
+        next.next=output.next;
+        next.next.arguments.rlinkBrief.returnNext=true;
+      } else delete next.next;
+      if (output.candidate) next.candidate=output.candidate;
+      if (output.preview) next.preview=output.preview;
+      if (output.audition) next.shortlist=output.audition.shortlist;
+      return next;
     }
     async function submission(tool,input,ticket) {
       if (!identity || !ctx.session?.id || !shape.fields(ticket,['id','step','signature']) || !isId(ticket.id) ||
@@ -363,9 +405,23 @@ const RuyiMotionBrief=(()=>{
       });
       return {ok:true,expanded:{...planned.expanded,idempotencyKey},reserve,compact:true};
     }
-    return {inspect,submission};
+    async function prepare(tool,input,ticket) {
+      if (ticket?.returnNext!==true) return submission(tool,input,ticket);
+      const {returnNext,...authorization}=ticket;
+      const result=await submission(tool,input,authorization);
+      if (result.ok) result.advance=receipt=>advance(ticket,receipt);
+      return result;
+    }
+    return {inspect,submission:prepare};
   }
-  function boxPassed(c,box) {
+  function criteriaPassed(c,limits) {
+    for (const [criterion,key] of Object.entries(RuyiMotionAssessment.motionBounds)) {
+      if (!(criterion in limits)) continue;
+      const value=c.metrics[key];
+      if (!Number.isFinite(value) || (criterion==='endSpeedMax'?value>limits[criterion]:value<limits[criterion])) return false;
+    }
+    const box=limits.carriedBox;
+    if (!box) return true;
     const m=c.metrics;
     return shape.finite(m?.carriedBoxPenetrationMetres,0,box.toleranceMetres??0) &&
       m.carriedBoxMeasuredFrames===(box.endFrame??c.frames)-(box.startFrame??0);
@@ -378,6 +434,11 @@ const RuyiMotionBrief=(()=>{
       briefId:ticket.id,next:{tool:'hyperlink',arguments:{action:'brief',brief:{id:ticket.id}}},reviewRequired:true};
     if (row.audition) result.eligibility={status:row.audition.status,eligible:row.audition.eligibleCount,
       total:row.audition.count,recommendedIndex:row.audition.recommendedIndex};
+    if (row.audition?.intent) {
+      const pick=row.audition.candidates.find(c=>c.index===row.audition.recommendedIndex);
+      result.eligibility.intent=row.audition.intent;
+      result.eligibility.intentStatus=pick?.intent?.status??(row.audition.eligibleCount?'conflict':'inconclusive');
+    }
     if (pending) {
       result.pending=true;
       result.next={tool:'kimodo_status',arguments:{id:row.jobId,rlinkWait:120,rlinkBrief:ticket}};

@@ -57,6 +57,59 @@ async function main() {
       }
       return wire.decodeCompletion(r.parsed);
     }
+    if (process.argv[2]==='--walk-plan') {
+      // Export only the small, validated synthetic case for the isolated
+      // economy harness. Its separate generation switch remains mandatory.
+      const file=process.argv[3];
+      assert(file && path.isAbsolute(file) && file.endsWith('.json') && !fs.existsSync(file));
+      const caps=await app.toolCall('hyperlink',{action:'capabilities'},ctx);
+      const dialog=[{role:'system',content:app.getPromptPack('zh-CN').capability.motionBrief+
+        ' 已经拿到了 capabilities。action=brief 自带查库，预检时无需单独查库。项目坐标 Y 向上，前方是 +Z，起点在原点，30 帧每秒。'+
+        '用 rootPath 记录首尾帧的位置，末帧索引是总帧数减一。顶层 prompt 只放一句简短英文动作描述，最多 30 个单词。' + JSON.stringify(caps.brief)},
+        {role:'user',content:'给原创角色做一段两秒的自然走路动作，从起点走到正前方两米处。最多生成两个候选，只预览优选，先别导入。'}];
+      let args;
+      for (let step=0;step<3;step++) {
+        const plan=await request('walk-plan-'+(step+1),dialog);
+        assert.equal(plan.toolCalls.length,1);
+        const call=plan.toolCalls[0];
+        assert.equal(call.name,'hyperlink');
+        args=JSON.parse(call.rawArgs);
+        assert(['capabilities','library','brief'].includes(args.action));
+        console.log('READ',args.action);
+        if (args.action==='brief') break;
+        const result=await app.toolCall('hyperlink',args,ctx);
+        assert(result.ok);
+        // The two dummy artifacts have no approved motion fidelity or rig.
+        const content=args.action==='capabilities'?caps.brief:{usableMasters:result.items.filter(i=>i.skeleton).length};
+        dialog.push({role:'assistant',content:null,tool_calls:[{id:call.id,type:'function',function:{name:call.name,arguments:call.rawArgs}}]},
+          {role:'tool',tool_call_id:call.id,content:JSON.stringify(content)});
+      }
+      assert.equal(args.action,'brief');
+      const {activity,seconds,rootPath}=args.brief;
+      console.log('CHECK walk request',JSON.stringify({walk:activity==='walk',seconds:seconds===2,keys:Array.isArray(rootPath)?rootPath.length:0,
+        frames:Array.isArray(rootPath)?rootPath.slice(0,8).map(p=>['frame','x','z'].map(k=>Number.isFinite(p[k])?p[k]:null)):[],
+        promptLength:typeof args.prompt==='string'?args.prompt.length:0}));
+      assert.equal(activity,'walk');
+      assert.equal(seconds,2);
+      assert.deepEqual(rootPath?.[0],{frame:0,x:0,z:0});
+      assert.deepEqual(rootPath?.at(-1),{frame:59,x:0,z:2});
+      assert(rootPath.length<=8 && rootPath.every(p=>p.x===0 && p.z>=0 && p.z<=2));
+      assert.match(args.prompt,/^[A-Za-z0-9 .,!?()'\-]{10,420}$/);
+      assert(/walk/i.test(args.prompt) && !/sk-|key|password|credential/i.test(args.prompt));
+      // The local operator owns the ceilings and device selection. No
+      // provider-supplied paths, costs, permissions or script fields survive.
+      const brief={activity,seconds,rootPath,device:'cpu',steps:24,samples:2,seed:42,returnNext:true,
+        budget:{generations:1,candidates:2,repairs:0,reviews:1,auditions:1,frameSteps:2880}};
+      const proposal=await app.toolCall('hyperlink',{action:'brief',brief,prompt:args.prompt},ctx);
+      assert.equal(proposal.stage,'generate');
+      assert.equal(proposal.estimate.frameSteps,2880);
+      assert.equal(proposal.executed,false);
+      const spec={brief,prompt:args.prompt,inputs:[],cost:brief.budget,fullPreview:true,
+        stages:['generate','audition','review','ready'],providerUsage:usage};
+      fs.writeFileSync(file,JSON.stringify(spec,null,2)+'\n',{encoding:'utf8',flag:'wx',mode:0o600});
+      console.log('PASS one natural request -> validated 60-frame walk, two-metre route. No engine calls.');
+      return;
+    }
     if (process.argv.includes('--budget')) {
       const caps=await app.toolCall('hyperlink',{action:'capabilities'},ctx);
       assert.equal(caps.ok,true);

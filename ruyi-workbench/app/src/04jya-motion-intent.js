@@ -77,6 +77,7 @@ const RuyiMotionIntent=(()=>{
     if (cap.frameSteps===undefined) cap.frameSteps=Math.min(maxima.frameSteps,steps*frames*cap.candidates);
     const checks=pick(raw,['groundMetres','loopMode','limits','scene','space','targets']);
     checks.biomechanics={activity,style,...raw.biomechanics};
+    if (RuyiMotionPolicy.intents.includes(activity)) checks.intent=activity;
     checks.criteria={...raw.criteria};
     if (!('framesMin' in checks.criteria || 'framesMax' in checks.criteria))
       Object.assign(checks.criteria,{framesMin:frames,framesMax:frames});
@@ -142,7 +143,8 @@ const RuyiMotionIntent=(()=>{
     const delta=(frames-1)/30;
     if (c.framesMin>frames || c.framesMax<frames || c.displacementMinMetres>c.pathMaxMetres ||
         c.pathMinMetres>c.speedMax*delta || c.displacementMinMetres>c.speedMax*delta ||
-        c.pathMaxMetres<c.speedMin*delta) reasons.add('intent_conflict');
+        c.pathMaxMetres<c.speedMin*delta || c.absTurnMinDegrees>Math.max(Math.abs(c.turnMinDegrees),Math.abs(c.turnMaxDegrees)))
+      reasons.add('intent_conflict');
     const inside=space.filter(r=>r.mode==='inside');
     for (const a of inside) for (const b of inside) {
       if (a.joint!==b.joint || !overlap(a,b)) continue;

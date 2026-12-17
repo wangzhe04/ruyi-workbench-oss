@@ -646,6 +646,12 @@ Object.assign(RuyiHyperLink, (() => {
                 row.editor.targetRig.supportHeightP95Metres=rig.supportHeightP95Metres;
             }
           }
+          if (rig?.comparison!==undefined) {
+            const checked=engine==='godot' && row.editor.targetRig &&
+              RuyiMotionAssessment.rigComparison(rig.comparison,frames,rig.rootMotion);
+            if (!checked) row.state='invalid';
+            else row.editor.targetRig.comparison=checked;
+          }
           row.delivery='editor_asset_reloaded';
         }
       }
@@ -732,7 +738,13 @@ Object.assign(RuyiHyperLink, (() => {
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...view(row), ...(pending ? { reason, resume: { tool: 'kimodo_status', id, rlinkWait: 120, ...(mastersOnly?{scope:'masters'}:{}) } } : {}) };
     if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
-    if (managed) return RuyiMotionBrief.compact(rlinkBrief,row,pending?{reason,resume:rlink.resume}:{},pending);
+    if (managed) {
+      const receipt=RuyiMotionBrief.compact(rlinkBrief,row,pending?{reason,resume:rlink.resume}:{},pending);
+      if (!managed.advance || row.recorded===false) return receipt;
+      let next;
+      try { next=await managed.advance(receipt); } catch { next=receipt; }
+      return await authorize(false)?next:revoked();
+    }
     return { ...result, ok: row.state === 'done' || pending, rlink,
       ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
   }

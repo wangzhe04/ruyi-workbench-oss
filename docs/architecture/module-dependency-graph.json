@@ -5,8 +5,8 @@
   "summary": {
     "modules": 160,
     "providedSymbols": 4820,
-    "requiredSymbols": 4691,
-    "edges": 1027,
+    "requiredSymbols": 4692,
+    "edges": 1028,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -5072,6 +5072,13 @@
         {
           "provider": "04js-motion-policy.js",
           "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jt-motion-assessment.js",
+          "symbol": "RuyiMotionAssessment",
           "kinds": [
             "read"
           ]
@@ -40742,6 +40749,14 @@
       "to": "04js-motion-policy.js",
       "symbols": [
         "RuyiMotionPolicy"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jyz-hyperlink-brief.js",
+      "to": "04jt-motion-assessment.js",
+      "symbols": [
+        "RuyiMotionAssessment"
       ],
       "direction": "backward"
     },

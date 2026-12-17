@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 160 | 4820 | 4691 | 1027 | 67 | 0 | 1 |
+| 160 | 4820 | 4692 | 1028 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -81,7 +81,7 @@
 | 63 | `04jx-hyperlink-sync.js` | unclassified | 2 | 0 | 0 |
 | 64 | `04jy-hyperlink-evidence.js` | unclassified | 1 | 2 | 2 |
 | 65 | `04jya-motion-intent.js` | unclassified | 1 | 2 | 2 |
-| 66 | `04jyz-hyperlink-brief.js` | unclassified | 1 | 6 | 4 |
+| 66 | `04jyz-hyperlink-brief.js` | unclassified | 1 | 7 | 5 |
 | 67 | `04jz-hyperlink-plans.js` | unclassified | 2 | 4 | 3 |
 | 68 | `04k-hyperlink.js` | foundation | 0 | 26 | 12 |
 | 69 | `05-claude-engine.js` | engine | 81 | 156 | 26 |
@@ -329,6 +329,7 @@
 | `04jya-motion-intent.js` | `04jy-hyperlink-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04jyz-hyperlink-brief.js` | `00-boot.js` | backward | `fsp`, `path`, `runKeyedChain` |
 | `04jyz-hyperlink-brief.js` | `04js-motion-policy.js` | backward | `RuyiMotionPolicy` |
+| `04jyz-hyperlink-brief.js` | `04jt-motion-assessment.js` | backward | `RuyiMotionAssessment` |
 | `04jyz-hyperlink-brief.js` | `04jy-hyperlink-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04jyz-hyperlink-brief.js` | `04jya-motion-intent.js` | backward | `RuyiMotionIntent` |
 | `04jz-hyperlink-plans.js` | `00-boot.js` | backward | `fsp`, `path` |

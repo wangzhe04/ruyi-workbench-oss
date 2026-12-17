@@ -42,7 +42,7 @@ async function main() {
     const preview=()=>inspect({action:'brief',brief,...(spec.prompt?{prompt:spec.prompt}:{})});
     let plan=checked(await preview());
     const id=plan.briefId,stages=[],jobs=[];
-    let compactBytes=0,fullBytes=0,restarts=0,modelCalls=0;
+    let compactBytes=0,fullBytes=0,restarts=0,modelCalls=0,inlineSteps=0;
     for (let i=0;i<=19;i++) {
       stages.push(plan.stage);
       console.log('STAGE',plan.stage,plan.reasons.join(','),plan.audition?.eligible,plan.audition?.total,plan.candidate||'');
@@ -84,7 +84,17 @@ async function main() {
       const replay=await mcp(tool,{...input,rlinkWait:0});
       assert.equal(replay.ok,false,'A stale ticket must not dispatch work');
       assert.equal(replay.code,'rlink.brief');
-      plan=checked(await inspect({action:'brief',brief:{id},...(spec.prompt?{prompt:spec.prompt}:{})}));
+      const refreshed=checked(await inspect({action:'brief',brief:{id,...(brief.returnNext?{returnNext:true}:{})},
+        ...(spec.prompt?{prompt:spec.prompt}:{})}));
+      if (brief.returnNext) {
+        assert.equal(ack.stage,refreshed.stage);
+        assert.deepEqual(ack.next,refreshed.next);
+        assert.deepEqual(ack.preview,refreshed.preview);
+        assert.deepEqual(ack.budget,refreshed.budget);
+        assert.equal(ack.candidate,refreshed.candidate);
+        inlineSteps++;
+        plan={...ack,executed:false,audition:refreshed.audition};
+      } else plan=refreshed;
     }
     assert.deepEqual(stages,spec.stages);
     assert.equal(plan.reviewRequired,true);
@@ -100,7 +110,7 @@ async function main() {
     assert.equal(repeated.briefId,id);
     assert.equal((await inspect({action:'tracks'})).tracks?.length||0,0);
     assert(fullBytes>compactBytes || !jobs.length);
-    console.log('PASS',JSON.stringify({stages,jobs,cost:plan.budget.used,compactBytes,fullBytes,
+    console.log('PASS',JSON.stringify({stages,jobs,cost:plan.budget.used,compactBytes,fullBytes,inlineSteps,
       durationMs:Date.now()-start,preview:plan.preview,reviewRequired:plan.reviewRequired}));
   } finally {
     await stop();

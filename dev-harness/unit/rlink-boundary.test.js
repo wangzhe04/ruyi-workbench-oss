@@ -1049,6 +1049,13 @@ test('timeline, subtitle and source scope enforce permissions and exclude arbitr
 const getBrief=(brief,context=ctx,prompt)=>link.inspect({action:'brief',brief,prompt},context,context.config);
 const runner=(plan,context=ctx,extra={})=>link.call(client,{serverId,toolName:plan.next.tool},
   {...plan.next.arguments,...extra},context);
+const motionCue=(activity='walk',status='supported')=>({
+  activity,status,score:status==='supported'?90:status==='conflict'?5:null,
+  signals:{startSpeedMetresPerSecond:1.4,middleSpeedMetresPerSecond:1.4,endSpeedMetresPerSecond:1.4,
+    brakingFraction:0,apexMetres:.01,sidewaysFraction:.05,absTurnDegrees:3,footLiftMetres:.04,
+    stepAlternations:4,supportStatus:'estimated',doubleSupportFraction:.2},
+  reasons:[status==='supported'?'alternating_steps':'still_moving']
+});
 async function controlled(work) {
   const tools=client.tools,call=client.callTool, sent=[];
   const statusById=new Map();
@@ -1067,6 +1074,11 @@ async function controlled(work) {
           issueCount:0,issues:[],metrics:{maxRootAcceleration:5}}));
         const audition={schema:'ruyi.motion.audition.v1',reviewRequired:true,status:'passed',briefId:args.briefId,
           count:candidates.length,eligibleCount:candidates.length,recommendedIndex:1,candidates};
+        if (args.intent) {
+          audition.intent=args.intent;
+          for (const item of candidates) item.intent=motionCue(args.intent,args.intent==='stop'?'conflict':'supported');
+          if (args.intent==='stop') audition.recommendedIndex=null;
+        }
         return {ok:true,id,state:'done',files:[file],rlink:{schema,operation:name,profile:'motion',audition,
           sources:args.motions,sourceHashes:args.expectedSources,
           artifacts:[{type:'motion.audition',role:'metadata',bytes:100,path:file,sha256:sha(file)}],
@@ -1276,6 +1288,39 @@ test('the optional reference is outside the shortlist, pinned to the source and 
   assert.equal((await getBrief({id:p.briefId},c)).stage,'stop');
 }));
 
+test('inline next proposals remove extra planning queries without authorizing the next job or resetting a budget',()=>controlled(async(c,sent)=>{
+  const base={activity:'walk',samples:1,device:'cpu',budget:{generations:1,candidates:1}};
+  const first=await getBrief({...base,returnNext:true},c);
+  const id=first.briefId;
+  assert.equal((await getBrief(base,c)).briefId,id);
+  assert.equal((await getBrief({...base,returnNext:'true'},c)).ok,false);
+  const pending=await runner(first,c,{rlinkWait:0});
+  assert.equal(pending.pending,true);
+  assert.equal(sent.length,1);
+  assert.equal(pending.next.arguments.rlinkBrief.returnNext,true);
+  const done=await runner(pending,c);
+  assert.equal(done.stage,'audition');
+  assert.equal(done.next.tool,'motion_audition');
+  assert.equal(done.next.arguments.rlinkBrief.returnNext,true);
+  assert.equal(sent.length,2);
+  assert.equal((await runner(done,c,{motions:[]})).ok,false);
+  const scored=await runner(done,c);
+  assert.equal(sent.length,3);
+  assert.equal(scored.next.tool,'kimodo_review');
+  assert.equal(scored.eligibility.intentStatus,'supported');
+  assert.deepEqual((await getBrief({id,returnNext:true},c)).next,scored.next);
+  assert.equal((await runner(done,c)).ok,false);
+  const ready=await runner(scored,c);
+  assert.equal(ready.next,undefined);
+  assert.equal(ready.stage,'ready');
+  assert.equal(ready.preview.full,true);
+  assert.equal(ready.reviewRequired,true);
+  assert.equal(ready.budget.used.generations,1);
+  assert.equal(ready.budget.used.reviews,1);
+  assert.deepEqual(ready.budget.used,(await getBrief({...base,returnNext:false},c)).budget.used);
+  assert.equal(sent.length,4);
+}));
+
 test('audition rejects invented style votes, invalid wrist timing and swapped or missing reference bindings',()=>{
   const names=['a','b','guide'].map(k=>'jobs/'+sha(k).slice(0,32)+'/motion.npz');
   const sourceHashes=Object.fromEntries(names.map(s=>[s,sha(s)]));
@@ -1309,6 +1354,68 @@ test('audition rejects invented style votes, invalid wrist timing and swapped or
   const partial=app.RuyiMotionBrief.compact({id:sha('x')},{state:'partial'}, {},false);
   assert.equal(partial.ok,false);
   assert.equal(partial.partial,true);
+});
+
+test('a technically valid run cannot impersonate a stop even when the style score is excellent',()=>controlled(async(c,sent)=>{
+  const a=complete(sha('wrong-intent').slice(0,32));
+  Object.assign(a.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated'});
+  const {ref}=(await status(a,c)).rlink.artifacts[0];
+  const base={activity:'stop',refs:[ref],budget:{generations:0,repairs:1,reviews:1}};
+  const p=await getBrief(base,c);
+  assert.equal(p.stage,'audition');
+  const r=await runner(p,c);
+  assert.equal(r.eligibility.eligible,1);
+  assert.equal(r.eligibility.recommendedIndex,null);
+  assert.equal(r.eligibility.intentStatus,'conflict');
+  const final=await getBrief({id:p.briefId},c);
+  assert.equal(final.stage,'stop');
+  assert.deepEqual(final.reasons,['intent_conflict']);
+  assert.equal(final.next,undefined);
+  assert.equal(final.candidate,undefined);
+  assert.equal(final.budget.used.reviews,0);
+  const inScope=await getBrief({...base,budget:{generations:1,candidates:1}},c);
+  await runner(inScope,c);
+  assert.equal((await getBrief({id:inScope.briefId},c)).stage,'generate');
+  assert.deepEqual(sent.map(t=>t.name),['kimodo_status','motion_audition','motion_audition']);
+  assert.equal((await getBrief({activity:'turn',criteria:{absTurnMinDegrees:90,turnMaxDegrees:30,turnMinDegrees:-30}},c)).stage,'blocked');
+}));
+
+test('movement evidence is ordered inside each hard tier and cannot be invented by a higher score',()=>{
+  const paths=['first','second'].map(x=>'jobs/'+sha(x).slice(0,32)+'/motion.npz');
+  const sourceHashes=Object.fromEntries(paths.map(p=>[p,sha(p)]));
+  const run=mutate=>{
+    const candidates=[1,2].map(index=>({index,sha256:sha(paths[index-1]),frames:60,joints:77,fps:30,status:'passed',
+      eligible:true,score:index===1?2:100,issueCount:0,checks:{criteria:'passed'},issues:[],
+      metrics:{startSpeedMetresPerSecond:1.4},intent:motionCue('walk',index===1?'supported':'conflict')}));
+    const v={schema:'ruyi.motion.audition.v1',status:'passed',count:2,eligibleCount:2,recommendedIndex:1,
+      reviewRequired:true,intent:'walk',candidates};
+    mutate(v,candidates[0].intent);
+    return app.RuyiMotionAssessment.audition({audition:v,sources:paths,sourceHashes},{},require('node:util').isDeepStrictEqual);
+  };
+  assert.equal(run(()=>{}).recommendedIndex,1);
+  for (const bad of [v=>v.candidates.reverse(),v=>v.recommendedIndex=2,v=>v.intent='stop',v=>delete v.candidates[0].intent,
+    (v,c)=>c.score=15,(v,c)=>c.signals.brakingFraction=1.1,(v,c)=>c.signals.startSpeedMetresPerSecond=.9,
+    (v,c)=>c.signals.stepAlternations=60,(v,c)=>c.reasons=['instructions'],(v,c)=>c.signals.supportStatus='sparse'])
+    assert.equal(run(bad),undefined);
+});
+
+test('target rig diagnostics distinguish native reload, hand and ankle offsets, missing support, and support-relative drift',()=>{
+  const m={schema:'ruyi.motion.rig-comparison.v1',framesChecked:60,nativePositionMaxMetres:1e-6,nativePeakFrame:4,
+    wristOffsetP95Metres:.04,wristOffsetMaxMetres:.05,wristPeakFrame:54,wristPeakSide:'left',
+    ankleOffsetP95Metres:.024,ankleOffsetMaxMetres:.028,anklePeakFrame:52,anklePeakSide:'right',
+    supportFrames:16,supportRuns:1,supportHeightP95Metres:.002,supportHeightMaxMetres:.003,
+    supportPeakFrame:52,supportPeakJoint:'left-foot',scaledSourceDriftMetres:.007,targetDriftMetres:.01,
+    driftPeakFrame:51,driftPeakJoint:'left-toes',driftWindow:[42,58]};
+  const check=(x={},mode='travel')=>app.RuyiMotionAssessment.rigComparison({...m,...x},60,mode);
+  assert.deepEqual(check({instructions:'ignored'}),m);
+  for (const bad of [{nativePositionMaxMetres:.004},{wristPeakFrame:60},{anklePeakSide:'upper'},
+    {framesChecked:55},{supportHeightP95Metres:.009},{driftWindow:[42,51]},{supportRuns:0},{supportFrames:0},
+    {driftPeakJoint:'root'},{driftPeakFrame:null},{scaledSourceDriftMetres:-1}]) assert.equal(check(bad),undefined);
+  assert.equal(check({},'inPlace'),undefined);
+  const noDrift={scaledSourceDriftMetres:null,targetDriftMetres:null,driftPeakFrame:null,driftPeakJoint:null,driftWindow:null};
+  assert.equal(check(noDrift,'inPlace').targetDriftMetres,null);
+  assert.equal(check({...noDrift,supportRuns:0,supportFrames:0,supportHeightP95Metres:null,supportHeightMaxMetres:null,
+    supportPeakFrame:null,supportPeakJoint:null}).targetDriftMetres,null);
 });
 
 test('a refused or interrupted submission leaves no phantom submitting job', async()=>{

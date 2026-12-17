@@ -21,6 +21,7 @@ const RuyiMotionPolicy=(()=>{
   }
   const activities=['general','idle','walk','run','turn','jump','interaction','dance','stop','slide'];
   const styles=['neutral','restrained','expressive'];
+  const intents=['idle','walk','run','turn','stop','jump','slide'];
   const both=labels=>['left','right'].flatMap(s=>labels.map(x=>s+x));
   const bones=['lowerSpine','middleSpine','upperSpine','neck',...both(['UpperArm','Forearm','Wrist','Thigh','Shin','Ankle'])];
   const angles=[...both(['ElbowFlexion','KneeFlexion']),'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw',
@@ -45,6 +46,8 @@ const RuyiMotionPolicy=(()=>{
   }
   const criterionBounds={
     framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
+    startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
+    apexMinMetres:[0,1000],sidewaysMinFraction:[0,1],absTurnMinDegrees:[0,36000],
     turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
     displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
     maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],
@@ -79,5 +82,5 @@ const RuyiMotionPolicy=(()=>{
     return true;
   }
   return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
-    criteria,criterionBounds,joints,effectors});
+    criteria,criterionBounds,joints,effectors,intents});
 })();
