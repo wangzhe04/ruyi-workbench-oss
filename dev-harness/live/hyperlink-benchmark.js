@@ -32,7 +32,7 @@ async function main(){
     const job=i=>cut('j'+i), run=i=>cut(identity+'/'+job(i)), file=i=>'jobs/'+job(i)+'/motion.npz';
     for(let i=0;i<count;i++){
       const a={ref:'rlink:'+run(i)+':0',type:'motion.clip',role:'master',bytes:4096,path:file(i),fps:30,
-        frames:60,joints:77,skeleton:'SOMA',sha256:hash('h'+i),fidelity:'native_skeleton'};
+        frames:60,joints:77,skeleton:'somaskel77',sha256:hash('h'+i),fidelity:'native_skeleton'};
       const source=file(i-1), derived=i%20!==0;
       fs.writeFileSync(path.join(dir,run(i)+'.json'),JSON.stringify({schema:'ruyi.hyperlink.v1',run:run(i),jobId:job(i),identity,
         profile:'motion',state:'done',digest:hash(JSON.stringify([a])),artifacts:[a],updated:10000+i,created:10000+i,
@@ -40,15 +40,21 @@ async function main(){
         ...(derived?{sources:[source],sourceHashes:{[source]:hash('h'+(i-1))},settings:{unreal:false},timeline:{ranges:[
           {source,sourceStart:0,sourceEnd:60,sourceFps:30,startFrame:0,endExclusive:60}]}}:{})}));
     }
-    for(const action of ['list','library','impact']){
+    for(const action of ['list','library','impact','brief']){
       const api=load().RuyiHyperLink;
-      const args=action==='impact'?{action,ref:'rlink:'+run(0)+':0',startFrame:1,endFrame:4}:{action};
+      const refs=Array.from({length:Math.min(count,12)},(_,i)=>'rlink:'+run(i)+':0');
+      const args=action==='impact'?{action,ref:refs[0],startFrame:1,endFrame:4}:
+        action==='brief'?{action,brief:{activity:'walk',refs,budget:{generations:0}}}:{action};
       const times=[];
       for(let i=0;i<=repeats;i++){
         const before=performance.now(), value=await api.inspect(args,ctx,config);
         times.push(+(performance.now()-before).toFixed(2));
         assert(value.ok,JSON.stringify(value).slice(0,220));
-        if(action==='impact') assert.equal(value.nodeCount,Math.min(count,20));
+        if(action==='brief') {
+          assert.equal(value.stage,'audition');
+          assert.deepEqual(value.matches.map(m=>m.ref),refs);
+          assert.equal(value.estimate.frameSteps,0);
+        } else if(action==='impact') assert.equal(value.nodeCount,Math.min(count,20));
         else {assert.equal(value.total,count);assert.equal(value.items[0].run,run(count-1));}
       }
       const firstMs=times.shift(),sort=times.slice().sort((a,b)=>a-b);

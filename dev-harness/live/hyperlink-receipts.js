@@ -39,6 +39,29 @@ async function main() {
       const item=(await app.RuyiHyperLink.inspect({action:'inspect',run:result.rlink.run},ctx,config)).receipt;
       assert.equal(item.operation,manifest.operation);
       assert.equal(item.artifacts.length,manifest.artifacts.length);
+      if (manifest.audition || manifest.analysis || manifest.editor?.targetRig) {
+        const short=await app.RuyiHyperLink.inspect({action:'inspect',run:item.run,
+          query:'motion:leftKneeFlexion,upperSpineTwist'},ctx,config);
+        assert(short.ok && short.receipt.summaryOnly && short.receipt.reviewRequired);
+        assert.equal(short.receipt.run,item.run);
+        assert.equal(short.receipt.artifacts,undefined);
+        if (manifest.audition) {
+          assert.equal(short.receipt.audition.recommendedIndex,manifest.audition.recommendedIndex);
+          assert.equal(short.receipt.audition.shortlist.length,Math.min(manifest.audition.count,3));
+          assert.equal(short.receipt.audition.omittedCount,Math.max(0,manifest.audition.count-3));
+          if (manifest.audition.reference) assert.equal(short.receipt.audition.reference.sourceSha256,manifest.audition.reference.sourceSha256);
+        }
+        if (manifest.editor?.targetRig) assert.deepEqual(short.receipt.editor.targetRig,item.editor.targetRig);
+        if (manifest.analysis?.biomechanics?.angles) {
+          for (const k of ['leftKneeFlexion','upperSpineTwist']) {
+            const original=manifest.analysis.biomechanics.angles.find(r=>r.metric===k);
+            const measured=short.receipt.analysis.biomechanics.angles[k];
+            assert.equal(measured?.maxDegrees,original?.maxDegrees);
+            assert.equal(measured?.maxFrame,original?.maxFrame);
+          }
+        }
+        console.log('BYTES',manifest.operation,Buffer.byteLength(JSON.stringify(item)),Buffer.byteLength(JSON.stringify(short.receipt)));
+      }
       if (manifest.promptBatch) assert.deepEqual(item.promptBatch,manifest.promptBatch);
       if (manifest.analysis) {
         assert.equal(item.analysis.status,manifest.analysis.status);
@@ -48,6 +71,11 @@ async function main() {
       }
       if (manifest.audition) {
         const report={...item.audition,candidates:item.audition.candidates.map(({ref,...row})=>row)};
+        if (item.audition.reference) {
+          const {ref,...source}=item.audition.reference;
+          if (ref) assert.match(ref,/^rlink:[a-f0-9]{32}:\d+$/);
+          report.reference=source;
+        }
         assert.deepEqual(report,manifest.audition);
         assert(!item.audition.candidates.some(r=>r.ref && !/^rlink:[a-f0-9]{32}:\d+$/.test(r.ref)));
       }

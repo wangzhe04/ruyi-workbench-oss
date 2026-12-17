@@ -652,6 +652,11 @@ Object.assign(RuyiHyperLink, (() => {
             if (!checked) row.state='invalid';
             else row.editor.targetRig.comparison=checked;
           }
+          if (rig?.footLock!==undefined) {
+            const lock=RuyiMotionAssessment.footLock(rig.footLock,row.editor.targetRig);
+            if (!lock) row.state='invalid';
+            else row.editor.targetRig.footLock=lock;
+          }
           row.delivery='editor_asset_reloaded';
         }
       }
@@ -1181,7 +1186,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx, names, catalog) {
+  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs) {
     if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
         args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
@@ -1195,7 +1200,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (row?.profile!=='motion'||!delivered(row)||row.legacy) continue;
       for (const a of row.artifacts||[]) {
         if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
-          masters.push({row,a});
+          if (!onlyRefs || onlyRefs.has(a.ref)) masters.push({row,a});
           if (!row.scope) full.add(a.path+'/'+a.sha256);
         } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
           const key=a.sourceSha256;
@@ -1224,7 +1229,7 @@ Object.assign(RuyiHyperLink, (() => {
     const annotations=await catalog.load(names,wanted?masters.filter(m=>wanted.includes(m.a.ref)):masters);
     const hits=masters.filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
-      if (!args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
+      if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
       const card=annotations(row,a);
       const speed=profile?.averageSpeedMetresPerSecond;
@@ -1280,6 +1285,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    if (!select && args.action==='capabilities' && args.query==='motion')
+      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
+        brief:RuyiMotionBrief.capabilities,measurements:RuyiMotionCoach.guide};
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
       brief:RuyiMotionBrief.capabilities,
@@ -1327,7 +1335,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (select && args.catalog!==undefined) return catalog().save(args);
       if (!select && args.action==='brief') {
         const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
-          qualityLimits,resolveRef,delivered,problem,search:options=>candidates(dir,lookup,options,ctx,names,catalog())});
+          qualityLimits,resolveRef,delivered,problem,search:(options,refs)=>candidates(dir,lookup,options,ctx,names,catalog(),refs)});
         return counted(await flow.inspect(args.brief,args.prompt));
       }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
@@ -1602,6 +1610,13 @@ Object.assign(RuyiHyperLink, (() => {
             const r=row.audition.reference,m=await localMaster(row.sources.at(-1),r.sourceSha256);
             if (m && m.frames===r.frames && m.fps===r.fps) receipt.audition.reference={...r,ref:m.ref};
           }
+        }
+        if (typeof args.query==='string' && /^motion(?::|$)/.test(args.query)) {
+          if (row.profile!=='motion' || !delivered(row) || row.legacy)
+            return problem('unavailable','Only delivered motion evidence has a summary.');
+          const summary=RuyiMotionCoach.describe(receipt,args.query,problem);
+          if (summary?.ok===false) return summary;
+          return {ok:true,receipt:summary,cached:true,recheck:'kimodo_status'};
         }
         return { ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined };
       }

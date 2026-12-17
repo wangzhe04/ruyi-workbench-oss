@@ -37747,9 +37747,17 @@ const RuyiMotionPolicy=(()=>{
       v.obstacles.every(b=>fields(b,['boxMin','boxMax']) && vector(b.boxMin) &&
         vector(b.boxMax) && b.boxMin.every((x,i)=>x<b.boxMax[i]));
   }
+  const route=v=>list(v,64) && v.every((p,i,points)=>
+    fields(p,['frame','x','z']) && integer(p.frame,i?points[i-1].frame+1:0,9599) &&
+    finite(p.x,-10000,10000) && finite(p.z,-10000,10000));
   function criteria(v,loopMode) {
-    if (!fields(v,['grip','carriedBox',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    if (!fields(v,['grip','carriedBox','trajectoryXZ',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
     for (const [k,n] of Object.entries(v)) {
+      if (k==='trajectoryXZ') {
+        if (!fields(n,['points','mode','toleranceMetres']) || !route(n.points) ||
+            !['keys','linear'].includes(n.mode) || !finite(n.toleranceMetres,0,1000)) return false;
+        continue;
+      }
       if (k==='carriedBox') {
         if (!carriedBox(n)) return false;
         continue;
@@ -37766,7 +37774,7 @@ const RuyiMotionPolicy=(()=>{
     return true;
   }
   return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
-    criteria,criterionBounds,joints,effectors,intents});
+    criteria,criterionBounds,joints,effectors,intents,route});
 })();
 
 // The host only keeps measurements with explicit units, checked counts and
@@ -38064,13 +38072,20 @@ const RuyiMotionAssessment=(()=>{
     }
     return {...clean(v,['status','score','reason','phaseOffsetFraction']),components};
   }
-  const auditionMetrics=[...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+  const pathMetrics=['trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames'];
+  function validPathMetrics(m,frames) {
+    if (!pathMetrics.some(k=>k in m)) return true;
+    return m.trajectoryMeasuredFrames===0 ? m.trajectoryErrorMetres===null && m.trajectoryPeakFrame===null :
+      integer(m.trajectoryMeasuredFrames,1,frames) && integer(m.trajectoryPeakFrame,0,frames-1) &&
+      finite(m.trajectoryErrorMetres,0,1e12);
+  }
+  const auditionMetrics=[...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
     'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path','review_carried_box','review_intent'];
+    'review_loop','review_path','review_carried_box','review_intent','review_trajectory'];
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
@@ -38085,7 +38100,7 @@ const RuyiMotionAssessment=(()=>{
       out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
       if (!out.reference) return;
     }
-    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox',...angles,...Object.keys(qualityLimits),
+    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     out.candidates=[];
     for (const c of v.candidates) {
@@ -38113,6 +38128,7 @@ const RuyiMotionAssessment=(()=>{
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
       const checks=Object.values(row.checks);
       if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
+          !validPathMetrics(row.metrics,c.frames) ||
           !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
@@ -38127,6 +38143,10 @@ const RuyiMotionAssessment=(()=>{
             (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
               !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
               a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
+        if (a.metric==='trajectoryXZ' && (a.value!==row.metrics.trajectoryErrorMetres ||
+            !finite(a.limit,0,1000) || (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
+              a.action!=='review_trajectory' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.trajectoryPeakFrame ||
+              a.frames[1]!==a.frames[0]+1))) return;
         if (Object.hasOwn(motionBounds,a.metric) &&
             (a.value!==row.metrics[motionBounds[a.metric]] || !finite(a.limit,...criterionBounds[a.metric]) ||
               (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
@@ -38227,7 +38247,25 @@ const RuyiMotionAssessment=(()=>{
     }
     return clean(v,[...keys,...height,...drift]);
   }
-  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison});
+  function footLock(v,rig) {
+    const c=rig?.comparison;
+    if (!c || rig.rootMotion!=='travel' || v?.schema!=='ruyi.motion.foot-lock.v1' ||
+        !integer(v.adjustedFrames,0,c.framesChecked) || !integer(v.adjustedRuns,0,c.supportRuns) ||
+        !finite(v.maxCorrectionMetres,0,.030001) || !finite(v.maxRotationDegrees,0,5) ||
+        v.afterDriftMetres!==c.targetDriftMetres ||
+        (v.afterDriftMetres===null?v.beforeDriftMetres!==null:!finite(v.beforeDriftMetres,0,1e6))) return;
+    if (v.status==='applied') {
+      if (v.reason!=='improved' || !v.adjustedFrames || !v.adjustedRuns || !v.maxCorrectionMetres ||
+          !v.maxRotationDegrees || c.nativePositionMaxMetres>.0001 || !(v.afterDriftMetres<v.beforeDriftMetres)) return;
+    } else {
+      if (!(v.status==='skipped' && ['no_sustained_contact','protected','no_extra_drift','unsupported_pose'].includes(v.reason) ||
+            v.status==='rejected' && ['unreachable','quality_guard'].includes(v.reason)) ||
+          v.adjustedFrames || v.adjustedRuns || v.maxCorrectionMetres || v.maxRotationDegrees) return;
+    }
+    return clean(v,['schema','status','reason','adjustedFrames','adjustedRuns','maxCorrectionMetres',
+      'maxRotationDegrees','beforeDriftMetres','afterDriftMetres']);
+  }
+  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison,footLock});
 })();
 
 // Versioned, user-authored labels are separate from producer evidence. A
@@ -39029,7 +39067,7 @@ const RuyiMotionIntent=(()=>{
   };
   const optionKeys=['activity','style','purpose','seconds','steps','samples','loopMode','skeleton','budget','constrained',
     'query','refs','limits','scene','space','biomechanics','targets','criteria','groundMetres','rootPath','fixedReach',
-    'lockFeet','seed','device','referenceRef'];
+    'lockFeet','seed','device','referenceRef','pathToleranceMetres','pathMode'];
   const pick=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
   function compile(raw,prompt,qualityLimits,sha) {
     if (!fields(raw,optionKeys) ||
@@ -39055,9 +39093,14 @@ const RuyiMotionIntent=(()=>{
           Object.entries(raw.limits).some(([k,n])=>!finite(n,0,qualityLimits[k]))) ||
         raw.criteria!==undefined && !criteria(raw.criteria,raw.loopMode)) return;
     const frames=Math.floor(seconds*30+1e-8);
-    if (raw.rootPath!==undefined && (!list(raw.rootPath,64) || raw.rootPath.length<2 ||
-        !raw.rootPath.every((p,i,arr)=>fields(p,['frame','x','z']) &&
-          integer(p.frame,i?arr[i-1].frame+1:0,frames-1) && finite(p.x,-10000,10000) && finite(p.z,-10000,10000)))) return;
+    const trajectory=raw.criteria?.trajectoryXZ;
+    if (raw.rootPath!==undefined && (!RuyiMotionPolicy.route(raw.rootPath) || raw.rootPath.length<2) ||
+        raw.pathToleranceMetres!==undefined && (!raw.rootPath || !finite(raw.pathToleranceMetres,0,1000)) ||
+        raw.pathMode!==undefined && (raw.pathToleranceMetres===undefined || !['keys','linear'].includes(raw.pathMode)) ||
+        trajectory && raw.rootPath && (!RuyiMotionEvidence.sameSettings(raw.rootPath,trajectory.points) ||
+          raw.pathToleranceMetres!==undefined && (raw.pathToleranceMetres!==trajectory.toleranceMetres ||
+            (raw.pathMode??'keys')!==trajectory.mode))) return;
+    const rootPath=raw.rootPath||trajectory?.points;
     if (raw.fixedReach!==undefined && (!list(raw.fixedReach,12) || !raw.fixedReach.every(r=>
         fields(r,['joint','anchor','maxMetres','startFrame','endFrame']) && effectors.includes(r.joint) && vector(r.anchor) &&
         finite(r.maxMetres,0,10) && integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600)))) return;
@@ -39067,10 +39110,12 @@ const RuyiMotionIntent=(()=>{
     checks.biomechanics={activity,style,...raw.biomechanics};
     if (RuyiMotionPolicy.intents.includes(activity)) checks.intent=activity;
     checks.criteria={...raw.criteria};
+    if (raw.pathToleranceMetres!==undefined) checks.criteria.trajectoryXZ={
+      points:raw.rootPath,mode:raw.pathMode??'keys',toleranceMetres:raw.pathToleranceMetres};
     if (!('framesMin' in checks.criteria || 'framesMax' in checks.criteria))
       Object.assign(checks.criteria,{framesMin:frames,framesMax:frames});
     return {version:1,activity,style,purpose,frames,seconds,steps,samples,skeleton,budget:cap,refs,lockFeet,constrained,
-      device,seed,checks,...pick(raw,['rootPath','fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
+      device,seed,checks,...(rootPath?{rootPath}:{}),...pick(raw,['fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
       ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{})};
   }
   const distance=(v,w)=>Math.hypot(...v.map((x,i)=>x-w[i]));
@@ -39109,6 +39154,7 @@ const RuyiMotionIntent=(()=>{
       endFrame:t.frame+1,toleranceMetres:t.toleranceMetres??.02}));
     const contacts=[...scene.filter(r=>r.mode==='contact'),...points];
     const prop=c.carriedBox;
+    if (plan.rootPath?.at(-1).frame>=frames) reasons.add('window_outside_motion');
     if (impossibleCarry(prop,contacts)) reasons.add('contact_blocked');
     if (plan.referenceRef && plan.refs.includes(plan.referenceRef)) reasons.add('duplicate_reference');
     if (plan.referenceRef && skeleton==='g1skel34') reasons.add('unsupported_rig');
@@ -39129,6 +39175,16 @@ const RuyiMotionIntent=(()=>{
     for (const r of [...scene,...points,...space,...fixed,...[c.grip,prop].filter(Boolean)])
       if ((r.endFrame??frames)>frames || (r.startFrame??0)>=frames) reasons.add('window_outside_motion');
     const delta=(frames-1)/30;
+    if (c.trajectoryXZ) {
+      const {points,toleranceMetres:t}=c.trajectoryXZ;
+      const from=points[0],to=points.at(-1);
+      const travel=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
+      let minPath=0;
+      for (let i=1;i<points.length;i++) minPath+=Math.max(0,travel(points[i-1],points[i])-2*t);
+      if (minPath>c.pathMaxMetres+1e-6 || minPath>c.speedMax*delta+1e-6 ||
+          !from.frame && to.frame===frames-1 && (travel(from,to)-2*t>c.displacementMaxMetres+1e-6 ||
+            travel(from,to)+2*t<c.displacementMinMetres-1e-6)) reasons.add('intent_conflict');
+    }
     if (c.framesMin>frames || c.framesMax<frames || c.displacementMinMetres>c.pathMaxMetres ||
         c.pathMinMetres>c.speedMax*delta || c.displacementMinMetres>c.speedMax*delta ||
         c.pathMaxMetres<c.speedMin*delta || c.absTurnMinDegrees>Math.max(Math.abs(c.turnMinDegrees),Math.abs(c.turnMaxDegrees)))
@@ -39165,7 +39221,10 @@ const RuyiMotionIntent=(()=>{
     return [...reasons];
   }
   function guide(plan) {
-    return [...new Set([hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])])];
+    const guidance=[hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])];
+    if (plan.rootPath && !plan.checks.criteria.trajectoryXZ)
+      guidance.push('rootPath guides the generator. Specify pathToleranceMetres to check the actual XZ route on every candidate.');
+    return [...new Set(guidance)];
   }
   function promptFor(plan,prompt) {
     if (plan.promptHash) return prompt?.trim()||'';
@@ -39232,6 +39291,90 @@ const RuyiMotionIntent=(()=>{
   return Object.freeze({maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
 })();
 
+// On-demand, bounded evidence for the agent. Selection, budgets and the
+// underlying full-precision observations are never changed by this view.
+const RuyiMotionCoach=(()=>{
+  const policy=RuyiMotionPolicy;
+  const take=(obj,keys)=>Object.fromEntries(keys.filter(k=>obj && Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
+  const primary=['leftKneeFlexion','rightKneeFlexion','leftElbowFlexion','rightElbowFlexion',
+    'shoulderPelvisYaw','upperSpineTwist','trunkLean','pelvisTilt'];
+  const format={
+    axes:'World Y up. Frames start at zero and windows exclude the end. Distances use metres.',
+    angles:'Degrees. Straight flexion is 0. Yaw compares the pelvis and shoulders. Twist uses the rig neutral bone axis. Signed values wrap at ±180.',
+    meaning:'Measured values are clip-specific. A reference percentile is a preference, never a clinical or universal anatomical bound. Missing data is not a zero.'
+  };
+  const guide={
+    preflight:'Check activity, duration, actor profile, root travel, start/end speed, support, contact windows, prop dimensions and clearance before sampling. Ask for missing required geometry.',
+    rules:'biomechanics.limits accepts up to 24 records {metric,kind:hard|soft,minDegrees?,maxDegrees?,maxSpeedDegreesPerSecond?,maxChangeDegreesPerFrame?,weight?}. Weight is soft-only. Do not infer hard limits from style.',
+    evidence:'Use inspect with query "motion" for short evidence, or "motion:upperSpineTwist,leftKneeFlexion" for up to 8 measured channels. Omit query for the full receipt. Verify source hashes again before delivery.',
+    jointMetrics:policy.angles,
+    ...format
+  };
+  function requested(query) {
+    if (query==='motion') return primary;
+    const metrics=query.slice(7).split(',').map(s=>s.trim());
+    if (query.length>128 || metrics.length>8 || new Set(metrics).size!==metrics.length || !metrics.every(m=>policy.angles.includes(m))) return;
+    return metrics;
+  }
+  function sample(angles,metrics,keys) {
+    return Object.fromEntries(metrics.map(k=>{
+      const record=angles?.find(a=>a.metric===k);
+      return [k,record?take(record,keys):null];
+    }));
+  }
+  function facts(m) {
+    return take(m,['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+      'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
+      'sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','carriedBoxPenetrationMetres',
+      'carriedBoxPeakFrame','carriedBoxPeakFraction']);
+  }
+  function describe(r,query,problem) {
+    const metrics=requested(query);
+    if (!metrics) return problem('range','Use motion or motion: followed by up to eight distinct joint metrics.');
+    const common={...take(r,['schema','profile','run','jobId','state','operation','digest']),
+      summaryOnly:true,reviewRequired:true};
+    if (r.analysis) {
+      const a=r.analysis, b=a.biomechanics;
+      const view={...take(a,['skeleton','sourceStart','sourceEnd','fps','status','numericStatus']),
+        metrics:facts(a.metrics),issueCount:a.issues?.length||0,issues:(a.issues||[]).slice(0,3)};
+      if (b) {
+        view.biomechanics={...take(b,['activity','style','score','status','eligible','hardFailures','unknownCount','softWarnings','highlights']),
+          support:take(b.support,['status','leftFraction','rightFraction','doubleFraction','airFraction','transitions']),
+          angles:sample(b.angles,metrics,['measuredFrames','minDegrees','minFrame','maxDegrees','maxFrame',
+            'peakSpeedDegreesPerSecond','speedPeakFrame'])};
+      }
+      return {...common,analysis:view,...(b?{units:format}:{})};
+    }
+    if (r.audition) {
+      const a=r.audition;
+      const view={...take(a,['status','count','eligibleCount','recommendedIndex','intent','briefId']),
+        omittedCount:Math.max(0,a.count-3),shortlist:a.candidates.slice(0,3).map(c=>({
+          ...take(c,['index','ref','sha256','status','score','selectionScore','eligible','issueCount']),
+          issues:c.issues.slice(0,2),metrics:facts(c.metrics),
+          ...(c.intent?{intent:take(c.intent,['activity','status','score','reasons'])}:{}),
+          ...(c.reference?{reference:take(c.reference,['status','score','reason'])}:{})
+        }))};
+      if (a.reference) {
+        view.reference={...take(a.reference,['status','reason','ref','sourceSha256','weight','advisoryOnly','skeleton','frames','fps']),
+          angles:sample(a.reference.angles,metrics,['p05Degrees','p50Degrees','p95Degrees','spanDegrees'])};
+      }
+      return {...common,audition:view,...(a.reference?{units:format}:{})};
+    }
+    if (r.editor?.targetRig) {
+      const editor=take(r.editor,['engine','frames','fps','source','reloaded','targetRig']);
+      return {...common,editor,note:'Check plotted drift on the actual target rig. Native reload error measures serialization accuracy, not foot contact.'};
+    }
+    if (r.artifacts?.some(a=>a.type==='motion.clip')) {
+      const masters=r.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');
+      return {...common,count:masters.length,masters:masters.map(m=>({...take(m,['ref','sha256','candidate','frames','fps','skeleton','fidelity']),
+        metrics:facts(m.metrics),biomechanics:take(m.biomechanics,['status','eligible','score','hardFailures','softWarnings'])})),
+        next:'Use a brief with refs to audition these exact sources before selection.'};
+    }
+    return problem('unavailable','No motion observation for this receipt. Inspect without a query for the original delivery.');
+  }
+  return Object.freeze({guide,describe});
+})();
+
 // HyperLink controlled workflow. Planning is read-only. The first authorized
 // MCP submit pins a sanitized brief. Later steps spend one immutable slot each.
 // No secrets, paths outside validated job masters, query strings or prompts.
@@ -39252,10 +39395,12 @@ const RuyiMotionBrief=(()=>{
     constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
     reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
     intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate. For a stop specify criteria {startSpeedMin,endSpeedMax,brakingMinFraction}. For turn, jump or slide use absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
+    path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     maximum:intent.maxima,
+    evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
     follow:'Use brief.returnNext=true to receive the next proposal in each reply. Only after authorization call next.tool on toolbox-kimodo with next.arguments including rlinkBrief. Resume with brief {id:briefId}. Poll pending jobs by kimodo_status. Never restart to bypass a limit. A shortlist still needs visual review and separate import authorization.'
   };
   function remember(id,value) {
@@ -39288,9 +39433,25 @@ const RuyiMotionBrief=(()=>{
       // A class or an explicit source is a retrieval hint, never a pass.
       const term=query.trim() || (plan.purpose!=='general'?plan.purpose:plan.activity!=='general'?plan.activity:'');
       if (!term && !explicit) return [];
-      const entries=explicit?plan.refs.map(ref=>({ref})):
-        (await search({action:'library',query:term,skeleton:plan.skeleton,limit:40,
-          framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax})).items;
+      const options={action:'library',skeleton:plan.skeleton,limit:40};
+      let entries,discovered=false;
+      if (explicit) {
+        // One inventory pass for up to twelve inputs, including their previews.
+        const {items}=await search(options,new Set(plan.refs));
+        entries=plan.refs.map(ref=>items.find(m=>m.ref===ref)||{ref});
+      } else {
+        Object.assign(options,{framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax});
+        entries=(await search({...options,query:term})).items;
+        // Older masters have no activity tag. Spend a CPU audition on them
+        // only with an explicit motion class and room in the declared budget.
+        // Never widen an explicit search or spend the only check reserved for
+        // a new take. Discovery alone is not semantic evidence.
+        if (!entries.length && !query.trim() && plan.checks.intent &&
+            (plan.budget.auditions>1 || !plan.budget.generations || !plan.budget.candidates)) {
+          entries=(await search(options)).items;
+          discovered=true;
+        }
+      }
       const selected=[];
       for (const m of entries) {
         const a=await candidate(m.ref);
@@ -39299,18 +39460,8 @@ const RuyiMotionBrief=(()=>{
           if (explicit) return null;
           continue;
         }
-        selected.push({...a,previews:(m.previews||[]).map(p=>p.ref).slice(0,3)});
+        selected.push({...a,...(discovered?{discovered:true}:{}),previews:(m.previews||[]).map(p=>p.ref).slice(0,3)});
         if (selected.length===12) break;
-      }
-      if (explicit && selected.length) {
-        const runs=[...new Set(selected.map(m=>m.ref.split(':')[1]))];
-        for (const run of runs) {
-          const {items}=await search({action:'library',run,limit:40});
-          for (const a of selected) {
-            const item=items.find(m=>m.ref===a.ref);
-            if (item) a.previews=item.previews.map(p=>p.ref).slice(0,3);
-          }
-        }
       }
       return selected;
     }
@@ -39363,7 +39514,8 @@ const RuyiMotionBrief=(()=>{
       const count=remain('generations') && remain('auditions')?
         Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
       const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
-        matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,previews:x.previews.length,verified:false})),
+        matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,
+          previews:x.previews.length,verified:false,...(x.discovered?{discovered:true}:{})})),
         budget:{limits,used},estimate:{unit:'frame_steps',frames:p.frames,candidates:count,steps:p.steps,
           frameSteps:count*p.frames*p.steps,previewCap:remain('reviews'),providerTokens:null},
         guidance:intent.guide(p),reviewRequired:true,step};
@@ -39481,6 +39633,13 @@ const RuyiMotionBrief=(()=>{
       }
       if (c.intent && c.intent.status!=='supported')
         output.guidance.push('Movement evidence is weak or missing. Confirm the requested action and timing visually.');
+      if (pool.some(x=>x.discovered) && audit.eligibleCount &&
+          !assessed.some(e=>e.c.intent?.status==='supported' && e.c.eligible)) {
+        if (audit.status==='inconclusive' || c.intent?.status==='inconclusive') return stop('stop','missing_evidence');
+        if (claim.tool==='motion_audition' && used.generations===0 && remain('generations') && count && remain('auditions'))
+          return generate('no_match');
+        return stop('stop',c.intent?.status==='conflict'?'intent_conflict':'review_required');
+      }
       if (audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex) {
         output.candidate=master.ref;
         if (claim.tool==='kimodo_review') {
@@ -39509,6 +39668,7 @@ const RuyiMotionBrief=(()=>{
         i.action==='missing_evidence'||i.action==='sparse_evidence'))) return stop('stop','missing_evidence');
       if (remain('repairs') && remain('auditions')) {
         for (const {c:loser,master:base} of assessed) {
+          if (loser.intent?.status==='conflict' || pool.some(x=>x.discovered) && loser.intent?.status!=='supported') continue;
           const fix=intent.repair(p,loser,base);
           if (!fix || history.some(e=>e.claim.tool==='motion_compose' && e.row?.sourceHashes?.[base.path]===base.sha256)) continue;
           // Re-evaluate after an edit. Another correction requires clear
@@ -39649,6 +39809,13 @@ const RuyiMotionBrief=(()=>{
     return {inspect,submission:prepare};
   }
   function criteriaPassed(c,limits) {
+    const path=limits.trajectoryXZ;
+    if (path) {
+      const points=path.points, start=points[0].frame, end=points.at(-1).frame, m=c.metrics;
+      if (!shape.finite(m.trajectoryErrorMetres,0,path.toleranceMetres) || m.trajectoryPeakFrame<start ||
+          m.trajectoryPeakFrame>end || path.mode==='keys' && !points.some(p=>p.frame===m.trajectoryPeakFrame) ||
+          m.trajectoryMeasuredFrames!==(path.mode==='keys'?points.length:end-start+1)) return false;
+    }
     for (const [criterion,key] of Object.entries(RuyiMotionAssessment.motionBounds)) {
       if (!(criterion in limits)) continue;
       const value=c.metrics[key];
@@ -40587,6 +40754,11 @@ Object.assign(RuyiHyperLink, (() => {
             if (!checked) row.state='invalid';
             else row.editor.targetRig.comparison=checked;
           }
+          if (rig?.footLock!==undefined) {
+            const lock=RuyiMotionAssessment.footLock(rig.footLock,row.editor.targetRig);
+            if (!lock) row.state='invalid';
+            else row.editor.targetRig.footLock=lock;
+          }
           row.delivery='editor_asset_reloaded';
         }
       }
@@ -41116,7 +41288,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx, names, catalog) {
+  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs) {
     if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
         args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
@@ -41130,7 +41302,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (row?.profile!=='motion'||!delivered(row)||row.legacy) continue;
       for (const a of row.artifacts||[]) {
         if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
-          masters.push({row,a});
+          if (!onlyRefs || onlyRefs.has(a.ref)) masters.push({row,a});
           if (!row.scope) full.add(a.path+'/'+a.sha256);
         } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
           const key=a.sourceSha256;
@@ -41159,7 +41331,7 @@ Object.assign(RuyiHyperLink, (() => {
     const annotations=await catalog.load(names,wanted?masters.filter(m=>wanted.includes(m.a.ref)):masters);
     const hits=masters.filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
-      if (!args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
+      if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
       const card=annotations(row,a);
       const speed=profile?.averageSpeedMetresPerSecond;
@@ -41215,6 +41387,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    if (!select && args.action==='capabilities' && args.query==='motion')
+      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
+        brief:RuyiMotionBrief.capabilities,measurements:RuyiMotionCoach.guide};
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
       brief:RuyiMotionBrief.capabilities,
@@ -41262,7 +41437,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (select && args.catalog!==undefined) return catalog().save(args);
       if (!select && args.action==='brief') {
         const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
-          qualityLimits,resolveRef,delivered,problem,search:options=>candidates(dir,lookup,options,ctx,names,catalog())});
+          qualityLimits,resolveRef,delivered,problem,search:(options,refs)=>candidates(dir,lookup,options,ctx,names,catalog(),refs)});
         return counted(await flow.inspect(args.brief,args.prompt));
       }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
@@ -41537,6 +41712,13 @@ Object.assign(RuyiHyperLink, (() => {
             const r=row.audition.reference,m=await localMaster(row.sources.at(-1),r.sourceSha256);
             if (m && m.frames===r.frames && m.fps===r.fps) receipt.audition.reference={...r,ref:m.ref};
           }
+        }
+        if (typeof args.query==='string' && /^motion(?::|$)/.test(args.query)) {
+          if (row.profile!=='motion' || !delivered(row) || row.legacy)
+            return problem('unavailable','Only delivered motion evidence has a summary.');
+          const summary=RuyiMotionCoach.describe(receipt,args.query,problem);
+          if (summary?.ok===false) return summary;
+          return {ok:true,receipt:summary,cached:true,recheck:'kimodo_status'};
         }
         return { ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined };
       }

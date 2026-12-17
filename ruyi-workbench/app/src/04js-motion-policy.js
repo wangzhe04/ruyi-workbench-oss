@@ -63,9 +63,17 @@ const RuyiMotionPolicy=(()=>{
       v.obstacles.every(b=>fields(b,['boxMin','boxMax']) && vector(b.boxMin) &&
         vector(b.boxMax) && b.boxMin.every((x,i)=>x<b.boxMax[i]));
   }
+  const route=v=>list(v,64) && v.every((p,i,points)=>
+    fields(p,['frame','x','z']) && integer(p.frame,i?points[i-1].frame+1:0,9599) &&
+    finite(p.x,-10000,10000) && finite(p.z,-10000,10000));
   function criteria(v,loopMode) {
-    if (!fields(v,['grip','carriedBox',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    if (!fields(v,['grip','carriedBox','trajectoryXZ',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
     for (const [k,n] of Object.entries(v)) {
+      if (k==='trajectoryXZ') {
+        if (!fields(n,['points','mode','toleranceMetres']) || !route(n.points) ||
+            !['keys','linear'].includes(n.mode) || !finite(n.toleranceMetres,0,1000)) return false;
+        continue;
+      }
       if (k==='carriedBox') {
         if (!carriedBox(n)) return false;
         continue;
@@ -82,5 +90,5 @@ const RuyiMotionPolicy=(()=>{
     return true;
   }
   return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
-    criteria,criterionBounds,joints,effectors,intents});
+    criteria,criterionBounds,joints,effectors,intents,route});
 })();

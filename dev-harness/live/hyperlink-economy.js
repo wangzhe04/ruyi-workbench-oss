@@ -30,15 +30,20 @@ async function main() {
   const start=Date.now();
   try {
     const refs=[];
-    const masterRef=async({id,candidate=1})=>{
+    const masterRef=async({id,candidate=1,mastersOnly=false})=>{
       assert.match(id,/^[a-f0-9]{32}$/);
-      const status=checked(await mcp('kimodo_status',{id}));
+      const status=checked(await mcp('kimodo_status',{id,...(mastersOnly?{scope:'masters'}:{})}));
       const asset=status.rlink.artifacts.find(a=>a.role==='master' && (a.candidate||1)===candidate);
       assert(asset);
       return asset.ref;
     };
     for (const item of spec.inputs||[]) refs.push(await masterRef(item));
-    const brief={...spec.brief,...(refs.length?{refs}:{}),...(spec.reference?{referenceRef:await masterRef(spec.reference)}:{})};
+    for (const id of spec.reusedPreviews||[]) {
+      assert.match(id,/^[a-f0-9]{32}$/);
+      assert.equal(checked(await mcp('kimodo_status',{id})).rlink.operation,'kimodo_review');
+    }
+    const brief={...spec.brief,...(refs.length && !spec.discover?{refs}:{}),
+      ...(spec.reference?{referenceRef:await masterRef(spec.reference)}:{})};
     const preview=()=>inspect({action:'brief',brief,...(spec.prompt?{prompt:spec.prompt}:{})});
     let plan=checked(await preview());
     const id=plan.briefId,stages=[],jobs=[];
@@ -104,6 +109,7 @@ async function main() {
     if (spec.reference) assert.equal(plan.reference?.status,spec.referenceStatus||'ready');
     if (spec.eligible!==undefined) assert.equal(plan.audition?.eligible,spec.eligible);
     if (spec.fullPreview!==undefined) assert.equal(plan.preview?.full,spec.fullPreview);
+    if (spec.expectedPreview) assert.equal(jobs.at(-1),spec.expectedPreview);
     const repeated=checked(await preview());
     assert.equal(repeated.stage,plan.stage);
     assert.deepEqual(repeated.budget.used,plan.budget.used);

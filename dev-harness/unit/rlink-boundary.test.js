@@ -867,6 +867,19 @@ test('audition preserves feasibility before scores, binds each source and reject
   assert.equal(good.rlink.state,'done');
   const inspected=await link.inspect({action:'inspect',run:good.rlink.run},ctx,config);
   assert.deepEqual(inspected.receipt.audition.candidates.map(x=>x.ref),refs.reverse());
+  const short=await link.inspect({action:'inspect',run:good.rlink.run,query:'motion'},ctx,config);
+  assert.equal(short.receipt.summaryOnly,true);
+  assert.equal(short.receipt.audition.recommendedIndex,2);
+  assert.equal(short.receipt.audition.shortlist[0].ref,refs[0]);
+  assert.equal(short.receipt.audition.shortlist[1].issues[0].value,.02);
+  assert.equal(short.receipt.artifacts,undefined);
+  assert.equal(short.receipt.sources,undefined);
+  assert.equal(short.receipt.reviewRequired,true);
+  for (const query of ['motion:foo','motion:','motion:leftWristSwing,leftWristSwing','motion:..'])
+    assert.equal((await link.inspect({action:'inspect',run:good.rlink.run,query},ctx,config)).ok,false);
+  const {measurements}=await link.inspect({action:'capabilities',query:'motion'},ctx,config);
+  assert.equal(measurements.jointMetrics.length,40);
+  assert(measurements.jointMetrics.includes('upperSpineTwist'));
   for (const change of [
     x=>x.recommendedIndex=1, x=>x.candidates.reverse(), x=>x.candidates[0].sha256=sha('swapped'),
     x=>x.candidates[1].index=2,x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
@@ -1380,6 +1393,43 @@ test('a technically valid run cannot impersonate a stop even when the style scor
   assert.equal((await getBrief({activity:'turn',criteria:{absTurnMinDegrees:90,turnMaxDegrees:30,turnMinDegrees:-30}},c)).stage,'blocked');
 }));
 
+test('untagged masters can be checked once when affordable without widening explicit filters or consuming the last required audit',()=>controlled(async(c,sent)=>{
+  const a=complete(sha('no labels').slice(0,32));
+  Object.assign(a.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const m=(await status(a,c)).rlink.artifacts[0];
+  const base={activity:'walk',budget:{generations:0,candidates:0,auditions:1}};
+  const ordinary=await getBrief(base,c);
+  assert.equal(ordinary.stage,'audition');
+  assert.equal(ordinary.matches.length,1);
+  assert.equal(ordinary.matches[0].ref,m.ref);
+  assert.equal(ordinary.matches[0].discovered,true);
+  assert.equal(ordinary.matches[0].verified,false);
+  assert.equal((await getBrief({...base,query:'do not widen this term'},c)).stage,'stop');
+  assert.equal((await getBrief({activity:'walk',budget:{auditions:1}},c)).stage,'generate');
+  assert.equal((await getBrief({activity:'general',budget:{generations:0}},c)).stage,'stop');
+  assert.equal(sent.length,1);
+  const check=await runner(ordinary,c);
+  assert.equal(check.eligibility.intentStatus,'supported');
+  assert.equal((await getBrief({id:ordinary.briefId},c)).stage,'review');
+  assert.equal(sent.length,2);
+}));
+
+test('the published preflight examples compile without dispatching or reserving any engine work',()=>controlled(async(c,sent)=>{
+  const file=path.join(__dirname,'../../docs/architecture/ruyi-hyperlink-motion-workflow.md');
+  const samples=[...fs.readFileSync(file,'utf8').matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g)];
+  assert(samples.length>=4);
+  for (const [,json] of samples) {
+    const args=JSON.parse(json);
+    const plan=await link.inspect(args,c,c.config);
+    assert.equal(plan.ok,true,JSON.stringify(plan));
+    assert.equal(plan.executed,false);
+    assert.equal(plan.stage,args.brief.budget.generations?'generate':'stop',JSON.stringify(plan));
+    assert.equal(plan.budget.used.frameSteps,0);
+  }
+  assert.equal(sent.length,0);
+  assert.equal(fs.readdirSync(storeOf(c.workingDir)).filter(f=>f.startsWith('brief-')).length,0);
+}));
+
 test('movement evidence is ordered inside each hard tier and cannot be invented by a higher score',()=>{
   const paths=['first','second'].map(x=>'jobs/'+sha(x).slice(0,32)+'/motion.npz');
   const sourceHashes=Object.fromEntries(paths.map(p=>[p,sha(p)]));
@@ -1416,7 +1466,44 @@ test('target rig diagnostics distinguish native reload, hand and ankle offsets, 
   assert.equal(check(noDrift,'inPlace').targetDriftMetres,null);
   assert.equal(check({...noDrift,supportRuns:0,supportFrames:0,supportHeightP95Metres:null,supportHeightMaxMetres:null,
     supportPeakFrame:null,supportPeakJoint:null}).targetDriftMetres,null);
+  const lock={schema:'ruyi.motion.foot-lock.v1',status:'applied',reason:'improved',adjustedFrames:10,
+    adjustedRuns:1,maxCorrectionMetres:.01,maxRotationDegrees:1.4,beforeDriftMetres:.02,afterDriftMetres:.01};
+  const verify=(more={},mode='travel')=>app.RuyiMotionAssessment.footLock({...lock,...more},{rootMotion:mode,comparison:m});
+  assert.deepEqual(verify(),lock);
+  for (const bad of [{adjustedRuns:2},{adjustedFrames:61},{maxRotationDegrees:5.1},{maxCorrectionMetres:.031},
+    {beforeDriftMetres:.01},{afterDriftMetres:.003},{status:'skipped'},{reason:'unreachable'}])
+    assert.equal(verify(bad),undefined);
+  assert.equal(verify({},'inPlace'),undefined);
 });
+
+test('a generation route is a cue until an actual root check is requested, and equivalent clocks share the budget',()=>controlled(async(c,sent)=>{
+  const points=[{frame:0,x:0,z:0},{frame:59,x:0,z:2}];
+  const route={rootPath:points,pathToleranceMetres:.05};
+  const trajectoryXZ={points,mode:'keys',toleranceMetres:.05};
+  const simple=await getBrief(route,c);
+  assert.equal(simple.stage,'generate');
+  assert.equal(simple.briefId,(await getBrief({criteria:{trajectoryXZ}},c)).briefId);
+  const guidance=await getBrief({rootPath:points},c);
+  assert.notEqual(guidance.briefId,simple.briefId);
+  assert.match(guidance.guidance.join(' '),/pathToleranceMetres/);
+  assert.notEqual(simple.briefId,(await getBrief({...route,pathMode:'linear'},c)).briefId);
+  assert((await getBrief({...route,criteria:{displacementMinMetres:3}},c)).reasons.includes('intent_conflict'));
+  assert((await getBrief({...route,criteria:{pathMaxMetres:1}},c)).reasons.includes('intent_conflict'));
+  assert((await getBrief({...route,rootPath:[points[0],{frame:60,x:0,z:2}]},c)).reasons.includes('window_outside_motion'));
+  for (const bad of [{pathToleranceMetres:.01},{rootPath:points,pathMode:'linear'},{...route,pathMode:'cubic'},
+    {...route,criteria:{trajectoryXZ:{...trajectoryXZ,toleranceMetres:.005}}},
+    {criteria:{trajectoryXZ:{...trajectoryXZ,points:[]}}},{criteria:{trajectoryXZ:{...trajectoryXZ,points:points.slice().reverse()}}}])
+    assert.equal((await getBrief(bad,c)).ok,false);
+  assert.equal(sent.length,0);
+  const a=complete(sha('route-scope').slice(0,32));
+  Object.assign(a.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const m=(await status(a,c)).rlink.artifacts[0];
+  const review=await getBrief({...route,refs:[m.ref]},c);
+  await runner(review,c);
+  assert.deepEqual(sent.at(-1).args.criteria.trajectoryXZ,trajectoryXZ);
+  // This synthetic old response has no trajectory evidence.
+  assert.equal((await getBrief({id:review.briefId},c)).stage,'stop');
+}));
 
 test('a refused or interrupted submission leaves no phantom submitting job', async()=>{
   const tool = client.tools.find(t=>t.name==='kimodo_generate');

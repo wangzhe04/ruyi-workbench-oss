@@ -293,13 +293,20 @@ const RuyiMotionAssessment=(()=>{
     }
     return {...clean(v,['status','score','reason','phaseOffsetFraction']),components};
   }
-  const auditionMetrics=[...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+  const pathMetrics=['trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames'];
+  function validPathMetrics(m,frames) {
+    if (!pathMetrics.some(k=>k in m)) return true;
+    return m.trajectoryMeasuredFrames===0 ? m.trajectoryErrorMetres===null && m.trajectoryPeakFrame===null :
+      integer(m.trajectoryMeasuredFrames,1,frames) && integer(m.trajectoryPeakFrame,0,frames-1) &&
+      finite(m.trajectoryErrorMetres,0,1e12);
+  }
+  const auditionMetrics=[...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
     'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path','review_carried_box','review_intent'];
+    'review_loop','review_path','review_carried_box','review_intent','review_trajectory'];
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
@@ -314,7 +321,7 @@ const RuyiMotionAssessment=(()=>{
       out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
       if (!out.reference) return;
     }
-    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox',...angles,...Object.keys(qualityLimits),
+    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     out.candidates=[];
     for (const c of v.candidates) {
@@ -342,6 +349,7 @@ const RuyiMotionAssessment=(()=>{
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
       const checks=Object.values(row.checks);
       if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
+          !validPathMetrics(row.metrics,c.frames) ||
           !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
@@ -356,6 +364,10 @@ const RuyiMotionAssessment=(()=>{
             (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
               !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
               a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
+        if (a.metric==='trajectoryXZ' && (a.value!==row.metrics.trajectoryErrorMetres ||
+            !finite(a.limit,0,1000) || (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
+              a.action!=='review_trajectory' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.trajectoryPeakFrame ||
+              a.frames[1]!==a.frames[0]+1))) return;
         if (Object.hasOwn(motionBounds,a.metric) &&
             (a.value!==row.metrics[motionBounds[a.metric]] || !finite(a.limit,...criterionBounds[a.metric]) ||
               (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
@@ -456,5 +468,23 @@ const RuyiMotionAssessment=(()=>{
     }
     return clean(v,[...keys,...height,...drift]);
   }
-  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison});
+  function footLock(v,rig) {
+    const c=rig?.comparison;
+    if (!c || rig.rootMotion!=='travel' || v?.schema!=='ruyi.motion.foot-lock.v1' ||
+        !integer(v.adjustedFrames,0,c.framesChecked) || !integer(v.adjustedRuns,0,c.supportRuns) ||
+        !finite(v.maxCorrectionMetres,0,.030001) || !finite(v.maxRotationDegrees,0,5) ||
+        v.afterDriftMetres!==c.targetDriftMetres ||
+        (v.afterDriftMetres===null?v.beforeDriftMetres!==null:!finite(v.beforeDriftMetres,0,1e6))) return;
+    if (v.status==='applied') {
+      if (v.reason!=='improved' || !v.adjustedFrames || !v.adjustedRuns || !v.maxCorrectionMetres ||
+          !v.maxRotationDegrees || c.nativePositionMaxMetres>.0001 || !(v.afterDriftMetres<v.beforeDriftMetres)) return;
+    } else {
+      if (!(v.status==='skipped' && ['no_sustained_contact','protected','no_extra_drift','unsupported_pose'].includes(v.reason) ||
+            v.status==='rejected' && ['unreachable','quality_guard'].includes(v.reason)) ||
+          v.adjustedFrames || v.adjustedRuns || v.maxCorrectionMetres || v.maxRotationDegrees) return;
+    }
+    return clean(v,['schema','status','reason','adjustedFrames','adjustedRuns','maxCorrectionMetres',
+      'maxRotationDegrees','beforeDriftMetres','afterDriftMetres']);
+  }
+  return Object.freeze({biomechanics,space,summary,diagnosticIssues,ranking,audition,reconcile,motionBounds,rigComparison,footLock});
 })();

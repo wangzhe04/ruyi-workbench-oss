@@ -41,7 +41,7 @@ const RuyiMotionIntent=(()=>{
   };
   const optionKeys=['activity','style','purpose','seconds','steps','samples','loopMode','skeleton','budget','constrained',
     'query','refs','limits','scene','space','biomechanics','targets','criteria','groundMetres','rootPath','fixedReach',
-    'lockFeet','seed','device','referenceRef'];
+    'lockFeet','seed','device','referenceRef','pathToleranceMetres','pathMode'];
   const pick=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
   function compile(raw,prompt,qualityLimits,sha) {
     if (!fields(raw,optionKeys) ||
@@ -67,9 +67,14 @@ const RuyiMotionIntent=(()=>{
           Object.entries(raw.limits).some(([k,n])=>!finite(n,0,qualityLimits[k]))) ||
         raw.criteria!==undefined && !criteria(raw.criteria,raw.loopMode)) return;
     const frames=Math.floor(seconds*30+1e-8);
-    if (raw.rootPath!==undefined && (!list(raw.rootPath,64) || raw.rootPath.length<2 ||
-        !raw.rootPath.every((p,i,arr)=>fields(p,['frame','x','z']) &&
-          integer(p.frame,i?arr[i-1].frame+1:0,frames-1) && finite(p.x,-10000,10000) && finite(p.z,-10000,10000)))) return;
+    const trajectory=raw.criteria?.trajectoryXZ;
+    if (raw.rootPath!==undefined && (!RuyiMotionPolicy.route(raw.rootPath) || raw.rootPath.length<2) ||
+        raw.pathToleranceMetres!==undefined && (!raw.rootPath || !finite(raw.pathToleranceMetres,0,1000)) ||
+        raw.pathMode!==undefined && (raw.pathToleranceMetres===undefined || !['keys','linear'].includes(raw.pathMode)) ||
+        trajectory && raw.rootPath && (!RuyiMotionEvidence.sameSettings(raw.rootPath,trajectory.points) ||
+          raw.pathToleranceMetres!==undefined && (raw.pathToleranceMetres!==trajectory.toleranceMetres ||
+            (raw.pathMode??'keys')!==trajectory.mode))) return;
+    const rootPath=raw.rootPath||trajectory?.points;
     if (raw.fixedReach!==undefined && (!list(raw.fixedReach,12) || !raw.fixedReach.every(r=>
         fields(r,['joint','anchor','maxMetres','startFrame','endFrame']) && effectors.includes(r.joint) && vector(r.anchor) &&
         finite(r.maxMetres,0,10) && integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600)))) return;
@@ -79,10 +84,12 @@ const RuyiMotionIntent=(()=>{
     checks.biomechanics={activity,style,...raw.biomechanics};
     if (RuyiMotionPolicy.intents.includes(activity)) checks.intent=activity;
     checks.criteria={...raw.criteria};
+    if (raw.pathToleranceMetres!==undefined) checks.criteria.trajectoryXZ={
+      points:raw.rootPath,mode:raw.pathMode??'keys',toleranceMetres:raw.pathToleranceMetres};
     if (!('framesMin' in checks.criteria || 'framesMax' in checks.criteria))
       Object.assign(checks.criteria,{framesMin:frames,framesMax:frames});
     return {version:1,activity,style,purpose,frames,seconds,steps,samples,skeleton,budget:cap,refs,lockFeet,constrained,
-      device,seed,checks,...pick(raw,['rootPath','fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
+      device,seed,checks,...(rootPath?{rootPath}:{}),...pick(raw,['fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
       ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{})};
   }
   const distance=(v,w)=>Math.hypot(...v.map((x,i)=>x-w[i]));
@@ -121,6 +128,7 @@ const RuyiMotionIntent=(()=>{
       endFrame:t.frame+1,toleranceMetres:t.toleranceMetres??.02}));
     const contacts=[...scene.filter(r=>r.mode==='contact'),...points];
     const prop=c.carriedBox;
+    if (plan.rootPath?.at(-1).frame>=frames) reasons.add('window_outside_motion');
     if (impossibleCarry(prop,contacts)) reasons.add('contact_blocked');
     if (plan.referenceRef && plan.refs.includes(plan.referenceRef)) reasons.add('duplicate_reference');
     if (plan.referenceRef && skeleton==='g1skel34') reasons.add('unsupported_rig');
@@ -141,6 +149,16 @@ const RuyiMotionIntent=(()=>{
     for (const r of [...scene,...points,...space,...fixed,...[c.grip,prop].filter(Boolean)])
       if ((r.endFrame??frames)>frames || (r.startFrame??0)>=frames) reasons.add('window_outside_motion');
     const delta=(frames-1)/30;
+    if (c.trajectoryXZ) {
+      const {points,toleranceMetres:t}=c.trajectoryXZ;
+      const from=points[0],to=points.at(-1);
+      const travel=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
+      let minPath=0;
+      for (let i=1;i<points.length;i++) minPath+=Math.max(0,travel(points[i-1],points[i])-2*t);
+      if (minPath>c.pathMaxMetres+1e-6 || minPath>c.speedMax*delta+1e-6 ||
+          !from.frame && to.frame===frames-1 && (travel(from,to)-2*t>c.displacementMaxMetres+1e-6 ||
+            travel(from,to)+2*t<c.displacementMinMetres-1e-6)) reasons.add('intent_conflict');
+    }
     if (c.framesMin>frames || c.framesMax<frames || c.displacementMinMetres>c.pathMaxMetres ||
         c.pathMinMetres>c.speedMax*delta || c.displacementMinMetres>c.speedMax*delta ||
         c.pathMaxMetres<c.speedMin*delta || c.absTurnMinDegrees>Math.max(Math.abs(c.turnMinDegrees),Math.abs(c.turnMaxDegrees)))
@@ -177,7 +195,10 @@ const RuyiMotionIntent=(()=>{
     return [...reasons];
   }
   function guide(plan) {
-    return [...new Set([hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])])];
+    const guidance=[hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])];
+    if (plan.rootPath && !plan.checks.criteria.trajectoryXZ)
+      guidance.push('rootPath guides the generator. Specify pathToleranceMetres to check the actual XZ route on every candidate.');
+    return [...new Set(guidance)];
   }
   function promptFor(plan,prompt) {
     if (plan.promptHash) return prompt?.trim()||'';

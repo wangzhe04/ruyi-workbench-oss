@@ -4898,6 +4898,22 @@
       ]
     },
     {
+      "file": "04jyb-motion-coach.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionCoach"
+      ],
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jyz-hyperlink-brief.js",
       "layer": "unclassified",
       "provides": [
@@ -5155,6 +5171,13 @@
         {
           "provider": "04jy-hyperlink-evidence.js",
           "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyb-motion-coach.js",
+          "symbol": "RuyiMotionCoach",
           "kinds": [
             "read"
           ]

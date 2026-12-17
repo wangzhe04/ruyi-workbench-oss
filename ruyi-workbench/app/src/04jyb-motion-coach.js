@@ -1,0 +1,83 @@
+// On-demand, bounded evidence for the agent. Selection, budgets and the
+// underlying full-precision observations are never changed by this view.
+const RuyiMotionCoach=(()=>{
+  const policy=RuyiMotionPolicy;
+  const take=(obj,keys)=>Object.fromEntries(keys.filter(k=>obj && Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
+  const primary=['leftKneeFlexion','rightKneeFlexion','leftElbowFlexion','rightElbowFlexion',
+    'shoulderPelvisYaw','upperSpineTwist','trunkLean','pelvisTilt'];
+  const format={
+    axes:'World Y up. Frames start at zero and windows exclude the end. Distances use metres.',
+    angles:'Degrees. Straight flexion is 0. Yaw compares the pelvis and shoulders. Twist uses the rig neutral bone axis. Signed values wrap at ±180.',
+    meaning:'Measured values are clip-specific. A reference percentile is a preference, never a clinical or universal anatomical bound. Missing data is not a zero.'
+  };
+  const guide={
+    preflight:'Check activity, duration, actor profile, root travel, start/end speed, support, contact windows, prop dimensions and clearance before sampling. Ask for missing required geometry.',
+    rules:'biomechanics.limits accepts up to 24 records {metric,kind:hard|soft,minDegrees?,maxDegrees?,maxSpeedDegreesPerSecond?,maxChangeDegreesPerFrame?,weight?}. Weight is soft-only. Do not infer hard limits from style.',
+    evidence:'Use inspect with query "motion" for short evidence, or "motion:upperSpineTwist,leftKneeFlexion" for up to 8 measured channels. Omit query for the full receipt. Verify source hashes again before delivery.',
+    jointMetrics:policy.angles,
+    ...format
+  };
+  function requested(query) {
+    if (query==='motion') return primary;
+    const metrics=query.slice(7).split(',').map(s=>s.trim());
+    if (query.length>128 || metrics.length>8 || new Set(metrics).size!==metrics.length || !metrics.every(m=>policy.angles.includes(m))) return;
+    return metrics;
+  }
+  function sample(angles,metrics,keys) {
+    return Object.fromEntries(metrics.map(k=>{
+      const record=angles?.find(a=>a.metric===k);
+      return [k,record?take(record,keys):null];
+    }));
+  }
+  function facts(m) {
+    return take(m,['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
+      'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
+      'sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','carriedBoxPenetrationMetres',
+      'carriedBoxPeakFrame','carriedBoxPeakFraction']);
+  }
+  function describe(r,query,problem) {
+    const metrics=requested(query);
+    if (!metrics) return problem('range','Use motion or motion: followed by up to eight distinct joint metrics.');
+    const common={...take(r,['schema','profile','run','jobId','state','operation','digest']),
+      summaryOnly:true,reviewRequired:true};
+    if (r.analysis) {
+      const a=r.analysis, b=a.biomechanics;
+      const view={...take(a,['skeleton','sourceStart','sourceEnd','fps','status','numericStatus']),
+        metrics:facts(a.metrics),issueCount:a.issues?.length||0,issues:(a.issues||[]).slice(0,3)};
+      if (b) {
+        view.biomechanics={...take(b,['activity','style','score','status','eligible','hardFailures','unknownCount','softWarnings','highlights']),
+          support:take(b.support,['status','leftFraction','rightFraction','doubleFraction','airFraction','transitions']),
+          angles:sample(b.angles,metrics,['measuredFrames','minDegrees','minFrame','maxDegrees','maxFrame',
+            'peakSpeedDegreesPerSecond','speedPeakFrame'])};
+      }
+      return {...common,analysis:view,...(b?{units:format}:{})};
+    }
+    if (r.audition) {
+      const a=r.audition;
+      const view={...take(a,['status','count','eligibleCount','recommendedIndex','intent','briefId']),
+        omittedCount:Math.max(0,a.count-3),shortlist:a.candidates.slice(0,3).map(c=>({
+          ...take(c,['index','ref','sha256','status','score','selectionScore','eligible','issueCount']),
+          issues:c.issues.slice(0,2),metrics:facts(c.metrics),
+          ...(c.intent?{intent:take(c.intent,['activity','status','score','reasons'])}:{}),
+          ...(c.reference?{reference:take(c.reference,['status','score','reason'])}:{})
+        }))};
+      if (a.reference) {
+        view.reference={...take(a.reference,['status','reason','ref','sourceSha256','weight','advisoryOnly','skeleton','frames','fps']),
+          angles:sample(a.reference.angles,metrics,['p05Degrees','p50Degrees','p95Degrees','spanDegrees'])};
+      }
+      return {...common,audition:view,...(a.reference?{units:format}:{})};
+    }
+    if (r.editor?.targetRig) {
+      const editor=take(r.editor,['engine','frames','fps','source','reloaded','targetRig']);
+      return {...common,editor,note:'Check plotted drift on the actual target rig. Native reload error measures serialization accuracy, not foot contact.'};
+    }
+    if (r.artifacts?.some(a=>a.type==='motion.clip')) {
+      const masters=r.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');
+      return {...common,count:masters.length,masters:masters.map(m=>({...take(m,['ref','sha256','candidate','frames','fps','skeleton','fidelity']),
+        metrics:facts(m.metrics),biomechanics:take(m.biomechanics,['status','eligible','score','hardFailures','softWarnings'])})),
+        next:'Use a brief with refs to audition these exact sources before selection.'};
+    }
+    return problem('unavailable','No motion observation for this receipt. Inspect without a query for the original delivery.');
+  }
+  return Object.freeze({guide,describe});
+})();

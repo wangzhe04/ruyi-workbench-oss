@@ -18,10 +18,12 @@ const RuyiMotionBrief=(()=>{
     constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
     reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
     intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate. For a stop specify criteria {startSpeedMin,endSpeedMax,brakingMinFraction}. For turn, jump or slide use absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
+    path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     maximum:intent.maxima,
+    evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
     follow:'Use brief.returnNext=true to receive the next proposal in each reply. Only after authorization call next.tool on toolbox-kimodo with next.arguments including rlinkBrief. Resume with brief {id:briefId}. Poll pending jobs by kimodo_status. Never restart to bypass a limit. A shortlist still needs visual review and separate import authorization.'
   };
   function remember(id,value) {
@@ -54,9 +56,25 @@ const RuyiMotionBrief=(()=>{
       // A class or an explicit source is a retrieval hint, never a pass.
       const term=query.trim() || (plan.purpose!=='general'?plan.purpose:plan.activity!=='general'?plan.activity:'');
       if (!term && !explicit) return [];
-      const entries=explicit?plan.refs.map(ref=>({ref})):
-        (await search({action:'library',query:term,skeleton:plan.skeleton,limit:40,
-          framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax})).items;
+      const options={action:'library',skeleton:plan.skeleton,limit:40};
+      let entries,discovered=false;
+      if (explicit) {
+        // One inventory pass for up to twelve inputs, including their previews.
+        const {items}=await search(options,new Set(plan.refs));
+        entries=plan.refs.map(ref=>items.find(m=>m.ref===ref)||{ref});
+      } else {
+        Object.assign(options,{framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax});
+        entries=(await search({...options,query:term})).items;
+        // Older masters have no activity tag. Spend a CPU audition on them
+        // only with an explicit motion class and room in the declared budget.
+        // Never widen an explicit search or spend the only check reserved for
+        // a new take. Discovery alone is not semantic evidence.
+        if (!entries.length && !query.trim() && plan.checks.intent &&
+            (plan.budget.auditions>1 || !plan.budget.generations || !plan.budget.candidates)) {
+          entries=(await search(options)).items;
+          discovered=true;
+        }
+      }
       const selected=[];
       for (const m of entries) {
         const a=await candidate(m.ref);
@@ -65,18 +83,8 @@ const RuyiMotionBrief=(()=>{
           if (explicit) return null;
           continue;
         }
-        selected.push({...a,previews:(m.previews||[]).map(p=>p.ref).slice(0,3)});
+        selected.push({...a,...(discovered?{discovered:true}:{}),previews:(m.previews||[]).map(p=>p.ref).slice(0,3)});
         if (selected.length===12) break;
-      }
-      if (explicit && selected.length) {
-        const runs=[...new Set(selected.map(m=>m.ref.split(':')[1]))];
-        for (const run of runs) {
-          const {items}=await search({action:'library',run,limit:40});
-          for (const a of selected) {
-            const item=items.find(m=>m.ref===a.ref);
-            if (item) a.previews=item.previews.map(p=>p.ref).slice(0,3);
-          }
-        }
       }
       return selected;
     }
@@ -129,7 +137,8 @@ const RuyiMotionBrief=(()=>{
       const count=remain('generations') && remain('auditions')?
         Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(p.frames*p.steps)))):0;
       const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
-        matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,previews:x.previews.length,verified:false})),
+        matches:sources.map(x=>({ref:x.ref,sha256:x.sha256,candidate:x.candidate,frames:x.frames,fps:x.fps,
+          previews:x.previews.length,verified:false,...(x.discovered?{discovered:true}:{})})),
         budget:{limits,used},estimate:{unit:'frame_steps',frames:p.frames,candidates:count,steps:p.steps,
           frameSteps:count*p.frames*p.steps,previewCap:remain('reviews'),providerTokens:null},
         guidance:intent.guide(p),reviewRequired:true,step};
@@ -247,6 +256,13 @@ const RuyiMotionBrief=(()=>{
       }
       if (c.intent && c.intent.status!=='supported')
         output.guidance.push('Movement evidence is weak or missing. Confirm the requested action and timing visually.');
+      if (pool.some(x=>x.discovered) && audit.eligibleCount &&
+          !assessed.some(e=>e.c.intent?.status==='supported' && e.c.eligible)) {
+        if (audit.status==='inconclusive' || c.intent?.status==='inconclusive') return stop('stop','missing_evidence');
+        if (claim.tool==='motion_audition' && used.generations===0 && remain('generations') && count && remain('auditions'))
+          return generate('no_match');
+        return stop('stop',c.intent?.status==='conflict'?'intent_conflict':'review_required');
+      }
       if (audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex) {
         output.candidate=master.ref;
         if (claim.tool==='kimodo_review') {
@@ -275,6 +291,7 @@ const RuyiMotionBrief=(()=>{
         i.action==='missing_evidence'||i.action==='sparse_evidence'))) return stop('stop','missing_evidence');
       if (remain('repairs') && remain('auditions')) {
         for (const {c:loser,master:base} of assessed) {
+          if (loser.intent?.status==='conflict' || pool.some(x=>x.discovered) && loser.intent?.status!=='supported') continue;
           const fix=intent.repair(p,loser,base);
           if (!fix || history.some(e=>e.claim.tool==='motion_compose' && e.row?.sourceHashes?.[base.path]===base.sha256)) continue;
           // Re-evaluate after an edit. Another correction requires clear
@@ -415,6 +432,13 @@ const RuyiMotionBrief=(()=>{
     return {inspect,submission:prepare};
   }
   function criteriaPassed(c,limits) {
+    const path=limits.trajectoryXZ;
+    if (path) {
+      const points=path.points, start=points[0].frame, end=points.at(-1).frame, m=c.metrics;
+      if (!shape.finite(m.trajectoryErrorMetres,0,path.toleranceMetres) || m.trajectoryPeakFrame<start ||
+          m.trajectoryPeakFrame>end || path.mode==='keys' && !points.some(p=>p.frame===m.trajectoryPeakFrame) ||
+          m.trajectoryMeasuredFrames!==(path.mode==='keys'?points.length:end-start+1)) return false;
+    }
     for (const [criterion,key] of Object.entries(RuyiMotionAssessment.motionBounds)) {
       if (!(criterion in limits)) continue;
       const value=c.metrics[key];
