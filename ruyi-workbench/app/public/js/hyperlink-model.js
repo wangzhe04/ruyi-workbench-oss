@@ -9,6 +9,18 @@ export const skeletonName = name => typeof name === 'string' && /^[A-Za-z0-9_.-]
 export const supportPhases = ['both','left','right','none','unknown'];
 export const rows = (items, limit = 40) => Array.isArray(items) ? items.slice(0, limit) : [];
 
+// Only suggest a name. The visible page of tracks can be incomplete and the
+// caller must still check the target revision before enabling any save.
+export function copyTrackName(value,tracks) {
+  const names=new Set(rows(tracks,80).map(row=>row?.track));
+  names.add(value);
+  for (let i=1;i<=names.size+1;i++) {
+    const suffix=i===1?'_copy':'_copy'+i;
+    const name=value.slice(0,40-suffix.length)+suffix;
+    if (!names.has(name)) return name;
+  }
+}
+
 export function validClip(item) {
   return runId(item?.run) && refRun(item.ref) === item.run && digest(item.sha256)
     && item.type === 'motion.clip' && item.role === 'master' && ['done','partial'].includes(item.state)

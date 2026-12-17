@@ -7,6 +7,7 @@ require('../lib/self-isolate-home.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
+const {createHash} = require('node:crypto');
 const {startBrowserFixture} = require('../lib/browser-fixture');
 const {createRunner} = require('../lib/harness');
 const [registry,...jobs] = process.argv.slice(2);
@@ -36,7 +37,27 @@ const {ok} = suite;
         f.sid=result.json.session.id;
       }
     });
-    const click = selector => fx.evaluate('document.querySelector('+JSON.stringify(selector)+').click()');
+    // Hit-test the actual button after layout. HTMLElement.click() would also
+    // "succeed" on hidden or clipped controls in a collapsed panel.
+    const click = async selector => {
+      const sel=JSON.stringify(selector);
+      if (!await fx.waitForEval('!!document.querySelector('+sel+')?.getClientRects().length',200)) {
+        throw Error('Control not visible '+selector);
+      }
+      const pos=await fx.evaluate(`(async()=>{
+        const el=document.querySelector(${sel});
+        el.scrollIntoView({block:'center',inline:'nearest'});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const b=el.getBoundingClientRect();
+        const x=b.left+b.width/2,y=b.top+b.height/2;
+        return el.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+      })()`);
+      if (!pos) throw Error('Control obstructed '+selector);
+      await fx.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...pos});
+      for (const type of ['mousePressed','mouseReleased']) {
+        await fx.cdp.send('Input.dispatchMouseEvent',{type,...pos,button:'left',clickCount:1});
+      }
+    };
     const type = (selector,value) => fx.evaluate(`(() => {
       const i=document.querySelector(${JSON.stringify(selector)});
       i.value=${JSON.stringify(value)};
@@ -54,6 +75,9 @@ const {ok} = suite;
     };
     const first='.hl-entry[data-candidate="1"]',second='.hl-entry[data-candidate="2"]';
     const track='[data-group=selectVersion]', plan='[data-group=createPlan]';
+    const downloads=path.join(fx.root,'test-downloads');
+    fs.mkdirSync(downloads,{recursive:true});
+    await fx.cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
     await expect('state?.currentSession?.id === '+JSON.stringify(fx.sid),'isolated thread is active');
     if (!await fx.evaluate("!!document.querySelector('#toolPane [data-tab=artifacts]')?.getClientRects().length")) await click('#toggleToolsBtn');
     await click('#toolPane [data-tab=artifacts]');
@@ -63,11 +87,24 @@ const {ok} = suite;
     await click(first);
     ok(await fx.evaluate("!document.querySelector('.hl-player')"),'take 1 does not use the other preview');
     await click(second);
+    const hash=await fx.evaluate("document.querySelector('.hl-meta code:nth-of-type(2)').textContent.trim().split(' ').at(-1)");
+    await click('[data-download=master]');
+    await expect("document.querySelector('.hl-download')?.textContent.includes('.npz')",'candidate has been rechecked before requesting a download');
+    const npz=path.join(downloads,'Ruyi-'+jobs[0].slice(0,8)+'-2.npz');
+    for (let retry=0;retry<100 && !fs.existsSync(npz);retry++) await new Promise(resolve=>setTimeout(resolve,100));
+    if (!fs.existsSync(npz)) throw Error('candidate download missing');
+    ok(createHash('sha256').update(fs.readFileSync(npz)).digest('hex')===hash,'downloaded NPZ is byte-identical to the reviewed candidate');
+    await screenshot('master');
     await click('.hl-player button');
     await expect("document.querySelector('.hl-player video')?.readyState>=2",'take 2 serves and decodes its bound local review');
     await click('.hl-player-controls button:nth-of-type(3)');
     await click('.hl-media .hl-tools button');
     await screenshot('preview');
+    await click('[data-go=align]');
+    await expect("!!document.querySelector('.hl-timeline .hl-stack button') && !document.querySelector('.hl-channel')",
+      'unassigned frame prompts for the correct track');
+    await click('.hl-timeline .hl-stack button');
+    await expect("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2'",'frame shortcut returns to the correct master');
     await click(track+' summary');
     await type(track+' input','walk');
     await click(track+' form button');
@@ -88,24 +125,36 @@ const {ok} = suite;
     await click(second);
     await click('.hl-pinning button');
     await click(first);
+    ok(await fx.evaluate("document.querySelector('.hl-entry[data-candidate=\"2\"] .hl-role')?.textContent==='A' && document.querySelector('.hl-entry[data-candidate=\"1\"] .hl-role')?.textContent==='B'"),
+      'left rail marks both candidate identities');
     await click('.hl-pinning .primary');
     await expect("!!document.querySelector('[data-group=rebuild]') && !document.querySelector('.hl-player')",
       'uneven coverage leaves metrics and a rebuild estimate without playback');
+    await click('[data-choice=A]');
+    ok(await fx.evaluate("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.activeElement.dataset.download==='master'"),
+      'choosing A returns to its delivery controls without changing the track');
+    await click(first);
+    await click('.hl-pinning .primary');
+    await expect("!!document.querySelector('[data-choice=B]')",'comparison can be reopened');
+    await click('[data-choice=B]');
+    ok(await fx.evaluate("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='1' && document.activeElement.dataset.download==='master'"),
+      'choosing B targets take 1 for delivery');
+    await click('.hl-pinning .primary');
+    await expect("!!document.querySelector('[data-group=rebuild]')",'comparison exposes a rebuild plan');
     await click('[data-group=rebuild] summary');
     await click('[data-group=rebuild] button');
     await expect("!!document.querySelector('[data-group=createPlan]') && !!document.querySelector('.hl-jobs li')",
       'recorded composition recognized as a dependency');
     await screenshot('rebuild');
-    await click(plan+' summary');
-    await type(plan+' input','walk');
+    await expect("document.querySelector('[data-group=createPlan]')?.open && document.querySelector('[data-group=createPlan] input').value==='walk'",
+      'rebuild estimate opens the plan form with the unique matching track');
     await click(plan+' form button');
     await expect("!!document.querySelector('[data-group=createPlan] .primary')",'current track matches pinned clip');
     await click(plan+' .primary');
     await expect("!!document.querySelector('[data-group=createPlan] .hl-stack .hl-stack button:not(.primary)') && !document.querySelector('[data-group=createPlan] [role=alert]')",
       'plan has been stored');
-    await click('[data-section=plans]');
-    await expect("!!document.querySelector('[data-group=plans]')",'plan appears in a separate query');
-    await click('[data-group=plans] summary');
+    await click(plan+' .hl-stack .hl-stack button');
+    await expect("document.querySelector('[data-group=plans]')?.open",'saved plan opens directly by its ID');
     await expect("!!document.querySelector('.hl-jobs li')",'stored plan resolves into jobs');
     await screenshot('plan');
     await click('[data-section=timeline]');
@@ -135,9 +184,6 @@ const {ok} = suite;
       'cue boundary at 600 ms moves frame 1 to it with a single rounded 567 ms adjustment');
     await fx.evaluate("document.querySelector('.hl-anchor').scrollIntoView({block:'center'})");
     await screenshot('alignment-saved');
-    const downloads=path.join(fx.root,'test-downloads');
-    fs.mkdirSync(downloads,{recursive:true});
-    await fx.cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
     await click('[data-download=track]');
     const file=path.join(downloads,'HyperLink-walk-r4.json');
     for (let retry=0;retry<100 && !fs.existsSync(file);retry++) await new Promise(resolve=>setTimeout(resolve,100));
@@ -167,11 +213,37 @@ const {ok} = suite;
     await click('.hl-track button');
     await expect("document.querySelector('.hl-revision input')?.value==='4' && document.querySelector('.hl-anchor')?.textContent.includes('567')",
       'source track stays at revision 4 with the original timing adjustment');
+    await fx.resize(360,740);
+    await click('[data-section=library]');
+    await click(first);
+    await click('.hl-pinning .primary');
+    await click('[data-choice=A]');
+    ok(await fx.evaluate(`(()=>{
+      const a=document.querySelector('.hl-entry[aria-pressed=true]');
+      const entry=a.getBoundingClientRect(), rail=a.closest('.hl-list').getBoundingClientRect();
+      return a.dataset.candidate==='2' && entry.left>=rail.left-1 && entry.right<=rail.right+1;
+    })()`),'mobile rail brings the chosen A into view');
+    await screenshot('mobile-choice');
+    await click(track+' summary');
+    await expect("document.querySelector('[data-group=selectVersion] select')?.options.length>=3",
+      'both the source and previously imported copy are listed');
+    await type(track+' input','walk');
+    await click(track+' form button');
+    await click(track+' .hl-stack .hl-stack .hl-tools button:nth-child(2)');
+    await expect("document.querySelector('[data-group=selectVersion] input')?.value==='walk_copy2' && !document.querySelector('[data-group=selectVersion] .primary')",
+      'save-as on mobile suggests an unused name and requires a new version check');
+    await click(track+' form button');
+    await click(track+' .primary');
+    await click(track+' .hl-stack .hl-stack button:not(.primary)');
+    await expect("document.querySelector('.hl-track input')?.value==='walk_copy2' && document.querySelector('.hl-revision input')?.value==='1'",
+      'new name saves a separate first revision on mobile');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) {
     if (fx?.evaluate) {
       const alert=await fx.evaluate("document.querySelector('.hl-dialog [role=alert]:not([hidden])')?.textContent").catch(()=>null);
       if (alert) console.error('Panel warning',alert);
+      const status=await fx.evaluate("document.querySelector('[data-group=selectVersion][open]')?.innerText").catch(()=>null);
+      if (status) console.error('Selection state',status);
     }
     suite.fail(e.message);
   } finally {

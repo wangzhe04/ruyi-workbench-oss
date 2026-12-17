@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { runId, rows, positive, count,
   markers, metricRanges, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection,
-  reviewFailure, contactSignal } from './hyperlink-model.js';
+  contactSignal, copyTrackName } from './hyperlink-model.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, clipTitle, clipKind,
   numberField, label, group, progress, partialStatus } from './hyperlink-controls.js';
 import { mountPlayback } from './hyperlink-playback.js';
@@ -20,7 +20,7 @@ function jobList(items) {
 function comparisons(first,second) {
   const table = el('table','hl-compare');
   const top = table.createTHead().insertRow();
-  for (const label of [text('comparison'),title(first),title(second)]) {
+  for (const label of [text('comparison'),'A · '+title(first),'B · '+title(second)]) {
     const th = el('th','',label);
     th.scope = 'col';
     top.append(th);
@@ -60,24 +60,33 @@ function comparisons(first,second) {
 export function showComparison(host,a,b,ctx) {
   const {signal, draft, query} = ctx;
   const pair = bestPair(a,b);
-  for (const item of [a,b]) if (reviewFailure(item)?.applies) host.append(
-    note(title(item)+' · '+partialStatus(item)));
+  const choices=el('div','hl-stack');
+  const buttons=el('div','hl-tools');
+  choices.append(buttons,note(text('chooseHelp')));
+  for (const [role,item] of [['A',a],['B',b]]) {
+    const pick=button(text('useTake',{role,name:title(item)}),()=>ctx.choose(item.ref));
+    pick.dataset.choice=role;
+    buttons.append(pick);
+    if (item.scope==='masters') choices.append(badge(role+' · '+text('mastersOnly'),'warn'));
+    if (item.state==='partial') choices.append(note(role+' · '+partialStatus(item)));
+  }
+  host.append(choices);
   const stage = el('section','hl-media');
   host.append(stage);
   if (pair) {
     stage.append(heading(text('overlap',{start:pair.span.start,end:pair.span.end-1})));
     const player = el('div','hl-player');
     stage.append(player);
-    mountPlayback(player,[{label:title(a),preview:pair.a},{label:title(b),preview:pair.b}],ctx);
+    mountPlayback(player,[{label:'A · '+title(a),preview:pair.a},{label:'B · '+title(b),preview:pair.b}],ctx);
   } else {
     stage.append(heading(text('noOverlap')), note(text('needAligned')),
       button(text('pairReview'),()=>draft(text('pairDraft',{a:a.ref,b:b.ref}))));
   }
-  host.append(comparisons(a,b));
+  const table=comparisons(a,b);
   // Revision A remains the baseline. Never substitute a take with a different
   // source length or skeleton in a downstream composition.
   if (a.joints!==b.joints || a.frames!==b.frames || a.fps!==30 || b.fps!==30) {
-    host.append(note(text('incompatible')));
+    host.append(note(text('incompatible')),table);
     return;
   }
   const {wrap,panel} = group('rebuild');
@@ -99,7 +108,7 @@ export function showComparison(host,a,b,ctx) {
     finally { inspect.disabled = false; }
   });
   panel.append(inspect,tasks);
-  host.append(wrap);
+  host.append(wrap,table);
 }
 
 export function trackInput(value='') {
@@ -131,17 +140,19 @@ export function mountSelection(host,item,ctx,original) {
   }
   pick.onchange = () => { name.value=pick.value; invalidate(); name.focus(); };
   name.oninput = () => { pick.value=''; invalidate(); };
-  let listed = false;
+  let listed = false, tracks=[];
   wrap.ontoggle = async () => {
     if (listed || !wrap.open) return;
     listed=true;
     try {
       const data = await query('tracks',{},signal);
       if (signal.aborted) return;
-      const tracks = rows(data.tracks,80).filter(r=>trackName(r?.track));
+      tracks = rows(data.tracks,80).filter(r=>trackName(r?.track));
       if (!tracks.length) return;
       pick.add(new Option(text('knownTracks'),''));
       for (const r of tracks) pick.add(new Option(r.track+' · '+text('revision',{n:r.revision}),r.track));
+      const matches=original && tracks.filter(r=>r.ref===original.ref);
+      if (matches?.length===1 && data.total<=80 && !name.value && !read) pick.value=name.value=matches[0].track;
       pick.hidden = false;
     } catch { /* Manual entry also supports projects from before track names were stored. */ }
   };
@@ -160,6 +171,16 @@ export function mountSelection(host,item,ctx,original) {
       const args = selection(item,track,head,original);
       if (!args) {
         result.replaceChildren(progress(text(original ? 'wrongBase' : head.ref===item.ref ? 'alreadySelected' : 'stale')));
+        if (!original && head.ref===item.ref) {
+          const actions=el('div','hl-tools');
+          actions.append(button(text('openTrack'),()=>openTrack(track)),button(text('otherTrack'),()=>{
+            name.value=copyTrackName(track,tracks);
+            pick.value='';
+            invalidate();
+            name.select();
+          }));
+          result.append(actions);
+        }
         return;
       }
       result.replaceChildren(note(original ? text('planTarget',{track,n:head.revision}) :
@@ -167,7 +188,7 @@ export function mountSelection(host,item,ctx,original) {
       const ask = () => draft(original ? text('planDraft',{a:original.ref,b:item.ref,track,n:head.revision}) :
         text('selectionDraft',{track,ref:item.ref,n:head.revision}));
       const askLabel = text(original ? 'draftPlan' : 'selectDraft');
-      if (!editAllowed) {
+      if (!editAllowed || head.editAllowed===false) {
         result.append(note(text('editNeeded')), button(askLabel,ask));
         return;
       }
@@ -179,7 +200,8 @@ export function mountSelection(host,item,ctx,original) {
           if (signal.aborted || token!==read) return;
           if (original) {
             if (!runId(saved.plan?.id)) throw Error('unexpected plan');
-            result.replaceChildren(progress(text('planSaved',{id:saved.plan.id})),button(text('plans'),ctx.openPlans));
+            result.replaceChildren(progress(text('planSaved',{id:saved.plan.id})),
+              button(text('viewPlan'),()=>ctx.openPlans(saved.plan.id)));
             return;
           }
           if (saved.revision !== head.revision+1) throw Error('unexpected revision');
@@ -188,7 +210,9 @@ export function mountSelection(host,item,ctx,original) {
         } catch (e) {
           if (signal.aborted) return;
           feedback(result,e.detail || e);
-          result.append(note(text('checkBeforeRetry')),button(askLabel,ask));
+          const actions=el('div','hl-tools');
+          actions.append(button(text('checkVersion'),()=>form.requestSubmit()),button(askLabel,ask));
+          result.append(note(text('checkBeforeRetry')),actions);
         } finally { check.disabled = name.disabled = pick.disabled = false; }
       }, 'primary');
       result.append(commit);
@@ -196,6 +220,7 @@ export function mountSelection(host,item,ctx,original) {
   };
   panel.append(note(text(original ? 'planInfo' : 'selectionInfo')),pick,form,result);
   host.append(wrap);
+  if (original) wrap.open=true;
 }
 
 function impactRows(data) {

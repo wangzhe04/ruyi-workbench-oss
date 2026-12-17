@@ -6,6 +6,7 @@ import { buildModal } from './modal.js';
 import { icon } from './icons.js';
 import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip } from './hyperlink-model.js';
 import { mountPlayback } from './hyperlink-playback.js';
+import { mountDelivery } from './hyperlink-transfer.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
@@ -97,14 +98,19 @@ export function openHyperLinkProject({run, history = false} = {}) {
   let view = history ? 'history' : 'library', offset = 0, filterRun = runId(run) ? run : '';
   let focusRun = history ? filterRun : '';
   if (history) filterRun = '';
-  let activeRef = '', pinnedRef = '', activeTrack = '', linked = '';
+  let activeRef = '', pinned = null, activeTrack = '', linked = '', focusPlan = '';
   let filters = {};
   let pickedFrame = null;
   const limit = 20;
-  function showTab(key) {
+  function showTab(key,planId='') {
     view = key; offset = 0; filterRun = ''; focusRun = ''; activeRef = ''; linked = '';
+    focusPlan=planId;
     refresh();
   }
+  function openClip(ref) {
+    view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh();
+  }
+  function openPlans(id) { showTab('plans',id); }
   function openTrack(name) {
     activeTrack = name;
     showTab('timeline');
@@ -150,9 +156,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
     try {
       if (view==='timeline' || view==='plans') {
         await (view==='timeline' ? renderTimeline : renderPlans)(section,{
-          query, signal, activeTrack, offset, draft, pager, pickedFrame, openTrack, current,
+          query, signal, activeTrack, offset, draft, pager, pickedFrame, openTrack, current, openClip, focusPlan, openPlans,
           rememberTrack:name=>{ activeTrack=name; },
-          openClip:ref=>{ view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh(); },
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
         });
         if (!signal.aborted) message.textContent=text('cached');
@@ -199,14 +204,27 @@ export function openHyperLinkProject({run, history = false} = {}) {
       const controls = new Map();
       const selectItem = (row, id) => {
         if (!current() || signal.aborted) return;
-        for (const [key,b] of controls) b.setAttribute('aria-pressed',String(key===id));
+        for (const [key,b] of controls) {
+          b.setAttribute('aria-pressed',String(key===id));
+          if (view==='library') {
+            const role=pinned && (pinned.ref===key?'A':key===id?'B':'');
+            b.querySelector('.hl-role').textContent=role || '';
+          }
+        }
+        controls.get(id)?.scrollIntoView({block:'nearest',inline:'nearest'});
         const child = newDetail();
         pane.replaceChildren();
         pane.scrollTop = 0;
         if (view === 'library') {
           activeRef = id;
           linked = '';
-          displayClip(pane,row,child,data.editAllowed === true);
+          const choose=ref=>{
+            if (!current() || signal.aborted) return;
+            if (!controls.has(ref)) { openClip(ref);return; }
+            controls.get(ref).click();
+            pane.querySelector('[data-download=master]:enabled, [data-copy=ref]')?.focus({preventScroll:true});
+          };
+          displayClip(pane,row,child,data.editAllowed === true,choose);
         } else {
           focusRun = '';
           showHistory(pane,id,child);
@@ -218,10 +236,14 @@ export function openHyperLinkProject({run, history = false} = {}) {
         const entry = button('', () => selectItem(row,id),'hl-entry');
         if (clip && positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
         const line = el('span','hl-line');
-        line.append(el('strong','',clip ? clipTitle(row) : opName(row)),
-          clip ? el('span','hl-id',row.run.slice(0,6)) : badge(statusText(row.state),row.state === 'invalid' ? 'warn' : ''));
+        const caption=el('strong','',clip ? clipTitle(row) : opName(row));
+        if (clip) caption.prepend(el('span','hl-role'));
+        const scoped=row.scope==='masters';
+        line.append(caption,clip ? el('span','hl-id',row.run.slice(0,6)) :
+          badge(scoped && row.state==='done' ? text('masterReceipt') : statusText(row.state),scoped || row.state==='invalid' ? 'warn' : ''));
         entry.append(line, el('span','hl-sub',clip ? clipKind(row) : date(row.updated)+' · '+row.run.slice(0,8)));
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
+        if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
         controls.set(id,entry);
         sidebar.append(entry);
       }
@@ -236,43 +258,36 @@ export function openHyperLinkProject({run, history = false} = {}) {
       section.removeAttribute('aria-busy');
     }
   }
-  function displayClip(pane,item,signal,editAllowed) {
-    const ctx = {sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans:()=>showTab('plans')};
-    const reset = () => {
-      if (!current() || signal.aborted) return;
-      pane.replaceChildren();
-      displayClip(pane,item,newDetail(),editAllowed);
-    };
+  function displayClip(pane,item,signal,editAllowed,choose) {
+    const ctx = {sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans,choose};
     const head = el('div','hl-head');
     const summary = el('div');
-    summary.append(heading(clipTitle(item)),note(clipKind(item)+' · '+text('frames',{n:item.frames})+' · '+item.fps+' fps'));
+    const role=pinned ? (pinned.ref===item.ref?'A':'B')+' · ' : '';
+    summary.append(heading(role+clipTitle(item)),note(clipKind(item)+' · '+text('frames',{n:item.frames})+' · '+item.fps+' fps'));
+    if (pinned && pinned.ref!==item.ref) summary.append(note('A · '+pinned.label));
     const actions = el('div','hl-tools hl-pinning');
-    const pin = button(text(pinnedRef ? 'unpin' : 'pin'), () => {
-      pinnedRef = pinnedRef ? '' : item.ref;
-      reset();
-      pane.querySelector('.hl-pinning button:last-child')?.focus();
+    const pin = button(text(pinned ? 'unpin' : 'pin'), () => {
+      if (signal.aborted) return;
+      pinned = pinned ? null : {ref:item.ref,sha256:item.sha256,label:clipTitle(item)+' · '+item.run.slice(0,6)};
+      choose(item.ref);
+      pane.querySelector('.hl-pinning button:last-child')?.focus({preventScroll:true});
     });
     const error = el('div','hl-error');
-    if (pinnedRef && pinnedRef!==item.ref) {
+    if (pinned && pinned.ref!==item.ref) {
       const compare = button(text('compare'),async () => {
         compare.disabled = true;
         try {
-          const base = pinnedRef;
-          const {candidates} = await query('compare',{ref:base,otherRef:item.ref},signal);
-          if (signal.aborted || base!==pinnedRef) return;
+          const base = pinned;
+          const {candidates} = await query('compare',{ref:base.ref,otherRef:item.ref},signal);
+          if (signal.aborted || base!==pinned) return;
           const [a,b] = rows(candidates,2);
-          if (!validClip(a) || !validClip(b) || a.ref!==base || b.ref!==item.ref || b.sha256!==item.sha256) throw Error('changed');
+          if (!validClip(a) || !validClip(b) || a.ref!==base.ref || a.sha256!==base.sha256 ||
+              b.ref!==item.ref || b.sha256!==item.sha256) throw errorCode({code:'rlink.stale'});
           const child = newDetail();
-          const back = button(text('back'),()=>{
-            if (!current() || child.aborted) return;
-            pane.replaceChildren();
-            displayClip(pane,item,newDetail(),editAllowed);
-            pane.querySelector('.hl-pinning button')?.focus();
-          });
-          pane.replaceChildren(back);
+          pane.replaceChildren();
           pane.scrollTop=0;
           showComparison(pane,a,b,{...ctx,signal:child});
-          back.focus();
+          pane.querySelector('[data-choice=A]')?.focus({preventScroll:true});
         } catch (e) {
           if (!signal.aborted) feedback(error,e.detail || e);
         } finally { compare.disabled=false; }
@@ -282,7 +297,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     actions.append(pin);
     head.append(summary,actions);
     pane.append(head);
-    if (pinnedRef === item.ref) pane.append(note(text('pinned')));
+    if (pinned?.ref === item.ref) pane.append(note(text('pinned')));
     pane.append(error);
     const hints = el('div','hl-tools');
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
@@ -299,6 +314,10 @@ export function openHyperLinkProject({run, history = false} = {}) {
       hints.append(badge('#'+label));
     }
     if (hints.childElementCount) pane.append(hints);
+    const delivery=el('section','hl-stack hl-delivery');
+    mountDelivery(delivery,item,ctx);
+    mountSelection(delivery,item,ctx);
+    pane.append(delivery);
     const previews = matchingPreviews(item);
     const stage = el('section','hl-media');
     pane.append(stage);
@@ -330,11 +349,14 @@ export function openHyperLinkProject({run, history = false} = {}) {
       stage.append(tools);
       const player = el('div','hl-player');
       stage.append(player);
+      const align=button(text('goAlign'),()=>openTrack(''));
+      align.dataset.go='align';
       const pick = button(text('pickFrame'),()=>{
         if (!count(playhead)) return;
         pickedFrame={ref:item.ref,sha256:item.sha256,frame:playhead};
         intervals.setFrame(playhead);
         intervals.open();
+        tools.append(align);
         message.textContent=text('frameHeld',{frame:playhead});
       });
       if (aligned(preview)) tools.append(pick);
@@ -353,7 +375,6 @@ export function openHyperLinkProject({run, history = false} = {}) {
     motionDetails(pane,item,intervals);
     if (item.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
     if (rows(item.checks).some(c => c?.name === 'seam_sliding' && c.status === 'inconclusive')) pane.append(note(t('hyperlink.contact')));
-    mountSelection(pane,item,ctx);
     pane.append(receiptNote(item));
     const records=el('div','hl-tools');
     for (const [key,id] of [['inspectTask',item.run],['analysisRecord',item.analysis?.run],['editorRecord',item.editor?.run]]) {
@@ -370,7 +391,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (signal.aborted || !current()) return;
       if (!r || r.run !== id) throw Error('stale');
       const head = el('div','hl-head');
-      head.append(heading(opName(r)),badge(statusText(r.state),r.state === 'invalid' ? 'warn' : ''));
+      const scoped=r.scope==='masters';
+      head.append(heading(opName(r)),badge(scoped && r.state==='done' ? text('masterReceipt') : statusText(r.state),
+        scoped || r.state==='invalid' ? 'warn' : ''));
       pane.replaceChildren(head, note([date(r.updated),r.run].filter(Boolean).join(' · ')));
       const verified = editorVerified(r);
       if (r.operation==='motion_editor_playback') playbackDetails(pane,r);
@@ -389,7 +412,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }
       if (r.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
       if (r.delivery==='targets_unmet') pane.append(badge(text('targetsUnmet'),'warn'));
-      if (r.scope==='masters') pane.append(badge(text('mastersOnly'),'warn'));
+      if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));
       if (r.operation==='motion_analyze' && r.state==='done') reportSummary(pane,r.analysis);
       jobTiming(pane,r.timing);
       if (r.state === 'invalid') pane.append(note(text('stale')));
@@ -400,7 +423,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
           view = 'library'; offset = 0; filterRun = id; activeRef = ''; refresh();
         },'primary'));
       }
-      if (runId(r.jobId)) pane.append(button(text('askStatus'), () => draft(text('statusDraft',{job:r.jobId}))));
+      if (runId(r.jobId)) pane.append(button(text('askStatus'), () => draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
       if (r.profile === 'asr') pane.append(note(text('asrLimit')));
       if (r.replaceRange && positive(r.replaceRange.generatedFrames) && count(r.replaceRange.preservedFrames)) pane.append(
         note(t('hyperlink.patch.other',{count:r.replaceRange.generatedFrames,preserved:r.replaceRange.preservedFrames})));

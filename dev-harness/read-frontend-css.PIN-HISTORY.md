@@ -973,3 +973,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 项目视图 P1，views/hyperlink.css 增加同步对比、选段、时间轴与重建计划的响应式布局。
 // 将该层替回 3035acd4c 复现前值 992e6694…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+// HyperLink 2.0 动作库，views/hyperlink.css 增加项目检索、帧数及支撑范围筛选与窄屏布局。
+// 将该层替回 2f7d99588 复现前值 ffe20bb2…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。

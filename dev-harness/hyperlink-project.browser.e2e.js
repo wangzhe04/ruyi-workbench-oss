@@ -10,6 +10,7 @@ const suite = createRunner('HYPERLINK PROJECT BROWSER');
 const {ok} = suite;
 const run = 'aa01bc87'.repeat(4), jobId = '9'.repeat(32), reader = '6'.repeat(32);
 const mediaHash = createHash('sha256').update(video).digest('hex');
+const lateHash = createHash('sha256').update(Buffer.alloc(4)).digest('hex');
 function take(n) {
   const sha256 = String(n).repeat(64);
   const preview = {ref:'rlink:'+reader+':'+n,candidate:n,type:'video',role:'preview',sha256:mediaHash,
@@ -22,6 +23,9 @@ function take(n) {
     previews:[n === 3 ? {...preview,candidate:1} : preview]};
 }
 const takes = [take(1),take(2),take(3)];
+takes[0].bytes=4;
+takes[1].scope='masters';
+takes[2].bytes=128*1024*1024+1;
 takes[2].quality={passed:true,acceptedCount:3,targetAccepted:3};
 takes[2].reviewUnavailable={candidate:3,reason:'preview_failed'};
 takes[2].checks=[{name:'preview_unavailable',status:'not_verified'}];
@@ -54,6 +58,7 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     profile:'b'.repeat(64),sha256:'c'.repeat(64),revision:'e'.repeat(64),names:['walk','stop'],framesChecked:77,
     blendFrames:6,transitions:1,skinnedMeshes:1,maxRootStepMetres:.04,peakRotationDegrees:15,
     seams:[{name:'stop',startFrame:41,endFrame:47,maxRootStepMetres:.036,peakRotationDegrees:13}]}});
+imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',scope:'masters',artifacts:[takes[1]]});
 (async () => {
   let fx;
   try {
@@ -80,7 +85,11 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
       const items = ${JSON.stringify(takes)}, history = ${JSON.stringify(imports)};
       const transfer = ${JSON.stringify(transfer)};
       const media=Uint8Array.from(atob('${video.toString('base64')}'), c=>c.charCodeAt(0));
-      window.hlTest={calls:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}]};
+      window.hlTest={calls:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}],masters:0};
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(value){
+        if (hlTest.copyBlocked) throw Error('blocked');
+        hlTest.copied=value;
+      }}});
       hlTest.attach=(body=transfer)=>{
         const input=document.querySelector('[data-group=restoreTrack] input[type=file]');
         const files=new DataTransfer();
@@ -89,13 +98,28 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
         input.dispatchEvent(new Event('change',{bubbles:true}));
       };
       const store=URL.createObjectURL.bind(URL),release=URL.revokeObjectURL.bind(URL);
-      URL.createObjectURL=blob=>{ const url=store(blob); if (blob.type==='video/mp4') hlTest.urls.add(url); return url; };
+      URL.createObjectURL=blob=>{
+        const url=store(blob);
+        if (blob.type==='video/mp4') hlTest.urls.add(url);
+        if (blob.type==='application/octet-stream') hlTest.masters++;
+        return url;
+      };
       URL.revokeObjectURL=url=>{ hlTest.urls.delete(url); release(url); };
       window.fetch=async (url,opts)=>{
         if (!String(url).startsWith('/api/hyperlink/')) return request(url,opts);
         const data=JSON.parse(opts.body);
         if (opts.method!=='POST' || !opts.headers['x-wcw-token'] || data.sessionId!==state.currentSession.id) throw Error('authentication');
         hlTest.calls.push(data);
+        if (url==='/api/hyperlink/master') {
+          if (hlTest.download==='stale') return Response.json({ok:false,code:'rlink.stale'},{status:409});
+          if (hlTest.download==='hold') {
+            hlTest.signal=opts.signal;
+            await new Promise(resolve=>hlTest.resume=resolve);
+          }
+          const headers={'Content-Type':hlTest.download==='mime'?'text/plain':'application/octet-stream'};
+          if (hlTest.download==='large') headers['Content-Length']='134217729';
+          return new Response(new Uint8Array(hlTest.download==='long'?5:4),{headers});
+        }
         if (url==='/api/hyperlink/preview') {
           const bytes=media.slice();
           if (hlTest.corrupt) bytes[0]^=1;
@@ -104,11 +128,16 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
         if (data.action==='library') {
+          if (hlTest.download==='hold') items[0].sha256='${lateHash}';
           const results=items.filter(i=>(!data.startSupport || data.startSupport===i.profile?.startSupport) &&
             (!data.skeleton || data.skeleton===i.skeleton) && (!data.query || i.labels?.includes(data.query)));
           return json({items:results,total:results.length,offset:0,editAllowed:hlTest.edit});
         }
-        if (data.action==='compare') return json({candidates:[data.ref,data.otherRef].map(ref=>items.find(a=>a.ref===ref))});
+        if (data.action==='compare') {
+          const candidates=[data.ref,data.otherRef].map(ref=>items.find(a=>a.ref===ref));
+          if (hlTest.changed) candidates[0]={...candidates[0],sha256:'f'.repeat(64)};
+          return json({candidates});
+        }
         if (data.action==='impact') return json({nodes:[history[0]],downstream:[history[0].run],needsRepair:[history[1].run],reusable:['2'.repeat(32)]});
         if (data.action==='rebuild') return json({tasks:[{run:history[0].run,action:'recompose'}],reused:[history[1].run]});
         const plan={id:'8'.repeat(32),updated:Date.now(),state:'review',done:1,total:2,blocked:1,
@@ -175,6 +204,25 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('连续支撑样本较少') && document.querySelector('.hl-metrics').textContent.includes('12.5 %')"),
       'weak support retains coverage and warns against drawing conclusions from drift');
     ok(await evaluate("hlTest.calls.length===1 && hlTest.calls[0].action==='library'"), 'opening does not load previews or dispatch tools');
+    for (const error of ['wrongHash','long','large','mime','stale']) {
+      await evaluate('hlTest.download='+JSON.stringify(error));
+      await click('[data-download=master]');
+      ok(await wait("!!document.querySelector('.hl-download [role=alert]') && !hlTest.masters && hlTest.calls.at(-1).sha256==='1'.repeat(64) && hlTest.calls.at(-1).ref.endsWith(':1')"),
+        'no master download URL after '+error);
+    }
+    await click('[data-copy=ref]');
+    ok(await wait("hlTest.copied==="+JSON.stringify(takes[0].ref)),'copy button writes only the selected reference');
+    await evaluate("hlTest.copyBlocked=true");
+    await click('[data-copy=ref]');
+    ok(await wait("document.activeElement.readOnly && document.activeElement.selectionStart===0 && document.activeElement.selectionEnd===hlTest.copied.length"),
+      'without clipboard access the exact reference is selected for manual copying');
+    await click('[data-group=selectVersion] summary');
+    await type('[data-group=selectVersion] input','walk');
+    await click('[data-group=selectVersion] form button');
+    await click('[data-group=selectVersion] .hl-stack .hl-stack .hl-tools button:nth-child(2)');
+    ok(await evaluate("document.querySelector('[data-group=selectVersion] input').value==='walk_copy' && !document.querySelector('[data-group=selectVersion] .primary') && !hlTest.calls.some(c=>c.action==='select')"),
+      'choosing another track for an existing selection only suggests a name');
+    await click('.hl-entry');
     await click('.hl-player button');
     ok(await wait("document.querySelector('.hl-player video')?.readyState>=2"), 'real local H.264 preview loads after digest check');
     if (!await evaluate("!!document.querySelector('.hl-player video')")) throw Error(await evaluate("document.querySelector('.hl-pane').textContent"));
@@ -218,7 +266,11 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     ok(await evaluate("hlTest.urls.size===0 && !document.querySelector('.hl-player') && document.querySelector('.hl-pane').textContent.includes('暂无匹配')"), 'switch revokes the blob and mismatched candidate is unavailable');
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('主动作可用，预览生成失败') && !document.querySelector('.hl-pane').textContent.includes('未达目标')"),
       'a rendering failure does not turn an accepted master into an insufficient batch');
+    ok(await evaluate("document.querySelector('[data-download=master]').disabled && document.querySelector('.hl-download').textContent.includes('128 MiB')"),
+      'oversized receipt provides recovery without requesting bytes');
     await click('.hl-entry:nth-child(2)');
+    ok(await evaluate("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-pane').textContent.includes('附属输出待确认')"),
+      'master-only verification is explicit in both the rail and candidate details');
     await evaluate('hlTest.corrupt=true');
     await click('.hl-player button');
     ok(await wait("!!document.querySelector('.hl-player [role=alert]') && !hlTest.urls.size"), 'changed video bytes never become a playback URL');
@@ -236,8 +288,13 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await click('.hl-entry');
     await click('.hl-pinning button');
     await click('.hl-entry:nth-child(2)');
+    await evaluate('hlTest.changed=true');
+    await click('.hl-pinning .primary');
+    ok(await wait("!!document.querySelector('.hl-error [role=alert]') && !document.querySelector('.hl-compare')"),'altered A digest blocks comparison');
+    await evaluate('hlTest.changed=false');
     await click('.hl-pinning .primary');
     ok(await wait("!!document.querySelector('.hl-compare') && !hlTest.urls.size"), 'A and B measurements load before either video');
+    ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('B · 仅主动作已核验')"),'comparison still identifies master-only scope');
     await click('.hl-player button');
     ok(await wait("document.querySelectorAll('.hl-player video').length===2 && hlTest.urls.size===2"),'both bound previews are verified and loaded');
     await click('.hl-player-controls button:nth-of-type(3)');
@@ -246,19 +303,25 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await click('[data-group=rebuild] summary');
     await click('[data-group=rebuild] button');
     ok(await wait("document.querySelectorAll('.hl-jobs li').length===2"),'rebuild estimate shows recomposition and reuse separately');
-    await click('[data-group=createPlan] summary');
+    ok(await wait("document.querySelector('[data-group=createPlan]')?.open && document.querySelector('[data-group=createPlan] input').value==='walk'"),
+      'the unique track using A is suggested after estimating');
     await type('[data-group=createPlan] input','walk');
     await click('[data-group=createPlan] form button');
     if (!await wait("!!document.querySelector('[data-group=createPlan] .primary')")) throw Error('missing save plan');
     await click('[data-group=createPlan] .primary');
     ok(await wait("hlTest.calls.at(-1).planFrom?.endsWith(':1') && hlTest.calls.at(-1).ref.endsWith(':2') && !hlTest.calls.at(-1).preserveLayers && hlTest.rev===1"), 'saving a plan does not select the replacement');
-    await click('[data-section=plans]');
-    if (!await wait("!!document.querySelector('[data-group=plans]')")) throw Error('missing saved plans');
-    await click('[data-group=plans] summary');
+    await click('[data-group=createPlan] .hl-stack .hl-stack button');
+    ok(await wait("document.querySelector('[data-group=plans]')?.open && hlTest.calls.at(-1).planId==='8'.repeat(32)"),
+      'saved plan shortcut addresses its exact ID');
     ok(await wait("document.querySelector('.hl-jobs')?.textContent.includes('需授权') && !hlTest.urls.size"),'multi-step plan shows required editor approval and releases comparison media');
     await screenshot('plan-dark');
     await click('[data-group=plans] .hl-tools button');
     ok(await wait("document.querySelector('.hl-jobs')?.textContent.includes('依赖受阻') && hlTest.calls.at(-1).offset===24"),'expanded plan advances through the server node pages');
+    await click('.hl-timeline > button');
+    ok(await wait("document.querySelector('[data-group=plans]')?.open===false && hlTest.calls.at(-1).action==='plans'"),
+      'plan detail can return to the full list');
+    await click('[data-group=plans] summary');
+    ok(await wait("!!document.querySelector('.hl-jobs li')"),'a listed plan can be manually expanded');
     await click('[data-section=library]');
     if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('missing candidates');
     await click('.hl-entry:nth-child(3)');
@@ -343,6 +406,9 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await click('[data-group=rig] summary');
     ok(await evaluate("['57','-13 mm','P95 3 mm'].every(s=>document.querySelector('[data-group=rig]').textContent.includes(s))"),
       'retargeted support evidence keeps signed height offsets and percentiles');
+    await click('.hl-entry:nth-child(4)');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
+      'history never presents a master-only record as whole-job completion');
     await click('.hl-entry:nth-child(3)');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('walk → stop') && !!document.querySelector('[data-group=transitionEvidence]') && !document.querySelector('.hl-media button')"),
       'verified editor action set has its own evidence and never offers a single-asset retry');
@@ -389,8 +455,19 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     await evaluate('hlTest.reject=null');
     await click('#hyperlinkProjectBtn');
     ok(await wait("!!document.querySelector('.hl-player button')"), 'workspace can reopen after a protected result');
+    await click('[data-draft=delivery]');
+    ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.includes('"+takes[0].ref+"') && document.querySelector('#promptInput').value.includes('"+takes[0].sha256+"')"),
+      'delivery draft includes only the exact identity and never submits');
+    await evaluate("hlTest.download='hold'");
+    await click('#hyperlinkProjectBtn');
+    if (!await wait("!!document.querySelector('[data-download=master]')")) throw Error('reopen after delivery draft');
+    await click('[data-download=master]');
+    if (!await wait("typeof hlTest.resume==='function'")) throw Error('held request');
     await evaluate("state.currentSession.cwd += '-other'; document.querySelector('#workspacePicker').title='changed'");
     ok(await wait("!document.querySelector('.hl-dialog') && !hlTest.urls.size"),'changing folders releases all project state');
+    await evaluate("hlTest.resume(); new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    ok(await evaluate("!hlTest.masters && hlTest.signal.aborted && hlTest.calls.at(-1).sha256==='"+lateHash+"'"),
+      'workspace change cancels the download even if the returning bytes match the digest');
     ok(!fx.exceptions.length&&!fx.consoleErrors.length,'browser clean '+JSON.stringify([...fx.exceptions,...fx.consoleErrors]));
   } catch (e) { suite.fail(e.stack+' '+JSON.stringify(fx?.exceptions)); }
   finally { if (fx) await fx.close(); }

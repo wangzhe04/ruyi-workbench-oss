@@ -1,10 +1,80 @@
 import { el } from './util.js';
 import { text, button, note, badge, label, group, progress, feedback } from './hyperlink-controls.js';
-import { refRun, rows, count, trackName, manifestBytes, checkedManifest, bindSelection } from './hyperlink-model.js';
+import { refRun, runId, rows, count, trackName, copyTrackName, manifestBytes, checkedManifest, bindSelection } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
+import { masterBlob, maxArtifactBytes } from './hyperlink-playback.js';
 
 const present=(ctx,host)=>!ctx.signal.aborted && host.isConnected && ctx.current();
 const sourceName=(track,revision)=>'HyperLink-'+track+'-r'+revision+'.json';
+
+function saveBlob(blob,filename) {
+  const url=URL.createObjectURL(blob);
+  try {
+    const link=el('a');
+    link.download=filename;
+    link.href=url;
+    link.click();
+  } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
+}
+
+export function mountDelivery(host,item,ctx) {
+  const tools=el('div','hl-tools');
+  const status=el('div','hl-stack hl-download');
+  const copied=el('div','hl-stack');
+  status.setAttribute('role','status');
+  copied.setAttribute('role','status');
+  const active=()=>present(ctx,tools);
+  const id=runId(item.jobId)?item.jobId:item.run;
+  const filename='Ruyi-'+id.slice(0,8)+'-'+(item.candidate || 'clip')+'.npz';
+  const download=button(text('downloadMaster'),async()=>{
+    if (!active() || download.disabled) return;
+    download.disabled=true;
+    status.replaceChildren(note(text('verifyMaster')));
+    try {
+      const blob=await masterBlob(ctx.sessionId,item,ctx.signal);
+      if (!active()) return;
+      saveBlob(blob,filename);
+      status.replaceChildren(note(text('masterRequested',{filename})));
+    } catch(e) {
+      if (!active()) return;
+      if (e.detail?.code) feedback(status,e.detail);
+      else status.replaceChildren();
+      const hint=note(text('downloadFailed'));
+      hint.setAttribute('role','alert');
+      status.append(hint);
+    } finally { download.disabled=false; }
+  },'primary');
+  download.dataset.download='master';
+  download.title=filename;
+  if (item.bytes>maxArtifactBytes) {
+    download.disabled=true;
+    status.append(note(text('masterTooLarge')));
+  }
+  const copy=button(text('copyRef'),async()=>{
+    if (!active() || copy.disabled) return;
+    copy.disabled=true;
+    try {
+      await navigator.clipboard.writeText(item.ref);
+      if (active()) copied.replaceChildren(note(text('refCopied')));
+    } catch {
+      if (!active()) return;
+      const input=el('input');
+      input.type='text';
+      input.readOnly=true;
+      input.value=item.ref;
+      input.setAttribute('aria-label',text('copyRef'));
+      copied.replaceChildren(note(text('manualCopy')),input);
+      input.select();
+    } finally { copy.disabled=false; }
+  });
+  copy.dataset.copy='ref';
+  const ask=button(text('draftDelivery'),()=>{
+    if (active()) ctx.draft(text('deliveryDraft',{ref:item.ref,sha256:item.sha256}));
+  });
+  ask.dataset.draft='delivery';
+  tools.append(download,copy,ask);
+  host.append(tools,status,copied);
+}
 
 export function exportButton(track,revision,controls,ctx) {
   const status=el('div','hl-transfer-status');
@@ -19,14 +89,8 @@ export function exportButton(track,revision,controls,ctx) {
         feedback(status,{code:'rlink.manifest'}); return;
       }
       if (!present(ctx,controls)) return;
-      const url=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:'application/json'}));
-      try {
-        const link=el('a');
-        link.download=sourceName(track,revision);
-        link.href=url;
-        link.click();
-        status.replaceChildren(note(text('exported',{n:manifest.assets.length})));
-      } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
+      saveBlob(new Blob([JSON.stringify(manifest)],{type:'application/json'}),sourceName(track,revision));
+      status.replaceChildren(note(text('exported',{n:manifest.assets.length})));
     } catch (e) {
       if (present(ctx,controls)) feedback(status,e.detail || e);
     } finally { download.disabled=false; }
@@ -38,7 +102,7 @@ export function exportButton(track,revision,controls,ctx) {
 
 function saveTarget(host,args,ctx) {
   const {query,signal,editAllowed,openTrack,draft}=ctx;
-  const name=trackInput(args.manifest.track.slice(0,35)+'_copy');
+  const name=trackInput(copyTrackName(args.manifest.track,ctx.tracks));
   const form=el('form','hl-tools hl-restore');
   const inspect=button(text('checkVersion'));
   inspect.type='submit';

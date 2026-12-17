@@ -139,6 +139,8 @@ function pairEditor(host,layer,cue,lanes,ctx) {
   const form=el('form','hl-tools hl-pair');
   const lane=choice('motionLane',lanes.map(m=>[m.index,text('laneIndex',{n:m.index+1})+
     (typeof m.lane==='string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(m.lane) ? ' · '+m.lane : '')]));
+  const retained=pickedFrame && lanes.find(m=>cuePlacement(m,layer,cue,'start',pickedFrame)?.retained);
+  if (retained) lane.value=String(retained.index);
   const edge=choice('cueEdge',[['start',text('cueStart')],['end',text('cueEnd')]]);
   const move=choice('moveLayer',[['motion',moving('motion')],['cue',moving('cue')]]);
   const frame=numberField('sourceFrame',0,0,1e6);
@@ -222,4 +224,5 @@ export function cueButtons(panel,layer,cues,narrow,lanes,ctx) {
     list.append(line);
   }
   panel.append(list,editor);
+  if (ctx && !lanes.length && ['cue','chunk'].includes(layer.precision)) panel.append(note(text('noMotionHere')));
 }

@@ -105,7 +105,8 @@ export async function renderTimeline(host,ctx) {
   if (signal.aborted) return;
   const wrap = el('div','hl-timeline hl-stack');
   const form = el('form','hl-tools hl-track');
-  const name = trackInput(activeTrack);
+  const matches=ctx.pickedFrame && rows(tracks,80).filter(r=>r?.ref===ctx.pickedFrame.ref && trackName(r.track));
+  const name = trackInput(activeTrack || (matches?.length===1 && total<=80 ? matches[0].track : ''));
   const picker = el('select');
   picker.setAttribute('aria-label',text('tracks'));
   picker.add(new Option(text('knownTracks'),''));
@@ -113,7 +114,7 @@ export async function renderTimeline(host,ctx) {
     picker.add(new Option(row.track+' · '+text('revision',{n:row.revision}),row.track));
   }
   if (picker.options.length>1) {
-    if (!name.value) name.value=picker.options[1].value;
+    if (!name.value && !ctx.pickedFrame) name.value=picker.options[1].value;
     picker.value=name.value;
     form.append(picker);
   }
@@ -124,7 +125,7 @@ export async function renderTimeline(host,ctx) {
   wrap.append(form);
   if (total>80) wrap.append(pager(total,80));
   if (positive(unreadable)) wrap.append(note(text('unreadable',{n:unreadable})));
-  mountTransfer(wrap,{...ctx,editAllowed:editAllowed===true});
+  mountTransfer(wrap,{...ctx,tracks,editAllowed:editAllowed===true});
   wrap.append(details);
   host.append(wrap);
   let ticket = 0;
@@ -217,16 +218,23 @@ export async function renderTimeline(host,ctx) {
   picker.onchange = () => { name.value=picker.value; if (picker.value) inspect(picker.value); };
   name.oninput = () => { ticket++; picker.value=''; details.replaceChildren(); };
   if (name.value) await inspect(name.value);
+  else if (ctx.pickedFrame) details.append(note(text('chooseFrameTrack',{frame:ctx.pickedFrame.frame})),
+    button(text('viewMotion'),()=>openClip(ctx.pickedFrame.ref)));
   else details.append(note(text('noTracks')));
 }
 
 export async function renderPlans(host,ctx) {
   const {signal,query,draft,pager,offset} = ctx;
-  const data = await query('plans',{offset,limit:20},signal);
+  const focused=runId(ctx.focusPlan);
+  const data = focused ? await query('plan',{planId:ctx.focusPlan,offset:0},signal) : await query('plans',{offset,limit:20},signal);
   if (signal.aborted) return;
   const list = el('div','hl-timeline hl-stack');
+  if (focused) {
+    if (data.plan?.id!==ctx.focusPlan) throw Error('plan changed');
+    list.append(button(text('allPlans'),()=>ctx.openPlans()));
+  }
   list.append(note(text('planHint')));
-  const plans = rows(data.items,20).filter(p=>runId(p?.id));
+  const plans = focused ? [data.plan] : rows(data.items,20).filter(p=>runId(p?.id));
   if (!plans.length) list.append(note(text('emptyPlans')));
   for (const p of plans) {
     const {wrap,panel} = group('plans');
@@ -237,11 +245,11 @@ export async function renderPlans(host,ctx) {
     if (positive(p.blocked)) summary.append(' · '+text('blocked',{n:p.blocked}));
     let fetched=false;
     wrap.ontoggle = () => { if (wrap.open && !fetched) loadNodes(0); };
-    async function loadNodes(from) {
+    async function loadNodes(from,initial) {
       fetched=true;
       panel.replaceChildren(progress());
       try {
-        const {plan} = await query('plan',{planId:p.id,offset:from},signal);
+        const {plan} = initial || await query('plan',{planId:p.id,offset:from},signal);
         if (signal.aborted) return;
         if (!plan || plan.id !== p.id || !Array.isArray(plan.nodes)) throw Error('plan changed');
         const jobs = el('ol','hl-jobs');
@@ -276,10 +284,17 @@ export async function renderPlans(host,ctx) {
           ()=>draft(text(plan.state==='done' ? 'planCheckDraft' : 'planResumeDraft',{id:p.id}))));
       } catch (e) {
         fetched=false;
-        if (!signal.aborted) feedback(panel,e.detail || e);
+        if (!signal.aborted) {
+          feedback(panel,e.detail || e);
+          panel.append(button(text('retry'),()=>loadNodes(from)));
+        }
       }
     }
     list.append(wrap);
+    if (focused) {
+      wrap.open=true;
+      await loadNodes(0,data);
+    }
   }
   if (data.total>20) list.append(pager(data.total,20));
   host.append(list);

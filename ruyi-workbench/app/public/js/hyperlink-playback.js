@@ -3,24 +3,45 @@ import { t } from './i18n.js';
 import { apiRaw } from './net.js';
 import { sharedRange, videoSeconds } from './hyperlink-model.js';
 
-const limit = 128 * 1024 * 1024;
-async function videoBlob(sessionId, preview, signal) {
+export const maxArtifactBytes = 128 * 1024 * 1024;
+async function artifactBlob(sessionId, entry, signal, master) {
   // Do not resolve the path of a component receipt against the session folder.
-  const response = await apiRaw('/api/hyperlink/preview', {
+  if (entry.bytes>maxArtifactBytes) throw Error('artifact size');
+  const response = await apiRaw(master ? '/api/hyperlink/master' : '/api/hyperlink/preview', {
     method:'POST', cache:'no-store', signal,
-    body:JSON.stringify({ sessionId, ref:preview.ref, sha256:preview.sha256 })
+    body:JSON.stringify({ sessionId, ref:entry.ref, sha256:entry.sha256 })
   });
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-  if (!response.ok || !['video/mp4','video/webm'].includes(type)
-      || Number(response.headers.get('content-length')) > limit) throw Error('preview unavailable');
-  const file = await response.blob();
-  if (!file.size || file.size > limit || (preview.bytes && file.size !== preview.bytes)) throw Error('preview size');
+  const mimeOK = master ? type==='application/octet-stream' : ['video/mp4','video/webm'].includes(type);
+  if (!response.ok || !mimeOK || Number(response.headers.get('content-length'))>maxArtifactBytes) {
+    const error=new Error('artifact unavailable');
+    if (!response.ok && type==='application/json') error.detail=await response.json().catch(()=>null);
+    else await response.body?.cancel();
+    throw error;
+  }
+  const reader=response.body.getReader();
+  const chunks=[];
+  let received=0;
+  while (true) {
+    const {value,done}=await reader.read();
+    if (done) break;
+    received+=value.byteLength;
+    if (signal.aborted || received>maxArtifactBytes || (entry.bytes && received>entry.bytes)) {
+      await reader.cancel();
+      throw Error('artifact size');
+    }
+    chunks.push(value);
+  }
+  if (!received || (entry.bytes && received!==entry.bytes)) throw Error('artifact size');
+  const file=new Blob(chunks,{type});
   const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  if (Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') !== preview.sha256) {
-    throw Error('preview changed');
+  if (Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') !== entry.sha256) {
+    throw Error('artifact changed');
   }
   return file;
 }
+
+export const masterBlob=(sessionId,item,signal)=>artifactBlob(sessionId,item,signal,true);
 
 // Link at most two players on the source frame clock. Never display unrelated
 // video outside the intersection, and release the decoded media with the modal.
@@ -141,7 +162,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     };
     try {
       await Promise.all(videos.map(async (video,i) => {
-        const blob = await videoBlob(sessionId,previews[i],cancel.signal);
+        const blob = await artifactBlob(sessionId,previews[i],cancel.signal,false);
         if (cancel.signal.aborted || !alive()) return;
         const url = URL.createObjectURL(blob);
         urls.push(url);

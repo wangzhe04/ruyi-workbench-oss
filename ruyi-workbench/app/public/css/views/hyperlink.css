@@ -46,6 +46,10 @@
 .hl-entry + .hl-entry { margin-top: var(--sp-1); }
 .hl-dialog .hl-entry:hover { background: var(--panel-3); }
 .hl-dialog .hl-entry[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.hl-role:not(:empty) {
+  display: inline-block; padding: 1px 6px; margin-inline-end: var(--sp-2); border-radius: var(--r-sm);
+  color: var(--link); background: var(--accent-soft); font: 600 var(--fs-xs) var(--mono);
+}
 .hl-id { color: var(--ink-2); font-family: var(--mono); font-size: var(--fs-xs); }
 .hl-pages { justify-content: space-between; padding: var(--sp-2); border-top: 1px solid var(--line); }
 .hl-empty {
@@ -80,6 +84,8 @@
 .hl-stack { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; align-items: start; }
 .hl-stack > :is(div, details, form, table, ul, ol, section) { width: 100%; min-width: 0; }
 .hl-stack:empty, .hl-error:empty, .hl-dialog .hl-stack [hidden] { display: none; }
+.hl-delivery input[readonly] { width: 100%; font-family: var(--mono); }
+.hl-delivery .hl-group > summary { color: var(--link); }
 .hl-group { border-block: 1px solid var(--line); }
 .hl-group summary { cursor: pointer; padding-block: var(--sp-3); line-height: var(--lh-list); font-weight: 600; overflow-wrap: anywhere; }
 .hl-group summary:hover, .hl-group[open] > summary { color: var(--link); }

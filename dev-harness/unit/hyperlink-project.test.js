@@ -171,6 +171,16 @@ test('editor action set checks require an intact transition sequence and reload 
   assert.equal(playbackVerified({...r,state:'failed'}),false);
 });
 
+test('track-copy names skip visible collisions, including a full-length source ending in _copy',async()=>{
+  const {copyTrackName,trackName}=await model;
+  assert.equal(copyTrackName('walk'), 'walk_copy');
+  assert.equal(copyTrackName('walk',[{track:'walk_copy'},{track:'walk_copy2'}]),'walk_copy3');
+  const long='a'.repeat(35)+'_copy';
+  const name=copyTrackName(long,[]);
+  assert.notEqual(name,long);
+  assert.equal(trackName(name),true);
+});
+
 test('transfer checksums are order independent and every selected reference remains pinned', async () => {
   const {checkedManifest,bindSelection}=await model;
   const body={schema:'ruyi.hyperlink.selection.v1',assets:[
