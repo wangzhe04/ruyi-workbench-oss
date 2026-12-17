@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-16T17:51:02.413Z",
+  "generatedAt": "2026-12-17T11:40:36.186Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -22,10 +22,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 190,
-    "decisionPoints": 204,
+    "routeAuthEntries": 192,
+    "decisionPoints": 206,
     "byKind": {
-      "exact": 177,
+      "exact": 179,
       "prefix": 15,
       "regex": 12
     },
@@ -40,7 +40,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 4,
+    "uncoveredPoints": 5,
     "problems": 0,
     "warnings": 0
   },
@@ -614,6 +614,18 @@
       "p": "/api/tools/",
       "auth": "token",
       "prefix": true
+    },
+    {
+      "m": "POST",
+      "p": "/api/hyperlink/project",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/hyperlink/preview",
+      "auth": "token",
+      "prefix": false
     },
     {
       "m": "POST",
@@ -1875,6 +1887,7 @@
       "coveredBy": [
         "dev-harness\\claude-cmdline-guard.e2e.js",
         "dev-harness\\index-dedup.e2e.js",
+        "dev-harness\\ordered-skills.browser.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\steward-content-tools.e2e.js",
@@ -3758,6 +3771,36 @@
     },
     {
       "kind": "exact",
+      "path": "/api/hyperlink/project",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
+      "path": "/api/hyperlink/preview",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\hyperlink-project.browser.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/mcp/import-folder",
       "file": "13b-api-domain-routes.js",
       "handler": "handleMcpApiRoutes",
@@ -4444,6 +4487,7 @@
         "dev-harness\\frontend-wave3.browser.e2e.js",
         "dev-harness\\harness-friction.e2e.js",
         "dev-harness\\help-menu.e2e.js",
+        "dev-harness\\hyperlink-project.browser.e2e.js",
         "dev-harness\\ia.e2e.js",
         "dev-harness\\index-dedup.e2e.js",
         "dev-harness\\interactive-question.e2e.js",
@@ -4496,6 +4540,7 @@
         "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
+        "dev-harness\\ordered-skills.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\permission-survives-reload.browser.e2e.js",
@@ -4786,6 +4831,7 @@
         "dev-harness\\frontend-wave3.browser.e2e.js",
         "dev-harness\\harness-friction.e2e.js",
         "dev-harness\\help-menu.e2e.js",
+        "dev-harness\\hyperlink-project.browser.e2e.js",
         "dev-harness\\ia.e2e.js",
         "dev-harness\\index-dedup.e2e.js",
         "dev-harness\\interactive-question.e2e.js",
@@ -4838,6 +4884,7 @@
         "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
+        "dev-harness\\ordered-skills.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\permission-survives-reload.browser.e2e.js",

@@ -271,6 +271,111 @@ test('localized replacement skips disjoint outputs, replays hash-bound parents a
   assert(graph.nodes.some(n=>n.state==='invalid'));
 });
 
+test('partial batches are never success, can only be selected explicitly and must prove candidate identity',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'partial-')));
+  const partial=complete('71'.repeat(16));
+  partial.state='partial';
+  partial.code='motion.partial';
+  partial.rlink.quality={mode:'per_candidate',passed:false,acceptedCount:1,targetAccepted:2,totalSamples:2,maxTotalSamples:2,
+    limits:{maxRootStepMetres:1},attempts:[{passed:false,seed:3,metrics:[{maxRootStepMetres:0.1},{maxRootStepMetres:3}]}]};
+  partial.rlink.checks.push({name:'numerical_quality',status:'partial'});
+  Object.assign(partial.rlink.artifacts[0],{candidate:1,metrics:{maxRootStepMetres:0.1},fidelity:'generated'});
+  const result=await status(partial,context);
+  assert.equal(result.ok,false);
+  assert.equal(result.rlink.state,'partial');
+  const {run,digest}=result.rlink;
+  const lib=await link.inspect({action:'library'},context,config);
+  assert.equal(lib.items.length,1);
+  const {ref,quality}=lib.items[0];
+  assert.deepEqual([quality.acceptedCount,quality.targetAccepted,quality.passed],[1,2,false]);
+  const choose={run,digest,track:'take',expectedRevision:0};
+  assert.equal((await link.inspect(choose,context,config,true)).code,'rlink.candidate');
+  assert.equal((await link.inspect({...choose,ref},context,config,true)).revision,1);
+  const edit=extra=>link.inspect({action:'patch',ref,prompt:'Wave.',startFrame:2,endFrame:20,...extra},context,config);
+  const patch=await edit({bodyPart:'right-arm',strength:.65,quality:{attempts:2,maxContactDriftMetres:.04}});
+  assert.deepEqual([patch.arguments.replaceRange.bodyPart,patch.arguments.replaceRange.strength],['right-arm',.65]);
+  for (const invalid of [{strength:0},{bodyPart:'hips'},{quality:{unknown:1}},{quality:{maxPenetrationMetres:.05}},
+    {quality:{mode:'per_candidate',attempts:2,targetAccepted:3,maxRootStepMetres:1}}]) assert.equal((await edit(invalid)).ok,false);
+  const bad=structuredClone(partial);
+  bad.rlink.artifacts[0].candidate=2;
+  assert.equal((await status(bad,context)).rlink.state,'invalid');
+  assert.equal((await link.inspect({action:'library'},context,config)).total,0);
+});
+
+test('rebuild pins an affected diamond, verifies the side branch, and resumes through terminal retries by ID',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'plans-')));
+  const read=args=>link.inspect(args,context,config);
+  const write=args=>link.inspect(args,context,config,true);
+  const base=complete('a1'.repeat(16),sha('base'));
+  const orig=(await status(base,context)).rlink;
+  const old=orig.artifacts[0];
+  const patch=complete('a2'.repeat(16),sha('patch'));
+  Object.assign(patch.rlink,{sources:[old.path],sourceHashes:{[old.path]:old.sha256},
+    replaceRange:{source:old.path,startFrame:20,endFrame:30,generatedFrames:10,preservedFrames:50}});
+  patch.rlink.checks.push({name:'outside_unchanged',status:'passed'});
+  const alt=(await status(patch,context)).rlink;
+  const cut=(id,clips,hashes)=>{
+    const value=complete(id,sha(id));
+    let end=0;
+    const ranges=clips.map(c=>{
+      const startFrame=end-(c.blendFrames||0);
+      end=startFrame+c.endFrame-c.startFrame;
+      return {source:c.source,sourceStart:c.startFrame,sourceEnd:c.endFrame,sourceFps:30,startFrame,endExclusive:end};
+    });
+    value.rlink.artifacts[0].frames=end;
+    Object.assign(value.rlink,{operation:'motion_compose',settings:{unreal:false},sources:Object.keys(hashes),sourceHashes:hashes,timeline:{ranges}});
+    return value;
+  };
+  const make=(id,...clips)=>cut(id.repeat(16),clips.map(([a,startFrame,endFrame,blendFrames])=>({source:a.path,startFrame,endFrame,blendFrames})),
+    Object.fromEntries(clips.map(([a])=>[a.path,a.sha256])));
+  const side=make('a3',[old,0,20]);
+  const cached=(await status(side,context)).rlink;
+  const hit=(await status(make('a4',[old,0,10],[old,28,48,4]),context)).rlink;
+  const child=(await status(make('a5',[cached.artifacts[0],0,20],[hit.artifacts[0],0,26,6]),context)).rlink;
+  const select={track:'scene',expectedRevision:0,run:orig.run,digest:orig.digest,ref:old.ref};
+  assert.equal((await write(select)).revision,1);
+  const bind={track:'scene',expectedRevision:1,run:alt.run,digest:alt.digest,ref:alt.artifacts[0].ref,planFrom:old.ref};
+  assert.equal((await write({...bind,expectedRevision:0})).code,'rlink.conflict');
+  const saved=await write(bind);
+  assert.equal(saved.ok,true,JSON.stringify(saved));
+  const {id}=saved.plan, query={action:'plan',planId:id};
+  assert.equal((await write(bind)).plan.id,id);
+  assert.equal((await read({action:'selected',track:'scene'})).ref,old.ref);
+  assert.equal((await read({action:'plans'})).items[0].total,3);
+  assert.equal((await link.inspect(query,{...context,session:{...context.session,mcpServers:[]}},config)).ok,false);
+  const node=async run=>(await read(query)).plan.nodes.find(n=>n.run===run);
+  assert.equal((await node(cached.run)).reason,'unverified');
+  assert.equal((await node(child.run)).state,'waiting');
+  const b=await node(hit.run);
+  assert.equal(b.state,'ready');
+  assert(b.arguments.clips.every(c=>c.source===alt.artifacts[0].path));
+  assert.equal(b.resume.id,sha(schema+'/motion/'+b.arguments.idempotencyKey).slice(0,32));
+  await status({id:b.resume.id,ok:true,state:'running'},context);
+  assert.equal((await node(hit.run)).state,'running');
+  await status({id:b.resume.id,ok:true,state:'failed'},context);
+  const retry=await node(hit.run);
+  assert.equal(retry.state,'failed');
+  assert.notEqual(retry.retry.resume.id,b.resume.id);
+  const deliver=async task=>(await status(cut(task.resume.id,task.arguments.clips,task.arguments.expectedSources),context)).rlink;
+  const result=await deliver(retry.retry);
+  assert.equal((await node(hit.run)).resultRun,result.run);
+  assert.equal((await node(child.run)).state,'waiting');
+  await status(side,context);
+  assert.equal((await node(cached.run)).state,'reuse');
+  const c=await node(child.run);
+  assert.equal(c.state,'ready');
+  assert.equal(c.arguments.clips[1].source,result.artifacts[0].path);
+  await deliver(c);
+  assert.equal((await read(query)).plan.state,'done');
+  const second=await write({...bind,track:'other',expectedRevision:0});
+  assert.equal((await write({...select,expectedRevision:1})).revision,2);
+  const stale=(await read(query)).plan;
+  assert.equal(stale.state,'stale');
+  assert(stale.nodes.every(n=>!n.arguments && !n.retry));
+  await status({id:side.id,state:'failed',ok:true,code:'motion.artifact_changed'},context);
+  assert.equal((await read({action:'plan',planId:second.plan.id})).plan.state,'stale');
+});
+
 test('review references require the exact parent and candidate; selection keeps validated layers',async()=>{
   const projectCtx=contextFor(fs.mkdtempSync(path.join(root,'candidates-')));
   const read=args=>link.inspect(args,projectCtx,config);

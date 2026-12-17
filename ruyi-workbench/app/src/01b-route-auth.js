@@ -124,6 +124,8 @@ const ROUTE_AUTH = [
   // origin: UI 变更但仅同源基线(现状保持,不收紧)
   // token: 始终 tokenOk(敏感变更 + 内容型 GET,handler 多有自查作纵深)
   { m: 'POST', p: '/api/tools/', auth: 'token', prefix: true },
+  { m: 'POST', p: '/api/hyperlink/project', auth: 'token' },
+  { m: 'POST', p: '/api/hyperlink/preview', auth: 'token' },
   { m: 'POST', p: '/api/config', auth: 'token' },
   { m: 'POST', p: '/api/provider/test', auth: 'token' },
   // 127-114b(26 号文 §3): ASR 语音转写 —— 全波唯一出网面(用户音频字节出网到所配 ASR 端点),

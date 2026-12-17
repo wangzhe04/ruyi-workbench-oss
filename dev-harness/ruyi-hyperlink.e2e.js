@@ -228,7 +228,18 @@ async function main(){
       assert(reply.rlink.checks.every(c=>c.status==='not_verified'));
       console.log('PASS legacy: status receipt, unverified as required'); return;
     }
-    const refs=reply.rlink.artifacts.filter(a=>a.type==='motion.clip').slice(0,2).map(a=>({ref:a.ref,startFrame:0,endFrame:60}));
+    const masters=reply.rlink.artifacts.filter(a=>a.type==='motion.clip');
+    const target=live && process.argv[5] ? masters[Number(process.argv[5])-1] : masters[0];
+    assert(target,'Missing requested master');
+    const refs=[target,...masters.filter(a=>a!==target)].slice(0,2).map(a=>({ref:a.ref,startFrame:0,endFrame:60}));
+    if (live && process.argv[5]) {
+      assert.equal(reply.rlink.quality.acceptedCount,4);
+      assert.deepEqual(masters.map(m=>m.batch),[1,1,1,2]);
+      const preview=reply.rlink.artifacts.find(a=>a.role==='preview');
+      assert.equal(preview.sourceSha256,target.sha256);
+      assert.equal(preview.candidate,target.candidate);
+      assert.equal(preview.frameAligned,true);
+    }
     assert.equal(refs.length,2);
     assert.equal((await inspect('compose',{clips:refs,expectedFrames:107})).code,'rlink.duration');
     const plan=check(await inspect('compose',{clips:refs,expectedFrames:108}));
@@ -280,10 +291,44 @@ async function main(){
       const plan2=check(await inspect('rebuild',{ref:refs[0].ref,replacement}));
       const task=plan2.tasks.find(s=>s.run===run);
       assert.equal(task.action,'recompose');
+      let chain;
+      if (process.argv[5]) {
+        const render=async clips=>check(await mcp('motion_compose',check(await inspect('compose',{clips,unreal:false})).arguments)).rlink;
+        const branch=await render([{ref:target.ref,startFrame:0,endFrame:15}]);
+        const child=await render([{ref:selection.ref,startFrame:0,endFrame:60},refs[1]]);
+        const saved=check(await app.toolCall('hyperlink_select',{track:'chain',expectedRevision:0,planFrom:target.ref,ref:replacement,
+          run:alt.run,digest:alt.digest},ctx)).plan;
+        const parent=saved.nodes.find(n=>n.run===run);
+        assert.equal(saved.state,'ready',JSON.stringify(saved).slice(0,700));
+        assert.equal(parent.arguments.idempotencyKey,task.arguments.idempotencyKey);
+        assert.equal(saved.nodes.find(n=>n.run===child.run).state,'waiting');
+        const side=saved.nodes.find(n=>n.run===branch.run);
+        assert.equal(side.reason,'unverified');
+        check(await mcp(side.resume.tool,{id:side.resume.id}));
+        chain={planId:saved.id,child:child.run,branch:branch.run};
+      }
       const rebuilt=check(await mcp(task.tool,task.arguments));
       assert.equal(rebuilt.rlink.artifacts.find(a=>a.role==='master').frames,108);
       assert(rebuilt.rlink.sources.includes(task.arguments.clips[0].source));
       console.log('PASS real incremental replay',rebuilt.id);
+      if (chain) {
+        app.killAllMcpClients();
+        app=load();
+        const progress=()=>inspect('plan',{planId:chain.planId}).then(check).then(r=>r.plan);
+        const resumed=await progress();
+        assert.equal(resumed.nodes.find(n=>n.run===chain.branch).state,'reuse');
+        const parent=resumed.nodes.find(n=>n.run===run);
+        assert.equal(parent.state,'done',JSON.stringify(parent));
+        assert.equal(parent.resultRun,rebuilt.rlink.run);
+        const next=resumed.nodes.find(n=>n.run===chain.child);
+        assert.equal(next.state,'ready');
+        assert.equal(next.arguments.clips[0].source,rebuilt.rlink.artifacts.find(a=>a.role==='master').path);
+        const final=check(await mcp(next.tool,next.arguments));
+        assert.equal(final.rlink.run,next.resultRun);
+        assert.equal((await progress()).state,'done');
+        assert.equal(check(await inspect('selected',{track:'chain'})).revision,0);
+        console.log('PASS resumed verified chain, 1 cached branch and no track writes',final.id);
+      }
     }
     if(!live){
       const submitted=check(await mcp('motion_compose',{...plan.arguments,rlinkWait:0}));

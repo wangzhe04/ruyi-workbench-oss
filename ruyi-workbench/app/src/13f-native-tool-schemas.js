@@ -31,23 +31,21 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Ruyi HyperLink. Query library, compare ref/otherRef or run/other. Cached receipts: recheck via kimodo_status. Compose, patch and rebuild only propose edits.',
+    description: 'HyperLink 2. Cached, recheck via kimodo_status. Plans and edits only propose tool calls.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
-      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
+      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan'] },
       query:{type:'string',maxLength:128}, skeleton:{type:'string'}, framesMin:{type:'integer',minimum:1}, framesMax:{type:'integer',minimum:1},
       limit:{type:'integer',minimum:1,maximum:40}, otherRef:{type:'string'},
       profile: { type: 'string', enum: ['motion','reference','asr','asset'] }, offset: { type: 'integer', minimum: 0 },
       run: { type: 'string' },
       other: { type: 'string' },
       ref:{type:'string'},replacement:{type:'string'},startFrame:{type:'integer',minimum:0},endFrame:{type:'integer',minimum:1},
-      prompt:{type:'string',maxLength:512},quality:{type:'object',additionalProperties:false,properties:{
-        attempts:{type:'integer',minimum:1,maximum:4},peakRotationDegrees:{type:'number',minimum:0,maximum:180},
-        maxRootStepMetres:{type:'number',minimum:0,maximum:10},maxContactStepMetres:{type:'number',minimum:0,maximum:5}
-      }},
+      prompt:{type:'string',maxLength:512},quality:{type:'object',description:'kimodo_generate quality limits'},
+      bodyPart:{type:'string'},strength:{type:'number',minimum:.01,maximum:1},planId:{type:'string'},
       track: { type: 'string' },
-      revision: { type: 'integer', minimum: 1, description: 'Default latest' },
-      startMs: { type: 'integer', minimum: 0, description:'ASR observe' },
-      endMs: { type: 'integer', minimum: 1, description:'Exclusive' },
+      revision: { type: 'integer', minimum: 1 },
+      startMs: { type: 'integer', minimum: 0 },
+      endMs: { type: 'integer', minimum: 1 },
       seam: { type: 'integer', minimum: 0 }, expectedFrames: { type:'integer', minimum:3, maximum:3600 },
       unreal: { type:'boolean' }, stabilizeFeet: { type:'boolean' },
       clips: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', additionalProperties: false,
@@ -63,14 +61,14 @@ const MCP_TOOLS = [
     description: 'Select a HyperLink candidate. Read selected first. No media or editor writes.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
-      ref: { type:'string', description:'Required if the run has several masters' },
+      ref: { type:'string' }, planFrom:{type:'string',description:'Old ref. Only save a rebuild plan.'},
       preserveLayers:{type:'boolean'},
       layers:{type:'array',minItems:1,maxItems:48,description:'Include selected ref. Use ref or event. dependsOn indexes earlier media layers.',
         items:{type:'object',additionalProperties:false,required:['atMs'],properties:{
           lane:{type:'string'},event:{type:'string'},ref:{type:'string'},atMs:{type:'integer',minimum:0},inMs:{type:'integer',minimum:0},outMs:{type:'integer',minimum:1},
           dependsOn:{type:'array',maxItems:8,items:{type:'integer',minimum:0}}
         }}},
-      run: { type:'string' }, digest: { type:'string', description:'From the inspected receipt' }
+      run: { type:'string' }, digest: { type:'string' }
     } },
   },
   {

@@ -4750,6 +4750,36 @@
       ]
     },
     {
+      "file": "04jz-hyperlink-plans.js",
+      "layer": "unclassified",
+      "provides": [
+        "createHyperLinkPlanner"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04k-hyperlink.js",
       "layer": "foundation",
       "provides": [],
@@ -4862,6 +4892,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveExternalMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jz-hyperlink-plans.js",
+          "symbol": "createHyperLinkPlanner",
           "kinds": [
             "call"
           ]
@@ -19750,6 +19787,7 @@
         "handleAudioTranscribe",
         "handleAudioWarmup",
         "handleCheckpointApiRoutes",
+        "handleHyperLinkProject",
         "handleMcpApiRoutes",
         "handleMigrationApiRoutes",
         "handleSteerApiRoute",
@@ -19775,6 +19813,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
           "kinds": [
             "call"
           ]
@@ -19872,6 +19917,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
@@ -19941,6 +19993,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "bumpMissionChangeSeq",
           "kinds": [
@@ -19957,6 +20016,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalRollback",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
           "kinds": [
             "call"
           ]
@@ -19980,6 +20046,13 @@
           "symbol": "saveSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -20239,6 +20312,13 @@
           "symbol": "activeAgentRuns",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolGate",
+          "kinds": [
+            "call"
           ]
         },
         {
