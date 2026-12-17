@@ -1431,9 +1431,11 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {sequencePresets,gestures,stepScores}=await sequence;
   const {gestureReasons}=await anatomy;
   const {beatIssues}=await dialogue;
+  const {costKinds,costClocks,costStates}=await usage;
   const {timeReasons}=await timing;
   for (const [section,names] of Object.entries({activity:[...activities,'step'],style:styles,briefStage:stages,
     stepReason:Object.keys(stepScores),stepFrame:['takeoff','landing'],
+    costKind:costKinds,timing:costClocks,costState:costStates,
     mapAdviceReason:timeReasons,mapChoice:['regression','accepted','missing_evidence','no_change'],
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
     seqPreset:[...Object.keys(sequencePresets),'beats'],seqGesture:gestures,beatIssue:beatIssues,
@@ -1661,6 +1663,55 @@ test('body edit receipts reject changed sources, excess budgets, expanded billin
     {generatedFrames:60},{preservedFrames:60},{blendFrames:29},{bodyPart:'unknown'}])
     assert.ok(!checkedBrief({...result,patch:{...patch,...change}},null));
   assert.ok(!checkedBrief({...result,patch:{...patch,bodyPart:'head'}},brief));
+});
+
+const usage=import(pathToFileURL(path.join(root,'js/hyperlink-cost-model.js')).href);
+
+test('cost lookup accepts only one to twelve distinct IDs and never includes arbitrary constraints',async()=>{
+  const {costIds}=await usage;
+  const ids=Array.from({length:13},(_,i)=>i.toString(16).repeat(64));
+  assert.deepEqual(costIds(ids[0]),[ids[0]]);
+  assert.deepEqual(costIds(ids[0],[ids[1],ids[1],ids[0],ids[2]].join('，')),ids.slice(0,3));
+  assert.deepEqual(costIds(ids[0],ids.slice(0,12).join('\n')),ids.slice(0,12));
+  for (const bad of [ids.join(','),'private',null,'A'.repeat(64),'x'.repeat(2200),ids[1]+'?token=x'])
+    assert.equal(costIds(ids[0],bad),null);
+  assert.equal(costIds(''),null);
+});
+
+test('aggregated costs distinguish missing clocks, zero jobs, deduplicated outcomes, and actual reservations',async()=>{
+  const {checkedCosts}=await usage;
+  const ids=['a'.repeat(64),'b'.repeat(64)];
+  const empty={generations:0,repairs:0,reviews:0,auditions:0,candidates:0,frameSteps:0};
+  const main={...empty,generations:1,candidates:3,auditions:1,frameSteps:4320};
+  const briefs=[{kind:'sequence',id:ids[0],jobs:2,reserved:main,measuredJobs:1,engineMs:1250.3},
+    {kind:'timing',id:ids[1],jobs:2,reserved:{...empty,repairs:1,auditions:1},measuredJobs:0,engineMs:null}];
+  const c={schema:'ruyi.motion.costs.v1',briefs,jobs:4,providerTokens:null,providerBilling:'not_attributed',reviewRequired:true,
+    states:{done:2,partial:1,failed:0,cancelled:0,unresolved:1},reserved:{...main,repairs:1,auditions:2},
+    engine:{measuredJobs:1,missingJobs:3,complete:false,summedMs:1250.3,stages:[{name:'inferenceMs',observations:1,ms:1000}]},
+    batch:{reported:1,modelLoads:1,reuses:2},timingEdits:{proposals:0,trials:0,rolledBack:1},
+    auditions:{checks:4,distinctSources:3,passedAtLeastOnce:2,supportedAtLeastOnce:1,recommendedAtLeastOnce:1},
+    generation:{distinctOutputs:3,passedAtLeastOnce:2,supportedAtLeastOnce:1,reservedFrameStepsPerPass:2160,reservedFrameStepsPerSupported:4320}};
+  const inspect=(changes,overrides={})=>checkedCosts({executed:false,costs:{...c,...changes},...overrides},ids);
+  assert.deepEqual(inspect({}),c);
+  for (const change of [{providerTokens:0},{reviewRequired:false},{providerBilling:'estimated'},
+    {briefs:briefs.slice().reverse()},{briefs:[briefs[0],briefs[0]]},{jobs:5},{states:{...c.states,partial:2}},
+    {reserved:{...c.reserved,frameSteps:1000}},{timingEdits:{...c.timingEdits,rolledBack:2}},
+    {engine:{...c.engine,complete:true}},{engine:{...c.engine,missingJobs:0}},{engine:{...c.engine,summedMs:1251}},
+    {engine:{...c.engine,stages:[...c.engine.stages,...c.engine.stages]}},
+    {engine:{...c.engine,stages:[{name:'secret',observations:1,ms:1}]}},
+    {generation:{...c.generation,reservedFrameStepsPerPass:1440}},{auditions:{...c.auditions,passedAtLeastOnce:4}},
+    {briefs:[briefs[0],{...briefs[1],engineMs:0}]}
+  ]) assert.equal(inspect(change),null);
+  assert.equal(inspect({},{executed:true}),null);
+  assert.equal(inspect({},{next:{tool:'kimodo_generate'}}),null);
+  const zero={...c,briefs:ids.map(id=>({id,kind:'advice',reserved:empty,jobs:0,measuredJobs:0,engineMs:null})),
+    reserved:empty,jobs:0,states:{done:0,partial:0,failed:0,cancelled:0,unresolved:0},
+    batch:{reported:0,modelLoads:null,reuses:null},timingEdits:{proposals:0,trials:0,rolledBack:0},
+    engine:{measuredJobs:0,missingJobs:0,summedMs:null,complete:false,stages:[]},
+    auditions:{checks:0,distinctSources:0,passedAtLeastOnce:0,supportedAtLeastOnce:0,recommendedAtLeastOnce:0},
+    generation:{distinctOutputs:0,passedAtLeastOnce:0,supportedAtLeastOnce:0,reservedFrameStepsPerPass:null,reservedFrameStepsPerSupported:null}};
+  assert.deepEqual(inspect(zero),zero);
+  assert.equal(inspect({...zero,generation:{...zero.generation,reservedFrameStepsPerPass:0}}),null);
 });
 
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {

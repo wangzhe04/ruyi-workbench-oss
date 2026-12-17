@@ -278,6 +278,25 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
+        if (data.action==='brief' && data.brief.costs) {
+          const ids=data.brief.costs;
+          if (hlTest.slowCosts) await new Promise(resolve=>hlTest.endCosts=resolve);
+          if (ids.includes('b'.repeat(64))) return Response.json({ok:false,error:{code:'rlink.brief',
+            message:'PRIVATE COST FAILURE'}},{status:400});
+          const main={generations:1,candidates:2,repairs:0,reviews:0,auditions:1,frameSteps:7560};
+          const zero=Object.fromEntries(Object.keys(main).map(k=>[k,0]));
+          const edit=ids.length===2;
+          const briefs=[{id:ids[0],kind:'sequence',jobs:2,reserved:main,measuredJobs:2,engineMs:1600}];
+          if (edit) briefs.push({id:ids[1],kind:'timing',jobs:1,reserved:{...zero,repairs:1},measuredJobs:0,engineMs:null});
+          return json({executed:false,costs:{schema:'ruyi.motion.costs.v1',briefs,jobs:briefs.length+1,reviewRequired:true,
+            reserved:{...main,repairs:edit?1:0},states:{done:2,partial:0,failed:0,cancelled:0,unresolved:edit?1:0},
+            providerTokens:hlTest.badCosts?0:null,providerBilling:'not_attributed',engine:{measuredJobs:2,missingJobs:edit?1:0,
+              complete:!edit,summedMs:1600,stages:[{name:'inferenceMs',ms:721.3,observations:1}]},
+            batch:{reported:1,modelLoads:1,reuses:1},timingEdits:{proposals:0,trials:0,rolledBack:0},
+            auditions:{checks:2,distinctSources:2,passedAtLeastOnce:1,supportedAtLeastOnce:0,recommendedAtLeastOnce:0},
+            generation:{distinctOutputs:2,passedAtLeastOnce:1,supportedAtLeastOnce:0,
+              reservedFrameStepsPerPass:7560,reservedFrameStepsPerSupported:null}}});
+        }
         if (data.action==='brief' && data.brief.id==='6'.repeat(64)) {
           const proposal=structuredClone(hlTest.savedSequence);
           const source=proposal.matches[0];
@@ -1586,6 +1605,38 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'the projected sequence shows the same measured step and frame links as the full report');
     ok(await evaluate("[...document.querySelectorAll('.hl-brief-modes,.hl-phase-list li,.hl-brief-result,.hl-brief .hl-tools')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'measured state badges and the partial-coverage warning fit a compact screen');
+    await evaluate('hlTest.usageStart=hlTest.calls.length');
+    await click('[data-group=costTitle] summary');
+    await type('[data-cost=ids]','PRIVATE_NOT_AN_ID');
+    ok(await evaluate("document.querySelector('[data-cost=read]').disabled && hlTest.usageStart===hlTest.calls.length"),
+      'the usage disclosure is lazy and does not post a private value that is not an ID');
+    await type('[data-cost=ids]','');
+    await evaluate("(()=>{ const f=document.querySelector('[data-cost=recent]'); f.value='8'.repeat(64);f.dispatchEvent(new Event('change'));})()");
+    ok(await evaluate("document.querySelector('[data-cost=ids]').value==='8'.repeat(64) && hlTest.usageStart===hlTest.calls.length"),
+      'recent receipts from this panel can be added without reading or executing them');
+    await type('[data-cost=ids]',['8'.repeat(64),'8'.repeat(64),'7'.repeat(64)].join('\n'));
+    await click('[data-cost=read]');
+    ok(await wait("!!document.querySelector('[data-group=costJobs]') && hlTest.calls.at(-1).brief.costs.join()==='7'.repeat(64)+','+'8'.repeat(64) && Object.keys(hlTest.calls.at(-1).brief).join()==='costs' && document.querySelector('[data-cost=result]').innerText.includes('Unresolved') && document.querySelector('[data-cost=result]').innerText.includes('1.6 s')"),
+      'one usage read de-duplicates IDs, keeps reservations, and flags incomplete timing');
+    for (const name of ['costJobs','costGenerated','costClocks','costBreakdown']) await click('[data-group='+name+'] summary');
+    ok(await evaluate("['7560','721.3 ms','1 / 2','0 / 2','—','Provider tokens'].every(v=>document.querySelector('[data-cost=result]').innerText.includes(v)) && [...document.querySelectorAll('[data-cost=result] dd,[data-cost=result] details,[data-cost=result] .hl-metrics,[data-group=costTitle]')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'partial clocks, separate technical passes, and a missing denominator fit the narrow English panel');
+    await type('[data-cost=ids]','b'.repeat(64));
+    await click('[data-cost=read]');
+    ok(await wait("!!document.querySelector('[data-cost=result] [role=alert]') && !document.querySelector('[data-cost=result] dd') && !document.querySelector('.hl-dialog').textContent.includes('PRIVATE COST FAILURE')"),
+      'an unavailable receipt clears the previous total without exposing host details');
+    await type('[data-cost=ids]','');
+    await evaluate('hlTest.badCosts=true');
+    await click('[data-cost=read]');
+    ok(await wait("!!document.querySelector('[data-cost=result] [role=alert]') && !document.querySelector('[data-cost=result] dd')"),
+      'invented zero provider usage cannot become attributed spend');
+    await evaluate('hlTest.badCosts=false;hlTest.slowCosts=true');
+    await click('[data-cost=read]');
+    if (!await wait("!!hlTest.endCosts")) throw Error('no delayed budget request');
+    await type('[data-cost=ids]','7'.repeat(64));
+    await evaluate('hlTest.slowCosts=false;hlTest.endCosts()');
+    ok(await evaluate("!document.querySelector('[data-cost=result] dd') && !document.querySelector('[data-cost=read]').disabled && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
+      'an edited group cannot accept an old usage response or change the prompt');
     await evaluate('hlTest.changedCoverage=true');
     await click('.hl-brief .primary');
     ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-open-phase],[data-draft=brief]')"),

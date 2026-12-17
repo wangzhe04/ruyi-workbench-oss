@@ -64,6 +64,8 @@ const PAYLOAD_FILES = [
   'app/public/js/hyperlink-dialogue.js',
   'app/public/js/hyperlink-timing-model.js',
   'app/public/js/hyperlink-timing.js',
+  'app/public/js/hyperlink-cost-model.js',
+  'app/public/js/hyperlink-costs.js',
   'app/public/js/hyperlink-body-model.js',
   'app/public/js/hyperlink-body.js',
   'app/public/js/hyperlink-alignment.js',

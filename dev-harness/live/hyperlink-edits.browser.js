@@ -115,6 +115,10 @@ const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
       await click('.hl-brief .primary');
       await expect("!!document.querySelector('[data-draft=brief]') && !document.querySelector('[data-time=attach]') && !document.querySelector('.hl-brief').textContent.includes("+JSON.stringify(description)+")",
         'reopening a patch by ID exposes only the ordinary ID draft');
+      await click('[data-group=costTitle] summary');
+      await click('[data-cost=read]');
+      await expect("document.querySelector('[data-cost=result]')?.innerText.includes('1 个预检 · 0 个引擎任务') && !document.querySelector('[data-cost=result] dd')",
+        'an unsubmitted preflight has no charged job or inferred provider time');
       await click('[data-mode=single]');
       ok(await fx.evaluate("document.querySelector('[data-time=prompt]').value==='' && !document.querySelector('[data-time=attach]')"),
         'leaving the form clears the description without restoring a stale authorization');
@@ -134,6 +138,12 @@ const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
       await click('.hl-sequence .primary');
       await expect("!!document.querySelector('[data-group=patchInclude]') && document.querySelector('.hl-estimate').innerText.includes('"+(24*edit.generatedFrames)+"')",
         'a sequence edit also charges only the selected window');
+      await click('[data-group=costTitle] summary');
+      await type('[data-cost=ids]',id+'\n'+id);
+      await click('[data-cost=read]');
+      await expect("document.querySelector('[data-cost=result]')?.innerText.includes('2 个预检 · 0 个引擎任务') && !document.querySelector('[data-cost=result] dd') && !document.querySelector('.hl-brief-result').innerText.includes("+JSON.stringify(description)+")",
+        'combining actual sequence and single-clip drafts by ID counts each once and keeps the text private');
+      await click('[data-group=costTitle] summary');
       await click('[data-group=patchInclude] summary');
       ok(await fx.evaluate("document.querySelector('[data-time=review]').innerText==="+JSON.stringify(description)+" && document.querySelector('#promptInput').value===''"),
         'before attachment the exact text is shown and the composer remains untouched');

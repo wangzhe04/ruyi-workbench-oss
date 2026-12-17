@@ -192,7 +192,7 @@ function preview(result,data,request,ctx) {
   }
   const actions=copyReport(result,active,data,request);
   if (!request) result.append(actions);
-  briefHandoff(result,actions,data,ctx);
+  briefHandoff(result,actions,data,ctx,request);
 }
 
 // A preflight only projects local evidence. Returned tool arguments, arbitrary

@@ -100,6 +100,30 @@ async function captureShortlist(fx,screenshot) {
       'the journal records five trials, zero new candidates and zero used frame-steps');
     await click('[data-group=briefUsage] summary');
     await fx.resize(360,740);
+    const ledger=await read('brief',{brief:{costs:[briefId,briefId]}});
+    const c=ledger.costs;
+    if (!ledger.ok || !c || ledger.executed!==false) throw Error('Cannot read the costs of the stock assignment');
+    ok(c.jobs===5 && c.briefs.length===1 && c.reserved.auditions===5 && !c.reserved.generations &&
+      c.reserved.frameSteps===0 && c.providerTokens===null && c.auditions.distinctSources===5 &&
+      c.engine.measuredJobs+c.engine.missingJobs===5,'the same five CPU auditions count once with zero reserved frame-steps');
+    await click('[data-group=costTitle] summary');
+    await type('[data-cost=ids]',briefId+'\n'+briefId);
+    await click('[data-cost=read]');
+    await expect("!!document.querySelector('[data-group=costJobs]') && document.querySelector('[data-cost=result]').innerText.includes('5 个引擎任务') && document.querySelector('[data-cost=result]').innerText.includes('Token')",
+      'the real usage view de-duplicates repeated IDs and keeps provider usage separate');
+    const nums=await fx.evaluate("[...document.querySelectorAll('[data-cost=result] > dl dd')].map(n=>n.textContent)");
+    ok(nums[0]==='0' && nums[2]===c.auditions.passedAtLeastOnce+' / 5' && nums[3]===c.auditions.supportedAtLeastOnce+' / 5' &&
+      (nums[1]==='—')===(c.engine.summedMs===null),'the displayed reserve, engine clock and distinct results match their ledger');
+    await click('[data-group=costJobs] summary');
+    if (c.engine.measuredJobs) await click('[data-group=costClocks] summary');
+    ok(await fx.evaluate("[...document.querySelectorAll('[data-group=costTitle], [data-cost=result], [data-cost=result] .hl-metrics, [data-cost=result] dd')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the itemized five-trial usage view fits 360px');
+    await type('[data-cost=ids]','');
+    await click('[data-cost=read]');
+    await expect("!!document.querySelector('[data-group=costJobs]')",'clearing extra IDs and explicitly refreshing retains the current plan');
+    await fx.evaluate("document.querySelector('[data-cost=result]').scrollIntoView({block:'center'})");
+    await screenshot('costs-stock-mobile');
+    await click('[data-group=costTitle] summary');
     await fx.evaluate("document.querySelector('.hl-brief-result').scrollIntoView({block:'start'})");
     ok(await fx.evaluate("[...document.querySelectorAll('.hl-brief-modes,.hl-brief,.hl-set-item,.hl-brief-result,.hl-brief .hl-field')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'the actual shortlist is readable in a narrow dialog');

@@ -6,6 +6,7 @@ import { setActivities, setCaps, setMax, gamePreset, setFrames, setParams, check
 import { checkedSequence } from './hyperlink-sequence-model.js';
 import { sequenceControls, showSequence } from './hyperlink-sequence.js';
 import { verifyTimingSource, rememberTiming } from './hyperlink-timing.js';
+import { costPanel } from './hyperlink-costs.js';
 
 const move=key=>text(key==='stop'?'setStop':'activity.'+key);
 const describe=reason=>text(reasonCodes.includes(reason)?'briefReason.'+reason:'briefUnknown');
@@ -26,7 +27,7 @@ export function usageDetails(budget,asSet=false) {
 
 // This is deliberately a reference-only handoff. Never expose the proposed
 // arguments (including file paths and authorization tickets) to the composer.
-export function briefHandoff(result,actions,data,ctx) {
+export function briefHandoff(result,actions,data,ctx,request) {
   const expected={generate:'kimodo_generate',audition:'motion_audition',repair:'motion_compose',
     review:'kimodo_review',resume:'kimodo_status'}[data.stage];
   const next=expected && data.next?.tool===expected;
@@ -49,7 +50,7 @@ export function briefHandoff(result,actions,data,ctx) {
   value.setAttribute('aria-label',text('briefId'));
   value.addEventListener('focus',()=>value.select());
   info.panel.append(value,note(text('briefLifetime')));
-  result.append(info.wrap);
+  result.append(info.wrap,costPanel(data,ctx,request));
 }
 
 function resultItem(item,ctx) {
@@ -301,7 +302,7 @@ export function renderBriefList(host,ctx,mode,singlePreview,item) {
         if (sequence) rememberTiming(ctx.memory,data,brief);
         const actions=showSequence(result,data,ctx,controls.edit,brief);
         result.append(usageDetails(data.budget));
-        if (data.stage!=='blocked') briefHandoff(result,actions,data,ctx);
+        if (data.stage!=='blocked') briefHandoff(result,actions,data,ctx,brief);
         if (prompt) controls.timing.offer(result,data,brief,prompt);
       }
       else if (!sequence && checkedSet(data,brief)) showSet(result,data,ctx);
