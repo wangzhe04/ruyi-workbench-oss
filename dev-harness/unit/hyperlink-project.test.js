@@ -171,6 +171,39 @@ test('editor action set checks require an intact transition sequence and reload 
   assert.equal(playbackVerified({...r,state:'failed'}),false);
 });
 
+test('speech plans bind exact source timing, visible revision, event capacity and the proposed motion',async()=>{
+  const {validSuggestion}=await model;
+  const head={revision:2,layers:2}, m={index:0,ref:item.ref,sha256:sourceSha256,atMs:0,inMs:0,outMs:2000,fps:30};
+  const s={index:1,ref:'rlink:'+run+':3',sha256:'d'.repeat(64),precision:'cue'};
+  const opts={cueLayer:1,mode:'events',startMs:0,endMs:2000,pauseMs:200};
+  const span={startMs:600,endMs:950,cueIndex:0};
+  const events=[
+    {...span,kind:'start',event:'voice_start',atMs:600},
+    {...span,kind:'gesture',event:'gesture',atMs:775},
+    {...span,kind:'pause',event:'voice_pause',atMs:950,pauseMs:250},
+    {startMs:1200,endMs:1500,cueIndex:1,kind:'end',event:'voice_end',atMs:1499}];
+  const p={...opts,proposalId:'c'.repeat(64),precision:s.precision,cueRef:s.ref,cueSha256:s.sha256,items:events,
+    total:4,partial:false,affected:[],revision:2,latestRevision:2};
+  assert.equal(validSuggestion(p,head,s,null,opts),true);
+  assert.equal(validSuggestion({...p,partial:true,items:events.slice(0,2)},{...head,layers:46},s,null,opts),true);
+  assert.equal(validSuggestion({...p,partial:true,items:[]},{...head,layers:48},s,null,opts),true);
+  for (const patch of [{cueRef:item.ref},{cueSha256:sourceSha256},{revision:1},{latestRevision:3},{partial:true},
+    {precision:'chunk'},{startMs:1},{pauseMs:250},{items:[events[0]]},{affected:[0]},{proposalId:'unknown'}]) {
+    assert.equal(validSuggestion({...p,...patch},head,s,null,opts),false);
+  }
+  for (const patch of [{atMs:777},{event:'untrusted'},{cueIndex:-1},{endMs:500}]) {
+    const items=events.map(e=>e.kind==='gesture'?{...e,...patch}:e);
+    assert.equal(validSuggestion({...p,items},head,s,null,opts),false);
+  }
+  const options={...opts,mode:'motion',motionIndex:0,sourceFrame:1};
+  const shift={motionIndex:0,motionRef:m.ref,motionSha256:m.sha256,fromMs:0,toMs:567,deltaMs:567,sourceFrame:1};
+  const moved={...p,mode:'motion',shift,affected:[0]};
+  assert.equal(validSuggestion(moved,head,s,m,options),true);
+  for (const patch of [{motionRef:s.ref},{motionSha256:s.sha256},{sourceFrame:0},{toMs:555},{deltaMs:0},{fromMs:1}]) {
+    assert.equal(validSuggestion({...moved,shift:{...shift,...patch}},head,s,m,options),false);
+  }
+});
+
 test('track-copy names skip visible collisions, including a full-length source ending in _copy',async()=>{
   const {copyTrackName,trackName}=await model;
   assert.equal(copyTrackName('walk'), 'walk_copy');

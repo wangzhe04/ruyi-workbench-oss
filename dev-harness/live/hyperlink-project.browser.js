@@ -266,6 +266,54 @@ const {ok} = suite;
     await click(track+' .hl-stack .hl-stack button:not(.primary)');
     await expect("document.querySelector('.hl-track input')?.value==='walk_copy2' && document.querySelector('.hl-revision input')?.value==='1'",
       'new name saves a separate first revision on mobile');
+    await click('[data-group=addMedia] summary');
+    await click('[data-group=addMedia] form button');
+    await click('[data-group=orchestrate] summary');
+    await expect("!!document.querySelector('[data-preview=suggestion]') && document.querySelector('.hl-proposals').textContent.includes('4 个事件')",
+      'default pause threshold groups both short subtitle cues without a write');
+    await click('[data-preview=suggestion]');
+    await expect("document.querySelectorAll('.hl-event-preview li').length===4 && !document.querySelector('.hl-events')",
+      'preview shows only proposed events and leaves the timeline unchanged');
+    await fx.evaluate("document.querySelector('.hl-proposal-preview').scrollIntoView({block:'center'})");
+    await screenshot('proposal-mobile');
+    await type('.hl-suggest input[type=number]',200);
+    ok(await fx.evaluate("!document.querySelector('.hl-proposals .primary') && !document.querySelector('.hl-proposal-preview')"),
+      'changing a threshold discards the earlier preview');
+    await fx.evaluate(`(()=>{
+      const mode=document.querySelectorAll('.hl-suggest select')[1];
+      mode.value='motion';
+      mode.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await type('.hl-suggest .hl-field:nth-child(5) input',1);
+    await click('.hl-suggest button');
+    await click('[data-preview=suggestion]');
+    await expect("document.querySelectorAll('.hl-event-preview li').length===6 && document.querySelector('.hl-proposals').textContent.includes('567') && document.querySelector('.hl-proposals').textContent.includes('250') && !document.querySelector('.hl-events')",
+      'preview combines a real pause of 250 ms, two gesture cues and a 567 ms motion shift');
+    await fx.resize(1280,900);
+    await fx.evaluate("document.querySelector('.hl-proposal-preview').scrollIntoView({block:'center'})");
+    await screenshot('proposal-motion');
+    await click('.hl-proposals .primary');
+    await expect("document.querySelector('.hl-revision input')?.value==='3' && document.querySelectorAll('.hl-events button').length===6 && document.querySelector('.hl-published')?.textContent.includes('567')",
+      'one confirmation writes all six events and the motion shift as one revision');
+    await fx.evaluate("document.querySelector('.hl-published').scrollIntoView({block:'center'})");
+    await screenshot('published');
+    await click('[data-group=orchestrate] summary');
+    await expect("document.querySelector('.hl-proposals')?.textContent.includes('没有新的事件') && !document.querySelector('[data-preview=suggestion]')",
+      'existing event timestamps cannot be published twice');
+    await click('.hl-history-action button');
+    await expect("!!document.querySelector('.hl-history-action .primary') && document.querySelector('.hl-revision input')?.value==='3'",
+      'undo first reviews the target revision');
+    await click('.hl-history-action .primary');
+    await expect("document.querySelector('.hl-revision input')?.value==='4' && document.querySelector('.hl-published')?.textContent.includes('版本 2') && !document.querySelector('.hl-events')",
+      'undo restores the unshifted selection as a new revision');
+    await type('.hl-revision input',3);
+    await click('.hl-revision button');
+    await expect("document.querySelectorAll('.hl-events button').length===6 && !document.querySelector('[data-group=orchestrate]')",
+      'published revision remains readable after undo');
+    await click('.hl-history-action button');
+    await click('.hl-history-action .primary');
+    await expect("document.querySelector('.hl-revision input')?.value==='5' && document.querySelectorAll('.hl-events button').length===6",
+      'an explicit restore copies historical events into a new current revision');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) {
     if (fx?.evaluate) {
@@ -273,6 +321,8 @@ const {ok} = suite;
       if (alert) console.error('Panel warning',alert);
       const status=await fx.evaluate("document.querySelector('[data-group=selectVersion][open]')?.innerText").catch(()=>null);
       if (status) console.error('Selection state',status);
+      const plan=await fx.evaluate("document.querySelector('.hl-proposals')?.innerText?.slice(0,400)").catch(()=>null);
+      if (plan) console.error('Proposal state',plan);
     }
     suite.fail(e.message);
   } finally {

@@ -1,9 +1,10 @@
 import { el } from './util.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, numberField, date, label, group, progress } from './hyperlink-controls.js';
-import { runId, trackName, rows, count, positive, digest, refRun, frameRange } from './hyperlink-model.js';
+import { runId, trackName, rows, count, positive, digest, refRun, frameRange, cueEvents } from './hyperlink-model.js';
 import { trackInput } from './hyperlink-actions.js';
 import { trackEditor, mountMedia, motionLanes, cueButtons, anchorEvidence } from './hyperlink-alignment.js';
 import { mountTransfer, exportButton } from './hyperlink-transfer.js';
+import { mountSuggestions, suggestionEvidence } from './hyperlink-orchestration.js';
 
 const identifier = value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(value);
 const times = (start,end) => text('times',{start,end});
@@ -194,14 +195,20 @@ export async function renderTimeline(host,ctx) {
           const visible=rows(data.events,48).filter(e=>identifier(e?.event) && count(e.atMs) && e.atMs>=lo && e.atMs<hi);
           for (const e of visible.sort((a,b)=>a.atMs-b.atMs)) {
             meter(marks,e.atMs,e.atMs+1,lo,hi,'hl-mark');
-            events.append(button(e.event+' · '+seconds(e.atMs),()=>show(Math.max(0,e.atMs-500),Math.min(data.durationMs,e.atMs+500))));
+            const kind=e.lane==='voice' && Object.keys(cueEvents).find(k=>cueEvents[k]===e.event);
+            const name=kind?text('event.'+kind):e.event;
+            const jump=button(name+' · '+seconds(e.atMs),()=>show(Math.max(0,e.atMs-500),Math.min(data.durationMs,e.atMs+500)));
+            if (kind) jump.title=e.event;
+            events.append(jump);
           }
           if (events.childElementCount) pane.append(events,marks);
           const lanes=motionLanes(data);
           const editable=data.latestRevision===head.revision;
-          const editCtx={...ctx,editAllowed:editAllowed===true};
+          const editCtx={...ctx,editAllowed:editAllowed===true && head.editAllowed!==false && data.editAllowed!==false};
           const editor=editable && trackEditor(head,track,editCtx,n=>inspect(track,n));
           anchorEvidence(pane,data.anchor);
+          suggestionEvidence(pane,data,head,track,editCtx,n=>inspect(track,n));
+          if (editor) mountSuggestions(pane,data,lanes,editor);
           for (const layer of rows(data.tracks,48)) showLayer(pane,layer,lo,hi,show,openClip,lanes,editor);
           if (!events.childElementCount && !data.tracks?.length) pane.append(note(text('noLayerInWindow')));
           if (editor) {

@@ -275,6 +275,42 @@ export function alignedEdit(reply,head,motion,layer,anchor) {
     reply.move===anchor.move && reply.offsetMs===anchor.offsetMs;
 }
 
+// Accept only the events the timeline service can derive from a cue. The
+// server recomputes the complete proposal and compares its digest on save.
+export const cueEvents=Object.freeze({start:'voice_start',pause:'voice_pause',gesture:'gesture',end:'voice_end'});
+export function validSuggestion(reply,head,layer,motion,options) {
+  if (!reply || !positive(head?.revision) || reply.revision!==head.revision || reply.latestRevision!==head.revision ||
+      !digest(reply.proposalId) || !refRun(layer?.ref) || !digest(layer.sha256) || reply.cueRef!==layer.ref ||
+      reply.cueSha256!==layer.sha256 || !['cue','chunk'].includes(reply.precision) || reply.precision!==layer.precision ||
+      !count(layer.index) || layer.index>=48 || reply.cueLayer!==layer.index || !Array.isArray(reply.items) ||
+      !count(reply.total) || !positive(head.layers) || head.layers>48 || !Array.isArray(reply.affected) ||
+      reply.items.length!==Math.min(48-head.layers,reply.total) || reply.partial!==(reply.total>reply.items.length) ||
+      !['events','motion'].includes(reply.mode) || !frameRange(reply.startMs,reply.endMs,86400000) ||
+      !count(reply.pauseMs) || reply.pauseMs<100 || reply.pauseMs>5000 ||
+      ['cueLayer','mode','startMs','endMs','pauseMs'].some(key=>reply[key]!==options?.[key])) return false;
+  const seen=new Set();
+  for (const row of reply.items) {
+    if (!row || !Object.hasOwn(cueEvents,row.kind) || cueEvents[row.kind]!==row.event || !count(row.cueIndex) ||
+        !frameRange(row.startMs,row.endMs,86400000) || !count(row.atMs) ||
+        row.atMs<reply.startMs || row.atMs>=reply.endMs || seen.has(row.event+'/'+row.atMs)) return false;
+    if (row.kind==='start' && row.atMs!==row.startMs ||
+        row.kind==='pause' && (row.atMs!==row.endMs || !count(row.pauseMs) || row.pauseMs<options.pauseMs) ||
+        row.kind==='gesture' && row.atMs!==Math.floor((row.startMs+row.endMs)/2) ||
+        row.kind==='end' && row.atMs!==row.endMs-1) return false;
+    seen.add(row.event+'/'+row.atMs);
+  }
+  const shift=reply.shift;
+  if (options.mode==='events') return !shift && !reply.affected.length;
+  return !!shift && count(motion?.index) && motion.index!==layer.index && motion.index===options.motionIndex &&
+    motion.index===shift.motionIndex && refRun(motion.ref) && shift.motionRef===motion.ref &&
+    digest(motion.sha256) && shift.motionSha256===motion.sha256 && positive(motion.fps) &&
+    shift.sourceFrame===(options.sourceFrame??Math.ceil(motion.inMs*motion.fps/1000)) && count(shift.sourceFrame) &&
+    shift.sourceFrame*1000>=motion.inMs*motion.fps && shift.sourceFrame*1000<motion.outMs*motion.fps &&
+    shift.fromMs===motion.atMs && count(shift.fromMs) && count(shift.toMs) &&
+    shift.toMs+motion.outMs-motion.inMs<=86400000 && shift.deltaMs===shift.toMs-shift.fromMs &&
+    (shift.deltaMs===0 ? reply.affected.length===0 : reply.affected.length===1 && reply.affected[0]===motion.index);
+}
+
 export const manifestBytes = 60*1024;
 const namedFields = (value,names) => value && typeof value==='object' && !Array.isArray(value) &&
   Object.keys(value).every(key=>names.includes(key));

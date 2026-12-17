@@ -36,6 +36,7 @@ export function trackEditor(head,track,ctx,reload) {
       const result=await query('select',{...base,...payload},signal);
       if (!active(ctx,host)) return;
       if (result.revision!==head.revision+1) throw Error('revision');
+      if (payload.suggestion && result.suggestion?.proposalId!==payload.suggestion.proposalId) throw Error('proposal');
       reload(result.revision);
     } catch (e) {
       if (active(ctx,host)) {

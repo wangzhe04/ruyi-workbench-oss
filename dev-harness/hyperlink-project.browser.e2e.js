@@ -157,6 +157,17 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
           atMs:0,inMs:0,outMs:2000,endMs:2000,precision:'chunk',
           cues:[{index:0,startMs:100,endMs:880,sourceStartMs:100,sourceEndMs:880}]};
         if (data.action==='media') return json({items:[{...dialogue,durationMs:2000,cueCount:1}],total:1});
+        if (data.action==='suggest') {
+          if (data.mode==='motion') return json({ok:false,code:'rlink.dependency'});
+          const event={cueIndex:0,startMs:100,endMs:880};
+          const proposal={...data,revision,latestRevision:hlTest.rev,editAllowed:hlTest.edit,
+            cueRef:dialogue.ref,cueSha256:dialogue.sha256,precision:'chunk',proposalId:'a'.repeat(64),affected:[],
+            items:[{...event,kind:'start',event:'voice_start',atMs:100},{...event,kind:'gesture',event:'gesture',atMs:490},
+              {...event,kind:'end',event:'voice_end',atMs:879}],total:3,partial:false};
+          if (hlTest.damagedPlan) proposal.cueSha256='c'.repeat(64);
+          if (hlTest.latePlan) await new Promise(resolve=>hlTest.finishPlan=resolve);
+          return json(proposal);
+        }
         if (data.action==='align') {
           if (hlTest.blocked) return json({ok:false,code:'rlink.dependency'});
           const a=data.anchor, cueMs=100, frameMs=cueMs+a.offsetMs, fromMs=hlTest.anchor?.toMs || 0;
@@ -353,6 +364,31 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     ok(await wait("hlTest.rev===2 && hlTest.chosen===2 && hlTest.calls.at(-1).preserveLayers===true && hlTest.calls.at(-1).expectedRevision===1"), 'existing timeline preserved when explicitly choosing an unreviewed accepted take');
     await click('[data-group=selectVersion] .hl-stack .hl-stack button');
     ok(await wait("document.querySelectorAll('.hl-channel').length===2 && !!document.querySelector('.hl-events button') && !!document.querySelector('.hl-cue')"),'timeline shows clip, speech cues and events');
+    await evaluate('hlTest.damagedPlan=true');
+    await click('[data-group=orchestrate] summary');
+    ok(await wait("!!document.querySelector('.hl-proposals [role=alert]') && !document.querySelector('[data-preview=suggestion]')"),
+      'mismatched ASR evidence cannot enter the preview');
+    await evaluate('hlTest.damagedPlan=false;hlTest.latePlan=true');
+    await click('.hl-suggest button');
+    if (!await wait("typeof hlTest.finishPlan==='function'")) throw Error('expected a held plan');
+    await type('.hl-suggest input[type=number]',200);
+    await evaluate("hlTest.finishPlan();hlTest.latePlan=false;new Promise(resolve=>requestAnimationFrame(resolve))");
+    ok(await evaluate("!document.querySelector('.hl-proposals button')"),'stale response cannot re-enable preview after edits');
+    await evaluate("const mode=document.querySelectorAll('.hl-suggest select')[1];mode.value='motion';mode.dispatchEvent(new Event('change'))");
+    await click('.hl-suggest button');
+    ok(await wait("document.querySelector('.hl-proposals [role=alert]')?.textContent.includes('依赖') && !!document.querySelector('.hl-proposals button')"),
+      'a dependent motion can be left unchanged while planning events');
+    await click('.hl-proposals button');
+    ok(await wait("!!document.querySelector('[data-preview=suggestion]') && hlTest.calls.at(-1).mode==='events' && hlTest.calls.at(-1).pauseMs===200"),
+      'event-only fallback retains the chosen pause threshold');
+    await click('[data-preview=suggestion]');
+    ok(await evaluate("document.querySelector('.hl-proposals').textContent.includes('区块') && document.querySelector('.hl-proposals').textContent.includes('词级') && document.querySelectorAll('.hl-event-preview li').length===3 && hlTest.rev===2"),
+      'ASR cue suggestions disclose coarse timing and estimated gesture positions');
+    await evaluate("hlTest.conflict=true");
+    await click('.hl-proposals .primary');
+    ok(await wait("!!document.querySelector('.hl-proposals [role=alert]') && !document.querySelector('.hl-proposals .primary') && hlTest.rev===2 && hlTest.calls.at(-1).suggestion?.proposalId==='a'.repeat(64) && !hlTest.calls.at(-1).layers && !hlTest.calls.at(-1).suggestion.items"),
+      'publishing an old proposal cannot bypass version checks or replay browser-supplied event rows');
+    await evaluate("hlTest.conflict=false");
     await click('.hl-events button');
     ok(await wait("document.querySelector('.hl-window input[max=\"4000\"]')?.value==='940'"), 'marker focuses the bounded timeline window');
     await click('[data-group=addMarker] summary');
@@ -386,6 +422,12 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await type('.hl-revision input',1);
     await click('.hl-revision button');
     ok(await wait("!!document.querySelector('.hl-channel') && !!document.querySelector('.hl-revision .hl-warn') && !document.querySelector('[data-group=addMarker], [data-group=addMedia], .hl-cues [aria-pressed]')"), 'past revisions cannot be modified');
+    await click('.hl-history-action button');
+    ok(await wait("!!document.querySelector('.hl-history-action .primary') && hlTest.rev===5 && !document.querySelector('[data-group=orchestrate]')"),
+      'an older version requires a separate restore confirmation and cannot be replanned in place');
+    await click('.hl-history-action .hl-tools button:last-child');
+    ok(await evaluate("!document.querySelector('.hl-history-action .primary') && !hlTest.calls.some(c=>c.restoreRevision)"),
+      'declining restore does not send a write request');
     await click('[data-group=restoreTrack] summary');
     await evaluate("hlTest.attach({content:'untrusted text'})");
     ok(await wait("!!document.querySelector('[data-group=restoreTrack] [role=alert]') && !hlTest.calls.some(c=>c.action==='rebind') && !document.querySelector('.hl-project').textContent.includes('untrusted text')"),
@@ -440,6 +482,17 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await evaluate('hlTest.edit=false');
     await click('[data-section=timeline]');
     if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing cue on narrow screen');
+    await click('[data-group=orchestrate] summary');
+    if (!await wait("!!document.querySelector('[data-preview=suggestion]')")) throw Error('missing ASR suggestions');
+    await click('[data-preview=suggestion]');
+    ok(await evaluate("document.querySelector('.hl-proposals .primary').textContent.includes('Draft') && [...document.querySelectorAll('.hl-proposals, .hl-suggest, .hl-event-preview, .hl-proposal-lane')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'read-only English proposal preview fits narrow screens and offers a draft');
+    await click('.hl-proposals .primary');
+    ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.includes('proposalId') && hlTest.rev===5"),
+      'read-only planning drafts the exact proposal without submitting');
+    await click('#hyperlinkProjectBtn');
+    await click('[data-section=timeline]');
+    if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing cue after draft');
     await click('[data-group=restoreTrack] summary');
     await evaluate("hlTest.attach()");
     if (!await wait("!!document.querySelector('[data-group=restoreTrack] select')")) throw Error('missing ambiguity picker');

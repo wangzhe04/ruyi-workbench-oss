@@ -134,7 +134,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
     const reloaded=link.state==='done' && link.editor?.reloaded===true && Array.isArray(link.checks) &&
       link.checks.some(c=>c?.name==='editor_asset_reload' && c.status==='passed');
     if (link.delivery==='editor_asset_reloaded' && Number.isSafeInteger(link.editor?.tracks) && link.editor.tracks>0)
-      labels.push(reloaded ? count('hyperlink.editor',link.editor.tracks) : t('hl.reportedTracks',{n:link.editor.tracks}));
+      labels.push(count(reloaded?'hyperlink.editor':'hl.reportedTracks',link.editor.tracks));
     if (link.delivery==='editor_playback_verified') labels.push(t(reloaded && Number.isSafeInteger(link.editor?.framesChecked)
       && link.editor.framesChecked>0 ? 'hl.playbackVerified' : 'hl.editorUnverified'));
     if (link.scope==='masters') labels.push(t('hl.mastersOnly'));

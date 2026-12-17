@@ -83,7 +83,7 @@ test('tool_invoke_* cards resolve the inner tool; ordinary cards keep their own 
 
 test('count-bearing labels use tCount and the plural keys exist in all four catalogs', async () => {
   const { hyperlinkSummary } = await load('chat-render-primitives.js');
-  const plural = ['hyperlink.frames', 'hyperlink.asr', 'hyperlink.timeline', 'hyperlink.rebuild', 'hyperlink.editor', 'hyperlink.quality', 'hyperlink.patch'];
+  const plural = ['hyperlink.frames', 'hyperlink.asr', 'hyperlink.timeline', 'hyperlink.rebuild', 'hyperlink.editor', 'hl.reportedTracks', 'hyperlink.quality', 'hyperlink.patch'];
   for (const locale of ['zh-CN', 'en-US']) {
     const runtime = catalog(locale), docs = JSON.parse(fs.readFileSync(path.join(mirror, locale + '.json'), 'utf8'));
     for (const key of plural) {
@@ -96,10 +96,23 @@ test('count-bearing labels use tCount and the plural keys exist in all four cata
   }
   const { t, tCount } = translator('en-US');
   const one = hyperlinkSummary('hyperlink', { ok: true, receipt: { ...status().rlink, quality: { passed: true, attempts: [{}] },
-    replaceRange: { generatedFrames: 1, preservedFrames: 78 }, delivery: 'editor_asset_reloaded', editor: { reloaded: true, tracks: 1 } } }, t, tCount);
+    replaceRange: { generatedFrames: 1, preservedFrames: 78 }, delivery: 'editor_asset_reloaded',
+    checks: [{ name: 'editor_asset_reload', status: 'passed' }], editor: { reloaded: true, tracks: 1 } } }, t, tCount);
   assert.ok(one.includes('Numerical checks passed · 1 attempt'), JSON.stringify(one));
   assert.ok(one.includes('Regenerated 1 frame · preserved 78'));
   assert.ok(one.includes('Editor reloaded 1 track'));
+  const verifiedMany = hyperlinkSummary('hyperlink', { ok: true, receipt: { ...status().rlink,
+    delivery: 'editor_asset_reloaded', checks: [{ name: 'editor_asset_reload', status: 'passed' }],
+    editor: { reloaded: true, tracks: 2 } } }, t, tCount);
+  assert.ok(verifiedMany.includes('Editor reloaded 2 tracks'));
+  for (const checks of [undefined, [], [{ name: 'editor_asset_reload', status: 'failed' }]]) {
+    for (const tracks of [1, 2]) {
+      const pending = hyperlinkSummary('hyperlink', { ok: true, receipt: { ...status().rlink,
+        delivery: 'editor_asset_reloaded', checks, editor: { reloaded: true, tracks } } }, t, tCount);
+      assert.ok(pending.includes(`${tracks} ${tracks === 1 ? 'track' : 'tracks'} reported. Reload evidence is pending.`));
+      assert.ok(!pending.some(line => line.startsWith('Editor reloaded')));
+    }
+  }
   const many = hyperlinkSummary('hyperlink', { ok: true, receipt: { ...status().rlink, quality: { passed: true, attempts: [{}, {}] } } }, t, tCount);
   assert.ok(many.includes('Numerical checks passed · 2 attempts'), JSON.stringify(many));
   const frame = hyperlinkSummary('file_read', { ok: true, rlink: { schema, profile: 'video', frameIndices: [48] } }, t, tCount);
