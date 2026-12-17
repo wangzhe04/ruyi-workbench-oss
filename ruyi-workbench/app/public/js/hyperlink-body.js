@@ -1,0 +1,438 @@
+import { el } from './util.js';
+import { count, positive, rows, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
+import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
+import { angleMetrics } from './hyperlink-brief-model.js';
+import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence } from './hyperlink-body-model.js';
+
+const format=(n,digits=1)=>String(Number(n.toFixed(digits)));
+const mm=v=>v>0 && v<.0001?'<0.1 mm':format(v*1000)+' mm';
+const state=s=>badge(text('analysis.'+s),['failed','inconclusive'].includes(s)?'warn':'');
+const frameLabel=(start,end)=>end===start+1?text('frame',{frame:start}):text('coverage',{start,end:end-1});
+const score=v=>v.eligible && Number.isFinite(v.score)?text('bodyScore',{n:format(v.score)}):'';
+const span=(f,lo,hi)=>count(f) && f>=lo && f<hi;
+const labelFor=key=>text('bioMetric.'+key);
+const bodyExtra=['airFraction','rootVerticalSpanMetres','averageSpeedMetresPerSecond','terminalSpeedMetresPerSecond','endSpeedMetresPerSecond','turnDegrees'];
+const metrics=new Set([...angleMetrics,...bodyExtra]);
+function value(r,v) {
+  if (!Number.isFinite(v)) return '—';
+  if (r.metric==='airFraction') return format(v*100)+'%';
+  if (r.metric.endsWith('MetresPerSecond')) return format(v,2)+' m/s';
+  if (r.metric.endsWith('Metres')) return format(v,3)+' m';
+  const unit=r.action==='review_speed' || r.bound==='maxSpeedDegreesPerSecond'?'°/s':
+    r.action==='review_change' || r.bound==='maxChangeDegreesPerFrame'?text('degreeStep'):'°';
+  return format(v,2)+unit;
+}
+
+function point(caption,start,end,select,key) {
+  if (!count(start) || !positive(end)) return note(caption);
+  const full=caption+' · '+frameLabel(start,end);
+  if (!select) return note(full);
+  const jump=button(full,()=>select(start,end));
+  jump.dataset.inspect=key;
+  return jump;
+}
+
+function issueLine({row:r,start,end},select) {
+  const line=el('div','hl-line');
+  const main=el('div','hl-tools');
+  const kind=badge(text('bioKind.'+r.kind),r.status==='passed'?'':'warn');
+  main.append(kind,el('strong','',labelFor(r.metric)),note(text('bioAction.'+r.action)));
+  const label=r.bound==='minDegrees'?'bodyMin':r.bound?'bodyMax':'bodyReference';
+  const measurement=value(r,r.value)+' · '+text(label,{n:value(r,r.limit)});
+  const values=el('div','hl-tools');
+  if (r.status==='inconclusive') values.append(state(r.status));
+  else {
+    values.append(point(measurement,start,end,select,r.metric));
+    if (r.violatedFrames) values.append(badge(text('violatedFrames',{n:r.violatedFrames}),'warn'));
+  }
+  line.append(main,values);
+  return line;
+}
+
+function supportChart(panel,s,lo,hi,select) {
+  const evidence=supportInfo(s,lo,hi);
+  if (!evidence) {
+    const kind=['sparse','no_support'].includes(s?.status)?s.status:'unavailable';
+    panel.append(note(text('support.'+kind)));
+    return;
+  }
+  const {parts,runs}=evidence;
+  const box=el('div','hl-stack hl-footing');
+  const labels=el('div','hl-tools');
+  for (const {key,fraction} of parts) {
+    const entry=el('span','hl-fraction');
+    entry.dataset.phase=key;
+    entry.append(text('foot.'+key)+' '+format(fraction*100)+'%');
+    labels.append(entry);
+  }
+  box.append(el('strong','',text('supportTitle',{n:s.transitions})),labels);
+  const band=el('div','hl-support-band');
+  band.setAttribute('aria-hidden','true');
+  const blocks=runs?.map(r=>({key:({left:'left',right:'right',both:'double',none:'air'})[r.state],
+    fraction:(r.endFrame-r.startFrame)/(hi-lo)})) || parts;
+  for (const {key,fraction} of blocks) {
+    const bar=el('span');
+    bar.dataset.phase=key;
+    bar.style.width=100*fraction+'%';
+    band.append(bar);
+  }
+  box.append(band);
+  if (runs && select) {
+    const seek=el('div','hl-tools');
+    const picker=el('select');
+    for (const [i,r] of runs.entries()) picker.add(new Option(
+      text('foot.'+({left:'left',right:'right',both:'double',none:'air'})[r.state])+' · '+
+      frameLabel(r.startFrame,r.endFrame),String(i)));
+    const go=button(text('supportJump'),()=>{
+      const r=runs[picker.selectedIndex];
+      if (r) select(r.startFrame,r.endFrame);
+    });
+    go.dataset.inspect='support';
+    seek.append(label('supportPhase',picker),go);
+    box.append(seek);
+  }
+  box.append(note(text(runs?'supportTimeNote':'supportShareNote')));
+  panel.append(box);
+}
+
+// Front-facing locator only. A summary of joint limits cannot reconstruct a
+// measured pose. Keep the marked region separate from actual preview frames.
+function jointMap() {
+  const ns='http://www.w3.org/2000/svg';
+  function node(tag,attrs) {
+    const shape=document.createElementNS(ns,tag);
+    for (const [k,v] of Object.entries(attrs)) shape.setAttribute(k,String(v));
+    return shape;
+  }
+  const figure=el('figure','hl-joint-map');
+  const svg=node('svg',{viewBox:'0 0 98 165','aria-hidden':'true'});
+  const outline=node('g',{fill:'none',stroke:'currentColor','stroke-width':3,
+    'stroke-linecap':'round','stroke-linejoin':'round'});
+  outline.append(node('circle',{cx:49,cy:14,r:10}),
+    node('path',{d:'M49 24V79 M33 36Q49 30 65 36 M33 36L21 62 12 87 8 97 M65 36L77 62 86 87 90 97 M33 36Q31 48 39 61L38 81Q49 87 60 81L59 61Q67 48 65 36 M38 81L34 116 30 151 24 157 M60 81L64 116 68 151 74 157'}));
+  for (const [cx,cy] of [[33,36],[65,36],[21,62],[77,62],[12,87],[86,87],[38,81],[60,81],[34,116],[64,116],[30,151],[68,151]]) {
+    outline.append(node('circle',{cx,cy,r:3.5,fill:'var(--panel-2)','stroke-width':2}));
+  }
+  const marker=node('g',{fill:'currentColor'});
+  marker.append(node('circle',{r:11,opacity:.24}),node('circle',{r:5}));
+  svg.append(outline,marker);
+  figure.append(svg,el('figcaption','',text('jointMap')));
+  return {figure,locate(metric,warn) {
+    // The character's left side is on the viewer's right.
+    const side=metric.startsWith('left')?1:-1;
+    const region=metric.replace(/^(left|right)/,'').replace(/(Swing|Twist)$/,'');
+    const [dx,y]=({ElbowFlexion:[28,62],KneeFlexion:[15,116],UpperArm:[22,49],Forearm:[33,75],
+      Wrist:[37,87],Thigh:[13,99],Shin:[17,134],Ankle:[19,151],trunkLean:[0,53],pelvisTilt:[0,80],
+      shoulderTilt:[0,34],shoulderPelvisYaw:[0,56],neck:[0,29],upperSpine:[0,44],middleSpine:[0,56],
+      lowerSpine:[0,70]})[region];
+    marker.setAttribute('transform','translate('+(49+side*dx)+' '+y+')');
+    marker.setAttribute('color',warn?'var(--warn-fg)':'var(--link)');
+  }};
+}
+
+function anglePicker(panel,info,lo,hi,select) {
+  const {angles,highlights}=info;
+  if (!angles.length) return;
+  const box=el('div','hl-stack hl-angle');
+  const map=jointMap();
+  const fields=el('div','hl-stack');
+  const picker=el('select');
+  const display=el('div','hl-stack');
+  for (const r of angles) picker.add(new Option(labelFor(r.metric),r.metric));
+  const featured=highlights.find(h=>angles.some(a=>a.metric===h.row.metric));
+  if (featured) picker.value=featured.row.metric;
+  function refresh() {
+    const r=angles[picker.selectedIndex];
+    display.replaceChildren();
+    if (!r) return;
+    map.locate(r.metric,highlights.some(h=>h.row.metric===r.metric));
+    if (!r?.measuredFrames) { display.append(note(text('noSignal')));return; }
+    display.append(note(text('angleSpan',{n:format(r.spanDegrees),measured:r.measuredFrames,total:hi-lo})));
+    const peaks=el('div','hl-tools');
+    for (const [key,field,unit,before,after] of [['minDegrees','minFrame','°',0,0],['maxDegrees','maxFrame','°',0,0],
+      ['peakSpeedDegreesPerSecond','speedPeakFrame','°/s',1,0],['maxChangeDegreesPerFrame','changePeakFrame',text('degreeStep'),1,0],
+      ['peakReversalDegrees','reversalFrame','°',1,1],['peakAccelerationDegreesPerSecondSquared','accelerationPeakFrame','°/s²',1,1]]) {
+      if (!Number.isFinite(r[key])) continue;
+      const at=r[field], caption=text('angle.'+key)+' '+format(r[key],2)+unit;
+      if (span(at,lo+before,hi-after)) peaks.append(point(caption,at-before,at+after+1,select,key));
+      else peaks.append(note(caption));
+    }
+    display.append(peaks,note(text('angleNote')));
+  }
+  picker.onchange=refresh;
+  refresh();
+  fields.append(label('anglePicker',picker),display);
+  box.append(map.figure,fields);
+  panel.append(box);
+}
+
+export function bodyDetails(host,data,lo,hi,select,item) {
+  if (!data) return;
+  const {wrap,panel}=group('body');
+  host.append(wrap);
+  const info=bodyEvidence(data,lo,hi);
+  if (!info) {
+    wrap.firstChild.append(' · ',state('inconclusive'));
+    panel.append(note(text('noSignal')));
+    return;
+  }
+  const {v,highlights,limits}=info;
+  wrap.firstChild.append(' · ',state(v.status));
+  const summary=el('div','hl-tools');
+  summary.append(el('strong','',text('activity.'+v.activity)+' · '+text('style.'+v.style)));
+  for (const key of ['hardFailures','unknownCount','softWarnings']) {
+    if (v[key]) summary.append(badge(text('body.'+key,{n:v[key]}),'warn'));
+  }
+  if (score(v)) summary.append(badge(score(v)));
+  const rank=item && bodyRank(item);
+  if (rank) summary.append(badge(text('bodyRank',{n:rank})));
+  panel.append(summary);
+  for (const h of highlights) panel.append(issueLine(h,select));
+  panel.append(note(text('bodyNote')));
+  if (v.reason==='unsupported_human_skeleton') panel.append(note(text('bodyUnsupported')));
+  if (limits.length) {
+    const details=group('bodyLimits');
+    for (const l of limits) details.panel.append(issueLine(l,select));
+    panel.append(details.wrap);
+  }
+  anglePicker(panel,info,lo,hi,select);
+  supportChart(panel,v.support,lo,hi,select);
+  if (!info.angles.length) panel.append(note(text('bodyAnalysisHint')));
+}
+
+const reasons=['window_outside_motion','missing_evidence','unsupported_skeleton','sweep_uncertain','box_too_small','out_of_reach'];
+function errorName(r) {
+  return text(r.mode==='reach'?'reachError':r.mode==='inside'?'outsideError':'scene.maxPenetrationMetres');
+}
+function coordinates(vector) {
+  return Array.isArray(vector) && vector.length===3 && vector.every(Number.isFinite)
+    ? '('+vector.map(n=>format(n,4)).join(', ')+') m':'';
+}
+export function spaceDetails(host,data,lo,hi,select) {
+  if (!data) return;
+  const {wrap,panel}=group('space');
+  host.append(wrap);
+  const parts=spaceEvidence(data,lo,hi);
+  if (!parts) {
+    wrap.firstChild.append(' · ',state('inconclusive'));
+    panel.append(note(text('noSignal')));
+    return;
+  }
+  wrap.firstChild.append(' · ',state(data.status));
+  panel.append(note(text('spaceNote')));
+  const list=el('ol','hl-jobs');
+  for (const {row:r,start,end,key} of parts) {
+    const line=el('li','hl-line');
+    const stack=el('div','hl-stack');
+    const title=el('div','hl-tools');
+    title.append(el('strong','',r.index+' · '+text('joint.'+r.joint)+' · '+text('space.'+r.mode)),
+      state(r.status),note(frameLabel(r.startFrame,r.endFrame)));
+    const counts=el('div','hl-tools');
+    counts.append(note(text('sceneTolerance',{value:mm(r.toleranceMetres)})));
+    if (count(r.violatedFrames)) counts.append(badge(text('violatedFrames',{n:r.violatedFrames}),r.violatedFrames?'warn':''));
+    if (r.missingFrames) counts.append(badge(text('missingSamples',{n:r.missingFrames}),'warn'));
+    for (const name of ['violatedIntervals','unresolvedIntervals']) if (r[name]) {
+      counts.append(badge(text('space.'+name,{n:r[name]}),'warn'));
+    }
+    stack.append(title,counts);
+    if (reasons.includes(r.reason)) stack.append(note(text('spaceReason.'+r.reason)));
+    if (count(start)) {
+      stack.append(point(errorName(r)+' '+mm(r[key]),start,end,select,'space'));
+      if (r.peakFraction>0) {
+        stack.append(note(text('spaceInterpolation',{start,end:end-1,n:format(r.peakFraction*100,3)})));
+      }
+    }
+    const info=group('spaceGeometry');
+    const target=coordinates(r.position), min=coordinates(r.boxMin), max=coordinates(r.boxMax);
+    if (target) info.panel.append(note(text('spacePoint',{target})));
+    else if (min && max) info.panel.append(note(text('spaceBox',{min,max})));
+    if (Number.isFinite(r.radiusMetres)) info.panel.append(note(text('spaceRadius',{value:mm(r.radiusMetres)})));
+    if (r.mode==='reach' && Number.isFinite(r.minReachMetres) && Number.isFinite(r.maxReachMetres)) {
+      info.panel.append(note(text('spaceReach',{min:mm(r.minReachMetres),max:mm(r.maxReachMetres)})));
+    }
+    if (r.peakSegment?.length===2 && Array.isArray(r.peakSegment) && r.peakSegment.every(count)) {
+      info.panel.append(note(text('spaceSegment',{segment:r.peakSegment.join('–')})));
+    }
+    if (info.panel.childElementCount) stack.append(info.wrap);
+    line.append(stack);
+    list.append(line);
+  }
+  panel.append(list);
+}
+
+export function shortDetails(host,item) {
+  for (const name of ['scene','space']) {
+    const data=compactCheck(item[name+'Summary']);
+    if (!data || item[name]) continue;
+    const {wrap,panel}=group(name);
+    wrap.firstChild.append(' · ',state(data.status));
+    panel.append(note(text('summaryCounts',{n:data.failedCount,missing:data.unknownCount})));
+    for (const key of ['maxPenetrationMetres','maxContactErrorMetres','maxReachErrorMetres','maxHoverMetres']) {
+      if (!Number.isFinite(data[key]) || data[key]<0) continue;
+      const label=key==='maxReachErrorMetres'?'reachError':key==='maxPenetrationMetres' && name==='space'?'spaceError':'scene.'+key;
+      panel.append(note(text(label)+' '+mm(data[key])));
+    }
+    panel.append(note(text('shortScope')));
+    host.append(wrap);
+  }
+}
+
+export function constraintWarnings(item) {
+  const labels=[];
+  for (const [name,check,delivery,unmet] of [['scene','scene_constraints','scene_unmet','sceneUnmet'],
+    ['space','space_constraints','space_unmet','spaceUnmet'],['biomechanics','biomechanics_limits','biomechanics_unmet','bodyUnmet']]) {
+    const status=rows(item?.checks).find(c=>c?.name===check)?.status;
+    const problem=v=>['failed','inconclusive','not_verified'].includes(v);
+    if (item?.delivery===delivery || problem(status) || problem(item?.[name]?.status) ||
+        problem(item?.[name+'Summary']?.status)) labels.push(text(unmet));
+  }
+  return labels;
+}
+
+export function evidenceShortcut(hints,pane,item) {
+  const report=checkedAnalysis(item)?.report;
+  const relevant=report?.space || report?.biomechanics || report?.scene;
+  const master=item.space || item.biomechanics || item.spaceSummary || item.scene || item.sceneSummary;
+  if (!relevant && !master) return;
+  const src=relevant?report:item;
+  const title=relevant?text('reviewRange',{state:text('analysis.'+report.status),
+    start:report.sourceStart,end:report.sourceEnd-1}):text('quickCheck');
+  const pick=button(title,()=>{
+    const scope=relevant?pane.querySelector('[data-group=analysis]'):pane;
+    if (!scope) return;
+    if (relevant) scope.open=true;
+    const sections=[['body',src.biomechanics],['space',src.space || src.spaceSummary],['scene',src.scene || src.sceneSummary]];
+    const selected=sections.find(([,d])=>['failed','inconclusive'].includes(d?.status)) || sections.find(([,d])=>d);
+    const target=selected && scope.querySelector('[data-group="'+selected[0]+'"]');
+    if (target) {
+      target.open=true;
+      target.firstElementChild.focus({preventScroll:true});
+      target.scrollIntoView({block:'start'});
+    }
+  });
+  pick.dataset.go='evidence';
+  if (['failed','inconclusive'].includes(report?.status)) pick.classList.add('hl-flag');
+  hints.append(pick);
+}
+
+function reviewPeaks(item) {
+  const peaks=[];
+  const source=checkedAnalysis(item)?.report;
+  for (const r of [item,source]) {
+    if (!r) continue;
+    const start=r===item?0:r.sourceStart, end=r===item?item.frames:r.sourceEnd;
+    const add=(name,span,priority)=>{
+      if (!count(span.start) || !positive(span.end)) return;
+      peaks.push({name,start:span.start,end:span.end,priority});
+    };
+    const bio=bodyEvidence(r.biomechanics,start,end);
+    for (const part of bio?.highlights || []) {
+      add(labelFor(part.row.metric),part,part.row.kind==='hard'?0:2);
+    }
+    for (const part of spaceEvidence(r.space,start,end) || []) {
+      if (part.row.status==='failed') add(text('joint.'+part.row.joint)+' · '+errorName(part.row),part,0);
+    }
+    for (const part of sceneEvidence(r.scene,start,end) || []) {
+      if (part.row.status==='failed') add(text('joint.'+part.row.joint)+' · '+text('scene.'+part.row.mode),
+        {start:part.row.peakFrame,end:part.row.peakFrame+1},1);
+    }
+  }
+  return peaks.sort((a,b)=>a.priority-b.priority);
+}
+
+export function pairEvidence(host,player,stage,items) {
+  const parts=el('div','hl-stack hl-pair-peaks');
+  let unavailable=false;
+  items.forEach((item,index)=>{
+    const peaks=reviewPeaks(item);
+    const buttons=el('div','hl-tools');
+    const seen=new Set();
+    for (const p of peaks) {
+      const key=p.name+' '+p.start+' '+p.end;
+      if (seen.has(key)) continue;
+      if (!player || p.start<player.span.start || p.end>player.span.end || seen.size>=3) {
+        unavailable=true;
+        continue;
+      }
+      seen.add(key);
+      const role=index?'B':'A';
+      const jump=point(role+' · '+p.name,p.start,p.end,()=>{
+        if (player.seek(p.start)) stage.scrollIntoView({block:'center'});
+      },role);
+      buttons.append(jump);
+    }
+    if (buttons.childElementCount) parts.append(buttons);
+  });
+  if (parts.childElementCount) parts.prepend(note(text('pairEvidence')));
+  if (unavailable) parts.append(note(text('pairUncovered')));
+  if (parts.childElementCount) host.append(parts);
+}
+
+export function compareBody(item) {
+  const analysis=checkedAnalysis(item);
+  const report=analysis?.full && analysis.report;
+  const direct=bodyEvidence(item.biomechanics,0,item.frames);
+  const info=bodyEvidence(report?.biomechanics,0,item.frames) || direct;
+  const parts={};
+  if (info) {
+    const v=info.v, name=text('activity.'+v.activity)+' · '+text('style.'+v.style);
+    parts.body=[name,text('analysis.'+v.status),score(v)].filter(Boolean).join(' · ');
+    if (info.highlights.length) parts.bodyFocus=info.highlights.map(p=>labelFor(p.row.metric)).join(' · ');
+  }
+  const scene=report?.scene || item.scene, space=report?.space || item.space;
+  if (sceneEvidence(scene,0,item.frames)) parts.scene=text('analysis.'+scene.status);
+  else if (compactCheck(item.sceneSummary)) parts.scene=text('analysis.'+item.sceneSummary.status);
+  const values=spaceEvidence(space,0,item.frames);
+  if (values) {
+    const signals=values.filter(p=>count(p.start)).sort((a,b)=>b.row[b.key]-a.row[a.key]);
+    const top=signals[0];
+    parts.space=text('analysis.'+space.status)+(top?' · '+errorName(top.row)+' '+mm(top.row[top.key]):'');
+  } else if (compactCheck(item.spaceSummary)) parts.space=text('analysis.'+item.spaceSummary.status);
+  if (analysis && !analysis.full && (analysis.report.space || analysis.report.biomechanics)) {
+    parts.analysis=frameLabel(analysis.report.sourceStart,analysis.report.sourceEnd);
+  }
+  return parts;
+}
+
+export function auditionDetails(host,a,openClip) {
+  if (!auditionEvidence(a)) { host.append(note(text('noSignal'))); return; }
+  const list=el('ol','hl-jobs hl-audition');
+  host.append(heading(text('trialCount',{hits:a.eligibleCount,total:a.count})),note(text('trialScope')),list);
+  for (const c of a.candidates) {
+    const row=el('li','hl-line'), box=el('div','hl-stack'), summary=el('div','hl-tools');
+    const title=text('trialSource',{n:c.index});
+    summary.append(el('strong','',title),state(c.status));
+    if (score(c)) summary.append(badge(score(c)));
+    if (c.index===a.recommendedIndex) summary.append(badge(text('trialFirst')));
+    if (c.ref) {
+      const open=button(text('trialOpen'),()=>openClip(c.ref,c.sha256));
+      open.dataset.trial=String(c.index);
+      summary.append(open);
+    } else summary.append(note(text('trialAbsent')));
+    box.append(summary);
+    const details=group('trialChecks');
+    const tests=el('div','hl-tools');
+    for (const name of ['biomechanics','scene','space','criteria']) {
+      const flag=c.checks?.[name];
+      if (['passed','failed','inconclusive','measured'].includes(flag)) {
+        tests.append(badge(text('trial.'+name)+' · '+text('analysis.'+flag),['failed','inconclusive'].includes(flag)?'warn':''));
+      }
+    }
+    if (tests.childElementCount) details.panel.append(tests);
+    for (const issue of c.issues) {
+      const label=metrics.has(issue.metric)?labelFor(issue.metric):
+        ['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees','maxRootStepMetres',
+          'peakRotationDegrees','maxContactStepMetres','maxContactPathMetres'].includes(issue.metric)?text(issue.metric):
+        ['review_grip','review_path','review_space_collision','review_reach','review_loop','review_scene_contact',
+          'review_scene_collision','missing_evidence','sparse_evidence'].includes(issue.action)?text('trial.'+issue.action):text('trialIssue');
+      const f=issue.frames;
+      const range=Array.isArray(f) && f.length===2 && count(f[0]) && positive(f[1]) && f[0]<f[1] && f[1]<=c.frames;
+      details.panel.append(note(label+(range?' · '+frameLabel(...f):'')));
+    }
+    if (c.issueCount>c.issues.length) details.panel.append(note(text('trialMore',{n:c.issueCount})));
+    details.panel.append(el('span','hl-id','SHA-256 · '+c.sha256.slice(0,12)));
+    box.append(details.wrap);
+    row.append(box);
+    list.append(row);
+  }
+}

@@ -9,6 +9,8 @@ import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { renderBrief } from './hyperlink-brief.js';
+import { auditionDetails, constraintWarnings, evidenceShortcut } from './hyperlink-body.js';
+import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
@@ -103,6 +105,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
   let activeRef = '', pinned = null, activeTrack = '', linked = '', focusPlan = '';
   let filters = {};
   let currentTake=null;
+  let linkedSha='';
   const briefMemory={};
   let pickedFrame = null;
   const limit = 20;
@@ -111,7 +114,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
     focusPlan=planId;
     refresh();
   }
-  function openClip(ref) {
+  function openClip(ref,sha='') {
+    linkedSha=sha;
     view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh();
   }
   function openPlans(id) { showTab('plans',id); }
@@ -190,6 +194,10 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }
       if (signal.aborted || !current()) return;
       const total = count(data.total) ? data.total : 0;
+      if (view==='library' && linked && linkedSha &&
+          !rows(data.items,limit).some(r=>r?.ref===linked && r.sha256===linkedSha && validClip(r))) {
+        throw errorCode({code:'rlink.stale'});
+      }
       if (offset && offset >= total) { offset = 0; return refresh(); }
       message.textContent = text('cached') + (positive(data.unreadable) ? ' · '+text('unreadable',{n:data.unreadable}) : '');
       const list = rows(data.items,limit).filter(row => view==='library' ? validClip(row) : runId(row?.run));
@@ -255,7 +263,15 @@ export function openHyperLinkProject({run, history = false} = {}) {
         entry.append(line, el('span','hl-sub',clip ? clipKind(row) : date(row.updated)+' · '+row.run.slice(0,8)));
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
         if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
-        if (row.delivery==='scene_unmet') entry.append(badge(text('sceneUnmet'),'warn'));
+        const warnings=constraintWarnings(row);
+        if (warnings.length) {
+          const alert=badge('','warn');
+          alert.title=warnings.join(' · ');
+          alert.append(el('span','hl-flag-full',alert.title),el('span','hl-flag-short',text('warningCount',{n:warnings.length})));
+          entry.append(alert);
+        }
+        const rank=clip && bodyRank(row);
+        if (rank) entry.append(badge(text('bodyRank',{n:rank}),'rank'));
         if (clip) catalogLine(entry,row.catalog);
         controls.set(id,entry);
         sidebar.append(entry);
@@ -316,7 +332,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
     if (item.scope === 'masters') hints.append(badge(text('mastersOnly'),'warn'));
     if (item.delivery==='targets_unmet') hints.append(badge(text('targetsUnmet'),'warn'));
-    if (item.delivery==='scene_unmet') hints.append(badge(text('sceneUnmet'),'warn'));
+    for (const warning of constraintWarnings(item)) hints.append(badge(warning,'warn'));
+    evidenceShortcut(hints,pane,item);
     if (item.fidelity === 'contains_estimated_pose') hints.append(badge(t('hyperlink.estimated'),'warn'));
     if (item.fidelity === 'untracked' || !item.fidelity) hints.append(badge(text('uncertain'),'warn'));
     if (item.fidelity === 'retargeted') hints.append(badge(text('retargeted')));
@@ -430,11 +447,12 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }
       if (r.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
       if (r.delivery==='targets_unmet') pane.append(badge(text('targetsUnmet'),'warn'));
-      if (r.delivery==='scene_unmet') pane.append(badge(text('sceneUnmet'),'warn'));
+      for (const warning of constraintWarnings(r)) pane.append(badge(warning,'warn'));
       const batch=promptBatch(r);
       if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));
       if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));
       if (r.operation==='motion_analyze' && r.state==='done') reportSummary(pane,r.analysis);
+      if (r.operation==='motion_audition' && r.state==='done') auditionDetails(pane,r.audition,openClip);
       jobTiming(pane,r.timing);
       if (r.state === 'invalid') pane.append(note(text('stale')));
       if (r.legacy) pane.append(note(t('hyperlink.legacy')));

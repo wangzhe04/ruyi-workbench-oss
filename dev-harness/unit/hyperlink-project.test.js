@@ -299,6 +299,89 @@ test('transfer checksums are order independent and every selected reference rema
   }
 });
 
+const anatomy=import(pathToFileURL(path.join(root,'js/hyperlink-body-model.js')).href);
+test('kinematic evidence stays in its source range and ranking belongs to this take and prompt',async()=>{
+  const {bodyEvidence,bodyRank,bioIssue}=await anatomy;
+  const issue={metric:'rightAnkleSwing',kind:'soft',status:'failed',action:'review_reversal',peakFrame:14,value:9,limit:4};
+  const bio={schema:'ruyi.motion.biomechanics.v1',activity:'slide',style:'neutral',status:'measured',score:91.5,
+    eligible:true,hardFailures:0,softWarnings:1,unknownCount:0,sourceStart:0,sourceEnd:240,highlights:[issue]};
+  const clip={...item,biomechanics:bio,ranking:{rank:1,status:bio.status,score:bio.score,eligible:true,candidate:1}};
+  assert.deepEqual(bodyEvidence(bio,0,240).highlights,[{row:issue,start:13,end:16}]);
+  assert.equal(bodyEvidence(bio,1,240),null);
+  for (const patch of [{score:101},{sourceEnd:239},{hardFailures:1},{eligible:false},{status:'unknown'},
+    {highlights:[{...issue,peakFrame:239}]},{highlights:[{...issue,kind:'hard'}]}]) {
+    assert.equal(bodyEvidence({...bio,...patch},0,240),null);
+  }
+  assert.equal(bodyRank(clip),1);
+  for (const patch of [{candidate:2},{promptBatch:{}},{frames:60},{ranking:{...clip.ranking,score:90}}]) {
+    assert.equal(bodyRank({...clip,...patch}),null);
+  }
+  for (const action of ['review_change','review_speed']) {
+    assert.equal(bioIssue({...issue,action,peakFrame:10},10,22),null);
+    assert.equal(bioIssue({...issue,action,peakFrame:11},10,22).start,10);
+  }
+  assert.equal(bioIssue({...issue,metric:'untrusted'},0,30),null);
+});
+
+test('a support sequence requires frame continuity, exact shares and a reliable signal',async()=>{
+  const {supportInfo}=await anatomy;
+  const s={source:'fk_velocity_height',status:'estimated',leftFraction:.25,rightFraction:0,doubleFraction:0,airFraction:.75,
+    transitions:1,truncated:false,runs:[{state:'left',startFrame:10,endFrame:12},{state:'none',startFrame:12,endFrame:18}]};
+  assert.equal(supportInfo(s,10,18).runs.length,2);
+  assert.equal(supportInfo({...s,truncated:true},10,18).runs,undefined);
+  assert.equal(supportInfo({...s,leftFraction:.5,airFraction:.5},10,18).runs,undefined);
+  assert.equal(supportInfo(s,9,18).runs,undefined);
+  assert.equal(supportInfo({...s,airFraction:0},10,18),null);
+  for(const status of ['sparse','unavailable','no_support']) assert.equal(supportInfo({...s,status},10,18),null);
+});
+
+test('swept collisions use bracketing frames while uncertain and missing intervals cannot pass',async()=>{
+  const {spaceEvidence,compactCheck}=await anatomy;
+  const row={index:1,joint:'right-arm',mode:'avoid',startFrame:11,endFrame:20,status:'failed',toleranceMetres:.01,
+    measuredFrames:9,missingFrames:0,violatedFrames:0,violatedIntervals:1,unresolvedIntervals:0,peakFrame:18,
+    peakFraction:.5,maxPenetrationMetres:.014,maxReachErrorMetres:null};
+  const s={schema:'ruyi.motion.space.v1',unit:'m',up:'Y',interpolation:'linear_joint_positions',
+    status:'failed',failedCount:1,unknownCount:0,constraints:[row]};
+  assert.deepEqual(spaceEvidence(s,10,20),[{row,key:'maxPenetrationMetres',start:18,end:20}]);
+  for (const patch of [{peakFrame:19},{peakFraction:1},{peakFrame:10},{mode:'inside'},{violatedIntervals:0},
+    {missingFrames:1},{maxPenetrationMetres:0},{status:'passed'},{joint:'untrusted'}]) {
+    assert.equal(spaceEvidence({...s,constraints:[{...row,...patch}]},10,20),null);
+  }
+  const missing={...row,status:'inconclusive',measuredFrames:0,missingFrames:9,peakFrame:null,peakFraction:null,
+    violatedFrames:null,violatedIntervals:0,maxPenetrationMetres:null};
+  const pending={...s,failedCount:0,unknownCount:1,status:'inconclusive'};
+  assert.equal(spaceEvidence({...pending,constraints:[missing]},0,10)[0].start,undefined);
+  assert.equal(spaceEvidence({...s,constraints:[missing]},0,10),null);
+  assert.equal(spaceEvidence({...pending,constraints:[{...row,unresolvedIntervals:1,violatedIntervals:0,
+    status:'inconclusive',maxPenetrationMetres:.003}]},10,20)[0].row.unresolvedIntervals,1);
+  assert.equal(compactCheck({...pending,status:'passed'}),null);
+});
+
+test('CPU auditions preserve input numbers, eligibility and explicit review before use',async()=>{
+  const {auditionEvidence}=await anatomy;
+  const first={index:2,eligible:true,status:'passed',score:91,issueCount:0,issues:[],sha256:item.sha256,ref:item.ref};
+  const other={index:1,eligible:false,status:'failed',score:95,issueCount:1,issues:[{action:'review_path'}],sha256:'c'.repeat(64)};
+  const r={schema:'ruyi.motion.audition.v1',status:'passed',count:2,eligibleCount:1,recommendedIndex:2,
+    reviewRequired:true,candidates:[first,other]};
+  assert.equal(auditionEvidence(r).recommendedIndex,2);
+  for(const patch of [{status:'failed'},{reviewRequired:false},{eligibleCount:2},{recommendedIndex:1},
+    {candidates:[first,first]},{candidates:[{...first,ref:'untrusted'},other]},
+    {candidates:[first,{...other,eligible:true}]}]) assert.equal(auditionEvidence({...r,...patch}),null);
+});
+
+test('motion cards report simultaneous failures and distinguish audition findings from approval',async()=>{
+  const {hyperlinkSummary}=await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
+  const link={schema:'ruyi.hyperlink.v1',profile:'motion',state:'done',operation:'motion_analyze',artifacts:[],
+    delivery:'space_unmet',checks:[{name:'biomechanics_limits',status:'failed'},{name:'space_constraints',status:'failed'},
+      {name:'scene_constraints',status:'inconclusive'}]};
+  const labels=hyperlinkSummary('toolbox_kimodo__motion_analyze',{ok:true,rlink:link},key=>key);
+  assert.ok(labels.includes('hl.bodyUnmet') && labels.includes('hl.spaceUnmet') && labels.some(k=>k.includes('hl.scene')));
+  const trial={...link,operation:'motion_audition',checks:[],delivery:null,audition:{reviewRequired:true,count:4,eligibleCount:1}};
+  assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_audition',{ok:true,rlink:trial},key=>key),['hl.trialCount']);
+  trial.audition.eligibleCount=5;
+  assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_audition',{ok:true,rlink:trial},key=>key),[]);
+});
+
 const preflight=import(pathToFileURL(path.join(root,'js/hyperlink-brief-model.js')).href);
 test('preflight carries only known numeric constraints, an explicit take and the original zero caps',async()=>{
   const {briefParams,briefConstraints,defaultBudget}=await preflight;
@@ -356,9 +439,9 @@ test('project view labels, message parameters and documentation mirrors stay in 
     return ui;
   };
   const zh=read('zh-CN'),en=read('en-US');
-  const {activities,styles,stages,budgetMax,reasonCodes}=await preflight;
+  const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics}=await preflight;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
-    budget:Object.keys(budgetMax),briefReason:reasonCodes})) {
+    budget:Object.keys(budgetMax),briefReason:reasonCodes,bioMetric:angleMetrics})) {
     for (const name of names) assert.ok(zh['hl.'+section+'.'+name],section+' '+name);
   }
   assert.deepEqual(Object.keys(zh).sort(),Object.keys(en).sort());

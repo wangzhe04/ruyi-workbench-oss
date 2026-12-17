@@ -98,7 +98,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
     Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
   if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_loop))$/.test(name)) return [];
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(count('hyperlink.frames', link.frameIndices.length));
@@ -143,6 +143,15 @@ export function hyperlinkSummary(name, result, t, tCount) {
     const scene=Array.isArray(link.checks) && link.checks.find(c=>c?.name==='scene_constraints');
     if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
       labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
+    for (const [name,delivery,key] of [['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet']]) {
+      const flag=Array.isArray(link.checks) && link.checks.find(c=>c?.name===name)?.status;
+      if (link.delivery===delivery || ['failed','inconclusive','not_verified'].includes(flag)) labels.push(t('hl.'+key));
+    }
+    const trial=link.operation==='motion_audition' && link.audition;
+    if (trial?.reviewRequired===true && Number.isSafeInteger(trial.count) && trial.count>0 && trial.count<=12 &&
+        Number.isSafeInteger(trial.eligibleCount) && trial.eligibleCount>=0 && trial.eligibleCount<=trial.count) {
+      labels.push(t('hl.trialCount',{hits:trial.eligibleCount,total:trial.count}));
+    }
     if (['passed','failed','measured','inconclusive'].includes(link.analysis?.status))
       labels.push(t('hl.analysis')+' · '+t('hl.analysis.'+link.analysis.status));
     if (link.state==='done' && link.quality?.passed===true && Array.isArray(link.quality.attempts))

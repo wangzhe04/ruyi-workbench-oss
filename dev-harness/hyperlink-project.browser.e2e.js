@@ -65,6 +65,30 @@ takes[0].loop={periodFrames:59,terminalClosureKey:true,before:{mode:'travel',roo
 takes[0].repair={fixedSupport:true,evaluationSpace:'travel',status:'applied',
   stages:[{stage:'ground_lift',status:'accepted'},{stage:'foot_lock',status:'rejected',reason:'regressed_maxContactDriftMetres'}],
   before:{maxPenetrationMetres:.004},after:{maxPenetrationMetres:0},delivered:{maxPenetrationMetres:0}};
+const human={schema:'ruyi.motion.biomechanics.v1',activity:'walk',style:'neutral',status:'failed',eligible:false,
+  score:99.35,hardFailures:1,unknownCount:0,softWarnings:0,sourceStart:8,sourceEnd:26,
+  highlights:[{metric:'leftKneeFlexion',kind:'hard',action:'review_angle',status:'failed',peakFrame:20,
+    value:71.446,limit:10,bound:'maxDegrees'}],
+  support:{source:'fk_velocity_height',status:'estimated',leftFraction:1/3,rightFraction:1/3,doubleFraction:0,
+    airFraction:1/3,transitions:2,truncated:false,runs:[{state:'left',startFrame:8,endFrame:14},
+      {state:'none',startFrame:14,endFrame:20},{state:'right',startFrame:20,endFrame:26}]},
+  angles:[{metric:'leftKneeFlexion',measuredFrames:18,minDegrees:2.92,minFrame:11,maxDegrees:71.446,maxFrame:20,spanDegrees:68.526,
+    peakSpeedDegreesPerSecond:458.16,speedPeakFrame:19,maxChangeDegreesPerFrame:15.272,changePeakFrame:19},
+    {metric:'rightAnkleTwist',measuredFrames:18,minDegrees:-179,minFrame:12,maxDegrees:179,maxFrame:13,spanDegrees:2}]};
+human.limits=[{...human.highlights[0],violatedFrames:9}];
+takes[0].analysis.biomechanics=human;
+const obstacle={index:1,startFrame:10,endFrame:21,joint:'left-arm',mode:'avoid',toleranceMetres:.005,measuredFrames:11,missingFrames:0,
+  status:'failed',violatedFrames:0,violatedIntervals:1,unresolvedIntervals:0,peakFrame:15,peakFraction:.5,
+  peakSegment:[4,5],maxPenetrationMetres:.016,maxReachErrorMetres:null,boxMin:[-1,0,1],boxMax:[1,2,2],radiusMetres:.06};
+takes[0].analysis.space={schema:'ruyi.motion.space.v1',interpolation:'linear_joint_positions',unit:'m',up:'Y',
+  status:'failed',failedCount:1,unknownCount:0,constraints:[obstacle]};
+takes[1].biomechanics={...human,status:'measured',eligible:true,hardFailures:0,sourceStart:0,sourceEnd:120,
+  support:{source:'fk_velocity_height',status:'sparse'},angles:undefined,limits:undefined,highlights:[]};
+takes[1].ranking={candidate:2,status:'measured',eligible:true,score:99.35,rank:1};
+takes[1].checks=[{name:'scene_constraints',status:'inconclusive'},{name:'space_constraints',status:'failed'}];
+takes[1].space={schema:'ruyi.motion.space.v1',interpolation:'linear_joint_positions',unit:'m',up:'Y',
+  status:'failed',failedCount:1,unknownCount:0,constraints:[{...obstacle,index:1,startFrame:27,endFrame:38,peakFrame:29,peakFraction:.3}]};
+takes[2].spaceSummary={status:'inconclusive',failedCount:0,unknownCount:1,maxPenetrationMetres:null,maxReachErrorMetres:null};
 const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_editor_import',state:'done',
   delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:78,sampledFrames:[0,59,119]},checks:[{name:'editor_asset_reload',status:'passed'}]},
   {run:'c'.repeat(32),jobId:'1'.repeat(32),operation:'motion_editor_import',state:'failed'}];
@@ -76,6 +100,15 @@ imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_p
     blendFrames:6,transitions:1,skinnedMeshes:1,maxRootStepMetres:.04,peakRotationDegrees:15,
     seams:[{name:'stop',startFrame:41,endFrame:47,maxRootStepMetres:.036,peakRotationDegrees:13}]}});
 imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',scope:'masters',artifacts:[takes[1]]});
+const trialJob={run:'4'.repeat(32),state:'done',operation:'motion_audition',audition:{
+  schema:'ruyi.motion.audition.v1',count:2,eligibleCount:1,status:'passed',recommendedIndex:2,reviewRequired:true,candidates:[
+    {index:2,status:'passed',eligible:true,score:99.35,issueCount:0,issues:[],checks:{biomechanics:'passed'},
+      ref:takes[1].ref,sha256:takes[1].sha256,frames:120},
+    {index:1,status:'failed',eligible:false,score:99.35,issueCount:2,frames:120,sha256:takes[0].sha256,
+      checks:{biomechanics:'failed',space:'failed'},issues:[
+        {metric:'leftKneeFlexion',action:'review_angle',frames:[20,21]},
+        {metric:'spacePenetrationMetres',action:'review_space_collision',frames:[15,17]}]}]}};
+imports.push(trialJob);
 (async () => {
   let fx;
   try {
@@ -166,6 +199,7 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
             (!data.favorite || i.catalog.favorite) && (!data.loopMode || data.loopMode===i.loop?.after?.mode) &&
             (data.speedMin==null || i.profile?.averageSpeedMetresPerSecond>=data.speedMin) &&
             (data.speedMax==null || i.profile?.averageSpeedMetresPerSecond<=data.speedMax));
+          if (hlTest.staleTrial) return json({items:results.map(r=>({...r,sha256:'e'.repeat(64)})),total:results.length});
           return json({items:results,total:results.length,offset:0,editAllowed:hlTest.edit});
         }
         if (data.action==='compare') {
@@ -260,6 +294,11 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
       'weak support retains coverage and warns against drawing conclusions from drift');
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('提示词 1 / 3')"),
       'batch slot requires matching candidate identity and frame count');
+    await click('[data-go=evidence]');
+    ok(await evaluate("document.querySelector('[data-group=analysis]')?.open && document.querySelector('[data-group=body]')?.open && document.querySelector('[data-go=evidence]').textContent.includes('8–25')"),
+      'the candidate header identifies partial analysis coverage and opens its failing evidence directly');
+    await click('[data-group=body] summary');
+    await click('[data-group=analysis] summary');
     ok(await evaluate("hlTest.calls.length===1 && hlTest.calls[0].action==='library'"), 'opening does not load previews or dispatch tools');
     for (const error of ['wrongHash','long','large','mime','stale']) {
       await evaluate('hlTest.download='+JSON.stringify(error));
@@ -301,6 +340,33 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('[data-group=analysis] [data-peak=maxHoverMetres]');
     ok(await wait("document.querySelector('.hl-scrub').value==='13' && document.querySelector('[data-group=analysis] [data-peak=maxHoverMetres]').textContent.includes('25 mm')"),
       'hover evidence and its own source frame remain distinct from penetration');
+    await click('[data-group=analysis] [data-group=body] summary');
+    ok(await evaluate("(()=>{const n=document.querySelector('[data-group=body]');return n.textContent.includes('硬性要求未达标 1 项') && n.textContent.includes('左膝屈曲') && !n.textContent.includes('99.4') && n.querySelectorAll('.hl-support-band span').length===3})()"),
+      'a high soft score never hides a failed knee limit and support segments preserve source order');
+    await click('[data-inspect=leftKneeFlexion]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='20' && document.querySelectorAll('[data-group=interval] input')[1].value==='20'"),
+      'joint issue seeks a single absolute source frame');
+    await click('[data-inspect=peakSpeedDegreesPerSecond]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='18' && document.querySelectorAll('[data-group=interval] input')[1].value==='19'"),
+      'angular speed covers both contributing frames');
+    await evaluate("document.querySelector('.hl-angle select').selectedIndex=1;document.querySelector('.hl-angle select').dispatchEvent(new Event('change'))");
+    ok(await evaluate("document.querySelector('.hl-joint-map [transform]')?.getAttribute('transform')==='translate(30 151)'"),
+      'the front locator follows the selected ankle on the correct side');
+    ok(await evaluate("document.querySelector('.hl-angle').textContent.includes('角度跨度 2°') && !document.querySelector('.hl-angle').textContent.includes('358°')"),
+      'wrapped angle shows the measured continuous span');
+    await evaluate("document.querySelector('.hl-footing select').selectedIndex=1");
+    await click('[data-inspect=support]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='14' && document.querySelectorAll('[data-group=interval] input')[1].value==='19'"),
+      'a run of no detected support can be inspected without classifying the motion');
+    await click('[data-group=analysis] [data-group=space] summary');
+    await click('[data-group=spaceGeometry] summary');
+    ok(await evaluate("['帧间穿入 1 次','16 mm','50%','4–5'].every(k=>document.querySelector('[data-group=space]').textContent.includes(k))"),
+      'between-frame collisions distinguish interpolation, millimetres and segment indices');
+    await click('[data-inspect=space]');
+    ok(await wait("document.querySelector('.hl-scrub').value==='15' && document.querySelectorAll('[data-group=interval] input')[1].value==='16'"),
+      'an interpolated peak selects both original frames');
+    await evaluate("document.querySelector('[data-group=space]').scrollIntoView({block:'center'})");
+    await screenshot('space-interpolation');
     await click('.hl-pane > [data-group=scene] summary');
     ok(await evaluate("document.querySelector('.hl-pane > [data-group=scene]').textContent.includes('24 mm') && document.querySelector('.hl-pane > [data-group=scene] table').textContent.includes('25 mm')"),
       'master scene correction distinguishes attempted displacement and before/after measurements');
@@ -342,6 +408,8 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
       'master-only verification is explicit in both the rail and candidate details');
     ok(await evaluate("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('场景约束未满足') && document.querySelector('[data-group=scene]').textContent.includes('缺失 5 帧') && !document.querySelector('[data-peak]')"),
       'missing scene samples retain an inconclusive status without offering invalid frame jumps');
+    ok(await evaluate("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('同批偏好排序 1') && document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('空间要求未满足') && !document.querySelector('.hl-footing') && document.querySelector('[data-group=body]').textContent.includes('连续支撑样本较少')"),
+      'the matched ranking never suppresses a simultaneous spatial warning or invents missing support percentages');
     await evaluate('hlTest.corrupt=true');
     await click('.hl-player button');
     ok(await wait("!!document.querySelector('.hl-player [role=alert]') && !hlTest.urls.size"), 'changed video bytes never become a playback URL');
@@ -381,6 +449,14 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('.hl-jump button');
     ok(await wait("[...document.querySelectorAll('.hl-player video')].every((v,i)=>Math.abs(v.currentTime-(i?14:17)/30)<.005)"),
       'direct source-frame jump respects each preview start offset');
+    ok(await evaluate("!!document.querySelector('[data-inspect=A]') && !document.querySelector('[data-inspect=B]') && document.querySelector('.hl-pair-peaks').textContent.includes('分别打开')"),
+      'an interpolated interval cut by shared coverage is unavailable in paired review');
+    await click('[data-inspect=A]');
+    ok(await wait("[...document.querySelectorAll('.hl-player video')].every((v,i)=>Math.abs(v.currentTime-(i?17:20)/30)<.005)"),
+      'joint flags seek both previews using each offset');
+    await click('[data-inspect=A]:nth-child(2)');
+    ok(await wait("[...document.querySelectorAll('.hl-player video')].every((v,i)=>Math.abs(v.currentTime-(i?12:15)/30)<.005)"),
+      'interpolated collision comparison begins at the earlier measured source frame');
     await screenshot('comparison-dark');
     await click('[data-group=rebuild] summary');
     await click('[data-group=rebuild] button');
@@ -521,6 +597,26 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await click('[data-group=rig] summary');
     ok(await evaluate("['57','-13 mm','P95 3 mm'].every(s=>document.querySelector('[data-group=rig]').textContent.includes(s))"),
       'retargeted support evidence keeps signed height offsets and percentiles');
+    await click('.hl-entry:nth-child(5)');
+    ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('可供复核 1 / 2 条') && document.querySelectorAll('[data-trial]').length===1 && document.querySelector('.hl-audition li:first-child').textContent.includes('输入 2')"),
+      'the audition displays the original source index and only offers an exact linked take');
+    await click('.hl-audition li:nth-child(2) summary');
+    ok(await evaluate("document.querySelector('.hl-audition li:nth-child(2)').textContent.includes('源帧 15–16') && !document.querySelector('.hl-audition li:nth-child(2)').textContent.includes('偏好分')"),
+      'failed audition evidence retains the affected frames and suppresses a misleading score');
+    await evaluate('hlTest.staleTrial=true');
+    await click('[data-trial]');
+    ok(await wait("!!document.querySelector('.hl-content [role=alert]') && !document.querySelector('.hl-pane')"),
+      'a changed digest prevents the audition opening another file at the same reference');
+    await evaluate('hlTest.staleTrial=false');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(5)')")) throw Error('missing audition');
+    await click('.hl-entry:nth-child(5)');
+    if (!await wait("!!document.querySelector('[data-trial]')")) throw Error('missing original take');
+    await click('[data-trial]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.querySelector('.hl-meta').textContent.includes('2'.repeat(64))"),
+      'the selected audition source reopens the exact take and digest');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing job history');
     await click('.hl-entry:nth-child(4)');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
       'history never presents a master-only record as whole-job completion');
@@ -538,6 +634,11 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     await fx.resize(390,780);
     ok(await evaluate("[...document.querySelectorAll('.hl-dialog, .hl-nav, .hl-pane, .hl-entry, .hl-media, .hl-head')].every(n=>n.scrollWidth<=n.clientWidth+1)"), 'narrow controls and measurements fit');
     await screenshot('review-narrow');
+    await click('[data-go=evidence]');
+    ok(await evaluate("['Left knee flexion','Peak speed','Front view'].every(t=>document.querySelector('.hl-angle').textContent.includes(t)) && [...document.querySelectorAll('.hl-angle, .hl-angle select, .hl-footing, .hl-footing .hl-tools')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'joint locator and support sequence fit English mobile controls');
+    await evaluate("document.querySelector('.hl-angle').scrollIntoView({block:'center'})");
+    await screenshot('body-narrow');
     await evaluate('hlTest.edit=false');
     await click('[data-section=timeline]');
     if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing cue on narrow screen');

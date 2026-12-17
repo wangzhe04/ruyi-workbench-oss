@@ -1,0 +1,127 @@
+import { count, positive, digest, refRun, rows } from './hyperlink-model.js';
+import { activities, styles, angleMetrics } from './hyperlink-brief-model.js';
+
+const states=['passed','failed','inconclusive','measured'];
+const within=(v,lo,hi)=>Number.isFinite(v) && v>=lo && v<=hi;
+const frame=(v,start,end)=>count(v) && v>=start && v<end;
+const state=(failed,uncertain)=>failed?'failed':uncertain?'inconclusive':'passed';
+const joints=['body','head','torso','pelvis','left-arm','right-arm','left-leg','right-leg','left-hand','right-hand','left-foot','right-foot'];
+const extra=['averageSpeedMetresPerSecond','terminalSpeedMetresPerSecond','endSpeedMetresPerSecond',
+  'airFraction','turnDegrees','rootVerticalSpanMetres'];
+const actions=['review_angle','review_speed','review_change','review_reversal','review_support','review_activity','missing_evidence'];
+const bounds=['minDegrees','maxDegrees','maxSpeedDegreesPerSecond','maxChangeDegreesPerFrame'];
+
+export function bioIssue(row,start,end) {
+  if (![...angleMetrics,...extra].includes(row?.metric) || !['hard','soft'].includes(row.kind) ||
+      !['passed','failed','inconclusive'].includes(row.status) || !actions.includes(row.action) ||
+      row.bound!=null && !bounds.includes(row.bound) || !Number.isFinite(row.limit) ||
+      (row.status==='inconclusive' ? row.value!==null : !Number.isFinite(row.value))) return null;
+  if (row.peakFrame==null || row.status==='inconclusive') return {row};
+  const first=row.peakFrame-Number(['review_speed','review_change','review_reversal'].includes(row.action));
+  const last=row.peakFrame+Number(row.action==='review_reversal');
+  if (!frame(first,start,end) || !frame(last,start,end) || !frame(row.peakFrame,start,end)) return null;
+  return {row,start:first,end:last+1};
+}
+
+export function bodyEvidence(v,start,end) {
+  if (v?.schema!=='ruyi.motion.biomechanics.v1' || !activities.includes(v.activity) || !styles.includes(v.style) ||
+      !count(start) || !positive(end) || end<=start || v.sourceStart!==start || v.sourceEnd!==end ||
+      !states.includes(v.status) || v.eligible!==['measured','passed'].includes(v.status) ||
+      v.score!==null && !within(v.score,0,100) || ![v.hardFailures,v.unknownCount,v.softWarnings].every(count) ||
+      (v.status==='failed')!==!!v.hardFailures || v.status==='inconclusive' && !v.unknownCount ||
+      !Array.isArray(v.highlights) || v.highlights.length>4) return null;
+  const highlights=v.highlights.map(r=>bioIssue(r,start,end));
+  if (highlights.some(p=>!p || v.eligible && p.row.kind==='hard') ||
+      v.hardFailures && highlights[0]?.row.kind!=='hard') return null;
+  const angles=rows(v.angles,40).filter(r=>angleMetrics.includes(r?.metric) && count(r.measuredFrames) &&
+    r.measuredFrames<=end-start && (!r.measuredFrames || within(r.minDegrees,-180,180) &&
+    within(r.maxDegrees,r.minDegrees,180) && within(r.spanDegrees,0,2e6)));
+  return {v,highlights,angles,limits:rows(v.limits,96).map(r=>bioIssue(r,start,end)).filter(Boolean)};
+}
+
+export function bodyRank(item) {
+  const r=item.ranking, b=item.biomechanics;
+  if (!r || item.promptBatch || !positive(r.rank) || r.rank>8 || !positive(r.candidate) ||
+      r.candidate!==item.candidate || !r.eligible || !bodyEvidence(b,0,item.frames) ||
+      !b.eligible || r.status!==b.status || r.score!==b.score || b.score===null) return null;
+  return r.rank;
+}
+
+export function supportInfo(s,start,end) {
+  if (s?.status!=='estimated' || s.source!=='fk_velocity_height' || !count(s.transitions) ||
+      s.transitions>=end-start) return null;
+  const fields=['left','right','double','air'];
+  const fractions=fields.map(key=>s[key+'Fraction']);
+  if (!fractions.every(v=>within(v,0,1)) || Math.abs(fractions.reduce((a,b)=>a+b,0)-1)>1e-6) return null;
+  const parts=fields.map((key,i)=>({key,fraction:fractions[i]}));
+  const runs=rows(s.runs,48);
+  let cursor=start, previous=null;
+  if (!runs.length || runs.length!==Math.min(s.transitions+1,48)) return {parts};
+  const totals={left:0,right:0,both:0,none:0};
+  for (const r of runs) {
+    if (r?.startFrame!==cursor || !frame(r.endFrame,cursor+1,end+1) ||
+        !['left','right','both','none'].includes(r.state) || r.state===previous) return {parts};
+    totals[r.state]+=r.endFrame-cursor;
+    previous=r.state;
+    cursor=r.endFrame;
+  }
+  if (s.truncated!==false || cursor!==end ||
+      Object.values(totals).some((n,i)=>Math.abs(n/(end-start)-fractions[i])>1e-6)) return {parts};
+  return {parts,runs};
+}
+
+export function spaceEvidence(v,lo,hi) {
+  if (v?.schema!=='ruyi.motion.space.v1' || v.interpolation!=='linear_joint_positions' ||
+      v.unit!=='m' || v.up!=='Y' || !count(lo) || !positive(hi) || lo>=hi ||
+      !Array.isArray(v.constraints) || !v.constraints.length || v.constraints.length>24) return null;
+  const out=[];
+  for (const [i,row] of v.constraints.entries()) {
+    if (row?.index!==i+1 || !['avoid','inside','reach'].includes(row.mode) || !joints.includes(row.joint) ||
+        !count(row.startFrame) || !positive(row.endFrame) || row.endFrame<=row.startFrame ||
+        !within(row.toleranceMetres,0,.25) || ![row.measuredFrames,row.missingFrames,row.violatedIntervals,row.unresolvedIntervals].every(count) ||
+        row.measuredFrames+row.missingFrames!==row.endFrame-row.startFrame ||
+        row.violatedIntervals+row.unresolvedIntervals>=row.endFrame-row.startFrame ||
+        row.mode!=='avoid' && (row.violatedIntervals || row.unresolvedIntervals) ||
+        row.status!==state(row.violatedFrames || row.violatedIntervals,row.missingFrames || row.unresolvedIntervals)) return null;
+    const key=row.mode==='reach'?'maxReachErrorMetres':'maxPenetrationMetres';
+    const low=Math.max(row.startFrame,lo), high=Math.min(row.endFrame,hi);
+    if (!row.measuredFrames) {
+      if (row.violatedFrames!=null || row.peakFrame!=null || row.peakFraction!=null || row[key]!=null ||
+          row.violatedIntervals || row.unresolvedIntervals) return null;
+      out.push({row,key});
+      continue;
+    }
+    if (!count(row.violatedFrames) || row.measuredFrames>high-low || row.violatedFrames>row.measuredFrames ||
+        !Number.isFinite(row[key]) || row[key]<0 || (row[key]>row.toleranceMetres)!==(row.status==='failed') ||
+        !frame(row.peakFrame,low,high) || !within(row.peakFraction,0,1) || row.peakFraction===1 ||
+        row.peakFraction && (row.mode!=='avoid' || row.peakFrame+1>=high)) return null;
+    out.push({row,key,start:row.peakFrame,end:row.peakFrame+(row.peakFraction?2:1)});
+  }
+  const failed=out.filter(p=>p.row.status==='failed').length, unknown=out.filter(p=>p.row.status==='inconclusive').length;
+  return v.status===state(failed,unknown) && failed===v.failedCount && unknown===v.unknownCount ? out : null;
+}
+
+export function compactCheck(v) {
+  return count(v?.failedCount) && count(v.unknownCount) && v.failedCount+v.unknownCount<=24 &&
+    v.status===state(v.failedCount,v.unknownCount) ? v : null;
+}
+
+export function auditionEvidence(a) {
+  if (a?.schema!=='ruyi.motion.audition.v1' || !positive(a.count) || a.count>12 || a.reviewRequired!==true ||
+      !Array.isArray(a.candidates) || a.candidates.length!==a.count) return null;
+  const seen=new Set();
+  for (const r of a.candidates) {
+    if (!positive(r?.index) || r.index>a.count || seen.has(r.index) || !digest(r.sha256) ||
+        !states.includes(r.status) || r.eligible!==['measured','passed'].includes(r.status) ||
+        r.score!==null && !within(r.score,0,100) || !count(r.issueCount) || r.eligible!==!r.issueCount ||
+        !Array.isArray(r.issues) || r.issues.length!==Math.min(r.issueCount,3) ||
+        r.issues.some(v=>typeof v?.action!=='string') ||
+        r.eligible && Object.values(r.checks||{}).some(status=>!['passed','measured'].includes(status)) ||
+        r.ref!=null && !refRun(r.ref)) return null;
+    seen.add(r.index);
+  }
+  const hits=a.candidates.filter(r=>r.eligible);
+  if (hits.length && hits[0]!==a.candidates[0]) return null;
+  const status=hits[0]?.status==='passed'?'passed':hits.length || a.candidates.some(r=>r.status==='inconclusive')?'inconclusive':'failed';
+  return status===a.status && hits.length===a.eligibleCount && (hits[0]?.index??null)===a.recommendedIndex?a:null;
+}

@@ -5,6 +5,7 @@ import { runId, rows, positive, count,
 import { text, note, heading, button, opName, statusText, badge, feedback, clipTitle, clipKind,
   numberField, label, group, progress, partialStatus } from './hyperlink-controls.js';
 import { mountPlayback } from './hyperlink-playback.js';
+import { pairEvidence, compareBody, constraintWarnings } from './hyperlink-body.js';
 
 const title = item => clipTitle(item) + ' · ' + item.run.slice(0,6);
 function jobList(items) {
@@ -33,6 +34,10 @@ function comparisons(first,second) {
     tr.append(th, el('td','',a || '—'),el('td','',b || '—'));
   }
   append('structure',clipKind(first),clipKind(second));
+  const [left,right]=[first,second].map(compareBody);
+  for (const key of ['body','bodyFocus','scene','space','analysis']) {
+    if (left[key] || right[key]) append(key,left[key],right[key]);
+  }
   const support=item=>{
     const evidence=contactSignal(item.metrics);
     return evidence?text('support.'+evidence.status):'';
@@ -53,6 +58,7 @@ function comparisons(first,second) {
   }
   const extra = el('div','hl-stack');
   extra.append(table);
+  if (left.body || right.body) extra.append(note(text('pairScoreNote')));
   if (a && b && a.run !== b.run) extra.append(note(text('differentScores')));
   return extra;
 }
@@ -68,21 +74,23 @@ export function showComparison(host,a,b,ctx) {
     pick.dataset.choice=role;
     buttons.append(pick);
     if (item.scope==='masters') choices.append(badge(role+' · '+text('mastersOnly'),'warn'));
-    if (item.delivery==='scene_unmet') choices.append(badge(role+' · '+text('sceneUnmet'),'warn'));
+    for (const warning of constraintWarnings(item)) choices.append(badge(role+' · '+warning,'warn'));
     if (item.state==='partial') choices.append(note(role+' · '+partialStatus(item)));
   }
   host.append(choices);
   const stage = el('section','hl-media');
   host.append(stage);
+  let playback;
   if (pair) {
     stage.append(heading(text('overlap',{start:pair.span.start,end:pair.span.end-1})));
     const player = el('div','hl-player');
     stage.append(player);
-    mountPlayback(player,[{label:'A · '+title(a),preview:pair.a},{label:'B · '+title(b),preview:pair.b}],ctx);
+    playback=mountPlayback(player,[{label:'A · '+title(a),preview:pair.a},{label:'B · '+title(b),preview:pair.b}],ctx);
   } else {
     stage.append(heading(text('noOverlap')), note(text('needAligned')),
       button(text('pairReview'),()=>draft(text('pairDraft',{a:a.ref,b:b.ref}))));
   }
+  pairEvidence(host,playback,stage,[a,b]);
   const table=comparisons(a,b);
   // Revision A remains the baseline. Never substitute a take with a different
   // source length or skeleton in a downstream composition.

@@ -1,5 +1,6 @@
 import { el } from './util.js';
 import { catalogFilters } from './hyperlink-catalog.js';
+import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
 import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
   candidateMetrics, playbackVerified, sceneEvidence } from './hyperlink-model.js';
@@ -210,6 +211,8 @@ function analysisDetails(host,checked,select) {
   }
   if (issues.childElementCount) panel.append(issues);
   if (report.issues?.length>40) panel.append(note(text('partialList')));
+  bodyDetails(panel,report.biomechanics,report.sourceStart,report.sourceEnd,select);
+  spaceDetails(panel,report.space,report.sourceStart,report.sourceEnd,select);
   if (report.metrics) panel.append(metricList({metrics:report.metrics,quality:{limits:report.limits}}));
   targetRows(panel,report.targets,report.sourceStart,report.sourceEnd,select);
   sceneDetails(panel,report.scene,report.sourceStart,report.sourceEnd,select);
@@ -222,6 +225,9 @@ export function motionDetails(host,item,intervals) {
   const profile=trajectory(item.profile) || (checked?.full && trajectory(checked.report.profile));
   if (profile) host.append(profile);
   const select=(start,end)=>intervals.select(start,end);
+  bodyDetails(host,item.biomechanics,0,item.frames,select,item);
+  spaceDetails(host,item.space,0,item.frames,select);
+  shortDetails(host,item);
   sceneDetails(host,item.scene,0,item.frames,select);
   if (checked) analysisDetails(host,checked,select);
   loopEvidence(host,item.loop);
@@ -297,6 +303,8 @@ export function reportSummary(host,report) {
   const profile=trajectory(report.profile);
   if (profile) host.append(profile);
   host.append(metricList({metrics:report.metrics,quality:{limits:report.limits}}));
+  bodyDetails(host,report.biomechanics,report.sourceStart,report.sourceEnd);
+  spaceDetails(host,report.space,report.sourceStart,report.sourceEnd);
   for (const issue of rows(report.issues,40)) {
     if (!metricName.has(issue?.metric)) continue;
     const span=issueRange(issue,report);
