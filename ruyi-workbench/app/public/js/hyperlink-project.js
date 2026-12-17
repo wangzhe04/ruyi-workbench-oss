@@ -1,61 +1,15 @@
-import { $, el, autoGrow, toast, fileBasename, fmtTime } from './util.js';
-import { api, apiErrorInfo } from './net.js';
+import { $, el, autoGrow, toast, fileBasename } from './util.js';
+import { api } from './net.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { buildModal } from './modal.js';
-import { count, positive, runId, rows, matchingPreviews, coverage, editorVerified, candidateMetrics, validClip } from './hyperlink-model.js';
+import { icon } from './icons.js';
+import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip } from './hyperlink-model.js';
 import { mountPlayback } from './hyperlink-playback.js';
-
-const text = (key, values) => t('hl.' + key, values);
-const note = caption => el('p','hl-sub',caption);
-const heading = caption => el('h4','hl-heading',caption);
-const operationNames = new Set(['kimodo_generate','kimodo_review','kimodo_score','kimodo_convert','motion_compose','motion_editor_import','motion_editor_verify']);
-const states = new Set(['done','partial','running','queued','failed','invalid','cancelled','unknown','pending','not_submitted']);
-const opName = row => text(operationNames.has(row.operation) ? row.operation : ['asr','reference','asset'].includes(row.profile) ? row.profile : 'task');
-const statusText = status => text('state.'+(states.has(status) ? status : 'unknown'));
-const date = value => positive(value) && value < 8.64e15 ? fmtTime(value) : '';
-function button(caption, action, cls = 'mini') {
-  const b = el('button',cls,caption);
-  b.type = 'button';
-  b.onclick = action;
-  return b;
-}
-function metricList(item) {
-  const metrics = candidateMetrics(item);
-  if (!metrics.length) return note(text('noMetrics'));
-  const list = el('dl','hl-metrics');
-  for (const m of metrics) {
-    const term = el('div',m.exceeds ? 'hl-over' : '');
-    term.append(el('dt','',text(m.key)),el('dd','',m.value + (m.unit ? ' ' + m.unit : '') + (m.exceeds ? ' · '+text('exceeds') : '')));
-    list.append(term);
-  }
-  return list;
-}
-function feedback(host, error) {
-  const code = apiErrorInfo(error).code || '';
-  const key = ({ 'rlink.protected':'protected','rlink.disabled':'disabled','rlink.conflict':'conflict',
-    'rlink.stale':'stale','rlink.damaged':'damaged','rlink.not_found':'missing','rlink.layers':'layers' })[code];
-  const warning = note(text(typeof key === 'string' ? key : error?.status === 403 ? 'denied' : 'unavailable'));
-  warning.setAttribute('role','alert');
-  host.replaceChildren(warning);
-}
-function badge(value, kind = '') {
-  return el('span','hl-badge' + (kind ? ' hl-' + kind : ''),value);
-}
-function clipTitle(item) {
-  return positive(item.candidate) ? text('candidate',{n:item.candidate}) : opName(item);
-}
-function partialStatus(item) {
-  const q = item.quality;
-  return count(q?.acceptedCount) && positive(q?.targetAccepted) ?
-    text('shortfall',{accepted:q.acceptedCount,target:q.targetAccepted}) : statusText('partial');
-}
-function clipKind(item) {
-  const name = typeof item.skeleton === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(item.skeleton) ? item.skeleton : '';
-  const skeleton = ({somaskel77:'SOMA 77',somaskel30:'SOMA 30',g1skel34:'G1 34',smplx22:'SMPL-X 22'})[name];
-  return (typeof skeleton === 'string' ? skeleton : name || text('joints',{n:item.joints})) +
-    ' · ' + (item.frames/item.fps).toFixed(2) + ' s';
-}
+import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
+import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
+import { text, note, heading, button, opName, statusText, date, metricList, feedback, badge,
+  clipTitle, clipKind, partialStatus } from './hyperlink-controls.js';
 function receiptNote(item) {
   const info = el('details','hl-meta');
   info.append(el('summary','',text('identity')));
@@ -142,19 +96,27 @@ export function openHyperLinkProject({run, history = false} = {}) {
   let view = history ? 'history' : 'library', offset = 0, filterRun = runId(run) ? run : '';
   let focusRun = history ? filterRun : '';
   if (history) filterRun = '';
-  let activeRef = '';
+  let activeRef = '', pinnedRef = '', activeTrack = '', linked = '';
   const limit = 20;
   function showTab(key) {
-    view = key; offset = 0; filterRun = ''; focusRun = ''; activeRef = '';
+    view = key; offset = 0; filterRun = ''; focusRun = ''; activeRef = ''; linked = '';
     refresh();
   }
-  for (const key of ['library','history']) {
+  function openTrack(name) {
+    activeTrack = name;
+    showTab('timeline');
+  }
+  for (const key of ['library','timeline','plans','history']) {
     const tab = button(text(key), () => showTab(key));
     tab.dataset.section = key;
     toolbar.append(tab);
     tabs.set(key,tab);
   }
-  toolbar.append(button(t('common.refresh'), () => refresh(), 'mini hl-refresh'));
+  const reload = button('', () => refresh(), 'mini hl-refresh');
+  reload.title=t('common.refresh');
+  reload.setAttribute('aria-label',reload.title);
+  reload.append(icon('refresh',14),el('span','',reload.title));
+  toolbar.append(reload);
   function newDetail() {
     detail?.abort();
     detail = new AbortController();
@@ -162,8 +124,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
   }
   function pager(total, step) {
     const nav = el('div','hl-tools hl-pages');
-    const back = button(text('prevPage'), () => { offset = Math.max(0,offset-step); refresh(); });
-    const next = button(text('nextPage'), () => { offset += step; refresh(); });
+    const move = next => { if (view==='timeline') activeTrack=''; offset=next; refresh(); };
+    const back = button(text('prevPage'), () => move(Math.max(0,offset-step)));
+    const next = button(text('nextPage'), () => move(offset+step));
     back.disabled = offset === 0;
     next.disabled = offset+step >= total;
     nav.append(back, el('span','hl-sub',text('page',{page:1+Math.floor(offset/step),total:Math.ceil(total/step)})),next);
@@ -182,9 +145,26 @@ export function openHyperLinkProject({run, history = false} = {}) {
     section.setAttribute('aria-busy','true');
     stage.replaceChildren(section);
     try {
-      const data = view === 'library'
+      if (view==='timeline' || view==='plans') {
+        await (view==='timeline' ? renderTimeline : renderPlans)(section,{
+          query, signal, activeTrack, offset, draft, pager,
+          rememberTrack:name=>{ activeTrack=name; },
+          openClip:ref=>{ view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh(); },
+          history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
+        });
+        if (!signal.aborted) message.textContent=text('cached');
+        return;
+      }
+      let data = view === 'library'
         ? await query('library',{offset,limit,...(filterRun ? {run:filterRun} : {})},signal)
         : await query('list',{offset},signal);
+      if (view==='library' && linked && !rows(data.items,limit).some(r=>r?.ref===linked && validClip(r))) {
+        // A reference on a later page or one no longer available must never
+        // silently open a different take from the same batch.
+        if (data.total>limit) data=await query('library',{query:linked,run:filterRun,limit},signal);
+        const items=rows(data.items,limit).filter(r=>r?.ref===linked && validClip(r));
+        data={...data,items,total:items.length};
+      }
       if (signal.aborted || !current()) return;
       const total = count(data.total) ? data.total : 0;
       if (offset && offset >= total) { offset = 0; return refresh(); }
@@ -212,7 +192,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
         pane.scrollTop = 0;
         if (view === 'library') {
           activeRef = id;
-          displayClip(pane,row,child);
+          linked = '';
+          displayClip(pane,row,child,data.editAllowed === true);
         } else {
           focusRun = '';
           showHistory(pane,id,child);
@@ -241,12 +222,54 @@ export function openHyperLinkProject({run, history = false} = {}) {
       section.removeAttribute('aria-busy');
     }
   }
-  function displayClip(pane,item,signal) {
+  function displayClip(pane,item,signal,editAllowed) {
+    const ctx = {sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans:()=>showTab('plans')};
+    const reset = () => {
+      if (!current() || signal.aborted) return;
+      pane.replaceChildren();
+      displayClip(pane,item,newDetail(),editAllowed);
+    };
     const head = el('div','hl-head');
     const summary = el('div');
     summary.append(heading(clipTitle(item)),note(clipKind(item)+' · '+text('frames',{n:item.frames})+' · '+item.fps+' fps'));
-    head.append(summary,badge(text('snapshot')));
+    const actions = el('div','hl-tools hl-pinning');
+    const pin = button(text(pinnedRef ? 'unpin' : 'pin'), () => {
+      pinnedRef = pinnedRef ? '' : item.ref;
+      reset();
+      pane.querySelector('.hl-pinning button:last-child')?.focus();
+    });
+    const error = el('div','hl-error');
+    if (pinnedRef && pinnedRef!==item.ref) {
+      const compare = button(text('compare'),async () => {
+        compare.disabled = true;
+        try {
+          const base = pinnedRef;
+          const {candidates} = await query('compare',{ref:base,otherRef:item.ref},signal);
+          if (signal.aborted || base!==pinnedRef) return;
+          const [a,b] = rows(candidates,2);
+          if (!validClip(a) || !validClip(b) || a.ref!==base || b.ref!==item.ref || b.sha256!==item.sha256) throw Error('changed');
+          const child = newDetail();
+          const back = button(text('back'),()=>{
+            if (!current() || child.aborted) return;
+            pane.replaceChildren();
+            displayClip(pane,item,newDetail(),editAllowed);
+            pane.querySelector('.hl-pinning button')?.focus();
+          });
+          pane.replaceChildren(back);
+          pane.scrollTop=0;
+          showComparison(pane,a,b,{...ctx,signal:child});
+          back.focus();
+        } catch (e) {
+          if (!signal.aborted) feedback(error,e.detail || e);
+        } finally { compare.disabled=false; }
+      },'primary');
+      actions.append(compare);
+    }
+    actions.append(pin);
+    head.append(summary,actions);
     pane.append(head);
+    if (pinnedRef === item.ref) pane.append(note(text('pinned')));
+    pane.append(error);
     const hints = el('div','hl-tools');
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
     if (item.fidelity === 'contains_estimated_pose') hints.append(badge(t('hyperlink.estimated'),'warn'));
@@ -254,15 +277,19 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (item.fidelity === 'retargeted') hints.append(badge(text('retargeted')));
     if (count(item.seed)) hints.append(badge(text('seed',{seed:item.seed})));
     if (count(item.batch) && count(item.sample)) hints.append(badge(text('sample',{batch:item.batch,n:item.sample})));
+    const score = semanticScore(item);
+    if (score) hints.append(badge(text('cosine')+' '+score.value));
     if (hints.childElementCount) pane.append(hints);
     const previews = matchingPreviews(item);
     const stage = el('section','hl-media');
     pane.append(stage);
-    let movie;
+    let movie, playback = null, playhead = null;
     signal.addEventListener('abort', () => movie?.abort(), {once:true});
     const renderPreview = index => {
       movie?.abort();
       movie = new AbortController();
+      playback = null;
+      playhead = null;
       const preview = previews[index];
       stage.replaceChildren();
       if (!preview) {
@@ -279,18 +306,30 @@ export function openHyperLinkProject({run, history = false} = {}) {
         picker.onchange = () => renderPreview(Number(picker.value));
         tools.append(picker);
       } else tools.append(el('strong','',text('coverage',{start:range.start,end:range.end-1})));
-      const aligned = preview.frameAligned === true && preview.sourceFps===preview.fps && preview.frames === preview.sourceEnd-preview.sourceStart;
-      tools.append(badge(text(aligned ? 'aligned' : 'approximate')));
+      tools.append(badge(text(aligned(preview) ? 'aligned' : 'approximate')));
       if (preview.joints === 15) tools.append(badge(text('proxy')));
       stage.append(tools);
       const player = el('div','hl-player');
       stage.append(player);
-      mountPlayback(player,[{label:clipTitle(item),preview}],{sessionId,signal:movie.signal,current});
+      const pick = button(text('pickFrame'),()=>{
+        if (count(playhead)) { intervals.setFrame(playhead); intervals.open(); }
+      });
+      if (aligned(preview)) tools.append(pick);
+      playback = mountPlayback(player,[{label:clipTitle(item),preview}],{sessionId,signal:movie.signal,current,
+        onFrame:frame=>{playhead=frame;}, onReady:ready=>{pick.disabled=!ready;}});
     };
     renderPreview(0);
+    const intervals = mountIntervals(pane,item,ctx,frame=>{
+      const selected = Number(stage.querySelector('select')?.value || 0);
+      const target = previews.findIndex(p => aligned(p) && p.sourceStart<=frame && p.sourceEnd>frame);
+      if (target<0) return false;
+      if (target!==selected) renderPreview(target);
+      return playback?.seek(frame) || false;
+    });
     pane.append(heading(text('evidence')),metricList(item));
     if (item.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
     if (rows(item.checks).some(c => c?.name === 'seam_sliding' && c.status === 'inconclusive')) pane.append(note(t('hyperlink.contact')));
+    mountSelection(pane,item,ctx);
     pane.append(receiptNote(item));
     pane.append(button(text('inspectTask'), () => {
       view = 'history'; offset = 0; focusRun = item.run; filterRun = ''; refresh();
@@ -306,7 +345,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       head.append(heading(opName(r)),badge(statusText(r.state),r.state === 'invalid' ? 'warn' : ''));
       pane.replaceChildren(head, note([date(r.updated),r.run].filter(Boolean).join(' · ')));
       const verified = editorVerified(r);
-      if (r.operation === 'motion_editor_import' || r.operation === 'motion_editor_verify' || r.editor) {
+      if (r.operation === 'motion_editor_import' || r.editor) {
         const group = el('section','hl-media');
         group.append(heading(text(verified ? 'editorVerified' : 'editorUnverified')));
         if (verified) {
@@ -314,7 +353,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
           group.append(note(t('hyperlink.editor.other',{count:r.editor.tracks}) + (frames.length ? ' · '+text('samples',{frames:frames.join(', ')}) : '')));
           group.append(note(text('checkLimit')));
         } else group.append(note(text('recoveryHint')));
-        if (runId(r.jobId)) group.append(button(text('verifyDraftBtn'), () => draft(text('verifyDraft',{job:r.jobId}))));
+        const importId = r.editor?.verifyOnlyId || r.jobId;
+        if (runId(importId)) group.append(button(text('verifyDraftBtn'), () => draft(text('verifyDraft',{job:importId}))));
         pane.append(group);
       }
       if (r.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));

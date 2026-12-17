@@ -57,6 +57,47 @@ test('verification requires a successful editor check and a fresh done state, ne
   for (const patch of [{delivery:'ue_package_only'},{editor:{}},{state:'failed'},{checks:[]}]) assert.equal(editorVerified({...r,...patch}),false);
 });
 
+test('paired review requires aligned motion and uses the widest intersecting source spans', async () => {
+  const {bestPair, semanticScore} = await model;
+  const later = {...preview,sourceStart:45,sourceEnd:75};
+  const b = {...item,ref:'rlink:'+run+':2',previews:[later]};
+  assert.deepEqual(bestPair(item,b)?.span,{start:45,end:60,fps:30});
+  assert.equal(bestPair(item,item),null);
+  assert.equal(bestPair(item,{...b,previews:[{...later,frameAligned:false}]}),null);
+  assert.equal(bestPair(item,{...b,previews:[{...later,frames:25}]}),null);
+  assert.deepEqual(bestPair(item,{...b,previews:[later,{...preview,sourceStart:35,sourceEnd:65}]})?.span,{start:35,end:60,fps:30});
+  assert.deepEqual(semanticScore({score:{run,cosine:0}}),{run,value:'0.000'});
+  assert.equal(semanticScore({score:{run,cosine:5}}),null);
+  assert.equal(semanticScore({score:{cosine:-.2}}),null);
+});
+
+test('peak pairs are consecutive inside a measured seam and the last visible frame is inclusive', async () => {
+  const {markers,editRange} = await model;
+  const seams = [{startFrame:24,endExclusive:33,peakPair:[23,24],rotationPeakPair:[27,28],contactPeakPair:[32,33]},
+    {startFrame:27,endExclusive:300},{startFrame:70,endExclusive:77,peakPair:[71,74]}];
+  assert.deepEqual(markers({...item,seams}),[{start:24,end:33,peaks:[{key:'rotationPeakPair',start:27,end:29}]},
+    {start:70,end:77,peaks:[]}]);
+  assert.deepEqual(editRange(0,0,240),{startFrame:0,endFrame:1});
+  assert.deepEqual(editRange(10,239,240),{startFrame:10,endFrame:240});
+  for (const [a,b] of [[0,240],[0,Infinity],[-1,24],[24,23],[4.1,31],[null,1]]) assert.equal(editRange(a,b,240),null);
+});
+
+test('new tracks start with one explicit layer, replacements keep layers and plans cannot change revisions', async () => {
+  const {selection} = await model;
+  const take = {...item,digest:'b'.repeat(64),state:'partial'};
+  const previous = {...take,ref:'rlink:'+run+':4'};
+  const existing = {revision:3,latestRevision:3,ref:previous.ref};
+  const args = {track:'walk',ref:take.ref,digest:take.digest,run:take.run,expectedRevision:3};
+  assert.deepEqual(selection(take,'walk',{revision:0,latestRevision:0}),{
+    ...args,expectedRevision:0,layers:[{ref:take.ref,atMs:0,lane:'main'}]});
+  assert.deepEqual(selection(take,'walk',existing),{...args,preserveLayers:true});
+  assert.deepEqual(selection(take,'walk',existing,previous),{...args,planFrom:previous.ref});
+  for (const name of ['','ABC','../x','123','a'.repeat(41)]) assert.equal(selection(take,name,existing),null);
+  for (const patch of [{revision:4},{latestRevision:4},{ref:take.ref}]) assert.equal(selection(take,'walk',{...existing,...patch}),null);
+  for (const patch of [{ref:'rlink:'+run+':5'},{fps:60},{joints:30},{frames:239}]) assert.equal(selection(take,'walk',existing,{...previous,...patch}),null);
+  assert.equal(selection(item,'walk',existing),null);
+});
+
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {
   const {hyperlinkSummary} = await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
   for (const locale of ['zh-CN','en-US']) {

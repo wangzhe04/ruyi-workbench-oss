@@ -93,7 +93,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
   const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
   if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_verify))$/.test(name)) return [];
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_analyze|motion_loop))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(count('hyperlink.frames', link.frameIndices.length));

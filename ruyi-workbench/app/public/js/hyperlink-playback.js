@@ -24,7 +24,7 @@ async function videoBlob(sessionId, preview, signal) {
 
 // Link at most two players on the source frame clock. Never display unrelated
 // video outside the intersection, and release the decoded media with the modal.
-export function mountPlayback(host, entries, {sessionId, signal, current, onFrame}) {
+export function mountPlayback(host, entries, {sessionId, signal, current, onFrame, onReady}) {
   const previews = entries.map(e => e.preview);
   const span = sharedRange(previews);
   if (entries.length > 2 || !span) return null;
@@ -36,17 +36,20 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     b.onclick = action;
     return b;
   };
-  let cleanup = () => {}, seek = null;
+  let cleanup = () => {}, seek = null, loadingNow = false;
   let frame = span.start;
   const renderLoad = failed => {
     cleanup();
+    loadingNow = false;
+    onReady?.(false);
     if (!alive()) return;
     const hint = el('span', 'hl-sub', t('hl.' + (failed ? 'previewFailed' : 'previewPrivate')));
     if (failed) hint.setAttribute('role', 'alert');
     host.replaceChildren(button(failed ? 'retry' : entries.length > 1 ? 'loadPair' : 'load', load), hint);
   };
   async function load() {
-    if (!alive()) return;
+    if (!alive() || loadingNow) return;
+    loadingNow = true;
     const cancel = new AbortController();
     const grid = el('div','hl-players');
     const videos = entries.map(({label}) => {
@@ -161,6 +164,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
       seek = position;
       host.replaceChildren(grid,controls);
       position(frame);
+      onReady?.(true);
     } catch {
       if (!cancel.signal.aborted && alive()) renderLoad(true);
     }
@@ -172,7 +176,8 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     seek(value) {
       if (!Number.isSafeInteger(value) || value < span.start || value >= span.end) return false;
       frame = value;
-      seek?.(frame);
+      if (seek) seek(frame);
+      else if (!loadingNow) load();
       return true;
     }
   };

@@ -78,3 +78,61 @@ export function sharedRange(previews) {
 export function videoSeconds(p, frame) {
   return (frame - p.sourceStart) / p.sourceFps;
 }
+
+export function aligned(p) {
+  return p?.frameAligned === true && p.fps === p.sourceFps && p.frames === p.sourceEnd-p.sourceStart;
+}
+
+// Prefer the widest shared frame interval, not the two most recent review files.
+export function bestPair(first, second) {
+  if (first?.ref === second?.ref) return null;
+  let choice = null;
+  const other = matchingPreviews(second).filter(aligned);
+  for (const a of matchingPreviews(first).filter(aligned)) {
+    for (const b of other) {
+      const span = sharedRange([a,b]);
+      if (span && (!choice || span.end-span.start > choice.span.end-choice.span.start)) choice = {a,b,span};
+    }
+  }
+  return choice;
+}
+
+export function semanticScore(item) {
+  const s = item?.score;
+  return runId(s?.run) && Number.isFinite(s.cosine) && Math.abs(s.cosine) < 1.00001
+    ? {run:s.run, value:s.cosine.toFixed(3)} : null;
+}
+
+export function markers(item) {
+  const output = [];
+  for (const seam of rows(item?.seams,24)) {
+    if (!frameRange(seam?.startFrame,seam?.endExclusive,item.frames)) continue;
+    const peaks = [];
+    for (const key of ['peakPair','rotationPeakPair','contactPeakPair']) {
+      const pair = seam[key];
+      if (!Array.isArray(pair) || pair.length !== 2 || !count(pair[0]) || pair[1] !== pair[0]+1 ||
+        pair[0] < seam.startFrame || pair[1] >= seam.endExclusive) continue;
+      peaks.push({key,start:pair[0],end:pair[1]+1});
+    }
+    output.push({start:seam.startFrame,end:seam.endExclusive,peaks});
+  }
+  return output;
+}
+
+// The UI displays inclusive first and last frames. The protocol always excludes endFrame.
+export function editRange(first,last,frames) {
+  return count(first) && count(last) && frameRange(first,last+1,frames) ? {startFrame:first,endFrame:last+1} : null;
+}
+
+export function selection(item,track,current,original) {
+  if (!validClip(item) || !trackName(track) || !digest(item.digest) || !count(current?.revision) ||
+      current.revision !== current.latestRevision || current.ref === item.ref) return null;
+  const base = {track,run:item.run,ref:item.ref,digest:item.digest,expectedRevision:current.revision};
+  if (original) {
+    if (!validClip(original) || original.ref===item.ref || original.frames!==item.frames ||
+      original.joints!==item.joints || item.fps!==30 || original.fps!==30 ||
+      (current.revision && current.ref!==original.ref)) return null;
+    return {...base,planFrom:original.ref};
+  }
+  return current.revision ? {...base,preserveLayers:true} : {...base,layers:[{ref:item.ref,atMs:0,lane:'main'}]};
+}

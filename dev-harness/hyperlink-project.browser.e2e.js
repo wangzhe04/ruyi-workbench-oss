@@ -18,6 +18,7 @@ function take(n) {
     digest:'d'.repeat(64),candidate:n,frames:120,fps:30,joints:77,skeleton:'somaskel77',seed:41+n,batch:1,sample:n,fidelity:'generated',
     quality:{passed:false,acceptedCount:3,targetAccepted:4,limits:{maxContactDriftMetres:.10}},
     metrics:{maxRootStepMetres:.023,peakRotationDegrees:38.346,maxContactDriftMetres:.09,maxContactStepMetres:.003,contactPairs:30,contactChannelPairs:120},
+    seams:[{startFrame:8,endExclusive:25,peakPair:[11,12],rotationPeakPair:[13,14],contactPeakPair:[16,17]}],
     previews:[n === 3 ? {...preview,candidate:1} : preview]};
 }
 const takes = [take(1),take(2),take(3)];
@@ -33,6 +34,11 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     const evaluate = fx.evaluate;
     const wait = expression => fx.waitForEval(expression,180);
     const click = selector => evaluate('document.querySelector('+JSON.stringify(selector)+').click()');
+    const type = (selector,value) => evaluate(`(() => {
+      const input=document.querySelector(${JSON.stringify(selector)});
+      input.value=${JSON.stringify(value)};
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
     const screenshot = async name => {
       const dir = process.env.RUYI_HYPERLINK_UI_EVIDENCE;
       if (!dir || !path.isAbsolute(dir)) return;
@@ -44,7 +50,7 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
       const request = window.fetch.bind(window);
       const items = ${JSON.stringify(takes)}, history = ${JSON.stringify(imports)};
       const media=Uint8Array.from(atob('${video.toString('base64')}'), c=>c.charCodeAt(0));
-      window.hlTest={calls:[],urls:new Set(),corrupt:false};
+      window.hlTest={calls:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}]};
       const store=URL.createObjectURL.bind(URL),release=URL.revokeObjectURL.bind(URL);
       URL.createObjectURL=blob=>{ const url=store(blob); if (blob.type==='video/mp4') hlTest.urls.add(url); return url; };
       URL.revokeObjectURL=url=>{ hlTest.urls.delete(url); release(url); };
@@ -60,7 +66,37 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
-        if (data.action==='library') return json({items,total:items.length,offset:0,editAllowed:true});
+        if (data.action==='library') return json({items,total:items.length,offset:0,editAllowed:hlTest.edit});
+        if (data.action==='compare') return json({candidates:[data.ref,data.otherRef].map(ref=>items.find(a=>a.ref===ref))});
+        if (data.action==='impact') return json({nodes:[history[0]],downstream:[history[0].run],needsRepair:[history[1].run],reusable:['2'.repeat(32)]});
+        if (data.action==='rebuild') return json({tasks:[{run:history[0].run,action:'recompose'}],reused:[history[1].run]});
+        const plan={id:'8'.repeat(32),updated:Date.now(),state:'review',done:1,total:2,blocked:1,
+          ref:items[0].ref,replacement:items[1].ref,track:'walk',expectedRevision:1};
+        if (data.action==='plans') return json({items:[plan],total:1});
+        if (data.action==='plan' && data.offset===24) return json({plan:{...plan,total:25,offset:24,partial:false,
+          nodes:[{run:history[0].run,operation:'motion_analyze',state:'waiting',parents:[history[1].run],reason:'blocked'}]}});
+        if (data.action==='plan') return json({plan:{...plan,total:25,offset:0,partial:true,nodes:[
+          {run:history[0].run,operation:'motion_compose',state:'reuse'},
+          {run:history[1].run,operation:'motion_editor_import',state:'review',reason:'authorization_required'}]}});
+        if (data.action==='tracks') return json({tracks:[{track:'walk',revision:hlTest.rev,ref:items[0].ref,layers:2}],total:1,editAllowed:hlTest.edit});
+        const current=items[hlTest.chosen], revision=data.revision||hlTest.rev;
+        if (data.action==='selected') return json(data.track==='walk' ? {revision,latestRevision:hlTest.rev,run:current.run,
+          ref:current.ref,digest:current.digest,state:'partial',layers:2} : {revision:0,latestRevision:0});
+        if (data.action==='select') {
+          if (!hlTest.edit) throw Error('read-only select');
+          if (hlTest.conflict || data.expectedRevision!==hlTest.rev) return json({ok:false,code:'rlink.conflict'});
+          if (data.planFrom) return json({plan});
+          if (data.marker) hlTest.events.push(data.marker);
+          hlTest.chosen=items.findIndex(a=>a.ref===data.ref);
+          return json({revision:++hlTest.rev});
+        }
+        if (data.action==='timeline') {
+          const start=data.startMs||0,end=data.endMs||4000;
+          return json({revision,latestRevision:hlTest.rev,durationMs:4000,window:[start,end],events:hlTest.events,tracks:[
+            {lane:'main',ref:current.ref,atMs:0,endMs:4000,type:'motion.clip',sourceFrames:[Math.floor(.03*start),Math.ceil(.03*end)],seams:[{startMs:400,endMs:600}]},
+            {lane:'speech',type:'transcript',atMs:0,endMs:2000,precision:'chunk',cues:[{startMs:100,endMs:880}]}
+          ]});
+        }
         if (data.action==='list') return json({items:history,total:history.length});
         if (data.action==='inspect') return json({receipt:history.find(r=>r.run===data.run)});
         throw Error('unmatched action: '+data.action);
@@ -85,6 +121,76 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await evaluate('hlTest.corrupt=false');
     await click('.hl-player button');
     ok(await wait("document.querySelector('.hl-player video')?.readyState>=2"), 'manual retry can recover playback');
+    await click('[data-group=interval] summary');
+    await click('.hl-peaks button:nth-child(4)');
+    ok(await wait("document.querySelector('.hl-scrub')?.value==='16'"),'contact peak selects its source start');
+    await click('[data-group=interval] .hl-tools button:nth-of-type(2)');
+    ok(await wait("document.querySelectorAll('.hl-jobs li').length===3 && hlTest.calls.at(-1).startFrame===16 && hlTest.calls.at(-1).endFrame===18"),'impact uses half-open range and distinguishes affected, reusable and repair jobs');
+    await type('[data-group=interval] input',81);
+    await click('[data-group=interval] .hl-tools button:nth-of-type(2)');
+    ok(await evaluate("!document.querySelector('.hl-jobs') && hlTest.calls.filter(c=>c.action==='impact').length===1"),'inverted selection clears stale impact and never sends a request');
+    await click('.hl-entry');
+    await click('.hl-pinning button');
+    await click('.hl-entry:nth-child(2)');
+    await click('.hl-pinning .primary');
+    ok(await wait("!!document.querySelector('.hl-compare') && !hlTest.urls.size"), 'A and B measurements load before either video');
+    await click('.hl-player button');
+    ok(await wait("document.querySelectorAll('.hl-player video').length===2 && hlTest.urls.size===2"),'both bound previews are verified and loaded');
+    await click('.hl-player-controls button:nth-of-type(3)');
+    ok(await wait("[...document.querySelectorAll('.hl-player video')].every(v=>Math.abs(v.currentTime-1/30)<.005)"), 'next frame moves both previews on their source clock');
+    await screenshot('comparison-dark');
+    await click('[data-group=rebuild] summary');
+    await click('[data-group=rebuild] button');
+    ok(await wait("document.querySelectorAll('.hl-jobs li').length===2"),'rebuild estimate shows recomposition and reuse separately');
+    await click('[data-group=createPlan] summary');
+    await type('[data-group=createPlan] input','walk');
+    await click('[data-group=createPlan] form button');
+    if (!await wait("!!document.querySelector('[data-group=createPlan] .primary')")) throw Error('missing save plan');
+    await click('[data-group=createPlan] .primary');
+    ok(await wait("hlTest.calls.at(-1).planFrom?.endsWith(':1') && hlTest.calls.at(-1).ref.endsWith(':2') && !hlTest.calls.at(-1).preserveLayers && hlTest.rev===1"), 'saving a plan does not select the replacement');
+    await click('[data-section=plans]');
+    if (!await wait("!!document.querySelector('[data-group=plans]')")) throw Error('missing saved plans');
+    await click('[data-group=plans] summary');
+    ok(await wait("document.querySelector('.hl-jobs')?.textContent.includes('需授权') && !hlTest.urls.size"),'multi-step plan shows required editor approval and releases comparison media');
+    await screenshot('plan-dark');
+    await click('[data-group=plans] .hl-tools button');
+    ok(await wait("document.querySelector('.hl-jobs')?.textContent.includes('依赖受阻') && hlTest.calls.at(-1).offset===24"),'expanded plan advances through the server node pages');
+    await click('[data-section=library]');
+    if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('missing candidates');
+    await click('.hl-entry:nth-child(3)');
+    await click('[data-group=selectVersion] summary');
+    await type('[data-group=selectVersion] input','walk');
+    await click('[data-group=selectVersion] form button');
+    if (!await wait("!!document.querySelector('[data-group=selectVersion] .primary')")) throw Error('missing select button');
+    await evaluate('hlTest.conflict=true');
+    await click('[data-group=selectVersion] .primary');
+    ok(await wait("!!document.querySelector('[data-group=selectVersion] [role=alert]') && !document.querySelector('[data-group=selectVersion] .primary') && hlTest.rev===1"), 'revision race blocks save without an automatic retry');
+    await evaluate('hlTest.conflict=false');
+    await click('[data-group=selectVersion] form button');
+    if (!await wait("!!document.querySelector('[data-group=selectVersion] .primary')")) throw Error('missing new selection after review');
+    await click('[data-group=selectVersion] .primary');
+    ok(await wait("hlTest.rev===2 && hlTest.chosen===2 && hlTest.calls.at(-1).preserveLayers===true && hlTest.calls.at(-1).expectedRevision===1"), 'existing timeline preserved when explicitly choosing an unreviewed accepted take');
+    await click('[data-group=selectVersion] .hl-stack .hl-stack button');
+    ok(await wait("document.querySelectorAll('.hl-channel').length===2 && !!document.querySelector('.hl-events button') && !!document.querySelector('.hl-cue')"),'timeline shows clip, speech cues and events');
+    await click('.hl-events button');
+    ok(await wait("document.querySelector('.hl-window input[max=\"4000\"]')?.value==='940'"), 'marker focuses the bounded timeline window');
+    await click('[data-group=addMarker] summary');
+    await type('[data-group=addMarker] input[type=text]','step.left');
+    await type('[data-group=addMarker] input[type=number]',307);
+    await click('[data-group=addMarker] form button');
+    ok(await wait("document.querySelectorAll('.hl-events button').length===2 && hlTest.rev===3 && hlTest.events[1].atMs===307 && document.querySelector('.hl-track select option:checked').textContent.includes('3')"),'saving marker appends to the current version and refreshes the track identity');
+    await screenshot('timeline-dark');
+    await type('.hl-revision input',1);
+    await click('.hl-revision button');
+    ok(await wait("!!document.querySelector('.hl-channel') && !!document.querySelector('.hl-revision .hl-warn') && !document.querySelector('[data-group=addMarker]')"), 'past revisions cannot be modified');
+    await evaluate('hlTest.edit=false');
+    await click('[data-section=library]');
+    if (!await wait("!!document.querySelector('[data-group=selectVersion]')")) throw Error('missing library after history');
+    await click('[data-group=selectVersion] summary');
+    await type('[data-group=selectVersion] input','new');
+    await click('[data-group=selectVersion] form button');
+    ok(await wait("!!document.querySelector('[data-group=selectVersion] .hl-stack .hl-stack button') && !document.querySelector('[data-group=selectVersion] .primary')"),'read-only threads offer drafts instead of a save button');
+    await evaluate('hlTest.edit=true');
     await click('.hl-nav [data-section=history]');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('工程已回读验证') && !hlTest.urls.size"), 'project reload evidence requires a verified receipt');
     await click('.hl-entry:nth-child(2)');
@@ -96,7 +202,7 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await click('#hyperlinkProjectBtn');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('Peak contact drift')"),'English metric labels');
     await fx.resize(390,780);
-    ok(await evaluate("[...document.querySelectorAll('.hl-dialog, .hl-pane, .hl-entry, .hl-media, .hl-head')].every(n=>n.scrollWidth<=n.clientWidth+1)"), 'narrow controls and measurements fit');
+    ok(await evaluate("[...document.querySelectorAll('.hl-dialog, .hl-nav, .hl-pane, .hl-entry, .hl-media, .hl-head')].every(n=>n.scrollWidth<=n.clientWidth+1)"), 'narrow controls and measurements fit');
     await screenshot('review-narrow');
     await fx.escape();
     ok(await wait("!document.querySelector('.hl-dialog')"),'Escape closes the dialog');

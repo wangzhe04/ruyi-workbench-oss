@@ -963,3 +963,6 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // Restoring the three changed layers from 80940dd5 reproduces 9bab46de…
 // 参考素材播放器在 states/chat-live.css 增加窄屏工具栏、视频和循环选中态。恢复 HEAD 该层复现 6d25809e…。
 // 改变播放器的高度上限会同时触发 D51 和 F3。
+// 2026-12 走查 P1 续钉(前值 bc403167…):views/workspace.css 新增 .path-mid／.path-mid-head／.path-mid-tail(长路径中间省略,
+// 设置页工作区清单与顶栏选择器弹层共用),.wp-fav-path 去掉 direction:rtl 与 bdi 那条。算法自证:只把该层替回 HEAD 字节精确复现
+// 前值 bc4031677185b5f474aee1ae4c536d479dc336a1472edfd2e3ecda6dc46caeb5;反向:.path-mid-tail 的 flex 改成 0 1 auto 时 D51 与 F3 均红。
