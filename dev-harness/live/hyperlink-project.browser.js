@@ -509,7 +509,11 @@ const {ok} = suite;
     await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-match]').length===1 && !document.querySelector('[data-copy=brief]')",
       'a single preflight can be reopened by ID without copying an invented input summary');
     ok(await lookupId()===singleId,'the original single ID is retained during lookup');
+    await fx.resize(390,866);
     await click('[data-mode=set]');
+    ok(await fx.evaluate("(()=>{const view=document.querySelector('.hl-brief'),box=view.getBoundingClientRect(),submit=view.querySelector('.primary'),b=submit.getBoundingClientRect();return !view.scrollTop && b.top>=box.top && b.bottom<=box.bottom && submit.contains(document.elementFromPoint(b.left+b.width/2,b.bottom-2))})()"),
+      'the default set exposes its full preflight button above the footer on a 390 by 866 mobile screen');
+    await fx.resize(1280,900);
     await click('.hl-brief .primary');
     await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('.hl-set-item').length===5 && document.querySelector('.hl-brief-result').innerText.includes('建议逐项核验')",
       'the full game preset finds compatible stock and starts with a trial proposal');

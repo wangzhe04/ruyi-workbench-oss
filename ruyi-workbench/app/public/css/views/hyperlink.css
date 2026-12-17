@@ -114,6 +114,7 @@
   gap: var(--sp-1); padding-block: 2px; border-bottom: 1px solid var(--line);
 }
 .hl-set-row input[type="number"] { width: 100%; padding-inline: var(--sp-1); }
+.hl-set-row input[type="number"]:disabled { opacity: .5; background: var(--panel-2); color: var(--ink-2); }
 .hl-set-row .hl-toggle { overflow-wrap: anywhere; }
 .hl-set-row .hl-sub { font-variant-numeric: tabular-nums; text-align: end; font-size: var(--fs-xs); }
 .hl-set-item { border-top: 1px solid var(--line); padding-block: var(--sp-2); }
@@ -257,6 +258,8 @@
   .hl-nav .hl-refresh span { display: none; }
   .hl-brief-modes { padding-inline: var(--sp-3); }
   .hl-brief-modes button { flex: 1; padding-inline: 4px; }
+  .hl-brief form:has(> .hl-set-grid) { gap: var(--sp-2); }
+  .hl-set-grid { row-gap: var(--sp-1); }
   .hl-brief { grid-template-columns: minmax(0,1fr); }
   .hl-brief .hl-brief-base, .hl-brief .hl-brief-limit { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%),1fr)); }
   .hl-stack.hl-angle { grid-template-columns: minmax(50px, 22%) minmax(0,1fr); align-items: start; gap: var(--sp-2); }
