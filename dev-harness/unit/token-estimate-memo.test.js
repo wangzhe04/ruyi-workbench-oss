@@ -445,3 +445,31 @@ test('encoded records, numeric tables and ordinary prose stay in separate ranges
     assert.ok(ratio >= min && ratio <= max, text.slice(0, 16) + ' ratio ' + ratio);
   }
 });
+
+test('JSON-escaped line breaks and short records keep the density of their payload', () => {
+  const { ctx } = loadCluster();
+  const id = '1f3de860-4195-4cbd-a7f9-567e27e7b222';
+  for (const data of [(id + '\n').repeat(300), Array.from({length: 300}, () => ({ id }))]) {
+    const text = JSON.stringify({ content: data });
+    assert.ok(ctx.estimateTextTokensMemo(text) > text.length * .55);
+    const stream = ctx.createStreamingTextEstimate();
+    for (let i = 0; i < text.length; i += 19) stream.append(text.slice(i, i + 19));
+    assert.equal(stream.tokens(), ctx.estimateTextTokens(text));
+  }
+});
+
+test('disconnect recovery preserves dense tokens under a low calibration, including schemas', () => {
+  const { ctx } = loadCluster();
+  Object.assign(ctx, {
+    estimateFactor: () => 0.5, providerConversationContextWindow: () => 100000,
+    isContextOverflowError: () => false, providerWireContextExceeded: () => false,
+    CONTEXT_GOVERNANCE_RULES: { compactionPlan: { defaultThreshold: 0.85 } },
+  });
+  vm.runInContext(functionBlock(source, 'calibratedEstimate') + '\n' + functionBlock(source, 'contextRecoveryReason'), ctx);
+  const dense = 'a2'.repeat(45000);
+  const reason = (messages, tools) => ctx.contextRecoveryReason({ disconnected: true }, {}, 'm', {},
+    () => ctx.calibratedEstimate({}, 'm', messages, tools));
+  assert.equal(reason([{ role: 'tool', content: dense }]), 'disconnect');
+  assert.equal(reason([], [{ type: 'function', function: { name: 'demo', description: dense } }]), 'disconnect');
+  assert.equal(reason([{ role: 'tool', content: 'normal text '.repeat(26000) }]), '');
+});

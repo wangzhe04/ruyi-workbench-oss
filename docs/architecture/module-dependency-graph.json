@@ -5,7 +5,7 @@
   "summary": {
     "modules": 150,
     "providedSymbols": 4806,
-    "requiredSymbols": 4652,
+    "requiredSymbols": 4653,
     "edges": 1003,
     "forwardEdges": 67,
     "duplicateProvides": 0,
@@ -11593,6 +11593,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "calibratedEstimate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "compactionRefetchRefusal",
           "kinds": [
             "call"
@@ -11622,13 +11629,6 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "encodeModelToolResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "estimateFactor",
           "kinds": [
             "call"
           ]
@@ -11971,6 +11971,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14006,6 +14013,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "calibratedEstimate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "compactionRefetchRefusal",
           "kinds": [
             "call"
@@ -14042,13 +14056,6 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "encodeModelToolResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "estimateFactor",
           "kinds": [
             "call"
           ]
@@ -42112,12 +42119,12 @@
         "ToolPreparedMedia",
         "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",
+        "calibratedEstimate",
         "compactionRefetchRefusal",
         "compactionRefetchWarning",
         "contextRecoveryReason",
         "createCompactionRefetchGuard",
         "encodeModelToolResult",
-        "estimateFactor",
         "isContextOverflowError",
         "maybeCompactSubHistory",
         "modelTextReadMax",
@@ -42171,7 +42178,8 @@
         "localTurnTimeParts",
         "makeId",
         "neutralizeFenceTag",
-        "nowIso"
+        "nowIso",
+        "path"
       ],
       "direction": "backward"
     },
@@ -42644,13 +42652,13 @@
         "buildObservationRecallPrompt",
         "buildSessionNotesInjectPrompt",
         "buildSessionScratchpadInjectPrompt",
+        "calibratedEstimate",
         "compactionRefetchRefusal",
         "compactionRefetchWarning",
         "contextObservationKey",
         "contextRecoveryReason",
         "createCompactionRefetchGuard",
         "encodeModelToolResult",
-        "estimateFactor",
         "maybeAutoCompact",
         "maybeWriteSessionNotes",
         "modelTextReadMax",

@@ -455,10 +455,10 @@ function isContextOverflowError(httpError, options = {}) {
 }
 
 // 只重试尚未输出的请求。连接被重置并不能证明超窗，须同时接近窗口，且不能用来学习窗口上限。
-function contextRecoveryReason(call, provider, model, config, estimate, observedTokens = 0) {
+function contextRecoveryReason(call, provider, model, config, calibratedRequest, observedTokens = 0) {
   if (!call || call.text || call.reasoning || call.toolCalls?.length || call.toolsRejected) return '';
   if (call.contextOverflow || providerWireContextExceeded(call.finishReason) || isContextOverflowError(call.httpError)) return 'overflow';
-  if (call.disconnected && Math.max(observedTokens, estimate() * estimateFactor(provider, model)) >=
+  if (call.disconnected && Math.max(observedTokens, calibratedRequest()) >=
       CONTEXT_GOVERNANCE_RULES.compactionPlan.defaultThreshold * providerConversationContextWindow(config, provider, model)) return 'disconnect';
   return '';
 }
@@ -3906,7 +3906,7 @@ const CompactionPlan = (() => {
     if (!prev || prev.key !== key || history.length <= prev.length || history[prev.length - 1] !== prev.last) return false;
     const results = history.slice(prev.length).filter(m => m?.role === 'tool');
     if (!results.length) return false;
-    next.delta = Math.round(estimateHistoryTokens(results) * factor);
+    next.delta = calibratedEstimate(provider, model, results, undefined, { factor });
     if (!prev.delta || before < budget * 0.9 || before <= (Number(watermark) || 0) + margin
         || before + Math.min(next.delta, prev.delta) < budget) return false;
     growth.delete(history);

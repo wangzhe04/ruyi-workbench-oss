@@ -54,3 +54,30 @@ test('removal, incomplete turns and missing instructions cannot become successes
   assert.equal(step('second').ok, false);
   assert.deepEqual(queue.finish().map(r => r.state), ['unavailable', 'unconfirmed', 'unconfirmed']);
 });
+
+test('another file cannot clear an unresolved write or a failed resource read', () => {
+  const { queue, step, read } = make();
+  read({ offset: 0, truncated: false });
+  queue.observe('file_write', { path: 'first.txt' }, { ok: false });
+  queue.observe('file_write', { path: 'other.txt' }, { ok: true });
+  assert.equal(step('first').ok, false);
+  queue.observe('file_write', { path: 'first.txt' }, { ok: true });
+  queue.observe('skill_read', { id: 'first', file: 'a' }, { ok: false });
+  queue.observe('skill_read', { id: 'first', file: 'b' }, { ok: true, file: 'b', id: 'first' });
+  assert.equal(step('first').ok, false);
+  queue.observe('skill_read', { id: 'first', file: 'a' }, { ok: true, file: 'a', id: 'first' });
+  assert.equal(step('first').ok, true);
+});
+
+test('a speculative batch cannot complete work before the model receives the final page', () => {
+  const { queue, read } = make();
+  read({ offset: 0, truncated: true, nextOffset: 20000 });
+  const pending = queue.awaitingPage();
+  read({ offset: 20000, truncated: false });
+  const done = { id: 'first', status: 'completed' };
+  assert.equal(queue.control('file_write', {}, true, pending).ok, false);
+  assert.equal(queue.control('skill_step', done, false, pending).ok, false);
+  assert.equal(queue.awaitingPage(), false);
+  assert.equal(queue.control('file_write', {}, true, queue.awaitingPage()), null);
+  assert.equal(queue.control('skill_step', done, false, queue.awaitingPage()).ok, true);
+});

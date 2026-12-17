@@ -50,16 +50,17 @@ function countCjkCodeUnits(str) {
 // 数字和字母在常见 tokenizer 中分开编码，交替时每个字符都可能独占一个 token。
 // 64 字符 = 一行常见的 base64 / 一条 SHA256。普通标识符、重复填充不提价。
 function countDenseText(str, state) {
-  const blocks = /[A-Za-z0-9+/_.,:="\-\r\n\t ]{64}/g;
+  const blocks = /[A-Za-z0-9+/_.,:="{}\[\]\\\-\r\n\t ]{64}/g;
   let chars = 0, tokens = 0, end = 0;
   while (blocks.test(str)) {
     end = blocks.lastIndex;
-    let digits = 0, upper = 0, lower = 0, switches = 0, prev = -1, hex = 0, spaces = 0, commas = 0;
+    let digits = 0, upper = 0, lower = 0, switches = 0, prev = -1, hex = 0, spaces = 0, commas = 0, structured = false;
     for (let i = end - 64; i < end; i++) {
       const c = str.charCodeAt(i);
       const digit = c >= 48 && c <= 57 ? 1 : 0;
       if (c === 32 || c === 9) spaces++;
       if (c === 44) commas++;
+      if (c === 123 || c === 125 || (c >= 91 && c <= 93)) structured = true;
       if (digit || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)) hex++;
       if (digit) digits++;
       else if (c >= 65 && c <= 90) upper++;
@@ -67,10 +68,13 @@ function countDenseText(str, state) {
       if (prev >= 0 && prev !== digit) switches++;
       prev = digit;
     }
+    // 多行工具结果经 JSON 转义后，短字段的键名和下标也会频繁切换。跨边界时要求更强的编码特征。
+    const mixedCase = upper >= 8 && lower >= 8 && digits >= 2;
+    if (structured && digits < 24 && !(mixedCase && upper + lower + digits >= 52)) continue;
     // 纯数字常按 2–3 位合并。CSV 中分隔符也占 token，UUID 还包含短十六进制段。
     if (digits >= 56) tokens += Math.ceil(digits / 2.75) + (64 - digits);
     else if (digits >= 28 && digits + commas + spaces >= 60) tokens += Math.ceil(digits / 3) + (64 - digits);
-    else if (spaces <= 3 && (switches >= 8 || (upper >= 8 && lower >= 8 && digits >= 2))) {
+    else if (spaces <= 3 && (switches >= 8 || mixedCase)) {
       const mixed = hex === 64 ? 40 : hex >= 54 ? 44 : 48;
       tokens += Math.max(mixed, switches + 1);
     } else continue;
@@ -309,7 +313,7 @@ function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
     if (typeof m.name === 'string' && m.name && m.type === 'function_call') t += textTokens(m.name);
   }
   if (typeof systemPrompt === 'string' && systemPrompt) t += textTokens(systemPrompt);
-  if (Array.isArray(tools) && tools.length) t += estimateToolSchemaTokens(tools);
+  if (Array.isArray(tools) && tools.length) t += estimateToolSchemaTokens(tools, breakdown);
   return Math.round(t);
 }
 

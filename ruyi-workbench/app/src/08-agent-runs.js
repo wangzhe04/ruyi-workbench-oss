@@ -1187,7 +1187,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // —— 与主回合(09)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
-      const estimateRequest = () => estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', tools);
+      const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
+      const estimateRequest = () => estimateHistoryTokens(requestHistory(), '', tools);
+      const calibratedRequest = () => calibratedEstimate(provider, subModel, requestHistory(), tools);
       const sent = await withTransientRetry({
         maxRetries: mediaEndpoint ? 0 : 3,
         isAborted: () => Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
@@ -1196,7 +1198,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         attempt: callModel,
         classify: c => {
           if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) { toolsRetried = true; useTools = false; return 'again'; }
-          if (c.disconnected && contextRecoveryReason(c, provider, subModel, config, estimateRequest)) return 'done';
+          if (c.disconnected && contextRecoveryReason(c, provider, subModel, config, calibratedRequest)) return 'done';
           return providerCallIsTransient(c) ? 'retry' : 'done';
         },
       }).finally(preparedToolMedia.clear);
@@ -1207,7 +1209,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
       // the final call is folded again here so the classification below sees a uniform httpError.
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      const recovery = contextRecoveryReason(call, provider, subModel, config, estimateRequest);
+      const recovery = contextRecoveryReason(call, provider, subModel, config, calibratedRequest);
       if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       if (call.httpError) {
         // 第32波: 首次传输/超时失败后,若已有检查点,自动恢复续跑(不重做已完成工具调用)
@@ -1241,6 +1243,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (!mediaEndpoint && recovery && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           overWindowRetried = true;
           const estNow = estimateRequest();
+          const estimatedAtFailure = calibratedRequest();
           const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
@@ -1263,7 +1266,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             if (parentSession) recordCompactUsage(parentSession, forced.summaryProvider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
-            if (isOverWindow && !/^HTTP 413\b/.test(he)) pendingOvershootLearn = Math.round(estNow * estimateFactor(provider, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
+            if (isOverWindow && !/^HTTP 413\b/.test(he)) pendingOvershootLearn = estimatedAtFailure; // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
             subCompactState.watermark = 0;
             subOk = true; subErr = '';
             iter--; continue;

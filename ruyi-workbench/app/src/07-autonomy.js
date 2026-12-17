@@ -1616,10 +1616,10 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, fullCount: catalog.length };
 }
 
-function estimateToolSchemaTokens(tools) {
+function estimateToolSchemaTokens(tools, breakdown) {
   if (!Array.isArray(tools) || !tools.length) return 0;
   // 每个 API 迭代前随整段历史估一遍,工具表多数回合一字不变 —— 走 09d 的按内容记忆(与直算逐位同值)。
-  return Math.round(estimateTextTokensMemo(JSON.stringify(tools)));
+  return Math.round(estimateTextTokensMemo(JSON.stringify(tools), breakdown));
 }
 
 // Decide gate for a tool call given the permission mode. Returns 'allow' | 'ask' | 'block'.

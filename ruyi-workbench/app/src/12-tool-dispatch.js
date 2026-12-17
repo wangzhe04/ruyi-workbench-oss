@@ -4418,18 +4418,23 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     };
     const encoded = JSON.stringify(page);
     if (!flat || encoded.length <= toolResultCharCap(encoded, flat)) {
-      if (session?.resourceUsage && session.turnSeq === session.resourceUsage.turnSeq) {
-        const usage = session.resourceUsage;
-        let progress = skillReadProgress.get(usage);
-        if (!progress) skillReadProgress.set(usage, progress = new Map());
+      const usage = session?.resourceUsage && session.turnSeq === session.resourceUsage.turnSeq ? session.resourceUsage : null;
+      // 独立队列不能借用另一回合/子代理的分页证据。摘要指纹只在内存保留。
+      const owner = ctx?.skillPageOwner || usage;
+      if (owner) {
+        let progress = skillReadProgress.get(owner);
+        if (!progress) skillReadProgress.set(owner, progress = new Map());
         const version = crypto.createHash('sha256').update(dirReal).update('\0').update(raw).digest('hex');
         const last = progress.get(id);
         if (!offset || (last && last.turn === session.turnSeq && last.version === version && last.next === offset)) {
           if (truncated) progress.set(id, { turn: session.turnSeq, version, next: end });
           else {
             progress.delete(id);
-            recordThreadResource(session, 'skills', id, { ok: true });
+            if (usage) recordThreadResource(session, 'skills', id, { ok: true });
           }
+        } else if (ctx?.skillPageOwner) {
+          progress.delete(id);
+          return { ok: false, id, restartOffset: 0, error: '说明版本已变或页码不连续，请从 offset=0 重新读取 SKILL.md。' };
         }
       }
       return page;

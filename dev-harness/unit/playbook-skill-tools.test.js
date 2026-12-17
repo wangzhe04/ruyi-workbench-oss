@@ -249,3 +249,22 @@ test('[S3] skill_read 语义不变:没启用的技能读不了(skill_list 只列
   const ok = await call('skill_read', { id: 'windows-control' }, { skills: [{ id: 'windows-control', source: 'builtin' }] });
   assert.equal(ok.ok, true);
 });
+
+test('a selected guide cannot mix pages from different versions or turns', async () => {
+  const id = 'versioned-skill';
+  const dir = path.join(root, 'skills', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'SKILL.md');
+  fs.writeFileSync(file, 'A'.repeat(22000));
+  const ctx = { ...ctxFor({ turnSeq: 4, skills: [{ id, source: 'user' }] }), skillPageOwner: {} };
+  const read = (offset, owner = ctx.skillPageOwner) => srv.toolCall('skill_read', { id, offset }, { ...ctx, skillPageOwner: owner });
+  const first = await read(0);
+  assert.equal(first.nextOffset, 20000);
+  assert.equal((await read(first.nextOffset, {})).ok, false);
+  fs.writeFileSync(file, 'B'.repeat(22000));
+  const stale = await read(first.nextOffset);
+  assert.equal(stale.ok, false);
+  assert.equal(stale.restartOffset, 0);
+  const fresh = await read(0);
+  assert.equal((await read(fresh.nextOffset)).truncated, false);
+});

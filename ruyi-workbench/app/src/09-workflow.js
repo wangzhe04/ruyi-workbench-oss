@@ -1853,7 +1853,7 @@ function planParallelReadIsland(calls, isSafeRead, isRefused) {
 
 // 多选技能仅在服务商主回合串行推进。正文投递、分页证据和模型回执分别记录。
 // 不推断任意文件写入的业务含义，也不因缺回执重放可能已有副作用的工具。
-function createSkillSequence(ids, publish) {
+function createSkillSequence(ids, publish, fileKey = value => value) {
   const rows = ids.map(id => ({ id, state: 'pending', guide: 'pending', resources: 0, actions: 0 }));
   const active = () => rows.find(r => r.state === 'pending' || r.state === 'running');
   const snapshot = () => rows.map(r => ({ ...r }));
@@ -1868,7 +1868,7 @@ function createSkillSequence(ids, publish) {
       const present = entries.some(e => e.sessionSelected && e.id === row.id);
       if (!present) { row.state = 'unavailable'; changed = true; continue; }
       const guide = partial.includes(row.id) ? 'partial' : 'inline';
-      if (row.guide !== 'read' && row.guide !== guide) { row.guide = guide; changed = true; }
+      if (row.guide !== 'read' && row.guide !== guide && !(row === prior && next)) { row.guide = guide; changed = true; }
     }
     if (prior !== active()) { next = 0; failures.clear(); }
     initialized = true;
@@ -1883,12 +1883,14 @@ function createSkillSequence(ids, publish) {
       'Use completed for success, skipped for irrelevant steps, blocked for obstacles. Never claim unperformed work. ' +
       'Wait for the tool result before starting the next skill. Close the last step before your final answer. Do not repeat prior actions.';
   }
-  function control(name, args, writes) {
+  function control(name, args, writes, awaitingPage = false) {
     const row = active();
     const id = String(args?.id || '').trim();
     const reject = error => ({ ok: false, current: row?.id || null, error });
     if (name === 'skill_read' && ids.includes(id) && id !== row?.id)
       return reject('Only read the current skill. Finish it with skill_step before starting the next.');
+    if (awaitingPage && (writes || (name === 'skill_step' && args.status === 'completed')))
+      return reject('Wait for the current SKILL.md page result before acting or reporting completion.');
     if (writes && row?.guide === 'partial')
       return reject('Read the current SKILL.md to the end before modifying anything, or skip an irrelevant skill.');
     if (name !== 'skill_step') return null;
@@ -1906,14 +1908,25 @@ function createSkillSequence(ids, publish) {
   function observe(name, args, result) {
     const row = active();
     if (!row || !result || (name === 'skill_read' && result.id !== row.id && args?.id !== row.id)) return;
-    if (result.ok === false) { failures.add(name); row.state = 'running'; emit(); return; }
-    failures.delete(name);
+    // 同名工具对其他文件的成功调用不能抵消前一个文件的失败。只在回合内保存目标。
+    const target = name === 'skill_read' ? String(args.file || 'SKILL.md').trim().replace(/^\.\//, '')
+      : typeof args?.path === 'string' ? fileKey(args.path) : '';
+    const key = name + '\0' + target;
+    if (result.ok === false) {
+      if (name === 'skill_read' && result.restartOffset === 0) { next = 0; row.guide = 'partial'; }
+      failures.add(key); row.state = 'running'; emit(); return;
+    }
+    failures.delete(key);
     if (name === 'skill_read') {
       if (!result.ok || result.id !== row.id) return;
       if (result.file) row.resources++;
-      else if ((result.offset ?? args.offset ?? 0) === next) {
-        if (result.truncated === false) row.guide = 'read';
-        else if (result.nextOffset > next) next = result.nextOffset;
+      else {
+        const offset = result.offset ?? args.offset ?? 0;
+        if (!offset) next = 0;
+        if (offset === next) {
+          if (result.truncated === false) row.guide = 'read';
+          else if (result.nextOffset > next) { next = result.nextOffset; row.guide = 'partial'; }
+        }
       }
     } else row.actions++;
     row.state = 'running';
@@ -1924,7 +1937,8 @@ function createSkillSequence(ids, publish) {
     emit();
     return snapshot();
   }
-  return { sync, policy, control, observe, finish };
+  const needsGuide = id => rows.some(row => row.id === id && row.guide === 'partial' && !['skipped', 'unavailable'].includes(row.state));
+  return { sync, policy, control, observe, needsGuide, finish, awaitingPage: () => active()?.guide === 'partial' };
 }
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
@@ -2264,7 +2278,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const skillOrder = [...new Set((Array.isArray(session.skills) ? session.skills : [])
     .map(s => typeof s === 'string' ? s : s?.id).filter(id => typeof id === 'string' && SKILL_ID_RE.test(id)))];
   const skillSequence = !isStewardTurn && skillOrder.length > 1 && enabledSkillEntries.some(e => e.sessionSelected)
-    ? createSkillSequence(skillOrder, items => onEvent({ type: 'skill_progress', items })) : null;
+    ? createSkillSequence(skillOrder, items => onEvent({ type: 'skill_progress', items }), value => path.resolve(workingDir, value)) : null;
+  const skillPageOwner = skillSequence ? {} : null;
   const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0, skillSequence: !!skillSequence, desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
   // v0.7d line 2: also expose external/desktop MCP tools (bridged via in-process MCP stdio clients).
   // Done ONCE per turn (not per iteration). route maps bridgedName -> {serverId,toolName}.
@@ -3543,6 +3558,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       preparedToolMedia.append(budgetHistory);
       lastEstBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       const estBeforeCall = lastEstBeforeCall;
+      // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
+      const calibratedRequest = () => calibratedEstimate(requestProvider, model, budgetHistory, toolLoading.current());
       // 迭代边界 = 估算基数刷新点:maybeAutoCompact / forced_400 重试都在此前完成,压缩后的下降由这次强推立即上表。
       estStreamBase = estBeforeCall; estStreamText = createStreamingTextEstimate();
       emitContextEstimate(true);
@@ -3662,7 +3679,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         attempt: () => streamWithFailover(requestBody, mediaEndpoint),
         // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
         classify: c => {
-          if (c.disconnected && contextRecoveryReason(c, requestProvider, model, config, () => estBeforeCall, observedTokens)) return 'done';
+          if (c.disconnected && contextRecoveryReason(c, requestProvider, model, config, calibratedRequest, observedTokens)) return 'done';
           return providerCallIsTransient(c) ? 'retry' : 'done';
         },
         onRetry: (c, n) => {
@@ -3675,7 +3692,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }).finally(preparedToolMedia.clear);
       if (sent.aborted) { aborted = true; ok = false; break; }
       const call = sent.result;
-      const recovery = contextRecoveryReason(call, requestProvider, model, config, () => estBeforeCall, observedTokens);
+      const recovery = contextRecoveryReason(call, requestProvider, model, config, calibratedRequest, observedTokens);
       if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       const llmMs = Date.now() - tLlm0;
       if (toolSchemaChanged && econOn) {
@@ -3714,6 +3731,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // ③ L1-only 重试置 skipAutoCompactOnce,下一迭代不再白跑一次 L2(P2-5)。
         if (!mediaEndpoint && !contextRetried && recovery && reg.state === 'running' && !ctrl?.signal.aborted) {
           contextRetried = true;
+          const estimatedAtFailure = calibratedRequest();
           const reason = recovery === 'disconnect' ? '接近上下文上限时连接中断' : '服务端判定上下文超限';
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
           let precompactGuard=null;const forced = await runForcedOverflowCompaction({
@@ -3744,7 +3762,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             });
             // 重试成功后落 45d(b) 学习(见 call 成功路径)。落的是【校准后】的估算:学到的窗口上限拿来跟 calibratedEstimate
             // 比预算,用原始估算学的话,因子 < 1 时学到的上限比真实窗口还大,刚超过窗口的历史下一次照样不压。
-            if (recovery === 'overflow' && !/^HTTP 413\b/.test(call.httpError)) pendingOvershootLearn = { provider: requestProvider, estimate: Math.round(estBeforeCall * estimateFactor(requestProvider, model)) };
+            if (recovery === 'overflow' && !/^HTTP 413\b/.test(call.httpError)) pendingOvershootLearn = { provider: requestProvider, estimate: estimatedAtFailure };
             await saveSession(session, turnSaveOpts).catch(() => {});
             await refreshScratchpadPrompt('compaction'); // C2:同上方自动压缩
             touch();
@@ -3967,6 +3985,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
         // 本批已应答的 id 只看【本批】的记录:toolCalls 是整回合的,服务商跨迭代复用 id(call_1 每轮都有)时,
         // 按整回合判会把本批还没应答的 call_1 当成「已答」而漏补配对,留下孤儿 tool_call。
+        // 本批工具的参数是在模型看到末页之前生成的。不能用同批刚返回的末页放行写操作或完成回执。
+        const awaitingSkillPage = skillSequence?.awaitingPage();
         let skillBatchStopped = false;
         const batchToolCallsStart = toolCalls.length;
         const offeredToolNames = new Set(allTools.map(t => t && t.function && t.function.name).filter(Boolean));
@@ -4050,7 +4070,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           if (skillSequence) {
             const decision = skillBatchStopped
               ? { ok: false, error: 'Skill boundary. Check the previous result before continuing. This call did not run.' }
-              : skillSequence.control(tc.name, args, nativeToolTier(tc.name) !== 'read');
+              : skillSequence.control(tc.name, args, nativeToolTier(tc.name) !== 'read', awaitingSkillPage);
             if (decision) {
               skillBatchStopped = true;
               onEvent({ type: 'tool_result', id: tc.id, content: decision, isError: !decision.ok });
@@ -4175,6 +4195,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj, 0, contextWindow) });   // 与普通工具同一窗口口径(agent_result 的页已按 resultCap 缩,不会被挖洞)
             markToolProgress(tc, resultObj, iter);
             skillSequence?.observe(tc.name, args, resultObj);
+            if (skillSequence && isErr) skillBatchStopped = true;
             await notifyToolHookEnd(tc, resultObj, iter, 'agent_orchestration');
             touch();
             if (reg.state !== 'running') { aborted = true; ok = false; break; }
@@ -4357,7 +4378,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc, toolLease,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ ...(tc.name === 'skill_read' && skillPageOwner ? { skillPageOwner } : {}), sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -4664,6 +4685,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 没有连续读完整份说明时只报告事实，避免自动重跑已经产生副作用的任务。
   if (partialSkills.length && ok && !aborted && !planRejected) {
     const incomplete = partialSkills.filter(id => {
+      if (skillSequence) return skillSequence.needsGuide(id);
       let next = 0;
       for (const tc of toolCalls) {
         if (tc.name !== 'skill_read' || tc.input?.id !== id || !tc.result?.ok) continue;
