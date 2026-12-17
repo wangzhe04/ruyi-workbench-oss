@@ -245,6 +245,9 @@ async function main(){
     }
     const observe=check(await inspect('observe',{run}));
     assert.equal(observe.file_read.firstFrame,48);
+    const library=check(await inspect('library',{run}));
+    assert(library.items.some(a=>a.sha256===done.rlink.artifacts.find(x=>x.role==='master').sha256));
+    assert.deepEqual(observe.windows[0],observe.file_read);
     const selection={track:'take',expectedRevision:0,run,digest:done.rlink.digest,ref:done.rlink.artifacts.find(a=>a.role==='master').ref};
     // Local file_read in asset mode never needs a model or a network.
     fs.writeFileSync(path.join(cwd,'test.vtt'),'WEBVTT\n\n00:01.100 --> 00:01.400\nnot for storage\n');
@@ -260,6 +263,7 @@ async function main(){
     assert.equal(selections.filter(s=>s.ok).length,1,JSON.stringify(selections));
     assert(selections.some(s=>s.code==='rlink.conflict'));
     const timeline=check(await inspect('timeline',{track:'take',startMs:1600,endMs:1900}));
+    assert.equal(check(await inspect('tracks')).tracks.find(t=>t.track==='take').revision,1);
     assert.equal(timeline.events[0].event,'beat');
     assert.deepEqual(timeline.tracks[1].sourceFrames,[48,57]);
     assert.equal(timeline.tracks[0].cues[0].startMs,1600);

@@ -31,12 +31,14 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Ruyi HyperLink project receipts. list, inspect or compare runs; selected: a track\'s revision; observe: evidence plan for a seam; compose: motion_compose args from verified master refs; graph/impact: dependencies by run or ref; timeline: aligned tracks; patch/rebuild: plans to regenerate a ref window or only affected edits. Plans never execute. Cached receipts are historical; recheck with kimodo_status. Export success proves neither UE import nor visual quality.',
+    description: 'Ruyi HyperLink. Query library, compare ref/otherRef or run/other. Cached receipts: recheck via kimodo_status. Compose, patch and rebuild only propose edits.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
-      action: { type: 'string', enum: ['capabilities','list','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
+      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
+      query:{type:'string',maxLength:128}, skeleton:{type:'string'}, framesMin:{type:'integer',minimum:1}, framesMax:{type:'integer',minimum:1},
+      limit:{type:'integer',minimum:1,maximum:40}, otherRef:{type:'string'},
       profile: { type: 'string', enum: ['motion','reference','asr','asset'] }, offset: { type: 'integer', minimum: 0 },
       run: { type: 'string' },
-      other: { type: 'string', description: 'compare: second run' },
+      other: { type: 'string' },
       ref:{type:'string'},replacement:{type:'string'},startFrame:{type:'integer',minimum:0},endFrame:{type:'integer',minimum:1},
       prompt:{type:'string',maxLength:512},quality:{type:'object',additionalProperties:false,properties:{
         attempts:{type:'integer',minimum:1,maximum:4},peakRotationDegrees:{type:'number',minimum:0,maximum:180},
@@ -58,11 +60,12 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink_select',
-    description: 'Select a completed HyperLink candidate for a project track. Read hyperlink selected first. Writes only the selection, never media or editor projects.',
+    description: 'Select a HyperLink candidate. Read selected first. No media or editor writes.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
       ref: { type:'string', description:'Required if the run has several masters' },
-      layers:{type:'array',minItems:1,maxItems:48,description:'Optional timeline snapshot incl. the selected ref. Layer: project atMs plus a ref (source inMs/outMs) or an event; dependsOn: earlier media layer indices.',
+      preserveLayers:{type:'boolean'},
+      layers:{type:'array',minItems:1,maxItems:48,description:'Include selected ref. Use ref or event. dependsOn indexes earlier media layers.',
         items:{type:'object',additionalProperties:false,required:['atMs'],properties:{
           lane:{type:'string'},event:{type:'string'},ref:{type:'string'},atMs:{type:'integer',minimum:0},inMs:{type:'integer',minimum:0},outMs:{type:'integer',minimum:1},
           dependsOn:{type:'array',maxItems:8,items:{type:'integer',minimum:0}}

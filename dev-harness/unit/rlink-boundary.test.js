@@ -252,10 +252,95 @@ test('localized replacement skips disjoint outputs, replays hash-bound parents a
   assert.equal((await query({...args,startFrame:21,endFrame:31})).ok,false);
   assert.equal((await query({action:'impact',ref,run:skipped})).ok,false);
   assert.equal((await link.inspect(args,denied,config)).ok,false);
+  assert.equal(plan.recheck.length,2);
+  assert.equal(plan.recheck.find(x=>x.run===skipped).id,'60'.repeat(16));
+  // Losing a disjoint cut does not affect the edit geometry. It absolutely
+  // changes whether its previous delivery is still usable.
+  await status({id:'60'.repeat(16),state:'failed',code:'motion.artifact_changed',ok:true});
+  const lost=await query(args);
+  assert.deepEqual(lost.reused,[alsoSkipped]);
+  assert.equal(lost.tasks.find(t=>t.run===skipped)?.reason,'delivery_unavailable');
+  const impact=await query({action:'impact',ref,startFrame:20,endFrame:32});
+  assert.deepEqual(impact.needsRepair,[skipped]);
+  assert.deepEqual(impact.reusable,[alsoSkipped]);
+  assert(impact.downstream.includes(skipped));
+  assert(impact.nodes.some(n=>n.run===skipped && n.state==='invalid'));
   await status(complete(base.id,'6'.repeat(64)));
   assert.equal((await query(args)).ok,false);
   const graph=await query({action:'graph',run:hit});
   assert(graph.nodes.some(n=>n.state==='invalid'));
+});
+
+test('review references require the exact parent and candidate; selection keeps validated layers',async()=>{
+  const projectCtx=contextFor(fs.mkdtempSync(path.join(root,'candidates-')));
+  const read=args=>link.inspect(args,projectCtx,config);
+  const write=args=>link.inspect(args,projectCtx,config,true);
+  const v=complete('8a'.repeat(16));
+  const a=v.rlink.artifacts[0];
+  Object.assign(a,{candidate:1,skeleton:'somaskel77',seed:0,batch:1,sample:1,metrics:{contactPairs:30,contactChannelPairs:120,privateText:'omit'}});
+  const b={...a,path:a.path.replace('/01/','/02/'),candidate:2,sample:2,sha256:sha('other')};
+  const preview={path:'motions/'+v.id+'/review.mp4',type:'video',role:'preview',candidate:1,sourceSha256:a.sha256,
+    sourceStart:0,sourceEnd:30,sourceFps:30,frameAligned:true,fps:30,frames:30,bytes:128,sha256:sha('proxy')};
+  v.rlink.artifacts.push(b,preview);
+  v.files.push(b.path,preview.path);
+  const {run,digest,artifacts}= (await status(v,projectCtx)).rlink;
+  const [one,two]=artifacts;
+  const external=complete('8b'.repeat(16));
+  Object.assign(external.rlink,{operation:'kimodo_review',sources:[a.path],sourceHashes:{[a.path]:a.sha256},
+    artifacts:[{...preview,path:'motions/'+external.id+'/review.mp4',candidate:2,sourceSha256:b.sha256}]});
+  external.files=[external.rlink.artifacts[0].path];
+  await status(external,projectCtx);
+  const list=await read({action:'library',query:'SOMA',framesMin:60,limit:1,offset:1});
+  assert.equal(list.total,2);
+  assert.equal(list.items.length,1);
+  assert.equal(list.items[0].ref,two.ref);
+  assert.deepEqual(list.items[0].previews,[]);
+  assert.deepEqual(one.metrics,{contactPairs:30,contactChannelPairs:120});
+  const compared=await read({action:'compare',ref:two.ref,otherRef:one.ref});
+  assert.equal(compared.candidates[1].previews[0].ref,artifacts[2].ref);
+  assert.equal(compared.candidates[1].previews[0].frameAligned,true);
+  assert.deepEqual(compared.candidates[0].previews,[]);
+  assert.equal((await read({action:'compare',ref:one.ref,otherRef:one.ref})).ok,false);
+  const track='walk';
+  assert.equal((await write({run,track,digest,expectedRevision:0,ref:one.ref,layers:[
+    {ref:one.ref,atMs:100},{event:'beat',atMs:450}]})).revision,1);
+  assert.equal((await write({run,track,digest,expectedRevision:1,ref:two.ref,preserveLayers:true})).revision,2);
+  assert.equal((await read({action:'timeline',track})).tracks[0].ref,two.ref);
+  assert.equal((await read({action:'timeline',track,revision:1})).tracks[0].ref,one.ref);
+  assert.equal((await read({action:'timeline',track})).events[0].event,'beat');
+  assert.equal((await read({action:'tracks'})).tracks[0].track,track);
+  assert.equal((await write({run,track,digest,expectedRevision:2,ref:one.ref,layers:[
+    {ref:one.ref,atMs:0},{ref:artifacts[2].ref,atMs:0,dependsOn:[0]}]})).revision,3);
+  assert.equal((await write({run,track,digest,expectedRevision:3,ref:two.ref,preserveLayers:true})).code,'rlink.layers');
+  assert.equal((await read({action:'selected',track})).revision,3);
+  assert.deepEqual((await link.inspect({action:'library'},{...projectCtx,session:denied.session},config)).items,[]);
+});
+
+test('observe includes late root, rotation and contact peaks in bounded windows',async()=>{
+  const v=complete('8c'.repeat(16));
+  v.rlink.seams=[{startFrame:0,endExclusive:60,peakPair:[49,50],rotationPeakPair:[28,29],contactPeakPair:[57,58]}];
+  const {run}=(await status(v)).rlink;
+  const plan=await link.inspect({action:'observe',run},ctx,config);
+  assert.equal(plan.partial,true);
+  assert(plan.windows.every(w=>w.endFrame-w.firstFrame<=20 && w.endFrame<=60));
+  for (const i of [0,28,29,49,50,57,58,59]) assert(plan.windows.some(w=>w.firstFrame<=i && i<w.endFrame));
+});
+
+test('verification-only reports bind the original asset to the new job without accepting arbitrary aliases',async()=>{
+  const prior='81'.repeat(16);
+  for (const [id,verifyOnlyId,expected] of [['82',prior,true],['83',undefined,false],['84','bad',false],['85','85'.repeat(16),false]]) {
+    const v=complete(id.repeat(16)), source='jobs/'+('80'.repeat(16))+'/motion.npz';
+    const file='jobs/'+v.id+'/editor.json';
+    v.files=[file];
+    Object.assign(v.rlink,{operation:'motion_editor_import',sources:[source],sourceHashes:{[source]:sha('src')},
+      editor:{verifyOnlyId,project:'show',engine:'godot',asset:'Ruyi_'+prior,frames:60,fps:30,tracks:78,revision:sha('r'),
+        sha256:sha('a'),bytes:200,sampledFrames:[0,30,59],reloaded:true},
+      artifacts:[{type:'editor.report',role:'report',bytes:128,sha256:sha('report'),path:file}]});
+    v.rlink.checks.push({name:'editor_asset_reload',status:'passed'});
+    const outcome=await status(v);
+    assert.equal(outcome.ok,expected);
+    if (expected) assert.equal(outcome.rlink.editor.verifyOnlyId,prior);
+  }
 });
 
 test('timeline, subtitle and source scope enforce permissions and exclude arbitrary text',async()=>{

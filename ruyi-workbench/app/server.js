@@ -32214,7 +32214,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       if (route[bridgedName]) continue;
       route[bridgedName] = { serverId: entry.id, toolName: t.name };
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
-        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','kimodo_status'].includes(t.name);
+        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_analyze','motion_loop','kimodo_status'].includes(t.name);
       const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
       tools.push({
         type: 'function',
@@ -37676,12 +37676,13 @@ const VoiceLearn = (() => {
   });
 })();
 
-// Ruyi HyperLink v1. The ledger contains bounded receipts only. No prompts,
+// Ruyi HyperLink 2.0 uses the backward-compatible v1 receipt format.
+// The ledger contains bounded receipts only. No prompts,
 // recordings, transcript text, arbitrary paths or model/provider credentials.
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_analyze', 'motion_loop']);
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const token = /^[a-z][a-z0-9_.-]{0,47}$/;
@@ -37809,6 +37810,20 @@ Object.assign(RuyiHyperLink, (() => {
     if (a?.up === 'Y') row.up = 'Y';
     if (a?.representation === 'local_rotation_matrices') row.representation = a.representation;
     if (bounded(a?.candidate,8) && a.candidate) row.candidate = a.candidate;
+    if (row.role==='master') {
+      for (const key of ['seed','batch','sample']) if (bounded(a[key],key==='seed'?0xffffffff:64)) row[key]=a[key];
+      if (a.metrics && typeof a.metrics==='object') row.metrics=metricsView(a.metrics);
+    }
+    if (['proxy','preview'].includes(row.role) && typeof a?.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
+      row.sourceSha256=a.sourceSha256;
+      if (bounded(a.sourceStart,9599) && bounded(a.sourceEnd,9600) && a.sourceEnd>a.sourceStart &&
+          Number.isFinite(a.sourceFps) && a.sourceFps>0 && a.sourceFps<=240) {
+        row.sourceStart=a.sourceStart;
+        row.sourceEnd=a.sourceEnd;
+        row.sourceFps=a.sourceFps;
+        row.frameAligned=a.frameAligned===true && a.fps===a.sourceFps && a.frames===a.sourceEnd-a.sourceStart;
+      }
+    }
     if (safePath(a?.path)) row.path = a.path;
     if (digestPattern.test(a?.sha256)) row.sha256 = a.sha256;
     if (typeof a?.skeleton === 'string' && /^[a-zA-Z0-9_.-]{1,48}$/.test(a.skeleton)) row.skeleton = a.skeleton;
@@ -37853,10 +37868,14 @@ Object.assign(RuyiHyperLink, (() => {
     if (Array.isArray(link.seams)) item.seams = link.seams.slice(0, 23).filter(s =>
       bounded(s?.startFrame, 3599) && bounded(s.endExclusive, 3600) && s.endExclusive > s.startFrame).map(s => {
         const seam = { startFrame: s.startFrame, endExclusive: s.endExclusive };
-        for (const key of ['maxRootStepMetres','contactCorrectionMetres','contactPairs','maxContactStepMetres','minFootHeightMetres','peakRotationDegrees']) {
+        for (const key of [...metricKeys,'contactCorrectionMetres']) {
           if (Number.isFinite(s[key])) seam[key] = s[key];
         }
-        if (Array.isArray(s.peakPair) && s.peakPair.length === 2 && s.peakPair.every(n => bounded(n, 3599))) seam.peakPair = s.peakPair;
+        for (const key of ['peakPair','rotationPeakPair','contactPeakPair']) {
+          const pair=s[key];
+          if (Array.isArray(pair) && pair.length===2 && pair.every(n=>bounded(n,3599) && n>=s.startFrame && n<s.endExclusive) &&
+              pair[1]===pair[0]+1) seam[key]=pair;
+        }
         return seam;
       });
     if (checks.some(c => c.status === 'failed' || c.status === 'invalid')) item.state = 'invalid';
@@ -38175,10 +38194,12 @@ Object.assign(RuyiHyperLink, (() => {
         digestPattern.test(link.sourceHashes[p])).map(p => [p, link.sourceHashes[p]]));
       row.delivery = row.artifacts.some(a => a.type === 'unreal.bundle') ? 'ue_package_only' : 'engine_output';
       if (row.operation === 'motion_editor_import') {
-        const {engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded} = link.editor || {};
+        const {engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded,verifyOnlyId} = link.editor || {};
         if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
             name==='motion_editor_import' && (project!==args.project || args.source!==row.sources[0] || args.expectedSources?.[args.source]!==row.sourceHashes[args.source]) ||
-            reloaded!==true || !['ue','blender','godot'].includes(engine) || asset!=='Ruyi_'+id ||
+            verifyOnlyId!==undefined && (typeof verifyOnlyId!=='string' || !idPattern.test(verifyOnlyId) || verifyOnlyId===id) ||
+            name==='motion_editor_import' && verifyOnlyId!==args.verifyOnlyId ||
+            reloaded!==true || !['ue','blender','godot'].includes(engine) || asset!=='Ruyi_'+(verifyOnlyId??id) ||
             typeof project!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(project) ||
             !bounded(frames,3600) || frames<3 || fps!==30 || !bounded(tracks,1024) || !tracks ||
             !digestPattern.test(revision) || !digestPattern.test(sha256) || !bounded(bytes,2**40) || !bytes ||
@@ -38187,6 +38208,7 @@ Object.assign(RuyiHyperLink, (() => {
             row.artifacts.length!==1 || row.artifacts[0].type!=='editor.report') row.state='invalid';
         else {
           row.editor={engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded};
+          if (verifyOnlyId) row.editor.verifyOnlyId=verifyOnlyId;
           row.delivery='editor_asset_reloaded';
         }
       }
@@ -38222,13 +38244,14 @@ Object.assign(RuyiHyperLink, (() => {
     return { ...result, ok: row.state === 'done' || pending, rlink,
       ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
   }
+  const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
+    'maxContactDriftMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres'];
+  const metricsView = obj => Object.fromEntries(metricKeys.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
   function qualityView(data) {
-    const metrics = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs'];
-    const values = obj => Object.fromEntries(metrics.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
     if (!Array.isArray(data.attempts) || data.attempts.length>4) return undefined;
-    return {passed:data.passed===true,limits:values(data.limits),attempts:data.attempts.map(x=>({
+    return {passed:data.passed===true,limits:metricsView(data.limits),attempts:data.attempts.map(x=>({
       passed:x?.passed===true,seed:bounded(x?.seed,4294967295)?x.seed:null,
-      metrics:Array.isArray(x?.metrics)?x.metrics.slice(0,8).map(values):[]
+      metrics:Array.isArray(x?.metrics)?x.metrics.slice(0,8).map(metricsView):[]
     }))};
   }
   function proposal(args, selected) {
@@ -38496,7 +38519,16 @@ Object.assign(RuyiHyperLink, (() => {
     const interval=args.startFrame!==undefined || args.endFrame!==undefined;
     if (interval && (!origin?.a?.fps || !bounded(args.startFrame,origin.a.frames) || !bounded(args.endFrame,origin.a.frames) ||
         args.endFrame<=args.startFrame)) return problem('range','Supply a framed source ref and a valid half-open edit.');
-    const linked=new Set(), skipped=new Set();
+    const linked=new Set(), skipped=new Set(), repairs=new Set();
+    const missesEdit=(s,lo,hi)=>s.sourceFps===30 && bounded(s.sourceStart,9599) &&
+      bounded(s.sourceEnd,9600) && s.sourceStart<s.sourceEnd && (s.sourceEnd<=lo || s.sourceStart>=hi);
+    // An unchanged interval says nothing about the downstream delivery.
+    // Keep broken edges for diagnosis, never offer those jobs for reuse.
+    function reuseCandidate(row) {
+      return row?.state==='done' && !row.legacy && row.artifacts?.length>0 &&
+        row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
+        row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
+    }
     function walk(down) {
       const seen=new Set([focus.run]), queue=[focus.run];
       for (let i=0;i<queue.length;i++) {
@@ -38505,8 +38537,9 @@ Object.assign(RuyiHyperLink, (() => {
           const next=down?e.to:e.from;
           if (down && origin && run===focus.run) {
             if (e.ref && e.ref!==origin.a.ref) continue;
-            if (interval && e.spans && e.spans.every(s=>s.sourceStart>=args.endFrame || s.sourceEnd<=args.startFrame)) {
-              skipped.add(next); continue;
+            if (interval && origin.a.fps===30 && e.spans && e.spans.every(s=>missesEdit(s,args.startFrame,args.endFrame))) {
+              if (reuseCandidate(rows.get(next))) { skipped.add(next); continue; }
+              repairs.add(next);
             }
           }
           linked.add(e);
@@ -38536,11 +38569,15 @@ Object.assign(RuyiHyperLink, (() => {
       for(const to of new Set((byFrom.get(focus.run)||[]).filter(e=>e.kind==='input'&&e.ref===old.ref).map(e=>e.to))) {
         const row=rows.get(to);
         const ranges=row.timeline?.ranges;
+        if (to===replacement.row.run) continue;
+        if (!reuseCandidate(row)) {
+          tasks.push({run:to,action:'review',operation:row.operation,reason:'delivery_unavailable',state:row.state});
+          continue;
+        }
         if (fresh.sha256===old.sha256 || verified && ranges?.some(r=>r.source===old.path) &&
-            ranges.filter(r=>r.source===old.path).every(r=>r.sourceEnd<=edit.startFrame || r.sourceStart>=edit.endFrame)) {
+            ranges.filter(r=>r.source===old.path).every(r=>missesEdit(r,edit.startFrame,edit.endFrame))) {
           reused.push(to); continue;
         }
-        if (to===replacement.row.run) continue;
         if (row.operation!=='motion_compose' || !row.settings || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
           tasks.push({run:to,action:'review',operation:row.operation});continue;
         }
@@ -38558,17 +38595,87 @@ Object.assign(RuyiHyperLink, (() => {
         request.idempotencyKey=short(JSON.stringify(['incremental/v1',path.basename(dir),to,request]));
         tasks.push({run:to,action:'recompose',tool:plan.tool,arguments:request});
       }
-      return {ok:true,schema,executed:false,verifiedWindow:verified?edit:undefined,tasks,reused,
-        note:'Run ready tasks via normal tool permissions. Repeat with each new output. Editor imports require a fresh authorized revision.'};
+      return {ok:true,schema,cached:true,executed:false,verifiedWindow:verified?edit:undefined,tasks,reused,
+        recheck:reused.map(run=>({run,tool:'kimodo_status',id:rows.get(run).jobId})),
+        note:'Reused means outside the edit in cached records. Verify each delivery with kimodo_status before use. Run tasks via normal permissions. Editor imports need fresh authorization.'};
     }
     const offset=bounded(args.offset,1e6)?args.offset:0;
+    const reusable=[...skipped].filter(x=>!found.has(x));
     return {ok:true,schema,cached:true,focus:focus.run,nodes:nodes.slice(offset,offset+80),edges:[...linked].slice(offset,offset+80),
-      nodeCount:nodes.length,edgeCount:linked.size,offset,partial:Math.max(nodes.length,linked.size)>offset+80,
-      downstream:descendants.slice(offset,offset+80),upstream:ancestors.slice(offset,offset+80),reusable:[...skipped].filter(x=>!found.has(x)).slice(offset,offset+80),
-      note:'Input edges match recorded SHA-256. Editorial edges are user-declared. Impact is conservative beyond the first edit. Recheck before writing.'};
+      nodeCount:nodes.length,edgeCount:linked.size,offset,partial:Math.max(nodes.length,linked.size,reusable.length,repairs.size)>offset+80,
+      downstream:descendants.slice(offset,offset+80),upstream:ancestors.slice(offset,offset+80),reusable:reusable.slice(offset,offset+80),
+      needsRepair:[...repairs].slice(offset,offset+80),
+      note:'Input edges match recorded SHA-256. Editorial edges are user-declared. Impact is conservative beyond the first edit. Recheck cached reuse candidates with kimodo_status before using them.'};
   }
 
 
+  // Materialize only summaries in the project panel. A review belongs to a
+  // master through its recorded source path AND bytes, never by recency.
+  async function candidates(dir, lookup, args, ctx) {
+    const masters=[], previews=new Map(), scores=new Map();
+    for (const name of await fsp.readdir(dir)) {
+      if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
+      ctx.signal?.throwIfAborted();
+      const row=await lookup(name.slice(0,32));
+      if (row?.profile!=='motion'||row.state!=='done'||row.legacy) continue;
+      for (const a of row.artifacts||[]) {
+        if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
+          masters.push({row,a});
+        } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
+          const key=a.sourceSha256;
+          if (!previews.has(key)) previews.set(key,[]);
+          previews.get(key).push({row,a});
+        }
+      }
+      if (row.operation==='kimodo_score') for (const s of row.ranking||[]) {
+        if (!scores.has(s.source)||scores.get(s.source).updated<row.updated) scores.set(s.source,{...s,updated:row.updated,run:row.run});
+      }
+    }
+    const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
+    const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
+    const hits=masters.filter(({row,a})=>{
+      if (wanted) return wanted.includes(a.ref);
+      if (args.run && args.run!==row.run || args.skeleton && args.skeleton!==a.skeleton ||
+          args.framesMin>a.frames || args.framesMax<a.frames) return false;
+      const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,
+        a.frames+'f',a.fps+'fps',...(row.labels||[])].join(' ').toLowerCase();
+      return filters.every(word=>text.includes(word));
+    }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
+    const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
+    const limit=bounded(args.limit,40) && args.limit && !wanted?args.limit:20;
+    const items=hits.slice(offset,offset+limit).map(({row,a})=>{
+      const matches=(previews.get(a.sha256)||[]).filter(({row:producer,a:p})=>
+        (producer.run===row.run ? p.candidate===a.candidate :
+          producer.operation==='kimodo_review' && producer.sourceHashes?.[a.path]===a.sha256) &&
+        (p.candidate===undefined || p.candidate===a.candidate) && p.sourceFps===a.fps && p.sourceEnd<=a.frames);
+      const score=scores.get(a.path);
+      const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed}:undefined;
+      return {...a,run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,labels:row.labels,
+        ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
+        previews:matches.sort((x,y)=>y.row.updated-x.row.updated).slice(0,8).map(p=>p.a)};
+    });
+    if (wanted) {
+      const compared=wanted.map(ref=>items.find(a=>a.ref===ref));
+      if (wanted[0]===wanted[1] || compared.some(x=>!x)) return problem('candidate','Use two distinct visible master references.');
+      return {ok:true,schema,cached:true,candidates:compared};
+    }
+    return {ok:true,schema,cached:true,items,total:hits.length,offset};
+  }
+  function observation(seam) {
+    const {startFrame:firstFrame,endExclusive:end}=seam;
+    const window=(lo,hi)=>({as:'image',videoMode:'frames',firstFrame:lo,endFrame:hi,overviewCount:4});
+    const plans=[window(firstFrame,Math.min(firstFrame+20,end))];
+    // Long cross-fades may peak after the first 20 frames. Return separate
+    // bounded reads, including the outgoing edge. They are proposals only.
+    for (const pair of [seam.peakPair,seam.rotationPeakPair,seam.contactPeakPair,[end-2,end-1]]) {
+      if (!pair || plans.some(w=>pair[0]>=w.firstFrame && pair[1]<w.endFrame)) continue;
+      const lo=Math.max(firstFrame,Math.min(end-20,pair[0]-9));
+      plans.push(window(lo,Math.min(end,lo+20)));
+    }
+    return {ok:true,seam,partial:plans[0].endFrame!==end,requires:'Frame-aligned preview of this version at 30 fps',
+      file_read:plans[0],windows:plans,note:'Numerical evidence only. No video has been read or sent.'};
+  }
   const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
@@ -38597,6 +38704,24 @@ Object.assign(RuyiHyperLink, (() => {
         if (head === damaged) unreadable.add(name);
         return head;
       };
+      if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef)))
+        return counted(await candidates(dir,lookup,args,ctx));
+      if (!select && args.action==='tracks') {
+        const tracks=[],latest=new Map();
+        for (const file of await fsp.readdir(dir)) {
+          const m=/^(track-[a-f0-9]{64}-)(\d{1,9})\.json$/.exec(file);
+          if (m) latest.set(m[1],Math.max(latest.get(m[1])||0,Number(m[2])));
+        }
+        for (const [prefix,revision] of latest) {
+          const head=await readHead(prefix,revision);
+          if (!head || head===damaged || !visible(head) || typeof head.track!=='string' ||
+              !/^[a-z][a-z0-9_-]{0,39}$/.test(head.track) || prefix!=='track-'+sha(head.track)+'-') continue;
+          const current=await lookup(head.run);
+          if (current) tracks.push({track:head.track,revision,ref:head.ref,run:head.run,state:current.state,layers:head.layers?.length||0});
+        }
+        const offset=bounded(args.offset,1e6)?args.offset:0;
+        return counted({ok:true,schema,tracks:tracks.sort((a,b)=>a.track.localeCompare(b.track)).slice(offset,offset+80),offset,total:tracks.length});
+      }
       if (!select && args.action === 'list') {
         const names = await fsp.readdir(dir);
         const ids = names.filter(n => /^[a-f0-9]{32}\.json$/.test(n));
@@ -38669,9 +38794,26 @@ Object.assign(RuyiHyperLink, (() => {
             (args.ref === undefined && masters.length > 1)) return problem('candidate', 'Select a specific ref from this run.');
         const ref = args.ref ?? masters[0]?.ref ?? (item.artifacts.length===1 ? item.artifacts[0].ref : undefined);
         if (!ref) return problem('candidate','Select an explicit artifact ref.');
-        let layers;
-        if (args.layers!==undefined) {
-          const plan=await timeline(args.layers,lookup,{},true);
+        let layers, proposed=args.layers;
+        if (args.preserveLayers && proposed!==undefined) return problem('layers','Choose either preserveLayers or explicit layers.');
+        if (args.preserveLayers && head?.layers) {
+          if (ref!==head.ref) {
+            const changed=new Set();
+            for (const [index,l] of head.layers.entries()) {
+              if (l.ref===head.ref || l.dependsOn?.some(parent=>changed.has(parent))) changed.add(index);
+              if (l.ref && l.ref!==head.ref) {
+                const linked=await resolveRef(lookup,l.ref);
+                const previous=await resolveRef(lookup,head.ref);
+                if (linked?.a?.sourceSha256 && linked.a.sourceSha256===previous?.a?.sha256)
+                  return problem('layers','Replace or remove the old bound preview in an explicit timeline.');
+              }
+            }
+            if (changed.size!==1) return problem('layers','Multiple placements or dependent layers need an explicit timeline.');
+          }
+          proposed=head.layers.map(l=>l.ref===head.ref?{...l,ref}:l);
+        }
+        if (proposed!==undefined) {
+          const plan=await timeline(proposed,lookup,{},true);
           if (!plan.ok) return plan;
           layers=plan.layers;
           if (!ref || !layers.some(l=>l.ref===ref)) return problem('anchor','Include the selected ref in the timeline.');
@@ -38685,7 +38827,7 @@ Object.assign(RuyiHyperLink, (() => {
         ctx.signal?.throwIfAborted();
         try { await (await fsp.open(dest, 'wx', 0o600)).close(); }
         catch (e) { if (e.code === 'EEXIST') return problem('conflict', 'Selection already advanced.', {revision:revision+1}); throw e; }
-        try { await atomicWriteJson(dest, {schema,run,profile,identity,digest,ref,layers}, { syncBeforeRename: true, mode: 0o600 }); }
+        try { await atomicWriteJson(dest, {schema,run,profile,identity,digest,ref,layers,track:args.track}, { syncBeforeRename: true, mode: 0o600 }); }
         catch {
           // Withdraw only the claim, never a published head. A claim that
           // cannot be withdrawn reads as damaged and the next selection skips it.
@@ -38716,10 +38858,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (args.action === 'observe') {
         const seam = row.seams?.[args.seam ?? 0];
         if (!seam || row.state !== 'done') return problem('seam','No such seam.');
-        const firstFrame = seam.startFrame, endFrame = Math.min(firstFrame + 20, seam.endExclusive);
-        return { ok: true, seam, partial: endFrame !== seam.endExclusive, requires: 'Frame-aligned preview of this version at 30 fps',
-          file_read: { as:'image', videoMode:'frames', firstFrame, endFrame, overviewCount:4 },
-          note: 'Numerical evidence only. No video has been read or sent.' };
+        return observation(seam);
       }
       return problem('action','Unknown operation.');
     } catch { return problem('unavailable','Project receipt storage unavailable.'); }
@@ -59348,7 +59487,7 @@ function toolboxKimodoResources(bare, input) {
   const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
   if (bare === 'motion_editor_inspect') return project ? ['read:toolbox-editor:' + project] : [];
   if (bare === 'motion_editor_import') return project ? ['toolbox-editor:' + project] : null;
-  if (/^(kimodo_(generate|review|convert|score)|motion_compose)$/.test(bare)) return [];
+  if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|loop))$/.test(bare)) return [];
   return null;
 }
 // Opt-in Node analysis only. An explicit list is also enforced by the child process.
@@ -90945,12 +91084,14 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Ruyi HyperLink project receipts. list, inspect or compare runs; selected: a track\'s revision; observe: evidence plan for a seam; compose: motion_compose args from verified master refs; graph/impact: dependencies by run or ref; timeline: aligned tracks; patch/rebuild: plans to regenerate a ref window or only affected edits. Plans never execute. Cached receipts are historical; recheck with kimodo_status. Export success proves neither UE import nor visual quality.',
+    description: 'Ruyi HyperLink. Query library, compare ref/otherRef or run/other. Cached receipts: recheck via kimodo_status. Compose, patch and rebuild only propose edits.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
-      action: { type: 'string', enum: ['capabilities','list','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
+      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild'] },
+      query:{type:'string',maxLength:128}, skeleton:{type:'string'}, framesMin:{type:'integer',minimum:1}, framesMax:{type:'integer',minimum:1},
+      limit:{type:'integer',minimum:1,maximum:40}, otherRef:{type:'string'},
       profile: { type: 'string', enum: ['motion','reference','asr','asset'] }, offset: { type: 'integer', minimum: 0 },
       run: { type: 'string' },
-      other: { type: 'string', description: 'compare: second run' },
+      other: { type: 'string' },
       ref:{type:'string'},replacement:{type:'string'},startFrame:{type:'integer',minimum:0},endFrame:{type:'integer',minimum:1},
       prompt:{type:'string',maxLength:512},quality:{type:'object',additionalProperties:false,properties:{
         attempts:{type:'integer',minimum:1,maximum:4},peakRotationDegrees:{type:'number',minimum:0,maximum:180},
@@ -90972,11 +91113,12 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink_select',
-    description: 'Select a completed HyperLink candidate for a project track. Read hyperlink selected first. Writes only the selection, never media or editor projects.',
+    description: 'Select a HyperLink candidate. Read selected first. No media or editor writes.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
       ref: { type:'string', description:'Required if the run has several masters' },
-      layers:{type:'array',minItems:1,maxItems:48,description:'Optional timeline snapshot incl. the selected ref. Layer: project atMs plus a ref (source inMs/outMs) or an event; dependsOn: earlier media layer indices.',
+      preserveLayers:{type:'boolean'},
+      layers:{type:'array',minItems:1,maxItems:48,description:'Include selected ref. Use ref or event. dependsOn indexes earlier media layers.',
         items:{type:'object',additionalProperties:false,required:['atMs'],properties:{
           lane:{type:'string'},event:{type:'string'},ref:{type:'string'},atMs:{type:'integer',minimum:0},inMs:{type:'integer',minimum:0},outMs:{type:'integer',minimum:1},
           dependsOn:{type:'array',maxItems:8,items:{type:'integer',minimum:0}}
