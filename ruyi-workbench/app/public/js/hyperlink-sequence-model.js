@@ -2,7 +2,7 @@ import { count, positive, digest, refRun, runId } from './hyperlink-model.js';
 import { styles, skeletons, briefConstraints, budgetMax, checkedWork, shortlistValid } from './hyperlink-brief-model.js';
 import { gamePreset, setFrames } from './hyperlink-set-model.js';
 
-export const phaseActivities=['idle','walk','run','stop','turn','jump','slide','general','interaction'];
+export const phaseActivities=['idle','walk','step','run','stop','turn','jump','slide','general','interaction'];
 export const gestures=['wave','point','look-up','stop-hand','lower-hand'];
 export const sequencePresets={
   game:Object.entries(gamePreset).map(([activity,seconds])=>({activity,seconds})),
@@ -47,6 +47,10 @@ function phaseParams(row,span,frames) {
     if (name.startsWith('steps') ? !bounded(value,9600) : !Number.isFinite(value) || value<0 || value>1000) return null;
     if (c[name]!==undefined && c[name]!==value) return null;
     c[name]=value;
+  }
+  if (row.activity==='step') {
+    if ([c.stepsMin,c.stepsMax].some(n=>n!==undefined && n!==1)) return null;
+    c.stepsMin=c.stepsMax=1;
   }
   if (c.speedMin>c.speedMax || c.stepsMin>c.stepsMax) return null;
   if (Object.keys(c).length) fields.criteria=c;
@@ -99,6 +103,45 @@ export function sequenceRequest(v) {
 
 const states=['passed','measured','inconclusive','failed'];
 const signals=['supported','weak','inconclusive','conflict'];
+// Continuous walking and one explicit foot transfer have different evidence.
+// Keep the discrete count independent of the motion cue (e.g. apex contact).
+export const stepScores={single_step:90,subtle_step:55,in_place:45,stance_unsteady:35,step_count:0,
+  apex_contact:0,two_foot_takeoff:0,sliding_foot:0,ground_conflict:0,missing_evidence:null,support_uncertain:null,step_window:null};
+const stepDetails=['stepFoot','takeoffFrame','landingFrame','swingLiftMetres','swingTravelMetres','stanceDriftMetres'];
+export function stepEvidence(p,report,total,raw=false) {
+  if (!p || !report || raw && (!report.metrics || !report.checks)) return false;
+  const evidence=raw?report.intent?.signals:report.step;
+  const reason=raw?report.intent?.reasons?.[0]:evidence?.reason;
+  if (!evidence || typeof reason!=='string' || !Object.hasOwn(stepScores,reason)) return false;
+  const {startFrame:lo,endFrame:hi}=p,score=stepScores[reason];
+  const status=score===null?'inconclusive':score===0?'conflict':score<70?'weak':'supported';
+  const {steps:n,stepFrames:events}=raw?report.metrics:report;
+  if (raw && (report.intent.reasons.length!==1 || report.intent.score!==score ||
+      !report.checks.criteria || hi>total && reason!=='missing_evidence')) return false;
+  if ((raw?report.intent.status:report.intent)!==status || report.status==='measured' ||
+      n!==1 && (raw?report.checks.criteria:report.status)==='passed') return false;
+  if (!['single_step','subtle_step','in_place','stance_unsteady','sliding_foot'].includes(reason)) {
+    return stepDetails.every(k=>evidence[k]===(raw?null:undefined)) &&
+      (reason!=='step_count' || bounded(n,hi-lo) && n!==1) && (reason!=='two_foot_takeoff' || n===1) &&
+      (reason!=='apex_contact' || n>1);
+  }
+  const {stepFoot,takeoffFrame:a,landingFrame:b,swingLiftMetres:lift,swingTravelMetres:travel}=evidence;
+  return (!raw || evidence.supportStatus==='estimated') && ['left','right'].includes(stepFoot) &&
+    n===1 && events?.length===1 && events[0]===b && count(a) && count(b) && a>=lo+2 && b>=a+2 && b<=hi-2 &&
+    stepDetails.slice(3).every(k=>Number.isFinite(evidence[k]) && evidence[k]>=0 && evidence[k]<=1e6) &&
+    (reason!=='single_step' || b-a>=3 && lift>0 && travel>0);
+}
+
+function phaseSteps(requested,report,total) {
+  const {startFrame:lo,endFrame:hi}=requested;
+  const {steps:n,stepFrames:events}=report;
+  if (n!==undefined || events!==undefined) {
+    if (!Array.isArray(events) || n!==null && !bounded(n,hi-lo) || events.length!==Math.min(n??0,12) ||
+        !events.every((f,i)=>count(f) && f>=Math.max(2,lo) && f<Math.min(total-1,hi) && (!i || f>events[i-1]))) return false;
+  }
+  return requested.activity==='step'?stepEvidence(requested,report,total):report.step===undefined;
+}
+
 function consistentReport(data) {
   const {sequence:seq,phaseBlockers,estimate,audition:a}=data;
   if (estimate.reviewsNeeded!==undefined && estimate.reviewsNeeded!==Math.ceil(seq.frames/240)) return false;
@@ -123,7 +166,7 @@ function consistentReport(data) {
       a.measuredCandidate && known.candidate!==a.measuredCandidate)) return false;
   return a.phases.every((p,i)=>{
     const requested=seq.phases[i];
-    if (p?.index!==requested.index || !states.includes(p.status) ||
+    if (p?.index!==requested.index || !states.includes(p.status) || !phaseSteps(requested,p,seq.frames) ||
         (requested.gesture?!signals.includes(p.gesture):p.gesture!==undefined) ||
         (['general','interaction'].includes(requested.activity)?p.intent!==undefined:!signals.includes(p.intent))) return false;
     const conflict=p.intent==='conflict' || p.gesture==='conflict' || ['failed','inconclusive'].includes(p.status);

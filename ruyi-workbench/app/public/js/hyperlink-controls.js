@@ -82,6 +82,28 @@ export function badge(value, kind = '') {
 export function clipTitle(item) {
   return positive(item.candidate) ? text('candidate',{n:item.candidate}) : opName(item);
 }
+// Show the measured transfer separately from the number of detected landings.
+// Frames are absolute positions in the same source, including the earlier lift.
+export function stepDetails(host,step,jump) {
+  if (!step) return;
+  const {stepFoot:side,takeoffFrame,landingFrame}=step;
+  const reason=note(text('stepReason.'+step.reason));
+  reason.dataset.stepReason=step.reason;
+  host.append(reason);
+  if (!side) return;
+  const line=el('div','hl-tools');
+  line.append(el('strong','',text('joint.'+side+'-foot')));
+  for (const [key,frame] of [['takeoff',takeoffFrame],['landing',landingFrame]]) {
+    const title=text('stepFrame.'+key,{frame});
+    const link=jump?button(title,()=>jump(frame)):badge(title);
+    link.dataset.step=key;
+    line.append(link);
+  }
+  const mm=n=>n>0 && n<.0001?'<0.1':Number((n*1000).toFixed(1));
+  host.append(line,note(text('stepDistances',{lift:mm(step.swingLiftMetres),
+    travel:mm(step.swingTravelMetres),drift:mm(step.stanceDriftMetres)})),note(text('stepCheck')));
+}
+
 export function coverageDetails(host,data) {
   const c=previewCoverage(data,data.sequence?.frames);
   if (!c) return;

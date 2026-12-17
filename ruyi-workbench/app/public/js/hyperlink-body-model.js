@@ -1,6 +1,6 @@
 import { count, positive, digest, refRun, rows } from './hyperlink-model.js';
 import { activities, styles, angleMetrics, cueActivities } from './hyperlink-brief-model.js';
-import { gestures } from './hyperlink-sequence-model.js';
+import { gestures, stepEvidence } from './hyperlink-sequence-model.js';
 
 const states=['passed','failed','inconclusive','measured'];
 const within=(v,lo,hi)=>Number.isFinite(v) && v>=lo && v<=hi;
@@ -179,12 +179,15 @@ export const cueReasons=['quiet_root','travelling','little_travel','alternating_
 export const cueSignals=['startSpeedMetresPerSecond','middleSpeedMetresPerSecond','endSpeedMetresPerSecond',
   'brakingFraction','apexMetres','sidewaysFraction','forwardFraction','absTurnDegrees','footLiftMetres','stepAlternations','doubleSupportFraction'];
 
-export function cueEvidence(activity,candidate) {
+export function cueEvidence(activity,candidate,phase) {
   const v=candidate?.intent;
-  if (!cueActivities.includes(activity) || v?.activity!==activity || !cueStates.includes(v.status) ||
-      !Array.isArray(v.reasons) || !v.reasons.length || v.reasons.length>4 || !v.reasons.every(r=>cueReasons.includes(r))) return null;
+  const single=activity==='step' && !!phase;
+  if (!single && !cueActivities.includes(activity) || v?.activity!==activity || !cueStates.includes(v.status) ||
+      !Array.isArray(v.reasons) || !v.reasons.length || v.reasons.length>4 ||
+      (!single && !v.reasons.every(r=>cueReasons.includes(r)))) return null;
   const s=v.signals;
-  if (v.status==='inconclusive'?v.score!==null || !v.reasons.includes('missing_evidence'):
+  if (single && !stepEvidence(phase,phase,candidate.total,true)) return null;
+  if (v.status==='inconclusive'?v.score!==null || !single && !v.reasons.includes('missing_evidence'):
       !positive(candidate.frames) || !within(v.score,0,100) || v.reasons.includes('missing_evidence') ||
       v.status!==(v.score>=70?'supported':v.score>=25?'weak':'conflict')) return null;
   if (!['estimated','sparse','no_support','unavailable'].includes(s?.supportStatus) ||
@@ -283,7 +286,7 @@ function phasesValid(c,n) {
       if (peak!=null && !frame(peak,lo,hi-(metrics[key+'PeakFraction']?1:0))) return false;
     }
     if (p.intent!==undefined) {
-      if (!cueEvidence(p.intent?.activity,{frames:hi-lo,intent:p.intent})) return false;
+      if (!cueEvidence(p.intent?.activity,{frames:hi-lo,intent:p.intent,total:c.frames},p)) return false;
       cue=Math.max(cue,cueStates.indexOf(p.intent.status));
     }
     if (p.gesture!==undefined) {

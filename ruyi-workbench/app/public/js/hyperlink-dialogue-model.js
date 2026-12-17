@@ -27,10 +27,12 @@ export function beatEdges(layer) {
 const sameKeys=(a,b)=>a && typeof a==='object' && !Array.isArray(a) &&
   Object.keys(a).length===Object.keys(b).length && Object.entries(b).every(([k,v])=>a[k]===v);
 
-function phaseInput(action,hand,frames) {
+function phaseInput(action,hand,frames,activity) {
   const seconds=frames/30;
   if (action==='pause') return {activity:'idle',seconds};
-  if (action==='step') return {activity:'walk',seconds,stepsMin:1,stepsMax:1};
+  // A legacy proposal explicitly requested walking with one landing.
+  // Preserve its existing checks when resuming against an older host.
+  if (action==='step') return {activity:activity==='walk'?'walk':'step',seconds,stepsMin:1,stepsMax:1};
   return {activity:'interaction',seconds,gesture:action,...(hand?{hand}:{})};
 }
 
@@ -81,7 +83,7 @@ export function checkedBeats(p,head,layer,input) {
       if (frame<30 || frame>300) return null;
       phases.push(phaseInput('pause',undefined,frame));
     }
-    phases.push(phaseInput(ask.action,hand,b.endFrame-frame));
+    phases.push(phaseInput(ask.action,hand,b.endFrame-frame,p.brief.phases[phases.length]?.activity));
     beats.push({...source,action:ask.action,hand,offsetMs:offset,targetMs:target,
       sourceFrame:frame,endFrame:b.endFrame,errorMs:error});
   }

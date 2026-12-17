@@ -1,5 +1,5 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, button, clipTitle, badge, coverageDetails } from './hyperlink-controls.js';
+import { text, note, heading, label, numberField, group, button, clipTitle, badge, coverageDetails, stepDetails } from './hyperlink-controls.js';
 import { runId, refRun } from './hyperlink-model.js';
 import { styles, skeletons, inventorySource, budgetMax, reasonCodes } from './hyperlink-brief-model.js';
 import { phaseActivities, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
@@ -58,6 +58,22 @@ function phaseRow(value,move) {
     limits.append(label(name,field));
     return field;
   });
+  const footLimits=bounds.slice(2);
+  const fixed=note(text('stepOnly'));
+  let previous=value.previousSteps || (value.activity==='step'?['','']:null);
+  function updateSteps() {
+    const single=motion.value==='step';
+    if (single && !previous) previous=footLimits.map(f=>f.value);
+    for (const [i,input] of footLimits.entries()) {
+      input.readOnly=single;
+      if (single) input.value='1';
+      else if (previous) input.value=previous[i];
+    }
+    if (!single) previous=null;
+    fixed.hidden=!single;
+  }
+  updateSteps();
+  motion.addEventListener('input',updateSteps);
   const json=el('textarea');
   json.name='constraints';
   json.rows=2;
@@ -65,7 +81,7 @@ function phaseRow(value,move) {
   json.spellcheck=false;
   json.dir='ltr';
   json.value=value.json??'';
-  edit.append(bar,limits,label('seqJson',json),note(text('seqAbsolute')));
+  edit.append(bar,limits,fixed,label('seqJson',json),note(text('seqAbsolute')));
   row.append(line,edit);
   function refresh(i,n,p) {
     row.dataset.phase=index.textContent=String(i+1);
@@ -81,6 +97,7 @@ function phaseRow(value,move) {
     toggle.classList.toggle('hl-phase-custom',!!json.value.trim() || bounds.some(f=>f.value!==''));
   }
   const save=()=>({activity:motion.value,seconds:seconds.value,...gestureChoice(gesture),json:json.value,
+    ...(previous?{previousSteps:previous}:{}),
     ...Object.fromEntries(bounds.map(f=>[f.name,f.value]))});
   const read=()=>({activity:motion.value,seconds:seconds.valueAsNumber,...gestureChoice(gesture),json:json.value,
     ...Object.fromEntries(bounds.map(f=>[f.name,optionalNumber(f)]))});
@@ -308,12 +325,27 @@ export function sequenceControls(form,ctx,item) {
 }
 
 const describe=r=>text(reasonCodes.includes(r)?'briefReason.'+r:'briefUnknown');
-function phaseStatus(p) {
+function phaseStatus(p,measured,ctx,active) {
   const line=el('div','hl-tools');
   line.dataset.phaseResult=String(p.index);
   line.append(badge(text('analysis.'+p.status),['passed','measured'].includes(p.status)?'':'warn'));
   for (const [k,key] of [['intent','briefActivity'],['gesture','seqGesture']]) {
     if (p[k]) line.append(badge(text(key)+' · '+text('cueState.'+p[k]),p[k]==='supported'?'':'warn'));
+  }
+  if (p.steps!==undefined) line.append(badge(text('trialMetric.steps')+' · '+(p.steps??text('noSignal'))));
+  const jump=measured && (frame=>{
+    if (active()) ctx.openClip(measured.ref,measured.sha256,{...measured,start:frame,end:frame+1});
+  });
+  if (p.step) stepDetails(line,p.step,jump);
+  if (!p.step?.stepFoot && p.stepFrames?.length) {
+    const {wrap,panel}=group('stepPositions');
+    const links=el('div','hl-tools');
+    for (const frame of p.stepFrames) {
+      const label=text('frame',{frame});
+      links.append(jump?button(label,()=>jump(frame)):badge(label));
+    }
+    panel.append(links,note(text(p.steps>12?'stepLimited':'stepScope')));
+    line.append(wrap);
   }
   return line;
 }
@@ -378,7 +410,7 @@ export function showSequence(result,data,ctx,edit,request) {
       open.setAttribute('aria-label',text('seqOpen',{n:p.index,range:coverage(p)}));
       row.append(open);
     } else row.append(note(coverage(p)));
-    if (data.audition) row.append(phaseStatus(data.audition.phases[p.index-1]));
+    if (data.audition) row.append(phaseStatus(data.audition.phases[p.index-1],measured,ctx,active));
     const problem=blocks.find(b=>b.index===p.index);
     if (problem) {
       for (const reason of new Set(problem.reasons.map(describe))) row.append(note(reason));

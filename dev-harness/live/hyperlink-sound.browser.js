@@ -242,7 +242,7 @@ const {ok}=suite;
     await click('[data-apply=beats]');
     await expect("document.querySelector('.hl-sequence [name=preset]')?.value==='beats' && document.querySelector('.hl-sequence [name=effort]').value==='stock' && document.querySelector('.hl-sequence [name=auditions]').value==='1' && !document.querySelector('.hl-estimate')",
       'handoff opens a stock-only scratch preset without running a preflight');
-    ok(await fx.evaluate("[...document.querySelectorAll('.hl-sequence [name=activity]')].map(n=>n.value).join()==='interaction,walk,interaction,interaction' && [...document.querySelectorAll('.hl-sequence [data-phase=\"2\"] [name^=steps]')].map(n=>n.value).join()==='1,1' && document.querySelector('.hl-sequence [data-phase=\"4\"] [name=gesture]').value==='look-up'"),
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-sequence [name=activity]')].map(n=>n.value).join()==='interaction,step,interaction,interaction' && [...document.querySelectorAll('.hl-sequence [data-phase=\"2\"] [name^=steps]')].map(n=>n.readOnly && n.value).join()==='1,1' && document.querySelector('.hl-sequence [data-phase=\"4\"] [name=gesture]').value==='look-up'"),
       'step count is fixed to one and a head-only gesture keeps no hand');
     ok(await fx.evaluate("document.querySelector('.hl-sequence [name=wholeStepsMin]').value==='1' && document.querySelector('.hl-sequence [name=wholeStepsMax]').value==='1'"),
       'the total step cap is preserved independently of the single-step phase');

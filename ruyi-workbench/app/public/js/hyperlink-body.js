@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { auditionTiming } from './hyperlink-timing.js';
 import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
-import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
+import { text, note, heading, label, group, badge, button, stepDetails } from './hyperlink-controls.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
   styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence, gripEvidence,
@@ -466,20 +466,23 @@ function signalValue(key,n) {
   return format(n,2)+(key.endsWith('Degrees')?'°':'');
 }
 
-function intentDetails(panel,summary,v) {
+function intentDetails(panel,summary,v,c,openClip) {
   const name=text('activity.'+v.activity);
   summary.append(badge(name+' · '+text('cueState.'+v.status),v.status==='supported'?'':'warn'));
   const why=el('div','hl-tools');
   if (Number.isFinite(v.score)) why.append(el('strong','',text('cueScore',{n:format(v.score)})));
-  for (const reason of v.reasons) why.append(badge(text('cueReason.'+reason)));
+  if (v.activity!=='step') for (const reason of v.reasons) why.append(badge(text('cueReason.'+reason)));
   panel.append(why);
   const s=v.signals;
+  if (v.activity==='step') stepDetails(panel,{...s,reason:v.reasons[0]},c?.ref && (frame=>{
+    openClip(c.ref,c.sha256,{ref:c.ref,sha256:c.sha256,frames:c.frames,start:frame,end:frame+1});
+  }));
   if (['stop','walk','run'].includes(v.activity)) {
     const speeds=cueSignals.slice(0,3).map(key=>Number.isFinite(s[key])?format(s[key],3):'—');
     panel.append(note(text('cueSpeed',{values:speeds.join(' → ')})));
   }
   const top={stop:'brakingFraction',turn:'absTurnDegrees',jump:'apexMetres',slide:'sidewaysFraction',
-    walk:'stepAlternations',run:'stepAlternations',idle:'doubleSupportFraction'}[v.activity];
+    walk:'stepAlternations',run:'stepAlternations',idle:'doubleSupportFraction',step:'doubleSupportFraction'}[v.activity];
   const {wrap,panel:body}=group('cueSignals');
   wrap.firstChild.append(' · ',text('cueSignal.'+top)+' '+signalValue(top,s[top]));
   const list=el('dl','hl-metrics');
@@ -666,7 +669,7 @@ function phaseDetails(panel,c,openClip) {
     if (c.ref) trialFinding(body,c,text('phaseView'),[p.startFrame,p.endFrame],openClip);
     if (p.gesture) gestureDetails(body,summary,c,p.gesture,openClip);
     trialChecks(body,segment,openClip,p);
-    if (p.intent) intentDetails(body,summary,p.intent);
+    if (p.intent) intentDetails(body,summary,p.intent,c,openClip);
   }
 }
 

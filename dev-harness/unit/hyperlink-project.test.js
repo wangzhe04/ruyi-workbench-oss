@@ -1067,6 +1067,11 @@ test('timed beats retain the project origin, a lead-in, handedness and the singl
     caps:{auditions:draft.fields.auditions},skeleton:'somaskel77',samples:1,query:''};
   const converted=sequenceRequest(base).brief;
   assert.deepEqual(converted.phases,phases);
+  const revised=phases.map((p,i)=>i===2?{...p,activity:'step'}:p);
+  const stepResult=check({brief:{...brief,phases:revised}});
+  assert.equal(stepResult.phases[2].activity,'step');
+  assert.deepEqual(sequenceRequest({...base,phases:stepResult.phases}).brief.phases,revised);
+  assert.equal(check({brief:{...brief,phases:revised.map((p,i)=>i===2?{...p,criteria:{stepsMin:0,stepsMax:1}}:p)}}),null);
   assert.deepEqual(converted.budget,budget);
   assert.deepEqual(converted.criteria,brief.criteria);
   assert.equal(check({brief:{...brief,criteria:undefined}}),null);
@@ -1226,6 +1231,54 @@ test('preview coverage proves an ordered prefix and separates the remaining inte
   assert.equal(previewCoverage({coverage:{scanned:12,total:36,considered:3,truncated:true}}),null);
 });
 
+test('a one-step phase fixes one landing and never changes ordinary walking or a whole-clip activity',async()=>{
+  const {sequenceRequest,phaseActivities}=await sequence;
+  const {activities,cueActivities}=await preflight;
+  assert.ok(phaseActivities.includes('step') && !activities.includes('step') && !cueActivities.includes('step'));
+  const input={query:'',style:'neutral',samples:1,steps:24,transition:5,skeleton:'somaskel77',effort:'stock'};
+  const request=p=>sequenceRequest({...input,phases:[{activity:'step',seconds:2,...p},{activity:'walk',seconds:1}]});
+  const {brief}=request({speedMin:.3});
+  assert.deepEqual(brief.phases[0].criteria,{stepsMin:1,stepsMax:1,speedMin:.3});
+  assert.equal(brief.phases[1].criteria,undefined);
+  assert.equal(brief.budget.generations,0);
+  for (const p of [{stepsMin:0},{stepsMax:2},{json:'{"criteria":{"stepsMin":2}}'}])
+    assert.equal(request(p).error,'seqCondition');
+});
+
+test('single-step evidence checks support, foot identity, absolute lift/landing, and explicit inconclusive cases',async()=>{
+  const {stepEvidence,stepScores}=await sequence;
+  const {cueEvidence}=await anatomy;
+  const span={startFrame:45,endFrame:99};
+  const values={stepFoot:'right',takeoffFrame:64,landingFrame:85,swingLiftMetres:.045517,
+    swingTravelMetres:.618133,stanceDriftMetres:0};
+  const signals={startSpeedMetresPerSecond:.101278,middleSpeedMetresPerSecond:.325467,endSpeedMetresPerSecond:.204978,
+    brakingFraction:0,apexMetres:0,sidewaysFraction:.19554,absTurnDegrees:7.670456,footLiftMetres:0,stepAlternations:0,
+    doubleSupportFraction:.611111,forwardFraction:.701161,supportStatus:'estimated',...values};
+  const intent={activity:'step',status:'supported',score:90,reasons:['single_step'],signals};
+  const source={...span,status:'passed',checks:{criteria:'passed'},metrics:{steps:1,stepFrames:[85]},intent};
+  const candidate={frames:54,total:270,intent};
+  assert.ok(!cueEvidence('step',candidate));
+  assert.equal(cueEvidence('step',candidate,source),intent);
+  for (const patch of [{stepFoot:'both'},{takeoffFrame:20},{landingFrame:86},{landingFrame:100},{takeoffFrame:83},
+    {swingTravelMetres:0},{stanceDriftMetres:null},{supportStatus:'sparse'}]) {
+    const changed={...intent,signals:{...signals,...patch}};
+    assert.ok(!cueEvidence('step',{...candidate,intent:changed},{...source,intent:changed}));
+  }
+  const projection={steps:1,stepFrames:[85],status:'passed',intent:'supported',step:{reason:'single_step',...values}};
+  assert.ok(stepEvidence(span,projection,270));
+  for (const reason of ['subtle_step','in_place','stance_unsteady','sliding_foot']) {
+    const intent=reason==='sliding_foot'?'conflict':'weak';
+    assert.ok(stepEvidence(span,{...projection,intent,step:{...values,reason}},270));
+  }
+  for (const [reason,n] of [['step_count',3],['apex_contact',2],['two_foot_takeoff',1],['ground_conflict',1],
+    ['missing_evidence',null],['support_uncertain',null],['step_window',0]]) {
+    const problem={steps:n,status:n===1?'passed':'failed',intent:stepScores[reason]===null?'inconclusive':'conflict',step:{reason}};
+    assert.ok(stepEvidence(span,problem,270));
+    assert.ok(!stepEvidence(span,{...problem,step:{reason,stepFoot:'left'}},270));
+  }
+  assert.ok(!stepEvidence(span,{...projection,intent:'conflict',step:{reason:'apex_contact'}},270));
+});
+
 test('sequence inspection binds the measured master and names only conflicts on valid phases',async()=>{
   const {sequenceRequest,sequenceLayout,sequencePresets,checkedSequence,measuredSource}=await sequence;
   const request=sequenceRequest({phases:sequencePresets.game,query:'',style:'neutral',samples:1,
@@ -1375,11 +1428,12 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {cueKeys,cueBounds,routeModes}=await preflight;
   const {footLockReasons,cycleReasons}=await model;
   const {setStates,setStages}=await actionSet;
-  const {sequencePresets,gestures}=await sequence;
+  const {sequencePresets,gestures,stepScores}=await sequence;
   const {gestureReasons}=await anatomy;
   const {beatIssues}=await dialogue;
   const {timeReasons}=await timing;
-  for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+  for (const [section,names] of Object.entries({activity:[...activities,'step'],style:styles,briefStage:stages,
+    stepReason:Object.keys(stepScores),stepFrame:['takeoff','landing'],
     mapAdviceReason:timeReasons,mapChoice:['regression','accepted','missing_evidence','no_change'],
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
     seqPreset:[...Object.keys(sequencePresets),'beats'],seqGesture:gestures,beatIssue:beatIssues,

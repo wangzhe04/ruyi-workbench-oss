@@ -201,6 +201,13 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     phaseGestureStatus:'inconclusive',phases:[firstPhase,{index:2,startFrame:60,endFrame:135,status:'inconclusive',
       checks:{criteria:'inconclusive'},metrics:{},issueCount:1,issues:[incompleteIssue],
       gesture:{kind:'look-up',hand:null,status:'inconclusive',reason:'window_outside_motion',metrics:{}}}]}]}});
+const single={stepFoot:'right',takeoffFrame:64,landingFrame:85,swingLiftMetres:.045517,swingTravelMetres:.618133,stanceDriftMetres:0};
+const stepPhase={index:2,startFrame:60,endFrame:120,status:'passed',checks:{criteria:'passed'},issueCount:0,issues:[],
+  metrics:{...footfalls,steps:1,stepFrames:[85]},intent:{activity:'step',status:'supported',score:90,reasons:['single_step'],
+    signals:{...stop.signals,...single}}};
+imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audition:{...segmented,recommendedIndex:1,
+  candidates:[{...best,index:1,checks:{phases:'passed'},phaseIntentStatus:'supported',phaseGestureStatus:'supported',
+    phases:[firstPhase,stepPhase]}]}});
 
 (async () => {
   let fx;
@@ -292,7 +299,7 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
         }
         if (data.action==='brief' && data.brief.id==='7'.repeat(64)) {
           const candidate='rlink:'+'2'.repeat(32)+':1';
-          const phases=['idle','walk','run','stop','turn'].map((activity,i)=>({index:i+1,reviewRequired:true,
+          const phases=['idle','step','run','stop','turn'].map((activity,i)=>({index:i+1,reviewRequired:true,
             activity,startFrame:[0,60,120,180,255][i],endFrame:[60,120,180,255,315][i]}));
           const limits={generations:1,candidates:1,reviews:1,auditions:2,repairs:0,frameSteps:7560};
           return json({briefId:data.brief.id,executed:false,step:4,stage:'stop',candidate,reviewRequired:true,
@@ -302,7 +309,8 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
             previews:[{ref:'rlink:'+'3'.repeat(32)+':2',startFrame:0,endFrame:hlTest.changedCoverage?236:240,full:false}],
             sequence:{frames:315,transition:5,phases},matches:[],
             audition:{run:'3'.repeat(32),eligible:1,total:1,measuredRef:candidate,measuredSha256:'3'.repeat(64),measuredCandidate:1,
-              phases:phases.map(p=>({index:p.index,status:'measured',intent:p.index===5?'weak':'supported'}))}});
+              phases:phases.map(p=>p.index===2?{index:2,status:'passed',intent:'supported',steps:1,stepFrames:[85],
+                step:{reason:'single_step',...${JSON.stringify(single)}}}:{index:p.index,status:'measured',intent:p.index===5?'weak':'supported'})}});
         }
         if (data.action==='brief' && (data.brief.phases || data.brief.id==='8'.repeat(64))) {
           if (data.brief.id) return json(hlTest.savedSequence);
@@ -984,6 +992,18 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-entry:nth-child(15)');
     ok(await wait("document.querySelector('.hl-audition')?.textContent.includes('原动作过短') && !document.querySelector('[data-trial-phase]:last-of-type button')"),
       'missing tail evidence cannot synthesize a gesture or a source jump');
+    await click('.hl-entry:nth-child(16)');
+    ok(await wait("!!document.querySelector('[data-step-reason=single_step]')"),
+      'a single foot transfer uses the step-specific receipt instead of the walking cue');
+    await click('[data-group=trialChecks] summary');
+    await click('[data-trial-phase="2"] summary');
+    ok(await evaluate("['右脚','第 64 帧','第 85 帧','45.5 毫米','618.1 毫米','漂移 0 毫米'].every(t=>document.querySelector('[data-trial-phase]:last-of-type').innerText.includes(t))"),
+      'a single transfer distinguishes the swing foot, height, distance, and an observed zero support drift');
+    await click('[data-step=takeoff]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input')].map(f=>f.value).join()==='64,64'"),
+      'the step lift button seeks one absolute source frame without changing the selected version');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(16)')")) throw Error('missing step history');
     await click('.hl-entry:nth-child(14)');
     if (!await wait("!!document.querySelector('[data-trial-phase] [data-group=gestureMeasures]') && !document.querySelector('.hl-pane').textContent.includes('原动作过短')")) throw Error('phase evidence not restored');
     await click('[data-group=trialChecks] summary');
@@ -1562,6 +1582,8 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('[data-coverage=partial]')?.innerText.includes('240–314') && document.querySelectorAll('[data-phase-result]').length===5 && document.querySelectorAll('[data-open-phase]').length===5 && !document.querySelector('[name=stockClip],[data-draft=brief]')"),
       'measured phase results remain bound to the assessed source and label the exact preview gap without asking for another generation');
+    ok(await evaluate("['Right foot','64','85','45.5 mm','618.1 mm'].every(s=>document.querySelector('[data-phase-result=\"2\"]').innerText.includes(s)) && !!document.querySelector('[data-phase-result] button[data-step=landing]')"),
+      'the projected sequence shows the same measured step and frame links as the full report');
     ok(await evaluate("[...document.querySelectorAll('.hl-brief-modes,.hl-phase-list li,.hl-brief-result,.hl-brief .hl-tools')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'measured state badges and the partial-coverage warning fit a compact screen');
     await evaluate('hlTest.changedCoverage=true');
