@@ -4750,6 +4750,30 @@
       ]
     },
     {
+      "file": "04js-motion-policy.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionPolicy"
+      ],
+      "requires": []
+    },
+    {
+      "file": "04jt-motion-assessment.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionAssessment"
+      ],
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04ju-hyperlink-catalog.js",
       "layer": "unclassified",
       "provides": [
@@ -4833,7 +4857,22 @@
       "provides": [
         "RuyiMotionEvidence"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "04js-motion-policy.js",
+          "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jt-motion-assessment.js",
+          "symbol": "RuyiMotionAssessment",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
     },
     {
       "file": "04jz-hyperlink-plans.js",
@@ -4981,6 +5020,13 @@
           "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04jt-motion-assessment.js",
+          "symbol": "RuyiMotionAssessment",
+          "kinds": [
+            "read"
           ]
         },
         {

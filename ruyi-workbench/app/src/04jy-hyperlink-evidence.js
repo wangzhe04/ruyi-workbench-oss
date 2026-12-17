@@ -110,15 +110,25 @@ const RuyiMotionEvidence=(()=>{
     if (v?.schema!=='ruyi.motion.analysis.v1' || !['measured','passed','inconclusive','failed'].includes(v.status) ||
         !framelist([v.sourceStart,v.sourceEnd],0,9600) || v.frames!==v.sourceEnd-v.sourceStart ||
         !finite(v.fps,0.01,240) || !integer(v.joints,1,1024) || !/^[a-zA-Z0-9_.-]{1,48}$/.test(v.skeleton) ||
-        v.contactSource!=='fk_velocity_height' || !Array.isArray(v.issues) || v.issues.length>64) return;
+        v.contactSource!=='fk_velocity_height' || !Array.isArray(v.issues) || v.issues.length>184) return;
     const checked=targets(v.targets,v.sourceStart,v.sourceEnd), metrics=metricsView(v.metrics);
     if (!checked || !v.limits || !v.metrics) return;
     const measured=v.scene!==undefined?scene(v.scene,v.sourceStart,v.sourceEnd):null;
     if (v.scene!==undefined && !measured) return;
+    const body=v.space!==undefined?RuyiMotionAssessment.space(v.space,v.sourceStart,v.sourceEnd):null;
+    const bio=v.biomechanics!==undefined?RuyiMotionAssessment.biomechanics(v.biomechanics,v.sourceStart,v.sourceEnd,v.fps,true):null;
+    if (v.space!==undefined && !body || v.biomechanics!==undefined && !bio) return;
+    const extra=RuyiMotionAssessment.diagnosticIssues(body,bio);
+    const remaining=extra.slice();
     const issues=[];
     const sceneIssues=new Set();
     for (const issue of v.issues) {
       const {metric,value,limit,frames,action}=issue||{};
+      const special=remaining.findIndex(r=>sameSettings(r,issue));
+      if (special>=0) {
+        issues.push(remaining.splice(special,1)[0]);
+        continue;
+      }
       if (metric==='sceneContactErrorMetres' || metric==='scenePenetrationMetres') {
         const r=measured?.constraints[issue.index-1], contact=r?.mode==='contact';
         if (!r || sceneIssues.has(issue.index) || r.index!==issue.index || r.status==='passed' || r.joint!==issue.joint ||
@@ -146,10 +156,11 @@ const RuyiMotionEvidence=(()=>{
     const missed=checked.filter(t=>!t.passed);
     const state=!expected.length && !checked.length?'measured':!failures.length && !missed.length?'passed':
       missed.length || failures.some(([k,n])=>finite(metrics[k]) && metrics[k]>n)?'failed':'inconclusive';
-    const combined=!measured?state:state==='failed'||measured.failedCount?'failed':
-      state==='inconclusive'||measured.unknownCount?'inconclusive':'passed';
-    if (v.status!==combined || measured && (v.numericStatus!==state || sceneIssues.size!==measured.failedCount+measured.unknownCount) ||
-        issues.length!==failures.length+missed.length+sceneIssues.size) return;
+    const signals=[state,measured?.status,body?.status,bio?.status];
+    const combined=['failed','inconclusive','passed','measured'].find(k=>signals.includes(k));
+    if (v.status!==combined || (measured||body||bio) && v.numericStatus!==state ||
+        measured && sceneIssues.size!==measured.failedCount+measured.unknownCount || remaining.length ||
+        issues.length!==failures.length+missed.length+sceneIssues.size+extra.length) return;
     for (const [k,n] of failures) {
       const value=metrics[k];
       if (!issues.some(i=>i.metric===k && i.limit===n && (finite(value) && value>n?i.value===value:
@@ -159,7 +170,8 @@ const RuyiMotionEvidence=(()=>{
         i.value===t.errorMetres && i.limit===t.toleranceMetres))) return;
     return {status:v.status,frames:v.frames,fps:v.fps,sourceStart:v.sourceStart,sourceEnd:v.sourceEnd,
       joints:v.joints,skeleton:v.skeleton,contactSource:v.contactSource,metrics,limits:Object.fromEntries(expected),issues,
-      targets:checked,profile:profile(v.profile),loop:cycle(v.loop),...(measured?{scene:measured,numericStatus:state}:{})};
+      targets:checked,profile:profile(v.profile),loop:cycle(v.loop),...(measured||body||bio?{numericStatus:state}:{}),
+      ...(measured?{scene:measured}:{}),...(body?{space:body}:{}),...(bio?{biomechanics:bio}:{})};
   }
   function validTargets(list) {
     if (!Array.isArray(list) || !list.length || list.length>32) return false;
@@ -179,7 +191,8 @@ const RuyiMotionEvidence=(()=>{
     const out={};
     for (const [k,v] of Object.entries(input)) {
       if (['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene'].includes(k) && typeof v==='boolean' ||
-          k==='scene' && sceneRequest(v) ||
+          k==='scene' && sceneRequest(v) || k==='space' && RuyiMotionPolicy.space(v) ||
+          k==='biomechanics' && RuyiMotionPolicy.biomechanics(v) || k==='repairBiomechanics' && typeof v==='boolean' ||
           k==='rootMotion' && ['travel','inPlace','pelvis'].includes(v) ||
           k==='loopMode' && ['travel','inPlace'].includes(v) ||
           k==='groundMetres' && finite(v,-10000,10000) ||
@@ -259,5 +272,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,promptBatch});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch});
 })();

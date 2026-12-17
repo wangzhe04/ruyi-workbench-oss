@@ -4,7 +4,7 @@
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_loop']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop']);
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const token = /^[a-z][a-z0-9_.-]{0,47}$/;
@@ -171,6 +171,10 @@ Object.assign(RuyiHyperLink, (() => {
       if (a.loop) row.loop=RuyiMotionEvidence.loop(a.loop,a.frames);
       if (a.targets) row.targets=RuyiMotionEvidence.targets(a.targets,0,a.frames);
       if (a.scene) row.scene=RuyiMotionEvidence.scene(a.scene,0,a.frames);
+      if (a.space) row.space=RuyiMotionAssessment.space(a.space,0,a.frames);
+      if (a.sceneSummary) row.sceneSummary=RuyiMotionAssessment.summary(a.sceneSummary,false);
+      if (a.spaceSummary) row.spaceSummary=RuyiMotionAssessment.summary(a.spaceSummary,true);
+      if (a.biomechanics) row.biomechanics=RuyiMotionAssessment.biomechanics(a.biomechanics,0,a.frames,a.fps);
       if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
     }
     if (['proxy','preview'].includes(row.role) && typeof a?.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
@@ -246,7 +250,9 @@ Object.assign(RuyiHyperLink, (() => {
     // A negative result is valid diagnostic evidence. Keep the measured
     // issue, never turn a failed constraint into a positive delivery check.
     if (checks.some(c => c.status === 'invalid' || c.status==='failed' &&
-        !(c.name==='scene_constraints' && ['motion_analyze','motion_loop','motion_compose'].includes(link.operation)) &&
+        !(['scene_constraints','space_constraints','biomechanics_limits'].includes(c.name) &&
+          ['motion_analyze','motion_loop','motion_compose'].includes(link.operation)) &&
+        !(c.name==='audition_constraints' && link.operation==='motion_audition') &&
         !(link.operation==='motion_analyze' && c.name==='analysis_limits') &&
         !(['motion_loop','motion_compose'].includes(link.operation) && c.name==='effector_targets'))) item.state = 'invalid';
     return item;
@@ -640,7 +646,7 @@ Object.assign(RuyiHyperLink, (() => {
       const scenes=row.checks.filter(c=>c.name==='scene_constraints');
       const authored=link.artifacts.filter(a=>a.scene!==undefined);
       const diagnostic=row.operation==='motion_analyze';
-      if (scenes.length || authored.length || link.settings?.scene!==undefined || link.settings?.repairScene ||
+      if (scenes.length && row.operation!=='kimodo_generate' || authored.length || link.settings?.scene!==undefined || link.settings?.repairScene ||
           link.analysis?.scene!==undefined) {
         const file=authored[0];
         const measured=diagnostic ? row.analysis?.scene :
@@ -652,6 +658,7 @@ Object.assign(RuyiHyperLink, (() => {
           row.state='invalid';
         else if (!diagnostic && measured.status!=='passed') row.delivery='scene_unmet';
       }
+      if (!row.legacy && !RuyiMotionAssessment.reconcile(row,link,qualityLimits,RuyiMotionEvidence)) row.state='invalid';
       if (row.operation==='kimodo_generate' && link.replaceRange) {
         const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1}=link.replaceRange;
         if (safePath(source) && row.sourceHashes?.[source] && bounded(startFrame,9599) && bounded(endFrame,9600) &&
@@ -954,7 +961,7 @@ Object.assign(RuyiHyperLink, (() => {
       unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
   }
   function reuseCandidate(row) {
-    return row?.state==='done' && !row.scope && !row.legacy && !['targets_unmet','scene_unmet'].includes(row.delivery) && row.artifacts?.length>0 &&
+    return row?.state==='done' && !row.scope && !row.legacy && !['targets_unmet','scene_unmet','space_unmet','biomechanics_unmet'].includes(row.delivery) && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
   }
@@ -1203,6 +1210,7 @@ Object.assign(RuyiHyperLink, (() => {
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
+        ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         previews:matches.sort((x,y)=>y.row.updated-x.row.updated).slice(0,8).map(p=>p.a)};
     });
@@ -1521,7 +1529,27 @@ Object.assign(RuyiHyperLink, (() => {
       }
       const row = await lookup(args.run);
       if (!row) return missing();
-      if (args.action === 'inspect') return { ok: true, receipt: view(row), cached: true, recheck: row.jobId ? 'kimodo_status' : undefined };
+      if (args.action === 'inspect') {
+        const receipt=view(row);
+        if (row.audition) {
+          const items=[];
+          for (const c of row.audition.candidates) {
+            const path=row.sources.find(p=>row.sourceHashes?.[p]===c.sha256);
+            let match;
+            if (path && Object.values(row.sourceHashes).filter(d=>d===c.sha256).length===1) {
+              for (const suffix of ['','/masters']) {
+                const source=await lookup(short(row.identity+'/'+path.split('/')[1]+suffix));
+                if (!delivered(source)) continue;
+                match=source.artifacts.find(a=>a.path===path && a.role==='master' && a.sha256===c.sha256)?.ref;
+                if (match) break;
+              }
+            }
+            items.push(match?{...c,ref:match}:c);
+          }
+          receipt.audition={...row.audition,candidates:items};
+        }
+        return { ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined };
+      }
       if (args.action === 'compare') {
         const other = await lookup(args.other);
         if (!other || row.profile !== other.profile) return missing();

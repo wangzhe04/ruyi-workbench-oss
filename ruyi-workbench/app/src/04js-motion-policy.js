@@ -1,0 +1,69 @@
+// Host-side bounds match the 2.0 worker. Keep executable planning parameters
+// separate from measured outputs, free-form prompts, paths and editor grants.
+const RuyiMotionPolicy=(()=>{
+  const finite=(n,lo,hi)=>Number.isFinite(n) && n>=lo && n<=hi;
+  const integer=(n,lo,hi)=>Number.isSafeInteger(n) && finite(n,lo,hi);
+  const fields=(v,keys)=>!!v && typeof v==='object' && !Array.isArray(v) &&
+    Object.keys(v).every(k=>keys.includes(k) && v[k]!==null && v[k]!==undefined);
+  const list=(v,max)=>Array.isArray(v) && integer(v.length,1,max);
+  const vector=v=>Array.isArray(v) && v.length===3 && v.every(n=>finite(n,-10000,10000));
+  const effectors=['left-hand','right-hand','left-foot','right-foot'];
+  const joints=['body','pelvis','head','torso','left-arm','right-arm','left-leg','right-leg',...effectors];
+  const spaceKeys=['joint','mode','startFrame','endFrame','position','boxMin','boxMax','radiusMetres','toleranceMetres'];
+  function space(rows) {
+    return list(rows,24) && rows.every(r=>fields(r,spaceKeys) && joints.includes(r.joint) &&
+      integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600) &&
+      finite(r.toleranceMetres??0,0,.25) &&
+      (r.mode==='reach' ? effectors.includes(r.joint) && r.radiusMetres===undefined :
+        ['inside','avoid'].includes(r.mode) && !r.position && finite(r.radiusMetres,0,.5) && r.radiusMetres>0) &&
+      (r.position!==undefined ? vector(r.position) && !r.boxMin && !r.boxMax :
+        vector(r.boxMin) && vector(r.boxMax) && r.boxMin.every((n,i)=>n<r.boxMax[i])));
+  }
+  const activities=['general','idle','walk','run','turn','jump','interaction','dance','stop','slide'];
+  const styles=['neutral','restrained','expressive'];
+  const both=labels=>['left','right'].flatMap(s=>labels.map(x=>s+x));
+  const bones=['lowerSpine','middleSpine','upperSpine','neck',...both(['UpperArm','Forearm','Wrist','Thigh','Shin','Ankle'])];
+  const angles=[...both(['ElbowFlexion','KneeFlexion']),'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw',
+    ...bones.flatMap(b=>[b+'Swing',b+'Twist'])];
+  const bounds={minDegrees:[-180,180],maxDegrees:[-180,180],maxSpeedDegreesPerSecond:[0,43200],maxChangeDegreesPerFrame:[0,180]};
+  const checkKeys=['metric','kind','weight',...Object.keys(bounds)];
+  function biomechanics(v) {
+    if (!fields(v,['activity','style','limits']) || !activities.includes(v.activity??'general') ||
+        !styles.includes(v.style??'neutral')) return false;
+    if (!v.limits) return v.limits===undefined;
+    const used=new Set();
+    return list(v.limits,24) && v.limits.every(r=>{
+      if (!fields(r,checkKeys) || !angles.includes(r.metric) || !['hard','soft'].includes(r.kind) ||
+          r.weight!==undefined && (r.kind!=='soft' || !finite(r.weight,.1,10)) ||
+          r.minDegrees>r.maxDegrees || !Object.keys(bounds).some(k=>Object.hasOwn(r,k)) ||
+          Object.entries(bounds).some(([k,range])=>k in r && !finite(r[k],...range))) return false;
+      const key=r.kind+'/'+r.metric;
+      if (used.has(key)) return false;
+      used.add(key);
+      return true;
+    });
+  }
+  const criterionBounds={
+    framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
+    turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
+    displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
+    maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],
+    maxLoopRotationDegrees:[0,180],maxLoopContactMismatch:[0,4]
+  };
+  function criteria(v,loopMode) {
+    if (!fields(v,['grip',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    for (const [k,n] of Object.entries(v)) {
+      if (k==='grip') {
+        if (!fields(n,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
+            !finite(n.distanceMetres,0,5) || !finite(n.toleranceMetres,0,1) || !integer(n.startFrame??0,0,9599) ||
+            !integer(n.endFrame??9600,(n.startFrame??0)+1,9600)) return false;
+        continue;
+      }
+      if (!(k.startsWith('frames')||k==='maxLoopContactMismatch'?integer:finite)(n,...criterionBounds[k]) ||
+          k.includes('Min') && n>v[k.replace('Min','Max')] || k.startsWith('maxLoop') && !loopMode) return false;
+    }
+    return true;
+  }
+  return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
+    criteria,criterionBounds,joints,effectors});
+})();

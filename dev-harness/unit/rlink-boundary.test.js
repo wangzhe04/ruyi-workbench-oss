@@ -840,6 +840,66 @@ test('negative analysis is diagnostic evidence, and can never claim a different 
   assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis,undefined);
 });
 
+test('audition preserves feasibility before scores, binds each source and rejects a forged recommendation',async()=>{
+  const a=complete(sha('aud:a').slice(0,32),sha('aa')),b=complete(sha('aud:b').slice(0,32),sha('bb'));
+  const refs=[];
+  for (const master of [a,b]) refs.push((await status(master)).rlink.artifacts[0].ref);
+  const masters=[a,b].map(s=>s.rlink.artifacts[0]);
+  const body={schema:'ruyi.motion.audition.v1',status:'passed',count:2,briefId:sha('brief'),
+    eligibleCount:1,recommendedIndex:2,reviewRequired:true,candidates:[
+      {index:2,sha256:masters[1].sha256,frames:60,fps:30,joints:77,status:'passed',eligible:true,
+        checks:{space:'passed'},score:38,issueCount:0,issues:[],metrics:{spaceMaxPenetrationMetres:0}},
+      {index:1,sha256:masters[0].sha256,frames:60,fps:30,joints:77,status:'failed',eligible:false,
+        checks:{space:'failed'},score:99,issueCount:1,issues:[{metric:'spacePenetrationMetres',joint:'body',
+          action:'review_space_collision',value:.02,limit:0,frames:[20,22]}],metrics:{spaceMaxPenetrationMetres:.02}}]};
+  let count=0;
+  const run=async mutate=>{
+    const v=structuredClone(body),id=sha('aud:job'+(++count)).slice(0,32);
+    mutate(v);
+    const file='jobs/'+id+'/audition.json';
+    return status({ok:true,id,state:'done',files:[file],rlink:{schema,profile:'motion',operation:'motion_audition',
+      checks:[{name:'artifact_integrity',status:'passed'},{name:'audition_constraints',status:v.status}],
+      sources:masters.map(m=>m.path),sourceHashes:Object.fromEntries(masters.map(m=>[m.path,m.sha256])),
+      artifacts:[{type:'motion.audition',role:'metadata',bytes:333,path:file,sha256:sha('report')}],audition:v}});
+  };
+  const good=await run(()=>{});
+  assert.equal(good.rlink.state,'done');
+  const inspected=await link.inspect({action:'inspect',run:good.rlink.run},ctx,config);
+  assert.deepEqual(inspected.receipt.audition.candidates.map(x=>x.ref),refs.reverse());
+  for (const change of [
+    x=>x.recommendedIndex=1, x=>x.candidates.reverse(), x=>x.candidates[0].sha256=sha('swapped'),
+    x=>x.candidates[1].index=2,x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
+    x=>x.candidates[1].issues[0].frames=[59,61],x=>x.candidates[1].issues[0].action='read_private_data'
+  ]) assert.equal((await run(change)).rlink.state,'invalid');
+});
+
+test('body checks require support, compatible ranges, unambiguous metrics and honest rankings',async()=>{
+  const {RuyiMotionPolicy:p,RuyiMotionAssessment:q}=loadServerInternals(['RuyiMotionPolicy','RuyiMotionAssessment']);
+  const policy={activity:'turn',style:'neutral',limits:[{metric:'shoulderPelvisYaw',kind:'hard',maxDegrees:30}]};
+  assert.equal(p.biomechanics(policy),true);
+  for (const extra of [{weight:2},{minDegrees:45},{metric:'unknown'},{maxDegrees:181},{maxDegrees:NaN}])
+    assert.equal(p.biomechanics({...policy,limits:[{...policy.limits[0],...extra}]}),false);
+  const row={joint:'body',mode:'avoid',boxMin:[0,0,0],boxMax:[1,1,1],radiusMetres:.05};
+  assert.equal(p.space([row]),true);
+  assert.equal(p.space([{...row,boxMin:row.boxMax}]),false);
+  assert.equal(p.criteria({grip:{distanceMetres:.4,toleranceMetres:.02},riseMinMetres:.2}),true);
+  assert.equal(p.criteria({turnMinDegrees:80,turnMaxDegrees:10}),false);
+  const bi={schema:'ruyi.motion.biomechanics.v1',status:'measured',activity:'walk',style:'neutral',
+    sourceStart:0,sourceEnd:60,score:90,eligible:true,hardFailures:0,unknownCount:0,softWarnings:0,highlights:[],
+    support:{source:'fk_velocity_height',status:'estimated',leftFraction:.5,rightFraction:.5,doubleFraction:0,airFraction:0,transitions:2}};
+  assert.deepEqual(q.biomechanics(bi,0,60,30),bi);
+  assert.equal(q.biomechanics({...bi,support:{...bi.support,airFraction:.5}},0,60,30),undefined);
+  assert.equal(q.biomechanics(bi,1,61,30),undefined);
+  const r=complete(sha('rank').slice(0,32));
+  Object.assign(r.rlink.artifacts[0],{candidate:1,biomechanics:bi});
+  r.rlink.ranking=[{rank:1,candidate:1,score:90,eligible:true,status:'measured'}];
+  const ranked=await status(r);
+  assert.equal(ranked.rlink.state,'done');
+  assert.deepEqual((await link.inspect({action:'library',run:ranked.rlink.run},ctx,config)).items[0].ranking,r.rlink.ranking[0]);
+  r.rlink.ranking[0].score=100;
+  assert.equal((await status(r)).rlink.state,'invalid');
+});
+
 test('portable timelines rebind verified local files, never import capabilities or auto-pick ambiguous candidates',async()=>{
   const left=contextFor(fs.mkdtempSync(path.join(root,'left-'))),right=contextFor(fs.mkdtempSync(path.join(root,'right-')));
   const read=(context,action,args={})=>link.inspect({action,track:'take',...args},context,config);

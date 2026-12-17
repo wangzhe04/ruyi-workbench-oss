@@ -43,15 +43,25 @@ async function main() {
       if (manifest.analysis) {
         assert.equal(item.analysis.status,manifest.analysis.status);
         assert.equal(item.analysis.scene?.status,manifest.analysis.scene?.status);
+        if (manifest.analysis.space) assert.deepEqual(item.analysis.space,manifest.analysis.space);
+        if (manifest.analysis.biomechanics) assert.deepEqual(item.analysis.biomechanics,manifest.analysis.biomechanics);
       }
+      if (manifest.audition) {
+        const report={...item.audition,candidates:item.audition.candidates.map(({ref,...row})=>row)};
+        assert.deepEqual(report,manifest.audition);
+        assert(!item.audition.candidates.some(r=>r.ref && !/^rlink:[a-f0-9]{32}:\d+$/.test(r.ref)));
+      }
+      if (manifest.ranking) assert.deepEqual(item.ranking,manifest.ranking);
       for (const [i,a] of manifest.artifacts.entries()) {
         const local=item.artifacts[i];
         assert.equal(local.sha256,a.sha256);
         if (a.scene) {
           assert.equal(local.scene.status,a.scene.status);
           assert.equal(local.scene.constraints.length,a.scene.constraints.length);
-          assert.equal(item.delivery==='scene_unmet',a.scene.status!=='passed');
+          if (!a.space && !a.biomechanics) assert.equal(item.delivery==='scene_unmet',a.scene.status!=='passed');
         }
+        for (const k of ['biomechanics','space','spaceSummary','sceneSummary'])
+          if (a[k]) assert.deepEqual(local[k],a[k]);
       }
       console.log('PASS',id,item.operation,item.state,item.delivery,manifest.analysis?.status||'');
     }
