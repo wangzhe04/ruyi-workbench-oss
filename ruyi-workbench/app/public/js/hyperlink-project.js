@@ -203,6 +203,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         const clip = view === 'library';
         const id = clip ? row.ref : row.run;
         const entry = button('', () => selectItem(row,id),'hl-entry');
+        if (clip && positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
         const line = el('span','hl-line');
         line.append(el('strong','',clip ? clipTitle(row) : opName(row)),
           clip ? el('span','hl-id',row.run.slice(0,6)) : badge(statusText(row.state),row.state === 'invalid' ? 'warn' : ''));
