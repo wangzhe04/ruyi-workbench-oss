@@ -1,6 +1,14 @@
-# Ruyi HyperLink v1 工作台接入
+# Ruyi HyperLink 2.0 工作台接入
 
-本模块把已获授权的长任务、素材来源、可检验的结果和项目选择关联起来。组件侧的[协议与 JSON Schema](https://github.com/wangzhe04/ruyi-toolbox/blob/hyperlink-v1.0.0/docs/10-ruyi-hyperlink.md)由 Toolbox 仓库维护。运行不依赖在线文档。
+本模块把已获授权的长任务、素材来源、可检验的结果和项目选择关联起来。产品版本 2.0 沿用 `ruyi.hyperlink.v1`。组件侧的回执和 JSON Schema 由 Toolbox 仓库维护，原版协议见[历史说明](https://github.com/wangzhe04/ruyi-toolbox/blob/hyperlink-v1.0.0/docs/10-ruyi-hyperlink.md)。2.0 候选包内的 `Offline/docs` 收录同版本说明。打开[动作项目面板指南](ruyi-hyperlink-project.md)可按步骤审片、对齐和保存计划。
+
+## 2.0 的行为边界
+
+- 候选使用源路径和 SHA-256 匹配预览、评分、分析和工程结果。`kimodo_status` 的 `scope=masters` 会产生独立的主件回执。丢失辅助文件后可重新生成独立审片。主件核验失败则同时撤销原来的完整交付。支持显式选择部分批次中已通过的单个主件。
+- `POST /api/hyperlink/project` 接收当前会话及受支持的项目动作。编辑遵循会话权限，写入时再次核对项目和修订号。`/api/hyperlink/preview` 与 `/api/hyperlink/master` 只接受本地已登记的引用及预期摘要，按实际字节核对。两者均要求 POST、工作台令牌和可见的引擎，单份文件最多 128 MiB。后者仅下载 NPZ。网页不能指定本机路径或触发工程写入。
+- 计划保存依赖图快照和输入指纹。重算结果要和预期源摘要、帧区间、参数及长度一致。即便直接裁剪落在编辑区间以外，只要还有一条受影响的文件依赖就不能跳过。跨计划复用成功任务时先重新查询状态。参数不足、旧资产失效或工程写入需要人工处理。
+- 摘要查询使用进程内索引。每次请求都重新枚举项目并检查文件身份、大小和时间戳。最近修改的记录直接读取。索引受 16,384 条及 48 MiB 原始 JSON 字节上限约束。关闭工作台后可以重建。计划执行仍按作业 ID 和原始记录核对，时间戳不能证明模型文件完好。
+- 剪辑清单只迁移时间关系和素材指纹。目标项目必须已登记可访问文件。缺失、匹配不唯一或候选与审片不一致时要求补充绑定。保存使用当前修订号，成功产生新版本。清单不包含工程写权限、模型凭据或对话内容。
 
 ## 使用
 
@@ -16,6 +24,11 @@
 |---|---|
 | `hyperlink {action:"capabilities"}` | 检查当前登记和会话允许的类型。运行时模型、资源和约束请继续使用 `kimodo_info` |
 | `hyperlink {action:"list",profile:"motion",offset:0}` | 每次最多 20 条本项目摘要，可省略类型筛选 |
+| `hyperlink {action:"library",query:"SOMA",framesMin:30}` | 每次返回一页候选及匹配的预览和诊断。可按骨架、帧长、起止支撑状态筛选 |
+| `hyperlink {action:"compare",ref,otherRef}` | 对比两个不同主件，同一次生成的候选也可比较 |
+| `hyperlink {action:"plans"}` 或 `hyperlink {action:"plan",planId}` | 恢复已保存计划，展示可执行、等待、复核、已完成及失效的节点 |
+| `hyperlink_select {track:"walk",expectedRevision:1,planFrom,run,digest,ref}` | 保存从当前选择到新主件的重建计划，轨道保持原样 |
+| `hyperlink {action:"export",track:"walk"}` 和 `hyperlink {action:"rebind",manifest}` | 导出选择或在接收项目预检。以 `hyperlink_select` 显式保存 |
 | `hyperlink {action:"inspect",run}` | 读取历史记录、摘要、帧段、证据和可复用引用。需要核验实际文件时重新调用 `kimodo_status` |
 | `hyperlink {action:"compare",run,other}` | 比较两个同类任务的主文件和已检查项目 |
 | `hyperlink {action:"observe",run,seam:0}` | 根据接缝提出 `file_read` 取帧参数。超过 20 帧会标明部分覆盖。用户或 Agent 需选择对应版本、帧率和画面范围的预览 |

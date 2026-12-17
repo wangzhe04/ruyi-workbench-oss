@@ -39933,7 +39933,7 @@ Object.assign(RuyiHyperLink, (() => {
         a.path.split('/')[1]!==row.jobId || !row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) return null;
     let parent=row;
     if (master) {
-      if (!['kimodo_generate','motion_compose','motion_loop'].includes(row.operation) ||
+      if (!['kimodo_generate','kimodo_convert','motion_compose','motion_loop'].includes(row.operation) ||
           a.role!=='master' || a.type!=='motion.clip' || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(a.path)) return null;
     } else {
       if (row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&
