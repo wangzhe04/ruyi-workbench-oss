@@ -1,6 +1,7 @@
 'use strict';
 // Opt-in only. The supplied test registry must contain a completed two-take
-// generation (only take 2 reviewed) and its downstream composition. All
+// generation (only take 2 reviewed), its downstream composition and optionally
+// a separate full-length review of take 1 for a dual-player check. All
 // selections, markers and plans belong to the disposable fixture project.
 // No fetch shims, provider credentials, resubmission or editor calls.
 require('../lib/self-isolate-home.js');
@@ -11,6 +12,7 @@ const {createHash} = require('node:crypto');
 const {startBrowserFixture} = require('../lib/browser-fixture');
 const {createRunner} = require('../lib/harness');
 const [registry,...jobs] = process.argv.slice(2);
+const paired=jobs.length===3;
 const suite = createRunner('HYPERLINK LIVE BROWSER');
 const {ok} = suite;
 
@@ -18,8 +20,8 @@ const {ok} = suite;
   let fx;
   try {
     if (!path.isAbsolute(registry || '') || !fs.existsSync(path.join(registry,'components','kimodo.json')) ||
-        jobs.length !== 2 || jobs.some(id=>!/^[a-f0-9]{32}$/.test(id))) {
-      throw Error('Usage: node dev-harness/live/hyperlink-project.browser.js <absolute-test-registry> <generation-id> <composition-id>');
+        ![2,3].includes(jobs.length) || jobs.some(id=>!/^[a-f0-9]{32}$/.test(id))) {
+      throw Error('Usage: node dev-harness/live/hyperlink-project.browser.js <absolute-test-registry> <generation-id> <composition-id> [review-id]');
     }
     fx = await startBrowserFixture({
       ok,prefix:'ruyi-hl-live-',
@@ -30,7 +32,7 @@ const {ok} = suite;
         const out = execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,...jobs,'--subtitle-fixture'],
           {encoding:'utf8',windowsHide:true,timeout:120000});
         const {masters,previews}=JSON.parse(out.trim().split('\n').at(-1));
-        if (masters!==3 || previews!==1) throw Error('Expected three masters and one verified preview');
+        if (masters!==3 || previews!==(paired?2:1)) throw Error('Unexpected master or review count');
       },
       async prepare(f) {
         const result = await f.request('POST','/api/sessions',{cwd:f.work,title:'HyperLink',mcpServers:['toolbox-kimodo']});
@@ -85,7 +87,7 @@ const {ok} = suite;
     await click('#hyperlinkProjectBtn');
     await expect("document.querySelectorAll('.hl-entry').length===3",'real receipts loaded through authenticated project route');
     await click(first);
-    ok(await fx.evaluate("!document.querySelector('.hl-player')"),'take 1 does not use the other preview');
+    ok(await fx.evaluate("!!document.querySelector('.hl-player')")===(paired),'take 1 only uses its own review');
     await click(second);
     const hash=await fx.evaluate("document.querySelector('.hl-meta code:nth-of-type(2)').textContent.trim().split(' ').at(-1)");
     await click('[data-download=master]');
@@ -128,8 +130,35 @@ const {ok} = suite;
     ok(await fx.evaluate("document.querySelector('.hl-entry[data-candidate=\"2\"] .hl-role')?.textContent==='A' && document.querySelector('.hl-entry[data-candidate=\"1\"] .hl-role')?.textContent==='B'"),
       'left rail marks both candidate identities');
     await click('.hl-pinning .primary');
-    await expect("!!document.querySelector('[data-group=rebuild]') && !document.querySelector('.hl-player')",
-      'uneven coverage leaves metrics and a rebuild estimate without playback');
+    await expect("!!document.querySelector('[data-group=rebuild]') && !!document.querySelector('.hl-player')==="+paired,
+      'playback is offered only if both candidates have bound coverage');
+    if (paired) {
+      await click('.hl-player button');
+      await expect("document.querySelectorAll('.hl-players video').length===2",'both distinct reviews are loaded');
+      const players="Array.from(document.querySelectorAll('.hl-players video'))";
+      await click('.hl-player-controls button:nth-of-type(2)');
+      await expect(`((a,b)=>!a.paused && !b.paused && a.currentTime>.10 && b.currentTime>.10 &&
+        Math.abs(a.currentTime-b.currentTime)<1/30)(...${players})`,'both videos play within one source frame');
+      await click('.hl-player-controls button:nth-of-type(2)');
+      await expect(`${players}.every(v=>v.paused && !v.seeking &&
+        Math.abs(v.currentTime*30-Number(document.querySelector('.hl-scrub').value))<.05)`,
+        'pause snaps the players to a shared source frame');
+      await type('.hl-jump input',17);
+      await fx.evaluate(`(()=>{
+        window.paintedFrames=[];
+        ${players}.forEach((v,i)=>v.requestVideoFrameCallback((_,meta)=>window.paintedFrames[i]=meta.mediaTime));
+      })()`);
+      await click('.hl-jump button');
+      await expect(`[0,1].every(i=>Math.abs(window.paintedFrames[i]*30-17)<.05)`,
+        'both decoded frame callbacks report the requested frame 17');
+      await screenshot('dual-sync');
+      await click('.hl-player-controls button:first-child');
+      await expect(`${players}.every(v=>!v.seeking && Math.abs(v.currentTime*30-16)<.05)`,
+        'previous frame moves both real players together');
+      await click('.hl-player-controls button:nth-of-type(3)');
+      await expect(`${players}.every(v=>!v.seeking && Math.abs(v.currentTime*30-17)<.05)`,
+        'next frame returns both real players to frame 17');
+    }
     await click('[data-choice=A]');
     ok(await fx.evaluate("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && document.activeElement.dataset.download==='master'"),
       'choosing A returns to its delivery controls without changing the track');

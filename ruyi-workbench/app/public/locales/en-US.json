@@ -2106,6 +2106,7 @@
   "hyperlink.patch.one": "Regenerated {{count}} frame · preserved {{preserved}}",
   "hyperlink.patch.other": "Regenerated {{count}} frames · preserved {{preserved}}",
   "hyperlink.snapshot": "Historical receipt",
+  "hl.jumpFrame": "Jump to frame",
   "hl.downloadMaster": "Save master · NPZ",
   "hl.verifyMaster": "Checking master size and digest…",
   "hl.masterRequested": "Master verified. Check your browser downloads for {{filename}}.",

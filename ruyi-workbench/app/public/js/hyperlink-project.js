@@ -353,6 +353,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       align.dataset.go='align';
       const pick = button(text('pickFrame'),()=>{
         if (!count(playhead)) return;
+        playback?.freeze();
         pickedFrame={ref:item.ref,sha256:item.sha256,frame:playhead};
         intervals.setFrame(playhead);
         intervals.open();

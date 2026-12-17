@@ -25,6 +25,9 @@ function take(n) {
 const takes = [take(1),take(2),take(3)];
 takes[0].bytes=4;
 takes[1].scope='masters';
+// This small fixture exercises unequal source offsets and clock arithmetic.
+// The opt-in real-engine test also checks rendered video frame timestamps.
+Object.assign(takes[1].previews[0],{sourceStart:3,sourceEnd:33});
 takes[2].bytes=128*1024*1024+1;
 takes[2].quality={passed:true,acceptedCount:3,targetAccepted:3};
 takes[2].reviewUnavailable={candidate:3,reason:'preview_failed'};
@@ -297,8 +300,19 @@ imports.push({run:'7'.repeat(32),jobId,operation:'kimodo_generate',state:'done',
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('B · 仅主动作已核验')"),'comparison still identifies master-only scope');
     await click('.hl-player button');
     ok(await wait("document.querySelectorAll('.hl-player video').length===2 && hlTest.urls.size===2"),'both bound previews are verified and loaded');
+    ok(await evaluate("document.querySelector('.hl-scrub').min==='3' && document.querySelector('.hl-scrub').max==='29'"),
+      'different offsets clip the playhead to the actual intersection');
     await click('.hl-player-controls button:nth-of-type(3)');
-    ok(await wait("[...document.querySelectorAll('.hl-player video')].every(v=>Math.abs(v.currentTime-1/30)<.005)"), 'next frame moves both previews on their source clock');
+    ok(await wait("[...document.querySelectorAll('.hl-player video')].every((v,i)=>Math.abs(v.currentTime-(i?1:4)/30)<.005)"),
+      'next frame maps source frame 4 to different video timestamps');
+    await type('.hl-jump input',30);
+    await click('.hl-jump button');
+    ok(await evaluate("!document.querySelector('.hl-jump input').validity.valid && document.querySelector('.hl-scrub').value==='4'"),
+      'jump rejects a source frame outside the overlap');
+    await type('.hl-jump input',17);
+    await click('.hl-jump button');
+    ok(await wait("[...document.querySelectorAll('.hl-player video')].every((v,i)=>Math.abs(v.currentTime-(i?14:17)/30)<.005)"),
+      'direct source-frame jump respects each preview start offset');
     await screenshot('comparison-dark');
     await click('[data-group=rebuild] summary');
     await click('[data-group=rebuild] button');

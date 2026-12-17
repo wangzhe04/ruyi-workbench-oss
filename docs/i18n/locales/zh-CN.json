@@ -2106,6 +2106,7 @@
   "hyperlink.patch.one": "重新生成 {{count}} 帧 · 保留 {{preserved}} 帧",
   "hyperlink.patch.other": "重新生成 {{count}} 帧 · 保留 {{preserved}} 帧",
   "hyperlink.snapshot": "历史回执",
+  "hl.jumpFrame": "跳到源帧",
   "hl.downloadMaster": "另存主动作 · NPZ",
   "hl.verifyMaster": "正在核验主动作的文件大小与摘要…",
   "hl.masterRequested": "主动作已核验，已请求浏览器保存 {{filename}}。",

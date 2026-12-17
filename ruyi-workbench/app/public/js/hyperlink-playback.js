@@ -1,7 +1,8 @@
 import { el } from './util.js';
 import { t } from './i18n.js';
 import { apiRaw } from './net.js';
-import { sharedRange, videoSeconds } from './hyperlink-model.js';
+import { sharedRange, videoSeconds, aligned } from './hyperlink-model.js';
+import { numberField } from './hyperlink-controls.js';
 
 export const maxArtifactBytes = 128 * 1024 * 1024;
 async function artifactBlob(sessionId, entry, signal, master) {
@@ -57,7 +58,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     b.onclick = action;
     return b;
   };
-  let cleanup = () => {}, seek = null, loadingNow = false;
+  let cleanup = () => {}, seek = null, freeze = null, loadingNow = false;
   let frame = span.start;
   const renderLoad = failed => {
     cleanup();
@@ -94,8 +95,10 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     range.step = '1';
     range.setAttribute('aria-label',t('hl.playhead'));
     const output = el('span','hl-position');
+    const jump=numberField('sourceFrame',span.start,span.start,span.end-1);
+    const sourceNow=()=>previews[0].sourceStart+Math.floor(lead.currentTime*span.fps+1e-5);
     let raf = 0, playing = false, generation = 0;
-    const play = button('play', () => playing ? pause() : start());
+    const play = button('play', () => playing ? position(sourceNow()) : start());
     function pause() {
       playing = false;
       generation++;
@@ -107,6 +110,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     function update(value) {
       frame = Math.min(span.end-1, Math.max(span.start, value));
       range.value = String(frame);
+      if (document.activeElement!==jump) jump.value=String(frame);
       output.textContent = t('hl.frame', {frame}) + ' · ' + (frame/span.fps).toFixed(3) + ' s';
       range.setAttribute('aria-valuetext',output.textContent);
       onFrame?.(frame);
@@ -114,17 +118,26 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     function position(value) {
       pause();
       update(value);
-      videos.forEach((video,i) => { video.currentTime = videoSeconds(previews[i], frame); });
+      // Fractional frame boundaries can truncate to the preceding timestamp
+      // in a media timescale. Seek just inside the requested frame, never past
+      // the measured duration or the shared interval.
+      videos.forEach((video,i) => {
+        const time=videoSeconds(previews[i],frame);
+        const bias=time>0 && aligned(previews[i]) ? Math.min(.0005,.1/span.fps,(video.duration-time)/2) : 0;
+        video.currentTime=time+bias;
+      });
     }
     function tick() {
       if (!playing || !alive()) return pause();
-      const raw = previews[0].sourceStart + Math.floor(lead.currentTime * span.fps + 1e-5);
+      const raw = sourceNow();
       if (raw >= span.end || videos.some(v => v.ended)) return position(span.end-1);
       if (raw !== frame) update(raw);
       if (videos.length === 2) {
         const other = videos[1];
         const target = lead.currentTime + (previews[0].sourceStart-previews[1].sourceStart)/span.fps;
-        if (!other.seeking && Math.abs(other.currentTime-target) > 1/span.fps) other.currentTime = Math.max(0,target);
+        if (!other.seeking && !lead.seeking && Math.abs(other.currentTime-target) > .5/span.fps) {
+          other.currentTime=Math.max(0,target);
+        }
       }
       raf = requestAnimationFrame(tick);
     }
@@ -143,6 +156,20 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
     }
     range.oninput = () => position(Number(range.value));
     controls.append(button('previous', () => position(frame-1),'−1'),play,button('next', () => position(frame+1),'+1'),range,output);
+    if (videos.length===2) {
+      const form=el('form','hl-tools hl-jump');
+      const go=button('jumpFrame');
+      go.type='submit';
+      jump.required=true;
+      jump.onfocus=()=>{ if (playing) position(sourceNow()); };
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const value=jump.valueAsNumber;
+        if (Number.isSafeInteger(value) && value>=span.start && value<span.end) position(value);
+      };
+      form.append(jump,go);
+      controls.append(form);
+    }
     const loading = el('span','hl-sub',t('file.preview.loading'));
     loading.setAttribute('role','status');
     host.replaceChildren(loading);
@@ -152,6 +179,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
       cancel.abort();
       pause();
       seek = null;
+      freeze = null;
       for (const video of videos) {
         video.onerror = null;
         video.removeAttribute('src');
@@ -183,6 +211,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
       clearTimeout(timeout);
       videos.forEach(video => { video.onerror = () => renderLoad(true); });
       seek = position;
+      freeze = () => { if (playing) position(sourceNow()); };
       host.replaceChildren(grid,controls);
       position(frame);
       onReady?.(true);
@@ -194,6 +223,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
   renderLoad(false);
   return {
     span,
+    freeze:()=>freeze?.(),
     seek(value) {
       if (!Number.isSafeInteger(value) || value < span.start || value >= span.end) return false;
       frame = value;
