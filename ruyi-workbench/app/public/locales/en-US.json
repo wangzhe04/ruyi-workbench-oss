@@ -2596,7 +2596,7 @@
   "hl.briefWait": "Choose a duration and budget preset, then run a preflight to see the workload and next step.",
   "hl.briefActivity": "Activity",
   "hl.briefStyle": "Style",
-  "hl.briefSeconds": "Duration (s)",
+  "hl.briefSeconds": "Duration (sec)",
   "hl.briefSamples": "Takes this round",
   "hl.briefSteps": "Steps per frame",
   "hl.briefQuery": "Find by category or tag",
