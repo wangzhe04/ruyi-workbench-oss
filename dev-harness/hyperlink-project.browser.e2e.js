@@ -28,9 +28,17 @@ takes[0].analysis={sourceStart:8,sourceEnd:26,fps:30,status:'failed',issues:[
   {metric:'maxContactDriftMetres',value:.091,limit:.04,frames:[13,18]}],metrics:{maxContactDriftMetres:.091},
   targets:[{joint:'left-foot',frame:19,errorMetres:.019,toleranceMetres:.02,passed:true}]};
 takes[0].loop={periodFrames:59,terminalClosureKey:true,before:{mode:'travel',rootGapMetres:.02},after:{mode:'travel',rootGapMetres:.001}};
+takes[0].repair={fixedSupport:true,evaluationSpace:'travel',status:'applied',
+  stages:[{stage:'ground_lift',status:'accepted'},{stage:'foot_lock',status:'rejected',reason:'regressed_maxContactDriftMetres'}],
+  before:{maxPenetrationMetres:.004},after:{maxPenetrationMetres:0},delivered:{maxPenetrationMetres:0}};
 const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_editor_import',state:'done',
   delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:78,sampledFrames:[0,59,119]},checks:[{name:'editor_asset_reload',status:'passed'}]},
   {run:'c'.repeat(32),jobId:'1'.repeat(32),operation:'motion_editor_import',state:'failed'}];
+imports.push({run:'b'.repeat(32),jobId:'2'.repeat(32),operation:'motion_editor_playback',state:'done',
+  delivery:'editor_playback_verified',checks:[{name:'editor_asset_reload',status:'passed'}],editor:{engine:'godot',reloaded:true,
+    profile:'b'.repeat(64),sha256:'c'.repeat(64),revision:'e'.repeat(64),names:['walk','stop'],framesChecked:77,
+    blendFrames:6,transitions:1,skinnedMeshes:1,maxRootStepMetres:.04,peakRotationDegrees:15,
+    seams:[{name:'stop',startFrame:41,endFrame:47,maxRootStepMetres:.036,peakRotationDegrees:13}]}});
 (async () => {
   let fx;
   try {
@@ -145,6 +153,9 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await click('[data-group=loopEvidence] summary');
     ok(await evaluate("document.querySelector('[data-group=loopEvidence]').textContent.includes('20 mm') && document.querySelector('[data-group=loopEvidence]').textContent.includes('59')"),
       'loop evidence reports a closure error and period');
+    await click('[data-group=repairEvidence] summary');
+    ok(await evaluate("document.querySelector('[data-group=repairEvidence]').textContent.includes('4 mm') && document.querySelector('[data-group=repairEvidence]').textContent.includes('已撤回')"),
+      'repair distinguishes rejected stages from delivered measurements');
     await click('.hl-search [aria-expanded]');
     await type('.hl-search input[type=search]','walk');
     await type('.hl-advanced input[type=text]','somaskel77');
@@ -264,6 +275,9 @@ const imports = [{run:'e'.repeat(32),jobId:'f'.repeat(32),operation:'motion_edit
     await evaluate('hlTest.edit=true');
     await click('.hl-nav [data-section=history]');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('工程已回读验证') && !hlTest.urls.size"), 'project reload evidence requires a verified receipt');
+    await click('.hl-entry:nth-child(3)');
+    ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('walk → stop') && !!document.querySelector('[data-group=transitionEvidence]') && !document.querySelector('.hl-media button')"),
+      'verified editor action set has its own evidence and never offers a single-asset retry');
     await click('.hl-entry:nth-child(2)');
     ok(await wait("document.querySelector('.hl-pane')?.textContent.includes('待核验')"),'failed editor write remains unverified');
     await evaluate("document.querySelector('#promptInput').value='Keep me'");

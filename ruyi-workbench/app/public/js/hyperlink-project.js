@@ -8,7 +8,7 @@ import { count, positive, runId, refRun, rows, matchingPreviews, coverage, edito
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { renderTimeline, renderPlans } from './hyperlink-timeline.js';
-import { mountSearch, motionDetails, editorDetails } from './hyperlink-library.js';
+import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary } from './hyperlink-library.js';
 import { text, note, heading, button, opName, statusText, date, metricList, feedback, badge,
   clipTitle, clipKind, partialStatus } from './hyperlink-controls.js';
 function receiptNote(item) {
@@ -287,6 +287,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     const hints = el('div','hl-tools');
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
     if (item.scope === 'masters') hints.append(badge(text('mastersOnly'),'warn'));
+    if (item.delivery==='targets_unmet') hints.append(badge(text('targetsUnmet'),'warn'));
     if (item.fidelity === 'contains_estimated_pose') hints.append(badge(t('hyperlink.estimated'),'warn'));
     if (item.fidelity === 'untracked' || !item.fidelity) hints.append(badge(text('uncertain'),'warn'));
     if (item.fidelity === 'retargeted') hints.append(badge(text('retargeted')));
@@ -354,9 +355,13 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (rows(item.checks).some(c => c?.name === 'seam_sliding' && c.status === 'inconclusive')) pane.append(note(t('hyperlink.contact')));
     mountSelection(pane,item,ctx);
     pane.append(receiptNote(item));
-    pane.append(button(text('inspectTask'), () => {
-      view = 'history'; offset = 0; focusRun = item.run; filterRun = ''; refresh();
-    }));
+    const records=el('div','hl-tools');
+    for (const [key,id] of [['inspectTask',item.run],['analysisRecord',item.analysis?.run],['editorRecord',item.editor?.run]]) {
+      if (runId(id)) records.append(button(text(key), () => {
+        view='history'; offset=0; focusRun=id; filterRun=''; refresh();
+      }));
+    }
+    pane.append(records);
   }
   async function showHistory(pane, id, signal) {
     pane.append(note(text('loading')));
@@ -368,7 +373,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
       head.append(heading(opName(r)),badge(statusText(r.state),r.state === 'invalid' ? 'warn' : ''));
       pane.replaceChildren(head, note([date(r.updated),r.run].filter(Boolean).join(' · ')));
       const verified = editorVerified(r);
-      if (r.operation === 'motion_editor_import' || r.editor) {
+      if (r.operation==='motion_editor_playback') playbackDetails(pane,r);
+      else if (r.operation==='motion_editor_import' || r.editor) {
         const group = el('section','hl-media');
         group.append(heading(text(verified ? 'editorVerified' : 'editorUnverified')));
         if (verified) {
@@ -382,6 +388,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
         pane.append(group);
       }
       if (r.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
+      if (r.delivery==='targets_unmet') pane.append(badge(text('targetsUnmet'),'warn'));
+      if (r.scope==='masters') pane.append(badge(text('mastersOnly'),'warn'));
+      if (r.operation==='motion_analyze' && r.state==='done') reportSummary(pane,r.analysis);
       if (r.state === 'invalid') pane.append(note(text('stale')));
       if (r.legacy) pane.append(note(t('hyperlink.legacy')));
       const masters = rows(r.artifacts,128).filter(a => a?.type==='motion.clip' && a.role==='master');

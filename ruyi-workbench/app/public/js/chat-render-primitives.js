@@ -93,7 +93,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
   const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
   if (link?.schema !== 'ruyi.hyperlink.v1' || result?.ok !== true ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_analyze|motion_loop))$/.test(name)) return [];
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_loop))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(count('hyperlink.frames', link.frameIndices.length));
@@ -117,8 +117,16 @@ export function hyperlinkSummary(name, result, t, tCount) {
       }
     }
     if (link.profile==='asset') labels.push(t('hyperlink.asset'));
-    if (link.delivery==='editor_asset_reloaded' && link.editor?.reloaded===true && Number.isSafeInteger(link.editor.tracks))
-      labels.push(count('hyperlink.editor',link.editor.tracks));
+    const reloaded=link.state==='done' && link.editor?.reloaded===true && Array.isArray(link.checks) &&
+      link.checks.some(c=>c?.name==='editor_asset_reload' && c.status==='passed');
+    if (link.delivery==='editor_asset_reloaded' && Number.isSafeInteger(link.editor?.tracks) && link.editor.tracks>0)
+      labels.push(reloaded ? count('hyperlink.editor',link.editor.tracks) : t('hl.reportedTracks',{n:link.editor.tracks}));
+    if (link.delivery==='editor_playback_verified') labels.push(t(reloaded && Number.isSafeInteger(link.editor?.framesChecked)
+      && link.editor.framesChecked>0 ? 'hl.playbackVerified' : 'hl.editorUnverified'));
+    if (link.scope==='masters') labels.push(t('hl.mastersOnly'));
+    if (link.delivery==='targets_unmet') labels.push(t('hl.targetsUnmet'));
+    if (['passed','failed','measured','inconclusive'].includes(link.analysis?.status))
+      labels.push(t('hl.analysis')+' · '+t('hl.analysis.'+link.analysis.status));
     if (link.state==='done' && link.quality?.passed===true && Array.isArray(link.quality.attempts))
       labels.push(count('hyperlink.quality',link.quality.attempts.length));
     if (Number.isSafeInteger(link.replaceRange?.generatedFrames) && Number.isSafeInteger(link.replaceRange?.preservedFrames))

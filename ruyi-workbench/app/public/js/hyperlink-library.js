@@ -1,6 +1,7 @@
 import { el } from './util.js';
 import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
-import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter } from './hyperlink-model.js';
+import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
+  candidateMetrics, playbackVerified } from './hyperlink-model.js';
 
 export function mountSearch(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools');
@@ -160,7 +161,83 @@ export function motionDetails(host,item,intervals) {
   const select=(start,end)=>intervals.select(start,end);
   if (checked) analysisDetails(host,checked,select);
   loopEvidence(host,item.loop);
+  repairEvidence(host,item.repair);
   targetRows(host,item.targets,0,item.frames,select);
+}
+
+function repairEvidence(host,repair) {
+  if (!['applied','unchanged'].includes(repair?.status) || repair.fixedSupport!==true || repair.evaluationSpace!=='travel') return;
+  const {wrap,panel}=group('repairEvidence');
+  wrap.firstChild.append(' · '+text('repair.'+repair.status));
+  const stages=el('div','hl-tools');
+  for (const stage of rows(repair.stages,3)) {
+    if (!['root_spike','ground_lift','foot_lock'].includes(stage?.stage) ||
+        !['accepted','rejected','skipped'].includes(stage.status)) continue;
+    const reason=stage.reason;
+    const parts=[text('repair.'+stage.stage),text('repair.'+stage.status)];
+    if (reason==='missing_evidence') parts.push(text('noSignal'));
+    if (reason==='no_measured_improvement') parts.push(text('noImprovement'));
+    if (typeof reason==='string' && reason.startsWith('regressed_')) {
+      const key=reason.slice(10);
+      parts.push(metricName.has(key)?text(key):text('regressed'));
+    }
+    stages.append(badge(parts.join(' · '),stage.status==='rejected'?'warn':''));
+  }
+  panel.append(note(text('repairScope')),stages);
+  const table=el('table','hl-compare');
+  const cols=table.createTHead().insertRow();
+  for (const key of ['comparison','before','after','delivered']) cols.append(el('th','',text(key)));
+  const values=['before','after','delivered'].map(key=>candidateMetrics({metrics:repair[key]}));
+  const body=table.createTBody();
+  for (const key of new Set(values.flatMap(list=>list.map(m=>m.key)))) {
+    const line=body.insertRow();
+    line.append(el('th','',text(key)));
+    for (const list of values) {
+      const m=list.find(v=>v.key===key);
+      line.append(el('td','',m ? m.value+(m.unit?' '+m.unit:'') : '—'));
+    }
+  }
+  if (body.rows.length) panel.append(table);
+  host.append(wrap);
+}
+
+export function reportSummary(host,report) {
+  const checked=checkedAnalysis({analysis:report,frames:report?.sourceEnd,fps:report?.fps});
+  if (!checked) { host.append(note(text('noMetrics')));return; }
+  const title=el('div','hl-head');
+  title.append(heading(text('analysis')),badge(text('analysis.'+report.status),['failed','inconclusive'].includes(report.status)?'warn':''));
+  host.append(title,note(text('analysisScope',{start:report.sourceStart,end:report.sourceEnd-1})));
+  const profile=trajectory(report.profile);
+  if (profile) host.append(profile);
+  host.append(metricList({metrics:report.metrics,quality:{limits:report.limits}}));
+  for (const issue of rows(report.issues,40)) {
+    if (!metricName.has(issue?.metric)) continue;
+    const span=issueRange(issue,report);
+    host.append(note(text(issue.metric)+' · '+(span?text('coverage',{start:span.start,end:span.end-1}):
+      text(measured(issue.value)?'exceeds':'noSignal'))));
+  }
+  loopEvidence(host,report.loop);
+}
+
+export function playbackDetails(host,receipt) {
+  const panel=el('section','hl-media');
+  host.append(panel);
+  if (!playbackVerified(receipt)) {
+    panel.append(heading(text('editorUnverified')),note(text('playbackPending')));
+    return;
+  }
+  const p=receipt.editor;
+  panel.append(heading(text('playbackVerified')),note(text('playbackCoverage',{n:p.framesChecked,transitions:p.transitions,
+    blend:p.blendFrames,meshes:p.skinnedMeshes})),note(p.names.join(' → ')),metricList({metrics:p}),note(text('playbackLimit')));
+  const {wrap,panel:inner}=group('transitionEvidence');
+  const list=el('ul','hl-jobs');
+  for (const s of p.seams) {
+    const line=el('li','hl-stack');
+    line.append(note(s.name+' · '+text('coverage',{start:s.startFrame,end:s.endFrame})),metricList({metrics:s}));
+    list.append(line);
+  }
+  inner.append(list);
+  panel.append(wrap);
 }
 
 export function editorDetails(host,editor) {

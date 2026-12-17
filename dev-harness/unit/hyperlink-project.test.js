@@ -140,6 +140,21 @@ test('cue pairing keeps source boundaries through clipped windows and requires m
   }
 });
 
+test('editor action set checks require an intact transition sequence and reload evidence', async () => {
+  const {playbackVerified}=await model;
+  const editor={engine:'godot',reloaded:true,profile:'b'.repeat(64),sha256:'c'.repeat(64),revision:'d'.repeat(64),
+    names:['walk','stop'],framesChecked:77,blendFrames:6,skinnedMeshes:1,transitions:1,
+    seams:[{name:'stop',startFrame:41,endFrame:47}]};
+  const r={state:'done',operation:'motion_editor_playback',delivery:'editor_playback_verified',editor,
+    checks:[{name:'editor_asset_reload',status:'passed'}]};
+  assert.equal(playbackVerified(r),true);
+  for (const patch of [{transitions:3},{names:['walk','<script>']},{seams:[]},{blendFrames:5},{reloaded:false}]) {
+    assert.equal(playbackVerified({...r,editor:{...editor,...patch}}),false);
+  }
+  assert.equal(playbackVerified({...r,checks:[]}),false);
+  assert.equal(playbackVerified({...r,state:'failed'}),false);
+});
+
 test('partial batch cards name the shortfall in both locales and do not certify the whole batch', async () => {
   const {hyperlinkSummary} = await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
   for (const locale of ['zh-CN','en-US']) {

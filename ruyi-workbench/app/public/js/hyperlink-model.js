@@ -58,6 +58,19 @@ export function editorVerified(receipt) {
     && rows(receipt.checks).some(check => check?.name === 'editor_asset_reload' && check.status === 'passed');
 }
 
+export function playbackVerified(r) {
+  const p=r?.editor;
+  return r?.state==='done' && r.operation==='motion_editor_playback' && r.delivery==='editor_playback_verified' &&
+    p?.engine==='godot' && p.reloaded===true && digest(p.profile) && digest(p.revision) && digest(p.sha256) &&
+    positive(p.framesChecked) && positive(p.skinnedMeshes) && count(p.blendFrames) && positive(p.transitions) &&
+    Array.isArray(p.names) && p.names.length<=24 && p.transitions===p.names.length-1 &&
+    p.names.every(name=>typeof name==='string' && /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(name)) &&
+    Array.isArray(p.seams) && p.seams.length===p.transitions &&
+    p.seams.every((s,i)=>s?.name===p.names[i+1] && count(s.startFrame) && count(s.endFrame) &&
+      s.endFrame-s.startFrame===p.blendFrames && s.endFrame<p.framesChecked) &&
+    rows(r.checks).some(c=>c?.name==='editor_asset_reload' && c.status==='passed');
+}
+
 export function frameRange(start, end, frames) {
   return count(start) && positive(end) && start < end && end <= frames;
 }
