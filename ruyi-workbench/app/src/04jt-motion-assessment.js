@@ -33,14 +33,15 @@ const RuyiMotionAssessment=(()=>{
       const reach=r.mode==='reach', error=reach?r.maxReachErrorMetres:r.maxPenetrationMetres;
       if (!integer(r.measuredFrames,0,Math.max(0,end-start)) || r.missingFrames!==n-r.measuredFrames ||
           !integer(r.unresolvedIntervals,0,n-1) || !integer(r.violatedIntervals,0,n-1-r.unresolvedIntervals) ||
-          r.mode!=='avoid' && (r.unresolvedIntervals||r.violatedIntervals) ||
+          r.mode==='inside' && (r.unresolvedIntervals||r.violatedIntervals) ||
+          r.violatedIntervals+r.unresolvedIntervals>Math.max(0,r.measuredFrames-1) ||
           (reach?r.maxPenetrationMetres:r.maxReachErrorMetres)!==null ||
           r.reason!==undefined && !['window_outside_motion','missing_evidence','unsupported_skeleton','sweep_uncertain',
             'box_too_small','out_of_reach'].includes(r.reason)) return;
       if (r.measuredFrames) {
         if (!integer(r.violatedFrames,0,r.measuredFrames) || !integer(r.peakFrame,start,end-1) ||
             !finite(r.peakFraction,0,1) || r.peakFraction>=1 ||
-            r.peakFraction && (r.mode!=='avoid' || r.peakFrame>=end-1) ||
+            r.peakFraction && (r.mode==='inside' || r.peakFrame>=end-1 || r.measuredFrames<2) ||
             !Array.isArray(r.peakSegment) || r.peakSegment.length!==2 || !r.peakSegment.every(x=>integer(x,0,76)) ||
             !finite(error,0,1e6) || !!(r.violatedFrames || r.violatedIntervals)!==(error>r.toleranceMetres) ||
             reach && (!finite(r.minReachMetres,0,1e6) || !finite(r.maxReachMetres,r.minReachMetres,1e6))) return;
@@ -204,9 +205,9 @@ const RuyiMotionAssessment=(()=>{
     'little_lateral','support_uncertain','weak_cues','missing_evidence'];
   const motionBounds={startSpeedMin:'startSpeedMetresPerSecond',endSpeedMax:'endSpeedMetresPerSecond',
     brakingMinFraction:'brakingFraction',apexMinMetres:'apexMetres',sidewaysMinFraction:'sidewaysFraction',
-    absTurnMinDegrees:'absTurnDegrees'};
-  const signalKeys=[...Object.values(motionBounds),'middleSpeedMetresPerSecond','footLiftMetres',
-    'stepAlternations','doubleSupportFraction','supportStatus'];
+    absTurnMinDegrees:'absTurnDegrees',forwardMinFraction:'forwardFraction',forwardMaxFraction:'forwardFraction'};
+  const signalKeys=[...new Set([...Object.values(motionBounds),'middleSpeedMetresPerSecond','footLiftMetres',
+    'stepAlternations','doubleSupportFraction','supportStatus'])];
   function intent(v,activity,frames,metrics) {
     if (v?.activity!==activity || !intentOrder.includes(v.status) || !v.signals ||
         !Array.isArray(v.reasons) || !integer(v.reasons.length,1,4) || !v.reasons.every(s=>intentReasons.includes(s))) return;
@@ -216,11 +217,12 @@ const RuyiMotionAssessment=(()=>{
           !frames || v.reasons.includes('missing_evidence')) return;
     for (const k of signalKeys) {
       const n=signals[k];
+      if (k==='forwardFraction' && !Object.hasOwn(signals,k) && !Object.hasOwn(metrics,k)) continue;
       if (k==='supportStatus') {
         if (!['estimated','sparse','no_support','unavailable'].includes(n)) return;
       } else if (k==='stepAlternations') {
         if (n!==null && !integer(n,0,frames-1)) return;
-      } else if (n!==null && !finite(n,0,k.endsWith('Fraction')?1:1e12)) return;
+      } else if (n!==null && !finite(n,k==='forwardFraction'?-1:0,k.endsWith('Fraction')?1:1e12)) return;
       if (k in metrics && !(n===metrics[k] || number(n) && number(metrics[k]) && near(n,metrics[k]))) return;
     }
     if ((signals.supportStatus==='estimated')!==(signals.doubleSupportFraction!==null)) return;
@@ -300,8 +302,15 @@ const RuyiMotionAssessment=(()=>{
       integer(m.trajectoryMeasuredFrames,1,frames) && integer(m.trajectoryPeakFrame,0,frames-1) &&
       finite(m.trajectoryErrorMetres,0,1e12);
   }
+  function validGripMetrics(m,frames) {
+    if (!['gripErrorMetres','gripPeakFrame','gripPeakFraction'].some(k=>k in m)) return true;
+    const {gripErrorMetres:error,gripPeakFrame:peak,gripPeakFraction:fraction}=m;
+    if (error===null) return peak===null && (fraction===undefined || fraction===null);
+    return finite(error,0,1e6) && integer(peak,0,frames-1) &&
+      (fraction===undefined || finite(fraction,0,1) && fraction<1 && (!fraction || peak+1<frames));
+  }
   const auditionMetrics=[...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
-    'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','averageSpeedMetresPerSecond','turnDegrees',
+    'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
@@ -349,7 +358,8 @@ const RuyiMotionAssessment=(()=>{
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
       const checks=Object.values(row.checks);
       if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
-          !validPathMetrics(row.metrics,c.frames) ||
+          !validPathMetrics(row.metrics,c.frames) || !validGripMetrics(row.metrics,c.frames) ||
+          row.metrics.forwardFraction!=null && !finite(row.metrics.forwardFraction,-1,1) ||
           !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
@@ -364,6 +374,10 @@ const RuyiMotionAssessment=(()=>{
             (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
               !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
               a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
+        if (a.metric==='grip' && (a.value!==row.metrics.gripErrorMetres || !finite(a.limit,0,1) ||
+            (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
+              a.action!=='review_grip' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.gripPeakFrame ||
+              a.frames[1]-a.frames[0]!==1+Number(row.metrics.gripPeakFraction>0)))) return;
         if (a.metric==='trajectoryXZ' && (a.value!==row.metrics.trajectoryErrorMetres ||
             !finite(a.limit,0,1000) || (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
               a.action!=='review_trajectory' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.trajectoryPeakFrame ||
@@ -371,7 +385,7 @@ const RuyiMotionAssessment=(()=>{
         if (Object.hasOwn(motionBounds,a.metric) &&
             (a.value!==row.metrics[motionBounds[a.metric]] || !finite(a.limit,...criterionBounds[a.metric]) ||
               (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
-                (a.metric==='endSpeedMax'?a.value<=a.limit:a.value>=a.limit)))) return;
+                (a.metric.includes('Max')?a.value<=a.limit:a.value>=a.limit)))) return;
         row.issues.push(clean(a,['metric','action','value','limit','joint','frames']));
       }
       out.candidates.push(row);

@@ -142,6 +142,14 @@ const RuyiMotionIntent=(()=>{
             contacts.some(r=>r.joint===k && (!prop || overlap(r,prop)))))) reasons.add('missing_contact');
     if ((constrained || purpose==='passage') && !space.some(r=>r.mode!=='reach')) reasons.add('missing_space');
     if (limits?.maxPenetrationMetres!==undefined && groundMetres===undefined) reasons.add('ground_required');
+    // These are the domains of the measured quantities, not anatomy or an
+    // artistic style guide. A soft preference never prevents an audition.
+    for (const r of biomechanics.limits||[]) {
+      if (r.kind!=='hard') continue;
+      if (r.metric.endsWith('Tilt') ? r.minDegrees>90 || r.maxDegrees< -90 :
+          r.metric.endsWith('Twist') || r.metric==='shoulderPelvisYaw' ? r.minDegrees===180 :
+            r.maxDegrees<0) reasons.add('angle_domain');
+    }
     if (lockFeet && (purpose==='slide' || activity==='slide')) reasons.add('intent_conflict');
     if (skeleton==='g1skel34' && (space.some(r=>r.mode==='reach' || ['head','body'].includes(r.joint)) || lockFeet) ||
         biomechanics.limits?.some(r=>r.kind==='hard' && (skeleton==='g1skel34' ||
@@ -149,12 +157,26 @@ const RuyiMotionIntent=(()=>{
     for (const r of [...scene,...points,...space,...fixed,...[c.grip,prop].filter(Boolean)])
       if ((r.endFrame??frames)>frames || (r.startFrame??0)>=frames) reasons.add('window_outside_motion');
     const delta=(frames-1)/30;
+    const maxStep=limits?.maxRootStepMetres;
+    const signed=Math.max(0,c.forwardMinFraction??0,-(c.forwardMaxFraction??0));
+    if (Math.hypot(signed,c.sidewaysMinFraction??0)>1+1e-6) reasons.add('intent_conflict');
+    if (maxStep!==undefined && Math.max(c.pathMinMetres??0,c.displacementMinMetres??0,(c.speedMin??0)*delta)>
+        maxStep*(frames-1)+1e-6) reasons.add('route_step_conflict');
     if (c.trajectoryXZ) {
       const {points,toleranceMetres:t}=c.trajectoryXZ;
       const from=points[0],to=points.at(-1);
       const travel=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
-      let minPath=0;
-      for (let i=1;i<points.length;i++) minPath+=Math.max(0,travel(points[i-1],points[i])-2*t);
+      // Each target admits a disk, so any ordered pair gives a safe lower
+      // bound even when consecutive disks overlap. Find the strongest sum
+      // over disjoint subintervals. Do not assume straight-line execution.
+      const lower=points.map(()=>0);
+      for (let i=1;i<points.length;i++) for (let j=0;j<i;j++) {
+        const need=Math.max(0,travel(points[j],points[i])-2*t);
+        lower[i]=Math.max(lower[i],lower[j]+need);
+        if (maxStep!==undefined && need>maxStep*(points[i].frame-points[j].frame)+1e-6)
+          reasons.add('route_step_conflict');
+      }
+      const minPath=lower.at(-1);
       if (minPath>c.pathMaxMetres+1e-6 || minPath>c.speedMax*delta+1e-6 ||
           !from.frame && to.frame===frames-1 && (travel(from,to)-2*t>c.displacementMaxMetres+1e-6 ||
             travel(from,to)+2*t<c.displacementMinMetres-1e-6)) reasons.add('intent_conflict');
@@ -196,6 +218,9 @@ const RuyiMotionIntent=(()=>{
   }
   function guide(plan) {
     const guidance=[hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])];
+    const criteria=plan.checks.criteria;
+    if (criteria.forwardMinFraction!==undefined || criteria.forwardMaxFraction!==undefined)
+      guidance.push('Check signed horizontal travel in the moving hips frame. A stationary clip cannot prove forward or backward travel.');
     if (plan.rootPath && !plan.checks.criteria.trajectoryXZ)
       guidance.push('rootPath guides the generator. Specify pathToleranceMetres to check the actual XZ route on every candidate.');
     return [...new Set(guidance)];
@@ -214,6 +239,11 @@ const RuyiMotionIntent=(()=>{
     // bounds are re-evaluated together on the *whole* NPZ before review.
     const canEdit=plan.budget.repairs>0;
     const cues=[];
+    if (checks.criteria.forwardMaxFraction<0) {
+      if (!plan.promptHash) text=text.replace(/\bforward\b/g,'backward');
+      if (!/\bbackwards?\b/i.test(text)) cues.push('Travel backward relative to the facing direction.');
+    } else if (checks.criteria.forwardMinFraction>0 && !/\bforward\b/i.test(text))
+      cues.push('Travel forward relative to the facing direction.');
     if (plan.style!=='neutral') cues.push(plan.style==='restrained'?'Use restrained gestures.':'Use expressive gestures.');
     if (plan.constrained || plan.purpose==='passage') cues.push('Keep the limbs close to the body.');
     if (checks.criteria.grip) cues.push('Keep the hands steady at a fixed distance apart.');

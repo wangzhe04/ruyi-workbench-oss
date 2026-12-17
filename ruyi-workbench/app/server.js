@@ -37732,6 +37732,7 @@ const RuyiMotionPolicy=(()=>{
     framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
     startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
     apexMinMetres:[0,1000],sidewaysMinFraction:[0,1],absTurnMinDegrees:[0,36000],
+    forwardMinFraction:[-1,1],forwardMaxFraction:[-1,1],
     turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
     displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
     maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],
@@ -37812,14 +37813,15 @@ const RuyiMotionAssessment=(()=>{
       const reach=r.mode==='reach', error=reach?r.maxReachErrorMetres:r.maxPenetrationMetres;
       if (!integer(r.measuredFrames,0,Math.max(0,end-start)) || r.missingFrames!==n-r.measuredFrames ||
           !integer(r.unresolvedIntervals,0,n-1) || !integer(r.violatedIntervals,0,n-1-r.unresolvedIntervals) ||
-          r.mode!=='avoid' && (r.unresolvedIntervals||r.violatedIntervals) ||
+          r.mode==='inside' && (r.unresolvedIntervals||r.violatedIntervals) ||
+          r.violatedIntervals+r.unresolvedIntervals>Math.max(0,r.measuredFrames-1) ||
           (reach?r.maxPenetrationMetres:r.maxReachErrorMetres)!==null ||
           r.reason!==undefined && !['window_outside_motion','missing_evidence','unsupported_skeleton','sweep_uncertain',
             'box_too_small','out_of_reach'].includes(r.reason)) return;
       if (r.measuredFrames) {
         if (!integer(r.violatedFrames,0,r.measuredFrames) || !integer(r.peakFrame,start,end-1) ||
             !finite(r.peakFraction,0,1) || r.peakFraction>=1 ||
-            r.peakFraction && (r.mode!=='avoid' || r.peakFrame>=end-1) ||
+            r.peakFraction && (r.mode==='inside' || r.peakFrame>=end-1 || r.measuredFrames<2) ||
             !Array.isArray(r.peakSegment) || r.peakSegment.length!==2 || !r.peakSegment.every(x=>integer(x,0,76)) ||
             !finite(error,0,1e6) || !!(r.violatedFrames || r.violatedIntervals)!==(error>r.toleranceMetres) ||
             reach && (!finite(r.minReachMetres,0,1e6) || !finite(r.maxReachMetres,r.minReachMetres,1e6))) return;
@@ -37983,9 +37985,9 @@ const RuyiMotionAssessment=(()=>{
     'little_lateral','support_uncertain','weak_cues','missing_evidence'];
   const motionBounds={startSpeedMin:'startSpeedMetresPerSecond',endSpeedMax:'endSpeedMetresPerSecond',
     brakingMinFraction:'brakingFraction',apexMinMetres:'apexMetres',sidewaysMinFraction:'sidewaysFraction',
-    absTurnMinDegrees:'absTurnDegrees'};
-  const signalKeys=[...Object.values(motionBounds),'middleSpeedMetresPerSecond','footLiftMetres',
-    'stepAlternations','doubleSupportFraction','supportStatus'];
+    absTurnMinDegrees:'absTurnDegrees',forwardMinFraction:'forwardFraction',forwardMaxFraction:'forwardFraction'};
+  const signalKeys=[...new Set([...Object.values(motionBounds),'middleSpeedMetresPerSecond','footLiftMetres',
+    'stepAlternations','doubleSupportFraction','supportStatus'])];
   function intent(v,activity,frames,metrics) {
     if (v?.activity!==activity || !intentOrder.includes(v.status) || !v.signals ||
         !Array.isArray(v.reasons) || !integer(v.reasons.length,1,4) || !v.reasons.every(s=>intentReasons.includes(s))) return;
@@ -37995,11 +37997,12 @@ const RuyiMotionAssessment=(()=>{
           !frames || v.reasons.includes('missing_evidence')) return;
     for (const k of signalKeys) {
       const n=signals[k];
+      if (k==='forwardFraction' && !Object.hasOwn(signals,k) && !Object.hasOwn(metrics,k)) continue;
       if (k==='supportStatus') {
         if (!['estimated','sparse','no_support','unavailable'].includes(n)) return;
       } else if (k==='stepAlternations') {
         if (n!==null && !integer(n,0,frames-1)) return;
-      } else if (n!==null && !finite(n,0,k.endsWith('Fraction')?1:1e12)) return;
+      } else if (n!==null && !finite(n,k==='forwardFraction'?-1:0,k.endsWith('Fraction')?1:1e12)) return;
       if (k in metrics && !(n===metrics[k] || number(n) && number(metrics[k]) && near(n,metrics[k]))) return;
     }
     if ((signals.supportStatus==='estimated')!==(signals.doubleSupportFraction!==null)) return;
@@ -38079,8 +38082,15 @@ const RuyiMotionAssessment=(()=>{
       integer(m.trajectoryMeasuredFrames,1,frames) && integer(m.trajectoryPeakFrame,0,frames-1) &&
       finite(m.trajectoryErrorMetres,0,1e12);
   }
+  function validGripMetrics(m,frames) {
+    if (!['gripErrorMetres','gripPeakFrame','gripPeakFraction'].some(k=>k in m)) return true;
+    const {gripErrorMetres:error,gripPeakFrame:peak,gripPeakFraction:fraction}=m;
+    if (error===null) return peak===null && (fraction===undefined || fraction===null);
+    return finite(error,0,1e6) && integer(peak,0,frames-1) &&
+      (fraction===undefined || finite(fraction,0,1) && fraction<1 && (!fraction || peak+1<frames));
+  }
   const auditionMetrics=[...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
-    'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','averageSpeedMetresPerSecond','turnDegrees',
+    'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
@@ -38128,7 +38138,8 @@ const RuyiMotionAssessment=(()=>{
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria']);
       const checks=Object.values(row.checks);
       if (!Object.values(row.metrics).every(n=>n===null || number(n)) || !validBoxMetrics(row.metrics,c.frames) ||
-          !validPathMetrics(row.metrics,c.frames) ||
+          !validPathMetrics(row.metrics,c.frames) || !validGripMetrics(row.metrics,c.frames) ||
+          row.metrics.forwardFraction!=null && !finite(row.metrics.forwardFraction,-1,1) ||
           !checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
           c.eligible && !checks.every(eligible)) return;
@@ -38143,6 +38154,10 @@ const RuyiMotionAssessment=(()=>{
             (a.value===null ? a.action!=='missing_evidence' : a.action!=='review_carried_box' ||
               !(a.value>a.limit) || a.frames?.[0]!==row.metrics.carriedBoxPeakFrame ||
               a.frames[1]-a.frames[0]!==1+Number(row.metrics.carriedBoxPeakFraction>0)))) return;
+        if (a.metric==='grip' && (a.value!==row.metrics.gripErrorMetres || !finite(a.limit,0,1) ||
+            (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
+              a.action!=='review_grip' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.gripPeakFrame ||
+              a.frames[1]-a.frames[0]!==1+Number(row.metrics.gripPeakFraction>0)))) return;
         if (a.metric==='trajectoryXZ' && (a.value!==row.metrics.trajectoryErrorMetres ||
             !finite(a.limit,0,1000) || (a.value===null?a.action!=='missing_evidence' || a.frames!==null :
               a.action!=='review_trajectory' || !(a.value>a.limit) || a.frames?.[0]!==row.metrics.trajectoryPeakFrame ||
@@ -38150,7 +38165,7 @@ const RuyiMotionAssessment=(()=>{
         if (Object.hasOwn(motionBounds,a.metric) &&
             (a.value!==row.metrics[motionBounds[a.metric]] || !finite(a.limit,...criterionBounds[a.metric]) ||
               (a.value===null?a.action!=='missing_evidence':a.action!=='review_intent' ||
-                (a.metric==='endSpeedMax'?a.value<=a.limit:a.value>=a.limit)))) return;
+                (a.metric.includes('Max')?a.value<=a.limit:a.value>=a.limit)))) return;
         row.issues.push(clean(a,['metric','action','value','limit','joint','frames']));
       }
       out.candidates.push(row);
@@ -38952,12 +38967,27 @@ const RuyiMotionEvidence=(()=>{
       if (!integer(measuredFrames,0,Math.max(0,end-start)) || missingFrames!==r.endFrame-r.startFrame-measuredFrames ||
           !sceneKeys.every(k=>r[k]===null || finite(r[k]))) return;
       const peak=r[r.mode==='contact'?'maxContactErrorMetres':'maxPenetrationMetres'];
+      const sweep=['violatedIntervals','peakFraction','penetrationFraction'].some(k=>k in r);
+      const between=sweep?r.violatedIntervals:0;
+      if (sweep) {
+        const location=(part,at,available)=>available?
+          finite(part,0,1) && part<1 && integer(at,start,end-1) &&
+          (!part || !r.position && measuredFrames>=2 && at+1<end):part===null;
+        if (!integer(between,0,Math.max(0,measuredFrames-1)) ||
+            between && (r.position || !r.peakFraction && !violatedFrames) ||
+            !location(r.peakFraction,peakFrame,measuredFrames) ||
+            !location(r.penetrationFraction,r.penetrationFrame,r.maxPenetrationMetres!==null) ||
+            r.peakFraction && (r.peakFraction!==r.penetrationFraction || peakFrame!==r.penetrationFrame ||
+              peak!==r.maxPenetrationMetres)) return;
+      }
       if (measuredFrames ? !integer(violatedFrames,0,measuredFrames) || !integer(peakFrame,start,end-1) ||
-          !finite(peak) || (peak>r.toleranceMetres)!==!!violatedFrames :
+          !finite(peak) || (peak>r.toleranceMetres)!==!!(violatedFrames || between) :
           violatedFrames!==null || peakFrame!==null || peak!==null) return;
-      const status=violatedFrames?'failed':missingFrames?'inconclusive':'passed';
+      const status=violatedFrames || between?'failed':missingFrames?'inconclusive':'passed';
       if (status!==r.status) return;
       const entry={index:i+1,...spec,status,measuredFrames,missingFrames,violatedFrames,peakFrame};
+      if (sweep) Object.assign(entry,{violatedIntervals:between,peakFraction:r.peakFraction,
+        penetrationFraction:r.penetrationFraction});
       for (const key of sceneKeys) entry[key]=r[key];
       for (const key of ['penetrationFrame','contactPeakFrame','hoverFrame'])
         if (integer(r[key],start,end-1)) entry[key]=r[key];
@@ -39067,7 +39097,7 @@ const RuyiMotionEvidence=(()=>{
         if (r.status==='inconclusive' ? value!==null || frames!==null || action!=='missing_evidence' :
             value!==(contact?r.maxContactErrorMetres:r.maxPenetrationMetres) ||
             action!==(contact?'review_scene_contact':'review_scene_collision') ||
-            !sameSettings(frames,[r.peakFrame,r.peakFrame+1])) return;
+            !sameSettings(frames,[r.peakFrame,r.peakFrame+(r.peakFraction?2:1)])) return;
         issues.push({metric,value,limit,frames,action,joint:r.joint,index:r.index});
         sceneIssues.add(issue.index);
         continue;
@@ -39350,6 +39380,14 @@ const RuyiMotionIntent=(()=>{
             contacts.some(r=>r.joint===k && (!prop || overlap(r,prop)))))) reasons.add('missing_contact');
     if ((constrained || purpose==='passage') && !space.some(r=>r.mode!=='reach')) reasons.add('missing_space');
     if (limits?.maxPenetrationMetres!==undefined && groundMetres===undefined) reasons.add('ground_required');
+    // These are the domains of the measured quantities, not anatomy or an
+    // artistic style guide. A soft preference never prevents an audition.
+    for (const r of biomechanics.limits||[]) {
+      if (r.kind!=='hard') continue;
+      if (r.metric.endsWith('Tilt') ? r.minDegrees>90 || r.maxDegrees< -90 :
+          r.metric.endsWith('Twist') || r.metric==='shoulderPelvisYaw' ? r.minDegrees===180 :
+            r.maxDegrees<0) reasons.add('angle_domain');
+    }
     if (lockFeet && (purpose==='slide' || activity==='slide')) reasons.add('intent_conflict');
     if (skeleton==='g1skel34' && (space.some(r=>r.mode==='reach' || ['head','body'].includes(r.joint)) || lockFeet) ||
         biomechanics.limits?.some(r=>r.kind==='hard' && (skeleton==='g1skel34' ||
@@ -39357,12 +39395,26 @@ const RuyiMotionIntent=(()=>{
     for (const r of [...scene,...points,...space,...fixed,...[c.grip,prop].filter(Boolean)])
       if ((r.endFrame??frames)>frames || (r.startFrame??0)>=frames) reasons.add('window_outside_motion');
     const delta=(frames-1)/30;
+    const maxStep=limits?.maxRootStepMetres;
+    const signed=Math.max(0,c.forwardMinFraction??0,-(c.forwardMaxFraction??0));
+    if (Math.hypot(signed,c.sidewaysMinFraction??0)>1+1e-6) reasons.add('intent_conflict');
+    if (maxStep!==undefined && Math.max(c.pathMinMetres??0,c.displacementMinMetres??0,(c.speedMin??0)*delta)>
+        maxStep*(frames-1)+1e-6) reasons.add('route_step_conflict');
     if (c.trajectoryXZ) {
       const {points,toleranceMetres:t}=c.trajectoryXZ;
       const from=points[0],to=points.at(-1);
       const travel=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
-      let minPath=0;
-      for (let i=1;i<points.length;i++) minPath+=Math.max(0,travel(points[i-1],points[i])-2*t);
+      // Each target admits a disk, so any ordered pair gives a safe lower
+      // bound even when consecutive disks overlap. Find the strongest sum
+      // over disjoint subintervals. Do not assume straight-line execution.
+      const lower=points.map(()=>0);
+      for (let i=1;i<points.length;i++) for (let j=0;j<i;j++) {
+        const need=Math.max(0,travel(points[j],points[i])-2*t);
+        lower[i]=Math.max(lower[i],lower[j]+need);
+        if (maxStep!==undefined && need>maxStep*(points[i].frame-points[j].frame)+1e-6)
+          reasons.add('route_step_conflict');
+      }
+      const minPath=lower.at(-1);
       if (minPath>c.pathMaxMetres+1e-6 || minPath>c.speedMax*delta+1e-6 ||
           !from.frame && to.frame===frames-1 && (travel(from,to)-2*t>c.displacementMaxMetres+1e-6 ||
             travel(from,to)+2*t<c.displacementMinMetres-1e-6)) reasons.add('intent_conflict');
@@ -39404,6 +39456,9 @@ const RuyiMotionIntent=(()=>{
   }
   function guide(plan) {
     const guidance=[hints[plan.activity],...(plan.purpose==='general'?[]:[hints[plan.purpose]])];
+    const criteria=plan.checks.criteria;
+    if (criteria.forwardMinFraction!==undefined || criteria.forwardMaxFraction!==undefined)
+      guidance.push('Check signed horizontal travel in the moving hips frame. A stationary clip cannot prove forward or backward travel.');
     if (plan.rootPath && !plan.checks.criteria.trajectoryXZ)
       guidance.push('rootPath guides the generator. Specify pathToleranceMetres to check the actual XZ route on every candidate.');
     return [...new Set(guidance)];
@@ -39422,6 +39477,11 @@ const RuyiMotionIntent=(()=>{
     // bounds are re-evaluated together on the *whole* NPZ before review.
     const canEdit=plan.budget.repairs>0;
     const cues=[];
+    if (checks.criteria.forwardMaxFraction<0) {
+      if (!plan.promptHash) text=text.replace(/\bforward\b/g,'backward');
+      if (!/\bbackwards?\b/i.test(text)) cues.push('Travel backward relative to the facing direction.');
+    } else if (checks.criteria.forwardMinFraction>0 && !/\bforward\b/i.test(text))
+      cues.push('Travel forward relative to the facing direction.');
     if (plan.style!=='neutral') cues.push(plan.style==='restrained'?'Use restrained gestures.':'Use expressive gestures.');
     if (plan.constrained || plan.purpose==='passage') cues.push('Keep the limbs close to the body.');
     if (checks.criteria.grip) cues.push('Keep the hands steady at a fixed distance apart.');
@@ -39508,7 +39568,7 @@ const RuyiMotionCoach=(()=>{
   function facts(m) {
     return take(m,['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
       'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
-      'sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','carriedBoxPenetrationMetres',
+      'forwardFraction','sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','carriedBoxPenetrationMetres',
       'carriedBoxPeakFrame','carriedBoxPeakFraction']);
   }
   function describe(r,query,problem) {
@@ -39836,6 +39896,7 @@ const RuyiMotionBrief=(()=>{
     constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
     reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
     intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate. For a stop specify criteria {startSpeedMin,endSpeedMax,brakingMinFraction}. For turn, jump or slide use absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
+    direction:'Use criteria.forwardMinFraction or forwardMaxFraction in [-1,1] for explicit signed travel relative to the moving hips. +1 forward, -1 backward. Zero can be lateral or cancelling motion. Very short travel or unreliable facing is unknown. Check directionalTravel before spending on this constraint.',
     path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
@@ -40003,7 +40064,10 @@ const RuyiMotionBrief=(()=>{
             .map(e=>Math.min(...e.row.audition.candidates.map(c=>c.issueCount)));
           if (costs.length<2 || costs.at(-1)>=costs.at(-2)) return stop('stop','retry_blocked');
         }
-        return schedule('generate',reason,'kimodo_generate',{segments:[{text,seconds:p.seconds}]},args,
+        // For a built-in description show exactly what the model will see.
+        // A private user prompt is supplied again only against its digest.
+        const segments=p.promptHash?[{text,seconds:p.seconds}]:args.segments;
+        return schedule('generate',reason,'kimodo_generate',{segments},args,
           {generations:1,candidates:count,frameSteps:count*p.frames*p.steps},
           {promptRequired:!!p.promptHash && !text,model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
       };
@@ -40277,7 +40341,13 @@ const RuyiMotionBrief=(()=>{
     for (const [criterion,key] of Object.entries(RuyiMotionAssessment.motionBounds)) {
       if (!(criterion in limits)) continue;
       const value=c.metrics[key];
-      if (!Number.isFinite(value) || (criterion==='endSpeedMax'?value>limits[criterion]:value<limits[criterion])) return false;
+      if (!Number.isFinite(value) || (criterion.includes('Max')?value>limits[criterion]:value<limits[criterion])) return false;
+    }
+    if (limits.grip) {
+      const {gripErrorMetres:error,gripPeakFrame:frame,gripPeakFraction:part}=c.metrics;
+      const {startFrame=0,endFrame=c.frames,toleranceMetres}=limits.grip;
+      if (!shape.finite(error,0,toleranceMetres) || !shape.integer(frame,startFrame,endFrame-1) ||
+          part>0 && frame>=endFrame-1) return false;
     }
     const box=limits.carriedBox;
     if (!box) return true;

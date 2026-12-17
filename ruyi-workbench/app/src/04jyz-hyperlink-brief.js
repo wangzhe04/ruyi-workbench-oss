@@ -18,6 +18,7 @@ const RuyiMotionBrief=(()=>{
     constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
     reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
     intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate. For a stop specify criteria {startSpeedMin,endSpeedMax,brakingMinFraction}. For turn, jump or slide use absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
+    direction:'Use criteria.forwardMinFraction or forwardMaxFraction in [-1,1] for explicit signed travel relative to the moving hips. +1 forward, -1 backward. Zero can be lateral or cancelling motion. Very short travel or unreliable facing is unknown. Check directionalTravel before spending on this constraint.',
     path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
@@ -185,7 +186,10 @@ const RuyiMotionBrief=(()=>{
             .map(e=>Math.min(...e.row.audition.candidates.map(c=>c.issueCount)));
           if (costs.length<2 || costs.at(-1)>=costs.at(-2)) return stop('stop','retry_blocked');
         }
-        return schedule('generate',reason,'kimodo_generate',{segments:[{text,seconds:p.seconds}]},args,
+        // For a built-in description show exactly what the model will see.
+        // A private user prompt is supplied again only against its digest.
+        const segments=p.promptHash?[{text,seconds:p.seconds}]:args.segments;
+        return schedule('generate',reason,'kimodo_generate',{segments},args,
           {generations:1,candidates:count,frameSteps:count*p.frames*p.steps},
           {promptRequired:!!p.promptHash && !text,model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
       };
@@ -459,7 +463,13 @@ const RuyiMotionBrief=(()=>{
     for (const [criterion,key] of Object.entries(RuyiMotionAssessment.motionBounds)) {
       if (!(criterion in limits)) continue;
       const value=c.metrics[key];
-      if (!Number.isFinite(value) || (criterion==='endSpeedMax'?value>limits[criterion]:value<limits[criterion])) return false;
+      if (!Number.isFinite(value) || (criterion.includes('Max')?value>limits[criterion]:value<limits[criterion])) return false;
+    }
+    if (limits.grip) {
+      const {gripErrorMetres:error,gripPeakFrame:frame,gripPeakFraction:part}=c.metrics;
+      const {startFrame=0,endFrame=c.frames,toleranceMetres}=limits.grip;
+      if (!shape.finite(error,0,toleranceMetres) || !shape.integer(frame,startFrame,endFrame-1) ||
+          part>0 && frame>=endFrame-1) return false;
     }
     const box=limits.carriedBox;
     if (!box) return true;

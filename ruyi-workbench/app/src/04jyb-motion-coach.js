@@ -33,7 +33,7 @@ const RuyiMotionCoach=(()=>{
   function facts(m) {
     return take(m,['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
       'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
-      'sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','carriedBoxPenetrationMetres',
+      'forwardFraction','sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','carriedBoxPenetrationMetres',
       'carriedBoxPeakFrame','carriedBoxPeakFraction']);
   }
   function describe(r,query,problem) {

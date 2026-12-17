@@ -48,6 +48,7 @@ const RuyiMotionPolicy=(()=>{
     framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
     startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
     apexMinMetres:[0,1000],sidewaysMinFraction:[0,1],absTurnMinDegrees:[0,36000],
+    forwardMinFraction:[-1,1],forwardMaxFraction:[-1,1],
     turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
     displacementMinMetres:[0,10000],displacementMaxMetres:[0,10000],riseMinMetres:[-1000,1000],riseMaxMetres:[-1000,1000],
     maxLoopRootGapMetres:[0,100],maxLoopFootGapMetres:[0,100],maxLoopVelocityGap:[0,1000],

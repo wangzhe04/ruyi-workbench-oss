@@ -948,6 +948,12 @@ test('scene violations remain diagnostic and cannot be reused as a passed delive
   const answer=(await submit(item)).rlink;
   assert.equal(answer.state,'done');
   assert.equal(answer.delivery,'scene_unmet');
+  const swept={...row,violatedFrames:0,violatedIntervals:1,peakFraction:.5,penetrationFraction:.5};
+  const inspect=change=>app.RuyiMotionEvidence.scene({...item.rlink.artifacts[0].scene,constraints:[{...swept,...change}]},0,20,[spec]);
+  assert.deepEqual(inspect({}).constraints[0],swept);
+  for (const change of [{violatedIntervals:0},{violatedIntervals:20},{peakFraction:1},{peakFraction:null},
+    {peakFrame:19,penetrationFrame:19},{peakFraction:0},{penetrationFraction:.49},{status:'passed'}])
+    assert.equal(inspect(change),undefined,JSON.stringify(change));
   const options=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
   assert.deepEqual(options.reused,[]);
   assert.equal(options.tasks[0].reason,'delivery_unavailable');
@@ -1467,6 +1473,12 @@ test('planning is read-only, with feasibility before placement, audition and mod
     [{scene:[{...contact,endFrame:61}]},'window_outside_motion'],
     [{scene:[contact],fixedReach:[{joint:contact.joint,anchor:[-2,1,.5],maxMetres:.75}]},'reach_exceeded'],
     [{skeleton:'smplx22',biomechanics:{limits:[{metric:'leftWristTwist',kind:'hard',maxDegrees:60}]}},'unsupported_rig'],
+    [{biomechanics:{limits:[{metric:'leftKneeFlexion',kind:'hard',maxDegrees:-1}]}},'angle_domain'],
+    [{biomechanics:{limits:[{metric:'leftUpperArmSwing',kind:'hard',maxDegrees:-.1}]}},'angle_domain'],
+    [{biomechanics:{limits:[{metric:'shoulderTilt',kind:'hard',minDegrees:91}]}},'angle_domain'],
+    [{biomechanics:{limits:[{metric:'shoulderPelvisYaw',kind:'hard',minDegrees:180}]}},'angle_domain'],
+    [{criteria:{pathMinMetres:6},limits:{maxRootStepMetres:.1}},'route_step_conflict'],
+    [{criteria:{forwardMaxFraction:-.81,sidewaysMinFraction:.6}},'intent_conflict'],
     [{activity:'slide',lockFeet:true},'intent_conflict'],[{criteria:{speedMax:.1,displacementMinMetres:1}},'intent_conflict']
   ]) {
     const result=await getBrief(input,c);
@@ -1785,6 +1797,18 @@ test('movement evidence is ordered inside each hard tier and cannot be invented 
     return app.RuyiMotionAssessment.audition({audition:v,sources:paths,sourceHashes},{},require('node:util').isDeepStrictEqual);
   };
   assert.equal(run(()=>{}).recommendedIndex,1);
+  const signed=(raw,rounded)=>run((v,c)=>{
+    c.signals.forwardFraction=rounded;
+    v.candidates[0].metrics.forwardFraction=raw;
+  });
+  assert.equal(signed(-.7654321,-.765432).candidates[0].metrics.forwardFraction,-.7654321);
+  assert.equal(signed(0,0).candidates[0].intent.signals.forwardFraction,0);
+  assert.equal(signed(null,null).candidates[0].intent.signals.forwardFraction,null);
+  for (const pair of [[-1.01,-1.01],[.3,-.3],[.2,null],[null,0]]) assert.equal(signed(...pair),undefined);
+  const grip=(frame,fraction)=>run(v=>Object.assign(v.candidates[0].metrics,{
+    gripErrorMetres:.02,gripPeakFrame:frame,gripPeakFraction:fraction}));
+  assert.equal(grip(58,.75).candidates[0].metrics.gripPeakFraction,.75);
+  for (const pair of [[59,.1],[1,1],[2,-.1],[2,null],[null,null]]) assert.equal(grip(...pair),undefined);
   for (const bad of [v=>v.candidates.reverse(),v=>v.recommendedIndex=2,v=>v.intent='stop',v=>delete v.candidates[0].intent,
     (v,c)=>c.score=15,(v,c)=>c.signals.brakingFraction=1.1,(v,c)=>c.signals.startSpeedMetresPerSecond=.9,
     (v,c)=>c.signals.stepAlternations=60,(v,c)=>c.reasons=['instructions'],(v,c)=>c.signals.supportStatus='sparse'])
@@ -1865,6 +1889,27 @@ test('a generation route is a cue until an actual root check is requested, and e
   assert.deepEqual(sent.at(-1).args.criteria.trajectoryXZ,trajectoryXZ);
   // This synthetic old response has no trajectory evidence.
   assert.equal((await getBrief({id:review.briefId},c)).stage,'stop');
+}));
+
+test('route preflight checks intermediate speed limits before dispatch and preserves feasible backward motion',()=>controlled(async(c,sent)=>{
+  const points=[{frame:5,x:0,z:0},{frame:6,x:0,z:.15},{frame:7,x:0,z:.3}];
+  const request={rootPath:points,pathToleranceMetres:.1,limits:{maxRootStepMetres:.04}};
+  // Adjacent tolerance disks overlap, but the first and last are 10cm apart.
+  const failed=await getBrief(request,c);
+  assert.equal(failed.stage,'blocked');
+  assert(failed.reasons.includes('route_step_conflict'));
+  assert.equal((await getBrief({...request,limits:{maxRootStepMetres:.05}},c)).stage,'generate');
+  assert.equal((await getBrief({rootPath:points,limits:request.limits},c)).stage,'generate');
+  const backward={activity:'walk',criteria:{forwardMaxFraction:-.7},returnNext:true};
+  const allowed=await getBrief(backward,c);
+  assert.equal(allowed.stage,'generate');
+  assert.match(allowed.next.arguments.segments[0].text,/\bbackward\b/);
+  assert.doesNotMatch(allowed.next.arguments.segments[0].text,/\bforward\b/);
+  const soft={biomechanics:{limits:[{metric:'trunkLean',kind:'soft',maxDegrees:-2}]}};
+  assert.equal((await getBrief(soft,c)).stage,'generate');
+  for (const criteria of [{forwardMaxFraction:-1.001},{forwardMinFraction:1.1},{forwardMinFraction:0,forwardMaxFraction:-.1}])
+    assert.equal((await getBrief({criteria},c)).ok,false);
+  assert.equal(sent.length,0);
 }));
 
 test('a refused or interrupted submission leaves no phantom submitting job', async()=>{

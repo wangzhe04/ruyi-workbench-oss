@@ -37,12 +37,27 @@ const RuyiMotionEvidence=(()=>{
       if (!integer(measuredFrames,0,Math.max(0,end-start)) || missingFrames!==r.endFrame-r.startFrame-measuredFrames ||
           !sceneKeys.every(k=>r[k]===null || finite(r[k]))) return;
       const peak=r[r.mode==='contact'?'maxContactErrorMetres':'maxPenetrationMetres'];
+      const sweep=['violatedIntervals','peakFraction','penetrationFraction'].some(k=>k in r);
+      const between=sweep?r.violatedIntervals:0;
+      if (sweep) {
+        const location=(part,at,available)=>available?
+          finite(part,0,1) && part<1 && integer(at,start,end-1) &&
+          (!part || !r.position && measuredFrames>=2 && at+1<end):part===null;
+        if (!integer(between,0,Math.max(0,measuredFrames-1)) ||
+            between && (r.position || !r.peakFraction && !violatedFrames) ||
+            !location(r.peakFraction,peakFrame,measuredFrames) ||
+            !location(r.penetrationFraction,r.penetrationFrame,r.maxPenetrationMetres!==null) ||
+            r.peakFraction && (r.peakFraction!==r.penetrationFraction || peakFrame!==r.penetrationFrame ||
+              peak!==r.maxPenetrationMetres)) return;
+      }
       if (measuredFrames ? !integer(violatedFrames,0,measuredFrames) || !integer(peakFrame,start,end-1) ||
-          !finite(peak) || (peak>r.toleranceMetres)!==!!violatedFrames :
+          !finite(peak) || (peak>r.toleranceMetres)!==!!(violatedFrames || between) :
           violatedFrames!==null || peakFrame!==null || peak!==null) return;
-      const status=violatedFrames?'failed':missingFrames?'inconclusive':'passed';
+      const status=violatedFrames || between?'failed':missingFrames?'inconclusive':'passed';
       if (status!==r.status) return;
       const entry={index:i+1,...spec,status,measuredFrames,missingFrames,violatedFrames,peakFrame};
+      if (sweep) Object.assign(entry,{violatedIntervals:between,peakFraction:r.peakFraction,
+        penetrationFraction:r.penetrationFraction});
       for (const key of sceneKeys) entry[key]=r[key];
       for (const key of ['penetrationFrame','contactPeakFrame','hoverFrame'])
         if (integer(r[key],start,end-1)) entry[key]=r[key];
@@ -152,7 +167,7 @@ const RuyiMotionEvidence=(()=>{
         if (r.status==='inconclusive' ? value!==null || frames!==null || action!=='missing_evidence' :
             value!==(contact?r.maxContactErrorMetres:r.maxPenetrationMetres) ||
             action!==(contact?'review_scene_contact':'review_scene_collision') ||
-            !sameSettings(frames,[r.peakFrame,r.peakFrame+1])) return;
+            !sameSettings(frames,[r.peakFrame,r.peakFrame+(r.peakFraction?2:1)])) return;
         issues.push({metric,value,limit,frames,action,joint:r.joint,index:r.index});
         sceneIssues.add(issue.index);
         continue;
