@@ -5,6 +5,7 @@ import { trackInput } from './hyperlink-actions.js';
 import { trackEditor, mountMedia, motionLanes, cueButtons, anchorEvidence } from './hyperlink-alignment.js';
 import { mountTransfer, exportButton } from './hyperlink-transfer.js';
 import { mountSuggestions, suggestionEvidence, eventName } from './hyperlink-orchestration.js';
+import { mountBeatPlanner } from './hyperlink-dialogue.js';
 
 const identifier = value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(value);
 const times = (start,end) => text('times',{start,end});
@@ -219,6 +220,7 @@ export async function renderTimeline(host,ctx) {
           anchorEvidence(pane,data.anchor);
           suggestionEvidence(pane,data,head,track,editCtx,n=>inspect(track,n));
           if (editor) mountSuggestions(pane,data,lanes,editor);
+          if (editor) mountBeatPlanner(pane,data,editor);
           for (const layer of rows(data.tracks,48)) showLayer(pane,layer,lo,hi,show,openClip,lanes,editor);
           if (!events.childElementCount && !data.tracks?.length) pane.append(note(text('noLayerInWindow')));
           if (editor) {

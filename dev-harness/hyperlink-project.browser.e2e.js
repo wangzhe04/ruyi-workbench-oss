@@ -407,6 +407,25 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
         }
         if (data.action==='media') return json({items:[{...dialogue,durationMs:2000,cueCount:dialogue.cues.length}],total:1});
         if (data.action==='suggest') {
+          if (data.suggestion?.mode==='dialogue') {
+            const s=data.suggestion;
+            if (hlTest.beatIssue) return Response.json({ok:false,error:{code:'rlink.timing',
+              params:{reason:hlTest.beatIssue,beatIndex:1},message:'PRIVATE_DETAIL'}},{status:400});
+            const p={mode:'dialogue',cueLayer:dialogue.index,cueRef:dialogue.ref,cueSha256:dialogue.sha256,
+              precision:dialogue.precision,revision,latestRevision:hlTest.rev,startMs:100,endMs:2110,frames:60,
+              beats:[{...s.beats[0],cueMs:100,targetMs:100,sourceFrame:0,endFrame:30,errorMs:0},
+                {...s.beats[1],cueMs:880,targetMs:1110,sourceFrame:30,endFrame:60,errorMs:-10}],
+              brief:{phases:[{activity:'interaction',seconds:1,gesture:'stop-hand',hand:'right'},
+                {activity:'interaction',seconds:1,gesture:'lower-hand',hand:'left'}],
+                transition:5,budget:{generations:0,candidates:0,reviews:0,repairs:0,auditions:1,frameSteps:0}},
+              next:{tool:'PRIVATE_DETAIL',arguments:{prompt:'PRIVATE_DETAIL'}}};
+            if (hlTest.wrongBeat==='identity') p.cueSha256='c'.repeat(64);
+            if (hlTest.wrongBeat==='budget') p.brief.budget.generations=1;
+            if (hlTest.wrongBeat==='clock') p.beats[1].errorMs=0;
+            if (hlTest.wrongBeat==='revision') p.latestRevision++;
+            if (hlTest.delayBeat) await new Promise(resolve=>hlTest.releaseBeat=resolve);
+            return json(p);
+          }
           if (data.suggestion?.mode==='anchors') {
             if (hlTest.blockPoints) return json({ok:false,code:'rlink.dependency'});
             const s=data.suggestion;
@@ -969,6 +988,55 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await evaluate('hlTest.edit=false');
     await click('[data-section=timeline]');
     if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing cue on narrow screen');
+    await fx.resize(320,660);
+    await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length");
+    await click('[data-group=beatPlan] summary');
+    if (!await wait("document.querySelectorAll('.hl-beats [data-beat]').length===2")) throw Error('no beat planner');
+    const runBeats='.hl-beats button[type=submit]';
+    ok(await evaluate("hlTest.calls.length===hlTest.before && document.querySelector('.hl-beats').innerText.includes('Speaker and meaning are unknown')"),
+      'opening the ASR planner is local and makes no speaker or semantic claims');
+    for (let i=2;i<8;i++) await click('[data-add=beat]');
+    ok(await evaluate("document.querySelector('[data-add=beat]').disabled && document.querySelectorAll('.hl-beats [data-beat]').length===8"),
+      'user-authored beats are capped at eight');
+    for (let i=8;i>2;i--) await click('.hl-beats [data-beat="'+i+'"] button');
+    ok(await evaluate("document.querySelector('.hl-beats [data-beat] button').disabled && document.querySelectorAll('.hl-beats [data-beat]').length===2"),
+      'removing beats always keeps two visible timing choices');
+    await type('.hl-beats [data-beat="2"] [name=action]','left:lower-hand');
+    await type('.hl-beats [data-beat="2"] [name=offsetMs]',230);
+    await type('.hl-beats [name=endMs]',2110);
+    for (const reason of ['order','outside','duration','long','short']) {
+      await evaluate("hlTest.beatIssue='"+reason+"'");
+      await click(runBeats);
+      ok(await wait("!!document.querySelector('.hl-beat-result [data-issue="+reason+"]') && !document.querySelector('[data-apply=beats]') && !document.querySelector('.hl-dialog').textContent.includes('PRIVATE_DETAIL')"),
+        'typed timing failure '+reason+' stays editable without offering a draft');
+    }
+    await evaluate("hlTest.beatIssue=false");
+    for (const flag of ['identity','budget','revision','clock']) {
+      await evaluate("hlTest.wrongBeat='"+flag+"'");
+      await click(runBeats);
+      ok(await wait("!!document.querySelector('.hl-beat-result [role=alert]') && !document.querySelector('[data-apply=beats]')"),
+        'an unexpected '+flag+' cannot become a timed preflight');
+    }
+    await evaluate("hlTest.wrongBeat=false;hlTest.delayBeat=true");
+    await click(runBeats);
+    if (!await wait("!!hlTest.releaseBeat")) throw Error('missing deferred beats');
+    await type('.hl-beats [name=endMs]',2180);
+    await evaluate("hlTest.delayBeat=false;hlTest.releaseBeat()");
+    ok(await evaluate("!document.querySelector('[data-apply=beats]') && !document.querySelector('.hl-beat-result [role=alert]')"),
+      'changing the shot range suppresses late responses');
+    await type('.hl-beats [name=endMs]',2110);
+    await click(runBeats);
+    ok(await wait("!!document.querySelector('[data-apply=beats]') && document.querySelector('.hl-beat-result').innerText.includes('-10 ms') && [...document.querySelectorAll('.hl-beats, .hl-beat-row, .hl-beat-result, .hl-beat-result .hl-line')].every(el=>el.scrollWidth<=el.clientWidth+1)"),
+      'ASR beats display the signed frame rounding error on a 320px screen');
+    ok(await evaluate("hlTest.calls.slice(hlTest.before).every(c=>c.action==='suggest' && c.suggestion?.mode==='dialogue' && Object.keys(c.suggestion.beats[1]).sort().join()==='action,cueIndex,edge,hand,offsetMs') && !document.querySelector('.hl-dialog').textContent.includes('PRIVATE_DETAIL')"),
+      'only timing fields and explicit action choices are sent to the project');
+    await evaluate("hlTest.before=hlTest.calls.length");
+    await click('[data-apply=beats]');
+    ok(await wait("document.querySelector('.hl-sequence [name=preset]')?.value==='beats' && document.querySelector('.hl-sequence [data-phase=\"2\"] [name=gesture]').value==='left:lower-hand' && hlTest.calls.length===hlTest.before && document.querySelector('#promptInput').value===hlTest.previousPrompt && hlTest.rev===5 && !document.querySelector('.hl-dialog').textContent.includes('PRIVATE_DETAIL')"),
+      'handing off under read-only permissions leaves the prompt and ledger unchanged');
+    await fx.resize(390,780);
+    await click('[data-section=timeline]');
+    if (!await wait("!!document.querySelector('.hl-cues [aria-pressed]')")) throw Error('missing ASR after timed draft');
     await click('[data-group=orchestrate] summary');
     if (!await wait("!!document.querySelector('[data-preview=suggestion]')")) throw Error('missing ASR suggestions');
     await click('[data-preview=suggestion]');
@@ -1000,7 +1068,7 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await evaluate("hlTest.energy='empty'");
     await click('#hyperlinkProjectBtn');
     await click('[data-section=timeline]');
-    ok(await wait("document.querySelector('.hl-timeline')?.innerText.includes('no sound regions') && !document.querySelector('.hl-cues, [data-group=orchestrate]')"),
+    ok(await wait("document.querySelector('.hl-timeline')?.innerText.includes('no sound regions') && !document.querySelector('.hl-cues, [data-group=orchestrate], [data-group=beatPlan]')"),
       'silence gives no cue pairing or activity-based proposal');
     await click('[data-group=addMedia] summary');
     ok(await wait("document.querySelector('[data-group=addMedia]')?.innerText.includes('No usable sound activity') && !!document.querySelector('[data-group=addMedia] form button')"),

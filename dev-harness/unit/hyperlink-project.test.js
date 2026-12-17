@@ -1026,6 +1026,72 @@ test('a missing tail is explicit and issue ranges cannot escape their phase',asy
 });
 
 const sequence=import(pathToFileURL(path.join(root,'js/hyperlink-sequence-model.js')).href);
+const dialogue=import(pathToFileURL(path.join(root,'js/hyperlink-dialogue-model.js')).href);
+
+test('timed beats retain the project origin, a lead-in, handedness and the single-step check',async()=>{
+  const {beatEdges,checkedBeats,beatDraft}=await dialogue;
+  const {sequenceRequest}=await sequence;
+  const head={revision:7};
+  const layer={index:2,ref:item.ref,sha256:item.sha256,type:'subtitle',precision:'cue',atMs:400,inMs:200,outMs:6300,
+    sourceWindowMs:[200,6300],cues:[[1000,1500],[2200,3500],[4800,6000]].map(([start,end],index)=>
+      ({index,startMs:start+200,endMs:end+200,sourceStartMs:start,sourceEndMs:end,text:'private text'}))};
+  const input={mode:'dialogue',cueLayer:2,startMs:200,beats:[
+    {cueIndex:0,edge:'start',offsetMs:0,action:'stop-hand',hand:'left'},
+    {cueIndex:1,edge:'start',offsetMs:-10,action:'step'},
+    {cueIndex:1,edge:'end',offsetMs:15,action:'lower-hand'},
+    {cueIndex:2,edge:'start',action:'look-up'}]};
+  const phases=[{activity:'idle',seconds:1},{activity:'interaction',gesture:'stop-hand',hand:'left',seconds:1.2},
+    {activity:'walk',seconds:1.3,criteria:{stepsMin:1,stepsMax:1}},
+    {activity:'interaction',gesture:'lower-hand',hand:'right',seconds:1.3},
+    {activity:'interaction',gesture:'look-up',seconds:1.2}];
+  const budget={auditions:1,candidates:0,generations:0,reviews:0,repairs:0,frameSteps:0};
+  const brief={phases,budget,transition:5};
+  const beats=[
+    {...input.beats[0],cueMs:1200,targetMs:1200,sourceFrame:30,endFrame:66,errorMs:0},
+    {...input.beats[1],cueMs:2400,targetMs:2390,sourceFrame:66,endFrame:105,errorMs:10},
+    {...input.beats[2],hand:'right',cueMs:3700,targetMs:3715,sourceFrame:105,endFrame:144,errorMs:-15},
+    {...input.beats[3],offsetMs:0,cueMs:5000,targetMs:5000,sourceFrame:144,endFrame:180,errorMs:0}];
+  const out={mode:'dialogue',cueLayer:2,cueRef:layer.ref,cueSha256:layer.sha256,precision:'cue',startMs:200,endMs:6200,
+    frames:180,beats,brief,revision:7,latestRevision:7};
+  const check=(patch={},ask=input,s=layer)=>checkedBeats({...out,...patch},head,s,ask);
+  assert.deepEqual(beatEdges(layer).map(e=>e.cueMs),[1200,1700,2400,3700,5000,6200]);
+  assert.deepEqual(beatEdges({...layer,inMs:1100,outMs:5500}).map(e=>e.cueMs),[800,1500,2800,4100]);
+  assert.equal(beatEdges({...layer,cues:[layer.cues[0],layer.cues[0]]}).length,0);
+  const result=check({brief:{...brief,next:'private',query:'private'},next:{arguments:'private'}});
+  const draft=beatDraft(result);
+  assert.equal(draft.fields.effort,'stock');
+  assert.equal(draft.fields.auditions,1);
+  assert.equal(draft.drafts.beats[2].stepsMin,1);
+  assert.deepEqual(result.beats.map(b=>b.errorMs),[0,10,-15,0]);
+  const converted=sequenceRequest({phases:draft.drafts.beats,steps:24,style:'neutral',effort:draft.fields.effort,
+    caps:{auditions:draft.fields.auditions},skeleton:'somaskel77',samples:1,transition:draft.fields.transition,query:''}).brief;
+  assert.deepEqual(converted.phases,phases);
+  assert.deepEqual(converted.budget,budget);
+  draft.drafts.beats[0].seconds=8;
+  assert.equal(result.phases[0].seconds,1);
+  assert.doesNotMatch(JSON.stringify(draft),/private|next|arguments/);
+  for (const [type,precision] of [['transcript','chunk'],['audio','energy']]) {
+    assert.equal(check({precision},input,{...layer,type,precision}).precision,precision);
+  }
+  for (const patch of [{revision:6},{latestRevision:8},{mode:'events'},{precision:'chunk'},{cueLayer:1},
+    {cueRef:preview.ref},{cueSha256:'c'.repeat(64)},{startMs:199},{endMs:6201},{frames:181},{beats:beats.slice(1)},
+    {brief:{...brief,phases:phases.slice(1)}},{brief:{...brief,transition:4}},
+    {brief:{...brief,budget:{...budget,frameSteps:1}}},{brief:{...brief,budget:{...budget,auditions:2}}}]) {
+    assert.equal(check(patch),null);
+  }
+  for (const patch of [{cueIndex:2},{edge:'end'},{cueMs:2360},{offsetMs:0},{targetMs:2400},{hand:'left'},
+    {action:'pause'},{sourceFrame:65},{endFrame:106},{errorMs:-10}]) {
+    assert.equal(check({beats:beats.map((b,i)=>i===1?{...b,...patch}:b)}),null);
+  }
+  for (const patch of [{criteria:{stepsMin:0,stepsMax:1}},{criteria:undefined},{seconds:1.299},
+    {scene:[]},{activity:'idle'},{gesture:'wave'},{handoff:'private'}]) {
+    assert.equal(check({brief:{...brief,phases:phases.map((p,i)=>i===2?{...p,...patch}:p)}}),null);
+  }
+  assert.equal(check({},{...input,startMs:undefined}),null);
+  assert.equal(check({},{...input,endMs:6201}),null);
+  assert.equal(check({},input,{...layer,inMs:1100}),null);
+  assert.equal(check({},{...input,beats:input.beats.map((b,i)=>i===3?{...b,hand:'right'}:b)}),null);
+});
 
 test('continuous takes use an absolute shared clock and charge no extra transition frames',async()=>{
   const {sequenceLayout,sequenceRequest,sequencePresets,sampleLimit}=await sequence;
@@ -1300,9 +1366,10 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {setStates,setStages}=await actionSet;
   const {sequencePresets,gestures}=await sequence;
   const {gestureReasons}=await anatomy;
+  const {beatIssues}=await dialogue;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
-    seqPreset:Object.keys(sequencePresets),seqGesture:gestures,
+    seqPreset:[...Object.keys(sequencePresets),'beats'],seqGesture:gestures,beatIssue:beatIssues,
     gestureReason:Object.values(gestureReasons).flat(),seqHand:['left','right'],
     pointLock:['none','manual','dependency'],pointAdvice:['none','manual','dependency'],
     gestureMetric:['peakPitchDegrees','holdFrames','maxHeight','maxForward','maxReach','heightDrop','lateralSpan','reversals','handUp'],

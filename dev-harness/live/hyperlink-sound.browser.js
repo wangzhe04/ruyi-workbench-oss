@@ -1,5 +1,5 @@
 'use strict';
-// Opt-in test of an existing synthetic job and two local PCM fixtures. No
+// Opt-in test of a synthetic job, two local PCM fixtures and timed cues. No
 // microphone access, transcription, provider requests or generation calls.
 require('../lib/self-isolate-home.js');
 const fs=require('node:fs');
@@ -25,7 +25,7 @@ const {ok}=suite;
         autoImportMcpServers:false,toolbox:{autoDiscover:true}},
       serverEnv:{RUYI_TOOLBOX_HOME:registry,RUYI_TOOLBOX_COMPONENTS_DIR:path.join(registry,'components')},
       beforeServe(f) {
-        execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,job,'--sound-fixture'],
+        execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,job,'--sound-fixture','--beat-fixture'],
           {encoding:'utf8',windowsHide:true,timeout:120000});
       },
       async prepare(f) {
@@ -40,9 +40,11 @@ const {ok}=suite;
       return r.json;
     };
     const media=await query('media');
-    const silent=media.items.find(m=>m.cueCount===0), tones=media.items.find(m=>m.cueCount===3);
+    const silent=media.items.find(m=>m.cueCount===0), tones=media.items.find(m=>m.type==='audio' && m.cueCount===3);
+    const subtitles=media.items.find(m=>m.type==='subtitle' && m.cueCount===3);
     if (!silent || !tones) throw Error('Missing PCM activity or silence');
-    ok(media.total===2 && silent.sha256!==tones.sha256 && [silent,tones].every(m=>m.type==='audio' &&
+    ok(media.total===3 && subtitles?.precision==='cue' && subtitles.durationMs===9000,'an independent three-cue clock is registered');
+    ok(silent.sha256!==tones.sha256 && [silent,tones].every(m=>m.type==='audio' &&
       m.precision==='energy' && m.durationMs===5000 && m.profile==='asset'),'WAV registration exposes two different local clocks');
     const initial=await query('list');
     const track='[data-group=selectVersion]',add='[data-group=addMedia]';
@@ -61,7 +63,7 @@ const {ok}=suite;
     await click(track+' .hl-stack .hl-stack button:not(.primary)');
     await expect("document.querySelector('.hl-revision input')?.value==='1'",'the original motion is saved alone');
     await click(add+' summary');
-    await expect("document.querySelector('[data-group=addMedia] select')?.options.length===2",'both WAVs are listed in the picker');
+    await expect("document.querySelector('[data-group=addMedia] select')?.options.length===3",'both WAVs and the timed cues are listed in the picker');
     const pickSound=async m=>fx.evaluate("(()=>{const p=document.querySelector('[data-group=addMedia] select');p.value="+
       JSON.stringify(m.ref)+";p.dispatchEvent(new Event('change',{bubbles:true}))})()");
     await pickSound(silent);
@@ -209,6 +211,91 @@ const {ok}=suite;
       'rebinding rechecks the local clock and restores the sound alignment');
     ok((await query('list')).total===initial.total && (await read(3)).events.length===9,
       'timing edits introduce no tools or generated media and preserve published history');
+    // A separate registered timing source adds no transcript text to the UI.
+    await click(add+' summary');
+    await expect("document.querySelector('[data-group=addMedia] select')?.options.length===3",'the rebound copy can add another clock');
+    await pickSound(subtitles);
+    await click(add+' form button');
+    await expect("document.querySelector('.hl-revision input')?.value==='2' && document.querySelectorAll('.hl-cues [aria-pressed]').length===6",
+      'a local copy contains three sound regions and three subtitle cues');
+    const mediaHead=(await query('selected',{track:'sound_copy'})).revision;
+    const planner='[data-group=beatPlan]',run='.hl-beats button[type=submit]';
+    const pickClock=async n=>fx.evaluate("(()=>{const s=document.querySelector('[data-group=beatPlan] select');s.value=String("+n+");s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    await click(planner+' summary');
+    await expect("document.querySelector('[data-group=beatPlan] select')?.options.length===2 && document.querySelectorAll('.hl-beats [data-beat]').length===2",
+      'two independent timing sources are available for user-selected beats');
+    await pickClock(2);
+    await click('[data-demo=beats]');
+    await click(run);
+    await expect("!!document.querySelector('[data-apply=beats]') && ['字幕时间码','270 帧','源帧 0–44','源帧 45–98','源帧 99–143','源帧 144–269','右·摆手示停','迈一步','右·放下手','抬头'].every(t=>document.querySelector('.hl-beat-result').innerText.includes(t))",
+      'a four-beat performance maps to absolute source frames 0, 45, 99 and 144');
+    ok(await fx.evaluate("!document.querySelector('.hl-dialog').textContent.includes('Private cue') && !document.querySelector('.hl-beats [data-draft]')") &&
+      (await query('selected',{track:'sound_copy'})).revision===mediaHead,
+      'the read-only plan discloses neither subtitle text nor a write path');
+    await fx.evaluate("document.querySelector('.hl-beat-result').scrollIntoView({block:'center'})");
+    await screenshot('beat-preview-desktop');
+    await fx.resize(390,866);
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-beats,.hl-beat-row,.hl-beat-result,.hl-beat-result li,.hl-beat-result .hl-channel')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the 4-beat choices and timing details fit a narrow viewport');
+    await fx.evaluate("document.querySelector('.hl-beat-result').scrollIntoView({block:'start'})");
+    await screenshot('beat-preview-mobile');
+    await click('[data-apply=beats]');
+    await expect("document.querySelector('.hl-sequence [name=preset]')?.value==='beats' && document.querySelector('.hl-sequence [name=effort]').value==='stock' && document.querySelector('.hl-sequence [name=auditions]').value==='1' && !document.querySelector('.hl-estimate')",
+      'handoff opens a stock-only scratch preset without running a preflight');
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-sequence [name=activity]')].map(n=>n.value).join()==='interaction,walk,interaction,interaction' && [...document.querySelectorAll('.hl-sequence [data-phase=\"2\"] [name^=steps]')].map(n=>n.value).join()==='1,1' && document.querySelector('.hl-sequence [data-phase=\"4\"] [name=gesture]').value==='look-up'"),
+      'step count is fixed to one and a head-only gesture keeps no hand');
+    await click('[data-group=beatOrigins] summary');
+    ok(await fx.evaluate("document.querySelector('[data-group=beatOrigins]').innerText.includes('源帧 144–269') && !document.querySelector('.hl-brief').textContent.includes('Private cue')"),
+      'the timed preset retains the original frame evidence without source text');
+    await click('.hl-sequence .primary');
+    await expect("document.querySelector('.hl-brief-result')?.innerText.includes('未找到匹配的 270 帧整片') && !document.querySelector('[data-draft=brief]')",
+      'a stock-only plan without a full-length match explains the exact length needed');
+    await type('.hl-sequence [name=preset]','free');
+    await expect("document.querySelector('.hl-sequence [name=preset]')?.value==='free' && document.querySelectorAll('.hl-sequence [data-phase]').length===2",
+      'the independent free sequence remains accessible');
+    await type('.hl-sequence [name=effort]','reuse');
+    await type('.hl-sequence [data-phase="1"] [name=gesture]','left:point');
+    await type('.hl-sequence [name=auditions]',4);
+    await type('.hl-sequence [name=preset]','beats');
+    ok(await fx.evaluate("document.querySelector('.hl-sequence [name=auditions]').value==='1' && document.querySelectorAll('.hl-sequence [data-phase]').length===4"),
+      'switching back into the timed preset retains its original budget');
+    await click('[data-section=timeline]');
+    await click(planner+' summary');
+    await expect("document.querySelector('[data-group=beatPlan] select')?.options.length===2",'the copied timeline reopens with both sources intact');
+    await pickClock(1);
+    await click(run);
+    await expect("!!document.querySelector('[data-apply=beats]') && ['声音活动估计','说话人和语义未知','84 帧','源帧 0–35','源帧 36–83'].every(t=>document.querySelector('.hl-beats').innerText.includes(t))",
+      'energy timing uses the last audible boundary at 3400 ms and never claims word precision');
+    await type('.hl-beats [data-beat="2"] [name=offsetMs]',1000);
+    ok(!await fx.evaluate("!!document.querySelector('[data-apply=beats]')"),'changing the offset invalidates the old handoff');
+    await click(run);
+    await expect("!!document.querySelector('.hl-beat-result [data-issue=short]') && document.querySelector('.hl-beat-result').innerText.includes('第 2 拍')",
+      'a short final phase points to the second beat without moving it');
+    await click('.hl-beat-result button');
+    ok(await fx.evaluate("document.activeElement.matches('.hl-beats [name=endMs]') && document.querySelector('.hl-beats [data-beat=\"2\"] [name=offsetMs]').value==='1000'"),
+      'correction opens the end time control while retaining the original input');
+    await type('.hl-beats [name=endMs]',2600);
+    await type('.hl-beats [data-beat="2"] [name=offsetMs]',-200);
+    await type('.hl-beats [data-beat="2"] [name=action]','left:wave');
+    await click(run);
+    await expect("document.querySelector('[data-apply=beats]')?.innerText.includes('替换') && document.querySelector('.hl-beat-result').innerText.includes('60 帧')",
+      'explicit project end and offset make a 60-frame request and disclose replacement of the timed preset');
+    await click('[data-apply=beats]');
+    await type('.hl-sequence [name=preset]','free');
+    ok(await fx.evaluate("document.querySelector('.hl-sequence [name=effort]').value==='reuse' && document.querySelector('.hl-sequence [name=auditions]').value==='4' && document.querySelector('.hl-sequence [data-phase=\"1\"] [name=gesture]').value==='left:point'"),
+      'the existing custom preset and its budget survive timed draft replacement');
+    await type('.hl-sequence [name=preset]','beats');
+    await click('.hl-sequence .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && !!document.querySelector('[data-group=briefId] input')",
+      'the timed plan can explicitly preflight a matching take without executing a tool');
+    const id=await fx.evaluate("document.querySelector('[data-group=briefId] input').value");
+    const report=await query('brief',{brief:{id}});
+    ok(report.executed===false && report.stage==='audition' && report.sequence.frames===60 &&
+      report.sequence.phases[1].gesture==='wave' && report.sequence.phases[1].hand==='left' &&
+      report.budget.limits.auditions===1 && report.budget.limits.generations===0 && !report.estimate.frameSteps &&
+      Object.values(report.budget.used).every(n=>n===0),'the real stock preflight retains the selected hand and zero model workload');
+    ok((await query('list')).total===initial.total && (await query('selected',{track:'sound_copy'})).revision===mediaHead &&
+      (await query('selected',{track:'sound'})).revision===7,'neither timeline nor tool history changes during timed planning');
     ok(!fx.exceptions.length && !fx.consoleErrors.length,'browser clean');
   } catch (e) { suite.fail(e.message); }
   finally { if (fx) await fx.close(); }

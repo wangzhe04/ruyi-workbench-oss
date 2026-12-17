@@ -36,6 +36,8 @@ async function main() {
   const [home,cwd,registry,...ids]=process.argv.slice(2);
   const audition=ids.at(-1)?.startsWith('--audition-five=')?ids.pop().slice('--audition-five='.length):undefined;
   if (audition!==undefined) assert.match(audition,/^[a-zA-Z0-9_-]{1,128}$/);
+  const beatFixture=ids.at(-1)==='--beat-fixture';
+  if (beatFixture) ids.pop();
   const subtitle=ids.at(-1)==='--subtitle-fixture';
   if (subtitle) ids.pop();
   const sound=ids.at(-1)==='--sound-fixture';
@@ -55,6 +57,14 @@ async function main() {
       fs.writeFileSync(path.join(cwd,file),waveFixture(silent),{flag:'wx'});
       const registered=await app.toolCall('file_read',{path:file,hyperlinkAsset:true},ctx);
       assert(registered.rlink?.run && registered.rlink.recorded!==false,'fixture WAV not registered');
+    }
+    if (beatFixture) {
+      const file='beat-fixture.srt';
+      fs.writeFileSync(path.join(cwd,file),
+        '1\n00:00:00,000 --> 00:00:01,200\nPrivate cue one\n\n2\n00:00:01,500 --> 00:00:03,300\nPrivate cue two\n\n'+
+        '3\n00:00:04,800 --> 00:00:09,000\nPrivate cue three\n',{flag:'wx'});
+      const registered=await app.toolCall('file_read',{path:file,hyperlinkAsset:true},ctx);
+      assert(registered.rlink?.run && registered.rlink.recorded!==false,'fixture beat timing not registered');
     }
     if (subtitle) {
       const file='dialogue-fixture.srt';

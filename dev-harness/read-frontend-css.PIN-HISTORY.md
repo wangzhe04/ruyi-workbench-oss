@@ -999,3 +999,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 将该层替回 1e60a1d25 复现前值 ccfc06de…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 空库引导与窄屏 A/B 双卡同屏，views/hyperlink.css 允许长状态换行。
 // 将该层替回 2e7b5eeb4 复现前值 8c4df26d…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+// HyperLink 2.0 成套动作与按编号续查，views/hyperlink.css 增加模式切换、分项时长和窄屏结果列表。
+// 将该层替回 63b653e28 复现前值 2ed4b7c9…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。

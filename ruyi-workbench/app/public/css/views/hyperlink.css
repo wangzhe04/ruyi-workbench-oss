@@ -133,6 +133,15 @@
 .hl-brief .hl-sequence > .hl-brief-base, .hl-sequence .hl-phase-edit .hl-brief-limit { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .hl-phase-meter { flex: 1; gap: 0; }
 .hl-phase-edit { padding-block: var(--sp-2); gap: var(--sp-2); }
+.hl-beat-row {
+  display: grid; grid-template-columns: 2ch minmax(0,1.5fr) minmax(0,1fr) minmax(100px,16ch) 32px;
+  align-items: center; gap: var(--sp-2);
+}
+.hl-beat-row.hl-sub span:first-child { grid-column: 2; }
+.hl-beat-row > :is(select,input,button) { width: 100%; padding-inline: var(--sp-1); }
+.hl-beats [aria-invalid="true"] { border-color: var(--warn-fg); }
+.hl-beat-result:empty { display: none; }
+.hl-beat-result > button { align-self: flex-start; }
 .hl-sequence select[name="whole"], .hl-brief-result select[name="stockClip"] { width: 100%; }
 .hl-brief {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -274,6 +283,11 @@
   .hl-brief-modes button { flex: 1; padding-inline: 2px; }
   .hl-brief-modes button:last-child { flex-grow: 1.15; }
   .hl-phase-line { grid-template-columns: 1.5ch minmax(0,1.2fr) minmax(54px,7ch) minmax(0,1fr) 32px; gap: var(--sp-1); }
+  .hl-beat-row { grid-template-columns: 1.5ch minmax(0,1fr) minmax(78px,0.68fr) 32px; gap: var(--sp-1); }
+  .hl-beat-row.hl-sub span:first-child, .hl-beat-row [name="boundary"] { grid-column: 2 / 4; }
+  .hl-beat-row.hl-sub span:nth-child(2), .hl-beat-row [name="action"] { grid-column: 2; }
+  .hl-beat-row > button { grid-row: 1 / 3; grid-column: 4; }
+  .hl-beat-row.hl-sub { font-size: var(--fs-xs); }
   .hl-sequence { gap: var(--sp-2); }
   .hl-phase-list > li { padding-block: 2px; }
   .hl-brief form:has(> .hl-set-grid) { gap: var(--sp-2); }

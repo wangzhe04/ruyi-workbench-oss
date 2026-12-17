@@ -2,7 +2,8 @@ import { el } from './util.js';
 import { text, note, heading, label, numberField, group, button, clipTitle, badge, coverageDetails } from './hyperlink-controls.js';
 import { runId, refRun } from './hyperlink-model.js';
 import { styles, skeletons, inventorySource, budgetMax, reasonCodes } from './hyperlink-brief-model.js';
-import { phaseActivities, gestures, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
+import { phaseActivities, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
+import { beatEvidence, gestureInput, gestureChoice } from './hyperlink-dialogue.js';
 
 const options=(name,pairs,value)=>{
   const control=el('select');
@@ -17,31 +18,6 @@ const coverage=p=>text('coverage',{start:p.startFrame,end:p.endFrame-1});
 const duration=frames=>text('seqFrames',{seconds:Number((frames/30).toFixed(2)),frames});
 const previewNote=(frames,cap)=>text('seqPreview',{need:Math.ceil(frames/240),cap});
 const optionalNumber=field=>field.value==='' && !field.validity.badInput?undefined:field.valueAsNumber;
-
-// A single choice names both the gesture and its side. Clearing a gesture
-// or switching to head motion also clears the side without a hidden default.
-function gestureInput(value) {
-  const control=options('gesture',[['',text('seqNone')],['look-up',text('seqGesture.look-up')]]);
-  for (const hand of ['right','left']) {
-    const group=el('optgroup');
-    group.label=text('joint.'+hand+'-hand');
-    for (const kind of gestures.filter(k=>k!=='look-up')) {
-      const title=text('seqHand.'+hand,{name:text('seqGesture.'+kind)});
-      const item=new Option(title,hand==='right'?kind:'left:'+kind);
-      item.title=group.label+' · '+text('seqGesture.'+kind);
-      group.append(item);
-    }
-    control.append(group);
-  }
-  control.value=value.gesture?(value.hand==='left'?'left:':'')+value.gesture:'';
-  return control;
-}
-
-function gestureChoice(input) {
-  const selected=input.value;
-  if (!selected || selected==='look-up') return {gesture:selected||undefined};
-  return {gesture:selected.replace(/^left:/,''),hand:selected.startsWith('left:')?'left':'right'};
-}
 
 function phaseRow(value,move) {
   const row=el('li');
@@ -186,9 +162,25 @@ function sourcePicker(ctx,item,memory) {
 }
 
 export function sequenceControls(form,ctx,item) {
-  const memory=ctx.memory.sequence??={drafts:{}};
+  const original=ctx.memory.sequence??={drafts:{}};
+  const beats=ctx.memory.beats;
+  const memory=beats?.active?beats:original;
   const values=memory.fields??{};
-  const preset=choices('preset','seqPreset',Object.keys(sequencePresets),values.preset);
+  const presets=Object.keys(sequencePresets);
+  if (beats) presets.push('beats');
+  const preset=choices('preset','seqPreset',presets,values.preset);
+  if (beats) {
+    // Keep the imported plan's source, checks and budget apart from the
+    // user's existing presets, even across tab changes and async lookups.
+    preset.addEventListener('input',event=>{
+      const next=preset.value==='beats';
+      if (next===beats.active) return;
+      event.stopImmediatePropagation();
+      beats.active=next;
+      if (!next) (original.fields??={}).preset=preset.value;
+      ctx.reload();
+    });
+  }
   const effort=options('effort',[['reuse',text('setReuse')],['stock',text('effort.stock')]],values.effort);
   const base=el('div','hl-brief-base');
   base.append(label('seqPreset',preset),label('effort',effort));
@@ -238,7 +230,14 @@ export function sequenceControls(form,ctx,item) {
   });
   budget.panel.append(limits,note(text('briefBudgetNote')));
   form.classList.add('hl-sequence');
-  form.append(base,summary,phases.editor,settings.wrap,budget.wrap);
+  form.append(base,summary,phases.editor);
+  if (beats?.active) {
+    const original=group('beatOrigins');
+    original.panel.append(note(text('beatSourceNote',{track:beats.track})));
+    beatEvidence(original.panel,beats.plan);
+    form.append(original.wrap);
+  }
+  form.append(settings.wrap,budget.wrap);
   let params;
   function read() {
     const {phases:rows,layout}=phases.read();
@@ -313,7 +312,11 @@ export function showSequence(result,data,ctx,edit) {
   const actions=el('div','hl-tools');
   result.replaceChildren(status);
   const blocks=data.phaseBlockers||[];
-  const reasons=data.reasons.slice(0,24).filter(r=>!blocks.some(p=>p.reasons.includes(r))).map(describe);
+  const {limits,used}=data.budget;
+  const noStock=stage==='stop' && !matches.length && !data.audition && limits.generations===0 &&
+    used.auditions===0 && limits.auditions>0 && data.reasons.some(r=>['no_match','insufficient_budget'].includes(r));
+  const reasons=data.reasons.slice(0,24).filter(r=>!blocks.some(p=>p.reasons.includes(r))).map(r=>
+    noStock && ['no_match','insufficient_budget'].includes(r)?text('seqStockEmpty',{frames:seq.frames}):describe(r));
   for (const line of new Set(reasons)) result.append(note(line));
   result.append(work);
   if (seq.frames>240) work.append(note(previewNote(seq.frames,data.budget.limits.reviews)));

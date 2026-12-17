@@ -203,16 +203,17 @@ export function renderBrief(host,ctx,item,memory) {
   const tabs=new Map();
   let current;
   ctx.signal.addEventListener('abort',()=>current?.abort(),{once:true});
-  const show=mode=>{
-    if (ctx.signal.aborted || !ctx.current() || mode===memory.mode && current) return;
+  const show=(mode,refresh=false)=>{
+    if (ctx.signal.aborted || !ctx.current() || !refresh && mode===memory.mode && current) return;
     current?.abort();
     current=new AbortController();
     memory.mode=mode;
     for (const [key,tab] of tabs) tab.setAttribute('aria-pressed',String(mode===key));
     host.querySelector('.hl-brief')?.remove();
-    const local={...ctx,memory,signal:current.signal};
+    const local={...ctx,memory,signal:current.signal,reload:()=>show(mode,true)};
     if (mode==='single') renderSingle(host,local,item,memory);
     else renderBriefList(host,local,mode,preview,item);
+    if (refresh) host.querySelector('.hl-sequence [name=preset]')?.focus();
   };
   for (const key of ['single','set','sequence','lookup']) {
     const tab=button(text('briefMode.'+key),()=>show(key));

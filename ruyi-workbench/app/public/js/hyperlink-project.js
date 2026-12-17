@@ -9,6 +9,7 @@ import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { renderBrief } from './hyperlink-brief.js';
+import { beatDraft } from './hyperlink-dialogue-model.js';
 import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
 import { auditionDetails, constraintWarnings, evidenceShortcut } from './hyperlink-body.js';
 import { bodyRank } from './hyperlink-body-model.js';
@@ -193,6 +194,14 @@ export function openHyperLinkProject({run, history = false} = {}) {
       if (view==='timeline' || view==='plans') {
         await (view==='timeline' ? renderTimeline : renderPlans)(section,{
           query, signal, activeTrack, offset, draft, pager, pickedFrame, openTrack, current, openClip, focusPlan, openPlans,
+          hasBeats:!!briefMemory.beats,
+          openBeats:(plan,track)=>{
+            if (signal.aborted || !current()) return;
+            briefMemory.mode='sequence';
+            briefMemory.beats={...beatDraft(plan),track};
+            showTab('brief');
+            stage.querySelector('.hl-sequence [name=preset]')?.focus({preventScroll:true});
+          },
           rememberTrack:name=>{ activeTrack=name; },
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
         });
