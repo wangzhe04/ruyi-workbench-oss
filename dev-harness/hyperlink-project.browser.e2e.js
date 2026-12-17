@@ -410,6 +410,15 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
           if (data.suggestion?.mode==='anchors') {
             if (hlTest.blockPoints) return json({ok:false,code:'rlink.dependency'});
             const s=data.suggestion;
+            if (hlTest.lockPoints) {
+              const points=s.anchors.map(a=>({...a,cueMs:a.edge==='start'?100:880,
+                frameMs:Math.round(a.sourceFrame*1000/30),errorMs:-100,outsideTolerance:true}));
+              const conflicts=[{motionIndex:0,lock:'dependency',deltaMs:0,minimumFreeErrorMs:0,minimumErrorMs:100,points}];
+              const params={revision,latestRevision:hlTest.rev,precision:dialogue.precision,
+                toleranceMs:s.toleranceMs,minimumErrorMs:100,conflicts};
+              if (hlTest.lockPoints==='stale') params.latestRevision++;
+              return Response.json({ok:false,error:{code:'rlink.dependency',params,message:'PRIVATE_DETAIL'}},{status:400});
+            }
             const proposal={...s,revision,latestRevision:hlTest.rev,editAllowed:hlTest.edit,proposalId:'a'.repeat(64),
               precision:dialogue.precision,cueRef:dialogue.ref,cueSha256:dialogue.sha256,items:[],total:0,partial:false,
               maxErrorMs:0,affected:[0],shifts:[{motionIndex:0,motionRef:current.ref,motionSha256:current.sha256,
@@ -1023,6 +1032,25 @@ imports.push({run:'11'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('[data-add-point]');
     ok(await evaluate("!document.querySelector('.hl-points form button').disabled && document.querySelectorAll('.hl-points li').length===2"),
       'an explicit negative offset lets a second assigned frame share the shift');
+    await evaluate("hlTest.lockPoints='active';hlTest.previousPrompt=document.querySelector('#promptInput').value");
+    await click('.hl-points form button');
+    ok(await wait("document.querySelectorAll('.hl-conflicts [data-lock=dependency] [data-outside=true]').length===2 && ['Estimated sound activity','Dependent layer protected','100 ms','0 ms','-100 ms','Over limit'].every(t=>document.querySelector('.hl-conflicts').innerText.includes(t)) && !document.querySelector('.hl-points .primary')"),
+      'a protected batch exposes the minimum held and free errors without a draft');
+    await click('.hl-conflicts [data-adjust-point="21"]');
+    ok(await evaluate("document.activeElement===document.querySelector('.hl-adjust-point input') && [...document.querySelectorAll('.hl-conflicts,.hl-conflicts .hl-line,.hl-conflicts .hl-channel,.hl-adjust-point')].every(n=>n.scrollWidth<=n.clientWidth+1) && !document.querySelector('.hl-points').innerText.includes('PRIVATE_DETAIL')"),
+      'point corrections stay keyboard-accessible on a narrow screen without exposing raw error text');
+    await type('.hl-adjust-point input',0);
+    await click('.hl-adjust-point button[type=submit]');
+    ok(await evaluate("!document.querySelector('.hl-adjust-point [role=alert]').hidden && document.querySelector('.hl-points input').value==='0' && hlTest.rev===5"),
+      'an invalid correction keeps the two pending points and tolerance intact');
+    await click('.hl-adjust-point button[type=button]');
+    ok(await evaluate("document.activeElement===document.querySelector('.hl-conflicts [data-adjust-point=\"21\"]') && !document.querySelector('.hl-adjust-point')"),
+      'cancelling the local adjustment restores focus to the original point');
+    await evaluate("hlTest.lockPoints='stale'");
+    await click('.hl-points form button');
+    ok(await wait("!!document.querySelector('.hl-points [role=alert]') && !document.querySelector('.hl-conflicts, .hl-points .primary') && !document.querySelector('.hl-points').innerText.includes('PRIVATE_DETAIL') && hlTest.rev===5 && document.querySelector('#promptInput').value===hlTest.previousPrompt"),
+      'stale protected details never become actionable or overwrite the prompt');
+    await evaluate('hlTest.lockPoints=false');
     for (const flag of ['blockPoints','wrongPoints']) {
       await evaluate('hlTest.'+flag+'=true');
       await click('.hl-points form button');

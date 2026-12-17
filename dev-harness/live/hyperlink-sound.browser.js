@@ -120,6 +120,12 @@ const {ok}=suite;
     await click(collect);
     ok(await fx.evaluate("document.querySelector('.hl-points form button').disabled && document.querySelector('.hl-points [role=status]').innerText.includes('17 毫秒') && document.querySelector('.hl-points input').value==='0'"),
       'a 33 ms mismatch requires at least 17 ms error and never silently changes tolerance');
+    await click('[data-check-points]');
+    await expect("document.querySelectorAll('.hl-conflicts [data-lock=none] [data-outside=true]').length===2 && ['583','+16 毫秒','-17 毫秒','声音活动估计','可整体平移'].every(t=>document.querySelector('.hl-conflicts').innerText.includes(t))",
+      'an infeasible pair shows both signed errors at the best legal shift');
+    ok(await fx.evaluate("!document.querySelector('.hl-points .primary') && document.querySelector('.hl-points input').value==='0' && [...document.querySelectorAll('.hl-conflicts,.hl-conflicts .hl-channel,.hl-conflicts .hl-line')].every(n=>n.scrollWidth<=n.clientWidth+1)") &&
+      (await query('selected',{track:'sound'})).revision===4,
+      'mobile conflict inspection never changes the tolerance or the selected revision');
     await type(tolerance,17);
     await click(preview);
     await expect("!!document.querySelector('.hl-points .primary') && ['583','+16 毫秒','-17 毫秒'].every(t=>document.querySelector('.hl-points .hl-proposal-preview')?.innerText.includes(t))",
@@ -129,6 +135,14 @@ const {ok}=suite;
     await type(tolerance,16);
     ok(await fx.evaluate("!document.querySelector('.hl-points .primary') && document.querySelector('.hl-points form button').disabled"),
       'changing the tolerance invalidates a previous approval');
+    await click('[data-check-points]');
+    await expect("document.querySelectorAll('.hl-conflicts [data-outside=true]').length===1 && document.querySelectorAll('.hl-conflicts [data-outside=false]').length===1 && document.querySelector('.hl-conflicts [data-outside=false]').innerText.includes('+16 毫秒')",
+      'a point at the exact tolerance is retained and clearly distinguished from an overrun');
+    await click('.hl-conflicts [data-adjust-point="12"]');
+    await type('.hl-adjust-point input',13);
+    await click('.hl-adjust-point button[type=submit]');
+    ok(await fx.evaluate("!document.querySelector('.hl-conflicts, .hl-points .primary') && !document.querySelector('.hl-points form button').disabled && document.querySelector('.hl-points input').value==='16' && document.querySelector('.hl-points li:nth-child(2)').innerText.includes('源帧 13')"),
+      'correcting a pending frame clears stale errors without submitting it or increasing tolerance');
     await click('.hl-points li:nth-child(2) button');
     await type('.hl-pair input',13);
     await click(collect);
@@ -164,6 +178,18 @@ const {ok}=suite;
     await click('[data-group=cueIntervals] .primary');
     await expect("document.querySelector('.hl-revision input')?.value==='7' && ['声音活动估计','声音边界 600','567'].every(t=>document.querySelector('.hl-anchor')?.innerText.includes(t))",
       'manual alignment moves the motion by 567 ms and retains sound evidence');
+    await click('.hl-cues [aria-pressed]');
+    await type('.hl-pair input',0);
+    await click(collect);
+    await edge('end');
+    await type('.hl-pair input',12);
+    await click(collect);
+    await click(preview);
+    await expect("document.querySelectorAll('.hl-conflicts [data-lock=manual] [data-outside=true]').length===2 && ['保护手动对齐','最大误差 33 毫秒','最低 0 毫秒','-33 毫秒'].every(t=>document.querySelector('.hl-conflicts').innerText.includes(t))",
+      'an existing manual point holds the motion despite zero error in the free solution');
+    ok(!await fx.evaluate("!!document.querySelector('.hl-points .primary')") &&
+      (await query('selected',{track:'sound'})).revision===7 && (await read(7)).tracks[0].atMs===567,
+      'conflicts leave the earlier manual point and revision intact');
     await click('[data-download=track]');
     const file=path.join(downloads,'HyperLink-sound-r7.json');
     for (let retry=0;retry<100 && !fs.existsSync(file);retry++) await new Promise(resolve=>setTimeout(resolve,100));

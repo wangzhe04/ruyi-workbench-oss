@@ -30,12 +30,58 @@ export function measurePoints(layer,lanes,anchors) {
   // Lower bound only. The service additionally protects manual sync and
   // dependencies and checks the active project before approving a preview.
   let minimumMs=0;
-  for (const {motion,deltas} of groups.values()) {
+  for (const group of groups.values()) {
+    const {motion,deltas}=group;
     const lo=Math.min(...deltas),hi=Math.max(...deltas);
     const last=maxMs-motion.outMs+motion.inMs-motion.atMs;
-    minimumMs=Math.max(minimumMs,Math.ceil((hi-lo)/2),-motion.atMs-lo,hi-last);
+    group.freeDelta=Math.max(-motion.atMs,Math.min(last,Math.trunc((lo+hi)/2)))||0;
+    group.minimumFreeErrorMs=Math.max(Math.abs(group.freeDelta-lo),Math.abs(group.freeDelta-hi));
+    minimumMs=Math.max(minimumMs,group.minimumFreeErrorMs);
   }
   return {minimumMs,points,groups};
+}
+
+// An error report is informational only. Match every cue, frame and signed
+// residual to the exact pending inputs. Never trust suggested tolerance, a
+// shift on a protected layer or a stale report from an earlier revision.
+export function pointConflicts(error,head,layer,lanes,options) {
+  const p=error?.params;
+  if (!p || !positive(head?.revision) || p.revision!==head.revision || p.latestRevision!==head.revision ||
+      !['cue','chunk','energy'].includes(p.precision) || p.precision!==layer?.precision ||
+      options?.mode!=='anchors' || options.cueLayer!==layer.index || !Array.isArray(options.anchors) ||
+      options.anchors.length<2 || !count(p.toleranceMs) || p.toleranceMs>1000 || p.toleranceMs!==options.toleranceMs ||
+      !positive(p.minimumErrorMs) || p.minimumErrorMs<=p.toleranceMs ||
+      !Array.isArray(p.conflicts) || !p.conflicts.length || p.conflicts.length>24) return null;
+  const measured=measurePoints(layer,lanes,options.anchors);
+  if (!measured) return null;
+  const codes={manual:'rlink.anchor',dependency:'rlink.dependency',none:'rlink.timing'};
+  const seen=new Set(),conflicts=[];
+  let maximum=0;
+  for (const g of p.conflicts) {
+    const group=measured.groups.get(g?.motionIndex);
+    if (!group || seen.has(g.motionIndex) || typeof g.lock!=='string' || !Object.hasOwn(codes,g.lock) ||
+        !seen.size && error.code!==codes[g.lock] || !Array.isArray(g.points) || g.points.length!==group.deltas.length ||
+        g.minimumFreeErrorMs!==group.minimumFreeErrorMs || g.deltaMs!==(g.lock==='none'?group.freeDelta:0)) return null;
+    seen.add(g.motionIndex);
+    const points=[],frames=new Set();
+    let minimum=0;
+    for (const v of g.points) {
+      const source=measured.points.get(g.motionIndex+'/'+v?.sourceFrame);
+      if (!source || frames.has(v.sourceFrame) || v.sourceFrame!==source.a.sourceFrame ||
+          v.cueIndex!==source.a.cueIndex || v.edge!==source.a.edge || v.offsetMs!==source.a.offsetMs ||
+          v.cueMs!==source.cueMs || v.frameMs!==source.originalMs+g.deltaMs || !time(v.frameMs) ||
+          v.errorMs!==v.frameMs-v.cueMs-v.offsetMs || v.outsideTolerance!==(Math.abs(v.errorMs)>p.toleranceMs)) return null;
+      frames.add(v.sourceFrame);
+      minimum=Math.max(minimum,Math.abs(v.errorMs));
+      points.push({a:source.a,frameMs:v.frameMs,cueMs:v.cueMs,errorMs:v.errorMs,outside:v.outsideTolerance});
+    }
+    if (minimum!==g.minimumErrorMs || minimum<=p.toleranceMs) return null;
+    maximum=Math.max(maximum,minimum);
+    conflicts.push({motionIndex:g.motionIndex,lock:g.lock,deltaMs:g.deltaMs,minimum,free:group.minimumFreeErrorMs,points});
+  }
+  if (p.minimumErrorMs!==maximum) return null;
+  for (const [i,group] of measured.groups) if (!seen.has(i) && group.minimumFreeErrorMs>p.toleranceMs) return null;
+  return {precision:p.precision,tolerance:p.toleranceMs,maximum,conflicts};
 }
 
 // The same compact evidence is available after a save, even when a later

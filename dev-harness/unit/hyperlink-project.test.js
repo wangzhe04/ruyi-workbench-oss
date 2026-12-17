@@ -417,6 +417,52 @@ test('multi-point preview binds each clock and source even when the server group
   assert.equal(measurePoints(layer,[m],[{...a,sourceFrame:30}]).minimumMs,400);
 });
 
+test('read-only conflict reports verify held and free timing against every pending frame',async()=>{
+  const {pointConflicts}=await import(pathToFileURL(path.join(root,'js/hyperlink-anchor-model.js')).href);
+  const head={revision:7};
+  const m={index:0,ref:item.ref,sha256:item.sha256,atMs:0,inMs:0,outMs:2000,fps:30};
+  const b={...m,index:2,ref:'rlink:'+run+':2',sha256:'b'.repeat(64),atMs:200,inMs:100};
+  const layer={index:1,ref:'rlink:'+run+':3',sha256:'d'.repeat(64),type:'audio',precision:'energy',
+    atMs:100,inMs:100,outMs:2000,cues:[{index:0,startMs:700,endMs:800,sourceStartMs:600,sourceEndMs:1000}]};
+  const a={motionIndex:0,sourceFrame:1,cueIndex:0,edge:'start',offsetMs:0};
+  const c={...a,motionIndex:2,sourceFrame:6,offsetMs:10},d={...a,sourceFrame:12,edge:'end'};
+  const opts={mode:'anchors',cueLayer:1,toleranceMs:16,anchors:[a,c,d]};
+  const free={motionIndex:0,lock:'none',deltaMs:583,minimumErrorMs:17,minimumFreeErrorMs:17,points:[
+    {...a,cueMs:600,frameMs:616,errorMs:16,outsideTolerance:false},
+    {...d,cueMs:1000,frameMs:983,errorMs:-17,outsideTolerance:true}]};
+  const manual={...free,lock:'manual',deltaMs:0,minimumErrorMs:600,points:[
+    {...a,cueMs:600,frameMs:33,errorMs:-567,outsideTolerance:true},
+    {...d,cueMs:1000,frameMs:400,errorMs:-600,outsideTolerance:true}]};
+  const dependent={motionIndex:2,lock:'dependency',deltaMs:0,minimumErrorMs:310,minimumFreeErrorMs:0,
+    points:[{...c,cueMs:600,frameMs:300,errorMs:-310,outsideTolerance:true}]};
+  const params={revision:7,latestRevision:7,precision:'energy',toleranceMs:16,minimumErrorMs:17,conflicts:[free]};
+  const check=(patch={},code='rlink.timing',options=opts)=>
+    pointConflicts({params:{...params,...patch},code},head,layer,[m,b],options);
+  const result=check();
+  assert.equal(result.maximum,17);
+  assert.deepEqual(result.conflicts[0].points.map(p=>[p.a,p.outside]),[[a,false],[d,true]]);
+  const locked=check({minimumErrorMs:600,conflicts:[manual,dependent]},'rlink.anchor');
+  assert.deepEqual(locked.conflicts.map(g=>[g.motionIndex,g.minimum,g.free,g.deltaMs]),[[0,600,17,0],[2,310,0,0]]);
+  assert.equal(check({minimumErrorMs:310,conflicts:[dependent,free]},'rlink.dependency').maximum,310);
+  for (const patch of [{revision:6},{latestRevision:8},{toleranceMs:17},{precision:'cue'},{minimumErrorMs:16},
+    {minimumErrorMs:18},{conflicts:[free,free]},{conflicts:[null]},{conflicts:[]},{conflicts:[dependent]}]) {
+    assert.equal(check(patch),null);
+  }
+  for (const patch of [{motionIndex:2},{lock:'manual'},{lock:['none']},{lock:'toString'},{minimumFreeErrorMs:16},
+    {deltaMs:584},{minimumErrorMs:16},{points:[free.points[0],free.points[0]]},{points:[free.points[0]]}]) {
+    assert.equal(check({conflicts:[{...free,...patch}]}),null);
+  }
+  for (const patch of [{sourceFrame:2},{cueIndex:2},{edge:'end'},{offsetMs:1},{cueMs:599},{frameMs:617},
+    {errorMs:-16},{outsideTolerance:true},{outsideTolerance:0}]) {
+    assert.equal(check({conflicts:[{...free,points:[{...free.points[0],...patch},free.points[1]]}]}),null);
+  }
+  assert.equal(check({},'rlink.anchor'),null);
+  assert.equal(check({minimumErrorMs:600,conflicts:[{...manual,deltaMs:1}]},'rlink.anchor'),null);
+  assert.equal(check({minimumErrorMs:310,conflicts:[dependent]},'rlink.dependency'),null);
+  assert.equal(check({},'rlink.timing',{...opts,anchors:[a,d,d]}),null);
+  assert.equal(check({},'rlink.timing',{...opts,cueLayer:0}),null);
+});
+
 test('track-copy names skip visible collisions, including a full-length source ending in _copy',async()=>{
   const {copyTrackName,trackName}=await model;
   assert.equal(copyTrackName('walk'), 'walk_copy');
@@ -1258,6 +1304,7 @@ test('project view labels, message parameters and documentation mirrors stay in 
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
     seqPreset:Object.keys(sequencePresets),seqGesture:gestures,
     gestureReason:Object.values(gestureReasons).flat(),seqHand:['left','right'],
+    pointLock:['none','manual','dependency'],pointAdvice:['none','manual','dependency'],
     gestureMetric:['peakPitchDegrees','holdFrames','maxHeight','maxForward','maxReach','heightDrop','lateralSpan','reversals','handUp'],
     routeMode:routeModes,routeHint:routeModes,routeField:['fromX','fromZ','viaX','viaZ','toX','toZ','toleranceCm'],
     rigLockState:Object.keys(footLockReasons),rigLockReason:[...footLockReasons.skipped,...footLockReasons.rejected],
