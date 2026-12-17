@@ -185,6 +185,19 @@ test('transfer checksums are order independent and every selected reference rema
   const manifest=sign(body);
   assert.equal(await checkedManifest(manifest),true);
   assert.equal(await checkedManifest(sort(manifest)),true);
+  const master={...body.assets[0],candidate:2,frames:120,fps:30};
+  const review={key:'a2',profile:'motion',type:'video',role:'preview',sha256:'f'.repeat(64),bytes:1234,
+    sourceKey:'a1',sourceSha256:master.sha256,candidate:2,sourceStart:1,sourceEnd:120,sourceFps:30};
+  const linked=(a,b)=>sign({...body,assets:[a,b]});
+  assert.equal(await checkedManifest(linked(master,review)),true);
+  assert.equal(await checkedManifest(sign({...body,primary:'a1',
+    assets:[{...review,key:'a1',sourceKey:'a2'},{...master,key:'a2'}],
+    layers:[{key:'a1',lane:'review',atMs:0,inMs:0,outMs:1000}]})),true);
+  for (const patch of [{candidate:1},{candidate:9},{candidate:'2'},{profile:'asset'},{sourceKey:'a2'},
+    {sourceKey:'a3'},{sourceSha256:review.sha256},{role:'source'},{sourceEnd:121},{sourceFps:24}]) {
+    assert.equal(await checkedManifest(linked(master,{...review,...patch})),false);
+  }
+  assert.equal(await checkedManifest(linked({...master,candidate:0},review)),false);
   for(const bad of [{...manifest,track:'tampered'},sign({...body,layers:[]}),sign({...body,rawText:'untrusted'}),
     sign({...body,assets:body.assets.slice().reverse()}),sign({...body,primary:'a9'}),null]) {
     assert.equal(await checkedManifest(bad),false);

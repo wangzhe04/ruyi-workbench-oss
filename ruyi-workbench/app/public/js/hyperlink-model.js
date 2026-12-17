@@ -285,10 +285,18 @@ export async function checkedManifest(data) {
         !data.layers.length || data.layers.length>48) return false;
     const token=v=>typeof v==='string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(v);
     for (const [index,a] of data.assets.entries()) {
-      if (!namedFields(a,['key','type','role','sha256','profile','bytes','fps','frames','joints','skeleton','fidelity',
+      if (!namedFields(a,['key','type','role','sha256','profile','bytes','fps','frames','joints','skeleton','fidelity','candidate','sourceKey',
         'sourceSha256','sourceStart','sourceEnd','sourceFps','frameAligned','studioPath','audioSha256','timingSha256']) ||
         a.key!=='a'+(index+1) || !digest(a.sha256) || !positive(a.bytes) || !token(a.type) || !token(a.role) ||
         !['motion','asset','asr','reference'].includes(a.profile)) return false;
+      if (a.candidate!==undefined && (a.profile!=='motion' || !positive(a.candidate) || a.candidate>8)) return false;
+      if (a.sourceKey!==undefined) {
+        const parent=data.assets.find(row=>row?.key===a.sourceKey);
+        if (a.profile!=='motion' || a.type!=='video' || a.role!=='preview' || parent?.profile!=='motion' ||
+            parent.type!=='motion.clip' || parent.role!=='master' || a.sourceSha256!==parent.sha256 ||
+            a.sourceFps!==parent.fps || a.sourceEnd>parent.frames ||
+            a.candidate!=null && a.candidate!==parent.candidate) return false;
+      }
     }
     const keys=new Set(data.assets.map(a=>a.key));
     if (!keys.has(data.primary) || !data.layers.some(l=>l?.key===data.primary)) return false;
