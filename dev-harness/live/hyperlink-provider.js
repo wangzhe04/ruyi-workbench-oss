@@ -57,6 +57,44 @@ async function main() {
       }
       return wire.decodeCompletion(r.parsed);
     }
+    if (process.argv[2]==='--sequence-plan') {
+      const file=process.argv[3];
+      assert(file && path.isAbsolute(file) && file.endsWith('.json') && !fs.existsSync(file));
+      const caps=await app.toolCall('hyperlink',{action:'capabilities',query:'sequence'},ctx);
+      assert(caps.ok && caps.brief?.gestures?.includes('wave'));
+      const dialog=[{role:'system',content:app.getPromptPack('zh-CN').capability.motionBrief+
+        ' 已有连续镜头规则。调用一次 hyperlink(action=brief) 做只读预检，不输出文本或代码。只给用户指定的条件，不添速度或其它要求。'+JSON.stringify(caps.brief)},
+        {role:'user',content:'给原创角色做一个连续十秒的镜头。依次走两步、加速跑、急停、向左转 65 至 105 度、右手挥手。每段两秒。只试库存，不生成、不修复、不渲染。'}];
+      const response=await request('sequence-plan',dialog,[{type:'function',function:{...tools[0].function,
+        description:'Preflight one continuous take with action=brief and brief.phases, including local inventory.'}}]);
+      assert.equal(response.toolCalls.length,1);
+      const call=response.toolCalls[0];
+      assert.equal(call.name,'hyperlink');
+      const args=JSON.parse(call.rawArgs);
+      assert.equal(args.action,'brief');
+      const raw=await app.toolCall('hyperlink',args,ctx);
+      assert(raw.ok && raw.executed===false && raw.sequence?.frames===300);
+      assert.equal(raw.budget.limits.generations,0);
+      assert.equal(raw.budget.limits.candidates,0);
+      assert.equal(raw.budget.limits.reviews,0);
+      const {phases}=args.brief;
+      assert.deepEqual(phases.map(p=>p.activity),['walk','run','stop','turn','interaction']);
+      assert(phases.every(p=>p.seconds===2));
+      assert.equal(phases[0].criteria?.stepsMin,2);
+      assert.equal(phases[0].criteria?.stepsMax,2);
+      assert.equal(phases[3].criteria?.turnMinDegrees,65);
+      assert.equal(phases[3].criteria?.turnMaxDegrees,105);
+      assert.equal(phases[4].gesture,'wave');
+      assert.equal(phases[4].hand??'right','right');
+      // Persist only these typed fields. The caller selects local inventory
+      // and supplies the caps. The provider cannot authorize a new job.
+      const cost={generations:0,candidates:0,repairs:0,reviews:0,auditions:1,frameSteps:0};
+      const brief={phases,device:'cpu',budget:cost,returnNext:true};
+      const spec={brief,inputs:[],cost,stages:['audition','stop'],providerUsage:usage};
+      fs.writeFileSync(file,JSON.stringify(spec,null,2)+'\n',{encoding:'utf8',flag:'wx',mode:0o600});
+      console.log('PASS validated sequence timing, steps, turn, hand and zero generation. No engine calls.');
+      return;
+    }
     if (process.argv[2]==='--five-plan') {
       const file=process.argv[3];
       assert(file && path.isAbsolute(file) && file.endsWith('.json') && !fs.existsSync(file));

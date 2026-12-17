@@ -10,6 +10,34 @@ const RuyiMotionPhases=(()=>{
     const cues=activities(v);
     return v.intent?.score??(cues.length?Math.min(...cues.map(r=>r.score??0)):0);
   }
+  const cueStatus=c=>['conflict','inconclusive','weak','supported'].find(k=>
+    c.intent?.status===k || c.phaseIntentStatus===k || c.phaseGestureStatus===k);
+  const kinds={'stop-hand':'sustained_raise',wave:'lateral_reversals','lower-hand':'sustained_drop',
+    'look-up':'head_pitch',point:'forward_extension'};
+  // Unlike request fields, a measurement can contain an explicit null
+  // for an inapplicable hand or an unavailable orientation axis.
+  const keysMatch=(v,keys)=>!!v && typeof v==='object' && !Array.isArray(v) &&
+    Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
+  function validGesture(g,lo,hi,missing) {
+    if (!keysMatch(g,['kind','hand','status','reason','metrics']) || typeof g.kind!=='string' ||
+        typeof g.status!=='string' || !Object.hasOwn(kinds,g.kind)) return false;
+    const head=g.kind==='look-up', m=g.metrics;
+    const reasons={supported:[kinds[g.kind]],weak:['partial_cues','transient'],
+      conflict:head?['no_match']:['no_match','opposite_hand'],
+      inconclusive:['window_outside_motion','insufficient_samples','estimated_source','unsupported_skeleton',
+        'missing_reference','head_orientation_unknown']};
+    if ((head?g.hand!==null:!['left','right'].includes(g.hand)) ||
+        !Object.hasOwn(reasons,g.status) || !reasons[g.status].includes(g.reason) ||
+        (g.reason==='window_outside_motion')!==missing) return false;
+    if (g.status==='inconclusive') return fields(m,[]);
+    if (!integer(m?.peakFrame,lo,hi-1) || !integer(m.holdFrames,0,hi-lo)) return false;
+    if (head) return fields(m,['peakFrame','holdFrames','peakPitchDegrees']) && finite(m.peakPitchDegrees,-90,90);
+    const axes=['maxHeight','maxForward','heightDrop'];
+    return keysMatch(m,['peakFrame','holdFrames','reversals',...axes,'maxReach','lateralSpan','handUp']) &&
+      axes.every(k=>finite(m[k],-1e12,1e12)) && integer(m.reversals,0,hi-lo-1) &&
+      finite(m.maxReach,0,1e12) && finite(m.lateralSpan,0,1e12) &&
+      (m.handUp===null || finite(m.handUp,-1,1));
+  }
   // Mirror the engine's cross-runtime identity, including -0 and 1e-7.
   // Shape validation excludes arbitrary strings in numeric fields.
   function digest(phases) {
@@ -54,6 +82,7 @@ const RuyiMotionPhases=(()=>{
     return audit.candidates.every(c=>c.phases?.length===phases.length && phases.every((p,i)=>{
       const r=c.phases[i];
       if (p.startFrame!==r.startFrame || p.endFrame!==r.endFrame || p.intent!==r.intent?.activity ||
+          p.gesture!==r.gesture?.kind || p.gesture && p.gesture!=='look-up' && (p.hand??'right')!==r.gesture?.hand ||
           hard.some(k=>!!p[k]!==Object.hasOwn(r.checks,k))) return false;
       if (p.endFrame>c.frames) return r.status==='inconclusive';
       if (p.criteria) {
@@ -76,7 +105,8 @@ const RuyiMotionPhases=(()=>{
   }
   function verify(c,out,options) {
     const {intent,intentOrder,readMetrics,readIssue}=options;
-    if (!out.phaseCount) return c.phases===undefined && c.checks.phases===undefined && c.phaseIntentStatus===undefined?{}:null;
+    if (!out.phaseCount) return c.phases===undefined && c.checks.phases===undefined &&
+      c.phaseIntentStatus===undefined && c.phaseGestureStatus===undefined?{}:null;
     if (!Array.isArray(c.phases) || !c.frames || out.phaseCount!==c.phases.length) return;
     let end=0,issues=0;
     const phases=[];
@@ -87,7 +117,7 @@ const RuyiMotionPhases=(()=>{
           !fields(v.checks,hard) || !Object.values(v.checks).every(x=>priority.slice(0,3).includes(x)) ||
           !integer(v.issueCount,0,256) || !Array.isArray(v.issues) || v.issues.length!==Math.min(v.issueCount,2) ||
           (v.issueCount>0)!==['failed','inconclusive'].includes(v.status) ||
-          (!v.intent && !Object.keys(v.checks).length)) return;
+          (!v.intent && !v.gesture && !Object.keys(v.checks).length)) return;
       if (missing) {
         if (v.status!=='inconclusive' || Object.values(v.checks).some(x=>x!=='inconclusive') ||
             v.issueCount!==1 || v.issues[0]?.metric!=='phaseWindow' || !fields(v.metrics,[])) return;
@@ -95,6 +125,10 @@ const RuyiMotionPhases=(()=>{
       const metrics=readMetrics(v.metrics,lo,hi,true,c.frames);
       if (!metrics || metrics.frames!==undefined && metrics.frames!==hi-lo) return;
       const row={index,startFrame:lo,endFrame:hi,status:v.status,checks:v.checks,metrics,issueCount:v.issueCount,issues:[]};
+      if (v.gesture!==undefined) {
+        if (!validGesture(v.gesture,lo,hi,missing)) return;
+        row.gesture=v.gesture;
+      }
       if (v.intent!==undefined) {
         if (!intents.includes(v.intent?.activity)) return;
         row.intent=intent(v.intent,v.intent.activity,hi-lo,metrics);
@@ -112,9 +146,11 @@ const RuyiMotionPhases=(()=>{
     const worst=summary(phases.map(p=>p.status));
     const cues=activities({phases});
     const cue=cues.length?intentOrder[Math.max(...cues.map(r=>intentOrder.indexOf(r.status)))]:undefined;
-    if (cue!==c.phaseIntentStatus || c.issueCount<issues || c.checks.phases!==worst ||
+    const signals=phases.filter(r=>r.gesture).map(r=>intentOrder.indexOf(r.gesture.status));
+    const signal=signals.length?intentOrder[Math.max(...signals)]:undefined;
+    if (cue!==c.phaseIntentStatus || signal!==c.phaseGestureStatus || c.issueCount<issues || c.checks.phases!==worst ||
         c.status!==summary([worst,c.status])) return;
-    return {phases,...(cue?{phaseIntentStatus:cue}:{})};
+    return {phases,...(cue?{phaseIntentStatus:cue}:{}),...(signal?{phaseGestureStatus:signal}:{})};
   }
-  return Object.freeze({digest,steps,verify,matches,strength,measured});
+  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture});
 })();

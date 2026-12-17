@@ -230,7 +230,7 @@ const RuyiMotionAssessment=(()=>{
   }
   const phase=RuyiMotionPhases;
   const order=(x,y)=>tier[x.status]-tier[y.status] ||
-    intentOrder.indexOf(x.intent?.status??x.phaseIntentStatus)-intentOrder.indexOf(y.intent?.status??y.phaseIntentStatus) ||
+    Math.max(0,intentOrder.indexOf(phase.cueStatus(x)))-Math.max(0,intentOrder.indexOf(phase.cueStatus(y))) ||
     Number(x.reference?.status==='inconclusive')-Number(y.reference?.status==='inconclusive') ||
     (y.selectionScore??y.score??-1)-(x.selectionScore??x.score??-1) ||
     phase.strength(y)-phase.strength(x) ||
@@ -427,7 +427,7 @@ const RuyiMotionAssessment=(()=>{
     }
     const hits=out.candidates.filter(c=>c.eligible), first=hits[0];
     const expected=first?.status==='passed'?'passed':first || out.candidates.some(c=>c.status==='inconclusive')?'inconclusive':'failed';
-    const pick=hits.find(c=>c.intent?.status!=='conflict' && c.phaseIntentStatus!=='conflict');
+    const pick=hits.find(c=>phase.cueStatus(c)!=='conflict');
     if (expected!==out.status || hits.length!==out.eligibleCount || (pick?.index??null)!==out.recommendedIndex ||
         !same(out.candidates,[...out.candidates].sort(order))) return;
     return out;

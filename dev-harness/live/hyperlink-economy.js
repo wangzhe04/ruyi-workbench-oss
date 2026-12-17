@@ -79,6 +79,11 @@ async function main() {
       fullBytes+=bytes(full);
       const measured=full.rlink.audition;
       const clip=full.rlink.artifacts.find(a=>a.role==='master');
+      if (brief.phases && measured) {
+        assert.equal(measured.phaseCount,brief.phases.length);
+        console.log('PHASES',JSON.stringify(measured.candidates.map(c=>({index:c.index,eligible:c.eligible,
+          cues:c.phases.map(p=>[p.index,p.status,p.intent?.status,p.gesture?.status,p.metrics.steps])}))));
+      }
       console.log('EVIDENCE',JSON.stringify({tool,id:ack.id,bytes:[bytes(ack),bytes(full)],ms:full.rlink.timing?.totalMs,
         ...(measured?{counts:[measured.eligibleCount,measured.count],first:measured.recommendedIndex,
           peak:measured.candidates[0].metrics,issues:measured.candidates[0].issues,
@@ -100,6 +105,9 @@ async function main() {
         assert.equal(ack.stage,refreshed.stage);
         assert.deepEqual(ack.next,refreshed.next);
         assert.deepEqual(ack.preview,refreshed.preview);
+        assert.deepEqual(ack.coverage,refreshed.coverage);
+        assert.deepEqual(ack.previews,refreshed.previews);
+        assert.deepEqual(ack.phases,refreshed.audition?.phases);
         if (!ack.next) assert.deepEqual(ack.items,refreshed.items);
         assert.deepEqual(ack.budget,refreshed.budget);
         assert.equal(ack.candidate,refreshed.candidate);
@@ -114,12 +122,21 @@ async function main() {
     if (spec.winner!==undefined) assert.equal(plan.candidate,refs[spec.winner-1]);
     if (spec.reference) assert.equal(plan.reference?.status,spec.referenceStatus||'ready');
     if (spec.eligible!==undefined) assert.equal(plan.audition?.eligible,spec.eligible);
-    if (spec.fullPreview!==undefined) assert.equal(plan.preview?.full,spec.fullPreview);
+    if (spec.fullPreview!==undefined) assert.equal(plan.coverage?.full??plan.preview?.full,spec.fullPreview);
+    if (spec.reasons) assert.deepEqual(plan.reasons,spec.reasons);
+    if (spec.ranges) {
+      assert.deepEqual(plan.previews.map(a=>[a.startFrame,a.endFrame]),spec.ranges);
+      assert.equal(plan.coverage.reviewedFrames,spec.ranges.at(-1)[1]);
+      assert.equal(plan.coverage.full,plan.coverage.reviewedFrames===plan.coverage.frames);
+      assert.equal(plan.coverage.full,!plan.coverage.pending.length);
+    }
     if (spec.expectedPreview) assert.equal(jobs.at(-1),spec.expectedPreview);
     const repeated=checked(await preview());
     assert.equal(repeated.stage,plan.stage);
     assert.deepEqual(repeated.budget.used,plan.budget.used);
     assert.equal(repeated.briefId,id);
+    assert.deepEqual(repeated.coverage,plan.coverage);
+    if (brief.phases) assert.deepEqual(repeated.audition?.phases,plan.audition?.phases);
     if (brief.actions) {
       assert.deepEqual(repeated.items,plan.items);
       assert.deepEqual(plan.items.map(r=>r.activity),brief.actions.map(r=>r.activity));
@@ -151,7 +168,7 @@ async function main() {
     assert.equal((await inspect({action:'tracks'})).tracks?.length||0,0);
     assert(fullBytes>compactBytes || !jobs.length);
     console.log('PASS',JSON.stringify({stages,jobs,cost:plan.budget.used,compactBytes,fullBytes,inlineSteps,
-      durationMs:Date.now()-start,preview:plan.preview,reviewRequired:plan.reviewRequired}));
+      durationMs:Date.now()-start,preview:plan.preview,coverage:plan.coverage,reviewRequired:plan.reviewRequired}));
   } finally {
     await stop();
     if (path.dirname(root)===fs.realpathSync.native(os.tmpdir()) && path.basename(root).startsWith('ruyi-rlink-economy-') &&

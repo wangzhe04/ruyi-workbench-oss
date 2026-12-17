@@ -484,7 +484,8 @@ Object.assign(RuyiHyperLink, (() => {
         return problem('brief','Use an accessible Motion 2 session with protected submissions and status access.');
       try {
         managed=await RuyiMotionBrief.create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,
-          resolveRef,delivered,problem}).submission(name,args,rlinkBrief);
+          resolveRef,delivered,problem,auditionFields:client.tools.find(t=>t.name==='motion_audition')?.inputSchema?.properties})
+          .submission(name,args,rlinkBrief);
       } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
       if (!managed.ok) return managed;
       args=managed.expanded;
@@ -1313,6 +1314,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    if (!select && args.action==='capabilities' && args.query==='sequence')
+      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
+        brief:RuyiMotionSequence.capabilities};
     if (!select && args.action==='capabilities' && args.query==='actions')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionSet.capabilities};

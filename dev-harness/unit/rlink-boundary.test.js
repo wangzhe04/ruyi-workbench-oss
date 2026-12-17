@@ -1285,6 +1285,10 @@ async function controlled(work) {
     const scoped=contextFor(fs.mkdtempSync(path.join(root,'controlled-')));
     client.tools=['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].map(name=>({
       name,inputSchema:{type:'object',properties:{expectedSources:{type:'object'},idempotencyKey:{type:'string'},device:{enum:['cpu','auto']}}}}));
+    const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+    fields.criteria={properties:{stepsMin:{},stepsMax:{}}};
+    fields.phases={items:{properties:{startFrame:{},endFrame:{},gesture:{enum:['wave','look-up']},
+      hand:{enum:['left','right']},criteria:fields.criteria}}};
     client.callTool=async(name,args)=>{
       sent.push({name,args});
       if (name==='kimodo_status') return statusById.get(args.id)||response;
@@ -1301,6 +1305,19 @@ async function controlled(work) {
           for (const item of candidates) item.intent=motionCue(args.intent,args.intent==='stop'?'conflict':'supported');
           if (args.intent==='stop') audition.recommendedIndex=null;
         }
+        if (args.phases) {
+          audition.phaseCount=args.phases.length;
+          audition.phasesSha256=app.RuyiMotionPhases.digest(args.phases);
+          for (const item of candidates) {
+            item.frames=args.phases.at(-1).endFrame;
+            item.phases=args.phases.map(({startFrame,endFrame,intent,criteria},i)=>({
+              index:i+1,startFrame,endFrame,checks:criteria?{criteria:'passed'}:{},status:criteria?'passed':'measured',
+              metrics:criteria?{frames:endFrame-startFrame}:{},issues:[],issueCount:0,
+              ...(intent?{intent:motionCue(intent)}:{})}));
+            if (args.phases.some(p=>p.intent)) item.phaseIntentStatus='supported';
+            item.checks.phases=args.phases.some(p=>p.criteria)?'passed':'measured';
+          }
+        }
         return {ok:true,id,state:'done',files:[file],rlink:{schema,operation:name,profile:'motion',audition,
           sources:args.motions,sourceHashes:args.expectedSources,
           artifacts:[{type:'motion.audition',role:'metadata',bytes:100,path:file,sha256:sha(file)}],
@@ -1308,13 +1325,16 @@ async function controlled(work) {
       }
       if (name==='kimodo_review') {
         const file='motions/'+id+'/review.mp4';
+        const frames=Math.round(args.seconds*30),sourceStart=Math.round(args.start*30);
         return {ok:true,id,state:'done',files:[file],rlink:{schema,operation:name,profile:'motion',
           sources:[args.source],sourceHashes:args.expectedSources,checks:[{name:'artifact_integrity',status:'passed'}],
-          artifacts:[{role:'preview',type:'video',bytes:1000,sha256:sha(file),path:file,frames:60,fps:30,sourceStart:0,
-            sourceEnd:60,sourceFps:30,frameAligned:true,sourceSha256:args.expectedSources[args.source]}]}};
+          artifacts:[{role:'preview',type:'video',bytes:1000,sha256:sha(file),path:file,frames,fps:30,sourceStart,
+            sourceEnd:sourceStart+frames,sourceFps:30,frameAligned:true,sourceSha256:args.expectedSources[args.source]}]}};
       }
       const done=complete(id,sha(id+'bytes'));
       Object.assign(done.rlink.artifacts[0],{skeleton:'somaskel77',fidelity:'generated',candidate:1});
+      if (args.segments?.length>1 && !args.promptBatch)
+        done.rlink.artifacts[0].frames=args.segments.reduce((n,v)=>n+Math.floor(v.seconds*30+1e-8),0);
       if (args.promptBatch) {
         const count=args.segments.length;
         const frames=args.segments.map(s=>Math.floor(s.seconds*30+1e-8));
@@ -1329,6 +1349,118 @@ async function controlled(work) {
     return await work(scoped,sent,statusById);
   } finally { client.tools=tools;client.callTool=call; }
 }
+
+test('continuous take binds the whole plan and pays for only the missing review windows',()=>controlled(async(c,sent)=>{
+  const phases=[{activity:'walk',seconds:2},{activity:'run',seconds:2},{activity:'stop',seconds:2},
+    {activity:'turn',seconds:2},{activity:'general',seconds:2}];
+  const request={phases,steps:12,budget:{reviews:2},transition:7};
+  const plan=await getBrief(request,c);
+  assert.equal(plan.stage,'generate',JSON.stringify(plan));
+  assert.deepEqual(plan.sequence.phases.map(p=>p.startFrame),[0,60,120,180,240]);
+  assert.equal(plan.estimate.frameSteps,3600);
+  assert.equal(plan.estimate.reviewsNeeded,2);
+  assert.equal(plan.next.arguments.segments.length,5);
+  const engine=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  const support=engine.phases;
+  delete engine.phases;
+  assert.equal((await runner(plan,c)).ok,false);
+  engine.phases=support;
+  assert.equal((await runner(plan,c,{segments:plan.next.arguments.segments.slice().reverse()})).ok,false);
+  assert.equal(sent.length,0);
+  const resume=()=>getBrief({id:plan.briefId},c);
+  await runner(plan,c);
+  assert.equal(sent[0].args.promptBatch,undefined);
+  assert.equal(sent[0].args.transition,7);
+  assert.equal(sent[0].args.samples,1);
+  const pending=await resume();
+  if (pending.stage==='resume') await runner(pending,c);
+  const evaluate=await resume();
+  assert.equal(evaluate.stage,'audition',JSON.stringify(evaluate));
+  await runner(evaluate,c);
+  const spec=sent.find(r=>r.name==='motion_audition').args;
+  assert.equal(spec.intent,undefined);
+  assert.equal(spec.phases[4].criteria.framesMin,60);
+  assert.equal(spec.criteria.framesMax,300);
+  const first=await resume();
+  assert.equal(first.stage,'review',JSON.stringify(first));
+  assert.equal(first.audition.phases.length,5);
+  assert.equal(first.next.arguments.seconds,8);
+  await runner(first,c);
+  const second=await resume();
+  assert.equal(second.stage,'review',JSON.stringify(second));
+  assert.deepEqual(second.coverage.pending,[{startFrame:240,endFrame:300}]);
+  assert.equal(second.next.arguments.start,8);
+  assert.equal(second.next.arguments.seconds,2);
+  assert.equal((await runner(second,c,{start:0})).ok,false);
+  await runner(second,c);
+  const ready=await resume();
+  assert.equal(ready.stage,'ready',JSON.stringify(ready));
+  assert.equal(ready.coverage.full,true);
+  assert.deepEqual(ready.previews.map(r=>[r.startFrame,r.endFrame]),[[0,240],[240,300]]);
+  assert.equal(ready.preview.full,false);
+  assert.equal(ready.budget.used.reviews,2);
+  assert.equal(ready.budget.used.generations,1);
+  assert.deepEqual((await getBrief(request,c)).budget,ready.budget);
+  assert.equal(sent.filter(x=>x.name==='kimodo_review').length,2);
+}));
+
+test('a short final preview never drops a frame or silently authorizes extra work',()=>controlled(async(c,sent)=>{
+  const plan=await getBrief({phases:[{activity:'general',seconds:4},{activity:'general',seconds:4.04}]},c);
+  assert.equal(plan.sequence.frames,241);
+  let step=plan;
+  for (let i=0;step.next && i<6;i++) {
+    await runner(step,c);
+    step=await getBrief({id:plan.briefId},c);
+  }
+  assert.equal(step.stage,'stop',JSON.stringify(step));
+  assert.deepEqual(step.reasons,['preview_incomplete','insufficient_budget']);
+  assert.equal(step.budget.used.reviews,1);
+  assert.equal(step.coverage.reviewedFrames,238);
+  assert.equal(step.coverage.full,false);
+  assert.deepEqual(step.coverage.pending,[{startFrame:238,endFrame:241}]);
+  assert.equal(sent.filter(x=>x.name==='kimodo_review').length,1);
+}));
+
+test('phase preflight rejects impossible windows, conflicting goals and hidden generation scope',()=>controlled(async(c,sent)=>{
+  const phases=[{activity:'walk',seconds:2,criteria:{stepsMin:2,stepsMax:2}},
+    {activity:'interaction',seconds:1,gesture:'wave',hand:'left'}];
+  const result=await getBrief({phases},c);
+  assert.equal(result.stage,'generate',JSON.stringify(result));
+  assert.match(result.next.arguments.segments[0].text,/exactly 2 distinct steps/);
+  assert.match(result.next.arguments.segments[1].text,/left hand/);
+  assert.equal(result.sequence.phases[1].hand,'left');
+  const changed=await getBrief({phases:[phases[0],{...phases[1],hand:'right'}]},c);
+  assert.notEqual(changed.briefId,result.briefId);
+  const bound={joint:'body',mode:'inside',radiusMetres:.2,boxMin:[0,0,0],boxMax:[1,1,1]};
+  const blocked=await getBrief({phases:[phases[0],{...phases[1],space:[bound,{...bound,boxMin:[2,2,2],boxMax:[3,3,3]}]}]},c);
+  assert.equal(blocked.stage,'blocked',JSON.stringify(blocked));
+  assert.equal(blocked.phaseBlockers[0].index,2);
+  const outside=[phases[0],{...phases[1],space:[{...bound,startFrame:59}]}];
+  for (const extra of [{phases:outside},{activity:'general'},{seconds:3},{transition:30},{loopMode:'travel'},
+    {phases:phases.slice(0,1)},{phases:Array(9).fill(phases[0])},{phases:Array(4).fill({activity:'run',seconds:9})},
+    {samples:7,phases:phases.concat(phases)},{phases:[phases[0],{...phases[1],gesture:'look-up'}]},
+    {phases:[phases[0],{...phases[1],prompt:'hidden'}]}])
+    assert.equal((await getBrief({phases,...extra},c)).ok,false,JSON.stringify(extra));
+  assert.equal((await getBrief({phases},c,'a hidden custom prompt')).ok,false);
+  assert.equal(sent.length,0);
+}));
+
+test('gestures carry only scoped evidence, including explicit missing orientation and hand side',()=>{
+  const g={kind:'look-up',hand:null,status:'weak',reason:'partial_cues',metrics:{peakFrame:42,holdFrames:0,peakPitchDegrees:8}};
+  const check=(g,missing=false)=>app.RuyiMotionPhases.validGesture(g,30,60,missing);
+  assert.equal(check(g),true);
+  for (const bad of [{hand:'right'},{reason:'head_pitch'},{metrics:{...g.metrics,peakFrame:60}},
+    {metrics:{...g.metrics,peakPitchDegrees:91}},{kind:'other'}]) assert.equal(check({...g,...bad}),false);
+  const hand={kind:'wave',hand:'left',reason:'lateral_reversals',status:'supported',
+    metrics:{peakFrame:44,holdFrames:12,maxHeight:.1,maxForward:.3,maxReach:.91,lateralSpan:.4,heightDrop:-.2,reversals:3,handUp:null}};
+  assert.equal(check(hand),true);
+  assert.equal(check({...hand,metrics:{...hand.metrics,handUp:1.1}}),false);
+  assert.equal(check({...hand,metrics:{...hand.metrics,privateText:'redacted'}}),false);
+  const missing={...g,status:'inconclusive',reason:'window_outside_motion',metrics:{}};
+  assert.equal(check(missing,true),true);
+  assert.equal(check(missing,false),false);
+  assert.equal(app.RuyiMotionPhases.cueStatus({phaseIntentStatus:'conflict',phaseGestureStatus:'supported'}),'conflict');
+});
 
 const pair=()=>[{activity:'walk',seconds:2},{activity:'run',seconds:2}];
 test('video orientation distinguishes missing, ambiguous and guided evidence and cannot carry untrusted report details',async()=>{

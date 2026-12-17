@@ -3,7 +3,7 @@
 // not. Positions are world-space metres relative to the source origin, Y up.
 const RuyiMotionIntent=(()=>{
   const {finite,integer,list,vector,fields,activities,styles,angles,criteria,effectors}=RuyiMotionPolicy;
-  const maxima=Object.freeze({generations:3,candidates:12,repairs:3,reviews:3,auditions:8,frameSteps:3600000});
+  const maxima=Object.freeze({generations:3,candidates:12,repairs:3,reviews:4,auditions:8,frameSteps:3600000});
   const purposes=['general','reach','sit','carry','stairs','passage','slide'];
   const schemas=['somaskel77','somaskel30','smplx22','g1skel34'];
   const hints={
@@ -43,7 +43,7 @@ const RuyiMotionIntent=(()=>{
     'query','refs','limits','scene','space','biomechanics','targets','criteria','groundMetres','rootPath','fixedReach',
     'lockFeet','seed','device','referenceRef','pathToleranceMetres','pathMode'];
   const pick=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
-  function compile(raw,prompt,qualityLimits,sha) {
+  function compile(raw,prompt,qualityLimits,sha,sequenceFrames) {
     if (!fields(raw,optionKeys) ||
         prompt!==undefined && (typeof prompt!=='string' || !prompt.trim() || prompt.length>420 || /[\r\n\0]/.test(prompt))) return;
     const validRef=r=>typeof r==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(r);
@@ -66,7 +66,7 @@ const RuyiMotionIntent=(()=>{
         raw.limits!==undefined && (!fields(raw.limits,Object.keys(qualityLimits)) || !Object.keys(raw.limits).length ||
           Object.entries(raw.limits).some(([k,n])=>!finite(n,0,qualityLimits[k]))) ||
         raw.criteria!==undefined && !criteria(raw.criteria,raw.loopMode)) return;
-    const frames=Math.floor(seconds*30+1e-8);
+    const frames=sequenceFrames??Math.floor(seconds*30+1e-8);
     const trajectory=raw.criteria?.trajectoryXZ;
     if (raw.rootPath!==undefined && (!RuyiMotionPolicy.route(raw.rootPath) || raw.rootPath.length<2) ||
         raw.pathToleranceMetres!==undefined && (!raw.rootPath || !finite(raw.pathToleranceMetres,0,1000)) ||
@@ -88,7 +88,7 @@ const RuyiMotionIntent=(()=>{
       points:raw.rootPath,mode:raw.pathMode??'keys',toleranceMetres:raw.pathToleranceMetres};
     if (!('framesMin' in checks.criteria || 'framesMax' in checks.criteria))
       Object.assign(checks.criteria,{framesMin:frames,framesMax:frames});
-    return {version:1,activity,style,purpose,frames,seconds,steps,samples,skeleton,budget:cap,refs,lockFeet,constrained,
+    return {version:1,activity,style,purpose,frames,seconds:sequenceFrames?frames/30:seconds,steps,samples,skeleton,budget:cap,refs,lockFeet,constrained,
       device,seed,checks,...(rootPath?{rootPath}:{}),...pick(raw,['fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
       ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{})};
   }
@@ -181,7 +181,7 @@ const RuyiMotionIntent=(()=>{
           !from.frame && to.frame===frames-1 && (travel(from,to)-2*t>c.displacementMaxMetres+1e-6 ||
             travel(from,to)+2*t<c.displacementMinMetres-1e-6)) reasons.add('intent_conflict');
     }
-    if (c.framesMin>frames || c.framesMax<frames || c.displacementMinMetres>c.pathMaxMetres ||
+    if (c.framesMin>frames || c.framesMax<frames || c.stepsMin>frames || c.displacementMinMetres>c.pathMaxMetres ||
         c.pathMinMetres>c.speedMax*delta || c.displacementMinMetres>c.speedMax*delta ||
         c.pathMaxMetres<c.speedMin*delta || c.absTurnMinDegrees>Math.max(Math.abs(c.turnMinDegrees),Math.abs(c.turnMaxDegrees)))
       reasons.add('intent_conflict');
@@ -245,6 +245,10 @@ const RuyiMotionIntent=(()=>{
     } else if (checks.criteria.forwardMinFraction>0 && !/\bforward\b/i.test(text))
       cues.push('Travel forward relative to the facing direction.');
     if (plan.style!=='neutral') cues.push(plan.style==='restrained'?'Use restrained gestures.':'Use expressive gestures.');
+    if (checks.criteria.stepsMin>0 && checks.criteria.stepsMin===checks.criteria.stepsMax)
+      cues.push('Take exactly '+checks.criteria.stepsMin+' distinct steps.');
+    if (plan.activity==='turn' && (checks.criteria.turnMinDegrees>0 || checks.criteria.turnMaxDegrees<0))
+      cues.push(checks.criteria.turnMinDegrees>0?'Turn left.':'Turn right.');
     if (plan.constrained || plan.purpose==='passage') cues.push('Keep the limbs close to the body.');
     if (checks.criteria.grip) cues.push('Keep the hands steady at a fixed distance apart.');
     const hand=(checks.scene||[]).find(r=>r.joint.endsWith('-hand') && r.mode==='contact') ||

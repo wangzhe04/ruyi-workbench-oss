@@ -194,6 +194,37 @@
 
 直接使用 `kimodo_generate.promptBatch` 可以手动指定不同的英文提示。这条高级入口绕过受控简报的预算，需独立核算生成和复核开支。
 
+## 连续镜头和分段验收
+
+“先走两步、加速、定点急停、左转、再挥手”需要同一条时间轴。先用 `hyperlink action=capabilities query=sequence`，再用 `brief.phases`。如果是游戏状态机的独立片段，选上面的 `brief.actions`。下例只查现有素材，给出走路步数和转角要求。它没有给出急停坐标，所以只评估制动和停稳。要验收定点，另加实测的 `criteria.trajectoryXZ` 和容差。不要猜测物体位置或角色尺度。
+
+```json
+{
+  "action":"brief",
+  "brief":{
+    "phases":[
+      {"activity":"walk","seconds":2,"criteria":{"stepsMin":2,"stepsMax":2}},
+      {"activity":"run","seconds":2},
+      {"activity":"stop","seconds":2},
+      {"activity":"turn","seconds":2,"criteria":{"turnMinDegrees":65,"turnMaxDegrees":105}},
+      {"activity":"interaction","seconds":2,"gesture":"wave","hand":"right"}
+    ],
+    "transition":5,
+    "budget":{"generations":0,"candidates":0,"repairs":0,"auditions":1,"reviews":0,"frameSteps":0},
+    "returnNext":true
+  }
+}
+```
+
+- 每条 2 至 8 段，允许重复活动。每段 1 至 10 秒，30 fps，每段向下取整，合计最多 900 帧。过渡不扣总帧数。分段复评最多检查 24 个“片段 × 候选”组合。每个候选只重建一次。库中母片须同骨架、同长度、同帧率，已有素材可用 `refs` 锁定。
+- 各段的 `criteria`、`limits`、`targets`、`scene` 和 `space` 都使用从第一帧 0 起计的绝对帧，区间含首帧、不含尾帧。跨接缝的约束放在整条上。目标在某帧，建议另设前后动作的容许区间，核对接触前后的扫掠体积和转身净空。
+- `steps` 控制扩散迭代次数。落脚次数用 `stepsMin` 和 `stepsMax`，表示脚底连续两帧离地后连续两帧支撑的事件。初始站立不计。新版 `stepContext=source_2off_2on_v1` 会借用主件的相邻帧判断，按第一次接触帧归属。稀疏接触记作未知。原地垫步、拖步、滑行动画应另审，落脚数量本身不能证明向前行走。
+- 手势可选 `stop-hand`、`wave`、`point`、`lower-hand`，左右手分开，未写侧别时用右手。`look-up` 不传侧别。腕位相对肩部和躯干测量，距离以臂长为单位。`handUp` 是有标定时刚性手轴的向上投影。抬头只测骨骼朝向。眼神、手指形态、表演意图、遮挡和画面美感仍须审片。
+- 看 `audition.measuredRef` 和 `audition.measuredSha256` 确认实际被测母片，用 `inspect` 读取 `audition.run` 下的分段定位。单段意图或手势明显冲突就不会自动推荐。进度不足时保留原片和失败证据，优先修正对应区间。修改后再核对整条的约束、接缝和目标角色。不能挪动原定边界来掩盖急停未稳等问题。
+- 一次预览最多 240 帧，默认只授权一次。10 秒完整预览需两次，30 秒需四次。已有同摘要、同窗口预览先重新验真。长片的 `coverage.pending` 给出尚未覆盖的区间，`previews` 列出已有片段。复用预览不增加渲染计数。只有全部覆盖才会进入 `ready`。此时仍需人工查看。
+
+一次 300 帧实测中，走路落脚在第 26、51 帧，转向约 +97°。急停段首尾平均速度从 6.11 降到 1.26 m/s，末尾仍在移动。系统保留了急停冲突。把第 246–293 帧的右臂换成示停后，分别要求挥手和示停能选中不同母片，错误的左手要求不能放行。该结果只代表这对本地素材。
+
 ## 把多个动作时刻对到同一段配音
 
 1. 确认 `file_read` 对工程中的音频、SRT 或 WebVTT 使用了 `hyperlinkAsset:true`。通过 `audio_transcribe` 取得的 `precision:chunk` 是解码窗口。不要把一整个窗口平均分配给几句口令。字幕边界是制作者提供的时间，仍需听音核对。
