@@ -4750,6 +4750,22 @@
       ]
     },
     {
+      "file": "04jx-hyperlink-sync.js",
+      "layer": "unclassified",
+      "provides": [
+        "hyperlinkAlignment"
+      ],
+      "requires": []
+    },
+    {
+      "file": "04jy-hyperlink-evidence.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionEvidence"
+      ],
+      "requires": []
+    },
+    {
       "file": "04jz-hyperlink-plans.js",
       "layer": "unclassified",
       "provides": [
@@ -4894,6 +4910,20 @@
           "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04jx-hyperlink-sync.js",
+          "symbol": "hyperlinkAlignment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
           ]
         },
         {

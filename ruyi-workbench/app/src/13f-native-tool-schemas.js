@@ -33,7 +33,8 @@ const MCP_TOOLS = [
     name: 'hyperlink',
     description: 'HyperLink 2. Cached, recheck via kimodo_status. Plans and edits only propose tool calls.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
-      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan'] },
+      action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align'] },
+      anchor:{type:'object'},startSupport:{type:'string'},endSupport:{type:'string'},
       query:{type:'string',maxLength:128}, skeleton:{type:'string'}, framesMin:{type:'integer',minimum:1}, framesMax:{type:'integer',minimum:1},
       limit:{type:'integer',minimum:1,maximum:40}, otherRef:{type:'string'},
       profile: { type: 'string', enum: ['motion','reference','asr','asset'] }, offset: { type: 'integer', minimum: 0 },
@@ -58,12 +59,12 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink_select',
-    description: 'Select a HyperLink candidate. Read selected first. No media or editor writes.',
+    description: 'Select or plan. Read selected first. See capabilities.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['track','expectedRevision','run','digest'], properties: {
       track: { type:'string', pattern:'^[a-z][a-z0-9_-]{0,39}$' }, expectedRevision: { type:'integer', minimum:0 },
       ref: { type:'string' }, planFrom:{type:'string',description:'Old ref. Only save a rebuild plan.'},
-      preserveLayers:{type:'boolean'},
-      layers:{type:'array',minItems:1,maxItems:48,description:'Include selected ref. Use ref or event. dependsOn indexes earlier media layers.',
+      preserveLayers:{type:'boolean'},anchor:{type:'object'},addLayer:{type:'object'},marker:{type:'object'},
+      layers:{type:'array',minItems:1,maxItems:48,description:'Include selected ref. dependsOn earlier layers.',
         items:{type:'object',additionalProperties:false,required:['atMs'],properties:{
           lane:{type:'string'},event:{type:'string'},ref:{type:'string'},atMs:{type:'integer',minimum:0},inMs:{type:'integer',minimum:0},outMs:{type:'integer',minimum:1},
           dependsOn:{type:'array',maxItems:8,items:{type:'integer',minimum:0}}

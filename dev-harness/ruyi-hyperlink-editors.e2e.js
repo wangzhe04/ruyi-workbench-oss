@@ -27,7 +27,7 @@ async function main() {
   // This probe uses absolute paths from the isolated component. Avoid discovering
   // unrelated CLI launchers on PATH and installing their caches in the test home.
   if (process.platform==='win32') process.env.PATH = path.join(process.env.SystemRoot,'System32');
-  const downgraded = {bridgedToolTiers:{motion_editor_import:'read'}};
+  const downgraded = {bridgedToolTiers:{motion_editor_import:'read',motion_editor_playback:'read'}};
   fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({
     privacyModeV1:'off', desktopMcp:{enabled:false,autodetect:false}, externalMcpServers:[],
     stewardEnabledV1:false, schedulerEnabledV1:false, autoImportMcpServers:false, defaultWorkspace:cwd,
@@ -41,6 +41,8 @@ async function main() {
   const lookup = run => app.toolCall('hyperlink',{action:'inspect',run},ctx);
   try {
     assert.equal(app.bridgedToolTier('motion_editor_import',downgraded,{}),'exec');
+    assert.equal(app.bridgedToolTier('motion_editor_playback',downgraded,{}),'exec');
+    assert.equal(app.bridgedToolTier('motion_editor_playback',downgraded),'exec');
     console.log('PASS editor import tier rejects a read override');
     if (!live) return;
     const source = check(await mcp('kimodo_status',{id:job}));

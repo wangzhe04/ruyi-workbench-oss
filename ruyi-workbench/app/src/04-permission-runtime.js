@@ -3154,7 +3154,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       if (route[bridgedName]) continue;
       route[bridgedName] = { serverId: entry.id, toolName: t.name };
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
-        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_analyze','motion_loop','kimodo_status'].includes(t.name);
+        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_loop','kimodo_status'].includes(t.name);
       const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
       tools.push({
         type: 'function',

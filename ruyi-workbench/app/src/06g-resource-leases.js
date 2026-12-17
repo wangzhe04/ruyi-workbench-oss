@@ -647,7 +647,7 @@ function toolboxKimodoResources(bare, input) {
   if (TOOLBOX_KIMODO_QUERY_TOOLS.has(bare)) return [];
   const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
   if (bare === 'motion_editor_inspect') return project ? ['read:toolbox-editor:' + project] : [];
-  if (bare === 'motion_editor_import') return project ? ['toolbox-editor:' + project] : null;
+  if (bare === 'motion_editor_import' || bare === 'motion_editor_playback') return project ? ['toolbox-editor:' + project] : null;
   if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|loop))$/.test(bare)) return [];
   return null;
 }

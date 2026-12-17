@@ -4,7 +4,7 @@
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_analyze', 'motion_loop']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_loop']);
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const token = /^[a-z][a-z0-9_.-]{0,47}$/;
@@ -101,7 +101,10 @@ Object.assign(RuyiHyperLink, (() => {
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       if (old?.state === 'invalid') return old;
       if (delivered(old) && (['invalid','failed','cancelled'].includes(item.state) ||
-          delivered(item) && (item.digest !== old.digest || old.state!==item.state))) {
+          delivered(item) && (item.digest !== old.digest || old.state!==item.state ||
+            ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
+              old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
+            old.settings && Object.keys(old.settings).some(k=>JSON.stringify(old.settings[k])!==JSON.stringify(item.settings?.[k]))))) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
         // A plan may only rely on a cached side branch after the engine
@@ -144,6 +147,10 @@ Object.assign(RuyiHyperLink, (() => {
     if (row.role==='master') {
       for (const key of ['seed','batch','sample','batchSize']) if (bounded(a[key],key==='seed'?0xffffffff:64)) row[key]=a[key];
       if (a.metrics && typeof a.metrics==='object') row.metrics=metricsView(a.metrics);
+      if (a.profile) row.profile=RuyiMotionEvidence.profile(a.profile);
+      if (a.loop) row.loop=RuyiMotionEvidence.loop(a.loop,a.frames);
+      if (a.targets) row.targets=RuyiMotionEvidence.targets(a.targets,0,a.frames);
+      if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
     }
     if (['proxy','preview'].includes(row.role) && typeof a?.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
       row.sourceSha256=a.sourceSha256;
@@ -195,6 +202,12 @@ Object.assign(RuyiHyperLink, (() => {
         ...Object.fromEntries(['sourceStart','sourceEnd','sourceFps','startFrame','endExclusive']
           .filter(k => Number.isFinite(x?.[k])).map(k => [k,x[k]]))
       })) };
+      if (Array.isArray(link.timeline.requestedRanges)) {
+        item.timeline.requestedRanges=link.timeline.requestedRanges.slice(0,24).filter(r=>safePath(r?.source) &&
+          bounded(r.sourceStart,9599) && bounded(r.sourceEnd,9600) && r.sourceStart<r.sourceEnd &&
+          Number.isFinite(r.sourceFps) && r.sourceFps>0 && r.sourceFps<=240).map(({source,sourceStart,sourceEnd,sourceFps})=>
+            ({source,sourceStart,sourceEnd,sourceFps}));
+      }
     }
     if (Array.isArray(link.seams)) item.seams = link.seams.slice(0, 23).filter(s =>
       bounded(s?.startFrame, 3599) && bounded(s.endExclusive, 3600) && s.endExclusive > s.startFrame).map(s => {
@@ -209,7 +222,11 @@ Object.assign(RuyiHyperLink, (() => {
         }
         return seam;
       });
-    if (checks.some(c => c.status === 'failed' || c.status === 'invalid')) item.state = 'invalid';
+    // A negative result is valid diagnostic evidence. Keep the measured
+    // issue, never turn a failed constraint into a positive delivery check.
+    if (checks.some(c => c.status === 'invalid' || c.status==='failed' &&
+        !(link.operation==='motion_analyze' && c.name==='analysis_limits') &&
+        !(['motion_loop','motion_compose'].includes(link.operation) && c.name==='effector_targets'))) item.state = 'invalid';
     return item;
   }
   function view({ identity, invalidated, ...row }) { return row; }
@@ -415,7 +432,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (modern && args.idempotencyKey === undefined) args.idempotencyKey = crypto.randomBytes(16).toString('hex');
     const anticipated = modern && typeof args.idempotencyKey === 'string' && idPattern.test(args.idempotencyKey)
       ? short(schema + '/motion/' + args.idempotencyKey) : jobs.has(name) ? null : args.id;
-    const runFor = id => short(identity + '/' + id);
+    const mastersOnly=name==='kimodo_status' && args.scope==='masters';
+    const runFor = id => short(identity + '/' + id + (mastersOnly?'/masters':''));
     let dir;
     try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual engine is still usable */ }
     const save = async row => {
@@ -508,7 +526,7 @@ Object.assign(RuyiHyperLink, (() => {
         const remaining = Math.max(0, Math.floor((stop - Date.now()) / 1000));
         // Stop waiting without turning a UI interrupt into a kill of the
         // engine process tree. Polling RPCs have a bounded duration.
-        const next = await rpc('kimodo_status', { id, wait: Math.min(3, remaining) });
+        const next = await rpc('kimodo_status', { id, wait: Math.min(3, remaining), ...(mastersOnly?{scope:'masters'}:{}) });
         polled = true;
         if (next === INTERRUPTED || signal?.aborted) { reason = 'interrupted'; break; }
         if (!await authorize(true)) return revoked();
@@ -520,10 +538,18 @@ Object.assign(RuyiHyperLink, (() => {
     if (!await authorize(polled)) return revoked();
     const done = result.state === 'done' || result.state==='partial';
     const link = done && manifestFor(result);
+    if (done && (mastersOnly!==!!result.scope || mastersOnly!==!!link?.scope || mastersOnly &&
+        (result.scope!=='masters' || link.scope!=='masters' || !digestPattern.test(link.originDigest) ||
+        !['motion.master_verified','motion.partial'].includes(result.code) || !link.artifacts.length ||
+        !link.artifacts.every(a=>a.role==='master' && a.type==='motion.clip' && a.path.endsWith('/motion.npz')) ||
+        !link.checks.some(c=>c.name==='master_integrity' && c.status==='passed') ||
+        !link.checks.some(c=>c.name==='auxiliary_integrity' && c.status==='not_verified'))))
+      return problem('scope','The requested integrity scope was not verified.');
     let row;
     if (link) {
       row = { ...compact(link, runFor(id), identity), jobId: id, legacy: !!link.legacy };
       if (jobs.has(link.operation)) row.operation = link.operation;
+      if (mastersOnly) { row.scope='masters'; row.originDigest=link.originDigest; }
       if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
         digestPattern.test(link.sourceHashes[p])).map(p => [p, link.sourceHashes[p]]));
       if (row.operation==='kimodo_score' && Array.isArray(result.result?.ranking)) {
@@ -557,10 +583,23 @@ Object.assign(RuyiHyperLink, (() => {
           row.delivery='editor_asset_reloaded';
         }
       }
-      if (row.operation === 'motion_compose' && link.settings) {
-        row.settings={};
-        for (const k of ['alignHeading','stabilizeFeet','unreal','blender']) if(typeof link.settings[k]==='boolean') row.settings[k]=link.settings[k];
-        if(['travel','inPlace','pelvis'].includes(link.settings.rootMotion)) row.settings.rootMotion=link.settings.rootMotion;
+      if (row.operation==='motion_editor_playback') {
+        const editor=RuyiMotionEvidence.playback(link.editor,row,name==='motion_editor_playback'?args:null);
+        if (!editor) row.state='invalid';
+        else { row.editor=editor; row.delivery='editor_playback_verified'; }
+      }
+      if (row.operation==='motion_analyze') {
+        const a=link.artifacts[0], src=row.sources?.[0];
+        const analysis=RuyiMotionEvidence.analysis(link.analysis,metricsView,qualityLimits);
+        if (!analysis || row.sources?.length!==1 || !a?.sourceSha256 || !digestPattern.test(a.sourceSha256) ||
+            (row.sourceHashes?.[src]||src)!==a.sourceSha256 || !a.path.endsWith('/analysis.json') ||
+            !['measured','passed'].includes(analysis.status) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===analysis.status))
+          row.state='invalid';
+        else row.analysis=analysis;
+      }
+      if (['motion_compose','motion_loop'].includes(row.operation) && link.settings) {
+        row.settings=RuyiMotionEvidence.settings(link.settings);
+        if (row.checks.some(c=>c.name==='effector_targets' && c.status==='failed')) row.delivery='targets_unmet';
       }
       if (row.operation==='kimodo_generate' && link.replaceRange) {
         const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1}=link.replaceRange;
@@ -594,7 +633,7 @@ Object.assign(RuyiHyperLink, (() => {
     row = await save(row);
     if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
     const pending = ['running', 'cancelling'].includes(row.state);
-    const rlink = { ...view(row), ...(pending ? { reason, resume: { tool: 'kimodo_status', id, rlinkWait: 120 } } : {}) };
+    const rlink = { ...view(row), ...(pending ? { reason, resume: { tool: 'kimodo_status', id, rlinkWait: 120, ...(mastersOnly?{scope:'masters'}:{}) } } : {}) };
     if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
     return { ...result, ok: row.state === 'done' || pending, rlink,
       ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
@@ -603,7 +642,15 @@ Object.assign(RuyiHyperLink, (() => {
   const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
     'maxContactDriftMetres','maxContactPathMetres','maxContactNetMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres',
     'rotationJoint','contactPeakChannel','driftPeakFrame','driftChannel','penetrationFrame','maxRootAcceleration','accelerationFrame','peakAngularSpeedDegrees'];
-  const metricsView = obj => Object.fromEntries(metricKeys.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
+  function metricsView(obj) {
+    const result=Object.fromEntries(metricKeys.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
+    for (const k of ['peakPair','rotationPeakPair','contactPeakPair','pathWindow','driftWindow']) {
+      const a=obj?.[k];
+      if (Array.isArray(a) && a.length===2 && bounded(a[0],9599) && bounded(a[1],9600) &&
+          (k.endsWith('Pair')?a[1]===a[0]+1:a[1]>a[0])) result[k]=a;
+    }
+    return result;
+  }
   function qualityView(data) {
     if (!Array.isArray(data.attempts) || data.attempts.length>4) return undefined;
     const counts={};
@@ -832,7 +879,7 @@ Object.assign(RuyiHyperLink, (() => {
       unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
   }
   function reuseCandidate(row) {
-    return row?.state==='done' && !row.legacy && row.artifacts?.length>0 &&
+    return row?.state==='done' && !row.scope && !row.legacy && row.delivery!=='targets_unmet' && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
   }
@@ -852,7 +899,13 @@ Object.assign(RuyiHyperLink, (() => {
         rows.set(row.run,row);
         for (const a of row.invalidated||row.artifacts||[]) {
           if (!a.sha256) continue;
-          if (a.path) byPath.set(a.path,{row,a});
+          if (a.path) {
+            const previous=byPath.get(a.path)?.row;
+            // A masters-only recovery can share a path with an invalidated
+            // full delivery. Prefer the requested ref, then a complete receipt.
+            if (!previous || row.run===focus.run || previous.run!==focus.run &&
+                (!delivered(previous) && delivered(row) || previous.scope && delivered(row) && !row.scope)) byPath.set(a.path,{row,a});
+          }
           if (row.profile==='asset') {
             if (!byHash.has(a.sha256)) byHash.set(a.sha256,[]);
             byHash.get(a.sha256).push({row,a});
@@ -871,7 +924,7 @@ Object.assign(RuyiHyperLink, (() => {
         const digest=row.sourceHashes?.[src]||src;
         const entry=byPath.get(src);
         if (entry && entry.a.sha256===digest) {
-          const spans = row.timeline?.ranges?.filter(r=>r.source===src);
+          const spans = influenceRanges(row)?.filter(r=>r.source===src);
           add(entry.row.run,row.run,'input',entry.a.ref,spans?.length?{spans}:{});
         }
         for (const match of byHash.get(digest)||[]) {
@@ -960,11 +1013,12 @@ Object.assign(RuyiHyperLink, (() => {
           tasks.push({run:to,action:'review',operation:row.operation,reason:'delivery_unavailable',state:row.state});
           continue;
         }
-        if (fresh.sha256===old.sha256 || verified && ranges?.some(r=>r.source===old.path) &&
-            ranges.filter(r=>r.source===old.path).every(r=>missesEdit(r,edit.startFrame,edit.endFrame))) {
+        const affected=influenceRanges(row)?.filter(r=>r.source===old.path);
+        if (fresh.sha256===old.sha256 || verified && affected?.length &&
+            affected.every(r=>missesEdit(r,edit.startFrame,edit.endFrame))) {
           reused.push(to); continue;
         }
-        if (row.operation!=='motion_compose' || !row.settings || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
+        if (row.operation!=='motion_compose' || !row.settings || row.settings.incomplete || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
           tasks.push({run:to,action:'review',operation:row.operation});continue;
         }
         const clips=[], selected=new Map();
@@ -995,10 +1049,19 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
 
+  function influenceRanges(row) {
+    const actual=row.timeline?.ranges;
+    if (row.operation!=='motion_loop' || !row.settings?.searchFrames) return actual;
+    const requested=row.timeline.requestedRanges;
+    if (actual?.length!==1 || requested?.length!==1 || requested[0].source!==actual[0].source ||
+        requested[0].sourceFps!==actual[0].sourceFps || requested[0].sourceStart>actual[0].sourceStart ||
+        requested[0].sourceEnd<actual[0].sourceEnd) return;
+    return requested;
+  }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
   async function candidates(dir, lookup, args, ctx) {
-    const masters=[], previews=new Map(), scores=new Map();
+    const masters=[], previews=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
     for (const name of await fsp.readdir(dir)) {
       if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
       ctx.signal?.throwIfAborted();
@@ -1007,6 +1070,7 @@ Object.assign(RuyiHyperLink, (() => {
       for (const a of row.artifacts||[]) {
         if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
           masters.push({row,a});
+          if (!row.scope) full.add(a.path+'/'+a.sha256);
         } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
           const key=a.sourceSha256;
           if (!previews.has(key)) previews.set(key,[]);
@@ -1016,15 +1080,31 @@ Object.assign(RuyiHyperLink, (() => {
       if (row.operation==='kimodo_score') for (const s of row.ranking||[]) {
         if (!scores.has(s.source)||scores.get(s.source).updated<row.updated) scores.set(s.source,{...s,updated:row.updated,run:row.run});
       }
+      if (row.analysis || row.editor) for (const src of row.sources||[]) {
+        const key=src+'/'+row.sourceHashes?.[src], collection=row.analysis?analysisByPath:editors;
+        if (!collection.has(key) || collection.get(key).updated<row.updated) collection.set(key,row);
+      }
     }
+    const details=a=>{
+      const key=a.path+'/'+a.sha256, report=analysisByPath.get(key), editor=editors.get(key);
+      const analysis=report?.analysis;
+      const compatible=analysis?.fps===a.fps && analysis.joints===a.joints && analysis.sourceEnd<=a.frames;
+      return {...(compatible?{analysis:{...analysis,run:report.run}}:{}),
+        ...(!a.profile && compatible && !analysis.sourceStart && analysis.sourceEnd===a.frames && analysis.profile?{profile:analysis.profile}:{}),
+        ...(editor?{editor:{...editor.editor,run:editor.run}}:{})};
+    };
     const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
     const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
     const hits=masters.filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
+      if (!args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
+      const profile=a.profile||details(a).profile;
+      if (args.startSupport && profile?.startSupport!==args.startSupport ||
+          args.endSupport && profile?.endSupport!==args.endSupport) return false;
       if (args.run && args.run!==row.run || args.skeleton && args.skeleton!==a.skeleton ||
           args.framesMin>a.frames || args.framesMax<a.frames) return false;
       const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,
-        a.frames+'f',a.fps+'fps',...(row.labels||[])].join(' ').toLowerCase();
+        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,...(row.labels||[])].join(' ').toLowerCase();
       return filters.every(word=>text.includes(word));
     }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
@@ -1037,7 +1117,8 @@ Object.assign(RuyiHyperLink, (() => {
       const score=scores.get(a.path);
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
-      return {...a,run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
+      return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
+        scope:row.scope,delivery:row.delivery,timing:row.timing,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,labels:row.labels,
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         previews:matches.sort((x,y)=>y.row.updated-x.row.updated).slice(0,8).map(p=>p.a)};
@@ -1069,7 +1150,8 @@ Object.assign(RuyiHyperLink, (() => {
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
-      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan'], localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
+      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align'], localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
+      alignment:'Preview align with track, revision, anchor {motionIndex,sourceFrame,cueLayer,cueIndex,edge:start|end,offsetMs?,move:motion|cue}. Save via hyperlink_select preserveLayers + anchor. Chunks are not word timestamps.',
       plans:'hyperlink_select planFrom saves a plan without changing a track. Inspect planId to resume. Require separate authorization for editor work.',
       patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
       motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
@@ -1098,6 +1180,24 @@ Object.assign(RuyiHyperLink, (() => {
       if (!select && ['plan','plans'].includes(args.action)) return counted(await planner().inspect(args));
       if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef)))
         return counted(await candidates(dir,lookup,args,ctx));
+      if (!select && args.action==='media') {
+        const media=[];
+        for (const name of await fsp.readdir(dir)) {
+          ctx.signal?.throwIfAborted();
+          if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
+          const row=await lookup(name.slice(0,32));
+          if (!delivered(row) || row.legacy || !['asr','asset'].includes(row.profile)) continue;
+          for (const a of row.artifacts) {
+            if (!a.sha256 || !(row.profile==='asr' || ['audio','subtitle','video'].includes(a.type))) continue;
+            media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
+              durationMs:row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
+              cueCount:row.timeline?.segments?.length??0});
+          }
+        }
+        const offset=bounded(args.offset,1e6)?args.offset:0;
+        return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
+          offset,total:media.length});
+      }
       if (!select && args.action==='tracks') {
         const tracks=[],latest=new Map();
         for (const file of await fsp.readdir(dir)) {
@@ -1144,7 +1244,7 @@ Object.assign(RuyiHyperLink, (() => {
       }
       if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,await fsp.readdir(dir),lookup,visible,ctx,readHead));
       if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
-      if (select || ['selected','timeline'].includes(args.action)) {
+      if (select || ['selected','timeline','align'].includes(args.action)) {
         if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
         // Keep the snapshot and publication in one queue per canonical project and track.
@@ -1166,11 +1266,15 @@ Object.assign(RuyiHyperLink, (() => {
         if (head === damaged) {
           if (!select) return problem('damaged', 'This selection revision is unreadable. Select again to create a newer revision.', {revision:requested, latestRevision:revision});
         } else if (head && !visible(head)) return missing();
-        if (!select && args.action==='timeline') {
+        const align=(layers,anchor)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem});
+        if (!select && ['timeline','align'].includes(args.action)) {
           if (!head?.layers) return problem('timeline','This revision has no timeline. Save layers with hyperlink_select.');
           const primary=await lookup(head.run);
           if (!delivered(primary) || primary.digest!==head.digest) return problem('stale','Primary selection changed.');
-          return {...await timeline(head.layers,lookup,args),revision:requested,latestRevision:revision};
+          const view=await timeline(head.layers,lookup,args);
+          if (!view.ok) return view;
+          if (args.action==='align') return {...await align(head.layers,args.anchor),revision:requested,latestRevision:revision};
+          return {...view,anchor:head.anchor,revision:requested,latestRevision:revision};
         }
         if (!select) {
           const current = head && await lookup(head.run);
@@ -1187,6 +1291,8 @@ Object.assign(RuyiHyperLink, (() => {
             (args.ref === undefined && masters.length > 1)) return problem('candidate', 'Select a specific ref from this run.');
         const ref = args.ref ?? masters[0]?.ref ?? (item.artifacts.length===1 ? item.artifacts[0].ref : undefined);
         if (!ref) return problem('candidate','Select an explicit artifact ref.');
+        const operations=['marker','anchor','addLayer','planFrom'].filter(k=>args[k]!==undefined);
+        if (operations.length>1) return problem('layers','Use one timeline change per revision.');
         if (args.planFrom!==undefined) {
           if (head===damaged || revision && head?.ref!==args.planFrom || !args.ref || args.marker!==undefined ||
               args.layers!==undefined || args.preserveLayers) return problem('conflict','Use the current ref and revision to save a plan without changing layers.');
@@ -1196,10 +1302,12 @@ Object.assign(RuyiHyperLink, (() => {
           if (!graph.ok) return graph;
           return planner().create(args,graph,head);
         }
-        let layers, proposed=args.layers;
+        let layers, proposed=args.layers, anchor;
         if (args.preserveLayers && proposed!==undefined) return problem('layers','Choose either preserveLayers or explicit layers.');
         if (args.preserveLayers && head?.layers) {
           if (ref!==head.ref) {
+            if (head.anchor && [head.anchor.cueRef,head.anchor.motionRef].includes(head.ref))
+              return problem('anchor','Confirm the sync point in an explicit replacement timeline.');
             const changed=new Set();
             const previous=await resolveRef(lookup,head.ref);
             for (const [index,l] of head.layers.entries()) {
@@ -1213,6 +1321,23 @@ Object.assign(RuyiHyperLink, (() => {
             if (changed.size!==1) return problem('layers','Multiple placements or dependent layers need an explicit timeline.');
           }
           proposed=head.layers.map(l=>l.ref===head.ref?{...l,ref}:l);
+          anchor=head.anchor;
+        }
+        if (args.addLayer!==undefined || args.anchor!==undefined) {
+          if (!args.preserveLayers || !head?.layers || ref!==head.ref || head.digest!==item.digest)
+            return problem('layers','Edit the current revision using preserveLayers.');
+          if (args.addLayer!==undefined) {
+            const layer=args.addLayer, asset=await resolveRef(lookup,layer?.ref);
+            if (!asset || !(asset.row.profile==='asr' || asset.row.profile==='asset' && ['audio','video','subtitle'].includes(asset.a.type)) ||
+                Object.keys(layer).some(k=>!['atMs','inMs','outMs','lane','ref'].includes(k))) return problem('layers','Use a registered media ref and its timing.');
+            proposed.push(layer);
+          } else {
+            const result=await align(proposed,args.anchor);
+            if (!result.ok) return result;
+            const {ok,...change}=result;
+            anchor=change;
+            proposed[change.affected[0]].atMs=change.toMs;
+          }
         }
         if (args.marker!==undefined) {
           if (!args.preserveLayers || !head?.layers || ref!==head.ref || !args.marker || typeof args.marker.event!=='string')
@@ -1235,14 +1360,14 @@ Object.assign(RuyiHyperLink, (() => {
         ctx.signal?.throwIfAborted();
         try { await (await fsp.open(dest, 'wx', 0o600)).close(); }
         catch (e) { if (e.code === 'EEXIST') return problem('conflict', 'Selection already advanced.', {revision:revision+1}); throw e; }
-        try { await atomicWriteJson(dest, {schema,run,profile,identity,digest,ref,layers,track:args.track}, { syncBeforeRename: true, mode: 0o600 }); }
+        try { await atomicWriteJson(dest, {schema,run,profile,identity,digest,ref,layers,anchor,track:args.track}, { syncBeforeRename: true, mode: 0o600 }); }
         catch {
           // Withdraw only the claim, never a published head. A claim that
           // cannot be withdrawn reads as damaged and the next selection skips it.
           try { if (!(await fsp.lstat(dest)).size) await fsp.unlink(dest); } catch { /* reported below */ }
           return problem('unpublished', 'The selection was not recorded. Read the selected revision before retrying.');
         }
-        return { ok: true, schema, revision: revision+1, run, ref, scope: 'selection_only' };
+        return { ok: true, schema, revision: revision+1, run, ref, ...(anchor?{anchor}:{}), scope: 'selection_only' };
       }
       const row = await lookup(args.run);
       if (!row) return missing();

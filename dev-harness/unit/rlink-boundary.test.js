@@ -448,6 +448,106 @@ test('verification-only reports bind the original asset to the new job without a
   }
 });
 
+test('manual frame alignment preserves cue precision and history, and cannot shift hidden or dependent media',async()=>{
+  const workspace=fs.mkdtempSync(path.join(root,'sync-')),context=contextFor(workspace);
+  const read=(action,extra={})=>link.inspect({action,track:'dialog',...extra},context,config);
+  const {run,digest,artifacts}=(await status(complete('73'.repeat(16)),context)).rlink;
+  const ref=artifacts[0].ref;
+  const save=(expectedRevision,changes)=>link.inspect({track:'dialog',run,digest,ref,expectedRevision,...changes},context,config,true);
+  const file=path.join(workspace,'secret.srt');
+  fs.writeFileSync(file,'1\n00:00:00,600 --> 00:00:01,000\nnever expose me');
+  const sub=(await link.asset(file,context,config)).rlink.artifacts[0];
+  const media=await read('media');
+  assert.equal(media.items[0].ref,sub.ref);
+  assert.equal(media.items[0].precision,'cue');
+  assert.equal(media.items[0].cueCount,1);
+  assert(!/secret|never expose/.test(JSON.stringify(media)));
+  const clip={ref,atMs:50,inMs:100,outMs:1800};
+  assert.equal((await save(0,{layers:[clip]})).revision,1);
+  const caption={ref:sub.ref,atMs:100,lane:'cc'};
+  assert.equal((await save(1,{preserveLayers:true,addLayer:caption})).revision,2);
+  const anchor={motionIndex:0,sourceFrame:10,cueLayer:1,cueIndex:0,edge:'start',offsetMs:-25};
+  const proposal=await read('align',{anchor,revision:2});
+  assert.equal(proposal.frameMs,675);
+  assert.equal(proposal.cueMs,700);
+  assert.equal(proposal.toMs,442);
+  assert.equal(proposal.deltaMs,392);
+  assert.equal(proposal.cueSha256,sub.sha256);
+  assert.equal((await read('selected')).revision,2);
+  for (const bad of [{sourceFrame:1},{sourceFrame:54},{cueIndex:5},{edge:'middle'},{offsetMs:60001},{offsetMs:-2000},{move:'cue'}])
+    assert.equal((await read('align',{anchor:{...anchor,...bad}})).ok,false,JSON.stringify(bad));
+  assert.equal((await save(2,{preserveLayers:true,anchor})).revision,3);
+  assert.equal((await save(2,{preserveLayers:true,anchor})).code,'rlink.conflict');
+  assert.equal((await read('align',{anchor})).deltaMs,0);
+  assert.equal((await read('timeline')).anchor.cueSha256,sub.sha256);
+  assert.equal((await read('timeline',{revision:2})).tracks[0].atMs,50);
+  assert.equal((await save(3,{preserveLayers:true,marker:{event:'step',atMs:675}})).anchor.precision,'cue');
+  const move={...anchor,move:'cue',offsetMs:-100};
+  assert.equal((await save(4,{preserveLayers:true,anchor:move})).anchor.toMs,175);
+  assert.equal((await read('align',{anchor:move})).deltaMs,0);
+  assert.equal((await save(5,{layers:[clip,{...caption,dependsOn:[0]}]})).revision,6);
+  assert.equal((await read('align',{anchor})).code,'rlink.dependency');
+  assert.equal((await save(6,{preserveLayers:true,anchor})).code,'rlink.dependency');
+  assert.equal((await read('selected')).revision,6);
+  assert.equal((await save(6,{layers:[clip,{...caption,inMs:700}]})).revision,7);
+  assert.equal((await read('align',{anchor})).code,'rlink.timing');
+});
+
+test('master-only proof stays isolated from full delivery failure and never restores a preview implicitly',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'recover-')));
+  const initial=complete('74'.repeat(16));
+  const original=(await status(initial,context)).rlink;
+  const scoped=structuredClone(initial);
+  scoped.scope=scoped.rlink.scope='masters';
+  scoped.code='motion.master_verified';
+  scoped.rlink.originDigest=sha('sealed-delivery');
+  scoped.rlink.checks.push({name:'master_integrity',status:'passed'},{name:'auxiliary_integrity',status:'not_verified'});
+  const call=async value=>{
+    response=value;
+    return link.call(client,{serverId,toolName:'kimodo_status'},{id:initial.id,scope:'masters'},context);
+  };
+  assert.equal((await call(initial)).code,'rlink.scope');
+  assert.equal((await status(scoped,context)).code,'rlink.scope');
+  const proof=await call(scoped);
+  assert.equal(proof.rlink.scope,'masters');
+  assert.notEqual(proof.rlink.run,original.run);
+  const library=()=>link.inspect({action:'library'},context,config);
+  assert.equal((await library()).items[0].run,original.run);
+  assert.equal((await library()).total,1);
+  const missing={id:initial.id,ok:true,state:'failed',code:'motion.artifact_changed'};
+  assert.equal((await status(missing,context)).rlink.state,'invalid');
+  const recovered=(await library()).items[0];
+  assert.equal(recovered.run,proof.rlink.run);
+  assert.equal(recovered.scope,'masters');
+  assert.deepEqual(recovered.previews,[]);
+  assert.equal((await call({...missing,scope:'masters'})).rlink.state,'invalid');
+  assert.equal((await library()).total,0);
+});
+
+test('negative analysis is diagnostic evidence, and can never claim a different master or a false pass',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'analyze-')));
+  const [source]=(await status(complete('75'.repeat(16)),context)).rlink.artifacts;
+  const job=complete('76'.repeat(16)), file='jobs/'+job.id+'/analysis.json';
+  const profile={startSupport:'right',endSupport:'both',averageSpeedMetresPerSecond:1.3,turnDegrees:-90,horizontalPathMetres:2.56};
+  const analysis={schema:'ruyi.motion.analysis.v1',frames:60,sourceStart:0,sourceEnd:60,joints:77,fps:30,skeleton:'somaskel77',
+    contactSource:'fk_velocity_height',metrics:{maxContactDriftMetres:.09,driftWindow:[24,57]},profile,status:'failed',
+    targets:[],limits:{maxContactDriftMetres:.01},issues:[{metric:'maxContactDriftMetres',value:.09,limit:.01,frames:[24,57],action:'review_support'}]};
+  job.files=[file];
+  Object.assign(job.rlink,{operation:'motion_analyze',sources:[source.path],sourceHashes:{[source.path]:source.sha256},analysis,
+    artifacts:[{type:'report',role:'metadata',sha256:sha('analysis'),path:file,bytes:128,sourceSha256:source.sha256}]});
+  job.rlink.checks.push({name:'analysis_limits',status:'failed'});
+  const result=await status(job,context);
+  assert.equal(result.rlink.state,'done');
+  const list=await link.inspect({action:'library',startSupport:'right',endSupport:'both'},context,config);
+  assert.equal(list.total,1);
+  assert.deepEqual(list.items[0].profile,profile);
+  assert.equal(list.items[0].analysis.status,'failed');
+  assert.deepEqual(list.items[0].analysis.issues[0].frames,[24,57]);
+  analysis.status='passed';
+  assert.equal((await status(job,context)).rlink.state,'invalid');
+  assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis,undefined);
+});
+
 test('timeline, subtitle and source scope enforce permissions and exclude arbitrary text',async()=>{
   const register=async(name,text)=>{
     const file=path.join(project,name);
