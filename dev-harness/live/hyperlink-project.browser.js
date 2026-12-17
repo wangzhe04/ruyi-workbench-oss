@@ -328,6 +328,10 @@ const {ok} = suite;
     await click('[data-group=catalog] summary');
     ok(await fx.evaluate("!document.querySelector('.hl-catalog input[type=checkbox]').checked && !document.querySelector('.hl-catalog [name=category]').value"),
       'the other candidate in the same generation remains untagged');
+    await click('.hl-pinning button:last-child');
+    await click('.hl-pinning button:last-child');
+    await expect("document.querySelector('.hl-entry[data-candidate=\"1\"] .hl-role')?.textContent==='A'",
+      'the first candidate can be pinned as a reference before filtering to another take');
     await type('.hl-search input[type=search]','行走 studio');
     await click('.hl-search [aria-expanded]');
     await click('.hl-advanced input[type=checkbox]');
@@ -375,6 +379,35 @@ const {ok} = suite;
     await click('[data-section=brief]');
     await click('[data-group=briefAdvanced] summary');
     const fields='.hl-brief [name=';
+    const sources=await fx.evaluate("[...document.querySelector('.hl-brief [name=referenceRef]').options].map(o=>o.value)");
+    ok(sources.length===3 && !sources[0] && sources[1]!==sources[2],
+      'the reference picker offers the pinned master and the other selected master');
+    await click('[name=reuse]');
+    await type(fields+'referenceRef]',sources[2]);
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief form [role=alert]')?.textContent.includes('同一份动作') && !document.querySelector('[data-draft=brief]')",
+      'a candidate cannot be its own reference');
+    await type(fields+'referenceRef]',sources[1]);
+    await type(fields+'skeleton]','smplx22');
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('.hl-brief form [role=alert]')?.textContent.includes('骨架不一致') && !document.querySelector('[data-draft=brief]')",
+      'the plan asks for a matching reference skeleton');
+    await type(fields+'skeleton]','');
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelector('.hl-brief-result [data-reference]')?.dataset.reference==="+JSON.stringify(sources[1])+
+      " && document.querySelector('[data-match]')?.dataset.match==="+JSON.stringify(sources[2]),
+      'the live preflight keeps the first take as an advisory reference and the second as the sole unverified candidate');
+    ok(await fx.evaluate("document.querySelector('.hl-brief-result [data-reference]').getBoundingClientRect().top>=document.querySelector('.hl-brief').getBoundingClientRect().top"),
+      'the reference result remains in view when the form is expanded');
+    await screenshot('style-reference');
+    await fx.resize(360,740);
+    await fx.evaluate("document.querySelector('[name=referenceRef]').scrollIntoView({block:'center'})");
+    ok(await fx.evaluate("[...document.querySelectorAll('.hl-brief,.hl-brief-result,[data-group=briefAdvanced]')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'style options and proof fit a narrow screen');
+    await screenshot('style-reference-mobile');
+    await fx.resize(1280,900);
+    await type(fields+'referenceRef]','');
+    await click('[name=reuse]');
     for (const purpose of ['reach','sit','stairs','passage','carry','slide']) {
       await type(fields+'purpose]',purpose);
       await click('[data-group=briefAdvanced] button');

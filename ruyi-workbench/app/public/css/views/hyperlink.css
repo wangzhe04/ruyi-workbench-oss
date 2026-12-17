@@ -103,8 +103,10 @@
   gap: var(--sp-5); align-items: start; min-height: 0;
 }
 .hl-brief .hl-brief-base, .hl-brief .hl-brief-limit {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: var(--sp-2);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2);
 }
+.hl-brief .hl-field select[name="referenceRef"] { width: 100%; }
+.hl-brief [role="alert"] { grid-column: 1 / -1; }
 .hl-brief form > .hl-field, .hl-brief .hl-stack > .hl-field,
 .hl-brief :is(.hl-brief-base, .hl-brief-limit) .hl-field > :is(input, select) { width: 100%; }
 .hl-brief input[type="search"] { width: 100%; }
@@ -139,6 +141,7 @@
 .hl-support-band { display: flex; height: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
 .hl-support-band span { background: var(--hl-phase); }
 .hl-audition .hl-stack, .hl-group[data-group="space"] .hl-jobs .hl-stack { width: 100%; }
+.hl-audition .hl-metrics { width: 100%; grid-template-columns: repeat(auto-fit,minmax(min(95px,100%),1fr)); }
 .hl-audition .hl-group, .hl-group[data-group="space"] .hl-jobs .hl-group { border: none; }
 .hl-audition .hl-group > summary, .hl-group[data-group="space"] .hl-jobs summary { padding-block: var(--sp-1); }
 .hl-pair-peaks button { text-align: start; }
@@ -214,6 +217,7 @@
   .hl-nav button { padding-inline: 6px; flex: none; }
   .hl-nav .hl-refresh span { display: none; }
   .hl-brief { grid-template-columns: minmax(0,1fr); }
+  .hl-brief .hl-brief-base, .hl-brief .hl-brief-limit { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%),1fr)); }
   .hl-stack.hl-angle { grid-template-columns: minmax(50px, 22%) minmax(0,1fr); align-items: start; gap: var(--sp-2); }
   .hl-angle .hl-field { width: 100%; }
   .hl-angle .hl-field select { width: 100%; }

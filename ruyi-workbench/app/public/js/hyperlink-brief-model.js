@@ -1,4 +1,4 @@
-import { count, positive, digest, refRun } from './hyperlink-model.js';
+import { count, positive, digest, refRun, validClip } from './hyperlink-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];
 export const styles=['neutral','restrained','expressive'];
@@ -10,7 +10,8 @@ export const stages=['blocked','audition','generate','repair','review','stop','r
 export const reasonCodes=['missing_contact','missing_space','window_outside_motion','box_too_small','contact_conflict',
   'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','no_match',
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
-  'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig'];
+  'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
+  'reference_unavailable','skeleton_mismatch','duplicate_reference'];
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));
@@ -52,10 +53,22 @@ const criteriaBounds={
 };
 const span=r=>[r.startFrame,r.endFrame].every(n=>n===undefined || count(n)) &&
   (r.startFrame??0)<(r.endFrame??9600) && (r.endFrame??9600)<=9600;
+function carriedBox(r) {
+  return exact(r,['anchor','sizeMetres','offsetMetres','obstacles','toleranceMetres','startFrame','endFrame']) &&
+    ['both-hands','left-hand','right-hand'].includes(r.anchor) && span(r) &&
+    vector(r.sizeMetres) && r.sizeMetres.every(n=>n>0 && n<=10) &&
+    (r.offsetMetres===undefined || vector(r.offsetMetres) && r.offsetMetres.every(n=>Math.abs(n)<=10)) &&
+    (r.toleranceMetres===undefined || within(r.toleranceMetres,0,.25)) &&
+    Array.isArray(r.obstacles) && r.obstacles.length>=1 && r.obstacles.length<=24 &&
+    r.obstacles.every(b=>exact(b,['boxMin','boxMax']) && vector(b.boxMin) && vector(b.boxMax) &&
+      b.boxMin.every((n,i)=>n<b.boxMax[i]));
+}
 function validCriteria(c,loopMode) {
-  if (!exact(c,['grip',...Object.keys(criteriaBounds)]) || !Object.keys(c).length) return false;
+  if (!exact(c,['grip','carriedBox',...Object.keys(criteriaBounds)]) || !Object.keys(c).length) return false;
   for (const [key,val] of Object.entries(c)) {
-    if (key==='grip') {
+    if (key==='carriedBox') {
+      if (!carriedBox(val)) return false;
+    } else if (key==='grip') {
       if (!exact(val,['distanceMetres','toleranceMetres','startFrame','endFrame']) ||
           !within(val.distanceMetres,0,5) || !within(val.toleranceMetres,0,1) || !span(val)) return false;
     } else if (!within(val,...criteriaBounds[key]) ||
@@ -114,12 +127,37 @@ export function briefConstraints(input,seconds=2,loopMode='') {
   } catch { return null; }
 }
 
+export function referenceSource(item) {
+  if (!validClip(item) || item.fps!==30 || item.frames<3 || item.frames>3600 ||
+      !['generated','native_skeleton','retargeted'].includes(item.fidelity) ||
+      !['somaskel77','somaskel30','smplx22'].includes(item.skeleton) ||
+      !Array.isArray(item.checks) || !item.checks.some(c=>c?.name==='artifact_integrity' && c.status==='passed')) return null;
+  const {ref,sha256,run,skeleton,candidate,operation,frames}=item;
+  return {ref,sha256,run,skeleton,candidate,operation,frames};
+}
+
+export function referenceProblem(source,target,skeleton) {
+  if (!source) return '';
+  if (source.ref===target?.ref || source.sha256===target?.sha256) return 'duplicate_reference';
+  if (source.skeleton!==(skeleton||'somaskel77') || target && source.skeleton!==target.skeleton) return 'skeleton_mismatch';
+  return '';
+}
+
+export function referenceProof(data,source) {
+  const ref=data.reference;
+  if (!ref) return !source || data.stage==='blocked';
+  return !!source && ref.advisoryOnly===true && ref.ref===source.ref &&
+    ref.sha256===source.sha256 && ref.frames===source.frames;
+}
+
 export function briefParams(v) {
   const {activity,style,purpose='general',seconds,steps,samples,loopMode,skeleton,query,ref,budget,constrained,lockFeet=false}=v;
+  const referenceRef=v.referenceRef;
   if (!activities.includes(activity) || !styles.includes(style) || !Number.isFinite(seconds) || seconds<1 || seconds>10 ||
       !positive(steps) || steps>1000 || !positive(samples) || samples>8 || ![undefined,'','travel','inPlace'].includes(loopMode) ||
       (skeleton && !skeletons.includes(skeleton)) || typeof query!=='string' || query.length>128 ||
       !purposes.includes(purpose) || typeof lockFeet!=='boolean' ||
+      referenceRef && (!refRun(referenceRef) || referenceRef===ref || skeleton==='g1skel34') ||
       (ref!=null && !refRun(ref)) || !budget || typeof constrained!=='boolean') return null;
   const limits={};
   for (const [key,max] of Object.entries(budgetMax)) {
@@ -132,8 +170,25 @@ export function briefParams(v) {
   if (!extra) return null;
   return {activity,style,seconds,steps,samples,budget:limits,...extra,
     ...(purpose!=='general'?{purpose}:{}),...(lockFeet?{lockFeet:true}:{}),
+    ...(referenceRef?{referenceRef}:{}),
     ...(skeleton?{skeleton}:{}),...(loopMode?{loopMode}:{}),...(query.trim()?{query:query.trim()}:{}),
     ...(ref?{refs:[ref]}:{}),...(constrained?{constrained:true}:{})};
+}
+
+export function shortlistValid(matches,choice,reference) {
+  if (!Array.isArray(matches) || matches.length>12) return false;
+  const seen=new Set(),hashes=new Set();
+  for (const m of matches) {
+    if (!refRun(m?.ref) || m.verified!==false || !positive(m.frames) || !positive(m.fps) || !count(m.previews) ||
+        !digest(m.sha256) || hashes.has(m.sha256) ||
+        m.candidate!==undefined && (!positive(m.candidate) || m.candidate>8) || seen.has(m.ref)) return false;
+    if (choice && (m.ref!==choice.ref || m.sha256!==choice.sha256 ||
+        (m.candidate??null)!==(choice.candidate??null) || m.frames!==choice.frames || m.fps!==choice.fps)) return false;
+    if (reference && (m.ref===reference.ref || m.sha256===reference.sha256)) return false;
+    seen.add(m.ref);
+    hashes.add(m.sha256);
+  }
+  return true;
 }
 
 export function checkedBrief(data,request) {

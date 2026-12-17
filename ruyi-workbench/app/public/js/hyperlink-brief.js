@@ -1,7 +1,8 @@
 import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle } from './hyperlink-controls.js';
-import { count, positive, rows, refRun, digest, runId } from './hyperlink-model.js';
-import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, reasonCodes, briefParams, briefConstraints, checkedBrief } from './hyperlink-brief-model.js';
+import { positive, rows, refRun, runId } from './hyperlink-model.js';
+import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, reasonCodes, briefParams, briefConstraints,
+  checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid } from './hyperlink-brief-model.js';
 
 const example = {
   groundMetres:0, limits:{maxPenetrationMetres:0.01},
@@ -17,7 +18,9 @@ function exampleFor(purpose,seconds) {
     case 'reach': return {targets:[{joint:'right-hand',frame:middle,position,toleranceMetres:.02}],
       fixedReach:[{joint:'right-hand',anchor:[.17,1.35,0],maxMetres:.65}]};
     case 'sit': return {scene:[{joint:'pelvis',mode:'contact',position:[0,.55,.1],startFrame:middle,endFrame:last+1,toleranceMetres:.03}]};
-    case 'carry': return {criteria:{speedMax:1.5,grip:{distanceMetres:.4,toleranceMetres:.04,startFrame:middle,endFrame:last+1}}};
+    case 'carry': return {criteria:{speedMax:1.5,grip:{distanceMetres:.4,toleranceMetres:.04,startFrame:middle,endFrame:last+1},
+      carriedBox:{anchor:'both-hands',sizeMetres:[.4,.3,.35],offsetMetres:[0,-.1,.1],startFrame:middle,endFrame:last+1,
+        obstacles:[{boxMin:[.7,0,.3],boxMax:[.9,1.2,1]}]}}};
     case 'stairs': return {criteria:{riseMinMetres:.1,riseMaxMetres:.3},
       targets:[{joint:'left-foot',frame:middle,position:[-.12,.18,.3],toleranceMetres:.025}]};
     case 'passage': return {space:[{joint:'body',mode:'inside',boxMin:[-.6,-.2,-1],boxMax:[.6,2.2,3],radiusMetres:.06}],
@@ -55,6 +58,11 @@ function preview(result,data,request,ctx) {
     summary.append(note(text(reasonCodes.includes(reason)?'briefReason.'+reason:'briefUnknown')));
   }
   if (stage==='blocked' || stage==='stop') status.classList.add('hl-halt');
+  if (data.reference) {
+    const advisory=note(text('briefAdvisory',{hash:data.reference.sha256.slice(0,8)}));
+    advisory.dataset.reference=data.reference.ref;
+    summary.append(advisory);
+  }
   const estimate=el('div','hl-stack hl-estimate');
   estimate.append(el('strong','',text(stage==='generate'?'briefWork':'briefPotential',{n:e.frameSteps})),
     note(text('briefFormula',{frames:e.frames,samples:e.candidates,steps:e.steps,cap:e.previewCap})),
@@ -80,9 +88,7 @@ function preview(result,data,request,ctx) {
   if (refRun(data.candidate) && ['ready','review','resume'].includes(stage)) {
     result.append(button(text('briefChosen'),()=>{ if (active()) ctx.openClip(data.candidate); }));
   }
-  const matches=rows(data.matches,12).filter(m=>refRun(m?.ref) && positive(m.frames) && positive(m.fps) &&
-    (m.sha256===undefined || digest(m.sha256)) &&
-    count(m.previews) && m.verified===false);
+  const matches=data.matches;
   if (matches.length) {
     const group=el('section','hl-stack');
     group.append(heading(text('briefMatches')),note(text('briefMatchNote')));
@@ -159,6 +165,23 @@ export function renderBrief(host,ctx,item,memory) {
   }
   budget.panel.append(fields,note(text('briefBudgetNote')));
   const advanced=group('briefAdvanced');
+  const reference=el('select');
+  reference.name='referenceRef';
+  reference.add(new Option(text('briefNoReference'),''));
+  const choices=new Map();
+  for (const [name,source] of [['A',ctx.pinned],['current',referenceSource(item)],['saved',memory.reference]]) {
+    if (!source || choices.has(source.ref)) continue;
+    const title=text('refSource.'+name)+' · '+clipTitle(source)+' · '+source.run.slice(0,8);
+    choices.set(source.ref,source);
+    reference.add(new Option(title,source.ref));
+  }
+  const remembered=memory.reference && choices.get(memory.reference.ref);
+  if (remembered && remembered.sha256===memory.reference.sha256) reference.value=remembered.ref;
+  reference.disabled=!choices.size;
+  const referenceLabel=label('briefReference',reference);
+  const referenceInfo=note(text(choices.size?'referenceHelp':'referenceNeed'));
+  const referenceChip=badge('');
+  advanced.wrap.firstChild.append(' ',referenceChip);
   const skeleton=el('select');
   skeleton.name='skeleton';
   skeleton.add(new Option(text('briefSkeleton'),''));
@@ -180,7 +203,7 @@ export function renderBrief(host,ctx,item,memory) {
   });
   const clear=button(text('briefClear'),()=>{ json.value=''; changed(); });
   edit.append(sample,clear);
-  advanced.panel.append(kinds,toggle(text('briefConstrained'),'constrained',values.constrained===true),
+  advanced.panel.append(referenceLabel,referenceInfo,kinds,toggle(text('briefConstrained'),'constrained',values.constrained===true),
     toggle(text('briefLock'),'lockFeet',values.lockFeet===true),
     label('briefJson',json),edit,note(text('briefJsonNote')));
   const submit=button(text('briefRun'),null,'primary');
@@ -203,6 +226,9 @@ export function renderBrief(host,ctx,item,memory) {
     memory.fields=fields;
     memory.ref=fields.reuse?item?.ref:null;
     memory.sha=fields.reuse?item?.sha256:null;
+    memory.reference=choices.get(reference.value);
+    referenceChip.hidden=!memory.reference;
+    referenceChip.textContent=memory.reference?clipTitle(memory.reference)+' · '+memory.reference.run.slice(0,6):'';
     query.disabled=!!memory.ref;
     goal.hidden=purpose.value==='general';
     goal.textContent=goal.hidden?'':text('purposeTip.'+purpose.value);
@@ -215,6 +241,16 @@ export function renderBrief(host,ctx,item,memory) {
     if (!active() || submit.disabled) return;
     changed();
     const v=memory.fields;
+    const source=memory.reference;
+    const problem=referenceProblem(source,memory.ref?item:null,v.skeleton);
+    if (problem || reference.value && !source) {
+      warning.textContent=text('briefReason.'+(problem||'reference_unavailable'));
+      referenceLabel.after(warning);
+      warning.hidden=false;
+      advanced.wrap.open=true;
+      reference.focus();
+      return;
+    }
     const number=name=>form.elements.namedItem(name).valueAsNumber;
     const limits={};
     for (const key of Object.keys(budgetMax)) {
@@ -229,6 +265,7 @@ export function renderBrief(host,ctx,item,memory) {
       const parent=field.closest('details');
       if (parent) parent.open=true;
       warning.textContent=text(badJSON?'briefBadJson':'briefBad');
+      field.closest('label')?.after(warning);
       warning.hidden=false;
       field.focus();
       return;
@@ -237,9 +274,27 @@ export function renderBrief(host,ctx,item,memory) {
     submit.disabled=true;
     result.replaceChildren(progress());
     try {
+      if (source) {
+        // A previously selected reference can outlive the library page it
+        // came from. Recheck its exact identity before binding a new plan.
+        const page=await ctx.query('library',{run:source.run,query:source.ref,limit:40},signal);
+        if (id!==ticket || !active()) return;
+        const exact=rows(page.items).map(referenceSource).filter(m=>m?.ref===source.ref);
+        if (exact.length!==1 || exact[0].sha256!==source.sha256 || exact[0].skeleton!==source.skeleton ||
+            exact[0].frames!==source.frames || exact[0].candidate!==source.candidate) {
+          const unavailable=note(text('briefReason.reference_unavailable'));
+          unavailable.setAttribute('role','alert');
+          result.replaceChildren(unavailable);
+          return;
+        }
+      }
       const data=await ctx.query('brief',{brief},signal);
       if (id!==ticket || !active()) return;
       if (!checkedBrief(data,brief)) throw new Error();
+      if (!referenceProof(data,source) || data.stage!=='blocked' && !shortlistValid(data.matches,brief.refs?item:null,source)) {
+        feedback(result,{code:'rlink.stale'});
+        return;
+      }
       preview(result,data,brief,ctx);
     } catch (err) {
       if (id!==ticket || !active()) return;
@@ -248,7 +303,7 @@ export function renderBrief(host,ctx,item,memory) {
       if (id===ticket && active()) {
         submit.disabled=false;
         result.focus({preventScroll:true});
-        result.scrollIntoView({block:'nearest'});
+        result.scrollIntoView({block:'start'});
       }
     }
   };

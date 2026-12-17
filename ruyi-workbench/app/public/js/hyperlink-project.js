@@ -9,6 +9,7 @@ import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { renderBrief } from './hyperlink-brief.js';
+import { referenceSource } from './hyperlink-brief-model.js';
 import { auditionDetails, constraintWarnings, evidenceShortcut } from './hyperlink-body.js';
 import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
@@ -106,6 +107,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
   let filters = {};
   let currentTake=null;
   let linkedSha='';
+  let linkedRange=null;
   const briefMemory={};
   let pickedFrame = null;
   const limit = 20;
@@ -114,8 +116,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
     focusPlan=planId;
     refresh();
   }
-  function openClip(ref,sha='') {
+  function openClip(ref,sha='',range=null) {
     linkedSha=sha;
+    linkedRange=range;
     view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref; refresh();
   }
   function openPlans(id) { showTab('plans',id); }
@@ -163,7 +166,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     stage.replaceChildren(section);
     try {
       if (view==='brief') {
-        renderBrief(section,{query,signal,current,openClip,draft,
+        renderBrief(section,{query,signal,current,openClip,draft,pinned:pinned?.source,
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
         },currentTake,briefMemory);
         message.textContent=text('briefFooter');
@@ -245,7 +248,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
             pane.querySelector('[data-download=master]:enabled, [data-copy=ref]')?.focus({preventScroll:true});
           };
           const catalogChanged=item=>catalogLine(controls.get(id),item.catalog);
-          displayClip(pane,row,child,data.editAllowed === true,choose,catalogChanged);
+          const range=linkedRange;
+          linkedRange=null;
+          displayClip(pane,row,child,data.editAllowed === true,choose,catalogChanged,range);
         } else {
           focusRun = '';
           showHistory(pane,id,child);
@@ -289,7 +294,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       section.removeAttribute('aria-busy');
     }
   }
-  function displayClip(pane,item,signal,editAllowed,choose,catalogChanged) {
+  function displayClip(pane,item,signal,editAllowed,choose,catalogChanged,range) {
     const ctx = {sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans,choose};
     const head = el('div','hl-head');
     const summary = el('div');
@@ -299,7 +304,8 @@ export function openHyperLinkProject({run, history = false} = {}) {
     const actions = el('div','hl-tools hl-pinning');
     const pin = button(text(pinned ? 'unpin' : 'pin'), () => {
       if (signal.aborted) return;
-      pinned = pinned ? null : {ref:item.ref,sha256:item.sha256,label:clipTitle(item)+' · '+item.run.slice(0,6)};
+      pinned = pinned ? null : {ref:item.ref,sha256:item.sha256,source:referenceSource(item),
+        label:clipTitle(item)+' · '+item.run.slice(0,6)};
       choose(item.ref);
       pane.querySelector('.hl-pinning button:last-child')?.focus({preventScroll:true});
     });
@@ -420,6 +426,10 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }));
     }
     pane.append(records);
+    if (range?.ref===item.ref && range.sha256===item.sha256 && range.frames===item.frames &&
+        count(range.start) && count(range.end) && range.start<range.end && range.end<=item.frames) {
+      intervals.select(range.start,range.end);
+    }
   }
   async function showHistory(pane, id, signal) {
     pane.append(note(text('loading')));

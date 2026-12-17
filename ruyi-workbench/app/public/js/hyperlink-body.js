@@ -2,7 +2,8 @@ import { el } from './util.js';
 import { count, positive, rows, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
 import { angleMetrics } from './hyperlink-brief-model.js';
-import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence } from './hyperlink-body-model.js';
+import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
+  styleComparison, styleReasons, styleComponents, propEvidence } from './hyperlink-body-model.js';
 
 const format=(n,digits=1)=>String(Number(n.toFixed(digits)));
 const mm=v=>v>0 && v<.0001?'<0.1 mm':format(v*1000)+' mm';
@@ -394,21 +395,125 @@ export function compareBody(item) {
   return parts;
 }
 
+function referenceNote(info) {
+  return text('styleReason.'+(styleReasons.includes(info?.reason)?info.reason:'insufficient_evidence'));
+}
+
+function referenceDetails(host,source) {
+  const {wrap,panel}=group('styleReference');
+  const ready=source?.status==='ready';
+  wrap.firstChild.append(' · ',badge(text(ready?'styleReady':'analysis.inconclusive'),ready?'':'warn'));
+  if (!ready) panel.append(note(referenceNote(source)));
+  if (source) {
+    const labels=el('div','hl-tools');
+    labels.append(badge(text('frames',{n:source.frames})),badge(source.fps+' fps'),
+      badge(text('joints',{n:source.joints})),badge(text('styleAngles',{n:source.angleCount})),
+      el('span','hl-id','SHA-256 · '+source.sourceSha256.slice(0,12)));
+    panel.append(labels);
+  }
+  panel.append(note(text('styleScope')));
+  host.append(wrap);
+}
+
+function preferenceDetails(panel,summary,source,c) {
+  if (!source) return;
+  const comparison=styleComparison(source,c);
+  if (!comparison) {
+    panel.append(note(referenceNote(c.reference||source)));
+    return;
+  }
+  const score=text('referenceScore',{n:format(comparison.score)});
+  if (c.eligible) summary.append(badge(score));
+  else panel.append(note(text('styleFailed',{score})));
+  if (c.eligible && c.score!==null) panel.append(note(text('styleWeighted',{n:format(c.selectionScore)})));
+  const scores=el('dl','hl-metrics');
+  for (const component of styleComponents) {
+    const v=comparison.components[component];
+    const row=el('div');
+    row.append(el('dt','',text('stylePart.'+component)),el('dd','',v===null?'—':format(v)));
+    scores.append(row);
+  }
+  panel.append(scores);
+  const offset=comparison.phaseOffsetFraction;
+  if (offset!==null) {
+    panel.append(note(text(offset>0?'styleLate':offset<0?'styleEarly':'styleAligned',{n:format(Math.abs(offset)*100,2)})));
+  }
+}
+
+function trialIssueLabel(issue) {
+  const key=issue.metric;
+  const conditions={
+    framesMin:['frames',''],framesMax:['frames',''],speedMin:['speed',' m/s'],speedMax:['speed',' m/s'],
+    turnMinDegrees:['turn','°'],turnMaxDegrees:['turn','°'],pathMinMetres:['path',' m'],pathMaxMetres:['path',' m'],
+    displacementMinMetres:['displacement',' m'],displacementMaxMetres:['displacement',' m'],
+    riseMinMetres:['rise',' m'],riseMaxMetres:['rise',' m'],maxLoopRootGapMetres:['rootGap',' m'],
+    maxLoopFootGapMetres:['footGap',' m'],maxLoopVelocityGap:['loopVelocity',' m/s'],
+    maxLoopRotationDegrees:['loopRotation','°'],maxLoopContactMismatch:['loopContacts',''],
+    grip:['grip',' m'],spaceReachErrorMetres:['reach',' m'],spacePenetrationMetres:['space',' m'],
+    sceneContactErrorMetres:['contact',' m'],scenePenetrationMetres:['penetration',' m'],targetErrorMetres:['target',' m']
+  };
+  if (typeof key==='string' && Object.hasOwn(conditions,key)) {
+    const [name,unit]=conditions[key];
+    const actual=Number.isFinite(issue.value)?format(issue.value,3)+unit:text('noSignal');
+    const limit=Number.isFinite(issue.limit)?' · '+text(key.includes('Min')?'bodyMin':'bodyMax',{n:format(issue.limit,3)+unit}):'';
+    return text('trialMetric.'+name)+' · '+actual+limit;
+  }
+  if (metrics.has(key)) {
+    const result=Number.isFinite(issue.value)?' · '+value(issue,issue.value):'';
+    const limit=Number.isFinite(issue.limit)?' · '+text('trialLimit',{n:value(issue,issue.limit)}):'';
+    return labelFor(key)+result+limit;
+  }
+  if (['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees','maxRootStepMetres',
+    'peakRotationDegrees','maxContactStepMetres','maxContactPathMetres'].includes(key)) {
+    const unit=key==='maxRootAcceleration'?' m/s²':key==='peakAngularSpeedDegrees'?'°/s':key.endsWith('Metres')?' m':'°';
+    const actual=Number.isFinite(issue.value)?format(issue.value,3)+unit:text('noSignal');
+    const limit=Number.isFinite(issue.limit)?' · '+text('bodyMax',{n:format(issue.limit,3)+unit}):'';
+    return text(key)+' · '+actual+limit;
+  }
+  return ['review_grip','review_path','review_space_collision','review_reach','review_loop','review_scene_contact',
+    'review_scene_collision','missing_evidence','sparse_evidence'].includes(issue.action)?text('trial.'+issue.action):text('trialIssue');
+}
+
+function trialFinding(panel,c,title,f,openClip) {
+  const range=Array.isArray(f) && f.length===2 && count(f[0]) && positive(f[1]) && f[0]<f[1] && f[1]<=c.frames;
+  if (!range || !c.ref) {
+    panel.append(note(title+(range?' · '+frameLabel(...f):'')));
+    return;
+  }
+  const jump=button(title+' · '+frameLabel(...f),()=>openClip(c.ref,c.sha256,
+    {ref:c.ref,sha256:c.sha256,frames:c.frames,start:f[0],end:f[1]}));
+  jump.dataset.trialIssue=String(c.index);
+  panel.append(jump);
+}
+
+function propDetails(panel,c,openClip) {
+  const measurement=propEvidence(c);
+  const issue=c.issues.find(i=>i.metric==='carriedBox');
+  if (!measurement && !issue) return;
+  let title=text('trial.carriedBox');
+  const loss=measurement?.loss??issue?.value;
+  if (Number.isFinite(loss) && loss>=0) title+=' · '+mm(loss);
+  else title+=' · '+text('noSignal');
+  if (Number.isFinite(issue?.limit) && issue.limit>=0) title+=' · '+text('sceneTolerance',{value:mm(issue.limit)});
+  const start=measurement?.start,end=measurement?.end;
+  trialFinding(panel,c,title,count(start)?[start,end]:issue?.frames,openClip);
+  if (measurement?.obstacle) panel.append(note(text('trial.obstacle',{n:measurement.obstacle})));
+  if (measurement?.fraction>0) panel.append(note(text('spaceInterpolation',{start,end:end-1,n:format(measurement.fraction*100,3)})));
+  panel.append(note(text('trial.boxScope')));
+}
+
 export function auditionDetails(host,a,openClip) {
   if (!auditionEvidence(a)) { host.append(note(text('noSignal'))); return; }
+  const reference=referenceEvidence(a);
   const list=el('ol','hl-jobs hl-audition');
-  host.append(heading(text('trialCount',{hits:a.eligibleCount,total:a.count})),note(text('trialScope')),list);
+  host.append(heading(text('trialCount',{hits:a.eligibleCount,total:a.count})),note(text('trialScope')));
+  if (a.reference) referenceDetails(host,reference);
+  host.append(list);
   for (const c of a.candidates) {
     const row=el('li','hl-line'), box=el('div','hl-stack'), summary=el('div','hl-tools');
     const title=text('trialSource',{n:c.index});
     summary.append(el('strong','',title),state(c.status));
     if (score(c)) summary.append(badge(score(c)));
-    if (c.index===a.recommendedIndex) summary.append(badge(text('trialFirst')));
-    if (c.ref) {
-      const open=button(text('trialOpen'),()=>openClip(c.ref,c.sha256));
-      open.dataset.trial=String(c.index);
-      summary.append(open);
-    } else summary.append(note(text('trialAbsent')));
     box.append(summary);
     const details=group('trialChecks');
     const tests=el('div','hl-tools');
@@ -419,17 +524,20 @@ export function auditionDetails(host,a,openClip) {
       }
     }
     if (tests.childElementCount) details.panel.append(tests);
+    propDetails(details.panel,c,openClip);
     for (const issue of c.issues) {
-      const label=metrics.has(issue.metric)?labelFor(issue.metric):
-        ['maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees','maxRootStepMetres',
-          'peakRotationDegrees','maxContactStepMetres','maxContactPathMetres'].includes(issue.metric)?text(issue.metric):
-        ['review_grip','review_path','review_space_collision','review_reach','review_loop','review_scene_contact',
-          'review_scene_collision','missing_evidence','sparse_evidence'].includes(issue.action)?text('trial.'+issue.action):text('trialIssue');
-      const f=issue.frames;
-      const range=Array.isArray(f) && f.length===2 && count(f[0]) && positive(f[1]) && f[0]<f[1] && f[1]<=c.frames;
-      details.panel.append(note(label+(range?' · '+frameLabel(...f):'')));
+      if (issue.metric==='carriedBox') continue;
+      trialFinding(details.panel,c,trialIssueLabel(issue),issue.frames,openClip);
     }
     if (c.issueCount>c.issues.length) details.panel.append(note(text('trialMore',{n:c.issueCount})));
+    preferenceDetails(details.panel,summary,reference,c);
+    if (c.index===a.recommendedIndex && (!a.reference || reference &&
+        (c.reference?.status==='inconclusive' || styleComparison(reference,c)))) summary.append(badge(text('trialFirst')));
+    if (c.ref) {
+      const open=button(text('trialOpen'),()=>openClip(c.ref,c.sha256));
+      open.dataset.trial=String(c.index);
+      summary.append(open);
+    } else summary.append(note(text('trialAbsent')));
     details.panel.append(el('span','hl-id','SHA-256 · '+c.sha256.slice(0,12)));
     box.append(details.wrap);
     row.append(box);

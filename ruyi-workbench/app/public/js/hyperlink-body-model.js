@@ -106,6 +106,43 @@ export function compactCheck(v) {
     v.status===state(v.failedCount,v.unknownCount) ? v : null;
 }
 
+export const styleReasons=['reference_unavailable','skeleton_mismatch','unsupported_skeleton','estimated_source',
+  'static_motion','insufficient_evidence'];
+export const styleComponents=['pose','dynamics','tempo','phase','support'];
+export function referenceEvidence(a) {
+  const r=a?.reference;
+  if (!r || r.schema!=='ruyi.motion.reference.v1' || !digest(r.sourceSha256) || r.advisoryOnly!==true ||
+      !['ready','inconclusive'].includes(r.status) || r.weight!==.35 ||
+      !positive(r.frames) || !positive(r.fps) || !positive(r.joints) || !count(r.angleCount) || r.angleCount>40 ||
+      !Array.isArray(a.candidates) || a.candidates.some(c=>c?.sha256===r.sourceSha256)) return null;
+  return r;
+}
+
+// A reference changes soft ordering only. A failed hard check cannot acquire
+// eligibility from a high reference score, including an otherwise perfect one.
+export function styleComparison(reference,c) {
+  const r=c?.reference;
+  if (!reference || reference.status!=='ready' || r?.status!=='compared' || !within(r.score,0,100) ||
+      !within(c.selectionScore,0,100) || (c.score!==null && !within(c.score,0,100)) ||
+      (r.phaseOffsetFraction!==null && !within(r.phaseOffsetFraction,-.125,.125)) ||
+      !r.components || !styleComponents.every(k=>r.components[k]===null || within(r.components[k],0,100))) return null;
+  const expected=c.score===null?r.score:(1-reference.weight)*c.score+reference.weight*r.score;
+  if (Math.abs(expected-c.selectionScore)>.001) return null;
+  return r;
+}
+
+export function propEvidence(c) {
+  const m=c?.metrics;
+  if (!m || !Object.hasOwn(m,'carriedBoxPenetrationMetres')) return null;
+  const loss=m.carriedBoxPenetrationMetres;
+  if (!within(loss,0,1e6) || !positive(m.carriedBoxMeasuredFrames) || m.carriedBoxMeasuredFrames>c.frames) return {missing:true};
+  if (loss===0) return {loss};
+  const start=m.carriedBoxPeakFrame, fraction=m.carriedBoxPeakFraction;
+  if (!frame(start,0,c.frames) || !within(fraction,0,1) || fraction===1 ||
+      (fraction && start+1>=c.frames) || !positive(m.carriedBoxObstacle) || m.carriedBoxObstacle>24) return {missing:true};
+  return {loss,start,end:start+(fraction?2:1),fraction,obstacle:m.carriedBoxObstacle};
+}
+
 export function auditionEvidence(a) {
   if (a?.schema!=='ruyi.motion.audition.v1' || !positive(a.count) || a.count>12 || a.reviewRequired!==true ||
       !Array.isArray(a.candidates) || a.candidates.length!==a.count) return null;

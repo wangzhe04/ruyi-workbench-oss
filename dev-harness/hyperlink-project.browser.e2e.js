@@ -85,7 +85,8 @@ takes[0].analysis.space={schema:'ruyi.motion.space.v1',interpolation:'linear_joi
 takes[1].biomechanics={...human,status:'measured',eligible:true,hardFailures:0,sourceStart:0,sourceEnd:120,
   support:{source:'fk_velocity_height',status:'sparse'},angles:undefined,limits:undefined,highlights:[]};
 takes[1].ranking={candidate:2,status:'measured',eligible:true,score:99.35,rank:1};
-takes[1].checks=[{name:'scene_constraints',status:'inconclusive'},{name:'space_constraints',status:'failed'}];
+takes[0].checks=[{name:'artifact_integrity',status:'passed'}];
+takes[1].checks=[{name:'artifact_integrity',status:'passed'},{name:'scene_constraints',status:'inconclusive'},{name:'space_constraints',status:'failed'}];
 takes[1].space={schema:'ruyi.motion.space.v1',interpolation:'linear_joint_positions',unit:'m',up:'Y',
   status:'failed',failedCount:1,unknownCount:0,constraints:[{...obstacle,index:1,startFrame:27,endFrame:38,peakFrame:29,peakFraction:.3}]};
 takes[2].spaceSummary={status:'inconclusive',failedCount:0,unknownCount:1,maxPenetrationMetres:null,maxReachErrorMetres:null};
@@ -109,6 +110,20 @@ const trialJob={run:'4'.repeat(32),state:'done',operation:'motion_audition',audi
         {metric:'leftKneeFlexion',action:'review_angle',frames:[20,21]},
         {metric:'spacePenetrationMetres',action:'review_space_collision',frames:[15,17]}]}]}};
 imports.push(trialJob);
+const styleReview={schema:'ruyi.motion.reference.v1',sourceSha256:'5'.repeat(64),status:'ready',advisoryOnly:true,
+  weight:.35,frames:60,fps:30,joints:77,skeleton:'somaskel77',angleCount:40};
+const similar={status:'compared',score:90,phaseOffsetFraction:.0625,components:{pose:90,dynamics:90,tempo:90,phase:90,support:null}};
+imports.push({run:'3'.repeat(32),state:'done',operation:'motion_audition',audition:{
+  schema:'ruyi.motion.audition.v1',count:2,eligibleCount:1,status:'passed',recommendedIndex:2,reference:styleReview,
+  reviewRequired:true,candidates:[
+    {...trialJob.audition.candidates[0],score:80,selectionScore:83.5,reference:similar},
+    {...trialJob.audition.candidates[1],score:100,selectionScore:100,ref:takes[0].ref,issueCount:1,
+      issues:[{metric:'carriedBox',action:'review_carried_box',value:.031,limit:.01,frames:[17,19]}],
+      metrics:{carriedBoxPenetrationMetres:.031,carriedBoxMeasuredFrames:60,carriedBoxPeakFrame:17,
+        carriedBoxPeakFraction:.375,carriedBoxObstacle:2},
+      checks:{biomechanics:'passed',criteria:'failed'},
+      reference:{...similar,phaseOffsetFraction:-.125,score:100,components:{pose:100,dynamics:100,tempo:100,phase:100,support:100}}}
+  ]}});
 (async () => {
   let fx;
   try {
@@ -184,10 +199,13 @@ imports.push(trialJob);
           const limits={frameSteps,...budget};
           const used=Object.fromEntries(Object.keys(limits).map(k=>[k,0]));
           const reasons=constrained && !space?['missing_space']:!budget.auditions?['insufficient_budget']:[];
+          const source=data.brief.refs || data.brief.referenceRef?items[0]:items[1];
+          const style=items.find(i=>i.ref===data.brief.referenceRef);
+          const hit={ref:source.ref,sha256:source.sha256,candidate:source.candidate,frames:source.frames,fps:source.fps,verified:false,previews:1};
           return json({executed:!!hlTest.badBrief,briefId:'a'.repeat(64),stage:reasons.length?'blocked':'audition',
+            reference:style && {ref:style.ref,sha256:hlTest.changedStyle?source.sha256:style.sha256,frames:style.frames,advisoryOnly:true},
             reasons:reasons.length?reasons:['verify_existing','INJECT_ME'],
-            matches:reasons.length?[]:[{ref:items[1].ref,sha256:items[1].sha256,candidate:2,frames:120,fps:30,verified:false,previews:1},
-              {ref:items[0].ref,frames:120,fps:30,verified:true,previews:1},{ref:'INJECT_ME',frames:120,fps:30,verified:false,previews:1}],
+            matches:reasons.length?[]:hlTest.badMatches?[{...hit,ref:items[1].ref},{...hit,verified:true},{...hit,ref:'INJECT_ME'}]:[hit],
             budget:{limits,used},estimate:{frames,candidates:samples,steps,frameSteps,unit:'frame_steps',previewCap:limits.reviews,providerTokens:null},
             next:{tool:hlTest.allowReview?'motion_audition':'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
         }
@@ -195,7 +213,7 @@ imports.push(trialJob);
           if (hlTest.download==='hold') items[0].sha256='${lateHash}';
           const results=items.filter(i=>(!data.startSupport || data.startSupport===i.profile?.startSupport) &&
             (!data.skeleton || data.skeleton===i.skeleton) && (!data.query || i.labels?.includes(data.query) ||
-              i.catalog.category===data.query || i.catalog.tags.includes(data.query)) &&
+              i.ref===data.query || i.catalog.category===data.query || i.catalog.tags.includes(data.query)) &&
             (!data.favorite || i.catalog.favorite) && (!data.loopMode || data.loopMode===i.loop?.after?.mode) &&
             (data.speedMin==null || i.profile?.averageSpeedMetresPerSecond>=data.speedMin) &&
             (data.speedMax==null || i.profile?.averageSpeedMetresPerSecond<=data.speedMax));
@@ -617,6 +635,23 @@ imports.push(trialJob);
       'the selected audition source reopens the exact take and digest');
     await click('[data-section=history]');
     if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing job history');
+    await click('.hl-entry:nth-child(6)');
+    ok(await wait("!!document.querySelector('[data-group=styleReference]') && document.querySelector('.hl-audition li:first-child').textContent.includes('参考分 90') && !document.querySelector('.hl-audition li:nth-child(2) .hl-tools').textContent.includes('优先复核')"),
+      'reference similarity informs preference without promoting an infeasible candidate');
+    await click('[data-group=styleReference] summary');
+    await click('.hl-audition li:first-child summary');
+    ok(await evaluate("['综合偏好 83.5','滞后 6.25%','—'].every(s=>document.querySelector('.hl-audition li:first-child').textContent.includes(s)) && document.querySelector('[data-group=styleReference]').textContent.includes('35%')"),
+      'style weighting, phase sign and unavailable support remain distinct');
+    await click('.hl-audition li:nth-child(2) summary');
+    ok(await evaluate("['障碍物 2','31 mm','10 mm','37.5%','提前 12.5%','不参与推荐'].every(s=>document.querySelector('.hl-audition li:nth-child(2)').textContent.includes(s))"),
+      'carried prop collision names the obstacle, tolerance, interval and failed candidate despite a perfect reference score');
+    await evaluate("document.querySelector('[data-trial-issue]').scrollIntoView({block:'center'})");
+    await screenshot('trial-prop');
+    await click('[data-trial-issue]');
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='1' && document.querySelector('.hl-scrub')?.value==='17' && document.querySelectorAll('[data-group=interval] input')[1].value==='18'"),
+      'a prop collision opens exactly the original master and both frames bounding the interpolated peak');
+    await click('[data-section=history]');
+    if (!await wait("!!document.querySelector('.hl-entry:nth-child(4)')")) throw Error('missing history after bound collision');
     await click('.hl-entry:nth-child(4)');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]').textContent.includes('仅核验主动作') && document.querySelector('.hl-head')?.textContent.includes('仅核验主动作') && !document.querySelector('.hl-head').textContent.includes('已完成')"),
       'history never presents a master-only record as whole-job completion');
@@ -748,11 +783,15 @@ imports.push(trialJob);
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('.hl-brief-result [role=alert]')?.textContent.includes('Unsupported preflight')"),
       'preflight errors are localized');
-    await evaluate("hlTest.reject=null");
+    await evaluate("hlTest.reject=null;hlTest.badMatches=true");
     await click('.hl-brief .primary');
-    ok(await wait("document.querySelectorAll('[data-match]').length===1 && document.querySelector('.hl-estimate')?.textContent.includes('3600') && document.querySelector('[data-match]').dataset.match.endsWith(':2')"),
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-match]') && !document.querySelector('[data-draft=brief]')"),
+      'bad references or forged verification claims invalidate the complete preflight');
+    await evaluate("hlTest.badMatches=false");
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelectorAll('[data-match]').length===1 && document.querySelector('.hl-estimate')?.textContent.includes('3600') && document.querySelector('[data-match]').dataset.match.endsWith(':1')"),
       'only safe unverified match references and a correct frame-step product are shown');
-    ok(await evaluate("!document.querySelector('[data-draft=brief]') && document.querySelector('[data-match]').textContent.includes('Take 2')"),
+    ok(await evaluate("!document.querySelector('[data-draft=brief]') && document.querySelector('[data-match]').textContent.includes('Take 1')"),
       'a mismatched proposed tool is never accepted and artifact offsets are not shown as candidate ordinals');
     ok(await evaluate("(()=>{const b=hlTest.calls.at(-1).brief;return b.refs[0].endsWith(':1') && b.activity==='slide' && b.style==='expressive' && b.budget.auditions===2 && b.biomechanics.limits[0].maxDegrees===140 && b.space[0].mode==='inside' && !('constraints' in b) && !document.querySelector('.hl-dialog').textContent.includes('INJECT_ME') && hlTest.calls.slice(hlTest.before).every(c=>c.action==='brief') && document.querySelector('#promptInput').value===hlTest.previousPrompt})()"),
       'preflight checks use one explicit candidate and parsed constraints, never author or send prompts');
@@ -764,6 +803,9 @@ imports.push(trialJob);
     await click('[data-group=briefAdvanced] summary');
     await evaluate("document.querySelector('.hl-brief').scrollTop=0");
     await screenshot('preflight');
+    await click('.hl-brief [name=reuse]');
+    await click('.hl-brief .primary');
+    if (!await wait("document.querySelector('[data-match]')?.dataset.match.endsWith(':2')")) throw Error('missing tag match');
     await click('[data-match]');
     ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2'"),
       'the match opens its exact candidate even when viewing a differently filtered library');
@@ -771,6 +813,22 @@ imports.push(trialJob);
     ok(await evaluate("!document.querySelector('[name=reuse]').checked && document.querySelector('.hl-brief [name=seconds]').value==='2.5' && !document.querySelector('.hl-estimate')"),
       'returning preserves input settings without silently applying a previous checkbox or estimate to a new take');
     await click('[data-group=briefAdvanced] summary');
+    await type('[name=referenceRef]',takes[1].ref);
+    await click('[name=reuse]');
+    await click('.hl-brief .primary');
+    ok(await evaluate("document.querySelector('.hl-brief form [role=alert]').textContent.includes('different take') && !hlTest.calls.at(-1).brief"),
+      'reference and candidate cannot be the same source even before a server round trip');
+    await click('[name=reuse]');
+    await type('.hl-brief [name=skeleton]','smplx22');
+    await click('.hl-brief .primary');
+    ok(await evaluate("document.querySelector('.hl-brief form [role=alert]').textContent.includes('skeletons differ') && !hlTest.calls.at(-1).brief"),
+      'a skeleton mismatch prompts for a compatible style source');
+    await type('.hl-brief [name=skeleton]','');
+    await evaluate('hlTest.staleTrial=true');
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelector('.hl-brief-result [role=alert]')?.textContent.includes('reference changed') && hlTest.calls.at(-1).action==='library' && !document.querySelector('[data-draft=brief]')"),
+      'changed reference bytes invalidate a preflight before sending a plan');
+    await evaluate('hlTest.staleTrial=false');
     await type('.hl-brief [name=purpose]','passage');
     await type('.hl-brief [name=query]','PrivateQuery');
     await type('.hl-brief textarea','{"rootPath":[{"frame":0,"x":0,"z":0},{"frame":75,"x":0,"z":1}]}');
@@ -779,9 +837,13 @@ imports.push(trialJob);
       'root trajectory samples must be strictly ordered inside the requested duration');
     await type('.hl-brief textarea','');
     await click('[data-group=briefAdvanced] button');
-    await evaluate("hlTest.allowReview=true");
+    await evaluate("hlTest.allowReview=true;hlTest.changedStyle=true");
     await click('.hl-brief .primary');
-    ok(await wait("!!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.purpose==='passage' && hlTest.calls.at(-1).brief.rootPath[1].frame===74"),
+    ok(await wait("!!document.querySelector('.hl-brief-result [role=alert]') && !document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).action==='brief'"),
+      'a changed style source in the response blocks the draft even after the local reference check');
+    await evaluate("hlTest.changedStyle=false");
+    await click('.hl-brief .primary');
+    ok(await wait("!!document.querySelector('[data-draft=brief]') && hlTest.calls.at(-1).brief.purpose==='passage' && hlTest.calls.at(-1).brief.rootPath[1].frame===74 && hlTest.calls.at(-1).brief.referenceRef.endsWith(':2')"),
       'passage example fits the requested duration and returns an explicit review action');
     await click('[data-draft=brief]');
     ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.startsWith(hlTest.previousPrompt) && document.querySelector('#promptInput').value.includes('a'.repeat(64)) && !['INJECT_ME','PrivateQuery','rootPath','boxMin'].some(s=>document.querySelector('#promptInput').value.includes(s))"),

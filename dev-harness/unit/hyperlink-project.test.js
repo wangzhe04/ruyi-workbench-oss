@@ -369,6 +369,43 @@ test('CPU auditions preserve input numbers, eligibility and explicit review befo
     {candidates:[first,{...other,eligible:true}]}]) assert.equal(auditionEvidence({...r,...patch}),null);
 });
 
+test('reference scores combine available measurements only and preserve failed eligibility',async()=>{
+  const {referenceEvidence,styleComparison}=await anatomy;
+  const reference={schema:'ruyi.motion.reference.v1',weight:.35,status:'ready',advisoryOnly:true,sourceSha256:'c'.repeat(64),
+    frames:120,fps:30,joints:77,angleCount:40};
+  const similarity={status:'compared',score:90,phaseOffsetFraction:.0625,
+    components:{pose:95,dynamics:90,tempo:89,phase:82,support:null}};
+  const candidate={sha256:item.sha256,eligible:false,status:'failed',score:80,selectionScore:83.5,reference:similarity};
+  const candidates=[candidate];
+  assert.equal(referenceEvidence({reference,candidates}),reference);
+  assert.equal(styleComparison(reference,candidate),similarity);
+  assert.equal(candidate.eligible,false);
+  assert.equal(styleComparison(reference,{...candidate,score:null,selectionScore:90}),similarity);
+  assert.equal(styleComparison(reference,{...candidate,selectionScore:90}),null);
+  assert.equal(styleComparison({...reference,status:'inconclusive'},candidate),null);
+  for (const patch of [{status:'inconclusive'},{score:null},{score:105},{phaseOffsetFraction:.1251},
+    {phaseOffsetFraction:-.126},{components:{...similarity.components,pose:false}},{components:{}}]) {
+    assert.equal(styleComparison(reference,{...candidate,reference:{...similarity,...patch}}),null);
+  }
+  for (const patch of [{advisoryOnly:false},{sourceSha256:item.sha256},{angleCount:41},{weight:.65},{frames:0}]) {
+    assert.equal(referenceEvidence({reference:{...reference,...patch},candidates}),null);
+  }
+});
+
+test('carried object evidence distinguishes unmeasured, zero, frame and between-frame peaks',async()=>{
+  const {propEvidence}=await anatomy;
+  const metrics={carriedBoxPenetrationMetres:.035,carriedBoxMeasuredFrames:20,
+    carriedBoxPeakFrame:18,carriedBoxPeakFraction:.375,carriedBoxObstacle:1};
+  const read=extra=>propEvidence({frames:20,metrics:{...metrics,...extra}});
+  assert.deepEqual(read(),{loss:.035,start:18,end:20,fraction:.375,obstacle:1});
+  assert.deepEqual(read({carriedBoxPeakFrame:19,carriedBoxPeakFraction:0}),{loss:.035,start:19,end:20,fraction:0,obstacle:1});
+  assert.equal(propEvidence({metrics:{}}),null);
+  assert.deepEqual(read({carriedBoxPenetrationMetres:0}),{loss:0});
+  for (const patch of [{carriedBoxPenetrationMetres:null},{carriedBoxMeasuredFrames:0},{carriedBoxMeasuredFrames:21},
+    {carriedBoxPeakFrame:19},{carriedBoxPeakFraction:1},{carriedBoxPeakFraction:-.001},
+    {carriedBoxObstacle:0},{carriedBoxObstacle:25}]) assert.deepEqual(read(patch),{missing:true});
+});
+
 test('motion cards report simultaneous failures and distinguish audition findings from approval',async()=>{
   const {hyperlinkSummary}=await import(pathToFileURL(path.join(root,'js/chat-render-primitives.js')).href);
   const link={schema:'ruyi.hyperlink.v1',profile:'motion',state:'done',operation:'motion_analyze',artifacts:[],
@@ -442,6 +479,68 @@ test('purpose-specific fields validate ordered paths, targets, fixed anchors, gr
   }
 });
 
+test('a reference must be a different, integrity-checked master on a compatible skeleton',async()=>{
+  const {referenceSource,referenceProblem,referenceProof,briefParams,defaultBudget}=await preflight;
+  const clip={...item,skeleton:'somaskel77',fidelity:'generated',checks:[{name:'artifact_integrity',status:'passed'}]};
+  const source=referenceSource(clip);
+  const other={...clip,ref:'rlink:'+run+':2',sha256:'b'.repeat(64)};
+  const proof={ref:source.ref,sha256:source.sha256,frames:source.frames,advisoryOnly:true};
+  assert.equal(referenceProblem(source,other,''),'');
+  assert.equal(referenceProblem(source,{...other,ref:item.ref},''),'duplicate_reference');
+  assert.equal(referenceProblem(source,{...other,sha256:item.sha256},''),'duplicate_reference');
+  assert.equal(referenceProblem(source,{...other,skeleton:'smplx22'},''),'skeleton_mismatch');
+  assert.equal(referenceProblem(source,null,'smplx22'),'skeleton_mismatch');
+  assert.equal(referenceProof({reference:proof},source),true);
+  assert.equal(referenceProof({stage:'blocked'},source),true);
+  assert.equal(referenceProof({stage:'audition'},source),false);
+  assert.equal(referenceProof({reference:proof},null),false);
+  for (const patch of [{ref:other.ref},{sha256:other.sha256},{frames:99},{advisoryOnly:false}]) {
+    assert.equal(referenceProof({reference:{...proof,...patch}},source),false);
+  }
+  for (const patch of [{skeleton:'g1skel34'},{frames:2},{frames:3601},{fps:60},{role:'preview'},
+    {checks:[]},{checks:[{name:'artifact_integrity',status:'failed'}]},{fidelity:'estimated'}]) {
+    assert.equal(referenceSource({...clip,...patch}),null);
+  }
+  for (const fidelity of ['generated','native_skeleton','retargeted']) {
+    assert.equal(referenceSource({...clip,fidelity}).ref,clip.ref);
+  }
+  const fields={activity:'walk',style:'neutral',seconds:2,samples:1,steps:24,query:'',constraints:'',
+    ref:other.ref,referenceRef:item.ref,budget:defaultBudget,constrained:false};
+  assert.equal(briefParams(fields).referenceRef,item.ref);
+  for (const patch of [{referenceRef:other.ref},{referenceRef:'untrusted'},{skeleton:'g1skel34'}]) {
+    assert.equal(briefParams({...fields,...patch}),null);
+  }
+});
+
+test('a preflight shortlist cannot swap, duplicate or prematurely clear a candidate',async()=>{
+  const {shortlistValid}=await preflight;
+  const hit={ref:item.ref,sha256:item.sha256,candidate:1,frames:item.frames,fps:item.fps,previews:1,verified:false};
+  const other={...hit,ref:'rlink:'+run+':2',sha256:'b'.repeat(64),candidate:2};
+  assert.equal(shortlistValid([hit],item,other),true);
+  assert.equal(shortlistValid([other],item),false);
+  assert.equal(shortlistValid([hit,other]),true);
+  assert.equal(shortlistValid([hit,{...other,sha256:hit.sha256}]),false);
+  assert.equal(shortlistValid([hit],null,{...other,sha256:item.sha256}),false);
+  assert.equal(shortlistValid([other],null,other),false);
+  for (const patch of [{sha256:other.sha256},{sha256:undefined},{ref:'other'},{candidate:2},{candidate:undefined},
+    {verified:true},{previews:-1},{frames:item.frames+1},{fps:60}]) {
+    assert.equal(shortlistValid([{...hit,...patch}],item),false);
+  }
+});
+
+test('carried boxes accept only bounded geometry and positive time windows',async()=>{
+  const {briefConstraints}=await preflight;
+  const obstacle={boxMin:[-.3,0,.5],boxMax:[.7,1,2]};
+  const box={anchor:'both-hands',sizeMetres:[.45,.35,.3],offsetMetres:[0,-.1,.1],startFrame:0,endFrame:60,
+    toleranceMetres:.012,obstacles:[obstacle]};
+  const parse=patch=>briefConstraints(JSON.stringify({criteria:{carriedBox:{...box,...patch}}}),2);
+  assert.deepEqual(parse().criteria.carriedBox,box);
+  for (const patch of [{anchor:'head'},{sizeMetres:[0,1,1]},{sizeMetres:[1,1,10.001]},{offsetMetres:[1,1,-10.1]},
+    {startFrame:60},{startFrame:3.4},{endFrame:9601},{toleranceMetres:.251},{rotate:true},{obstacles:[]},
+    {obstacles:Array(25).fill(obstacle)},{obstacles:[{...obstacle,boxMax:[-.3,1,2]}]},
+    {obstacles:[{...obstacle,source:'file'}]}]) assert.equal(parse(patch),null);
+});
+
 test('preflight projections reject active execution, changed budgets and malformed workload arithmetic',async()=>{
   const {defaultBudget,checkedBrief}=await preflight;
   const limits={...defaultBudget,frameSteps:2880};
@@ -468,7 +567,9 @@ test('project view labels, message parameters and documentation mirrors stay in 
   };
   const zh=read('zh-CN'),en=read('en-US');
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes}=await preflight;
+  const {styleComponents,styleReasons}=await anatomy;
   for (const [section,names] of Object.entries({activity:activities,style:styles,briefStage:stages,
+    stylePart:styleComponents,styleReason:styleReasons,refSource:['A','current','saved'],
     purpose:purposes,purposeTip:purposes.filter(k=>k!=='general'),
     budget:Object.keys(budgetMax),briefReason:reasonCodes,bioMetric:angleMetrics})) {
     for (const name of names) assert.ok(zh['hl.'+section+'.'+name],section+' '+name);
