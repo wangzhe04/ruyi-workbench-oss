@@ -1,5 +1,5 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, badge, button, progress, feedback } from './hyperlink-controls.js';
+import { text, note, heading, label, numberField, group, badge, button, progress, feedback, soleFields, soleDetails } from './hyperlink-controls.js';
 import { digest, rows, runId } from './hyperlink-model.js';
 import { skeletons, reasonCodes, budgetMax } from './hyperlink-brief-model.js';
 import { setActivities, setCaps, setMax, gamePreset, setFrames, setParams, checkedLookup, checkedSet } from './hyperlink-set-model.js';
@@ -83,6 +83,10 @@ function resultItem(item,ctx) {
   action('setTrial','trial',()=>ctx.history(item.audition));
   bottom.append(note(source.join(' · ')),actions);
   entry.append(bottom);
+  soleDetails(entry,item.footClearance,f=>{
+    if (entry.isConnected && !ctx.signal.aborted && ctx.current()) ctx.openClip(item.ref,item.sha256,
+      {frames:item.frames,fps:30,candidate:item.candidate,start:f,end:f+1});
+  });
   return entry;
 }
 
@@ -215,6 +219,9 @@ function setControls(form,memory) {
   limits.panel.append(fields,note(text('setLimitHelp')));
   const total=note('');
   total.setAttribute('role','status');
+  const foot=soleFields(values);
+  limits.wrap.firstChild.textContent=text('setChecks');
+  limits.panel.append(foot.wrap);
   form.append(headingLine,note(text('setIntro')),grid,base,limits.wrap,total);
   const read=()=>{
     const stock=effort.value==='stock';
@@ -235,7 +242,7 @@ function setControls(form,memory) {
     const saved={};
     for (const field of form.elements) if (field.name) saved[field.name]=field.type==='checkbox'?field.checked:field.value;
     memory.set=saved;
-    const request=setParams({actions,caps,steps:stock?24:steps.valueAsNumber,skeleton:skeleton.value,effort:effort.value});
+    const request=setParams({actions,caps,...foot.read(),steps:stock?24:steps.valueAsNumber,skeleton:skeleton.value,effort:effort.value});
     total.textContent=request?text('setTotal',{n:actions.length,...request.budget}):text(actions.length<2?'setFew':'setInvalid');
     return request;
   };
@@ -278,7 +285,7 @@ export function renderBriefList(host,ctx,mode,singlePreview,item) {
     const brief=controls.read();
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
-      if (invalid?.closest('details')) invalid.closest('details').open=true;
+      for (let d=invalid?.closest('details');d;d=d.parentElement?.closest('details')) d.open=true;
       warning.textContent=sequence?controls.error():text(lookup?'lookupPattern':!invalid?'setFew':'setInvalid');
       warning.hidden=false;
       if (!sequence && invalid) invalid.focus();

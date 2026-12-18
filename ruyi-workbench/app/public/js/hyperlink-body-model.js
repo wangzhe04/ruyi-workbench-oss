@@ -1,4 +1,4 @@
-import { count, positive, digest, refRun, rows } from './hyperlink-model.js';
+import { count, positive, digest, refRun, rows, soleEvidence } from './hyperlink-model.js';
 import { activities, styles, angleMetrics, cueActivities } from './hyperlink-brief-model.js';
 import { gestures, stepEvidence } from './hyperlink-sequence-model.js';
 
@@ -204,6 +204,21 @@ export function cueEvidence(activity,candidate,phase) {
 const priority=['failed','inconclusive','passed','measured'];
 const worst=flags=>priority.find(s=>flags.includes(s))||'measured';
 const hardChecks=['criteria','limits','targets','scene','space'];
+const soleMetric='maxSixPointPenetrationMetres';
+
+function trialSole(row,lo,hi,joints) {
+  const m=row.metrics;
+  const issues=row.issues.filter(i=>i.metric===soleMetric && (!i.phaseIndex || i.phaseIndex===row.index && row.startFrame===lo));
+  if (m?.footClearance===undefined) return m?.[soleMetric]===undefined && !issues.length;
+  const v=soleEvidence(m.footClearance,lo,hi,joints);
+  if (!v || v.groundMetres===null || v.maxPenetrationMetres!==m[soleMetric] || !row.checks?.criteria ||
+      v.status==='unavailable' && row.checks.criteria==='passed') return false;
+  return issues.every(i=>within(i.limit,0,10) && i.value===v.maxPenetrationMetres &&
+    (v.status==='unavailable'?i.action==='missing_evidence' && i.frames===null:
+      i.action==='review_foot_clearance' && i.joint===v.joint && i.value>i.limit && Array.isArray(i.frames) &&
+        i.frames.length===2 && i.frames[0]===v.firstPeakFrame && i.frames[1]===v.firstPeakFrame+1));
+}
+
 export function footfalls(m,lo,hi,total) {
   if (!m || !['steps','stepFrames','stepSupportStatus','stepContext'].some(k=>Object.hasOwn(m,k))) return null;
   const {steps:n,stepFrames:events,stepSupportStatus:status}=m;
@@ -274,7 +289,7 @@ function phasesValid(c,n) {
         (p.issueCount>0)!==['failed','inconclusive'].includes(p.status) || !Array.isArray(p.issues) ||
         p.issues.length!==Math.min(p.issueCount,2) || !p.issues.every(v=>insideFinding(v,p,c.frames)) ||
         !metrics || typeof metrics!=='object' || Array.isArray(metrics) || footfalls(metrics,lo,hi,c.frames)===false ||
-        metrics.frames!==undefined && metrics.frames!==hi-lo) return false;
+        metrics.frames!==undefined && metrics.frames!==hi-lo || !trialSole(p,lo,hi,c.joints)) return false;
     if (hi>c.frames) {
       if (p.status!=='inconclusive' || Object.values(checks).some(x=>x!=='inconclusive') ||
           Object.keys(metrics).length || p.issueCount!==1 || p.issues[0]?.metric!=='phaseWindow' ||
@@ -319,7 +334,7 @@ export function auditionEvidence(a) {
         r.eligible && Object.values(r.checks||{}).some(status=>!['passed','measured'].includes(status)) ||
         r.ref!=null && !refRun(r.ref)) return null;
     if (a.intent!==undefined && !cueEvidence(a.intent,r) || a.intent===undefined && r.intent!==undefined) return null;
-    if (!phasesValid(r,a.phaseCount) || footfalls(r.metrics,0,r.frames)===false) return null;
+    if (!phasesValid(r,a.phaseCount) || footfalls(r.metrics,0,r.frames)===false || !trialSole(r,0,r.frames,r.joints)) return null;
     const tier=['passed','measured','inconclusive','failed'].indexOf(r.status)*4+
       Math.max(0,cueTier(r));
     if (tier<last) return null;

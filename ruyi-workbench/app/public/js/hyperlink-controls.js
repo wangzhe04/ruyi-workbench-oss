@@ -3,7 +3,7 @@ import { apiErrorInfo } from './net.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
 import { beginClipboardWrite } from './disclosure-source.js';
-import { projectCopyText, previewCoverage } from './hyperlink-brief-model.js';
+import { projectCopyText, previewCoverage, shortlistSoles } from './hyperlink-brief-model.js';
 import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews, contactSignal } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
@@ -82,6 +82,76 @@ export function badge(value, kind = '') {
 export function clipTitle(item) {
   return positive(item.candidate) ? text('candidate',{n:item.candidate}) : opName(item);
 }
+export function soleLimitField(values) {
+  const field=numberField('soleMm',values.soleMm??'',0,10000);
+  field.name='soleMm';
+  field.step='any';
+  field.placeholder=text('soleOff');
+  return field;
+}
+
+export function soleFields(values) {
+  const {wrap,panel}=group('soleTitle');
+  const grid=el('div','hl-brief-limit');
+  const ground=numberField('seqGround',values.groundMetres??'',-10000,10000);
+  ground.name='groundMetres';
+  ground.step='any';
+  const limit=soleLimitField(values);
+  const chip=badge('');
+  wrap.firstChild.append(' ',chip);
+  grid.append(label('seqGround',ground),label('soleMm',limit));
+  panel.append(grid,note(text('soleHint')));
+  const optional=field=>field.value==='' && !field.validity.badInput?undefined:field.valueAsNumber;
+  const read=()=>{
+    const soleMm=optional(limit),groundMetres=optional(ground);
+    chip.hidden=soleMm===undefined;
+    chip.textContent=Number.isFinite(soleMm)?soleMm+' mm':'';
+    return {soleMm,groundMetres};
+  };
+  return {wrap,ground,limit,read};
+}
+
+function soleMm(value) {
+  const mm=value*1000;
+  return (mm!==0 && Math.abs(mm)<.001?mm.toExponential(1):Number(mm.toFixed(3)))+' mm';
+}
+
+// Proof is validated against the whole clip or the selected absolute window
+// before rendering. Depth is not a verdict about an authored tolerance.
+export function soleDetails(host,v,jump,limit,index) {
+  if (!v) return;
+  const {wrap,panel}=group('soleTitle');
+  const {firstPeakFrame:f,groundMetres:g,maxPenetrationMetres:d}=v;
+  const known=v.status==='measured';
+  wrap.dataset.sole=v.status;
+  const status=!known?text('soleUnknown'):g===null?text('soleNoGround'):text('soleDepth',{value:soleMm(d)});
+  const title=wrap.firstChild;
+  if (index) title.textContent=text('soleShortlist',{n:index});
+  title.append(' · ',badge(status,!known || g===null || d>0?'warn':''));
+  if (known) {
+    const line=el('div','hl-tools');
+    const caption=text('solePoint',{joint:text('soleJoint.'+v.joint),frame:f});
+    const locate=jump?button(caption,()=>jump(f)):badge(caption);
+    locate.dataset.soleFrame=String(f);
+    line.append(locate);
+    panel.append(line,note(text('soleHeight',{y:soleMm(v.minimumMetres),ground:g===null?'—':soleMm(g)})));
+    if (!jump && index) panel.append(note(text('soleTrial')));
+  }
+  if (Number.isFinite(limit)) panel.append(note(text('soleThreshold',{value:soleMm(limit)})));
+  panel.append(note(text(known?'soleScope':'soleMissing')));
+  host.append(wrap);
+}
+
+export function shortlistDetails(host,data,ctx) {
+  for (const {source,sole,index} of shortlistSoles(data)||[]) {
+    const jump=source && (frame=>{
+      if (host.isConnected && ctx.current() && !ctx.signal.aborted)
+        ctx.openClip(source.ref,source.sha256,{...source,start:frame,end:frame+1});
+    });
+    soleDetails(host,sole,jump,undefined,index);
+  }
+}
+
 // Show the measured transfer separately from the number of detected landings.
 // Frames are absolute positions in the same source, including the earlier lift.
 export function stepDetails(host,step,jump) {

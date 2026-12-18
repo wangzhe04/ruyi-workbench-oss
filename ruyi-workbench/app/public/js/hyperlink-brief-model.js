@@ -1,4 +1,4 @@
-import { count, positive, digest, refRun, validClip } from './hyperlink-model.js';
+import { count, positive, digest, refRun, runId, validClip, soleEvidence } from './hyperlink-model.js';
 import { timingReceipt, revertedTime, patchReceipt } from './hyperlink-timing-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];
@@ -77,6 +77,7 @@ export const angleMetrics=[...both(['ElbowFlexion','KneeFlexion']),'trunkLean','
   ...bones.flatMap(name=>[name+'Swing',name+'Twist'])];
 const criteriaBounds={
   ...cueBounds,
+  maxSixPointPenetrationMetres:[0,10],
   stepsMin:[0,9600],stepsMax:[0,9600],
   framesMin:[3,9600],framesMax:[3,9600],speedMin:[0,1000],speedMax:[0,1000],
   turnMinDegrees:[-36000,36000],turnMaxDegrees:[-36000,36000],pathMinMetres:[0,10000],pathMaxMetres:[0,10000],
@@ -239,6 +240,22 @@ export function referenceProof(data,source) {
     ref.sha256===source.sha256 && ref.frames===source.frames;
 }
 
+// Visible controls are in millimetres. An empty control never turns on a
+// check, and settings supplied in advanced JSON are not silently replaced.
+export function soleParams(extra,mm,ground) {
+  if (!extra || ground!==undefined && (!within(ground,-10000,10000) ||
+      extra.groundMetres!==undefined && extra.groundMetres!==ground)) return null;
+  const values={...extra};
+  if (ground!==undefined) values.groundMetres=ground;
+  if (mm!==undefined) {
+    // Round to 15 significant digits so 2.1 mm becomes 0.0021 exactly as JSON would parse it.
+    const limit=Number((mm/1000).toPrecision(15)),other=extra.criteria?.maxSixPointPenetrationMetres;
+    if (!within(mm,0,10000) || other!==undefined && other!==limit) return null;
+    values.criteria={...extra.criteria,maxSixPointPenetrationMetres:limit};
+  }
+  return values;
+}
+
 export function briefParams(v) {
   const {activity,style,purpose='general',seconds,steps,samples,loopMode,skeleton,query,ref,budget,constrained,lockFeet=false}=v;
   const referenceRef=v.referenceRef;
@@ -255,7 +272,7 @@ export function briefParams(v) {
     if (!count(value) || value>max) return null;
     limits[key]=value;
   }
-  const extra=briefConstraints(v.constraints,seconds,loopMode);
+  const extra=soleParams(briefConstraints(v.constraints,seconds,loopMode),v.soleMm,v.groundMetres);
   if (!extra) return null;
   if (v.route!==undefined) {
     const route=routeSettings(v.route,seconds,extra);
@@ -313,6 +330,28 @@ export function previewCoverage(data,expected) {
   return c;
 }
 
+// A generated master need not be one of the library matches. Show its
+// measurements but enable seeking only with a bound, verified clip identity.
+export function shortlistSoles(data) {
+  const a=data?.audition,items=a?.shortlist;
+  if (!Array.isArray(items) || !items.some(i=>i?.footClearance!==undefined)) return [];
+  if (!runId(a.run) || items.length>3 || !Array.isArray(data.matches)) return null;
+  const list=[],seen=new Set();
+  for (const [index,item] of items.entries()) {
+    if (!refRun(item?.ref) || seen.has(item.ref)) return null;
+    seen.add(item.ref);
+    const v=item.footClearance;
+    if (v===undefined) continue;
+    const match=data.matches.find(m=>m?.ref===item.ref);
+    const source=match || (a.measuredRef===item.ref && digest(a.measuredSha256) && data.sequence ?
+      {ref:item.ref,sha256:a.measuredSha256,frames:data.sequence.frames,candidate:a.measuredCandidate}:null);
+    if (source && !digest(source.sha256) || !soleEvidence(v,0,source?.frames??9600) || v.groundMetres===null ||
+        v.status==='unavailable' && ['passed','measured'].includes(item.status)) return null;
+    list.push({index:index+1,source,sole:v});
+  }
+  return list;
+}
+
 export function checkedBrief(data,request) {
   return data?.sequence===undefined && checkedWork(data,request,300);
 }
@@ -322,7 +361,7 @@ export function checkedWork(data,request,maxFrames) {
   if (!digest(data?.briefId) || data.executed!==false || !stages.includes(data.stage) ||
       data.step!==undefined && (!positive(data.step) || data.step>(data.next?18:19)) ||
       previewCoverage(data,data.sequence?.frames)===false || !timingReceipt(data,request) ||
-      !Array.isArray(data.matches) || !Array.isArray(data.reasons) ||
+      !Array.isArray(data.matches) || !Array.isArray(data.reasons) || !shortlistSoles(data) ||
       !data.budget?.limits || !data.budget?.used || !e || e.unit!=='frame_steps' || e.providerTokens!==null ||
       !positive(e.frames) || e.frames>maxFrames || !count(e.candidates) || e.candidates>8 ||
       !positive(e.steps) || e.steps>1000 || !patchReceipt(data,request) ||

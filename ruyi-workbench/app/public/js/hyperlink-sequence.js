@@ -1,5 +1,6 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, button, clipTitle, badge, coverageDetails, stepDetails } from './hyperlink-controls.js';
+import { text, note, heading, label, numberField, group, button, clipTitle, badge,
+  coverageDetails, stepDetails, soleLimitField, soleDetails, shortlistDetails } from './hyperlink-controls.js';
 import { runId, refRun } from './hyperlink-model.js';
 import { styles, skeletons, inventorySource, budgetMax, reasonCodes } from './hyperlink-brief-model.js';
 import { phaseActivities, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
@@ -59,6 +60,9 @@ function phaseRow(value,move) {
     return field;
   });
   const footLimits=bounds.slice(2);
+  const foot=soleLimitField(value);
+  bounds.push(foot);
+  limits.append(label('solePhase',foot));
   const fixed=note(text('stepOnly'));
   let previous=value.previousSteps || (value.activity==='step'?['','']:null);
   function updateSteps() {
@@ -81,7 +85,7 @@ function phaseRow(value,move) {
   json.spellcheck=false;
   json.dir='ltr';
   json.value=value.json??'';
-  edit.append(bar,limits,fixed,label('seqJson',json),note(text('seqAbsolute')));
+  edit.append(bar,limits,fixed,note(text('solePhaseHint')),label('seqJson',json),note(text('seqAbsolute')));
   row.append(line,edit);
   function refresh(i,n,p) {
     row.dataset.phase=index.textContent=String(i+1);
@@ -90,6 +94,7 @@ function phaseRow(value,move) {
     remove.disabled=n===2;
     range.textContent=p?coverage(p):text('seqInvalid');
     const title=text('seqNumber',{n:i+1});
+    foot.setAttribute('aria-label',title+' · '+text('solePhase'));
     for (const [field,key] of [[motion,'briefActivity'],[seconds,'briefSeconds'],[gesture,'seqGesture'],[toggle,'seqEdit']]) {
       field.setAttribute('aria-label',title+' · '+text(key));
     }
@@ -219,6 +224,8 @@ export function sequenceControls(form,ctx,item) {
   const ground=numberField('seqGround',values.groundMetres??'',-10000,10000);
   ground.name='groundMetres';
   ground.step='any';
+  const foot=soleLimitField(values);
+  foot.setAttribute('aria-label',text('soleWhole'));
   const shared=el('textarea');
   shared.name='wholeJson';
   shared.rows=2;
@@ -233,9 +240,9 @@ export function sequenceControls(form,ctx,item) {
     field.required=true;
   }
   grid.append(label('skeleton',skeleton),label('briefStyle',style),label('seqBlend',transition),
-    label('briefSteps',steps),label('briefSamples',samples),label('seqGround',ground));
+    label('briefSteps',steps),label('briefSamples',samples),label('seqGround',ground),label('soleWhole',foot));
   const blendHelp=note('');
-  settings.panel.append(label('seqWhole',stock.picker),label('briefQuery',stock.query),grid,blendHelp,
+  settings.panel.append(label('seqWhole',stock.picker),label('briefQuery',stock.query),grid,note(text('soleHint')),blendHelp,
     label('seqShared',shared),note(text('seqSharedHelp')));
   const budget=group('briefBudget');
   const limits=el('div','hl-brief-limit');
@@ -284,11 +291,11 @@ export function sequenceControls(form,ctx,item) {
     }
     const wholeCounts=Object.fromEntries(totals.map(f=>[f.name,optionalNumber(f)]));
     params=sequenceRequest({phases:rows,...wholeCounts,...source,caps,skeleton:skeleton.value,effort:only?'stock':effort.value,
-      groundMetres:optionalNumber(ground),wholeJson:shared.value,
+      groundMetres:optionalNumber(ground),soleMm:optionalNumber(foot),wholeJson:shared.value,
       style:only?'neutral':style.value,transition:only?5:transition.valueAsNumber,
       steps:only?24:steps.valueAsNumber,samples:only?1:samples.valueAsNumber});
     if (editing && params.brief) params=timing.apply(params.brief);
-    memory.fields=Object.fromEntries([preset,effort,skeleton,style,transition,steps,samples,ground,shared,stock.query,...fields,...totals].map(f=>[f.name,f.value]));
+    memory.fields=Object.fromEntries([preset,effort,skeleton,style,transition,steps,samples,ground,foot,shared,stock.query,...fields,...totals].map(f=>[f.name,f.value]));
     count.textContent=layout?text('seqCount',{n:rows.length,time:duration(layout.frames)}):text('seqOrder');
     if (params.error) total.textContent=error();
     else {
@@ -337,6 +344,7 @@ function phaseStatus(p,measured,ctx,active) {
     if (active()) ctx.openClip(measured.ref,measured.sha256,{...measured,start:frame,end:frame+1});
   });
   if (p.step) stepDetails(line,p.step,jump);
+  soleDetails(line,p.footClearance,jump);
   if (!p.step?.stepFoot && p.stepFrames?.length) {
     const {wrap,panel}=group('stepPositions');
     const links=el('div','hl-tools');
@@ -386,6 +394,7 @@ export function showSequence(result,data,ctx,edit,request) {
     const name=measured?[refRun(measured.ref).slice(0,8),measured.candidate && clipTitle(measured),
       measured.sha256.slice(0,8)].filter(Boolean).join(' · '):text('trialAbsent');
     result.append(note(text('seqMeasured',{name})));
+    shortlistDetails(result,data,ctx);
   } else if (matches.length && stage!=='blocked') {
     picker=options('stockClip',matches.map((m,i)=>{
       const name=m.candidate?clipTitle(m):text('briefAsset',{n:m.ref.split(':')[2]});

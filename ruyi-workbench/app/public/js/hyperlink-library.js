@@ -2,7 +2,7 @@ import { el } from './util.js';
 import { revisionEvidence } from './hyperlink-timing.js';
 import { catalogFilters } from './hyperlink-catalog.js';
 import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
-import { text, note, heading, button, badge, group, label, metricList, numberField } from './hyperlink-controls.js';
+import { text, note, heading, button, badge, group, label, metricList, numberField, soleDetails } from './hyperlink-controls.js';
 import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
   candidateMetrics, playbackVerified, sceneEvidence, rigEvidence, footLockEvidence, cycleEvidence } from './hyperlink-model.js';
 
@@ -220,6 +220,7 @@ function analysisDetails(host,checked,select) {
   bodyDetails(panel,report.biomechanics,report.sourceStart,report.sourceEnd,select);
   spaceDetails(panel,report.space,report.sourceStart,report.sourceEnd,select);
   if (report.metrics) panel.append(metricList({metrics:report.metrics,quality:{limits:report.limits}}));
+  soleDetails(panel,report.metrics?.footClearance,frame=>select(frame,frame+1));
   targetRows(panel,report.targets,report.sourceStart,report.sourceEnd,select);
   sceneDetails(panel,report.scene,report.sourceStart,report.sourceEnd,select);
   loopEvidence(panel,report.loop);

@@ -341,11 +341,30 @@ export function matchesCatalog(reply,args) {
     card.tags.length===args.catalog.tags.length && card.tags.every((t,i)=>t===args.catalog.tags[i]);
 }
 
+export const soleJoints=['left','right'].flatMap(side=>['ankle','toe-base','toe-end'].map(part=>side+'-'+part));
+
+// These are absolute Y positions on the source clock. Four points cannot
+// establish toe-tip clearance. A missing ground plane cannot establish depth.
+export function soleEvidence(v,lo,hi,joints) {
+  if (!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).length!==8 ||
+      !count(lo) || !positive(hi) || lo>=hi) return null;
+  const {minimumMetres:y,firstPeakFrame:f,groundMetres:g,maxPenetrationMetres:d,side,joint}=v;
+  if (g!==null && (!Number.isFinite(g) || Math.abs(g)>10000)) return null;
+  if (v.status==='unavailable') return v.points===4 && [y,f,d,side,joint].every(x=>x===null)?v:null;
+  if (v.status!=='measured' || v.points!==6 || joints!==undefined && joints!==77 ||
+      !count(f) || f<lo || f>=hi || !soleJoints.includes(joint) || joint.split('-')[0]!==side ||
+      !Number.isFinite(y) || Math.abs(y)>1e5 || d!==(g===null?null:Math.max(0,g-y))) return null;
+  return v;
+}
+
 export function checkedAnalysis(item) {
   const report=item?.analysis;
   if (!report || !frameRange(report.sourceStart,report.sourceEnd,item.frames) ||
       (report.fps!=null && report.fps!==item.fps) ||
       !['measured','inconclusive','passed','failed'].includes(report.status)) return null;
+  const sole=report.metrics?.footClearance;
+  if (sole!==undefined && (!soleEvidence(sole,report.sourceStart,report.sourceEnd,report.joints??item.joints) ||
+      sole.groundMetres!==report.metrics.groundMetres)) return null;
   return {report,full:report.sourceStart===0 && report.sourceEnd===item.frames};
 }
 

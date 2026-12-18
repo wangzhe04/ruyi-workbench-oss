@@ -1,5 +1,5 @@
-import { count, positive, digest, refRun, runId } from './hyperlink-model.js';
-import { styles, skeletons, briefConstraints, budgetMax, checkedWork, shortlistValid } from './hyperlink-brief-model.js';
+import { count, positive, digest, refRun, runId, soleEvidence } from './hyperlink-model.js';
+import { styles, skeletons, briefConstraints, budgetMax, checkedWork, shortlistValid, soleParams } from './hyperlink-brief-model.js';
 import { gamePreset, setFrames } from './hyperlink-set-model.js';
 
 export const phaseActivities=['idle','walk','step','run','stop','turn','jump','slide','general','interaction'];
@@ -32,7 +32,7 @@ export function sequenceLayout(rows) {
 // A phase references the absolute clock of a whole take. Moving a row does
 // not retime targets, checks or authored windows to a different part of it.
 function phaseParams(row,span,frames) {
-  const fields=briefConstraints(row.json??'',frames/30);
+  const fields=soleParams(briefConstraints(row.json??'',frames/30),row.soleMm);
   if (!fields || Object.keys(fields).some(k=>!['criteria','limits','scene','space','targets'].includes(k))) return null;
   const inside=frame=>count(frame) && frame>=span.startFrame && frame<span.endFrame;
   const c=fields.criteria||{};
@@ -69,8 +69,9 @@ export function sequenceRequest(v) {
     phases.push(phase);
   }
   const {style,skeleton,transition,steps,samples,effort,source,query,caps={},groundMetres}=v;
-  const shared=briefConstraints(v.wholeJson??'',layout.frames/30);
-  if (!shared || Object.keys(shared).some(k=>!['limits','scene','space','targets','biomechanics'].includes(k)) ||
+  const shared=soleParams(briefConstraints(v.wholeJson??'',layout.frames/30),v.soleMm);
+  if (!shared || Object.keys(shared).some(k=>!['limits','scene','space','targets','biomechanics','criteria'].includes(k)) ||
+      Object.keys(shared.criteria||{}).some(k=>k!=='maxSixPointPenetrationMetres') ||
       [...(shared.space||[]),...(shared.scene||[])].some(r=>r.startFrame>=layout.frames || r.endFrame>layout.frames) ||
       shared.targets?.some(r=>r.frame>=layout.frames) ||
       groundMetres!==undefined && (!Number.isFinite(groundMetres) || Math.abs(groundMetres)>10000)) {
@@ -81,7 +82,7 @@ export function sequenceRequest(v) {
   if (min!==undefined || max!==undefined) {
     if (min!==undefined && !bounded(min,9600) || max!==undefined && !bounded(max,9600) || min>max)
       return {error:'beatStepsError'};
-    shared.criteria={...(min!==undefined?{stepsMin:min}:{}),...(max!==undefined?{stepsMax:max}:{})};
+    shared.criteria={...shared.criteria,...(min!==undefined?{stepsMin:min}:{}),...(max!==undefined?{stepsMax:max}:{})};
   }
   if (!styles.includes(style) || !skeletons.includes(skeleton) || !positive(transition) || transition>29 ||
       !positive(steps) || steps>1000 || !positive(samples) || samples>sampleLimit(phases.length) ||
@@ -167,6 +168,8 @@ function consistentReport(data) {
   return a.phases.every((p,i)=>{
     const requested=seq.phases[i];
     if (p?.index!==requested.index || !states.includes(p.status) || !phaseSteps(requested,p,seq.frames) ||
+        p.footClearance!==undefined && (!soleEvidence(p.footClearance,requested.startFrame,requested.endFrame) ||
+          p.footClearance.groundMetres===null || p.footClearance.status==='unavailable' && ['passed','measured'].includes(p.status)) ||
         (requested.gesture?!signals.includes(p.gesture):p.gesture!==undefined) ||
         (['general','interaction'].includes(requested.activity)?p.intent!==undefined:!signals.includes(p.intent))) return false;
     const conflict=p.intent==='conflict' || p.gesture==='conflict' || ['failed','inconclusive'].includes(p.status);

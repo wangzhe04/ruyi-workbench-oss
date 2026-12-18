@@ -518,6 +518,22 @@ const {ok} = suite;
       'zero generation budget still permits planning a CPU check on a tagged, matching motion');
     const lookupId=()=>fx.evaluate("document.querySelector('[data-group=briefId] input')?.value");
     const singleId=await lookupId();
+    await click('.hl-brief form [data-group=soleTitle] summary');
+    await type('.hl-brief form [name=soleMm]',0);
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('.hl-brief-result .hl-halt') && document.querySelector('.hl-brief-result').innerText.includes('地面') && !document.querySelector('[data-draft=brief]')",
+      'a six-point threshold without a known ground plane blocks stock work');
+    await type('.hl-brief form [name=groundMetres]',0);
+    await click('.hl-brief .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-match]').length===1",
+      'explicit zero depth on a verified skeleton is a valid preflight');
+    const footId=await lookupId();
+    ok(footId!==singleId,'explicit zero depth creates a distinct brief');
+    await type('.hl-brief form [name=soleMm]','');
+    await type('.hl-brief form [name=groundMetres]','');
+    await click('.hl-brief .primary');
+    await expect("document.querySelector('[data-group=briefId] input')?.value==="+JSON.stringify(singleId),
+      'clearing optional foot settings recovers the exact original receipt');
     await click('[data-mode=lookup]');
     await click('.hl-brief .primary');
     await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-match]').length===1 && !document.querySelector('[data-copy=brief]')",
@@ -621,6 +637,20 @@ const {ok} = suite;
       Object.values(phases.budget.used).every(n=>n===0),
       'stock-only phase planning neither consumes credits nor certifies or changes the source');
     await screenshot('sequence-stock');
+    await type('.hl-sequence [data-group=seqOptions] [name=soleMm]',10);
+    await type('.hl-sequence [data-phase="2"] [name=soleMm]',0);
+    await click('.hl-sequence .primary');
+    await expect("!!document.querySelector('[data-draft=brief]') && document.querySelectorAll('[data-open-phase]').length===2",
+      'an independent whole-foot limit and a stricter phase limit coexist');
+    const bounded=await lookup(await lookupId());
+    ok(bounded.briefId!==sequenceId && bounded.executed===false && bounded.stage==='audition' &&
+      bounded.budget.limits.frameSteps===0 && Object.values(bounded.budget.used).every(n=>n===0),
+      'full and local six-point criteria change the receipt but spend no budget');
+    await type('.hl-sequence [data-phase="2"] [name=soleMm]','');
+    await type('.hl-sequence [data-group=seqOptions] [name=soleMm]','');
+    await click('.hl-sequence .primary');
+    await expect("document.querySelector('[data-group=briefId] input')?.value==="+JSON.stringify(sequenceId),
+      'removing six-point checks leaves trajectory, step and gesture requirements intact');
     await click('[data-mode=lookup]');
     await click('.hl-brief .primary');
     await expect("document.querySelectorAll('[data-open-phase]').length===2 && !document.querySelector('[data-copy=brief]')",

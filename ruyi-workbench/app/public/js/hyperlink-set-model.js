@@ -1,5 +1,5 @@
-import { count, positive, digest, refRun, runId } from './hyperlink-model.js';
-import { skeletons, checkedBrief, shortlistValid } from './hyperlink-brief-model.js';
+import { count, positive, digest, refRun, runId, soleEvidence } from './hyperlink-model.js';
+import { skeletons, checkedBrief, shortlistValid, soleParams } from './hyperlink-brief-model.js';
 
 export const setActivities=['idle','walk','run','stop','turn','jump','slide'];
 export const gamePreset={idle:2,walk:2,run:2,stop:2.5,turn:2};
@@ -14,16 +14,18 @@ const validFrames=n=>bounded(n,300) && n>=30;
 
 // Build a small, independent request. Never carry a previous single motion's
 // prompt, selected clip, reference or advanced JSON into a batch.
-export function setParams({actions,steps,effort,skeleton,caps={}}) {
+export function setParams({actions,steps,effort,skeleton,caps={},soleMm,groundMetres}) {
   if (!Array.isArray(actions) || actions.length<2 || actions.length>7 || !positive(steps) || steps>1000 ||
       !skeletons.includes(skeleton) || !['stock','reuse'].includes(effort) || !caps ||
       !Object.keys(caps).every(k=>setCaps.includes(k) && bounded(caps[k],setMax[k]))) return null;
+  const foot=soleParams({},soleMm,groundMetres);
+  if (!foot) return null;
   const moves=[];
   let frames=0;
   for (const item of actions) {
     if (!setActivities.includes(item?.activity) || moves.some(r=>r.activity===item.activity) ||
         !Number.isFinite(item.seconds) || item.seconds<1 || item.seconds>10) return null;
-    moves.push({activity:item.activity,seconds:item.seconds});
+    moves.push({activity:item.activity,seconds:item.seconds,...foot});
     frames+=setFrames(item.seconds);
   }
   const stock=effort==='stock';
@@ -60,12 +62,16 @@ function validItems(items,request) {
       trials.add(row.audition);
     }
     if (row.status!=='shortlisted') {
-      if (row.ref!==undefined || row.sha256!==undefined || row.candidate!==undefined) return false;
+      if (row.ref!==undefined || row.sha256!==undefined || row.candidate!==undefined || row.footClearance!==undefined) return false;
       continue;
     }
     if (!refRun(row.ref) || !digest(row.sha256) || refs.has(row.ref) || hashes.has(row.sha256) ||
         row.intent!=='supported' || row.candidate!==undefined && (!positive(row.candidate) || row.candidate>8) ||
         row.score!=null && (!Number.isFinite(row.score) || row.score<0 || row.score>100)) return false;
+    const foot=row.footClearance;
+    if (foot!==undefined && (!soleEvidence(foot,0,row.frames) || foot.status!=='measured' || foot.groundMetres===null)) return false;
+    if (asked?.criteria?.maxSixPointPenetrationMetres!==undefined &&
+        (!foot || foot.groundMetres!==asked.groundMetres || foot.maxPenetrationMetres>asked.criteria.maxSixPointPenetrationMetres)) return false;
     refs.add(row.ref);
     hashes.add(row.sha256);
   }

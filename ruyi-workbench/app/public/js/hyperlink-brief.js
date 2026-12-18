@@ -1,11 +1,12 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle, projectCopyButton, coverageDetails } from './hyperlink-controls.js';
+import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle,
+  projectCopyButton, coverageDetails, soleFields, shortlistDetails } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
 import { briefHandoff, usageDetails, renderBriefList } from './hyperlink-set.js';
 import { timingEditor, showTiming, verifyTimingSource } from './hyperlink-timing.js';
 import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
-  routeModes, routeSettings, directionKeys
+  routeModes, routeSettings, directionKeys, soleParams
 } from './hyperlink-brief-model.js';
 
 const example = {
@@ -167,6 +168,7 @@ function preview(result,data,request,ctx) {
   }
   result.replaceChildren(summary,estimate,usageDetails(budget));
   showTiming(result,data,ctx,request);
+  shortlistDetails(result,data,ctx);
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
   if (stage==='blocked') { copyReport(result,active,data,request); return; }
   if (runId(data.audition?.run)) {
@@ -298,7 +300,8 @@ function renderSingle(host,ctx,item,memory) {
   cues.panel.append(cueGrid,cueHelp);
   form.append(cues.wrap);
   const path=pathEditor(values,seconds);
-  form.append(path.wrap);
+  const foot=soleFields(values);
+  form.append(path.wrap,foot.wrap);
   const budget=group('briefBudget');
   const fields=el('div','hl-brief-limit');
   for (const [key,limit] of Object.entries(budgetMax)) {
@@ -407,7 +410,7 @@ function renderSingle(host,ctx,item,memory) {
     memory.ref=fields.reuse?item?.ref:null;
     memory.sha=fields.reuse?item?.sha256:null;
     const editing=timing.sync(memory.ref?referenceSource(item):null,null,
-      briefConstraints(json.value,seconds.valueAsNumber,fields.loopMode)?.groundMetres);
+      foot.read().groundMetres??briefConstraints(json.value,seconds.valueAsNumber,fields.loopMode)?.groundMetres);
     lockPreset();
     for (const input of [...budgetFields,field('steps')]) input.disabled=editing;
     effort.closest('label').hidden=budget.wrap.hidden=editing;
@@ -453,7 +456,8 @@ function renderSingle(host,ctx,item,memory) {
       presetLimits(effort.value,memory.customLimits||{samples:number('samples'),budget:configured()});
     const cueValues=Object.fromEntries(controls.filter(({control})=>!control.disabled && control.value!=='')
       .map(({key,control})=>[key,control.valueAsNumber]));
-    let brief=limits && briefParams({...v,...limits,cues:cueValues,route:path.read(),ref:memory.ref,query:memory.ref?'':v.query.trim(),
+    const sole=foot.read();
+    let brief=limits && briefParams({...v,...limits,...sole,cues:cueValues,route:path.read(),ref:memory.ref,query:memory.ref?'':v.query.trim(),
       skeleton:v.skeleton.trim(),steps:editing?24:number('steps'),seconds:number('seconds')});
     let prompt;
     if (brief && editing) {
@@ -472,15 +476,19 @@ function renderSingle(host,ctx,item,memory) {
     if (!brief || !form.checkValidity()) {
       const invalid=form.querySelector(':invalid');
       const parsed=briefConstraints(json.value,seconds.valueAsNumber,v.loopMode);
+      const directionOrder=cueValues.forwardMinFraction>cueValues.forwardMaxFraction;
+      // Like the route check: report a field's own error before a cross-field disagreement.
+      const soleConflict=parsed && !invalid && !directionOrder && !soleParams(parsed,sole.soleMm,sole.groundMetres);
       const conflict=parsed && !cueConstraints(v.activity,cueValues,parsed.criteria);
       const routeConflict=parsed && !invalid && !routeSettings(path.read(),seconds.valueAsNumber,parsed);
-      const directionOrder=cueValues.forwardMinFraction>cueValues.forwardMaxFraction;
-      const target=invalid || (directionOrder?field('forwardMaxFraction'):!parsed || conflict || routeConflict?json:skeleton);
+      const target=invalid || (directionOrder?field('forwardMaxFraction'):!parsed || conflict || routeConflict || soleConflict?json:skeleton);
       const parent=target.closest('details');
       if (parent) parent.open=true;
       if (conflict && !directionOrder && !cues.wrap.hidden) cues.wrap.open=true;
       if (routeConflict) path.wrap.open=true;
-      const error=directionGrid.contains(target)?'directionInvalid':invalid && path.wrap.contains(invalid)?'routeBad':routeConflict?'routeConflict':
+      if (soleConflict) foot.wrap.open=true;
+      const error=foot.wrap.contains(target)?'soleInvalid':soleConflict?'soleConflict':
+        directionGrid.contains(target)?'directionInvalid':invalid && path.wrap.contains(invalid)?'routeBad':routeConflict?'routeConflict':
         invalid && cueGrid.contains(invalid)?'cueLimitBad':conflict?'cueLimitConflict':!parsed?'briefBadJson':'briefBad';
       warning.textContent=text(error);
       target.closest('label')?.after(warning);

@@ -1426,7 +1426,7 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
   const {cueKeys,cueBounds,routeModes}=await preflight;
-  const {footLockReasons,cycleReasons}=await model;
+  const {footLockReasons,cycleReasons,soleJoints}=await model;
   const {setStates,setStages}=await actionSet;
   const {sequencePresets,gestures,stepScores}=await sequence;
   const {gestureReasons}=await anatomy;
@@ -1435,7 +1435,7 @@ test('project view labels, message parameters and documentation mirrors stay in 
   const {timeReasons}=await timing;
   for (const [section,names] of Object.entries({activity:[...activities,'step'],style:styles,briefStage:stages,
     stepReason:Object.keys(stepScores),stepFrame:['takeoff','landing'],
-    costKind:costKinds,timing:costClocks,costState:costStates,
+    costKind:costKinds,timing:costClocks,costState:costStates,soleJoint:soleJoints,
     mapAdviceReason:timeReasons,mapChoice:['regression','accepted','missing_evidence','no_change'],
     setState:setStates,setStage:setStages,setSource:['library','generated'],briefMode:['single','set','sequence','lookup'],
     seqPreset:[...Object.keys(sequencePresets),'beats'],seqGesture:gestures,beatIssue:beatIssues,
@@ -1663,6 +1663,100 @@ test('body edit receipts reject changed sources, excess budgets, expanded billin
     {generatedFrames:60},{preservedFrames:60},{blendFrames:29},{bodyPart:'unknown'}])
     assert.ok(!checkedBrief({...result,patch:{...patch,...change}},null));
   assert.ok(!checkedBrief({...result,patch:{...patch,bodyPart:'head'}},brief));
+});
+
+test('six-point evidence retains signed Y, missing planes, true zero depth and absolute frame bounds',async()=>{
+  const {soleEvidence,checkedAnalysis}=await model;
+  const v={status:'measured',points:6,minimumMetres:-.03393095328821327,firstPeakFrame:68,side:'right',
+    joint:'right-toe-end',groundMetres:0,maxPenetrationMetres:.03393095328821327};
+  const inspect=changes=>soleEvidence({...v,...changes},63,90,77);
+  assert.deepEqual(inspect({}),v);
+  assert.ok(inspect({groundMetres:null,maxPenetrationMetres:null}));
+  assert.ok(inspect({minimumMetres:.0032539419127161073,firstPeakFrame:89,maxPenetrationMetres:0}));
+  assert.ok(inspect({groundMetres:-.1,maxPenetrationMetres:0}));
+  for (const change of [{firstPeakFrame:62},{firstPeakFrame:90},{firstPeakFrame:68.5},{side:'left'},
+    {joint:'right-knee'},{groundMetres:null},{groundMetres:-.1},{minimumMetres:null},
+    {maxPenetrationMetres:0},{status:'failed'},{points:4},{unknown:0}]) assert.equal(inspect(change),null);
+  const missing={status:'unavailable',points:4,minimumMetres:null,firstPeakFrame:null,side:null,joint:null,
+    groundMetres:0,maxPenetrationMetres:null};
+  for (const n of [22,30,34]) {
+    assert.equal(soleEvidence(v,63,90,n),null);
+    assert.deepEqual(soleEvidence(missing,63,90,n),missing);
+    assert.equal(soleEvidence({...missing,maxPenetrationMetres:0},63,90,n),null);
+  }
+  const analysis={sourceStart:63,sourceEnd:90,status:'measured',metrics:{groundMetres:0,footClearance:v}};
+  const clip={frames:270,joints:77,analysis};
+  assert.ok(checkedAnalysis(clip));
+  assert.ok(!checkedAnalysis({...clip,analysis:{...analysis,sourceStart:69}}));
+  assert.ok(!checkedAnalysis({...clip,analysis:{...analysis,metrics:{...analysis.metrics,groundMetres:.1}}}));
+});
+
+test('six-point trial checks bind a first minimum to its point, window and exact measured or missing depth',async()=>{
+  const {auditionEvidence}=await anatomy;
+  const {shortlistSoles}=await preflight;
+  const v={status:'measured',points:6,minimumMetres:-.038751040480411,firstPeakFrame:55,side:'right',
+    joint:'right-toe-end',groundMetres:0,maxPenetrationMetres:.038751040480411};
+  const issue={metric:'maxSixPointPenetrationMetres',value:v.maxPenetrationMetres,limit:0,
+    joint:v.joint,action:'review_foot_clearance',frames:[55,56]};
+  const candidate={index:1,frames:270,joints:77,status:'failed',eligible:false,score:50,issueCount:1,issues:[issue],
+    checks:{criteria:'failed'},sha256:sourceSha256,metrics:{footClearance:v,maxSixPointPenetrationMetres:issue.value}};
+  const trial={schema:'ruyi.motion.audition.v1',reviewRequired:true,count:1,status:'failed',eligibleCount:0,recommendedIndex:null};
+  const inspect=patch=>auditionEvidence({...trial,candidates:[{...candidate,...patch}]});
+  assert.ok(inspect({}));
+  for (const change of [{frames:[54,55]},{frames:[55,57]},{joint:'left-toe-end'},{value:.04},{action:'review_intent'}])
+    assert.ok(!inspect({issues:[{...issue,...change}]}));
+  for (const metrics of [{footClearance:v},{maxSixPointPenetrationMetres:0},
+    {...candidate.metrics,maxSixPointPenetrationMetres:0},{}]) assert.ok(!inspect({metrics}));
+  const check=(row,match=item)=>shortlistSoles({matches:[match],audition:{run,shortlist:[
+    {ref:item.ref,status:'failed',footClearance:v,...row}]}});
+  assert.equal(check({})[0].source.sha256,item.sha256);
+  assert.equal(check({}, {...item,frames:55}),null);
+  assert.equal(check({ref:'private'}),null);
+  assert.equal(check({footClearance:{...v,groundMetres:null,maxPenetrationMetres:null}}),null);
+});
+
+test('optional six-point controls preserve existing units and independent per-clip and per-phase checks',async()=>{
+  const {briefParams,briefConstraints,defaultBudget}=await preflight;
+  const {setParams}=await actionSet;
+  const {sequenceRequest}=await sequence;
+  const common={skeleton:'somaskel77',steps:24,style:'neutral',seconds:2,activity:'idle',query:'',samples:1,
+    effort:'stock',constrained:false,budget:defaultBudget,constraints:''};
+  assert.equal(briefParams(common).criteria,undefined);
+  const limits={groundMetres:0,soleMm:2.5};
+  const criteria={maxSixPointPenetrationMetres:.0025};
+  assert.deepEqual(briefParams({...common,...limits}).criteria,criteria);
+  assert.ok(briefParams({...common,...limits,constraints:JSON.stringify({criteria,groundMetres:0})}));
+  for (const patch of [{soleMm:-1},{soleMm:10000.1},{soleMm:NaN},{groundMetres:10001},
+    {constraints:'{"groundMetres":0.1}'},{constraints:'{"criteria":{"maxSixPointPenetrationMetres":2.5}}'}])
+    assert.equal(briefParams({...common,...limits,...patch}),null);
+  // Decimal millimetres must reach the same double that JSON gives for the same metres.
+  for (const [mm,json] of [[2.1,'0.0021'],[4.1,'0.0041'],[0.3,'0.0003'],[999.9,'0.9999'],[0.1,'0.0001']]) {
+    const metres=JSON.parse(json);
+    assert.deepEqual(briefParams({...common,groundMetres:0,soleMm:mm}).criteria,{maxSixPointPenetrationMetres:metres});
+    assert.ok(briefParams({...common,groundMetres:0,soleMm:mm,
+      constraints:JSON.stringify({criteria:{maxSixPointPenetrationMetres:metres}})}),String(mm));
+  }
+  // One correctly rounded division is exactly the double JSON parses from that decimal text.
+  for (let tenths=0;tenths<=100000;tenths++) {
+    const mm=tenths/10,metres=tenths/10000;
+    if (briefParams({...common,groundMetres:0,soleMm:mm}).criteria.maxSixPointPenetrationMetres!==metres)
+      assert.fail('mm '+mm);
+  }
+  assert.ok(briefConstraints('{"criteria":{"maxSixPointPenetrationMetres":10}}',2));
+  assert.equal(briefConstraints('{"criteria":{"maxSixPointPenetrationMetres":10.1}}',2),null);
+  const actions=[{activity:'idle',seconds:2},{activity:'walk',seconds:1}];
+  const set=setParams({...common,...limits,actions});
+  assert.equal(set.budget.frameSteps,0);
+  assert.deepEqual(set.actions,actions.map(row=>({...row,groundMetres:0,criteria})));
+  const v={...common,...limits,wholeStepsMin:1,wholeStepsMax:1,transition:5,
+    phases:[actions[0],{activity:'step',seconds:1,soleMm:0}]};
+  const req=sequenceRequest(v).brief;
+  assert.deepEqual(req.criteria,{...criteria,stepsMin:1,stepsMax:1});
+  assert.deepEqual(req.phases[1].criteria,{maxSixPointPenetrationMetres:0,stepsMin:1,stepsMax:1});
+  assert.equal(req.phases[0].criteria,undefined);
+  assert.equal(req.groundMetres,0);
+  assert.equal(sequenceRequest({...v,wholeJson:'{"criteria":{"maxSixPointPenetrationMetres":0}}'}).error,'seqWholeCheck');
+  assert.equal(sequenceRequest({...v,phases:[actions[0],{...v.phases[1],soleMm:-1}]}).error,'seqCondition');
 });
 
 const usage=import(pathToFileURL(path.join(root,'js/hyperlink-cost-model.js')).href);

@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { auditionTiming } from './hyperlink-timing.js';
 import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
-import { text, note, heading, label, group, badge, button, stepDetails } from './hyperlink-controls.js';
+import { text, note, heading, label, group, badge, button, stepDetails, soleDetails } from './hyperlink-controls.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
   styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence, gripEvidence,
@@ -613,6 +613,9 @@ function trialChecks(panel,c,openClip,window) {
   }
   if (tests.childElementCount) panel.append(tests);
   footfallDetails(panel,c,openClip,window?.startFrame,window?.endFrame);
+  const issue=c.issues.find(i=>i.metric==='maxSixPointPenetrationMetres');
+  const jump=c.ref && (f=>openClip(c.ref,c.sha256,{ref:c.ref,sha256:c.sha256,frames:c.frames,start:f,end:f+1}));
+  soleDetails(panel,c.metrics?.footClearance,jump,issue?.limit);
   propDetails(panel,c,openClip);
   routeDetails(panel,c,openClip);
   const grip=gripDetails(panel,c,openClip);
@@ -621,7 +624,8 @@ function trialChecks(panel,c,openClip,window) {
     panel.append(note(text('cueSignal.forwardFraction')+' · '+signalValue('forwardFraction',c.metrics.forwardFraction)));
   }
   for (const issue of c.issues) {
-    if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ' || grip && issue.metric==='grip') continue;
+    if (issue.metric==='carriedBox' || issue.metric==='trajectoryXZ' || issue.metric==='maxSixPointPenetrationMetres' ||
+        grip && issue.metric==='grip') continue;
     trialFinding(panel,c,trialIssueLabel(issue),issue.frames,openClip);
   }
   if (direction && !c.intent) panel.append(note(text('directionHelp')));
