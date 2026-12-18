@@ -31,6 +31,7 @@ const RuyiMotionSequence=(()=>{
     for (const part of input) {
       if (!policy.fields(part,allowed) || !activity.includes(part.activity) || !policy.finite(part.seconds,1,10) ||
           part.gesture!==undefined && !cues.includes(part.gesture) ||
+          part.criteria?.pinTargets!==undefined ||
           part.hand!==undefined && (!part.gesture || part.gesture==='look-up' || !['left','right'].includes(part.hand))) return;
       const {activity:kind,gesture,hand='right',seconds,...constraints}=part;
       if (kind==='step') {
@@ -176,6 +177,7 @@ const RuyiMotionSequence=(()=>{
     const feet=(c,props)=>c?.maxSixPointPenetrationMetres===undefined ||
       !!props?.criteria?.properties?.maxSixPointPenetrationMetres;
     if (!feet(plan.checks?.criteria,properties)) return false;
+    if (plan.checks?.criteria?.pinTargets!==undefined && !properties?.criteria?.properties?.pinTargets) return false;
     if (counts(plan.checks?.criteria) && (!properties?.criteria?.properties?.stepsMin ||
         !properties.criteria.properties.stepsMax)) return false;
     if (!plan.sequence) return true;

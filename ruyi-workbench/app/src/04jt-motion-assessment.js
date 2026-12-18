@@ -1,7 +1,7 @@
 // The host only keeps measurements with explicit units, checked counts and
 // source-relative frames. A failed measurement is an intact diagnostic.
 const RuyiMotionAssessment=(()=>{
-  const {finite,integer,angles,bounds,joints,spaceKeys,activities,styles,criterionBounds}=RuyiMotionPolicy;
+  const {finite,integer,angles,bounds,joints,spaceKeys,activities,styles,criterionBounds,pinTargets:validPinTargets}=RuyiMotionPolicy;
   const hash=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
   const clean=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
   const number=n=>finite(n,-1e12,1e12);
@@ -337,30 +337,147 @@ const RuyiMotionAssessment=(()=>{
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path','review_carried_box','review_intent','review_trajectory','review_foot_clearance'];
+    'review_loop','review_path','review_carried_box','review_intent','review_trajectory','review_foot_clearance',
+    'review_pose_pin'];
+  const pinReasons=['outside_clip','missing_neighbour','missing_evidence','estimated_source','unsupported_rig','unsupported_rate'];
+  const pinQuantities=['distanceMetres','rotationDegrees','velocityGapMetresPerSecond','angularGapDegreesPerSecond'];
+  const pinNonneg=v=>Number.isFinite(v) && v>=0 && !Object.is(v,-0);
+  const pinNeighbour=(key,source)=>!key.join?0:
+    (key.join.order==='source_then_target')===(source===true)?-1:1;
+  function pinLimits(key) {
+    const full=key.type==='fullbody', join=key.join!==undefined;
+    return {distanceMetres:key.maxDistanceMetres,
+      ...(full?{rotationDegrees:key.maxRotationDegrees}:{}),
+      ...(join?{velocityGapMetresPerSecond:key.join.maxVelocityGapMetresPerSecond}:{}),
+      ...(full&&join?{angularGapDegreesPerSecond:key.join.maxAngularGapDegreesPerSecond}:{})};
+  }
+  function pinFrames(key) {
+    const t=key.targetFrame, n=pinNeighbour(key,false);
+    return [Math.min(t,t+n),Math.max(t,t+n)+1];
+  }
+  function pinSummary(v) {
+    if (!v || Array.isArray(v) || typeof v!=='object' || Object.keys(v).length!==5 ||
+        !['sourceSha256','frames','fps','skeleton','keys'].every(k=>Object.hasOwn(v,k)) ||
+        !hash(v.sourceSha256) || !integer(v.frames,3,9600) || v.fps!==30 || v.skeleton!=='somaskel77' ||
+        !validPinTargets({source:'pin.npz',keys:v.keys})) return;
+    if (!v.keys.every(k=>{
+      const s=k.sourceFrame, adjacent=s+pinNeighbour(k,true);
+      return 0<=s && s<v.frames && 0<=adjacent && adjacent<v.frames;
+    })) return;
+    return clean(v,['sourceSha256','frames','fps','skeleton','keys']);
+  }
+  function pinExpectedRow(row,key,frames) {
+    if (!row || Array.isArray(row) || typeof row!=='object' || Object.keys(row).length!==6 ||
+        !['status','distanceMetres','rotationDegrees','velocityGapMetresPerSecond','angularGapDegreesPerSecond','reason']
+          .every(k=>Object.hasOwn(row,k))) return;
+    const t=key.targetFrame, nb=t+pinNeighbour(key,false);
+    const inside=t>=0 && t<frames, adjacent=nb>=0 && nb<frames;
+    if (row.status==='inconclusive') {
+      if ([row.distanceMetres,row.rotationDegrees,row.velocityGapMetresPerSecond,row.angularGapDegreesPerSecond]
+            .some(n=>n!==null) || !pinReasons.includes(row.reason) ||
+          row.reason==='outside_clip' && inside ||
+          row.reason==='missing_neighbour' && !(inside && !adjacent)) return;
+      return 'inconclusive';
+    }
+    if (!inside || !adjacent || row.reason!==null) return;
+    const full=key.type==='fullbody', join=key.join!==undefined;
+    if (!pinNonneg(row.distanceMetres) ||
+        (full ? !pinNonneg(row.rotationDegrees) || row.rotationDegrees>180 : row.rotationDegrees!==null) ||
+        (join ? !pinNonneg(row.velocityGapMetresPerSecond) : row.velocityGapMetresPerSecond!==null) ||
+        (full&&join ? !pinNonneg(row.angularGapDegreesPerSecond) : row.angularGapDegreesPerSecond!==null)) return;
+    const limits=pinLimits(key);
+    return pinQuantities.some(k=>Object.hasOwn(limits,k) && row[k]>limits[k])?'failed':'passed';
+  }
+  function pinRows(raw,keys,frames) {
+    if (!Array.isArray(raw) || raw.length!==keys.length || !integer(frames,3,9600)) return;
+    const rows=[];
+    for (const [i,r] of raw.entries()) {
+      const status=pinExpectedRow(r,keys[i],frames);
+      if (!status || status!==r.status) return;
+      rows.push(clean(r,['status','distanceMetres','rotationDegrees','velocityGapMetresPerSecond',
+        'angularGapDegreesPerSecond','reason']));
+    }
+    return rows;
+  }
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
         !Array.isArray(v.candidates) || v.candidates.length!==v.count || v.reviewRequired!==true ||
-        !Array.isArray(link.sources) || link.sources.length!==v.count+Number(v.reference!==undefined) ||
+        !Array.isArray(link.sources) ||
         new Set(link.sources).size!==link.sources.length ||
         !link.sources.every(s=>typeof s==='string' && hash(link.sourceHashes?.[s])) ||
         v.briefId!==undefined && !hash(v.briefId)) return;
+    let pin;
+    if (v.pinTargets!==undefined) {
+      pin=pinSummary(v.pinTargets);
+      if (!pin) return;
+      const request=link.request?.criteria?.pinTargets||link.request?.pinTargets||link.criteria?.pinTargets;
+      const top=link.request??link.criteria;
+      if (request!==undefined && top?.sourceFps!==undefined && top.sourceFps!==30) return;
+      if ((link.request!==undefined||link.criteria!==undefined) && request===undefined ||
+          request!==undefined && (!validPinTargets(request) ||
+          !link.sources.includes(request.source) || !link.sourceHashes?.[request.source] ||
+          link.sourceHashes[request.source]!==pin.sourceSha256 ||
+          !same(request.keys,pin.keys))) return;
+      const n=v.count,r=Number(v.reference!==undefined);
+      if (link.sources.length!==n+r && link.sources.length!==n+r+1) return;
+      if (link.sources.length===n+r+1) {
+        if (link.sourceHashes[link.sources[n]]!==pin.sourceSha256) return;
+      } else if (!link.sources.slice(0,n).some(s=>link.sourceHashes[s]===pin.sourceSha256) &&
+                 !(r===1 && link.sourceHashes[link.sources.at(-1)]===pin.sourceSha256)) return;
+    } else {
+      if (link.sources.length!==v.count+Number(v.reference!==undefined) ||
+          (link.request?.criteria?.pinTargets||link.request?.pinTargets||link.criteria?.pinTargets)!==undefined) return;
+    }
     if (v.intent!==undefined && !RuyiMotionPolicy.intents.includes(v.intent)) return;
     if ((v.phaseCount!==undefined || v.phasesSha256!==undefined) &&
         (v.intent!==undefined || !integer(v.phaseCount,2,8) || v.phaseCount*v.count>24 || !hash(v.phasesSha256))) return;
     const out=clean(v,['schema','count','eligibleCount','recommendedIndex','briefId','status','reviewRequired','intent','phaseCount','phasesSha256']);
+    if (pin) out.pinTargets=pin;
     if (v.reference!==undefined) {
       out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
       if (!out.reference) return;
     }
-    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ',...angles,...Object.keys(qualityLimits),
+    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ','pinTargets',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     const numKeys=[...auditionMetrics,'steps','frames','horizontalPathMetres','targetErrorMetres',...Object.keys(qualityLimits)];
+    function pinGates(rows,keys) {
+      const issues=[];
+      for (const [i,m] of rows.entries()) {
+        if (m.status==='inconclusive') {
+          issues.push({metric:'pinTargets',action:'missing_evidence',value:null,limit:null,pin:i,frames:null});
+        } else if (m.status==='failed') {
+          const key=keys[i], limits=pinLimits(key);
+          const quantity=pinQuantities.find(k=>Object.hasOwn(limits,k) && m[k]>limits[k]);
+          issues.push({metric:'pinTargets',action:'review_pose_pin',value:m[quantity],limit:limits[quantity],
+            pin:i,quantity,frames:pinFrames(key)});
+        }
+      }
+      return issues;
+    }
+    function pinExempt(c,phased) {
+      if (!c.metrics || typeof c.metrics!=='object' || Array.isArray(c.metrics) || Object.keys(c.metrics).length) return false;
+      if (!c.checks || typeof c.checks!=='object' || Array.isArray(c.checks) ||
+          !Object.keys(c.checks).every(k=>k==='phases')) return false;
+      if (c.eligible!==false || !['failed','inconclusive'].includes(c.status)) return false;
+      if (!Array.isArray(c.issues) || !c.issues.length ||
+          !c.issues.every(i=>i?.metric!=='pinTargets') ||
+          c.issues[0]?.action!=='missing_evidence' || c.issues[0]?.metric==='pinTargets') return false;
+      if (!Number.isSafeInteger(c.issueCount) || c.issueCount<c.issues.length) return false;
+      if ((c.phases!==undefined)!==phased) return false;
+      if (!phased && (c.status!=='inconclusive' || c.issues.length!==1 || c.issueCount!==1)) return false;
+      return true;
+    }
     function readMetrics(raw,lo,hi,scoped=false,frames=hi,count) {
       if (!raw || typeof raw!=='object' || Array.isArray(raw)) return;
       const values=clean(raw,numKeys);
       const m={...values,...clean(raw,['stepSupportStatus','stepFrames','stepContext'])};
+      if (Object.hasOwn(raw,'pinTargets')) {
+        if (scoped || !out.pinTargets) return;
+        const rows=pinRows(raw.pinTargets,out.pinTargets.keys,frames);
+        if (!rows) return;
+        m.pinTargets=rows;
+      }
       if (raw.footClearance!==undefined || Object.hasOwn(raw,six)) {
         const proof=footClearance(raw.footClearance,lo,hi,count);
         if (!proof || proof.groundMetres===null || proof.maxPenetrationMetres!==m[six]) return;
@@ -378,12 +495,35 @@ const RuyiMotionAssessment=(()=>{
       if (a?.phaseIndex!==index) return;
       if (missing) return a.metric==='phaseWindow' && a.value===null && a.frames===null &&
         a.action==='missing_evidence'?clean(a,['phaseIndex','metric','value','action','frames']):undefined;
+      const pinIssue=a?.metric==='pinTargets';
       if (!issuesAllowed.includes(a?.metric) || !actions.includes(a.action) ||
-          a.value!==null && !number(a.value) || a.limit!==undefined && !number(a.limit) ||
+          !pinIssue && a.value!==null && !number(a.value) || !pinIssue && a.limit!==undefined && !number(a.limit) ||
+          pinIssue && (a.limit!==null && !number(a.limit) || index!==undefined || a.joint!==undefined ||
+            !['missing_evidence','review_pose_pin'].includes(a.action)) ||
+          !pinIssue && (a.pin!==undefined || a.quantity!==undefined) ||
+          a.action==='review_pose_pin' && !pinIssue ||
           a.joint!==undefined && !(a.metric===six?points:joints).includes(a.joint) ||
           a.action==='review_foot_clearance' && a.metric!==six ||
-          a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
+          !pinIssue && a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
           integer(a.frames[0],lo,hi-1) && integer(a.frames[1],a.frames[0]+1,hi))) return;
+      if (pinIssue) {
+        const rows=row.metrics.pinTargets;
+        if (!rows || !integer(a.pin,0,rows.length-1)) return;
+        const key=out.pinTargets.keys[a.pin], m=rows[a.pin];
+        if (a.action==='missing_evidence') {
+          if (m.status!=='inconclusive' || a.value!==null || a.limit!==null ||
+              a.quantity!==undefined || a.frames!==null) return;
+        } else {
+          if (m.status!=='failed') return;
+          const frames=pinFrames(key), limits=pinLimits(key);
+          const first=pinQuantities.find(k=>Object.hasOwn(limits,k) && m[k]>limits[k]);
+          if (!Array.isArray(a.frames) || a.frames.length!==2 ||
+              a.frames[0]!==frames[0] || a.frames[1]!==frames[1] ||
+              !integer(row.frames,1,9600) || frames[0]<0 || frames[1]>row.frames ||
+              first!==a.quantity || a.value!==m[a.quantity] || a.limit!==limits[a.quantity]) return;
+        }
+        return clean(a,['phaseIndex','metric','action','value','limit','joint','pin','quantity','frames']);
+      }
       if (a.metric===six) {
         const f=row.metrics.footClearance;
         if (!f || a.value!==row.metrics[six] || !finite(a.limit,0,10) ||
@@ -413,7 +553,7 @@ const RuyiMotionAssessment=(()=>{
               (a.metric==='stepsMin'?a.value>=a.limit:a.value<=a.limit))) return;
       }
       if (index && Object.hasOwn(phase.measured,a.metric) && a.value!==row.metrics[phase.measured[a.metric]]) return;
-      return clean(a,['phaseIndex','metric','action','value','limit','joint','frames']);
+      return clean(a,['phaseIndex','metric','action','value','limit','joint','pin','quantity','frames']);
     }
     out.candidates=[];
     for (const c of v.candidates) {
@@ -445,6 +585,14 @@ const RuyiMotionAssessment=(()=>{
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria','phases']);
       if (row.metrics.footClearance && (!row.checks.criteria ||
           row.metrics.footClearance.status==='unavailable' && row.checks.criteria==='passed')) return;
+      if (out.pinTargets) {
+        if (row.metrics.pinTargets) {
+          const failed=row.metrics.pinTargets.some(r=>r.status==='failed');
+          const unknown=row.metrics.pinTargets.some(r=>r.status==='inconclusive');
+          if (!row.checks.criteria || failed && (row.checks.criteria!=='failed' || row.eligible) ||
+              unknown && (row.checks.criteria==='passed' || row.eligible)) return;
+        } else if (!pinExempt(c,out.phaseCount!==undefined)) return;
+      }
       const checks=Object.values(row.checks);
       if (!checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
@@ -458,6 +606,14 @@ const RuyiMotionAssessment=(()=>{
           detail.endFrame>c.frames);
         if (!issue) return;
         row.issues.push(issue);
+      }
+      if (out.pinTargets && row.metrics.pinTargets) {
+        const expected=pinGates(row.metrics.pinTargets,out.pinTargets.keys);
+        const present=row.issues.filter(i=>i.metric==='pinTargets');
+        if (c.issueCount<expected.length ||
+            present.some((x,i)=>present.findIndex(y=>same(x,y))!==i) ||
+            !present.every(x=>expected.some(y=>same(x,y))) ||
+            c.issueCount===c.issues.length && present.length!==expected.length) return;
       }
       out.candidates.push(row);
     }

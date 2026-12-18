@@ -37749,11 +37749,34 @@ const RuyiMotionPolicy=(()=>{
       v.obstacles.every(b=>fields(b,['boxMin','boxMax']) && vector(b.boxMin) &&
         vector(b.boxMax) && b.boxMin.every((x,i)=>x<b.boxMax[i]));
   }
+  const pinTypes=['fullbody','left-hand','right-hand','left-foot','right-foot'];
+  const pinOrders=['source_then_target','target_then_source'];
+  function pinKey(k) {
+    if (!fields(k,['type','sourceFrame','targetFrame','maxDistanceMetres','maxRotationDegrees','join']) ||
+        !pinTypes.includes(k.type) || !integer(k.sourceFrame,0,3599) || !integer(k.targetFrame,0,3599) ||
+        !finite(k.maxDistanceMetres,0,10) ||
+        (k.type==='fullbody' ? !finite(k.maxRotationDegrees,0,180) : k.maxRotationDegrees!==undefined)) return false;
+    if (k.join===undefined) return true;
+    const j=k.join;
+    return fields(j,['order','maxVelocityGapMetresPerSecond','maxAngularGapDegreesPerSecond']) &&
+      pinOrders.includes(j.order) && finite(j.maxVelocityGapMetresPerSecond,0,1000) &&
+      (k.type==='fullbody' ? finite(j.maxAngularGapDegreesPerSecond,0,21600) :
+        j.maxAngularGapDegreesPerSecond===undefined);
+  }
+  function pinTargets(v) {
+    if (!fields(v,['source','keys']) || typeof v.source!=='string' || !v.source ||
+        v.source.length>512 || !/\.npz$/i.test(v.source) || /[\\:\0]/.test(v.source) ||
+        !v.source.split('/').every(part=>part && part!=='.' && part!=='..') ||
+        !list(v.keys,16) || !v.keys.every(pinKey)) return false;
+    // A target frame holds either one whole-body pin or distinct end effectors.
+    return v.keys.every((k,i)=>v.keys.slice(0,i).every(o=>o.targetFrame!==k.targetFrame ||
+      o.type!==k.type && o.type!=='fullbody' && k.type!=='fullbody'));
+  }
   const route=v=>list(v,64) && v.every((p,i,points)=>
     fields(p,['frame','x','z']) && integer(p.frame,i?points[i-1].frame+1:0,9599) &&
     finite(p.x,-10000,10000) && finite(p.z,-10000,10000));
   function criteria(v,loopMode) {
-    if (!fields(v,['grip','carriedBox','trajectoryXZ',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    if (!fields(v,['grip','carriedBox','trajectoryXZ','pinTargets',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
     for (const [k,n] of Object.entries(v)) {
       if (k==='trajectoryXZ') {
         if (!fields(n,['points','mode','toleranceMetres']) || !route(n.points) ||
@@ -37762,6 +37785,10 @@ const RuyiMotionPolicy=(()=>{
       }
       if (k==='carriedBox') {
         if (!carriedBox(n)) return false;
+        continue;
+      }
+      if (k==='pinTargets') {
+        if (!pinTargets(n)) return false;
         continue;
       }
       if (k==='grip') {
@@ -37776,7 +37803,7 @@ const RuyiMotionPolicy=(()=>{
     return true;
   }
   return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
-    criteria,criterionBounds,joints,effectors,intents,route});
+    criteria,criterionBounds,joints,effectors,intents,route,pinTargets});
 })();
 
 // Independently check the edit coordinates and the guard on the returned
@@ -38033,6 +38060,7 @@ const RuyiMotionPhases=(()=>{
       const r=c.phases[i];
       if (p.startFrame!==r.startFrame || p.endFrame!==r.endFrame || p.intent!==r.intent?.activity ||
           p.gesture!==r.gesture?.kind || p.gesture && p.gesture!=='look-up' && (p.hand??'right')!==r.gesture?.hand ||
+          p.criteria?.pinTargets!==undefined ||
           hard.some(k=>!!p[k]!==Object.hasOwn(r.checks,k))) return false;
       if (p.endFrame>c.frames) return r.status==='inconclusive';
       if (p.criteria?.maxSixPointPenetrationMetres!==undefined &&
@@ -38143,7 +38171,7 @@ const RuyiMotionPhases=(()=>{
 // The host only keeps measurements with explicit units, checked counts and
 // source-relative frames. A failed measurement is an intact diagnostic.
 const RuyiMotionAssessment=(()=>{
-  const {finite,integer,angles,bounds,joints,spaceKeys,activities,styles,criterionBounds}=RuyiMotionPolicy;
+  const {finite,integer,angles,bounds,joints,spaceKeys,activities,styles,criterionBounds,pinTargets:validPinTargets}=RuyiMotionPolicy;
   const hash=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
   const clean=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
   const number=n=>finite(n,-1e12,1e12);
@@ -38479,30 +38507,147 @@ const RuyiMotionAssessment=(()=>{
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
     'review_effector','review_scene_contact','review_scene_collision','review_space_collision','review_reach',
-    'review_loop','review_path','review_carried_box','review_intent','review_trajectory','review_foot_clearance'];
+    'review_loop','review_path','review_carried_box','review_intent','review_trajectory','review_foot_clearance',
+    'review_pose_pin'];
+  const pinReasons=['outside_clip','missing_neighbour','missing_evidence','estimated_source','unsupported_rig','unsupported_rate'];
+  const pinQuantities=['distanceMetres','rotationDegrees','velocityGapMetresPerSecond','angularGapDegreesPerSecond'];
+  const pinNonneg=v=>Number.isFinite(v) && v>=0 && !Object.is(v,-0);
+  const pinNeighbour=(key,source)=>!key.join?0:
+    (key.join.order==='source_then_target')===(source===true)?-1:1;
+  function pinLimits(key) {
+    const full=key.type==='fullbody', join=key.join!==undefined;
+    return {distanceMetres:key.maxDistanceMetres,
+      ...(full?{rotationDegrees:key.maxRotationDegrees}:{}),
+      ...(join?{velocityGapMetresPerSecond:key.join.maxVelocityGapMetresPerSecond}:{}),
+      ...(full&&join?{angularGapDegreesPerSecond:key.join.maxAngularGapDegreesPerSecond}:{})};
+  }
+  function pinFrames(key) {
+    const t=key.targetFrame, n=pinNeighbour(key,false);
+    return [Math.min(t,t+n),Math.max(t,t+n)+1];
+  }
+  function pinSummary(v) {
+    if (!v || Array.isArray(v) || typeof v!=='object' || Object.keys(v).length!==5 ||
+        !['sourceSha256','frames','fps','skeleton','keys'].every(k=>Object.hasOwn(v,k)) ||
+        !hash(v.sourceSha256) || !integer(v.frames,3,9600) || v.fps!==30 || v.skeleton!=='somaskel77' ||
+        !validPinTargets({source:'pin.npz',keys:v.keys})) return;
+    if (!v.keys.every(k=>{
+      const s=k.sourceFrame, adjacent=s+pinNeighbour(k,true);
+      return 0<=s && s<v.frames && 0<=adjacent && adjacent<v.frames;
+    })) return;
+    return clean(v,['sourceSha256','frames','fps','skeleton','keys']);
+  }
+  function pinExpectedRow(row,key,frames) {
+    if (!row || Array.isArray(row) || typeof row!=='object' || Object.keys(row).length!==6 ||
+        !['status','distanceMetres','rotationDegrees','velocityGapMetresPerSecond','angularGapDegreesPerSecond','reason']
+          .every(k=>Object.hasOwn(row,k))) return;
+    const t=key.targetFrame, nb=t+pinNeighbour(key,false);
+    const inside=t>=0 && t<frames, adjacent=nb>=0 && nb<frames;
+    if (row.status==='inconclusive') {
+      if ([row.distanceMetres,row.rotationDegrees,row.velocityGapMetresPerSecond,row.angularGapDegreesPerSecond]
+            .some(n=>n!==null) || !pinReasons.includes(row.reason) ||
+          row.reason==='outside_clip' && inside ||
+          row.reason==='missing_neighbour' && !(inside && !adjacent)) return;
+      return 'inconclusive';
+    }
+    if (!inside || !adjacent || row.reason!==null) return;
+    const full=key.type==='fullbody', join=key.join!==undefined;
+    if (!pinNonneg(row.distanceMetres) ||
+        (full ? !pinNonneg(row.rotationDegrees) || row.rotationDegrees>180 : row.rotationDegrees!==null) ||
+        (join ? !pinNonneg(row.velocityGapMetresPerSecond) : row.velocityGapMetresPerSecond!==null) ||
+        (full&&join ? !pinNonneg(row.angularGapDegreesPerSecond) : row.angularGapDegreesPerSecond!==null)) return;
+    const limits=pinLimits(key);
+    return pinQuantities.some(k=>Object.hasOwn(limits,k) && row[k]>limits[k])?'failed':'passed';
+  }
+  function pinRows(raw,keys,frames) {
+    if (!Array.isArray(raw) || raw.length!==keys.length || !integer(frames,3,9600)) return;
+    const rows=[];
+    for (const [i,r] of raw.entries()) {
+      const status=pinExpectedRow(r,keys[i],frames);
+      if (!status || status!==r.status) return;
+      rows.push(clean(r,['status','distanceMetres','rotationDegrees','velocityGapMetresPerSecond',
+        'angularGapDegreesPerSecond','reason']));
+    }
+    return rows;
+  }
   function audition(link,qualityLimits,same) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
         !Array.isArray(v.candidates) || v.candidates.length!==v.count || v.reviewRequired!==true ||
-        !Array.isArray(link.sources) || link.sources.length!==v.count+Number(v.reference!==undefined) ||
+        !Array.isArray(link.sources) ||
         new Set(link.sources).size!==link.sources.length ||
         !link.sources.every(s=>typeof s==='string' && hash(link.sourceHashes?.[s])) ||
         v.briefId!==undefined && !hash(v.briefId)) return;
+    let pin;
+    if (v.pinTargets!==undefined) {
+      pin=pinSummary(v.pinTargets);
+      if (!pin) return;
+      const request=link.request?.criteria?.pinTargets||link.request?.pinTargets||link.criteria?.pinTargets;
+      const top=link.request??link.criteria;
+      if (request!==undefined && top?.sourceFps!==undefined && top.sourceFps!==30) return;
+      if ((link.request!==undefined||link.criteria!==undefined) && request===undefined ||
+          request!==undefined && (!validPinTargets(request) ||
+          !link.sources.includes(request.source) || !link.sourceHashes?.[request.source] ||
+          link.sourceHashes[request.source]!==pin.sourceSha256 ||
+          !same(request.keys,pin.keys))) return;
+      const n=v.count,r=Number(v.reference!==undefined);
+      if (link.sources.length!==n+r && link.sources.length!==n+r+1) return;
+      if (link.sources.length===n+r+1) {
+        if (link.sourceHashes[link.sources[n]]!==pin.sourceSha256) return;
+      } else if (!link.sources.slice(0,n).some(s=>link.sourceHashes[s]===pin.sourceSha256) &&
+                 !(r===1 && link.sourceHashes[link.sources.at(-1)]===pin.sourceSha256)) return;
+    } else {
+      if (link.sources.length!==v.count+Number(v.reference!==undefined) ||
+          (link.request?.criteria?.pinTargets||link.request?.pinTargets||link.criteria?.pinTargets)!==undefined) return;
+    }
     if (v.intent!==undefined && !RuyiMotionPolicy.intents.includes(v.intent)) return;
     if ((v.phaseCount!==undefined || v.phasesSha256!==undefined) &&
         (v.intent!==undefined || !integer(v.phaseCount,2,8) || v.phaseCount*v.count>24 || !hash(v.phasesSha256))) return;
     const out=clean(v,['schema','count','eligibleCount','recommendedIndex','briefId','status','reviewRequired','intent','phaseCount','phasesSha256']);
+    if (pin) out.pinTargets=pin;
     if (v.reference!==undefined) {
       out.reference=reference(v.reference,link.sourceHashes[link.sources.at(-1)]);
       if (!out.reference) return;
     }
-    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ',...angles,...Object.keys(qualityLimits),
+    const seen=new Set(), issuesAllowed=[...Object.keys(criterionBounds),'grip','carriedBox','trajectoryXZ','pinTargets',...angles,...Object.keys(qualityLimits),
       'targetErrorMetres','spaceReachErrorMetres','spacePenetrationMetres','sceneContactErrorMetres','scenePenetrationMetres'];
     const numKeys=[...auditionMetrics,'steps','frames','horizontalPathMetres','targetErrorMetres',...Object.keys(qualityLimits)];
+    function pinGates(rows,keys) {
+      const issues=[];
+      for (const [i,m] of rows.entries()) {
+        if (m.status==='inconclusive') {
+          issues.push({metric:'pinTargets',action:'missing_evidence',value:null,limit:null,pin:i,frames:null});
+        } else if (m.status==='failed') {
+          const key=keys[i], limits=pinLimits(key);
+          const quantity=pinQuantities.find(k=>Object.hasOwn(limits,k) && m[k]>limits[k]);
+          issues.push({metric:'pinTargets',action:'review_pose_pin',value:m[quantity],limit:limits[quantity],
+            pin:i,quantity,frames:pinFrames(key)});
+        }
+      }
+      return issues;
+    }
+    function pinExempt(c,phased) {
+      if (!c.metrics || typeof c.metrics!=='object' || Array.isArray(c.metrics) || Object.keys(c.metrics).length) return false;
+      if (!c.checks || typeof c.checks!=='object' || Array.isArray(c.checks) ||
+          !Object.keys(c.checks).every(k=>k==='phases')) return false;
+      if (c.eligible!==false || !['failed','inconclusive'].includes(c.status)) return false;
+      if (!Array.isArray(c.issues) || !c.issues.length ||
+          !c.issues.every(i=>i?.metric!=='pinTargets') ||
+          c.issues[0]?.action!=='missing_evidence' || c.issues[0]?.metric==='pinTargets') return false;
+      if (!Number.isSafeInteger(c.issueCount) || c.issueCount<c.issues.length) return false;
+      if ((c.phases!==undefined)!==phased) return false;
+      if (!phased && (c.status!=='inconclusive' || c.issues.length!==1 || c.issueCount!==1)) return false;
+      return true;
+    }
     function readMetrics(raw,lo,hi,scoped=false,frames=hi,count) {
       if (!raw || typeof raw!=='object' || Array.isArray(raw)) return;
       const values=clean(raw,numKeys);
       const m={...values,...clean(raw,['stepSupportStatus','stepFrames','stepContext'])};
+      if (Object.hasOwn(raw,'pinTargets')) {
+        if (scoped || !out.pinTargets) return;
+        const rows=pinRows(raw.pinTargets,out.pinTargets.keys,frames);
+        if (!rows) return;
+        m.pinTargets=rows;
+      }
       if (raw.footClearance!==undefined || Object.hasOwn(raw,six)) {
         const proof=footClearance(raw.footClearance,lo,hi,count);
         if (!proof || proof.groundMetres===null || proof.maxPenetrationMetres!==m[six]) return;
@@ -38520,12 +38665,35 @@ const RuyiMotionAssessment=(()=>{
       if (a?.phaseIndex!==index) return;
       if (missing) return a.metric==='phaseWindow' && a.value===null && a.frames===null &&
         a.action==='missing_evidence'?clean(a,['phaseIndex','metric','value','action','frames']):undefined;
+      const pinIssue=a?.metric==='pinTargets';
       if (!issuesAllowed.includes(a?.metric) || !actions.includes(a.action) ||
-          a.value!==null && !number(a.value) || a.limit!==undefined && !number(a.limit) ||
+          !pinIssue && a.value!==null && !number(a.value) || !pinIssue && a.limit!==undefined && !number(a.limit) ||
+          pinIssue && (a.limit!==null && !number(a.limit) || index!==undefined || a.joint!==undefined ||
+            !['missing_evidence','review_pose_pin'].includes(a.action)) ||
+          !pinIssue && (a.pin!==undefined || a.quantity!==undefined) ||
+          a.action==='review_pose_pin' && !pinIssue ||
           a.joint!==undefined && !(a.metric===six?points:joints).includes(a.joint) ||
           a.action==='review_foot_clearance' && a.metric!==six ||
-          a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
+          !pinIssue && a.frames!==null && !(Array.isArray(a.frames) && a.frames.length===2 &&
           integer(a.frames[0],lo,hi-1) && integer(a.frames[1],a.frames[0]+1,hi))) return;
+      if (pinIssue) {
+        const rows=row.metrics.pinTargets;
+        if (!rows || !integer(a.pin,0,rows.length-1)) return;
+        const key=out.pinTargets.keys[a.pin], m=rows[a.pin];
+        if (a.action==='missing_evidence') {
+          if (m.status!=='inconclusive' || a.value!==null || a.limit!==null ||
+              a.quantity!==undefined || a.frames!==null) return;
+        } else {
+          if (m.status!=='failed') return;
+          const frames=pinFrames(key), limits=pinLimits(key);
+          const first=pinQuantities.find(k=>Object.hasOwn(limits,k) && m[k]>limits[k]);
+          if (!Array.isArray(a.frames) || a.frames.length!==2 ||
+              a.frames[0]!==frames[0] || a.frames[1]!==frames[1] ||
+              !integer(row.frames,1,9600) || frames[0]<0 || frames[1]>row.frames ||
+              first!==a.quantity || a.value!==m[a.quantity] || a.limit!==limits[a.quantity]) return;
+        }
+        return clean(a,['phaseIndex','metric','action','value','limit','joint','pin','quantity','frames']);
+      }
       if (a.metric===six) {
         const f=row.metrics.footClearance;
         if (!f || a.value!==row.metrics[six] || !finite(a.limit,0,10) ||
@@ -38555,7 +38723,7 @@ const RuyiMotionAssessment=(()=>{
               (a.metric==='stepsMin'?a.value>=a.limit:a.value<=a.limit))) return;
       }
       if (index && Object.hasOwn(phase.measured,a.metric) && a.value!==row.metrics[phase.measured[a.metric]]) return;
-      return clean(a,['phaseIndex','metric','action','value','limit','joint','frames']);
+      return clean(a,['phaseIndex','metric','action','value','limit','joint','pin','quantity','frames']);
     }
     out.candidates=[];
     for (const c of v.candidates) {
@@ -38587,6 +38755,14 @@ const RuyiMotionAssessment=(()=>{
       row.checks=clean(c.checks,['space','scene','biomechanics','criteria','phases']);
       if (row.metrics.footClearance && (!row.checks.criteria ||
           row.metrics.footClearance.status==='unavailable' && row.checks.criteria==='passed')) return;
+      if (out.pinTargets) {
+        if (row.metrics.pinTargets) {
+          const failed=row.metrics.pinTargets.some(r=>r.status==='failed');
+          const unknown=row.metrics.pinTargets.some(r=>r.status==='inconclusive');
+          if (!row.checks.criteria || failed && (row.checks.criteria!=='failed' || row.eligible) ||
+              unknown && (row.checks.criteria==='passed' || row.eligible)) return;
+        } else if (!pinExempt(c,out.phaseCount!==undefined)) return;
+      }
       const checks=Object.values(row.checks);
       if (!checks.every(s=>typeof s==='string' && Object.hasOwn(tier,s)) ||
           checks.includes('failed') && c.status!=='failed' ||
@@ -38600,6 +38776,14 @@ const RuyiMotionAssessment=(()=>{
           detail.endFrame>c.frames);
         if (!issue) return;
         row.issues.push(issue);
+      }
+      if (out.pinTargets && row.metrics.pinTargets) {
+        const expected=pinGates(row.metrics.pinTargets,out.pinTargets.keys);
+        const present=row.issues.filter(i=>i.metric==='pinTargets');
+        if (c.issueCount<expected.length ||
+            present.some((x,i)=>present.findIndex(y=>same(x,y))!==i) ||
+            !present.every(x=>expected.some(y=>same(x,y))) ||
+            c.issueCount===c.issues.length && present.length!==expected.length) return;
       }
       out.candidates.push(row);
     }
@@ -39899,6 +40083,7 @@ const RuyiMotionIntent=(()=>{
     if ((limits?.maxPenetrationMetres!==undefined || c.maxSixPointPenetrationMetres!==undefined) &&
         groundMetres===undefined) reasons.add('ground_required');
     if (c.maxSixPointPenetrationMetres!==undefined && skeleton!=='somaskel77') reasons.add('unsupported_rig');
+    if (c.pinTargets!==undefined && skeleton!=='somaskel77') reasons.add('unsupported_rig');
     // These are the domains of the measured quantities, not anatomy or an
     // artistic style guide. A soft preference never prevents an audition.
     for (const r of biomechanics.limits||[]) {
@@ -39980,6 +40165,8 @@ const RuyiMotionIntent=(()=>{
       guidance.push('Check signed horizontal travel in the moving hips frame. A stationary clip cannot prove forward or backward travel.');
     if (plan.rootPath && !plan.checks.criteria.trajectoryXZ)
       guidance.push('rootPath guides the generator. Specify pathToleranceMetres to check the actual XZ route on every candidate.');
+    if (criteria.pinTargets)
+      guidance.push('Reuse an approved 30 fps somaskel77 master for pinTargets. Check every pinned pose and the splice direction and speed; the source path is bound to its SHA-256 in expectedSources.');
     return [...new Set(guidance)];
   }
   function promptFor(plan,prompt) {
@@ -40076,13 +40263,14 @@ const RuyiMotionCoach=(()=>{
     angles:'Degrees. Straight flexion is 0. Yaw compares the pelvis and shoulders. Twist uses the rig neutral bone axis. Signed values wrap at ±180.',
     meaning:'Measured values are clip-specific. A reference percentile is a preference, never a clinical or universal anatomical bound. Missing data is not a zero.'
   };
+  const pins='Use criteria.pinTargets to reuse an approved 30 fps somaskel77 master and check each pinned pose plus the splice direction and speed. Reuse approved poses; the pin source must be a delivered master bound in expectedSources.';
   const guide={
     preflight:'Check activity, duration, actor profile, root travel, start/end speed, support, contact windows, prop dimensions and clearance before sampling. Ask for missing required geometry.',
     rules:'biomechanics.limits accepts up to 24 records {metric,kind:hard|soft,minDegrees?,maxDegrees?,maxSpeedDegreesPerSecond?,maxChangeDegreesPerFrame?,weight?}. Weight is soft-only. Do not infer hard limits from style.',
     evidence:'Use inspect with query "motion" for short evidence, or "motion:upperSpineTwist,leftKneeFlexion" for up to 8 measured channels. Omit query for the full receipt. Verify source hashes again before delivery.',
     video:'For a video reference inspect facingEvidence. Check shoulders and hips through occlusions and turns. If ambiguous, confirm the initial view. Do not infer true depth or use a proxy as a game-ready master.',
     jointMetrics:policy.angles,
-    ...format
+    ...format,pins
   };
   function requested(query) {
     if (query==='motion') return primary;
@@ -40100,7 +40288,7 @@ const RuyiMotionCoach=(()=>{
     return take(m,['steps','stepFrames','stepSupportStatus','maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
       'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
       'forwardFraction','sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','carriedBoxPenetrationMetres',
-      'carriedBoxPeakFrame','carriedBoxPeakFraction','footClearance']);
+      'carriedBoxPeakFrame','carriedBoxPeakFraction','footClearance','pinTargets']);
   }
   function describe(r,query,problem) {
     const metrics=requested(query);
@@ -40128,7 +40316,7 @@ const RuyiMotionCoach=(()=>{
     }
     if (r.audition) {
       const a=r.audition;
-      const view={...take(a,['status','count','eligibleCount','recommendedIndex','intent','briefId']),
+      const view={...take(a,['status','count','eligibleCount','recommendedIndex','intent','briefId','pinTargets']),
         omittedCount:Math.max(0,a.count-3),shortlist:a.candidates.slice(0,3).map(c=>({
           ...take(c,['index','ref','sha256','status','score','selectionScore','eligible','issueCount']),
           issues:c.issues.slice(0,2),metrics:facts(c.metrics),
@@ -40142,7 +40330,8 @@ const RuyiMotionCoach=(()=>{
         view.reference={...take(a.reference,['status','reason','ref','sourceSha256','weight','advisoryOnly','skeleton','frames','fps']),
           angles:sample(a.reference.angles,metrics,['p05Degrees','p50Degrees','p95Degrees','spanDegrees'])};
       }
-      return {...common,audition:view,...(a.reference?{units:format}:{})};
+      return {...common,audition:view,
+        ...(a.reference||a.pinTargets?{units:a.pinTargets?{...format,pins}:format}:{})};
     }
     if (r.editor?.targetRig) {
       const editor=take(r.editor,['engine','frames','fps','source','reloaded','targetRig']);
@@ -40170,6 +40359,9 @@ const RuyiMotionCoach=(()=>{
 // Asset selection, repairs, playback and imports remain explicit operations.
 const RuyiMotionSet=(()=>{
   const shape=RuyiMotionPolicy, intent=RuyiMotionIntent;
+  const same=(a,b)=>a===b||!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&
+    Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&
+    Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
   const maxima={...intent.maxima,generations:1,candidates:7,repairs:0,reviews:0,auditions:14};
   const capabilities={
     actions:'For 2–7 different standard moves use brief.actions instead of activity and prompt. Each item has activity, seconds (1–10) and optional style, criteria, loopMode, limits, groundMetres or biomechanics. Exact duration at 30 fps. No scene, props, path or custom text here. Use single briefs for those.',
@@ -40288,7 +40480,7 @@ const RuyiMotionSet=(()=>{
       ...(pick.metrics?.footClearance?{footClearance:pick.metrics.footClearance}:{}),
       ...(master.candidate?{candidate:master.candidate}:{}),score:pick.score,intent:pick.intent.status});
   }
-  async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule}) {
+  async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule,resolvePin}) {
     const {plan:{intent:p,sources},history,used}=state;
     const items=p.actions.map(r=>({activity:r.activity,frames:r.frames,status:'pending'}));
     const estimate={unit:'frame_steps',steps:p.steps,candidates:0,frameSteps:0,previewCap:0,providerTokens:null};
@@ -40296,7 +40488,15 @@ const RuyiMotionSet=(()=>{
       reviewRequired:true,budget:{limits:p.budget,used},estimate,stockCount:sources.length,
       coverage:state.plan.coverage||{scanned:sources.length,total:sources.length,considered:sources.length,truncated:false}};
     const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
-    const issues=blockers(p);
+    const issues=blockers(p), pins=new Map();
+    for (const r of p.actions) {
+      if (!r.checks.criteria?.pinTargets) continue;
+      const pin=resolvePin?await resolvePin(r.checks.criteria.pinTargets.source):null;
+      pins.set(r.activity,pin);
+      if (!pin) issues.push({activity:r.activity,reason:'pin_source_unavailable'});
+      else if (pin.skeleton!=='somaskel77' || pin.fps!==30)
+        issues.push({activity:r.activity,reason:'unsupported_rig'});
+    }
     if (issues.length) {
       output.blockers=issues;
       return stop('blocked',...new Set(issues.map(x=>x.reason)));
@@ -40322,9 +40522,18 @@ const RuyiMotionSet=(()=>{
       return {row};
     };
     const enough=cost=>Object.entries(cost).every(([key,n])=>used[key]+n<=p.budget[key]);
-    const audition=(r,pool,source)=>{
+    const audition=async(r,pool,source)=>{
       const item=items.find(i=>i.activity===r.activity);
+      const pinSpec=r.checks.criteria?.pinTargets;
+      const pin=pinSpec?pins.get(r.activity)??null:null;
+      if (pinSpec && (!pin || pin.skeleton!=='somaskel77' || pin.fps!==30))
+        return stop('blocked',pin?'unsupported_rig':'pin_source_unavailable');
       const motions=pool.map(x=>x.path),expectedSources=Object.fromEntries(pool.map(x=>[x.path,x.sha256]));
+      if (pin) {
+        if (expectedSources[pin.path]!==undefined && expectedSources[pin.path]!==pin.sha256)
+          return stop('stop','scope_changed');
+        expectedSources[pin.path]=pin.sha256;
+      }
       const args={...r.checks,motions,briefId:id,expectedSources},cost={auditions:1};
       const {halt,row}=consume('motion_audition',args,cost);
       if (halt) return halt;
@@ -40335,9 +40544,18 @@ const RuyiMotionSet=(()=>{
           'motion_audition',{motions},args,cost);
       }
       const a=row.audition;
+      const pinInPool=!!pin && pool.some(x=>x.path===pin.path);
       if (!a || a.briefId!==id || a.intent!==r.activity || a.reference || a.count!==pool.length ||
-          row.sources?.length!==pool.length || pool.some((x,i)=>x.path!==row.sources[i] || row.sourceHashes?.[x.path]!==x.sha256))
+          row.sources?.length!==pool.length+Number(pin&&!pinInPool) ||
+          pool.some((x,i)=>x.path!==row.sources[i] || row.sourceHashes?.[x.path]!==x.sha256) ||
+          pin && !pinInPool && (row.sources?.[pool.length]!==pin.path || row.sourceHashes?.[pin.path]!==pin.sha256))
         return stop('stop','scope_changed');
+      if (pin) {
+        if (!a.pinTargets || !same(a.pinTargets.keys,pinSpec.keys) ||
+            a.pinTargets.sourceSha256!==pin.sha256 || a.pinTargets.frames!==pin.frames ||
+            a.pinTargets.fps!==30 || a.pinTargets.skeleton!=='somaskel77' ||
+            row.sourceHashes?.[pin.path]!==pin.sha256) return stop('stop','scope_changed');
+      } else if (a.pinTargets!==undefined) return stop('stop','scope_changed');
       item.audition=row.run;
       item.source=source;
       const pick=a.candidates.find(c=>c.index===a.recommendedIndex);
@@ -40378,7 +40596,7 @@ const RuyiMotionSet=(()=>{
     for (const r of p.actions) {
       const pool=sources.filter(x=>x.frames===r.frames);
       if (pool.length) {
-        const result=audition(r,pool,'library');
+        const result=await audition(r,pool,'library');
         if (result) return result;
       }
     }
@@ -40406,7 +40624,7 @@ const RuyiMotionSet=(()=>{
         const m=await candidate(masters[index].ref);
         if (!m || m.candidate!==index+1 || m.skeleton!==p.skeleton || m.frames!==r.frames)
           return stop('stop','scope_changed');
-        const result=audition(r,[m],'generated');
+        const result=await audition(r,[m],'generated');
         if (result) return result;
       }
     }
@@ -40450,6 +40668,7 @@ const RuyiMotionSequence=(()=>{
     for (const part of input) {
       if (!policy.fields(part,allowed) || !activity.includes(part.activity) || !policy.finite(part.seconds,1,10) ||
           part.gesture!==undefined && !cues.includes(part.gesture) ||
+          part.criteria?.pinTargets!==undefined ||
           part.hand!==undefined && (!part.gesture || part.gesture==='look-up' || !['left','right'].includes(part.hand))) return;
       const {activity:kind,gesture,hand='right',seconds,...constraints}=part;
       if (kind==='step') {
@@ -40595,6 +40814,7 @@ const RuyiMotionSequence=(()=>{
     const feet=(c,props)=>c?.maxSixPointPenetrationMetres===undefined ||
       !!props?.criteria?.properties?.maxSixPointPenetrationMetres;
     if (!feet(plan.checks?.criteria,properties)) return false;
+    if (plan.checks?.criteria?.pinTargets!==undefined && !properties?.criteria?.properties?.pinTargets) return false;
     if (counts(plan.checks?.criteria) && (!properties?.criteria?.properties?.stepsMin ||
         !properties.criteria.properties.stepsMax)) return false;
     if (!plan.sequence) return true;
@@ -40848,6 +41068,7 @@ const RuyiMotionBrief=(()=>{
     direction:'Use criteria.forwardMinFraction or forwardMaxFraction in [-1,1] for explicit signed travel relative to the moving hips. +1 forward, -1 backward. Zero can be lateral or cancelling motion. Very short travel or unreliable facing is unknown. Check directionalTravel before spending on this constraint.',
     path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
+    pins:'Use criteria.pinTargets {source,keys:[{type,sourceFrame,targetFrame,maxDistanceMetres,maxRotationDegrees?,join?}]} to reuse an approved 30 fps somaskel77 master and check pinned poses plus splice direction and speed. Whole-clip only, never in phases[].criteria. The pin source must be a delivered master; the workbench binds its SHA-256 in expectedSources.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     sequence:'For one timed take with 2 to 8 distinct phases use capabilities query=sequence. For independent reusable clips use query=actions.',
@@ -40874,14 +41095,33 @@ const RuyiMotionBrief=(()=>{
       const row=await read(dir,run+'.json');
       return row?.run===run && row.identity===identity && row.profile==='motion'?row:null;
     };
-    async function candidate(ref) {
-      const x=await resolveRef(lookup,ref);
-      if (!x || x.a.timeMap?.status==='reverted' || !x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') ||
-          x.a.role!=='master' || x.a.type!=='motion.clip' || !isId(x.a.sha256) || x.a.fps!==30 ||
-          !shape.integer(x.a.frames,3,3600) || !/^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) ||
-          !['generated','native_skeleton','retargeted'].includes(x.a.fidelity) || !intent.schemas.includes(x.a.skeleton)) return null;
+    function masterFields(x,ref) {
       return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
         ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
+    }
+    function validMaster(x) {
+      return !!x && !!x.a && x.a.timeMap?.status!=='reverted' &&
+        x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') &&
+        x.a.role==='master' && x.a.type==='motion.clip' && isId(x.a.sha256) && x.a.fps===30 &&
+        shape.integer(x.a.frames,3,3600) &&
+        /^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) &&
+        ['generated','native_skeleton','retargeted'].includes(x.a.fidelity) &&
+        intent.schemas.includes(x.a.skeleton);
+    }
+    async function candidate(ref) {
+      const x=await resolveRef(lookup,ref);
+      return validMaster(x)?masterFields(x,ref):null;
+    }
+    async function pinned(path) {
+      const m=typeof path==='string' && /^jobs\/([a-f0-9]{32})\//.exec(path);
+      if (!m || !identity) return null;
+      for (const suffix of ['','/masters']) {
+        const row=await lookup(short(identity+'/'+m[1]+suffix));
+        if (!delivered(row) || row.legacy) continue;
+        const x=row && {row,a:row.artifacts?.find(a=>a.path===path && a.role==='master' && a.type==='motion.clip')};
+        if (validMaster(x)) return masterFields(x,x.a.ref);
+      }
+      return null;
     }
     async function shortlist(plan,query,reference) {
       const explicit=plan.refs.length>0;
@@ -40972,7 +41212,7 @@ const RuyiMotionBrief=(()=>{
         const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
         return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
       };
-      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose});
+      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose,resolvePin:pinned});
       const remain=k=>limits[k]-used[k];
       const work=revision.generationFrames(p);
       const count=remain('generations') && remain('auditions')?
@@ -40984,7 +41224,13 @@ const RuyiMotionBrief=(()=>{
           frameSteps:count*work*p.steps,previewCap:remain('reviews'),providerTokens:null},
         guidance:intent.guide(p),reviewRequired:true,step};
       const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
+      const pinSpec=p.checks?.criteria?.pinTargets;
+      const pin=pinSpec?await pinned(pinSpec.source):null;
       const blocked=intent.blockers(p);
+      if (pinSpec) {
+        if (!pin) blocked.push('pin_source_unavailable');
+        else if (pin.skeleton!=='somaskel77' || pin.fps!==30) blocked.push('unsupported_rig');
+      }
       if (p.sequence) {
         sequence.notes(p,output);
         blocked.push(...sequence.blockers(p,output));
@@ -41005,9 +41251,15 @@ const RuyiMotionBrief=(()=>{
       const schedule=(...args)=>propose(output,...args);
       const audition=(masters,reason)=>{
         if (remain('auditions')<1) return stop('stop','insufficient_budget');
+        if (pinSpec && !pin) return stop('blocked','pin_source_unavailable');
         const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
         const args={...p.checks,motions,briefId:id,expectedSources};
         if (p.edit?.suggestTimeMap) args.suggestTimeMap=p.edit.suggestTimeMap;
+        if (pin) {
+          if (expectedSources[pin.path]!==undefined && expectedSources[pin.path]!==pin.sha256)
+            return stop('stop','scope_changed');
+          expectedSources[pin.path]=pin.sha256;
+        }
         if (reference) {
           if (masters.some(m=>m.sha256===reference.sha256)) return stop('stop','duplicate_reference');
           args.reference=reference.path;
@@ -41078,6 +41330,15 @@ const RuyiMotionBrief=(()=>{
       const pool=before?before.row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip'):sources;
       if (pool.length!==audit.count || pool.some((a,i)=>a.path!==auditionStep.row.sources?.[i] ||
           auditionStep.row.sourceHashes?.[a.path]!==a.sha256)) return stop('stop','scope_changed');
+      if (pinSpec) {
+        if (!audit.pinTargets || !RuyiMotionEvidence.sameSettings(audit.pinTargets.keys,pinSpec.keys) ||
+            audit.pinTargets.sourceSha256!==pin.sha256 || audit.pinTargets.frames!==pin.frames ||
+            audit.pinTargets.fps!==30 || audit.pinTargets.skeleton!=='somaskel77' ||
+            auditionStep.row.sourceHashes?.[pin.path]!==pin.sha256)
+          return stop('stop','scope_changed');
+        if (!pool.some(x=>x.path===pin.path) && auditionStep.row.sources?.[audit.count]!==pin.path)
+          return stop('stop','scope_changed');
+      } else if (audit.pinTargets!==undefined) return stop('stop','scope_changed');
       const assessed=[];
       for (const c of audit.candidates) {
         const path=auditionStep.row.sources?.[c.index-1];
@@ -41315,7 +41576,7 @@ const RuyiMotionBrief=(()=>{
       if (!revision.supports(spec,tools))
         return invalid('The current Motion Engine lacks the requested edit. Update it before submitting.');
       if (!sequence.supports(spec,auditionFields))
-        return invalid('This Motion Engine cannot verify the requested phases, gesture, step counts or foot clearance. Update the component first.');
+        return invalid('This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.');
       if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
@@ -41365,6 +41626,9 @@ const RuyiMotionBrief=(()=>{
     if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
         c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||
         !shape.finite(c.metrics.maxSixPointPenetrationMetres,0,limits.maxSixPointPenetrationMetres))) return false;
+    if (limits.pinTargets && (!Array.isArray(c.metrics.pinTargets) ||
+        c.metrics.pinTargets.length!==limits.pinTargets.keys.length ||
+        c.metrics.pinTargets.some(r=>r.status!=='passed'))) return false;
     if ((limits.stepsMin!==undefined || limits.stepsMax!==undefined) &&
         !shape.integer(c.metrics.steps,limits.stepsMin??0,limits.stepsMax??9600)) return false;
     const path=limits.trajectoryXZ;

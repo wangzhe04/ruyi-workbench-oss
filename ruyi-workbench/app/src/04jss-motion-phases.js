@@ -84,6 +84,7 @@ const RuyiMotionPhases=(()=>{
       const r=c.phases[i];
       if (p.startFrame!==r.startFrame || p.endFrame!==r.endFrame || p.intent!==r.intent?.activity ||
           p.gesture!==r.gesture?.kind || p.gesture && p.gesture!=='look-up' && (p.hand??'right')!==r.gesture?.hand ||
+          p.criteria?.pinTargets!==undefined ||
           hard.some(k=>!!p[k]!==Object.hasOwn(r.checks,k))) return false;
       if (p.endFrame>c.frames) return r.status==='inconclusive';
       if (p.criteria?.maxSixPointPenetrationMetres!==undefined &&

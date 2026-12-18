@@ -65,11 +65,34 @@ const RuyiMotionPolicy=(()=>{
       v.obstacles.every(b=>fields(b,['boxMin','boxMax']) && vector(b.boxMin) &&
         vector(b.boxMax) && b.boxMin.every((x,i)=>x<b.boxMax[i]));
   }
+  const pinTypes=['fullbody','left-hand','right-hand','left-foot','right-foot'];
+  const pinOrders=['source_then_target','target_then_source'];
+  function pinKey(k) {
+    if (!fields(k,['type','sourceFrame','targetFrame','maxDistanceMetres','maxRotationDegrees','join']) ||
+        !pinTypes.includes(k.type) || !integer(k.sourceFrame,0,3599) || !integer(k.targetFrame,0,3599) ||
+        !finite(k.maxDistanceMetres,0,10) ||
+        (k.type==='fullbody' ? !finite(k.maxRotationDegrees,0,180) : k.maxRotationDegrees!==undefined)) return false;
+    if (k.join===undefined) return true;
+    const j=k.join;
+    return fields(j,['order','maxVelocityGapMetresPerSecond','maxAngularGapDegreesPerSecond']) &&
+      pinOrders.includes(j.order) && finite(j.maxVelocityGapMetresPerSecond,0,1000) &&
+      (k.type==='fullbody' ? finite(j.maxAngularGapDegreesPerSecond,0,21600) :
+        j.maxAngularGapDegreesPerSecond===undefined);
+  }
+  function pinTargets(v) {
+    if (!fields(v,['source','keys']) || typeof v.source!=='string' || !v.source ||
+        v.source.length>512 || !/\.npz$/i.test(v.source) || /[\\:\0]/.test(v.source) ||
+        !v.source.split('/').every(part=>part && part!=='.' && part!=='..') ||
+        !list(v.keys,16) || !v.keys.every(pinKey)) return false;
+    // A target frame holds either one whole-body pin or distinct end effectors.
+    return v.keys.every((k,i)=>v.keys.slice(0,i).every(o=>o.targetFrame!==k.targetFrame ||
+      o.type!==k.type && o.type!=='fullbody' && k.type!=='fullbody'));
+  }
   const route=v=>list(v,64) && v.every((p,i,points)=>
     fields(p,['frame','x','z']) && integer(p.frame,i?points[i-1].frame+1:0,9599) &&
     finite(p.x,-10000,10000) && finite(p.z,-10000,10000));
   function criteria(v,loopMode) {
-    if (!fields(v,['grip','carriedBox','trajectoryXZ',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
+    if (!fields(v,['grip','carriedBox','trajectoryXZ','pinTargets',...Object.keys(criterionBounds)]) || !Object.keys(v).length) return false;
     for (const [k,n] of Object.entries(v)) {
       if (k==='trajectoryXZ') {
         if (!fields(n,['points','mode','toleranceMetres']) || !route(n.points) ||
@@ -78,6 +101,10 @@ const RuyiMotionPolicy=(()=>{
       }
       if (k==='carriedBox') {
         if (!carriedBox(n)) return false;
+        continue;
+      }
+      if (k==='pinTargets') {
+        if (!pinTargets(n)) return false;
         continue;
       }
       if (k==='grip') {
@@ -92,5 +119,5 @@ const RuyiMotionPolicy=(()=>{
     return true;
   }
   return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
-    criteria,criterionBounds,joints,effectors,intents,route});
+    criteria,criterionBounds,joints,effectors,intents,route,pinTargets});
 })();

@@ -3003,6 +3003,7 @@
   "hl.briefReason.ground_required": "请提供地面高度，才能检查穿地。",
   "hl.briefReason.insufficient_budget": "预算不足。可减少候选数、步数或时长，再核对上限。",
   "hl.briefReason.source_unavailable": "指定动作当前不可用，请回动作库重新选择。",
+  "hl.briefReason.pin_source_unavailable": "姿势钉的来源动作不可用。请在当前项目中重新选择一份已交付的 30 fps somaskel77 主动作。",
   "hl.briefReason.no_match": "未找到匹配动作。可放宽筛选条件后重试。",
   "hl.briefReason.verify_existing": "先检查已有动作是否满足本次要求，再决定是否生成。",
   "hl.briefReason.verify_generated": "请先核验新候选的动作质量和约束。",

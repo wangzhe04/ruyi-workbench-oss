@@ -1424,6 +1424,7 @@ test('project view labels, message parameters and documentation mirrors stay in 
   };
   const zh=read('zh-CN'),en=read('en-US');
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
+  assert(reasonCodes.includes('pin_source_unavailable'));
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
   const {cueKeys,cueBounds,routeModes}=await preflight;
   const {footLockReasons,cycleReasons,soleJoints}=await model;

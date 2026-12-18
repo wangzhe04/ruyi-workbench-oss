@@ -11,13 +11,14 @@ const RuyiMotionCoach=(()=>{
     angles:'Degrees. Straight flexion is 0. Yaw compares the pelvis and shoulders. Twist uses the rig neutral bone axis. Signed values wrap at ±180.',
     meaning:'Measured values are clip-specific. A reference percentile is a preference, never a clinical or universal anatomical bound. Missing data is not a zero.'
   };
+  const pins='Use criteria.pinTargets to reuse an approved 30 fps somaskel77 master and check each pinned pose plus the splice direction and speed. Reuse approved poses; the pin source must be a delivered master bound in expectedSources.';
   const guide={
     preflight:'Check activity, duration, actor profile, root travel, start/end speed, support, contact windows, prop dimensions and clearance before sampling. Ask for missing required geometry.',
     rules:'biomechanics.limits accepts up to 24 records {metric,kind:hard|soft,minDegrees?,maxDegrees?,maxSpeedDegreesPerSecond?,maxChangeDegreesPerFrame?,weight?}. Weight is soft-only. Do not infer hard limits from style.',
     evidence:'Use inspect with query "motion" for short evidence, or "motion:upperSpineTwist,leftKneeFlexion" for up to 8 measured channels. Omit query for the full receipt. Verify source hashes again before delivery.',
     video:'For a video reference inspect facingEvidence. Check shoulders and hips through occlusions and turns. If ambiguous, confirm the initial view. Do not infer true depth or use a proxy as a game-ready master.',
     jointMetrics:policy.angles,
-    ...format
+    ...format,pins
   };
   function requested(query) {
     if (query==='motion') return primary;
@@ -35,7 +36,7 @@ const RuyiMotionCoach=(()=>{
     return take(m,['steps','stepFrames','stepSupportStatus','maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
       'averageSpeedMetresPerSecond','turnDegrees','trajectoryErrorMetres','trajectoryPeakFrame','trajectoryMeasuredFrames',
       'forwardFraction','sceneMaxContactErrorMetres','spaceMaxPenetrationMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','carriedBoxPenetrationMetres',
-      'carriedBoxPeakFrame','carriedBoxPeakFraction','footClearance']);
+      'carriedBoxPeakFrame','carriedBoxPeakFraction','footClearance','pinTargets']);
   }
   function describe(r,query,problem) {
     const metrics=requested(query);
@@ -63,7 +64,7 @@ const RuyiMotionCoach=(()=>{
     }
     if (r.audition) {
       const a=r.audition;
-      const view={...take(a,['status','count','eligibleCount','recommendedIndex','intent','briefId']),
+      const view={...take(a,['status','count','eligibleCount','recommendedIndex','intent','briefId','pinTargets']),
         omittedCount:Math.max(0,a.count-3),shortlist:a.candidates.slice(0,3).map(c=>({
           ...take(c,['index','ref','sha256','status','score','selectionScore','eligible','issueCount']),
           issues:c.issues.slice(0,2),metrics:facts(c.metrics),
@@ -77,7 +78,8 @@ const RuyiMotionCoach=(()=>{
         view.reference={...take(a.reference,['status','reason','ref','sourceSha256','weight','advisoryOnly','skeleton','frames','fps']),
           angles:sample(a.reference.angles,metrics,['p05Degrees','p50Degrees','p95Degrees','spanDegrees'])};
       }
-      return {...common,audition:view,...(a.reference?{units:format}:{})};
+      return {...common,audition:view,
+        ...(a.reference||a.pinTargets?{units:a.pinTargets?{...format,pins}:format}:{})};
     }
     if (r.editor?.targetRig) {
       const editor=take(r.editor,['engine','frames','fps','source','reloaded','targetRig']);

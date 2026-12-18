@@ -23,6 +23,7 @@ const RuyiMotionBrief=(()=>{
     direction:'Use criteria.forwardMinFraction or forwardMaxFraction in [-1,1] for explicit signed travel relative to the moving hips. +1 forward, -1 backward. Zero can be lateral or cancelling motion. Very short travel or unreliable facing is unknown. Check directionalTravel before spending on this constraint.',
     path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
+    pins:'Use criteria.pinTargets {source,keys:[{type,sourceFrame,targetFrame,maxDistanceMetres,maxRotationDegrees?,join?}]} to reuse an approved 30 fps somaskel77 master and check pinned poses plus splice direction and speed. Whole-clip only, never in phases[].criteria. The pin source must be a delivered master; the workbench binds its SHA-256 in expectedSources.',
     budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
     sequence:'For one timed take with 2 to 8 distinct phases use capabilities query=sequence. For independent reusable clips use query=actions.',
@@ -49,14 +50,33 @@ const RuyiMotionBrief=(()=>{
       const row=await read(dir,run+'.json');
       return row?.run===run && row.identity===identity && row.profile==='motion'?row:null;
     };
-    async function candidate(ref) {
-      const x=await resolveRef(lookup,ref);
-      if (!x || x.a.timeMap?.status==='reverted' || !x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') ||
-          x.a.role!=='master' || x.a.type!=='motion.clip' || !isId(x.a.sha256) || x.a.fps!==30 ||
-          !shape.integer(x.a.frames,3,3600) || !/^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) ||
-          !['generated','native_skeleton','retargeted'].includes(x.a.fidelity) || !intent.schemas.includes(x.a.skeleton)) return null;
+    function masterFields(x,ref) {
       return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
         ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
+    }
+    function validMaster(x) {
+      return !!x && !!x.a && x.a.timeMap?.status!=='reverted' &&
+        x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') &&
+        x.a.role==='master' && x.a.type==='motion.clip' && isId(x.a.sha256) && x.a.fps===30 &&
+        shape.integer(x.a.frames,3,3600) &&
+        /^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) &&
+        ['generated','native_skeleton','retargeted'].includes(x.a.fidelity) &&
+        intent.schemas.includes(x.a.skeleton);
+    }
+    async function candidate(ref) {
+      const x=await resolveRef(lookup,ref);
+      return validMaster(x)?masterFields(x,ref):null;
+    }
+    async function pinned(path) {
+      const m=typeof path==='string' && /^jobs\/([a-f0-9]{32})\//.exec(path);
+      if (!m || !identity) return null;
+      for (const suffix of ['','/masters']) {
+        const row=await lookup(short(identity+'/'+m[1]+suffix));
+        if (!delivered(row) || row.legacy) continue;
+        const x=row && {row,a:row.artifacts?.find(a=>a.path===path && a.role==='master' && a.type==='motion.clip')};
+        if (validMaster(x)) return masterFields(x,x.a.ref);
+      }
+      return null;
     }
     async function shortlist(plan,query,reference) {
       const explicit=plan.refs.length>0;
@@ -147,7 +167,7 @@ const RuyiMotionBrief=(()=>{
         const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
         return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
       };
-      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose});
+      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose,resolvePin:pinned});
       const remain=k=>limits[k]-used[k];
       const work=revision.generationFrames(p);
       const count=remain('generations') && remain('auditions')?
@@ -159,7 +179,13 @@ const RuyiMotionBrief=(()=>{
           frameSteps:count*work*p.steps,previewCap:remain('reviews'),providerTokens:null},
         guidance:intent.guide(p),reviewRequired:true,step};
       const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
+      const pinSpec=p.checks?.criteria?.pinTargets;
+      const pin=pinSpec?await pinned(pinSpec.source):null;
       const blocked=intent.blockers(p);
+      if (pinSpec) {
+        if (!pin) blocked.push('pin_source_unavailable');
+        else if (pin.skeleton!=='somaskel77' || pin.fps!==30) blocked.push('unsupported_rig');
+      }
       if (p.sequence) {
         sequence.notes(p,output);
         blocked.push(...sequence.blockers(p,output));
@@ -180,9 +206,15 @@ const RuyiMotionBrief=(()=>{
       const schedule=(...args)=>propose(output,...args);
       const audition=(masters,reason)=>{
         if (remain('auditions')<1) return stop('stop','insufficient_budget');
+        if (pinSpec && !pin) return stop('blocked','pin_source_unavailable');
         const motions=masters.map(x=>x.path),expectedSources=Object.fromEntries(masters.map(x=>[x.path,x.sha256]));
         const args={...p.checks,motions,briefId:id,expectedSources};
         if (p.edit?.suggestTimeMap) args.suggestTimeMap=p.edit.suggestTimeMap;
+        if (pin) {
+          if (expectedSources[pin.path]!==undefined && expectedSources[pin.path]!==pin.sha256)
+            return stop('stop','scope_changed');
+          expectedSources[pin.path]=pin.sha256;
+        }
         if (reference) {
           if (masters.some(m=>m.sha256===reference.sha256)) return stop('stop','duplicate_reference');
           args.reference=reference.path;
@@ -253,6 +285,15 @@ const RuyiMotionBrief=(()=>{
       const pool=before?before.row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip'):sources;
       if (pool.length!==audit.count || pool.some((a,i)=>a.path!==auditionStep.row.sources?.[i] ||
           auditionStep.row.sourceHashes?.[a.path]!==a.sha256)) return stop('stop','scope_changed');
+      if (pinSpec) {
+        if (!audit.pinTargets || !RuyiMotionEvidence.sameSettings(audit.pinTargets.keys,pinSpec.keys) ||
+            audit.pinTargets.sourceSha256!==pin.sha256 || audit.pinTargets.frames!==pin.frames ||
+            audit.pinTargets.fps!==30 || audit.pinTargets.skeleton!=='somaskel77' ||
+            auditionStep.row.sourceHashes?.[pin.path]!==pin.sha256)
+          return stop('stop','scope_changed');
+        if (!pool.some(x=>x.path===pin.path) && auditionStep.row.sources?.[audit.count]!==pin.path)
+          return stop('stop','scope_changed');
+      } else if (audit.pinTargets!==undefined) return stop('stop','scope_changed');
       const assessed=[];
       for (const c of audit.candidates) {
         const path=auditionStep.row.sources?.[c.index-1];
@@ -490,7 +531,7 @@ const RuyiMotionBrief=(()=>{
       if (!revision.supports(spec,tools))
         return invalid('The current Motion Engine lacks the requested edit. Update it before submitting.');
       if (!sequence.supports(spec,auditionFields))
-        return invalid('This Motion Engine cannot verify the requested phases, gesture, step counts or foot clearance. Update the component first.');
+        return invalid('This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.');
       if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
@@ -540,6 +581,9 @@ const RuyiMotionBrief=(()=>{
     if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
         c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||
         !shape.finite(c.metrics.maxSixPointPenetrationMetres,0,limits.maxSixPointPenetrationMetres))) return false;
+    if (limits.pinTargets && (!Array.isArray(c.metrics.pinTargets) ||
+        c.metrics.pinTargets.length!==limits.pinTargets.keys.length ||
+        c.metrics.pinTargets.some(r=>r.status!=='passed'))) return false;
     if ((limits.stepsMin!==undefined || limits.stepsMax!==undefined) &&
         !shape.integer(c.metrics.steps,limits.stepsMin??0,limits.stepsMax??9600)) return false;
     const path=limits.trajectoryXZ;

@@ -3003,6 +3003,7 @@
   "hl.briefReason.ground_required": "Provide the ground height to check penetration.",
   "hl.briefReason.insufficient_budget": "The budget is too low. Try fewer takes, steps or seconds, then check the limits.",
   "hl.briefReason.source_unavailable": "The source is unavailable. Choose it again in the library.",
+  "hl.briefReason.pin_source_unavailable": "The pose pin source is unavailable. Choose a delivered 30 fps somaskel77 master in this project.",
   "hl.briefReason.no_match": "No match found. Try a broader search.",
   "hl.briefReason.verify_existing": "Check existing clips against the current requirements before generating.",
   "hl.briefReason.verify_generated": "Check quality and constraints on the new takes first.",

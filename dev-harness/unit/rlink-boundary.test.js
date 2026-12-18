@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionTiming',
+  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
   'buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
@@ -1455,6 +1455,16 @@ async function controlled(work) {
           issueCount:0,issues:[],metrics:{maxRootAcceleration:5}}));
         const audition={schema:'ruyi.motion.audition.v1',reviewRequired:true,status:'passed',briefId:args.briefId,
           count:candidates.length,eligibleCount:candidates.length,recommendedIndex:1,candidates};
+        const pin=args.criteria?.pinTargets, sources=args.motions.slice();
+        if (pin) {
+          for (const item of candidates) item.metrics.pinTargets=pin.keys.map(k=>({
+            status:'passed',distanceMetres:0,rotationDegrees:k.type==='fullbody'?0:null,
+            velocityGapMetresPerSecond:k.join?0:null,
+            angularGapDegreesPerSecond:k.type==='fullbody'&&k.join?0:null,reason:null}));
+          if (!sources.includes(pin.source)) sources.push(pin.source);
+          audition.pinTargets={sourceSha256:args.expectedSources?.[pin.source],frames:60,fps:30,
+            skeleton:'somaskel77',keys:pin.keys};
+        }
         if (args.intent) {
           audition.intent=args.intent;
           for (const item of candidates) item.intent=motionCue(args.intent,args.intent==='stop'?'conflict':'supported');
@@ -1474,7 +1484,7 @@ async function controlled(work) {
           }
         }
         return {ok:true,id,state:'done',files:[file],rlink:{schema,operation:name,profile:'motion',audition,
-          sources:args.motions,sourceHashes:args.expectedSources,
+          sources,sourceHashes:args.expectedSources,
           artifacts:[{type:'motion.audition',role:'metadata',bytes:100,path:file,sha256:sha(file)}],
           checks:[{name:'artifact_integrity',status:'passed'},{name:'audition_constraints',status:'passed'}]}};
       }
@@ -1784,6 +1794,550 @@ test('six-point authorization uses the declared ground even if the candidate is 
     }
   }
 }));
+
+test('pinTargets binds bounded whole-body and effector pins to a relative somaskel master',()=>{
+  const {RuyiMotionPolicy:p,RuyiMotionSequence:seq}=app;
+  const full={type:'fullbody',sourceFrame:12,targetFrame:30,maxDistanceMetres:.05,maxRotationDegrees:15,
+    join:{order:'source_then_target',maxVelocityGapMetresPerSecond:2,maxAngularGapDegreesPerSecond:90}};
+  const hand={type:'left-hand',sourceFrame:8,targetFrame:40,maxDistanceMetres:.03,
+    join:{order:'target_then_source',maxVelocityGapMetresPerSecond:1}};
+  const foot={type:'right-foot',sourceFrame:9,targetFrame:40,maxDistanceMetres:.02};
+  const source='jobs/'+sha('pin-policy').slice(0,32)+'/motion.npz';
+  const valid={source,keys:[full,hand,foot]};
+  assert.equal(p.pinTargets(valid),true);
+  assert.equal(p.criteria({pinTargets:valid}),true);
+  for (const name of ['jobs/AB.npz','jobs/a.NPZ','jobs/a.Npz'])
+    assert.equal(p.criteria({pinTargets:{...valid,source:name}}),true,name);
+  assert.equal(p.pinTargets({...valid,source:'jobs/a.zip'}),false);
+  for (const change of [{source:'a\\b.npz'},{source:'C:/a.npz'},{source:'../a.npz'},{source:'a//b.npz'},
+    {source:'a/./b.npz'},{source:'a\u0000b.npz'},{source:'a/b.txt'},{sourceFps:24},{sourceFps:30},{sourceFps:null},
+    {extra:true},{keys:[]},{keys:Array.from({length:17},(_,i)=>({type:'left-hand',sourceFrame:i,targetFrame:i,maxDistanceMetres:.1}))}]) {
+    assert.equal(p.pinTargets({...valid,...change}),false,JSON.stringify(change));
+    assert.equal(p.criteria({pinTargets:{...valid,...change}}),false,JSON.stringify(change));
+  }
+  for (const bad of [
+    [{...full,maxRotationDegrees:undefined}],
+    [{...hand,maxRotationDegrees:5}],
+    [{...hand,join:{...hand.join,maxAngularGapDegreesPerSecond:10}}],
+    [{...full,join:{order:'source_then_target',maxVelocityGapMetresPerSecond:2}}],
+    [{...full,join:{...full.join,order:'sideways'}}],
+    [hand,{...hand,sourceFrame:9}],
+    [{...full,targetFrame:40},hand],
+    [full,full],
+    [{...full,extra:1}],
+    [{...hand,join:{...hand.join,note:'x'}}],
+    [{...full,sourceFrame:3600}],
+    [{...full,targetFrame:-1}],
+    [{...full,maxDistanceMetres:10.01}],
+    [{...full,maxRotationDegrees:181}],
+    [{...full,join:{...full.join,maxVelocityGapMetresPerSecond:1001}}],
+    [{...full,join:{...full.join,maxAngularGapDegreesPerSecond:21601}}]
+  ]) {
+    assert.equal(p.pinTargets({source,keys:bad}),false,JSON.stringify(bad));
+    assert.equal(p.criteria({pinTargets:{source,keys:bad}}),false,JSON.stringify(bad));
+  }
+  const phases=[{activity:'walk',seconds:1,criteria:{pinTargets:valid}},{activity:'idle',seconds:1}];
+  assert.equal(seq.compile({phases},undefined,sha),undefined);
+  assert.equal(seq.compile({phases:[{activity:'walk',seconds:1},{activity:'idle',seconds:1}]},undefined,sha).sequence.phases.length,2);
+});
+
+test('pose pin receipts recompute every row from its bounds and verify issues, sources and gates',()=>{
+  const {RuyiMotionAssessment:a}=app;
+  const one='jobs/'+sha('pin-one').slice(0,32)+'/motion.npz';
+  const two='jobs/'+sha('pin-two').slice(0,32)+'/motion.npz';
+  const pin='jobs/'+sha('pin-source').slice(0,32)+'/motion.npz';
+  const sources=[one,two,pin],sourceHashes=Object.fromEntries(sources.map(s=>[s,sha(s)]));
+  const keys=[
+    {type:'fullbody',sourceFrame:10,targetFrame:20,maxDistanceMetres:.05,maxRotationDegrees:10,
+      join:{order:'source_then_target',maxVelocityGapMetresPerSecond:2,maxAngularGapDegreesPerSecond:60}},
+    {type:'left-hand',sourceFrame:5,targetFrame:30,maxDistanceMetres:.03,
+      join:{order:'target_then_source',maxVelocityGapMetresPerSecond:1}},
+    {type:'right-foot',sourceFrame:5,targetFrame:25,maxDistanceMetres:.04}
+  ];
+  const passed=[{status:'passed',distanceMetres:.01,rotationDegrees:2,velocityGapMetresPerSecond:.5,
+      angularGapDegreesPerSecond:5,reason:null},
+    {status:'passed',distanceMetres:.01,rotationDegrees:null,velocityGapMetresPerSecond:.2,
+      angularGapDegreesPerSecond:null,reason:null},
+    {status:'passed',distanceMetres:.01,rotationDegrees:null,velocityGapMetresPerSecond:null,
+      angularGapDegreesPerSecond:null,reason:null}];
+  const failed=[{status:'failed',distanceMetres:.06,rotationDegrees:2,velocityGapMetresPerSecond:.5,
+      angularGapDegreesPerSecond:5,reason:null},
+    {status:'inconclusive',distanceMetres:null,rotationDegrees:null,velocityGapMetresPerSecond:null,
+      angularGapDegreesPerSecond:null,reason:'outside_clip'},
+    {status:'passed',distanceMetres:.01,rotationDegrees:null,velocityGapMetresPerSecond:null,
+      angularGapDegreesPerSecond:null,reason:null}];
+  const issues=[
+    {metric:'pinTargets',pin:0,quantity:'distanceMetres',action:'review_pose_pin',
+      value:.06,limit:.05,frames:[20,22]},
+    {metric:'pinTargets',pin:1,action:'missing_evidence',value:null,limit:null,frames:null}
+  ];
+  const base={
+    schema:'ruyi.motion.audition.v1',status:'passed',count:2,eligibleCount:1,recommendedIndex:1,reviewRequired:true,
+    pinTargets:{sourceSha256:sourceHashes[pin],frames:60,fps:30,skeleton:'somaskel77',keys},
+    candidates:[
+      {index:1,sha256:sourceHashes[one],frames:60,fps:30,joints:77,status:'passed',eligible:true,
+        checks:{criteria:'passed'},score:95,issueCount:0,issues:[],metrics:{pinTargets:structuredClone(passed)}},
+      {index:2,sha256:sourceHashes[two],frames:30,fps:30,joints:77,status:'failed',eligible:false,
+        checks:{criteria:'failed'},score:80,issueCount:2,issues:structuredClone(issues),metrics:{pinTargets:structuredClone(failed)}}
+    ]
+  };
+  const read=(edit=()=>{},list=sources)=>{
+    const v=structuredClone(base);
+    edit(v,v.candidates[0],v.candidates[1],v.pinTargets);
+    return a.audition({sources:list,sourceHashes,audition:v},{},require('node:util').isDeepStrictEqual);
+  };
+  const good=read();
+  assert(good);
+  assert.equal(good.pinTargets.sourceSha256,sourceHashes[pin]);
+  assert.deepEqual(good.pinTargets.keys,keys);
+  assert.equal(good.candidates[1].metrics.pinTargets[0].status,'failed');
+  assert.equal(good.candidates[1].issues[0].quantity,'distanceMetres');
+  assert.equal(good.candidates[1].issues[0].pin,0);
+  assert(good.candidates[1].issues[1].pin===1 && good.candidates[1].issues[1].action==='missing_evidence');
+  const withRequest=request=>a.audition({sources,sourceHashes,request,audition:structuredClone(base)}, {},
+    require('node:util').isDeepStrictEqual);
+  assert(withRequest({criteria:{pinTargets:{source:pin,keys}}}));
+  assert(withRequest({sourceFps:30,criteria:{pinTargets:{source:pin,keys}}}));
+  assert.equal(withRequest({sourceFps:24,criteria:{pinTargets:{source:pin,keys}}}),undefined);
+  assert.equal(withRequest({sourceFps:null,criteria:{pinTargets:{source:pin,keys}}}),undefined);
+  assert.equal(withRequest({criteria:{pinTargets:{source:pin,keys:[keys[0]]}}}),undefined);
+  assert.equal(withRequest({criteria:{pinTargets:{source:one,keys}}}),undefined);
+  for (const edit of [
+    (_,c)=>c.metrics.pinTargets[0].distanceMetres=.08,
+    (_,__,c)=>c.metrics.pinTargets[0].distanceMetres=.04,
+    (_,c)=>c.metrics.pinTargets[0].status='failed',
+    (_,__,c)=>c.metrics.pinTargets[0].status='passed',
+    (_,__,c)=>c.metrics.pinTargets[1].status='passed',
+    (_,__,c)=>c.metrics.pinTargets[1].distanceMetres=0,
+    (_,__,c)=>c.metrics.pinTargets[1].reason='unknown',
+    (_,__,c)=>c.metrics.pinTargets[0].extra=1,
+    (_,__,c)=>c.metrics.pinTargets.pop(),
+    (v,c)=>c.metrics.pinTargets[0].rotationDegrees=null,
+    (v,c)=>c.metrics.pinTargets[1].rotationDegrees=0,
+    (v,c)=>c.metrics.pinTargets[2].velocityGapMetresPerSecond=0,
+    v=>v.candidates[1].issues[0].quantity='rotationDegrees',
+    v=>v.candidates[1].issues[0].value=.07,
+    v=>v.candidates[1].issues[0].limit=.06,
+    v=>v.candidates[1].issues[0].frames=[20,23],
+    v=>v.candidates[1].issues[0].action='review_ground',
+    v=>v.candidates[1].issues[0].pin=1,
+    v=>v.candidates[1].issues[1].frames=[29,31],
+    v=>v.candidates[1].issues[1].value=0,
+    v=>v.candidates[1].issues[1].limit=0,
+    v=>v.pinTargets.sourceSha256=sha('other'),
+    v=>v.pinTargets.frames=0,
+    v=>v.pinTargets.fps=24,
+    v=>v.pinTargets.skeleton='smplx22',
+    (v,c1,c2)=>c2.checks.criteria='passed',
+    (v,c1,c2)=>{c2.status='passed';c2.eligible=true;c2.checks.criteria='passed';c2.issueCount=0;c2.issues=[];
+      v.eligibleCount=2;}
+  ]) assert.equal(read(edit),undefined,edit.toString());
+  // Pin issues are a duplicate-free subset of the gates, never fewer than expected
+  // overall, and complete when nothing was truncated.
+  const extra={metric:'leftKneeFlexion',action:'missing_evidence',value:null,limit:180,frames:null};
+  assert.equal(read(v=>{v.candidates[1].issueCount=1;v.candidates[1].issues=[structuredClone(issues[0])];}),undefined);
+  assert.equal(read(v=>{v.candidates[1].issueCount=4;v.candidates[1].issues=structuredClone([issues[0],issues[0],issues[1]]);}),undefined);
+  assert.equal(read(v=>{v.candidates[1].issueCount=2;v.candidates[1].issues=structuredClone([issues[0],extra]);}),undefined);
+  assert(read(v=>{v.candidates[1].issueCount=5;v.candidates[1].issues=structuredClone([issues[0],issues[1],extra]);}));
+  assert(read(v=>{v.candidates[1].issueCount=5;v.candidates[1].issues=structuredClone([issues[0],extra,extra]);}));
+  // The engine de-duplicates pin sources by path, not by content.
+  const copy='jobs/'+sha('pin-copy').slice(0,32)+'/motion.npz';
+  sourceHashes[copy]=sourceHashes[one];
+  assert(read(v=>{v.pinTargets.sourceSha256=sourceHashes[one];},[one,two,copy]));
+  assert(read(v=>{v.pinTargets.sourceSha256=sourceHashes[one];},[one,two]));
+  assert.equal(read(()=>{},[one,two]),undefined);
+  const other='jobs/'+sha('pin-extra').slice(0,32)+'/motion.npz';
+  sourceHashes[other]=sha(other);
+  assert.equal(read(()=>{},[one,two,other]),undefined);
+  assert.equal(read(()=>{},[one,two,pin,other]),undefined);
+  const inconclusiveGate=criteria=>read((v,c1,c2)=>{
+    c2.metrics.pinTargets[0]=structuredClone(passed[0]);
+    c2.status='inconclusive';
+    c2.eligible=false;
+    c2.issueCount=1;
+    c2.issues=[structuredClone(issues[1])];
+    c2.checks.criteria=criteria;
+  });
+  assert(inconclusiveGate('inconclusive'));
+  assert.equal(inconclusiveGate('passed'),undefined);
+});
+
+test('pin rows use the first exceeded bound in order and keep missing evidence strict',()=>{
+  const {RuyiMotionAssessment:a}=app;
+  const source='jobs/'+sha('pin-order').slice(0,32)+'/motion.npz';
+  const keys=[{type:'fullbody',sourceFrame:0,targetFrame:20,maxDistanceMetres:.05,maxRotationDegrees:10,
+    join:{order:'target_then_source',maxVelocityGapMetresPerSecond:2,maxAngularGapDegreesPerSecond:60}},
+    {type:'left-hand',sourceFrame:0,targetFrame:10,maxDistanceMetres:.05}];
+  const base=(row,issue,spec=keys,frames=60)=>{
+    const rows=spec.length===2?[row,{status:'passed',distanceMetres:.01,rotationDegrees:null,
+      velocityGapMetresPerSecond:null,angularGapDegreesPerSecond:null,reason:null}]:[row];
+    const v={schema:'ruyi.motion.audition.v1',status:'failed',count:1,eligibleCount:0,recommendedIndex:null,
+      reviewRequired:true,pinTargets:{sourceSha256:sha(source),frames:60,fps:30,skeleton:'somaskel77',keys:spec},
+      candidates:[{index:1,sha256:sha(source),frames,fps:30,joints:77,status:'failed',eligible:false,
+        checks:{criteria:'failed'},score:50,issueCount:1,issues:[issue],
+        metrics:{pinTargets:rows}}]};
+    return a.audition({sources:[source],sourceHashes:{[source]:sha(source)},audition:v},{},
+      require('node:util').isDeepStrictEqual);
+  };
+  const rotation={status:'failed',distanceMetres:.04,rotationDegrees:12,velocityGapMetresPerSecond:.5,
+    angularGapDegreesPerSecond:5,reason:null};
+  const rotationIssue={metric:'pinTargets',pin:0,quantity:'rotationDegrees',action:'review_pose_pin',
+    value:12,limit:10,frames:[19,21]};
+  assert(base(rotation,rotationIssue));
+  assert.equal(base(rotation,{...rotationIssue,quantity:'distanceMetres',value:.04,limit:.05}),undefined);
+  const both={...rotation,distanceMetres:.06};
+  assert(base(both,{metric:'pinTargets',pin:0,quantity:'distanceMetres',action:'review_pose_pin',
+    value:.06,limit:.05,frames:[19,21]}));
+  assert.equal(base(both,{...rotationIssue,value:.06,limit:.05}),undefined);
+  const missing={status:'inconclusive',distanceMetres:null,rotationDegrees:null,velocityGapMetresPerSecond:null,
+    angularGapDegreesPerSecond:null,reason:'missing_evidence'};
+  const missingIssue={metric:'pinTargets',pin:0,action:'missing_evidence',value:null,limit:null,frames:null};
+  const inconclusive=base(missing,missingIssue);
+  assert.equal(inconclusive.candidates[0].metrics.pinTargets[0].reason,'missing_evidence');
+  assert.equal(base(missing,{...missingIssue,quantity:'distanceMetres'}),undefined);
+  assert.equal(base(missing,{...missingIssue,pin:2}),undefined);
+  assert.equal(base(missing,{...missingIssue,frames:[19,21]}),undefined);
+  assert.equal(base(missing,{...missingIssue,frames:[20,22]}),undefined);
+  // Failed pin frames stay inside the candidate; target_then_source at frame zero is rejected.
+  assert.equal(base(rotation,{...rotationIssue,frames:[-1,1]},[{...keys[0],targetFrame:0}]),undefined);
+  const hand={status:'failed',distanceMetres:.06,rotationDegrees:null,velocityGapMetresPerSecond:null,
+    angularGapDegreesPerSecond:null,reason:null};
+  const handIssue={metric:'pinTargets',pin:0,quantity:'distanceMetres',action:'review_pose_pin',
+    value:.06,limit:.05,frames:[59,60]};
+  assert(base(hand,handIssue,[{...keys[1],targetFrame:59}]));
+  assert.equal(base(hand,{...handIssue,frames:[60,61]},[{...keys[1],targetFrame:60}]),undefined);
+});
+
+test('pose pin rows enforce in-range anchors, inconclusive reasons and finite numbers',()=>{
+  const {RuyiMotionAssessment:a}=app;
+  const source='jobs/'+sha('pin-frames').slice(0,32)+'/motion.npz', digest=sha(source);
+  const sourceHashes={[source]:digest};
+  const baseRow=(patch={})=>({status:'passed',distanceMetres:.01,rotationDegrees:null,
+    velocityGapMetresPerSecond:null,angularGapDegreesPerSecond:null,reason:null,...patch});
+  const inc=(reason,patch={})=>baseRow({status:'inconclusive',distanceMetres:null,rotationDegrees:null,
+    velocityGapMetresPerSecond:null,angularGapDegreesPerSecond:null,reason,...patch});
+  const issue=(quantity,value,limit,frames)=>
+    ({metric:'pinTargets',pin:0,quantity,action:'review_pose_pin',value,limit,frames});
+  const read=(row,spec={},options={})=>{
+    const {frames=60,summaryFrames=60,gate}=options;
+    const k={type:'left-hand',sourceFrame:0,targetFrame:20,maxDistanceMetres:.05,...spec};
+    let rowIssue=gate;
+    if (rowIssue===undefined && row.status==='inconclusive')
+      rowIssue={metric:'pinTargets',pin:0,action:'missing_evidence',value:null,limit:null,frames:null};
+    const candidate={index:1,sha256:digest,frames,fps:30,joints:77,status:row.status,
+      eligible:row.status==='passed',checks:{criteria:row.status},score:50,
+      issueCount:rowIssue?1:0,issues:rowIssue?[rowIssue]:[],metrics:{pinTargets:[row]}};
+    const v={schema:'ruyi.motion.audition.v1',status:row.status,count:1,
+      eligibleCount:row.status==='passed'?1:0,recommendedIndex:row.status==='passed'?1:null,reviewRequired:true,
+      pinTargets:{sourceSha256:digest,frames:summaryFrames,fps:30,skeleton:'somaskel77',keys:[k]},
+      candidates:[candidate]};
+    return a.audition({sources:[source],sourceHashes,audition:v},{},require('node:util').isDeepStrictEqual);
+  };
+  assert(read(baseRow()));
+  // Measured numbers are finite, non-negative, reject -0 and cap only rotation at 180.
+  assert.equal(read(baseRow({distanceMetres:-1})),undefined);
+  assert.equal(read(baseRow({distanceMetres:-0})),undefined);
+  assert.equal(read(baseRow({distanceMetres:Infinity})),undefined);
+  assert.equal(read(baseRow({distanceMetres:NaN})),undefined);
+  const full={type:'fullbody',sourceFrame:0,targetFrame:20,maxDistanceMetres:.05,maxRotationDegrees:180};
+  assert(read(baseRow({rotationDegrees:180}),full));
+  assert.equal(read(baseRow({rotationDegrees:180.0001}),full),undefined);
+  assert.equal(read(baseRow({rotationDegrees:-0}),full),undefined);
+  assert.equal(read(baseRow({rotationDegrees:-1}),full),undefined);
+  const join={sourceFrame:1,targetFrame:20,join:{order:'source_then_target',maxVelocityGapMetresPerSecond:1}};
+  assert(read(baseRow({velocityGapMetresPerSecond:.5}),join));
+  assert.equal(read(baseRow({velocityGapMetresPerSecond:-0}),join),undefined);
+  assert.equal(read(baseRow({velocityGapMetresPerSecond:-1}),join),undefined);
+  assert(read(baseRow({status:'failed',distanceMetres:2e6}),
+    {}, {gate:issue('distanceMetres',2e6,.05,[20,21])}));
+  assert(read(baseRow({status:'failed',velocityGapMetresPerSecond:2e6}),join,
+    {gate:issue('velocityGapMetresPerSecond',2e6,1,[20,22])}));
+  const fullJoin={type:'fullbody',sourceFrame:0,targetFrame:20,maxDistanceMetres:.05,maxRotationDegrees:180,
+    join:{order:'target_then_source',maxVelocityGapMetresPerSecond:2,maxAngularGapDegreesPerSecond:60}};
+  assert(read(baseRow({status:'failed',distanceMetres:.04,rotationDegrees:1,
+    velocityGapMetresPerSecond:.5,angularGapDegreesPerSecond:2e6}),fullJoin,
+    {gate:issue('angularGapDegreesPerSecond',2e6,60,[19,21])}));
+  assert.equal(read(baseRow({rotationDegrees:1,velocityGapMetresPerSecond:.5,
+    angularGapDegreesPerSecond:-0}),fullJoin),undefined);
+  assert.equal(read(baseRow({rotationDegrees:1,velocityGapMetresPerSecond:.5,
+    angularGapDegreesPerSecond:Infinity}),fullJoin),undefined);
+  // Passed and failed rows stay inside the candidate, including the join neighbour.
+  assert.equal(read(baseRow(),{targetFrame:60},{frames:60}),undefined);
+  assert.equal(read(baseRow({status:'failed',distanceMetres:.06}),{targetFrame:60},
+    {frames:60,gate:issue('distanceMetres',.06,.05,[60,61])}),undefined);
+  const st={sourceFrame:1,targetFrame:59,join:{order:'source_then_target',maxVelocityGapMetresPerSecond:1}};
+  assert.equal(read(baseRow({velocityGapMetresPerSecond:0}),st),undefined);
+  assert(read(baseRow({velocityGapMetresPerSecond:0}),{...st,targetFrame:58}));
+  const ts={targetFrame:0,join:{order:'target_then_source',maxVelocityGapMetresPerSecond:1}};
+  assert.equal(read(baseRow({velocityGapMetresPerSecond:0}),ts),undefined);
+  assert(read(baseRow({velocityGapMetresPerSecond:0}),{...ts,targetFrame:1}));
+  // Inconclusive reasons agree with the candidate length and join neighbour.
+  assert(read(inc('outside_clip'),{targetFrame:60}));
+  assert.equal(read(inc('outside_clip')),undefined);
+  assert(read(inc('missing_neighbour'),ts));
+  assert.equal(read(inc('missing_neighbour'),{...ts,targetFrame:1}),undefined);
+  assert.equal(read(inc('missing_neighbour')),undefined);
+  assert.equal(read(inc('missing_neighbour'),{targetFrame:60}),undefined);
+  assert(read(inc('missing_neighbour'),
+    {sourceFrame:1,targetFrame:59,join:{order:'source_then_target',maxVelocityGapMetresPerSecond:1}}));
+  assert.equal(read(inc('missing_neighbour',{distanceMetres:0}),ts),undefined);
+  assert(read(inc('missing_evidence')));
+  assert(read(inc('estimated_source'),{targetFrame:60}));
+  // The summary must keep source anchors and the source-side join neighbour in range.
+  assert.equal(read(baseRow(),{sourceFrame:60}),undefined);
+  assert(read(baseRow(),{sourceFrame:59}));
+  assert.equal(read(baseRow({velocityGapMetresPerSecond:0}),
+    {sourceFrame:0,join:{order:'source_then_target',maxVelocityGapMetresPerSecond:1}}),undefined);
+  assert(read(baseRow({velocityGapMetresPerSecond:0}),
+    {sourceFrame:1,join:{order:'source_then_target',maxVelocityGapMetresPerSecond:1}}));
+  assert.equal(read(baseRow({velocityGapMetresPerSecond:0}),
+    {sourceFrame:59,join:{order:'target_then_source',maxVelocityGapMetresPerSecond:1}}),undefined);
+  assert(read(baseRow({velocityGapMetresPerSecond:0}),
+    {sourceFrame:58,join:{order:'target_then_source',maxVelocityGapMetresPerSecond:1}}));
+});
+
+test('a pin source and a style reference coexist and the reference stays last',()=>{
+  const {RuyiMotionAssessment:a}=app;
+  const pin='jobs/'+sha('pin-ref-pin').slice(0,32)+'/motion.npz';
+  const ref='jobs/'+sha('pin-ref-style').slice(0,32)+'/motion.npz';
+  const clip='jobs/'+sha('pin-ref-clip').slice(0,32)+'/motion.npz';
+  const sourceHashes={[pin]:sha(pin),[ref]:sha(ref),[clip]:sha(clip)};
+  const metric=['leftElbowFlexion','rightElbowFlexion','leftKneeFlexion','rightKneeFlexion',
+    'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw'];
+  const reference={schema:'ruyi.motion.reference.v1',status:'ready',advisoryOnly:true,sourceSha256:sha(ref),
+    weight:.35,angleCount:metric.length,frames:60,fps:30,joints:77,skeleton:'somaskel77',
+    angles:metric.map(key=>({metric:key,p05Degrees:10,p50Degrees:25,p95Degrees:40,spanDegrees:30}))};
+  const key={type:'fullbody',sourceFrame:0,targetFrame:10,maxDistanceMetres:.05,maxRotationDegrees:10};
+  const audition={schema:'ruyi.motion.audition.v1',status:'passed',count:1,eligibleCount:1,recommendedIndex:1,
+    reviewRequired:true,reference,
+    pinTargets:{sourceSha256:sha(pin),frames:90,fps:30,skeleton:'somaskel77',keys:[key]},
+    candidates:[{index:1,sha256:sha(clip),frames:60,fps:30,joints:77,status:'passed',eligible:true,
+      checks:{criteria:'passed'},score:90,selectionScore:76,issueCount:0,issues:[],
+      metrics:{pinTargets:[{status:'passed',distanceMetres:.01,rotationDegrees:1,
+        velocityGapMetresPerSecond:null,angularGapDegreesPerSecond:null,reason:null}]},
+      reference:{status:'compared',score:50,phaseOffsetFraction:0,
+        components:{pose:50,dynamics:50,tempo:50,phase:50,support:null}}}]};
+  const read=(sources,edit=()=>{},request)=>{
+    const v=structuredClone(audition);
+    edit(v);
+    return a.audition({sources,sourceHashes,...(request?{request}:{}),audition:v},{},
+      require('node:util').isDeepStrictEqual);
+  };
+  const good=read([clip,pin,ref]);
+  assert(good);
+  assert.equal(good.reference.sourceSha256,sha(ref));
+  assert.equal(good.pinTargets.sourceSha256,sha(pin));
+  assert.equal(read([clip,ref,pin]),undefined);
+  assert.equal(read([clip,pin]),undefined);
+  // The engine de-duplicates by path, so the pin source may also be the reference.
+  const same=read([clip,ref],v=>v.pinTargets.sourceSha256=sha(ref));
+  assert(same);
+  assert.equal(same.reference.sourceSha256,sha(ref));
+  assert.equal(same.pinTargets.sourceSha256,sha(ref));
+  assert(read([clip,ref],v=>v.pinTargets.sourceSha256=sha(ref),
+    {reference:ref,criteria:{pinTargets:{source:ref,keys:[key]}}}));
+  assert.equal(read([clip,ref],v=>v.pinTargets.sourceSha256=sha('elsewhere')),undefined);
+});
+
+test('pose pin auditions accept only the engine out-of-range exemption without pin metrics',()=>{
+  const {RuyiMotionAssessment:a,RuyiMotionPhases:ph}=app;
+  const source='jobs/'+sha('pin-exempt').slice(0,32)+'/motion.npz',digest=sha(source);
+  const sourceHashes={[source]:digest};
+  const key={type:'fullbody',sourceFrame:0,targetFrame:10,maxDistanceMetres:.05,maxRotationDegrees:10};
+  const pinTargets={sourceSha256:digest,frames:60,fps:30,skeleton:'somaskel77',keys:[key]};
+  const plan=[{startFrame:0,endFrame:30},{startFrame:30,endFrame:60}];
+  const phased=edit=>{
+    const issue={phaseIndex:2,metric:'phaseWindow',value:null,action:'missing_evidence',frames:null};
+    const phases=[
+      {index:1,startFrame:0,endFrame:30,status:'passed',checks:{criteria:'passed'},metrics:{},issues:[],issueCount:0},
+      {index:2,startFrame:30,endFrame:60,status:'inconclusive',checks:{criteria:'inconclusive'},metrics:{},
+        issues:[structuredClone(issue)],issueCount:1}
+    ];
+    const row={index:1,sha256:digest,frames:30,fps:30,joints:77,status:'inconclusive',eligible:false,
+      checks:{phases:'inconclusive'},score:null,issueCount:1,issues:[structuredClone(issue)],metrics:{},phases};
+    const audition={schema:'ruyi.motion.audition.v1',status:'inconclusive',count:1,eligibleCount:0,recommendedIndex:null,
+      reviewRequired:true,phaseCount:2,phasesSha256:ph.digest(plan),pinTargets,candidates:[row]};
+    edit?.(row,audition);
+    return a.audition({sources:[source],sourceHashes,audition:{...audition,pinTargets:structuredClone(pinTargets)}},{},
+      require('node:util').isDeepStrictEqual);
+  };
+  const good=phased();
+  assert(good);
+  assert.equal(good.candidates[0].issues[0].metric,'phaseWindow');
+  for (const edit of [
+    (row,audition)=>{row.metrics={maxRootAcceleration:5};},
+    row=>{row.checks.criteria='inconclusive';},
+    row=>{row.issues[0].metric='pinTargets';},
+    row=>{row.issues[0].action='review_ground';},
+    row=>{delete row.phases;},
+    (row,audition)=>{delete audition.phaseCount;delete audition.phasesSha256;}
+  ]) assert.equal(phased(edit),undefined,edit.toString());
+  const nonPhased=(issues,issueCount=issues.length)=>{
+    const row={index:1,sha256:digest,frames:60,fps:30,joints:77,status:'inconclusive',eligible:false,
+      checks:{},score:null,issueCount,issues,metrics:{}};
+    const audition={schema:'ruyi.motion.audition.v1',status:'inconclusive',count:1,eligibleCount:0,recommendedIndex:null,
+      reviewRequired:true,pinTargets:structuredClone(pinTargets),candidates:[row]};
+    return a.audition({sources:[source],sourceHashes,audition},{},require('node:util').isDeepStrictEqual);
+  };
+  const missing={metric:'pathMinMetres',action:'missing_evidence',value:null,limit:0,frames:null};
+  assert(nonPhased([missing]));
+  assert.equal(nonPhased([missing,{...missing,metric:'speedMin'}]),undefined);
+});
+
+test('pose pin auditions bind one approved 30 fps somaskel master and reject an unbound source',()=>controlled(async(c,sent)=>{
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  fields.criteria.properties.pinTargets={type:'object'};
+  const sample=async(label,digest=sha(label),skeleton='somaskel77')=>{
+    const row=complete(sha('pin-take/'+label).slice(0,32),digest);
+    Object.assign(row.rlink.artifacts[0],{fidelity:'generated',skeleton,candidate:1});
+    return (await status(row,c)).rlink.artifacts[0];
+  };
+  const candidate=await sample('candidate'),pin=await sample('pin'),wrong=await sample('wrong',sha('wrong'),'smplx22');
+  const keys=[{type:'fullbody',sourceFrame:10,targetFrame:20,maxDistanceMetres:.05,maxRotationDegrees:10},
+    {type:'left-hand',sourceFrame:5,targetFrame:30,maxDistanceMetres:.03,
+      join:{order:'source_then_target',maxVelocityGapMetresPerSecond:1}}];
+  const request={activity:'walk',seconds:2,refs:[candidate.ref],
+    criteria:{pinTargets:{source:pin.path,keys}},budget:{generations:0}};
+  const unknown=await getBrief({...request,criteria:{pinTargets:{source:'jobs/'+sha('missing-pin').slice(0,32)+'/motion.npz',keys}}},c);
+  assert.equal(unknown.stage,'blocked',JSON.stringify(unknown));
+  assert(unknown.reasons.includes('pin_source_unavailable'));
+  const wrongRig=await getBrief({...request,criteria:{pinTargets:{source:wrong.path,keys}}},c);
+  assert.equal(wrongRig.stage,'blocked',JSON.stringify(wrongRig));
+  assert(wrongRig.reasons.includes('unsupported_rig'));
+  assert.equal((await getBrief({...request,criteria:{pinTargets:{source:pin.path,sourceFps:30,keys}}},c)).ok,false);
+  const plan=await getBrief(request,c);
+  assert.equal(plan.stage,'audition',JSON.stringify(plan));
+  assert.deepEqual(plan.next.arguments.motions,[candidate.path]);
+  delete fields.criteria.properties.pinTargets;
+  assert.equal((await runner(plan,c)).ok,false);
+  assert.equal(sent.filter(s=>s.name!=='kimodo_status').length,0);
+  fields.criteria.properties.pinTargets={type:'object'};
+  assert((await runner(plan,c)).ok);
+  const job=sent.at(-1);
+  assert.equal(job.name,'motion_audition');
+  assert.deepEqual(job.args.expectedSources,{[candidate.path]:candidate.sha256,[pin.path]:pin.sha256});
+  assert.deepEqual(job.args.criteria.pinTargets,{source:pin.path,keys});
+  const next=await getBrief({id:plan.briefId},c);
+  assert.equal(next.stage,'review',JSON.stringify(next));
+  assert.equal(next.next.tool,'kimodo_review');
+}));
+
+test('pose pin sources must be delivered non-legacy masters',()=>controlled(async(c,sent)=>{
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  fields.criteria.properties.pinTargets={type:'object'};
+  const sample=async(label,digest=sha(label))=>{
+    const row=complete(sha('pin-delivery/'+label).slice(0,32),digest);
+    Object.assign(row.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77',candidate:1});
+    return (await status(row,c)).rlink.artifacts[0];
+  };
+  const candidate=await sample('candidate');
+  const dir=storeOf(c.workingDir);
+  const identity=JSON.parse(fs.readFileSync(path.join(dir,candidate.ref.split(':')[1]+'.json'),'utf8')).identity;
+  assert(identity);
+  const keys=[{type:'left-hand',sourceFrame:5,targetFrame:20,maxDistanceMetres:.05}];
+  const pinRow=(label,state,legacy)=>{
+    const jobId=sha('pin-fake-job/'+label).slice(0,32);
+    const run=sha(identity+'/'+jobId).slice(0,32);
+    const artifact={ref:'rlink:'+run+':0',path:'jobs/'+jobId+'/01/motion.npz',type:'motion.clip',role:'master',
+      sha256:sha('pin-fake-bytes/'+label),bytes:1024,frames:60,fps:30,joints:77,skeleton:'somaskel77',
+      fidelity:'generated',candidate:1};
+    const stored={schema,identity,profile:'motion',run,jobId,state,operation:'kimodo_generate',legacy,
+      artifacts:[artifact],checks:[{name:'artifact_integrity',status:'passed'}],digest:sha(JSON.stringify([artifact]))};
+    fs.writeFileSync(path.join(dir,run+'.json'),JSON.stringify(stored));
+    return artifact.path;
+  };
+  for (const [label,source] of [
+    ['legacy',pinRow('legacy','done',true)],
+    ['undelivered',pinRow('running','running',false)]
+  ]) {
+    const result=await getBrief({activity:'walk',refs:[candidate.ref],
+      criteria:{pinTargets:{source,keys}},budget:{generations:0}},c);
+    assert.equal(result.stage,'blocked',label+' '+JSON.stringify(result));
+    assert(result.reasons.includes('pin_source_unavailable'),label+' '+JSON.stringify(result));
+    assert.equal(result.next,undefined,label);
+  }
+  assert.equal(sent.filter(x=>x.name!=='kimodo_status').length,0);
+}));
+
+test('a pose pin source may also be the separately bound style reference',()=>controlled(async(c,sent)=>{
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
+  fields.criteria.properties.pinTargets={type:'object'};
+  const sample=async(label,digest=sha(label))=>{
+    const row=complete(sha('pin-reference/'+label).slice(0,32),digest);
+    Object.assign(row.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77',candidate:1});
+    return (await status(row,c)).rlink.artifacts[0];
+  };
+  const candidate=await sample('candidate'), pin=await sample('pin');
+  const keys=[{type:'left-hand',sourceFrame:5,targetFrame:20,maxDistanceMetres:.05}];
+  const original=client.callTool;
+  client.callTool=async(name,args)=>{
+    const res=await original(name,args);
+    if (name!=='motion_audition' || !args.reference) return res;
+    const metric=['leftElbowFlexion','rightElbowFlexion','leftKneeFlexion','rightKneeFlexion',
+      'trunkLean','pelvisTilt','shoulderTilt','shoulderPelvisYaw'];
+    const a=res.rlink.audition;
+    a.reference={schema:'ruyi.motion.reference.v1',status:'ready',advisoryOnly:true,
+      sourceSha256:args.expectedSources[args.reference],weight:.35,angleCount:metric.length,
+      frames:60,fps:30,joints:77,skeleton:'somaskel77',
+      angles:metric.map(key=>({metric:key,p05Degrees:10,p50Degrees:25,p95Degrees:40,spanDegrees:30}))};
+    for (const item of a.candidates) {
+      item.selectionScore=76;
+      item.reference={status:'compared',score:50,phaseOffsetFraction:0,
+        components:{pose:50,dynamics:50,tempo:50,phase:50,support:null}};
+    }
+    return res;
+  };
+  const request={activity:'walk',seconds:2,refs:[candidate.ref],referenceRef:pin.ref,
+    criteria:{pinTargets:{source:pin.path,keys}},budget:{generations:0}};
+  const plan=await getBrief(request,c);
+  assert.equal(plan.stage,'audition',JSON.stringify(plan));
+  assert.equal(plan.reference.sha256,pin.sha256);
+  assert.deepEqual(plan.next.arguments.motions,[candidate.path]);
+  assert((await runner(plan,c)).ok);
+  const job=sent.at(-1);
+  assert.equal(job.name,'motion_audition');
+  assert.equal(job.args.reference,pin.path);
+  assert.deepEqual(job.args.expectedSources,{[candidate.path]:candidate.sha256,[pin.path]:pin.sha256});
+  assert.deepEqual(job.args.criteria.pinTargets,{source:pin.path,keys});
+  const next=await getBrief({id:plan.briefId},c);
+  assert.equal(next.stage,'review',JSON.stringify(next));
+}));
+
+test('a set checks every pin source before any audition spends budget',()=>controlled(async(c,sent)=>{
+  const ref=await inventory(c,'set-pin');
+  const missing='jobs/'+sha('missing-set-pin').slice(0,32)+'/motion.npz';
+  const keys=[{type:'left-hand',sourceFrame:5,targetFrame:20,maxDistanceMetres:.05}];
+  const actions=[{activity:'walk',seconds:2},
+    {activity:'run',seconds:2,criteria:{pinTargets:{source:missing,keys}}}];
+  const plan=await getBrief({actions,refs:[ref],budget:{generations:0}},c);
+  assert.equal(plan.stage,'blocked',JSON.stringify(plan));
+  assert(plan.reasons.includes('pin_source_unavailable'),JSON.stringify(plan));
+  assert.equal(plan.blockers.find(b=>b.activity==='run')?.reason,'pin_source_unavailable');
+  assert.equal(plan.next,undefined);
+  assert.equal(plan.budget.used.auditions,0);
+  assert.equal(sent.filter(x=>x.name!=='kimodo_status').length,0);
+}));
+
+test('motion coach shows pin units only when an audition carries pin targets',()=>{
+  const coach=app.RuyiMotionCoach, problem=(code,error)=>({ok:false,code,error});
+  const base={status:'passed',count:1,eligibleCount:1,recommendedIndex:1,briefId:'a'.repeat(64),
+    candidates:[{index:1,ref:'rlink:'+'b'.repeat(32)+':0',sha256:'c'.repeat(64),status:'passed',score:90,
+      eligible:true,issueCount:0,issues:[],metrics:{}}]};
+  const plain=coach.describe({audition:structuredClone(base)},'motion',problem);
+  assert(plain.audition && plain.units===undefined);
+  const reference={status:'compared',reason:null,ref:'rlink:'+'d'.repeat(32)+':0',sourceSha256:'e'.repeat(64),
+    weight:.35,advisoryOnly:true,skeleton:'somaskel77',frames:60,fps:30,angles:[]};
+  const referenced=coach.describe({audition:{...structuredClone(base),reference}},'motion',problem);
+  assert(referenced.units && referenced.units.axes && !Object.hasOwn(referenced.units,'pins'));
+  const pin={sourceSha256:'f'.repeat(64),frames:60,fps:30,skeleton:'somaskel77',
+    keys:[{type:'left-hand',sourceFrame:5,targetFrame:20,maxDistanceMetres:.05}]};
+  const pinned=coach.describe({audition:{...structuredClone(base),pinTargets:pin}},'motion',problem);
+  assert(pinned.units && typeof pinned.units.pins==='string' && pinned.units.pins.includes('criteria.pinTargets'));
+  assert(typeof coach.guide.pins==='string');
+  const analysis=coach.describe({analysis:{skeleton:'somaskel77',sourceStart:0,sourceEnd:60,fps:30,status:'passed',
+    numericStatus:'passed',metrics:{},issues:[],biomechanics:{}}},'motion',problem);
+  assert(analysis.units && analysis.units.axes && !Object.hasOwn(analysis.units,'pins'));
+});
 
 test('single-step evidence needs a complete takeoff and landing plus the stance foot, not alternating gait',()=>{
   const {RuyiMotionPhases:phase,RuyiMotionAssessment:a}=app;

@@ -3,6 +3,9 @@
 // Asset selection, repairs, playback and imports remain explicit operations.
 const RuyiMotionSet=(()=>{
   const shape=RuyiMotionPolicy, intent=RuyiMotionIntent;
+  const same=(a,b)=>a===b||!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&
+    Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&
+    Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
   const maxima={...intent.maxima,generations:1,candidates:7,repairs:0,reviews:0,auditions:14};
   const capabilities={
     actions:'For 2–7 different standard moves use brief.actions instead of activity and prompt. Each item has activity, seconds (1–10) and optional style, criteria, loopMode, limits, groundMetres or biomechanics. Exact duration at 30 fps. No scene, props, path or custom text here. Use single briefs for those.',
@@ -121,7 +124,7 @@ const RuyiMotionSet=(()=>{
       ...(pick.metrics?.footClearance?{footClearance:pick.metrics.footClearance}:{}),
       ...(master.candidate?{candidate:master.candidate}:{}),score:pick.score,intent:pick.intent.status});
   }
-  async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule}) {
+  async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule,resolvePin}) {
     const {plan:{intent:p,sources},history,used}=state;
     const items=p.actions.map(r=>({activity:r.activity,frames:r.frames,status:'pending'}));
     const estimate={unit:'frame_steps',steps:p.steps,candidates:0,frameSteps:0,previewCap:0,providerTokens:null};
@@ -129,7 +132,15 @@ const RuyiMotionSet=(()=>{
       reviewRequired:true,budget:{limits:p.budget,used},estimate,stockCount:sources.length,
       coverage:state.plan.coverage||{scanned:sources.length,total:sources.length,considered:sources.length,truncated:false}};
     const stop=(stage,...reasons)=>({output:{...output,stage,reasons}});
-    const issues=blockers(p);
+    const issues=blockers(p), pins=new Map();
+    for (const r of p.actions) {
+      if (!r.checks.criteria?.pinTargets) continue;
+      const pin=resolvePin?await resolvePin(r.checks.criteria.pinTargets.source):null;
+      pins.set(r.activity,pin);
+      if (!pin) issues.push({activity:r.activity,reason:'pin_source_unavailable'});
+      else if (pin.skeleton!=='somaskel77' || pin.fps!==30)
+        issues.push({activity:r.activity,reason:'unsupported_rig'});
+    }
     if (issues.length) {
       output.blockers=issues;
       return stop('blocked',...new Set(issues.map(x=>x.reason)));
@@ -155,9 +166,18 @@ const RuyiMotionSet=(()=>{
       return {row};
     };
     const enough=cost=>Object.entries(cost).every(([key,n])=>used[key]+n<=p.budget[key]);
-    const audition=(r,pool,source)=>{
+    const audition=async(r,pool,source)=>{
       const item=items.find(i=>i.activity===r.activity);
+      const pinSpec=r.checks.criteria?.pinTargets;
+      const pin=pinSpec?pins.get(r.activity)??null:null;
+      if (pinSpec && (!pin || pin.skeleton!=='somaskel77' || pin.fps!==30))
+        return stop('blocked',pin?'unsupported_rig':'pin_source_unavailable');
       const motions=pool.map(x=>x.path),expectedSources=Object.fromEntries(pool.map(x=>[x.path,x.sha256]));
+      if (pin) {
+        if (expectedSources[pin.path]!==undefined && expectedSources[pin.path]!==pin.sha256)
+          return stop('stop','scope_changed');
+        expectedSources[pin.path]=pin.sha256;
+      }
       const args={...r.checks,motions,briefId:id,expectedSources},cost={auditions:1};
       const {halt,row}=consume('motion_audition',args,cost);
       if (halt) return halt;
@@ -168,9 +188,18 @@ const RuyiMotionSet=(()=>{
           'motion_audition',{motions},args,cost);
       }
       const a=row.audition;
+      const pinInPool=!!pin && pool.some(x=>x.path===pin.path);
       if (!a || a.briefId!==id || a.intent!==r.activity || a.reference || a.count!==pool.length ||
-          row.sources?.length!==pool.length || pool.some((x,i)=>x.path!==row.sources[i] || row.sourceHashes?.[x.path]!==x.sha256))
+          row.sources?.length!==pool.length+Number(pin&&!pinInPool) ||
+          pool.some((x,i)=>x.path!==row.sources[i] || row.sourceHashes?.[x.path]!==x.sha256) ||
+          pin && !pinInPool && (row.sources?.[pool.length]!==pin.path || row.sourceHashes?.[pin.path]!==pin.sha256))
         return stop('stop','scope_changed');
+      if (pin) {
+        if (!a.pinTargets || !same(a.pinTargets.keys,pinSpec.keys) ||
+            a.pinTargets.sourceSha256!==pin.sha256 || a.pinTargets.frames!==pin.frames ||
+            a.pinTargets.fps!==30 || a.pinTargets.skeleton!=='somaskel77' ||
+            row.sourceHashes?.[pin.path]!==pin.sha256) return stop('stop','scope_changed');
+      } else if (a.pinTargets!==undefined) return stop('stop','scope_changed');
       item.audition=row.run;
       item.source=source;
       const pick=a.candidates.find(c=>c.index===a.recommendedIndex);
@@ -211,7 +240,7 @@ const RuyiMotionSet=(()=>{
     for (const r of p.actions) {
       const pool=sources.filter(x=>x.frames===r.frames);
       if (pool.length) {
-        const result=audition(r,pool,'library');
+        const result=await audition(r,pool,'library');
         if (result) return result;
       }
     }
@@ -239,7 +268,7 @@ const RuyiMotionSet=(()=>{
         const m=await candidate(masters[index].ref);
         if (!m || m.candidate!==index+1 || m.skeleton!==p.skeleton || m.frames!==r.frames)
           return stop('stop','scope_changed');
-        const result=audition(r,[m],'generated');
+        const result=await audition(r,[m],'generated');
         if (result) return result;
       }
     }

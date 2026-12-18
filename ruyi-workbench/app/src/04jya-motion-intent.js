@@ -144,6 +144,7 @@ const RuyiMotionIntent=(()=>{
     if ((limits?.maxPenetrationMetres!==undefined || c.maxSixPointPenetrationMetres!==undefined) &&
         groundMetres===undefined) reasons.add('ground_required');
     if (c.maxSixPointPenetrationMetres!==undefined && skeleton!=='somaskel77') reasons.add('unsupported_rig');
+    if (c.pinTargets!==undefined && skeleton!=='somaskel77') reasons.add('unsupported_rig');
     // These are the domains of the measured quantities, not anatomy or an
     // artistic style guide. A soft preference never prevents an audition.
     for (const r of biomechanics.limits||[]) {
@@ -225,6 +226,8 @@ const RuyiMotionIntent=(()=>{
       guidance.push('Check signed horizontal travel in the moving hips frame. A stationary clip cannot prove forward or backward travel.');
     if (plan.rootPath && !plan.checks.criteria.trajectoryXZ)
       guidance.push('rootPath guides the generator. Specify pathToleranceMetres to check the actual XZ route on every candidate.');
+    if (criteria.pinTargets)
+      guidance.push('Reuse an approved 30 fps somaskel77 master for pinTargets. Check every pinned pose and the splice direction and speed; the source path is bound to its SHA-256 in expectedSources.');
     return [...new Set(guidance)];
   }
   function promptFor(plan,prompt) {

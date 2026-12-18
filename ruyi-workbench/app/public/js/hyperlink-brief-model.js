@@ -38,7 +38,7 @@ export function presetLimits(mode,original) {
 }
 export const stages=['blocked','audition','generate','repair','review','stop','ready','resume'];
 export const reasonCodes=['missing_contact','missing_space','window_outside_motion','box_too_small','contact_conflict',
-  'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','no_match',
+  'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','pin_source_unavailable','no_match',
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
   'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
   'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict',
