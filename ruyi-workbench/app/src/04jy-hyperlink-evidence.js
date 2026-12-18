@@ -230,7 +230,23 @@ const RuyiMotionEvidence=(()=>{
   // checks decide, so a receipt without settings or an older record says the same.
   const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || editing.includes(row?.operation) &&
     Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
-  const unmetNote=list=>list.map(([label,path,codes])=>label+' ('+codes.join(', ')+', job '+path.slice(5,37)+')').join(', ')+
+  // The one take an edit changed as a whole. A cut or a join is a new take.
+  function revised(row) {
+    if (row?.replaceRange) return {path:row.replaceRange.source};
+    const ranges=row?.timeline?.ranges||[];
+    if (row?.operation==='motion_compose' && ranges.length===1 && ranges[0].sourceStart===0)
+      return {path:ranges[0].source,frames:ranges[0].sourceEnd};
+  }
+  // An edit settles a miss of its source only by passing the very same request.
+  const requests={scene_unmet:['scene','scene_constraints'],space_unmet:['space','space_constraints'],
+    biomechanics_unmet:['biomechanics','biomechanics_limits'],targets_unmet:['targets','effector_targets']};
+  function settled(code,row,source) {
+    const [key,check]=requests[code]||[], asked=source.settings?.[key];
+    return !!asked && sameSettings(asked,row.settings?.[key]) && !!row.checks?.some(c=>c.name===check && c.status==='passed');
+  }
+  // misses lists the take's own job first, then the jobs it was revised from.
+  const unmetNote=list=>list.flatMap(([label,misses])=>misses.map(m=>(m.source?'The source of '+label[0].toLowerCase()+label.slice(1):label)+
+    ' ('+m.codes.join(', ')+', job '+m.path.slice(5,37)+')')).join(', ')+
     ': the job that made it missed a requirement of its own. Passing this brief does not clear that. '+
     'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.';
   // A take nobody named must come from a job that met its own checks and whose
@@ -266,6 +282,13 @@ const RuyiMotionEvidence=(()=>{
       else unknown=true;
     }
     return unknown?{...out,incomplete:true}:out;
+  }
+  // Two readings of one report. An incomplete one never said what it left out,
+  // but what it did record must be there, unless the later one is incomplete too.
+  function agrees(old,now) {
+    if (!old.incomplete) return sameSettings(old,now);
+    const {incomplete,...known}=old;
+    return Object.keys(known).every(k=>now && Object.hasOwn(now,k)?sameSettings(known[k],now[k]):now?.incomplete===true);
   }
   // A receipt must attest exactly the requested settings. Key order may
   // change across MCP/Python and JSON serialization, array order must not.
@@ -336,5 +359,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,revised,settled,unmetNote,unprompted,unclearNote});
 })();

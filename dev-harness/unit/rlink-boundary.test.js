@@ -2887,7 +2887,15 @@ test('only a named take may carry a miss or settings unknown here',()=>controlle
     return [rlink,rlink.artifacts.find(a=>a.role==='master').ref];
   };
   const walk={activity:'walk',seconds:2}, set={actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}]}, dry={budget:{generations:0,candidates:0}};
-  const [short,shortRef]=await add('short',{targets:'failed'}), [,newer]=await add('newer',{},{laterOption:1});
+  const [short,shortRef]=await add('short',{targets:'failed'}), [later,newer]=await add('newer',{},{laterOption:1});
+  // Both carry the tag that is searched first, so they match before any clean take does.
+  const search=async query=>(await link.inspect({action:'library',query},c,config)).items.map(m=>m.ref).sort();
+  for (const [row,ref] of [[short,shortRef],[later,newer]]) {
+    const saved=await link.inspect({track:'library',expectedRevision:0,run:row.run,digest:row.digest,ref,
+      catalog:{category:'',tags:['walk'],favorite:false}},c,config,true);
+    assert.equal(saved.ok,true,JSON.stringify(saved));
+  }
+  assert.deepEqual(await search('walk'),[shortRef,newer].sort());
   // The overview replaces the checks, so it must still name the miss.
   const {receipt}=await link.inspect({action:'inspect',run:short.run,query:'motion'},c,config);
   assert.deepEqual([receipt.summaryOnly,receipt.missed],[true,['targets_unmet']]);
@@ -2911,11 +2919,15 @@ test('only a named take may carry a miss or settings unknown here',()=>controlle
     assert.match(listed.guidance[0],note);
     assert.equal((await panel('hyperlink-set-model.js')).checkedSet(listed,{id:pair.briefId}),true);
   }
-  // A clean take of the same length is still found without being named.
-  const [,clean]=await add('clean');
+  // A clean take of the same length is still found without being named, even
+  // though it has no tag and the two that cannot be used have the right one.
+  const [made,clean]=await add('clean'), {path:file}=made.artifacts.find(a=>a.ref===clean);
+  assert.deepEqual(await search('walk'),[shortRef,newer].sort());
   const found=await getBrief({...walk,...dry},c);
   assert.deepEqual([found.stage,found.reasons],['audition',['verify_existing']]);
-  assert.deepEqual(found.matches.map(m=>m.ref),[clean]);
+  assert.deepEqual(found.matches.map(m=>[m.ref,m.discovered]),[[clean,true]]);
+  const both=await getBrief({...set,...dry},c);
+  assert.deepEqual([both.stage,both.next.arguments.motions],['audition',[file]]);
 }));
 
 test('a borrowed pose makes every edit of its source reach the key pose take',async()=>{
@@ -3206,6 +3218,133 @@ test('an action set and the next receipt name a clip that missed its own target'
   assert.equal(checkedSet(listed,id),false);
 }));
 
+test('a set that ends with a failed job still says what the named clip missed',()=>controlled(async(c,sent,cache)=>{
+  const value=keyed(sha('set blocked').slice(0,32),{targets:'failed',more:[['limb_reach','failed']]});
+  const ref=(await status(value,c)).rlink.artifacts.find(a=>a.role==='master').ref;
+  const {checkedSet}=await panel('hyperlink-set-model.js'), engine=client.callTool;
+  const miss=' (targets_unmet, reach_unmet, job '+value.id+')';
+  // First the generation of the missing clip fails, then already the second check of the stock.
+  for (const [tool,style,label,delivery] of [['kimodo_generate','neutral','The walk clip','targets_unmet'],
+    ['motion_audition','restrained','Named clip 1',undefined]]) {
+    client.callTool=async(name,args)=>{
+      if (name!==tool || name==='motion_audition' && args.intent!=='run') return engine(name,args);
+      const id=sha(schema+'/motion/'+args.idempotencyKey).slice(0,32);
+      return {ok:true,id,state:'failed',code:'motion.failed'};
+    };
+    const plan=await getBrief({actions:pair().map(a=>({...a,style})),refs:[ref],returnNext:true},c);
+    let step=plan;
+    for (let n=0;step.next && n<4;n++) step=await runner(step,c);
+    const id={id:plan.briefId}, end=await getBrief(id,c);
+    assert.deepEqual([end.stage,end.reasons],['stop',['retry_blocked','targets_unmet','reach_unmet']],tool);
+    assert.equal(end.items[0].delivery,delivery);
+    assert.equal(end.guidance.length,1);
+    assert(end.guidance[0].startsWith(label+miss),end.guidance[0]);
+    assert.equal(checkedSet(JSON.parse(JSON.stringify(end)),id),true);
+    // The receipt of the failed job says it too. It stays a failure with nothing to submit.
+    assert.deepEqual([step.ok,step.state,step.next,step.reasons,step.guidance],[false,'failed',undefined,end.reasons,end.guidance]);
+  }
+}));
+
+test('a revised take names what its source missed until the same request is met',()=>controlled(async(c,sent,cache)=>{
+  const engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='kimodo_status') cache.set(out.id,out);
+    return out;
+  };
+  const keep=async value=>{
+    cache.set(value.id,value);
+    const {rlink}=await status(value,c);
+    assert.equal(rlink.state,'done',JSON.stringify(rlink));
+    return rlink.artifacts.find(a=>a.role==='master');
+  };
+  const edit=(name,source,{start=0,frames=60,settings={unreal:false},...rest}={})=>{
+    const value=complete(sha('revised '+name).slice(0,32),sha('revised bytes '+name));
+    Object.assign(value.rlink.artifacts[0],{fidelity:'native_skeleton',skeleton:'somaskel77',frames});
+    Object.assign(value.rlink,{operation:'motion_compose',settings,sources:[source.path],sourceHashes:{[source.path]:source.sha256},
+      timeline:{ranges:[{source:source.path,sourceStart:start,sourceEnd:start+frames,sourceFps:30,startFrame:0,endExclusive:frames}]}},rest);
+    return value;
+  };
+  const check=async(ref,extra={},base={activity:'general',seconds:2})=>{
+    const first=await getBrief({...base,refs:[ref],budget:{generations:0,candidates:0},...extra},c);
+    return until(first.briefId,c,undefined,first);
+  };
+  const note=(end,label,job)=>end.guidance.some(t=>t.includes(label+' (targets_unmet, job '+job+')'));
+  const bad=keyed(sha('revised source').slice(0,32),{targets:'failed'}), source=await keep(bad);
+
+  // A whole-take edit, a replaced stretch, and an edit of that edit.
+  const whole=await keep(edit('whole',source));
+  const patch=edit('patch',source,{operation:'kimodo_generate',
+    replaceRange:{source:source.path,startFrame:20,endFrame:50,generatedFrames:30,preservedFrames:30}});
+  delete patch.rlink.timeline;
+  delete patch.rlink.settings;
+  patch.rlink.checks.push({name:'outside_unchanged',status:'passed'});
+  const patched=await keep(patch), again=await keep(edit('again',patched));
+  for (const take of [whole,patched,again]) {
+    const end=await check(take.ref);
+    assert.deepEqual([end.stage,end.candidate,end.reasons],['ready',take.ref,['confirmed_preview','targets_unmet']]);
+    assert(note(end,'The source of the selected take',bad.id),JSON.stringify(end.guidance));
+    const all=await check(take.ref,{showAll:true});
+    assert.deepEqual([all.stage,all.reasons,all.versions[0].delivery],['ready',['confirmed_preview','targets_unmet'],'targets_unmet']);
+    assert(note(all,'The source of version 1',bad.id));
+    assert.equal(await shows(all),true);
+  }
+  // A set says it as well, and nobody is offered such a take without asking for it.
+  const pairOf={actions:pair()};
+  const listed=await check(again.ref,{},pairOf);
+  assert.deepEqual([listed.stage,listed.reasons,listed.items[0].delivery],['stop',['insufficient_budget','targets_unmet'],'targets_unmet']);
+  assert(note(listed,'The source of the walk clip',bad.id));
+  for (const body of [{activity:'walk',seconds:2},pairOf])
+    assert.equal((await getBrief({...body,budget:{generations:0,candidates:0}},c)).stage,'stop');
+
+  // A cut may have left the missed frame out, and a clean source has nothing to say.
+  const long=await keep(keyed(sha('revised long').slice(0,32),{targets:'failed',frames:90}));
+  const clean=await keep(keyed(sha('revised clean').slice(0,32)));
+  for (const take of [await keep(edit('cut',long,{start:30})),await keep(edit('tidy',clean))]) {
+    const end=await check(take.ref);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview']]);
+    assert(!end.guidance.some(t=>t.includes('_unmet')));
+  }
+
+  // A failed body space check is settled only by an edit that passed the same request.
+  const space=[{joint:'body',mode:'avoid',boxMin:[5,0,5],boxMax:[6,1,6],radiusMetres:.06}], other=[{...space[0],boxMax:[6,2,6]}];
+  const report=(asked,hit)=>({schema:'ruyi.motion.space.v1',unit:'m',up:'Y',interpolation:'linear_joint_positions',
+    status:hit?'failed':'passed',failedCount:hit?1:0,unknownCount:0,maxPenetrationMetres:hit?.2:0,maxReachErrorMetres:null,
+    constraints:[{...asked[0],index:1,startFrame:0,endFrame:60,toleranceMetres:0,status:hit?'failed':'passed',measuredFrames:60,
+      missingFrames:0,violatedFrames:hit?3:0,violatedIntervals:hit?3:0,unresolvedIntervals:0,peakFrame:hit?10:0,peakFraction:0,
+      peakSegment:[5,6],maxPenetrationMetres:hit?.2:0,maxReachErrorMetres:null}]});
+  const spaced=(name,from,asked,hit)=>{
+    const value=edit(name,from,{settings:{unreal:false,space:asked}});
+    value.rlink.artifacts[0].space=report(asked,hit);
+    value.rlink.checks.push({name:'space_constraints',status:hit?'failed':'passed'});
+    return value;
+  };
+  const blocked=spaced('blocked',clean,space,true), inBox=await keep(blocked);
+  for (const [name,asked,codes] of [['same',space,[]],['other',other,['space_unmet']]]) {
+    const end=await check((await keep(spaced(name,inBox,asked,false))).ref);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview',...codes]],name);
+    assert.equal(end.guidance.some(t=>t.includes('The source of the selected take (space_unmet, job '+blocked.id+')')),codes.length>0);
+  }
+
+  // An edit made inside the brief itself: the named take has bad timing and is revised once.
+  client.tools.find(t=>t.name==='motion_compose').inputSchema.properties.timeMap={};
+  const submit=client.callTool;
+  client.callTool=async(name,args)=>{
+    if (name!=='motion_compose') return submit(name,args);
+    const {timeMap,groundMetres,expectedFrames,blender,unreal}=args, value=edit('timing',source,
+      {settings:{timeMap,groundMetres,expectedFrames,blender,unreal}});
+    value.id=sha(schema+'/motion/'+args.idempotencyKey).slice(0,32);
+    value.files=[value.rlink.artifacts[0].path='jobs/'+value.id+'/01/motion.npz'];
+    Object.assign(value.rlink.artifacts[0],{sourceSha256:source.sha256,timeMap:timeReport(timeMap,false)});
+    value.rlink.checks.push({name:'outside_unchanged',status:'passed'},{name:'time_map_guard',status:'passed'});
+    cache.set(value.id,value);
+    return value;
+  };
+  const timed=await check(source.ref,{timeMap:timeCurve(),groundMetres:0,budget:{reviews:1}},{seconds:2});
+  assert.deepEqual([timed.stage,timed.reasons,timed.timeMap.sourceRef],['ready',['confirmed_preview','targets_unmet'],source.ref],JSON.stringify(timed));
+  assert(note(timed,'The source of the selected take',bad.id));
+}));
+
 test('craft notes beside space or joint checks never fail a receipt, reach the ledger or a rebuild',async()=>{
   // Evidence copied from engine receipts of one edit, shortened to the checked fields.
   const space=[{joint:'body',mode:'avoid',boxMin:[5,0,5],boxMax:[6,1,6],radiusMetres:.06}];
@@ -3263,6 +3402,40 @@ test('an edit without settings keeps its misses, malformed settings fail alone a
   const known=(await submit(make('d6',{unreal:false,craft:{types:['everyday']}}))).rlink;
   assert.deepEqual([known.state,known.run,known.artifacts.length],['done',newer.run,1]);
   assert.deepEqual(known.settings,{unreal:false});
+});
+
+test('an incomplete record is completed only when every setting both readings know agrees',async()=>{
+  const {submit,a,compose}=recoveryFixture();
+  const first={unreal:false,groundMetres:0,laterOption:1};
+  const cases=[
+    ['e1',{unreal:false,groundMetres:0},'done',{unreal:false,groundMetres:0}],
+    ['e2',{groundMetres:0,unreal:false,blender:false},'done',{unreal:false,groundMetres:0,blender:false}],
+    // Still not everything is understood, so the first record stays.
+    ['e3',{unreal:false,blender:false,groundMetres:0,laterOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
+    ['e4',{unreal:false,laterOption:1,otherOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
+    ['e5',{unreal:true,groundMetres:0},'invalid'],
+    ['e6',{unreal:false,groundMetres:.01},'invalid'],
+    // A reading that understands everything cannot lack a setting that was recorded.
+    ['e7',{unreal:false},'invalid'],
+    ['e8',undefined,'invalid'],
+    ['e9',{unreal:true,groundMetres:0,laterOption:1},'invalid']
+  ];
+  for (const [id,next,state,settings] of cases) {
+    const report=value=>{
+      const cut=compose(id.repeat(16),[[a,0,20]],value);
+      if (value===undefined) delete cut.rlink.settings;
+      return cut;
+    };
+    const old=(await submit(report(first))).rlink;
+    assert.deepEqual([old.state,old.settings],['done',{unreal:false,groundMetres:0,incomplete:true}]);
+    const now=(await submit(report(next))).rlink;
+    assert.equal(now.state,state,id);
+    if (state==='done') assert.deepEqual(now.settings,settings,id);
+    else {
+      assert.deepEqual(now.artifacts,[],id);
+      assert.equal((await submit(report(first))).rlink.state,'invalid',id);
+    }
+  }
 });
 
 test('showAll gives the action conflict of each version and keeps the weak evidence warning',()=>controlled(async(c,sent,cache)=>{

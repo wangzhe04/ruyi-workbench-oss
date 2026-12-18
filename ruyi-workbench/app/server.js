@@ -39860,7 +39860,23 @@ const RuyiMotionEvidence=(()=>{
   // checks decide, so a receipt without settings or an older record says the same.
   const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || editing.includes(row?.operation) &&
     Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
-  const unmetNote=list=>list.map(([label,path,codes])=>label+' ('+codes.join(', ')+', job '+path.slice(5,37)+')').join(', ')+
+  // The one take an edit changed as a whole. A cut or a join is a new take.
+  function revised(row) {
+    if (row?.replaceRange) return {path:row.replaceRange.source};
+    const ranges=row?.timeline?.ranges||[];
+    if (row?.operation==='motion_compose' && ranges.length===1 && ranges[0].sourceStart===0)
+      return {path:ranges[0].source,frames:ranges[0].sourceEnd};
+  }
+  // An edit settles a miss of its source only by passing the very same request.
+  const requests={scene_unmet:['scene','scene_constraints'],space_unmet:['space','space_constraints'],
+    biomechanics_unmet:['biomechanics','biomechanics_limits'],targets_unmet:['targets','effector_targets']};
+  function settled(code,row,source) {
+    const [key,check]=requests[code]||[], asked=source.settings?.[key];
+    return !!asked && sameSettings(asked,row.settings?.[key]) && !!row.checks?.some(c=>c.name===check && c.status==='passed');
+  }
+  // misses lists the take's own job first, then the jobs it was revised from.
+  const unmetNote=list=>list.flatMap(([label,misses])=>misses.map(m=>(m.source?'The source of '+label[0].toLowerCase()+label.slice(1):label)+
+    ' ('+m.codes.join(', ')+', job '+m.path.slice(5,37)+')')).join(', ')+
     ': the job that made it missed a requirement of its own. Passing this brief does not clear that. '+
     'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.';
   // A take nobody named must come from a job that met its own checks and whose
@@ -39896,6 +39912,13 @@ const RuyiMotionEvidence=(()=>{
       else unknown=true;
     }
     return unknown?{...out,incomplete:true}:out;
+  }
+  // Two readings of one report. An incomplete one never said what it left out,
+  // but what it did record must be there, unless the later one is incomplete too.
+  function agrees(old,now) {
+    if (!old.incomplete) return sameSettings(old,now);
+    const {incomplete,...known}=old;
+    return Object.keys(known).every(k=>now && Object.hasOwn(now,k)?sameSettings(known[k],now[k]):now?.incomplete===true);
   }
   // A receipt must attest exactly the requested settings. Key order may
   // change across MCP/Python and JSON serialization, array order must not.
@@ -39966,7 +39989,7 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,revised,settled,unmetNote,unprompted,unclearNote});
 })();
 
 // Compile a bounded, user-authored motion brief before costly work. A
@@ -40544,26 +40567,32 @@ const RuyiMotionSet=(()=>{
       return stop('blocked',...new Set(issues.map(x=>x.reason)));
     }
     // Ends the set. What is wrong with a clip already shortlisted is said even if others are still missing.
+    // Before the stock is assigned there is none, so it is said of the takes the user named.
+    let seen;
     const conclude=async(stage,...reasons)=>{
-      const flawed=[],vague=[];
+      const flawed=[],vague=[],codes=new Set();
+      const describe=async(label,ref)=>{
+        const short=await shortfall(ref);
+        if (await unclear(ref)) vague.push(label);
+        if (short.codes.length) flawed.push([label,short.misses]);
+        for (const code of short.codes) codes.add(code);
+        return short.codes[0];
+      };
+      if (!seen && p.refs.length) for (const [i,m] of sources.entries()) await describe('Named clip '+(i+1),m.ref);
       for (const item of items.filter(i=>i.status==='shortlisted')) {
-        const label='The '+item.activity+' clip', missed=await shortfall(item.ref);
-        if (await unclear(item.ref)) vague.push(label);
-        if (!missed.length) continue;
-        item.delivery=missed[0];
-        flawed.push([label,(await candidate(item.ref)).path,missed]);
+        const delivery=await describe('The '+item.activity+' clip',item.ref);
+        if (delivery) item.delivery=delivery;
       }
-      const result=stop(stage,...reasons,...new Set(flawed.flatMap(r=>r[2])));
+      const result=stop(stage,...reasons,...codes);
       const notes=[...(flawed.length?[RuyiMotionEvidence.unmetNote(flawed)]:[]),...(vague.length?[RuyiMotionEvidence.unclearNote(vague)]:[])];
       if (notes.length) result.notes=result.output.guidance=notes;
       return result;
     };
     const choices=items.map(()=>[]);
-    let seen;
     let cursor=0;
     // Replay the recipe in order. In particular, never infer a role from a
     // filename or from the number of successfully materialized candidates.
-    const consume=(tool,args,cost)=>{
+    const consume=async(tool,args,cost)=>{
       const entry=history[cursor++];
       if (!entry) return {};
       const {claim,row}=entry;
@@ -40575,7 +40604,7 @@ const RuyiMotionSet=(()=>{
           rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
         return {halt:stop('resume')};
       }
-      if (!delivered(row) || row.operation!==tool) return {halt:stop('stop','retry_blocked')};
+      if (!delivered(row) || row.operation!==tool) return {halt:await conclude('stop','retry_blocked')};
       return {row};
     };
     const enough=cost=>Object.entries(cost).every(([key,n])=>used[key]+n<=p.budget[key]);
@@ -40592,7 +40621,7 @@ const RuyiMotionSet=(()=>{
         expectedSources[pin.path]=pin.sha256;
       }
       const args={...r.checks,motions,briefId:id,expectedSources},cost={auditions:1};
-      const {halt,row}=consume('motion_audition',args,cost);
+      const {halt,row}=await consume('motion_audition',args,cost);
       if (halt) return halt;
       if (!row) {
         if (!enough(cost)) return stop('stop','insufficient_budget');
@@ -40665,7 +40694,7 @@ const RuyiMotionSet=(()=>{
       const cost={generations:1,candidates:missing.length,frameSteps:frames*p.steps};
       const args=batch(p,missing);
       if (!args) return stop('stop','unsupported_rig');
-      const {halt,row}=consume('kimodo_generate',args,cost);
+      const {halt,row}=await consume('kimodo_generate',args,cost);
       if (halt) return halt;
       if (!row) {
         Object.assign(estimate,{frames,candidates:missing.length,frameSteps:cost.frameSteps});
@@ -41221,28 +41250,43 @@ const RuyiMotionBrief=(()=>{
     }
     async function unnamed(ref) {
       const x=await resolveRef(lookup,ref);
-      return validMaster(x) && RuyiMotionEvidence.unprompted(x.row)?masterFields(x,ref):null;
+      return validMaster(x) && RuyiMotionEvidence.unprompted(x.row) && !(await shortfall(ref)).codes.length?masterFields(x,ref):null;
     }
     // Only a take the user named can get this far with settings unknown here.
     async function unclear(ref) {
       return (await resolveRef(lookup,ref))?.row.settings?.incomplete===true;
     }
-    // What the job that made this master missed. Kept out of masterFields,
-    // which saved plans are compared with.
+    // What the job that made this master missed, and what the takes it was
+    // revised from missed, unless an edit since then met the same request.
+    // Kept out of masterFields, which saved plans are compared with.
     async function shortfall(ref) {
-      const x=await resolveRef(lookup,ref);
-      return RuyiMotionEvidence.missed(x?.row);
+      const misses=[], edits=[];
+      let x=await resolveRef(lookup,ref);
+      while (x?.a && !edits.some(e=>e.run===x.row.run)) {
+        const {row,a}=x;
+        const codes=RuyiMotionEvidence.missed(row).filter(code=>!edits.some(e=>RuyiMotionEvidence.settled(code,e,row)));
+        if (codes.length) misses.push({path:a.path,codes,source:edits.length>0});
+        edits.push(row);
+        const from=RuyiMotionEvidence.revised(row), source=from && await owner(from.path);
+        x=source && source.a.sha256===row.sourceHashes?.[from.path] &&
+          (from.frames===undefined || from.frames===source.a.frames)?source:null;
+      }
+      return {codes:[...new Set(misses.flatMap(m=>m.codes))],misses};
     }
-    async function pinned(path) {
+    async function owner(path) {
       const m=typeof path==='string' && /^jobs\/([a-f0-9]{32})\//.exec(path);
       if (!m || !identity) return null;
       for (const suffix of ['','/masters']) {
         const row=await lookup(short(identity+'/'+m[1]+suffix));
         if (!delivered(row) || row.legacy) continue;
         const x=row && {row,a:row.artifacts?.find(a=>a.path===path && a.role==='master' && a.type==='motion.clip')};
-        if (validMaster(x)) return masterFields(x,x.a.ref);
+        if (validMaster(x)) return x;
       }
       return null;
+    }
+    async function pinned(path) {
+      const x=await owner(path);
+      return x && masterFields(x,x.a.ref);
     }
     async function shortlist(plan,query,reference) {
       const explicit=plan.refs.length>0;
@@ -41498,9 +41542,9 @@ const RuyiMotionBrief=(()=>{
             p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
             !criteriaPassed(c,p.checks.criteria,p.checks.groundMetres)))
           return stop('stop','scope_changed');
-        assessed.push({c,master:{...master,previews:source.previews||[]},unmet:await shortfall(source.ref),vague:await unclear(source.ref)});
+        assessed.push({c,master:{...master,previews:source.previews||[]},short:await shortfall(source.ref),vague:await unclear(source.ref)});
       }
-      const {c,master,unmet,vague}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
+      const {c,master,short:{codes:unmet,misses},vague}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
       if (audit.timeMapSuggestion || p.edit?.suggestTimeMap) {
         const advice=audit.timeMapSuggestion;
         if (!advice || !p.edit?.suggestTimeMap || advice.sourceSha256!==master.sha256 ||
@@ -41579,11 +41623,11 @@ const RuyiMotionBrief=(()=>{
         // can name a candidate. A missed check stays a draft to the end, and
         // neither a repair nor another batch starts behind the user's back.
         const versions=[];
-        for (const {c:v,master:m,unmet:miss,vague} of assessed) {
+        for (const {c:v,master:m,short:{codes:miss,misses},vague} of assessed) {
           const seen=await watched(m);
           if (!seen) return stop('stop','scope_changed');
           if (seen.stale) return recheck(seen.stale);
-          versions.push({v,m,miss,vague,...seen});
+          versions.push({v,m,miss,misses,vague,...seen});
         }
         if (spent.size!==reviews.length) return stop('stop','scope_changed');
         // Takes of one batch keep the numbers they were made with, also when
@@ -41623,7 +41667,7 @@ const RuyiMotionBrief=(()=>{
         const gaps=[...(pending.some(x=>x!==mine)?['versions_unseen']:[]),
           ...(pending.length && !remain('reviews')?['insufficient_budget']:[]),...new Set(flawed.flatMap(x=>x.miss))];
         const notes=[];
-        if (flawed.length) notes.push(RuyiMotionEvidence.unmetNote(flawed.map(x=>['Version '+x.n,x.m.path,x.miss])));
+        if (flawed.length) notes.push(RuyiMotionEvidence.unmetNote(flawed.map(x=>['Version '+x.n,x.misses])));
         if (versions.some(x=>x.vague)) notes.push(RuyiMotionEvidence.unclearNote(versions.filter(x=>x.vague).map(x=>'Version '+x.n)));
         if (versions.some(x=>['weak','inconclusive'].includes(x.v.intent?.status))) notes.push(weak);
         const broken=versions.find(x=>x.lost);
@@ -41669,7 +41713,7 @@ const RuyiMotionBrief=(()=>{
           return generate('intent_conflict');
         return stop('stop','intent_conflict');
       }
-      const notes=[...(unmet.length?[RuyiMotionEvidence.unmetNote([['The selected take',master.path,unmet]])]:[]),
+      const notes=[...(unmet.length?[RuyiMotionEvidence.unmetNote([['The selected take',misses]])]:[]),
         ...(vague?[RuyiMotionEvidence.unclearNote(['The selected take'])]:[])];
       output.guidance.push(...notes);
       if (c.intent && c.intent.status!=='supported') output.guidance.push(weak);
@@ -41789,8 +41833,8 @@ const RuyiMotionBrief=(()=>{
       const state=await records(ticket.id);
       if (!state || state.history.length!==ticket.step) return receipt;
       const {output,notes}=await decide(ticket.id,state);
-      // A failed job ends the work, except that finished previews stay visible.
-      if (!receipt.ok && !output.versions) return receipt;
+      // A failed job ends the work, except that finished previews and the misses of a chosen clip stay visible.
+      if (!receipt.ok && !output.versions && !notes) return receipt;
       if (output.step!==ticket.step+1 || output.stage==='resume' && output.next?.arguments.id===receipt.id) return receipt;
       const next={...receipt,stage:output.stage,reasons:output.reasons,budget:output.budget};
       if (output.next) {
@@ -42335,8 +42379,7 @@ Object.assign(RuyiHyperLink, (() => {
           delivered(item) && (item.digest !== old.digest || old.state!==item.state ||
             ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
               old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
-            // An incomplete record never said what it left out, so it cannot contradict this one.
-            old.settings && !old.settings.incomplete && !RuyiMotionEvidence.sameSettings(old.settings,item.settings)))) {
+            old.settings && !RuyiMotionEvidence.agrees(old.settings,item.settings)))) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
         // A plan may only rely on a cached side branch after the engine

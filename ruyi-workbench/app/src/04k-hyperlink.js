@@ -131,8 +131,7 @@ Object.assign(RuyiHyperLink, (() => {
           delivered(item) && (item.digest !== old.digest || old.state!==item.state ||
             ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
               old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
-            // An incomplete record never said what it left out, so it cannot contradict this one.
-            old.settings && !old.settings.incomplete && !RuyiMotionEvidence.sameSettings(old.settings,item.settings)))) {
+            old.settings && !RuyiMotionEvidence.agrees(old.settings,item.settings)))) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
         // A plan may only rely on a cached side branch after the engine

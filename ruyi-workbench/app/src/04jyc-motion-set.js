@@ -146,26 +146,32 @@ const RuyiMotionSet=(()=>{
       return stop('blocked',...new Set(issues.map(x=>x.reason)));
     }
     // Ends the set. What is wrong with a clip already shortlisted is said even if others are still missing.
+    // Before the stock is assigned there is none, so it is said of the takes the user named.
+    let seen;
     const conclude=async(stage,...reasons)=>{
-      const flawed=[],vague=[];
+      const flawed=[],vague=[],codes=new Set();
+      const describe=async(label,ref)=>{
+        const short=await shortfall(ref);
+        if (await unclear(ref)) vague.push(label);
+        if (short.codes.length) flawed.push([label,short.misses]);
+        for (const code of short.codes) codes.add(code);
+        return short.codes[0];
+      };
+      if (!seen && p.refs.length) for (const [i,m] of sources.entries()) await describe('Named clip '+(i+1),m.ref);
       for (const item of items.filter(i=>i.status==='shortlisted')) {
-        const label='The '+item.activity+' clip', missed=await shortfall(item.ref);
-        if (await unclear(item.ref)) vague.push(label);
-        if (!missed.length) continue;
-        item.delivery=missed[0];
-        flawed.push([label,(await candidate(item.ref)).path,missed]);
+        const delivery=await describe('The '+item.activity+' clip',item.ref);
+        if (delivery) item.delivery=delivery;
       }
-      const result=stop(stage,...reasons,...new Set(flawed.flatMap(r=>r[2])));
+      const result=stop(stage,...reasons,...codes);
       const notes=[...(flawed.length?[RuyiMotionEvidence.unmetNote(flawed)]:[]),...(vague.length?[RuyiMotionEvidence.unclearNote(vague)]:[])];
       if (notes.length) result.notes=result.output.guidance=notes;
       return result;
     };
     const choices=items.map(()=>[]);
-    let seen;
     let cursor=0;
     // Replay the recipe in order. In particular, never infer a role from a
     // filename or from the number of successfully materialized candidates.
-    const consume=(tool,args,cost)=>{
+    const consume=async(tool,args,cost)=>{
       const entry=history[cursor++];
       if (!entry) return {};
       const {claim,row}=entry;
@@ -177,7 +183,7 @@ const RuyiMotionSet=(()=>{
           rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
         return {halt:stop('resume')};
       }
-      if (!delivered(row) || row.operation!==tool) return {halt:stop('stop','retry_blocked')};
+      if (!delivered(row) || row.operation!==tool) return {halt:await conclude('stop','retry_blocked')};
       return {row};
     };
     const enough=cost=>Object.entries(cost).every(([key,n])=>used[key]+n<=p.budget[key]);
@@ -194,7 +200,7 @@ const RuyiMotionSet=(()=>{
         expectedSources[pin.path]=pin.sha256;
       }
       const args={...r.checks,motions,briefId:id,expectedSources},cost={auditions:1};
-      const {halt,row}=consume('motion_audition',args,cost);
+      const {halt,row}=await consume('motion_audition',args,cost);
       if (halt) return halt;
       if (!row) {
         if (!enough(cost)) return stop('stop','insufficient_budget');
@@ -267,7 +273,7 @@ const RuyiMotionSet=(()=>{
       const cost={generations:1,candidates:missing.length,frameSteps:frames*p.steps};
       const args=batch(p,missing);
       if (!args) return stop('stop','unsupported_rig');
-      const {halt,row}=consume('kimodo_generate',args,cost);
+      const {halt,row}=await consume('kimodo_generate',args,cost);
       if (halt) return halt;
       if (!row) {
         Object.assign(estimate,{frames,candidates:missing.length,frameSteps:cost.frameSteps});

@@ -82,28 +82,43 @@ const RuyiMotionBrief=(()=>{
     }
     async function unnamed(ref) {
       const x=await resolveRef(lookup,ref);
-      return validMaster(x) && RuyiMotionEvidence.unprompted(x.row)?masterFields(x,ref):null;
+      return validMaster(x) && RuyiMotionEvidence.unprompted(x.row) && !(await shortfall(ref)).codes.length?masterFields(x,ref):null;
     }
     // Only a take the user named can get this far with settings unknown here.
     async function unclear(ref) {
       return (await resolveRef(lookup,ref))?.row.settings?.incomplete===true;
     }
-    // What the job that made this master missed. Kept out of masterFields,
-    // which saved plans are compared with.
+    // What the job that made this master missed, and what the takes it was
+    // revised from missed, unless an edit since then met the same request.
+    // Kept out of masterFields, which saved plans are compared with.
     async function shortfall(ref) {
-      const x=await resolveRef(lookup,ref);
-      return RuyiMotionEvidence.missed(x?.row);
+      const misses=[], edits=[];
+      let x=await resolveRef(lookup,ref);
+      while (x?.a && !edits.some(e=>e.run===x.row.run)) {
+        const {row,a}=x;
+        const codes=RuyiMotionEvidence.missed(row).filter(code=>!edits.some(e=>RuyiMotionEvidence.settled(code,e,row)));
+        if (codes.length) misses.push({path:a.path,codes,source:edits.length>0});
+        edits.push(row);
+        const from=RuyiMotionEvidence.revised(row), source=from && await owner(from.path);
+        x=source && source.a.sha256===row.sourceHashes?.[from.path] &&
+          (from.frames===undefined || from.frames===source.a.frames)?source:null;
+      }
+      return {codes:[...new Set(misses.flatMap(m=>m.codes))],misses};
     }
-    async function pinned(path) {
+    async function owner(path) {
       const m=typeof path==='string' && /^jobs\/([a-f0-9]{32})\//.exec(path);
       if (!m || !identity) return null;
       for (const suffix of ['','/masters']) {
         const row=await lookup(short(identity+'/'+m[1]+suffix));
         if (!delivered(row) || row.legacy) continue;
         const x=row && {row,a:row.artifacts?.find(a=>a.path===path && a.role==='master' && a.type==='motion.clip')};
-        if (validMaster(x)) return masterFields(x,x.a.ref);
+        if (validMaster(x)) return x;
       }
       return null;
+    }
+    async function pinned(path) {
+      const x=await owner(path);
+      return x && masterFields(x,x.a.ref);
     }
     async function shortlist(plan,query,reference) {
       const explicit=plan.refs.length>0;
@@ -359,9 +374,9 @@ const RuyiMotionBrief=(()=>{
             p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
             !criteriaPassed(c,p.checks.criteria,p.checks.groundMetres)))
           return stop('stop','scope_changed');
-        assessed.push({c,master:{...master,previews:source.previews||[]},unmet:await shortfall(source.ref),vague:await unclear(source.ref)});
+        assessed.push({c,master:{...master,previews:source.previews||[]},short:await shortfall(source.ref),vague:await unclear(source.ref)});
       }
-      const {c,master,unmet,vague}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
+      const {c,master,short:{codes:unmet,misses},vague}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
       if (audit.timeMapSuggestion || p.edit?.suggestTimeMap) {
         const advice=audit.timeMapSuggestion;
         if (!advice || !p.edit?.suggestTimeMap || advice.sourceSha256!==master.sha256 ||
@@ -440,11 +455,11 @@ const RuyiMotionBrief=(()=>{
         // can name a candidate. A missed check stays a draft to the end, and
         // neither a repair nor another batch starts behind the user's back.
         const versions=[];
-        for (const {c:v,master:m,unmet:miss,vague} of assessed) {
+        for (const {c:v,master:m,short:{codes:miss,misses},vague} of assessed) {
           const seen=await watched(m);
           if (!seen) return stop('stop','scope_changed');
           if (seen.stale) return recheck(seen.stale);
-          versions.push({v,m,miss,vague,...seen});
+          versions.push({v,m,miss,misses,vague,...seen});
         }
         if (spent.size!==reviews.length) return stop('stop','scope_changed');
         // Takes of one batch keep the numbers they were made with, also when
@@ -484,7 +499,7 @@ const RuyiMotionBrief=(()=>{
         const gaps=[...(pending.some(x=>x!==mine)?['versions_unseen']:[]),
           ...(pending.length && !remain('reviews')?['insufficient_budget']:[]),...new Set(flawed.flatMap(x=>x.miss))];
         const notes=[];
-        if (flawed.length) notes.push(RuyiMotionEvidence.unmetNote(flawed.map(x=>['Version '+x.n,x.m.path,x.miss])));
+        if (flawed.length) notes.push(RuyiMotionEvidence.unmetNote(flawed.map(x=>['Version '+x.n,x.misses])));
         if (versions.some(x=>x.vague)) notes.push(RuyiMotionEvidence.unclearNote(versions.filter(x=>x.vague).map(x=>'Version '+x.n)));
         if (versions.some(x=>['weak','inconclusive'].includes(x.v.intent?.status))) notes.push(weak);
         const broken=versions.find(x=>x.lost);
@@ -530,7 +545,7 @@ const RuyiMotionBrief=(()=>{
           return generate('intent_conflict');
         return stop('stop','intent_conflict');
       }
-      const notes=[...(unmet.length?[RuyiMotionEvidence.unmetNote([['The selected take',master.path,unmet]])]:[]),
+      const notes=[...(unmet.length?[RuyiMotionEvidence.unmetNote([['The selected take',misses]])]:[]),
         ...(vague?[RuyiMotionEvidence.unclearNote(['The selected take'])]:[])];
       output.guidance.push(...notes);
       if (c.intent && c.intent.status!=='supported') output.guidance.push(weak);
@@ -650,8 +665,8 @@ const RuyiMotionBrief=(()=>{
       const state=await records(ticket.id);
       if (!state || state.history.length!==ticket.step) return receipt;
       const {output,notes}=await decide(ticket.id,state);
-      // A failed job ends the work, except that finished previews stay visible.
-      if (!receipt.ok && !output.versions) return receipt;
+      // A failed job ends the work, except that finished previews and the misses of a chosen clip stay visible.
+      if (!receipt.ok && !output.versions && !notes) return receipt;
       if (output.step!==ticket.step+1 || output.stage==='resume' && output.next?.arguments.id===receipt.id) return receipt;
       const next={...receipt,stage:output.stage,reasons:output.reasons,budget:output.budget};
       if (output.next) {
