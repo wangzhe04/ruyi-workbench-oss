@@ -3,13 +3,13 @@ import { apiErrorInfo } from './net.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 import { t } from './i18n.js';
 import { beginClipboardWrite } from './disclosure-source.js';
-import { projectCopyText, previewCoverage, shortlistSoles } from './hyperlink-brief-model.js';
+import { projectCopyText, previewCoverage, shortlistSoles, unmetLabels, versionRows } from './hyperlink-brief-model.js';
 import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchingPreviews, contactSignal } from './hyperlink-model.js';
 
 export const text = (key, values) => t('hl.' + key, values);
 export const note = caption => el('p','hl-sub',caption);
 export const heading = caption => el('h4','hl-heading',caption);
-const operationNames = new Set(['kimodo_generate','kimodo_review','kimodo_score','kimodo_convert','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop']);
+const operationNames = new Set(['kimodo_generate','kimodo_review','kimodo_score','kimodo_convert','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe']);
 const states = new Set(['done','partial','running','queued','failed','invalid','cancelled','unknown','pending','not_submitted','ready','waiting','review','reuse','stale']);
 export const opName = row => text(row.operation==='motion_editor_import' && row.editor?.verifyOnlyId ? 'motion_editor_verify' :
   operationNames.has(row.operation) ? row.operation : ['asr','reference','asset'].includes(row.profile) ? row.profile : 'task');
@@ -150,6 +150,28 @@ export function shortlistDetails(host,data,ctx) {
     });
     soleDetails(host,sole,jump,undefined,index);
   }
+}
+
+export function versionDetails(host,data,ctx) {
+  const list=versionRows(data);
+  if (!list?.length) return;
+  const items=el('ol','hl-phase-list');
+  items.setAttribute('aria-label',text('versions'));
+  for (const v of list) {
+    const row=el('li','hl-tools');
+    row.dataset.version=String(v.version);
+    const open=button(text('versionOpen',{n:v.version}),()=>{
+      if (host.isConnected && ctx.current() && !ctx.signal.aborted) ctx.openClip(v.ref,v.sha256);
+    });
+    row.append(open,badge(text('analysis.'+v.status),v.status==='passed'?'':'warn'));
+    if (v.draft) row.append(badge(text('versionDraft'),'warn'));
+    if (v.delivery) row.append(badge(text(unmetLabels[v.delivery]),'warn'));
+    if (v.intent) row.append(...[text('cueState.'+v.intent.status),...v.intent.reasons.map(r=>text('cueReason.'+r))].map(s=>badge(s,'warn')));
+    row.append(badge(text(v.full?'versionSeen':v.previews.length?'versionPart':'versionUnseen'),v.full?'':'warn'));
+    if (v.previewFailed) row.append(badge(text('versionLost'),'warn'));
+    items.append(row);
+  }
+  host.append(heading(text('versions')),items,note(text('versionHint')));
 }
 
 // Show the measured transfer separately from the number of detected landings.

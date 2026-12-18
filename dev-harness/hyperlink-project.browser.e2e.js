@@ -158,7 +158,7 @@ const comparison={schema:'ruyi.motion.rig-comparison.v1',framesChecked:120,suppo
 const locked={schema:'ruyi.motion.foot-lock.v1',status:'applied',reason:'improved',adjustedFrames:26,adjustedRuns:2,
   maxCorrectionMetres:.00482,maxRotationDegrees:1.879,beforeDriftMetres:.01182,afterDriftMetres:.00892};
 const targetRig={...imports[0].editor.targetRig,comparison,footLock:locked};
-const nativeReadback={...imports[0].editor,targetRig,engine:'godot',frames:120,fps:30,
+const nativeReadback={...imports[0].editor,targetRig,placement:{xMetres:1.5,zMetres:-.7,yawDegrees:12.5},characterScale:1.12,engine:'godot',frames:120,fps:30,
   source:{ref:takes[0].ref,sha256:takes[0].sha256,frames:120,fps:30}};
 imports.push({...imports[0],run:'d'.repeat(32),editor:nativeReadback});
 imports.push({...imports[0],run:'5'.repeat(32),editor:{...nativeReadback,source:undefined,targetRig:{...targetRig,
@@ -341,6 +341,21 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
               phases:phases.map(p=>p.index===2?{index:2,status:'passed',intent:'supported',steps:1,stepFrames:[85],
                 footClearance:${JSON.stringify(toe)},
                 step:{reason:'single_step',...${JSON.stringify(single)}}}:{index:p.index,status:'measured',intent:p.index===5?'weak':'supported'})}});
+        }
+        if (data.action==='brief' && data.brief.id==='5'.repeat(64)) {
+          const pick=items[1],cut=Math.floor(pick.frames/2);
+          const limits={generations:1,candidates:2,reviews:2,auditions:3,repairs:1,frameSteps:pick.frames*48};
+          const draft=(n,ref,sha256,previews)=>({version:n,ref,sha256,frames:pick.frames,status:'failed',draft:true,previews,full:previews.length>0});
+          return json({briefId:data.brief.id,executed:false,step:4,stage:'compare',reviewRequired:true,reasons:['show_all'],matches:[],
+            budget:{limits,used:{...limits,reviews:1,repairs:0,auditions:1}},
+            estimate:{frames:pick.frames,candidates:0,steps:24,previewCap:1,frameSteps:0,unit:'frame_steps',providerTokens:null,reviewsNeeded:1},
+            sequence:{frames:pick.frames,transition:5,phases:[{index:1,activity:'walk',startFrame:0,endFrame:cut,reviewRequired:true},
+              {index:2,activity:'general',startFrame:cut,endFrame:pick.frames,customPrompt:true,reviewRequired:true}]},
+            audition:{run:'3'.repeat(32),eligible:0,total:2,measuredRef:pick.ref,measuredSha256:pick.sha256,
+              phases:[{index:1,status:'passed',intent:'supported'},{index:2,status:'failed',issue:'riseMaxMetres'}]},
+            versions:[draft(1,pick.ref,pick.sha256,[{ref:'rlink:'+'3'.repeat(32)+':2',startFrame:0,endFrame:pick.frames}]),
+              {...draft(2,'rlink:'+'4'.repeat(32)+':1','4'.repeat(64),[]),intent:{status:'conflict',reasons:['still_moving']},delivery:'targets_unmet'}],
+            next:{tool:'kimodo_review',arguments:{private:'DO_NOT_USE'}}});
         }
         if (data.action==='brief' && (data.brief.phases || data.brief.id==='8'.repeat(64))) {
           if (data.brief.id) return json(hlTest.savedSequence);
@@ -614,6 +629,10 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-player button');
     ok(await wait("document.querySelector('.hl-player video')?.readyState>=2"), 'real local H.264 preview loads after digest check');
     if (!await evaluate("!!document.querySelector('.hl-player video')")) throw Error(await evaluate("document.querySelector('.hl-pane').textContent"));
+    const proxyText=['zh-CN','en-US'].map(l=>JSON.parse(fs.readFileSync(path.resolve(__dirname,'../ruyi-workbench/app/public/locales',l+'.json'),'utf8'))['hl.proxy']);
+    ok(await evaluate("(async()=>{const label=(await import('/js/i18n.js')).t('hl.proxy');return "+JSON.stringify(proxyText)+
+      ".includes(label) && [...document.querySelectorAll('.hl-media .hl-tools *')].some(n=>!n.childElementCount && n.textContent===label);})()"),
+      'a 15-point preview is labelled as a proxy of the full skeleton');
     await click('.hl-player-controls button:nth-of-type(3)');
     ok(await wait("Math.abs(document.querySelector('.hl-player video').currentTime-1/30)<.005"), 'single-step uses zero-based source frames');
     await screenshot('review-dark');
@@ -911,7 +930,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await wait("document.querySelector('[data-group=rigComparison]')?.textContent.includes('未采用') && !document.querySelector('[data-group=rigComparison]').textContent.includes('修正前') && !document.querySelector('[data-rig-peak]')"),
       'a rejected correction and an unbound character cannot claim an improvement or open an arbitrary source');
     await click('.hl-entry:nth-child(9)');
-    ok(await wait("document.querySelector('[data-group=rigComparison]')?.textContent.includes('角色锁脚已应用') && ['26 帧','11.82 mm','8.92 mm','7.92 mm','4.78 mm','44.36 mm','120 帧','<0.001 mm'].every(s=>document.querySelector('[data-group=rigComparison]').textContent.includes(s)) && !document.querySelector('[data-group=rig]').textContent.includes('P95 3 mm')"),
+    ok(await wait("document.querySelector('[data-group=rigComparison]')?.textContent.includes('角色锁脚已应用') && ['26 帧','11.82 mm','8.92 mm','7.92 mm','4.78 mm','44.36 mm','120 帧','<0.001 mm'].every(s=>document.querySelector('[data-group=rigComparison]').textContent.includes(s)) && !document.querySelector('[data-group=rig]').textContent.includes('P95 3 mm') && document.querySelector('.hl-media').textContent.includes('角色站位 · X 1.5 米 · Z -0.7 米 · 绕 Y 轴转 12.5°') && document.querySelector('.hl-media').textContent.includes('角色比例 · 标准骨架的 1.12 倍')"),
       'native character readback separates planned adjustment, scaled source drift and measured drift from legacy height samples');
     await click('[data-group=rigPeaks] summary');
     ok(await evaluate("document.querySelector('[data-rig-peak=drift]')?.textContent.includes('左脚趾') && document.querySelector('[data-rig-peak=height]').textContent.includes('右脚趾') && document.querySelector('[data-rig-peak=window]').textContent.includes('13–22')"),
@@ -1645,6 +1664,12 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'a whole-take phase opens the second candidate at its exact source interval');
     await click('[data-section=brief]');
     await click('[data-mode=lookup]');
+    await type('.hl-brief [name=id]','5'.repeat(64));
+    await click('.hl-brief .primary');
+    ok(await wait("document.querySelectorAll('[data-version]').length===2 && ['Draft','Full preview'].every(s=>document.querySelector('[data-version=\"1\"]').innerText.includes(s)) && ['No preview yet','Conflicting cues','Still moving at the end','Some effector targets are unmet'].every(s=>document.querySelector('[data-version=\"2\"]').innerText.includes(s)) && document.querySelector('.hl-brief-result').innerText.includes('Custom text') && !document.querySelector('.hl-brief-result').innerText.includes('DO_NOT_USE')"),
+      'a requested comparison lists every version as a draft and marks phases with their own text');
+    ok(await evaluate("[...document.querySelectorAll('.hl-phase-list li,.hl-brief-result')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+      'the version list fits a compact screen');
     await type('.hl-brief [name=id]','7'.repeat(64));
     await click('.hl-brief .primary');
     ok(await wait("document.querySelector('[data-coverage=partial]')?.innerText.includes('240–314') && document.querySelectorAll('[data-phase-result]').length===5 && document.querySelectorAll('[data-open-phase]').length===5 && !document.querySelector('[name=stockClip],[data-draft=brief]')"),

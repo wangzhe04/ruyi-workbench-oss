@@ -79,9 +79,18 @@ export function hyperlinkToolName(name, input) {
   const target = args && typeof args.name === 'string' ? args.name.trim() : '';
   return target.startsWith('tool_invoke_') ? '' : target;
 }
+// Where an imported clip expects its actor, and how large that character is. `say` adds the hl. prefix.
+export function actorLabels(editor, say) {
+  const spot=editor?.placement, size=editor?.characterScale, short=v=>Number(v.toFixed(3)), out=[];
+  if (Number.isFinite(spot?.xMetres) && Number.isFinite(spot.zMetres)) out.push(say('actorPosition',{x:short(spot.xMetres),z:short(spot.zMetres)})+
+    (Number.isFinite(spot.yawDegrees)?' · '+say('actorTurn',{n:short(spot.yawDegrees)}):''));
+  if (Number.isFinite(size) && size>0 && size<=100) out.push(say('actorScale',{n:short(size)}));
+  return out;
+}
 // Count-bearing labels go through tCount (.one/.other). Without one (pure-function callers), take .other.
 export function hyperlinkSummary(name, result, t, tCount) {
   const count = typeof tCount === 'function' ? tCount : (key, n, params = {}) => t(key + '.other', { ...params, count: n });
+  if (name==='toolbox_kimodo__motion_editor_inspect') return result?.ok===true ? actorLabels(result,(k,v)=>t('hl.'+k,v)) : [];
   if (name==='hyperlink' && result?.ok===true && result.schema==='ruyi.hyperlink.v1') {
     if (Number.isSafeInteger(result.nodeCount) && Number.isSafeInteger(result.edgeCount))
       return [t('hyperlink.graph',{nodes:result.nodeCount,edges:result.edgeCount})];
@@ -98,7 +107,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
     Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
   if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop))$/.test(name)) return [];
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop|motion_keyframe))$/.test(name)) return [];
   const labels = [];
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(count('hyperlink.frames', link.frameIndices.length));
@@ -135,15 +144,16 @@ export function hyperlinkSummary(name, result, t, tCount) {
       link.checks.some(c=>c?.name==='editor_asset_reload' && c.status==='passed');
     if (link.delivery==='editor_asset_reloaded' && Number.isSafeInteger(link.editor?.tracks) && link.editor.tracks>0)
       labels.push(count(reloaded?'hyperlink.editor':'hl.reportedTracks',link.editor.tracks));
+    if (reloaded && link.delivery==='editor_asset_reloaded') labels.push(...actorLabels(link.editor,(k,v)=>t('hl.'+k,v)));
     if (link.delivery==='editor_playback_verified') labels.push(t(reloaded && Number.isSafeInteger(link.editor?.framesChecked)
       && link.editor.framesChecked>0 ? 'hl.playbackVerified' : 'hl.editorUnverified'));
     if (link.scope==='masters') labels.push(t('hl.mastersOnly'));
-    if (link.delivery==='targets_unmet') labels.push(t('hl.targetsUnmet'));
     if (link.delivery==='scene_unmet') labels.push(t('hl.sceneUnmet'));
     const scene=Array.isArray(link.checks) && link.checks.find(c=>c?.name==='scene_constraints');
     if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
       labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
-    for (const [name,delivery,key] of [['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet']]) {
+    for (const [name,delivery,key] of [['effector_targets','targets_unmet','targetsUnmet'],['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet'],
+      ['body_clearance','clearance_unmet','clearanceUnmet'],['limb_reach','reach_unmet','reachUnmet']]) {
       const flag=Array.isArray(link.checks) && link.checks.find(c=>c?.name===name)?.status;
       if (link.delivery===delivery || ['failed','inconclusive','not_verified'].includes(flag)) labels.push(t('hl.'+key));
     }

@@ -1,5 +1,5 @@
 import { count, positive, digest, refRun, rows, soleEvidence } from './hyperlink-model.js';
-import { activities, styles, angleMetrics, cueActivities } from './hyperlink-brief-model.js';
+import { activities, styles, angleMetrics, cueActivities, cueReasons } from './hyperlink-brief-model.js';
 import { gestures, stepEvidence } from './hyperlink-sequence-model.js';
 
 const states=['passed','failed','inconclusive','measured'];
@@ -173,9 +173,7 @@ export function propEvidence(c) {
 }
 
 export const cueStates=['supported','weak','inconclusive','conflict'];
-export const cueReasons=['quiet_root','travelling','little_travel','alternating_steps','no_alternation','fast_pace',
-  'steady_pace','slowing','still_moving','clear_turn','little_turn','lift_and_land','little_lift',
-  'lateral_motion','little_lateral','support_uncertain','weak_cues','missing_evidence'];
+export { cueReasons };
 export const cueSignals=['startSpeedMetresPerSecond','middleSpeedMetresPerSecond','endSpeedMetresPerSecond',
   'brakingFraction','apexMetres','sidewaysFraction','forwardFraction','absTurnDegrees','footLiftMetres','stepAlternations','doubleSupportFraction'];
 

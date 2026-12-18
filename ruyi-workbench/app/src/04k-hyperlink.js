@@ -4,7 +4,9 @@
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop', 'motion_keyframe']);
+  // CPU editors that deliver one finished master with their settings.
+  const editing = new Set(['motion_compose', 'motion_loop', 'motion_keyframe']);
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const token = /^[a-z][a-z0-9_.-]{0,47}$/;
@@ -129,14 +131,19 @@ Object.assign(RuyiHyperLink, (() => {
           delivered(item) && (item.digest !== old.digest || old.state!==item.state ||
             ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
               old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
-            old.settings && !RuyiMotionEvidence.sameSettings(old.settings,item.settings)))) {
+            // An incomplete record never said what it left out, so it cannot contradict this one.
+            old.settings && !old.settings.incomplete && !RuyiMotionEvidence.sameSettings(old.settings,item.settings)))) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
       } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
         // A plan may only rely on a cached side branch after the engine
         // rehashed it. Never advance the watermark for a late progress packet.
-        if (delivered(old) && delivered(item) && item.verifiedAt> (old.verifiedAt||0)) {
-          old.verifiedAt=item.verifiedAt;
-          await saveReceipt(file,old);
+        if (delivered(old) && delivered(item)) {
+          const fresh=item.verifiedAt>(old.verifiedAt||0);
+          // The digest matches, so this is the same report read by a host that understands all of it.
+          const learned=old.settings?.incomplete && item.settings && !item.settings.incomplete;
+          if (fresh) old.verifiedAt=item.verifiedAt;
+          if (learned) old.settings=item.settings;
+          if (fresh || learned) await saveReceipt(file,old);
         }
         return old;
       }
@@ -268,7 +275,8 @@ Object.assign(RuyiHyperLink, (() => {
         !(c.name==='audition_constraints' && link.operation==='motion_audition') &&
         !(c.name==='time_map_guard' && link.operation==='motion_compose') &&
         !(link.operation==='motion_analyze' && c.name==='analysis_limits') &&
-        !(['motion_loop','motion_compose'].includes(link.operation) && c.name==='effector_targets'))) item.state = 'invalid';
+        !(editing.has(link.operation) && c.name==='effector_targets') &&
+        !(link.operation==='motion_keyframe' && ['limb_reach','body_clearance'].includes(c.name)))) item.state = 'invalid';
     return item;
   }
   function view({ identity, invalidated, ...row }) { return row; }
@@ -572,7 +580,7 @@ Object.assign(RuyiHyperLink, (() => {
     let reason = 'wait_budget';
     while (result.state === 'running' || result.state === 'cancelling') {
       const stage = typeof result.stage === 'string' &&
-        /^(queued|loading|text encoding and diffusion|exporting|Blender|reading clip \d{1,2}|rebuilding joint and contact tracks|preparing UE animation|baking full skeleton in Blender|finalizing|publishing)$/.test(result.stage)
+        /^(queued|loading|reading key poses|solving bodies, hands and contacts|text encoding and diffusion|exporting|Blender|reading clip \d{1,2}|rebuilding joint and contact tracks|preparing UE animation|baking full skeleton in Blender|finalizing|publishing)$/.test(result.stage)
           ? result.stage : result.state;
       const queue = queueView(result);
       if (stage !== lastStage || queue?.ahead !== lastQueue?.ahead || queue?.lane !== lastQueue?.lane) {
@@ -657,6 +665,20 @@ Object.assign(RuyiHyperLink, (() => {
         else {
           row.editor={engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded};
           if (verifyOnlyId) row.editor.verifyOnlyId=verifyOnlyId;
+          // Present only when the actor must be moved to meet the objects.
+          const spot=link.editor.placement, size=link.editor.characterScale;
+          const near=(v,max)=>Number.isFinite(v) && Math.abs(v)<=max;
+          if (spot!==undefined) {
+            if (near(spot?.xMetres,10000) && near(spot.zMetres,10000) && (spot.yawDegrees===undefined || near(spot.yawDegrees,180)))
+              row.editor.placement={xMetres:spot.xMetres,zMetres:spot.zMetres,
+                ...(spot.yawDegrees!==undefined?{yawDegrees:spot.yawDegrees}:{})};
+            else row.state='invalid';
+          }
+          if (size!==undefined) {
+            // The asset is already in the project. An odd size is for the user to see, not a reason to import again.
+            if (near(size,100) && size>0) row.editor.characterScale=size;
+            else row.state='invalid';
+          }
           const rig=link.editor.targetRig;
           if (rig && typeof rig.profile==='string' && digestPattern.test(rig.profile) && bounded(rig.mapped,1024) &&
               Number.isFinite(rig.scale) && rig.scale>0 && ['travel','inPlace'].includes(rig.rootMotion) &&
@@ -704,9 +726,9 @@ Object.assign(RuyiHyperLink, (() => {
           row.state='invalid';
         else row.analysis=analysis;
       }
-      if (['motion_compose','motion_loop'].includes(row.operation) && link.settings) {
+      if (editing.has(row.operation) && link.settings!==undefined) {
         row.settings=RuyiMotionEvidence.settings(link.settings);
-        if (row.checks.some(c=>c.name==='effector_targets' && c.status==='failed')) row.delivery='targets_unmet';
+        if (!row.settings) row.state='invalid';
       }
       const scenes=row.checks.filter(c=>c.name==='scene_constraints');
       const authored=link.artifacts.filter(a=>a.scene!==undefined);
@@ -721,9 +743,9 @@ Object.assign(RuyiHyperLink, (() => {
               !['motion_compose','motion_loop'].includes(row.operation) || authored.length!==1 || file.role!=='master' ||
               !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene))
           row.state='invalid';
-        else if (!diagnostic && measured.status!=='passed') row.delivery='scene_unmet';
       }
       if (!row.legacy && !RuyiMotionAssessment.reconcile(row,link,qualityLimits,RuyiMotionEvidence)) row.state='invalid';
+      row.delivery=RuyiMotionEvidence.missed(row)[0]||row.delivery;
       if (row.operation==='kimodo_generate' && link.replaceRange) {
         const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1,blendFrames}=link.replaceRange;
         if (safePath(source) && row.sourceHashes?.[source] && bounded(startFrame,9599) && bounded(endFrame,9600) &&
@@ -1044,8 +1066,8 @@ Object.assign(RuyiHyperLink, (() => {
       unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
   }
   function reuseCandidate(row) {
-    return row?.state==='done' && !row.scope && !row.legacy &&
-      !['targets_unmet','scene_unmet','space_unmet','biomechanics_unmet','time_map_reverted'].includes(row.delivery) && row.artifacts?.length>0 &&
+    return row?.state==='done' && !row.scope && !row.legacy && !row.settings?.incomplete &&
+      row.delivery!=='time_map_reverted' && !RuyiMotionEvidence.missed(row).length && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
   }
@@ -1222,6 +1244,9 @@ Object.assign(RuyiHyperLink, (() => {
 
   function influenceRanges(row) {
     const actual=row.timeline?.ranges;
+    // Single poses borrowed from a source are not listed as ranges, so every
+    // edit of that source can reach this take.
+    if (row.operation==='motion_keyframe') return;
     if (row.operation!=='motion_loop' || !row.settings?.searchFrames) return actual;
     const requested=row.timeline?.requestedRanges;
     if (actual?.length!==1 || requested?.length!==1 || requested[0].source!==actual[0].source ||
@@ -1333,21 +1358,27 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
+    // Documented only while the connected engine offers the tools.
+    const planning=()=>{
+      const entry=identities.get('motion') && entryFor(config,ctx);
+      const tools=entry?(mcpClients.get(server)?.tools||[]).map(t=>t.name).filter(name=>mcpToolAllowed(entry,name)):[];
+      return RuyiMotionBrief.planning(tools);
+    };
     if (!select && args.action==='capabilities' && args.query==='edits')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionRevision.capabilities};
     if (!select && args.action==='capabilities' && args.query==='sequence')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:RuyiMotionSequence.capabilities};
+        brief:{...RuyiMotionSequence.capabilities,...planning()}};
     if (!select && args.action==='capabilities' && args.query==='actions')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionSet.capabilities};
     if (!select && args.action==='capabilities' && args.query==='motion')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:RuyiMotionBrief.capabilities,measurements:RuyiMotionCoach.guide};
+        brief:{...RuyiMotionBrief.capabilities,...planning()},measurements:RuyiMotionCoach.guide};
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
-      brief:RuyiMotionBrief.capabilities,
+      brief:{...RuyiMotionBrief.capabilities,...planning()},
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
       sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
@@ -1726,7 +1757,7 @@ Object.assign(RuyiHyperLink, (() => {
         a.path.split('/')[1]!==row.jobId || !row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) return null;
     let parent=row;
     if (master) {
-      if (!['kimodo_generate','kimodo_convert','motion_compose','motion_loop'].includes(row.operation) ||
+      if (!['kimodo_generate','kimodo_convert',...editing].includes(row.operation) ||
           a.role!=='master' || a.type!=='motion.clip' || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(a.path)) return null;
     } else {
       if (row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&

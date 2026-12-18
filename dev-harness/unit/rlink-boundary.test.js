@@ -4,6 +4,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 const { loadServerInternals } = require('../lib/server-internals');
 const { releaseEnvironment } = require('../lib/release-checks');
 
@@ -26,7 +27,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
   'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
-  'buildVolatileParts','classifyToolPacks','invalidateToolboxCache',
+  'buildVolatileParts','buildBridgedCatalog','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
 const entry = app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
@@ -465,18 +466,25 @@ test('observe includes late root, rotation and contact peaks in bounded windows'
 
 test('verification-only reports bind the original asset to the new job without accepting arbitrary aliases',async()=>{
   const prior='81'.repeat(16);
-  for (const [id,verifyOnlyId,expected] of [['82',prior,true],['83',undefined,false],['84','bad',false],['85','85'.repeat(16),false]]) {
+  const spot={xMetres:1.5,zMetres:-.7,yawDegrees:12.5};
+  const malformed=[...[181,'12',null].map(yawDegrees=>({placement:{...spot,yawDegrees}})),...[0,-1,101,'1',null].map(characterScale=>({characterScale}))];
+  for (const [id,verifyOnlyId,expected,extra] of [['82',prior,true],['83',undefined,false],['84','bad',false],['85','85'.repeat(16),false],
+    ...[.2,4.4].map((characterScale,i)=>['c'+i,prior,true,{characterScale}]),...malformed.map((extra,i)=>['a'+i,prior,false,extra])]) {
     const v=complete(id.repeat(16)), source='jobs/'+('80'.repeat(16))+'/motion.npz';
     const file='jobs/'+v.id+'/editor.json';
     v.files=[file];
     Object.assign(v.rlink,{operation:'motion_editor_import',sources:[source],sourceHashes:{[source]:sha('src')},
       editor:{verifyOnlyId,project:'show',engine:'godot',asset:'Ruyi_'+prior,frames:60,fps:30,tracks:78,revision:sha('r'),
-        sha256:sha('a'),bytes:200,sampledFrames:[0,30,59],reloaded:true},
+        sha256:sha('a'),bytes:200,sampledFrames:[0,30,59],reloaded:true,placement:{...spot,note:'engine text'},characterScale:1.12,...extra},
       artifacts:[{type:'editor.report',role:'report',bytes:128,sha256:sha('report'),path:file}]});
     v.rlink.checks.push({name:'editor_asset_reload',status:'passed'});
     const outcome=await status(v);
-    assert.equal(outcome.ok,expected);
-    if (expected) assert.equal(outcome.rlink.editor.verifyOnlyId,prior);
+    assert.equal(outcome.ok,expected,JSON.stringify(extra));
+    if (!expected) continue;
+    assert.equal(outcome.rlink.editor.verifyOnlyId,prior);
+    const {receipt}=await link.inspect({action:'inspect',run:outcome.rlink.run,query:'motion'},ctx,config);
+    assert.deepEqual([receipt.editor.placement,receipt.editor.characterScale],[spot,extra?.characterScale??1.12]);
+    assert.match(receipt.note,/^Put the actor at placement.*Turn the actor by yawDegrees about Y\. The character is characterScale times.*motion_keyframe/);
   }
 });
 
@@ -1030,13 +1038,14 @@ test('scene violations remain diagnostic and cannot be reused as a passed delive
   const result={status:'failed',failedCount:1,unknownCount:0,maxPenetrationMetres:.12,maxContactErrorMetres:null,maxHoverMetres:null};
   const row={...spec,index:1,startFrame:0,endFrame:20,radiusMetres:0,toleranceMetres:.005,measuredFrames:20,missingFrames:0,
     status:'failed',violatedFrames:2,peakFrame:14,penetrationFrame:14,maxPenetrationMetres:.12,maxContactErrorMetres:null,maxHoverMetres:null};
-  const item=compose('ce'.repeat(16),[[a,0,20]],{unreal:false,scene:[spec]});
+  const item=compose('ce'.repeat(16),[[a,0,20]],{unreal:false,scene:[spec],craft:{types:['everyday']}});
   item.rlink.artifacts[0].scene={schema:'ruyi.motion.scene.v1',unit:'m',up:'Y',...result,constraints:[row],
     repair:{status:'not_requested',requested:false,affectedFrames:0,maxCorrectionMetres:0,before:result,after:result}};
   item.rlink.checks.push({name:'scene_constraints',status:'failed'});
   const answer=(await submit(item)).rlink;
   assert.equal(answer.state,'done');
   assert.equal(answer.delivery,'scene_unmet');
+  assert.deepEqual(answer.settings,{unreal:false,scene:[spec]});
   const swept={...row,violatedFrames:0,violatedIntervals:1,peakFraction:.5,penetrationFraction:.5};
   const inspect=change=>app.RuyiMotionEvidence.scene({...item.rlink.artifacts[0].scene,constraints:[{...swept,...change}]},0,20,[spec]);
   assert.deepEqual(inspect({}).constraints[0],swept);
@@ -1046,6 +1055,11 @@ test('scene violations remain diagnostic and cannot be reused as a passed delive
   const options=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
   assert.deepEqual(options.reused,[]);
   assert.equal(options.tasks[0].reason,'delivery_unavailable');
+  // The scene check must not hide the missed target that was there first.
+  const both=structuredClone(item);
+  both.rlink.checks.push({name:'effector_targets',status:'failed'});
+  const two=(await status(both,contextFor(fs.mkdtempSync(path.join(root,'two-'))))).rlink;
+  assert.deepEqual([two.state,two.delivery,app.RuyiMotionEvidence.missed(two)],['done','targets_unmet',['targets_unmet','scene_unmet']]);
   for (const vary of [v=>{v.rlink.artifacts[0].scene.status='passed';},v=>{v.rlink.settings.scene[0].boxMax=[2,2,2];},
       v=>{v.rlink.artifacts[0].scene.constraints[0].peakFrame=999;},v=>{v.rlink.checks.pop();}]) {
     const changed=structuredClone(item);
@@ -2503,11 +2517,813 @@ test('phase preflight rejects impossible windows, conflicting goals and hidden g
   const outside=[phases[0],{...phases[1],space:[{...bound,startFrame:59}]}];
   for (const extra of [{phases:outside},{activity:'general'},{seconds:3},{transition:30},{loopMode:'travel'},
     {phases:phases.slice(0,1)},{phases:Array(9).fill(phases[0])},{phases:Array(4).fill({activity:'run',seconds:9})},
-    {samples:7,phases:phases.concat(phases)},{phases:[phases[0],{...phases[1],gesture:'look-up'}]},
-    {phases:[phases[0],{...phases[1],prompt:'hidden'}]}])
+    {samples:7,phases:phases.concat(phases)},{phases:[phases[0],{...phases[1],gesture:'look-up'}]}])
     assert.equal((await getBrief({phases,...extra},c)).ok,false,JSON.stringify(extra));
   assert.equal((await getBrief({phases},c,'a hidden custom prompt')).ok,false);
   assert.equal(sent.length,0);
+}));
+
+// Let the inert engine deliver every requested sample, and fail the ones a
+// test names on the sink that its second phase asks for.
+function delivering(cache) {
+  const engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name==='kimodo_generate') {
+      const done=cache.get(out.id),[master]=done.rlink.artifacts;
+      done.rlink.artifacts=Array.from({length:args.samples},(_,i)=>({...master,candidate:i+1,
+        path:'jobs/'+out.id+'/0'+(i+1)+'/motion.npz',sha256:sha(out.id+'version'+i)}));
+      done.files=done.rlink.artifacts.map(a=>a.path);
+    }
+    if (name==='kimodo_review') cache.set(out.id,out);
+    return out;
+  };
+}
+function versioned(cache,missed=()=>true) {
+  delivering(cache);
+  const engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name==='motion_audition') {
+      const {audition}=out.rlink;
+      for (const row of audition.candidates) {
+        const phase=row.phases[1], fails=missed(row.index,args.motions[row.index-1]);
+        phase.metrics.riseMetres=fails?-.02:-.15;
+        Object.assign(row.phases[0].metrics,{steps:2,stepFrames:[12,22],stepSupportStatus:'estimated'});
+        if (!fails) continue;
+        const issue={phaseIndex:2,metric:'riseMaxMetres',action:'review_intent',value:-.02,limit:-.1,frames:null};
+        Object.assign(phase,{status:'failed',checks:{criteria:'failed'},issueCount:1,issues:[issue]});
+        Object.assign(row,{status:'failed',eligible:false,issueCount:1,issues:[issue]});
+        row.checks.phases='failed';
+      }
+      audition.candidates.sort((a,b)=>Number(b.eligible)-Number(a.eligible) || b.score-a.score);
+      audition.eligibleCount=audition.candidates.filter(x=>x.eligible).length;
+      audition.recommendedIndex=audition.candidates.find(x=>x.eligible)?.index??null;
+      audition.status=audition.eligibleCount?'passed':'failed';
+      out.rlink.checks[1].status=audition.status;
+    }
+    return out;
+  };
+}
+const windup=(seconds=1)=>[{activity:'walk',seconds,criteria:{stepsMin:2,stepsMax:2}},
+  {activity:'general',seconds,prompt:'The person halts and the whole body drops low.',criteria:{riseMaxMetres:-.1}},
+  {activity:'general',seconds,prompt:'The person settles in a guarded crouch'}];
+async function until(id,c,stop,first) {
+  let step;
+  if (first) assert((await runner(first,c)).ok,JSON.stringify(first));
+  for (let n=0;n<14;n++) {
+    step=await getBrief({id},c);
+    if (!step.next || stop?.(step)) return step;
+    assert((await runner(step,c)).ok,JSON.stringify(step));
+  }
+  return step;
+}
+
+test('phase text replaces only its own template, fits the engine limit and changes the brief identity',()=>controlled(async(c,sent)=>{
+  const phases=windup(),plan=await getBrief({phases},c);
+  assert.equal(plan.stage,'generate',JSON.stringify(plan));
+  assert.equal(plan.next.promptRequired,false);
+  const [walk,drop,settle]=plan.next.arguments.segments.map(s=>s.text);
+  assert.match(walk,/walks forward.*exactly 2 distinct steps/);
+  assert.equal(drop,phases[1].prompt);
+  assert.equal(settle,phases[2].prompt);
+  assert.deepEqual(plan.sequence.phases.map(p=>p.customPrompt),[undefined,true,true]);
+  assert(!JSON.stringify(plan.sequence).includes('promptHash'));
+  const swap=(i,prompt)=>phases.map((p,n)=>n===i?{...p,prompt}:p);
+  const ids=new Set([plan.briefId]);
+  for (const v of [swap(1,'The person halts and kneels.'),swap(0,'The person walks on.'),
+    phases.map(({prompt,...p})=>p),[phases[0],{...phases[1],prompt:phases[2].prompt},{...phases[2],prompt:phases[1].prompt}]]) {
+    const other=await getBrief({phases:v},c);
+    assert.equal(other.stage,'generate',JSON.stringify(other));
+    ids.add(other.briefId);
+  }
+  assert.equal(ids.size,5);
+  assert.equal((await getBrief({phases:swap(1,'  '+phases[1].prompt+' ')},c)).briefId,plan.briefId);
+  for (const bad of ['','   ','two\nlines','two\rlines','nul\0',42,null,'x'.repeat(app.RuyiMotionSequence.promptMax+1)]) {
+    const refused=await getBrief({phases:swap(1,bad)},c);
+    assert.equal(refused.ok,false,JSON.stringify(bad));
+    assert.match(refused.error,/phase prompt/);
+  }
+  assert.equal((await getBrief({phases},c,'A top-level prompt.')).ok,false);
+  // The sentence keeps its own words. Gesture, held hand and counted cues
+  // follow it, and the longest combination is never cut at 512.
+  const {compile,generate,promptMax}=app.RuyiMotionSequence,longest='x'.repeat(promptMax);
+  const text=rows=>generate(compile({phases:rows,style:'restrained'},{},sha),1,0,rows.map(p=>p.prompt)).segments.map(s=>s.text);
+  const hail=text([{activity:'run',seconds:1,gesture:'stop-hand',hand:'left',prompt:'The person jogs forward with relaxed arm swing'},
+    {activity:'turn',seconds:1,gesture:'look-up',prompt:longest,criteria:{stepsMin:9600,stepsMax:9600,
+      turnMinDegrees:60,turnMaxDegrees:90,forwardMaxFraction:-.1}},
+    {activity:'general',seconds:1,gesture:'lower-hand',hand:'left'}]);
+  assert.match(hail[0],/^The person jogs forward with relaxed arm swing\. The person raises the left hand/);
+  assert(hail[1].startsWith(longest+'. The person lifts the head') && hail[1].includes('Keep the left hand raised'));
+  assert.equal((await getBrief({phases:swap(1,longest)},c)).ok,true);
+  const extremes=[];
+  for (const gesture of ['stop-hand','look-up',undefined]) for (const extra of [{grip:{distanceMetres:.4,toleranceMetres:.1}},{}])
+    extremes.push({activity:'turn',seconds:1,prompt:longest,...(gesture?{gesture}:{}),criteria:{...extra,stepsMin:9600,
+      stepsMax:9600,turnMinDegrees:60,turnMaxDegrees:90,forwardMaxFraction:-.1},
+      targets:[{joint:'right-hand',frame:40,position:[0,1,0]}]});
+  for (const row of extremes) {
+    const hold=hand=>[{activity:'idle',seconds:.5+.5,gesture:'stop-hand',hand},{activity:'idle',seconds:1,gesture:'lower-hand',hand}];
+    const [lift,lower]=hold('left'),[lift2,lower2]=hold('right');
+    const rows=[lift,{...lift2,seconds:1},row,lower,lower2].map((p,i)=>i===2?{...p,targets:[{...row.targets[0],frame:70}]}:p);
+    const [,,worst]=text(rows);
+    assert(worst.length<512 && /Reach with the right hand\.$/.test(worst),worst.length+' '+worst.slice(-60));
+  }
+  assert.equal(sent.length,0);
+}));
+
+test('phase text is required again on resume, checked per phase at submission and never written down',()=>controlled(async(c,sent)=>{
+  const phases=windup(),plan=await getBrief({phases},c),id=plan.briefId;
+  const bare=await getBrief({id},c);
+  assert.equal(bare.next.promptRequired,true);
+  assert.deepEqual(bare.next.promptPhases,[2,3]);
+  assert.deepEqual(bare.next.arguments.segments.map(s=>!!s.text),[true,false,false]);
+  assert.deepEqual(bare.next.arguments.rlinkBrief,plan.next.arguments.rlinkBrief);
+  assert.deepEqual((await getBrief({phases},c)).next,plan.next);
+  const segments=plan.next.arguments.segments;
+  const change=(i,text)=>segments.map((s,n)=>n===i?{...s,text}:s);
+  for (const wrong of [change(1,'The person halts.'),change(2,''),change(0,'The person strolls.'),change(1,undefined),
+    [segments[0],segments[2],segments[1]],segments.slice(0,2),bare.next.arguments.segments,
+    change(2,segments[2].text+'.'),undefined,[null,null,null]])
+    assert.equal((await runner(plan,c,{segments:wrong})).ok,false,JSON.stringify(wrong));
+  assert.equal(sent.length,0);
+  // The text may come back in the empty slots instead of in a new plan.
+  assert((await runner(bare,c,{segments})).ok);
+  assert.deepEqual(sent[0].args.segments.map(s=>s.text).slice(1),[phases[1].prompt,phases[2].prompt+'.']);
+  const finish=await until(id,c);
+  assert.equal(finish.sequence.phases[1].customPrompt,true);
+  assert(finish.guidance.some(t=>/No check confirms it/.test(t)));
+  const dir=storeOf(c.workingDir),names=fs.readdirSync(dir);
+  assert(names.some(f=>f.startsWith('brief-'+id)));
+  for (const f of names) {
+    const raw=fs.readFileSync(path.join(dir,f),'utf8');
+    for (const p of phases) if (p.prompt) assert(!raw.includes(p.prompt) && !raw.includes('guarded crouch'),f);
+  }
+  const claim=JSON.parse(fs.readFileSync(path.join(dir,'brief-'+id+'-01.json'),'utf8'));
+  assert.deepEqual(claim.plan.intent.sequence.phases.map(p=>p.promptHash),[undefined,...phases.slice(1).map(p=>sha(p.prompt))]);
+}));
+
+test('a take described in words is never swapped for unrelated stock, and an edit takes no phase text',()=>controlled(async(c,sent)=>{
+  const old=complete(sha('same-length').slice(0,32));
+  Object.assign(old.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77',frames:90});
+  const {ref}=(await status(old,c)).rlink.artifacts[0];
+  const phases=windup(),plain=phases.map(({prompt,...p})=>p);
+  assert.equal((await getBrief({phases:plain},c)).stage,'audition');
+  const worded=await getBrief({phases},c);
+  assert.equal(worded.stage,'generate');
+  assert.equal(worded.matches.length,0);
+  assert.equal((await getBrief({phases,refs:[ref]},c)).stage,'audition');
+  const patch={startFrame:30,endFrame:60,bodyPart:'fullbody',strength:.5,blendFrames:4};
+  const edit={refs:[ref],patch};
+  assert.equal((await getBrief({phases:plain,...edit},c,'The body sinks.')).stage,'generate');
+  assert.equal((await getBrief({phases,...edit},c,'The body sinks.')).ok,false);
+  assert.equal(sent.filter(x=>x.name!=='kimodo_status').length,0);
+}));
+
+test('showAll previews every draft in order and never makes a missed one ready',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache);
+  const request={phases:windup(),samples:4,showAll:true,returnNext:true,budget:{repairs:0},limits:{maxRootStepMetres:1}};
+  const plan=await getBrief(request,c),id=plan.briefId;
+  assert.deepEqual([plan.budget.limits.candidates,plan.budget.limits.reviews,plan.estimate.candidates],[4,4,4]);
+  assert.notEqual((await getBrief({...request,showAll:false},c)).briefId,id);
+  assert.equal((await getBrief({...request,showAll:'true'},c)).ok,false);
+  assert.equal((await getBrief({...request,query:'stock'},c)).ok,false);
+  let step=plan;
+  const seen=[];
+  for (let n=0;step.next && n<12;n++) {
+    if (step.stage==='compare') {
+      assert.deepEqual(step.reasons,['show_all']);
+      assert.equal(step.candidate,undefined);
+      assert.equal(step.next.tool,'kimodo_review');
+      // The ticket covers this one preview: no other source, window or tool.
+      assert.equal((await runner(step,c,{start:1})).ok,false);
+      assert.equal((await runner(step,c,{source:step.next.arguments.source.replace(/\/0\d\//,'/09/')})).ok,false);
+      for (const tool of ['motion_editor_import','motion_compose'])
+        assert.equal((await runner({next:{...step.next,tool}},c)).ok,false);
+      seen.push(step.next.arguments.source.slice(-13,-11));
+    }
+    step=await runner(step,c);
+    assert(step.ok,JSON.stringify(step));
+  }
+  assert.deepEqual(seen,['01','02','03','04'],JSON.stringify(step));
+  assert.equal(step.stage,'stop');
+  assert.deepEqual(step.reasons,['hard_failure']);
+  assert.equal(step.candidate,undefined);
+  assert.deepEqual(step.versions.map(v=>[v.version,v.status,v.draft,v.full,v.previews.length]),
+    [1,2,3,4].map(n=>[n,'failed',true,true,1]));
+  assert.deepEqual(step.versions[2].missedPhases,[{index:2,status:'failed',
+    issues:[{metric:'riseMaxMetres',value:-.02,limit:-.1}]}]);
+  assert.deepEqual([step.preview.version,step.preview.full],[4,true]);
+  assert.match(step.guidance.join(),/Let the user choose/);
+  const last=await getBrief({id},c);
+  assert.equal(last.stage,'stop');
+  assert.equal(last.next,undefined);
+  assert.equal(last.audition.eligible,0);
+  assert.equal(last.budget.used.reviews,4);
+  assert.deepEqual(sent.filter(x=>x.name!=='kimodo_status').map(x=>x.name),
+    ['kimodo_generate','motion_audition',...Array(4).fill('kimodo_review')]);
+  // Every sample is delivered, whatever the declared repair budget.
+  assert.equal(sent[0].args.samples,4);
+  assert.equal(sent[0].args.quality,undefined);
+  const heads=fs.readdirSync(storeOf(c.workingDir)).filter(f=>f.startsWith('track-'));
+  assert.deepEqual(heads,[]);
+}));
+
+test('showAll leaves a passing version ready only after its full preview and keeps the missed ones as drafts',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache,index=>index!==3);
+  const plan=await getBrief({phases:windup(),samples:4,showAll:true},c);
+  const first=await until(plan.briefId,c,s=>s.stage==='compare',plan);
+  assert.match(first.next.arguments.source,/\/03\/motion\.npz$/);
+  assert.equal(first.candidate,first.versions[2].ref);
+  const final=await until(plan.briefId,c);
+  assert.equal(final.stage,'ready',JSON.stringify(final));
+  assert.equal(final.candidate,final.versions[2].ref);
+  assert.equal(final.preview.ref,final.versions[2].previews[0].ref);
+  assert.deepEqual(final.versions.map(v=>v.draft),[true,true,false,true]);
+  assert.equal(final.budget.used.reviews,4);
+  for (const answer of [first,final]) assert.equal(await shows(answer),true);
+}));
+
+test('showAll stays inside the review budget, covers versions breadth first and can continue on existing refs',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache);
+  const phases=windup(3);
+  const plan=await getBrief({phases,samples:3,showAll:true},c);
+  assert.equal(plan.budget.limits.reviews,4);
+  assert(plan.guidance.some(t=>/needs 6 reviews, this budget has 4/.test(t)));
+  assert.equal((await getBrief({phases,samples:3,showAll:true,budget:{reviews:5}},c)).ok,false);
+  const end=await until(plan.briefId,c,undefined,plan);
+  assert.equal(end.stage,'stop');
+  assert.deepEqual(end.reasons,['hard_failure','versions_unseen','insufficient_budget']);
+  assert.deepEqual(end.versions.map(v=>[v.full,v.previews.length]),[[true,2],[false,1],[false,1]]);
+  assert.equal(sent.filter(x=>x.name==='kimodo_review').length,4);
+  const few=await getBrief({phases:windup(),samples:2,showAll:true,budget:{reviews:1}},c);
+  const partial=await until(few.briefId,c,undefined,few);
+  assert.deepEqual(partial.versions.map(v=>v.full),[true,false]);
+  assert.equal(partial.budget.used.reviews,1);
+  const generated=sent.filter(x=>x.name==='kimodo_generate').length;
+  const again=await getBrief({phases:windup().map(({prompt,...p})=>p),refs:partial.versions.map(v=>v.ref),showAll:true,
+    budget:{generations:0,candidates:0}},c);
+  const shown=await until(again.briefId,c);
+  assert.equal(shown.stage,'stop');
+  assert(shown.versions.every(v=>v.draft && v.full));
+  assert.equal(sent.filter(x=>x.name==='kimodo_generate').length,generated);
+}));
+
+// A delivered key pose job: an edit report first, then one full master.
+function keyed(id,{targets='passed',more=[],from={},ranges=[],frames=60}={}) {
+  const master='jobs/'+id+'/motion.npz', report='jobs/'+id+'/edit.json';
+  return {ok:true,id,state:'done',files:[report,master],
+    result:{keys:{schema:'ruyi.motion.keys.v1',passed:targets==='passed' && !more.some(c=>c[1]==='failed'),warnings:[],
+      body:[{frame:0,body:'pelvis 1.00 high at x 0.00 z 0.00, faces 0'}],steps:[{foot:'left',frame:18}],
+      ...(more.some(c=>c[0]==='body_clearance')?{clearance:[]}:{}),
+      pins:[{source:master,type:'fullbody',frames:[0,30,59]}],segments:[{text:'',seconds:2}]}},
+    rlink:{schema,profile:'motion',operation:'motion_keyframe',sources:Object.keys(from),sourceHashes:from,seams:[],
+      settings:{groundMetres:0,unreal:false},timeline:{fps:30,frameBase:0,endExclusive:true,blend:'smoothstep',ranges},
+      checks:[...[['effector_targets',targets],...more].filter(c=>c[1]).map(([name,status])=>({name,status})),{name:'artifact_integrity',status:'passed'}],
+      artifacts:[{path:report,type:'report',role:'metadata',bytes:900,sha256:sha(id+'report')},
+        {path:master,type:'motion.clip',role:'master',fidelity:'native_skeleton',skeleton:'somaskel77',bytes:2048,
+          sha256:sha(id+'keys'),frames,joints:77,fps:30}]}};
+}
+
+test('a key pose master is delivered, checked and reused like any other full master',()=>controlled(async(c,sent,cache)=>{
+  const engine=client.callTool;
+  let targets='passed';
+  client.tools.push({name:'motion_keyframe',inputSchema:{properties:{poses:{},expectedSources:{},idempotencyKey:{}}}});
+  client.callTool=async(name,args)=>{
+    const out=name==='motion_keyframe'?keyed(sha(schema+'/motion/'+args.idempotencyKey).slice(0,32),{targets}):await engine(name,args);
+    if (name!=='kimodo_status') cache.set(out.id,out);
+    return out;
+  };
+  const author=()=>link.call(client,{serverId,toolName:'motion_keyframe'},{poses:[{frame:0,name:'PRIVATE POSE'}]},c);
+  const made=await author();
+  assert.deepEqual([made.ok,made.rlink.state,made.rlink.operation,made.rlink.delivery],[true,'done','motion_keyframe','engine_output'],JSON.stringify(made));
+  // The pins for the next generation reach the model, the poses stay out of the ledger.
+  assert.deepEqual(made.result.keys.pins[0].frames,[0,30,59]);
+  const store=storeOf(c.workingDir);
+  assert(!fs.readdirSync(store).some(f=>/PRIVATE POSE/.test(fs.readFileSync(path.join(store,f),'utf8'))));
+  const master=made.rlink.artifacts.find(a=>a.role==='master');
+  const ticket=await link.call(client,{serverId,toolName:'motion_keyframe'},{poses:[],rlinkBrief:{}},c);
+  assert.equal(ticket.code,'rlink.brief');
+
+  const brief=await getBrief({activity:'general',seconds:2,refs:[master.ref],showAll:true,budget:{generations:0,candidates:0}},c);
+  assert.deepEqual([brief.stage,brief.reasons],['audition',['verify_existing']]);
+  const done=await until(brief.briefId,c,undefined,brief);
+  assert.deepEqual([done.stage,done.candidate],['ready',master.ref]);
+  const item=(await link.inspect({action:'library'},c,config)).items.find(m=>m.ref===master.ref);
+  assert.deepEqual([item.operation,item.previews.length],['motion_keyframe',1]);
+  const splice=await link.inspect({action:'compose',clips:[{ref:master.ref,startFrame:0,endFrame:40}]},c,config);
+  assert.deepEqual([splice.ok,splice.arguments.clips[0].source],[true,master.path]);
+  assert.equal((await link.inspect({track:'car',expectedRevision:0,run:made.rlink.run,ref:master.ref,digest:made.rlink.digest},c,config,true)).ok,true);
+
+  // A missed contact is a delivered take with a visible failed check.
+  targets='failed';
+  const missed=await author();
+  assert.deepEqual([missed.ok,missed.rlink.state,missed.rlink.delivery],[true,'done','targets_unmet']);
+  for (const extra of [{},{showAll:true}]) {
+    const check=await getBrief({activity:'general',seconds:2,refs:[missed.rlink.artifacts.find(a=>a.role==='master').ref],
+      budget:{generations:0,candidates:0},...extra},c);
+    const end=await until(check.briefId,c,undefined,check);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview','targets_unmet']]);
+    assert(end.guidance.some(t=>/targets_unmet, job [a-f0-9]{32}.*tell the user what was missed/.test(t)));
+    if (extra.showAll) assert.deepEqual(end.versions.map(v=>[v.delivery,v.draft]),[['targets_unmet',false]]);
+    assert.equal(await shows(end),true);
+  }
+  const forged=keyed('f7'.repeat(16));
+  forged.rlink.checks.push({name:'outside_unchanged',status:'failed'});
+  assert.equal((await status(forged,c)).rlink.state,'invalid');
+}));
+
+test('a limb out of reach or a body in an obstacle is delivered with every miss named',()=>controlled(async(c,sent,cache)=>{
+  const wall=['body_clearance','failed'], far=['limb_reach','failed'], engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='kimodo_status') cache.set(out.id,out);
+    return out;
+  };
+  for (const [n,[targets,more,codes]] of [
+    ['passed',[['limb_reach','passed'],['body_clearance','passed']],[]],
+    ['passed',[far],['reach_unmet']],
+    [undefined,[['limb_reach','passed'],wall],['clearance_unmet']],
+    ['failed',[far,wall],['targets_unmet','clearance_unmet','reach_unmet']]
+  ].entries()) {
+    const value=keyed(sha('keys '+n).slice(0,32),{targets,more});
+    cache.set(value.id,value);
+    const made=await status(value,c);
+    assert.deepEqual([made.rlink.state,made.rlink.delivery],['done',codes[0]||'engine_output'],String(n));
+    assert.deepEqual([made.result.keys.body[0].frame,made.result.keys.steps,'clearance' in made.result.keys],
+      [0,[{foot:'left',frame:18}],more.some(m=>m[0]==='body_clearance')]);
+    const refs=[made.rlink.artifacts.find(a=>a.role==='master').ref];
+    for (const extra of [{},{showAll:true}]) {
+      const check=await getBrief({activity:'general',seconds:2,refs,budget:{generations:0,candidates:0},...extra},c);
+      const end=await until(check.briefId,c,undefined,check);
+      assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview',...codes]]);
+      assert.equal(end.guidance.some(t=>t.includes(' ('+codes.join(', ')+', job '+value.id+')')),codes.length>0);
+      if (extra.showAll) assert.deepEqual(end.versions.map(v=>[v.delivery,v.draft]),[[codes[0],false]]);
+      assert.equal(await shows(end),true);
+    }
+    const {constraintWarnings}=await panel('hyperlink-body.js');
+    assert.equal(constraintWarnings(made.rlink).length,codes.length);
+  }
+  // The two checks belong to key poses. Elsewhere a failure still stops the receipt.
+  for (const check of [wall,far]) {
+    const other=keyed(sha('other '+check[0]).slice(0,32),{more:[check]});
+    other.rlink.operation='motion_compose';
+    assert.equal((await status(other,c)).rlink.state,'invalid');
+  }
+}));
+
+test('only a named take may carry a miss or settings unknown here',()=>controlled(async(c,sent,cache)=>{
+  const engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='kimodo_status') cache.set(out.id,out);
+    return out;
+  };
+  const add=async(seed,options={},extra={})=>{
+    const value=keyed(sha('pool '+seed).slice(0,32),options);
+    Object.assign(value.rlink.settings,extra);
+    cache.set(value.id,value);
+    const {rlink}=await status(value,c);
+    assert.equal(rlink.state,'done',seed);
+    return [rlink,rlink.artifacts.find(a=>a.role==='master').ref];
+  };
+  const walk={activity:'walk',seconds:2}, set={actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}]}, dry={budget:{generations:0,candidates:0}};
+  const [short,shortRef]=await add('short',{targets:'failed'}), [,newer]=await add('newer',{},{laterOption:1});
+  // The overview replaces the checks, so it must still name the miss.
+  const {receipt}=await link.inspect({action:'inspect',run:short.run,query:'motion'},c,config);
+  assert.deepEqual([receipt.summaryOnly,receipt.missed],[true,['targets_unmet']]);
+  // Nobody asked for either take, so neither is proposed as stock.
+  for (const body of [walk,set]) {
+    const none=await getBrief({...body,...dry},c);
+    assert.equal(none.stage,'stop',JSON.stringify(none));
+    assert(!JSON.stringify(none).includes(newer) && !JSON.stringify(none).includes(shortRef));
+  }
+  for (const extra of [{},{showAll:true}]) {
+    const named=await getBrief({activity:'general',seconds:2,refs:[newer],...dry,...extra},c);
+    const end=await until(named.briefId,c,undefined,named);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview']]);
+    assert(end.guidance.some(t=>/settings this workbench does not know.*not rebuilt here/.test(t)));
+  }
+  // Named in a set they may be used as well. It says so even when the other clip is still missing.
+  for (const [ref,note,...codes] of [[newer,/^The walk clip: made with settings this workbench does not know/],[shortRef,/^The walk clip \(targets_unmet, job /,'targets_unmet']]) {
+    const pair=await getBrief({...set,refs:[ref],...dry},c), listed=await until(pair.briefId,c,undefined,pair);
+    assert.deepEqual([listed.stage,listed.reasons,listed.items[0].ref],['stop',['insufficient_budget',...codes],ref]);
+    assert.equal(listed.guidance.length,1);
+    assert.match(listed.guidance[0],note);
+    assert.equal((await panel('hyperlink-set-model.js')).checkedSet(listed,{id:pair.briefId}),true);
+  }
+  // A clean take of the same length is still found without being named.
+  const [,clean]=await add('clean');
+  const found=await getBrief({...walk,...dry},c);
+  assert.deepEqual([found.stage,found.reasons],['audition',['verify_existing']]);
+  assert.deepEqual(found.matches.map(m=>m.ref),[clean]);
+}));
+
+test('a borrowed pose makes every edit of its source reach the key pose take',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'keys-impact-')));
+  const base=complete('e1'.repeat(16),sha('keys base'));
+  base.rlink.artifacts[0].fidelity='generated';
+  const source=(await status(base,context)).rlink.artifacts[0];
+  const ranges=[{source:source.path,sourceStart:0,sourceEnd:20,sourceFps:30,startFrame:0,endExclusive:20}];
+  const take=(await status(keyed('e2'.repeat(16),{from:{[source.path]:source.sha256},ranges}),context)).rlink;
+  const cut=complete('e3'.repeat(16),sha('keys cut'));
+  Object.assign(cut.rlink,{operation:'motion_compose',settings:{unreal:false},sources:[source.path],
+    sourceHashes:{[source.path]:source.sha256},timeline:{ranges}});
+  cut.rlink.artifacts[0].frames=20;
+  const spliced=(await status(cut,context)).rlink;
+  const impact=await link.inspect({action:'impact',ref:source.ref,startFrame:40,endFrame:50},context,config);
+  assert.deepEqual(impact.reusable,[spliced.run]);
+  assert(impact.downstream.includes(take.run));
+});
+
+test('planning tools answer at once, take no job slot and leave no receipt',async()=>{
+  const context=contextFor(fs.mkdtempSync(path.join(root,'keys-plan-')));
+  const {tools,callTool}=client;
+  let release, started;
+  const held=new Promise(r=>{release=r;}), running=new Promise(r=>{started=r;});
+  const use=(toolName,args={})=>link.call(client,{serverId,toolName},args,context);
+  const store=storeOf(context.workingDir);
+  const files=()=>fs.existsSync(store)?fs.readdirSync(store):[];
+  try {
+    client.tools=['motion_compose','motion_plan','motion_guide','kimodo_info'].map(name=>({name}));
+    client.callTool=async name=>{
+      if (name!=='motion_compose') return {readOnly:true,name};
+      started();
+      await held;
+      return {ok:false,error:'stopped'};
+    };
+    const job=use('motion_compose');
+    await running;
+    assert.equal((await use('motion_compose')).code,'resource_busy');
+    for (const name of ['motion_plan','motion_guide','kimodo_info']) {
+      assert.deepEqual(await use(name),{readOnly:true,name});
+      assert.equal((await use(name,{rlinkBrief:{}})).code,'rlink.brief');
+    }
+    assert.deepEqual(files(),[]);
+    release();
+    await job;
+  } finally { release();Object.assign(client,{tools,callTool}); }
+});
+
+test('key pose guidance follows the connected engine and leaves an older one unchanged',async()=>{
+  const {tools}=client, file=path.join(registry,'kimodo.json'), prior=fs.readFileSync(file);
+  const capabilities=async query=>(await link.inspect({action:'capabilities',...(query?{query}:{})},ctx,config)).brief;
+  const offered=(...names)=>names.map(name=>({type:'function',function:{name}}));
+  const prompt=(locale,...names)=>app.buildVolatileParts({model:'fixture'},offered('hyperlink',...names),{},{...config,locale});
+  const robot='robot__motion_plan';
+  const suffix=names=>app.buildBridgedCatalog([{id:serverId,_toolbox:'kimodo'}],[{entry:{id:serverId,_toolbox:'kimodo'},
+    list:names.map(name=>({name,description:name}))}]).tools.find(t=>/kimodo_generate$/.test(t.function.name)).function;
+  try {
+    client.tools=['kimodo_generate','motion_audition'].map(name=>({name}));
+    for (const query of [undefined,'motion','sequence']) assert.equal((await capabilities(query)).plan,undefined);
+    assert.match((await capabilities()).accept,/Do not replace an approved version/);
+    client.tools.push({name:'motion_plan'},{name:'motion_guide'});
+    assert.match((await capabilities()).plan,/no motion_keyframe.*own phase with a prompt/);
+    client.tools.push({name:'motion_keyframe'});
+    for (const query of [undefined,'motion','sequence']) {
+      const {plan}=await capabilities(query);
+      for (const text of ['motion_guide {"example":','walks sideways','rhythm may be too even','result.keys.rhythm']) assert(plan.includes(text),text);
+      assert.match(plan,/touches objects, pass the characterScale.*motion_editor_inspect.*to motion_keyframe/);
+      assert.match(plan,/Cannot see the preview\? Read result\.keys\.body line by line.*obstacles/);
+      assert.match(plan,/in between.*motion_plan.*motion_guide.*table.*method\.use.*motion_keyframe.*result\.keys\.pins/s);
+    }
+    // Planning never appears for a session that cannot use the engine.
+    assert.equal((await link.inspect({action:'capabilities'},denied,config)).brief.plan,undefined);
+    assert.doesNotMatch(suffix(['kimodo_generate']).description,/motion_keyframe/);
+    assert.match(suffix(['kimodo_generate','motion_keyframe']).description,/pins returned by motion_keyframe/);
+    fs.writeFileSync(file,JSON.stringify({...JSON.parse(prior),version:'2.0.0'}));
+    app.invalidateToolboxCache();
+    for (const locale of ['zh-CN','en-US']) {
+      const old=prompt(locale,robot), planned=prompt(locale,'toolbox_kimodo__motion_plan');
+      assert.doesNotMatch(old,/motion_plan|motion_guide|motion_keyframe/);
+      assert.match(planned,/motion_plan.*motion_guide.*motion_keyframe.*kimodo_generate/s);
+      for (const text of ['motion_guide {"example":','walks sideways','rhythm may be too even','result.keys.rhythm']) assert(planned.includes(text),text);
+      assert.match(planned,/characterScale.*motion_editor_inspect.*motion_keyframe/s);
+      for (const text of [old,planned]) assert.match(text,locale==='zh-CN'?/数值通过不等于认可.*不因出了新版就替换/s:
+        /Passing numbers are not approval.*do not replace an approved version/s);
+    }
+  } finally { client.tools=tools;fs.writeFileSync(file,prior);app.invalidateToolboxCache(); }
+});
+
+// The panel reads the same planner answer, so check both ends of it.
+const panel=name=>import(pathToFileURL(path.resolve(__dirname,'../../ruyi-workbench/app/public/js',name)).href);
+async function shows(output) {
+  const data=JSON.parse(JSON.stringify(output)), id=data.briefId;
+  return data.sequence?(await panel('hyperlink-sequence-model.js')).checkedSequence(data,{id}):
+    (await panel('hyperlink-set-model.js')).checkedLookup(data,id);
+}
+const losing=(when,state='failed')=>{
+  const engine=client.callTool;
+  let n=0;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    return name==='kimodo_review' && when(++n,args)?{ok:true,id:out.id,state,error:'render failed'}:out;
+  };
+};
+const resumed=output=>JSON.parse(output.guidance.find(t=>/new brief/.test(t)).match(/{.*}/)[0]);
+const reviewed=sent=>sent.filter(x=>x.name==='kimodo_review').length;
+
+for (const [label,at,state] of [['failed first',1,'failed'],['failed third',3,'failed'],['cancelled second',2,'cancelled']])
+  test('a '+label+' preview keeps all versions visible and the others continue in a new brief',()=>controlled(async(c,sent,cache)=>{
+    versioned(cache);
+    losing(n=>n===at,state);
+    const request={phases:windup(),samples:4,showAll:true,returnNext:true};
+    const plan=await getBrief(request,c);
+    let step=plan;
+    for (let n=0;step.next && step.ok && n<12;n++) step=await runner(step,c);
+    // The receipt of the lost job already carries every version.
+    assert.deepEqual([step.ok,step.state,step.stage,step.next,step.candidate],[false,state,'stop',undefined,undefined]);
+    assert.deepEqual(step.reasons,['retry_blocked','preview_failed','versions_unseen']);
+    const saved=await getBrief({id:plan.briefId},c);
+    assert.equal(await shows(saved),true);
+    assert.equal(saved.audition.total,4);
+    assert.equal(saved.budget.used.reviews,at);
+    for (const {versions} of [step,saved]) {
+      assert.deepEqual(versions.map(v=>[v.version,v.full,v.draft,v.previewFailed?.state]),
+        [1,2,3,4].map(n=>[n,n<at,true,n===at?state:undefined]));
+      assert.deepEqual(versions[at-1].previewFailed,{state,startFrame:0,endFrame:90});
+    }
+    const recovery=resumed(saved);
+    assert.deepEqual(recovery,{refs:saved.versions.filter(v=>v.version!==at).map(v=>v.ref),showAll:true,
+      budget:{generations:0,candidates:0,reviews:4-at}});
+    assert.deepEqual(resumed(step),recovery);
+    const before=reviewed(sent);
+    const again=await getBrief({phases:windup(),...recovery},c);
+    assert.notEqual(again.briefId,plan.briefId);
+    const shown=await until(again.briefId,c,undefined,again);
+    assert.deepEqual([shown.stage,shown.reasons],['stop',['hard_failure']]);
+    // Same numbers as in the first list, and delivered previews cost nothing.
+    assert.deepEqual(shown.versions.map(v=>[v.version,v.full,v.draft]),[1,2,3,4].filter(n=>n!==at).map(n=>[n,true,true]));
+    assert.equal(reviewed(sent)-before,4-at);
+    assert.equal(sent.filter(x=>x.name==='kimodo_generate').length,1);
+    assert.equal(await shows(shown),true);
+  }));
+
+test('a version whose preview always fails cannot hide the others or loop',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache);
+  losing((_,args)=>/\/02\/motion/.test(args.source));
+  const plan=await getBrief({phases:windup(),samples:4,showAll:true},c);
+  const lost=async id=>{
+    let step=await getBrief({id},c);
+    for (let n=0;step.next && n<12;n++) {
+      await runner(step,c);
+      step=await getBrief({id},c);
+    }
+    return step;
+  };
+  await runner(plan,c);
+  const first=await lost(plan.briefId);
+  assert.deepEqual(first.versions.map(v=>!!v.previewFailed),[false,true,false,false]);
+  const zero={showAll:true,budget:{generations:0,candidates:0}};
+  const same=await getBrief({phases:windup(),refs:first.versions.map(v=>v.ref),...zero},c);
+  await runner(same,c);
+  const second=await lost(same.briefId);
+  assert.deepEqual(second.reasons,['retry_blocked','preview_failed','versions_unseen']);
+  assert.deepEqual(second.versions.map(v=>[v.version,v.full]),[[1,true],[2,false],[3,false],[4,false]]);
+  const spent=reviewed(sent);
+  assert.equal((await getBrief({phases:windup(),refs:first.versions.map(v=>v.ref),...zero},c)).stage,'stop');
+  assert.equal(reviewed(sent),spent);
+  const rest=await getBrief({phases:windup(),...resumed(second)},c);
+  await runner(rest,c);
+  const done=await lost(rest.briefId);
+  assert.deepEqual(done.reasons,['hard_failure']);
+  assert.deepEqual(done.versions.map(v=>[v.version,v.full]),[[1,true],[3,true],[4,true]]);
+}));
+
+test('a lost preview never promotes a draft, and a fully shown passing version stays usable',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache,(_,file)=>!/\/03\//.test(file));
+  losing(n=>n===2);
+  const plan=await getBrief({phases:windup(),samples:4,showAll:true,returnNext:true},c);
+  const tested=await runner(await runner(plan,c),c);
+  assert.deepEqual([tested.eligibility.recommendedVersion,tested.eligibility.recommendedIndex],[3,undefined]);
+  const walk=async id=>{
+    let step=await getBrief({id},c);
+    for (let n=0;step.next && n<12;n++) { await runner(step,c); step=await getBrief({id},c); }
+    return step;
+  };
+  const end=await walk(plan.briefId);
+  assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview','preview_failed','versions_unseen']]);
+  assert.equal(end.candidate,end.versions[2].ref);
+  assert.deepEqual(end.versions.map(v=>[v.draft,v.full]),[[true,false],[true,false],[false,true],[true,false]]);
+  assert.equal(await shows(end),true);
+  // Without version 1 the same take is the second input of the next audition.
+  const next=await getBrief({phases:windup(),...resumed(end),returnNext:true},c);
+  const checked=await runner(next,c);
+  assert.deepEqual([checked.eligibility.eligible,checked.eligibility.recommendedIndex],[1,undefined]);
+  const full=await walk(next.briefId);
+  assert.equal(full.candidate,end.candidate);
+  assert.deepEqual([full.stage,full.reasons],['ready',['confirmed_preview']]);
+  assert.deepEqual(full.versions.map(v=>[v.version,v.draft]),[[2,true],[3,false],[4,true]]);
+  // The passing version itself has no preview here, so nothing is ready.
+  losing((_,args)=>/\/03\/motion/.test(args.source));
+  const other=await getBrief({phases:windup(),samples:4,seed:9,showAll:true},c);
+  await runner(other,c);
+  const none=await walk(other.briefId);
+  assert.deepEqual([none.stage,none.reasons],['stop',['retry_blocked','preview_failed','versions_unseen']]);
+  assert.equal(none.candidate,none.versions[2].ref);
+  assert.equal(none.versions[2].previewFailed.state,'failed');
+  // Three reviews are left for four versions. The take that can be used comes first.
+  const retry=none.guidance.find(t=>t.includes('retried once, alone'));
+  assert.deepEqual(JSON.parse(retry.match(/{.*}/)[0]),{refs:[none.candidate],showAll:true,budget:{generations:0,candidates:0,reviews:1}});
+  assert.deepEqual(resumed(none),{refs:[1,2,4].map(n=>none.versions[n-1].ref),showAll:true,budget:{generations:0,candidates:0,reviews:2}});
+}));
+
+test('recovery advice stays inside the reviews the user allowed, and a passing take is retried only once',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache,(_,file)=>!/\/02\//.test(file));
+  let lost=()=>true;
+  losing((n,args)=>lost(args));
+  const walk=async brief=>{
+    let step=await getBrief({phases:windup(),...brief},c);
+    for (let n=0;step.next && n<12;n++) { await runner(step,c); step=await getBrief({id:step.briefId},c); }
+    return step;
+  };
+  const line=(step,text)=>step.guidance.find(t=>t.includes(text));
+  // The lost preview spent the only review, so there is nothing to copy.
+  const one=await walk({samples:4,showAll:true,budget:{reviews:1}});
+  assert.match(line(one,'Seeing the other'),/takes 3 reviews with refs \[.*this budget has none left\. Ask the user first/);
+  assert(!one.guidance.some(t=>/"reviews":/.test(t)));
+  let before=reviewed(sent);
+  lost=args=>/\/01\//.test(args.source);
+  const two=await walk({samples:4,showAll:true,seed:5,budget:{reviews:3}});
+  assert.deepEqual(resumed(two).budget,{generations:0,candidates:0,reviews:1});
+  assert.match(line(two,'new brief'),/takes 2 reviews and this budget has 1 left for it\. Ask the user/);
+  const rest=await walk(resumed(two));
+  assert.deepEqual([rest.stage,reviewed(sent)-before],['ready',3]);
+  // The only passing version loses its preview, then loses it again.
+  lost=args=>/\/02\//.test(args.source);
+  const gone=await walk({samples:4,showAll:true,seed:6});
+  const retry=JSON.parse(line(gone,'retried once, alone').match(/{.*}/)[0]);
+  assert.deepEqual([gone.stage,retry.refs],['stop',[gone.candidate]]);
+  const again=await walk(retry);
+  assert(line(again,'already previewed alone') && !line(again,'retried once'));
+  before=reviewed(sent);
+  assert.equal((await walk(retry)).stage,'stop');
+  assert.equal(reviewed(sent),before);
+  lost=()=>false;
+  const fine=await walk({...retry,budget:{...retry.budget,auditions:2}});
+  assert.deepEqual([fine.stage,fine.candidate],['ready',gone.candidate]);
+  for (const step of [one,two,rest,gone,again,fine]) assert.equal(await shows(step),true);
+}));
+
+test('stopping while a preview receipt is being written leaves a list the panel still shows',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache);
+  const plan=await getBrief({phases:windup(),samples:3,showAll:true},c);
+  let step=plan;
+  while (step.next && step.stage!=='compare') {
+    await runner(step,c);
+    step=await getBrief({id:plan.briefId},c);
+  }
+  const stop=new AbortController(), rename=fs.promises.rename;
+  fs.promises.rename=async(from,to)=>{
+    await rename.call(fs.promises,from,to);
+    if (/[a-f0-9]{32}\.json$/.test(to) && JSON.parse(fs.readFileSync(to,'utf8')).state==='submitting') stop.abort();
+  };
+  try { await assert.rejects(runner(step,{...c,signal:stop.signal}),{name:'AbortError'}); }
+  finally { fs.promises.rename=rename; }
+  const saved=await getBrief({id:plan.briefId},c);
+  assert.equal(reviewed(sent),0);
+  assert.deepEqual([saved.stage,saved.versions.map(v=>v.previewFailed?.state)],['stop',['not_submitted',undefined,undefined]]);
+  assert.equal(await shows(saved),true);
+}));
+
+test('an action set and the next receipt name a clip that missed its own target',()=>controlled(async(c,sent,cache)=>{
+  const refs=[];
+  for (const targets of ['failed','passed']) {
+    const value=keyed(sha('set '+targets).slice(0,32),{targets});
+    value.rlink.operation='motion_compose';
+    refs.push((await status(value,c)).rlink.artifacts.find(a=>a.role==='master').ref);
+  }
+  const plan=await getBrief({actions:pair(),refs,returnNext:true},c);
+  let step=plan;
+  for (let n=0;step.next && n<4;n++) step=await runner(step,c);
+  assert.deepEqual([step.stage,step.reasons],['shortlist',['review_required','targets_unmet']]);
+  const flawed=step.items.find(i=>i.delivery);
+  assert.deepEqual([flawed.ref,flawed.delivery],[refs[0],'targets_unmet']);
+  assert(step.guidance[0].startsWith('The '+flawed.activity+' clip (targets_unmet, job '));
+  const {checkedSet}=await panel('hyperlink-set-model.js'), id={id:plan.briefId};
+  const listed=JSON.parse(JSON.stringify(await getBrief(id,c)));
+  assert.equal(checkedSet(listed,id),true);
+  listed.items.find(i=>i.delivery).delivery='made_up';
+  assert.equal(checkedSet(listed,id),false);
+}));
+
+test('craft notes beside space or joint checks never fail a receipt, reach the ledger or a rebuild',async()=>{
+  // Evidence copied from engine receipts of one edit, shortened to the checked fields.
+  const space=[{joint:'body',mode:'avoid',boxMin:[5,0,5],boxMax:[6,1,6],radiusMetres:.06}];
+  const limits=[{metric:'leftKneeFlexion',kind:'hard',maxDegrees:175}];
+  const cases={
+    space:[space,{schema:'ruyi.motion.space.v1',unit:'m',up:'Y',interpolation:'linear_joint_positions',status:'passed',
+      failedCount:0,unknownCount:0,maxPenetrationMetres:0,maxReachErrorMetres:null,constraints:[{...space[0],index:1,startFrame:0,
+        endFrame:40,toleranceMetres:0,status:'passed',measuredFrames:40,missingFrames:0,violatedFrames:0,violatedIntervals:0,
+        unresolvedIntervals:0,peakFrame:0,peakFraction:0,peakSegment:[5,6],maxPenetrationMetres:0,maxReachErrorMetres:null}]},'space_constraints'],
+    biomechanics:[{activity:'general',limits},{schema:'ruyi.motion.biomechanics.v1',activity:'general',style:'neutral',status:'passed',
+      eligible:true,score:97.5797,hardFailures:0,unknownCount:0,softWarnings:0,highlights:[],sourceStart:0,sourceEnd:40,
+      support:{source:'fk_velocity_height',status:'estimated',leftFraction:.375,rightFraction:.075,doubleFraction:.125,
+        airFraction:.425,transitions:5}},'biomechanics_limits']};
+  const craft={types:['everyday','burst'],cueFrame:10,approved:'inbox/PRIVATE.npz'};
+  const {context,read,submit,base,a,patch,compose}=recoveryFixture();
+  const origin=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
+  for (const [key,[asked,report,check]] of Object.entries(cases)) {
+    const make=(id,notes)=>{
+      const cut=compose(id.repeat(16),[[a,0,40]],{unreal:false,[key]:asked,craft:notes});
+      cut.rlink.artifacts[0][key]=report;
+      cut.rlink.checks.push({name:check,status:'passed'},{name:'craft_review',status:'not_verified'});
+      return cut;
+    };
+    const {rlink}=await submit(make(key==='space'?'d1':'d2',craft));
+    assert.deepEqual([rlink.state,rlink.delivery,rlink.settings],['done','engine_output',{unreal:false,[key]:asked}],key);
+    for (const bad of [true,{types:'burst'},{types:[]}])
+      assert.equal((await submit(make('d3',bad))).rlink.state,'invalid',key+JSON.stringify(bad));
+  }
+  const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
+  const replays=plan.tasks.filter(t=>t.tool==='motion_compose');
+  assert(replays.length===2 && replays.every(t=>!('craft' in t.arguments)),JSON.stringify(plan));
+  const store=storeOf(context.workingDir);
+  assert(!fs.readdirSync(store).some(f=>/"craft"|cueFrame|PRIVATE/.test(fs.readFileSync(path.join(store,f),'utf8'))));
+});
+
+test('an edit without settings keeps its misses, malformed settings fail alone and newer ones are never reused',async()=>{
+  const {read,submit,base,a,patch,compose}=recoveryFixture();
+  const origin=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
+  const make=(id,settings,...checks)=>{
+    const cut=compose(id.repeat(16),[[a,0,20]],settings);
+    if (settings===undefined) delete cut.rlink.settings;
+    cut.rlink.checks.push(...checks.map(name=>({name,status:'failed'})));
+    return cut;
+  };
+  for (const [i,bad] of [null,'bogus',[],true,0,{unreal:'yes'},{groundMetres:'0'},{craft:true},{craft:{types:'burst'}},{craft:{types:[]}}].entries())
+    assert.equal((await submit(make('b'+i,bad))).rlink.state,'invalid',JSON.stringify(bad));
+  const clean=(await submit(make('d4'))).rlink, missed=(await submit(make('d5',undefined,'effector_targets'))).rlink;
+  assert.deepEqual([clean.delivery,missed.state,missed.delivery],['engine_output','done','targets_unmet']);
+  const newer=(await submit(make('d6',{unreal:false,laterOption:1}))).rlink;
+  assert.deepEqual([newer.state,newer.delivery,newer.settings],['done','engine_output',{unreal:false,incomplete:true}]);
+  const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
+  assert.deepEqual(plan.reused,[clean.run]);
+  assert.deepEqual(plan.tasks.filter(t=>t.reason==='delivery_unavailable' && t.state==='done').map(t=>t.run).sort(),[missed.run,newer.run].sort());
+  // A later host may understand what an older one recorded as incomplete.
+  const known=(await submit(make('d6',{unreal:false,craft:{types:['everyday']}}))).rlink;
+  assert.deepEqual([known.state,known.run,known.artifacts.length],['done',newer.run,1]);
+  assert.deepEqual(known.settings,{unreal:false});
+});
+
+test('showAll gives the action conflict of each version and keeps the weak evidence warning',()=>controlled(async(c,sent,cache)=>{
+  delivering(cache);
+  const engine=client.callTool;
+  let cues;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name==='motion_audition') out.rlink.audition.candidates.forEach((row,i)=>Object.assign(row.intent,cues[i]));
+    return out;
+  };
+  const conflict=motionCue('walk','conflict'), weak={...motionCue('walk','weak'),score:40,reasons:['weak_cues']};
+  const show=async(list,extra)=>{
+    cues=list;
+    const plan=await getBrief({activity:'walk',seconds:2,samples:list.length,showAll:true,returnNext:true,...extra},c);
+    let step=plan;
+    for (let n=0;step.next && n<12;n++) step=await runner(step,c);
+    const saved=await getBrief({id:plan.briefId},c);
+    assert.equal(await shows(saved),true);
+    assert.deepEqual(step.versions,saved.versions.map(({sha256,...v})=>v));
+    return step;
+  };
+  // Past the shortlist of three, the version row is the only place left.
+  const mixed=await show([{},{},{},conflict]);
+  assert.equal(mixed.stage,'ready');
+  assert.deepEqual(mixed.versions.map(v=>[v.status,v.draft,v.intent]),[...Array(3).fill(['passed',false,undefined]),
+    ['passed',true,{status:'conflict',reasons:['still_moving']}]]);
+  assert(!mixed.guidance.some(t=>/evidence is weak/.test(t)));
+  const soft=await show([weak,weak],{steps:30});
+  assert.deepEqual(soft.versions.map(v=>[v.draft,v.intent]),Array(2).fill([false,{status:'weak',reasons:['weak_cues']}]));
+  assert(soft.guidance.some(t=>/evidence is weak or missing/.test(t)));
+  assert.match(soft.guidance.at(-1),/Let the user choose/);
+}));
+
+test('showAll separates an unfinished choice from unseen versions, counts real lengths and completes a passing take first',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache,index=>index!==2);
+  const run=async request=>{
+    const plan=await getBrief({...request,showAll:true},c);
+    return [plan,await until(plan.briefId,c,undefined,plan)];
+  };
+  const [,many]=await run({phases:windup(),samples:6});
+  assert.deepEqual([many.stage,many.reasons],['ready',['confirmed_preview','versions_unseen','insufficient_budget']]);
+  assert.deepEqual(many.versions.map(v=>v.full),[true,true,true,true,false,false]);
+  // Four first windows spend the whole budget before the passing take ends.
+  const [,wide]=await run({phases:windup(3),samples:4});
+  assert.deepEqual([wide.stage,wide.reasons],['stop',['preview_incomplete','versions_unseen','insufficient_budget']]);
+  assert.deepEqual([wide.coverage.reviewedFrames,wide.coverage.frames],[240,270]);
+  const [plan,long]=await run({phases:windup(7),samples:2});
+  assert(plan.guidance.some(t=>/needs 6 reviews, this budget has 4/.test(t)));
+  assert.deepEqual(long.versions.map(v=>v.previews.length),[1,3]);
+  assert.deepEqual([long.stage,long.reasons],['ready',['confirmed_preview','versions_unseen','insufficient_budget']]);
+  for (const answer of [many,wide,long]) assert.equal(await shows(answer),true);
+  // The brief says two seconds, the takes have twenty-one.
+  const short=await getBrief({activity:'general',refs:long.versions.map(v=>v.ref),showAll:true,
+    budget:{generations:0,candidates:0}},c);
+  assert(short.guidance.some(t=>/needs 6 reviews, this budget has 2/.test(t)),JSON.stringify(short));
+  const text=app.RuyiMotionBrief.capabilities.versions;
+  assert.match(text,/seconds or phases that match the length of the takes/);
+  assert.match(text,/Long takes can use them up/);
+  assert.match(app.RuyiMotionSequence.capabilities.prompt,/next\.arguments\.segments\[\]\.text, or send the full brief again/);
+  assert.match(app.RuyiMotionSequence.capabilities.versions,/at most 4 reviews/);
 }));
 
 test('gestures carry only scoped evidence, including explicit missing orientation and hand side',()=>{

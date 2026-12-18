@@ -1231,6 +1231,76 @@ test('preview coverage proves an ordered prefix and separates the remaining inte
   assert.equal(previewCoverage({coverage:{scanned:12,total:36,considered:3,truncated:true}}),null);
 });
 
+test('a take with phase text and drafts renders, but a draft never reads as an accepted version',async()=>{
+  const {checkedSequence}=await sequence;
+  const {versionRows}=await preflight;
+  const ref=n=>'rlink:'+run+':'+n, film=n=>({ref:ref(n+4),startFrame:0,endFrame:60});
+  const phases=[{index:1,startFrame:0,endFrame:30,activity:'walk',reviewRequired:true},
+    {index:2,startFrame:30,endFrame:60,activity:'general',customPrompt:true,reviewRequired:true}];
+  const version=(n,extra={})=>({version:n,ref:ref(n-1),sha256:String(n).repeat(64),frames:60,status:'failed',draft:true,
+    issues:[{metric:'riseMaxMetres'}],previews:[film(n)],full:true,...extra});
+  const limits={generations:1,candidates:2,repairs:1,reviews:2,auditions:3,frameSteps:2880};
+  const data={briefId:'d'.repeat(64),executed:false,stage:'compare',step:3,reasons:['show_all'],matches:[],
+    sequence:{frames:60,transition:5,phases},
+    budget:{limits,used:{...limits,reviews:1,repairs:0,auditions:1}},
+    estimate:{unit:'frame_steps',providerTokens:null,previewCap:1,steps:24,frames:60,candidates:0,frameSteps:0,reviewsNeeded:1},
+    audition:{run,eligible:0,total:2,measuredRef:ref(0),measuredSha256:'1'.repeat(64),
+      phases:[{index:1,status:'passed',intent:'supported'},{index:2,status:'failed',issue:'riseMaxMetres'}]},
+    versions:[version(1),version(2,{previews:[],full:false})]};
+  const id={id:data.briefId};
+  assert.equal(checkedSequence(data,id),true);
+  assert.equal(versionRows(data).length,2);
+  const ask={phases:[{activity:'walk',seconds:1},{activity:'general',seconds:1,prompt:'The person kneels.'}],transition:5,steps:24,samples:2};
+  assert.equal(checkedSequence(data,ask),true);
+  assert.equal(checkedSequence(data,{...ask,phases:ask.phases.map(({prompt,...p})=>p)}),false);
+  const stopped={...data,stage:'stop',reasons:['hard_failure']};
+  assert.equal(checkedSequence(stopped,id),true);
+  for (const patch of [{versions:undefined},{versions:[]},{audition:undefined},{candidate:ref(0)},{stage:'ready'},
+    {budget:{limits,used:{...data.budget.used,reviews:2}}},{sequence:{...data.sequence,phases:[phases[0],{...phases[1],customPrompt:'text'}]}},
+    ...[{draft:false},{status:'measured'},{version:2},{ref:ref(1)},{sha256:'x'},{previews:[]},{full:'yes'},
+      {previews:[{...film(1),startFrame:3}]}].map(p=>({versions:[version(1,p),data.versions[1]]}))])
+    assert.equal(checkedSequence({...data,...patch},id),false,JSON.stringify(patch));
+  const good=version(1,{status:'passed',draft:false});
+  const ready={stage:'ready',candidate:good.ref,audition:{eligible:1,total:2},versions:[good,version(2)]};
+  assert.equal(versionRows(ready).length,2);
+  assert.equal(versionRows({...ready,candidate:ref(1)}),null);
+  assert.deepEqual(versionRows({stage:'review'}),[]);
+  const part=[{...film(1),endFrame:30}], lost={state:'cancelled',startFrame:30,endFrame:60};
+  // One row at a time contradicts its clip, the other row or the audition.
+  for (const [why,patch] of Object.entries({
+    'a partial preview marked full':{previews:part}, 'a complete preview marked partial':{full:false},
+    'a preview past the end of the clip':{previews:[{...film(1),endFrame:63}]}, 'no clip length':{frames:undefined},
+    'the file of the other version':{sha256:'2'.repeat(64)}, 'the preview of the other version':{previews:[film(2)]},
+    'a master as its own preview':{previews:[{...film(1),ref:good.ref}]},
+    'an approved take that missed a phase':{missedPhases:[{index:2,status:'failed'}]},
+    'an approved take of another action':{intent:{status:'conflict',reasons:['still_moving']}},
+    'an unknown reason':{intent:{status:'weak',reasons:['made up']}},
+    'a supported take with a warning':{intent:{status:'supported',reasons:[]}},
+    'a lost preview on a complete version':{previewFailed:lost}
+  })) assert.equal(versionRows({...ready,versions:[{...good,...patch},version(2)]}),null,why);
+  for (const [why,audition] of Object.entries({
+    'more versions than takes':{eligible:1,total:1}, 'fewer versions than takes':{eligible:1,total:3},
+    'a choice without an eligible take':{eligible:0,total:2}, 'no counts':{},
+    'other measured bytes':{eligible:1,total:2,measuredRef:good.ref,measuredSha256:'3'.repeat(64)},
+    'a take outside the list':{eligible:1,total:2,measuredRef:ref(9),measuredSha256:'3'.repeat(64)},
+    'a passed take with a failed phase':{eligible:1,total:2,measuredRef:good.ref,measuredSha256:good.sha256,phases:[{status:'failed'}]}
+  })) assert.equal(versionRows({...ready,audition}),null,why);
+  const two=[good,version(2,{status:'passed',draft:false})];
+  assert.equal(versionRows({...ready,versions:two}),null,'more approved takes than eligible ones');
+  assert.equal(versionRows({...ready,audition:{eligible:2,total:2},versions:two}).length,2);
+  const broken=version(1,{previews:part,full:false,previewFailed:lost}), cut={stage:'stop',audition:{eligible:0,total:2}};
+  for (const state of ['cancelled','not_submitted'])
+    assert.equal(versionRows({...cut,versions:[{...broken,previewFailed:{...lost,state}},version(2,{delivery:'targets_unmet'})]}).length,2);
+  assert.equal(versionRows({...cut,versions:[broken,version(2,{delivery:'made_up'})]}),null);
+  for (const [why,rows] of Object.entries({
+    'two lost previews':[broken,version(2,{previews:[],full:false,previewFailed:{...lost,startFrame:0}})],
+    'a lost window that was delivered':[{...broken,previewFailed:{...lost,startFrame:0}},version(2)],
+    'a lost window past the clip':[{...broken,previewFailed:{...lost,endFrame:61}},version(2)],
+    'a running job called lost':[{...broken,previewFailed:{...lost,state:'running'}},version(2)]
+  })) assert.equal(versionRows({...cut,versions:rows}),null,why);
+  assert.equal(versionRows({...cut,stage:'compare',versions:[broken,version(2)]}),null);
+});
+
 test('a one-step phase fixes one landing and never changes ordinary walking or a whole-clip activity',async()=>{
   const {sequenceRequest,phaseActivities}=await sequence;
   const {activities,cueActivities}=await preflight;
@@ -1424,7 +1494,7 @@ test('project view labels, message parameters and documentation mirrors stay in 
   };
   const zh=read('zh-CN'),en=read('en-US');
   const {activities,styles,stages,budgetMax,reasonCodes,angleMetrics,purposes,efforts}=await preflight;
-  assert(reasonCodes.includes('pin_source_unavailable'));
+  assert(reasonCodes.includes('pin_source_unavailable') && ['show_all','versions_unseen','preview_failed'].every(k=>reasonCodes.includes(k)) && stages.includes('compare'));
   const {styleComponents,styleReasons,cueSignals,cueStates,cueReasons}=await anatomy;
   const {cueKeys,cueBounds,routeModes}=await preflight;
   const {footLockReasons,cycleReasons,soleJoints}=await model;
@@ -1526,6 +1596,7 @@ test('local timing budgets are independent, single-source, bounded and never gen
   const {inventorySource}=await preflight;
   const source=inventorySource(sourceTake);
   assert.ok(timingSource(source));
+  assert.ok(timingSource({...source,operation:'motion_keyframe',fidelity:'native_skeleton'}));
   for (const patch of [{operation:'motion_editor_import'},{fps:29},{joints:30},{fidelity:'contains_estimated_pose'},
     {frames:901},{frames:29},{sha256:'invalid'},{delivery:'time_map_reverted'},{timeMap:{status:'reverted'}}])
     assert.ok(!timingSource({...source,...patch}));

@@ -4,19 +4,28 @@ const RuyiMotionSequence=(()=>{
   const policy=RuyiMotionPolicy, base=RuyiMotionIntent;
   const cues=['stop-hand','wave','lower-hand','look-up','point'];
   const activity=[...policy.intents,'step','general','interaction'];
-  const allowed=['activity','seconds','gesture','hand','criteria','limits','targets','scene','space'];
+  const allowed=['activity','seconds','prompt','gesture','hand','criteria','limits','targets','scene','space'];
+  // One English sentence for a single phase. The cap leaves room for every
+  // cue appended later (gesture, held hands, direction, style, counts), so
+  // the engine's 512 characters never cut off something the user wrote.
+  const promptMax=240;
+  const validPrompt=v=>typeof v==='string' && !!v.trim() && v.length<=promptMax && !/[\r\n\0]/.test(v);
   const evaluations=24;
   const capacity=n=>Math.floor(evaluations/n);
   const capabilities={
     action:'Use hyperlink action=brief, brief.phases for ONE continuous take. No top-level prompt. For separate clips use query=actions instead.',
     example:{action:'brief',brief:{phases:[{activity:'walk',seconds:2,criteria:{stepsMin:2,stepsMax:2}},
-      {activity:'run',seconds:2},{activity:'stop',seconds:2},{activity:'turn',seconds:2,criteria:{turnMinDegrees:65,turnMaxDegrees:105}},
-      {activity:'interaction',seconds:2,gesture:'wave',hand:'right'}],budget:{generations:0,candidates:0,reviews:0},returnNext:true}},
+      {activity:'general',seconds:2,prompt:'The person pulls a car door open with the left hand.'},
+      {activity:'general',seconds:2,prompt:'The person ducks, turns and sits down into the low seat.'}],
+      samples:3,showAll:true,budget:{generations:1,candidates:3,reviews:3},returnNext:true}},
     activities:activity,gestures:cues,
+    prompt:'Optional prompt per phase: one English sentence, at most '+promptMax+' characters, no line breaks. It replaces the built-in wording of that phase. Gesture, held hand, style and requested counts are still added. Use it for whatever the activities cannot say (sink low, open a door, duck, sit), with activity general or interaction. Other activities also check for their own motion. Text steers generation, it is never a check. Phase text skips unrequested stock. A resume without the text returns promptRequired and promptPhases. Put exactly the same sentences back into next.arguments.segments[].text, or send the full brief again.',
+    versions:'For N versions use this ONE brief with samples:N, plus showAll:true to preview all of them. At most 24 phase/sample pairs, so 4 versions allow up to 6 phases. A brief has at most 4 reviews, so keep a take within 8 seconds (240 frames) to see 4 versions in full.',
     step:'Use activity=step for one foot transfer between two double stances. It fixes the phase to one landing. For repeating locomotion use walk. Check takeoff and landing plus support drift. Specify travel direction separately.',
     dialogue:'For a visible caption, ASR chunk or energy track, call {"action":"suggest","track":"<id>","revision":1,"suggestion":{"mode":"dialogue","cueLayer":1,"beats":[{"cueIndex":0,"edge":"start","action":"point","hand":"left"},{"cueIndex":0,"edge":"end","action":"pause"}]}}. Replace the example beats with ALL requested gestures, step or pause (2 to 8). Optional offsetMs per beat, startMs/endMs on suggestion. Confirm precision and check stock with the editable zero-generation brief. Never infer word boundaries from chunks or sound.',
     rule:'2 to 8 ordered phases. Each 1 to 10 seconds, total at most 900 frames. Use absolute [startFrame,endFrame) throughout. Optional per-phase criteria, limits, targets, scene and space. A fixed walk count uses matching stepsMin and stepsMax, not diffusion steps. Landings need support evidence.',
     gesture:'For hand gestures optional hand defaults to right. Omit hand for look-up. Kinematic cues never certify finger shape, expression or gaze. Inspect every cue.',
+    criteria:'Criteria here are hard gates measured inside that phase only. Add a number or count only if the user stated it. See definitions under query=motion. The documentation is complete, do not read source code.',
     safety:'Use whole-take scene/space checks for boundary crossings. Do not loosen targets or move boundaries to turn a conflict into a pass. Resolve a local problem with an edit and recheck the full source.',
     cost:'Stock first. Optional refs must match the entire take at 30 fps. At most 24 phase/candidate pairs. Defaults: one sample, one preview. Each review covers up to 240 frames. A 10 second take needs two to cover it. Do not auto-resubmit.',
     resume:'Resume by brief.id. Inspect audition.run to see absolute event frames and measurements. Authorization is per next.tool. Review, selection and import are separate decisions.'
@@ -30,10 +39,13 @@ const RuyiMotionSequence=(()=>{
     let frames=0;
     for (const part of input) {
       if (!policy.fields(part,allowed) || !activity.includes(part.activity) || !policy.finite(part.seconds,1,10) ||
+          part.prompt!==undefined && !validPrompt(part.prompt) ||
           part.gesture!==undefined && !cues.includes(part.gesture) ||
           part.criteria?.pinTargets!==undefined ||
           part.hand!==undefined && (!part.gesture || part.gesture==='look-up' || !['left','right'].includes(part.hand))) return;
-      const {activity:kind,gesture,hand='right',seconds,...constraints}=part;
+      // The sentence stops here. Only its digest enters the plan, and with
+      // it the brief ID, the journal and every later signature.
+      const {activity:kind,gesture,hand='right',seconds,prompt,...constraints}=part;
       if (kind==='step') {
         if (part.criteria!==undefined && !policy.criteria(part.criteria) ||
             (part.criteria?.stepsMin??1)!==1 || (part.criteria?.stepsMax??1)!==1) return;
@@ -51,7 +63,8 @@ const RuyiMotionSequence=(()=>{
           (w.startFrame??startFrame)>=(w.endFrame??endFrame)) ||
           [...part.targets||[],...part.criteria?.trajectoryXZ?.points||[]].some(x=>x.frame<startFrame || x.frame>=endFrame)) return;
       const action=gesture?{gesture,...(gesture==='look-up'?{}:{hand})}:{};
-      phases.push({index:phases.length+1,startFrame,endFrame,activity:kind,...action,reviewRequired:true});
+      phases.push({index:phases.length+1,startFrame,endFrame,activity:kind,...action,
+        ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{}),reviewRequired:true});
       const measured=kind==='step' || policy.intents.includes(kind);
       const row={startFrame,endFrame,...(measured?{intent:kind}:{}),...constraints,...action};
       if (!measured && !row.criteria) row.criteria={framesMin:checked.frames};
@@ -90,7 +103,7 @@ const RuyiMotionSequence=(()=>{
     // A gesture by itself has no object contact. Timed contact and collision
     // checks still apply whenever specified.
     const kind=part.activity==='step'?'walk':part.activity==='interaction' && (part.gesture || !targets.length && !checks.scene)?'general':part.activity;
-    return {...plan,activity:kind,checks,frames,seconds:frames/30,rootPath:undefined,
+    return {...plan,promptHash:part.promptHash,activity:kind,checks,frames,seconds:frames/30,rootPath:undefined,
       fixedReach:project(plan.fixedReach),constrained:false};
   }
   function blockers(plan,output) {
@@ -102,11 +115,14 @@ const RuyiMotionSequence=(()=>{
     if (failures.length) output.phaseBlockers=failures;
     return failures.flatMap(p=>p.reasons);
   }
-  function phrase(p,local,plan,i) {
-    let text=base.promptFor(local);
-    if (p.activity==='run') text='The person accelerates into a run and continues forward.';
-    if (p.activity==='stop') text='The person brakes promptly to a complete stop and stays balanced and still.';
-    if (p.activity==='turn') {
+  function phrase(p,local,plan,i,prompt) {
+    let text=base.promptFor(local,prompt);
+    const custom=!!p.promptHash;
+    // Keep the user's sentence apart from the cues that follow it.
+    if (custom && text && !/[.!?]$/.test(text)) text+='.';
+    if (!custom && p.activity==='run') text='The person accelerates into a run and continues forward.';
+    if (!custom && p.activity==='stop') text='The person brakes promptly to a complete stop and stays balanced and still.';
+    if (!custom && p.activity==='turn') {
       const c=local.checks.criteria;
       const lo=c.turnMinDegrees,hi=c.turnMaxDegrees;
       const direction=lo>0?' left':hi<0?' right':'';
@@ -126,8 +142,8 @@ const RuyiMotionSequence=(()=>{
       if (!busy && p.hand!==side && phases.slice(0,i).reverse().find(uses)?.gesture==='stop-hand' &&
           phases.slice(i+1).find(uses)?.gesture==='lower-hand') held.push(side);
     }
-    if (held.length || p.gesture || local.checks.scene?.some(r=>r.mode==='contact' && r.joint.endsWith('-hand')) ||
-        local.checks.targets?.some(r=>r.joint.endsWith('-hand'))) {
+    if (!custom && (held.length || p.gesture || local.checks.scene?.some(r=>r.mode==='contact' && r.joint.endsWith('-hand')) ||
+        local.checks.targets?.some(r=>r.joint.endsWith('-hand')))) {
       text=text.replace(' and relaxed arm swing','').replace(' and a natural arm swing','');
     }
     if (p.gesture) {
@@ -136,29 +152,47 @@ const RuyiMotionSequence=(()=>{
         wave:'raises '+hand+' and waves it side to side',point:'extends '+hand+' to point ahead',
         'lower-hand':'gently lowers '+hand+' to the side','look-up':'lifts the head and looks up'}[p.gesture];
       const c=local.checks.criteria;
-      const stationary=p.activity==='interaction' && !local.checks.scene && !local.checks.targets && !local.checks.space &&
+      const stationary=!custom && p.activity==='interaction' && !local.checks.scene && !local.checks.targets && !local.checks.space &&
         !c.trajectoryXZ && !plan.rootPath && !c.grip && !c.carriedBox &&
         !(c.stepsMin>0 || c.displacementMinMetres>0 || c.pathMinMetres>0 || c.startSpeedMin>0 ||
           c.forwardMinFraction>0 || c.forwardMaxFraction<0 || c.riseMinMetres>0 || c.apexMinMetres>0);
-      text=(p.activity==='general' || p.activity==='interaction'?'':text+' ')+
+      text=(!custom && (p.activity==='general' || p.activity==='interaction')?'':text+' ')+
         (stationary?'Standing in place with both feet planted, the person ':'The person ')+gesture+'.';
     }
     for (const side of held) text+=' Keep the '+side+' hand raised, palm outward.';
     return text;
   }
-  function generate(plan,count,round) {
+  // Prompts are supplied again for each plan, like the top-level prompt of a
+  // single clip. A missing one leaves a gap that is named, never filled in.
+  const custom=plan=>!!plan.sequence?.phases.some(p=>p.promptHash);
+  const missing=(plan,prompts)=>plan.sequence.phases.filter((p,i)=>p.promptHash && !prompts?.[i]?.trim()).map(p=>p.index);
+  const replaceText=(plan,segments,text)=>segments.map((s,i)=>
+    plan.sequence.phases[i].promptHash?{...s,text:text(plan.sequence.phases[i],i)}:s);
+  // The caller sees and returns its own sentence. The cues are added by us.
+  const proposal=(plan,segments,prompts)=>replaceText(plan,segments,(p,i)=>prompts?.[i]?.trim()||'');
+  // Bind a ticket to the digests so that it does not depend on whether the
+  // text was at hand when the proposal was made.
+  const sealed=(plan,required)=>custom(plan) && required.segments?
+    {...required,segments:replaceText(plan,required.segments,p=>p.promptHash)}:required;
+  const accepts=(plan,segments,sha)=>Array.isArray(segments) && segments.length===plan.sequence.phases.length &&
+    plan.sequence.phases.every((p,i)=>typeof segments[i]?.text==='string' &&
+      (!p.promptHash || sha(segments[i].text.trim())===p.promptHash));
+  function generate(plan,count,round,prompts) {
     const args=base.generation(plan,count,round,base.promptFor(plan));
     if (!args) return;
     args.transition=plan.sequence.transition;
     args.segments=plan.sequence.phases.map((p,i)=>{
       const local=normalized(plan,i);
-      const [segment]=base.generation(local,1,round,phrase(p,local,plan,i)).segments;
+      const [segment]=base.generation(local,1,round,phrase(p,local,plan,i,prompts?.[i])).segments;
       return segment;
     });
     return args;
   }
   function notes(plan,output) {
-    output.sequence=plan.sequence;
+    output.sequence={...plan.sequence,phases:plan.sequence.phases.map(({promptHash,...p})=>
+      promptHash?{...p,customPrompt:true}:p)};
+    if (custom(plan))
+      output.guidance.push('Phase text guides the generator. No check confirms it. Compare each marked range with what was asked.');
     output.guidance.push('Check transitions at the marked source frames. Verify timing, stops and hand gestures on the character.');
     if (plan.sequence.phases.some(p=>p.activity==='interaction' && !p.gesture))
       output.guidance.push('Unspecified interactions need contact and prop evidence before functional use.');
@@ -188,5 +222,6 @@ const RuyiMotionSequence=(()=>{
       (!p.gesture || shape.gesture?.enum?.includes(p.gesture) && (!p.hand || shape.hand?.enum?.includes(p.hand))) &&
       (!counts(p.criteria) || shape.criteria?.properties?.stepsMin && shape.criteria.properties.stepsMax));
   }
-  return Object.freeze({capabilities,compile,capacity,blockers,generate,notes,range,supports});
+  return Object.freeze({capabilities,compile,capacity,blockers,generate,notes,range,supports,
+    custom,missing,proposal,sealed,accepts,promptMax});
 })();

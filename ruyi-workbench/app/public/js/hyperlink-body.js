@@ -283,7 +283,9 @@ export function shortDetails(host,item) {
 
 export function constraintWarnings(item) {
   const labels=[];
-  for (const [name,check,delivery,unmet] of [['scene','scene_constraints','scene_unmet','sceneUnmet'],
+  for (const [name,check,delivery,unmet] of [['targets','effector_targets','targets_unmet','targetsUnmet'],
+    ['clearance','body_clearance','clearance_unmet','clearanceUnmet'],
+    ['reach','limb_reach','reach_unmet','reachUnmet'],['scene','scene_constraints','scene_unmet','sceneUnmet'],
     ['space','space_constraints','space_unmet','spaceUnmet'],['biomechanics','biomechanics_limits','biomechanics_unmet','bodyUnmet']]) {
     const status=rows(item?.checks).find(c=>c?.name===check)?.status;
     const problem=v=>['failed','inconclusive','not_verified'].includes(v);

@@ -41,20 +41,20 @@ const RuyiMotionIntent=(()=>{
   };
   const optionKeys=['activity','style','purpose','seconds','steps','samples','loopMode','skeleton','budget','constrained',
     'query','refs','limits','scene','space','biomechanics','targets','criteria','groundMetres','rootPath','fixedReach',
-    'lockFeet','seed','device','referenceRef','pathToleranceMetres','pathMode'];
+    'lockFeet','seed','device','referenceRef','pathToleranceMetres','pathMode','showAll'];
   const pick=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
   function compile(raw,prompt,qualityLimits,sha,sequenceFrames) {
     if (!fields(raw,optionKeys) ||
         prompt!==undefined && (typeof prompt!=='string' || !prompt.trim() || prompt.length>420 || /[\r\n\0]/.test(prompt))) return;
     const validRef=r=>typeof r==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(r);
     const {activity='general',style='neutral',purpose=activity==='slide'?'slide':'general',seconds=2,steps=24,samples=2,
-      query='',refs=[],budget={},constrained=false,skeleton='somaskel77',lockFeet=false,seed=42,device='auto'}=raw;
+      query='',refs=[],budget={},showAll=false,constrained=false,skeleton='somaskel77',lockFeet=false,seed=42,device='auto'}=raw;
     if (!activities.includes(activity) || !styles.includes(style) || !purposes.includes(purpose) ||
         !finite(seconds,1,10) || !integer(steps,1,1000) || !integer(samples,1,8) || !integer(seed,0,0xffffffff) ||
         !['auto','cuda','cpu'].includes(device) || !schemas.includes(skeleton) ||
-        typeof constrained!=='boolean' || typeof lockFeet!=='boolean' ||
+        typeof constrained!=='boolean' || typeof lockFeet!=='boolean' || typeof showAll!=='boolean' ||
         typeof query!=='string' || query.length>128 || !Array.isArray(refs) || refs.length>12 ||
-        new Set(refs).size!==refs.length || !refs.every(validRef) ||
+        showAll && query.trim() || new Set(refs).size!==refs.length || !refs.every(validRef) ||
         raw.referenceRef!==undefined && !validRef(raw.referenceRef) ||
         !fields(budget,Object.keys(maxima)) || Object.entries(budget).some(([k,n])=>!integer(n,0,maxima[k])) ||
         raw.loopMode!==undefined && !['travel','inPlace'].includes(raw.loopMode) ||
@@ -78,7 +78,8 @@ const RuyiMotionIntent=(()=>{
     if (raw.fixedReach!==undefined && (!list(raw.fixedReach,12) || !raw.fixedReach.every(r=>
         fields(r,['joint','anchor','maxMetres','startFrame','endFrame']) && effectors.includes(r.joint) && vector(r.anchor) &&
         finite(r.maxMetres,0,10) && integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600)))) return;
-    const cap={generations:1,candidates:samples,repairs:1,reviews:1,auditions:3,...budget};
+    const views=showAll?Math.min(maxima.reviews,(refs.length||samples)*Math.ceil(frames/240)):1;
+    const cap={generations:1,candidates:samples,repairs:1,reviews:views,auditions:3,...budget};
     if (cap.frameSteps===undefined) cap.frameSteps=Math.min(maxima.frameSteps,steps*frames*cap.candidates);
     const checks=pick(raw,['groundMetres','loopMode','limits','scene','space','targets']);
     checks.biomechanics={activity,style,...raw.biomechanics};
@@ -89,7 +90,7 @@ const RuyiMotionIntent=(()=>{
     if (!('framesMin' in checks.criteria || 'framesMax' in checks.criteria))
       Object.assign(checks.criteria,{framesMin:frames,framesMax:frames});
     return {version:1,activity,style,purpose,frames,seconds:sequenceFrames?frames/30:seconds,steps,samples,skeleton,budget:cap,refs,lockFeet,constrained,
-      device,seed,checks,...(rootPath?{rootPath}:{}),...pick(raw,['fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
+      device,seed,checks,...(showAll?{showAll}:{}),...(rootPath?{rootPath}:{}),...pick(raw,['fixedReach','referenceRef']),queryHash:sha(query.trim().toLowerCase()),
       ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{})};
   }
   const distance=(v,w)=>Math.hypot(...v.map((x,i)=>x-w[i]));
@@ -245,7 +246,8 @@ const RuyiMotionIntent=(()=>{
     const {checks,steps,device,seed,rootPath}=plan;
     // A draft that needs IK is still a draft. Hard scene, wrist and numerical
     // bounds are re-evaluated together on the *whole* NPZ before review.
-    const canEdit=plan.budget.repairs>0;
+    // With showAll every sample is delivered, including those that miss.
+    const canEdit=plan.budget.repairs>0 || !!plan.showAll;
     const cues=[];
     if (checks.criteria.forwardMaxFraction<0) {
       if (!plan.promptHash) text=text.replace(/\bforward\b/g,'backward');

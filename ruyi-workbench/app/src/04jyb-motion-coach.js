@@ -42,6 +42,8 @@ const RuyiMotionCoach=(()=>{
     const metrics=requested(query);
     if (!metrics) return problem('range','Use motion or motion: followed by up to eight distinct joint metrics.');
     const common={...take(r,['schema','profile','run','jobId','state','operation','digest']),
+      // The summary replaces the checks, so it must still say what they found.
+      ...(RuyiMotionEvidence.missed(r).length?{missed:RuyiMotionEvidence.missed(r)}:{}),
       summaryOnly:true,reviewRequired:true};
     if (r.facingEvidence) {
       const f=r.facingEvidence;
@@ -81,9 +83,15 @@ const RuyiMotionCoach=(()=>{
       return {...common,audition:view,
         ...(a.reference||a.pinTargets?{units:a.pinTargets?{...format,pins}:format}:{})};
     }
-    if (r.editor?.targetRig) {
-      const editor=take(r.editor,['engine','frames','fps','source','reloaded','targetRig']);
-      return {...common,editor,note:'Check plotted drift on the actual target rig. Native reload error measures serialization accuracy, not foot contact.'};
+    if (r.editor?.targetRig || r.editor?.placement || r.editor?.characterScale) {
+      const editor=take(r.editor,['engine','frames','fps','source','reloaded','placement','characterScale','targetRig']);
+      const note=[
+        r.editor.placement && 'Put the actor at placement (metres, Y up, same origin as the objects). This asset starts at the actor.',
+        r.editor.placement?.yawDegrees && 'Turn the actor by yawDegrees about Y.',
+        Math.abs((r.editor.characterScale??1)-1)>=.03 && 'The character is characterScale times the reference. Motion that touches objects needs that value in motion_keyframe.',
+        r.editor.targetRig && 'Check plotted drift on the actual target rig. Native reload error measures serialization accuracy, not foot contact.'
+      ].filter(Boolean).join(' ');
+      return {...common,editor,...(note?{note}:{})};
     }
     if (r.artifacts?.some(a=>a.type==='motion.clip')) {
       const masters=r.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');

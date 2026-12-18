@@ -13,27 +13,40 @@ const RuyiMotionBrief=(()=>{
   const matchesDigest=(x,y)=>x.path===y.path && x.sha256===y.sha256;
   const keys=['generations','candidates','repairs','reviews','auditions','frameSteps'];
   const capabilities={
-    action:'Use hyperlink action=brief. It searches the library first. Put an optional short English action sentence in top-level prompt. All motion constraints belong INSIDE brief. Frame numbers are zero-based at 30fps. Include only known fields.',
+    action:'Use hyperlink action=brief. It searches the library first. Put an optional short English action sentence in top-level prompt. All motion constraints belong INSIDE brief. Frame numbers are zero-based at 30fps. Include only known fields. This documentation is complete. Do not read workbench or engine source to learn it.',
     example:{action:'brief',prompt:'A person jogs ahead.',brief:{activity:'run',style:'neutral',seconds:3,
       rootPath:[{frame:0,x:0,z:0},{frame:89,x:0,z:6}],samples:3,budget:{generations:1,candidates:3,reviews:1},returnNext:true}},
     activities:shape.activities,styles:shape.styles,purposes:intent.purposes,
+    versions:'N versions means ONE brief with samples:N (one model load), never N briefs. Add showAll:true if the user wants to see every version. It skips stock, auditions once, then proposes one kimodo_review per version, passed or not, and stops without repair or another batch. versions lists number, status, draft and previews. A draft missed a check or conflicts with the action and never becomes ready. Reviews stop at '+intent.maxima.reviews+', each covers up to 240 frames. Long takes can use them up before the chosen version is covered to its end. For existing takes pass refs, showAll:true, budget {generations:0,candidates:0} and seconds or phases that match the length of the takes.',
+    choose:'After the first round show the previews with their missed checks and let the user choose. Start another round only on request.',
+    criteria:'Every criterion is a hard gate. Set only numbers or counts the user stated. Do not derive thresholds from words like quick or low, report the measured values instead. Definitions over the checked range (the phase inside phases): riseMin/MaxMetres = hip height of the last frame minus the first, negative when it ends lower, blind to a dip in between. apexMinMetres = highest hip height minus the higher of first and last, upward only. startSpeedMin/endSpeedMax = mean horizontal speed in the first/last fifth. brakingMinFraction = 1 - end speed/start speed. forwardMin/MaxFraction = net travel along the facing direction / path length.',
     constraints:'Use Y-up metres. Provide scene for timed contacts, space for body volumes, targets, groundMetres, limits, biomechanics {limits}, criteria, loopMode and rootPath [{frame,x,z}]. Set constrained=true for tight spaces. Use fixedReach [{joint,anchor,maxMetres}] only for fixed anchors.',
     reference:'Optional referenceRef is a separate, same-rig master for style only. Its 35% preference cannot override hard checks. Use inspect to see percentiles.',
-    intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate. For a stop specify criteria {startSpeedMin,endSpeedMax,brakingMinFraction}. For turn, jump or slide use absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
-    direction:'Use criteria.forwardMinFraction or forwardMaxFraction in [-1,1] for explicit signed travel relative to the moving hips. +1 forward, -1 backward. Zero can be lateral or cancelling motion. Very short travel or unreliable facing is unknown. Check directionalTravel before spending on this constraint.',
+    intent:'Activity cues for idle, walk, run, turn, stop, jump and slide are approximate and need no criteria. For a number the user gave use startSpeedMin, endSpeedMax, brakingMinFraction (stop), absTurnMinDegrees, apexMinMetres or sidewaysMinFraction. Never pass a conflict based on style.',
+    direction:'For an explicitly requested direction use criteria.forwardMinFraction or forwardMaxFraction in [-1,1]. +1 forward, -1 backward. Zero can be lateral or cancelling motion. Very short travel or unreliable facing is unknown. Check directionalTravel before spending on this constraint.',
     path:'rootPath guides generation. Set pathToleranceMetres plus pathMode keys or linear to check actual root XZ at required keys or on every frame. Use measured tolerances only.',
     carry:'Use criteria.grip {distanceMetres,toleranceMetres} and criteria.carriedBox {anchor,sizeMetres:[x,y,z],offsetMetres?,obstacles:[{boxMin,boxMax}],startFrame?,endFrame?}. World-aligned full box, both-hands or left-hand or right-hand. Verify rotation and fingers visually.',
     pins:'Use criteria.pinTargets {source,keys:[{type,sourceFrame,targetFrame,maxDistanceMetres,maxRotationDegrees?,join?}]} to reuse an approved 30 fps somaskel77 master and check pinned poses plus splice direction and speed. Whole-clip only, never in phases[].criteria. The pin source must be a delivered master; the workbench binds its SHA-256 in expectedSources.',
-    budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:2,repairs:1,reviews:1,auditions:3}. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
+    budget:'brief.budget is an object of exact nonnegative integer ceilings. Defaults {generations:1,candidates:samples,repairs:1,reviews:1,auditions:3}, with showAll enough reviews up to the maximum. For zero generation use {generations:0,candidates:0}. frameSteps counts samples × frames × steps, not provider tokens.',
     missing:'Never invent measurements. For an unmeasured narrow passage use activity=walk, purpose=passage and constrained=true. Omit unknown space or scene fields so the preflight can return blockers. Do not pass null or empty lists.',
-    sequence:'For one timed take with 2 to 8 distinct phases use capabilities query=sequence. For independent reusable clips use query=actions.',
+    sequence:'For one timed take with 2 to 8 distinct phases, each with an optional English prompt, use capabilities query=sequence. For independent reusable clips use query=actions.',
     edits:'Use capabilities query=edits for read-only stop advice, retiming, or a bounded body patch on one approved master.',
     costs:'For a read-only total, call action=brief with brief {costs:[briefId,...]} for 1 to 12 briefs in this session. Counts reserved work, engine observations and distinct measured outcomes. Provider tokens are separate.',
     maximum:intent.maxima,
     sets:'Use query=actions on capabilities for 2–7 independent movement clips in one bounded brief. Single clips use activity. Sets use actions.',
     evidence:'Use query=motion on capabilities or inspect for units, angle names and concise findings. On inspect, query=motion:leftKneeFlexion,upperSpineTwist requests specific channels.',
+    accept:'Numbers that pass are not approval. A good performance must not hide a functional error. Keep real force and abrupt stops, do not smooth them away. Do not damage healthy parts while fixing one. Do not replace an approved version just because something newer exists.',
     follow:'Use brief.returnNext=true to receive the next proposal in each reply. Only after authorization call next.tool on toolbox-kimodo with next.arguments including rlinkBrief. Resume with brief {id:briefId}. Poll pending jobs by kimodo_status. Never restart to bypass a limit. A shortlist still needs visual review and separate import authorization.'
   };
+  // Text for the connected engine only. Older ones have neither tool.
+  function planning(tools) {
+    if (!tools.includes('motion_plan')) return {};
+    const keys=tools.includes('motion_keyframe');
+    return {plan:'For objects, furniture, vehicles, partners, changing supports or a strong accent plan BEFORE generating. List every key pose, above all the ones in between: a first and a last pose alone give no usable animation. First motion_guide {"actions":["the action in a few words"]}: it returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method.use. text: this brief. '+
+      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.pins and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
+        'keys or hybrid: this engine has no motion_keyframe, so give each stretch between two poses its own phase with a prompt.')+
+      ' A plain action that fits one sentence skips all this.'};
+  }
   function remember(id,value) {
     const now=Date.now();
     for (const [key,x] of drafts) if (now>=x.expires || key===id) drafts.delete(key);
@@ -67,6 +80,20 @@ const RuyiMotionBrief=(()=>{
       const x=await resolveRef(lookup,ref);
       return validMaster(x)?masterFields(x,ref):null;
     }
+    async function unnamed(ref) {
+      const x=await resolveRef(lookup,ref);
+      return validMaster(x) && RuyiMotionEvidence.unprompted(x.row)?masterFields(x,ref):null;
+    }
+    // Only a take the user named can get this far with settings unknown here.
+    async function unclear(ref) {
+      return (await resolveRef(lookup,ref))?.row.settings?.incomplete===true;
+    }
+    // What the job that made this master missed. Kept out of masterFields,
+    // which saved plans are compared with.
+    async function shortfall(ref) {
+      const x=await resolveRef(lookup,ref);
+      return RuyiMotionEvidence.missed(x?.row);
+    }
     async function pinned(path) {
       const m=typeof path==='string' && /^jobs\/([a-f0-9]{32})\//.exec(path);
       if (!m || !identity) return null;
@@ -80,31 +107,45 @@ const RuyiMotionBrief=(()=>{
     }
     async function shortlist(plan,query,reference) {
       const explicit=plan.refs.length>0;
+      // New versions to compare are new samples. Stock joins only by ref.
+      if (plan.showAll && !explicit) return [];
       // A class or an explicit source is a retrieval hint, never a pass.
       const term=query.trim() || (plan.purpose!=='general'?plan.purpose:plan.activity!=='general'?plan.activity:'');
-      if (!term && !explicit && !plan.sequence) return [];
+      // Nothing measured can show that a take of the same length performs the
+      // user's own words, so it is not offered as a match for them.
+      if (!term && !explicit && (!plan.sequence || sequence.custom(plan))) return [];
       const options={action:'library',skeleton:plan.skeleton,limit:40};
       let entries,discovered=false;
+      // Sort out unusable stock before deciding that nothing matched, or one
+      // flawed take with the right tag would hide every clean one without it.
+      const usable=async filter=>{
+        const kept=[];
+        for (const m of (await search(filter)).items) {
+          const master=await unnamed(m.ref);
+          if (master) kept.push({...m,master});
+        }
+        return kept;
+      };
       if (explicit) {
         // One inventory pass for up to twelve inputs, including their previews.
         const {items}=await search(options,new Set(plan.refs));
         entries=plan.refs.map(ref=>items.find(m=>m.ref===ref)||{ref});
       } else {
         Object.assign(options,{framesMin:plan.checks.criteria.framesMin,framesMax:plan.checks.criteria.framesMax});
-        entries=(await search({...options,query:term})).items;
+        entries=await usable({...options,query:term});
         // Older masters have no activity tag. Spend a CPU audition on them
         // only with an explicit motion class and room in the declared budget.
         // Never widen an explicit search or spend the only check reserved for
         // a new take. Discovery alone is not semantic evidence.
         if (!entries.length && !query.trim() && plan.checks.intent &&
             (plan.budget.auditions>1 || !plan.budget.generations || !plan.budget.candidates)) {
-          entries=(await search(options)).items;
+          entries=await usable(options);
           discovered=true;
         }
       }
       const selected=[];
       for (const m of entries) {
-        const a=await candidate(m.ref);
+        const a=explicit?await candidate(m.ref):m.master;
         if (!explicit && reference && reference.sha256===a?.sha256) continue;
         if (!a || a.skeleton!==plan.skeleton || (plan.sequence || plan.edit) && a.frames!==plan.frames || selected.some(old=>old.sha256===a.sha256)) {
           if (explicit) return null;
@@ -158,16 +199,18 @@ const RuyiMotionBrief=(()=>{
         return {ref,id:x.row.jobId,fresh:x.row.verifiedAt>=after};
       }
     }
+    // prompt is the top-level sentence, or the list of phase sentences when
+    // the take carries its own text. Neither is stored anywhere.
     async function decide(id,state,prompt) {
       const {plan:{intent:p,sources,reference},history,used,prev}=state;
       const latest=history.at(-1), limits=p.budget, step=history.length+1;
       const propose=(output,stage,reason,tool,required,expanded,cost,flags={})=>{
-        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||required:expanded});
+        const signature=hash({step,id,prev,tool,stage,sources,reference,request:stage==='generate'?p.promptHash||sequence.sealed(p,required):expanded});
         const ticket={id,step,signature};
         const next={tool,arguments:{...required,rlinkBrief:ticket},...flags};
         return {output:{...output,stage,reasons:[reason],next},expanded,cost:{...zero(),...cost}};
       };
-      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule:propose,resolvePin:pinned});
+      if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,shortfall,unclear,criteriaPassed,hash,zero,schema,delivered,schedule:propose,resolvePin:pinned});
       const remain=k=>limits[k]-used[k];
       const work=revision.generationFrames(p);
       const count=remain('generations') && remain('auditions')?
@@ -191,6 +234,13 @@ const RuyiMotionBrief=(()=>{
         blocked.push(...sequence.blockers(p,output));
       }
       if (blocked.length) return stop('blocked',...new Set(blocked));
+      if (p.showAll) {
+        // Existing takes have their own length, whatever the brief declares.
+        const lengths=sources.length?sources.map(x=>x.frames):Array(p.refs.length||p.samples).fill(p.frames);
+        const need=lengths.reduce((sum,n)=>sum+Math.ceil(n/240),0);
+        if (limits.reviews<need) output.guidance.push('Showing every version in full needs '+need+' reviews, this budget has '+
+          limits.reviews+' (maximum '+intent.maxima.reviews+'). Say which parts stay unseen.');
+      }
       if (p.edit) {
         if (p.edit.patch) output.estimate.generatedFrames=work;
         const issue=await revision.evidence(p,state,output,candidate);
@@ -224,8 +274,9 @@ const RuyiMotionBrief=(()=>{
       };
       const generate=reason=>{
         if (!count || !remain('generations') || !remain('auditions')) return stop('stop','insufficient_budget');
-        const text=intent.promptFor(p,prompt);
-        const args=p.sequence?sequence.generate(p,count,used.generations):intent.generation(p,count,used.generations,text);
+        const staged=sequence.custom(p), gaps=staged?sequence.missing(p,prompt):[];
+        const text=staged?'':intent.promptFor(p,prompt);
+        const args=p.sequence?sequence.generate(p,count,used.generations,staged?prompt:undefined):intent.generation(p,count,used.generations,text);
         if (!args) return stop('stop','unsupported_rig');
         // Permit a third draft only after a verifiable reduction in hard
         // failures. A better preference score cannot justify another batch.
@@ -236,10 +287,10 @@ const RuyiMotionBrief=(()=>{
         }
         // For a built-in description show exactly what the model will see.
         // A private user prompt is supplied again only against its digest.
-        const segments=p.promptHash?[{text,seconds:p.seconds}]:args.segments;
+        const segments=p.promptHash?[{text,seconds:p.seconds}]:staged?sequence.proposal(p,args.segments,prompt):args.segments;
         return schedule('generate',reason,'kimodo_generate',{segments},args,
           {generations:1,candidates:count,frameSteps:count*p.frames*p.steps},
-          {promptRequired:!!p.promptHash && !text,model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
+          {promptRequired:!!p.promptHash && !text || gaps.length>0,...(gaps.length?{promptPhases:gaps}:{}),model:args.model,seed:args.seed,reason:'Verify every draft on CPU before preview.'});
       };
       if (!latest) {
         if (p.edit) return revision.begin(p,sources[0],prompt,{schedule,stop,audition,count,output});
@@ -257,7 +308,9 @@ const RuyiMotionBrief=(()=>{
         result.output.next={tool:'kimodo_status',arguments:{id:claim.jobId,rlinkWait:120,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
         return result;
       }
-      if (!delivered(row) || row.operation!==claim.tool) return stop('stop','retry_blocked');
+      // One lost preview must not hide the versions that are already there.
+      const lost=p.showAll && claim.tool==='kimodo_review' && !delivered(row);
+      if (!lost && (!delivered(row) || row.operation!==claim.tool)) return stop('stop','retry_blocked');
       if (claim.tool==='kimodo_generate' || claim.tool==='motion_compose') {
         const masters=[];
         for (const m of row.artifacts.filter(a=>a.role==='master')) {
@@ -306,9 +359,9 @@ const RuyiMotionBrief=(()=>{
             p.checks.biomechanics.limits?.some(r=>r.kind==='hard') && c.checks.biomechanics!=='passed' ||
             !criteriaPassed(c,p.checks.criteria,p.checks.groundMetres)))
           return stop('stop','scope_changed');
-        assessed.push({c,master:{...master,previews:source.previews||[]}});
+        assessed.push({c,master:{...master,previews:source.previews||[]},unmet:await shortfall(source.ref),vague:await unclear(source.ref)});
       }
-      const {c,master}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
+      const {c,master,unmet,vague}=assessed.find(e=>e.c.index===audit.recommendedIndex)||assessed[0];
       if (audit.timeMapSuggestion || p.edit?.suggestTimeMap) {
         const advice=audit.timeMapSuggestion;
         if (!advice || !p.edit?.suggestTimeMap || advice.sourceSha256!==master.sha256 ||
@@ -332,6 +385,143 @@ const RuyiMotionBrief=(()=>{
       }
       if (output.timeMapSuggestion) return stop('stop',output.timeMapSuggestion.status==='proposed'?
         'timing_suggested':'timing_unavailable');
+      const reviews=history.slice(history.indexOf(auditionStep)+1,lost?-1:undefined),spent=new Set();
+      // Follow one master through contiguous, frame-exact previews from this
+      // brief or an earlier one. Each paid review is accounted for once.
+      const watched=async m=>{
+        const clips=[];
+        let end=0;
+        while (end<m.frames) {
+          const {startFrame,endFrame}=sequence.range(m.frames,end);
+          const film=e=>e.row?.artifacts.find(a=>a.role==='preview' && a.type==='video' &&
+            a.sourceSha256===m.sha256 && a.sourceStart===startFrame && a.sourceEnd===endFrame && a.frameAligned);
+          const paid=reviews.find(e=>!spent.has(e) && film(e));
+          let ref;
+          if (paid) {
+            if (!delivered(paid.row) || paid.row.operation!=='kimodo_review' || paid.row.sourceHashes?.[m.path]!==m.sha256) return;
+            ref=film(paid).ref;
+            spent.add(paid);
+          } else {
+            const saved=await verifiedPreview(m,auditionStep.row.created,startFrame,endFrame);
+            if (saved && !saved.fresh) return {clips,end,stale:saved};
+            if (!saved) break;
+            ref=saved.ref;
+          }
+          clips.push({ref,startFrame,endFrame,full:!startFrame && endFrame===m.frames});
+          end=endFrame;
+        }
+        return {clips,end};
+      };
+      const recheck=saved=>{
+        output.next={tool:'kimodo_status',arguments:{id:saved.id,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
+        return stop('resume','review_required');
+      };
+      const shot=(m,start)=>{
+        const {endFrame}=sequence.range(m.frames,start);
+        return {source:m.path,seconds:(endFrame-start)/30,fps:30,sourceFps:30,start:start/30,
+          expectedSources:{[m.path]:m.sha256}};
+      };
+      const film=(stage,reason,m,start)=>{
+        const args=shot(m,start),{source,seconds}=args;
+        return schedule(stage,reason,'kimodo_review',{source,...(m.frames>240?{start:args.start,seconds}:{})},args,{reviews:1});
+      };
+      const cover=(m,{clips,end})=>{
+        if (clips.length) output.preview=clips.at(-1);
+        if (m.frames>240) {
+          output.previews=clips;
+          output.coverage={reviewedFrames:end,frames:m.frames,full:end===m.frames,
+            pending:end===m.frames?[]:[{startFrame:end,endFrame:m.frames}]};
+        }
+      };
+      const passed=audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex;
+      const weak='Movement evidence is weak or missing. Confirm the requested action and timing visually.';
+      if (p.showAll) {
+        // A preview shows a version, it does not judge it. Only the audition
+        // can name a candidate. A missed check stays a draft to the end, and
+        // neither a repair nor another batch starts behind the user's back.
+        const versions=[];
+        for (const {c:v,master:m,unmet:miss,vague} of assessed) {
+          const seen=await watched(m);
+          if (!seen) return stop('stop','scope_changed');
+          if (seen.stale) return recheck(seen.stale);
+          versions.push({v,m,miss,vague,...seen});
+        }
+        if (spent.size!==reviews.length) return stop('stop','scope_changed');
+        // Takes of one batch keep the numbers they were made with, also when
+        // a later brief compares only some of them.
+        const batch=versions.map(x=>x.m.candidate);
+        const numbered=batch.every(Boolean) && new Set(batch).size===batch.length &&
+          new Set(versions.map(x=>x.m.path.slice(5,37))).size===1;
+        for (const x of versions) {
+          x.n=numbered?x.m.candidate:x.v.index;
+          // The journal keeps only a fingerprint, so match the lost window to it.
+          for (let start=x.end;lost && start<x.m.frames;start=sequence.range(x.m.frames,start).endFrame) {
+            if (hash({tool:'kimodo_review',args:shot(x.m,start)})!==claim.fingerprint) continue;
+            x.lost={state:row.state,startFrame:start,endFrame:sequence.range(x.m.frames,start).endFrame};
+            break;
+          }
+        }
+        versions.sort((a,b)=>a.n-b.n);
+        output.versions=versions.map(({n,v,m,miss,clips,end,lost:failure})=>({version:n,ref:m.ref,sha256:m.sha256,frames:m.frames,
+          status:v.status,draft:!v.eligible || phase.cueStatus(v)==='conflict',
+          ...(miss.length?{delivery:miss[0]}:{}),
+          ...(v.issues.length?{issues:v.issues.slice(0,2)}:{}),
+          ...(v.intent && v.intent.status!=='supported'?{intent:{status:v.intent.status,reasons:v.intent.reasons}}:{}),
+          ...(phase.missed(v).length?{missedPhases:phase.missed(v)}:{}),
+          previews:clips.map(({ref,startFrame,endFrame})=>({ref,startFrame,endFrame})),full:end===m.frames,
+          ...(failure?{previewFailed:failure}:{})}));
+        if (passed) output.candidate=master.ref;
+        // Every version gets its first window. Then a passing one is completed
+        // before any other, so a short budget still ends with a usable take.
+        const mine=passed && versions.find(x=>x.v===c);
+        const pending=versions.filter(x=>x.end<x.m.frames).sort((a,b)=>Number(!b.end)-Number(!a.end) ||
+          Number(b===mine)-Number(a===mine) || a.clips.length-b.clips.length || a.n-b.n);
+        const latest=reviews.at(-1)?.row?.artifacts.map(a=>a.ref)||[];
+        if (!lost) for (const {n,clips} of versions) for (const clip of clips)
+          if (latest.includes(clip.ref)) output.preview={version:n,...clip};
+        if (pending.length && !lost && remain('reviews')) return film('compare','show_all',pending[0].m,pending[0].end);
+        const flawed=versions.filter(x=>x.miss.length);
+        const gaps=[...(pending.some(x=>x!==mine)?['versions_unseen']:[]),
+          ...(pending.length && !remain('reviews')?['insufficient_budget']:[]),...new Set(flawed.flatMap(x=>x.miss))];
+        const notes=[];
+        if (flawed.length) notes.push(RuyiMotionEvidence.unmetNote(flawed.map(x=>['Version '+x.n,x.m.path,x.miss])));
+        if (versions.some(x=>x.vague)) notes.push(RuyiMotionEvidence.unclearNote(versions.filter(x=>x.vague).map(x=>'Version '+x.n)));
+        if (versions.some(x=>['weak','inconclusive'].includes(x.v.intent?.status))) notes.push(weak);
+        const broken=versions.find(x=>x.lost);
+        if (lost) {
+          // This journal ends at the lost job. The others continue in a new
+          // brief, which reuses the previews that were delivered. It has its
+          // own ceilings, so the advice hands over what the user has left.
+          // A passing version comes first, as it does in the budget above.
+          let left=remain('reviews');
+          const windows=x=>{
+            let n=0;
+            for (let at=x.end;at<x.m.frames;at=sequence.range(x.m.frames,at).endFrame) n++;
+            return n;
+          };
+          const again=(list,lead,send)=>{
+            const need=list.reduce((n,x)=>n+windows(x),0), n=Math.min(need,left), refs=list.map(x=>x.m.ref);
+            const cost=need+' review'+(need>1?'s':'');
+            left-=n;
+            if (!n) return lead+' takes '+cost+' with refs '+JSON.stringify(refs)+', but this budget has none left. Ask the user first.';
+            return lead+send+' the same motion fields plus '+JSON.stringify({refs,showAll:true,budget:{generations:0,candidates:0,reviews:n}})+'.'+
+              (n<need?' Showing everything takes '+cost+' and this budget has '+n+' left for it. Ask the user before raising reviews.':'');
+          };
+          notes.push(broken?'The preview of version '+broken.n+' was not delivered.':'One preview was not delivered.');
+          if (broken && broken===mine) notes.push(p.refs.length===1?'It was already previewed alone. Report it instead of retrying.':
+            'Version '+broken.n+' passed its checks and can be retried once, alone. '+again([broken],'The retry',': send'));
+          const rest=versions.filter(x=>x!==broken);
+          if (rest.some(x=>x.end<x.m.frames)) notes.push(again(rest,'Seeing the other versions',': send a new brief with'));
+        }
+        notes.push('Show every version with its missed checks. Let the user choose before any edit or new batch.');
+        output.guidance.push(...notes);
+        const finish=(...result)=>({...stop(...result),notes});
+        if (mine) cover(mine.m,mine);
+        if (mine && mine.end===mine.m.frames) return finish('ready','confirmed_preview',...(lost?['preview_failed']:[]),...gaps);
+        if (lost) return finish('stop','retry_blocked','preview_failed',...gaps);
+        if (mine) return finish('stop',mine.end?'preview_incomplete':'review_required',...gaps);
+        return finish('stop',audit.status==='inconclusive'?'missing_evidence':audit.eligibleCount?'intent_conflict':'hard_failure',...gaps);
+      }
       if ((audit.intent || audit.phaseCount) && audit.eligibleCount && !audit.recommendedIndex) {
         if (p.sequence) return stop('stop','intent_conflict','sequence_requires_local_edit');
         // A database full of the wrong action must not trigger its preview.
@@ -340,8 +530,10 @@ const RuyiMotionBrief=(()=>{
           return generate('intent_conflict');
         return stop('stop','intent_conflict');
       }
-      if (c.intent && c.intent.status!=='supported')
-        output.guidance.push('Movement evidence is weak or missing. Confirm the requested action and timing visually.');
+      const notes=[...(unmet.length?[RuyiMotionEvidence.unmetNote([['The selected take',master.path,unmet]])]:[]),
+        ...(vague?[RuyiMotionEvidence.unclearNote(['The selected take'])]:[])];
+      output.guidance.push(...notes);
+      if (c.intent && c.intent.status!=='supported') output.guidance.push(weak);
       if (pool.some(x=>x.discovered) && audit.eligibleCount &&
           !assessed.some(e=>e.c.intent?.status==='supported' && e.c.eligible)) {
         if (audit.status==='inconclusive' || c.intent?.status==='inconclusive') return stop('stop','missing_evidence');
@@ -349,50 +541,17 @@ const RuyiMotionBrief=(()=>{
           return generate('no_match');
         return stop('stop',c.intent?.status==='conflict'?'intent_conflict':'review_required');
       }
-      if (audit.status==='passed' && c.status==='passed' && c.index===audit.recommendedIndex) {
+      if (passed) {
         output.candidate=master.ref;
-        const reviews=history.slice(history.indexOf(auditionStep)+1);
-        const clips=[];
-        let usedReviews=0,startFrame=0;
-        while (startFrame<master.frames) {
-          const slice=sequence.range(master.frames,startFrame);
-          const {endFrame}=slice;
-          const next=reviews[usedReviews]?.row;
-          const video=next?.artifacts.find(a=>a.role==='preview' && a.type==='video' &&
-            a.sourceSha256===master.sha256 && a.sourceStart===startFrame && a.sourceEnd===endFrame && a.frameAligned);
-          let ref;
-          if (video) {
-            if (!delivered(next) || next.operation!=='kimodo_review' || next.sourceHashes?.[master.path]!==master.sha256)
-              return stop('stop','scope_changed');
-            ref=video.ref;
-            usedReviews++;
-          } else {
-            const saved=await verifiedPreview(master,auditionStep.row.created,startFrame,endFrame);
-            if (saved && !saved.fresh) {
-              output.next={tool:'kimodo_status',arguments:{id:saved.id,rlinkBrief:{id,step:claim.step,signature:claim.signature}}};
-              return stop('resume','review_required');
-            }
-            if (!saved) break;
-            ref=saved.ref;
-          }
-          clips.push({ref,startFrame,endFrame,full:!startFrame && endFrame===master.frames});
-          startFrame=endFrame;
-        }
-        if (usedReviews!==reviews.length) return stop('stop','scope_changed');
-        if (clips.length) output.preview=clips.at(-1);
-        if (master.frames>240) {
-          output.previews=clips;
-          output.coverage={reviewedFrames:startFrame,frames:master.frames,full:startFrame===master.frames,
-            pending:startFrame===master.frames?[]:[{startFrame,endFrame:master.frames}]};
-        }
-        if (startFrame===master.frames) return stop('ready','confirmed_preview');
-        if (!remain('reviews')) return stop('stop',startFrame?'preview_incomplete':'review_required','insufficient_budget');
-        const {endFrame}=sequence.range(master.frames,startFrame);
-        const required={source:master.path};
-        if (master.frames>240) Object.assign(required,{start:startFrame/30,seconds:(endFrame-startFrame)/30});
-        return schedule('review','review_required','kimodo_review',required,{...required,
-          seconds:(endFrame-startFrame)/30,fps:30,sourceFps:30,start:startFrame/30,
-          expectedSources:{[master.path]:master.sha256}},{reviews:1});
+        const seen=await watched(master);
+        if (!seen) return stop('stop','scope_changed');
+        if (seen.stale) return recheck(seen.stale);
+        if (spent.size!==reviews.length) return stop('stop','scope_changed');
+        cover(master,seen);
+        const finish=(...result)=>({...stop(...result,...unmet),...(notes.length?{notes}:{})});
+        if (seen.end===master.frames) return finish('ready','confirmed_preview');
+        if (!remain('reviews')) return finish('stop',seen.end?'preview_incomplete':'review_required','insufficient_budget');
+        return film('review','review_required',master,seen.end);
       }
       if (claim.tool==='kimodo_review') return stop('stop','scope_changed');
       if (audit.status==='inconclusive' || assessed.every(({c})=>c.issues.some(i=>
@@ -443,7 +602,7 @@ const RuyiMotionBrief=(()=>{
         const {returnNext,...rest}=brief;
         brief=rest;
       }
-      let id,initial;
+      let id,initial,words=prompt;
       if (brief?.id!==undefined) {
         if (!isId(brief.id) || !shape.fields(brief,['id'])) return invalid('Use brief {id} to resume a controlled workflow.');
         id=brief.id;
@@ -452,12 +611,16 @@ const RuyiMotionBrief=(()=>{
         if (!body || Buffer.byteLength(stable(body))>32768)
           return invalid('Check the action set, durations and shared budget. See capabilities with query=actions.');
         id=identify(body);
-        const stock=RuyiMotionSet.blockers(body).length?{sources:[]}:await RuyiMotionSet.stock(body,{search,candidate});
+        const stock=RuyiMotionSet.blockers(body).length?{sources:[]}:await RuyiMotionSet.stock(body,{search,candidate,unnamed});
         if (!stock) return invalid('Check stock references, unique masters, skeleton and requested durations.');
         initial={intent:body,...stock};
       } else {
         const body=revision.compile(brief,prompt,qualityLimits,sha);
-        if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. See hyperlink capabilities.');
+        if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. '+
+          (Array.isArray(brief?.phases) && brief.phases.some(p=>p?.prompt!==undefined)?
+            'A phase prompt is one English line of at most '+sequence.promptMax+' characters, and edits take none. ':'')+
+          (brief?.showAll!==undefined?'showAll is a boolean and does not combine with query. ':'')+'See hyperlink capabilities.');
+        if (sequence.custom(body)) words=brief.phases.map(p=>p.prompt);
         id=identify(body);
         const blocked=intent.blockers(body);
         if (body.sequence) blocked.push(...sequence.blockers(body,{}));
@@ -465,7 +628,7 @@ const RuyiMotionBrief=(()=>{
         const sources=blocked.length?[]:await shortlist(body,brief.query||'',reference);
         initial={intent:body,sources:sources||[],...(reference?{reference}:{})};
         if (!sources) {
-          const {output}=await decide(id,{plan:initial,history:[],used:zero(),prev:id},prompt);
+          const {output}=await decide(id,{plan:initial,history:[],used:zero(),prev:id},words);
           delete output.next;
           return {...output,stage:'blocked',reasons:['source_unavailable']};
         }
@@ -474,7 +637,7 @@ const RuyiMotionBrief=(()=>{
       if (!state) return invalid('No accessible complete brief. Recheck project, session and component before retrying.');
       if (prompt!==undefined && (typeof prompt!=='string' || sha(prompt.trim())!==state.plan.intent.promptHash))
         return invalid('The prompt changed. Inspect the existing brief and account for earlier work first.');
-      const {output}=await decide(id,state,prompt);
+      const {output}=await decide(id,state,words);
       if (inline && output.next) output.next.arguments.rlinkBrief.returnNext=true;
       if (!state.history.length && initial && output.next) remember(id,initial);
       return output;
@@ -483,10 +646,12 @@ const RuyiMotionBrief=(()=>{
     // current receipt saves a provider round trip while preserving the same
     // tool permission, evidence validation, argument binding and wx claim.
     async function advance(ticket,receipt) {
-      if (!ticket.returnNext || !receipt.ok || receipt.pending) return receipt;
+      if (!ticket.returnNext || receipt.pending) return receipt;
       const state=await records(ticket.id);
       if (!state || state.history.length!==ticket.step) return receipt;
-      const {output}=await decide(ticket.id,state);
+      const {output,notes}=await decide(ticket.id,state);
+      // A failed job ends the work, except that finished previews stay visible.
+      if (!receipt.ok && !output.versions) return receipt;
       if (output.step!==ticket.step+1 || output.stage==='resume' && output.next?.arguments.id===receipt.id) return receipt;
       const next={...receipt,stage:output.stage,reasons:output.reasons,budget:output.budget};
       if (output.next) {
@@ -494,12 +659,22 @@ const RuyiMotionBrief=(()=>{
         next.next.arguments.rlinkBrief.returnNext=true;
       } else delete next.next;
       if (output.candidate) next.candidate=output.candidate;
+      // An audition counts its own inputs, which need not match the version
+      // numbers. Name the take by its version, once the list is known.
+      if (state.plan.intent.showAll && next.eligibility) {
+        const {recommendedIndex,...rest}=next.eligibility;
+        const pick=output.versions?.find(v=>v.ref===output.candidate);
+        next.eligibility={...rest,...(pick?{recommendedVersion:pick.version}:{})};
+      }
       if (output.items) {
         if (!output.next) next.items=output.items;
         if (output.checking) next.checking=output.checking;
         if (output.missing) next.missing=output.missing;
       }
       if (output.preview) next.preview=output.preview;
+      if (notes && !output.next) next.guidance=notes;
+      // The list repeats each version, so send it once the last one is in.
+      if (output.versions && !output.next) next.versions=output.versions.map(({sha256,...v})=>v);
       if (output.timeMapSuggestion) next.timeMapSuggestion=output.timeMapSuggestion;
       if (output.timeMap) next.timeMap=output.timeMap;
       if (output.patch) next.patch=output.patch;
@@ -526,13 +701,16 @@ const RuyiMotionBrief=(()=>{
         }
         return {ok:true,expanded:input,compact:true};
       }
-      const text=tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
       const spec=state.plan.intent;
+      const staged=tool==='kimodo_generate' && sequence.custom(spec);
+      if (staged && !sequence.accepts(spec,input.segments,sha))
+        return invalid('Supply the exact English text used for planning in every phase that has its own.');
+      const text=staged?input.segments.map(s=>s.text):tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
       if (!revision.supports(spec,tools))
         return invalid('The current Motion Engine lacks the requested edit. Update it before submitting.');
       if (!sequence.supports(spec,auditionFields))
         return invalid('This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.');
-      if (tool==='kimodo_generate' && (typeof text!=='string' || !text.trim() || text.length>420 ||
+      if (tool==='kimodo_generate' && !staged && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
       const action=planned.output.next;
@@ -630,5 +808,5 @@ const RuyiMotionBrief=(()=>{
     if (row.state==='partial') result.partial=true;
     return result;
   }
-  return Object.freeze({create,compact,capabilities,clear:()=>drafts.clear()});
+  return Object.freeze({create,compact,capabilities,planning,clear:()=>drafts.clear()});
 })();

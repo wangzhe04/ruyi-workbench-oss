@@ -618,16 +618,21 @@ function bridgedCallTierFloor(unprefixedName, args) {
   if (!writes) return '';
   return a.allow_protected === true ? 'exec' : 'edit';
 }
+// 如意自家组件里只查不写的工具:规划就发生在只读 / 计划模式里,所以给 read 档。只认路由上的 toolbox 身份
+// (登记发现写的,见 04 buildBridgedCatalog),不认工具名:别的服务器报同名工具,仍按未知工具落 exec。
+const TOOLBOX_READ_TOOLS = Object.freeze({ kimodo: new Set(['motion_plan', 'motion_guide']) });
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
-// then default 'exec'. `unprefixedName` is bridge.toolName (never the serverId__tool form).
+// then default 'exec'. `tool` is the route entry from resolveBridge, or a bare toolName (never the
+// serverId__tool form). A bare name carries no identity and never gets a toolbox tier.
 // 第三参 args(可选):按本次调用的入参抬档(见 bridgedCallTierFloor)。
-function bridgedToolTier(unprefixedName, config, args) {
-  const base = bridgedToolTierByName(unprefixedName, config);
+function bridgedToolTier(tool, config, args) {
+  const unprefixedName = typeof tool === 'string' ? tool : tool.toolName;
+  const base = bridgedToolTierByName(unprefixedName, config, typeof tool === 'string' ? '' : tool.toolbox);
   const floor = args === undefined ? '' : bridgedCallTierFloor(unprefixedName, args);
   const rank = { read: 0, edit: 1, exec: 2 };
   return floor && rank[floor] > rank[base] ? floor : base;
 }
-function bridgedToolTierByName(unprefixedName, config) {
+function bridgedToolTierByName(unprefixedName, config, toolbox) {
   if (unprefixedName === 'motion_editor_import' || unprefixedName === 'motion_editor_playback') return 'exec';
   const overrides = (config && config.bridgedToolTiers && typeof config.bridgedToolTiers === 'object') ? config.bridgedToolTiers : {};
   const ov = overrides[unprefixedName];
@@ -635,6 +640,7 @@ function bridgedToolTierByName(unprefixedName, config) {
   if (BRIDGED_NOT_READ.has(unprefixedName)) return 'exec';
   if (BRIDGED_READ_TOOLS.has(unprefixedName)) return 'read';
   if (BRIDGED_READ_PREFIXES.some(p => unprefixedName.startsWith(p))) return 'read';
+  if (toolbox && Object.hasOwn(TOOLBOX_READ_TOOLS, toolbox) && TOOLBOX_READ_TOOLS[toolbox].has(unprefixedName)) return 'read';
   return 'exec';
 }
 
@@ -964,7 +970,7 @@ function buildToolCatalog(tools, bridgedRoute, config) {
     const hint = retrievalHintForTool(fn.name, pack, bridge ? bridge.toolName : '');
     return {
       name: fn.name || '', pack,
-      tier: bridge ? bridgedToolTier(bridge.toolName, config) : nativeToolTier(fn.name),
+      tier: bridge ? bridgedToolTier(bridge, config) : nativeToolTier(fn.name),
       bridged: !!bridge,
       description: String(fn.description || '').replace(/\s+/g, ' ').slice(0, 220), tool: t,
       capabilities: hint.capabilities, aliases: hint.aliases,
@@ -1503,7 +1509,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (item && !item.bridged) { activeNames.add(n); reasonOf.set(n, 'starter'); }
   }
   if (!full && /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || ''))) {
-    for (const item of catalog) if (item.bridged && /^toolbox_kimodo__(kimodo_info|motion_compose)$/.test(item.name)) activeNames.add(item.name);
+    for (const item of catalog) if (item.bridged && /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/.test(item.name)) activeNames.add(item.name);
     for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   }
   // Load generation and inspection together for reference work, without adding the whole web pack.
@@ -1537,7 +1543,12 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // (tool-loading e2e 断言 file_read 在 tool_load 前不注入);且真实任务 classifyToolPacks 已激活 files_read,
   // 白名单仅对纯闲聊任务有用(而闲聊不需要 file_read),收益不抵语义破坏,故回退。
   // 2026-10 的起手工具(PROVIDER_STARTER_TOOLS)是按另一笔账加的 —— 中途补装的缓存代价,见那张表的头注;file_read 仍不在里面。
-  const liveList = () => catalog.filter(x => full || metaNames.has(x.name) || activeNames.has(x.name) || (!x.bridged && activePacks.has(x.pack)));
+  // Key poses are planned before anything is generated, so both read-only planning tools come with kimodo_generate,
+  // however it was loaded (message, tool_load, proxy call or a restored session table).
+  const generator = 'toolbox_kimodo__kimodo_generate';
+  const planned = x => x.bridged && /^toolbox_kimodo__motion_(?:plan|guide)$/.test(x.name) && catalog.some(g => g.name === generator)
+    && (activeNames.has(generator) || !!freeze && freeze.nameSet.has(generator));
+  const liveList = () => catalog.filter(x => full || metaNames.has(x.name) || activeNames.has(x.name) || (!x.bridged && activePacks.has(x.pack)) || planned(x));
   const current = () => {
     const live = liveList();
     if (!freeze) return live.map(x => x.tool);

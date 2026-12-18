@@ -1772,7 +1772,7 @@ function retierToolInvokeCall(tc, catalog, bridgedRoute, config) {
   if (!item) return tc;   // 目录里没有:原样交给 12,回 unknown-tool + didYouMean
   const bridge = resolveBridge(bridgedRoute || {}, target);
   const targetArgs = (parsed.arguments && typeof parsed.arguments === 'object' && !Array.isArray(parsed.arguments)) ? parsed.arguments : {};
-  const targetTier = bridge ? bridgedToolTier(bridge.toolName, config, targetArgs) : item.tier;
+  const targetTier = bridge ? bridgedToolTier(bridge, config, targetArgs) : item.tier;
   if (!Object.prototype.hasOwnProperty.call(TOOL_TIER_RANK, targetTier) || TOOL_TIER_RANK[targetTier] <= TOOL_TIER_RANK[proxyTier]) return tc;
   return { ...tc, name: 'tool_invoke_' + targetTier, proxyRepair: tc.proxyRepair ? tc.proxyRepair + '+retier' : 'retier' };
 }
@@ -1798,7 +1798,7 @@ function planDiscoveryToolBatchAllowed(toolCalls, bridgedRoute, config) {
     const name = String(tc.name || '').trim();
     if (!name || PLAN_DISCOVERY_BLOCKED_TOOLS.has(name)) return false;
     const bridge = resolveBridge(bridgedRoute || {}, name);
-    return (bridge ? bridgedToolTier(bridge.toolName, config, tc.rawArgs || tc.input || {}) : nativeToolTier(name)) === 'read';
+    return (bridge ? bridgedToolTier(bridge, config, tc.rawArgs || tc.input || {}) : nativeToolTier(name)) === 'read';
   });
 }
 
@@ -2896,7 +2896,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (config.runtimeFailureTelemetryV1 === true || config.runtimeOptimizationShadowV1 === true) {
       try {
         const bridge = resolveBridge(bridgedRoute, tc.name);
-        const tier = bridge ? bridgedToolTier(bridge.toolName, config) : nativeToolTier(tc.name);
+        const tier = bridge ? bridgedToolTier(bridge, config) : nativeToolTier(tc.name);
         const classified = classifyRuntimeToolFailure(tc.name, result, { tier, disposition });
         if (classified) {
           const evt = {
@@ -2920,7 +2920,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const toolMs = (econStart != null) ? (Date.now() - econStart)
           : (startedAt ? (Date.now() - startedAt) : 0);
         econBatchToolMs.push(toolMs);
-        const econTier = (() => { try { const b = resolveBridge(bridgedRoute, tc.name); return b ? bridgedToolTier(b.toolName, config) : nativeToolTier(tc.name); } catch { return ''; } })();
+        const econTier = (() => { try { const b = resolveBridge(bridgedRoute, tc.name); return b ? bridgedToolTier(b, config) : nativeToolTier(tc.name); } catch { return ''; } })();
         const status = (result && result.ok === false) ? 'failed'
           : (disposition && disposition !== 'execute' && disposition !== 'executed' && disposition !== 'completed') ? disposition
           : 'completed';
@@ -4205,7 +4205,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // MCP stdio client. v0.8-S0: their tier now comes from BRIDGED_TOOL_TIERS (keyed by the
           // unprefixed bridge.toolName) so ACC's read-only family auto-allows in 'default' mode.
           const bridge = resolveBridge(bridgedRoute, tc.name);
-          const tier = bridge ? bridgedToolTier(bridge.toolName, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
+          const tier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
           // 116f(§3.5 末段):管家会话用独立权限模式 'steward'(不进 PERMISSION_MODES)—— steward_* 一律
           // allow(read/edit/exec 都不弹权限窗:真正的边界由 13g 工具内部的 stewardMayAct、永久豁免清单与
           // 自理清单执行,那是按【目标线程】权限判的,不是按管家自己的档);非管家工具在管家会话里根本
@@ -4893,7 +4893,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const reportIncomplete = Boolean(ok && !wasStopped && !turnSuperseded && incompleteReason);
   const incompleteEffects = reportIncomplete && turnEffectsApplied(turnSummary, toolCalls, tc => {
     const bridge = resolveBridge(bridgedRoute, tc.name);
-    return bridge ? bridgedToolTier(bridge.toolName, config, tc.input || {}) : nativeToolTier(tc.name);
+    return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
   });
   onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
     ...(reportIncomplete ? { incompleteReason, ...(incompleteEffects ? { effectsApplied: true } : {}) } : {}),

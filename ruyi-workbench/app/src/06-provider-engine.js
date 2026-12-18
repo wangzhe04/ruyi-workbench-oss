@@ -2454,6 +2454,8 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
       enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
     add('rules',getPromptPack(config && config.locale).capability.motionBrief);
+    // An older engine has no planner, and its turns stay as they were.
+    if (offeredNames.has('toolbox_kimodo__motion_plan')) add('rules',getPromptPack(config && config.locale).capability.motionPlan);
   }
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);

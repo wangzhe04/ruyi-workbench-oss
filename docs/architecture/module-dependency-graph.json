@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 167,
-    "providedSymbols": 4830,
-    "requiredSymbols": 4721,
-    "edges": 1056,
+    "providedSymbols": 4831,
+    "requiredSymbols": 4723,
+    "edges": 1058,
     "forwardEdges": 67,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -5128,6 +5128,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -5143,6 +5150,13 @@
         {
           "provider": "04js-motion-policy.js",
           "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
           "kinds": [
             "read"
           ]
@@ -10291,6 +10305,7 @@
         "RUNTIME_FAILURE_CLASSIFIER_VERSION",
         "RUNTIME_TELEMETRY_KEY",
         "STEER_QUEUE_MAX",
+        "TOOLBOX_READ_TOOLS",
         "TOOL_ARGS_BRIEF_CHARS",
         "TOOL_ARG_ENUM_VALUE_CHARS",
         "TOOL_PACK_DESCRIPTIONS",
@@ -41082,10 +41097,26 @@
       "direction": "backward"
     },
     {
+      "from": "04jyb-motion-coach.js",
+      "to": "04jy-hyperlink-evidence.js",
+      "symbols": [
+        "RuyiMotionEvidence"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "04jyc-motion-set.js",
       "to": "04js-motion-policy.js",
       "symbols": [
         "RuyiMotionPolicy"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jyc-motion-set.js",
+      "to": "04jy-hyperlink-evidence.js",
+      "symbols": [
+        "RuyiMotionEvidence"
       ],
       "direction": "backward"
     },

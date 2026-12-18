@@ -6,7 +6,7 @@ const RuyiMotionRevision=(()=>{
   const bodyParts=['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head'];
   const model={somaskel77:'Kimodo-SOMA-RP-v1.2',smplx22:'Kimodo-SMPLX-RP-v1'};
   const capabilities={
-    action:'Use action=brief with the same checks and exactly one complete 30 fps master in brief.refs. Match the skeleton and total seconds or phases. Add exactly one option below. Zero-based frames, end exclusive. Reserve one audition, allow reviews separately.',
+    action:'Use action=brief with the same checks and exactly one complete 30 fps master in brief.refs. Match the skeleton and total seconds or phases, without phase prompts. Add exactly one option below. Zero-based frames, end exclusive. Reserve one audition, allow reviews separately.',
     suggestTimeMap:'Read-only stop advice on one take up to 600 frames. Set groundMetres and suggestTimeMap {startFrame,endFrame,maxRootOffsetMetres}. Enclose the one stop phase and some recovery in 5 to 240 frames. Authorize a root offset in (0,1] metres. At most six local trials. No change to the take or original verdict.',
     timeMap:'Only after review, use the same source and groundMetres. Add timeMap {startFrame,endFrame,keys:[{frame,sourceFrame}]}, 1 to 16 internal keys. Output frames increase, source frames never go backward. Endpoints stay fixed. Reserve one repair. Check for rollback and recheck the whole take.',
     patch:'For a different performance, add patch {startFrame,endFrame,bodyPart,strength,blendFrames} and a short English prompt outside brief. 30 to 300 frames on a 22 or 77 joint human. Strength 0.01 to 1, blend 2 to 120 frames on each edge. One sample and one generation. Only the window costs frameSteps, the full take must pass.',
@@ -22,6 +22,8 @@ const RuyiMotionRevision=(()=>{
     const p=base.phases!==undefined?sequence.compile(base,qualityLimits,sha):
       intent.compile(base,prompt,qualityLimits,sha);
     if (!p || !options.length) return p;
+    // An edit never regenerates a phase, so its text would go unused.
+    if (sequence.custom(p)) return;
     if (p.refs.length!==1 || p.skeleton==='g1skel34' || p.lockFeet ||
         p.rootPath && !p.checks.criteria.trajectoryXZ || p.queryHash!==sha('') ||
         p.checks.criteria.framesMin>p.frames || p.checks.criteria.framesMax<p.frames) return;

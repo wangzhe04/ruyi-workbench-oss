@@ -48,7 +48,7 @@ const RuyiMotionSet=(()=>{
   function blockers(p) {
     return p.actions.flatMap(r=>intent.blockers(part(p,r)).map(reason=>({activity:r.activity,reason})));
   }
-  async function stock(p,{search,candidate}) {
+  async function stock(p,{search,candidate,unnamed}) {
     const explicit=p.refs.length>0, keys=explicit?new Set(p.refs):undefined;
     const sizes=new Set(p.actions.map(r=>r.frames));
     const result=await search({action:'library',skeleton:p.skeleton,limit:40},keys,sizes);
@@ -56,7 +56,7 @@ const RuyiMotionSet=(()=>{
     const inputs=explicit?p.refs:result.items.filter(m=>sizes.has(m.frames)).map(m=>m.ref);
     const pool=[],labels=new Map();
     for (const ref of inputs) {
-      const x=await candidate(ref);
+      const x=await (explicit?candidate:unnamed)(ref);
       if (!x || x.skeleton!==p.skeleton || !sizes.has(x.frames) || pool.some(m=>m.sha256===x.sha256)) {
         if (explicit) return;
         continue;
@@ -124,7 +124,7 @@ const RuyiMotionSet=(()=>{
       ...(pick.metrics?.footClearance?{footClearance:pick.metrics.footClearance}:{}),
       ...(master.candidate?{candidate:master.candidate}:{}),score:pick.score,intent:pick.intent.status});
   }
-  async function decide(id,state,{candidate,criteriaPassed,hash,zero,schema,delivered,schedule,resolvePin}) {
+  async function decide(id,state,{candidate,shortfall,unclear,criteriaPassed,hash,zero,schema,delivered,schedule,resolvePin}) {
     const {plan:{intent:p,sources},history,used}=state;
     const items=p.actions.map(r=>({activity:r.activity,frames:r.frames,status:'pending'}));
     const estimate={unit:'frame_steps',steps:p.steps,candidates:0,frameSteps:0,previewCap:0,providerTokens:null};
@@ -145,6 +145,21 @@ const RuyiMotionSet=(()=>{
       output.blockers=issues;
       return stop('blocked',...new Set(issues.map(x=>x.reason)));
     }
+    // Ends the set. What is wrong with a clip already shortlisted is said even if others are still missing.
+    const conclude=async(stage,...reasons)=>{
+      const flawed=[],vague=[];
+      for (const item of items.filter(i=>i.status==='shortlisted')) {
+        const label='The '+item.activity+' clip', missed=await shortfall(item.ref);
+        if (await unclear(item.ref)) vague.push(label);
+        if (!missed.length) continue;
+        item.delivery=missed[0];
+        flawed.push([label,(await candidate(item.ref)).path,missed]);
+      }
+      const result=stop(stage,...reasons,...new Set(flawed.flatMap(r=>r[2])));
+      const notes=[...(flawed.length?[RuyiMotionEvidence.unmetNote(flawed)]:[]),...(vague.length?[RuyiMotionEvidence.unclearNote(vague)]:[])];
+      if (notes.length) result.notes=result.output.guidance=notes;
+      return result;
+    };
     const choices=items.map(()=>[]);
     let seen;
     let cursor=0;
@@ -257,7 +272,7 @@ const RuyiMotionSet=(()=>{
       if (!row) {
         Object.assign(estimate,{frames,candidates:missing.length,frameSteps:cost.frameSteps});
         output.missing=missing.map(r=>r.activity);
-        if (!enough({...cost,auditions:missing.length})) return stop('stop','insufficient_budget');
+        if (!enough({...cost,auditions:missing.length})) return conclude('stop','insufficient_budget');
         return schedule(output,'generate','no_match','kimodo_generate',{segments:args.segments},args,cost,
           {model:args.model,seed:args.seed,independent:missing.length});
       }
@@ -274,7 +289,7 @@ const RuyiMotionSet=(()=>{
     }
     if (cursor!==history.length) return stop('stop','scope_changed');
     const reasons=[...new Set(items.filter(i=>i.status!=='shortlisted').map(i=>i.status))];
-    return reasons.length?stop('stop',...reasons):stop('shortlist','review_required');
+    return conclude(...(reasons.length?['stop',...reasons]:['shortlist','review_required']));
   }
   return Object.freeze({compile,stock,blockers,decide,capabilities,maxima});
 })();

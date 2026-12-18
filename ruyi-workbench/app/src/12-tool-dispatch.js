@@ -305,7 +305,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // tool_invoke_edit{file_read} 这种无害的高报被拒,模型白跑一轮。
   if (!bridge && !toolInvokeTierCovers(proxyTier, item.tier)) return { ok: false, code: 'tier-mismatch', error: `risk tier mismatch: ${targetName} is '${item.tier}', higher than '${proxyTier}'`, hint: `call tool_invoke_${item.tier} for this tool` };
   if (bridge) {  // B1:resolveBridge 后强制重校 tier(不依赖 catalog 单一来源,防 drop-in/override 声明与实际不符)
-    const actualTier = bridgedToolTier(bridge.toolName, config, targetArgs || {});
+    const actualTier = bridgedToolTier(bridge, config, targetArgs || {});
     if (!toolInvokeTierCovers(proxyTier, actualTier)) return { ok: false, code: 'tier-mismatch', error: `tier mismatch (bridged recheck): ${bridge.toolName} is '${actualTier}' for these arguments, higher than '${proxyTier}'`, hint: `call tool_invoke_${actualTier} for this tool with these arguments` };
   }
   const targetSchema = item.tool && item.tool.function ? item.tool.function.parameters : null;

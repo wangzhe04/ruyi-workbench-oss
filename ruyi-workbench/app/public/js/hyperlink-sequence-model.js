@@ -157,7 +157,7 @@ function consistentReport(data) {
       seen.add(p.index);
     }
   }
-  if (a===undefined) return !['ready','review'].includes(data.stage);
+  if (a===undefined) return !['ready','review','compare'].includes(data.stage);
   if (!runId(a?.run) || !refRun(a.measuredRef) || !Array.isArray(a.phases) || a.phases.length!==seq.phases.length ||
       a.measuredSha256!==undefined && !digest(a.measuredSha256) ||
       a.measuredCandidate!==undefined && (!positive(a.measuredCandidate) || a.measuredCandidate>8) ||
@@ -204,6 +204,8 @@ export function checkedSequence(data,request,source) {
   for (const [i,p] of seq.phases.entries()) {
     if (!validType(p) || p.hand!==side(p) || p.index!==i+1 || p.startFrame!==end || !positive(p.endFrame) ||
         p.endFrame-end<30 || p.endFrame-end>300 || p.reviewRequired!==true ||
+        p.customPrompt!==undefined && p.customPrompt!==true ||
+        ask && !!p.customPrompt!==(request.phases[i].prompt!==undefined) ||
         ask && ['activity','gesture','hand','startFrame','endFrame'].some(k=>p[k]!==ask.phases[i][k])) return false;
     end=p.endFrame;
   }

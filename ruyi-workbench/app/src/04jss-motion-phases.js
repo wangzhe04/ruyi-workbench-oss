@@ -189,5 +189,10 @@ const RuyiMotionPhases=(()=>{
         ...Object.fromEntries(stepKeys.filter(k=>p.intent.signals[k]!==null).map(k=>[k,p.intent.signals[k]]))}}:{}),
       ...(p.gesture?{gesture:p.gesture.status}:{}),...(p.issues.length?{issue:p.issues[0].metric}:{})}));
   }
-  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report,stepKeys});
+  // Enough to tell a user what a draft missed, without every measurement.
+  const missed=c=>(c.phases||[]).filter(p=>['failed','inconclusive'].includes(p.status) ||
+    p.intent?.status==='conflict' || p.gesture?.status==='conflict').map(p=>({index:p.index,status:p.status,
+    ...(p.intent?{intent:p.intent.status}:{}),...(p.gesture?{gesture:p.gesture.status}:{}),
+    ...(p.issues.length?{issues:p.issues.map(({metric,value,limit})=>({metric,value,...(limit!==undefined?{limit}:{})}))}:{})}));
+  return Object.freeze({digest,steps,verify,matches,strength,measured,cueStatus,validGesture,report,stepKeys,missed});
 })();

@@ -23,9 +23,42 @@
 | `generate` | 核对设备、候选数、步数和预算，再提交本轮 |
 | `repair` | 检查失败原因、目标关节和原帧窗，只修可修范围，修后全片复评 |
 | `review` | 只给通过检查的首选出预览 |
+| `compare` | 请求带 `showAll` 时逐版出预览，未达标的标为草稿，不影响验收结论 |
 | `resume` | 用状态查询恢复，避免重复提交 |
 | `stop` | 预算耗尽、证据不足、意图冲突或不再改善，说明情况并保留证据 |
 | `ready` | 看成片。目标角色及工程仍需单独授权、回读和确认 |
+
+## 复杂动作先规划关键姿态
+
+带道具、家具、车辆、对手，要换支撑，或者有强重音的动作，生成前先列出全部关键姿态。只有首尾两个姿态，做不出能用的动画。能用一句话说清的普通动作不用这一步，直接走预检。
+
+1. 先用 `motion_guide {"actions":["动作简述"]}` 取配方。它返回可改的配方和全部配方的索引，挑合适的按场景修改。配方带 `example` 时，用 `motion_guide {"example":"该名称"}` 取整份 `motion_keyframe` 请求来改。没有合适的就自己写：每个姿态的帧号、名字、由什么承重、手在接触什么，中间的姿态也要写。
+2. 调用 `motion_plan`。它只读、立即返回，不建任务，也不计入预算。按 `gaps` 补姿态，直到 `ready` 为 `true`。
+3. 用 `motion_guide` 读 `read` 点名的主题，最多三个。
+4. 用一张短表给用户看姿态：帧、姿态、支撑、手。
+5. 按 `method.use` 继续：
+
+| `method.use` | 做法 |
+|---|---|
+| `text` | 走本手册的 `action=brief` |
+| `keys` | `motion_keyframe` 摆出姿态，用 `kimodo_review` 逐个核对。需要更自然的过渡时，再交给 `kimodo_generate` |
+| `hybrid` | 同上，核对后把返回的 `result.keys.pins` 和 `result.keys.segments` 交给 `kimodo_generate`，每段补一句英文 |
+
+`motion_keyframe` 的产物是 30 fps 的完整主件，可以像拼接结果一样预检、拼接、出预览、选入轨道和导入。`effector_targets` 未通过时，面板会提示“存在未满足的末端目标”，动作仍可查看。它默认不生成 Blender 和 UE 文件，准备导入的那一次再设 `blender:true` 或 `unreal:true`。旧版引擎没有这三个工具时，说明和提示中不会出现这一步。
+
+回执另有两项检查：`limb_reach` 表示手或脚差 0.02 米以上够不到位，`body_clearance` 只在请求写了 `obstacles` 时出现，表示身体穿过了给出的盒子。未通过时与 `effector_targets` 一样照常交付，版本行、原因和面板分别标出 `reach_unmet`（“手或脚够不到位”）和 `clearance_unmet`（“身体穿过障碍物”）。拼接和循环漏掉多项要求时也一样：原因、说明和面板全部列出，版本行的 `delivery` 取第一项。有漏项的动作，以及带有当前版本不认识的设置的动作，都不会被自动挑选或用于重建；用户用 `refs` 点名时照常可用，说明里会写清楚漏了什么。
+
+看不到预览时，把 `result.keys.body` 逐行对照想要的动作。每个关键姿态一行，写明身体、手脚和重心的位置。给出 `obstacles` 后，`result.keys.clearance` 列出穿过的部位、深度和帧段。姿态写 `move` 为 `walk` 或 `turn` 时，引擎自动安排落脚，`result.keys.steps` 列出每一步的帧号。
+
+`warnings` 提示身体横着走（walks sideways）或节奏太均匀（rhythm may be too even，数值见 `result.keys.rhythm`）时，即使 `passed` 为 `true` 也要修改动作。
+
+`motion_plan` 和 `motion_guide` 在只读和计划模式下可以直接使用。这项放行只认已登记的动作组件，其他服务器提供同名工具时仍按执行权限处理。`motion_keyframe` 会提交任务，始终需要执行权限。
+
+场景里有物件时，查看 `motion_editor_import` 结果中的 `placement`（`xMetres`、`zMetres`，Y 轴向上，与物件同一原点），把角色放到这个位置。面板显示为“角色站位”。带 `yawDegrees` 时，还要把角色绕 Y 轴转这个角度。没有 `placement` 时，角色留在原点。
+
+导入结果和 `motion_editor_inspect` 可能带 `characterScale`，表示角色是标准骨架的几倍，面板显示为“角色比例”。动作要碰固定尺寸的物件时，把它传给 `motion_keyframe` 重新制作，坐标仍写场景里的真实米数。
+
+验收时记住五条：数值通过不等于认可；表演好看不能掩盖功能错误；不磨平真实的发力和急停；修一处不伤好处；不因为出了新版就替换已认可的版本。
 
 ## 将约束写进请求
 
@@ -267,6 +300,34 @@
 - 一次预览最多 240 帧，默认只授权一次。10 秒完整预览需两次，30 秒需四次。已有同摘要、同窗口预览先重新验真。长片的 `coverage.pending` 给出尚未覆盖的区间，`previews` 列出已有片段。复用预览不增加渲染计数。只有全部覆盖才会进入 `ready`。此时仍需人工查看。
 
 一次 300 帧实测中，走路落脚在第 26、51 帧，转向约 +97°。急停段首尾平均速度从 6.11 降到 1.26 m/s，末尾仍在移动。系统保留了急停冲突。把第 246–293 帧的右臂换成示停后，分别要求挥手和示停能选中不同母片，错误的左手要求不能放行。该结果只代表这对本地素材。
+
+### 用文字描述阶段，逐版比较
+
+固定活动说不清的阶段可加 `prompt`，写一句英文，最长 240 个字符，不换行。它替换该阶段的内置描述，手势、保持手势、风格和指定步数的提示仍会附加。开车门、低头、坐下这类动作用 `general` 或 `interaction`，`stop`、`idle` 等活动还会按自身线索复评。文字只引导生成，不是验收条件。下例请求三版并逐版出预览。
+
+```json
+{
+  "action":"brief",
+  "brief":{
+    "phases":[
+      {"activity":"walk","seconds":1.5},
+      {"activity":"general","seconds":2,"prompt":"The person pulls a car door open with the left hand."},
+      {"activity":"general","seconds":2,"prompt":"The person ducks, turns and sits down into the low seat."}
+    ],
+    "samples":3,"showAll":true,
+    "budget":{"generations":1,"candidates":3,"repairs":0,"auditions":1,"reviews":3},
+    "returnNext":true
+  }
+}
+```
+
+- 账本和计划只保存各阶段文字的摘要。按编号恢复且尚未生成时，返回 `promptRequired` 和 `promptPhases`，须重新提供逐字相同的句子。改动任一句都会得到新的 `briefId`。带文字的镜头不会自动匹配同长度库存，要复用请填 `refs`。局部修订不接受阶段文字。
+- 要几版就在一个 brief 里设 `samples`。`showAll:true` 试镜一次后按版本提议 `kimodo_review`，不修复也不再生成，且不能与 `query` 同用。已有母片用 `refs` 加 `showAll:true`，生成预算设为 0，`seconds` 或 `phases` 的总长要与母片一致。
+- `versions` 列出版本号、状态、`draft`、未达标阶段和预览。动作线索较弱、不足或冲突时，另附 `intent` 的状态和原因。草稿可以看，但不会成为 `candidate` 或进入 `ready`。
+- 预览上限仍为 4 次，每次最多 240 帧。先让每版都有第一段，再优先补完通过检查的那一版。动作较长时，次数可能在首选看完之前就用尽。要完整看 4 版，单版不要超过 8 秒。
+- `preview_incomplete` 表示首选没有看完，`versions_unseen` 表示其他版本还有没看到的部分。
+- 某一版的预览失败或被取消时，`versions` 仍列出全部版本，失败的一版带 `previewFailed`，原因含 `preview_failed`。说明里会给出续看其余版本的请求：去掉失败的那一版，新建一个生成预算为 0 的 brief，`reviews` 只填原计划剩余的次数。剩余次数不够时，说明会写明还需几次，先问用户再提高。失败的恰好是通过检查的那一版时，可以用它的引用单独重试一次。已有预览不重复计费，同一批生成的版本号保持不变。
+- 制作时就没达到末端目标、场景、空间或关节要求的动作，通过本次检查后仍带 `delivery`（例如 `targets_unmet`），原因和说明里也会写出。它不阻止 `ready`，导入前须告诉用户漏了什么。
 
 ### 一步与行走
 

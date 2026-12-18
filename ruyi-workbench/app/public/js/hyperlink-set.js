@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, soleFields, soleDetails } from './hyperlink-controls.js';
 import { digest, rows, runId } from './hyperlink-model.js';
-import { skeletons, reasonCodes, budgetMax } from './hyperlink-brief-model.js';
+import { skeletons, reasonCodes, budgetMax, unmetLabels } from './hyperlink-brief-model.js';
 import { setActivities, setCaps, setMax, gamePreset, setFrames, setParams, checkedLookup, checkedSet } from './hyperlink-set-model.js';
 import { checkedSequence } from './hyperlink-sequence-model.js';
 import { sequenceControls, showSequence } from './hyperlink-sequence.js';
@@ -29,7 +29,7 @@ export function usageDetails(budget,asSet=false) {
 // arguments (including file paths and authorization tickets) to the composer.
 export function briefHandoff(result,actions,data,ctx,request) {
   const expected={generate:'kimodo_generate',audition:'motion_audition',repair:'motion_compose',
-    review:'kimodo_review',resume:'kimodo_status'}[data.stage];
+    review:'kimodo_review',compare:'kimodo_review',resume:'kimodo_status'}[data.stage];
   const next=expected && data.next?.tool===expected;
   if (!next && !(data.step>1)) return;
   const id=data.briefId;
@@ -62,6 +62,7 @@ function resultItem(item,ctx) {
   title.append(el('strong','',name),el('span','hl-sub',text('frames',{n:item.frames})));
   const warn=!['pending','matching','shortlisted'].includes(item.status);
   top.append(title,badge(text('setState.'+item.status),warn?'warn':''));
+  if (item.delivery) title.append(badge(text(unmetLabels[item.delivery]),'warn'));
   entry.append(top);
   if (!item.audition) return entry;
   const bottom=el('div','hl-line');

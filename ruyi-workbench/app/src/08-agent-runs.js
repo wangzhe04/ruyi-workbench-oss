@@ -779,7 +779,7 @@ function resolveSubAgentIterationBudget(maxIters, role, task, config) {
 function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
   const target = unwrapToolInvokeCall({ name, input: args });
   const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
-  const targetTier = bridge ? bridgedToolTier(bridge.toolName, config, target.input) : tier;
+  const targetTier = bridge ? bridgedToolTier(bridge, config, target.input) : tier;
   return { name: target.name, bridge, resources: inferToolResources(target.name, target.input, bridge, cwd, targetTier, config) };
 }
 
@@ -884,7 +884,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
   if (tier !== 'exec') {
     const rank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
-    bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r ? r.toolName : n, config)] ?? 2) <= rank[tier]; });
+    bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r || n, config)] ?? 2) <= rank[tier]; });
   }
   const allows = (name, bridge) => {
     if (bridge && role?.mcpServers?.length && !role.mcpServers.includes(bridge.serverId)) return false;
@@ -1404,7 +1404,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             resultObj = { ok: false, error: '子代理不可再派生子代理' };
           } else {
             const bridge = resolveBridge(bridgedRoute, tc.name);
-            const ntier = bridge ? bridgedToolTier(bridge.toolName, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
+            const ntier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
             if (!allows(tc.name, bridge)) {
               resultObj = { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` };
               recordToolBlock(tc, args, resultObj, true);

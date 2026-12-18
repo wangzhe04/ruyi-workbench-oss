@@ -1,4 +1,5 @@
 import { el } from './util.js';
+import { actorLabels } from './chat-render-primitives.js';
 import { revisionEvidence } from './hyperlink-timing.js';
 import { catalogFilters } from './hyperlink-catalog.js';
 import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
@@ -432,6 +433,8 @@ function rigComparison(host,evidence,rig,openClip) {
 }
 
 export function editorDetails(host,editor,openClip) {
+  const actor=actorLabels(editor,text);
+  if (actor.length) host.append(...actor.map(line=>badge(line)),...(editor.placement?[note(text('actorPositionHint'))]:[]));
   const rig=editor?.targetRig;
   if (!digest(rig?.profile) || !count(rig.mapped) || !count(rig.skinnedMeshes) || !(rig.scale>0) ||
       !Number.isFinite(rig.scale) || !['travel','inPlace'].includes(rig.rootMotion) || !measured(rig.maxPositionErrorMetres) ||

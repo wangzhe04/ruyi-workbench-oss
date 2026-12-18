@@ -221,10 +221,34 @@ const RuyiMotionEvidence=(()=>{
     }
     return true;
   }
+  // Delivered files whose own job missed a requested check. A later audition
+  // repeats only the checks it was given, so this must travel with the take.
+  const needs={effector_targets:'targets_unmet',body_clearance:'clearance_unmet',limb_reach:'reach_unmet',
+    scene_constraints:'scene_unmet',space_constraints:'space_unmet',biomechanics_limits:'biomechanics_unmet'};
+  const editing=['motion_compose','motion_loop','motion_keyframe'];
+  // One edit can miss several. The first is its delivery, none may get lost. The
+  // checks decide, so a receipt without settings or an older record says the same.
+  const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || editing.includes(row?.operation) &&
+    Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
+  const unmetNote=list=>list.map(([label,path,codes])=>label+' ('+codes.join(', ')+', job '+path.slice(5,37)+')').join(', ')+
+    ': the job that made it missed a requirement of its own. Passing this brief does not clear that. '+
+    'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.';
+  // A take nobody named must come from a job that met its own checks and whose
+  // settings are all understood here. Anything else is used only by its ref.
+  const unprompted=row=>!!row && !row.settings?.incomplete && !missed(row).length;
+  const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know. It can be previewed and imported, '+
+    'but not rebuilt here. Say so before the user relies on it.';
+  const known=new Set(['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene','scene','space',
+    'biomechanics','repairBiomechanics','rootMotion','loopMode','groundMetres','timeMap','phaseSearchFrames','searchFrames',
+    'expectedFrames','blendFrames','loopBlendFrames','targets','craft']);
   function settings(input) {
     if (!input || typeof input!=='object' || Array.isArray(input)) return;
     const out={};
+    let unknown=false;
     for (const [k,v] of Object.entries(input)) {
+      // Craft notes are advice. They change no motion and no check, and their
+      // options can name other clips, so they are neither stored nor replayed.
+      if (k==='craft' && v && Array.isArray(v.types) && v.types.length && v.types.every(t=>typeof t==='string')) continue;
       if (['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene'].includes(k) && typeof v==='boolean' ||
           k==='scene' && sceneRequest(v) || k==='space' && RuyiMotionPolicy.space(v) ||
           k==='biomechanics' && RuyiMotionPolicy.biomechanics(v) || k==='repairBiomechanics' && typeof v==='boolean' ||
@@ -236,9 +260,12 @@ const RuyiMotionEvidence=(()=>{
           k==='expectedFrames' && integer(v,3,3600) ||
           ['blendFrames','loopBlendFrames'].includes(k) && integer(v,3,120) ||
           k==='targets' && validTargets(v)) out[k]=v;
-      else return {incomplete:true};
+      else if (known.has(k)) return;
+      // A newer engine may report more. The take stays usable, but nothing here
+      // can repeat it or tell what else it depends on.
+      else unknown=true;
     }
-    return out;
+    return unknown?{...out,incomplete:true}:out;
   }
   // A receipt must attest exactly the requested settings. Key order may
   // change across MCP/Python and JSON serialization, array order must not.
@@ -309,5 +336,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,unmetNote,unprompted,unclearNote});
 })();

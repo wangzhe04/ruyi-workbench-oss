@@ -31,13 +31,14 @@ function fixture() {
       fs.appendFileSync(events,'initialize\n');
       result = {protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'ruyi-kimodo',version:'1.2.0'}};
     }
-    if (method === 'tools/list') result = {tools:['motion_compose','kimodo_status','kimodo_cancel'].map(op)};
+    if (method === 'tools/list') result = {tools:['motion_compose','kimodo_status','kimodo_cancel','motion_plan'].map(op)};
     if (method === 'tools/call') {
       const { name, arguments:args } = params;
       fs.appendFileSync(events,name+'\n');
       assert(!('rlinkWait' in args));
       let value;
-      if(name==='motion_compose'){
+      if(name==='motion_plan') value={ready:false};
+      else if(name==='motion_compose'){
         const request=hash(schema+'/motion/'+args.idempotencyKey).slice(0,32);
         active = request;
         if (args.hold) held.add(request);
@@ -335,6 +336,10 @@ async function main(){
       assert.equal(submitted.pending,true);
       assert.equal(check(await mcp('kimodo_status',{id:submitted.id,rlinkWait:1})).state,'done');
       assert.equal(check(await mcp('kimodo_status',{id:fixtureId})).rlink.legacy,true);
+      // Planning is a read for the registered component. A submission never is.
+      const read=name=>app.invokeAdaptiveMcpTool('read','toolbox_kimodo__'+name,{poses:[]},ctx);
+      assert.equal((await read('motion_plan')).ready,false);
+      assert.equal((await read('motion_compose')).code,'tier-mismatch');
       assert.equal((await mcp('kimodo_status',{id:'e'.repeat(32)})).ok,false);
       assert.equal((await mcp('kimodo_status',{id:'f'.repeat(32)})).ok,false);
       assert.equal(fs.readFileSync(path.join(root,'events'),'utf8').match(/^motion_compose$/gm).length,2);

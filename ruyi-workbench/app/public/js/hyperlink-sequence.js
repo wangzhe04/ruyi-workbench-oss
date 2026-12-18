@@ -1,6 +1,6 @@
 import { el } from './util.js';
 import { text, note, heading, label, numberField, group, button, clipTitle, badge,
-  coverageDetails, stepDetails, soleLimitField, soleDetails, shortlistDetails } from './hyperlink-controls.js';
+  coverageDetails, stepDetails, soleLimitField, soleDetails, shortlistDetails, versionDetails } from './hyperlink-controls.js';
 import { runId, refRun } from './hyperlink-model.js';
 import { styles, skeletons, inventorySource, budgetMax, reasonCodes } from './hyperlink-brief-model.js';
 import { phaseActivities, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
@@ -395,6 +395,7 @@ export function showSequence(result,data,ctx,edit,request) {
       measured.sha256.slice(0,8)].filter(Boolean).join(' · '):text('trialAbsent');
     result.append(note(text('seqMeasured',{name})));
     shortlistDetails(result,data,ctx);
+    versionDetails(result,data,ctx);
   } else if (matches.length && stage!=='blocked') {
     picker=options('stockClip',matches.map((m,i)=>{
       const name=m.candidate?clipTitle(m):text('briefAsset',{n:m.ref.split(':')[2]});
@@ -409,6 +410,7 @@ export function showSequence(result,data,ctx,edit,request) {
     const caption=[p.index,activity(p.activity),p.hand && text('joint.'+p.hand+'-hand'),p.gesture && text('seqGesture.'+p.gesture)];
     const info=el('span','',caption.filter(Boolean).join(' · '));
     row.append(info);
+    if (p.customPrompt) row.append(badge(text('seqCustom')));
     if (picker || measured) {
       const open=button(coverage(p),()=>{
         const m=measured||matches[picker.selectedIndex];

@@ -13,7 +13,7 @@ export function timingSource(s) {
   return !!s && !revertedTime(s) && refRun(s.ref)===s.run && !!s.run && digest(s.sha256) && s.fps===30 &&
     Object.hasOwn(knownRig,s.skeleton) && knownRig[s.skeleton]===s.joints &&
     ['generated','native_skeleton','retargeted'].includes(s.fidelity) &&
-    ['kimodo_generate','motion_compose','motion_loop'].includes(s.operation) &&
+    ['kimodo_generate','motion_compose','motion_loop','motion_keyframe'].includes(s.operation) &&
     positive(s.frames) && s.frames>=30 && s.frames<=900;
 }
 

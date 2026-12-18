@@ -30,11 +30,39 @@ test('summary uses localized labels, preserves uncertainty and does not render a
     const editor=hyperlinkSummary('toolbox_kimodo__motion_editor_import',{ok:true,rlink:{...rlink,
       delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:85,asset:'<script>'}}},t);
     assert(editor.some(s=>s.includes('85'))&&!editor.join('').includes('<script>'));
+    const placed=(placement,characterScale)=>hyperlinkSummary('toolbox_kimodo__motion_editor_import',{ok:true,rlink:{...rlink,checks:[{name:'editor_asset_reload',
+      status:'passed'}],delivery:'editor_asset_reloaded',editor:{reloaded:true,tracks:85,placement,characterScale}}},t);
+    assert(placed({xMetres:1.50000001,zMetres:-.7}).includes(locale==='zh-CN'?'角色站位 · X 1.5 米 · Z -0.7 米':'Actor position · X 1.5 m · Z -0.7 m'));
+    const turned=placed({xMetres:0,zMetres:0,yawDegrees:-12.5},1.12).join('|');
+    assert(turned.includes(locale==='zh-CN'?'Z 0 米 · 绕 Y 轴转 -12.5°|角色比例 · 标准骨架的 1.12 倍':'Z 0 m · turn -12.5° about Y|Character scale · 1.12 × the reference'),turned);
+    const inspect=characterScale=>hyperlinkSummary('toolbox_kimodo__motion_editor_inspect',{ok:true,project:'<b>',characterScale},t);
+    assert.deepEqual(inspect(1.12),[t('hl.actorScale',{n:1.12})]);
+    for (const size of [.2,9]) assert.deepEqual(inspect(size),[t('hl.actorScale',{n:size})]);
+    for (const bad of [undefined,'1.12',0,-1,101]) assert.deepEqual(inspect(bad),[]);
+    assert(!placed({xMetres:'<script>',zMetres:0}).some(s=>/角色站位|Actor position/.test(s)));
     const graph=hyperlinkSummary('hyperlink',{ok:true,schema,nodeCount:6,edgeCount:9},t);
     assert(graph[0].includes('6')&&graph[0].includes('9'));
     assert.equal(hyperlinkSummary('unrelated',{ok:true,rlink},t).length,0);
+    const keys=hyperlinkSummary('toolbox_kimodo__motion_keyframe',{ok:true,rlink:{...rlink,operation:'motion_keyframe',delivery:'targets_unmet'}},t);
+    assert(keys.some(l=>l.includes('108')) && keys.includes(labels['hl.targetsUnmet']));
+    const far=hyperlinkSummary('toolbox_kimodo__motion_keyframe',{ok:true,rlink:{...rlink,operation:'motion_keyframe',delivery:'clearance_unmet',
+      checks:[{name:'body_clearance',status:'failed'},{name:'limb_reach',status:'failed'}]}},t);
+    for (const key of ['hl.clearanceUnmet','hl.reachUnmet']) assert(labels[key] && far.includes(labels[key]));
+    assert.equal(labels['hl.motion_keyframe'],locale==='zh-CN'?'关键姿态':'Key poses');
     assert.equal(hyperlinkSummary('audio_transcribe',{ok:true,rlink:{schema,profile:'asr',timeline:{precision:'unavailable'}}},t)[0],labels['hyperlink.noTiming']);
   }
+});
+test('planning tools read only as part of the registered engine, never by their name',()=>{
+  const {bridgedToolTier,buildBridgedCatalog,planDiscoveryToolBatchAllowed}=
+    loadServerInternals(['bridgedToolTier','buildBridgedCatalog','planDiscoveryToolBatchAllowed']);
+  for (const [entry,expected] of [[{id:'toolbox-kimodo',_toolbox:'kimodo'},['motion_plan','motion_guide']],
+      [{id:'toolbox-kimodo'},[]],[{id:'robot'},[]],[{id:'toolbox-other',_toolbox:'other'},[]]]) {
+    const {route}=buildBridgedCatalog([entry],[{entry,list:['motion_plan','motion_guide','motion_keyframe'].map(name=>({name}))}]);
+    assert.deepEqual(Object.keys(route).filter(name=>planDiscoveryToolBatchAllowed([{name,rawArgs:'{}'}],route,{}))
+      .map(n=>route[n].toolName),expected,JSON.stringify(entry));
+  }
+  for (const name of ['motion_plan','motion_guide','motion_keyframe'])
+    assert.equal(bridgedToolTier(name,{},{}),bridgedToolTier('kimodo_info',{},{}),name);
 });
 test('local compute admission never adds a file, workspace or lifetime lease', () => {
   const {inferToolResources,agentResourcesConflict,workflowNodeResourceSpecs}=loadServerInternals(['inferToolResources','agentResourcesConflict','workflowNodeResourceSpecs']);
@@ -45,8 +73,10 @@ test('local compute admission never adds a file, workspace or lifetime lease', (
   const cwd=process.cwd(), id='a'.repeat(32);
   const specs=(toolName,args,serverId='toolbox-kimodo')=>inferToolResources(serverId.replace(/-/g,'_')+'__'+toolName,args,{toolName,serverId},cwd,'exec');
   const labels=list=>list.map(s=>s.mode+':'+s.label);
-  for (const toolName of ['kimodo_status','kimodo_cancel','kimodo_info']) assert.deepEqual(specs(toolName,{id,rlinkWait:120}),[],toolName);
-  for (const toolName of ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose'])
+  for (const toolName of ['kimodo_status','kimodo_cancel','kimodo_info','motion_plan','motion_guide']) assert.deepEqual(specs(toolName,{id,rlinkWait:120}),[],toolName);
+  // The same name on another server is not the engine's planner.
+  assert.notDeepEqual(specs('motion_plan',{},'robot'),[]);
+  for (const toolName of ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_loop','motion_keyframe'])
     assert.deepEqual(specs(toolName,{rlinkWait:120}),[],toolName);
   const editor=specs('motion_editor_import',{project:'game_a',source:'jobs/'+id+'/motion.npz'});
   assert.deepEqual(labels(editor),['write:toolbox-editor:game_a']);

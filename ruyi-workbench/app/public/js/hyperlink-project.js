@@ -380,7 +380,6 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (revertedTime(item)) hints.append(badge(text('mapRevertedNotice'),'warn'));
     if (item.state === 'partial') hints.append(badge(partialStatus(item),'warn'));
     if (item.scope === 'masters') hints.append(badge(text('mastersOnly'),'warn'));
-    if (item.delivery==='targets_unmet') hints.append(badge(text('targetsUnmet'),'warn'));
     for (const warning of constraintWarnings(item)) hints.append(badge(warning,'warn'));
     evidenceShortcut(hints,pane,item);
     if (item.fidelity === 'contains_estimated_pose') hints.append(badge(t('hyperlink.estimated'),'warn'));
@@ -529,7 +528,6 @@ export function openHyperLinkProject({run, history = false} = {}) {
         pane.append(group);
       }
       if (r.delivery === 'ue_package_only') pane.append(note(t('hyperlink.package')));
-      if (r.delivery==='targets_unmet') pane.append(badge(text('targetsUnmet'),'warn'));
       for (const warning of constraintWarnings(r)) pane.append(badge(warning,'warn'));
       const batch=promptBatch(r);
       if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));

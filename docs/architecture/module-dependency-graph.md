@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 167 | 4830 | 4721 | 1056 | 67 | 0 | 1 |
+| 167 | 4831 | 4723 | 1058 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -83,8 +83,8 @@
 | 65 | `04jx-hyperlink-sync.js` | unclassified | 5 | 0 | 0 |
 | 66 | `04jy-hyperlink-evidence.js` | unclassified | 1 | 3 | 3 |
 | 67 | `04jya-motion-intent.js` | unclassified | 1 | 2 | 2 |
-| 68 | `04jyb-motion-coach.js` | unclassified | 1 | 2 | 2 |
-| 69 | `04jyc-motion-set.js` | unclassified | 1 | 2 | 2 |
+| 68 | `04jyb-motion-coach.js` | unclassified | 1 | 3 | 3 |
+| 69 | `04jyc-motion-set.js` | unclassified | 1 | 3 | 3 |
 | 70 | `04jyd-motion-sequence.js` | unclassified | 1 | 2 | 2 |
 | 71 | `04jye-motion-revision.js` | unclassified | 1 | 5 | 5 |
 | 72 | `04jyf-motion-costs.js` | unclassified | 1 | 1 | 1 |
@@ -110,7 +110,7 @@
 | 92 | `06g-resource-leases.js` | engine | 39 | 10 | 5 |
 | 93 | `06j-scheduler-core.js` | engine | 49 | 0 | 0 |
 | 94 | `06k-config-patch.js` | engine | 1 | 26 | 8 |
-| 95 | `07-autonomy.js` | orchestration | 166 | 102 | 21 |
+| 95 | `07-autonomy.js` | orchestration | 167 | 102 | 21 |
 | 96 | `08-agent-runs.js` | orchestration | 147 | 153 | 26 |
 | 97 | `09b-replan-ledger.js` | orchestration | 9 | 4 | 1 |
 | 98 | `09d-token-estimation.js` | orchestration | 27 | 2 | 2 |
@@ -342,7 +342,9 @@
 | `04jya-motion-intent.js` | `04jy-hyperlink-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04jyb-motion-coach.js` | `04js-motion-policy.js` | backward | `RuyiMotionPolicy` |
 | `04jyb-motion-coach.js` | `04jss-motion-phases.js` | backward | `RuyiMotionPhases` |
+| `04jyb-motion-coach.js` | `04jy-hyperlink-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04jyc-motion-set.js` | `04js-motion-policy.js` | backward | `RuyiMotionPolicy` |
+| `04jyc-motion-set.js` | `04jy-hyperlink-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04jyc-motion-set.js` | `04jya-motion-intent.js` | backward | `RuyiMotionIntent` |
 | `04jyd-motion-sequence.js` | `04js-motion-policy.js` | backward | `RuyiMotionPolicy` |
 | `04jyd-motion-sequence.js` | `04jya-motion-intent.js` | backward | `RuyiMotionIntent` |

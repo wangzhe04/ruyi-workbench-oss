@@ -4980,6 +4980,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -4993,6 +5000,13 @@
         {
           "provider": "04js-motion-policy.js",
           "symbol": "RuyiMotionPolicy",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jy-hyperlink-evidence.js",
+          "symbol": "RuyiMotionEvidence",
           "kinds": [
             "read"
           ]
@@ -10089,6 +10103,7 @@
         "RUNTIME_FAILURE_CLASSIFIER_VERSION",
         "RUNTIME_TELEMETRY_KEY",
         "STEER_QUEUE_MAX",
+        "TOOLBOX_READ_TOOLS",
         "TOOL_ARGS_BRIEF_CHARS",
         "TOOL_ARG_ENUM_VALUE_CHARS",
         "TOOL_PACK_DESCRIPTIONS",

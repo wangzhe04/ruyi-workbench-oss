@@ -1,5 +1,5 @@
 import { count, positive, digest, refRun, runId, soleEvidence } from './hyperlink-model.js';
-import { skeletons, checkedBrief, shortlistValid, soleParams } from './hyperlink-brief-model.js';
+import { skeletons, checkedBrief, shortlistValid, soleParams, unmetLabels } from './hyperlink-brief-model.js';
 
 export const setActivities=['idle','walk','run','stop','turn','jump','slide'];
 export const gamePreset={idle:2,walk:2,run:2,stop:2.5,turn:2};
@@ -62,11 +62,12 @@ function validItems(items,request) {
       trials.add(row.audition);
     }
     if (row.status!=='shortlisted') {
-      if (row.ref!==undefined || row.sha256!==undefined || row.candidate!==undefined || row.footClearance!==undefined) return false;
+      if (row.ref!==undefined || row.sha256!==undefined || row.candidate!==undefined || row.footClearance!==undefined ||
+          row.delivery!==undefined) return false;
       continue;
     }
     if (!refRun(row.ref) || !digest(row.sha256) || refs.has(row.ref) || hashes.has(row.sha256) ||
-        row.intent!=='supported' || row.candidate!==undefined && (!positive(row.candidate) || row.candidate>8) ||
+        row.intent!=='supported' || row.delivery!==undefined && !Object.hasOwn(unmetLabels,row.delivery) || row.candidate!==undefined && (!positive(row.candidate) || row.candidate>8) ||
         row.score!=null && (!Number.isFinite(row.score) || row.score<0 || row.score>100)) return false;
     const foot=row.footClearance;
     if (foot!==undefined && (!soleEvidence(foot,0,row.frames) || foot.status!=='measured' || foot.groundMetres===null)) return false;

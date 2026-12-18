@@ -179,3 +179,25 @@ test('[C4] 中途装载只追加在尾部,frozenNames 跟着变', () => {
   assert.deepEqual(afterNames.slice(0, before.length), before, '已有的不挪位(只追加)');
   assert.deepEqual(st.frozenNames(), afterNames);
 });
+
+test('[C5] 动作生成工具一可见,只读的关键姿态规划与知识就跟着可见;旧引擎没有它们时一切照旧', () => {
+  const engine = names => names.map(n => ({ type: 'function', function: { name: 'toolbox_kimodo__' + n, description: n, parameters: {} } }));
+  const route = names => Object.fromEntries(names.map(n => ['toolbox_kimodo__' + n, { serverId: 'toolbox-kimodo', toolName: n }]));
+  const old = ['kimodo_generate', 'kimodo_info', 'motion_compose'], now = [...old, 'motion_plan', 'motion_guide', 'motion_keyframe'];
+  const start = (message, list, key, opts) => srv.createToolLoadingState(cfg, message, null, [...offered, ...engine(list)], route(list), key, opts);
+  const seen = state => names(state).filter(n => n.startsWith('toolbox_kimodo__')).map(n => n.slice(16)).sort();
+  const PLAN = ['motion_guide', 'motion_plan'];
+  assert.deepEqual(seen(start('你好', now, null)), []);
+  assert.deepEqual(seen(start('做一个上车坐下的动画', now, null)), ['kimodo_info', 'motion_compose', ...PLAN]);
+  assert.deepEqual(seen(start('做一个上车坐下的动画', old, null)), ['kimodo_info', 'motion_compose']);
+  // tool_load、代理自动装载、重启后恢复会话工具表:三条路都一样
+  for (const reason of [undefined, 'proxy_promote']) {
+    const st = start('你好', now, freshKey());
+    const r = st.load({ tools: ['toolbox_kimodo__kimodo_generate'] }, reason);
+    assert.deepEqual(r.loaded.map(n => n.slice(16)).sort(), ['kimodo_generate', ...PLAN]);
+  }
+  assert.deepEqual(seen(start('你好', now, freshKey(), { restoredNames: ['toolbox_kimodo__kimodo_generate'] })), ['kimodo_generate', ...PLAN]);
+  const before = start('你好', old, freshKey());
+  before.load({ tools: ['toolbox_kimodo__kimodo_generate'] });
+  assert.deepEqual(seen(before), ['kimodo_generate']);
+});

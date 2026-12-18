@@ -632,7 +632,7 @@ const RuyiMotionAssessment=(()=>{
   // require matching producer checks. A score never overrides a hard gate.
   function reconcile(row,link,limits,evidence) {
     const generated=row.operation==='kimodo_generate', diagnostic=row.operation==='motion_analyze';
-    const editing=['motion_compose','motion_loop'].includes(row.operation);
+    const editing=['motion_compose','motion_loop','motion_keyframe'].includes(row.operation);
     const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
     const check=(name,status)=>{
       const found=row.checks.filter(c=>c.name===name);
@@ -662,7 +662,6 @@ const RuyiMotionAssessment=(()=>{
       } else if (!check(k+'_constraints',report?.status)) return false;
       if (editing && (link.settings?.[k]!==undefined || report)) {
         if (masters.length!==1 || !row.settings?.[k] || !space(report,0,masters[0].frames,row.settings[k],evidence.sameSettings)) return false;
-        if (report.status!=='passed') row.delivery=k+'_unmet';
       }
     }
     const bio=diagnostic?row.analysis?.biomechanics:masters[0]?.biomechanics;
@@ -679,7 +678,6 @@ const RuyiMotionAssessment=(()=>{
       const policy=row.settings?.biomechanics;
       if (!bio || !policy || (policy.activity??'general')!==bio.activity || (policy.style??'neutral')!==bio.style ||
           !!policy.limits?.some(r=>r.kind==='hard')!==(bio.status!=='measured')) return false;
-      if (!bio.eligible) row.delivery='biomechanics_unmet';
     }
     return true;
   }

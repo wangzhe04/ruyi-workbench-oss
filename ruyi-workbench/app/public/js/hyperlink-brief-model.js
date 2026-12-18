@@ -5,6 +5,9 @@ export const activities=['general','walk','idle','run','turn','stop','slide','ju
 export const cueActivities=['idle','walk','run','turn','stop','jump','slide'];
 export const cueKeys={stop:['startSpeedMin','endSpeedMax','brakingMinFraction'],jump:['apexMinMetres'],
   turn:['absTurnMinDegrees'],slide:['sidewaysMinFraction']};
+export const cueReasons=['quiet_root','travelling','little_travel','alternating_steps','no_alternation','fast_pace',
+  'steady_pace','slowing','still_moving','clear_turn','little_turn','lift_and_land','little_lift',
+  'lateral_motion','little_lateral','support_uncertain','weak_cues','missing_evidence'];
 export const directionKeys=['forwardMinFraction','forwardMaxFraction'];
 export const cueBounds={startSpeedMin:[0,1000],endSpeedMax:[0,1000],brakingMinFraction:[0,1],
   forwardMinFraction:[-1,1],forwardMaxFraction:[-1,1],
@@ -36,13 +39,16 @@ export function presetLimits(mode,original) {
   }
   return {samples:mode==='custom'?original.samples:1,budget};
 }
-export const stages=['blocked','audition','generate','repair','review','stop','ready','resume'];
+export const stages=['blocked','audition','generate','repair','review','compare','stop','ready','resume'];
 export const reasonCodes=['missing_contact','missing_space','window_outside_motion','box_too_small','contact_conflict',
   'contact_blocked','reach_exceeded','ground_required','insufficient_budget','source_unavailable','pin_source_unavailable','no_match',
   'verify_existing','verify_generated','hard_failure','missing_evidence','retry_blocked','review_required',
   'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
   'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict',
-  'sequence_requires_local_edit','preview_incomplete','local_edit','timing_suggested','timing_unavailable','time_map_reverted'];
+  'sequence_requires_local_edit','preview_incomplete','local_edit','timing_suggested','timing_unavailable','time_map_reverted','show_all',
+  'versions_unseen','preview_failed','targets_unmet','clearance_unmet','reach_unmet','scene_unmet','space_unmet','biomechanics_unmet'];
+// A check the job that made a take has missed. Shown with the take, never a verdict of the brief.
+export const unmetLabels={targets_unmet:'targetsUnmet',clearance_unmet:'clearanceUnmet',reach_unmet:'reachUnmet',scene_unmet:'sceneUnmet',space_unmet:'spaceUnmet',biomechanics_unmet:'bodyUnmet'};
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));
@@ -352,6 +358,50 @@ export function shortlistSoles(data) {
   return list;
 }
 
+// A requested preview of every version. Being visible is not a verdict: a
+// draft can be opened, but never stands in for the approved candidate. The
+// rows must agree with the audition and with each other, or none is shown.
+export function versionRows(data) {
+  const list=data?.versions;
+  if (list===undefined) return data?.stage==='compare'?null:[];
+  const a=data.audition,total=a?.total;
+  if (!Array.isArray(list) || !positive(total) || total>12 || list.length!==total || !count(a.eligible) || a.eligible>total ||
+      list.filter(v=>v?.draft===false).length>a.eligible || data.candidate!==undefined && !a.eligible) return null;
+  const numbers=new Set(),refs=new Set(),hashes=new Set();
+  let lost=0;
+  for (const v of list) {
+    if (!positive(v?.version) || v.version>12 || numbers.has(v.version) || !refRun(v.ref) || refs.has(v.ref) ||
+        !digest(v.sha256) || hashes.has(v.sha256) || !['passed','failed','inconclusive'].includes(v.status) ||
+        v.delivery!==undefined && !Object.hasOwn(unmetLabels,v.delivery) ||
+        typeof v.draft!=='boolean' || !v.draft && (v.status!=='passed' || v.missedPhases?.length || v.intent?.status==='conflict') ||
+        !positive(v.frames) || v.frames>3600 || data.sequence && v.frames!==data.sequence.frames ||
+        v.intent!==undefined && !(['weak','inconclusive','conflict'].includes(v.intent?.status) && Array.isArray(v.intent.reasons) &&
+          v.intent.reasons.length<=4 && v.intent.reasons.every(r=>cueReasons.includes(r))) ||
+        !Array.isArray(v.previews) || v.previews.length>budgetMax.reviews+12) return null;
+    numbers.add(v.version);
+    refs.add(v.ref);
+    hashes.add(v.sha256);
+    let end=0;
+    for (const p of v.previews) {
+      if (!refRun(p?.ref) || refs.has(p.ref) || p.startFrame!==end || !positive(p.endFrame) || p.endFrame<end+3 ||
+          p.endFrame>end+240 || p.endFrame>v.frames) return null;
+      refs.add(p.ref);
+      end=p.endFrame;
+    }
+    if (v.full!==(end===v.frames)) return null;
+    const f=v.previewFailed;
+    if (f!==undefined && (lost++ || data.stage==='compare' || !['failed','cancelled','invalid','not_submitted'].includes(f?.state) ||
+        !count(f.startFrame) || f.startFrame<end || !positive(f.endFrame) || f.endFrame<=f.startFrame || f.endFrame>v.frames)) return null;
+  }
+  if (a.measuredRef!==undefined) {
+    const measured=list.find(v=>v.ref===a.measuredRef);
+    if (measured?.sha256!==a.measuredSha256 || measured.status==='passed' && a.phases?.some(p=>p?.status==='failed')) return null;
+  }
+  const chosen=data.candidate===undefined?null:list.find(v=>v.ref===data.candidate);
+  if (data.candidate!==undefined && (!chosen || chosen.draft) || data.stage==='ready' && !chosen?.full) return null;
+  return list;
+}
+
 export function checkedBrief(data,request) {
   return data?.sequence===undefined && checkedWork(data,request,300);
 }
@@ -361,7 +411,7 @@ export function checkedWork(data,request,maxFrames) {
   if (!digest(data?.briefId) || data.executed!==false || !stages.includes(data.stage) ||
       data.step!==undefined && (!positive(data.step) || data.step>(data.next?18:19)) ||
       previewCoverage(data,data.sequence?.frames)===false || !timingReceipt(data,request) ||
-      !Array.isArray(data.matches) || !Array.isArray(data.reasons) || !shortlistSoles(data) ||
+      !Array.isArray(data.matches) || !Array.isArray(data.reasons) || !shortlistSoles(data) || !versionRows(data) ||
       !data.budget?.limits || !data.budget?.used || !e || e.unit!=='frame_steps' || e.providerTokens!==null ||
       !positive(e.frames) || e.frames>maxFrames || !count(e.candidates) || e.candidates>8 ||
       !positive(e.steps) || e.steps>1000 || !patchReceipt(data,request) ||
@@ -379,7 +429,7 @@ export function checkedWork(data,request,maxFrames) {
   if ((e.candidates || data.stage==='generate') && (!available('generations') || !available('auditions'))) return false;
   if (data.stage==='generate' && !e.candidates || data.stage==='audition' && !available('auditions') ||
       data.stage==='repair' && !(available('repairs') && available('auditions')) ||
-      data.stage==='review' && (!available('reviews') || !e.previewCap)) return false;
+      ['review','compare'].includes(data.stage) && (!available('reviews') || !e.previewCap)) return false;
   return e.previewCap<=data.budget.limits.reviews-data.budget.used.reviews &&
     e.frameSteps<=data.budget.limits.frameSteps-data.budget.used.frameSteps &&
     e.candidates<=data.budget.limits.candidates-data.budget.used.candidates;

@@ -1,6 +1,6 @@
 import { el } from './util.js';
 import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle,
-  projectCopyButton, coverageDetails, soleFields, shortlistDetails } from './hyperlink-controls.js';
+  projectCopyButton, coverageDetails, soleFields, shortlistDetails, versionDetails } from './hyperlink-controls.js';
 import { positive, rows, refRun, runId } from './hyperlink-model.js';
 import { briefHandoff, usageDetails, renderBriefList } from './hyperlink-set.js';
 import { timingEditor, showTiming, verifyTimingSource } from './hyperlink-timing.js';
@@ -169,6 +169,7 @@ function preview(result,data,request,ctx) {
   result.replaceChildren(summary,estimate,usageDetails(budget));
   showTiming(result,data,ctx,request);
   shortlistDetails(result,data,ctx);
+  versionDetails(result,data,ctx);
   const active=()=>result.isConnected && !ctx.signal.aborted && ctx.current();
   if (stage==='blocked') { copyReport(result,active,data,request); return; }
   if (runId(data.audition?.run)) {
