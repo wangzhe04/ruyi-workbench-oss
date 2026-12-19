@@ -1,0 +1,53 @@
+--- a/dev-harness/semantic/session-evidence-layout-dev.cjs
++++ b/dev-harness/semantic/session-evidence-layout-dev.cjs
+@@ -53,6 +53,7 @@
+     for (const [i, {query,category}] of pairs.entries()) {
+       const result = await search(query);
+       const hits = Array.from(result.results, hit => ({
++        sid:hit.reference?.sessionId ?? hit.id,
+         key: hit.reference?.sessionId + '/' + hit.reference?.messageId,
+         missing: absent.test(hit.snippet || '')
+       }));
+@@ -79,7 +80,13 @@
+         row.lateGrouped = verdict(firstPerPair(hits));
+         row.vetoThenGroup = verdict(firstPerPair(afterVeto));
+       }
+-      rows.push(row);
++      const top5 = hits.slice(0,5).map(hit => {
++        assert.ok(sessions.has(hit.sid), 'disclosed session is outside fixture');
++        return Number(hit.sid.slice(1));
++      });
++      assert.equal(new Set(top5).size,top5.length);
++      assert.equal(top5.length,row.unchanged.hits);
++      rows.push({i, category, complete:row.complete, top5});
+     }
+     return rows;
+   } finally { await f.close(); }
+@@ -110,20 +117,14 @@
+     } while (!ready.available && Date.now()<until);
+     assert.equal(ready.available,true);
+     assert.equal(ready.modelId,'embeddinggemma-2-text-q4');
+-    const layouts = {}, summary = {};
+-    for (const layout of ['split','grouped','absent']) {
+-      layouts[layout] = await probe(pairs,layout,ports);
+-      console.log(layout, layouts[layout].filter(row=>row.complete).length, 'complete');
++    const rows = await probe(pairs,'absent',ports);
++    assert.equal(rows.length,32); assert.ok(rows.every(row => row.complete));
++    const counts = {pairedOnly:0,otherOnly:0,both:0,empty:0};
++    for (const row of rows) {
++      const paired = row.top5.includes(row.i), other = row.top5.some(n => n !== row.i);
++      counts[paired ? (other ? 'both' : 'pairedOnly') : (other ? 'otherOnly' : 'empty')]++;
+     }
+-    for (const method of ['unchanged','unknownVeto']) {
+-      const hits = layout => layouts[layout].filter(row=>row[method].rank>0).length;
+-      summary[method] = {splitCitationHits:hits('split'), groupedCitationHits:hits('grouped'),
+-        falseAnswers:layouts.absent.filter(row=>row[method].hits>0).length,
+-        groupedCorrectAndAbsentEmpty:layouts.grouped.filter((row,i)=>row[method].rank>0 && !layouts.absent[i][method].hits).length};
+-    }
+-    summary.regroupedAfterProjection = Object.fromEntries(['lateGrouped','vetoThenGroup'].map(method =>
+-      [method, layouts.split.filter(row => row[method].rank > 0).length]));
+-    fs.writeFileSync(output,JSON.stringify({serverSha256:sha(bytes),model:ready.modelFingerprint,fixtureSha256:sha(input),summary,layouts},null,2)+'\n',{flag:'wx'});
++    fs.writeFileSync(output,JSON.stringify({serverSha256:sha(bytes),model:ready.modelFingerprint,fixtureSha256:sha(input),counts,rows},null,2)+'\n',{flag:'wx'});
+   } finally {
+     await runtime.shutdown();
+     fs.rmSync(home,{recursive:true,force:true});

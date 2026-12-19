@@ -1,0 +1,206 @@
+{
+  "version": "3.1.0-preview.2",
+  "before": "cd0f1d63",
+  "after": "d766131f",
+  "bench": "dev-harness/bench/preview2-index.cjs",
+  "scope": "Windows. Synthetic workload. Lexical index uses production scanner, store and shards, manual ticks without sleep or vector inference. Restore changes body timestamps after the old implementation wrote the index. Memory uses the real local CPU runtime after model startup, with a cold document cache. Not a guarantee of wall time for UI or large user libraries.",
+  "mediansMs": {
+    "before": {
+      "cold": 1057,
+      "restart": 107,
+      "restored": 1043,
+      "memory": 14973
+    },
+    "after": {
+      "cold": 660,
+      "restart": 37,
+      "restored": 369,
+      "memory": 7757
+    }
+  },
+  "runs": [
+    {
+      "order": "before then after",
+      "before": {
+        "sha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+        "node": "v24.14.0",
+        "memory": {
+          "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+          "entries": 128,
+          "headers": 128,
+          "references": 32,
+          "ms": 15003,
+          "cachedCheckMs": 3
+        },
+        "history": {
+          "sessions": 128,
+          "messagesPerSession": 24,
+          "cold": {
+            "ms": 1007,
+            "scans": 256
+          },
+          "restart": {
+            "ms": 103,
+            "scans": 0
+          },
+          "restored": {
+            "ms": 1043,
+            "scans": 256
+          },
+          "reused": 0
+        }
+      },
+      "after": {
+        "sha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+        "node": "v24.14.0",
+        "memory": {
+          "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+          "entries": 128,
+          "headers": 128,
+          "references": 32,
+          "ms": 7757,
+          "cachedCheckMs": 3
+        },
+        "history": {
+          "sessions": 128,
+          "messagesPerSession": 24,
+          "cold": {
+            "ms": 674,
+            "scans": 256
+          },
+          "restart": {
+            "ms": 38,
+            "scans": 0
+          },
+          "restored": {
+            "ms": 369,
+            "scans": 128
+          },
+          "reused": 128
+        }
+      }
+    },
+    {
+      "order": "after then before",
+      "before": {
+        "sha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+        "node": "v24.14.0",
+        "memory": {
+          "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+          "entries": 128,
+          "headers": 128,
+          "references": 32,
+          "ms": 14973,
+          "cachedCheckMs": 3
+        },
+        "history": {
+          "sessions": 128,
+          "messagesPerSession": 24,
+          "cold": {
+            "ms": 1057,
+            "scans": 256
+          },
+          "restart": {
+            "ms": 107,
+            "scans": 0
+          },
+          "restored": {
+            "ms": 1020,
+            "scans": 256
+          },
+          "reused": 0
+        }
+      },
+      "after": {
+        "sha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+        "node": "v24.14.0",
+        "memory": {
+          "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+          "entries": 128,
+          "headers": 128,
+          "references": 32,
+          "ms": 7764,
+          "cachedCheckMs": 3
+        },
+        "history": {
+          "sessions": 128,
+          "messagesPerSession": 24,
+          "cold": {
+            "ms": 655,
+            "scans": 256
+          },
+          "restart": {
+            "ms": 36,
+            "scans": 0
+          },
+          "restored": {
+            "ms": 368,
+            "scans": 128
+          },
+          "reused": 128
+        }
+      }
+    },
+    {
+      "order": "after then before",
+      "before": {
+        "sha256": "09b7a28a763dd939359d87997f499f886c44cab84f267fdd7f2f9e7452ac4b10",
+        "node": "v24.14.0",
+        "memory": {
+          "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+          "entries": 128,
+          "headers": 128,
+          "references": 32,
+          "ms": 14685,
+          "cachedCheckMs": 3
+        },
+        "history": {
+          "sessions": 128,
+          "messagesPerSession": 24,
+          "cold": {
+            "ms": 1061,
+            "scans": 256
+          },
+          "restart": {
+            "ms": 119,
+            "scans": 0
+          },
+          "restored": {
+            "ms": 1102,
+            "scans": 256
+          },
+          "reused": 0
+        }
+      },
+      "after": {
+        "sha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+        "node": "v24.14.0",
+        "memory": {
+          "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+          "entries": 128,
+          "headers": 128,
+          "references": 32,
+          "ms": 7737,
+          "cachedCheckMs": 4
+        },
+        "history": {
+          "sessions": 128,
+          "messagesPerSession": 24,
+          "cold": {
+            "ms": 660,
+            "scans": 256
+          },
+          "restart": {
+            "ms": 37,
+            "scans": 0
+          },
+          "restored": {
+            "ms": 370,
+            "scans": 128
+          },
+          "reused": 128
+        }
+      }
+    }
+  ]
+}

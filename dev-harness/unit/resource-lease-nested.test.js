@@ -31,6 +31,93 @@ function track(promise) {
 }
 const NO_TIMEOUT = 0;   // 租约超时设为「永远等」,死锁不能靠超时兜住 —— 要靠不排到不该排的队后面
 
+const internals = require('../lib/server-internals').loadServerInternals([
+  'createWorkflowResourcePool','acquireResourceLease','releaseResourceLease','resourceWaiters','resourceLeases','workflowNodeResourceSpecs','preferWorkflowResource','computeSchedulerStep',
+]);
+test('parked nodes reenter under the same cap and do not acquire a lease until a slot is free', async () => {
+  const {createWorkflowResourcePool,acquireResourceLease:take,releaseResourceLease:drop,resourceWaiters,resourceLeases}=internals;
+  const pool=createWorkflowResourcePool(2);
+  for(let round=0;round<8;round++) {
+    const hold=await take('other',res('file:x'));
+    const a=pool.admit(),b=pool.admit();
+    assert.equal(pool.admit(),null);
+    const wait=track(take('a',res('file:x'),null,null,0,a));
+    await pool.next();
+    assert.equal(pool.parked(),1);
+    const c=pool.admit();
+    drop(hold);
+    assert.equal(resourceLeases.size,0);
+    assert.equal(resourceWaiters.length,1);
+    assert.equal(wait.settled,false);
+    c.finish();
+    await wait.done;
+    assert.ok(wait.token);
+    assert.equal(pool.parked(),0);
+    assert.equal(pool.admit(),null);
+    drop(wait.token);
+    a.finish(); a.finish(); b.finish();
+    assert.equal(pool.available(),2);
+    assert.equal(resourceWaiters.length,0);
+  }
+});
+
+test('stop and timeout release a parked reservation without leaking a workflow slot', async () => {
+  const {createWorkflowResourcePool,acquireResourceLease:take,releaseResourceLease:drop,resourceWaiters}=internals;
+  for(const stop of [true,false]) {
+    const pool=createWorkflowResourcePool(1),ctrl=new AbortController();
+    const hold=await take('holder',res('read:file:z'));
+    const a=pool.admit();
+    const wait=track(take('a',res('file:z'),ctrl.signal,null,20,a));
+    const b=pool.admit();
+    if(stop) ctrl.abort();
+    else await sleep(70);
+    const independent=await take('other-reader',res('read:file:z'),null,null,100);
+    drop(independent);
+    if (!stop) assert.equal(wait.settled,false,'a caught timeout needs a slot before returning to a tool loop');
+    b.finish();
+    await wait.done;
+    assert.equal(wait.error?.name,stop?'AbortError':'ResourceTimeoutError');
+    a.finish();
+    drop(hold);
+    assert.equal(pool.available(),1);
+    assert.equal(resourceWaiters.length,0);
+  }
+});
+
+test('a parked file does not hide a different release in another workflow', async () => {
+  const {createWorkflowResourcePool,acquireResourceLease:take,releaseResourceLease:drop,
+    preferWorkflowResource,computeSchedulerStep}=internals;
+  const pool=createWorkflowResourcePool(1);
+  const x=await take('external:x',res('file:x')), y=await take('external:y',res('file:y'));
+  const a=pool.admit(), waitX=track(take('crew:a',res('file:x'),null,null,0,a));
+  const step=computeSchedulerStep([
+    {id:'a',status:'waiting_resource'},
+    {id:'another-x',status:'queued',resources:['file:x']},
+    {id:'b',status:'queued',resources:['file:y']},
+  ],{inFlightIds:['a'],concurrency:1,availableSlots:pool.available(),isTerminal:()=>false,preferResource:preferWorkflowResource('crew',cwd)});
+  assert.deepEqual(step.toDispatch,['b']);
+  const b=pool.admit(), waitY=track(take('crew:b',res('file:y'),null,null,0,b));
+  drop(y);
+  await waitY.done;
+  assert.ok(waitY.token);
+  assert.equal(waitX.settled,false);
+  drop(waitY.token); b.finish();
+  drop(x); await waitX.done;
+  drop(waitX.token); a.finish();
+  assert.equal(pool.available(),1);
+});
+
+test('only CLI spawn attempts add the actual workspace to node declarations', () => {
+  const {workflowNodeResourceSpecs}=internals;
+  const node={engine:'claude',resources:['file:out']};
+  assert.deepEqual(workflowNodeResourceSpecs(node,cwd).map(s=>s.type),['file']);
+  const cli=workflowNodeResourceSpecs(node,cwd,'write');
+  assert.ok(cli.some(r=>r.target===cwd && r.type==='workspace' && r.mode==='write'));
+  assert.equal(workflowNodeResourceSpecs(node,cwd,'read').at(-1).mode,'read');
+  assert.equal(workflowNodeResourceSpecs({...node,resources:['workspace:'+cwd]},cwd,'read').length,1);
+  assert.deepEqual(workflowNodeResourceSpecs({engine:'openai'},cwd),[]);
+});
+
 test('[L1a] 节点持有 workspace 租约、别的组在等它:节点自己 workspace 下的工具级请求立刻拿到,不排在那个等待者后面', async () => {
   const nodeA = await acquireResourceLease('runX:A', res('workspace:' + cwd), null, null, NO_TIMEOUT);
   assert.ok(nodeA, 'A 的节点级租约拿到');
@@ -126,8 +213,35 @@ test('[L2] signal 已经 aborted:直接以 AbortError 拒,不留在等待队列�
   assert.equal(another.settled, true, 'H 释放后 Y 立刻拿到');
   assert.ok(another.token);
   releaseResourceLease(another.token);
-  // 没有冲突时已 aborted 的 signal 不影响直接放行(行为不变:只在「要入队」时才判)。
-  const free = await acquireResourceLease('Z', res('file:' + path.join(cwd, 'free.txt')), ac.signal, null, NO_TIMEOUT);
-  assert.ok(free);
-  releaseResourceLease(free);
+  // Cancellation applies even on the uncontended path. Never start work after Stop.
+  await assert.rejects(acquireResourceLease('Z', res('file:' + path.join(cwd, 'free.txt')), ac.signal, null, NO_TIMEOUT), { name:'AbortError' });
+});
+
+test('a relayed node stays parked until its last parallel tool wait ends', () => {
+  const vm = require('node:vm');
+  const { functionBlock } = require('../lib/source-slice');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/08-agent-runs.js'), 'utf8');
+  const update = vm.runInNewContext('const nodeResourceWaits = new WeakMap(), nodeWaitClocks = new WeakMap();' + functionBlock(source, 'setNodeWaitClock') + functionBlock(source, 'updateNodeResourceWait') + '; updateNodeResourceWait');
+  const node = { status: 'running', attempts: 1 };
+  for (const waitId of ['a','b']) update(node, { state: 'waiting', waitId, resources: [waitId], blockers: [{ group: 'peer-' + waitId }] });
+  update(node, { state: 'acquired', waitId: 'b' });
+  assert.equal(node.status, 'waiting_resource');
+  assert.deepEqual([...node.waitingForResources], ['a']);
+  assert.equal(node.resourceBlockers[0].group, 'peer-a');
+  update(node, { state: 'released', waitId: 'a' });
+  assert.equal(node.status, 'running');
+});
+
+test('overlapping permission and resource waits pause the wrap-up clock only once', () => {
+  const vm = require('node:vm');
+  const { functionBlock } = require('../lib/source-slice');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/08-agent-runs.js'), 'utf8');
+  const pause = vm.runInNewContext('const nodeWaitClocks = new WeakMap();' + functionBlock(source, 'setNodeWaitClock') + ';setNodeWaitClock');
+  const node = { modelStartedAt: new Date(0).toISOString(), wrapUpDeadlineAt: new Date(180000).toISOString() };
+  pause(node, 'resource', true, 1000);
+  pause(node, 'permission', true, 2000);
+  pause(node, 'resource', false, 145000);
+  pause(node, 'permission', false, 151000);
+  assert.equal(Date.parse(node.modelStartedAt), 150000);
+  assert.equal(Date.parse(node.wrapUpDeadlineAt), 330000);
 });

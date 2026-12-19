@@ -96,6 +96,10 @@
         "tokens": 10000000
       },
       {
+        "match": "deepseek-flash",
+        "tokens": 1000000
+      },
+      {
         "match": "deepseek",
         "tokens": 131072
       },
@@ -417,7 +421,7 @@
       "subagent": "10a288244c5a4dc5c4097d8f20717d32f65d72c252a150c86d9e8b8ce5ca5803"
     },
     "ruleSchema": 1,
-    "rulesSha256": "8b6a9b517a64b7c38d863e9b6ac37fe14605f63ae4a9d7bf82995871ef792818"
+    "rulesSha256": "2cf0350864a7bf06ecadd0a63a471c774d60a86773b122314635b09afcc870c5"
   },
   "permission": {
     "modes": [
@@ -427,13 +431,13 @@
       "auto",
       "bypass"
     ],
-    "nativeToolCount": 122,
+    "nativeToolCount": 131,
     "tierCounts": {
-      "edit": 27,
-      "exec": 24,
-      "read": 71
+      "edit": 28,
+      "exec": 26,
+      "read": 77
     },
-    "tierMapSha256": "427104654433c809c0aa9b50146bae5f70204005e3590c5b940a62368548c165"
+    "tierMapSha256": "1dc2cae7bdc0e07d5fe23e007a1e00f246b27d313dfc0e6fe28ab3da2c0345cd"
   },
   "persistence": {
     "durableJsonStoreApi": [
@@ -450,11 +454,11 @@
     ]
   },
   "routing": {
-    "decisionPoints": 175,
+    "decisionPoints": 207,
     "problems": 0,
-    "routeAuthEntries": 161,
-    "routeAuthSha256": "34604bcdb8c0d1f75f0a393b95cd11cbe8414419a0f09d76333d1750627ea5ae",
-    "runtimeRouteAuthSha256": "8e985a81427132a40c8716e3cac732652c58df66b507a8e0a801d2f93c847467",
+    "routeAuthEntries": 193,
+    "routeAuthSha256": "f947f0958c399e398d0ad18ed472a9979777920eb029ffd6e8d8c6a4a82b3a3d",
+    "runtimeRouteAuthSha256": "460b973f497f442d97565dcbdf46c90feb76eda9b6424c316d4a82d4b4268b3d",
     "warnings": 0
   },
   "schema": 1

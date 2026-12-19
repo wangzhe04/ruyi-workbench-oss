@@ -776,7 +776,7 @@ try {
   for (const socket of openSockets) { try { socket.end(); } catch { /* ignore */ } }
   if (cdp) cdp.close();
   killTree(browser);
-  stopRuyiTestBrowsers();
+  stopRuyiTestBrowsers(profile);
   killTree(server);
   if (provider) await new Promise(resolve => provider.close(resolve));
   await sleep(300);

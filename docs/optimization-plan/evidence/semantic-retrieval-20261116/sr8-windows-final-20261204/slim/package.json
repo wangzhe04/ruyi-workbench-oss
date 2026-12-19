@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "variant": "slim",
+  "source": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "productTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "displayVersion": "3.0.1",
+  "result": "pass",
+  "package": {
+    "file": "Ruyi-slim.zip",
+    "bytes": 254887408,
+    "sha256": "5de90616b8f996d920a674d75a06e54e66771088a4c90659e5717479fbdc9dcc",
+    "files": 985,
+    "entries": 1113
+  },
+  "packagedServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "packagedExeSha256": "f1f2274fdd21e98a79d63726f21098ac5e65b61056e96d4259fd295625e88a62",
+  "packagedNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "model": {
+    "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "weight": "onnx/model_q4.onnx_data",
+    "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+    "weightBytes": 174028800
+  },
+  "rawQualificationSha256": "8740ec7805c776d933babac2394ffdfaf99854f3ad601f5217e2c4cc13e48355",
+  "qualificationProjection": "Stage, archive and scenario data roots use relative paths.",
+  "files": {
+    "build.json": "d0e0da8e8bae8b889cbea24b5723b742cd44a211807be6e7b13fb47f587e9f58",
+    "install.json": "2401f02abac3eaa91088e124a30a58f7c758562affd56d777f885eb2aad2e20d",
+    "network-guard.ndjson": "a870667b5d896d91d2147925e5e1a11b87e0c200ffc20298b0d7c7893d1b1e1e",
+    "pool-exe.json": "edaa6b57d0b7047f40a5ace4b0af0272b6ac994b7de798aa46a320356c9291e6",
+    "pool-exe.log": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f",
+    "pool-node.json": "a9ad632d9ae5307427e06fa975aec470e441111162a7190fb8730348644c9360",
+    "pool-node.log": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f",
+    "previous-package-comparison.json": "f7435aa8ada97ec9b1635f22bcbd8ffbabc5ca04abda1064aac3982d628e0f3c",
+    "qualification.json": "56f260c65a278f29e8b2c433ba018c65be069ccc554301b3bad4e65d99a23d04",
+    "semantic.json": "6c6e7e8430bf2d16fccaed4d82451311be40848c9d5a26d7d14d744bb184a811",
+    "stage-census.json.gz": "0cbdd06f73e547240e140705955ea90eb7c557cf5c54c4cea623eb24b01ddd17",
+    "zip-readback.json.gz": "6d4fedb4cd7d5ca7abd885956ece99fa1ce60611b98e60e172395c7455ad3e11"
+  }
+}

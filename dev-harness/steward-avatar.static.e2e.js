@@ -104,7 +104,10 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   // 123-M2（37 号文 §3.5）：安静卡的「稍后」改成真 snooze 之后，建不成那条 reminder 要 toast
   // 一句（成功才收卡）。toast 住 util.js（零 import 的叶子）。形态仍然不变：本域内相对路径、
   // 零第三方库、零裸包名。
-  "import { toast } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示",
+  // 2026-12 走查 P0 重钉：同一条 util.js import 多带一个名字 CONFIG_CHANGED_EVENT —— 配置换新的那一个事件（向导一步一存、
+  // 设置页保存、状态重拉都派它），壳层听它重判「先接一个模型」那道闸。仍是【同一条】import（不另起第二条）；
+  // 形态不变：本域内相对路径、零第三方库、零裸包名。
+  "import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名",
   // 117j UX-F3（重钉来源：本波交付，27 号文 §11.7 走查 P2）：白名单加第八条 —— Esc 逐层的那个栈。
   // 它住 steward-chips.js（零 import 的叶子），壳层 import 它是为了出【那一处】 document keydown。
   // 形态仍然不变：本域内相对路径、零第三方库、零裸包名。
@@ -127,6 +130,9 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   // 债都一并还了（shell-mode.js 不 import 任何 steward-* 模块，故不构成循环）。
   // 形态仍然不变：相对路径、零第三方库、零裸包名。
   "import { SHELL_MODE_STORAGE_KEY } from './shell-mode.js';",
+  // 151 阶段 1E：管家输入框的 disabled 与工作数据维护闸门共管。来源是零 import 的纯叶子（不 import 任何 steward-* 模块，
+  // 不构成循环）；形态仍是本域内相对路径、零第三方库、零裸包名。
+  "import { setComposerDisabled } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框的 disabled 与维护闸门共管",
 ]), `D2 steward-shell.js 的 import 只有本域内相对路径、零第三方库、零裸包名：实测 ${JSON.stringify(importLines)}`);
 ok(stewardShell.includes("import { derivePresence, presenceLabelKey } from './steward-presence.js';"),
   'D3 derivePresence/presenceLabelKey 来自 steward-presence.js（渲染只是纯函数结果的落地）');

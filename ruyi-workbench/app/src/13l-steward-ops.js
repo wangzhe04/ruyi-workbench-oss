@@ -7,9 +7,8 @@
 //   config_get / config_set / playbook_draft / skill_toggle。
 // 全部函数体自原 13g-steward.js 逐字节搬来,零行为改动;工具门控壳与注册表仍在 13g。
 //
-// ctx.userPressed 的两处读点(config_set 与 skill_toggle 的「须确认」判定)随实现一起搬到本文件。
-// steward-tools.static ⑦ 的出现处白名单已随之重钉:全仓唯一把它置 true 的地方仍只有 13h 的
-// POST /api/steward/act 执行路径,读它的代码行仍恰好两处,只是这两处从 13g 挪到了这里。
+// ctx.userPressed 在这里区分设置、技能的手动确认与用户主动重跑。
+// 13q 的 POST /api/steward/act 是唯一置 true 的入口。读点由 steward-tools.static ⑦ 锁定。
 //
 // 依赖纪律(§11.3):本文件只引用拼接顺序在它之前的模块符号(00/01/02/04/05/06/06d/06i/07/08/12/13/
 // 13b/13d/13i/13j …),全部后向边;它自己的符号只被 13g 的路由与注册表引用,同样是后向边。
@@ -46,7 +45,7 @@ async function stewardImplRunsStatus(args, ctx, config) {
   let sessionIds = [];
   if (explicit) sessionIds = [explicit];
   else {
-    const index = await getPretenderProjectionIndex().catch(() => null);
+    const index = await getPretenderProjectionIndex().catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
     sessionIds = ((index && index.sessions) || []).filter(row => row.card).map(row => row.sessionId);
   }
   const runs = [];
@@ -54,7 +53,7 @@ async function stewardImplRunsStatus(args, ctx, config) {
     if (runs.length >= STEWARD_RUNS_MAX) break;
     const head = await stewardReadSessionHead(sid);
     if (stewardRawKind(head) === 'steward') continue;
-    for (const run of await listAgentRuns(sid).catch(() => [])) {
+for (const run of await listAgentRuns(sid).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; })) {
       if (runs.length >= STEWARD_RUNS_MAX) break;
       const live = activeAgentRuns.get(run.id);
       const mem = live && live.run ? live.run : run;
@@ -154,7 +153,7 @@ async function stewardImplUsage(args) {
     .slice(0, 20)
     .map(([sid, bucket]) => ({ sessionId: sid, ...bucket }));
   const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-31).map(([d, bucket]) => ({ day: d, ...bucket }));
-  return { ok: true, scope: { sessionId: sessionId || '', day: day || '' }, total, steward, bySession: topSessions, byDay: days };
+  return { ok: true, provenance: 'historical_usage', identityAuthority: false, scope: { sessionId: sessionId || '', day: day || '' }, total, steward, bySession: topSessions, byDay: days };
 }
 
 // 8) steward_health —— computeHealth 的原始项(人话映射留给前端/管家自己说)。
@@ -272,6 +271,21 @@ async function stewardImplDecide(args, ctx, config) {
   // 现在拒绝类跳过永久豁免 / 代批十道闸与权限档判定(目标待决存在、没有被用户当面坐着,这两道前置闸仍在);
   // 放行类(allow / approve / answer)一个字不松。决策日志照常记,mayAct 如实写 'auto'。
   const refusing = action === 'deny' || action === 'reject';
+  // 3.1 发布前复核:新的付费生成提交(06i stewardPaidSubmissionReason:media_generate 不带 taskId)。智能自动档正是因为它才停下来问
+  // (07 nativeToolGate);它不在五类豁免里、也没有任何闸咬得住,修前全自动线程里管家可以替用户批掉一次计费。现在放行类在任何档位
+  // 一律交回用户,排在永久豁免与代批十道闸之前(代批放得行的类别也不能把它带过去);拒绝类照常可以;带 taskId 的续取不受影响。
+  if (type === 'permission' && !refusing && toolName === 'retry_node') {
+    return stewardFail('propose_required', '重试代理节点须由你亲自确认。', {
+      reason:'node_retry', missionId, interventionId, type, toolName, tier, permissionMode,
+      delegable:false, blockedBy:'node_retry',
+    });
+  }
+  if (type === 'permission' && !refusing && stewardPaidSubmissionReason(toolName, current.input)) {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次是一次新的付费生成提交(会向服务商计费,提交后无法撤回)—— 这一条必须你亲自决定`, {
+      reason: 'paid_generation', missionId, interventionId, type, toolName, tier, permissionMode,
+      delegable: false, blockedBy: 'paid_generation',
+    });
+  }
   // 2026-10:命令是拼出来 / 编码出来 / 求值出来的(06i stewardAutoAskIndirect,智能自动正是因为它才停下来问):
   // 不在五类豁免里,但管家同样判不出它真正要跑什么 —— 放行类一律交回用户,拒绝类照常可以。
   if (type === 'permission' && !exemptHit && !refusing && stewardAutoAskIndirect(exemptInput)) {
@@ -323,7 +337,10 @@ async function stewardImplDecide(args, ctx, config) {
       ? `工具 ${safeTool} 属于永久豁免清单`
       : (exemptHit.by === 'structured_write'
         ? `工具 ${safeTool} 这次是写型网络请求,命中了永久豁免清单的「${categoryLabel}」类`
-        : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`);
+        // 3.1 复核 #2:桥接的删文件工具(06i stewardExemptStructuredDelete)不是命令文本,如实说是哪一种动作。
+        : (exemptHit.by === 'structured_delete'
+          ? `工具 ${safeTool} 这次要删除文件或文件夹,命中了永久豁免清单的「${categoryLabel}」类`
+          : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`));
     const exemptScan = stewardExemptHits(toolName, exemptInput);
     // 107-S1 ①(46 号文 §5 ⑦b):摘录提前到【判之前】算 —— 闸 5 要的不只是「原文多长」,还要
     // 「真正交给管家的那一段有没有被截」(脱敏会把短值撑长,300 字以内的原文照样可能截)。
@@ -506,20 +523,23 @@ const STEWARD_RUN_ACTION_KIND = Object.freeze({ resume: 'failed', retry_node: 'f
 // 它被停没停 -> stewardStoppedTarget 只看 head 那一半,不凭空拦)。执行序上这道闸排在分级【之前】,
 // 拦下了就不会再读第二次。
 async function stewardReadRunSnapshot(sessionId, runId) {
-  try { return safeJsonParse(await fsp.readFile(agentRunFile(sessionId, runId), 'utf8'), null); }
-  catch { return null; }
+  try { return await readAgentRunSnapshot(sessionId, runId); }
+  catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }
 }
-async function stewardRunResumeTier(sessionId, runId, config) {
-  let raw = null;
+async function stewardRunResumeTier(sessionId, runId, config, manual = false) {
+  let run = null;
   try {
-    raw = await fsp.readFile(agentRunFile(sessionId, runId), 'utf8');
+    run = await readAgentRunSnapshot(sessionId, runId);
   } catch (error) {
+    if (String(error && error.code || '').startsWith('work_data')) throw error;
     // 快照【根本不存在】≠「不敢续跑」:那是「没有这条班组可续」,核心自己会回 run_action_failed,
     // 拿它当危险来挡会把一个 not-found 说成安全问题。其余读失败(权限/IO)一律按不安全处理。
     return (error && error.code === 'ENOENT') ? 'missing' : 'unknown';
   }
-  const run = safeJsonParse(raw, null);
   if (!run) return 'unknown';
+  // Cold resume reopens every failed branch. Only an explicit user action can use that path
+  // on a settled failure. Automatic recovery must use the scoped node retry and its budget.
+  if (!manual && ['failed', 'partial', 'stopped', 'cancelled', 'succeeded'].includes(run.status)) return 'manual_resume_required';
   return String(classifyRunResumeTier(run, await agentRunPermissionMode(sessionId, config || {})).tier || '');
 }
 async function stewardImplRunAction(args, ctx, config) {
@@ -551,18 +571,29 @@ async function stewardImplRunAction(args, ctx, config) {
   // 条件是【用户不在跟前】:POST /api/steward/act 与 /api/steward/relay 都给 trigger:'user',于是
   // 「降级成按钮、用户自己按」那条路照旧走得通;没有 trigger 的调用面(工具循环里模型直接调、
   // 进程内直调)按 fail-closed 一并拦下 —— 那些面上做决定的仍然是模型,不是人。
-  if (STEWARD_RUN_ADVANCING.includes(action) && !stewardUserDirected(ctx)) {
-    const stoppedWhich = stewardStoppedTarget(head, await stewardReadRunSnapshot(sessionId, runId));
+  // A user-present model turn also has trigger:'user'. Only a button press can select the
+  // existing manual retry path, after the target thread's permission check above.
+  const manual = (action === 'retry_node' || action === 'resume') && ctx.userPressed === true;
+  const automaticRetry = action === 'retry_node' && !manual;
+  let retry;
+  if (STEWARD_RUN_ADVANCING.includes(action) && (automaticRetry || !stewardUserDirected(ctx))) {
+    const snapshot = await stewardReadRunSnapshot(sessionId, runId);
+    const stoppedWhich = stewardStoppedTarget(head, snapshot);
     if (stoppedWhich) {
       return stewardFail('propose_required', stewardStoppedRefusal(stoppedWhich), {
         reason: 'target_stopped', sessionId, runId, action, permissionMode, stopped: stoppedWhich,
       });
     }
+    if (automaticRetry) {
+      const target = snapshot?.nodes?.find(n => n.id === args.nodeId);
+      if (!target || target.status !== 'failed') return stewardFail('run_action_failed', '只能自动重试失败的节点。', { sessionId, runId, action });
+      retry = { expectedAttempt: Number(target.attempts) || 0 };
+    }
   }
   // 116-3 P0-4:第六道闸。放在 mayAct 之后、真正下发命令之前 —— 权限档允许不代表这条班组
   // 「重启后自动跑起来」是安全的(那是 run 快照自己的分级,与线程权限档正交)。
   if (action === 'resume') {
-    const resumeTier = await stewardRunResumeTier(sessionId, runId, config);
+    const resumeTier = await stewardRunResumeTier(sessionId, runId, config, manual);
     if (resumeTier !== 'auto_resumable' && resumeTier !== 'missing') {
       return stewardFail('propose_required', `这条班组重启后被判为「${stewardSanitizeText(resumeTier || '未知')}」,自动续跑不安全;把它作为提议交给用户按,不要重试`, {
         reason: 'resume_tier', sessionId, runId, action, permissionMode, resumeTier,
@@ -572,10 +603,14 @@ async function stewardImplRunAction(args, ctx, config) {
   const cmd = await agentRunActionCommand({
     sessionId, runId, action,
     nodeId: args.nodeId,
+    ...(automaticRetry ? { retry, allowPrompt: false } : {}),
     text: args.message == null ? '' : String(args.message).slice(0, STEWARD_STEER_TEXT_MAX),
   });
   if (!cmd) return stewardFail('invalid_request', `unsupported action: ${stewardSanitizeText(action)}`);
   const body = cmd.body || {};
+  if (automaticRetry && ['confirmation_required', 'retry_unavailable'].includes(body.reason)) {
+    return stewardFail('propose_required', body.error, { reason: body.reason, sessionId, runId, action, nodeId: args.nodeId });
+  }
   if (body.ok !== true) return stewardFail('run_action_failed', String(body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
   // pause/stop 可由 resume 撤销;推进类动作没有对称撤销原语,如实标注不可撤销。
   const undoRef = action === 'pause' || action === 'stop'
@@ -627,9 +662,6 @@ async function stewardSourceUserTexts(sourceRef) {
     && !(m.meta && typeof m.meta === 'object' && (m.meta.origin === 'inbox' || m.meta.origin === 'steward' || m.meta.origin === 'agent_wake'))
     && m.source !== 'mission-driver');
   return own.length ? own.map(m => String(m.content == null ? '' : (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))) : null;
-}
-async function stewardSourceIsUserMessage(sourceRef) {
-  return (await stewardSourceUserTexts(sourceRef)) !== null;
 }
 // 行动经验只引用已落盘、带明确成败的真实工具调用。只提供脱敏后的动作摘要,不把网页/工具正文当偏好。
 async function stewardSourceActivityTexts(sourceRef) {
@@ -891,7 +923,9 @@ async function stewardImplMissions(args, ctx, config) {
   const missions = aggregate.rows.map(row => {
     const mission = {
       missionId: row.missionId,
-      title: stewardSanitizeText(row.title),
+      // 未归类事项的 title 取自线程标题（threads[0]），同样过旧数据兜底（1B2 复审：覆盖缺口）；用户自起的不动。
+      title: stewardSanitizeText(row.derived && !(row.threads && row.threads[0] && row.threads[0].titleSource === 'user')
+        ? PrivacyGateway.legacyLabelGuard(String(row.title || ''), SESSION_AUTO_TITLE_CHARS) : row.title),
       workspace: stewardSanitizeText(nameOf(row.workspace && row.workspace.path)),
       goal: stewardSanitizeText(row.goal).slice(0, 400),
       aggregateState: row.aggregateState,
@@ -906,7 +940,7 @@ async function stewardImplMissions(args, ctx, config) {
       derived: row.derived,
       threads: row.threads.map(thread => ({
         sessionId: thread.sessionId,
-        title: thread.title,
+        title: thread.title && (thread.titleSource === 'user' ? thread.title : PrivacyGateway.legacyLabelGuard(thread.title, SESSION_AUTO_TITLE_CHARS)),   // 150 审查 3:修前落盘的标题可能截在值中间
         state: thread.state,
         stateLabel: thread.stateLabel,
         workspace: stewardSanitizeText(nameOf(thread.cwd)),   // W7:同上
@@ -925,7 +959,10 @@ async function stewardImplMissions(args, ctx, config) {
   // total 才是库里一共有多少。
   const limit = stewardClampInt(args && args.limit, 1, STEWARD_MISSIONS_LIMIT_MAX, STEWARD_MISSIONS_LIMIT_DEFAULT);
   const shown = missions.slice(0, limit);
-  return { ok: true, missions: shown, count: shown.length, total: missions.length, truncated: missions.length > shown.length, limit };
+  // 150 号文 §4 P8:事项标题、目标、验收项、线程标题与摘要都来自别的线程 —— 与 steward_thread_status /
+  // threads_search 同口径整份过 foreignView,外线程代号换成占位文字,而不是让网关把整份结果扣成
+  // privacy.tool_result_withheld(管家就看不到任何事项)。
+  return stewardForeignProjection({ ok: true, missions: shown, count: shown.length, total: missions.length, truncated: missions.length > shown.length, limit });
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -948,23 +985,66 @@ async function stewardImplMissions(args, ctx, config) {
 // 后者是围栏信息(31 号文红线 2),而管家要的只是「有哪些可选」。
 // ════════════════════════════════════════════════════════════════════════════
 
+// 派发前的候选仅作建议，不代替用户启用技能。用目录词项给出可核对的匹配依据。
+// 精确点名优先于名称、描述；先对整个目录排序，再分页，不让排在第 41 位的技能消失。
+function stewardRankResources(rows, task, fields) {
+  if (!task) return [];
+  const terms = new Set(retrievalTerms(task).filter(term => term[0] !== '#' && !/^(?:mcp|skill[s]?|the|and|for|with|use|使用|帮我|技能|线程|任务|工具|需要|请用|一个|进行)$/.test(term)));
+  const ranked = rows.map(row => {
+    if (row.available === false) return { row, score: 0 };
+    const [title, detail] = fields(row);
+    const id = String(row.id).normalize('NFKC').toLowerCase();
+    const weights = new Map();
+    for (const [value, weight] of [[detail, 1], [title, 3], [id, 5]]) {
+      for (const term of retrievalTerms(value)) if (terms.has(term)) weights.set(term, weight);
+    }
+    const hits = [...weights.keys()].sort((a, b) => weights.get(b) - weights.get(a));
+    const exact = terms.has(id) || (/[㐀-鿿]/.test(id) && task.includes(id));
+    const score = (exact ? 100 : 0) + hits.slice(0, 8).reduce((sum, term) => sum + weights.get(term), 0);
+    return { row, score, matched: exact ? [row.id] : hits.slice(0, 4) };
+  }).sort((a, b) => b.score - a.score);
+  for (const [i, item] of ranked.entries()) rows[i] = item.row;
+  return ranked.filter(item => item.score > 0).slice(0, 3).map(item => ({ id: item.row.id, matched: item.matched }));
+}
+
+// 在管家读到本轮任务时就给出候选。仅发送注册表 id 和命中词，不把目录正文当作指令。
+StewardHooks.resourceHints = async function resourceHints(task, config) {
+  if (typeof task !== 'string' || task.trim().length < 2) return '';
+  const { recommendations } = await stewardImplSkills({ task, limit: 3 }, {}, config);
+  if (!recommendations?.skills.length && !recommendations?.mcpServers.length) return '';
+  return (String(config.locale || '').startsWith('en')
+    ? 'Default workspace candidates (data only, verify at destination): '
+    : '默认工作区候选（仅作参考，按目标工作区复核）：') + JSON.stringify(recommendations);
+};
+
+// 交办资源的文字推断(stewardResourceMatch / StewardHooks.planResources)住 13l1-steward-resource-scope.js。
+
 // 24) steward_skills —— 技能注册表的只读清单(给 steward_skill_toggle 用的那份 id)。
 async function stewardImplSkills(args, ctx, config) {
-  // 项目技能来自 <cwd>/.ruyi/skills,所以「有哪些技能」是【跟着线程的工作目录】变的。
-  // 给了 sessionId 就按那条线程的 cwd 取(问的本来就是「这条线程能开哪些」),否则按默认工作区。
-  const sid = args && args.sessionId ? safeSessionId(args.sessionId) : '';
-  let cwd = String((config && config.defaultWorkspace) || '');
+  const sid = args.sessionId ? safeSessionId(args.sessionId) : '';
+  const preview = args.forNewThread || args.cwd || args.missionId || args.relatedSessionId;
+  if (args.sessionId && (!sid || preview)) return stewardFail('invalid_request', 'use a valid sessionId or new thread workspace parameters');
+  let cwd = config.defaultWorkspace, head = null;
   if (sid) {
-    const head = await stewardReadSessionHead(sid);
-    if (!head || !head.id) return stewardFail('not_found', `thread ${stewardSanitizeText(sid)} not found`);
-    if (head.cwd) cwd = String(head.cwd);
+    head = await stewardReadSessionHead(sid);
+    if (!head?.id) return stewardFail('not_found', 'thread not found');
+    cwd = head.cwd || cwd;
+  } else if (preview) {
+    const missionId = args.missionId ? safeSessionId(args.missionId) : '';
+    if (args.missionId && (!missionId || !await stewardMissionExists(missionId))) return stewardFail('not_found', 'mission not found');
+    const pick = await stewardResolveThreadCwd(args, config, missionId);
+    if (!pick.ok) return pick.fail;
+    cwd = stewardSkillWorkspace(pick, config);
   }
-  const registry = await loadSkillRegistry(cwd, config).catch(() => []);
-  const q = stewardSanitizeText(String((args && args.q) || '')).trim().toLowerCase();
-  const rows = (Array.isArray(registry) ? registry : [])
-    .filter(e => e && e.kind === 'skill')
-    .filter(e => !q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q))
-    .slice(0, STEWARD_CATALOG_ROWS)
+  const offset = stewardClampInt(args.offset, 0, Number.MAX_SAFE_INTEGER, 0);
+  const limit = stewardClampInt(args.limit, 1, STEWARD_CATALOG_ROWS, STEWARD_CATALOG_ROWS);
+  const registry = args.kind === 'mcp' ? [] : await loadSkillRegistry(cwd, config);
+  const q = stewardSanitizeText(args.q || '').trim().toLowerCase();
+  const matches = registry.filter(e => e.kind === 'skill' && (!q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q)));
+  const task = stewardSanitizeText(args.task || '').slice(0, 2000).normalize('NFKC').trim().toLowerCase();
+  const skills = stewardRankResources(matches, task, e => [e.name, e.description]);
+  const selected = effectiveSkillSelection(head, config);
+  const rows = matches.slice(offset, offset + limit)
     .map(e => ({
       id: stewardSanitizeText(String(e.id || '')),
       name: stewardSanitizeText(String(e.name || '')).slice(0, 60),
@@ -974,7 +1054,42 @@ async function stewardImplSkills(args, ctx, config) {
       available: e.available !== false,
       unavailableReason: e.available === false ? stewardSanitizeText(String(e.unavailableReason || '')).slice(0, 120) : '',
     }));
-  return { ok: true, sessionId: sid, total: rows.length, skills: rows };
+  for (const row of rows) {
+    row.enabled = selected.some(s => typeof s === 'string' ? s === row.id : s.id === row.id && (!s.source || s.source === row.source));
+  }
+
+  // 只读已启用的连接器和当前配置对应的工具名缓存，不为盘点另发握手或执行工具。
+  const servers = [];
+  const toolNames = new Map();
+  if (args.kind !== 'skill') {
+    const inventory = await buildMcpConnectorInventory(config);
+    const resolved = new Map(resolveExternalMcpServers(config).map(e => [e.id, e]));
+    const unique = new Map(inventory.map(row => [row.id, row]));
+    for (const row of unique.values()) {
+      const entry = resolved.get(row.id);
+      const known = entry ? cachedMcpToolNames(entry) : null;
+      const names = (known || []).filter(toolName =>
+        !bridgedToolDisabledByPolicy({ serverId: row.id, toolName }, config, sessionDesktopToolsOf(head)));
+      const label = stewardSanitizeText(redact(entry?.label || row.label || row.id)).slice(0, 80);
+      const matched = q ? names.filter(name => name.toLowerCase().includes(q)) : [];
+      if (q && !matched.length && !`${row.id} ${label}`.toLowerCase().includes(q)) continue;
+      if (task) toolNames.set(stewardSanitizeText(row.id), names.join(' '));
+      const blocked = !entry ? 'disabled' : config.bridgeExternalToolsToProvider === false ? 'bridge_disabled'
+        : Array.isArray(head?.mcpServers) && !head.mcpServers.includes(row.id) ? 'outside_thread_selection' : '';
+      servers.push({
+        id: stewardSanitizeText(row.id), label, source: row.source, connected: known !== null,
+        available: !blocked, unavailableReason: blocked, toolCount: known ? names.length : null,
+        tools: (matched.length ? matched : names).slice(0, 6).map(name => stewardSanitizeText(name).slice(0, 80)),
+      });
+    }
+  }
+  const mcpServers = stewardRankResources(servers, task, s => [s.label, toolNames.get(s.id)]);
+  return {
+    ok: true, sessionId: sid, total: matches.length, skills: rows,
+    ...(task ? { recommendations: { skills, mcpServers } } : {}),
+    mcpTotal: servers.length, mcpServers: servers.slice(offset, offset + limit),
+    nextOffset: offset + limit < Math.max(matches.length, servers.length) ? offset + limit : null,
+  };
 }
 
 // 25) steward_providers —— 端点与模型的只读目录(掩码:不给 key、不给 baseUrl)。
@@ -1076,9 +1191,6 @@ function stewardExternalBlock(kind, source, text) {
 function stewardEyesTake(ctx, config, chars) {
   const budgetChars = stewardClampInt(config && config.stewardReadBudgetChars, 4000, 400000, 48000);
   const bucket = stewardReadBucket(String((ctx.session && ctx.session.id) || 'steward'), stewardTurnKeyOf(ctx));
-  if (bucket.calls >= STEWARD_READ_CALLS_PER_TURN) {
-    return stewardFail('quota_exceeded', `steward read quota exhausted for this turn (${STEWARD_READ_CALLS_PER_TURN} reads); answer from what you already have instead of retrying`);
-  }
   if (bucket.chars >= budgetChars) {
     return stewardFail('budget_exceeded', `steward read budget exhausted for this visit (${budgetChars} chars, stewardReadBudgetChars); answer from what you already have instead of retrying`);
   }
@@ -1129,7 +1241,9 @@ async function stewardImplWebFetch(args, ctx, config) {
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   // SSRF 全套护栏在 12 的实现里(逐跳 ssrfCheck + dnsResolvesToPrivate),这里【不】另写一份。
-  const raw = await webFetch({ url, offset: stewardClampInt(args.offset, 0, 10000000, 0), maxChars: stewardClampInt(args.maxChars, 500, STEWARD_EYES_CHARS, STEWARD_EYES_CHARS) }, { config, signal: ctx && ctx.signal }).catch(e => ({ ok: false, error: String((e && e.message) || e) }));
+  // 页长与整页预算随回合窗口缩(stewardEyesPage);≥128K / 不知道窗口时 budget 是恒等,与修前逐字一致。
+  const pageChars = stewardEyesPage(ctx);
+  const raw = await webFetch({ url, offset: stewardClampInt(args.offset, 0, 10000000, 0), maxChars: stewardClampInt(args.maxChars, Math.min(500, pageChars), pageChars, pageChars) }, { config, signal: ctx && ctx.signal, budget: toolBudgetFor(ctx) }).catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_web_fetch');
   if (!raw || raw.ok === false) {
     stewardEyesSettle(ctx, STEWARD_EYES_CHARS, 0);
@@ -1188,8 +1302,8 @@ async function stewardImplFileRead(args, ctx, config) {
   // 敏感路径(配置/会话/记忆/日志)、二进制与大小上限全走 12 那一道既有守卫 —— 这里只换围栏,
   // 不放松它。喂给它的 session 是【工作区根】那条 cwd,不是管家自己的。
   const out = await TOOL_HANDLERS.file_read.handler(
-    { ...stewardFileReadArgs(args), path: raw },
-    { config, signal: ctx.signal, session: { id: String((ctx.session && ctx.session.id) || 'steward'), cwd: root } })
+    { ...stewardFileReadArgs(args, ctx), path: raw },
+    { config, signal: ctx.signal, session: { id: String((ctx.session && ctx.session.id) || 'steward'), cwd: root }, ...stewardFileReadPageCtx(ctx) })
     .catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_file_read');
   if (!out || out.ok === false) {
@@ -1221,8 +1335,8 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(
-    { ...stewardFileReadArgs(args), path: artifactAbs },
-    { config, signal: ctx.signal, session: { id: sessionId, cwd: String(head.cwd || '') } })
+    { ...stewardFileReadArgs(args, ctx), path: artifactAbs },
+    { config, signal: ctx.signal, session: { id: sessionId, cwd: String(head.cwd || '') }, ...stewardFileReadPageCtx(ctx) })
     .catch(e => ({ ok: false, error: String((e && e.message) || e) }));
   stewardMarkTurnTainted(ctx, 'steward_thread_artifact_read');
   if (!out || out.ok === false) {
@@ -1234,11 +1348,24 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   return privacySourceMark({ ...stewardFileVisualResult(out), ok: true, sessionId, path: stewardSanitizeText(hit).slice(0, 300), tainted: true, content }, ['/content'], privacySourceViews.get(out));
 }
 
-function stewardFileReadArgs(args) {
+// 管家三件读(网页 / 工作区文件 / 线程交付文件)的页长随回合实际生效窗口缩(12 toolBudgetFor;管家回合走 09 runOpenAiTurn,
+// 工具批的 ctx 带 contextWindow)。修前页长恒为 12000:本机 < 128K 窗口里模型可见上限(10 truncateToolResult)同比例缩到
+// 12000 以下,通用收缩就从一页中间挖洞,而 nextOffset 指向页尾之后 —— 管家照提示续读,中间那段永远补不上。
+// ≥128K / 不知道窗口:恒为 STEWARD_EYES_CHARS,与修前逐字一致。
+function stewardEyesPage(ctx) {
+  return toolBudgetFor(ctx)(STEWARD_EYES_CHARS);
+}
+// 交给 file_read 处理器的页长:缩过时把字符页与行模式的整页 JSON 预算一起压到管家页(行模式今日可到 52K,小窗口的上限放不下);
+// 没缩时不传 —— 处理器用今日的标准页,逐字不变。
+function stewardFileReadPageCtx(ctx) {
+  const page = stewardEyesPage(ctx);
+  return page < STEWARD_EYES_CHARS ? { textReadMax: page } : {};
+}
+function stewardFileReadArgs(args, ctx) {
   return { ...(args && args.offset != null ? {} : {
     lineOffset: stewardClampInt(args && args.lineOffset, 1, 1000000, 1),
     lineLimit: stewardClampInt(args && args.lineLimit, 1, 600, 200) }),
-    offset: stewardClampInt(args && args.offset, 0, 10000000, 0), limit: STEWARD_EYES_CHARS,
+    offset: stewardClampInt(args && args.offset, 0, 10000000, 0), limit: stewardEyesPage(ctx),
     pageOffset: stewardClampInt(args && args.pageOffset, 1, 100000, 1),
     imageOffset: stewardClampInt(args && args.imageOffset, 0, 100000, 0),
     // No linked text images here: the steward's additional credential-file floor must apply to every read.
@@ -1359,7 +1486,7 @@ async function stewardImplConfigGet(args, ctx, config) {
     const line = stewardConfigHelpFor(key, lang);
     if (line) help[key] = line;
   }
-  return { ok: true, values, tiers, help, omitted, settings: Object.fromEntries(Object.keys(values).map(key => [key, stewardSettingScope(key)])) };
+  return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values, tiers, help, omitted, settings: Object.fromEntries(Object.keys(values).map(key => [key, stewardSettingScope(key)])) };
 }
 
 // 23) steward_config_set —— 整份原子:任一键 forbidden 就整份拒绝(零写入),任一键 confirm 且用户
@@ -1413,8 +1540,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   // 同一张 PERMISSION_MODES_REQUIRING_CONFIRM 与同一个 `permission.confirm_required` 码。
   // 外层信封仍是 propose_required —— 13h 只对这个码做「降级成一个按钮」,换成别的码用户就再也
   // 按不到那个按钮了;专门口径放在 reason 与人话里(界面按 reason 取 §8.6 那五条文案)。
-  // 只读一次 ctx.userPressed:06i 的契约与 steward-tools.static ⑦ 把「13g 里读它的地方」钉成两处
-  //(config_set / skill_toggle 各一处),下面两道门共用这一个局部量。
+  // config_set 只读一次 ctx.userPressed，下面两道门共用这一个局部量。
   const pressed = ctx.userPressed === true;
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode') && !pressed) {
     const requested = patch.permissionMode == null ? '' : String(patch.permissionMode);
@@ -1539,6 +1665,13 @@ async function stewardImplPlaybookDraft(args, ctx, config) {
   return { ok: true, sessionId, draft: draft.playbook || draft.draft || null, saveVia: 'POST /api/playbooks' };
 }
 
+// 新线程和已有线程共用同一个确认门。模型提供的同名参数不会进入 ctx。
+StewardHooks.requireSkillConfirmation = function requireSkillConfirmation(ctx, skills, sessionId) {
+  if (ctx.userPressed === true) return null;
+  return stewardFail('propose_required', 'changing the enabled skills of a thread needs the user to press the button',
+    { reason: 'confirm_required', ...(sessionId ? { sessionId } : {}), skills: skills.map(x => String((x && x.id) || x || '')).slice(0, 8) });
+};
+
 // 23) steward_skill_toggle —— 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
 //     截 8/来源锁定/活动回合同步)。须确认:改了技能就等于改了那条线程下一回合的工具面与提示词。
 async function stewardImplSkillToggle(args, ctx, config) {
@@ -1556,10 +1689,8 @@ async function stewardImplSkillToggle(args, ctx, config) {
     return stewardFail('steward.forbidden', 'the steward session has no skills to toggle');
   }
   if (!Array.isArray(args.skills)) return stewardFail('invalid_request', 'skills must be an array of skill ids');
-  if (ctx.userPressed !== true) {
-    return stewardFail('propose_required', 'changing the enabled skills of a thread needs the user to press the button',
-      { reason: 'confirm_required', sessionId, skills: args.skills.map(x => String((x && x.id) || x || '')).slice(0, 8) });
-  }
+  const confirmation = StewardHooks.requireSkillConfirmation(ctx, args.skills, sessionId);
+  if (confirmation) return confirmation;
   const result = await setSessionSkillsCore(sessionId, args.skills);
   if (!result.ok && result.status === 409) return stewardFail('version_conflict', '这条线程在写入期间被撤回过,技能没有改成,请重试');   // 128b
   if (!result.ok) return stewardFail('not_found', String(result.error || 'session not found'));

@@ -1,0 +1,589 @@
+{
+  "startedAt": "2026-12-04T04:21:07.970Z",
+  "platform": "10.0.26300",
+  "packageFiles": {
+    "Start-Workbench.cmd": "126c76e07d0ae0d97ec9a17e897e800645a6d7731ad25c9e970b9a573bc425c9",
+    "resources/scripts/launch-workbench.ps1": "15233e1fcc8b013123308195e7e10cc25112010e984ee222c3a19fe48fb84339",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "app/server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+    "Ruyi.exe": "4d0f229b9c3c778c7b24aa32eba0ed95e640fc9dc0b0433321a5bcada49a08cd",
+    "resources/gemma2/embeddinggemma2-live-worker.cjs": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7"
+  },
+  "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "tools": {
+    "runner": "6b946725bd5589ba51a1467da2377d24236a86605790e05566cd062172811b2c",
+    "observer": "bec127ebd8d5e8f599f2e5906004a9a83386801626682a7297ba0f1ee67497b7"
+  },
+  "cases": [
+    {
+      "mode": "node",
+      "fault": "no-creation",
+      "original": {
+        "service": {
+          "pid": 7468,
+          "parent": 23940,
+          "created": "134408316802593830"
+        },
+        "model": {
+          "pid": 22056,
+          "parent": 7468,
+          "created": "134408316842570500"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 7468,
+            "creationFileTime": "134408316802593837"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 22056,
+            "creationFileTime": "134408316842570507"
+          }
+        },
+        "markerSha256": "5b83ec0ff01da1753b484ee781a157079a0a71c28f505e913fb7ffbf55d6e780",
+        "ownerReceiptSha256": "b6fe218320db16d45895e89083a58ee0f56a71af2458291a73c2157250b1366e",
+        "launcherPid": 7468,
+        "wrapperNaturalExitCode": null
+      },
+      "observerBeforeRecovery": [
+        "7468\tforwarded",
+        "22056\tforwarded",
+        "22056\tno-creation"
+      ],
+      "afterReenable": {
+        "runtimeState": "unavailable",
+        "searchStatus": "unavailable",
+        "searchCoverage": "partial",
+        "lexicalHit": true,
+        "modelProcesses": 0,
+        "additionalIdentityProbes": 0,
+        "originalProofPreserved": true,
+        "foreignProofPreserved": true
+      },
+      "recovery": {
+        "service": {
+          "pid": 8928,
+          "parent": 23940,
+          "created": "134408316895980130"
+        },
+        "model": {
+          "pid": 11448,
+          "parent": 8928,
+          "created": "134408316943426420"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 8928,
+            "creationFileTime": "134408316895980138"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 11448,
+            "creationFileTime": "134408316943426420"
+          }
+        },
+        "observer": [
+          "7468\tforwarded",
+          "22056\tforwarded",
+          "8928\tforwarded",
+          "11448\tforwarded"
+        ],
+        "oldHomeAndReceiptRemoved": true,
+        "searchCoverage": "complete",
+        "ordinaryDisable": {
+          "runtimeState": "off",
+          "serviceAlive": true,
+          "originalWorkerAbsent": true,
+          "modelProcesses": 0,
+          "homeRemoved": true,
+          "journalEntries": 0
+        },
+        "foreignProofPreserved": true,
+        "foreignOriginalProcessesAlive": true
+      }
+    },
+    {
+      "mode": "cmd-hidden",
+      "fault": "unavailable",
+      "original": {
+        "service": {
+          "pid": 13740,
+          "parent": 23372,
+          "created": "134408317010015920"
+        },
+        "model": {
+          "pid": 13144,
+          "parent": 13740,
+          "created": "134408317037483580"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 13740,
+            "creationFileTime": "134408317010015922"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 13144,
+            "creationFileTime": "134408317037483587"
+          }
+        },
+        "markerSha256": "69bced2c0c4ba964acfa14334164d8e764f6c19b7922af51c4e1bc79de9a24ba",
+        "ownerReceiptSha256": "f0fd72005288a19d352b522e158044a9c8862ecc131f18bd0cadcbe6d5c56b79",
+        "launcherPid": 18592,
+        "wrapperNaturalExitCode": 0
+      },
+      "observerBeforeRecovery": [
+        "13740\tforwarded",
+        "13144\tforwarded",
+        "13144\tunavailable"
+      ],
+      "afterReenable": {
+        "runtimeState": "unavailable",
+        "searchStatus": "unavailable",
+        "searchCoverage": "partial",
+        "lexicalHit": true,
+        "modelProcesses": 0,
+        "additionalIdentityProbes": 0,
+        "originalProofPreserved": true,
+        "foreignProofPreserved": true
+      },
+      "recovery": {
+        "service": {
+          "pid": 3860,
+          "parent": 25136,
+          "created": "134408317098558310"
+        },
+        "model": {
+          "pid": 18584,
+          "parent": 3860,
+          "created": "134408317137364730"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 3860,
+            "creationFileTime": "134408317098558311"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 18584,
+            "creationFileTime": "134408317137364735"
+          }
+        },
+        "observer": [
+          "13740\tforwarded",
+          "13144\tforwarded",
+          "3860\tforwarded",
+          "18584\tforwarded"
+        ],
+        "oldHomeAndReceiptRemoved": true,
+        "searchCoverage": "complete",
+        "ordinaryDisable": {
+          "runtimeState": "off",
+          "serviceAlive": true,
+          "originalWorkerAbsent": true,
+          "modelProcesses": 0,
+          "homeRemoved": true,
+          "journalEntries": 0
+        },
+        "foreignProofPreserved": true,
+        "foreignOriginalProcessesAlive": true
+      }
+    },
+    {
+      "mode": "cmd-console",
+      "fault": "no-creation",
+      "original": {
+        "service": {
+          "pid": 25856,
+          "parent": 14404,
+          "created": "134408317199842650"
+        },
+        "model": {
+          "pid": 25528,
+          "parent": 25856,
+          "created": "134408317227679310"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 25856,
+            "creationFileTime": "134408317199842652"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 25528,
+            "creationFileTime": "134408317227679310"
+          }
+        },
+        "markerSha256": "3203995ca255e4aaa7ca7eed95fae473af148d93dfcf773e5415d28c23af63a6",
+        "ownerReceiptSha256": "142c3369e15b2650a167cc564b493125fae6a2e9b0cca7f4b52a66cab8fec936",
+        "launcherPid": 14404,
+        "wrapperNaturalExitCode": null
+      },
+      "observerBeforeRecovery": [
+        "25856\tforwarded",
+        "25528\tforwarded",
+        "25528\tno-creation"
+      ],
+      "afterReenable": {
+        "runtimeState": "unavailable",
+        "searchStatus": "unavailable",
+        "searchCoverage": "partial",
+        "lexicalHit": true,
+        "modelProcesses": 0,
+        "additionalIdentityProbes": 0,
+        "originalProofPreserved": true,
+        "foreignProofPreserved": true
+      },
+      "recovery": {
+        "service": {
+          "pid": 9708,
+          "parent": 16812,
+          "created": "134408317291864370"
+        },
+        "model": {
+          "pid": 29592,
+          "parent": 9708,
+          "created": "134408317400590320"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 9708,
+            "creationFileTime": "134408317291864373"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 29592,
+            "creationFileTime": "134408317400590329"
+          }
+        },
+        "observer": [
+          "25856\tforwarded",
+          "25528\tforwarded",
+          "9708\tforwarded",
+          "29592\tforwarded"
+        ],
+        "oldHomeAndReceiptRemoved": true,
+        "searchCoverage": "complete",
+        "ordinaryDisable": {
+          "runtimeState": "off",
+          "serviceAlive": true,
+          "originalWorkerAbsent": true,
+          "modelProcesses": 0,
+          "homeRemoved": true,
+          "journalEntries": 0
+        },
+        "foreignProofPreserved": true,
+        "foreignOriginalProcessesAlive": true
+      }
+    },
+    {
+      "mode": "exe",
+      "fault": "unavailable",
+      "original": {
+        "service": {
+          "pid": 22020,
+          "parent": 16280,
+          "created": "134408317488467450"
+        },
+        "model": {
+          "pid": 24056,
+          "parent": 22020,
+          "created": "134408317588940770"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 22020,
+            "creationFileTime": "134408317488467455"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 24056,
+            "creationFileTime": "134408317588940770"
+          }
+        },
+        "markerSha256": "3b65a657f1de9770bd6ee22a8f8fd487f0f1f5627d1d14e1ce79dc53e6e500eb",
+        "ownerReceiptSha256": "f072db0d24e073b32ebe11bdac21ff35d8cf5a1e21118d90ad6e4b24a0ec5d31",
+        "launcherPid": 16280,
+        "wrapperNaturalExitCode": 0
+      },
+      "observerBeforeRecovery": [
+        "22020\tforwarded",
+        "24056\tforwarded",
+        "24056\tunavailable"
+      ],
+      "afterReenable": {
+        "runtimeState": "unavailable",
+        "searchStatus": "unavailable",
+        "searchCoverage": "partial",
+        "lexicalHit": true,
+        "modelProcesses": 0,
+        "additionalIdentityProbes": 0,
+        "originalProofPreserved": true,
+        "foreignProofPreserved": true
+      },
+      "recovery": {
+        "service": {
+          "pid": 20900,
+          "parent": 26564,
+          "created": "134408317655013240"
+        },
+        "model": {
+          "pid": 27280,
+          "parent": 20900,
+          "created": "134408317707887100"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 20900,
+            "creationFileTime": "134408317655013241"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 27280,
+            "creationFileTime": "134408317707887107"
+          }
+        },
+        "observer": [
+          "22020\tforwarded",
+          "24056\tforwarded",
+          "20900\tforwarded",
+          "27280\tforwarded"
+        ],
+        "oldHomeAndReceiptRemoved": true,
+        "searchCoverage": "complete",
+        "ordinaryDisable": {
+          "runtimeState": "off",
+          "serviceAlive": true,
+          "originalWorkerAbsent": true,
+          "modelProcesses": 0,
+          "homeRemoved": true,
+          "journalEntries": 0
+        },
+        "foreignProofPreserved": true,
+        "foreignOriginalProcessesAlive": true
+      }
+    },
+    {
+      "mode": "legacy-exe",
+      "fault": "no-creation",
+      "original": {
+        "service": {
+          "pid": 1596,
+          "parent": 7332,
+          "created": "134408317788129180"
+        },
+        "model": {
+          "pid": 25188,
+          "parent": 1596,
+          "created": "134408317834984730"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 1596,
+            "creationFileTime": "134408317788129187"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 25188,
+            "creationFileTime": "134408317834984731"
+          }
+        },
+        "markerSha256": "c9d041e622efd3c94840b4ce0c434a321be9639a6980ccee8a0e2eadc9d31240",
+        "ownerReceiptSha256": "c37168c09312f117b542ac13e17caa470a68be45b48c4b6b5ec9fdbb7058479a",
+        "launcherPid": 7332,
+        "wrapperNaturalExitCode": 0
+      },
+      "observerBeforeRecovery": [
+        "1596\tforwarded",
+        "25188\tforwarded",
+        "25188\tno-creation"
+      ],
+      "afterReenable": {
+        "runtimeState": "unavailable",
+        "searchStatus": "unavailable",
+        "searchCoverage": "partial",
+        "lexicalHit": true,
+        "modelProcesses": 0,
+        "additionalIdentityProbes": 0,
+        "originalProofPreserved": true,
+        "foreignProofPreserved": true
+      },
+      "recovery": {
+        "service": {
+          "pid": 18972,
+          "parent": 20476,
+          "created": "134408317899058950"
+        },
+        "model": {
+          "pid": 5532,
+          "parent": 18972,
+          "created": "134408317953843540"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 18972,
+            "creationFileTime": "134408317899058955"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 5532,
+            "creationFileTime": "134408317953843543"
+          }
+        },
+        "observer": [
+          "1596\tforwarded",
+          "25188\tforwarded",
+          "18972\tforwarded",
+          "5532\tforwarded"
+        ],
+        "oldHomeAndReceiptRemoved": true,
+        "searchCoverage": "complete",
+        "ordinaryDisable": {
+          "runtimeState": "off",
+          "serviceAlive": true,
+          "originalWorkerAbsent": true,
+          "modelProcesses": 0,
+          "homeRemoved": true,
+          "journalEntries": 0
+        },
+        "foreignProofPreserved": true,
+        "foreignOriginalProcessesAlive": true
+      }
+    },
+    {
+      "mode": "baked-exe",
+      "fault": "no-creation",
+      "original": {
+        "service": {
+          "pid": 9092,
+          "parent": 26512,
+          "created": "134408318024012900"
+        },
+        "model": {
+          "pid": 22028,
+          "parent": 9092,
+          "created": "134408318070734980"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 9092,
+            "creationFileTime": "134408318024012905"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 22028,
+            "creationFileTime": "134408318070734989"
+          }
+        },
+        "markerSha256": "ce11dad91ad428fe00759fd7792bd344b13bd7c57bf6ea9fab51c3b90932e784",
+        "ownerReceiptSha256": "2f29147ff434a1030e79b816d299b7af9c3d1d294aac2d4e16b986230a76c099",
+        "launcherPid": 26512,
+        "wrapperNaturalExitCode": 0
+      },
+      "observerBeforeRecovery": [
+        "9092\tforwarded",
+        "22028\tforwarded",
+        "22028\tno-creation"
+      ],
+      "afterReenable": {
+        "runtimeState": "unavailable",
+        "searchStatus": "unavailable",
+        "searchCoverage": "partial",
+        "lexicalHit": true,
+        "modelProcesses": 0,
+        "additionalIdentityProbes": 0,
+        "originalProofPreserved": true,
+        "foreignProofPreserved": true
+      },
+      "recovery": {
+        "service": {
+          "pid": 23464,
+          "parent": 7320,
+          "created": "134408318133714080"
+        },
+        "model": {
+          "pid": 27012,
+          "parent": 23464,
+          "created": "134408318186997240"
+        },
+        "nativeProof": {
+          "service": {
+            "exists": true,
+            "pid": 23464,
+            "creationFileTime": "134408318133714084"
+          },
+          "worker": {
+            "exists": true,
+            "pid": 27012,
+            "creationFileTime": "134408318186997246"
+          }
+        },
+        "observer": [
+          "9092\tforwarded",
+          "22028\tforwarded",
+          "23464\tforwarded",
+          "27012\tforwarded"
+        ],
+        "oldHomeAndReceiptRemoved": true,
+        "searchCoverage": "complete",
+        "ordinaryDisable": {
+          "runtimeState": "off",
+          "serviceAlive": true,
+          "originalWorkerAbsent": true,
+          "modelProcesses": 0,
+          "homeRemoved": true,
+          "journalEntries": 0
+        },
+        "foreignProofPreserved": true,
+        "foreignOriginalProcessesAlive": true
+      }
+    }
+  ],
+  "otherOwner": {
+    "service": {
+      "pid": 14856,
+      "parent": 23940,
+      "created": "134408316691529580"
+    },
+    "model": {
+      "pid": 11504,
+      "parent": 14856,
+      "created": "134408316767064860"
+    },
+    "nativeProof": {
+      "service": {
+        "exists": true,
+        "pid": 14856,
+        "creationFileTime": "134408316691529588"
+      },
+      "worker": {
+        "exists": true,
+        "pid": 11504,
+        "creationFileTime": "134408316767064862"
+      }
+    },
+    "markerSha256": "5ed181a11480bd022af62708b32b5d22d28375bbfe5b800e41e985acf482bc9d",
+    "ownerReceiptSha256": "5d8e60555673c653e57b6c5a3b05fdd895b89790c82f68324fb63590da4e68df",
+    "ordinaryDisable": {
+      "runtimeState": "off",
+      "serviceAlive": true,
+      "originalWorkerAbsent": true,
+      "modelProcesses": 0,
+      "homeRemoved": true,
+      "journalEntries": 0
+    }
+  },
+  "finishedAt": "2026-12-04T04:23:48.874Z"
+}

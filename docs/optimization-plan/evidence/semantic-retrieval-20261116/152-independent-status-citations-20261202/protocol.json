@@ -1,0 +1,18 @@
+{
+  "frozenAtUtc": "2026-12-02T08:09:55.5237487Z",
+  "scope": "Independent development probe. No release or latency inference.",
+  "fixtureFile": "cases.json",
+  "fixtureSha256": "6e0eeeac7fec3be6fedac2704bf63cd1c38f39acc281865a29801088e93d8a15",
+  "mode": "packaged-node-http",
+  "queries": 32,
+  "distinctAttributeIntents": 16,
+  "sessions": 8,
+  "messagesPerSession": 2,
+  "questionsPerSession": 4,
+  "queryTuple": ["query", "expectedMessageIndex", "requiredLiteralInVisibleSnippet", "status", "queryToSourceLanguage"],
+  "groundTruth": "Specific source message and literal phrase supporting the requested state or value.",
+  "success": "Complete response with the intended session in the first five results, correct message ID, and case-sensitive literal visible in its snippet.",
+  "report": ["complete", "sessionFound", "correctCitation", "correctByStatus", "correctByLanguageDirection", "correctForBothLanguagesOfAnIntent"],
+  "design": "Each pending or known attribute is queried in its own language and its translation. Eight observations per direction; translations within an intent and intents within a conversation are correlated. No absent-answer queries. Both notes carry a known value and a separate unresolved matter.",
+  "execution": "Run v3 and the first frozen v5 via their package HTTP endpoints with distinct fresh homes. Do not tune rules after viewing results."
+}

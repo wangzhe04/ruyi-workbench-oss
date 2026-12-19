@@ -1,0 +1,24 @@
+{
+  "baselineCommit": "0dd58d3d",
+  "baselineNativeBytes": 143095,
+  "baselineNativeSha256": "498d950fcf489705dba75ca8570d7438bad8db57967f85ea7b3b9610dbf7bcac",
+  "candidateCommit": "59b9f2e7",
+  "sourceAndGeneratedNativeBytes": 143586,
+  "sourceAndGeneratedNativeSha256": "b156aa064351e7a6845ba6a7dc06022354bc0f21f03683b0fe545db0fa292f16",
+  "sourceMatchesGenerated": true,
+  "firstFailurePhase": "entry",
+  "firstFailure": "ERR_ASSERTION",
+  "positive": {
+    "pass": 35,
+    "fail": 0
+  },
+  "oldPinNegativeControl": {
+    "pass": 0,
+    "fail": 1
+  },
+  "logs": {
+    "fixed.tap": "8e9aa0d96cad0e83c55a7e5e48bc706f9958e67563aa3a7d1fb4a3be5e7f716d",
+    "stale.tap": "41d00ea10e3c7748f9d7289e5164d81627ab52b087456cf0f3d5fcebdec40b19",
+    "native-pin.patch": "a7dcfcb5febb8df0466e95e3e6dc89c2954f05c2333037a169d5fe01ff640f76"
+  }
+}

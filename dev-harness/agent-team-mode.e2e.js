@@ -162,6 +162,8 @@ function capturedUser() {
     ok(!capturedSystem().includes('<agent-team-mode>') && capturedUser().includes('<agent-team-mode>'), 'OpenAI-compatible driver receives Agent team policy in the volatile user prefix');
     ok(capturedUser().includes('MUST call orchestrate_agents at least once') && capturedUser().includes('not the single-agent shorthand'),
       'OpenAI-compatible Agent team turn receives the mandatory Orchestrate Agent contract');
+    const sharedEditGuidance = /<agent-team-mode>[\s\S]*parallel with separate file: resources[\s\S]*dependsOn[\s\S]*preserve peer changes[\s\S]*partial\/failed[\s\S]*<\/agent-team-mode>/;
+    ok(sharedEditGuidance.test(capturedUser()), 'Provider team receives shared edit, conflict and delivery guidance');
     const providerMessages = capturedBodies().flatMap(body => body.messages || []);
     const providerUserMessages = providerMessages.filter(message => message.role === 'user').map(message => String(message.content || ''));
     ok(providerUserMessages.some(content => content.includes('research this topic')) &&
@@ -179,6 +181,7 @@ function capturedUser() {
     let index = argv.indexOf('--append-system-prompt');
     ok(index >= 0 && String(argv[index + 1] || '').includes('<agent-team-mode>'), 'Claude CLI driver receives Agent team through --append-system-prompt');
     ok(index >= 0 && String(argv[index + 1] || '').includes('MUST call orchestrate_agents at least once'), 'Claude CLI receives the mandatory Orchestrate Agent contract');
+    ok(index >= 0 && sharedEditGuidance.test(String(argv[index + 1] || '')), 'Claude CLI team receives shared edit, conflict and delivery guidance');
     ok(index >= 0 && String(argv[index + 1] || '').includes('<response-language-policy>'), 'Claude CLI keeps the response-language policy alongside Agent team mode');
 
     await stream({ sessionId: claudeSession.id, message: 'plain follow-up', cwd: HOME, agentTeam: false }, headers);

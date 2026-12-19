@@ -4,6 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast, visibleFavoriteWorkspaces, stripWrappingQuotes, looksAbsolutePath } from './util.js';   // 两个纯判定住 util.js：顶栏粘贴路径与设置页「添加/默认工作文件夹」共用同一口径
+import { workspaceKey, untouchedHomeWorkspace, pathMiddleEllipsis } from './util.js';   // 走查 P1：路径等价判据（与设置页同一份）、首跑默认「整个用户目录」的判定、长路径中间省略
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 
@@ -138,36 +139,49 @@ function pushRecentWorkspace(p) {
   const prev = Array.isArray(state.config.recentWorkspaces) ? state.config.recentWorkspaces : [];
   const filtered = prev.filter(w => folderKey(w) !== folderKey(p));
   const next = [p, ...filtered].slice(0, 10);
-  state.config.recentWorkspaces = next;
   return next;
 }
 // Switch the current session's working folder to `dir`. Persists session.cwd (patchSession) + LRU + toast +
 // refreshes the picker and the file tree (if its tab is showing). When alsoDefault is true, also writes
 // config.defaultWorkspace (the 「设为默认工作区」 secondary option).
-async function setWorkspace(dir, { alsoDefault = false } = {}) {
+// 走查 P1：replaceHomeDefault（只有首跑向导「选一个工作文件夹」那一步带）—— 默认工作区还是首跑时自动带进来、用户一下都
+// 没碰过的「整个用户目录」（判据见 util.js 的 untouchedHomeWorkspace）时，换成新文件夹就把那一行从清单里拿掉，同一次保存。
+// 修前它照旧挂在清单第二行、读写执行全勾：向导警告「范围太大」、用户也换了专用文件夹，AI 的可写范围却一点没缩。
+// 只拿【那一行】，而且只在头一回走向导、还一个文件夹都没选过、一条线程都还没有的时候：用户自己加的、改过权限的、写过备注的、
+// 向导走完／跳过之后或选过文件夹之后还在清单里的（例如在设置里加回来的）、老用户一直在里面开线程的，一律不动。已经开在它里面的线程
+// 不受影响 —— 线程自己的工作文件夹（session.cwd）服务端始终放行（03-bridge-guard 的 workspace*Roots）。
+async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false } = {}) {
   dir = trimFolderPath(dir);
-  if (!dir) return;
+  if (!dir) return { ok: false, error: t('workspace.pathRequired') };
+  if (!looksAbsolutePath(dir)) return { ok: false, error: t('workspace.pathAbsoluteRequired') };
+  const target = state.currentSession?.id;
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。
   // 修前这里先建一条空线程再改它的文件夹 —— 新用户一进来就有一条「排队」的空线程，管家还说「你回来了」。
-  if (!state.currentSession) alsoDefault = true;
+  if (!target) alsoDefault = true;
   else {
     try {
-      await patchSession(state.currentSession.id, { cwd: dir });
-    } catch (e) { toast(t('workspace.switch.failed', { reason: apiErrText(e) }), 'err'); return; }
+      await patchSession(target, { cwd: dir });
+    } catch (e) {
+      const error = t('workspace.switch.failed', { reason: apiErrText(e) });
+      toast(error, 'err');
+      return { ok: false, error };
+    }
   }
   const recent = pushRecentWorkspace(dir);
   // Browsing/pasting a folder is also the natural "add favorite" action in this picker. Keep the existing
   // primary first and append a new folder; only the explicit alsoDefault path promotes it to index 0.
+  const home = replaceHomeDefault && alsoDefault ? untouchedHomeWorkspace(state.config, state.status && state.status.homeDir, state.sessions) : null;
+  const removedHome = home && workspaceKey(home.path) !== workspaceKey(dir) ? String(home.path) : '';
   const ws = (Array.isArray(state.config.workspaces) ? state.config.workspaces : [])
-    .map(w => ({ path: w.path, read: w.read !== false, write: w.write !== false, execute: w.execute !== false }));
+    .filter(w => !removedHome || workspaceKey(w.path) !== workspaceKey(removedHome))
+    .map(w => ({ path: w.path, read: w.read !== false, write: w.write !== false, execute: w.execute !== false, ...(w.note ? { note: w.note } : {}) }));
   let idx = ws.findIndex(w => folderKey(w.path) === folderKey(dir));
   if (idx < 0) { ws.push({ path: dir, read: true, write: true, execute: true }); idx = ws.length - 1; }
   if (alsoDefault && idx > 0) { const [x] = ws.splice(idx, 1); ws.unshift(x); }
   const defaultWorkspace = alsoDefault ? dir : (ws[0]?.path || state.config.defaultWorkspace || dir);
-  state.config.workspaces = ws;
-  state.config.defaultWorkspace = defaultWorkspace;
-  await saveConfigPartial({ recentWorkspaces: recent, workspaces: ws, defaultWorkspace });
-  if (alsoDefault) {
+  // saveConfigPartial 用服务器返回的配置更新 state，失败时不能留下伪造的默认目录和最近列表。
+  const saved = await saveConfigPartial({ recentWorkspaces: recent, workspaces: ws, defaultWorkspace });
+  if (saved && alsoDefault) {
     // 同步设置面板的默认工作区输入框：fillSettings 仅在 boot 与 doctor tab 时被调，
     // 不在此刷新则用户打开设置看到旧值，点保存还会把后端 defaultWorkspace 回写成旧值（数据丢失）。
     const wi = document.getElementById('workspaceInput');
@@ -176,12 +190,19 @@ async function setWorkspace(dir, { alsoDefault = false } = {}) {
   renderWorkspacePicker();
   const treeTabActive = document.querySelector('.tool-pane .tool-tabs button[data-tab="files"]')?.classList.contains('active');
   if (treeTabActive) loadFileTree();
-  toast(t('workspace.switch.success', { directory: dir }), 'ok');
+  if (!saved) {
+    const error = t(target ? 'workspace.switch.sessionOnly' : 'workspace.switch.notSaved', { directory: dir });
+    toast(error, 'err');
+    return { ok: false, error, sessionChanged: Boolean(target) };
+  }
+  if (target === state.currentSession?.id) toast(t('workspace.switch.success', { directory: dir }), 'ok');
+  return { ok: true, path: dir, ...(removedHome ? { removedHome } : {}) };
 }
 // Native folder dialog → on success, switch the workspace. Shared by the picker popover's 浏览 button.
 // 返回 { ok, path?, cancelled?, error?, hint? } —— 向导据此就地说清「为什么没弹出来、该怎么办」并露出手填框
 // （走查 #8：修前失败只有一闪而过的 toast，被向导弹层盖着，看起来就是「点了没反应」）。
-async function pickWorkspaceNative({ alsoDefault = false } = {}) {
+async function pickWorkspaceNative({ alsoDefault = false, replaceHomeDefault = false } = {}) {
+  const target = state.currentSession?.id;
   toast(t('workspace.picker.opening'), '');
   let r;
   // 3.0 收口:对话框从【当前工作文件夹】打开(服务端只认本机盘符绝对路径,别的忽略),标题说清这一次在选什么。
@@ -196,8 +217,12 @@ async function pickWorkspaceNative({ alsoDefault = false } = {}) {
     return { ok: false, error, hint: String((r && r.hint) || '') };
   }
   if (r.cancelled) return { ok: true, cancelled: true }; // silent — user backed out
-  if (r.path) await setWorkspace(r.path, { alsoDefault });
-  return { ok: true, path: r.path || '' };
+  if (target !== state.currentSession?.id) {
+    const error = t('workspace.switch.targetChanged');
+    toast(error, 'err');
+    return { ok: false, error };
+  }
+  return setWorkspace(r.path, { alsoDefault, replaceHomeDefault });
 }
 // v1.0.2 (G6): 顶栏工作文件夹选择器点击 → 小 popover:「浏览文件夹…」(原生选择器,主力) + 「或粘贴文件夹路径」
 // 输入框(兜底,视觉次要)。粘贴路径:前端仅初查非空 + 看起来是绝对路径,然后走现有 setWorkspace(带 cwd 护栏);
@@ -211,8 +236,16 @@ async function submitPastedWorkspace(input, close, onError) {
   const fail = key => { if (typeof onError === 'function') onError(t(key)); else toast(t(key), 'err'); input.focus(); };
   if (!raw) { fail('workspace.pathRequired'); return; }
   if (!looksAbsolutePath(raw)) { fail('workspace.pathAbsoluteRequired'); return; }
-  if (close) close();
-  await setWorkspace(raw); // 现有链路带 cwd 护栏与人话警告;无效路径后端拒并 toast
+  if (input.readOnly) return;
+  input.readOnly = true;
+  try {
+    const result = await setWorkspace(raw);
+    if (result.ok) close?.();
+    else {
+      onError?.(result.error);
+      if (input.isConnected) input.focus();
+    }
+  } finally { input.readOnly = false; }
 }
 /* ---------------- v2.7.2: 常用工作区优先级(对话页快速调整) ---------------- */
 // 「常用工作区」= config.workspaces(priority-ordered,index 0 = 默认/最高优先级,由后端 normalize 与
@@ -222,7 +255,7 @@ async function submitPastedWorkspace(input, close, onError) {
 // 保存整张表,否则藏起来的行会在下一次调整优先级时被删掉。服务端已把老版本塞进来的如意目录挪了出去,
 // 这里是第二道:数据目录里的路径一律不当常用工作区显示。
 function allFavorites() {
-  return Array.isArray(state.config.workspaces) ? state.config.workspaces : [];
+  return Array.isArray(state.config.workspaces) ? state.config.workspaces.slice() : [];
 }
 function favoriteList() {
   return visibleFavoriteWorkspaces(allFavorites(), {
@@ -235,14 +268,16 @@ function workspaceShortName(p) {
   const s = String(p || '');
   return s ? (s.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || s) : '';
 }
-function persistWorkspaces(ws, defaultPath) {
-  state.config.workspaces = ws;
-  state.config.defaultWorkspace = defaultPath || (ws.length ? ws[0].path : state.config.defaultWorkspace);
-  saveConfigPartial({
-    workspaces: ws.map(w => ({ path: w.path, read: w.read !== false, write: w.write !== false, execute: w.execute !== false })),
-    defaultWorkspace: state.config.defaultWorkspace,
+async function persistWorkspaces(ws, defaultPath) {
+  const saved = await saveConfigPartial({
+    workspaces: ws.map(w => ({ path: w.path, read: w.read !== false, write: w.write !== false, execute: w.execute !== false, ...(w.note ? { note: w.note } : {}) })),
+    defaultWorkspace: defaultPath,
   });
-  renderWorkspacePicker();
+  if (saved) {
+    const wi = $('workspaceInput');
+    if (wi && document.activeElement !== wi) wi.value = state.config.defaultWorkspace;
+    renderWorkspacePicker();
+  }
 }
 // 上移/下移(调整优先级顺序);from/to 触碰 0 时 defaultWorkspace 同步(后端 normalize 同样兜底)。
 // from/to 是【显示列表】里的下标(↑↓ 只在相邻两行之间动);落到整张表上就是交换这两行的位置,
@@ -255,7 +290,7 @@ function reorderFavorite(from, to) {
   const b = ws.indexOf(visible[to]);
   if (a < 0 || b < 0) return;
   [ws[a], ws[b]] = [ws[b], ws[a]];
-  persistWorkspaces(ws, ws[0].path);
+  return persistWorkspaces(ws, ws[0].path);
 }
 // 置顶 = 设为最高优先级(同时也是默认工作区)。
 function promoteFavorite(dir) {
@@ -263,9 +298,10 @@ function promoteFavorite(dir) {
   const idx = ws.findIndex(w => folderKey(w.path) === folderKey(dir));
   if (idx <= 0) return; // 已在首位或不存在
   const [x] = ws.splice(idx, 1); ws.unshift(x);
-  persistWorkspaces(ws, x.path);
+  return persistWorkspaces(ws, x.path);
 }
-// 弹层里的一行文件夹:左边文件夹图标,中间「名字 + 完整路径」两行(路径过长时从【左边】省略,留住最有辨识度的末几级),
+// 弹层里的一行文件夹:左边文件夹图标,中间「名字 + 完整路径」两行(路径过长时从【中间】省略:开头的盘符与最后一级文件夹名都留着 ——
+// 走查 P1 起与设置页工作区清单同一个 util.js pathMiddleEllipsis;修前靠 direction:rtl 从左边省略,盘符先没了),
 // 整块是一枚按钮(键盘可达,回车 / 空格即切换);当前文件夹打「当前」标。行尾动作钮(只有常用工作区有)悬停或键盘聚焦时出现。
 // 3.0 收口(用户「选择路径的界面太古老」):修前一行只有一个名字,同名文件夹分不清,完整路径只在悬停提示里。
 function workspaceRow(p, { current = false, onPick, actions = [] } = {}) {
@@ -276,9 +312,7 @@ function workspaceRow(p, { current = false, onPick, actions = [] } = {}) {
   const nameLine = el('span', 'wp-fav-nameline');
   nameLine.append(el('span', 'wp-fav-name', workspaceShortName(p)));
   if (current) nameLine.append(el('span', 'wp-fav-badge', t('workspace.currentBadge')));
-  const pathEl = el('span', 'wp-fav-path');
-  pathEl.append(el('bdi', '', p));   // 外层 direction:rtl 让省略号落在左边;bdi 保证路径本身按从左到右读
-  text.append(nameLine, pathEl);
+  text.append(nameLine, pathMiddleEllipsis(p, 'wp-fav-path'));
   main.append(text);
   main.onclick = () => onPick(p);
   if (current) main.setAttribute('aria-current', 'true');
@@ -307,7 +341,10 @@ function renderFavoritesInto(close) {
     if (!ws.length) { list.append(el('div', 'wp-fav-empty', t('workspace.favorites.empty'))); return; }
     ws.forEach((w, i) => {
       const p = String(w.path || ''); if (!p) return;
-      const after = fn => () => { fn(); refresh(); };
+      const after = fn => async () => {
+        for (const button of list.querySelectorAll('button')) button.disabled = true;
+        try { await fn(); } finally { refresh(); }
+      };
       list.append(workspaceRow(p, {
         current: folderKey(p) === folderKey(cur),
         onPick: pick,

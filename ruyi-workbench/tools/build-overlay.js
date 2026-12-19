@@ -44,11 +44,40 @@ const PAYLOAD_FILES = [
   'app/public/js/state.js',
   'app/public/js/util.js',
   'app/public/js/net.js',
+  'app/public/js/api-error-i18n.js',
   'app/public/js/i18n.js',
   'app/public/js/icons.js',
   'app/public/js/turn-narrative.js',
   'app/public/js/chat-scroll.js',
   'app/public/js/chat-render-primitives.js',
+  'app/public/js/hyperlink-model.js',
+  'app/public/js/hyperlink-controls.js',
+  'app/public/js/hyperlink-library.js',
+  'app/public/js/hyperlink-catalog.js',
+  'app/public/js/hyperlink-brief-model.js',
+  'app/public/js/hyperlink-brief.js',
+  'app/public/js/hyperlink-set-model.js',
+  'app/public/js/hyperlink-set.js',
+  'app/public/js/hyperlink-sequence-model.js',
+  'app/public/js/hyperlink-sequence.js',
+  'app/public/js/hyperlink-dialogue-model.js',
+  'app/public/js/hyperlink-dialogue.js',
+  'app/public/js/hyperlink-timing-model.js',
+  'app/public/js/hyperlink-timing.js',
+  'app/public/js/hyperlink-cost-model.js',
+  'app/public/js/hyperlink-costs.js',
+  'app/public/js/hyperlink-body-model.js',
+  'app/public/js/hyperlink-body.js',
+  'app/public/js/hyperlink-alignment.js',
+  'app/public/js/hyperlink-anchor-model.js',
+  'app/public/js/hyperlink-anchors.js',
+  'app/public/js/hyperlink-orchestration.js',
+  'app/public/js/hyperlink-transfer.js',
+  'app/public/js/hyperlink-actions.js',
+  'app/public/js/hyperlink-timeline.js',
+  'app/public/js/hyperlink-playback.js',
+  'app/public/js/hyperlink-project.js',
+  'app/public/js/conversation-file-links.js',
   'app/public/js/chat-static-renderer.js',
   'app/public/js/chat-stream-runtime.js',
   // 109a: mermaid 图表运行时(懒加载 vendor/mermaid.min.js;vendor 缺失时原样降级)。
@@ -58,6 +87,7 @@ const PAYLOAD_FILES = [
   'app/public/js/mermaid-postprocess.js',
   'app/public/js/settings-operations.js',
   'app/public/js/file-browser.js',
+  'app/public/js/reference-player.js',
   'app/public/js/artifact-changes.js',
   'app/public/js/operations-observability.js',
   'app/public/js/workbench.js',
@@ -65,10 +95,18 @@ const PAYLOAD_FILES = [
   'app/public/js/agent-roles.js',
   'app/public/js/skills-memory.js',
   'app/public/js/provider-settings.js',
+  'app/public/js/work-data-settings.js', // Managed-data setup, progress and completion receipts.
+  'app/public/js/work-data-maintenance-gate.js', // 151 phase 1 U3: composer gate while work-data maintenance runs.
+  'app/public/js/memory-check-badge.js', // 151 phase 1 U4: visible per-turn memory check summary.
   'app/public/js/privacy-settings.js', // 3.1 privacy policy, rule playground and recovery UI.
+  'app/public/js/disclosure-source.js', // Shared DOM source capabilities and clipboard activation reservation.
+  'app/public/js/mcp-consumers.js', // Explicit owner setup for independent authenticated MCP consumers.
+  'app/public/js/privacy-failure.js', // Pure localized privacy refusal/receipt presentation.
+  'app/public/js/privacy-export.js', // Host-prepared protected text copies and final download validation.
   // 134 波:模型目录统一件(agent-roles/navigation-controls/provider-settings/steward-chips/steward-settings
   // 五处静态 import)—— 漏登记即离线包白屏(43e 同款),overlay-payload-lock ③ 当场擒获。
   'app/public/js/model-catalog.js',
+  'app/public/js/model-protocol-selection.js',
   // ENGINEERING-SPEC §11.1：前端 Agent CLI 登记表（provider-settings/navigation-controls/session-experience/steward-chips
   // 与组合根 app.js 静态 import）—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/agent-cli-registry.js',
@@ -92,11 +130,17 @@ const PAYLOAD_FILES = [
   'app/public/js/confirm-panel.js',
   'app/public/js/navigation-controls.js',
   'app/public/js/session-experience.js',
+  'app/public/js/thread-workspace-group.js',
+  // 150 号文 U2／U11:左栏线程搜索的状态机纯函数(session-experience 静态 import)—— 漏登记即离线包白屏(43e 同款)。
+  'app/public/js/session-search-state.js',
   'app/public/js/interaction-prompts.js',
+  'app/public/js/permission-summary.js',
   'app/public/js/prompt-queue.js', // 135:interaction-prompts.js 静态 import 它,漏发即提问/权限弹窗全挂
   'app/public/js/presence-viewing.js', // 2026-10:interaction-prompts.js 静态 import 它(用户正看着的提问/权限,管家不插手),漏发即弹窗全挂
   'app/public/js/background-tray.js', // 135c:app.js 静态 import 它,漏发即整页白屏
   'app/public/js/attachment-tray.js', // W1-chat F13:app.js 静态 import 它(附件托盘/上传中占位),漏发即整页白屏
+  'app/public/js/protected-image-state.js', // M4: verified preview, explicit-region binding and operation ownership
+  'app/public/js/image-region-editor.js', // M4: local pointer/keyboard mask editor
   'app/public/js/tool-runtime.js',
   'app/public/js/workspace-preferences.js',
   // 第56波:任务单五态派生纯函数(Pretender P0;PoC 与将来新壳层共用,须随离线包发布)
@@ -140,6 +184,8 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-handoff-recovery.js', // 78: tab-local unresolved handoffs survive page reloads
   'app/public/js/playbook-reuse.js', // 77: explicit recognition, editable copies and new-material checks
   'app/public/js/external-bots.js',      // external owner connection management and durable receipts
+  'app/public/js/thread-relay.js',       // Shared thread relay confirmation and delivery UI.
+  'app/public/js/external-bot-retry-state.js', // bounded manual reply retry request continuity
   'app/public/js/external-bot-setup.js', // local credential entry, verified pairing and explicit activation
   'app/public/js/steward-chips.js',
   // 117h/121-K5:工作台线程头与左栏(steward-shell.js 静态 import 它们)。
@@ -189,6 +235,7 @@ const PAYLOAD_FILES = [
   'app/public/css/views/prompt-dock.css', // 135
   'app/public/css/views/background-tray.css', // 135c
   'app/public/css/views/migration.css', // W2 迁移中心
+  'app/public/css/views/hyperlink.css',
   'app/public/styles.css',
   'app/public/vendor/marked.min.js',
   'app/public/vendor/highlight.min.js',
@@ -200,11 +247,18 @@ const PAYLOAD_FILES = [
   // The launcher prefers the native shell. Overlay releases must ship both files together so a native
   // hotfix (for example per-monitor DPI recovery) reaches existing offline installations as well.
   'RuyiDesktop.exe',
+  'RuyiTower.exe',
+  'RuyiTower-Private.cmd',
   'WebView2Loader.dll',
   'resources/scripts/install-workbench.ps1',
   'resources/kimi-acp-compat-register.mjs',
   'resources/kimi-acp-compat-loader.mjs',
   'resources/native-file-read.py',
+  'resources/native-video-read.py',
+  'resources/media-runtime-dependencies.json',
+  // The installed source lock belongs to the archive shipped with that Full variant.
+  'tools/media-runtime-lock.cjs',
+  'tools/verify-media-artifacts.cjs',
   // 107-P0(46 号文 §1.1 ③):内置 playbook 是【运行时】从 resources/playbooks/*.json 逐个读的
   // (06-provider-engine.js builtinPlaybooksDir → readPlaybooksFromDir,整目录 readdir)。修前这里一条都没登记,
   // 127-S01 改了 13 个模板(加 service)并新增 scheduled-digest.json —— 覆盖升级的老用户拿不到。

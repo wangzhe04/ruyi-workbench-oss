@@ -1,0 +1,604 @@
+{
+  "schema": 1,
+  "source": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "testedTree": "18686864599f58ba5b3d1c5a213d6cb3a2e9e92c",
+  "mode": "full",
+  "selectionSha256": "dbe987c3d9a8eec53118f7b07ef5abc96cd0ceae036a9dbb9d7eecd39a328149",
+  "selected": 660,
+  "provenance": {
+    "controllerSha256": "9ac6c8a7c48b36766f098e1324b6326bd9f1b78762a9518268165ca4058a8b5d",
+    "observerSha256": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+    "runnerSha256": "6589c09115473efb977459336240d04c9fd6153d245ec46acf59ed4c963b3357",
+    "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "nodeVersion": "v24.14.0",
+    "python": {
+      "sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "versionAndBits": "3.12.10 64"
+    }
+  },
+  "rawLocalInputs": {
+    "start": {
+      "bytes": 1722,
+      "sha256": "3cb6460d5b602af80ee3f86bd687b2586e4ac365ec58913aa04cdf8495a96484"
+    },
+    "terminal": {
+      "bytes": 5884,
+      "sha256": "3ad62885288c6ddb002f763c25dd357a626ab9a28ad52a0c9fcca1ecfbdf4929"
+    },
+    "plan": {
+      "bytes": 25114,
+      "sha256": "8e866900e88959988552c28c1bb02379ec176efa2e4e32e020e94483be4ca1b9"
+    },
+    "journal": {
+      "bytes": 380497,
+      "sha256": "396a8d99e611c280191c61418a24c870f11e90cfb740c9853ccaaabad6777b05"
+    },
+    "stdout.log": {
+      "bytes": 75883,
+      "sha256": "0459ebea83dfe021fb12c71db2b0b581f8984fba5219d892cebd63a5e11895c6"
+    },
+    "stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "last-run.log": {
+      "bytes": 27552,
+      "sha256": "4f6b17ed52a3bc9552c938ccc27c017f45a2f20db40670809c9e9292681b5495"
+    },
+    "last-unit-run.log": {
+      "bytes": 801281,
+      "sha256": "31d415787f941da28ae27eb42e88f42be056f70225fe676c38926fe1a851a728"
+    }
+  },
+  "snapshotVerification": {
+    "before": {
+      "raw": {
+        "bytes": 1320701,
+        "sha256": "91071325cc612ad739bc07af5713edf87e602d4bb3d1506a64ffc15fdf996eed"
+      },
+      "decoded": {
+        "bytes": 3878346,
+        "sha256": "ccdf22dcc6a5449192ceae27e5a598cda8c9db4ac1853f44ac37116324367f1d"
+      },
+      "count": 19800,
+      "matchesController": true,
+      "clean": true
+    },
+    "after": {
+      "raw": {
+        "bytes": 1320701,
+        "sha256": "91071325cc612ad739bc07af5713edf87e602d4bb3d1506a64ffc15fdf996eed"
+      },
+      "decoded": {
+        "bytes": 3878346,
+        "sha256": "ccdf22dcc6a5449192ceae27e5a598cda8c9db4ac1853f44ac37116324367f1d"
+      },
+      "count": 19800,
+      "matchesController": true,
+      "clean": true
+    }
+  },
+  "run": {
+    "state": "case_regression_failed",
+    "runnerExitCode": 1,
+    "started": "2026-12-04T08:17:31.552642+00:00",
+    "finished": "2026-12-04T10:01:28.207679+00:00",
+    "runnerStreamsEnded": {
+      "stdout": true,
+      "stderr": true
+    },
+    "summaries": {
+      "stdout.log": {
+        "cases": {
+          "pass": 648,
+          "fail": 12,
+          "knownFail": 0,
+          "unexpectedPass": 0,
+          "flaky": 4,
+          "ran": 660,
+          "skippedLive": 7
+        },
+        "unit": {
+          "tests": 6284,
+          "pass": 6248,
+          "fail": 0,
+          "skipped": 36
+        },
+        "testBrowserCountAtEnd": 0
+      },
+      "stderr.log": {
+        "cases": null,
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      },
+      "last-run.log": {
+        "cases": {
+          "pass": 648,
+          "fail": 12,
+          "knownFail": 0,
+          "unexpectedPass": 0,
+          "flaky": 4,
+          "ran": 660,
+          "skippedLive": 7
+        },
+        "unit": {},
+        "testBrowserCountAtEnd": 0
+      },
+      "last-unit-run.log": {
+        "cases": null,
+        "unit": {
+          "tests": 6284,
+          "suites": 193,
+          "pass": 6248,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 36,
+          "todo": 0,
+          "duration_ms": 624579.628
+        },
+        "testBrowserCountAtEnd": null
+      }
+    },
+    "observedExecutions": 676,
+    "uniqueObserved": 660,
+    "scheduledOccurrencesObserved": 660,
+    "automaticRetriesObserved": 16,
+    "casesWithObservedTerminalRunnerTimeout": [
+      "privacy-gateway.e2e.js"
+    ],
+    "failedAttempts": [
+      {
+        "case": "ia.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "ia.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "external-bots-retry.browser.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "external-bots-retry.browser.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "interventions-pool.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "mission-result.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "mission-result.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "repo-hygiene.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "repo-hygiene.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "scheduler-crash.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "steward-drawer.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "steward-drawer.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "privacy-gateway.e2e.js",
+        "attempt": 1,
+        "class": "nonzero_exit_or_signal_without_assertion_evidence"
+      },
+      {
+        "case": "settings-wave1.browser.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "privacy-gateway.e2e.js",
+        "attempt": 2,
+        "class": "nonzero_exit_or_signal_without_assertion_evidence"
+      },
+      {
+        "case": "settings-wave1.browser.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "steward-settings.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "shell-session.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "workbench-self-status.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "workbench-self-status.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "tool-audit-r2-meta.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "tool-audit-r2-meta.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "autonomy-durability.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "autonomy-durability.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "event-stream-client.browser.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "event-stream-client.browser.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "walkthrough-round2.browser.e2e.js",
+        "attempt": 1,
+        "class": "assertion_failure_observed"
+      },
+      {
+        "case": "walkthrough-round2.browser.e2e.js",
+        "attempt": 2,
+        "class": "assertion_failure_observed"
+      }
+    ],
+    "casesReportingConditionalSkips": [
+      "bridged-prefix-tolerance.e2e.js",
+      "cli-semantic-lifetime.e2e.js",
+      "estimate-buckets.e2e.js",
+      "observation-recall-realhistory.e2e.js",
+      "observation-recall-replay.e2e.js",
+      "session-notes-inject.e2e.js",
+      "session-notes-merge.e2e.js",
+      "session-notes.e2e.js",
+      "summary-fact-table.e2e.js",
+      "summary-single-shot.e2e.js",
+      "tool-audit-r2-dev.e2e.js",
+      "tool-audit-r2-files.e2e.js",
+      "ui-misc-wave1.browser.e2e.js",
+      "workspace-resolve.e2e.js"
+    ],
+    "casesMentioningSkipForReview": [
+      "agent-quality-gates.e2e.js",
+      "agent-quality-workflow.e2e.js",
+      "agent-workflow-monitor-ui.e2e.js",
+      "asr-warmup.e2e.js",
+      "autonomy-durability.e2e.js",
+      "batch-output-discipline.e2e.js",
+      "bridged-prefix-tolerance.e2e.js",
+      "checkpoint-coverage.e2e.js",
+      "checkpoint-gc-cache.e2e.js",
+      "cli-semantic-lifetime.e2e.js",
+      "context-window.e2e.js",
+      "copy-path-guard.static.e2e.js",
+      "crew-experience.browser.e2e.js",
+      "estimate-buckets.e2e.js",
+      "facts.static.e2e.js",
+      "index-dedup.e2e.js",
+      "live-full-text.static.e2e.js",
+      "mcp-config.e2e.js",
+      "mcp-import-config.e2e.js",
+      "mcp-import-origin.e2e.js",
+      "memory-maintenance-tools.e2e.js",
+      "memory-scope.e2e.js",
+      "mermaid-render.static.e2e.js",
+      "migration-center.e2e.js",
+      "monitor-incremental.e2e.js",
+      "observation-recall-realhistory.e2e.js",
+      "observation-recall-replay.e2e.js",
+      "onboarding-workspace.browser.e2e.js",
+      "onboarding.e2e.js",
+      "onboarding.static.e2e.js",
+      "openai-engine.e2e.js",
+      "overlay-payload-lock.static.e2e.js",
+      "perf-config-cache.e2e.js",
+      "privacy-failure.browser.e2e.js",
+      "process-safety.static.e2e.js",
+      "rail-pocket.browser.e2e.js",
+      "runtime-optimization.static.e2e.js",
+      "scheduled-playbooks-cold-effects.static.e2e.js",
+      "scheduler-crash.e2e.js",
+      "scheduler-ready-queue.e2e.js",
+      "scheduler-reducer.e2e.js",
+      "scheduler-steward.e2e.js",
+      "scheduler.e2e.js",
+      "session-notes-inject.e2e.js",
+      "session-notes-merge.e2e.js",
+      "session-notes.e2e.js",
+      "settings-wave1.browser.e2e.js",
+      "skills-registry.e2e.js",
+      "steering-claude.e2e.js",
+      "steward-decisions.e2e.js",
+      "steward-drawer.static.e2e.js",
+      "steward-walkthrough.static.e2e.js",
+      "streaming-responsiveness.static.e2e.js",
+      "summary-fact-table.e2e.js",
+      "summary-single-shot.e2e.js",
+      "surface-hardening-w2.e2e.js",
+      "tool-audit-r2-dev.e2e.js",
+      "tool-audit-r2-files.e2e.js",
+      "tool-invoke-promote.e2e.js",
+      "toolbox-discovery.e2e.js",
+      "ui-misc-wave1.browser.e2e.js",
+      "ui-v3-p3a.static.e2e.js",
+      "usage-ledger.e2e.js",
+      "voice-lexicon.e2e.js",
+      "voice-setup.browser.e2e.js",
+      "walkthrough-round2.browser.e2e.js",
+      "websearch.e2e.js",
+      "work-data-hygiene.browser.e2e.js",
+      "work-data-maintenance-runtime.e2e.js",
+      "workbench-memory.e2e.js",
+      "workspace-resolve.e2e.js"
+    ],
+    "missingScheduledOccurrences": 0,
+    "pendingFailureWithoutObservedRetry": [],
+    "incompleteObservations": []
+  },
+  "archive": {
+    "integrity": "verified",
+    "sourceReadbackIssues": [],
+    "rawChildStreamsReadAndCompared": 1352,
+    "projection": "Source line ordinals and optional public assertion labels are retained only when the complete label matches a literal in the frozen harness. Dynamic or unknown text is withheld; complete original local streams are bound by exact SHA-256 and length.",
+    "artifacts": {
+      "selection.json.gz": {
+        "bytes": 5015,
+        "sha256": "6cae247b83153725dcab1653f700e12db51da32fc0293e5d339f4f8c7862c548"
+      },
+      "attempts.ndjson.gz": {
+        "bytes": 52883,
+        "sha256": "16062c6e10c45fab4d6d030f443be0e44034a66559b82a4ae63625a3e40b89ea"
+      },
+      "case-log-indexes.zip": {
+        "bytes": 116657,
+        "sha256": "727cf5893d9f60d72b3fc1941a1b4ebb68294c8f32ee7831b0c8b84a0fe1ff66"
+      },
+      "runner-cases.tsv.gz": {
+        "bytes": 7796,
+        "sha256": "4ad43d9dad68458077b111d9a03c9045127232bf8e5416728208ee06c5a0d6b1"
+      },
+      "runner-summary.txt": {
+        "bytes": 303,
+        "sha256": "8b3ec17d2719f3cd61def27de0f57bf6a5f63e4c8d22077968b15cc27ff14623"
+      }
+    }
+  },
+  "experienceCases": {
+    "previousPackageJourneyReceipt": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journeys.json",
+    "cases": [
+      {
+        "case": "agent-coordination.e2e.js",
+        "harnessGitBlob": "7a1004a95d24dd8120692b4904ea57c27e844307",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "agent-coordination.e2e.js.1.stdout.tsv",
+            "stderrIndex": "agent-coordination.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "agent-workspace-changes.e2e.js",
+        "harnessGitBlob": "69ea1d934193d8a52bff6dc632de30f788f3e533",
+        "selected": true,
+        "scope": "additional sibling-workspace workflow regression",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "agent-workspace-changes.e2e.js.1.stdout.tsv",
+            "stderrIndex": "agent-workspace-changes.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "checkpoint-reviewed-restore.browser.e2e.js",
+        "harnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "checkpoint-reviewed-restore.browser.e2e.js.1.stdout.tsv",
+            "stderrIndex": "checkpoint-reviewed-restore.browser.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "memory-batch-card.browser.e2e.js",
+        "harnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "memory-batch-card.browser.e2e.js.1.stdout.tsv",
+            "stderrIndex": "memory-batch-card.browser.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "memory-batch-proposal.e2e.js",
+        "harnessGitBlob": "c23450d9aff4b5c20e42f24dbf265b36762930d2",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "memory-batch-proposal.e2e.js.1.stdout.tsv",
+            "stderrIndex": "memory-batch-proposal.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "offline-upgrade-drill.e2e.js",
+        "harnessGitBlob": "4fdf2e0ee3b186abe2ed058a5b542851421dac03",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "offline-upgrade-drill.e2e.js.1.stdout.tsv",
+            "stderrIndex": "offline-upgrade-drill.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "provider-model-switch.browser.e2e.js",
+        "harnessGitBlob": "cdea6afdbebbe86cd8e9bf6b5c7f8d2c2193f764",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "provider-model-switch.browser.e2e.js.1.stdout.tsv",
+            "stderrIndex": "provider-model-switch.browser.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "thread-batch.browser.e2e.js",
+        "harnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "thread-batch.browser.e2e.js.1.stdout.tsv",
+            "stderrIndex": "thread-batch.browser.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "thread-batch.e2e.js",
+        "harnessGitBlob": "a1d932e712a1f3eb12f550def198c07e12ce796e",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "thread-batch.e2e.js.1.stdout.tsv",
+            "stderrIndex": "thread-batch.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "thread-workspace-group.browser.e2e.js",
+        "harnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "thread-workspace-group.browser.e2e.js.1.stdout.tsv",
+            "stderrIndex": "thread-workspace-group.browser.e2e.js.1.stderr.tsv"
+          }
+        ]
+      },
+      {
+        "case": "turn-undo.browser.e2e.js",
+        "harnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+        "selected": true,
+        "scope": "same fixture as the SR7 package journey",
+        "attempts": [
+          {
+            "attempt": 1,
+            "scheduledOccurrence": 1,
+            "retryOf": null,
+            "exit": 0,
+            "signal": null,
+            "stdoutIndex": "turn-undo.browser.e2e.js.1.stdout.tsv",
+            "stderrIndex": "turn-undo.browser.e2e.js.1.stderr.tsv"
+          }
+        ]
+      }
+    ]
+  }
+}

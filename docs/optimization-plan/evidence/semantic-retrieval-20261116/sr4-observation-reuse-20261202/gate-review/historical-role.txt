@@ -1,0 +1,3 @@
+PASS search and reread preserve the historical assistant role and exact quote
+PASS the current user cancellation remains in each request; the old imperative stays in historical assistant content or read results
+PASS the provider conversation contains only the two requested reads

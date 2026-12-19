@@ -15,9 +15,9 @@ const os = require('os');
 const { getFreePort } = require('./free-port.js');
 
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
-const HERE = __dirname;
-const FAKE_PORT = await getFreePort(), WB_PORT = await getFreePort();
-const HOME = path.join(os.tmpdir(), 'wcw-spawn-background-dag');
+const { startFakeProvider, toolCallFrames } = require('./lib/fake-openai-provider');
+const WB_PORT = await getFreePort();
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'wcw-spawn-background-dag-'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function killp(child) { if (!child || !child.pid) return; try { killOwnTree(child); } catch {} }
 function health() { return new Promise(resolve => { const req = http.get({ host: '127.0.0.1', port: WB_PORT, path: '/health', timeout: 800 }, res => { let body = ''; res.on('data', c => (body += c)); res.on('end', () => { try { resolve(JSON.parse(body)); } catch { resolve(null); } }); }); req.on('error', () => resolve(null)); req.on('timeout', () => { req.destroy(); resolve(null); }); }); }
@@ -44,22 +44,33 @@ function streamChat(payload) {
 let fail = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { fail++; console.log('FAIL ' + label); } };
 let fake = null, wb = null;
+const childStarted = Promise.withResolvers();
+const parentWorked = Promise.withResolvers();
 try {
-  fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true });
+  fake = await startFakeProvider({ async handler({ messages, tools }) {
+    if (messages.some(m => m.role === 'system' && String(m.content).includes('子任务执行体'))) {
+      childStarted.resolve();
+      await parentWorked.promise;
+      return '后台子任务最终结论：' + '证据已核验。'.repeat(30);
+    }
+    if (!tools.length) return 'ok';
+    const received = id => messages.some(m => m.role === 'tool' && m.tool_call_id === id);
+    if (received('call_3')) return '父会话已汇总后台结果。';
+    if (received('call_2')) {
+      parentWorked.resolve();
+      return toolCallFrames('wait_agents', { timeoutMs: 10000 }, 'call_3');
+    }
+    if (received('call_1')) {
+      await childStarted.promise;
+      return toolCallFrames('todo_write', { items: [{ id: 'parent-work', text: '父会话独立推进', status: 'completed' }] }, 'call_2');
+    }
+    return toolCallFrames('orchestrate_agents', { task: '慢速后台分析', agentKey: 'background-research', toolTier: 'read', background: true }, 'call_1');
+  } });
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 9, version: '2.4.1', permissionMode: 'bypass', toolLoadingMode: 'full',
     defaultWorkspace: HOME, subagentMaxPerTurn: 4, subagentMaxConcurrent: 2, agentWorkflowMaxNodes: 48,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE_PORT}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }], activeProvider: 'fake',
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }], activeProvider: 'fake',
   }, null, 2));
-  const script = JSON.stringify({
-    parent: [
-      { name: 'orchestrate_agents', args: { task: '慢速后台分析', agentKey: 'background-research', toolTier: 'read', background: true } },
-      { name: 'todo_write', args: { items: [{ id: 'parent-work', text: '父会话独立推进', status: 'completed' }] } },
-      { name: 'wait_agents', args: { timeoutMs: 10000 } },
-    ],
-    sub: [], subText: '后台子任务最终结论：' + '证据已核验。'.repeat(30), parentText: '父会话已汇总后台结果。',
-  });
-  fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_SUBAGENT_SCRIPT: script, FAKE_STREAM_DELAY_MS: '70' }, windowsHide: true });
   wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   wb.stderr.on('data', d => String(d).trim() && console.log('[wb!] ' + String(d).trim()));
   let up = null; for (let i = 0; i < 80 && !up; i++) { await sleep(150); up = await health(); }
@@ -74,8 +85,10 @@ try {
   const childStartAt = events.findIndex(e => e.type === 'subagent' && e.state === 'start' && e.agentKey === 'background-research');
   const parentWorkAt = events.findIndex(e => e.type === 'tool_result' && !e.subagentId && e.id === 'call_2');
   const childEndAt = events.findIndex(e => e.type === 'subagent' && e.state === 'end' && e.agentKey === 'background-research');
+  const parentWork = events[parentWorkAt]?.content;
   const waitResult = events.find(e => e.type === 'tool_result' && !e.subagentId && e.id === 'call_3');
   ok(receiptAt >= 0 && receipt.content.accepted === true && receipt.content.status === 'running' && /^run_/.test(receipt.content.runId || ''), 'background orchestrate_agents returns an immediate {runId, status:running} receipt');
+  ok(parentWork?.ok === true && parentWork.count === 1, 'the parent successfully writes its independent todo');
   ok(childStartAt >= 0 && parentWorkAt > childStartAt && childEndAt > parentWorkAt, 'parent performs independent work while the child is still running');
   ok(events[childStartAt] && events[childStartAt].background === true, 'background run events are tagged background:true (own card / not the parent activity bar)');
   const waitRuns = (waitResult && waitResult.content && waitResult.content.runs) || [];
@@ -94,7 +107,7 @@ try {
   ok(receiptRows.length === 1, 'exactly one hidden agent receipt row lands in the session data plane');
   ok(Array.isArray(sess.session.backgroundJobSeen) && sess.session.backgroundJobSeen.includes('agent:' + receipt.content.runId), 'envelope collected by wait_agents is marked delivered (no second injection later)');
 } catch (e) { fail++; console.log('ERROR ' + (e && e.stack || e)); }
-finally { killp(wb); killp(fake); await sleep(250); fs.rmSync(HOME, { recursive: true, force: true }); }
+finally { childStarted.resolve(); parentWorked.resolve(); killp(wb); if (fake) await fake.close(); await sleep(250); fs.rmSync(HOME, { recursive: true, force: true }); }
 console.log('\nSPAWN BACKGROUND DAG E2E: ' + (fail ? `FAIL (${fail})` : 'ALL PASS'));
 process.exitCode = fail ? 1 : 0;
 })().catch(e => { console.error(e && e.stack || e); process.exitCode = 1; });

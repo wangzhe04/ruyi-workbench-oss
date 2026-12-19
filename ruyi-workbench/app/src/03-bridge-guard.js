@@ -60,6 +60,7 @@ function auditBridgedWriteCoverage(toolNames) {
 //   安全:用与文件工具同一路径护栏(guardWorkspacePath)判定;越界 → 不快照(工具照常执行,ACC 有自己
 //   的 protected_path 护栏兜底)。
 async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
+  let release;
   try {
     const targets = collectBridgedWriteTargets(bridgedName, args);
     if (!targets.length) return; // 非写族 / 无路径 / 非绝对路径 → 不快照
@@ -68,28 +69,49 @@ async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
     // v1.2-B 多目标:逐个目标独立护栏 + 快照。任一失败(越界/读不到/journalRecord 抛)静默跳过【该目标】,
     //   不阻断工具、不阻断其它目标。move_file 的两条(source delete + destination write)按此表顺序落 journal;
     //   journalRollback 整回合逆序展开(后写的 dest 先撤 → 删掉新文件;再撤 src → 把源写回原处),净效果=移动前状态。
+    const guarded = [];
     for (const target of targets) {
-      try {
-        // 路径护栏:必须落在允许的工作区内;越界不快照(工具照常执行,ACC 有自己的 protected_path 兜底)。
-        const guard = await guardWorkspacePath(target.path, session, config);
-        if (!guard.ok) continue;
-        const p = guard.absPath;
-        // 读 before:存在→取字节;不存在→null。读失败(权限/目录)按「无 before」处理,不阻断。
-        let before = null, exists = false;
-        try { before = await fsp.readFile(p); exists = true; } catch { before = null; exists = false; }
-        if (target.mode === 'delete') {
-          if (!exists) continue; // 删/移一个不存在(或读不到)的源 → 没什么可回退
-          await journalRecord(jctx.sessionId, jctx.turnSeq, bridgedName, path.resolve(target.path), 'delete', before);
-        } else {
-          // write:存在→modify(存 before);不存在→create(无 before,回滚=删除)。
-          await journalRecord(jctx.sessionId, jctx.turnSeq, bridgedName, path.resolve(target.path), exists ? 'modify' : 'create', exists ? before : null);
-        }
-      } catch {
-        // 单目标安全网:该目标本回合不可撤销,但工具与其它目标照常。
-      }
+      const guard = await guardWorkspacePath(target.path, session, config);
+      if (guard.ok) guarded.push({ target, guard, physical: await realpathForContainment(guard.absPath),
+        parentProof: await journalPhysicalTarget(guard.absPath).catch(() => null) });
     }
-  } catch {
-    // 安全网:快照失败绝不阻断工具执行。吞掉即可(该文件本轮不可撤销,但工具照常运行)。
+    if (!guarded.length) return;
+    release = reserveWorkspaceJournalFiles(guarded.map(row => row.physical));
+    if (!release) throw Object.assign(Error('A workspace write or restore is in progress'), { code: 'workspace_file_busy' });
+    const saved = [];
+    for (const { target, guard, physical, parentProof } of guarded) {
+      try {
+        let before = null;
+        try { before = await fsp.readFile(guard.absPath); }
+        catch (error) { if (error.code !== 'ENOENT') continue; }
+        if (target.mode === 'delete' && before === null) continue;
+        const op = target.mode === 'delete' ? 'delete' : before === null ? 'create' : 'modify';
+        const file = path.resolve(target.path);
+        const receipt = await journalRecord(jctx.sessionId, jctx.turnSeq, bridgedName, file, op, before);
+        if (receipt.ok && !receipt.skipped && receipt.receipt) saved.push({ file, physical, parentProof, op, receipt:receipt.receipt });
+      } catch { /* Other targets can still get a checkpoint. */ }
+    }
+    // The bridge tells us what happened only after it returns. Bind its actual
+    // on-disk result to the exact checkpoint while the dispatch lease is held.
+    const complete = async result => {
+      if (result?.ok !== true || !saved.length) return;
+      try {
+        const confirmations = [];
+        for (const { file, physical, parentProof, op, receipt } of saved) {
+          const guard = await guardWorkspacePath(file, session, config);
+          if (!parentProof || !guard.ok || samePathKey(await realpathForContainment(guard.absPath)) !== samePathKey(physical) ||
+              await journalPhysicalTarget(guard.absPath).catch(() => null) !== parentProof) continue;
+          const image = await journalCurrentFileImage(guard.absPath);
+          if (image?.state === (op === 'delete' ? 'missing' : 'file')) confirmations.push({receipt, afterImage:image, physicalTarget:parentProof});
+        }
+        if (confirmations.length) await journalConfirmAfterImages(confirmations);
+      } catch { /* Keep the before snapshot available for explicit review. */ }
+    };
+    return { complete, release };
+  } catch (error) {
+    release?.();
+    if (error.code === 'workspace_file_busy') throw error;
+    // If the checkpoint store is unavailable the original bridge operation can still run.
   }
 }
 
@@ -338,6 +360,38 @@ async function resolveWorkspace({ name, children }, config) {
 // Anything outside every root → 403. This is what stops a token-holding page (or a mistaken client) from
 // reading C:\Windows\win.ini or a user file outside any workspace.
 // ===================================================================================================
+const consumerFileCeiling = new (require('node:async_hooks').AsyncLocalStorage)();
+function withFileAccessCeiling(root, identity, work, assertCurrent = () => {}) {
+  return consumerFileCeiling.run({ root, identity, assertCurrent }, work);
+}
+function consumerCeilingRoots(roots) {
+  const ceiling = consumerFileCeiling.getStore();
+  if (!ceiling) return roots;
+  // Intersection, never a new permission root. Child roots remain narrower.
+  return roots.map(root => pathWithinRoot(root, ceiling.root) ? root : pathWithinRoot(ceiling.root, root) ? ceiling.root : null).filter(Boolean);
+}
+async function assertFileAccessCeiling(targets) {
+  const ceiling = consumerFileCeiling.getStore();
+  if (!ceiling) return;
+  ceiling.assertCurrent();
+  const checked = await privacyInspectLocalPath(ceiling.root);
+  const stat = await fsp.stat(checked.path);
+  if (checked.path !== ceiling.root || [stat.dev, stat.ino, stat.birthtimeMs].join(':') !== ceiling.identity) throw Object.assign(new Error('mcp_consumer.workspace_changed'), { code: 'mcp_consumer.workspace_changed' });
+  const validPath = value => typeof value === 'string' && value.length > 0 && path.isAbsolute(value);
+  for (const target of targets) {
+    // Atomic file IO supplies a host descriptor, not a string. Check its actual
+    // temporary path and intended target; neither receives a ceiling exemption.
+    const pathsToCheck = validPath(target) ? [target]
+      : target && validPath(target.path) && (target.temporaryFor === undefined || validPath(target.temporaryFor))
+        ? [target.path, ...(target.temporaryFor === undefined ? [] : [target.temporaryFor])] : null;
+    if (!pathsToCheck) throw Object.assign(new Error('mcp_consumer.workspace_denied'), { code: 'mcp_consumer.workspace_denied' });
+    for (const targetPath of pathsToCheck) {
+      const actual = await privacyInspectLocalPath(targetPath);
+      if (!pathWithinRoot(actual.path, checked.path)) throw Object.assign(new Error('mcp_consumer.workspace_denied'), { code: 'mcp_consumer.workspace_denied' });
+    }
+  }
+  ceiling.assertCurrent();
+}
 function fileAllowedRoots(session, config) {
   const roots = [];
   const push = p => {
@@ -354,7 +408,7 @@ function fileAllowedRoots(session, config) {
   push(dataRoot()); // generated artifacts, uploads, checkpoints all live here
   // De-dupe (case-insensitive on Windows).
   const seen = new Set();
-  return roots.filter(r => { const k = r.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  return consumerCeilingRoots(roots.filter(r => { const k = r.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }));
 }
 // v2.7 (workspace permissions): roots where the native file tools may WRITE. session.cwd (current working
 // folder) and dataRoot (app artifacts) are always writable; every configured workspace with write !== false
@@ -374,7 +428,7 @@ function workspaceWriteRoots(session, config) {
   }
   // De-dupe (case-insensitive on Windows).
   const seen = new Set();
-  return roots.filter(r => { const k = r.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  return consumerCeilingRoots(roots.filter(r => { const k = r.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }));
 }
 // True iff `target` (already path.resolve'd) is inside `root` (or IS `root`). Compares path segments to
 // avoid the classic prefix-substring bug (C:\ws-evil starting with C:\ws). Case-insensitive on win32.
@@ -458,6 +512,17 @@ async function realpathForContainment(rawPath) {
 // 门被绕过 → 同时对【词法 dataRoot】与【realpath 后 dataRoot】两种根前缀比对,调用方传词法或 realpath 路径都能命中。
 // _dataRootReal 由 ensureDataRootReal 缓存(dataRoot 必存在,ensureDirs);同步 isSensitiveDataPath 供遍历热路径逐项调用。
 let _dataRootReal = null;
+// File notifications can cross independently authorized sessions even when the
+// optional privacy policy is disabled. Never publish a credential-bearing name.
+function workspaceChangeDisplayPath(relative) {
+  const hidden = '[protected path]';
+  if (typeof relative !== 'string' || !relative || relative.length > 240) return hidden;
+  const parts = relative.split('/');
+  if (parts.some(part => !part || part.startsWith('.') || /[\\:\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(part))) return hidden;
+  if (/(?:secret|password|passwd|credential|token|api[-_ ]?key|private[-_ ]?key|id_(?:rsa|dsa|ecdsa|ed25519)|密钥|密码|凭据|令牌)/iu.test(relative)) return hidden;
+  if (/(?:^|[/_. -])(?:auth|keys?|keyring|cookies?|keystore|oauth)(?:$|[/_. -])|\.(?:pem|p12|pfx|key|jks|kdbx|der)$/i.test(relative)) return hidden;
+  return relative;
+}
 async function ensureDataRootReal() {
   if (!_dataRootReal) { const r = dataRoot(); _dataRootReal = await fsp.realpath(r).catch(() => r); }
   return _dataRootReal;
@@ -472,6 +537,7 @@ function isSensitiveDataPath(p) {
   // 词法上判成「不在 config.json 里」、文件名正则也不中 → 敏感闸被绕过(第三波只给 autoexec 闸加了同样的剥离)。盘符段(`C:`)保留;
   // Windows 文件名除盘符外不可能有冒号,POSIX 上带冒号的怪名字只会被保守地并到前缀上,只会多拦不会漏。写在函数里(自包含,见上)。
   p = String(p).split(/([\\/])/).map(seg => (/^[a-z]:$/i.test(seg) || seg === '/' || seg === '\\') ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.controlSensitive?.(p, false)) return true;
   const root = dataRoot();
   // 敏感子路径(相对 dataRoot):明文密钥 config.json、token runtime.json、会话/记忆/计费/审计/工作流状态/带 token 的
   // 生成配置。不含 uploads/checkpoints/webcache/skills/playbooks/agent-worktrees —— 那些是用户产物/内容,合法可读。
@@ -480,17 +546,27 @@ function isSensitiveDataPath(p) {
   // 工作台自己拥有的内部数据,没有任何文件工具的合法读取场景 —— 界面与管家工具走各自的 API,不经 guardFileToolPath。
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
-  const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop'];
+  const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
-  const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases()])];
+  const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
   for (const b of bases) for (const n of names) if (pathWithinRoot(p, path.join(b, n))) return true;
+  // 151 阶段 3A(150 号文 W7):冷端演练是每个数据根(及其别名)【同级】的 .ruyi-work-data-rehearsal-<id> —— 明文模式下
+  // 是整根明文副本(凭据库、config.json 都在里面)。它不在数据根内,上面的名单管不到;崩溃留下时也绝不让文件工具读到。
+  try {
+    for (const b of bases) {
+      const rel = path.relative(path.dirname(path.resolve(b)), path.resolve(p));
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      if (/^\.ruyi-work-data-rehearsal-/i.test(rel.split(/[\\/]/)[0])) return true;
+    }
+  } catch { /* 非法路径按不敏感处理，由其它围栏兜底 */ }
   // 2026-09-06：config.json 的备份族（config.json.prev / config.json.bak-<日期> / config.json.bak-providers-<ts>）
   // 与正本一样含明文密钥；audit-w23 P1#2 探针实测 file_search 能把 .prev 里的 apiKey 搜出来。
   // 凡是直接落在 dataRoot 下、文件名以 config.json 开头的，一律视为敏感。
   try {
     const base = path.basename(p);
-    if (/^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json)(\.|$)/i.test(base)) {
+    if (/^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json|work-data-key-v1\.json|\.work-data-key-rewrap-[a-f0-9]{24}\.tmp)(\.|$)/i.test(base)) {
       const dir = path.resolve(path.dirname(p));
       for (const b of bases) if (dir.toLowerCase() === path.resolve(b).toLowerCase()) return true;
     }
@@ -503,8 +579,9 @@ function isSensitiveDataPath(p) {
 //   · 只有 nlink > 1 的文件才可能是它们的别名,所以调用方先看 nlink(遍历热路径上不为此给每个文件多 stat 一次);
 //   · ino 拿不到(0n / 缺失,个别网络盘 / 非 NTFS 文件系统)时不挡 —— 宁可漏一个极罕见的别名,也不误伤正常文件;
 //   · stat 用 bigint:Windows 的文件索引是 64 位,Number 会丢精度,两个不同文件可能撞成同一个值。
-const SENSITIVE_HARDLINK_FILES = Object.freeze(['config.json', 'runtime.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots/state-v1.json']);
+const SENSITIVE_HARDLINK_FILES = Object.freeze(['config.json', 'runtime.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots/state-v1.json']);
 async function sensitiveFileIdentities() {
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.hardlinkGuarded?.()) return WorkDataRootHooks.hardlinkIdentities();
   const ids = new Set();
   let root = '';
   try { root = dataRoot(); } catch { return ids; }
@@ -513,6 +590,14 @@ async function sensitiveFileIdentities() {
   try { names = [...new Set([...SENSITIVE_HARDLINK_FILES, ...(await fsp.readdir(root)).filter(n => /^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json)\./i.test(n))])]; } catch { /* 读不了目录:只比已知正本 */ }
   try { names = [...new Set([...names, ...(await fsp.readdir(path.join(root, 'external-bots'))).filter(n => /^state-v1\.json\./i.test(n)).map(n => path.join('external-bots', n))])]; } catch { /* No inbox ledger has been created yet. */ }
   try { names = [...new Set([...names, ...(await fsp.readdir(path.join(root, 'privacy-scopes'))).filter(n => /^[a-f0-9]{64}\.json(?:\.|$)/.test(n)).map(n => path.join('privacy-scopes', n))])]; } catch { /* No privacy map has been created yet. */ }
+  // Gemma's crash-recovery receipts can authorize local cleanup. Protect their hardlink aliases too.
+  const ownerDir = path.join(root, 'gemma2-resident-owners');
+  try {
+    if ((await fsp.lstat(ownerDir)).isDirectory()) {
+      const receipts = await fsp.readdir(ownerDir, { withFileTypes: true });
+      names = names.concat(receipts.filter(entry => entry.isFile()).map(entry => path.join('gemma2-resident-owners', entry.name)));
+    }
+  } catch { /* This instance may have no resident model. */ }
   for (const name of names) {
     try {
       const st = await fsp.stat(path.join(root, name), { bigint: true });
@@ -527,11 +612,11 @@ async function isSensitiveHardlinkStat(st, ids) {
     if (!st || !st.isFile() || !(st.nlink > 1n) || !st.ino) return false;
     const set = ids || await sensitiveFileIdentities();
     return set.has(String(st.dev) + ':' + String(st.ino));
-  } catch { return false; }
+  } catch { return typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.hardlinkGuarded?.() === true; }
 }
 async function isSensitiveHardlinkAlias(filePath, ids) {
   try { return await isSensitiveHardlinkStat(await fsp.stat(filePath, { bigint: true }), ids); }
-  catch { return false; }
+  catch { return typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.hardlinkGuarded?.() === true; }
 }
 // 安全审计 #1/#8(数据根里会被【自动加载 / 执行 / 信任】的状态):dataRoot 是文件工具的写根,isSensitiveDataPath
 // 只挡了「读出来会泄密」的那一批。下面这批读是无害的(或本来就要能读:检查点内容、个人工作流模板),但【写】进去
@@ -553,7 +638,9 @@ function isWriteProtectedDataPath(p) {
   if (isSensitiveDataPath(p)) return true;
   // 同 isSensitiveDataPath 开头那一行:剥 NTFS 流后缀与尾随点 / 空格(`mcp.d::$INDEX_ALLOCATION\x.json`、`scheduler.\tasks.json`)。
   p = String(p).split(/([\\/])/).map(seg => (/^[a-z]:$/i.test(seg) || seg === '/' || seg === '\\') ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');
-  const bases = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases()])];
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.controlSensitive?.(p, true)) return true;
+  const bases = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
   for (const b of bases) {
     for (const n of WRITE_PROTECTED_DATA_DIRS) if (pathWithinRoot(p, path.join(b, n))) return true;
     for (const n of WRITE_PROTECTED_DATA_FILES) if (pathWithinRoot(p, path.join(b, n))) return true;
@@ -643,6 +730,9 @@ function providerIsLocal(config) {
 // .git/COMMIT_EDITMSG 这类日常写)。改条目只改这里。
 // 精确匹配 .git/hooks/ 等自动执行入口(不误伤 .gitignore/.gitattributes 等工作区根级文件)。
 const AUTOEXEC_DENYLIST = [
+  // Reserved, short-lived public compiler output. Ordinary file tools must
+  // never modify code which a native capsule broker is about to load.
+  /(^|[\\/])ruyi-native-code-[a-z0-9]{6}([\\/]|$)/i,
   // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）；.git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。
   /(^|[\\/])\.git[\\/]hooks[\\/]/i, /(^|[\\/])\.git[\\/]config(?:\.worktree)?$/i, /(^|[\\/])\.githooks[\\/]/i, /(^|[\\/])\.husky[\\/]/i,
   // IDE 任务
@@ -694,10 +784,12 @@ const USER_HOME_PERSISTENCE_FILES = Object.freeze([
   '.gitconfig', '.config/git/config',
   'AGENTS.md', 'CLAUDE.md',                     // 家目录根下的全局指令(Claude Code / Codex 会按祖先目录读到);项目里的同名文件不在此列
   '.claude/CLAUDE.md',
+  '.ruyi/boot-root-v1.json',                    // B3:长期启动根偏好 —— 改它等于改下一次 serve 从哪个根启动
 ]);
 const USER_HOME_PERSISTENCE_DIRS = Object.freeze([
   '.claude/agents', '.claude/commands', '.claude/skills',   // 子代理 / 斜杠命令 / 技能:启动即载入的提示词与权限声明
   '.codex', '.kimi', '.kimi-code',                           // Codex / Kimi Code 的全局配置与指令(config.toml、AGENTS.md、mcp.json …)
+  '.ruyi',                                                   // B3:启动根偏好目录(含 .boot-root-v1.stage-*),整棵目录都不许被文件工具种入
 ]);
 function userHomePersistenceTargets() {
   const homes = new Set();
@@ -904,6 +996,136 @@ const UNC_DENIED_ERROR = '不允许经文件工具访问网络共享(\\\\主机\
 // 走查 U7:越界报错说人话、说清去哪儿改,不印配置键名(它也会原样出现在对话卡上)。
 const OUTSIDE_WORKSPACE_WRITE_ERROR = '这个位置在工作文件夹外面,已拒绝写入。要允许改工作文件夹外的文件,请在「设置 › 基础 › 工作区权限」勾选「允许工作区外读写」';
 const OUTSIDE_WORKSPACE_READ_ERROR = '这个位置在工作文件夹外面,当前用的不是本机模型,已拒绝读取。要允许,请在「设置 › 基础 › 工作区权限」勾选「允许工作区外读写」';
+// Privacy's recipient proof is narrower than the workspace guard: authorized UNC/mapped
+// shares remain usable normally, but cannot receive restored private values through a local adapter.
+const PrivacyRecipientHooks = {};
+const PrivacyFileIoHooks = {};
+// Bounded host admission, shared by batch preparations and workspace-root checks.
+const privacyInspectionLocal = new (require('node:async_hooks').AsyncLocalStorage)();
+let privacyDriveActive = 0;
+const privacyDriveWaiting = [];
+function privacyQueryDrives(roots, signal) {
+  return new Promise((resolve, reject) => {
+    const fail = kind => Object.assign(new Error('privacy.drive_probe_' + kind), { code: 'privacy.drive_probe_' + kind });
+    if (signal?.aborted) return reject(fail('cancelled'));
+    if (privacyDriveWaiting.length >= 512) return reject(fail('busy'));
+    const job = { roots, signal, resolve, reject, started: false, controller: new AbortController() };
+    const remove = error => {
+      if (job.started) { job.controller.abort(); reject(error); return; }
+      const index = privacyDriveWaiting.indexOf(job); if (index >= 0) privacyDriveWaiting.splice(index, 1);
+      clearTimeout(job.timer); signal?.removeEventListener('abort', job.abort); reject(error);
+    };
+    job.abort = () => remove(fail('cancelled'));
+    job.timer = setTimeout(() => remove(fail('timeout')), 5000);
+    signal?.addEventListener('abort', job.abort, { once: true });
+    privacyDriveWaiting.push(job); privacyDrainDriveQueries();
+  });
+}
+function privacyDrainDriveQueries() {
+  while (privacyDriveActive < 4 && privacyDriveWaiting.length) {
+    const job = privacyDriveWaiting.shift(); job.started = true;
+    privacyDriveActive++;
+    Promise.resolve().then(() => PrivacyRecipientHooks.queryDrives(job.roots, job.controller.signal)).then(job.resolve, job.reject)
+      .finally(() => { clearTimeout(job.timer); job.signal?.removeEventListener('abort', job.abort); privacyDriveActive--; privacyDrainDriveQueries(); });
+  }
+}
+async function privacyMapBounded(values, mapper) {
+  const result = new Array(values.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, values.length) }, async () => {
+    while (next < values.length) { const index = next++; result[index] = await mapper(values[index], index); }
+  }));
+  return result;
+}
+function privacyInspectionSegment(work) {
+  return privacyInspectionLocal.run({ paths: new Map(), drives: new Map(), stats: new Map(), links: new Map() }, work);
+}
+async function privacyLocalIo(targets, write, operation, kind) {
+  await assertFileAccessCeiling(Array.isArray(targets) ? targets : [targets]);
+  if (typeof PrivacyFileIoHooks.beforeIo === 'function') await PrivacyFileIoHooks.beforeIo(Array.isArray(targets) ? targets : [targets], write, kind);
+  if (typeof PrivacyFileIoHooks.assertIo === 'function') PrivacyFileIoHooks.assertIo();
+  return operation();
+}
+async function privacyInspectLocalPath(rawPath, signal, fresh = false) {
+  const cache = privacyInspectionLocal.getStore();
+  if (fresh) return privacyInspectionSegment(() => privacyInspectLocalPath(rawPath, signal));
+  if (!cache) return privacyInspectionSegment(() => privacyInspectLocalPath(rawPath, signal));
+  const key = path.resolve(String(rawPath || ''));
+  if (!cache.paths.has(key)) cache.paths.set(key, privacyInspectLocalPathUncached(rawPath, signal));
+  return cache.paths.get(key);
+}
+async function privacyInspectLocalPathUncached(rawPath, signal) {
+  const refuse = () => { throw Object.assign(new Error('Private original destination is not verified local.'), { code: 'privacy.recipient_denied' }); };
+  const checkCancelled = () => { if (signal?.aborted) throw Object.assign(new Error('Cancelled before dispatch.'), { code: 'privacy.execution_cancelled' }); };
+  const localMedium = async candidate => {
+    checkCancelled();
+    if (process.platform === 'win32') {
+      if (/^[\\/]{2}/.test(candidate) || !/^[A-Za-z]:[\\/]/.test(candidate)) refuse();
+      if (candidate.slice(2).includes(':')) refuse();
+      const root = candidate.slice(0, 2).toUpperCase() + '\\';
+      if (typeof PrivacyRecipientHooks.queryDrives !== 'function') refuse();
+      const drives = privacyInspectionLocal.getStore().drives;
+      if (!drives.has(root)) drives.set(root, privacyQueryDrives([root], signal));
+      const result = await drives.get(root);
+      if (!['Fixed', 'Removable', 'Ram', 'CDRom'].includes(result.get(root))) refuse();
+    } else if (process.platform === 'linux') {
+      // Read only the kernel mount table, before probing the target path. NFS/CIFS/FUSE
+      // and unknown mounts are not silently treated as a local medium.
+      const mounts = String(await fsp.readFile('/proc/self/mountinfo', 'utf8')).split('\n').map(line => {
+        const parts = line.split(' - '), fields = parts[0].split(' ');
+        return { mount: String(fields[4] || '').replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8))), type: parts[1]?.split(' ')[0] };
+      }).filter(row => candidate === row.mount || candidate.startsWith(row.mount === '/' ? '/' : row.mount + '/')).sort((a, b) => b.mount.length - a.mount.length);
+      if (!mounts.length || !['ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'tmpfs', 'ramfs', 'overlay', 'zfs'].includes(mounts[0].type)) refuse();
+    } else refuse();
+    checkCancelled();
+  };
+  const normalizePrivatePath = value => {
+    const candidate = String(value), slash = String.fromCharCode(92), prefix = slash.repeat(2) + '?' + slash;
+    if (process.platform === 'win32' && candidate.startsWith(prefix)) {
+      const rest = candidate.slice(prefix.length);
+      if (!/^(?:[A-Za-z]:[\\/]|UNC[\\/])/i.test(rest)) refuse();
+      return stripWin32VerbatimPrefix(candidate);
+    }
+    return candidate;
+  };
+  let target = path.resolve(normalizePrivatePath(rawPath || ''));
+  const linkVersions = [];
+  for (let links = 0; links <= 32; links++) {
+    await localMedium(target);
+    const root = path.parse(target).root, parts = target.slice(root.length).split(path.sep).filter(Boolean);
+    let probe = root, redirected = false, leaf = null;
+    for (let i = 0; i <= parts.length; i++) {
+      if (i) probe = path.join(probe, parts[i - 1]);
+      checkCancelled();
+      let st;
+      try {
+        const stats = privacyInspectionLocal.getStore().stats;
+        if (!stats.has(probe)) stats.set(probe, fsp.lstat(probe, { bigint: true }));
+        st = await stats.get(probe);
+      }
+      catch (error) {
+        if (error?.code === 'ENOENT') { leaf = null; break; }
+        refuse();
+      }
+      if (st.isSymbolicLink()) {
+        let link; try {
+          const links = privacyInspectionLocal.getStore().links;
+          if (!links.has(probe)) links.set(probe, fsp.readlink(probe));
+          link = await links.get(probe);
+        } catch { refuse(); }
+        // Reject the redirected medium lexically/with DriveType before any target fs call.
+        linkVersions.push([probe, String(st.dev), String(st.ino), link]);
+        target = path.resolve(path.dirname(probe), normalizePrivatePath(link), ...parts.slice(i));
+        await localMedium(target); redirected = true; break;
+      }
+      if (i < parts.length && !st.isDirectory()) refuse();
+      if (i === parts.length) leaf = [String(st.dev), String(st.ino), String(st.size), String(st.mtimeNs)];
+    }
+    if (redirected) continue;
+    checkCancelled();
+    return { path: target, identity: JSON.stringify([process.platform === 'win32' ? target.toLowerCase() : target, linkVersions]) };
+  }
+  refuse();
+}
 async function guardFileToolPath(rawPath, ctx, opts) {
   const write = !!(opts && opts.write);
   const tool = (opts && opts.tool) || 'file';
@@ -912,12 +1134,18 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   let config = ctx && ctx.config ? ctx.config : null;
   if (!config) { try { config = await readConfig(); } catch { config = {}; } }
   const session = ctx && ctx.session ? ctx.session : null;
+  const privateOriginal = opts?.privateOriginal === true || PrivacyRecipientHooks.isPrivateExecution?.() === true;
+  let privateLocal;
+  if (privateOriginal) {
+    privateLocal = await privacyInspectLocalPath(absRaw, ctx?.signal);
+    PrivacyFileIoHooks.assertIo?.();
+  }
   // 安全走查 W1:非本机 UNC 在任何 I/O 之前拒(realpath 自己就会去连对方主机的 SMB),排在所有逃生舱与宽写之前。
   if (await remoteUncDenialResolved([String(rawPath || ''), absRaw, abs], session, config)) {
     logEvent({ kind: 'workspace_boundary', tool, op: write ? 'write' : 'read', decision: 'deny-unc', pathLen: abs.length });
     return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
   }
-  const resolved = await resolveContainmentPath(absRaw);
+  const resolved = privateOriginal ? { path: privateLocal.path } : await resolveContainmentPath(absRaw);
   const real = normalizeGuardPath(resolved.path);
   // 安全审计 #7:悬空链接已在 resolveContainmentPath 里解到真实落点(下面的包含判定与三层地板都按它判);
   // 链接读不出目标 / 层数超限时不知道会写到哪儿 —— 任何模式下都不放行(含宽写与越界豁免)。
@@ -989,8 +1217,12 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // v2.7.1 (opt#1): 全自动(bypass/bypassPermissions/auto)模式 = 宽【写】,等同 allowOutsideWorkspace=on(但不改配置)。
   // 仅对 write 生效 -- 读仍维持原 exfil 防护(远端 provider 越界读拒、本地放行),用户只要"写权限"放开。
   // 三层硬地板(应用数据/autoexec/OS 关键目录)已在上方拦截,此处放行的仅是"越工作区但非系统保护"的用户路径。
+  await assertFileAccessCeiling([absRaw]);
   const wideWrite = write && wideWriteModeEnabled(ctx, config);
   if ((config && config.allowOutsideWorkspace === true) || wideWrite) {
+    // The actual private destination already passed local-medium proof and every
+    // hard floor. Unrelated roots here serve logging only, never authorization.
+    if (privateOriginal) return { ok: true, absPath: real };
     const roots0 = fileAllowedRoots(session, config);
     const realRoots0 = await Promise.all(roots0.map(r => realpathForContainment(r)));
     if (!pathWithinAnyRoot(real, realRoots0)) logEvent({ kind: 'workspace_boundary', tool, op: write ? 'write' : 'read', decision: wideWrite ? 'allow-wide-mode' : 'allow-config', pathLen: abs.length });
@@ -1000,7 +1232,18 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 只给检查点回滚用(安全审计 #8):bridged 写快照当初按读根集合(guardWorkspacePath)入账,回滚写回同一处要认得它;
   // 三层硬地板与受保护数据照旧先拦。
   const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config) : fileAllowedRoots(session, config);
-  const realRoots = await Promise.all(roots.map(r => realpathForContainment(r)));
+  const realRoots = [];
+  if (privateOriginal) {
+    // One matching current grant is sufficient. Do not probe unrelated configured
+    // workspaces after the actual destination has passed all hard floors above.
+    for (const root of roots) {
+      try {
+        const checkedRoot = (await privacyInspectLocalPath(root, ctx?.signal)).path;
+        realRoots.push(checkedRoot);
+        if (pathWithinRoot(real, checkedRoot)) break;
+      } catch (error) { if (error?.code !== 'privacy.recipient_denied') throw error; }
+    }
+  } else realRoots.push(...await Promise.all(roots.map(r => realpathForContainment(r))));
   if (pathWithinAnyRoot(real, realRoots)) return { ok: true, absPath: real };
   if (write) {
     logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny', pathLen: abs.length });
@@ -1310,17 +1553,16 @@ async function materializeCheckpointEditorDiff(sessionId, entry, currentPath) {
   const root = path.join(journalDir(sessionId), 'external-diff');
   const dir = path.join(root, `${turnSeq}-${entrySeq}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`);
   const beforeDir = path.join(dir, 'before'), afterDir = path.join(dir, 'after');
-  await fsp.mkdir(beforeDir, { recursive: true });
-  await fsp.mkdir(afterDir, { recursive: true });
   const beforePath = path.join(beforeDir, fileName);
   const afterTempPath = path.join(afterDir, fileName);
   let before = Buffer.alloc(0);
   if (entry.op !== 'create') {
     try {
-      const gz = await fsp.readFile(path.join(journalDir(sessionId), `${turnSeq}-${entrySeq}.gz`));
-      before = zlib.gunzipSync(gz);
-    } catch { return { ok: false, error: '无法读取改动前快照' }; }
+      before = await journalReadBefore(sessionId, turnSeq, entrySeq);
+    } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return { ok: false, error: '无法读取改动前快照' }; }
   }
+  await fsp.mkdir(beforeDir, { recursive: true });
+  await fsp.mkdir(afterDir, { recursive: true });
   await fsp.writeFile(beforePath, before);
   await fsp.chmod(beforePath, 0o444).catch(() => {});
   let afterPath = String(currentPath || '');
@@ -1452,17 +1694,6 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
   _gitCliProbe = { at: Date.now(), value };
   return value;
 }
-function probeGitCli() {
-  const now = Date.now();
-  if (_gitCliProbe && (now - _gitCliProbe.at) < GITCLI_CACHE_MS) return _gitCliProbe.value;
-  let value = false;
-  try {
-    const result = cp.spawnSync('git', ['--version'], { stdio: 'ignore', windowsHide: true, timeout: 3000 });
-    value = !result.error && result.status === 0;
-  } catch { value = false; }
-  _gitCliProbe = { at: now, value };
-  return value;
-}
 
 function buildDeliveryRevisionPrompt(meta) {
   const ref = meta && meta.revisionOf;
@@ -1483,7 +1714,11 @@ function buildAttachmentPrompt(attachments) {
     '<attached_files>',
   ];
   for (const file of attachments) {
-    lines.push(`- ${file.name || path.basename(file.path)}: ${file.path}`);
+    if (typeof MediaImageHooks !== 'undefined' && typeof MediaImageHooks.attachmentPrompt === 'function') {
+      const protectedPrompt = MediaImageHooks.attachmentPrompt(file);
+      if (protectedPrompt !== null) { lines.push(protectedPrompt); continue; }
+    }
+    lines.push(`- ${file.name || path.basename(file.path)}: ${file.path || '[sealed attachment]'}`);
     if (file.textPreview) {
       lines.push('  <preview>');
       lines.push(fence(file.textPreview));

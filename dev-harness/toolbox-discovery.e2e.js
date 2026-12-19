@@ -141,6 +141,15 @@ const saveConfig = patch => reqRaw('POST', '/api/config', Buffer.from(JSON.strin
 const transcribe = () => reqRaw('POST', '/api/audio/transcribe?filename=voice.wav', Buffer.from('RIFF....WAVEfake'), { 'x-wcw-token': TOKEN, 'content-type': 'audio/wav' });
 const component = (st, id) => ((st && st.toolbox && st.toolbox.components) || []).find(c => c.id === id) || null;
 async function waitFor(fn, ms = 30000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn().catch(() => null); if (v) return v; await sleep(250); } return null; }
+// 全新配置要等所有服务完成发现并落盘。另一组件的 seen 标记和服务商配置在同一次写入发布。
+function waitForAsrDiscovery() {
+  return waitFor(async () => {
+    const asr = component(await status(), 'fake-asr');
+    if (!asr || asr.state !== 'running') return null;
+    const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+    return config.toolbox?.seen?.includes('fake-stream') ? asr : null;
+  });
+}
 async function bootWB() {
   const wb = spawnWB();
   await waitFor(async () => (await reqRaw('GET', '/api/status')).status === 200, 45000);
@@ -177,11 +186,13 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
     register('bad-schema', { schema: 99 });
     register('bad-missing', { run: { command: path.join(FAKE_DIR, 'no-such.exe') } });
     // H 一个 MCP 类组件(命令存在即可:断言的是「进了清单」,不真去连它)
+    register('motion-reference', { kind: 'worker', protocol: 'ruyi.motion.v1' });
+    register('other-worker', { kind: 'worker', protocol: 'ruyi.motion.v1' });
     register('fake-mcp', { kind: 'mcp', name: '假 MCP 组件', mcp: { transport: 'stdio' }, service: undefined, provides: undefined, run: { args: [path.join(FAKE_DIR, 'mcp-stub.js')] } });
 
     /* ── A 发现并拉起 ── */
     wb = await bootWB();
-    const up = await waitFor(async () => { const c = component(await status(), 'fake-asr'); return c && c.state === 'running' ? c : null; });
+    const up = await waitForAsrDiscovery();
     ok(Boolean(up) && up.port === P1 && up.owned === true && up.kind === 'service' && up.provides.join() === 'asr',
       `A1 启动后登记的服务自己起来了:state=running、端口就是登记的那个、是如意拉起的、不认识的能力(time-travel)被跳过(实得 ${JSON.stringify(up)})`);
     const h1 = await health(P1);
@@ -274,9 +285,11 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
     /* ── G 坏登记 / H MCP ── */
     const st1 = await status();
     const ids = ((st1.toolbox && st1.toolbox.components) || []).map(c => c.id).sort();
-    ok(JSON.stringify(ids) === JSON.stringify(['fake-asr', 'fake-mcp', 'fake-stream']), `G1 四份坏登记(相对路径／id 与文件名不符／不认识的 schema／命令不存在)一律当没装(实得组件 ${JSON.stringify(ids)})`);
+    ok(JSON.stringify(ids) === JSON.stringify(['fake-asr', 'fake-mcp', 'fake-stream', 'motion-reference']), `G1 四份坏登记(相对路径／id 与文件名不符／不认识的 schema／命令不存在)一律当没装(实得组件 ${JSON.stringify(ids)})`);
     ok(envFiles().length === 1, `G2 坏登记一个都没被执行(组件进程只起过 ${envFiles().length} 个;流式假组件不写 env 文件)`);
     const mcpIds = (st1.mcpServers || st1.externalMcp || []).map(s => s.id);
+    const motion = component(st1, 'motion-reference');
+    ok(motion?.state === 'registered' && motion.provides.includes('motion') && !motion.port && !idsK.includes('toolbox-motion-reference'), 'Worker is registered without service or provider');
     const mcpView = component(st1, 'fake-mcp');
     ok(Boolean(mcpView) && mcpView.kind === 'mcp' && mcpView.state === 'registered', `H1 MCP 类组件出现在组件清单里(实得 ${JSON.stringify(mcpView)})`);
     const mcpList = await reqRaw('GET', '/api/mcp/connectors', null, { 'x-wcw-token': TOKEN });
@@ -382,7 +395,7 @@ const envFiles = () => fs.readdirSync(FAKE_DIR).filter(f => /^env-\d+\.json$/.te
     stranger = await startStranger(P1);
     writeConfig();   // 全新配置:总开关回到缺省开
     wb = await bootWB();
-    const moved = await waitFor(async () => { const c = component(await status(), 'fake-asr'); return c && c.state === 'running' ? c : null; });
+    const moved = await waitForAsrDiscovery();
     const cfg4 = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
     const prov4 = (cfg4.providers || []).find(p => p.id === 'toolbox-fake-asr') || {};
     ok(Boolean(moved) && moved.port !== P1 && moved.owned === true && prov4.baseUrl === `http://127.0.0.1:${moved.port}/v1`,

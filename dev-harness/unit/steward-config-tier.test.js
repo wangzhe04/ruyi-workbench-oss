@@ -78,7 +78,7 @@ ok(!STEWARD_CONFIG_TIERS.free.some(k => new RegExp(STEWARD_CONFIG_TIERS.secretPa
 const EXPECTED = {
   // ── free (31) 改错了一眼看得见、一键改回;不花钱、不改权限、不扩大能动世界的范围 ─────────────────────────────
   theme: 'free', locale: 'free', includePartialMessages: 'free', killOnDisconnect: 'free',
-  killPortOnStart: 'free', permissionTimeoutMs: 'free', questionTimeoutMs: 'free', autonomyPauseOnTimeout: 'free',
+  permissionTimeoutMs: 'free', questionTimeoutMs: 'free', autonomyPauseOnTimeout: 'free',
   autonomyPauseTtlMs: 'free', monitorIncremental: 'free', storagePolicy: 'free', turnIdleTimeoutMs: 'free',
   dismissedMcpIds: 'free', toolCatalogCacheTtlMs: 'free', runtimeFailureTelemetryV1: 'free', sessionSearchIndexV1: 'free',
   enableToolRequiresProbe: 'free', uiMode: 'free', outputStyle: 'free', stewardProviderId: 'free',
@@ -103,7 +103,7 @@ const EXPECTED = {
   summaryFactTableMaxSamplesV1: 'confirm', runtimeSummaryRefineV1: 'confirm', runtimeBudgetGuardV1: 'confirm', budgetGuardWarnRatioV1: 'confirm',
   runtimeToolTimeBudgetShadowV1: 'confirm', runtimeToolTimeBudgetV1: 'confirm', toolTimeBudgetWarnMsV1: 'confirm', toolTimeBudgetHardMsV1: 'confirm',
   toolByteBudgetShadowBytesV1: 'confirm', runtimeVolatileTailLayoutV1: 'confirm', runtimeAppendOnlyToolSchemasV1: 'confirm', runtimeExecResultCacheV1: 'confirm',
-  execResultCacheMaxEntriesV1: 'confirm', runtimeMemoryVectorRecallV1: 'confirm', coreMemoryMaxItemsV1: 'confirm', coreMemoryCharBudgetV1: 'confirm',
+  execResultCacheMaxEntriesV1: 'confirm', runtimeMemoryVectorRecallV1: 'confirm', memoryAutoSemanticAdditionsV1: 'confirm', semanticRetrievalV1: 'confirm', coreMemoryMaxItemsV1: 'confirm', coreMemoryCharBudgetV1: 'confirm',
   memoryRelevanceMaxV1: 'confirm', memoryFixedSelectionMaxV1: 'confirm', memoryIndexCharCapV1: 'confirm', toolEconomicsShadowV1: 'confirm',
   boundedReadSchedulerV1: 'confirm', boundedReadConcurrencyV1: 'confirm', metaToolHintsV1: 'confirm', actionArgumentModelViewV1: 'confirm',
   enableMcpDropIn: 'confirm', shellSessionMax: 'confirm', autoCompactThreshold: 'confirm', subagentMaxConcurrent: 'confirm',
@@ -116,11 +116,13 @@ const EXPECTED = {
   agentAutoWake: 'confirm',
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
-  // ── forbidden (40) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的三个键撞密钥正则 ─────────────────────────────
+  // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的三个键撞密钥正则 ─────────────────────────────
   // W7:stewardManagedWorkspaces(如意自己为任务开的文件夹那张表)与 workspaces 同属围栏 —— 它进管家的
   // 已知工作区、cwd 校验与 steward_file_read 的可读根。管家能改它 = 能给自己登记一个可读可派的新目录。
+  mediaProtocolProfiles: 'forbidden', stewardWorkspaceParallelV1: 'forbidden',
+  mediaGeneration: 'forbidden', // Only the user can enable paid media creation and select its recipients.
   stewardManagedWorkspaces: 'forbidden',
-  configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden',
+  configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', workDataEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden',
   claudePath: 'forbidden', kimiPath: 'forbidden', defaultWorkspace: 'forbidden', extraClaudeArgs: 'forbidden',
   allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
   autonomyAutoResume: 'forbidden', modelsApiKey: 'forbidden', claudeAuthMode: 'forbidden', providers: 'forbidden',
@@ -133,6 +135,11 @@ const EXPECTED = {
   // W2 迁移中心:importAgentInstructions 决定「别的 CLI 的指令文件进不进每轮的核心记忆」—— 提示词注入面,
   // 与 appendSystemPrompt 同类;migrationSeenKeys 是用户行为记账(首启卡看过没有),与 onboarding 同类。两个都 forbidden。
   importAgentInstructions: 'forbidden', migrationSeenKeys: 'forbidden',
+  // Maintenance pauses index activity; the Steward must not change that internal state.
+  sessionSearchIndexPausedV1: 'forbidden',
+  // 151 阶段 3H:工作数据加密的实验开关放出的是整根换存储格式的入口,与 workDataEncryptionV1 同属数据根一类;
+  // 不给 confirm —— 管家递按钮、用户随手一按就等于管家把用户引上实验性的整根迁移。
+  workDataEncryptionExperimentalV1: 'forbidden',
 };
 
 /* ═══════════ ⑤ 132b:free ∪ confirm 的每个键都有中英两句 help(模型改之前得知道它是什么) ═══════════ */
@@ -184,7 +191,7 @@ ok(defaultKeys.length >= 100, `② 默认表抽到 ${defaultKeys.length} 个键(
     'allowOutsideWorkspace', 'additionalDirectories', 'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',
     'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers', 'mcpCommandMode', 'permissionBridge',
     'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp', 'capabilityProbeUrl', 'stewardExemptDelegationV1',
-    'configSchema', 'configExplicitKeysV1', 'lastUsedEngineRoute']) {
+    'configSchema', 'configExplicitKeysV1', 'lastUsedEngineRoute', 'workDataEncryptionV1', 'workDataEncryptionExperimentalV1']) {
     ok(stewardConfigTierFor(key) === 'forbidden', `② 点名 forbidden:${key}`);
   }
 }

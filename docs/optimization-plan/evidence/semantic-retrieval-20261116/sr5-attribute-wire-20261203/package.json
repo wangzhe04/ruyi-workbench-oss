@@ -1,0 +1,71 @@
+{
+  "baselineCommit": "9cea3730a03098bc897e1e04a82a54b005eb4742",
+  "candidateCommit": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
+  "baselineZipSha256": "64b006f4ef73ea884d9db69c7e4d615a919ffddd0a2f974babfd70ed06e9b3bc",
+  "candidateZipSha256": "0bc5d72d6231a224436bb6829b20b9bc7c065f70b7bff1c01ebcd2aa73b3cf60",
+  "baselineZipBytes": 254743690,
+  "candidateZipBytes": 254765385,
+  "extractedInventory": {
+    "baseline": {
+      "files": 981,
+      "bytes": 485544310,
+      "inventorySha256": "05002572d1c4136de2db46a32ffea1521473d209762a693e3f3c186cd99be02e"
+    },
+    "candidate": {
+      "files": 981,
+      "bytes": 485596198,
+      "inventorySha256": "fddcf0b37f57d014aab56f1a7024ddaebbe1c41932294f88db5d9a2569222758"
+    }
+  },
+  "gitSourceInventory": {
+    "baseline": {
+      "files": 276,
+      "bytes": 28838859,
+      "inventorySha256": "1896df23af184eb4d49d66f990ca7b2d06745a3adc3030330940162d8b3f8aca"
+    },
+    "candidate": {
+      "files": 276,
+      "bytes": 28866723,
+      "inventorySha256": "2acce1fb87c86b87a0ffc863a6e3c04f512e2c7dbf8b3f0f9c5ef0217ff03da2"
+    }
+  },
+  "unchangedBundledGemmaAndNodeInventory": {
+    "files": 612,
+    "bytes": 329486725,
+    "inventorySha256": "fa902273bc48d3f12e0fc88035d0ba91629aa7b4de2c06d781482fae19f55dbc"
+  },
+  "unchangedBundledNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "changedFromBaseline": [
+    {
+      "path": "Ruyi.exe",
+      "previous": "ac13f7f496a300b2096beeae3ecb7e58a5d937d206bd14fde64abca926a04ffc",
+      "candidate": "3e14a6b1ebac522c0c012f65b14eb4e8693493a8a454fa26a7ea33221044e80c"
+    },
+    {
+      "path": "RuyiDesktop.exe",
+      "previous": "97d1a52b4c84eff50cdb0a5f6ae2c74855cbb4830b172199a62810cc19a122e7",
+      "candidate": "8de95840a5c92bf03e00eb4284780a0f58fdd702233066c080681f86d6ae10aa"
+    },
+    {
+      "path": "app/server.js",
+      "previous": "2efa319eb1a22ba29785d80b05313bf9269ff3db994812e684b58f61955b9611",
+      "candidate": "906e20b1d93d75aacc2a09f25bc1dd8c801e08c2421ca4cbeaa6dbfb2c09c53a"
+    },
+    {
+      "path": "app/src/06ha-semantic-retrieval.js",
+      "previous": "9b0d16f8e5f32c30e4cc852dde6839994daab184493b4bdee03a89a3d93ae9dd",
+      "candidate": "3e510e9aaf3b183209de0155b63c09ccee8dbfd151e0cfa0f399e73f025767dc"
+    },
+    {
+      "path": "app/src/06hc-memory-semantic.js",
+      "previous": "a79d710c0ede77177c9d4151f354e0208e6350842e7b36f3d77d388e4917140c",
+      "candidate": "5bec757b0517ab7f0c5516627f67cc6ae075050b15a79616013c507e05e2f2e1"
+    },
+    {
+      "path": "app/src/manifest.json",
+      "previous": "42ea88b3e25a60242f593a7cfec28f5669df8b9c6364d28bd2dd049f4c9118ca",
+      "candidate": "69c48410afed79bd7618d6efb207fc4be8cd29003d10930d87b7279f7ace7541"
+    }
+  ]
+}

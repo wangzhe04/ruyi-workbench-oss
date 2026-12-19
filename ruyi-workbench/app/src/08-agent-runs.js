@@ -6,6 +6,67 @@
 // 针对的是【快照】,快照才是恢复依据)。
 const agentRunEventChains = new Map(); // runId -> append chain
 function agentRunEventsFile(sessionId, runId) { return path.join(agentRunDir(sessionId), `${safeSessionId(runId)}.events.ndjson`); }
+function agentRunEventsJournal(sessionId, runId) {
+  const sid = safeSessionId(sessionId), rid = safeSessionId(runId);
+  return WorkDataJournals.create({ file: () => agentRunEventsFile(sid, rid),
+    context: { sessionId: sid, runId: rid, kind: 'agent-run-events' },
+    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
+    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && Number.isSafeInteger(Number(row.seq)) && Number(row.seq) >= 0; } });
+}
+function agentRunEventsArchiveStore(sessionId, runId, operation) {
+  return WorkDataStore.createBinary({ file: () => agentRunEventsFile(sessionId, runId) + '.gz',
+    purpose: 'task', schema: 1, scopeId: sessionId, recordId: 'agent-run-events-archive:' + runId,
+    chunked: true, maxBinaryBytes: 192 * 1024 * 1024 - 1024, maxPlaintextBytes: 256 * 1024 * 1024,
+    keys: { snapshot: async () => { const credential = await operation.credential(); return { ...credential, release: () => {} }; } },
+    enabled: () => operation.enabled, writeJson: atomicWriteJson,
+    validateLegacyBinary: bytes => { zlib.gunzipSync(bytes); return true; } });
+}
+async function agentRunEventsArchiveText(sessionId, runId, operation) {
+  const bytes = await agentRunEventsArchiveStore(sessionId, runId, operation).read();
+  const raw = zlib.gunzipSync(bytes).toString('utf8'), lines = raw.split('\n');
+  for (let ordinal = 0; ordinal < lines.length; ordinal++) {
+    const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(lines[ordinal]));
+    if (!probe.reserved()) continue;
+    const credential = await operation.credential();
+    lines[ordinal] = await WorkDataRecords.decodeRecordLine(lines[ordinal], credential.key,
+      { kind: 'agent-run-events', sessionId, runId, ordinal, instanceId: credential.instanceId }, WorkDataJournals.MAX_RECORD_BYTES);
+    const row = safeJsonParse(lines[ordinal], null);
+    if (!row || Array.isArray(row) || !Number.isSafeInteger(Number(row.seq)) || Number(row.seq) < 0)
+      throw Object.assign(new Error('work_data_journal.shape'), { code: 'work_data_journal.shape', apiCode: 'work_data_journal.shape', statusCode: 503 });
+  }
+  return lines.join('\n');
+}
+async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes, operation) {
+  const file = agentRunEventsFile(sessionId, runId);
+  return agentRunEventsJournal(sessionId, runId).readWindow(fullBytes, tailBytes, null, false, async () => {
+    try {
+      const { size } = await fsp.stat(file);
+      if (size <= fullBytes) return { text: await fsp.readFile(file, 'utf8'), droppedHead: false };
+      const { buf, bytesRead } = await readFileTail(file, tailBytes);
+      return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
+    } catch (error) { if (error.code === 'ENOENT') return { text: '', droppedHead: false }; throw error; }
+  }, operation);
+}
+
+// Maintenance borrows this same journal operation for source authentication,
+// archive codec/write verification and retirement. Stat guards are not a CAS.
+EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, () => {
+  const journal = agentRunEventsJournal(sessionId, runId), file = agentRunEventsFile(sessionId, runId);
+  return journal.withOperation(async operation => {
+    const state = await journal.preflight(operation);
+    if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
+    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
+    let archiveExists = true;
+    try { await fsp.stat(file + '.gz'); } catch (error) { if (error.code !== 'ENOENT') throw error; archiveExists = false; }
+    if (!archiveExists) await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(source.text, 'utf8')));
+    const archived = await agentRunEventsArchiveText(sessionId, runId, operation);
+    if (archived !== source.text) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+    const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
+    if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
+      throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
+    await fsp.unlink(file); journal.forget(); return true;
+  });
+});
 // 对抗轮修(第25波): 从磁盘装载 run 后、任何 append 前,把 run.eventSeq 快进到事件文件尾行的 seq ——
 // 崩溃窗口里(事件已落行、快照没跟上)重启装载的是旧 eventSeq,不快进就会复用已存在的 seq(严格单调破功,
 // 取证排序在最需要它的崩溃场景失效)。只在装载点调用(markInterruptedAgentRuns / launchPersistedAgentRun)。
@@ -15,50 +76,70 @@ function agentRunEventsFile(sessionId, runId) { return path.join(agentRunDir(ses
 // 最大 seq 必在尾部;崩溃撕裂只留不完整尾行,regex 扫片段的行为与旧全读逐字节一致(同一 match 语义)。
 // 故:小文件整读;大文件只读尾窗(与 readAgentRunEvents 同阈值);窗内一个 seq 都找不到(极端:单行大于窗,
 // seq 前缀在窗外)→ 回落全读保正确。
-async function syncRunEventSeq(run) {
+async function syncRunEventSeqWithin(run, journal, operation) {
   const scanMax = raw => {
     let maxSeq = 0;
-    for (const line of raw.split('\n')) {
-      const t = line.trim(); if (!t) continue;
-      const m = t.match(/"seq":(\d+)/); if (m) { const s = Number(m[1]); if (s > maxSeq) maxSeq = s; }
-    }
+    for (const line of raw.split('\n')) { const match = line.trim().match(/"seq":(\d+)/); if (match) maxSeq = Math.max(maxSeq, Number(match[1]) || 0); }
     return maxSeq;
   };
-  const file = agentRunEventsFile(run.sessionId, run.id);
-  try {
-    const { size } = await fsp.stat(file);
-    if (size > AGENT_RUN_EVENTS_TAIL_BYTES) {
-      let fh = null;
+  let maxSeq = 0;
+  if (journal.recoveryPending()) {
+    const recovered = await journal.readWindow(0, 0, line => { maxSeq = Math.max(maxSeq, scanMax(line)); }, false, null, operation);
+    await journal.acknowledgeRecovery(recovered.recoveryTicket, operation);
+  } else {
+    const window = await agentRunEventWindow(run.sessionId, run.id, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation);
+    maxSeq = scanMax(window.text);
+    if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
+    if (window.stamp === 'missing') {
       try {
-        fh = await fsp.open(file, 'r');
-        const buf = Buffer.alloc(AGENT_RUN_EVENTS_TAIL_BYTES);
-        const { bytesRead } = await fh.read(buf, 0, AGENT_RUN_EVENTS_TAIL_BYTES, size - AGENT_RUN_EVENTS_TAIL_BYTES);
-        const maxSeq = scanMax(buf.toString('utf8', 0, bytesRead));
-        if (maxSeq > 0) { if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq; return; }
-      } finally { if (fh) await fh.close().catch(() => {}); }
-      // 窗内无 seq(单行大于窗)→ 落下面全读
+        const archived = await agentRunEventsArchiveText(run.sessionId, run.id, operation);
+        if (!operation.enabled) {
+          const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
+          try {
+            const head = Buffer.alloc(2); const { bytesRead } = await handle.read(head, 0, 2, 0);
+            if (bytesRead !== 2 || head[0] !== 0x1f || head[1] !== 0x8b)
+              throw Object.assign(new Error('work_data_journal.downgrade_refused'), { code: 'work_data_journal.downgrade_refused', apiCode: 'work_data_journal.downgrade_refused', statusCode: 503 });
+          } finally { await handle.close(); }
+        }
+        maxSeq = Math.max(maxSeq, scanMax(archived));
+      }
+      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
     }
-    const raw = await fsp.readFile(file, 'utf8');
-    const maxSeq = scanMax(raw);
-    if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
-  } catch { /* 无事件文件 → 无需快进 */ }
+  }
+  return maxSeq;
+}
+async function syncRunEventSeq(run) {
+  return runKeyedChain(agentRunEventChains, run.id, () => {
+    const journal = agentRunEventsJournal(run.sessionId, run.id);
+    return journal.withOperation(async operation => {
+      const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
+      await journal.preflight(operation);
+      if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
+    });
+  });
 }
 function appendAgentRunEvent(run, evt) {
   try {
-    // 对抗轮修: id 畸形(手编/半写坏的 run JSON)时 safeSessionId→null 会字符串化成 "null.events.ndjson",
-    // 多个坏 run 的事件合流互相交错 —— 归属不清的取证不如不记,直接丢弃。(无穿越面,纯归属完整性。)
-    if (!safeSessionId(run.id) || !safeSessionId(run.sessionId)) return;
-    if (sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
-    run.eventSeq = (Number(run.eventSeq) || 0) + 1;
-    const rec = JSON.stringify({ seq: run.eventSeq, ts: nowIso(), runId: run.id, ...evt }) + '\n';
-    const dir = agentRunDir(run.sessionId);
-    const file = agentRunEventsFile(run.sessionId, run.id);
+    if (!safeSessionId(run.id) || !safeSessionId(run.sessionId) || sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
+    // Capture the event now, but publish its sequence only after authenticated
+    // persistence. A failed receipt never reruns an already executed action.
+    const event = { ...evt }, ts = nowIso();
     runKeyedChain(agentRunEventChains, run.id, async () => {
       if (sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
-      await fsp.mkdir(dir, { recursive: true });
-      await fsp.appendFile(file, rec, 'utf8');
-    });
-  } catch { /* 取证辅助,不阻断执行 */ }
+      const journal = agentRunEventsJournal(run.sessionId, run.id);
+      await journal.withOperation(async operation => {
+        const recoveredSeq = await syncRunEventSeqWithin(run, journal, operation);
+        await journal.preflight(operation);
+        const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
+        const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
+        await journal.append([rec], async () => {
+          await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
+          await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
+        }, operation);
+        run.eventSeq = seq;
+      });
+    }).catch(error => { try { logEvent({ kind: 'agent_run_event_append_failed', runId: run.id, code: String(error && error.code || 'io') }); } catch { /* diagnostics */ } });
+  } catch { /* A completed action is never replayed for its receipt. */ }
 }
 // 等这条 run 已排队的事件都落盘(失败吞掉:事件是取证,不阻断)。终稿落盘前调:读者看到 status=succeeded 时 run_end 必已在
 // 事件日志里 —— 修前追加链不等,终稿可能先落(autonomy-resume H2 在 Windows CI 上偶发「事件链缺 run_end」)。
@@ -153,30 +234,19 @@ function parseEventWindow(raw, floor, droppedHead) {
 async function readAgentRunEvents(sessionId, runId, afterSeq, limit) {
   const cap = Math.max(1, Math.min(AGENT_RUN_EVENTS_PAGE_MAX, Number(limit) || AGENT_RUN_EVENTS_PAGE_MAX));
   const floor = Math.max(0, Number(afterSeq) || 0);
-  const file = agentRunEventsFile(sessionId, runId);
   const finish = matched => { matched.sort((a, b) => Number(a.seq) - Number(b.seq)); return { events: matched.slice(0, cap), hasMore: matched.length > cap }; };
-  const fullRead = async () => { let raw = ''; try { raw = await fsp.readFile(file, 'utf8'); } catch { return { events: [], hasMore: false }; } return finish(parseEventWindow(raw, floor, false).matched); };
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch {
-    // v1.9 数据管家:事件日志可能已被 gzip 归档(<file>.gz,仅真终态 run)。归档文件不再增长,无尾窗
-    // 需求,整体 gunzip 后按全读路径解析;读不到 = 无事件(与原"无文件"语义一致)。
+  return runKeyedChain(agentRunEventChains, runId, () => agentRunEventsJournal(sessionId, runId).withOperation(async operation => {
     try {
-      const raw = zlib.gunzipSync(await fsp.readFile(file + '.gz')).toString('utf8');
-      return finish(parseEventWindow(raw, floor, false).matched);
-    } catch { return { events: [], hasMore: false }; }
-  }
-  if (size <= AGENT_RUN_EVENTS_TAIL_BYTES) return fullRead(); // 小文件整读(恒完整,便宜)
-  // 大文件:先只读尾窗;窗回溯到 afterSeq+1 即完整,否则回落全读。
-  // 117q-B6(30 号文 P2-10):open/alloc/read/close 收编进 01-config.js 的 readFileTail —— 本处早已按
-  // bytesRead 定界(无 bug),这里只是把手写的四步换成共用原语,行为不变。
-  try {
-    const { buf, bytesRead } = await readFileTail(file, AGENT_RUN_EVENTS_TAIL_BYTES);
-    const { matched, minSeq } = parseEventWindow(buf.toString('utf8', 0, bytesRead), floor, true);
-    // 窗内最小完整 seq ≤ afterSeq+1 ⇒ 所有 seq>afterSeq 的事件都在窗内(afterSeq+1 是待返回的最小 seq)。
-    if (minSeq <= floor + 1) return finish(matched);
-    // afterSeq 远落后于尾窗(冷客户端 / afterSeq=0 遇大文件)→ 回落全读(罕见,保正确性)。
-  } catch { /* 读尾窗失败 → 回落全读 */ }
-  return fullRead();
+      const window = await agentRunEventWindow(sessionId, runId, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation);
+      if (window.stamp === 'missing') {
+        try { return finish(parseEventWindow(await agentRunEventsArchiveText(sessionId, runId, operation), floor, false).matched); }
+        catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return finish([]); }
+      }
+      const { matched, minSeq } = parseEventWindow(window.text, floor, window.droppedHead);
+      if (!window.droppedHead || minSeq <= floor + 1) return finish(matched);
+      return finish(parseEventWindow((await agentRunEventWindow(sessionId, runId, Infinity, 1, operation)).text, floor, false).matched);
+    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return finish([]); }
+  }));
 }
 // 第29波(§29c 运营指标):run 级干预计数 —— 用户对 run 的每次手动操作(pause/resume/stop/steer/池审批/
 // 重试)自增一格,存 run.metrics.interventions(随快照持久,GET 零改动下发)。无人值守质量的核心度量是
@@ -200,10 +270,27 @@ function bumpRunIntervention(run, kind) {
 // node.errorClass,不走这里。
 function classifyNodeErrorText(err) {
   const t = String(err || '');
-  if (/denied by user|permission prompt timed out|blocked by permission mode|权限/.test(t)) return 'permission_denied';
+  if (/denied by user|permission prompt timed out|blocked by permission mode|delegation permission denied|权限/.test(t)) return 'permission_denied';
   if (/超时|timed? ?out|timeout/i.test(t)) return 'timeout';
   if (/ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|网络|fetch failed/i.test(t)) return 'network';
   return 'subagent_failed';
+}
+// Model-directed recovery is separate from failurePolicy's automatic attempts and manual reruns.
+// The history is part of the node snapshot, so a new turn or a process restart cannot refill it.
+const AGENT_NODE_RETRY_LIMIT = 2;
+function agentNodeFailure(node) {
+  const errorClass = node.errorClass || classifyNodeErrorText(node.error);
+  const error = String(node.error || '');
+  const kind = /permission|denied/.test(errorClass) || /^HTTP (401|403)\b/.test(error) ? 'permission'
+    : errorClass === 'rate_limited' || /^HTTP 429\b|rate.?limit/i.test(error) ? 'rate_limit'
+    : errorClass === 'context_overflow' || isContextOverflowError(error) ? 'context'
+    : /network|timeout/.test(errorClass) || /^HTTP 5\d\d\b/.test(error) ? 'transient'
+    : /tool|workspace_file_conflict|evidence_missing/.test(errorClass) ? 'tool'
+    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b/i.test(error) ? 'capability'
+    : 'task';
+  const eligible = node.status === 'failed' && !node.wait && !['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate?.mode);
+  const used = Array.isArray(node.retryHistory) ? node.retryHistory.length : 0;
+  return { kind, errorClass, attempt: Number(node.attempts) || 0, remaining: eligible ? Math.max(0, AGENT_NODE_RETRY_LIMIT - used) : 0 };
 }
 // 第29波(§29c):run 级 token/成本累计 —— 两引擎子代理收尾时经 subagent_usage 事件上抛(与用量台账同源
 // 同值),nodeEvent 累进到 run 上随快照持久。前端 wbRunMetrics/runCostLabel 早已防御性读这些字段(注释
@@ -275,7 +362,7 @@ async function saveAgentRun(run) {
     // 先乐观清、写失败在 catch 里按计数恢复,则任何一次成功写落盘的都是干净旗标。
     try {
       const runFile = agentRunFile(run.sessionId, run.id);
-      await atomicWriteJson(runFile, snapshot);
+      await agentRunSnapshotStore(run.sessionId, run.id).write(snapshot);
       agentRunDigestWriteSeq += 1;
       agentRunDigestCache.delete(runFile); // digest 摘要缓存:进程内写成功即作废该文件条目(见 listAgentRunDigests 头注)
       markPretenderIndexDirty(run.sessionId, 'source'); // 75c: persisted run digest participates in Mission projection
@@ -316,9 +403,9 @@ async function listAgentRuns(sessionId) {
   const out = [];
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
     try {
-      const run = safeJsonParse(await fsp.readFile(path.join(dir, file), 'utf8'), null);
-      if (run) out.push(run);
-    } catch { /* skip corrupt/incomplete records */ }
+      const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
+      if (run && !run.historyDeletedAt) out.push(run);
+    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
   }
   return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
@@ -341,8 +428,10 @@ const agentRunDigestStats = { reads: 0, hits: 0 };
 // 磁盘快照里 digest 视图会读到的全部字段(与 13d handleAgentRunApiRoutes 的 digest 逐字段同口径);
 // 取值表达式与旧的「(mem || r).xxx」写法一字不差,所以磁盘态的 digest 行与修前逐字节相同。
 function agentRunDigestShadow(run) {
+  if (run.historyDeletedAt) return null;
   return Object.freeze({
-    id: run.id, status: run.status, eventSeq: Number(run.eventSeq) || 0,
+    // kind:只给 stewardThreadLastRunIncomplete 用(接力主控记录不算线程自己的活);agentRunDigestRow 逐键挑选,不外发。
+    id: run.id, kind: String(run.kind || ''), status: run.status, eventSeq: Number(run.eventSeq) || 0,
     updatedAt: run.updatedAt || '', createdAt: run.createdAt || '', completedAt: run.completedAt || '',
     nodeCount: Array.isArray(run.nodes) ? run.nodes.length : 0,
     poolPending: Array.isArray(run.taskPool) ? run.taskPool.filter(p => p && p.status === 'proposed').length : 0,
@@ -363,17 +452,21 @@ async function listAgentRunDigests(sessionId) {
       const st = await fsp.stat(full);
       const hit = agentRunDigestCache.get(full);
       if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
-        agentRunDigestStats.hits += 1;
-        if (hit.shadow) out.push(hit.shadow);
-        continue;
+        // Plaintext keeps its zero-key cache path. Sealed cache entries require the current key identity.
+        if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
+          agentRunDigestStats.hits += 1;
+          if (hit.shadow) out.push(hit.shadow);
+          continue;
+        }
       }
       agentRunDigestStats.reads += 1;
-      const run = safeJsonParse(await fsp.readFile(full, 'utf8'), null);
+      const metadata = {};
+      const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5), metadata);
       const shadow = run ? agentRunDigestShadow(run) : null;   // 坏/空快照也记一笔(同戳不再重读),与 listAgentRuns 一样跳过
       if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
-      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, shadow });
+      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, shadow, authStamp: metadata.authStamp || '' });
       if (shadow) out.push(shadow);
-    } catch { agentRunDigestCache.delete(full); /* skip corrupt/incomplete records */ }
+    } catch (error) { agentRunDigestCache.delete(full); if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
   }
   return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
@@ -398,6 +491,35 @@ function agentRunDigestRow(r, live) {
     resumeTier: mem.resumeTier || '', pendingReview: !!mem.pendingReview,
     anyRunning: Array.isArray(mem.nodes) && mem.nodes.some(n => n && (n.status === 'running' || n.status === 'waiting_resource')),
   };
+}
+// 列表与会话头都用最新一次运行作为交付证据。接力主控记录保存在源线程名下，
+// 它跟踪下游，不得覆盖本线程自己的失败或中断。
+function missionLatestRun(runs, executionOnly = false) {
+  let latest = null;
+  for (const run of Array.isArray(runs) ? runs : []) {
+    if (!run || !run.id || (executionOnly && run.kind === 'thread_relay')) continue;
+    const cmp = latest && String(run.createdAt || '').localeCompare(String(latest.createdAt || ''));
+    if (!latest || cmp > 0 || (cmp === 0 && String(run.id).localeCompare(String(latest.id)) > 0)) latest = run;
+  }
+  return latest;
+}
+
+// 会话头缺运行结果。有账本的线程补读摘要，普通聊天不为这条规则增加 I/O。
+// 活运行与 overlayMissionCard 同序，读取加密记录失败时不将未核实的交付放行。
+async function stewardThreadLastRunIncomplete(sessionId, head) {
+  if (!head?.mission) return false;
+  const sid = safeSessionId(sessionId);
+  if (!sid) return false;
+  try {
+    let latestLive = null;
+    for (const runtime of activeAgentRuns.values()) {
+      const run = runtime && runtime.run;
+      if (!run || run.sessionId !== sid || run.kind === 'thread_relay') continue;
+      if (!latestLive || String(latestLive.run.updatedAt || '').localeCompare(String(run.updatedAt || '')) <= 0) latestLive = runtime;
+    }
+    if (latestLive) return stewardRunIncomplete({ status: latestLive.run.status, paused: !!latestLive.paused });
+    return stewardRunIncomplete(missionLatestRun(await listAgentRunDigests(sid), true));
+  } catch { return true; }
 }
 // ============================================================================
 // 第29波(§29b 自动恢复分级):节点续跑危险度。纯函数,只看持久化字段,不碰运行时。红线(AUTONOMY-PLAN §6):
@@ -463,6 +585,8 @@ async function agentRunPermissionMode(sessionId, config) {
 }
 function classifyRunResumeTier(run, currentPermissionMode) {
   const reasons = [];
+  if (run?.retryScope?.confirmed) reasons.push({ nodeId: run.retryScope.nodeId, reason: 'retry_needs_confirmation' });
+  if (run && ['thread_relay', 'existing_thread_relay'].includes(run.kind)) reasons.push({ nodeId: '', reason: 'thread_relay_identity_reconciliation_required' });
   if (run && run.kind === 'steward_delegation') reasons.push({ nodeId: '', reason: 'delegation_result_unknown' });
   for (const n of (Array.isArray(run && run.nodes) ? run.nodes : [])) {
     if (n.status === 'succeeded') continue;
@@ -510,7 +634,14 @@ async function autoResumeInterruptedRuns() {
   // 并发不会串起引擎进程尖峰(顺序循环的启动本来也就是背靠背)。
   const workItems = [];
   await mapPool(sessionDirs.filter(d => d.isDirectory() && safeSessionId(d.name)), 4, async dirent => {
-    const runs = await listAgentRuns(dirent.name).catch(() => []);
+    let runs;
+    try { runs = await listAgentRuns(dirent.name); }
+    catch (error) {
+      if (String(error && error.code || '').startsWith('work_data')) {
+        try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: dirent.name, reason: error.code }); } catch { /* Boot diagnostic only. */ }
+      }
+      return; // Unknown authority never produces a resume work item.
+    }
     for (const run of runs) if (run && run.status === 'interrupted') workItems.push({ sessionId: dirent.name, run });
   });
   await mapPool(workItems, 4, async ({ sessionId, run }) => {
@@ -522,7 +653,8 @@ async function autoResumeInterruptedRuns() {
       if (activeAgentRuns.has(run.id)) return;
       const cls = classifyRunResumeTier(run, await agentRunPermissionMode(sessionId, config));
       const attempts = Number(run.autoResumeCount) || 0;
-      await syncRunEventSeq(run); // 装载点纪律:append 前快进(见 syncRunEventSeq 注释)
+      try { await syncRunEventSeq(run); }
+      catch (error) { try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId, runId: run.id, reason: error.code || 'io' }); } catch {} return; }
       if (activeAgentRuns.has(run.id)) return; // syncRunEventSeq 的 await 后再复检一次(窗口内可能刚被手动 resume 接管)
       if (cls.tier === 'auto_resumable' && attempts < AUTO_RESUME_MAX) {
         run.autoResumeCount = attempts + 1;
@@ -547,12 +679,23 @@ async function markInterruptedAgentRuns() {
   // 第40波:与 autoResumeInterruptedRuns 同款并发化 —— 先并发收集 (sessionId, run) 工作项再池化处理。
   const workItems = [];
   await mapPool(sessionDirs.filter(d => d.isDirectory() && safeSessionId(d.name)), 4, async dirent => {
-    const runs = await listAgentRuns(dirent.name).catch(() => []);
+    let runs;
+    try { runs = await listAgentRuns(dirent.name); }
+    catch (error) {
+      if (String(error && error.code || '').startsWith('work_data')) {
+        try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: dirent.name, reason: error.code }); } catch { /* Boot diagnostic only. */ }
+      }
+      return; // Do not interrupt, settle pool proposals or rewrite an unreadable session.
+    }
     for (const run of runs) if (run) workItems.push(run);
   });
   // 71b: paused run 的 proposed 池提案在 71b 前没有 Intervention 记录 —— 收集后统一对账补登记(见 mapPool 后)。
   const legacyPoolProposed = []; // { sessionId, runId, item }
   await mapPool(workItems, 4, async run => {
+      if (['paused', 'running', 'waiting_pool'].includes(run.status)) {
+        try { await syncRunEventSeq(run); }
+        catch (error) { try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: run.sessionId, runId: run.id, reason: error.code || 'io' }); } catch {} return; }
+      }
       // 团队模式 v2: waiting_pool(收尾宽限窗)也是活跃 live 态,进程重启后同样是"未清理的孤儿",一并标中断。
       // 对抗轮 P3: paused run 不标中断(resume 仍可续跑),但内存邮箱同样已随进程消失——未投递消息补标 dropped,
       // 否则 UI 邮箱时间线里这些消息永远显示"待投递"(与 P3-1 诚实标记原则对齐)。
@@ -568,7 +711,11 @@ async function markInterruptedAgentRuns() {
       }
       if (run.status !== 'running' && run.status !== 'waiting_pool') return;
       run.status = 'interrupted'; run.interruptedAt = nowIso(); run.poolGraceUntil = 0;
-      for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) if (p && p.status === 'proposed') { p.status = 'expired'; p.decidedBy = 'auto'; p.decidedAt = nowIso(); settleIntervention(run.sessionId, p.id, 'expired', { decidedBy: 'auto', note: 'run interrupted at boot' }); }
+      for (const p of (Array.isArray(run.taskPool) ? run.taskPool : [])) {
+        if (!p || p.status !== 'proposed') continue;
+        p.status = 'expired'; p.decidedBy = 'auto'; p.decidedAt = nowIso();
+        settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run interrupted at boot' });
+      }
       // 团队模式 v2 (P3-1): 与池提案 expire 对称——进程重启中断的 run,把从未投递(deliveredAt:null)且未标记的消息补标
       // dropped(内存邮箱队列已随进程消失,这些消息不可能再投递,诚实标记)。
       for (const m of (Array.isArray(run.messages) ? run.messages : [])) if (m && !m.deliveredAt && !m.dropped) m.dropped = true;
@@ -584,13 +731,12 @@ async function markInterruptedAgentRuns() {
       // 29b: 中断时就盖恢复分级戳(UI 有 tier 徽章可看;autoResumeInterruptedRuns 决策时【重算】,戳只做展示,
       // 不做信任来源 —— 分级函数才是单一事实源)。config 读不到则跳过,标死不受影响。
       if (bootConfig) { const cls = classifyRunResumeTier(run, await agentRunPermissionMode(run.sessionId, bootConfig)); run.resumeTier = cls.tier; run.resumeTierReasons = cls.reasons; }
-      await syncRunEventSeq(run);   // 对抗轮修: 崩溃窗口(事件已落、快照没跟上)装载旧 eventSeq → 先快进再 append
       appendAgentRunEvent(run, { type: 'run_interrupted', data: { nodes: (run.nodes || []).filter(n => n.status === 'interrupted').map(n => n.id) } });
       await saveAgentRun(run).catch(() => {}); // 29b 顺手修: boot 防炸(同上)
       // 模型以 background:true 起的 run 被重启打断、又不会自动续跑:补一份 interrupted 信封进后台任务账本 —— 修前模型对用户说过
       // 「代理在后台跑」,之后再没有任何人告诉它这些代理已经没了。信封在用户下一句话时随回合开头送达(interrupted 不唤醒,见 10)。
       if (run.background === true && !(bootConfig && bootConfig.autonomyAutoResume === true) && EventStreamHooks.notifyAgentRunEnvelope) {
-        try { EventStreamHooks.notifyAgentRunEnvelope(run.sessionId, run, buildAgentRunEnvelope(run)); } catch { /* 旁路,boot 防炸 */ }
+        try { await EventStreamHooks.notifyAgentRunEnvelope(run.sessionId, run, buildAgentRunEnvelope(run)); } catch { /* 旁路,boot 防炸 */ }
       }
   });
   // 71b: 存量对账 —— 71b 前落盘的 paused run 可能有 proposed 池提案但无 Intervention 记录(当时池未接入旁路)。
@@ -615,7 +761,30 @@ async function markInterruptedAgentRuns() {
 // 子代理回合的外壳:两路心跳(初始化心跳 initBeat、工具心跳 toolBeat)在【任何】出口都停掉 —— 正常返回、提前返回、
 // 抛错,以及第一次模型调用之前就被中止(修前这条路 break 出循环时 initBeat 还在跳:每秒一条 subagent_progress,
 // 一直重写 run 快照直到进程退出,审计 t8)。本体登记停心跳的函数,这里的 finally 负责调用。
+// A numeric node limit or a user-defined role budget is a hard stop. Defaults are
+// checkpoints only. Keep the built-in coder's larger starting allowance.
+function resolveSubAgentIterationBudget(maxIters, role, task, config) {
+  const requested = maxIters != null && maxIters !== '' ? maxIters : explicitAgentRoleBudget(role, 'openai');
+  if (requested != null && Number.isFinite(Number(requested))) {
+    const limit = Math.min(1000, Math.max(1, Math.round(Number(requested))));
+    return { initial: limit, hardLimit: limit, extension: 0 };
+  }
+  const base = config?.openaiMaxToolIterations ?? TOOL_ITERATION_BUDGETS.standard;
+  const roleBase = Number(role?.budgets?.openai);
+  return resolveToolIterationBudget(roleBase > TOOL_ITERATION_BUDGETS.standard ? Math.max(base, roleBase) : base, task, config || {});
+}
+
+// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
+// after permission edits, without replacing the proxy call that the permission and privacy gates check.
+function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
+  const target = unwrapToolInvokeCall({ name, input: args });
+  const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
+  const targetTier = bridge ? bridgedToolTier(bridge, config, target.input) : tier;
+  return { name: target.name, bridge, resources: inferToolResources(target.name, target.input, bridge, cwd, targetTier, config) };
+}
+
 async function runSubAgentCore(opts) {
+  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== opts) return ManagedMcp.runTurn(opts, () => runSubAgentCore(opts));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(opts.config) && !PrivacyGateway.active()) return PrivacyGateway.run(String(opts.parentSession?.id || 'workflow') + ':' + String(opts.subagentId || opts.agentKey || 'agent'), opts.config, () => runSubAgentCore(opts));
   const lifecycle = { stopBeats: null };
   try { return await runSubAgentCoreBody(opts, lifecycle); }
@@ -627,9 +796,9 @@ async function runSubAgentCore(opts) {
 
 // Delegation nodes share the coordinator's real permission channel. Cancel only this request when a
 // node/run stops; clearing every permission for the parent could consume an unrelated later prompt.
-async function requestDelegationPermission(session, config, name, args, tier, onEvent, signal) {
+async function requestDelegationPermission(session, config, name, args, tier, onEvent, signal, origin) {
   let requestId = '';
-  const decision = requestNativePermission(session.id, name, args, evt => { if (evt.type === 'permission_request') requestId = evt.requestId; onEvent(evt); }, permissionWaitMs(session.id, config, session), tier);
+  const decision = requestNativePermission(session.id, name, args, evt => { if (evt.type === 'permission_request') requestId = evt.requestId; onEvent(evt); }, permissionWaitMs(session.id, config, session), tier, undefined, { owner: null, reg: null, ...origin, signal });
   const cancel = () => {
     const entry = pendingPermissions.get(requestId);
     if (!entry || entry.sessionId !== session.id || entry.commandApplying) return;
@@ -642,7 +811,7 @@ async function requestDelegationPermission(session, config, name, args, tier, on
   if (signal) { signal.addEventListener('abort', cancel, { once: true }); if (signal.aborted) cancel(); }
   try { return await decision; } finally { if (signal) signal.removeEventListener('abort', cancel); }
 }
-async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, closeInbox, teamRoster, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait }, lifecycle) {
+async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
   // A3-fix: 子代理初始化(首次 getCapabilities 可达 10s+、collectBridgedTools、readProjectMemory)期间不发任何
@@ -668,6 +837,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const chatUrl = wire.completionUrl(provider.baseUrl);
   const role = roleDefinition || null;
   const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+  const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
   if (!chatUrl || !subModel || typeof fetch !== 'function') {
     stopInitBeat(); return { ok: false, error: '子代理无法启动:provider 端点或模型未配置', iters: 0, toolCalls: 0 };   // 修前心跳不停:每秒一次、一直重写 run 快照
   }
@@ -689,17 +859,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const live = liveSessionPermissionMode(parentSession && parentSession.id);
     return (live && live !== parentPermissionModeAtStart) ? live : '';
   };
-  const requestedBudget = Math.min(1000, Math.max(1, Number(maxIters || (role && role.budgets && role.budgets.openai)) || 100));
-  const budgetPolicy = resolveToolIterationBudget(requestedBudget, String(task || ''), config);
-  // Tiny node budgets are intentional control-plane limits (for example, a two-turn verifier).
-  // Keep those exact instead of silently expanding them to the global adaptive floor/hard limit.
-  const exactNodeBudget = requestedBudget < TOOL_ITERATION_BUDGETS.standard;
-  let budget = exactNodeBudget
-    ? requestedBudget
-    : Math.min(300, Math.max(requestedBudget, Number(budgetPolicy.initial || requestedBudget)));
-  const adaptiveBudgetLimit = exactNodeBudget
-    ? requestedBudget
-    : (requestedBudget > 300 ? requestedBudget : Number(budgetPolicy.hardLimit || 300));
+  const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
+  const iterations = createToolIterationTracker(budgetPolicy);
 
   // Tool set: same capability gating as the parent, filtered to the requested tier, WITHOUT the agent tools (禁嵌套).
   const caps = await getCapabilities(config).catch(() => null);
@@ -710,20 +871,23 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 117z-E2 提交①(§11.21.3):子代理没有「这一条线程」的会话头 —— 它跑在父回合的执行链里,自己
   // 不是一条会话。desktopOverride 显式传 null = 跟随全局 allowDesktopTools = 修前逐字行为。写成
   // 显式的 null 而不是省略,是为了让「子代理这一面【没有】会话级桌面覆盖」这件事在源码里可读可查。
-  let ownTools = buildOpenAiTools(config, caps, { tierFilter: tier, noAgentTools: true, noMemoryWriteTools: true, proposeTaskEnabled, sendToAgentEnabled, noAdaptiveMeta: true, desktopOverride: null });
+  const delegatedSkills = parentSession.brief?.skills?.length || parentSession.stewardQuick?.skills?.length
+    ? await resolveEnabledSkillEntries(parentSession, config, normalizeCwd(parentSession.cwd, config.defaultWorkspace), caps) : [];
+  let ownTools = buildOpenAiTools(config, caps, { skillsEnabled: delegatedSkills.length > 0, tierFilter: tier, noAgentTools: true, noMemoryWriteTools: true, proposeTaskEnabled, sendToAgentEnabled, noAdaptiveMeta: true, desktopOverride: null });
   // 第22波(开放子代理工具面): 桥接(外部/桌面 MCP)工具按 BRIDGED_TOOL_TIERS 分级参与所有层级——原先 read/edit
   // 一刀切不挂桥接面,read 级研究/审查类子代理连 ACC 的只读族(截图/OCR/查找/检查)都拿不到。现按 bridgedToolTier
   // (含 config.bridgedToolTiers 用户覆盖)过滤:read 只带桥接 read 级,edit 加 edit 级,exec 全量(行为不变)。
   let bridged = { tools: [], route: {} };
-  try { bridged = await collectBridgedTools(config); } catch { bridged = { tools: [], route: {} }; }
+  try { bridged = sessionBridgedCatalog(await collectBridgedTools(config), parentSession); } catch { bridged = { tools: [], route: {} }; }
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
   bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
   if (tier !== 'exec') {
     const rank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
-    bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r ? r.toolName : n, config)] ?? 2) <= rank[tier]; });
+    bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r || n, config)] ?? 2) <= rank[tier]; });
   }
   const allows = (name, bridge) => {
+    if (bridge && role?.mcpServers?.length && !role.mcpServers.includes(bridge.serverId)) return false;
     const list = role && Array.isArray(role.openaiTools) ? role.openaiTools : [];
     if (!list.length || list.includes('*')) return true;
     const bare = bridge ? bridge.toolName : name;
@@ -739,10 +903,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   }
   bridged.tools = bridged.tools.filter(t => allows(t.function && t.function.name, bridged.route[t.function && t.function.name]));
   const bridgedRoute = bridged.route;
+  const rlinkMotionDenied = !bridged.tools.some(t => {
+    const route = bridgedRoute[t.function?.name];
+    return route?.serverId === 'toolbox-kimodo' && route.toolName === 'kimodo_status';
+  });
   // O6 (hb360): 子代理 bridged 按 classifyToolPacks(task) 激活包过滤,减少注入(full 模式不过滤)。
   // 子代理无 adaptive 元工具(noAdaptiveMeta),bridged 仍直接注入让模型直接调,仅按任务相关性裁剪 --
   // 避免 read 级研究子代理带上一堆与任务无关的桥接 schema。
-  const subActivePacks = (config && config.toolLoadingMode === 'full') ? null : new Set(classifyToolPacks(String(task || ''), null));
+  const subActivePacks = (config && config.toolLoadingMode === 'full') || Array.isArray(parentSession.mcpServers) ? null : new Set(classifyToolPacks(String(task || ''), null));
   const filteredBridged = subActivePacks ? bridged.tools.filter(t => subActivePacks.has(toolPackForName(t.function && t.function.name, bridgedRoute))) : bridged.tools;
   const tools = ownTools.concat(filteredBridged);
   if (typeof onToolsReady === 'function') onToolsReady({ send: tools.some(t => t.function.name === 'send_to_agent'), propose: tools.some(t => t.function.name === 'propose_task') });
@@ -761,39 +929,59 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       subMemoryConflicts = (snap && snap.conflicts) || null;
     } catch { subMemoryCore = []; subMemoryConflicts = null; }
   }
-  const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, undefined, subMemoryCore, undefined, subMemoryConflicts);
+  const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
-  const sys = appendResponseLanguagePolicy(
+  const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
-    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).join(', ')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。可给可接收节点或 parent 发送参考消息；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + baseSys,
+    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '') + baseSys,
     config,
     0,
     task,
   );
 
+  let resourceInstruction = threadResourceInstruction(parentSession);
+  let sys = systemForResources(resourceInstruction);
+  const recallOffered = ownTools.some(t => t.function?.name === 'observation_recall');
+  const refreshResourceInstruction = () => {
+    const remaining = threadResourceInstruction(parentSession);
+    if (remaining !== resourceInstruction) {
+      resourceInstruction = remaining;
+      sys = systemForResources(remaining);
+    }
+  };
   const subHistory = [{ role: 'user', content: String(task || '') }];
   const privacyHistoryOwner = {};
   // The delegated task and later steers are new inputs, never historical user data.
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(privacyHistoryOwner, []);
   const headers = wire.requestHeaders(provider, { model: subModel });
+  const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
+    wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
+    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
   // toolsRejected flag and died on the 400). Mutated by the transient-retry loop below.
   let useTools = tools.length > 0, toolsRetried = false;
-  const buildBody = () => {
+  const buildBody = (includePreparedMedia = false, workspaceNotice = null) => {
     // 与父回合同一个协议(58 号批 1):chat 发 messages,Responses 发 instructions + input 项(system 折进 instructions);
     // v1.8:服务端工具项 subServerToolItems 接在翻译后的历史之后(DeepSeek 在服务端恢复搜索结果)。
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
-    const b = wire.encodeMessages({ model: subModel, messages: [{ role: 'system', content: sys }, ...privacyHistory], stream: true, instructions: sys, serverItems: subServerToolItems, provider, hasTools: useTools });
-    wire.applyTemperature(b, temp);
+    const messages = [{ role: 'system', content: sys }, ...privacyHistory];
+    // Keep the assigned task as the user request. This view changes neither
+    // paired tool results nor durable history and cannot grant new tool rights.
+    if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
+    if (includePreparedMedia) preparedToolMedia.append(messages);
+    const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: sys, serverItems: subServerToolItems, provider, hasTools: useTools,
+      cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
+      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
+    wire.applyTemperature(b, temp, { url: chatUrl });   // 推理模型拒收采样参数按「端点 + 模型」记住(04i)
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
     if (useTools) wire.applyTools(b, tools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
   };
 
-  onEvent({ type: 'subagent', id: subagentId, state: 'start', task: String(displayTask != null ? displayTask : task || ''), toolTier: tier, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, permissionMode: roleGuard.permissionMode || 'inherit', ...(roleGuard.clamped ? { roleClamped: roleGuard.clamped } : {}), mcpServers: role && role.mcpServers || [], engine: 'openai' });
+  onEvent({ type: 'subagent', id: subagentId, state: 'start', iterationBudget: iterations.limit, task: String(displayTask != null ? displayTask : task || ''), toolTier: tier, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, permissionMode: roleGuard.permissionMode || 'inherit', ...(roleGuard.clamped ? { roleClamped: roleGuard.clamped } : {}), mcpServers: role && role.mcpServers || [], engine: 'openai' });
   // The sub-loop shares the parent's AbortController (ctrl) so a Stop on the parent turn also arrests the
   // sub-turn. rawSeq is local (its raw_line frames carry subagentId so the debug pane can attribute them).
   const rawSeqRef = { n: 0 };
@@ -834,6 +1022,38 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const subServerToolItems = [];
   let iters = 0, toolCallCount = 0;
   let subOk = true, subErr = '';
+  // Keep tool-confirmed blockers until the same operation succeeds. The model may recover before it finishes.
+  const pendingToolBlocks = new Map();
+  function recordToolBlock(call, args, result, denied) {
+    const peerConflict = result.workspaceConflict || result.code === 'workspace_file_changed';
+    const errorClass = denied || result.code === 'tool-disabled' ? 'permission_denied' :
+      (peerConflict || result.originalTextMismatch ? 'workspace_file_conflict' : '');
+    if (!errorClass && (result.ok !== true || !pendingToolBlocks.size)) return;
+    const invocation = call.name.startsWith('tool_invoke_') ? normalizeToolInvokeArgs(args) : null;
+    const name = invocation?.name || call.name;
+    const params = invocation?.arguments || args;
+    const resource = typeof params.path === 'string' && params.path ? normalizeAgentResource('file:' + params.path, workingDir) : null;
+    const input = resource && ['file_write', 'file_edit', 'file_delete'].includes(name) ? resource.key : call.rawArgs;
+    const key = JSON.stringify([name, input, name === 'file_edit' ? params.newText : null]);
+    if (errorClass) {
+      const target = resource?.target;
+      const displayPath = target && pathWithinRoot(target, workingDir)
+        ? workspaceChangeDisplayPath(path.relative(workingDir, target).split(path.sep).join('/')) : '';
+      const file = displayPath && displayPath !== '[protected path]' ? `（${displayPath}）` : '';
+      const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
+      const error = errorClass === 'workspace_file_conflict'
+        ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
+        : `权限拒绝${file}：子代理无法执行 ${name}，请检查会话权限和工具授权后重试。`;
+      pendingToolBlocks.set(key, { errorClass, error });
+    } else {
+      pendingToolBlocks.delete(key);
+      // The stale-overwrite receipt also offers a local patch as a recovery path.
+      if (resource && name === 'file_edit' && !result.unchanged) {
+        const overwrite = JSON.stringify(['file_write', resource.key, null]);
+        if (pendingToolBlocks.get(overwrite)?.errorClass === 'workspace_file_conflict') pendingToolBlocks.delete(overwrite);
+      }
+    }
+  }
   let subOverWindow = false;
   let overWindowRetried = false; // 45c:over-window 强压重试,每子回合仅一次 // v0.9 F6: set when the sub-turn's 400 looks like a context-window overflow
   // 与主回合同一套压缩簿记(10 runAutoCompaction / runForcedOverflowCompaction):滞回水位、强压重试成功才落窗口学习(45f P1-1)、
@@ -845,7 +1065,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   let checkpointRestored = false; // 仅恢复一次(防无限重试循环)
   // v1.x (B3): sub-turn loop guard state. Mirrors the parent turn's consecutive-identical-signature guard
   // (runOpenAiTurn loopSig/loopCount, same threshold). Without it a wedged sub-agent repeating one failing
-  // tool burns its whole iteration budget (now up to 100 provider calls). Signature = tool name + raw args.
+  // tool burns its whole iteration budget (including adaptive extensions). Signature = tool name + raw args.
   let subLoopSig = null, subLoopCount = 0, subLoopRecoveryAttempts = 0;
   const subCompactionRefetch = createCompactionRefetchGuard(); // 压缩后重取守卫(与主回合同一个,10)
   // A1:子回合语义指纹(结果无进展判定,与主回合 09:1411-1420 对齐)-- 抓"换参数但结果内容不变"的语义死循环,同签名连击覆盖不到的盲区
@@ -855,6 +1075,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // LOOP_* 对称),只把右侧字面量改成引用共享常量 —— 判定逻辑(subHistory/subagentId/scope 等差异)不合并。
   const SUB_LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, SUB_LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, SUB_LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(与主回合 LOOP_RECOVERY_MAX 对称)
   const runFinalizerWithoutTools = async () => {
+    refreshResourceInstruction();
     const hadTools = useTools;
     useTools = false;
     subHistory.push({
@@ -862,9 +1083,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       content: '工具/迭代预算已经用尽。现在不要再调用任何工具，只根据上面已经获得的信息给出最终结论。若原任务要求 JSON Schema 或质量门输出，必须只输出符合要求的 JSON；字符串值内部的双引号必须转义为 \\"。',
     });
     try {
-      const call = await openAiStreamOnce({ chatUrl, headers, body: buildBody(), ctrl, onEvent: () => {}, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire });
+      const call = await callModel();
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError) VisualPipeline.pruneOldImages(subHistory);
       if (!call.httpError && call.text && String(call.text).trim()) {
         resultText += call.text;
         subErr = '';
@@ -875,6 +1095,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       return false;
     } finally {
       useTools = hadTools;
+      await preparedToolMedia.clear();
     }
   };
   const drainInbox = () => {
@@ -904,18 +1125,53 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       }
     return count;
   };
+  const workspaceScope = workspaceFiles ? PrivacyGateway.active()?.scopeId || String(parentSession.id) : '';
+  let workspaceNotice = null;
+  const receiveWorkspaceChanges = async () => {
+    if (!workspaceFiles?.pending()) return false;
+    const update = await workspaceFiles.read(workspaceScope);
+    if (!update) return false;
+    workspaceNotice = { assert: update.assert, text: '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
+      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。' };
+    onEvent({ type: 'subagent_progress', subagentId, note: '收到同组文件更新，' + update.rows.length + ' 条可见记录。' });
+    return true;
+  };
+  const callModel = () => preparedToolMedia.send(async mediaGuard => {
+    // Borrow the projection only for this request. The transport invokes this
+    // check immediately before fetch; the notice never enters history or compaction.
+    const expired = Error('workspace notice expired before dispatch');
+    const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
+      recordings: preparedToolMedia.recordings,
+      ctrl, onEvent: () => {}, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
+      allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
+        mediaGuard?.();
+        try { notice.assert(); } catch { throw expired; }
+      } : mediaGuard });
+    try { return await send(workspaceNotice); }
+    catch (error) {
+      if (error !== expired) throw error;
+      workspaceNotice = null;
+      return send(null);
+    }
+  },
+  () => hasPendingInbox?.() === true || workspaceFiles?.pending() === true,
+  async () => { await receiveWorkspaceChanges(); drainInbox(); });
   try {
     let iter = 0;
-    for (; iter < budget; iter++) {
+    for (; iter < iterations.limit; iter++) {
       // `iters` is user-visible node telemetry, so count the provider call we are
       // about to make even when this iteration exits via `break` without tools.
       iters = iter + 1;
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
-      drainInbox();
+      workspaceNotice = null;
+      const receivedChanges = await receiveWorkspaceChanges();
+      if (drainInbox() || receivedChanges) await preparedToolMedia.clear();
+      refreshResourceInstruction();
       // 第28波(§28a):迭代边界两级自动压缩(与主回合共用 10 runAutoCompaction)。steer/mail drain 之后插入 → 新注入消息计入预算并作为
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
+      await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal });
+      else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -930,17 +1186,22 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 第 n 次重试前睡 min(2000, 250·n)(可被中止截断),服务商回了 Retry-After(07 带出 retryAfterMs,封顶 30 s)就至少睡这么久
       // —— 与主回合(09)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
+      const mediaEndpoint = preparedToolMedia.endpoint();
+      const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
+      const estimateRequest = () => estimateHistoryTokens(requestHistory(), '', tools);
+      const calibratedRequest = () => calibratedEstimate(provider, subModel, requestHistory(), tools);
       const sent = await withTransientRetry({
-        maxRetries: 3,
+        maxRetries: mediaEndpoint ? 0 : 3,
         isAborted: () => Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
         signal: ctrl && ctrl.signal,
         backoffMs: (n, c) => Math.max(Math.min(2000, 250 * n), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => openAiStreamOnce({ chatUrl, headers, body: buildBody(), ctrl, onEvent: () => {}, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire }),
+        attempt: callModel,
         classify: c => {
-          if (c.toolsRejected && useTools && !toolsRetried) { toolsRetried = true; useTools = false; return 'again'; }
+          if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) { toolsRetried = true; useTools = false; return 'again'; }
+          if (c.disconnected && contextRecoveryReason(c, provider, subModel, config, calibratedRequest)) return 'done';
           return providerCallIsTransient(c) ? 'retry' : 'done';
         },
-      });
+      }).finally(preparedToolMedia.clear);
       if (sent.aborted) { subOk = false; subErr = '已中止'; break; }
       const call = sent.result;
       // v1.0-S6 (B): the sub-turn runs on a SINGLE endpoint (transient retry above, but no multi-endpoint
@@ -948,10 +1209,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
       // the final call is folded again here so the classification below sees a uniform httpError.
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError) VisualPipeline.pruneOldImages(subHistory);
+      const recovery = contextRecoveryReason(call, provider, subModel, config, calibratedRequest);
+      if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       if (call.httpError) {
         // 第32波: 首次传输/超时失败后,若已有检查点,自动恢复续跑(不重做已完成工具调用)
-        if (savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+        if (!mediaEndpoint && !recovery && !call.text && !call.reasoning && !call.toolCalls?.length && savepoint && !checkpointRestored && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           checkpointRestored = true;
           subHistory.length = 0;
           for (const m of savepoint.subHistory) subHistory.push(JSON.parse(JSON.stringify(m)));
@@ -975,17 +1237,19 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // inside a tool_result). Classify a likely over-window 400 and hand the parent a clean, actionable
         // message + hint instead. (Full subHistory compaction is a documented leftover, not done here.)
         const he = String(call.httpError || '');
-        const isOverWindow = /^HTTP 400\b/.test(he) && isContextOverflowError(he, { legacySubagentFallback: true });
+        const isOverWindow = recovery === 'overflow';
         // 第45波 45c(对称 45b):over-window 不再是终态 —— 强制压缩 subHistory(L1 蒸发 + L2 预算化摘要)
         // 并重试本迭代一次。maybeCompactSubHistory 只在迭代边界触发,单条巨型工具结果可在边界前爆窗。
-        if (isOverWindow && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+        if (!mediaEndpoint && recovery && !overWindowRetried && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           overWindowRetried = true;
-          const estNow = estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]);
+          const estNow = estimateRequest();
+          const estimatedAtFailure = calibratedRequest();
           const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
           const forced = await runForcedOverflowCompaction({
-            history: subHistory, privacyHistoryOwner, scope: 'subagent', provider, model: subModel, config,
+            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, config,
+            canRecall: useTools && recallOffered,
             snapshot: () => (parentId && config.runtimeObservationReducerV1 === true
               ? writeHistorySnapshot(parentId, parentSession.turnSeq, subHistory, true).catch(() => '')
               : ''),
@@ -999,15 +1263,16 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           if (forced.level === 2) {
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
-            if (parentSession) recordCompactUsage(parentSession, provider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
-            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
-            pendingOvershootLearn = Math.round(estNow * estimateFactor(provider.id, subModel)); // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
+            if (parentSession) recordCompactUsage(parentSession, forced.summaryProvider, forced.sc, { subagentId, runId }); // 代理模式 v2:子代理压缩费用带归属
+            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
+            skipAutoCompactOnce = true;
+            if (isOverWindow && !/^HTTP 413\b/.test(he)) pendingOvershootLearn = estimatedAtFailure; // 45d(b) 窗口学习:重试成功才落(45f P1-1,与主回合同);校准后的口径,见主回合同处
             subCompactState.watermark = 0;
             subOk = true; subErr = '';
             iter--; continue;
           }
           if (forced.level === 1) { // L2 失败但 L1 有斩获,试最后一次;下一迭代跳过自动压缩(几秒前 L2 刚失败过)
-            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory]) });
+            onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
             subOk = true; subErr = '';
             iter--; continue;
@@ -1018,9 +1283,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         break;
       }
       // 45f P1-1(与主回合同):窗口学习只在强压重试【成功】后落账 —— 证明确实是超窗,误判不再永久压窗。
-      if (pendingOvershootLearn) { noteWindowOvershoot(provider.id, subModel, pendingOvershootLearn); pendingOvershootLearn = 0; }
+      if (ctrl?.signal.aborted) { subOk = false; subErr = '已中止'; break; }
+      if (pendingOvershootLearn) { noteWindowOvershoot(provider, subModel, pendingOvershootLearn); pendingOvershootLearn = 0; }
       if (call.text) resultText += call.text;
-      if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // 服务端搜索已在这一发里跑完并接着作答(百炼 / OpenAI hosted web_search 形状,见 04i 解码器 serverSearchInline):
       // 正文就是子任务的最终回答(与主回合 09 同判据);不回传搜索项、不再多请求一轮。
       const subServerCalls = Array.isArray(call.toolCalls) ? call.toolCalls.filter(tc => tc && tc.serverSide) : [];
@@ -1042,24 +1307,28 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (localToolCalls.length) subHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}) }) });
         // 本批的配对去重只看本批之后的 role:'tool'(与主回合同):服务商跨迭代复用 id 时,上一轮答过的 call_1
         // 不能让本批还没答的 call_1 漏补配对。
-        if (typeof PrivacyGateway !== 'undefined') localToolCalls = localToolCalls.map(tc => PrivacyGateway.prepareCall(tc, { isRegisteredTool: name => Boolean(resolveBridge(bridgedRoute, name)) }));
+        if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const subBatchHistStart = subHistory.length;
+        const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
+        const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
         const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
-          let args = {}; try { args = JSON.parse(tc.rawArgs || '{}'); } catch { args = {}; }
+          let args = {}; try { args = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { args = {}; }
           // v1.x (B3): consecutive-identical-signature loop guard (parity with the parent turn). At the abort
           // threshold, refuse to execute, emit a self-contained refusal, PAIR every remaining tool_call in this
           // batch (配对铁律: strict providers 400 on an orphan tool_call_id), then fail the sub-turn.
           const loopSig = tc.name + ' ' + tc.rawArgs;
           const loopBare = String(tc.name || '').replace(/^.+?__/, '');
-          if (loopAbortExempt(loopBare)) { /* 轮询原语: 豁免同签名连击,不累计不重置 */ }
+          // HyperLink 续查先照常计数;结果表明确实在调用内等满预算时,下方恢复到计数前(与主回合同,07 loopRlinkResume)。
+          const loopResume = loopRlinkResume(loopBare, args) ? [subLoopSig, subLoopCount] : null;
+          if (loopAbortExempt(loopBare, args)) { /* 轮询原语: 豁免同签名连击,不累计不重置 */ }
           else if (loopSig === subLoopSig) subLoopCount += 1; else { subLoopSig = loopSig; subLoopCount = 1; }
-          if (subLoopCount >= SUB_LOOP_ABORT_AT && !loopAbortExempt(loopBare) && !loopWarnOnly(loopBare)) {
+          if (subLoopCount >= SUB_LOOP_ABORT_AT && !loopAbortExempt(loopBare, args) && !loopWarnOnly(loopBare)) {
             const resultObj = { ok: false, error: `连续 ${SUB_LOOP_ABORT_AT} 次相同工具调用，已停止子任务以避免死循环`, loopAborted: true };
             onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args, subagentId });
             onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true, subagentId });
-            subHistory.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolResult(tc.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(resultObj) : resultObj)) });
+            subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
             // v1.x (B3-fix): seed the pairing dedup with EVERY tool_call already answered in this sub-turn
             // (derived from the role:'tool' entries in subHistory, which now includes this abort tc pushed just
             // above). Mirrors the parent turn's `answeredIds = new Set(toolCalls.map(...))`. Without this, an
@@ -1072,7 +1341,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               const skip = { ok: false, error: '子任务已因重复调用停止，该调用未执行' };
               onEvent({ type: 'tool_use', id: rem.id, name: rem.name, input: rargs, subagentId });
               onEvent({ type: 'tool_result', id: rem.id, content: skip, isError: true, subagentId });
-              subHistory.push({ role: 'tool', tool_call_id: rem.id, content: truncateToolResult(rem.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(skip) : skip)) });
+              subHistory.push({ role: 'tool', tool_call_id: rem.id, content: await encodeModelToolResult(rem.name, skip) });
             }
             // v2.7.1 (opt#2): 5x 中止后自主恢复(与主回合对称) -- 还有恢复预算时,不硬停:注入恢复指令(user 角色)
             // 到 subHistory,重置签名连击,仅 break 内层 for(不设 subOk=false)-> 907 行 if(!subOk) 不触发 -> 930 continue 续跑。
@@ -1101,16 +1370,16 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           if (!isProviderToolArgsObject(tc.rawArgs)) {
             resultObj = { ok: false, argsInvalid: true, error: subOutputLimited ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小后重试' : '工具调用参数不是完整的 JSON 对象,该调用未执行;请给出完整参数后重试' };
             onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true, subagentId });
-            subHistory.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolResult(tc.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(resultObj) : resultObj)) });
+            subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
             continue;
           }
           // 压缩后重取守卫(与主回合同):同一调用本回合被压缩省略后反复重取,第 2 次提醒、第 3 次起不执行。
-          const refetch = loopAbortExempt(loopBare) ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs);
+          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs);
           if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopBare, count: refetch.count });
           if (refetch && refetch.action === 'refuse') {
             resultObj = compactionRefetchRefusal(refetch.count);
             onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true, subagentId });
-            subHistory.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolResult(tc.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(resultObj) : resultObj)) });
+            subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
             continue;
           }
           // 团队模式 v2 (A1/B1): propose_task/send_to_agent 是编排元工具,经 runSubAgent 注入的闭包分发(不走全局
@@ -1123,7 +1392,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           } else if (tc.name === 'send_to_agent') {
             try { resultObj = (typeof sendToAgent === 'function') ? await sendToAgent(args) : { ok: false, error: 'Agent 邮箱在当前上下文不可用' }; }
             catch (e) { resultObj = { ok: false, error: (e && e.message) || String(e) }; }
-            if (resultObj && resultObj.ok) onEvent({ type: 'subagent_mail_out', subagentId, target: String(args && (args.targetNodeKey != null ? args.targetNodeKey : args.target) || ''), text: String(args && (args.message != null ? args.message : args.text) || '') });
+            if (resultObj?.ok && !['list', 'status'].includes(args?.action)) onEvent({ type: 'subagent_mail_out', subagentId,
+              target: args.action === 'broadcast' ? '群发 ' + resultObj.queued.length + ' 个节点' : String(args.targetNodeKey || args.nodeId || args.target || ''),
+              text: String(args.message ?? args.text ?? '') });
           } else if (MEMORY_WRITE_TOOL_NAMES.has(tc.name)) {
             // #15 double-guard:记忆写工具不 offer 给子代理(候选槽是父会话唯一的一个);模型凭记忆硬调也拒,口径同禁嵌套那一支。
             resultObj = { ok: false, error: '子代理不能提议或修订工作台记忆(候选槽属于主线程);请把值得长期记住的结论写进最终报告,由主线程决定是否提议' };
@@ -1133,11 +1404,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             resultObj = { ok: false, error: '子代理不可再派生子代理' };
           } else {
             const bridge = resolveBridge(bridgedRoute, tc.name);
-            const ntier = bridge ? bridgedToolTier(bridge.toolName, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
+            const ntier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
             if (!allows(tc.name, bridge)) {
               resultObj = { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` };
+              recordToolBlock(tc, args, resultObj, true);
               onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true, subagentId });
-              subHistory.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolResult(tc.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(resultObj) : resultObj)) });
+              subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
               continue;
             }
             // v0.9-S6 tierFilter enforcement (defense-in-depth): the tool set was already filtered to `tier`,
@@ -1149,9 +1421,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             if ((tierRank[ntier] != null ? tierRank[ntier] : 2) > allowedRank) {
               if (interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
               resultObj = { ok: false, error: `子代理工具级别 '${ntier}' 超出授权 '${tier}',已拒绝` };
+              recordToolBlock(tc, args, resultObj, true);
               const isErr0 = true;
               onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: isErr0, subagentId });
-              subHistory.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolResult(tc.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(resultObj) : resultObj)) });
+              subHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
               continue;
             }
             // Sub-turns run under the parent's permissionMode. In bypass (the common provider default) all
@@ -1191,7 +1464,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (decision && decision.behavior === 'allow') {
                 gate = 'allow';
                 permissionApproved = true;
-                if (decision.updatedInput && typeof decision.updatedInput === 'object') args = decision.updatedInput;
+                if (decision.updatedInput && typeof decision.updatedInput === 'object') args = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(args, decision.updatedInput, tc.name) : decision.updatedInput;
                 recheckDelegationPermission();
               }
             }
@@ -1224,16 +1497,23 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   // v1.5-W1.5 (T3): sub-agent 也经 workbench 分发 bridged 工具 → 同样在 callTool 前存快照。
                   // 锚定 parent turnSeq(与下方 sub-agent 内建文件工具 checkpoint 同一 turn),失败静默不阻断。
                   let toolLease = '';
+                  let checkpoint;
                   try {
                     startToolBeat();
                     const toolResources = inferToolResources(tc.name, args, bridge, workingDir, ntier);
-                    toolLease = await acquireResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', subagentId, agentKey, resources: toolResources.map(r => r.label), blockers }));
+                    toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                     recheckDelegationPermission();
-                    await journalBridgedWrite(tc.name, args, parentSession, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
+                    checkpoint = await journalBridgedWrite(tc.name, args, parentSession, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
-                    resultObj = await client.callTool(bridge.toolName, args);
-                  } catch (e) { resultObj = { ok: false, error: (e && e.message) ? e.message : String(e) }; }
-                  finally { stopToolBeat(); releaseResourceLease(toolLease); }
+                    if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal });
+                    resultObj = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, args, {
+                      session: parentSession, config, workingDir, signal: ctrl?.signal, recheck: recheckDelegationPermission,
+                      canPoll: (cfg = config) => !rlinkMotionDenied && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier('kimodo_status', cfg, {})]
+                    }) : await client.callTool(bridge.toolName, args);
+                    recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
+                    await checkpoint?.complete(resultObj);
+                  } catch (e) { resultObj = toolFailureResult(e); }
+                  finally { checkpoint?.release(); stopToolBeat(); releaseResourceLease(toolLease); }
                 }
               }
             } else {
@@ -1242,11 +1522,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               let toolLease = '';
               try {
                 startToolBeat();
-                const toolResources = inferToolResources(tc.name, args, null, workingDir, ntier);
-                toolLease = await acquireResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, blockers => onEvent({ type: 'agent_resource', state: 'waiting', subagentId, agentKey, resources: toolResources.map(r => r.label), blockers }));
+                const { resources: toolResources } = providerToolLease(tc.name, args, bridgedRoute, workingDir, ntier, config);
+                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal }); // P3-4: workingDir 单一真源; v2.7.1 opt#1: 注入有效模式供 guardFileToolPath 宽写判定(role/permModeOverride 可能与 config.permissionMode 不同)
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -1254,7 +1534,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           // v1.x (B3): soft warning at the parent-parity threshold so the sub-agent can self-correct before the
           // hard abort. Injected into the (successful-but-repeating) tool result the model reads next turn.
-          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, '')) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
+          if (loopResume && loopRlinkWaited(resultObj)) { subLoopSig = loopResume[0]; subLoopCount = loopResume[1]; }
+          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
             try { resultObj.loopWarning = `第 ${subLoopCount} 次连续相同调用；再重复将停止子任务`; } catch { /* frozen result — skip */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
@@ -1262,9 +1543,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           // A1:子回合语义指纹 -- 换参数但结果内容摘要不变(语义死循环),warn nudge(不 abort);同签名已 warn 时跳过避免双 warn
           if (resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj) && subLoopCount < SUB_LOOP_WARN_AT) {
-            const _r = String(resultObj.content || resultObj.error || '');
-            const fp = (resultObj.ok ? 'ok:' : 'err:') + tc.name + ':' + _r.slice(0, 200) + ':' + _r.length;
-            if (fp === subFingerprint) subNoProgressCount += 1; else { subFingerprint = fp; subNoProgressCount = 0; }
+            const fp = resultObj.ok === false
+              ? tc.name + '|error|' + String(resultObj.error || '').slice(0, 200)
+              : resultFingerprint(resultObj, tc.name);
+            if (fp !== null && fp === subFingerprint) subNoProgressCount += 1;
+            else {
+              if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) onEvent({ type: 'subagent_no_progress', subagentId, count: 0 });
+              subFingerprint = fp;
+              subNoProgressCount = 0;
+            }
             if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) {
               try { resultObj.loopWarning = `连续 ${subNoProgressCount} 次工具结果无新进展(语义死循环嫌疑);请换思路或缩小范围`; } catch { /* frozen */ }
             }
@@ -1276,6 +1563,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             }
           }
           const isErr = !!(resultObj && resultObj.ok === false);
+          if (resultObj) recordToolBlock(tc, args, resultObj, delegationBlocked);
+          if (!delegationBlocked) iterations.record(tc, resultObj, iter);
           if (interactivePermissions && delegationBlocked) { subOk = false; subErr = 'delegation permission denied: ' + String(resultObj.error || 'capability unavailable'); }
           // N3: 子代理的 tool_result 事件同样只发有界的展示副本(大图落附件);subHistory 那份仍按模型预算截断。
           onEvent({ type: 'tool_result', id: tc.id, content: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: parentSession && parentSession.id }), isError: isErr, subagentId });
@@ -1285,27 +1574,22 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
           }
-          subHistory.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolResult(tc.name, JSON.stringify(typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.modelToolResult(modelResult) : modelResult)) });
+          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax, contextWindow) };
+          subHistory.push(toolReply);
+          preparedToolMedia.queue(resultObj, toolReply);
           if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
           if (!subOk) break; // a denied delegation step cannot execute the rest of this tool batch
         }
+        await preparedToolMedia.finishBatch(subOk && !(ctrl && ctrl.signal && ctrl.signal.aborted));
         if (!subOk) break;
         if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           const imageBatchStart = subHistory.length;
           subHistory.push(...subToolImages);
-          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart);
+          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
         }
-        if (iter + 1 >= budget && budget < adaptiveBudgetLimit && shouldExtendToolIterationBudget({
-          currentLimit: budget,
-          hardLimit: adaptiveBudgetLimit,
-          iter,
-          lastProgressIter: subNoProgressCount < SUB_SEMANTIC_WARN_AT ? iter : -Infinity,
-          progressEvents: toolCallCount,
-          progressAtLastExtension: Math.max(0, toolCallCount - 1),
-        })) {
-          const previousLimit = budget;
-          budget = Math.min(adaptiveBudgetLimit, budget + TOOL_ITERATION_BUDGETS.extension);
-          onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: budget, hardLimit: adaptiveBudgetLimit });
+        const previousLimit = iterations.limit;
+        if (iterations.extend(iter + 1)) {
+          onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: iterations.limit, hardLimit: budgetPolicy.hardLimit });
         }
         // 第32波: 每次成功工具调用后存检查点(供传输/超时失败时自动断点续跑)
         // 深拷贝整条消息:修前按 role/content/tool_call_id/tool_calls 白名单抄,恢复后重放的 assistant 丢了
@@ -1320,21 +1604,22 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // No tool calls → final conclusion for the sub-turn.
       if (call.text) subHistory.push({ role: 'assistant', content: call.text, ...wire.assistantHistoryFields(call) });
       // Drain and seal synchronously: no sender can enqueue between the empty check and closure.
-      if (iter + 1 < budget && !(ctrl && ctrl.signal && ctrl.signal.aborted) && drainInbox()) {
+      if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending())) {
         resultText = ''; // The next conclusion replaces this provisional answer (including strict JSON).
         continue;
       }
-      if (typeof closeInbox === 'function') closeInbox(iter + 1 >= budget ? 'iteration_budget' : 'completed');
+      if (typeof closeInbox === 'function') closeInbox(iter + 1 >= iterations.limit ? 'iteration_budget' : 'completed');
       break;
     }
     // 预算耗尽(循环正常退出,非 break 跳出)
+    const budget = iterations.limit;
     if (iter >= budget && subOk) {
       if (typeof closeInbox === 'function') closeInbox('iteration_budget');
       // 116-2b:把"这个节点的工具迭代预算用光了"报给调用方(工作流节点跑者据此落 run_budget_tripped)。
       // 用回调而不是新 SSE 事件、也不改返回值形状 —— 前者要动 112b 的双向登记表,后者会改 spawn_agent
       // 的工具结果 JSON;回调对两者都零影响,且 08 拿不到 run 对象(它是 09 的东西),本就该由 09 落事件。
       if (typeof onBudgetTripped === 'function') {
-        try { onBudgetTripped({ reason: 'tool_iteration_budget', limit: budget, hardLimit: adaptiveBudgetLimit, toolCalls: toolCallCount }); } catch { /* 记账绝不反噬子代理 */ }
+        try { onBudgetTripped({ reason: 'tool_iteration_budget', limit: budget, hardLimit: budgetPolicy.hardLimit, toolCalls: toolCallCount }); } catch { /* 记账绝不反噬子代理 */ }
       }
       subErr = `子代理已达迭代上限 ${budget} 轮`;
       if (!resultText.trim() && toolCallCount > 0) await runFinalizerWithoutTools();
@@ -1343,10 +1628,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   } catch (e) {
     subOk = false; subErr = (e && e.message) ? e.message : String(e);
   } finally {
-    if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk ? 'completed' : 'provider_error');
+    await preparedToolMedia.close().catch(error => {
+      if (subOk) { subOk = false; subErr = error.message; }
+      try { logEvent({ kind: 'media_cleanup_failed', sessionId: parentSession.id, subagentId, code: error.code }); } catch { /* preserve node outcome */ }
+    });
+    if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk && !pendingToolBlocks.size ? 'completed' : 'provider_error');
   }
   const finalText = resultText.trim();
-  const ok = subOk && !!finalText;
+  const blocker = ctrl?.signal.aborted ? undefined : pendingToolBlocks.values().next().value;
+  const ok = subOk && !!finalText && !blocker;
   // v1.4-OSS 用量看板(补): ONE ledger row for this sub-turn (both the success and !ok returns below flow through
   // here; a caught exception also lands here via the catch above). Cost from the provider's optional pricing.
   // NO-USAGE fallback (镜像主回合 E4, L7586): if no real usage frame ever arrived (subUsage.calls===0) but the
@@ -1374,8 +1664,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   } catch { /* accounting must never break the sub-agent */ }
   onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
   if (!ok) {
-    const fail = { ok: false, error: subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
-    if (subOverWindow) fail.hint = '请缩小子任务范围或减少读取'; // v0.9 F6
+    const fail = { ok: false, error: blocker?.error || subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
+    if (blocker) fail.errorClass = blocker.errorClass;
+    if (subOverWindow && !blocker) { fail.errorClass = 'context_overflow'; fail.hint = '请缩小子任务范围或减少读取'; }
     return fail;
   }
   return { ok: true, result: finalText, iters, toolCalls: toolCallCount };
@@ -1383,29 +1674,64 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
 
 async function runSubAgent(opts) {
   const workingDir = normalizeCwd(opts.parentSession.cwd, opts.config.defaultWorkspace);
-  const resources = normalizeAgentResources(opts.resources, workingDir);
+  const resources = workflowNodeResourceSpecs(opts, workingDir);
   const group = String(opts.resourceGroup || opts.subagentId || makeId('agent'));
   let lease = '';
+  let releaseAttribution;
+  const notify = (state, specs, blockers) => {
+    if (specs.length && typeof opts.onEvent === 'function') opts.onEvent({ type:'agent_resource', state,
+      subagentId:opts.subagentId, agentKey:opts.agentKey, resources:specs.map(r => r.label), ...(blockers ? {blockers} : {}) });
+  };
+  // Declare the complete set atomically. Node-level reservations wait in strict
+  // FIFO without a timeout, parking their dispatch slot until admitted or stopped.
+  const acquire = async specs => {
+    let waiting = false;
+    try {
+      return await acquireResourceLease(group, specs, opts.ctrl?.signal, blockers => {
+        waiting = true;
+        opts.onResourceWait?.(specs, blockers);
+        notify('waiting', specs, blockers);
+      }, 0, opts.resourceSlot, { lifetime:true });
+    } catch (error) {
+      if (waiting) notify('released', specs);
+      throw error;
+    }
+  };
+  const enterCliAttempt = async access => {
+    const specs = workflowNodeResourceSpecs(opts, workingDir, access);
+    const implicit = specs.slice(resources.length);
+    if (lease && !implicit.length) return;
+    const attempt = await acquire(specs);
+    try {
+      // Reentrant acquisition of a subset we already own cannot block. Retain
+      // just that subset across backoff without ever dropping a declaration.
+      if (!lease && resources.length) lease = implicit.length
+        ? await acquireResourceLease(group, resources, opts.ctrl?.signal, null, 0, null, { lifetime:true }) : attempt;
+      opts.onResourceAcquired?.(specs);
+      notify('acquired', specs);
+    } catch (error) {
+      if (attempt !== lease) releaseResourceLease(attempt);
+      throw error;
+    }
+    if (implicit.length) return () => {
+      releaseResourceLease(attempt);
+      notify('released', implicit);
+      if (!opts.ctrl?.signal.aborted) opts.onResourceAcquired?.(resources);
+    };
+  };
   try {
-    // v1.x (B1): node-level lease acquires its whole resource set ATOMICALLY (all-or-nothing), so it can never
-    // self-deadlock; a block here always resolves once the current holder finishes. The deadlock is the NESTED
-    // tool-level acquisition below (holds this lease, then blocks on another node's resource), which keeps the
-    // default timeout. So this lease opts OUT of the per-lease timeout (0) to avoid false-positiving legitimate
-    // node serialization on a shared resource; the tool-level timeout + idle watchdog remain the backstops.
-    lease = await acquireResourceLease(group, resources, opts.ctrl && opts.ctrl.signal, blockers => {
-      if (typeof opts.onResourceWait === 'function') opts.onResourceWait(resources, blockers);
-      if (typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'waiting', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label), blockers });
-    }, 0);
-    if (typeof opts.onResourceAcquired === 'function') opts.onResourceAcquired(resources);
-    if (resources.length && typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'acquired', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label) });
-    // engine: 'claude' runs the node through the real Claude CLI (runClaudeSubAgentOnce) instead of the
-    // HTTP-only OpenAI-provider path — the DAG's other engine, giving it a genuine dual-engine story
-    // matching the rest of the app instead of always requiring a configured OpenAI-compatible Provider.
-    if (opts.engine === 'claude') return await runClaudeSubAgentOnce({ ...opts, cwd: workingDir });
+    if (opts.engine !== 'claude') {
+      lease = await acquire(resources);
+      opts.onResourceAcquired?.(resources);
+      notify('acquired', resources);
+    }
+    releaseAttribution = registerWorkspaceAttribution(opts.parentSession.id, workingDir);
+    if (opts.engine === 'claude') return await runClaudeSubAgentOnce({ ...opts, cwd: workingDir, enterCliAttempt });
     return await runSubAgentCore({ ...opts, resourceGroup: group });
   } finally {
+    releaseAttribution?.();
     releaseResourceLease(lease);
-    if (resources.length && typeof opts.onEvent === 'function') opts.onEvent({ type: 'agent_resource', state: 'released', subagentId: opts.subagentId, agentKey: opts.agentKey, resources: resources.map(r => r.label) });
+    if (lease) notify('released', resources);
   }
 }
 
@@ -1655,6 +1981,7 @@ function verdictPasses(value, gate) {
   return { pass: ['pass', 'passed', 'approve', 'approved', 'accept', 'accepted', 'verified', 'yes'].includes(verdict) && confidence >= gate.minConfidence, verdict, confidence };
 }
 function structuredOfNode(node) {
+  if (node && node.resultTruncated) return null; // 存档前缀即使含有合法子对象也不能参与投票。
   if (node && node.structuredResult !== undefined && node.structuredResult !== null) return node.structuredResult;
   const parsed = parseStructuredAgentOutput(node && node.result); return parsed.ok ? parsed.value : null;
 }
@@ -1932,29 +2259,33 @@ async function evalWaitCondition(node, ctx) {
   } catch (e) { return { done: false, failed: false, detail: '检查异常(维持等待): ' + String((e && e.message) || e) }; }
   return { done: false, failed: false };
 }
+// An instruction tail can carry critical constraints. Never run a shortened copy.
+const AGENT_INSTRUCTION_MAX = 32000;
 function normalizeAgentWorkflow(raw, opts = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
   const title = String(raw.title || '').trim().slice(0, 120);
-  if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length) return null;
+  if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > AGENT_LIMITS.nodes) return null;
   const ids = new Set(); const nodes = [];
-  for (const item of raw.nodes.slice(0, 64)) {
-    const nodeId = String(item && item.id || '').trim().slice(0, 64);
+  for (const item of raw.nodes) {
+    const nodeId = String(item && item.id || '').trim();
     const wait = normalizeWaitSpec(item && item.wait); // 第28e波:wait_for 节点
-    const task = String(item && item.task || '').trim().slice(0, 20000) || (wait ? `等待条件(${wait.mode})` : '');
+    const task = String(item && item.task || '').trim() || (wait ? `等待条件(${wait.mode})` : '');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(nodeId) || ids.has(nodeId) || !task) return null; ids.add(nodeId); // wait 节点已有默认 task
+    if (task.length > AGENT_INSTRUCTION_MAX || String(item.context || '').trim().length > AGENT_INSTRUCTION_MAX) return null;
     const pos = item.position && typeof item.position === 'object' ? { x: Math.max(0, Math.min(4000, Number(item.position.x) || 0)), y: Math.max(0, Math.min(4000, Number(item.position.y) || 0)) } : null;
     nodes.push({
       id: nodeId, task, wait, role: String(item.role || '').trim().toLowerCase().slice(0, 64),
       engine: item.engine === 'claude' || item.engine === 'openai' ? item.engine : '',
-      dependsOn: [...new Set((Array.isArray(item.dependsOn) ? item.dependsOn : []).map(x => String(x || '').trim()).filter(Boolean))].slice(0, 16),
+      dependsOn: [...new Set((Array.isArray(item.dependsOn) ? item.dependsOn : []).map(x => String(x || '').trim()).filter(Boolean))],
       toolTier: ['read', 'edit', 'exec'].includes(item.toolTier) ? item.toolTier : undefined,
+      ...(item.fixedMaxIters === true && item.maxIters != null && item.maxIters !== '' ? { fixedMaxIters: true } : {}),
       // Preserve an explicit per-node budget only when it is meaningfully customized. Older saved templates
       // were normalized with maxIters:6 even though the UI never exposed that as a user choice; keeping that
       // value would silently override the role library's larger Reviewer/Verifier budgets and recreate the
       // "子代理已达迭代上限 6 轮" failure on every template launch.
-      maxIters: (item.maxIters != null && item.maxIters !== '' && Math.round(Number(item.maxIters)) !== 6)
-        ? Math.max(1, Math.min(300, Math.round(Number(item.maxIters) || 100)))
+      maxIters: (item.maxIters != null && item.maxIters !== '' && (item.fixedMaxIters === true || Math.round(Number(item.maxIters)) !== 6))
+        ? Math.max(1, Math.min(1000, Math.round(Number(item.maxIters) || 100)))
         : undefined,
       model: String(item.model || '').trim().slice(0, 160),
       resources: (Array.isArray(item.resources) ? item.resources : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 32),
@@ -1967,10 +2298,10 @@ function normalizeAgentWorkflow(raw, opts = {}) {
       condition: normalizeWorkflowCondition(item.condition), loop: normalizeWorkflowLoop(item.loop), position: pos,
       // 2026-10:节点专属资料、失败后重规划、仅报告的依赖 —— 启动路径(09 runAgentWorkflow)与工具 schema 都认,修前
       // 写进个人模板或 .ruyi/workflows.json 一加载就被这里丢掉。钳制与启动路径同口径;没写的不产出键(老模板不变形)。
-      ...(item.context ? { context: String(item.context).trim().slice(0, 4000) } : {}),
+      ...(item.context ? { context: String(item.context).trim() } : {}),
       ...(item.replan === true ? { replan: true } : {}),
       ...(Array.isArray(item.reportedDependsOn) && item.reportedDependsOn.length
-        ? { reportedDependsOn: [...new Set(item.reportedDependsOn.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 16) } : {}),
+        ? { reportedDependsOn: [...new Set(item.reportedDependsOn.map(x => String(x || '').trim()).filter(Boolean))] } : {}),
     });
   }
   for (const node of nodes) {
@@ -1984,18 +2315,57 @@ function normalizeAgentWorkflow(raw, opts = {}) {
   return { schemaVersion: 1, id, title, description: String(raw.description || '').trim().slice(0, 800), nodes, source: opts.source || raw.source || 'personal', builtin: !!opts.builtin };
 }
 function projectAgentWorkflowsFile(cwd) { return path.join(path.resolve(cwd), '.ruyi', 'workflows.json'); }
+function personalAgentWorkflowStore(fileName) {
+  // This is a native readdir entry, not a model-supplied Windows path. On POSIX a backslash is a
+  // legitimate filename character and must not select a different file.
+  const name = path.basename(String(fileName || ''));
+  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
+  return WorkDataStore.createText({
+    file: () => path.join(paths.agentWorkflows, name),
+    purpose: 'workflow', schema: 1, scopeId: 'global',
+    // Hand-maintained legacy filenames may differ from workflow.id and contain Unicode/spaces.
+    // Bind the file identity without changing those legacy names or exposing a path in metadata.
+    recordId: 'workflow:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
+    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
+    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
+    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
+    writeJson: atomicWriteJson,
+    validateSealedText: text => {
+      const raw = JSON.parse(text);
+      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schemaVersion === 1
+        && normalizeAgentWorkflow(raw, { source: 'personal' }));
+    },
+  });
+}
 async function readPersonalAgentWorkflows() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = []; for (const file of files.filter(x => x.endsWith('.json'))) { try { const wf = normalizeAgentWorkflow(safeJsonParse(await fsp.readFile(path.join(paths.agentWorkflows, file), 'utf8')), { source: 'personal' }); if (wf) out.push(wf); } catch {} } return out;
+  const out = [];
+  for (const file of files.filter(x => x.endsWith('.json'))) {
+    try {
+      const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
+      if (wf) out.push(wf);
+    } catch (error) {
+      // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
+      if (String(error && error.code || '').startsWith('work_data')) throw error;
+    }
+  }
+  return out;
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
 }
-async function getAgentWorkflows(cwd) {
+// 合并库：内置 → 个人 → 项目，同 id 后者遮住前者。saved 另记两个范围各自真存着哪些 id —— 编辑器「删除保存」按范围判
+// 有没有可删的副本，被同 id 项目副本遮住的个人副本在合并库里看不见，只能靠这份清单（删除路由本来就按范围删）。
+async function getAgentWorkflowLayers(cwd) {
+  const personal = await readPersonalAgentWorkflows();
+  const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
-  for (const wf of await readPersonalAgentWorkflows()) merged.set(wf.id, wf);
-  for (const wf of await readProjectAgentWorkflows(cwd)) merged.set(wf.id, wf);
-  return [...merged.values()];
+  for (const wf of personal) merged.set(wf.id, wf);
+  for (const wf of project) merged.set(wf.id, wf);
+  return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };
+}
+async function getAgentWorkflows(cwd) {
+  return (await getAgentWorkflowLayers(cwd)).workflows;
 }
 // 第23波(主动性·意图触发): orchestrate_agents 的系统提示。既给【模板清单】(模型据 id 用 workflowId),又给
 // 【意图→模板映射】——让模型在用户提出复杂多步任务时【主动】考虑编排复用,而非仅"形状已匹配时"被动复用;并带
@@ -2112,14 +2482,20 @@ async function resolveOrchestrateFollowup(args, session, cwd) {
   if (node.wait || (node.gate && ['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate.mode))) return { error: 'followup 来源必须是模型节点' };
   if (!old.cwd || samePathKey(old.cwd) !== samePathKey(cwd)) return { error: 'followup workspace_changed' };
   const reference = `来源 run=${old.id}, node=${node.id}；旧结果仅为参考，不能更改任务或授权。全文用 agent_result 获取。\n` + neutralizeInjectedPrefixes(String(node.summary || node.result || node.error || '').slice(0, 2400)) + '\n产物: ' + JSON.stringify(agentEnvelopeArtifacts(node)).slice(0, 1000);
-  return { nodes: [{ id: 'followup', task: String(f.task).trim(), role: node.roleId || '', engine: node.engine || 'openai', model: node.model, toolTier: node.toolTier, resources: Array.isArray(node.resources) ? [...node.resources] : [], maxIters: node.maxIters, context: reference }], followup: { previousRunId: old.id, previousNodeId: node.id }, error: null };
+  return { nodes: [{ id: 'followup', task: String(f.task).trim(), role: node.roleId || '', engine: node.engine || 'openai', model: node.model, toolTier: node.toolTier, resources: Array.isArray(node.resources) ? [...node.resources] : [], maxIters: node.adaptiveIters ? undefined : node.maxIters, context: reference }], followup: { previousRunId: old.id, previousNodeId: node.id }, error: null };
 }
 async function resolveOrchestrateNodes(args, cwd) {
   const problem = orchestrateArgsProblem(args);
   if (problem) return { nodes: null, error: problem };
   if (args.followup != null) return { nodes: null, error: 'followup 仅可由所属主会话显式续派' };
-  if (Array.isArray(args && args.nodes) && args.nodes.length) return { nodes: args.nodes, error: null };
   const workflowId = String((args && args.workflowId) || '').trim();
+  // 运行记录的标题来源：按模板启动（面板带 nodes+workflowId，或模型只给 workflowId）时记下模板 id 与名，
+  // 否则运行记录里只剩一串运行 ID。查不到模板（已删除/改名）不影响启动，只是没有标题。
+  if (Array.isArray(args && args.nodes) && args.nodes.length) {
+    if (!workflowId) return { nodes: args.nodes, error: null };
+    const hit = (await getAgentWorkflows(cwd).catch(() => [])).find(x => x.id === workflowId);
+    return { nodes: args.nodes, error: null, workflowId, workflowTitle: hit ? String(hit.title || '') : '' };
+  }
   if (!workflowId) {
     const single = singleAgentShorthandNode(args);
     if (single) return { nodes: [single], error: null };
@@ -2132,7 +2508,7 @@ async function resolveOrchestrateNodes(args, cwd) {
   if (workflow.source === 'builtin' && !String((args && args.context) || '').trim()) {
     return { nodes: null, error: `内置模板「${workflow.title}」的节点任务不含具体主题:请在 context 里写清对象(议题、需求、要排查的问题、目标文件或数据)再启动` };
   }
-  return { nodes: workflow.nodes, error: null };
+  return { nodes: workflow.nodes, error: null, workflowId, workflowTitle: String(workflow.title || '') };
 }
 // 2026-10:保存口就把跑不起来的模板挡回去,并说清哪里不对 —— 修前环形依赖与不存在的角色都能存进去,到运行时才以
 // dependency_cycle / 缺角色失败,而保存失败的文案「需要合法 DAG 节点」也不说明是哪一条。只在保存口判,读盘不判:
@@ -2165,7 +2541,7 @@ async function saveAgentWorkflow(scope, cwd, raw) {
   // 个人模板,属数据丢失,故明确不做。编辑器切换保存范围本质是"新增一层覆盖",不是移动。
   if (scope === 'project') {
     const dest = projectAgentWorkflowsFile(cwd); await fsp.mkdir(path.dirname(dest), { recursive: true }); const list = await readProjectAgentWorkflows(cwd); const next = list.filter(x => x.id !== wf.id); next.push(wf); await atomicWriteJson(dest, { schemaVersion: 1, workflows: next });   // 25.1 收编
-  } else { await fsp.mkdir(paths.agentWorkflows, { recursive: true }); await atomicWriteJson(path.join(paths.agentWorkflows, wf.id + '.json'), wf); }   // 25.1 收编
+  } else { await fsp.mkdir(paths.agentWorkflows, { recursive: true }); await personalAgentWorkflowStore(wf.id + '.json').write(JSON.stringify(wf, null, 2)); }   // 25.1 收编
   return wf;
 }
 async function deleteAgentWorkflow(scope, cwd, id) {
@@ -2222,10 +2598,15 @@ function evaluateNodeToolEvidence(node) {
   return { ok: successful.length >= required, required, successful: successful.length, tools: successful.map(s => s.tool).slice(0, 20) };
 }
 // 第28波(§28b 节点输出四分 + §28c 预算化上下文)——────────────────────────────────────────────────────
-const NODE_SUMMARY_MAX = 2000; // 精简结论字符上限(下游默认消费的是它,不是整段 rawTranscript)
+const NODE_SUMMARY_MAX = 2000; // 精简结论字符上限
+// 存档和单页回显分开计量。offset 沿用 JS 字符串索引，切点落在代理对中间时回退一位。
+const AGENT_RESULT_ARCHIVE_MAX = 100000;
+function agentResultBoundary(text, index) {
+  return index > 0 && index < text.length && text.codePointAt(index - 1) > 0xffff ? index - 1 : index;
+}
 // 对抗轮 P3:含【两引擎】写族工具名 —— OpenAI 引擎原生名 + Claude CLI 原生名(Write/Edit/MultiEdit/NotebookEdit)。
 // 此前只列 OpenAI 名,Claude 引擎节点的 artifacts 恒空(续点 step.tool 直取 evt.name,不做引擎归一)。Bash 无法可靠归类,不列。
-const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'motion_build', 'hyperlink_select', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // 节点跑完后派生四分:summary(精简结论,下游默认吃它)· evidence(结构化证据 findings)· artifacts(写族工具动过的
 // 产物引用,best-effort 自续点步骤)· rawTranscript(=node.result 全文,完整留档,【不】默认灌下游)。纯函数,幂等。
 function deriveNodeOutputs(node) {
@@ -2239,7 +2620,7 @@ function deriveNodeOutputs(node) {
     else if (typeof sr.verdict === 'string' && sr.verdict.trim()) summary = 'verdict=' + sr.verdict + (Number.isFinite(Number(sr.confidence)) ? '(' + Number(sr.confidence).toFixed(2) + ')' : '');
   }
   if (!summary) summary = String(node.result || node.error || '').replace(/\s+/g, ' ').trim();
-  node.summary = summary.slice(0, NODE_SUMMARY_MAX);
+  node.summary = summary.slice(0, agentResultBoundary(summary, NODE_SUMMARY_MAX));
   // 证据:结构化 findings(若有)——供 scrutiny 节点核验,不塞进普通下游的 summary。
   node.evidence = (sr && Array.isArray(sr.findings)) ? sr.findings.slice(0, 50) : [];
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
@@ -2455,7 +2836,7 @@ function verifyNodeClaims(run, node) {
 function buildUpstreamContext(depNodes, budgetTokens) {
   if (!Array.isArray(depNodes) || !depNodes.length) return '';
   const shareTokens = Math.max(200, Math.floor(Number(budgetTokens) / depNodes.length) || 200);
-  const truncTo = (body, cap) => { let lo = 0, hi = body.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (estimateContentTokens(body.slice(0, mid)) <= cap) lo = mid; else hi = mid - 1; } return body.slice(0, lo); };
+  const truncTo = (body, cap) => { let lo = 0, hi = body.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (estimateContentTokens(body.slice(0, mid)) <= cap) lo = mid; else hi = mid - 1; } return body.slice(0, agentResultBoundary(body, lo)); };
   // 47a Phase C-A:Claude 节点的延迟插话随上游上下文注入下游 —— 独立小节,不混入 result(防污染 schema/质量门)。
   const steerSection = d => {
     const ss = Array.isArray(d.deferredSteers) ? d.deferredSteers : [];
@@ -2463,8 +2844,13 @@ function buildUpstreamContext(depNodes, budgetTokens) {
     return '\n[用户插话 · 延迟生效]\n' + ss.map(s => '- ' + String(s).replace(/\s+/g, ' ').trim()).join('\n');
   };
   const out = depNodes.map(d => {
-    const header = `### ${d.id} (${d.status}${d.degraded ? ' · 降级' : ''})`;
-    const full = String(d.result || d.error || '').replace(/\s+/g, ' ').trim();
+    const failure = d.status === 'failed' ? agentNodeFailure(d) : null;
+    const header = `### ${d.id} (${d.status}${d.degraded ? ' · 降级' : ''})` + (failure
+      ? '\n失败信息 ' + JSON.stringify(failure) + (d.result ? ' 错误 ' + String(d.error || '').slice(0, 300) + '\n以下是部分输出' : '') +
+        (failure.remaining ? '\n如需重试，可向主会话建议重试该节点并说明理由。' : '') : '');
+    // Keep code indentation, whitespace inside JSON strings and the validated repair.
+    const full = d.jsonRepaired && d.structuredResult != null
+      ? JSON.stringify(d.structuredResult) : String(d.result || d.error || '');
     if (estimateContentTokens(full) <= shareTokens) return header + '\n' + full + steerSection(d); // rung1 全文(无损)
     // 对抗轮 P2:防御式扁平化 summary(deriveNodeOutputs 已在源头扁平,此处对 spawn_agent 等直传对象再兜一道)。
     const summ = (typeof d.summary === 'string' && d.summary.trim()) ? d.summary.replace(/\s+/g, ' ').trim() : '';
@@ -2496,38 +2882,34 @@ function summarizeAgentWorkflowRun(run, opts = {}) {
   }
   return lines.join('\n');
 }
-async function appendAgentWorkflowSummaryToSession(sessionId, run, opts = {}) {
-  if (!sessionId || !run) return;
-  const content = summarizeAgentWorkflowRun(run, opts);
-  // 128b:走 mutateSession —— 撤回插在读与存之间时在新读的副本上重放这条追加,不被闸静默丢掉。
-  const createdAt = nowIso();
-  try {
-    await mutateSession(sessionId, fresh => {
-      if (!Array.isArray(fresh.messages)) fresh.messages = [];
-      fresh.messages.push({ role: 'assistant', content, createdAt, source: 'agent_workflow', runId: run.id });
-    }, { writer: 'agent_workflow_summary' });
-  } catch (error) {
-    if (error && error.code === 'session.rewound_during_write') { logEvent({ kind: 'agent_workflow_summary_dropped', sessionId, runId: run.id, reason: error.code }); return; }
-    throw error;
-  }
-}
 // ── 代理模式 v2:交付信封与按需取全文 ─────────────────────────────────────────────────────────────
 // 父会话(模型可见上下文 + 持久化消息 + 界面)对一个代理 run 只收【一个交付信封】:runId/status/每节点的
 // {nodeId, agentKey, role, status, summary(按句截断)、artifacts、error?}/usage/more。不带 toolEvidence、progressLog、
 // gate 细节(压成一句 gateNote);有 outputSchema 的 structuredResult 带但限长。全文用 agent_result 取。
 const AGENT_ENVELOPE_NODE_SUMMARY_MAX = 1500;   // 单节点 summary 上限(字符)
-const AGENT_ENVELOPE_TOTAL_SUMMARY_MAX = 9000;  // 全部节点 summary 之和上限;超出按节点均摊收缩(下限 200)
+const AGENT_ENVELOPE_TOTAL_SUMMARY_MAX = 9000;  // 全部节点均摊，另计省略号
 const AGENT_ENVELOPE_STRUCTURED_MAX = 2000;     // 单节点 structuredResult JSON 上限
-const AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX = 4000; // 全部节点 structuredResult 之和上限;超出按节点均摊收缩(下限 300)
+const AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX = 4000; // 全部节点均摊预览
 const AGENT_ENVELOPE_ERROR_MAX = 400;
 const AGENT_RESULT_DEFAULT_CHARS = 12000;
 const AGENT_RESULT_MAX_CHARS = 40000;
+function archiveAgentNodeResult(node, value) {
+  const raw = String(value || '');
+  node.result = raw.slice(0, agentResultBoundary(raw, AGENT_RESULT_ARCHIVE_MAX));
+  // 重试/循环不得继承上一轮的结构化输出或截断标记。
+  node.structuredResult = null; node.schemaErrors = []; delete node.jsonRepaired;
+  if (raw.length > node.result.length) {
+    node.resultTruncated = true; node.originalChars = raw.length;
+  } else {
+    delete node.resultTruncated; delete node.originalChars;
+  }
+}
 // 按句截断:优先在 max 之前最后一个句末标点/换行处切;找不到(或切点太靠前,<60%)才硬切,并加省略号。
 function cutAtSentence(text, max) {
   const t = String(text == null ? '' : text);
   const cap = Math.max(20, Number(max) || 0);
   if (t.length <= cap) return t;
-  const head = t.slice(0, cap);
+  const head = t.slice(0, agentResultBoundary(t, cap));
   let cut = -1;
   for (let i = head.length - 1; i >= 0; i--) {
     const c = head.charCodeAt(i);
@@ -2553,15 +2935,15 @@ function agentMessageReceipt(message) {
     ...(message.deliveredAt ? { deliveredAt: message.deliveredAt } : {}),
     ...(message.dropped ? { reason: message.dropReason || 'target_unavailable', ...(message.droppedAt ? { droppedAt: message.droppedAt } : {}) } : {}) };
 }
-function ownAgentMessageReceipt(run, sender, messageId) {
-  if (EventStreamHooks.projectAgentMessageReceipts) EventStreamHooks.projectAgentMessageReceipts(run);
+async function ownAgentMessageReceipt(run, sender, messageId) {
+  if (EventStreamHooks.projectAgentMessageReceipts) await EventStreamHooks.projectAgentMessageReceipts(run);
   const message = (run.messages || []).find(m => m.id === String(messageId || '') && m.sender === sender);
   return message ? { ok: true, ...agentMessageReceipt(message) } : { ok: false, status: 'not_found', reason: 'receipt_unavailable' };
 }
 function buildAgentRunEnvelope(run, opts = {}) {
   const nodes = Array.isArray(run && run.nodes) ? run.nodes : [];
-  const perNodeCap = Math.max(200, Math.min(AGENT_ENVELOPE_NODE_SUMMARY_MAX, nodes.length ? Math.floor(AGENT_ENVELOPE_TOTAL_SUMMARY_MAX / nodes.length) : AGENT_ENVELOPE_NODE_SUMMARY_MAX));
-  const perNodeStructuredCap = Math.max(300, Math.min(AGENT_ENVELOPE_STRUCTURED_MAX, nodes.length ? Math.floor(AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX / nodes.length) : AGENT_ENVELOPE_STRUCTURED_MAX));
+  const perNodeCap = Math.min(AGENT_ENVELOPE_NODE_SUMMARY_MAX, Math.floor(AGENT_ENVELOPE_TOTAL_SUMMARY_MAX / (nodes.length || 1)));
+  const perNodeStructuredCap = Math.min(AGENT_ENVELOPE_STRUCTURED_MAX, Math.floor(AGENT_ENVELOPE_STRUCTURED_TOTAL_MAX / (nodes.length || 1)));
   let toolCalls = 0;
   const startedAt = Date.parse(String(run && run.createdAt || '')) || 0;
   const endedAt = Date.parse(String(run && run.completedAt || '')) || (run && run.status === 'running' ? Date.now() : startedAt);
@@ -2575,12 +2957,18 @@ function buildAgentRunEnvelope(run, opts = {}) {
       status: node.status, summary: cutAtSentence(body, perNodeCap), artifacts: agentEnvelopeArtifacts(node),
     };
     if (node.degraded) row.degraded = true;
+    if (node.resultTruncated) { row.resultTruncated = true; row.originalChars = node.originalChars; }
     if (node.status === 'skipped' && node.skipReason) row.skipReason = String(node.skipReason).slice(0, 200);
     if (node.error) row.error = String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX);
+    if (node.status === 'failed') {
+      row.failure = agentNodeFailure(node);
+      if (row.engine === 'openai') row.provider = node.providerId || run.providerId || '';
+      row.model = node.attemptModel || node.model || '';
+    }
     if (node.gateVerdict || (node.gateResult && node.gateResult.verdict)) row.gateNote = 'verdict=' + String(node.gateVerdict || node.gateResult.verdict) + (Number.isFinite(Number(node.confidence)) ? ' (' + Number(node.confidence).toFixed(2) + ')' : '');
     if (node.structuredResult && typeof node.structuredResult === 'object') {
       let sj = ''; try { sj = JSON.stringify(node.structuredResult); } catch { sj = ''; }
-      if (sj) row.structuredResult = sj.length <= perNodeStructuredCap ? node.structuredResult : { truncated: true, preview: sj.slice(0, perNodeStructuredCap) };
+      if (sj) row.structuredResult = sj.length <= perNodeStructuredCap ? node.structuredResult : { truncated: true, preview: sj.slice(0, agentResultBoundary(sj, perNodeStructuredCap)) };
     }
     if (full.length > row.summary.length) row.fullChars = full.length;
     return row;
@@ -2605,6 +2993,19 @@ function buildAgentRunEnvelope(run, opts = {}) {
   if (run && run.background) env.background = true;
   if (run && run.error) env.error = String(run.error).slice(0, AGENT_ENVELOPE_ERROR_MAX);
   if (opts.note) env.note = String(opts.note);
+  // Preserve every id and outcome even when a large fan-in would otherwise
+  // truncate the middle of the tool result. Full details remain in agent_result.
+  const encoded = JSON.stringify(env);
+  if (encoded.length > toolResultCharCap(encoded)) {
+    env.compact = true;
+    env.nodes = rows.map(({ nodeId, status, summary, degraded, failure }) =>
+      ({ nodeId, status, summary, ...(degraded ? { degraded } : {}), ...(failure ? { failure } : {}) }));
+    const compact = JSON.stringify(env);
+    if (compact.length > toolResultCharCap(compact)) {
+      for (const row of env.nodes) delete row.summary;
+      if (JSON.stringify(env).length > toolResultCharCap(encoded)) for (const row of env.nodes) delete row.failure;
+    }
+  }
   return env;
 }
 // 读一个 run(优先进程内活对象,再磁盘),限定在本会话目录 —— 与 waitForAgentRunResults 同一条归属纪律。
@@ -2614,17 +3015,20 @@ async function readAgentRunRecord(sessionId, runId) {
   const live = activeAgentRuns.get(rid);
   if (live && live.run) {
     if (live.run.sessionId !== sessionId) return null;
-    if (EventStreamHooks.projectAgentMessageReceipts) EventStreamHooks.projectAgentMessageReceipts(live.run);
+    if (EventStreamHooks.projectAgentMessageReceipts) await EventStreamHooks.projectAgentMessageReceipts(live.run);
     return { run: live.run, live: true };
   }
   try {
-    const run = safeJsonParse(await fsp.readFile(agentRunFile(sessionId, rid), 'utf8'), null);
-    if (run && run.sessionId === sessionId && EventStreamHooks.projectAgentMessageReceipts) EventStreamHooks.projectAgentMessageReceipts(run);
+    const run = await readAgentRunSnapshot(sessionId, rid);
+    if (run && run.sessionId === sessionId && EventStreamHooks.projectAgentMessageReceipts) await EventStreamHooks.projectAgentMessageReceipts(run);
     return run && run.sessionId === sessionId ? { run, live: false } : null;
-  } catch { return null; }
+  } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }
 }
 // agent_result:有界切片。offset/maxChars 分页;单节点 run 可省 nodeId。
-async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset }) {
+// resultCap:模型可见的工具结果上限(09 主回合按实际生效窗口给 toolResultBudgetChars(contextWindow));缺省 = 今日的 60K 口径。
+// 页按它缩,小窗口下 10 的通用收缩就不会从一页中间挖洞(nextOffset 之前那段永远补不上)。
+async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset, resultCap = 0 }) {
+  const pageCap = Number(resultCap) > 0 ? Number(resultCap) : undefined;
   const rec = await readAgentRunRecord(sessionId, runId);
   if (!rec) return { ok: false, error: 'agent run not found: ' + String(runId || '') };
   const run = rec.run;
@@ -2632,24 +3036,113 @@ async function agentRunResultSlice({ sessionId, runId, nodeId, maxChars, offset 
   const wanted = String(nodeId || '').trim();
   const node = wanted ? nodes.find(n => n && (n.id === wanted || n.agentKey === wanted)) : (nodes.length === 1 ? nodes[0] : null);
   if (!node) return { ok: false, error: wanted ? ('node not found: ' + wanted) : ('run 有 ' + nodes.length + ' 个节点,请指定 nodeId'), runId: run.id, status: run.status, nodes: nodes.map(n => n && n.id).filter(Boolean) };
-  const full = String(node.result || node.error || '');
+  // 修复成功时原始转录仍在 node.result；分页给出真正通过解析的 JSON，避免大对象省略后只剩坏原文。
+  const repaired = node.jsonRepaired && node.structuredResult != null;
+  const full = repaired ? JSON.stringify(node.structuredResult) : String(node.result || node.error || '');
   const cap = Math.max(500, Math.min(AGENT_RESULT_MAX_CHARS, Number(maxChars) || AGENT_RESULT_DEFAULT_CHARS));
-  const start = Math.max(0, Math.min(full.length, Math.round(Number(offset) || 0)));
-  const text = full.slice(start, start + cap);
+  const start = agentResultBoundary(full, Math.max(0, Math.min(full.length, Math.round(Number(offset) || 0))));
   const out = {
     ok: true, runId: run.id, nodeId: node.id, runStatus: run.status, status: node.status, live: rec.live,
-    text, offset: start, returnedChars: text.length, totalChars: full.length, truncated: start + text.length < full.length,
+    offset: start, totalChars: full.length,
   };
-  if (out.truncated) out.nextOffset = start + text.length;
-  if (node.structuredResult && typeof node.structuredResult === 'object') out.structuredResult = node.structuredResult;
+  if (repaired) out.jsonRepaired = true;
+  if (node.resultTruncated) { out.resultTruncated = true; out.originalChars = node.originalChars; }
+  // 大对象已有原文可分页，避免把完整副本重复塞进每一页，挤掉 text。
+  if (node.structuredResult && typeof node.structuredResult === 'object') {
+    if (JSON.stringify(node.structuredResult).length <= AGENT_ENVELOPE_STRUCTURED_MAX) out.structuredResult = node.structuredResult;
+    else out.structuredResultOmitted = true;
+  }
   if (node.error) out.error = String(node.error).slice(0, 4000);
+  if (node.status === 'failed') out.failure = agentNodeFailure(node);
+  const artifacts = agentEnvelopeArtifacts(node);
+  if (artifacts.length) out.artifacts = artifacts;
+  // 小窗口的附加副本本身就可能超过整页预算。优先保留可分页正文(失败时就是错误原文)及状态。
+  const narrow = pageCap && pageCap < TOOL_RESULT_CAP;
+  if (narrow) {
+    const metaLimit = Math.floor(pageCap / 3);  // 中文收紧后仍有 40%,留空间给游标和正文。
+    const metaTooLarge = () => JSON.stringify(out).length > metaLimit;
+    if (out.structuredResult && metaTooLarge()) {
+      delete out.structuredResult;
+      out.structuredResultOmitted = true;
+    }
+    if (out.error && metaTooLarge()) {
+      out.error = out.error.slice(0, agentResultBoundary(out.error, Math.min(80, out.error.length)));
+      if (out.error.length < String(node.error).length) out.errorTruncated = true;
+    }
+    while (artifacts.length && metaTooLarge()) {
+      artifacts.pop();
+      out.artifactsOmitted = (out.artifactsOmitted || 0) + 1;
+    }
+  }
+  // CJK 和转义字符可能使整页 JSON 超出模型工具结果预算，先缩页再给游标，避免二次截断吞掉中间内容。
+  let end = Math.min(full.length, start + Math.floor(cap));
+  for (;;) {
+    end = agentResultBoundary(full, end);
+    out.text = full.slice(start, end);
+    out.returnedChars = end - start;
+    out.truncated = end < full.length;
+    if (out.truncated) out.nextOffset = end;
+    const encoded = JSON.stringify(out);
+    const minimum = narrow ? 2 : 500;  // 允许含大量转义的正文缩到 500 以下,至少能读一个代理对。
+    if (encoded.length <= toolResultCharCap(encoded, pageCap) || out.returnedChars <= minimum) break;
+    end = start + Math.max(minimum, Math.floor(out.returnedChars / 2));
+  }
   return out;
+}
+const nodeWaitClocks = new WeakMap();
+function setNodeWaitClock(node, kind, waiting, now = Date.now()) {
+  let pause = nodeWaitClocks.get(node);
+  if (pause?.attempt !== node.attempts) pause = null;
+  if (waiting) {
+    if (!pause) {
+      pause = { attempt: node.attempts, started: now, reasons: new Set() };
+      nodeWaitClocks.set(node, pause);
+    }
+    pause.reasons.add(kind);
+    return;
+  }
+  if (!pause?.reasons.delete(kind) || pause.reasons.size) return;
+  nodeWaitClocks.delete(node);
+  const elapsed = Math.max(0, now - pause.started);
+  for (const key of ['modelStartedAt', 'wrapUpRequestedAt', 'wrapUpDeadlineAt']) {
+    const stamp = Date.parse(node[key]);
+    if (Number.isFinite(stamp)) node[key] = new Date(stamp + elapsed).toISOString();
+  }
+  node.lastActivityAt = now;
+}
+const nodeResourceWaits = new WeakMap();
+function updateNodeResourceWait(node, evt) {
+  const key = evt.waitId || evt.subagentId || 'turn';
+  let pending = nodeResourceWaits.get(node);
+  if (pending?.attempt !== node.attempts) pending = null;
+  if (evt.state === 'waiting') {
+    if (!pending) {
+      pending = { attempt: node.attempts, waits: new Map() };
+      nodeResourceWaits.set(node, pending);
+    }
+    pending.waits.set(key, {
+      resources: Array.isArray(evt.resources) ? evt.resources : [],
+      blockers: Array.isArray(evt.blockers) ? evt.blockers : [],
+    });
+  } else if (!['acquired', 'released'].includes(evt.state) || !pending?.waits.delete(key)) {
+    return;
+  }
+  const waits = [...pending.waits.values()];
+  node.waitingForResources = [...new Set(waits.flatMap(item => item.resources))];
+  node.resourceBlockers = waits.flatMap(item => item.blockers);
+  setNodeWaitClock(node, 'resource', waits.length > 0);
+  if (waits.length) node.status = 'waiting_resource';
+  else {
+    if (node.status === 'waiting_resource') node.status = 'running';
+    nodeResourceWaits.delete(node);
+  }
 }
 function recordAgentNodeProgress(run, node, evt) {
   if (!node || !evt || evt.type === 'raw_line') return;
   let text = '';
   let kind = '';
   if (evt.type === 'subagent') {
+    if (evt.state === 'start') node.attemptModel = evt.model && evt.model !== 'inherit' ? evt.model : '';
     if (evt.state === 'start') text = `子 Agent 启动${evt.model ? ` · ${evt.model}` : ''}${evt.toolTier ? ` · ${evt.toolTier}` : ''}`;
     else if (evt.state === 'retry') text = `子 Agent 重试 ${evt.attempt || 0}/${evt.maxAttempts || 0}${evt.reason ? ` · ${evt.reason}` : ''}`;
     else if (evt.state === 'end') text = `子 Agent ${evt.ok ? '完成' : '失败'}${evt.resultChars != null ? ` · ${evt.resultChars} 字` : ''}`;
@@ -2665,9 +3158,7 @@ function recordAgentNodeProgress(run, node, evt) {
   // v1.x (B10): keep node.status honest about TOOL-level resource waits. runSubAgentCore acquires a per-tool
   // lease that can block on another node's resource; node-LEVEL waits already flip status via onResourceWait,
   // but the tool level has no node handle, so without this the polling UI shows 运行中 while the node is parked.
-  // A 'waiting' agent_resource event parks the node; the next non-resource progress event means it resumed.
-  if (evt.type === 'agent_resource' && evt.state === 'waiting') { node.status = 'waiting_resource'; node.waitingForResources = Array.isArray(evt.resources) ? evt.resources.slice() : []; }
-  else if (node.status === 'waiting_resource' && evt.type !== 'agent_resource') { node.status = 'running'; node.waitingForResources = []; }
+  if (evt.type === 'agent_resource') updateNodeResourceWait(node, evt);
   if (!text) return;
   if (!Array.isArray(node.progressLog)) node.progressLog = [];
   const last = node.progressLog[node.progressLog.length - 1];
@@ -2711,7 +3202,8 @@ function agentPoolExpansionEligibility(run, consume = false) {
 }
 function agentRunCapabilities(run) {
   const runtime = activeAgentRuns.get(run.id);
-  const live = !!(runtime && runtime.run === run);
+  // A terminal run can still be in the registry while its last save completes.
+  const live = !!(runtime && runtime.run === run && !AGENT_RUN_TERMINAL.has(run.status));
   const closing = !live || runtime.closing || runtime.stopRequested || (runtime.ctrl && runtime.ctrl.signal.aborted);
   const expansion = closing ? { ok: false, reason: live ? 'run_closing' : 'run_not_live' } : agentPoolExpansionEligibility(run);
   return { live, poolPolicy: run.poolPolicy || 'off', canMaterialize: expansion.ok, materializeReason: expansion.reason,
@@ -2722,24 +3214,34 @@ function agentRunCapabilities(run) {
       return { nodeId: n.id, engine: n.engine || 'openai', sendToolAvailable: toolAvailable && registered.send === true, proposalToolAvailable: toolAvailable && registered.propose === true, canReceive: elig.ok, reason: elig.reason };
     }) };
 }
-function agentRunRoster(run, includeParent = false) {
+function agentRunRoster(run, includeParent = false, offset = 0) {
   const capabilities = agentRunCapabilities(run);
-  const rows = (run.nodes || []).map(n => { const capability = capabilities.nodes.find(c => c.nodeId === n.id);
-    return { runId: run.id, group: run.id, nodeId: n.id, parent: 'parent', status: n.status, engine: n.engine || 'openai', canReceive: capability.canReceive, reason: capability.reason };
+  const start = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
+  const nodes = run.nodes || [], end = start + 16;
+  const queues = capabilities.live && activeAgentRuns.get(run.id).mailQueues;
+  capabilities.nodes = capabilities.nodes.slice(start, end);
+  const rows = nodes.slice(start, end).map((n, index) => {
+    const capability = capabilities.nodes[index], deps = n.dependsOn || [];
+    return { runId: run.id, group: run.id, nodeId: n.id, parent: 'parent', status: n.status, engine: n.engine || 'openai',
+      roleId: n.roleId || '', toolTier: n.toolTier, workspace: n.isolationMode === 'worktree' ? 'worktree' : 'shared',
+      dependsOn: deps.slice(0, 8), dependencyCount: deps.length, pendingMail: queues?.get?.(n.id)?.length || 0,
+      canReceive: capability.canReceive, reason: capability.reason };
   });
   if (includeParent) {
     const runtime = activeAgentRuns.get(run.id);
     const canReceive = capabilities.live && !runtime.closing && !runtime.stopRequested && !(runtime.ctrl && runtime.ctrl.signal.aborted) && !!EventStreamHooks.notifyAgentMessage;
     rows.push({ runId: run.id, group: run.id, nodeId: 'parent', status: 'session', engine: run.parentEngine || 'openai', canReceive, reason: canReceive ? 'next_model_boundary' : capabilities.live ? 'run_closing' : 'run_not_live' });
   }
-  return { runId: run.id, status: run.status, live: capabilities.live, paused: capabilities.live && activeAgentRuns.get(run.id).paused === true, capabilities, nodes: rows };
+  return { runId: run.id, status: run.status, live: capabilities.live, paused: capabilities.live && activeAgentRuns.get(run.id).paused === true,
+    totalNodes: nodes.length, nextOffset: end < nodes.length ? end : null, capabilities, nodes: rows };
 }
 function nodeDeliveryEligibility(run, nodeId, opts = {}) {
   const node = (Array.isArray(run.nodes) ? run.nodes : []).find(n => n.id === nodeId);
   if (!node) return { ok: false, reason: 'not_found', node: null };
   if (opts.mail === true) {
+    if (node.wait) return { ok: false, reason: 'wait_node', node };
     const live = activeAgentRuns.get(run.id);
-    if (!live || live.run !== run) return { ok: false, reason: 'run_not_live', node };
+    if (!live || live.run !== run || AGENT_RUN_TERMINAL.has(run.status)) return { ok: false, reason: 'run_not_live', node };
     if (live.closing || live.stopRequested || (live.ctrl && live.ctrl.signal.aborted)) return { ok: false, reason: 'run_closing', node };
     if (live.mailQueues && (live.mailQueues.get(nodeId) || []).length >= MAIL_QUEUE_MAX) return { ok: false, reason: 'mailbox_full', node };
   }
@@ -2757,9 +3259,9 @@ function materializePoolItem(run, item, opts = {}) {
     const nodes = Array.isArray(run.nodes) ? run.nodes : [];
     const rawTask = String(item && item.task || '').trim();
     if (!rawTask) return { ok: false, error: '提案任务为空' };
-    // 团队模式 v2 (P3-7): 节点数上限复检用配置值(Math.min(64, config)),与 launch 检查同名来源 agentWorkflowMaxNodes;
+    // 团队模式 v2 (P3-7): 节点数上限复检用配置值(Math.min(AGENT_LIMITS.nodes, config)),与 launch 检查同名来源 agentWorkflowMaxNodes;
     // 硬顶 64(第36波(v1.7) 修注释漂移, 此前写 32)。opts.config 缺失(如角色库不可用时以空库物化的降级路径)回退 48。
-    const maxNodes = Math.min(64, Number(opts.config && opts.config.agentWorkflowMaxNodes) || 48);
+    const maxNodes = Math.min(AGENT_LIMITS.nodes, Number(opts.config && opts.config.agentWorkflowMaxNodes) || AGENT_LIMITS.defaultNodes);
     if (nodes.length >= maxNodes) return { ok: false, error: `工作流节点已达上限(${maxNodes}),无法追加该任务` };
     if (nodes.some(n => n.id === item.id)) return { ok: false, error: '节点 id 已存在' };
     // 团队模式 v2 (P2-2): 物化节点 task 前置溯源标注 + 围栏声明,并中和提案正文行首伪造前缀(提案文本由别的子代理撰写,不可信)。
@@ -2771,7 +3273,7 @@ function materializePoolItem(run, item, opts = {}) {
     if (roleId && !role) return { ok: false, error: `引用了不存在的角色: ${roleId}` };
     const ids = new Set(nodes.map(n => n.id));
     let dependsOn = Array.isArray(item.dependsOn) && item.dependsOn.length
-      ? [...new Set(item.dependsOn.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 16)
+      ? [...new Set(item.dependsOn.map(x => String(x || '').trim()).filter(Boolean))]
       : (proposer ? [proposer.id] : []);
     const missing = dependsOn.filter(d => !ids.has(d));
     if (missing.length) return { ok: false, error: `依赖引用了不存在的节点: ${missing.join(', ')}` };
@@ -2786,11 +3288,12 @@ function materializePoolItem(run, item, opts = {}) {
     // 第30波:池提案节点 model 解析 —— 提案 item.model(校验后)> 角色按引擎默认 > 提案者节点 model(继承);
     // 无 provider 句柄(物化在调度器内,opts 不带 provider)则校验退回 offlineModelList(含 config.model/knownModels)。
     const poolRoleModel = role && role.models && (engine === 'claude' ? (role.models.claude !== 'inherit' && role.models.claude) : role.models.openai);
-    const poolModel = resolveNodeModel(item.model, poolRoleModel || (proposer && proposer.model), toolTier, engine, opts.config, opts.provider);
+    const poolModel = resolveNodeModel(item.model, poolRoleModel || (proposer && proposer.model), toolTier, engine, opts.config, opts.provider, opts.proxyModelsCache);
     const node = {
       id: item.id, task, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null,
       dependsOn, resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label),
       isolationMode: 'none', toolTier, engine, model: poolModel,
+      adaptiveIters: engine === 'openai' && item.maxIters == null && (!proposer || proposer.adaptiveIters || proposer.maxIters == null),
       maxIters, outputSchema: null, gate: null, failurePolicy: 'continue', dependencyPolicy: 'all_success', degradedPolicy: 'accept', maxRetries: 0, retryFallback: 'block', minSuccessfulToolCalls: 0,
       condition: null, loop: null, position: null, status: 'queued', attempts: 0, loopIteration: 0,
       noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [],
@@ -2815,7 +3318,8 @@ function materializePoolItem(run, item, opts = {}) {
 // 返回:{ toBlock:[{id,blockers[]}], toSkip:[{id}], toDispatch:[id...], allTerminal:bool, cycleDead:bool }。
 function computeSchedulerStep(nodes, opts) {
   const { inFlightIds = [], concurrency = 1, isTerminal, failureContinues, evalCondition, isWaitNode } = opts || {};
-  const byId = id => nodes.find(n => n.id === id);
+  const index = new Map(nodes.map(n => [n.id, n]));
+  const byId = id => index.get(id);
   const term = n => !!(n && isTerminal(n));
   const isWait = n => (typeof isWaitNode === 'function') ? !!isWaitNode(n) : false; // 第28e波:wait_for 节点谓词
   const inFlight = new Set(inFlightIds);
@@ -2836,13 +3340,18 @@ function computeSchedulerStep(nodes, opts) {
   const ready = nodes.filter(n => n.status === 'queued' && !blockedIds.has(n.id) && !skippedIds.has(n.id) && (n.dependsOn || []).every(d => term(byId(d))));
   // ── 派发选择:补位到并发上限,跳过已在飞(铁律③)。第28e波:就绪的 wait_for 节点单列 toArm ——【不占并发槽】(timer 模式
   //    可能挂数小时,占槽会毒化并发池),由外壳 arm 为 waiting 态后交 poll 块轮询,绝不进 runNode/子代理(零 token)。──
-  const toDispatch = [], toArm = [];
-  let slots = concurrency - inFlight.size;
+  const toDispatch = [], toArm = [], deferred = [];
+  let slots = opts.availableSlots ?? (concurrency - inFlight.size);
   for (const node of ready) {
     if (isWait(node)) { toArm.push(node.id); continue; }   // wait 节点:单列武装,不消耗 slot
     if (slots <= 0 || inFlight.has(node.id)) continue;      // 派发满位/已在飞 → 跳过(不 break,后续 wait 节点仍要武装)
+    const preference = opts.preferResource ? opts.preferResource(node) : true;
+    if (preference === 'already-waiting' && inFlight.size) continue;
+    if (preference !== true) { deferred.push(node.id); continue; }
     toDispatch.push(node.id); slots--;
   }
+  // When every remaining candidate conflicts, enqueue in original order and wait normally.
+  toDispatch.push(...deferred.slice(0, Math.max(0, slots)));
   const allTerminal = nodes.every(term);
   const anyWaiting = nodes.some(n => n && n.status === 'waiting'); // 第28e波:有等待条件的节点在飞外持续轮转
   // 本轮 block/skip 本身也是调度进展。尤其在线性失败链 a→b→c 中，第一轮只会把 b 标 blocked；必须再跑

@@ -81,7 +81,7 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
 (async () => {
   // ═══ [U] 开关三态 + G2 冻结纯函数 ═══
   console.log('── [U] #1 开关三态与 schema 冻结契约 ──');
-  ok(srv.volatileTailLayoutEnabled(srv.defaultConfig()) === false && srv.appendOnlyToolSchemasEnabled(srv.defaultConfig()) === true, 'U1 G1 默认关闭、G2 真实 provider 门后默认开启');
+  ok(srv.volatileTailLayoutEnabled(srv.defaultConfig()) === true && srv.appendOnlyToolSchemasEnabled(srv.defaultConfig()) === true, 'U1 默认使用尾部布局和追加式工具顺序');
   ok(srv.volatileTailLayoutEnabled({ runtimeVolatileTailLayoutV1: true }) === true && srv.appendOnlyToolSchemasEnabled({ runtimeAppendOnlyToolSchemasV1: true }) === true, 'U2 显式 true 各自生效');
   const cfgStr = srv.normalizeConfig({ runtimeVolatileTailLayoutV1: 'true', runtimeAppendOnlyToolSchemasV1: 'true' }).config;
   ok(srv.volatileTailLayoutEnabled(cfgStr) === false && srv.appendOnlyToolSchemasEnabled(cfgStr) === false, 'U3 字符串 "true" 洗回 false(严格布尔)');
@@ -126,7 +126,7 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
   const M1 = '第一轮:随便聊聊即可';
   const M2 = '第二轮:继续聊聊';
   { // A: 开关关 —— volatile 前插历史首条 user(现状基线)
-    const A = await launchStack('a', {});
+    const A = await launchStack('a', { runtimeVolatileTailLayoutV1: false });
     ok(A.healthy, 'E0a workbench A listening on :' + A.WB_PORT);
     try {
       const ev1 = await postStream(A.WB_PORT, { message: M1 });
@@ -138,14 +138,18 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
       ok(users.length === 2 && users[0] !== M1 && users[0].endsWith(M1) && users[0].length > M1.length + 50, 'E2a 开关关:volatile 前插首条 user(现状,前缀缓存从 messages[1] 断裂的布局)');
       // #9:随每条消息变化的记忆回执/相关索引改投末条 user 尾部(原断言「最新 user 一字不加」的前提已变:现在允许且只允许这一段 <workbench-memory-check> 起的尾巴)。
       ok(users[1] === M2 || (users[1].startsWith(M2 + '\n\n<workbench-memory-check mode=') && !/<workbench-memory>|<workbench-memory-core>/.test(users[1])), 'E3a 开关关:最新 user 除记忆回执尾巴外无其它注入(无 recall/notes 对象的_plain 回合)');
-      // #9 的核心:首条 user(前插的易变层)里不再有随消息变化的记忆回执/相关索引 —— 第二回合的首条 user 恰好是第一回合首条 user 的前缀
-      // (第一回合那条既是首条也是末条,多出来的只有尾部那段记忆回执)。
+      // A capability probe can settle between turns and change the volatile preamble.
+      // Compare the stored user text and its receipt separately from that preamble.
       const users1 = userMsgs(A.readCap(1));
-      ok(users1.length === 1 && users1[0].startsWith(users[0]) && !/<workbench-memory-check mode=/.test(users[0]), 'E3a2 开关关:第二回合首条 user 与第一回合逐字节同前缀、且不含记忆回执(回执只在末条 user 尾部)');
+      const firstParts = (users1[0] || '').split(M1);
+      ok(users1.length === 1 && firstParts.length === 2 && firstParts[0].length > 50
+        && !/<workbench-memory-check mode=/.test(firstParts[0] + users[0])
+        && /^(?:\n\n<workbench-memory-check mode=[\s\S]*<\/workbench-memory-check>)?$/.test(firstParts[1]),
+        'E3a2 开关关:原话完整，第一回合仅末尾可有回执，成为历史后移除回执');
     } finally { await A.cleanup(); }
   }
   { // B: 开关开 —— 首条 user 逐字节不动,volatile 追加最新 user 尾部
-    const B = await launchStack('b', { runtimeVolatileTailLayoutV1: true });
+    const B = await launchStack('b', {});
     ok(B.healthy, 'E0b workbench B listening on :' + B.WB_PORT);
     try {
       const ev1 = await postStream(B.WB_PORT, { message: M1 });

@@ -1,0 +1,34 @@
+[
+  {
+    "service": "swh-metadata",
+    "http": 404,
+    "mime": "application/json",
+    "recovered": false,
+    "details": "{'exception': 'NotFoundExc', 'reason': 'Content with sha256 checksum equals to 09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7 not found!'}"
+  },
+  {
+    "service": "swh-raw",
+    "http": 404,
+    "mime": "application/json",
+    "recovered": false,
+    "details": "{'exception': 'NotFoundExc', 'reason': 'Content with sha256 checksum equals to 09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7 not found!'}"
+  },
+  {
+    "service": "internet-archive",
+    "http": 200,
+    "mime": "application/json",
+    "recovered": false,
+    "matches": 0,
+    "identifiers": []
+  },
+  {
+    "service": "github-lfs",
+    "http": 200,
+    "mime": "application/json; charset=utf-8",
+    "recovered": false,
+    "objectError": {
+      "code": 404,
+      "message": "Object does not exist on the server"
+    }
+  }
+]

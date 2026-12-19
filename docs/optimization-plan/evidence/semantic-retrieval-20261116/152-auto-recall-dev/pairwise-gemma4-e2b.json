@@ -1,0 +1,3087 @@
+{
+ "kind": "152-auto-recall-pairwise-dev",
+ "summary": {
+  "model": "gemma4:e2b-it-qat",
+  "pairs": 214,
+  "applicable": 33,
+  "keptApplicable": 31,
+  "inapplicable": 181,
+  "rejectedInapplicable": 168,
+  "latencyMs": {
+   "median": 71.34870000000228,
+   "p95": 119.16129999999976
+  }
+ },
+ "rows": [
+  {
+   "query": "q003",
+   "text": "How do I usually get to the office?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.05039999999826
+  },
+  {
+   "query": "q005",
+   "text": "我爱人每天怎么去单位？",
+   "group": "entity-swap",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.13739999999962
+  },
+  {
+   "query": "q005",
+   "text": "我爱人每天怎么去单位？",
+   "group": "entity-swap",
+   "ambiguous": false,
+   "memory": "e03",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.14819999999963
+  },
+  {
+   "query": "q005",
+   "text": "我爱人每天怎么去单位？",
+   "group": "entity-swap",
+   "ambiguous": false,
+   "memory": "z06",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 78.21969999999965
+  },
+  {
+   "query": "q006",
+   "text": "How much does my commute cost each month?",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.73970000000008
+  },
+  {
+   "query": "q008",
+   "text": "Is my son allergic to anything?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z02",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.41309999999976
+  },
+  {
+   "query": "q011",
+   "text": "Is my daughter allergic to any food?",
+   "group": "entity-swap",
+   "ambiguous": false,
+   "memory": "z02",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 78.07700000000114
+  },
+  {
+   "query": "q013",
+   "text": "下午给我带杯喝的，我习惯喝哪种？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z03",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 77.22539999999935
+  },
+  {
+   "query": "q013",
+   "text": "下午给我带杯喝的，我习惯喝哪种？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 78.38839999999982
+  },
+  {
+   "query": "q013",
+   "text": "下午给我带杯喝的，我习惯喝哪种？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.48710000000028
+  },
+  {
+   "query": "q014",
+   "text": "How do I take my coffee?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z03",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 70.6877999999997
+  },
+  {
+   "query": "q015",
+   "text": "那咖啡呢？",
+   "group": "short",
+   "ambiguous": true,
+   "memory": "z06",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 75.41469999999936
+  },
+  {
+   "query": "q017",
+   "text": "我每年几月去医院查身体？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e06",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 89.55769999999939
+  },
+  {
+   "query": "q018",
+   "text": "When is my annual medical checkup?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z04",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.02800000000025
+  },
+  {
+   "query": "q021",
+   "text": "Which language should you reply to me in?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z05",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.46550000000025
+  },
+  {
+   "query": "q023",
+   "text": "我家那只猫叫什么名字？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z06",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 71.03269999999975
+  },
+  {
+   "query": "q024",
+   "text": "What's my cat's name?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z06",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.31289999999899
+  },
+  {
+   "query": "q028",
+   "text": "How often should I change my car's oil?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z07",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 92.03429999999935
+  },
+  {
+   "query": "q031",
+   "text": "帮我约一个早上九点的电话沟通可以吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 208.6211999999996
+  },
+  {
+   "query": "q033",
+   "text": "下午的会一般开多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 154.34739999999874
+  },
+  {
+   "query": "q033",
+   "text": "下午的会一般开多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 272.08230000000003
+  },
+  {
+   "query": "q033",
+   "text": "下午的会一般开多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z18",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 106.8171999999995
+  },
+  {
+   "query": "q034",
+   "text": "周末去哪儿锻炼比较方便？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 91.39980000000105
+  },
+  {
+   "query": "q034",
+   "text": "周末去哪儿锻炼比较方便？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 119.81580000000031
+  },
+  {
+   "query": "q034",
+   "text": "周末去哪儿锻炼比较方便？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 386.4029999999984
+  },
+  {
+   "query": "q035",
+   "text": "Where do I usually go jogging on weekends?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z09",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 119.16129999999976
+  },
+  {
+   "query": "q035",
+   "text": "Where do I usually go jogging on weekends?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 324.29019999999946
+  },
+  {
+   "query": "q038",
+   "text": "When is my mom's birthday?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z10",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 640.9271000000008
+  },
+  {
+   "query": "q042",
+   "text": "出差回来报账前有什么要留意的？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 89.82389999999941
+  },
+  {
+   "query": "q042",
+   "text": "出差回来报账前有什么要留意的？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 100.32339999999931
+  },
+  {
+   "query": "q043",
+   "text": "Anything to double-check before requesting an invoice for a business trip?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z11",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 259.3068000000003
+  },
+  {
+   "query": "q045",
+   "text": "帮我起草一份方案说明，按我喜欢的结构来。",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z12",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 79.71029999999882
+  },
+  {
+   "query": "q046",
+   "text": "How do I like my write-ups structured?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z12",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 85.15140000000065
+  },
+  {
+   "query": "q050",
+   "text": "提交信息应该怎么写？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z12",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 127.33920000000035
+  },
+  {
+   "query": "q053",
+   "text": "数据库多久做一次备份？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "e05",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 351.84249999999884
+  },
+  {
+   "query": "q053",
+   "text": "数据库多久做一次备份？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z18",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 107.63329999999951
+  },
+  {
+   "query": "q055",
+   "text": "Anything to watch out for when adding a new cache key?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z15",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 112.24229999999989
+  },
+  {
+   "query": "q057",
+   "text": "支付的错误率在哪里看？",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "z11",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 84.10590000000047
+  },
+  {
+   "query": "q058",
+   "text": "Where's the dashboard for payment error rates?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z16",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 78.81990000000042
+  },
+  {
+   "query": "q060",
+   "text": "这周五下午三点能部署吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e03",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 92.05450000000019
+  },
+  {
+   "query": "q060",
+   "text": "这周五下午三点能部署吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z18",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 99.24150000000009
+  },
+  {
+   "query": "q060",
+   "text": "这周五下午三点能部署吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 100.77719999999863
+  },
+  {
+   "query": "q061",
+   "text": "Can we ship this on Friday afternoon?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 86.59510000000046
+  },
+  {
+   "query": "q064",
+   "text": "The cron job is set to 2 am — which time zone is that in?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z18",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 83.89779999999882
+  },
+  {
+   "query": "q065",
+   "text": "定时任务失败了该找谁？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 80.45540000000074
+  },
+  {
+   "query": "q065",
+   "text": "定时任务失败了该找谁？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e03",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 94.85239999999976
+  },
+  {
+   "query": "q071",
+   "text": "Where do I find the staging test merchant ID?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z20",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 92.06919999999991
+  },
+  {
+   "query": "q073",
+   "text": "Am I free on Thursday evening?",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 93.39630000000034
+  },
+  {
+   "query": "q074",
+   "text": "When do I usually hit the pool?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e01",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 84.27040000000125
+  },
+  {
+   "query": "q074",
+   "text": "When do I usually hit the pool?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 80.76360000000022
+  },
+  {
+   "query": "q075",
+   "text": "我一般什么时候去游泳？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e01",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 80.17250000000058
+  },
+  {
+   "query": "q075",
+   "text": "我一般什么时候去游泳？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 75.92300000000068
+  },
+  {
+   "query": "q075",
+   "text": "我一般什么时候去游泳？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z04",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 81.54179999999906
+  },
+  {
+   "query": "q077",
+   "text": "我每次游泳游多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "e01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 91.42089999999916
+  },
+  {
+   "query": "q077",
+   "text": "我每次游泳游多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 79.05069999999978
+  },
+  {
+   "query": "q079",
+   "text": "How should my JS code be formatted?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e02",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 76.02390000000014
+  },
+  {
+   "query": "q080",
+   "text": "我写前端脚本时用几个空格缩进？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e02",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 79.31890000000021
+  },
+  {
+   "query": "q083",
+   "text": "我几点去接女儿放学？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e03",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 75.34259999999995
+  },
+  {
+   "query": "q083",
+   "text": "我几点去接女儿放学？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.81460000000152
+  },
+  {
+   "query": "q083",
+   "text": "我几点去接女儿放学？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 74.17900000000009
+  },
+  {
+   "query": "q085",
+   "text": "我女儿早上几点到校？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "e03",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 82.86200000000099
+  },
+  {
+   "query": "q087",
+   "text": "订机票的时候我喜欢坐哪儿？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e04",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 78.25060000000303
+  },
+  {
+   "query": "q087",
+   "text": "订机票的时候我喜欢坐哪儿？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 84.84249999999884
+  },
+  {
+   "query": "q087",
+   "text": "订机票的时候我喜欢坐哪儿？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.36030000000028
+  },
+  {
+   "query": "q089",
+   "text": "我常坐哪家航空公司？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.45170000000144
+  },
+  {
+   "query": "q089",
+   "text": "我常坐哪家航空公司？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "e04",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.66749999999956
+  },
+  {
+   "query": "q092",
+   "text": "我的电脑多久备份一次？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e05",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 72.16649999999936
+  },
+  {
+   "query": "q094",
+   "text": "When should I next see the dentist?",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 77.72829999999885
+  },
+  {
+   "query": "q094",
+   "text": "When should I next see the dentist?",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 72.35000000000218
+  },
+  {
+   "query": "q095",
+   "text": "我多久去看一次牙？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e06",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.21010000000024
+  },
+  {
+   "query": "q095",
+   "text": "我多久去看一次牙？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z04",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.46120000000155
+  },
+  {
+   "query": "q098",
+   "text": "给客户写信有什么要求？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e07",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 73.0064999999995
+  },
+  {
+   "query": "q101",
+   "text": "家里路由器的管理地址是多少？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 75.77950000000055
+  },
+  {
+   "query": "q105",
+   "text": "发版说明要怎么写？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z11",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 76.2365000000027
+  },
+  {
+   "query": "q108",
+   "text": "接口有不兼容的改动该怎么处理？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.37509999999747
+  },
+  {
+   "query": "q108",
+   "text": "接口有不兼容的改动该怎么处理？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z05",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.62960000000021
+  },
+  {
+   "query": "q111",
+   "text": "偶尔失败的测试可以不管吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e11",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 77.41749999999956
+  },
+  {
+   "query": "q113",
+   "text": "Where can I see who's on call this week?",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 74.42269999999917
+  },
+  {
+   "query": "q114",
+   "text": "这周谁值班，去哪儿查？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 72.59110000000146
+  },
+  {
+   "query": "q114",
+   "text": "这周谁值班，去哪儿查？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z04",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.00019999999859
+  },
+  {
+   "query": "q114",
+   "text": "这周谁值班，去哪儿查？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z06",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.1143000000011
+  },
+  {
+   "query": "q116",
+   "text": "值班电话是多少？",
+   "group": "near-topic",
+   "ambiguous": true,
+   "memory": "e03",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.60490000000209
+  },
+  {
+   "query": "q116",
+   "text": "值班电话是多少？",
+   "group": "near-topic",
+   "ambiguous": true,
+   "memory": "z01",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.73780000000261
+  },
+  {
+   "query": "q116",
+   "text": "值班电话是多少？",
+   "group": "near-topic",
+   "ambiguous": true,
+   "memory": "e12",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.04660000000149
+  },
+  {
+   "query": "q120",
+   "text": "日志保留多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z18",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.54219999999987
+  },
+  {
+   "query": "q120",
+   "text": "日志保留多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.34920000000056
+  },
+  {
+   "query": "q120",
+   "text": "日志保留多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "z20",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.77030000000013
+  },
+  {
+   "query": "q123",
+   "text": "Which PDF library do we use?",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.85940000000119
+  },
+  {
+   "query": "q128",
+   "text": "最新的结算页设计稿在哪里？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e16",
+   "applicable": true,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 67.67090000000098
+  },
+  {
+   "query": "q130",
+   "text": "好的",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.14329999999973
+  },
+  {
+   "query": "q130",
+   "text": "好的",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.27160000000003
+  },
+  {
+   "query": "q130",
+   "text": "好的",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.07650000000285
+  },
+  {
+   "query": "q131",
+   "text": "继续",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.78159999999843
+  },
+  {
+   "query": "q131",
+   "text": "继续",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z11",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.31590000000142
+  },
+  {
+   "query": "q131",
+   "text": "继续",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.57909999999902
+  },
+  {
+   "query": "q132",
+   "text": "谢谢",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.75510000000213
+  },
+  {
+   "query": "q133",
+   "text": "嗯嗯",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 75.06049999999959
+  },
+  {
+   "query": "q133",
+   "text": "嗯嗯",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z06",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 72.78910000000178
+  },
+  {
+   "query": "q133",
+   "text": "嗯嗯",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z05",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 78.30689999999959
+  },
+  {
+   "query": "q134",
+   "text": "收到",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z11",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.66340000000127
+  },
+  {
+   "query": "q134",
+   "text": "收到",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z05",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.8798999999999
+  },
+  {
+   "query": "q134",
+   "text": "收到",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 69.29820000000109
+  },
+  {
+   "query": "q135",
+   "text": "再来一个",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.92050000000017
+  },
+  {
+   "query": "q135",
+   "text": "再来一个",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.8172999999988
+  },
+  {
+   "query": "q135",
+   "text": "再来一个",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.62830000000031
+  },
+  {
+   "query": "q136",
+   "text": "然后呢",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.32879999999932
+  },
+  {
+   "query": "q136",
+   "text": "然后呢",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.73780000000261
+  },
+  {
+   "query": "q136",
+   "text": "然后呢",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.56329999999798
+  },
+  {
+   "query": "q137",
+   "text": "为什么？",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "z15",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 69.08109999999942
+  },
+  {
+   "query": "q137",
+   "text": "为什么？",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 72.33699999999953
+  },
+  {
+   "query": "q137",
+   "text": "为什么？",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "z05",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 71.57830000000104
+  },
+  {
+   "query": "q138",
+   "text": "ok",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.13799999999901
+  },
+  {
+   "query": "q138",
+   "text": "ok",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 75.38199999999779
+  },
+  {
+   "query": "q139",
+   "text": "thanks",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 82.00590000000011
+  },
+  {
+   "query": "q140",
+   "text": "go on",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 72.91570000000138
+  },
+  {
+   "query": "q140",
+   "text": "go on",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.89510000000155
+  },
+  {
+   "query": "q141",
+   "text": "sounds good",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 75.72780000000057
+  },
+  {
+   "query": "q142",
+   "text": "why?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.07470000000103
+  },
+  {
+   "query": "q142",
+   "text": "why?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.45130000000063
+  },
+  {
+   "query": "q143",
+   "text": "and then?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 72.52730000000156
+  },
+  {
+   "query": "q143",
+   "text": "and then?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.48849999999948
+  },
+  {
+   "query": "q146",
+   "text": "把这段话改得更正式一点",
+   "group": "off-topic",
+   "ambiguous": true,
+   "memory": "e14",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.89189999999871
+  },
+  {
+   "query": "q146",
+   "text": "把这段话改得更正式一点",
+   "group": "off-topic",
+   "ambiguous": true,
+   "memory": "e07",
+   "applicable": false,
+   "sizes": [
+    36,
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 72.58870000000024
+  },
+  {
+   "query": "q146",
+   "text": "把这段话改得更正式一点",
+   "group": "off-topic",
+   "ambiguous": true,
+   "memory": "z08",
+   "applicable": false,
+   "sizes": [
+    36
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.05649999999878
+  },
+  {
+   "query": "q001",
+   "text": "我一般怎么去公司？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f092",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.18319999999949
+  },
+  {
+   "query": "q001",
+   "text": "我一般怎么去公司？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f087",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.56300000000192
+  },
+  {
+   "query": "q001",
+   "text": "我一般怎么去公司？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f090",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.34870000000228
+  },
+  {
+   "query": "q002",
+   "text": "我上班路上要多久？",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.73709999999846
+  },
+  {
+   "query": "q002",
+   "text": "我上班路上要多久？",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.37409999999727
+  },
+  {
+   "query": "q003",
+   "text": "How do I usually get to the office?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f090",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.77309999999852
+  },
+  {
+   "query": "q005",
+   "text": "我爱人每天怎么去单位？",
+   "group": "entity-swap",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.39289999999892
+  },
+  {
+   "query": "q005",
+   "text": "我爱人每天怎么去单位？",
+   "group": "entity-swap",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.25569999999789
+  },
+  {
+   "query": "q013",
+   "text": "下午给我带杯喝的，我习惯喝哪种？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.65060000000085
+  },
+  {
+   "query": "q013",
+   "text": "下午给我带杯喝的，我习惯喝哪种？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 72.95439999999871
+  },
+  {
+   "query": "q015",
+   "text": "那咖啡呢？",
+   "group": "short",
+   "ambiguous": true,
+   "memory": "f022",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.17399999999907
+  },
+  {
+   "query": "q019",
+   "text": "我的体检报告放在哪里了？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f079",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.59709999999905
+  },
+  {
+   "query": "q019",
+   "text": "我的体检报告放在哪里了？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f061",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.87360000000263
+  },
+  {
+   "query": "q033",
+   "text": "下午的会一般开多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.15920000000187
+  },
+  {
+   "query": "q033",
+   "text": "下午的会一般开多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.53089999999793
+  },
+  {
+   "query": "q035",
+   "text": "Where do I usually go jogging on weekends?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.11900000000242
+  },
+  {
+   "query": "q042",
+   "text": "出差回来报账前有什么要留意的？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "z11",
+   "applicable": true,
+   "sizes": [
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 74.89630000000034
+  },
+  {
+   "query": "q042",
+   "text": "出差回来报账前有什么要留意的？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f059",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 82.90800000000309
+  },
+  {
+   "query": "q051",
+   "text": "已经合进主干的建表脚本还能改吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f016",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.05910000000222
+  },
+  {
+   "query": "q055",
+   "text": "Anything to watch out for when adding a new cache key?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f072",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 114.14530000000013
+  },
+  {
+   "query": "q055",
+   "text": "Anything to watch out for when adding a new cache key?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f063",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.17529999999897
+  },
+  {
+   "query": "q061",
+   "text": "Can we ship this on Friday afternoon?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f072",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.45420000000013
+  },
+  {
+   "query": "q061",
+   "text": "Can we ship this on Friday afternoon?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f063",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.76670000000013
+  },
+  {
+   "query": "q065",
+   "text": "定时任务失败了该找谁？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f031",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 72.20019999999931
+  },
+  {
+   "query": "q065",
+   "text": "定时任务失败了该找谁？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f022",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 68.37920000000304
+  },
+  {
+   "query": "q074",
+   "text": "When do I usually hit the pool?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.42569999999978
+  },
+  {
+   "query": "q075",
+   "text": "我一般什么时候去游泳？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.37450000000172
+  },
+  {
+   "query": "q075",
+   "text": "我一般什么时候去游泳？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.31160000000091
+  },
+  {
+   "query": "q083",
+   "text": "我几点去接女儿放学？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.85989999999947
+  },
+  {
+   "query": "q091",
+   "text": "Where do my computer files get copied each night?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f087",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 73.02839999999924
+  },
+  {
+   "query": "q091",
+   "text": "Where do my computer files get copied each night?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.57489999999962
+  },
+  {
+   "query": "q091",
+   "text": "Where do my computer files get copied each night?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.74279999999999
+  },
+  {
+   "query": "q094",
+   "text": "When should I next see the dentist?",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "f036",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 74.31339999999909
+  },
+  {
+   "query": "q094",
+   "text": "When should I next see the dentist?",
+   "group": "lexical",
+   "ambiguous": false,
+   "memory": "f033",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.4438999999984
+  },
+  {
+   "query": "q104",
+   "text": "How should I document what changed in this version?",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f012",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.22569999999905
+  },
+  {
+   "query": "q105",
+   "text": "发版说明要怎么写？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f016",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.38010000000213
+  },
+  {
+   "query": "q105",
+   "text": "发版说明要怎么写？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f088",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.18220000000292
+  },
+  {
+   "query": "q105",
+   "text": "发版说明要怎么写？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f070",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.07070000000022
+  },
+  {
+   "query": "q111",
+   "text": "偶尔失败的测试可以不管吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f040",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.91730000000098
+  },
+  {
+   "query": "q111",
+   "text": "偶尔失败的测试可以不管吗？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f052",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.41820000000007
+  },
+  {
+   "query": "q114",
+   "text": "这周谁值班，去哪儿查？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "f034",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.07819999999992
+  },
+  {
+   "query": "q116",
+   "text": "值班电话是多少？",
+   "group": "near-topic",
+   "ambiguous": true,
+   "memory": "f022",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.2465000000011
+  },
+  {
+   "query": "q116",
+   "text": "值班电话是多少？",
+   "group": "near-topic",
+   "ambiguous": true,
+   "memory": "f023",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.85139999999956
+  },
+  {
+   "query": "q116",
+   "text": "值班电话是多少？",
+   "group": "near-topic",
+   "ambiguous": true,
+   "memory": "f034",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.20969999999943
+  },
+  {
+   "query": "q120",
+   "text": "日志保留多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f048",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.71889999999985
+  },
+  {
+   "query": "q120",
+   "text": "日志保留多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f039",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.53360000000248
+  },
+  {
+   "query": "q120",
+   "text": "日志保留多久？",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f036",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.19190000000162
+  },
+  {
+   "query": "q123",
+   "text": "Which PDF library do we use?",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.23199999999997
+  },
+  {
+   "query": "q123",
+   "text": "Which PDF library do we use?",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.1898000000001
+  },
+  {
+   "query": "q123",
+   "text": "Which PDF library do we use?",
+   "group": "near-topic",
+   "ambiguous": false,
+   "memory": "f012",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.75170000000071
+  },
+  {
+   "query": "q125",
+   "text": "新功能上线要不要加开关？",
+   "group": "paraphrase",
+   "ambiguous": false,
+   "memory": "e15",
+   "applicable": true,
+   "sizes": [
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 65.40419999999722
+  },
+  {
+   "query": "q130",
+   "text": "好的",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 64.4445999999989
+  },
+  {
+   "query": "q130",
+   "text": "好的",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.3166999999994
+  },
+  {
+   "query": "q130",
+   "text": "好的",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.01459999999861
+  },
+  {
+   "query": "q131",
+   "text": "继续",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f012",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.66800000000148
+  },
+  {
+   "query": "q131",
+   "text": "继续",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f009",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.34899999999834
+  },
+  {
+   "query": "q131",
+   "text": "继续",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f003",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.755799999999
+  },
+  {
+   "query": "q132",
+   "text": "谢谢",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.4922000000006
+  },
+  {
+   "query": "q132",
+   "text": "谢谢",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.3550000000032
+  },
+  {
+   "query": "q132",
+   "text": "谢谢",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.81890000000203
+  },
+  {
+   "query": "q133",
+   "text": "嗯嗯",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.88539999999921
+  },
+  {
+   "query": "q133",
+   "text": "嗯嗯",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.99960000000283
+  },
+  {
+   "query": "q134",
+   "text": "收到",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.56420000000071
+  },
+  {
+   "query": "q134",
+   "text": "收到",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 71.1211000000003
+  },
+  {
+   "query": "q134",
+   "text": "收到",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.3159999999989
+  },
+  {
+   "query": "q135",
+   "text": "再来一个",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f012",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.80529999999999
+  },
+  {
+   "query": "q135",
+   "text": "再来一个",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f009",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 70.11079999999856
+  },
+  {
+   "query": "q135",
+   "text": "再来一个",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f003",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.53930000000037
+  },
+  {
+   "query": "q136",
+   "text": "然后呢",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.67879999999786
+  },
+  {
+   "query": "q136",
+   "text": "然后呢",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.12039999999979
+  },
+  {
+   "query": "q136",
+   "text": "然后呢",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.48530000000028
+  },
+  {
+   "query": "q137",
+   "text": "为什么？",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.3786
+  },
+  {
+   "query": "q137",
+   "text": "为什么？",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.73749999999927
+  },
+  {
+   "query": "q138",
+   "text": "ok",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 65.29089999999997
+  },
+  {
+   "query": "q138",
+   "text": "ok",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.78449999999793
+  },
+  {
+   "query": "q138",
+   "text": "ok",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.33399999999892
+  },
+  {
+   "query": "q139",
+   "text": "thanks",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.94759999999951
+  },
+  {
+   "query": "q139",
+   "text": "thanks",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.36640000000261
+  },
+  {
+   "query": "q140",
+   "text": "go on",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 69.22540000000299
+  },
+  {
+   "query": "q140",
+   "text": "go on",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.16079999999783
+  },
+  {
+   "query": "q140",
+   "text": "go on",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f084",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.0589
+  },
+  {
+   "query": "q141",
+   "text": "sounds good",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f012",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 68.18179999999847
+  },
+  {
+   "query": "q141",
+   "text": "sounds good",
+   "group": "chitchat",
+   "ambiguous": false,
+   "memory": "f009",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.0490000000027
+  },
+  {
+   "query": "q142",
+   "text": "why?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.21749999999884
+  },
+  {
+   "query": "q142",
+   "text": "why?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": true,
+   "raw": "yes",
+   "ms": 66.88709999999992
+  },
+  {
+   "query": "q142",
+   "text": "why?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.42799999999988
+  },
+  {
+   "query": "q143",
+   "text": "and then?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f021",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 66.37259999999878
+  },
+  {
+   "query": "q143",
+   "text": "and then?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f006",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.57770000000164
+  },
+  {
+   "query": "q143",
+   "text": "and then?",
+   "group": "short-followup",
+   "ambiguous": false,
+   "memory": "f024",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.41990000000078
+  },
+  {
+   "query": "q146",
+   "text": "把这段话改得更正式一点",
+   "group": "off-topic",
+   "ambiguous": true,
+   "memory": "f012",
+   "applicable": false,
+   "sizes": [
+    128
+   ],
+   "yes": false,
+   "raw": "no",
+   "ms": 67.60659999999916
+  }
+ ]
+}

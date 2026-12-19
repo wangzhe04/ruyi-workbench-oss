@@ -110,7 +110,7 @@ test('[N] CLI 类型归一:对输入表与修前逐项相同', () => {
   assert.equal(normalizeAgentCliType('kimi', ''), 'kimi');
 });
 
-test('[C] 适配器回合外能力:环境说明、原生提问、模型清单、原生上下文状态与压缩', () => {
+test('[C] 适配器回合外能力:环境说明、原生提问、模型清单、原生上下文状态与压缩', async () => {
   const pack = srv.getPromptPack('zh-CN').engineBrief;
   // 环境说明(06 engineBriefFacts):登记过的 CLI 原样、provider 族归 provider、其余归 claude;交互标志只随适配器的 interactive。
   const kindOf = engine => srv.buildEngineEnvBrief({ engine, config: { engineMode: 'interactive' } }).facts;
@@ -132,7 +132,7 @@ test('[C] 适配器回合外能力:环境说明、原生提问、模型清单、
   // 离线模型清单:Kimi 只列自己的默认项与当前选择,不混入 Claude 的 knownModels。
   assert.deepEqual(AGENT_CLI_ADAPTERS.kimi.modelCatalog.offline({ model: 'kimi-code/k3', knownModels: ['claude-x'] }),
     [{ id: '', label: '默认 (Kimi 配置)' }, { id: 'kimi-code/k3', label: 'kimi-code/k3 (当前选择)' }]);
-  const claudeModels = AGENT_CLI_ADAPTERS.claude.modelCatalog.offline({ model: 'my-model', knownModels: ['known-a'] });
+  const claudeModels = await AGENT_CLI_ADAPTERS.claude.modelCatalog.offline({ model: 'my-model', knownModels: ['known-a'] });
   assert.ok(claudeModels.some(m => m.id === 'known-a') && claudeModels.some(m => m.id === 'my-model' && m.label === 'my-model (自定义)'));
   assert.ok(!claudeModels.some(m => m.label === '默认 (Kimi 配置)'));
   for (const adapter of Object.values(AGENT_CLI_ADAPTERS)) assert.equal(typeof adapter.modelCatalog.discover, 'function');
@@ -199,6 +199,7 @@ test('[G] 迁走的调用点不再与 CLI 类型字面量比较', () => {
     agentConversationContextMeta: functionBlock(src, 'agentConversationContextMeta'),
     applyConfigPatch: functionBlock(src, 'applyConfigPatch'),
     startServerInner: functionBlock(src, 'startServerInner'),
+    warmWorkbenchServices: functionBlock(src, 'warmWorkbenchServices'),
     'route /api/models': bracedBlock(src, "if (req.method === 'GET' && pathname === '/api/models')"),
     'route /api/agent/compact': bracedBlock(src, "if (req.method === 'POST' && pathname === '/api/agent/compact')"),
   };
@@ -215,10 +216,16 @@ test('[G] 迁走的调用点不再与 CLI 类型字面量比较', () => {
   assert.equal(statusModels.length, 1);
   assert.match(statusModels[0], /agentCliAdapter\(conversationConfig\.agentCliType\)\.modelCatalog\.offline\(conversationConfig\)/);
   // 改配置与启动预热两处的 Kimi MCP 同步都收进 01 syncAgentCliMcpManifests(按登记表推),不再直调 Kimi 的同步函数。
-  for (const name of ['applyConfigPatch', 'startServerInner']) {
+  for (const name of ['applyConfigPatch', 'startServerInner', 'warmWorkbenchServices']) {
     assert.doesNotMatch(code(blocks[name]), /(?<![.\w])syncMcpServersToKimi\(/, `${name} 不直调 syncMcpServersToKimi`);
+  }
+  for (const name of ['applyConfigPatch', 'warmWorkbenchServices']) {
     assert.match(code(blocks[name]), /syncAgentCliMcpManifests\(/, `${name} 经 syncAgentCliMcpManifests 同步`);
   }
+  assert.match(code(blocks.warmWorkbenchServices), /syncAgentCliMcpManifests\(config\)/);
+  assert.match(code(blocks.startServerInner), /const work\s*=\s*\(\)\s*=>\s*warmWorkbenchServices\(config\)/);
+  assert.match(code(blocks.startServerInner), /WorkDataMaintenanceHooks\.fresh\('boot-warmup',work\)/);
+  assert.match(code(blocks.startServerInner), /WorkDataMaintenanceHooks\.deferBootWarmup\(work\)/);
 });
 
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

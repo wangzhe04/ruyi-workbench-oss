@@ -34,6 +34,9 @@ import { autoGrow, fmtBytes } from './util.js';   // 133e：输入框随内容�
 // 127-⑦（45 号文 §2-quinquies）：输入行里发送键前那枚麦克风。录音计时器、转写与回填全住 composer-voice.js ——
 // 本文件「恰好一处 setTimeout、零 setInterval」的纪律（I3/I4）因此一个字不用动。
 import { createComposerVoice, composerSent } from './composer-voice.js';
+import { privacyFailure, privacyVoiceFailure } from './privacy-failure.js';
+// 151 阶段 1E：管家壳输入框接工作数据维护闸门（与工作台 #promptInput 同一个闸门）。
+import { setComposerDisabled, maintenanceBlocked } from './work-data-maintenance-gate.js';
 
 // 121-K5（34 号文 §13.7 登记⑧）：F2 频道条那条 steward:pick-channel 的常量与监听器已删。
 // K4-3 删掉了频道条与它【唯一】的生产者（steward-conversation.js 的 pickChannelTarget），此后
@@ -103,6 +106,7 @@ export function externalBotReferenceText(item, translate) {
 }
 
 export function createStewardComposer({
+  isProtectedImage = () => true,
   api = async () => null,
   state = null,
   t = key => key,
@@ -143,7 +147,7 @@ export function createStewardComposer({
   // 目标仍然只有 picked 一个（currentTarget() 一个字没改）。
   const recent = [];             // 见过的线程回忆池（@ 列表里「最近线程」那一半）
   // 127-⑦：麦克风只回填不发送 —— 它手里没有 submit，填完只派发 input（预判照常跟着走）。
-  const voice = createComposerVoice({ state, t, id: 'stewardComposerVoice', input: () => byId('stewardComposerInput'), anchor: () => byId('stewardComposerSend') });
+  const voice = createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'stewardComposerVoice', input: () => byId('stewardComposerInput'), anchor: () => byId('stewardComposerSend') });
 
   function rememberHits(hits) {
     for (const hit of (Array.isArray(hits) ? hits : [])) {
@@ -391,8 +395,16 @@ export function createStewardComposer({
     if (!input || !conversation) return;
     const text = String(input.value || '').trim();
     if (!text) return;
+    // 151 阶段 1E：维护期间不发（发送键不归闸门管 —— 与工作台同口径），话原样留在输入框里，原因在输入区顶上的说明条。
+    if (maintenanceBlocked(input)) return;
+    if (pendingUploads) { renderTray(true); return; }
     const target = currentTarget();
     const submittedGeneration = targetGeneration;
+    // 受保护图片必须在接收线程内准备，管家预判的目标尚未绑定。保留原话和附件，允许移除图片后继续。
+    if ((state?.config?.privacyModeV1 || 'off') !== 'off' && attachments.some(isProtectedImage)) {
+      note(t('stewardShell.compose.imagePrivacy'));
+      return;
+    }
     // 走查 S-13：两种「发不出去」都要在【清空输入框之前】拦下，话与附件原样留着（修前先清后发，那句话既不上屏也不保留）：
     // 管家那条路上一句还在跑、排队已满时不能把话吞掉。直递附件由服务端按目标通道校验。
     if (!target && typeof conversation.sendQueueFull === 'function' && conversation.sendQueueFull()) {
@@ -433,13 +445,14 @@ export function createStewardComposer({
 
   // ── 133e 附件托盘：与工作台 uploadFiles 同一条路（dataURL → /api/upload），记录形状同 04 makeAttachmentRecord ──
   const attachments = [];
+  let uploadGeneration = 0;
   let pendingUploads = 0;
   const STEWARD_ATTACH_MAX_BYTES = 90 * 1048576;
   const STEWARD_ATTACH_MAX = 12;
   function fileToDataUrl(file) {
     return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
   }
-  function renderTray() {
+  function renderTray(waitingToSend = false) {
     const tray = byId('stewardAttachTray');
     if (!tray) return;
     tray.textContent = '';
@@ -448,27 +461,48 @@ export function createStewardComposer({
       pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`));
       const x = el('button', 'attach-x'); x.type = 'button'; x.appendChild(icon('close', 12));
       x.setAttribute('aria-label', t('chat.attachRemoveAria')); x.title = t('common.remove');
-      x.onclick = () => { attachments.splice(i, 1); renderTray(); };
+      x.onclick = () => {
+        attachments.splice(i, 1);
+        if (!attachments.some(isProtectedImage) && byId('stewardComposerNote')?.textContent === t('stewardShell.compose.imagePrivacy')) note('');
+        renderTray();
+      };
       pill.appendChild(x);
       tray.appendChild(pill);
     });
+    if (pendingUploads) {
+      const waiting = el('span', 'attachment-pill uploading', waitingToSend ? t('toast.uploadInProgress') : t('chat.attachmentUploading'));
+      waiting.setAttribute('aria-busy', 'true');
+      tray.appendChild(waiting);
+    }
   }
   function note(text) { const n = byId('stewardComposerNote'); if (n) n.textContent = String(text || ''); }
   async function addFiles(files) {
-    pendingUploads += 1;
-    try {
-      for (const file of files) {
-        if (attachments.length >= STEWARD_ATTACH_MAX) { note(t('stewardShell.compose.attachMax', { n: STEWARD_ATTACH_MAX })); break; }
-        if (file.size > STEWARD_ATTACH_MAX_BYTES) { note(t('toast.fileTooLarge', { p1: file.name })); continue; }
-        try {
-          const data = await fileToDataUrl(file);
-          const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }) });
-          if (res && res.file) { attachments.push(res.file); note(''); }
-        } catch (e) { note(t('toast.uploadFail', { p1: String((e && e.message) || e) })); }
-      }
+    const input = byId('stewardComposerInput');
+    if (!input || !isStewardMode() || maintenanceBlocked(input) || !files.length) return;
+    const generation = uploadGeneration;
+    note('');
+    for (const file of files) {
+      if (attachments.length + pendingUploads >= STEWARD_ATTACH_MAX) { note(t('stewardShell.compose.attachMax', { n: STEWARD_ATTACH_MAX })); break; }
+      if (file.size > STEWARD_ATTACH_MAX_BYTES) { note(t('toast.fileTooLarge', { p1: file.name })); continue; }
+      pendingUploads += 1;
       renderTray();
-      const input = byId('stewardComposerInput'); if (input) input.focus();
-    } finally { pendingUploads -= 1; }
+      try {
+        const data = await fileToDataUrl(file);
+        if (generation !== uploadGeneration || maintenanceBlocked(input)) return;
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }) });
+        if (generation !== uploadGeneration) return;
+        if (res && res.file) attachments.push(res.file);
+      } catch (e) {
+        if (generation !== uploadGeneration) return;
+        note(t('toast.uploadFail', { p1: String((e && e.message) || e) }));
+      } finally {
+        if (generation === uploadGeneration) {
+          pendingUploads -= 1;
+          renderTray();
+        }
+      }
+    }
+    if (isStewardMode()) input.focus();
   }
 
   // An explicit local draft action only. Never dispatch input, submit, handOff or sendToSteward.
@@ -644,7 +678,7 @@ export function createStewardComposer({
     inputRow.appendChild(send);
     voice.sync();   // 127-⑦：此刻 config 多半还没到，不建；到了由组合根的 syncComposerVoices() 再判
 
-    input.disabled = false;
+    setComposerDisabled(input, false);   // 151 阶段 1E：维护闸门关着时只记下意愿，不提前放开
     input.placeholder = t('stewardShell.compose.placeholder');
     input.addEventListener('input', () => {
       autoGrow(input);                                        // 133e：多打几行就长高（上限在 CSS max-height），不再只见一行
@@ -677,6 +711,7 @@ export function createStewardComposer({
     targetGeneration += 1;
     newTarget = false;
     voice.cancel();   // 127-⑦：离开管家壳时还在录的那一段直接丢弃（不转写、不回填）
+    uploadGeneration += 1; pendingUploads = 0;   // 离开后，在途上传的旧回执不能挂入下一份草稿。
     attachments.length = 0; renderTray();   // 133e：离开管家壳，托盘里没发出去的附件丢掉（已上传的文件留在 uploads 目录，与工作台同）
     closePicker();
     picked = null;
@@ -694,6 +729,7 @@ export function createStewardComposer({
 
   const composerApi = Object.freeze({
     bindStewardComposer,
+    addFiles,
     resetComposer,
     importExternalReference,
     beginDeliveryRevision,

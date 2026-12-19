@@ -1,0 +1,381 @@
+{
+  "schema": 1,
+  "date": "2026-12-04",
+  "sourceHead": "5443091cdd27b6a135bdc5093ed5cfdbb3720650",
+  "wanted": {
+    "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 19922194,
+    "sha256": "09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7"
+  },
+  "historicQualifiedFull": {
+    "archive": "E:/Claude/worktrees/q31-c0ab478b/ruyi-workbench/dist/pq-r3/Ruyi-full.zip",
+    "archiveBytes": 839619269,
+    "archiveSha256": "266505ee1e1d7f2c75833ae5ffdf7268d07585314719472076b73fdd91c4d047",
+    "receipt": "docs/optimization-plan/evidence/package-acceptance-20261116/r5/receipt.json.gz"
+  },
+  "directGets": [
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest/download/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest/download/Ruyi-full.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.1/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.1/Ruyi-full.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.2/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.2/Ruyi-full.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.3/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.3/Ruyi-full.zip",
+      "status": 404
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wangzhe04/ruyi-workbench-oss/c0ab478bb3d7a55e6dca4ec2244584a2fe19620f/ruyi-workbench/media-sources/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wangzhe04/ruyi-workbench-oss/72af3aa2eecf063a25990487c746f81c0dd1ccc7/ruyi-workbench/media-sources/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wangzhe04/ruyi-workbench-oss/master/ruyi-workbench/media-sources/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wangzhe04/ruyi-workbench-oss/main/ruyi-workbench/media-sources/opencv-windows-ffmpeg-source-sidecar.zip",
+      "status": 404
+    },
+    {
+      "url": "https://api.github.com/repos/wangzhe04/ruyi-workbench-oss/contents/ruyi-workbench/media-sources/opencv-windows-ffmpeg-source-sidecar.zip?ref=c0ab478bb3d7a55e6dca4ec2244584a2fe19620f",
+      "status": 404
+    }
+  ],
+  "officialProject": "https://github.com/wangzhe04/ruyi-workbench-oss",
+  "authenticatedInventory": {
+    "officialRepositoryAuthenticated": true,
+    "repoIsPublic": true,
+    "canViewDraftReleases": true,
+    "countReleases": 18,
+    "countDrafts": 0,
+    "extraReleases": [],
+    "countActionsArtifacts": 16,
+    "extraArtifacts": [],
+    "cacheCount": 0
+  },
+  "officialReleaseAssetScan": {
+    "releases": 18,
+    "archives": 20,
+    "centralDirectoryMembers": 335640,
+    "matchingFilenameOrUncompressedSize": 0,
+    "method": "Parsed ZIP EOCD and the full authoritative central-directory bytes using explicit HTTP Range; ZIP members inspected for the locked filename or exact uncompressed byte size. Two local whole release ZIPs additionally matched the published SHA-256 (v3.0.1, v3.0.3).",
+    "perArchive": [
+      [
+        "Ruyi-v3.0.3-full.zip",
+        814874769,
+        20504
+      ],
+      [
+        "Ruyi-v3.0.2-full.zip",
+        814830575,
+        20502
+      ],
+      [
+        "Ruyi-v3.0.1-full.zip",
+        814817297,
+        20502
+      ],
+      [
+        "Ruyi-v3.0.0-full.zip",
+        820174795,
+        20354
+      ],
+      [
+        "Ruyi-v3.0.0-preview.3-full.zip",
+        821580020,
+        20343
+      ],
+      [
+        "Ruyi-v3.0.0-preview.2-full.zip",
+        813190009,
+        20461
+      ],
+      [
+        "Ruyi-v2.6.2-full.zip",
+        767826685,
+        20384
+      ],
+      [
+        "Ruyi-v2.6.1-full.zip",
+        767809590,
+        20384
+      ],
+      [
+        "Ruyi-v2.6.0-full.zip",
+        767751851,
+        20382
+      ],
+      [
+        "Ruyi-v2.5.0-full.zip",
+        767433196,
+        20374
+      ],
+      [
+        "Ruyi-v2.5.0-release.zip",
+        1796180,
+        87
+      ],
+      [
+        "Ruyi-v2.4.1-full.zip",
+        803618203,
+        20373
+      ],
+      [
+        "Ruyi-v2.4.1-release.zip",
+        1723885,
+        101
+      ],
+      [
+        "Ruyi-v2.4.0-full.zip",
+        757272605,
+        15882
+      ],
+      [
+        "Ruyi-v2.2.0-full.zip",
+        757190815,
+        15881
+      ],
+      [
+        "Ruyi-v2.0.1-full.zip",
+        757054507,
+        15841
+      ],
+      [
+        "Ruyi-v2.0.0-full.zip",
+        720917459,
+        15837
+      ],
+      [
+        "Ruyi-v1.6.7-full.zip",
+        720792817,
+        15821
+      ],
+      [
+        "Ruyi-v1.6.6-full.zip",
+        720271202,
+        15802
+      ],
+      [
+        "Ruyi-v1.6.5-windows-x64-offline-full-acc.zip",
+        720530591,
+        15825
+      ]
+    ],
+    "perArchiveColumns": [
+      "asset",
+      "bytes",
+      "centralDirectoryMembers"
+    ]
+  },
+  "officialActionsDownloadScan": {
+    "available": 16,
+    "downloads200": 16,
+    "membersExamined": 156,
+    "exactIdOrRelatedUrlHits": 0,
+    "method": "Authenticated GitHub artifact archive GETs. Searched file paths, inflated content and embedded links for the frozen sidecar name/digest, the old Full SHA and working tree, and corresponding project or FFmpeg source links.",
+    "perArtifactColumns": [
+      "artifactId",
+      "name",
+      "downloadBytes",
+      "sha256",
+      "expandedFileCount"
+    ],
+    "perArtifact": [
+      [
+        15810805598,
+        "privacy-repeat",
+        22967,
+        "4f50184583a5800354edd9cb7b14fcdc7090126ab6efdf707c7ad36cba35edee",
+        21
+      ],
+      [
+        15810655809,
+        "privacy-diagnostic",
+        11419,
+        "e6456aa480ef0f51319aafbc06db42cd7102c35b72509d933d40c20227b8e9b7",
+        12
+      ],
+      [
+        15810480569,
+        "privacy-windows-11-arm",
+        11633,
+        "f3e2d3280ca2ceb37e2bb19488bf1236d529e8389b931b09651a7e92e809ab55",
+        13
+      ],
+      [
+        15810470339,
+        "synthetic-handoff",
+        36131,
+        "8dcfcd1a5eb2543bf80238db4f8ac916f6c8a0b6da26fa3dee70192785cc024f",
+        2
+      ],
+      [
+        15810400505,
+        "privacy-windows-2025",
+        11722,
+        "76ecfad859284589fc4f2fc5107ad3118d31f850e2e9897cba64080b99b6471e",
+        13
+      ],
+      [
+        15810080048,
+        "privacy-diagnostic",
+        11414,
+        "76da69a365da0c0373bad603e5558a4361fc5a6e0f4070c80a6427c9bc78c894",
+        12
+      ],
+      [
+        15809703823,
+        "privacy-windows-11-arm",
+        11722,
+        "d5ebdd4c1970884c48f8d24dadb17e28b8b776d5a674caee12183c71e4ec5dc8",
+        13
+      ],
+      [
+        15809555966,
+        "privacy-windows-11-arm",
+        392,
+        "099776d24afca2991b2649a76760899d4d585327fc885f858e67314d8dfd88c6",
+        1
+      ],
+      [
+        15808903694,
+        "privacy-windows-2025",
+        11718,
+        "0d08022682ddb6dad85edf839ae2d934f785d5ed8705d841d653dd3242650400",
+        13
+      ],
+      [
+        15808888780,
+        "synthetic-handoff",
+        36128,
+        "cb2f628b4601ecc919a995c878d90ed9db2e3f7a3d125b5e2d362009e1542d51",
+        2
+      ],
+      [
+        15808496938,
+        "synthetic-handoff",
+        36124,
+        "b0ef1da0dc16ab05b4dcb10595043ecbec56391508b92b8cb85bb962896b6f24",
+        2
+      ],
+      [
+        15808454780,
+        "privacy-windows-2025",
+        11718,
+        "ce8932177e50a133f534c0bbcd780eacc978594dbcbc0755294020d0ced4baff",
+        13
+      ],
+      [
+        15808358370,
+        "privacy-windows-11-arm",
+        11888,
+        "8e1ae15d8e68559e21de30811fc57a2dae636dd4847f4d1a89cf70cd99125284",
+        13
+      ],
+      [
+        15808319755,
+        "synthetic-handoff",
+        36127,
+        "81257c2688fc72dbd2cad2a90f3f7a31fa874137270db2cf4c4861ce72316b83",
+        2
+      ],
+      [
+        15808307474,
+        "privacy-windows-11-arm",
+        10966,
+        "5d74ba43990dc07bd597eaeb2644f755b08e0ed87886bc635953eabf29aca450",
+        12
+      ],
+      [
+        15808099420,
+        "privacy-windows-2025",
+        11053,
+        "110668bea4b405ab6755222ff87f23eb25e7c572e7bd2ead23aa6c2bfa601282",
+        12
+      ]
+    ]
+  },
+  "officialReleaseDescriptionReview": {
+    "descriptions": 18,
+    "distributionMirrorsFound": 0,
+    "unrelatedExternalLinks": [
+      {
+        "tag": "v3.0.1",
+        "host": "labs.scale.com",
+        "path": "/leaderboard/swe_bench_pro_public_v2"
+      }
+    ]
+  },
+  "officialReleaseChannel": "README.md and README_EN.md link to the GitHub release tag.",
+  "relatedProject": {
+    "name": "wangzhe04/ruyi-toolbox",
+    "evidence": {
+      "releases": [],
+      "tree": {
+        "truncated": false,
+        "files": 120,
+        "matches": []
+      },
+      "actions": []
+    }
+  },
+  "issueOrPrExactIdentifierSearch": {
+    "sidecar": {
+      "matches": 0,
+      "links": []
+    },
+    "pq": {
+      "matches": 0,
+      "links": []
+    },
+    "digest": {
+      "matches": 0,
+      "links": []
+    }
+  },
+  "webSearch": {
+    "exactAttachmentName": "no results",
+    "exactSourceDigest": "no results"
+  },
+  "gitLfs": {
+    "version": "3.7.1",
+    "allRefObjectPointers": 0,
+    "sourcePathFilter": "unspecified"
+  },
+  "gitObjects": {
+    "examinedBlobsIncludingUnreachable": 46126,
+    "candidatesAtLockedZipOrOldOrdinaryFullZipSize": 0
+  },
+  "historicalSourceHandoff": {
+    "path": "docs/optimization-plan/evidence/source-handoff-20261025.zip",
+    "members": 1676,
+    "matchingMembers": []
+  },
+  "recovered": false
+}

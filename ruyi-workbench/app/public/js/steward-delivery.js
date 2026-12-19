@@ -91,13 +91,14 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
     const preview = el('div', 'steward-delivery-preview'); preview.hidden = true;
     let previewGeneration = 0;
     const note = el('p', 'steward-delivery-feedback'); note.setAttribute('role', 'status');
-    const disclosure = (key, count, target, parent = actions) => {
+    const disclosure = (key, count, target, parent = actions, open = false) => {
       const toggle = control(parent === actions ? 'steward-delivery-action' : 'cm-item steward-delivery-action', key, () => {
         target.hidden = !target.hidden;
         toggle.setAttribute('aria-expanded', String(!target.hidden));
         more.open = false;
       }, { count });
-      toggle.setAttribute('aria-expanded', 'false'); parent.appendChild(toggle);
+      target.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open)); parent.appendChild(toggle);
     };
     files.forEach((file, index) => {
       const row = el('div', 'steward-delivery-file');
@@ -132,7 +133,11 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       fileBox.appendChild(row);
     });
     if (data.filesTruncated) fileBox.appendChild(copy('p', 'muted', 'delivery.filesTruncated'));
-    disclosure('delivery.showChecks', checks.length, checkBox, moreActions);
+    // 3.1 走查（交付卡把「尚未完成」藏在「更多 → 查看检查」里，与左右栏、卡头各说各的）：这一轮就是最新一轮、
+    // 也没在跑，而它记下的检查里还有没完成的项 —— 那正是「待验收」要用户看的东西，入口提到展开后的第一排、
+    // 检查列表直接摊开；都完成了／已经是旧交付／还在跑时照旧收在「更多」里。
+    const unmet = !data.outdated && !data.inProgress && checks.some(check => check.status !== 'done');
+    disclosure('delivery.showChecks', checks.length, checkBox, unmet ? actions : moreActions, unmet);
     if (!checks.length) checkBox.appendChild(copy('p', 'muted', data.checksRecorded ? 'delivery.checksEmpty' : 'delivery.checksUnrecorded'));
     checks.forEach(check => {
       const row = el('div', 'steward-delivery-check');
@@ -141,7 +146,10 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
         : check.status === 'done' ? 'delivery.checkSelf' : 'delivery.checkOpen';
       row.dataset.provenance = check.provenance || 'open';
       row.dataset.applicable = String(check.applicable === true);
-      row.append(el('span', 'steward-delivery-check-desc', check.desc), deliveryLabel(el('span', 'steward-delivery-check-label'), t, key, {}, check.applicable ? '' : 'delivery.checkHistorical'));
+      // 「历史记录，需重新核验」说的是【记过的结论】已经不能代表当前文件；一条从没核过的「尚未完成」没有结论可失效，
+      // 挂这半句只会把「还没做」读成「做过、只是旧了」（3.1 走查）。
+      const historical = !check.applicable && key !== 'delivery.checkOpen';
+      row.append(el('span', 'steward-delivery-check-desc', check.desc), deliveryLabel(el('span', 'steward-delivery-check-label'), t, key, {}, historical ? 'delivery.checkHistorical' : ''));
       if (check.checkedAt || check.checkDetail || check.evidence) row.appendChild(el('p', 'steward-delivery-check-detail', [check.checkedAt, check.checkDetail, check.evidence].filter(Boolean).join(' · ')));
       checkBox.appendChild(row);
     });

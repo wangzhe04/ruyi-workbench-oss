@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "scope": "SR8 Windows x64 Slim and ordinary Full",
+  "provenanceReplay": "verified",
+  "sr1": "pending",
+  "method": "Recomputed from retained ZIP inventories, publisher evidence and repository sources. No installation, model inference, network probe or ZIP extraction was repeated.",
+  "packageSource": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "productTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "packages": {
+    "slim": {
+      "file": "Ruyi-slim.zip",
+      "bytes": 254887408,
+      "sha256": "5de90616b8f996d920a674d75a06e54e66771088a4c90659e5717479fbdc9dcc",
+      "files": 985
+    },
+    "full": {
+      "file": "Ruyi-full.zip",
+      "bytes": 1171596892,
+      "sha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+      "files": 18670
+    }
+  },
+  "sharedFiles": {
+    "files": 610,
+    "bytes": 329478459,
+    "tuplesSha256": "b6be53f00dc398adaf902f45683af8255ec37dcf9100426f4f6c8e0edba86730"
+  },
+  "independentlyMatchedSourceFiles": 608,
+  "archiveOnlyFiles": [
+    "resources/gemma2/portable-lock.json",
+    "resources/gemma2/runtime/package.json"
+  ],
+  "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "fingerprintFromSR8": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "model": {
+    "upstream": "google/embeddinggemma-2",
+    "upstreamRevision": "f9972ac22e696a105c482202646979e33e4b5a1e",
+    "distribution": "onnx-community/embeddinggemma-2-ONNX",
+    "distributionRevision": "daa72c51243991dfcaf9f9137d2c573d8f7790c0",
+    "upstreamRelationship": "Community card declares google/embeddinggemma-2; exact original conversion commit/checkpoint hash not recorded in card, do not assert verified derivation from current Google revision.",
+    "license": "Apache-2.0",
+    "assets": [
+      {
+        "path": "resources/gemma2/model/README.md",
+        "bytes": 28720,
+        "sha256": "4fe21bf1b86938ac62c7cd2d1511822e4ea6e8654e015e00b06a72676b5420e6"
+      },
+      {
+        "path": "resources/gemma2/model/config.json",
+        "bytes": 5031,
+        "sha256": "8d011bfe08b5e345bbe0b81e5c6fd02c381920b345b986047bc2a33ce7b90d1d"
+      },
+      {
+        "path": "resources/gemma2/model/onnx/model_q4.onnx",
+        "bytes": 490742,
+        "sha256": "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9"
+      },
+      {
+        "path": "resources/gemma2/model/onnx/model_q4.onnx_data",
+        "bytes": 174028800,
+        "sha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49"
+      },
+      {
+        "path": "resources/gemma2/model/tokenizer.json",
+        "bytes": 32170510,
+        "sha256": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"
+      },
+      {
+        "path": "resources/gemma2/model/tokenizer_config.json",
+        "bytes": 1599,
+        "sha256": "17bd5d6e9364ca49a534e1502076593317c298d4a663623091ed45388f004874"
+      }
+    ]
+  },
+  "runtime": {
+    "npmLockSha256": "31b9cefd9fe37ed94b0da0415fc93bd253d80518d89880f2d72e5e77e0379a3d",
+    "lockedNpmDependencies": 18,
+    "dependencies": {
+      "node_modules/@huggingface/tokenizers": {
+        "version": "0.2.0",
+        "license": "Apache-2.0",
+        "url": "https://registry.npmjs.org/@huggingface/tokenizers/-/tokenizers-0.2.0.tgz"
+      },
+      "node_modules/onnxruntime-common": {
+        "version": "1.30.0",
+        "license": "MIT",
+        "url": "https://registry.npmjs.org/onnxruntime-common/-/onnxruntime-common-1.30.0.tgz"
+      },
+      "node_modules/onnxruntime-node": {
+        "version": "1.30.0",
+        "license": "MIT",
+        "url": "https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.30.0.tgz"
+      }
+    },
+    "cpuFiles": {
+      "files": 586,
+      "bytes": 30700545,
+      "tuplesSha256": "247f952378e4fa66a1a1fce201c9abfd9109b84a391b0b47502a20e4d2ab68d9"
+    }
+  },
+  "licenses": {
+    "resources/gemma2/model/licenses/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "resources/gemma2/model/licenses/NOTICE.txt": "12ceb6e16bf4a778604bdb40968dc619e5d7fda14aa50fd249e5e27c98314b33",
+    "resources/gemma2/model/licenses/google-model-card.md": "2c058c304c68221f1de80979594036eff3972b2bce686bb7b0f43621a6b0b011",
+    "resources/gemma2/runtime/licenses/NOTICE.txt": "56d0289365348977c21a3b53472afad991893276f88160ba4171059995dfe58b",
+    "resources/gemma2/runtime/licenses/onnxruntime-LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+    "resources/gemma2/runtime/licenses/onnxruntime-ThirdPartyNotices.txt": "143764b952fdb1a7c69ce653bfba74a7744d6a8a573bfb73e235fba356c83de3"
+  },
+  "node": {
+    "version": "v24.14.0",
+    "source": "https://nodejs.org/download/release/v24.14.0/win-x64/node.exe",
+    "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "signatureValidationPerformed": false
+  },
+  "priorOfflineRuns": {
+    "slim": {
+      "phases": {
+        "cold": "ready",
+        "restart": "ready",
+        "missing": "cooldown",
+        "restored": "ready"
+      },
+      "networkGuardEvents": 22
+    },
+    "full": {
+      "phases": {
+        "cold": "ready",
+        "restart": "ready",
+        "missing": "cooldown",
+        "restored": "ready"
+      },
+      "networkGuardEvents": 22
+    }
+  },
+  "priorCleanHostScope": "Corrected Windows x64 Slim. A full Windows 11 x64 desktop ran locally. The clean Windows Server 2025 x64 runner qualified the bound privacy application and x64 Node. Windows 11 ARM64 ran the x64 Node under emulation as a supplementary comparison.",
+  "openFindings": {
+    "runtimeNotice": {
+      "path": "resources/gemma2/runtime/licenses/NOTICE.txt",
+      "omittedButClaimedPresent": [
+        "DirectML.dll",
+        "dxcompiler.dll",
+        "dxil.dll"
+      ]
+    },
+    "vcRuntime": {
+      "hardImportsByBinary": {
+        "resources/gemma2/runtime/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll": [
+          "MSVCP140.dll",
+          "MSVCP140_1.dll",
+          "MSVCP140_ATOMIC_WAIT.dll",
+          "VCRUNTIME140.dll",
+          "VCRUNTIME140_1.dll"
+        ],
+        "resources/gemma2/runtime/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node": [
+          "MSVCP140.dll",
+          "VCRUNTIME140.dll",
+          "VCRUNTIME140_1.dll"
+        ]
+      },
+      "matchingFilenamesAcrossPackages": {
+        "slim": [],
+        "full": [
+          "mcp/ai-computer-control/python_embed/vcruntime140.dll",
+          "mcp/ai-computer-control/python_embed/vcruntime140_1.dll"
+        ]
+      },
+      "qualification": "App-local delivery or an evidenced offline prerequisite remains open. The Full Python files have no established ORT loader binding."
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "slimSha256": "1b862b9edb710d98753395a3ab3a52b784afdba581bfd4515d0d397180a66776",
+  "fullSha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+  "comparison": "Complete relative-path, byte-count and SHA-256 sets from per-file package census/readback",
+  "identicalTrees": {
+    "app/": {
+      "files": 281,
+      "bytes": 34446974,
+      "tuplesSha256": "f83104fef30e0af0f8855e782b3e3a5d252cf663d4e94492ae136bff06f55481"
+    },
+    "semantic-runtime/": {
+      "files": 3,
+      "bytes": 16903,
+      "tuplesSha256": "0f554a5ee266493be7d0036bc734aaec88a1c874f5a927acb26c58aa26a7c4f3"
+    },
+    "resources/gemma2/": {
+      "files": 605,
+      "bytes": 237932875,
+      "tuplesSha256": "08c1bfdbb1225bb17c7450c145fb3d7509086529e62596bb071bd78e9809fd4a"
+    },
+    "runtime/node/": {
+      "files": 5,
+      "bytes": 91545584,
+      "tuplesSha256": "a67a86dba892b8a238b10c78e7f9b883bf6f57b7d05196e31c3c2e4e1b0a0462"
+    }
+  }
+}

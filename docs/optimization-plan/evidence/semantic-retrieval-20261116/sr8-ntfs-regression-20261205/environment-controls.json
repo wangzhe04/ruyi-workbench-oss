@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "sourceCommit": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "nodeExeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "sourceServerSha256": "ab9f9a85b678c40aa551dd67626be6efaf7cc126691544fc450e1602dcd7ede6",
+  "method": "Unchanged original test source and original assertions. Independent isolated homes, fixture-owned profiles and ports. The observer only records loaded browser text and API replies; local paths and full DOM are omitted in this summary.",
+  "migrationCenter": {
+    "fixtureSha256": "5a481e62f7870daf6091449219c3b3be6d4fe3a22b32c4fcc29d557f654bef4d",
+    "qualificationAttempts": [
+      {
+        "attempt": 1,
+        "failedAssertions": 1,
+        "firstFail": "M6b",
+        "stdoutSha256": "5aa59351d00f2674d440a2f6bcb8f7d93b21dea556bd1f1f29d65055faee4aed",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "attempt": 2,
+        "failedAssertions": 1,
+        "firstFail": "M6b",
+        "stdoutSha256": "5aa59351d00f2674d440a2f6bcb8f7d93b21dea556bd1f1f29d65055faee4aed",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "diagnosticAttempts": [
+      {
+        "runtimeLocation": "accepted-slim/runtime/node/node.exe",
+        "packageCount": 1,
+        "refCount": 1,
+        "registryPackageCount": 2,
+        "displayedNone": false,
+        "exitCode": 1,
+        "stdoutSha256": "5aa59351d00f2674d440a2f6bcb8f7d93b21dea556bd1f1f29d65055faee4aed",
+        "observationSha256": "eedfd9f6989c97cf19abdf126de595375971a9a0fba2aa49312027032d0d6465",
+        "packageVersion": "3.0.1",
+        "discoveredBy": [
+          "registry",
+          "reference"
+        ],
+        "reference": {
+          "owner": "ruyi-generated",
+          "kind": "json",
+          "entryLabel": "ruyi"
+        },
+        "field": "command",
+        "pointsExactlyAtRunningExecutable": true
+      },
+      {
+        "runtimeLocation": "standalone/node.exe",
+        "packageCount": 0,
+        "refCount": 0,
+        "registryPackageCount": 1,
+        "displayedNone": true,
+        "exitCode": 0,
+        "stdoutSha256": "53612edcdf29d9a918b162ee3f905229b7043c4047e4daf002c5caf1ecd00a9a",
+        "observationSha256": "4eb11e41a7e78a4adbefb510ba844201546566da2ad4e216a7950d8bdb4f4f54"
+      }
+    ]
+  },
+  "overlay": {
+    "fixtureSha256": "22fec8bdb953341a4b1a09664a34a2358d5324c594adc534793f0a452b807dfd",
+    "qualificationAttempts": [
+      {
+        "attempt": 1,
+        "failedAssertions": 20,
+        "firstFail": "C5",
+        "stdoutSha256": "b95653aa698fed4b980c96746897a4d4a8812f8394de412eb75a7c2fbeb3f333",
+        "stderrSha256": "b7179e8813d531fd44e6517e1bb2858308565c6cc5fc394df49bbfb861e9d401"
+      },
+      {
+        "attempt": 2,
+        "failedAssertions": 20,
+        "firstFail": "C5",
+        "stdoutSha256": "b95653aa698fed4b980c96746897a4d4a8812f8394de412eb75a7c2fbeb3f333",
+        "stderrSha256": "b7179e8813d531fd44e6517e1bb2858308565c6cc5fc394df49bbfb861e9d401"
+      }
+    ],
+    "diagnosticAttempts": [
+      {
+        "psModulePathMode": "qualification inherited module search path",
+        "windowsPowerShell": "5.1.26100.9818",
+        "archiveModule": "1.2.7",
+        "moduleSource": "bundled PowerShell module",
+        "psm1Sha256": "cd074c5faa453a282e8b046967b90ade769b2575cf46cce6db4659ac29198c27",
+        "precheckHttp": 500,
+        "precheckOk": false,
+        "exitCode": 1,
+        "failedAssertions": 20,
+        "stdoutSha256": "b95653aa698fed4b980c96746897a4d4a8812f8394de412eb75a7c2fbeb3f333",
+        "stderrSha256": "b7179e8813d531fd44e6517e1bb2858308565c6cc5fc394df49bbfb861e9d401",
+        "observationSha256": "f0812ba617ff74218183f4a1020ba61d38e16c3851a30446681c1f7c34cf060e",
+        "failure": "ExpandArchiveHelper, psm1 line 1162: ZipFileExtensions.ExtractToDirectory(ZipArchive,String,Boolean); only (ZipArchive,String) exists in this Desktop runtime."
+      },
+      {
+        "psModulePathMode": "child process only: stock Windows PowerShell module paths",
+        "windowsPowerShell": "5.1.26100.9818",
+        "archiveModule": "1.0.1.0",
+        "moduleSource": "Windows PowerShell system module",
+        "psm1Sha256": "1653f6a8e17c5f30d962bbb9d64f9f293b5c488be48651491545fbe03ee04e73",
+        "precheckHttp": 200,
+        "precheckOk": true,
+        "exitCode": 0,
+        "failedAssertions": 0,
+        "stdoutSha256": "7e03ee3d6d7fb1355845d77a99aed410b2c622d53ee72e13dca803c6fd330ec6",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "observationSha256": "9b84883fc285f4740029d429d472b20c64dc2b55aefcfdadfaee33346d4ef74a",
+        "hostVersion": "2.0.1",
+        "processModuleRoots": [
+          "%SystemRoot%/System32/WindowsPowerShell/v1.0/Modules",
+          "%ProgramFiles%/WindowsPowerShell/Modules"
+        ]
+      }
+    ]
+  }
+}

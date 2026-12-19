@@ -45,6 +45,10 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
           if (!last || last.role !== 'tool') { ctx.toolCall('file_write', { path: OUTSIDE_FILE, content: 'x\n' }); return; }
           ctx.text('外面写不了。'); ctx.stop(); return;
         }
+        if (/代理写入/.test(String(lastUser && lastUser.content || ''))) {
+          if (ctx.messages.at(-1)?.role !== 'tool') { ctx.toolCall('tool_invoke_edit', { name:'file_write', arguments:{path:path.join(workDir,'proxy.md'),content:'draft'} }); return; }
+          ctx.text('代理请求已处理。'); ctx.stop(); return;
+        }
         if (/跑个命令/.test(String(lastUser && lastUser.content || ''))) {
           const last = ctx.messages[ctx.messages.length - 1];
           if (!last || last.role !== 'tool') { ctx.toolCall('powershell_run', { command: 'Get-Date' }); return; }
@@ -163,6 +167,20 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     ok(Boolean(outside) && /工作文件夹外面/.test(outside.text) && !/allowOutsideWorkspace/.test(outside.text),
       'U7 越界报错说人话、说清去哪儿改，不印配置键名 allowOutsideWorkspace');
 
+    await sleep(500);
+    await fx.evaluate(`(() => {
+      const i = document.getElementById('promptInput');
+      i.focus(); i.value = '代理写入'; i.dispatchEvent(new Event('input',{bubbles:true}));
+      document.getElementById('sendBtn').click(); return true;
+    })()`);
+    const proxy = await fx.waitForEval(`(() => {
+      const m = document.querySelector('.modal-backdrop.permission-modal');
+      if (!m) return null;
+      const single = !m.querySelector('input[type=checkbox]') && m.querySelector('.perm-plain')?.textContent.includes('proxy.md');
+      [...m.querySelectorAll('button')].find(b => /拒绝/.test(b.textContent))?.click();
+      return { single };
+    })()`, 200);
+    ok(proxy?.single && await fx.waitForEval("document.getElementById('messages').textContent.includes('代理请求已处理') ? 1 : null", 100), 'P10b 代理编辑显示具体文件，不能勾选整档自动授权');
     // 代码走查 C3：执行档（命令/脚本）不给「本次线程自动允许」—— 按工具名放行等于之后任何【不同】的命令都静默执行。
     // 代码走查 C9：弹窗等后端回话再关；申请已经不在等待（404）→ 说清楚再关，不假装成功。
     await sleep(500);

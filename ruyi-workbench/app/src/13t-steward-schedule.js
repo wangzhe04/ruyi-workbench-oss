@@ -127,8 +127,12 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   // ③ 静默归一要如实说:修前文本超长被截、tier / permissionMode 被丢,返回里一个字都不提,模型以为都生效了。
   const notes = schedulerNormalizationNotes(args, normalized.task);
   normalized.task.id = makeId('sch');
-  schedulerRuntime.tasks.push(normalized.task);
-  await schedulerSaveTasks();
+  await schedulerTaskAdmission(async operation => {
+    if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
+    schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
+    schedulerRuntime.tasks.push(normalized.task);
+    await schedulerSaveTasks(operation);
+  });
   schedulerEnsureTimer();
   schedulerEmitChanged(normalized.task.id, 'created', '');
   const row = schedulerToolRow(normalized.task);
@@ -191,31 +195,38 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
   const found = schedulerToolFind(args.id);
   if (!found.task) return stewardFail('not_found', `没有 id 为 ${stewardSanitizeText(found.id)} 的定时任务`);
   const task = found.task;
-  const was = task.state.enabled === true;
-  // 第二轮工具走查(F12):已经是目标状态再来一次,修前照样 revision+1、写盘、发变更事件、记决策日志(undoRef.prev 还是同一个值),
-  // 用户在行动流水里看到「管家暂停了它」两遍,界面上的修订号也白涨。幂等:原样回任务行 + unchanged:true,什么都不写。
-  // (从熔断里重开不在这条里:熔断 = state.enabled 已经是 false,继续它 was=false → 照常走下面的重开。)
-  if (was === wantEnabled) return { ok: true, task: schedulerToolRow(task), unchanged: true };
-  task.state.enabled = wantEnabled;
-  // 从熔断里被重新打开:连败计数清零(与 PATCH /api/scheduler/tasks/:id 同口径 —— 不清零的话
-  // 下一次失败会立刻再熔断,用户会以为「继续」这枚按钮没生效)。
-  if (wantEnabled && !was) task.state.consecutiveFailures = 0;
-  // 从暂停里恢复:nextFireAt 要按「此刻」重算(与 PATCH /api/scheduler/tasks/:id 同口径)。暂停期间 tick 不碰这条任务,
-  // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
-  // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
-  if (wantEnabled && !was) {
-    const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
-    task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
-  }
-  task.revision = (Number(task.revision) || 0) + 1;
-  task.updatedAt = new Date(schedulerClockNow()).toISOString();
-  await schedulerSaveTasks();
+  const expectedRevision = task.revision;
+  const changed = await schedulerTaskAdmission(async operation => {
+    if (!schedulerRuntime.tasks.includes(task) || task.revision !== expectedRevision) throw schedulerStorageFailure('task_changed');
+    const was = task.state.enabled === true;
+    // 第二轮工具走查(F12):已经是目标状态再来一次,修前照样 revision+1、写盘、发变更事件、记决策日志(undoRef.prev 还是同一个值),
+    // 用户在行动流水里看到「管家暂停了它」两遍,界面上的修订号也白涨。幂等:原样回任务行 + unchanged:true,什么都不写。
+    // (从熔断里重开不在这条里:熔断 = state.enabled 已经是 false,继续它 was=false → 照常走下面的重开。)
+    if (was === wantEnabled) return { unchanged: true };
+
+    task.state.enabled = wantEnabled;
+    // 从熔断里被重新打开:连败计数清零(与 PATCH /api/scheduler/tasks/:id 同口径 —— 不清零的话
+    // 下一次失败会立刻再熔断,用户会以为「继续」这枚按钮没生效)。
+    if (wantEnabled && !was) task.state.consecutiveFailures = 0;
+    // 从暂停里恢复:nextFireAt 要按「此刻」重算(与 PATCH /api/scheduler/tasks/:id 同口径)。暂停期间 tick 不碰这条任务,
+    // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
+    // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
+    if (wantEnabled && !was) {
+      const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
+      task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
+    }
+    task.revision = (Number(task.revision) || 0) + 1;
+    task.updatedAt = new Date(schedulerClockNow()).toISOString();
+    await schedulerSaveTasks(operation);
+    return { was };
+  }, 4096);
+  if (changed.unchanged) return { ok: true, task: schedulerToolRow(task), unchanged: true };
   schedulerEnsureTimer();
   schedulerEmitChanged(task.id, 'updated', '');
   stewardAppendDecision({
     tool: toolName, args: { id: task.id, enabled: wantEnabled },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
-    undoRef: { kind: 'schedule', id: task.id, prev: { enabled: was } },
+    undoRef: { kind: 'schedule', id: task.id, prev: { enabled: changed.was } },
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
   return { ok: true, task: schedulerToolRow(task) };
@@ -232,6 +243,9 @@ async function stewardImplScheduleResume(args, ctx, config) {
 //    新 occurrence(mode:'manual')、同毫秒撞 key 时往后挪一格(假时钟下时钟是钉死的,必走这段循环)。
 //    修前这里另写了一份「全局并发 1」:看 schedulerRuntime.ticking,别的任务在跑就拒,自己跑时整段占着
 //    ticking —— 一条慢任务能把管家的手动运行和 tick 的到点派单一起挡住。
+// run_now 回「可能已经执行」(06j SCHEDULER_MAY_HAVE_EXECUTED)时附给模型的那句话。
+const SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE = '这一次没有正常收尾,但之前已经执行过会产生影响的操作(写文件、发消息等),这些操作可能已经生效。'
+  + '如实告诉用户,请他先打开这条线程核对结果;不要再运行一次,也不要替它发「继续」,以免重复执行。这不是「等用户批准」。';
 async function stewardImplScheduleRunNow(args, ctx, config) {
   const gate = schedulerToolGate(config); if (gate) return gate;
   // 第二轮工具走查(F16):run_now 修前没有无人值守闸,而 create / delete 在 inbox 触发下都回 propose_required ——
@@ -261,9 +275,17 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
+  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有两种,只看 outcome 分不出来:
+  // permission_denied 是等用户批准;06j SCHEDULER_MAY_HAVE_EXECUTED 前缀是回合没正常收尾、但之前已经执行过有副作用的操作 ——
+  // 这一种如果被当成「等批准」或「再跑一次就好」,就会把已经发出去的东西再发一遍,所以另附一句明确的说明。
+  const reason = outcome !== 'succeeded' ? String(ran.error || '') : '';
+  const notes = [];
+  if (schedulerMayHaveExecuted(reason)) notes.push(SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE);
+  if (wasPaused) notes.push('这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。');
   return {
-    ok: true, outcome, task: schedulerToolRow(task),
-    ...(wasPaused ? { wasPaused: true, note: '这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。' } : {}),
+    ok: true, outcome, ...(reason ? { reason } : {}), task: schedulerToolRow(task),
+    ...(wasPaused ? { wasPaused: true } : {}),
+    ...(notes.length ? { note: notes.join('\n') } : {}),
   };
 }
 
@@ -280,8 +302,12 @@ async function stewardImplScheduleDelete(args, ctx, config) {
   const found = schedulerToolFind(args.id);
   if (!found.task) return stewardFail('not_found', `没有 id 为 ${stewardSanitizeText(found.id)} 的定时任务`);
   const removed = schedulerToolRow(found.task);
-  schedulerRuntime.tasks.splice(found.index, 1);
-  await schedulerSaveTasks();
+  await schedulerTaskAdmission(async operation => {
+    const liveIndex = schedulerRuntime.tasks.indexOf(found.task);
+    if (liveIndex < 0) throw schedulerStorageFailure('task_changed');
+    schedulerRuntime.tasks.splice(liveIndex, 1);
+    await schedulerSaveTasks(operation);
+  });
   schedulerEnsureTimer();
   schedulerEmitChanged(removed.id, 'deleted', '');
   stewardAppendDecision({
@@ -338,7 +364,7 @@ async function schedulerOnReminderDue(schedRow) {
   // 正文由下单方写死:安静卡「稍后」建的那条把「来自你 N 分钟前按的『稍后』」整句写进 payload.text
   // (i18n 在客户端做,服务端不拼第二份文案)。这里只清洗与截断。
   const text = stewardClipSummary(stewardSanitizeText(raw.text || '')).slice(0, SCHEDULER_INBOX_TEXT_MAX);
-  const title = stewardSanitizeText(raw.title || '').slice(0, 120);
+  const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 120);   // 150 审查 2
   const summary = text || title;
   return schedulerInboxAppend({
     sessionId: sourceRef ? sourceRef.sessionId : '',
@@ -364,7 +390,12 @@ async function schedulerOnReminderDue(schedRow) {
 const SCHEDULER_NOTICE_TEXT = Object.freeze({
   skipped: title => `定时任务《${title}》错过了这一次,已经跳过`,
   tripped: title => `定时任务《${title}》连着失败三次,已经自动停用`,
-  needs_you: title => `定时任务《${title}》要你批准之后才跑得下去`,
+  // needs_you 有两种:等你批准(permission_denied),与回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED)。
+  // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
+  needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
+    ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+    : `定时任务《${title}》要你批准之后才跑得下去`,
+  failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
 async function schedulerOnSchedulerNotice(schedRow) {
@@ -372,8 +403,8 @@ async function schedulerOnSchedulerNotice(schedRow) {
   const kind = String(raw.kind || '');
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
-  const title = stewardSanitizeText(raw.title || '').slice(0, 60) || '(未命名)';
-  const summary = stewardClipSummary(make(title));
+  const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
+  const summary = stewardClipSummary(make(title, String(raw.reason || '')));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。

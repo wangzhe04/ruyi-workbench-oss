@@ -33,13 +33,26 @@ export const ANTHROPIC_THINKING_CHOICES = Object.freeze(['', 'adaptive', 'off'])
 
 export const PROVIDER_API_STYLE_IDS = Object.freeze(Object.keys(PROVIDER_API_STYLES));
 
+export function isProviderApiStyle(value) {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PROVIDER_API_STYLES, value);
+}
+
 // 与服务端 normalizeProviderApiStyle 同一口径:登记过的键原样,其余(缺失、空串、大小写不对、原型链名字、非字符串)一律缺省。
 export function normalizeProviderApiStyle(value) {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PROVIDER_API_STYLES, value) ? value : PROVIDER_API_STYLE_DEFAULT;
+  return isProviderApiStyle(value) ? value : PROVIDER_API_STYLE_DEFAULT;
 }
 
 export function providerApiStyleMeta(value) {
   return PROVIDER_API_STYLES[normalizeProviderApiStyle(value)];
+}
+
+// Display only for a known configured endpoint. The label describes its selected
+// wire protocol; it does not verify the vendor behind a URL or a model identifier.
+export function providerDisplayLabel(provider, translate) {
+  if (!provider || typeof provider !== 'object') return '';
+  const label = String(provider.label || provider.id || '');
+  if (!label) return '';
+  return label + ' · ' + translate(providerApiStyleMeta(provider.apiStyle).labelKey);
 }
 
 // 用户往 Base URL 里粘的常是完整端点:剥掉端点后缀,只留到服务商要的 base(与服务端拼端点的口径一致:
@@ -96,4 +109,30 @@ export function stepAutoProviderStyle(state, url) {
 export function isAnthropicOfficialUrl(url) {
   const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^:/?#]+)/i.exec(String(url || '').trim());
   return Boolean(m && m[1].toLowerCase() === 'api.anthropic.com');
+}
+
+// 服务商地址是不是本机 / 局域网(回环、RFC1918、链路本地、CGNAT、*.local 等内网后缀、单标签主机名)。与服务端
+// 04h providerBaseIsLocalOrLan 逐字同判据(dev-harness/unit/local-context-window.test.js 逐条比对两边)。前端只用它决定
+// 「按本机端点说明上下文窗口」与电量表最后兜底的猜测口径(本机不抬到 1M);不是安全判据。解析不了 → false(按远端处理)。
+const PROVIDER_LAN_HOST_SUFFIXES = ['.localhost', '.local', '.lan', '.internal', '.localdomain', '.home.arpa'];
+export function providerBaseIsLocalOrLan(baseUrl) {
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(String(baseUrl || '').trim());
+  const host = String(m ? m[1] : '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (!host) return false;
+  if (host === 'localhost' || PROVIDER_LAN_HOST_SUFFIXES.some(suffix => host.endsWith(suffix))) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = v4.slice(1).map(Number);
+    return a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  if (host.includes(':')) {
+    if (host === '::1' || host === '::') return true;
+    if (/^f[cd][0-9a-f]{0,2}:/.test(host) || /^fe[89ab][0-9a-f]?:/.test(host)) return true;
+    const dotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+    if (dotted) return providerBaseIsLocalOrLan('http://' + dotted[1]);
+    const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (hex) { const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16); return providerBaseIsLocalOrLan(`http://${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`); }
+    return false;
+  }
+  return !host.includes('.');
 }

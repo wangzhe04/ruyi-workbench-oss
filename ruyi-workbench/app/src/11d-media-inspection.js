@@ -7,21 +7,388 @@ const MediaInspection = (() => {
   const cache = new Map();
   const finite = value => Number.isFinite(Number(value)) ? Number(value) : null;
   const bounded = (value, fallback, low, high) => value == null || !Number.isFinite(Number(value)) ? fallback : Math.max(low, Math.min(high, Number(value)));
+  const VIDEO_FORMATS = new Map([
+    ['.mp4', 'mov'], ['.m4v', 'mov'], ['.mov', 'mov'],
+    ['.mkv', 'matroska'], ['.webm', 'matroska'], ['.avi', 'avi'],
+  ]);
+  const MAX_VIDEO_FRAMES = 24;
+  const MAX_VIDEO_START_SECONDS = 86400;
+  const MAX_VIDEO_INTERVAL_SECONDS = 30;
+  const MAX_VIDEO_TARGET_MS = (MAX_VIDEO_START_SECONDS + (MAX_VIDEO_FRAMES - 1) * MAX_VIDEO_INTERVAL_SECONDS) * 1000;
+  const VIDEO_FAILURES = Object.freeze({
+    video_format_unsupported: 'Use a local MP4, M4V, MOV, MKV, WebM or AVI video file.',
+    video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30. For videoMode:frames use as:image with firstFrame and exclusive endFrame only, plus optional overviewCount (24 total, 4 protected). For adaptive use as:image with optional frameCount and up to 8 priorityRanges in milliseconds.',
+    video_source_invalid: 'Use a nonempty local video file of at most 128 MiB.',
+    video_decoder_unavailable: 'The verified offline video decoder is unavailable.',
+    video_decode_failed: 'The local decoder could not read this video track.',
+    video_duration_unavailable: 'The video duration could not be estimated. Specify startSeconds and intervalSeconds to read a time window.',
+    video_no_frames: 'No video frame was decoded in the requested time window.',
+    video_timestamp_invalid: 'The decoder could not establish a usable video timeline.',
+    video_limits_exceeded: 'The video exceeds the local frame decoding limits. Adaptive scans at most 6000 frames. Request a window or an overview instead.',
+  });
+  const videoFailure = code => ({ ok: false, code, error: VIDEO_FAILURES[code] });
+  // 先说这一次错在哪、该怎么写,再附完整规则:只念规则时,模型会把几种写法混着连试好几次。
+  function videoOptionsFailure(args, maxFrames) {
+    const given = keys => keys.filter(key => args[key] !== undefined && args[key] !== false).join(', ');
+    const whole = 'For stills over the whole clip use as:image, videoMode:overview and frameCount.';
+    let problem = '';
+    if (args.videoMode === 'frames') {
+      const extra = given(['startSeconds', 'intervalSeconds', 'frameCount', 'subtitleStream', 'priorityRanges', 'includeTrackInfo']);
+      const range = [args.endFrame, args.firstFrame, args.overviewCount ?? 0];
+      const asked = range.every(Number.isSafeInteger) ? range[0] - range[1] + range[2] : 0;
+      if (extra) problem = `videoMode:frames does not take ${extra}. ${whole}`;
+      else if (asked > maxFrames) problem = `videoMode:frames returns every frame of the range: ${asked} asked, at most ${maxFrames} here. ${whole}`;
+    } else {
+      const extra = given(['firstFrame', 'endFrame', 'overviewCount']);
+      if (extra) problem = `Only videoMode:frames takes ${extra}. ${whole}`;
+      else if (args.frameCount > maxFrames) problem = `frameCount is at most ${maxFrames} here.`;
+    }
+    const failure = videoFailure('video_options_invalid');
+    return problem ? { ...failure, error: `${problem} ${failure.error}` } : failure;
+  }
+
+  const isVideoPath = file => VIDEO_FORMATS.has(nodePath.extname(file).toLowerCase());
+
+  function videoTargets({ startSeconds = 0, frameCount = 3, intervalSeconds = 1 }) {
+    if (!Number.isFinite(startSeconds) || startSeconds < 0 || startSeconds > MAX_VIDEO_START_SECONDS
+      || !Number.isInteger(frameCount) || frameCount < 1 || frameCount > MAX_VIDEO_FRAMES
+      || !Number.isFinite(intervalSeconds) || intervalSeconds < 0.25 || intervalSeconds > MAX_VIDEO_INTERVAL_SECONDS) return null;
+    const start = Math.round(startSeconds * 1000), step = Math.round(intervalSeconds * 1000);
+    return Array.from({ length: frameCount }, (_, index) => start + index * step);
+  }
+
+  function isVideoFrame(data, encoding) {
+    if (typeof data !== 'string' || data.length > Math.ceil(4 * 1024 * 1024 / 3) * 4
+      || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return false;
+    const bytes = Buffer.from(data, 'base64');
+    try {
+      if (bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== data) return false;
+      const format = encoding === 'jpeg' ? bytes[0] === 255 && bytes[1] === 216
+        : bytes.length >= 33 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+          && bytes.readUInt32BE(8) === 13 && bytes.toString('ascii', 12, 16) === 'IHDR';
+      const size = format && VisualPipeline.imageSizeFromBuffer(bytes);
+      return !!size && size.width >= 1 && size.width <= 960 && size.height >= 1 && size.height <= 960;
+    } finally { bytes.fill(0); }
+  }
+
+  function indexedVideoRequest(args, maxFrames, encoding) {
+    const { firstFrame, endFrame, overviewCount = 0 } = args;
+    if (args.as !== 'image' || args.includeImages === false || args.includeTrackInfo
+      || ['startSeconds', 'intervalSeconds', 'frameCount', 'subtitleStream'].some(key => args[key] !== undefined)
+      || !Number.isSafeInteger(firstFrame) || !Number.isSafeInteger(endFrame) || !Number.isSafeInteger(overviewCount)
+      || firstFrame < 0 || firstFrame >= endFrame || endFrame > 12000 || overviewCount < 0
+      || endFrame - firstFrame + overviewCount > maxFrames) return null;
+    return { firstFrame, endFrame, overviewCount, encoding };
+  }
+
+  function adaptiveVideoRequest(args, count, encoding) {
+    const { priorityRanges = [] } = args;
+    if (args.as !== 'image' || args.includeImages === false || args.includeTrackInfo
+      || ['startSeconds','intervalSeconds','subtitleStream','subtitleDurationSeconds'].some(k => args[k] !== undefined)
+      || !Array.isArray(priorityRanges) || priorityRanges.length > 8) return null;
+    const windows = [];
+    for (const range of priorityRanges) {
+      if (!range || Array.isArray(range) || Object.keys(range).length !== 2
+        || !Number.isSafeInteger(range.startMs) || !Number.isSafeInteger(range.endMs)
+        || range.startMs < 0 || range.endMs <= range.startMs || range.endMs > MAX_VIDEO_START_SECONDS * 1000) return null;
+      windows.push([range.startMs, range.endMs]);
+    }
+    return { priorityRanges: windows, count, encoding };
+  }
+
+  function adaptiveVideoResult(result, request, video) {
+    const { count, encoding, priorityRanges } = request;
+    const { indexedCount, lastTimestampUs, frames } = result || {};
+    if (result?.ok !== true || !video || !Number.isSafeInteger(indexedCount) || indexedCount < 2 || indexedCount > 6000
+      || !Number.isSafeInteger(lastTimestampUs) || lastTimestampUs <= 0 || lastTimestampUs > 86400000000
+      || !Array.isArray(frames) || !frames.length || frames.length > count || result.budgetReached) return videoFailure('video_decode_failed');
+    const sampledFrames = [], timestampUs = [], decisions = [];
+    for (const frame of frames) {
+      if (!frame) return videoFailure('video_decode_failed');
+      const { frameIndex, timestampUs: t, reason, changePermille } = frame;
+      if (!Number.isSafeInteger(frameIndex) || frameIndex < 0 || frameIndex >= indexedCount
+        || !Number.isSafeInteger(t) || t < 0 || t > lastTimestampUs || (t === lastTimestampUs) !== (frameIndex === indexedCount - 1)
+        || (sampledFrames.length && (frameIndex <= sampledFrames.at(-1) || t <= timestampUs.at(-1)))
+        || !Number.isSafeInteger(changePermille) || changePermille < 0 || changePermille > 1000
+        || (frameIndex === 0 && changePermille !== 0)
+        || !['priority','context','motion','change','before_change'].includes(reason)
+        || (reason === 'priority' && !priorityRanges.some(([a,b]) => a * 1000 <= t && t < b * 1000))
+        || (reason === 'change' && changePermille < 140) || (reason === 'motion' && changePermille < 4)
+        || !isVideoFrame(frame[encoding], encoding)) return videoFailure('video_decode_failed');
+      sampledFrames.push(frameIndex);
+      timestampUs.push(t);
+      decisions.push({ frameIndex, reason, changePermille });
+    }
+    // Derive coverage locally from delivered PTS. The first-pass visual scan
+    // never counts as a model observation, even if it inspected every frame.
+    const priorityCoverage = priorityRanges.map(([startMs, endMs]) => ({ startMs, endMs,
+      sampledFrames: sampledFrames.filter((_,i) => startMs * 1000 <= timestampUs[i] && timestampUs[i] < endMs * 1000) }));
+    const missed = priorityCoverage.filter(row => !row.sampledFrames.length).length;
+    const sampledSeconds = timestampUs.map(t => t / 1000000);
+    const coverage = { indexedCount, lastTimestampUs, frameBudget: count, sampledFrames, sampledSeconds, decisions,
+      missedPriorityCount: missed, fullVideo: false, audioIncluded: false, subtitlesIncluded: false, containerMetadataIncluded: false };
+    const rlink = { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills', strategy: 'adaptive',
+      clock: 'decoder', frameIndices: sampledFrames, timestampUs, priorityCoverage,
+      checks: [{ name: 'frame_selection', status: 'passed' }] };
+    return { ok: true, mode: 'video', video, coverage, rlink,
+      content: 'Adaptive stills only at ' + sampledSeconds.join(', ') + ' seconds. '
+        + missed + ' priority windows without a still. No evidence between samples, no audio, subtitles or container tags.',
+      images: frames.map(frame => ({ name: 'frame-' + frame.frameIndex + (encoding === 'jpeg' ? '.jpg' : '.png'),
+        mimeType: 'image/' + encoding, data: frame[encoding] })) };
+  }
+
+  // Only release the requested indices, never a partial window or an
+  // approximate neighbour. Reconstruct the expected union independently.
+  function indexedVideoResult(result, request, video) {
+    const { firstFrame, endFrame, overviewCount, encoding } = request;
+    const indexedCount = result?.indexedCount;
+    if (result?.ok !== true || !video || !Array.isArray(result.frames) || result.budgetReached
+      || (overviewCount ? !Number.isSafeInteger(indexedCount) || indexedCount < Math.max(2, endFrame) || indexedCount > 6000
+        : indexedCount !== null)) return videoFailure('video_decode_failed');
+    const indices = new Set(Array.from({ length: endFrame - firstFrame }, (_, i) => firstFrame + i));
+    for (let i = 0; i < overviewCount; i++) indices.add(Math.floor(i * indexedCount / overviewCount));
+    const sampledFrames = [...indices].sort((a, b) => a - b);
+    if (result.frames.length !== sampledFrames.length || !result.frames.every((frame, i) =>
+      frame?.frameIndex === sampledFrames[i] && Number.isSafeInteger(frame.timestampUs)
+      && frame.timestampUs >= 0 && frame.timestampUs <= 86400000000
+      && (!i || frame.timestampUs > result.frames[i - 1].timestampUs)
+      && isVideoFrame(frame[encoding], encoding))) return videoFailure('video_decode_failed');
+    const timestampUs = result.frames.map(frame => frame.timestampUs);
+    const coverage = { firstFrame, endFrame, overviewCount, indexedCount, sampledFrames,
+      sampledSeconds: timestampUs.map(value => value / 1000000), fullVideo: false, audioIncluded: false,
+      subtitlesIncluded: false, containerMetadataIncluded: false };
+    const rlink = { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills',
+      range: [firstFrame, endFrame], frameIndices: sampledFrames, timestampUs, clock: 'decoder',
+      checks: [{ name: 'frame_selection', status: 'passed' }] };
+    return { ok: true, mode: 'video', video, coverage, rlink,
+      content: 'Stills in decoded frame order (zero-based): ' + sampledFrames.join(', ')
+        + '. Selection verified locally. Audio, subtitles and container tags excluded.',
+      images: result.frames.map(frame => ({ name: 'frame-' + frame.frameIndex + (encoding === 'jpeg' ? '.jpg' : '.png'),
+        mimeType: 'image/' + encoding, data: frame[encoding] })) };
+  }
+
+  function videoMetadata(metadata) {
+    return metadata && Number.isSafeInteger(metadata.width) && metadata.width > 0
+      && Number.isSafeInteger(metadata.height) && metadata.height > 0 && metadata.width * metadata.height <= 8294400
+      ? { width: metadata.width, height: metadata.height,
+        estimatedFps: Number.isFinite(metadata.estimatedFps) && metadata.estimatedFps > 0 && metadata.estimatedFps <= 240 ? metadata.estimatedFps : null,
+        estimatedDurationMs: Number.isSafeInteger(metadata.estimatedDurationMs) && metadata.estimatedDurationMs > 0 &&
+          metadata.estimatedDurationMs <= 86400000 ? metadata.estimatedDurationMs : null } : null;
+  }
+
+  // The caller supplies an authorized, bounded snapshot. Only its bytes and the
+  // selected demuxer reach the verified worker, never the source path.
+  async function videoFrames(file, args = {}, signal, bytes) {
+    const format = VIDEO_FORMATS.get(nodePath.extname(file).toLowerCase());
+    if (!format) return videoFailure('video_format_unsupported');
+    const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
+    const indexed = args.videoMode === 'frames', adaptive = args.videoMode === 'adaptive';
+    if (args.videoMode === 'native' || (!adaptive && args.priorityRanges !== undefined)) return videoOptionsFailure(args, maxFrames);
+    if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoOptionsFailure(args, maxFrames);
+    const visual = args.as === 'image' || args.as === undefined;
+    const useOverview = !visual || args.videoMode === 'overview' || (args.as === 'image' && !args.videoMode &&
+      args.startSeconds === undefined && args.intervalSeconds === undefined && args.frameCount === undefined);
+    const count = args.frameCount ?? (args.protectedVideo ? 4 : 12);
+    const encoding = (useOverview || indexed || adaptive) && visual && !args.protectedVideo ? 'jpeg' : 'png';
+    if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoOptionsFailure(args, maxFrames);
+    const request = indexed ? indexedVideoRequest(args, maxFrames, encoding)
+      : adaptive ? adaptiveVideoRequest(args, count, encoding)
+      : useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
+    if (!request) return videoOptionsFailure(args, maxFrames);
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) return videoFailure('video_source_invalid');
+    signal?.throwIfAborted();
+    if (args.subtitleStream !== undefined) return videoSubtitles(format, args, bytes, signal);
+    if (typeof MediaImageHooks === 'undefined' || typeof MediaImageHooks.runLocalMediaHelper !== 'function') {
+      return videoFailure('video_decoder_unavailable');
+    }
+    const whitelist = format === 'matroska' ? 'matroska,webm' : format;
+    const captureOptions = `protocol_whitelist;ruyi-no-external-io|format_whitelist;${whitelist}|input_format;${format}|max_pixels;8294400`
+      + (format === 'mov' ? '|enable_drefs;0|use_absolute_path;0' : '');
+    const result = await MediaImageHooks.runLocalMediaHelper('native-video-read.py', [format, JSON.stringify(request)], bytes, {
+      signal, timeoutMs: 30000, maxBytes: 18 * 1024 * 1024,
+      env: { OPENCV_FFMPEG_CAPTURE_OPTIONS: captureOptions, OPENCV_LOG_LEVEL: 'SILENT' },
+    });
+    signal?.throwIfAborted();
+    if (result?.ok === false && Object.hasOwn(VIDEO_FAILURES, result.code)) return videoFailure(result.code);
+    const video = videoMetadata(result?.metadata);
+    if (indexed || adaptive) {
+      const view = indexed ? indexedVideoResult(result, request, video) : adaptiveVideoResult(result, request, video);
+      if (view.ok && !args.protectedVideo) view.rlink.sourceSha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+      return view;
+    }
+    const targets = useOverview ? result?.targets : request;
+    const pendingVisual = visual && (!Array.isArray(result?.frames) || !result.frames.length);
+    if (result?.ok !== true || !Array.isArray(targets) || targets.length > maxFrames || pendingVisual
+      || !Array.isArray(result.frames) || result.frames.length > targets.length
+      || !targets.every((value, i) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_VIDEO_TARGET_MS && (!i || value > targets[i - 1]))
+      || !result.frames.every((frame, index) => targets.includes(frame?.requestedMs)
+        && (!index || frame.requestedMs > result.frames[index - 1].requestedMs)
+        && Number.isSafeInteger(frame.timestampMs) && frame.timestampMs >= frame.requestedMs
+        && frame.timestampMs <= frame.requestedMs + 5000 && (!index || frame.timestampMs > result.frames[index - 1].timestampMs)
+        && isVideoFrame(frame[encoding], encoding))) return videoFailure('video_decode_failed');
+    const requestedSeconds = targets.map(value => value / 1000);
+    const sampledSeconds = result.frames.map(frame => frame.timestampMs / 1000);
+    const observed = new Set(result.frames.map(frame => frame.requestedMs));
+    const missedSeconds = targets.filter(value => !observed.has(value)).map(value => value / 1000);
+    const coverage = { requestedSeconds, sampledSeconds, missedSeconds, fullVideo: false,
+      audioIncluded: false, subtitlesIncluded: false, containerMetadataIncluded: false };
+    const content = (sampledSeconds.length
+      ? 'Video stills at decoded timestamps ' + sampledSeconds.join(', ') + ' seconds. Only the returned frames were sampled.'
+      : 'Video track metadata. Use as:image and videoMode:overview for representative stills.')
+      + (missedSeconds.length ? ' No frame was returned for requested times ' + missedSeconds.join(', ') + ' seconds.' : '')
+      + ' Audio, subtitle tracks and container tags were excluded.';
+    if (useOverview && (!video || (visual ? targets.length > count : targets.length !== 0))) return videoFailure('video_decode_failed');
+    const trackIndex = args.includeTrackInfo === true
+      ? args.protectedVideo ? { status: 'privacy_restricted' } : await videoTrackIndex(format, bytes, signal)
+      : null;
+    // Seek-based stills carry the same source hash as adaptive and exact reads
+    // outside privacy mode, so a HyperLink timeline window read can still be
+    // checked against the layer's registered sha256.
+    const rlink = visual && !args.protectedVideo ? { schema: 'ruyi.hyperlink.v1', profile: 'video', type: 'video.stills',
+      strategy: useOverview ? 'overview' : 'window', sourceSha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex') } : null;
+    return { ok: true, mode: 'video', content, coverage, ...(video ? { video } : {}),
+      ...(trackIndex ? { trackIndex } : {}), ...(rlink ? { rlink } : {}),
+      ...(result.budgetReached ? { imageBudgetReached: true, nextStartSeconds: missedSeconds[0] } : {}),
+      images: result.frames.map((frame, index) => ({ name: 'frame-' + (index + 1) + '.png', mimeType: 'image/' + encoding, data: frame[encoding] })) };
+  }
+
+  async function videoTrackIndex(format, bytes, signal) {
+    const probe = await locate('ffprobe');
+    if (!probe.available) return { status: 'dependency_missing', hint: probe.hint };
+    signal?.throwIfAborted();
+    const mov = format === 'mov' ? ['-enable_drefs', '0', '-use_absolute_path', '0'] : [];
+    const result = await run(probe.path, ['-v', 'error', '-protocol_whitelist', 'pipe', '-f', format, ...mov,
+      '-show_entries', 'stream=index,codec_type,codec_name,width,height,channels:chapter=start_time,end_time',
+      '-of', 'json', 'pipe:0'], { input: bytes, signal, timeoutMs: 10000, maxStdout: 128 * 1024 });
+    signal?.throwIfAborted();
+    if (!result.ok) return { status: 'unavailable' };
+    try {
+      const index = JSON.parse(result.stdout);
+      const supported = new Set(['video', 'audio', 'subtitle']);
+      const tracks = (Array.isArray(index.streams) ? index.streams : []).filter(row => row && supported.has(row.codec_type)
+        && Number.isSafeInteger(row.index) && row.index >= 0);
+      const chapters = (Array.isArray(index.chapters) ? index.chapters : []).map(row => ({
+        startSeconds: finite(row?.start_time), endSeconds: finite(row?.end_time),
+      })).filter(row => row.startSeconds !== null && row.startSeconds >= 0 && row.endSeconds > row.startSeconds);
+      let subtitleOrdinal = 0;
+      return { status: 'ready', truncated: tracks.length > 128 || chapters.length > 128,
+        tracks: tracks.slice(0, 128).map(row => ({ index: row.index, kind: row.codec_type,
+          ...(row.codec_type === 'subtitle' ? { subtitleOrdinal: subtitleOrdinal++ } : {}),
+          ...(/^[a-z0-9_]{1,40}$/i.test(row.codec_name) ? { codec: row.codec_name } : {}),
+          ...(Number.isSafeInteger(row.channels) && row.channels > 0 ? { channels: row.channels } : {}) })),
+        chapters: chapters.slice(0, 128) };
+    } catch { return { status: 'unavailable' }; }
+  }
+
+  async function videoSubtitles(format, args, bytes, signal) {
+    const stream = args.subtitleStream;
+    const start = args.startSeconds ?? 0;
+    const duration = args.subtitleDurationSeconds ?? 120;
+    if (args.protectedVideo) return { ok: false, code: 'privacy.media_not_supported',
+      hint: 'Use a separate text subtitle file for protected reads.' };
+    if (args.as === 'image' || !Number.isInteger(stream) || stream < 0 || stream > 63
+      || !Number.isFinite(start) || start < 0 || start > 86400
+      || !Number.isFinite(duration) || duration < 1 || duration > 600) {
+      return { ok: false, code: 'video_options_invalid', hint: 'Use as:text with subtitleStream 0–63 and subtitleDurationSeconds 1–600.' };
+    }
+    const ffmpeg = await locate('ffmpeg');
+    if (!ffmpeg.available) return { ok: false, code: 'dependency_missing', hint: ffmpeg.hint };
+    const mov = format === 'mov' ? ['-enable_drefs', '0', '-use_absolute_path', '0'] : [];
+    const result = await run(ffmpeg.path, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'pipe', '-f', format,
+      ...mov, '-i', 'pipe:0', '-ss', String(start), '-t', String(duration), '-map', '0:s:' + stream,
+      '-map_metadata', '-1', '-map_chapters', '-1', '-f', 'webvtt', 'pipe:1'],
+      { input: bytes, signal, timeoutMs: 20000, maxStdout: 48000 });
+    signal?.throwIfAborted();
+    if (!result.ok || !result.stdout.startsWith('WEBVTT')) return { ok: false, code: 'video_subtitles_unavailable',
+      hint: 'Check the stream ordinal, choose a text subtitle track, or request a shorter window.' };
+    return { ok: true, mode: 'video-subtitles', format: 'webvtt', subtitleStream: stream,
+      startSeconds: start, windowSeconds: duration, timestampsRelativeToStart: true,
+      content: result.stdout.replace(/\\r\\n/g, '\\n').trimEnd() + '\\n' };
+  }
+
+  function encodeFbxPreview(hex) {
+    const side = 256;
+    if (typeof hex !== 'string' || hex.length !== side * side * 2 || !/^[a-f0-9]+$/.test(hex)) throw Error('invalid preview');
+    const pixels = Buffer.from(hex, 'hex'), scanlines = Buffer.alloc(side * (side + 1));
+    for (let row = 0; row < side; row++) pixels.copy(scanlines, row * (side + 1) + 1, row * side, (row + 1) * side);
+    function chunk(type, data) {
+      const buffer = Buffer.alloc(12 + data.length);
+      buffer.writeUInt32BE(data.length);
+      buffer.write(type, 4, 'ascii');
+      data.copy(buffer, 8);
+      buffer.writeUInt32BE(crc32(buffer.subarray(4, 8 + data.length)), 8 + data.length);
+      return buffer;
+    }
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(side);
+    header.writeUInt32BE(side, 4);
+    header[8] = 8;
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+      chunk('IDAT', require('zlib').deflateSync(scanlines)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+  }
+
+  async function inspectFbx(args, bytes, signal) {
+    const section = args.fbxSection ?? 'nodes';
+    const offset = args.offset ?? 0, limit = args.limit ?? 24;
+    const node = args.fbxNodeId ?? 0, animation = args.fbxAnimationId ?? 0, time = args.fbxTimeSeconds ?? 0;
+    if (!['nodes', 'animations', 'materials', 'textures'].includes(section)
+      || !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000
+      || !Number.isSafeInteger(limit) || limit < 1
+      || ![node, animation].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff)
+      || !Number.isFinite(time) || Math.abs(time) > 86400) return { ok: false, code: 'fbx_options_invalid' };
+    const exe = nodePath.join(externalRoot(), 'resources', 'native-fbx', 'ruyi-fbx-inspect.exe');
+    const available = process.platform === 'win32' && await io.lstat(exe).then(stat => stat.isFile(), () => false);
+    if (!available) return { ok: false, code: 'fbx_reader_unavailable', hint: 'Use a Windows package with the offline FBX reader, or build it with tools/build-fbx.ps1.' };
+    const visual = args.as === 'image';
+    const result = await run(exe, [section, offset, Math.min(limit, 64), visual ? 'preview' : 'summary', node, animation, time].map(String),
+      { input: bytes, signal, timeoutMs: 25000, maxStdout: 1024 * 1024 });
+    signal?.throwIfAborted();
+    if (!result.ok) return { ok: false, code: result.timedOut ? 'fbx_read_timeout' : 'fbx_read_failed' };
+    try {
+      const { previews, ...scene } = JSON.parse(result.stdout);
+      if (scene.ok !== true) return { ok: false, code: ['fbx_parse_failed', 'fbx_source_invalid', 'fbx_budget_exceeded',
+        'fbx_animation_range'].includes(scene.code) ? scene.code : 'fbx_read_failed' };
+      const views = ['x-y', 'x-z', 'z-y'];
+      if (visual && (!Array.isArray(previews) || previews.length !== views.length)) {
+        return { ok: false, code: 'fbx_preview_unavailable', hint: 'The selected scene or node has no previewable mesh vertices. Read the scene as text.' };
+      }
+      const images = visual ? previews.map((view, i) => ({ name: views[i] + '.png', mimeType: 'image/png', data: encodeFbxPreview(view) })) : [];
+      return { ...scene, mode: 'fbx', section, offset, ...(node ? { boundsNodeId: node } : {}),
+        ...(animation ? { localPose: { animationId: animation, timeSeconds: time } } : {}),
+        ...(visual ? { views, images } : {}),
+        content: visual ? 'Orthographic wireframe previews in the source axes, at rest, with up to 150000 edges per view. No materials, skin deformation, or external files were rendered.'
+          : 'FBX scene inspection. Texture entries describe references; external files were not opened. Use fbxSection and nextOffset to continue.' };
+    } catch { return { ok: false, code: 'fbx_read_failed' }; }
+  }
 
   function run(command, argv, options = {}) {
     return new Promise(resolve => {
-      let stdout = '', stderr = '', finished = false, timedOut = false;
+      let stdout = '', stderr = '', finished = false, timedOut = false, outputExceeded = false;
       let child;
       const done = (code, error) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
-        resolve({ ok: code === 0 && !timedOut, code, timedOut, stdout, stderr, ...(error ? { error: String(error.message || error) } : {}) });
+        options.signal?.removeEventListener('abort', abort);
+        resolve({ ok: code === 0 && !timedOut && !outputExceeded, code, timedOut, stdout, stderr, ...(error ? { error: String(error.message || error) } : {}) });
       };
-      const timer = setTimeout(() => { timedOut = true; if (child) child.kill(); }, options.timeoutMs || 5000);
+      const abort = () => child?.kill();
+      const timer = setTimeout(() => { timedOut = true; abort(); }, options.timeoutMs || 5000);
       try {
         child = childProcess.spawn(command, argv, { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
-        child.stdout.on('data', b => { stdout = (stdout + b.toString()).slice(-262144); });
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', text => {
+          if (options.maxStdout) {
+            if (stdout.length + text.length > options.maxStdout) {
+              outputExceeded = true;
+              abort();
+              return;
+            }
+            stdout += text;
+          } else stdout = (stdout + text).slice(-262144);
+        });
+        options.signal?.addEventListener('abort', abort, { once: true });
+        if (options.signal?.aborted) abort();
         child.stderr.on('data', b => {
           const fragment = b.toString();
           stderr = (stderr + fragment).slice(-32768);
@@ -66,7 +433,7 @@ const MediaInspection = (() => {
       const python = await locate('python', refresh);
       if (python.available) {
         // Locate the wheel's bundled binary without asking imageio to download anything.
-        const result = await run(python.path, ['-I', '-c', 'import importlib.util,pathlib,json; s=importlib.util.find_spec("imageio_ffmpeg"); print(json.dumps([str(p) for p in (pathlib.Path(s.origin).parent/"binaries").glob("ffmpeg-*") if p.is_file()] if s else []))']);
+        const result = await run(python.path, ['-I', '-B', '-c', 'import importlib.util,pathlib,json; s=importlib.util.find_spec("imageio_ffmpeg"); print(json.dumps([str(p) for p in (pathlib.Path(s.origin).parent/"binaries").glob("ffmpeg-*") if p.is_file()] if s else []))']);
         try { executablePaths = await candidates(JSON.parse(result.stdout.trim())); } catch { /* absent wheel */ }
       }
     }
@@ -90,9 +457,18 @@ const MediaInspection = (() => {
   }
 
   async function dependencies(refresh) {
-    const result = {};
+    const result = {}, capabilities = {};
     for (const kind of ['ffmpeg', 'ffprobe', 'chrome', 'python', 'node']) result[kind] = await locate(kind, refresh);
-    return { ok: true, dependencies: result, installsPerformed: false };
+    // 图像遮盖/派生管线(13bc 的原生处理器)能不能真的起来 —— 这决定 file_read 的视觉分支与
+    // 渲染件能不能经保护交付。这里不自己猜:问 13 层注册的 hook;没有 hook(或它抛非预期错)就
+    // 老实说 not_loaded,绝不写 available:true。
+    try {
+      const probe = MediaImageHooks && typeof MediaImageHooks.availability === 'function' ? await MediaImageHooks.availability() : null;
+      // 渲染/遮盖管线的处理器不是「可执行依赖」(没有 hint/path 那套形状),所以放在 capabilities 下,
+      // 不混进 dependencies —— 那个表有既有的逐项形状契约(media-harness.test.js 会逐项断言)。
+      capabilities.imageProcessor = probe && typeof probe.available === 'boolean' ? probe : { available: false, path: null, reason: 'not_loaded' };
+    } catch { capabilities.imageProcessor = { available: false, path: null, reason: 'not_loaded' }; }
+    return { ok: true, dependencies: result, capabilities, installsPerformed: false };
   }
 
   async function checkSyntax(file, content) {
@@ -213,5 +589,5 @@ const MediaInspection = (() => {
       nearClipThresholdDbfs: -0.1, listeningPerformed: false,
       note: 'Objective signal analysis, not listening. Near-clip windows flag sample peaks at or above -0.1 dBFS; they do not prove audible distortion. Use file_read on visual evidence and user playback for subjective review.' };
   }
-  return { dependencies, locate, checkSyntax, inspectAudio, audioCollector };
+  return { dependencies, locate, checkSyntax, inspectAudio, audioCollector, isVideoPath, videoFrames, inspectFbx };
 })();

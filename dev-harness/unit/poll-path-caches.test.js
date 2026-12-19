@@ -111,7 +111,7 @@ function referenceDigests() {
     nodeCount: Array.isArray(r.nodes) ? r.nodes.length : 0,
     poolPending: (r.taskPool || []).filter(p => p && p.status === 'proposed').length,
     persistenceDegraded: r.persistenceDegraded === true,
-    resumeTier: r.resumeTier || '', pendingReview: !!r.pendingReview,
+    resumeTier: r.resumeTier || '', kind: r.kind || '', pendingReview: !!r.pendingReview,
     anyRunning: Array.isArray(r.nodes) && r.nodes.some(n => n && (n.status === 'running' || n.status === 'waiting_resource')),
   }));
 }

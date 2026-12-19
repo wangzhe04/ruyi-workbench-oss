@@ -38,6 +38,8 @@ function normalizeAgentResource(value, cwd) {
   const colon = raw.indexOf(':');
   if (colon < 0) { type = raw.toLowerCase(); }
   else { type = raw.slice(0, colon).toLowerCase(); target = raw.slice(colon + 1); }
+  // A Motion Engine editor project alias granted on that machine (never a path).
+  if (type === 'toolbox-editor' && /^[a-z][a-z0-9_-]{0,31}$/.test(target)) return { type, target, mode, key: 'toolbox-editor:' + target, label: 'toolbox-editor:' + target };
   if (type === 'desktop') return { type, target: 'global', mode, key: 'desktop', label: 'desktop' };
   if (type === 'browser') {
     target = String(target || 'default').trim().toLowerCase() || 'default';
@@ -101,6 +103,72 @@ function groupHoldsLease(group) {
   for (const [, lease] of resourceLeases) if (lease.group === group) return true;
   return false;
 }
+// A workflow slot pays for active work. Parked promises retain their node id
+// and must reacquire a slot atomically with a lease before resuming execution.
+function createWorkflowResourcePool(concurrency) {
+  const limit = Math.max(1, Math.floor(Number(concurrency) || 1));
+  let active = 0, parked = 0, changed = false, listener;
+  // Record every change, even when a listener is pending. The scheduler races next() against a poll
+  // timer; a listener orphaned by that race would otherwise absorb the next wake-up (for example a park
+  // during `await saveAgentRun`) and the following next() would sleep through it. At worst a consumed
+  // wake-up costs one extra scheduler pass.
+  function wake() {
+    changed = true;
+    if (!listener) return;
+    const { resolve } = listener;
+    listener = null;
+    resolve();
+  }
+  function next() {
+    if (changed) { changed = false; return Promise.resolve(); }
+    if (!listener) {
+      const entry = {};
+      entry.promise = new Promise(resolve => { entry.resolve = resolve; });
+      listener = entry;
+    }
+    return listener.promise;
+  }
+  function admit() {
+    if (active >= limit) return null;
+    active++;
+    let state = 'active';
+    return {
+      park() {
+        if (state !== 'active') return;
+        state = 'parked'; active--; parked++; wake();
+      },
+      resume() {
+        if (state === 'active') return true;
+        if (state !== 'parked' || active >= limit) return false;
+        state = 'active'; active++; parked--; wake();
+        return true;
+      },
+      finish() {
+        if (state === 'finished') return;
+        if (state === 'active') active--; else parked--;
+        state = 'finished';
+        if (parked) drainResourceWaiters();
+        wake();
+      },
+    };
+  }
+  return { admit, next, wake, available: () => limit - active, parked: () => parked };
+}
+
+// A parked workflow member whose resources are free but whose run has no free slot ("slot-only") does not
+// reserve those resources against brief tool calls: another thread's file_read must not wait on an idle file
+// until an unrelated crew member finishes. Lifetime leases (a node's declared resources, held while it parks)
+// still queue behind it, so no long hold can slip in front of it. A request that nobody's lease blocks and
+// that waits only behind slot-only members is slot-only too (see drainResourceWaiters).
+function waiterYieldsTo(earlier, later) {
+  return earlier.slotOnly === true && later.lifetime !== true;
+}
+function conflictsWithLifetimeLease(group, resources) {
+  for (const [, lease] of resourceLeases) {
+    if (lease.group !== group && lease.lifetime && resources.some(a => lease.resources.some(b => agentResourcesConflict(a, b)))) return true;
+  }
+  return false;
+}
 function drainResourceWaiters() {
   for (let i = 0; i < resourceWaiters.length;) {
     const waiter = resourceWaiters[i];
@@ -108,12 +176,26 @@ function drainResourceWaiters() {
     // 公平排队(写者不被后来的读者插队)只约束【手里没有租约】的组。握着租约的组不排在任何人后面,只看真正的持有者:
     // 更早的等待者若正等着这个组释放(典型:节点 A 持有 workspace 租约、节点 B 在等它,A 的某次工具调用再要 A 自己
     // workspace 下的文件),排在它后面就是 A 等 B、B 等 A 的死局 —— wouldDeadlock 只给「持有者」建边,看不见排队边。
-    const earlierConflict = !groupHoldsLease(waiter.group)
-      && resourceWaiters.slice(0, i).some(earlier => waiter.resources.some(a => earlier.resources.some(b => agentResourcesConflict(a, b))));
-    if (earlierConflict || resourceBlockers(waiter.group, waiter.resources).length) { i += 1; continue; }
+    const ahead = groupHoldsLease(waiter.group) ? [] : resourceWaiters.slice(0, i).filter(earlier => !waiterYieldsTo(earlier, waiter)
+      && waiter.resources.some(a => earlier.resources.some(b => agentResourcesConflict(a, b))));
+    const held = resourceBlockers(waiter.group, waiter.resources).length > 0;
+    if (ahead.length || held) {
+      // Queued only behind members that lack a slot (a lifetime request keeps its place behind them): nobody
+      // holds what it needs, so it reserves nothing a brief call needs either. Otherwise a lifetime request
+      // (a CLI member's whole-directory lease) would hand the slot shortage of one crew to every thread.
+      waiter.slotOnly = !held && ahead.every(earlier => earlier.slotOnly === true);
+      // Passed over once while it only lacked a slot: when the tool calls that passed it hold its resources,
+      // take the next free slot now and keep the place in line, so a stream of brief calls cannot starve it.
+      // Only tool leases can pass it, and their holders never wait for a workflow slot, so holding a slot
+      // until they finish cannot close a wait cycle. A lifetime holder or a waiter ahead keeps it parked.
+      if (held && !ahead.length && waiter.yielded && !conflictsWithLifetimeLease(waiter.group, waiter.resources)) waiter.slot.resume();
+      i += 1; continue;
+    }
+    if (waiter.slot && !waiter.slot.resume()) { waiter.slotOnly = waiter.yielded = true; i += 1; continue; }
     resourceWaiters.splice(i, 1);
+    if (waiter.expired) { waiter.reject(waiter.expired); continue; }
     const token = makeId('lease');
-    resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso() });
+    resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso(), lifetime: waiter.lifetime === true });
     waiter.resolve(token);
   }
 }
@@ -149,18 +231,39 @@ function wouldDeadlock(group, specs) {
   }
   return false;
 }
-async function acquireResourceLease(group, resources, signal, onWait, timeoutMs) {
+// options.lifetime marks a lease held for a node's whole run, including while it parks (runSubAgent's declared
+// resources). Such a request keeps strict FIFO order; every other request is a brief tool-call lease.
+async function acquireResourceLease(group, resources, signal, onWait, timeoutMs, slot, options = {}) {
+  if (signal?.aborted) throw Object.assign(new Error('resource wait aborted'), { name:'AbortError' });
   const specs = Array.isArray(resources) ? resources : [];
   if (!specs.length) return '';
+  const lifetime = options?.lifetime === true;
   const blockers = resourceBlockers(group, specs);
   // 握着租约的组不排队(理由见 groupHoldsLease / drainResourceWaiters):嵌套的工具级请求只会被真正的持有者挡住。
-  const queuedAhead = groupHoldsLease(group) ? [] : resourceWaiters.filter(waiter => specs.some(a => waiter.resources.some(b => agentResourcesConflict(a, b))));
+  const queuedAhead = groupHoldsLease(group) ? [] : resourceWaiters.filter(waiter => !waiterYieldsTo(waiter, { lifetime })
+    && specs.some(a => waiter.resources.some(b => agentResourcesConflict(a, b))));
   if (!blockers.length && !queuedAhead.length) {
-    const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso() }); return token;
+    const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso(), lifetime }); return token;
   }
-  // 传进来的 signal 已经 aborted 时,下面挂的 'abort' 监听永远不会再触发 —— 入队前先判,免得一个已取消的请求
-  // 无限期挂在队里(还会挡住排在它后面的人)。
-  if (signal && signal.aborted) throw Object.assign(new Error('resource wait aborted'), { name: 'AbortError' });
+  // A model can do other work. Decide against the same snapshot used for admission, before
+  // parking a workflow slot or adding a waiter that would block later unrelated operations.
+  if (!lifetime && options?.yieldOnBusy) {
+    const holder = blockers.length ? resourceLeases.get(blockers[0].token) : null;
+    const ahead = queuedAhead[0];
+    const resourcesInUse = holder?.resources || ahead?.resources || [];
+    const conflict = specs.filter(a => resourcesInUse.some(b => agentResourcesConflict(a,b)));
+    // No internal lease tokens, caller-controlled paths, session titles or tool inputs cross this boundary.
+    const groupLabel = value => String(value || '').replace(/[^a-zA-Z0-9_:-]/g,'').slice(0,160);
+    const busy = {
+      ok:false, code:'resource_busy', executed:false, retryable:true,
+      error:'Resource busy. This tool did not run.',
+      resourceTypes:[...new Set(conflict.map(r=>r.type))],
+      holder:holder ? { group:groupLabel(holder.group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
+      queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
+      hint:'Work on an independent task first. Recheck the target before retrying. Do not repeatedly poll.',
+    };
+    throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy });
+  }
   // v1.x (B1 hardening): before parking a BLOCKED waiter, detect a real wait-for cycle. A cycle can NEVER be
   // drained (drainResourceWaiters would loop forever), so reject at once instead of waiting out the long
   // backstop timeout. This is the primary mechanism; the timeout below is only the extreme-case backstop.
@@ -173,20 +276,316 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs)
   const limit = timeoutMs == null ? RESOURCE_LEASE_TIMEOUT_MS : Number(timeoutMs);
   return new Promise((resolve, reject) => {
     let timer = null;
-    const cleanup = () => { if (timer) { clearTimeout(timer); timer = null; } };
-    const waiter = { group, resources: specs, signal, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
+    const waiter = { group, resources: specs, signal, slot, lifetime, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const remove = error => {
+      const i = resourceWaiters.indexOf(waiter);
+      if (i < 0) return;
+      resourceWaiters.splice(i, 1);
+      waiter.reject(error);
+      drainResourceWaiters();
+    };
+    const abort = () => remove(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' }));
     resourceWaiters.push(waiter);
+    slot?.park();
     if (Number.isFinite(limit) && limit > 0) {
       timer = setTimeout(() => {
-        const i = resourceWaiters.indexOf(waiter); if (i >= 0) resourceWaiters.splice(i, 1);
-        waiter.reject(Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'), { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' }));
+        const error = Object.assign(new Error('资源等待超时(疑似死锁)，已放弃该资源'),
+          { name: 'ResourceTimeoutError', code: 'RESOURCE_TIMEOUT' });
+        if (!slot) return remove(error);
+        // Unblock file users now. A caught tool error may lead to another
+        // model call, so resume the error continuation under the cap.
+        waiter.resources = [];
+        waiter.expired = error;
+        drainResourceWaiters();
       }, limit);
       if (timer && timer.unref) timer.unref();
     }
-    if (signal) signal.addEventListener('abort', () => { const i = resourceWaiters.indexOf(waiter); if (i >= 0) resourceWaiters.splice(i, 1); waiter.reject(Object.assign(new Error('resource wait aborted'), { name: 'AbortError' })); }, { once: true });
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+    // A drain settles the newcomer's slotOnly mark at once. A lifetime request without a slot (a replan review
+    // or a delegated agent declaring its directory) can queue only behind slot-only members; left unmarked
+    // until some unrelated release, it would hold idle files against brief calls for that long. A brief
+    // request without a slot is queued only behind a holder or a waiter that does not yield, so it is never
+    // slot-only and needs no drain.
+    else if (slot || lifetime) drainResourceWaiters();
   });
 }
+// A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
+async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot, modelCall = false) {
+  let waitId;
+  const emit = (state, blockers) => {
+    try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: resources.map(r => r.label), blockers }); }
+    catch { /* A disconnected observer must not retain or lose a lease. */ }
+  };
+  try {
+    const token = await acquireResourceLease(group, resources, signal, blockers => {
+      waitId = makeId('wait');
+      emit('waiting', blockers);
+    }, undefined, slot, { yieldOnBusy: modelCall && process.env.WCW_TOOL_RESOURCE_POLICY !== 'wait' });
+    if (waitId) emit('acquired');
+    return token;
+  } catch (error) {
+    if (waitId) emit('released');
+    throw error;
+  }
+}
+
+// A node's declaration survives retries. The implicit CLI directory is added
+// only for a spawn attempt, using its actual (possibly isolated) directory.
+function workflowNodeResourceSpecs(node, cwd, cliAccess) {
+  const specs = normalizeAgentResources(node.resources, cwd);
+  if (node.engine === 'claude' && cliAccess) {
+    const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
+    if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
+        && resourcePathContains(r.target, root.target))) specs.push(root);
+  }
+  return specs;
+}
+
+// Give scarce dispatch slots to ready nodes that can run together. The actual lease
+// queue still decides ownership, including FIFO order among conflicting requests.
+function preferWorkflowResource(runId, cwd) {
+  const reserved = [];
+  return node => {
+    // The final role and permission ceiling are unknown until CLI preparation.
+    // Forecast an exclusive attempt; the actual grant can narrow it to read.
+    const specs = workflowNodeResourceSpecs(node, cwd, 'write').filter(spec =>
+      node.isolationMode !== 'worktree' || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
+    if (!specs.length) return true;
+    const overlaps = other => specs.some(a => other.some(b => agentResourcesConflict(a, b)));
+    // Coalesce only requests covered by this run's existing wait. Unrelated
+    // resources need their own waiter, otherwise an unlock in another run
+    // would never wake this scheduler.
+    const sameQueue = resourceWaiters.some(w => w.group.startsWith(runId + ':') && overlaps(w.resources));
+    const busy = overlaps(reserved) || resourceBlockers(runId + ':' + node.id, specs).length > 0
+      || resourceWaiters.some(waiter => overlaps(waiter.resources));
+    // Reserve earlier declarations even when deferred so later readers do not pass a waiting writer.
+    reserved.push(...specs);
+    return sameQueue ? 'already-waiting' : !busy;
+  };
+}
 function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
+
+// Share native receipts while the parent turn or any of its workflows is alive.
+// Node ids are only unique within one run. Separate sessions in the same directory
+// still need an explicit ThreadWorkspace grant to exchange notices.
+const liveAgentWorkspaces = new Map();
+function joinAgentWorkspace(session, physical, runId) {
+  const root = process.platform === 'win32' ? physical.toLowerCase() : physical;
+  const key = JSON.stringify([session.id, session.createdAt, root]);
+  let group = liveAgentWorkspaces.get(key);
+  if (!group) {
+    group = { owners: 0, forNode: createAgentWorkspaceChanges(physical) };
+    liveAgentWorkspaces.set(key, group);
+  }
+  group.owners++;
+  const shared = joinSharedWorkspaceWrites();
+  let released = false;
+  return {
+    files: node => withSharedWorkspaceWrites(group.forNode(node, { runId }),
+      shared.files(JSON.stringify([session.id, session.createdAt, runId || '', node]))),
+    release() {
+      if (released) return;
+      released = true;
+      shared.release();
+      if (--group.owners === 0) liveAgentWorkspaces.delete(key);
+    },
+  };
+}
+
+// Process-wide native write receipts keyed by physical path (realpath; case-folded on Windows). Every
+// main turn and crew member of every session also records its writes here, so turns that share a directory
+// concurrently (steward parallel threads, team coordination and delegation turns, separate crews, threads
+// in nested folders) observe each other's writes: a whole-file replacement prepared before another thread
+// wrote is refused with workspace_file_changed instead of silently discarding that write. It answers
+// conflict checks only and discloses no paths, so exchanging change notices still needs a ThreadWorkspace
+// grant. Writes made outside native file tools (external editors, scripts, CLI agents) leave no receipt.
+const sharedWorkspaceWrites = { forNode: null, joined: new Map() };
+function joinSharedWorkspaceWrites() {
+  const shared = sharedWorkspaceWrites;
+  if (!shared.forNode) shared.forNode = createAgentWorkspaceChanges(null);
+  const tracker = shared.forNode, handle = {}, since = tracker.version();
+  shared.joined.set(handle, since);
+  let released = false;
+  return {
+    // Like a ThreadWorkspace member, a participant answers for writes made since its turn or run began.
+    files: identity => tracker(identity, { since }),
+    release() {
+      if (released) return;
+      released = true;
+      shared.joined.delete(handle);
+      if (!shared.joined.size) { if (shared.forNode === tracker) shared.forNode = null; return; }
+      // Writes older than every live participant can no longer conflict with anyone.
+      tracker.prune(Math.min(...shared.joined.values()));
+    },
+  };
+}
+// The receipt view of one participant: its session group (conflicts and change notices) plus the
+// process-wide write receipts (conflicts only). A full read must be current in both.
+function withSharedWorkspaceWrites(local, shared) {
+  return {
+    before: (tool, paths) => local.before(tool, paths) || shared.before(tool, paths),
+    changedSinceRead: file => local.changedSinceRead(file) || shared.changedSinceRead(file),
+    version: () => [local.version(), shared.version()],
+    readFile(file, [version, sharedVersion], missing, complete) {
+      local.readFile(file, version, missing, complete);
+      shared.readFile(file, sharedVersion, missing, complete);
+    },
+    observe(result, paths, scope) {
+      local.observe(result, paths, scope);
+      shared.observe(result, paths, scope);
+    },
+    revoke() { local.revoke(); shared.revoke(); },
+    pending: () => local.pending(),
+    read: recipient => local.read(recipient),
+  };
+}
+
+// The parent participates in two independent groups. A full read must be
+// current in both groups, including when one changes while the read is in flight.
+function parentWorkspaceReceipts(local, threads, scope) {
+  return {
+    before: (tool, paths) => local.before(tool, paths) || threads?.before(tool, paths),
+    version: () => [local.version(), threads?.version()],
+    readFile(file, [version, threadVersion], missing, complete) {
+      local.readFile(file, version, missing, complete);
+      threads?.readFile(file, threadVersion, missing, complete);
+    },
+    observe(result, paths) {
+      local.observe(result, paths, scope);
+      threads?.observe(result, paths);
+    },
+    changedSinceRead: file => local.changedSinceRead(file),
+  };
+}
+
+// Only native file-operation receipts identify
+// a writer; a repository diff cannot distinguish a sibling node from the user.
+// Without a cwd the tracker keys absolute physical paths and keeps no change notices (receipts only).
+function createAgentWorkspaceChanges(cwd) {
+  const latest = new Map(), events = [];
+  const historyLimit = 64;
+  let sequence = 0;
+  function relative(file) {
+    if (typeof file !== 'string' || !file) return '';
+    if (!cwd) return path.isAbsolute(file) ? path.resolve(file) : '';
+    const absolute = path.resolve(cwd, file);
+    if (!pathWithinRoot(absolute, cwd)) return '';
+    return path.relative(cwd, absolute).split(path.sep).join('/');
+  }
+  const key = file => process.platform === 'win32' ? file.toLowerCase() : file;
+  forNode.version = () => sequence;
+  forNode.prune = upTo => { for (const [file, entry] of latest) if (entry.seq <= upTo) latest.delete(file); };
+  return forNode;
+  function forNode(name, { fromNow = false, runId = '', since = 0 } = {}) {
+    const node = runId ? runId + ':' + name : name;
+    const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
+    let cursor = joinedAt, revoked = false;
+    function changed(file, op, scope) {
+      const name = relative(file);
+      if (!name) return;
+      // An in-place change (a merged file_edit) keeps the peer text this node never read. Its own receipt must
+      // not hide that: the node still answers for the peer's change until it reads the file again, or a
+      // whole-file write prepared from its earlier read would pass as an overwrite of its own latest version.
+      const previous = op === 'modify' ? peerChange(file) : null;
+      const unseen = previous ? readOf(previous) : true;
+      const change = { seq: ++sequence, node, runId, op, path: name, scope };
+      const entry = { seq: sequence, node, op, readers: new Map() };
+      if (unseen !== true) Object.assign(entry, { unseenBy: node, unseenRead: unseen });
+      latest.set(key(name), entry);
+      if (!cwd) return;
+      events.push(change);
+      if (events.length > historyLimit) events.shift();
+    }
+    // A change this node must have read before replacing the file: a peer's, or its own merge over a peer's.
+    function peerChange(file) {
+      const entry = latest.get(key(relative(file)));
+      return !revoked && entry && entry.seq > joinedAt && (entry.node !== node || entry.unseenBy === node) ? entry : null;
+    }
+    // undefined: not read since that change; false: read in part; true: read in full.
+    function readOf(entry) {
+      return entry.readers.has(node) ? entry.readers.get(node) : entry.unseenBy === node ? entry.unseenRead : undefined;
+    }
+    return {
+      revoke() {
+        revoked = true;
+        // Withdraw the notice and the departing reader's grants. The write still exists on disk.
+        for (const entry of latest.values()) {
+          entry.readers.delete(node);
+          if (entry.node === node) entry.node = '';
+          if (entry.unseenBy === node) delete entry.unseenBy;
+        }
+        for (let i = events.length - 1; i >= 0; i--) if (events[i].node === node) events.splice(i, 1);
+      },
+      // A lock serializes the primitive; a fresh read also protects a full
+      // replacement prepared from an earlier version while another node edited.
+      before(tool, targets) {
+        if (revoked || !['file_write', 'file_delete', 'file_move', 'file_copy'].includes(tool)) return null;
+        for (const target of targets) {
+          const entry = peerChange(target);
+          if (!entry) continue;
+          const read = readOf(entry);
+          if (read === undefined || (tool === 'file_write' && !read)) {
+            const error = tool === 'file_write'
+              ? '目标文件已变更；请用 file_read 完整读取当前文件再覆盖，或用 file_edit 提交局部修改。'
+              : '目标文件已变更；请用 file_read 重新读取，再基于当前版本修改。';
+            return { ok: false, code: 'workspace_file_changed', error };
+          }
+        }
+        return null;
+      },
+      changedSinceRead(file) {
+        const entry = peerChange(file);
+        return !!entry && readOf(entry) === undefined;
+      },
+      version() { return sequence; },
+      readFile(file, startedAtVersion, missing, complete) {
+        const entry = latest.get(key(relative(file)));
+        if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) {
+          entry.readers.set(node, missing || complete || entry.readers.get(node) === true);
+        }
+      },
+      observe(result, paths, scope) {
+        if (revoked || result?.ok !== true || result.unchanged || result.op === 'skip') return;
+        if (result.op === 'move') changed(paths[0], 'delete', scope);
+        if (result.op === 'move' || result.op === 'copy') changed(paths[1], result.op, scope);
+        else if (['modify', 'create', 'delete'].includes(result.op)) changed(paths[0], result.op, scope);
+      },
+      pending() { return !revoked && events.some(row => row.seq > cursor && row.node !== node); },
+      async read(recipient) {
+        if (revoked) return null;
+        const batch = events.filter(row => row.seq > cursor && row.node !== node);
+        if (!batch.length) return null;
+        let missed = cursor < events[0].seq - 1;
+        cursor = sequence;
+        const rows = [];
+        let size = 0;
+        for (const item of batch.slice().reverse()) {
+          const sameRun = item.runId && item.runId === runId;
+          const row = { node: sameRun ? item.node.slice(runId.length + 1) : item.node, op: item.op, path: workspaceChangeDisplayPath(item.path) };
+          const bytes = Buffer.byteLength(JSON.stringify(row));
+          if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(row.path) || bytes > 512 || size + bytes > 3000 || rows.length >= 16) {
+            missed = true;
+            continue;
+          }
+          rows.unshift(row);
+          size += bytes;
+        }
+        const scopes = [...new Set([...batch.map(row => row.scope), recipient])];
+        try {
+          const prepared = await PrivacyGateway.prepareMultiSourceDisclosure(rows, scopes, { recipient,
+            purpose: 'workflow-workspace-changes', sourceHash: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex') });
+          prepared.assert();
+          return { rows: prepared.value, missed, assert: prepared.assert };
+        } catch { return { rows: [], missed: true }; }
+      },
+    };
+  }
+}
 // 审计 A9:ACC 桌面工具的租约分类。write = 改变桌面/输入状态(独占);read = 只观察屏幕或窗口状态(共享)。
 const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
@@ -209,6 +608,10 @@ const ACC_NON_DESKTOP_TOOLS = new Set([
   'ocr_image', 'ocr_available_languages', 'record_start', 'record_stop', 'macro_list', 'memory_save', 'memory_read', 'memory_list', 'memory_delete',
   'fetch', 'sequential_thinking', 'beep', 'notify_attention', 'play_sound',
 ]);
+const ACC_SERVICE_ONLY_TOOLS = new Set([
+  'audit_tail','diagnostics','safety_info','version_info','list_processes','get_system_info','wait','get_environment_variable',
+  'memory_save','memory_read','memory_list','memory_delete','sequential_thinking','beep','notify_attention','ocr_available_languages',
+]);
 function bridgedDesktopLeaseMode(bare, input) {
   if (ACC_DESKTOP_WRITE_TOOLS.has(bare)) return 'write';
   if (bare === 'ocr_find_text') return input && input.click === true ? 'write' : 'read';   // click=True 才真点击
@@ -216,20 +619,112 @@ function bridgedDesktopLeaseMode(bare, input) {
   if (ACC_NON_DESKTOP_TOOLS.has(bare)) return '';
   return /click|mouse|keyboard|hotkey|ocr|screen|window|desktop|type|press|scroll|drag/.test(bare) ? 'write' : '';   // 表外(第三方 MCP):旧口径
 }
-function inferToolResources(name, args, bridge, cwd, tier) {
+// Native edit/exec tools that act on the workbench's own state rather than the workspace tree: the steward
+// control plane (threads, decisions, runs, schedules, its memory and settings), agent launchers (members
+// take their own leases), the MCP registry, the CLI permission bridge, shell bookkeeping, outbound HTTP and
+// transcription, the session scratchpad and user questions. Before 3.1 they took no lease; the path-less
+// fallback in inferToolResources must not hand them a whole-workspace write lease either, or a steward in a
+// home-directory workspace would queue steward_thread_stop behind the very script it is meant to stop.
+// Unclassified native tools, unknown proxy targets and bridged MCP tools still fail closed;
+// unit/resource-lease-concurrency.test.js lists every native edit/exec tool so a new one gets classified.
+const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
+  'shell_list', 'shell_poll', 'shell_kill', 'http_request', 'audio_transcribe', 'scratchpad_write', 'ask_user', 'request_user_input',
+  'permission_prompt', 'mcp_configure', 'orchestrate_agents', 'spawn_agent',
+  'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission', 'steward_thread_note',
+  'steward_thread_prioritize', 'steward_thread_workspace', 'steward_thread_stop', 'steward_decide', 'steward_run_action',
+  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_bot_setup', 'steward_config_set',
+  'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
+  'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
+  // HyperLink project selection history lives under <dataRoot>/hyperlink, not in the workspace tree;
+  // revisions are guarded by expectedRevision, so it needs no workspace lease.
+  'hyperlink_select',
+]);
+// Ruyi HyperLink (04k) Motion Engine tools keep engine-owned state, never workspace files. Queries take no
+// lease even while a resume waits up to 300 s (rlinkWait); submissions use the component's admission gate. The
+// component puts imports into one editor project in order and refuses a stale expectedRevision. A lease here
+// would turn other sessions away from that project for the whole wait. Other names keep the generic rules (null).
+const TOOLBOX_KIMODO_QUERY_TOOLS = new Set(['kimodo_status', 'kimodo_cancel', 'kimodo_info', 'motion_plan', 'motion_guide']);
+function toolboxKimodoResources(bare, input) {
+  if (TOOLBOX_KIMODO_QUERY_TOOLS.has(bare)) return [];
+  const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
+  if (bare === 'motion_editor_inspect') return [];
+  if (bare === 'motion_editor_import' || bare === 'motion_editor_playback') return project ? [] : null;
+  if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|audition|loop|keyframe))$/.test(bare)) return [];
+  return null;
+}
+// Opt-in Node analysis only. An explicit list is also enforced by the child process.
+// Never infer read-only access from script text, a declared tool tier, or a narrower cwd.
+function nodeScriptReadFiles(input, cwd) {
+  if (!['node','javascript'].includes(input.language) || !Array.isArray(input.readFiles)
+      || input.readFiles.length > 16 || input.cwd !== undefined || !cwd || /[*?\0]/.test(cwd)) return null;
+  const files = [];
+  for (const raw of input.readFiles) {
+    if (typeof raw !== 'string' || /[:*?\x00-\x1f]/.test(raw)
+        || raw.split(/[\\/]/).some(part => !part || part !== part.trim() || part.endsWith('.'))) return null;
+    const target = path.resolve(cwd, raw);
+    if (!resourcePathContains(cwd, target) || target.length > 1800) return null;
+    if (!files.includes(target)) files.push(target);
+  }
+  return files;
+}
+function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
+  if (!bridge && name === 'script_run' && input.readFiles !== undefined) {
+    const files = nodeScriptReadFiles(input, cwd);
+    if (files) return normalizeAgentResources(files.map(file => 'read:file:' + file), cwd);
+  }
+  const kimodo = bridge && bridge.serverId === 'toolbox-kimodo' ? toolboxKimodoResources(bare, input) : null;
+  if (kimodo) return normalizeAgentResources(kimodo, cwd);
+  // A proxy call to a native tool takes the target's own lease (a file, the desktop, a browser profile, the
+  // script roots, or none for workbench-state tools). Targets without a rule still fail closed below.
+  if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name)) {
+    // Match toolCall's envelope repair, whitespace trimming and JSON-string argument handling.
+    const target = unwrapToolInvokeCall({ name, input });
+    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config);
+  }
   const specs = [];
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
-  const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download']);
+  const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'acceptance_report']);
+  // Component capacity is checked at dispatch (also covers CLI and voice).
+  // A queued GPU job must never reserve files or a node lifetime lease.
+  if (name === 'audio_transcribe' && input.path) add('file:' + input.path, 'read');
+  if (name === 'motion_build') { add('file:' + input.path, 'read'); add('workspace:' + input.dest, 'write'); }
+  if (name === 'motion_search') add('workspace:' + (input.path || 'motions'), 'read');
   if (exactReadNames.has(name)) add(`file:${input.path || input.root || input.cwd || cwd}`, 'read');
   if (treeReadNames.has(name)) add(`workspace:${input.path || input.root || input.cwd || cwd}`, 'read');
   if (writeNames.has(name)) {
     for (const key of ['path', 'source', 'destination', 'dest', 'output', 'output_path']) if (input[key]) add(`file:${input[key]}`, 'write');
   }
-  if (name === 'shell_start' || name === 'git_commit') add(`workspace:${input.cwd || cwd}`, 'write');
+  // Match the single and batch forms accepted by the native handlers. A recursive
+  // operation covers descendants throughout its preflight and filesystem work.
+  const addPath = (target, mode) => {
+    if (typeof target === 'string' && target.trim()) add((input.recursive === true ? 'workspace:' : 'file:') + target, mode);
+  };
+  if (name === 'file_delete') {
+    for (const target of Array.isArray(input.paths) ? input.paths : [input.path]) addPath(target, 'write');
+  }
+  if (name === 'file_move' || name === 'file_copy') {
+    for (const item of Array.isArray(input.items) ? input.items : [input]) {
+      addPath(item?.from, name === 'file_copy' ? 'read' : 'write');
+      addPath(item?.to, 'write');
+    }
+  }
+  if (name === 'archive_zip') {
+    for (const src of Array.isArray(input.paths) ? input.paths : []) if (typeof src === 'string') add('workspace:' + src, 'read');
+  }
+  if (name === 'archive_unzip') {
+    if (input.src) add('file:' + input.src, 'read');
+    if (input.list !== true && input.destDir) add('workspace:' + input.destDir, 'write');
+  }
+  // Shell and script contents cannot be classified reliably. Reserve both roots
+  // for the invocation, not for all the model streaming and thinking around it.
+  if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
+    add('workspace:' + cwd, 'write');
+    if (input.cwd) add('workspace:' + input.cwd, 'write');
+  }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {
     const p = input.path || input.file || input.input_path || input.output_path;
@@ -246,6 +741,14 @@ function inferToolResources(name, args, bridge, cwd, tier) {
   if (deskMode) add('desktop', deskMode);
   if (bridge) {
     for (const target of collectBridgedWriteTargets(bridge.toolName, input)) add(`file:${target.path}`, 'write');
+  }
+  // Unknown mutating proxies and tools without a path fail closed. Fully
+  // scoped desktop, browser, file and office calls keep their own leases.
+  // These built-in ACC actions only affect the ACC service or the network. A third party
+  // reusing a bare tool name must still take the unknown-writer fallback.
+  const serviceOnly = bridge?.serverId === 'ai-computer-control' && ACC_SERVICE_ONLY_TOOLS.has(bare);
+  if (!specs.length && !serviceOnly && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
+    add('workspace:' + cwd, 'write');
   }
   const seen = new Set(); return specs.filter(s => !seen.has(`${s.mode}:${s.key}`) && seen.add(`${s.mode}:${s.key}`));
 }

@@ -1,4 +1,5 @@
 'use strict';
+import { prepareProtectedImages } from './attachment-tray.js';
 
 export function applyToolUseUpdate(card, evt, deps = {}) {
   if (!card || !evt) return;
@@ -9,7 +10,7 @@ export function applyToolUseUpdate(card, evt, deps = {}) {
     if (card.verbEl) card.verbEl.textContent = humanizeToolName(evt.name);
   }
   if (evt.input && typeof evt.input === 'object') {
-    if (card.inp) card.inp.textContent = safeStringify(evt.input);
+    card.input = evt.input; if (card.inp) card.inp.textContent = safeStringify(evt.input);   // input: proxied tool name for the result
     const arg = toolArgSummary(evt.input);
     if (card.argEl) { card.argEl.textContent = arg; card.argEl.title = arg || ''; }
   }
@@ -48,6 +49,7 @@ export function createChatStreamRuntime(deps = {}) {
     $,
     api,
     apiErrText,
+    privacyFailure = () => null,
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
     appendToolOutput,
@@ -92,6 +94,7 @@ export function createChatStreamRuntime(deps = {}) {
     pushRawEvent,
     refreshSessions,
     refreshToolPane = () => {},
+    openThreadBatch = null,
     renderAttachments,
     messageAttachmentStrip = () => null,
     // F13:发送出去后释放托盘缩略图的 blob URL(组合根注入;缺省空实现)。
@@ -103,13 +106,13 @@ export function createChatStreamRuntime(deps = {}) {
     renderMarkdown,
     renderMissionBar,
     // 109b: 工具产出图内联缩略图,tool_result 到达后与 renderGitDiffInto 同一趟补渲染(见下方 case 'tool_result')。
-    renderToolImageInto = () => {}, renderToolResultInto = null, // N11: renderToolResultInto = 结果框富渲染(多行文本块/截图缩略图),缺省退回整份 JSON 文本
+    renderToolImageInto = () => {}, renderToolResultInto = null, attachMemoryBadge = () => null, noteMaintenanceFailure = () => {}, // N11: renderToolResultInto = 结果框富渲染(多行文本块/截图缩略图),缺省退回整份 JSON 文本
     // 125-P2:缓存徽标。与上面那两个补渲染同一个模具 —— 摘要行的徽标位在 tool_use 阶段是空的,
     // 结果到达才知道这次是不是回落了缓存。
     renderStaleBadgeInto = () => {},
     renderResumeBanner,
     renderSessions,
-    renderStaticMessage,
+    renderSkillProgress, renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
     scrollMessagesToBottom,
@@ -120,6 +123,7 @@ export function createChatStreamRuntime(deps = {}) {
     state,
     suggestMemoryFromTurn = async () => {},
     syncContextWindowManual = async () => {},
+    waitForSkillSelection = async () => true,
     switchSettingsTab,
     t,
     thinkingPanel,
@@ -127,7 +131,6 @@ export function createChatStreamRuntime(deps = {}) {
     toolCard,
     toolArgSummary,
     toolGroupSummaryText,
-    turnArtifactChips,
     turnSummaryCard,
     turnToolIndexCard,
     updateContextMeter,
@@ -301,7 +304,7 @@ export function createChatStreamRuntime(deps = {}) {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
     const live = { thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
-    live.narrative = el('div', 'turn-narrative');
+    live.narrative = el('div', 'turn-narrative'); live.main = main;
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
@@ -730,7 +733,11 @@ export function createChatStreamRuntime(deps = {}) {
     try {
       // Migrate a browser-only manual window before the server decides whether this turn needs compacting.
       // On failure preserve the draft/attachments and do not send with a different context limit.
-      try { await syncContextWindowManual(); }
+      // 发送时立即订阅正在保存的技能，防止其他预检完成前失败的队列已被移除。
+      try {
+        const [saved] = await Promise.all([waitForSkillSelection(), syncContextWindowManual()]);
+        if (!saved) return;
+      }
       catch (e) { toast(apiErrText(e), 'err'); return; }
       // await 期间换了会话:这句话是对着原来那条会话打的,不能发进新打开的这条。不发、不清输入框,由用户决定。
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
@@ -740,6 +747,13 @@ export function createChatStreamRuntime(deps = {}) {
         const created = await newSession();
         if (!created || state.currentSession?.id !== created.id) return;
       }
+      const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();
+      try { await prepareProtectedImages(Array.isArray(options.attachments) ? options.attachments : state.attachments, imageSessionId); }
+      catch (error) { toast(apiErrText(error), 'err'); return; }
+      if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
+      // 等当前线程的多选请求全部落盘，再由服务端截取启用集。失败或换线程时保留草稿。
+      if (!await waitForSkillSelection()) return;
+      if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
     } finally { sendPreflight = false; }
 
     const turnSessionId = state.currentSession.id;
@@ -818,7 +832,7 @@ export function createChatStreamRuntime(deps = {}) {
           ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
         }),
       });
-      if (!res.ok || !res.body) throw new Error(await res.text());
+      if (!res.ok || !res.body) { const failure = new Error(await res.text()); failure.status = res.status; throw failure; }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
@@ -877,7 +891,7 @@ export function createChatStreamRuntime(deps = {}) {
       live = turnState.live; main = turnState.main;
       turnEndedBadly = true;
       if (err.name === 'AbortError') { appendMsgNote(main, live, t('status.stopped')); toast(t("toast.turnStopped")); }
-      else if (/"session\.turn_busy_elsewhere"/.test(String(err && err.message || ''))) { /* 线程正被别处起的回合占着(后台代理唤醒 / 管家 / 定时任务)而本页的插话快照还没跟上:服务端 409、这句没发出 —— 放回输入框,不吞 */ appendMsgNote(main, live, t('chat.turnBusyElsewhere')); const box = $('promptInput'); if (box && !box.value.trim()) { box.value = message; autoGrow(box); updateSendBtn(); } toast(t('chat.turnBusyElsewhere')); } else { appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); }
+      else if (/"session\.turn_busy_elsewhere"/.test(String(err && err.message || ''))) { /* 线程正被别处起的回合占着(后台代理唤醒 / 管家 / 定时任务)而本页的插话快照还没跟上:服务端 409、这句没发出 —— 放回输入框,不吞 */ appendMsgNote(main, live, t('chat.turnBusyElsewhere')); const box = $('promptInput'); if (box && !box.value.trim()) { box.value = message; autoGrow(box); updateSendBtn(); } toast(t('chat.turnBusyElsewhere')); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
       finalizeLive(live);
       // 失败/中止路径没有成功路径的回合末重取 —— 单独拉一次,把乐观行的操作条重绑到持久化真身。
       // 也把重取回来的会话装回 state(与成功路径同口径,不重画):中止/断流时服务端已经落了半截回答,修前 state 里没有它,
@@ -1020,21 +1034,30 @@ export function createChatStreamRuntime(deps = {}) {
     if (sameSelection()) renderSteerQueue();
   };
 
+  // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
+  const pendingSteers = new Set();
   async function steerPrompt(overrideText, options = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
     const sentAttachments = (Array.isArray(options.attachments) ? options.attachments : state.attachments).slice();
     const rawText = (overrideText != null ? overrideText : composerDraft).trim();
     if (!rawText && !sentAttachments.length) return;
-    const text = rawText || t('chat.attachmentOnly', { names: sentAttachments.map(a => a.name).join(', ') }).slice(0, 2000);
     if (!state.currentSession?.id) return;
     const sessionId = state.currentSession.id;
     const selectionSeq = sessionSelectionSeq();
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === selectionSeq;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
+    const delivery = $('steerDeliveryMode');
+    const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
+    const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
+    if (pendingSteers.has(pendingKey)) return;
+    pendingSteers.add(pendingKey);
     try {
-      const delivery = $('steerDeliveryMode');
-      const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
+      await prepareProtectedImages(sentAttachments, sessionId);
+      if (!sameSelection()) return;
+      const text = rawText || t('chat.attachmentOnly', {
+        names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
+      }).slice(0, 2000);
       const r = await api('/api/steer', { method: 'POST', body: JSON.stringify({ sessionId, text, mode, attachments: sentAttachments }) });
       if (!sameSelection()) return; // 包括 A→B→A；旧现场的回包不更新输入框、队列或触发重发。
       // 124 真机 bug（用户 2026-09-15：「回合结束后新发送东西，却显示插话且插话失败」）：
@@ -1082,6 +1105,7 @@ export function createChatStreamRuntime(deps = {}) {
         toast(t('toast.steerInjected'), 'ok');
       }
     } catch (e) { if (sameSelection()) toast(t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
+    finally { pendingSteers.delete(pendingKey); }
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the
@@ -1213,7 +1237,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (card.resPre && !card.resPre.textContent) card.resPre.textContent = t('chat.toolResultMissing');
       settleNarrativeTool(live, id, true);
     }
-    compactNarrativeProcessRuns(live && live.narrative);
+    compactNarrativeProcessRuns(live && live.narrative); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
       if (!live.bufferText) live.bufferText = t('chat.noTextOutput');
@@ -1324,15 +1348,22 @@ export function createChatStreamRuntime(deps = {}) {
         }
         break;
       case 'raw_line':
-        pushRawEvent(evt.seq, evt.line);
+        pushRawEvent(evt.seq, evt.line, streamSessionId);
         break;
       case 'meta': {
         // Engine-aware prefix: provider turns show the provider label, claude turns show 'claude'.
         const engTag = evt.engine === 'openai' ? (evt.providerLabel || 'provider') : (evt.agentCliLabel || agentCliMeta(evt.agentCliType).eventTag);
-        const mc = evt.memoryCheck;
+        const mc = evt.memoryCheck; if (live && mc) live.memoryCheck = mc;
+        const semanticFallback = mc?.semantic?.fallback?.reason;
         const memoryLine = !mc ? '' : (!mc.enabled
           ? '\n' + t('memory.check.disabled')
-          : (!mc.checked ? '\n' + t('memory.check.unavailable') : '\n' + t('memory.check.done', { candidates: mc.candidateCount || 0, matches: mc.matchCount || 0, project: mc.projectMatches || 0, global: mc.globalMatches || 0 }) + (mc.ruleFillCount > 0 ? t('memory.check.fill', { fill: mc.ruleFillCount }) : '')));
+          : (!mc.checked ? '\n' + t('memory.check.unavailable') : '\n' + t('memory.check.done', { candidates: mc.candidateCount || 0, matches: mc.matchCount || 0, project: mc.projectMatches || 0, global: mc.globalMatches || 0 })
+            + (mc.coreActiveCount > 0 ? t('memory.check.core', { core: mc.coreActiveCount }) : '')
+            + (mc.ruleFillCount > 0 ? t('memory.check.fill', { fill: mc.ruleFillCount }) : '')
+            + (semanticFallback === 'loading' ? '\n' + t('memory.check.semanticPreparing') :
+              semanticFallback === 'unavailable' ? '\n' + t('memory.check.semanticUnavailable') :
+              semanticFallback === 'stale' ? '\n' + t('memory.check.staleRecovered') :
+              ['overloaded','timeout','partial','truncated'].includes(semanticFallback) ? '\n' + t('memory.check.semanticFallback') : '')));
         if (!replayingStream) appendToolOutput(`[${engTag}] ${evt.command} ${(evt.args || []).join(' ')}\ncwd=${evt.cwd}\n${t('chat.meta.modelPermission', { model: String(evt.model), permission: String(evt.permissionMode) })}${memoryLine}`);
         // v0.8-S0 cwd guardrail: warn once per turn when the working dir is the user's home/Desktop/
         // Documents/Downloads root (acting on everything the user owns is the highest-risk misfire).
@@ -1401,6 +1432,16 @@ export function createChatStreamRuntime(deps = {}) {
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
+      case 'skill_progress': {
+        if (!live || evt.subagentId) break;
+        const box = renderSkillProgress(evt.items, live.skillProgress);
+        if (box && !live.skillProgress) {
+          live.skillProgress = box;
+          live.main.insertBefore(box, live.narrative);
+        }
+        maybeScrollToBottom();
+        break;
+      }
       case 'tool_use': {
         if (!evt.subagentId) live.thinkingActive = false; // 子代理的 tool_use 不收口父回合的思考块(见 isThinkingNarrativeBoundary)
         const card = toolCard({ name: evt.name, input: evt.input });
@@ -1451,7 +1492,16 @@ export function createChatStreamRuntime(deps = {}) {
         const card = live.toolCards.get(evt.id);
         if (card) {
           if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
-          if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content); else card.resPre.textContent = safeStringify(evt.content);
+          if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content, card.input); else card.resPre.textContent = safeStringify(evt.content);
+          if(openThreadBatch && !evt.isError && ['threads_batch_propose','steward_threads_batch_propose'].includes(card.name)){
+            let proposal=evt.content;
+            if(typeof proposal==='string'){try{proposal=JSON.parse(proposal);}catch{proposal=null;}}
+            if(proposal?.status==='awaiting_user' && typeof proposal.proposalId==='string'){
+              const review=el('button','',t('session.threadBatch.review'));
+              review.onclick=()=>openThreadBatch(proposal.proposalId);
+              card.resPre.after(review);
+            }
+          }
           // v1.0-S4: if this was git_diff, paint the colorized diff view now that the result is in.
           if (!evt.isError) renderGitDiffInto(card.diffHost, card.name, evt.content);
           // 109b: 工具产出图内联缩略图。tool_use 阶段 toolCard() 还没有 result,这里补一次(imageHost
@@ -1549,13 +1599,22 @@ export function createChatStreamRuntime(deps = {}) {
       case 'turn_summary':
         // v0.8-S3: render the 「本轮变更」card at the tail of the live assistant message. finalizeLive keeps
         // the streamed markdown bubble intact; this card sits after the tools wrap.
-        { const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main); if (record) main.appendChild(record); }
-        main.appendChild(turnSummaryCard(evt));
-        { const chips = turnArtifactChips(evt); if (chips) main.appendChild(chips); } // v1.0.2 (G2)
-        if (live && live.pendingUsage) { main.appendChild(usageLine(live.pendingUsage)); live.pendingUsage = null; }
+        {
+          const card = turnSummaryCard(evt,streamSessionId);
+          if (live?.summaryCard?.parentNode === main) live.summaryCard.replaceWith(card);
+          else {
+            const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main);
+            if (record) main.appendChild(record);
+            main.appendChild(card);
+          }
+          if (live) live.summaryCard = card;
+        }
+        if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
         // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
         // whether to append the 「本次未改动任何文件」 reassurance line.
-        if (live) live.filesTouched = (Array.isArray(evt.filesChanged) && evt.filesChanged.length > 0) || (Number(evt.commands) || 0) > 0;
+        if (live) live.filesTouched = (Array.isArray(evt.filesChanged) && evt.filesChanged.length > 0)
+          || (Array.isArray(evt.artifacts) && evt.artifacts.some(artifact => artifact && artifact.path && !artifact.reverted))
+          || (Number(evt.commands) || 0) > 0;
         maybeScrollToBottom();
         break;
       case 'result':
@@ -1568,7 +1627,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.errorClass || evt.ok === false) {
           // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
           const noFiles = !(live && live.filesTouched);
-          (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard() : errorCard(evt.errorClass, evt.error, noFiles));
+          (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard() : errorCard(evt.errorClass, privacyFailure(evt) ? evt : evt.error, noFiles));
           maybeScrollToBottom();
         }
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
@@ -1691,7 +1750,8 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.code === 'cli-missing') { (live && live.narrative ? live.narrative : main).appendChild(cliMissingCard()); if (live) live.errorShown = true; maybeScrollToBottom(); break; }
         // C6: a real .msg-error block (red tint + left bar), text via textContent — never folded into the
         // markdown buffer where it would render as bold prose and could be mis-parsed.
-        appendMsgError(live && live.narrative ? live.narrative : main, live, String(evt.error ?? ''));
+        if (privacyFailure(evt)) { (live && live.narrative ? live.narrative : main).appendChild(errorCard(evt.errorClass, evt, false)); if (live) live.errorShown = true; maybeScrollToBottom(); }
+        else appendMsgError(live && live.narrative ? live.narrative : main, live, String(evt.error ?? ''));
         break;
       default: break;
     }

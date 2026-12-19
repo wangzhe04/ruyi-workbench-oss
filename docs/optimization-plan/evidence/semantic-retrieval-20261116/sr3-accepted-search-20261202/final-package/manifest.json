@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "gate": "SR3",
+  "status": "pass",
+  "scope": "Explicit session search on the final Slim development package. The Agent and Steward probes use a scripted loopback provider and packaged Gemma. The sidebar uses a real browser.",
+  "sourceCommit": "c56da954f1ff90a072ebcb536ccac85a41ec7068",
+  "slimZipSha256": "1aabe5d0f808ff2c5e3de509c38587aac63239fde0e4b5b3eb4b7d9d249478af",
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "runner": "<pkg>/runtime/node/node.exe",
+  "executionOrder": [
+    {
+      "name": "consumers",
+      "passed": 14,
+      "exitCode": 0,
+      "probe": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/consumer-probe.cjs",
+      "probeSha256": "9bae8c49725b319046a9d4c979ff08f0e4d60a5354a696c7f1ec6edde2d0c5c2",
+      "arguments": "<pkg> <repo> <run>/consumers"
+    },
+    {
+      "name": "sidebar",
+      "passed": 17,
+      "exitCode": 0,
+      "probe": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr3-accepted-search-20261202/sidebar-probe.cjs",
+      "probeSha256": "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c",
+      "arguments": "<repo> <pkg> <run>/sidebar"
+    },
+    {
+      "name": "packaged-search-node",
+      "passed": 43,
+      "exitCode": 0,
+      "probe": "dev-harness/session-search.e2e.js",
+      "probeSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "arguments": "--gemma2-package <pkg>"
+    },
+    {
+      "name": "packaged-search-exe",
+      "passed": 43,
+      "exitCode": 0,
+      "probe": "dev-harness/session-search.e2e.js",
+      "probeSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "arguments": "--gemma2-package <pkg> --package-exe"
+    },
+    {
+      "name": "upgrade",
+      "passed": 25,
+      "exitCode": 0,
+      "probe": "dev-harness/offline-upgrade-drill.e2e.js",
+      "probeSha256": "883af5518fd837a187259173e25931f46bf23719a83d5160ae0c7b02eb0f54ad",
+      "arguments": "",
+      "environment": {
+        "RUYI_TEST_SERVER_JS": "<pkg>/app/server.js",
+        "RUYI_DISABLE_SEMANTIC": "1"
+      }
+    }
+  ],
+  "packageComparison": {
+    "priorFiles": 981,
+    "finalFiles": 981,
+    "identical": 978,
+    "changed": [
+      "Ruyi.exe",
+      "RuyiDesktop.exe",
+      "app/src/module-contracts.json"
+    ],
+    "gemmaFilesUnchanged": 605,
+    "webUIFilesUnchangedAndMatchedToWorkspace": 126
+  },
+  "rawTextCapture": "All stdout/stderr lines are archived without edits. Git LF text normalization is applied. These capture hashes refer to the original Windows Tee logs.",
+  "windowsCaptureSha256": {
+    "consumers.log": "cd04525487e0715314767253955dffc973023c825dceff2eea2869e383e7dde4",
+    "packaged-search-exe.log": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec",
+    "packaged-search-node.log": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec",
+    "sidebar.log": "d70c483c86fe51e34ed1b491bee0f8fc90501b174afdf8e93dfa6df38d79b6f0",
+    "upgrade.log": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+  },
+  "files": [
+    {
+      "path": "consumers.json",
+      "bytes": 25841,
+      "sha256": "4fc6de5e99a61751bb662118dbb3e30ddb9dcc26a8572954b2718c0e51b2a347"
+    },
+    {
+      "path": "consumers.log",
+      "bytes": 9577,
+      "sha256": "cccb849e770df5c3645ca11485348e2a438b7b00dc6c1293cb3470d648e2d3c3"
+    },
+    {
+      "path": "package.json",
+      "bytes": 2203,
+      "sha256": "323eba261904fcb5c78d257c4ba105aa5871ac0c6bd31b731920474593b23fe8"
+    },
+    {
+      "path": "packaged-search-exe.log",
+      "bytes": 3210,
+      "sha256": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747"
+    },
+    {
+      "path": "packaged-search-node.log",
+      "bytes": 3210,
+      "sha256": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747"
+    },
+    {
+      "path": "sidebar-opened.png",
+      "bytes": 206148,
+      "sha256": "5583deefd5842ac534d056b06e3487551c996535832f09b76f3e9d81c9f98042"
+    },
+    {
+      "path": "sidebar-result.png",
+      "bytes": 101608,
+      "sha256": "5e52a550760ae01223a0f8985b9e6332d3e78d5e04898a162e4fae056aabf49c"
+    },
+    {
+      "path": "sidebar.json",
+      "bytes": 13624,
+      "sha256": "58732cba10b84b2ba2909aff191ea18d4026c8bdaa5a5588ee41cde79ae6caa0"
+    },
+    {
+      "path": "sidebar.log",
+      "bytes": 531,
+      "sha256": "c242e1a8d57f966c2eb80e4b8b5e3148b07c6fc00d63f046746a0985245a8123"
+    },
+    {
+      "path": "upgrade.log",
+      "bytes": 1963,
+      "sha256": "a0c70a12d6e83e7bccf2c29f1b7262dd4b033e0324e7aea528cf44a3289c275b"
+    }
+  ]
+}

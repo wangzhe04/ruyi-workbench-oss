@@ -90,13 +90,14 @@ const { ok } = t;
 
     /* ═════════ C3 数字框按显示单位存、越界钳位 ═════════ */
     await switchTab('limits');
+    ok(await ev(`document.querySelector(${JSON.stringify(id('autoCompactThreshold'))}).value`) === '85', 'C3 默认自动压缩线显示 85%');
     ok(await setValue(id('autoCompactThreshold'), '70') && Boolean(await waitConfig(c => c.autoCompactThreshold === 0.7)), 'C3a 上下文 70% → autoCompactThreshold 0.7');
     ok(await setValue(id('autoCompactThreshold'), '200') && Boolean(await waitConfig(c => c.autoCompactThreshold === 0.95)), 'C3b 乱填 200 → 钳成 95% 落盘');
     // 钳位后框里立刻显示落盘的那个数(同一拍同步读:证明是 change 处理器写回的,不是之后的整页回填)。
     const shownAfterClamp = await ev(`(() => { const n = document.querySelector(${JSON.stringify(id('autoCompactThreshold'))}); n.focus(); n.value = '300'; n.dispatchEvent(new Event('change', { bubbles: true })); const v = n.value; n.blur(); return v; })()`);
     ok(shownAfterClamp === '95', `C3b2 乱填 300 → 框里随即显示 95(got ${shownAfterClamp})`);
     ok(Boolean(await fx.waitForEval(`(() => document.querySelector(${JSON.stringify(id('autoCompactThreshold'))}).value === '95' ? 1 : null)()`, 60)), 'C3c 框里回显钳过的 95');
-    ok(await setValue(id('memoryRelevanceMaxV1'), '12') && Boolean(await waitConfig(c => c.memoryRelevanceMaxV1 === 12)), 'C3d 记忆容量（折叠段里的数字框）照样即存');
+    ok(await setValue(id('memoryRelevanceMaxV1'), '192') && Boolean(await waitConfig(c => c.memoryRelevanceMaxV1 === 192)), 'C3d 记忆容量（折叠段里的数字框）照样即存');
 
     /* ═════════ C4 依赖置灰 ═════════ */
     await switchTab('security');
@@ -138,6 +139,29 @@ const { ok } = t;
     await switchTab('storage');
     for (const sel of ['#advDataRoot', '#openDataDirBtn', '#storagePolicyLogsDays', '#settingsViewLogsBtn', '#settingsExportSessionBtn', '#settingsImportSessionBtn']) {
       ok(Boolean(await ev(`Boolean(document.querySelector('#stab-storage ${sel}'))`)), `C9 「存储与数据」页有 ${sel}`);
+    }
+
+    /* ═════════ C11 语义开关一行的模型状态(150 U10;4C 审查应改 1) ═════════ */
+    // 本夹具没有装语义运行时资产,模型状态停在「冷却中/缺文件」这类会自己变的态 —— 正是修前会反复整份 refreshStatus
+    // (连带 GET /api/models 现拉服务商 /models)的那种情形。修后:打开「高级」只读 GET /api/status、每次访问最多 10 次,
+    // 不碰 /api/models;别处的 refreshStatus/fillSettings 也不会把它重新挂起。
+    {
+      await switchTab('basic');
+      await sleep(400);
+      const seen = { models: 0, status: 0 };
+      fx.cdp.on('Network.requestWillBeSent', p => {
+        const url = String((p.request && p.request.url) || '');
+        if (/\/api\/models(?:[?#]|$)/.test(url)) seen.models += 1;
+        if (/\/api\/status(?:[?#]|$)/.test(url)) seen.status += 1;
+      });
+      await fx.cdp.send('Network.enable');
+      await switchTab('advanced');
+      const line = await fx.waitForEval(`(() => { const n = document.querySelector('${id('semanticRetrievalV1')}_status'); return n && n.textContent ? { text: n.textContent, state: n.dataset.state } : null; })()`, 200);
+      ok(Boolean(line && line.text), `C11a 语义开关那一行有模型状态句(got ${JSON.stringify(line)})`);
+      await sleep(33000);   // 10 次 × 3 s 的上限之外再多等一拍
+      ok(seen.models === 0, `C11b 停在高级页签 33 s,一次都没有请求 /api/models(got ${seen.models})`);
+      ok(seen.status >= 1 && seen.status <= 10, `C11c 状态跟随只读 /api/status,每次访问至多 10 次(got ${seen.status})`);
+      await fx.cdp.send('Network.disable').catch(() => {});
     }
 
     /* ═════════ C10 收尾 ═════════ */

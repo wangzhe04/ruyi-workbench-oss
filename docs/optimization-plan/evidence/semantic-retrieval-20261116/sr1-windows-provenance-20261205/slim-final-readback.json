@@ -1,0 +1,37 @@
+{
+  "variant": "slim",
+  "archive": "Ruyi-slim.zip",
+  "input": {
+    "bytes": 254888601,
+    "sha256": "9f7e827b10fece72eb550a22979096ff94b27e77276697ac3d0ab633040c7870",
+    "fileTuplesSha256": "134fce413cda4b9bc330926c096a81c16bf669223f995bf0c3426de3bed2c826"
+  },
+  "final": {
+    "bytes": 254921875,
+    "sha256": "b28ae2eff9d0c7ba2792d5c079b4c4d25e3ea7c29418cee08e6b8712b8d58d87",
+    "fileTuplesSha256": "cc442fa3f312d2f7e25dd3ad3bae1de6ce12acf962b579405747d270241c8b87"
+  },
+  "readback": {
+    "files": 985,
+    "directories": 128,
+    "expandedBytes": 485923717,
+    "unchangedFiles": 984,
+    "memberNamesAndDirectorySetMatch": true,
+    "crcReadToEofForBothArchives": true,
+    "extractedFilesChecked": 985,
+    "rootLauncherAndGuide": true,
+    "allPathsCanonicalAndWindowsDistinct": true
+  },
+  "change": {
+    "path": "README-START-HERE.txt",
+    "beforeBytes": 1298,
+    "beforeSha256": "0dd778c31eec64961e8b168e16693e72262425bd599d535a81ab9879e9255563",
+    "afterBytes": 1030,
+    "afterSha256": "ae71f9c883097751c9443c6ec0aa666f0884aa773633095e874963bb42f4f011",
+    "lines": 10
+  },
+  "zipWriter": {
+    "module": "Python zipfile",
+    "zlib": "1.3.1"
+  }
+}

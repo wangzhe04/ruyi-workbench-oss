@@ -29,7 +29,15 @@ function recordNodeContinuation(node, evt) {
   } else {
     const step = c.pending[evtId] || { tool: '?', argsHash: '', argsPreview: '' };
     delete c.pending[evtId];
-    step.ok = evt.isError !== true;
+    // A successful submission is not evidence that the underlying job finished,
+    // nor a failure: keep it pending with its job ID (the digest below may cut
+    // the hint off) so a resume queries it instead of submitting it again.
+    const link = evt.content?.rlink?.schema === 'ruyi.hyperlink.v1' ? evt.content : null;
+    if (link && /^[a-f0-9]{32}$/.test(String(link.id || ''))) step.jobId = link.id;
+    // An interrupt while the job was being submitted or queried is reported as
+    // a failure (ok:false) but still names a job that may be running.
+    if (link?.pending === true && (evt.isError !== true || link.code === 'rlink.interrupted')) step.pending = true;
+    else step.ok = evt.isError !== true;
     let digest = ''; try { digest = typeof evt.content === 'string' ? evt.content : JSON.stringify(evt.content); } catch { digest = ''; }
     step.resultDigest = flat(digest).slice(0, 160);
     c.steps.push(step);
@@ -37,13 +45,32 @@ function recordNodeContinuation(node, evt) {
   }
   c.updatedAt = nowIso();
 }
+// HyperLink jobs still pending after this node's attempts: carried IDs plus the
+// current continuation, where a later step on the same job (done, failed or a
+// problem) settles it. Newest last, at most 8, hex IDs only.
+function rlinkPendingJobIds(node) {
+  const open = new Map();
+  for (const id of Array.isArray(node?.rlinkPendingJobs) ? node.rlinkPendingJobs : []) open.set(id, true);
+  for (const s of Array.isArray(node?.continuation?.steps) ? node.continuation.steps : []) {
+    if (!s?.jobId) continue;
+    open.delete(s.jobId);
+    open.set(s.jobId, s.pending === true);
+  }
+  return [...open].filter(([id, pending]) => pending && /^[a-f0-9]{32}$/.test(String(id))).map(([id]) => id).slice(-8);
+}
+// Status mark of one continuation step in the trusted crash-resume list.
+function rlinkStepMark(step) {
+  if (step?.pending === true) return ' [已提交未完成' + (/^[a-f0-9]{32}$/.test(String(step.jobId || '')) ? '，作业 ' + step.jobId : '')
+    + '；请用 kimodo_status 按作业 ID 续查，勿重新提交]';
+  return step?.ok === false ? ' [失败]' : '';
+}
 
 // R5(16-r5-replan-ledger.md): 可审查重规划提案层 —— 数据契约 + 机器校验 + 生成助手。
 // 所有自动化止于候选/提案:只生成 status='pending' 的 patch,绝不自动应用/改写图/越权。零迁移:
 // 节点未声明 replan=true 时不生成;run.replanPatches 默认 []。审批/应用/回滚是后续切片。
 const REPLAN_TRIGGER_TYPES = new Set(['node_failed', 'gate_rejected', 'evidence_gap', 'stall', 'resource_conflict']);
 const REPLAN_CHANGE_OPS = new Set(['add_node', 'remove_node', 'rewire', 'change_tier', 'change_engine', 'change_role', 'inherit_evidence', 'drop_evidence']);
-const REPLAN_PATCH_MAX = 8; // 每 run 提案上限(对齐 taskPool POOL_MAX_TOTAL,防提案洪水)
+const REPLAN_PATCH_MAX = 8; // 每 run 提案上限(防提案洪水)
 
 function validateReplanPatch(run, patch) {
   if (!patch || typeof patch !== 'object') return { ok: false, error: 'patch 必须是对象' };
@@ -93,7 +120,8 @@ function proposeReplanPatch(run, trigger, changes) {
 // R5(16-r5-replan-ledger.md §3.3): 应用/回滚引擎 —— 纯确定性图操作,不含审批(审批路由接 UI 是后续切片)。
 // 本切片支持两个安全 op:change_tier(仅降级)与 add_node(补节点)。remove_node/rewire/change_engine/
 // change_role/inherit_evidence/drop_evidence 涉及下游一致性/角色引擎解析/证据图变更,留后续切片。
-// 应用前 snapshot run.nodes 到 replanBaseline(仅首次),回滚即恢复基线。机器校验复用 validateReplanPatch。
+// 应用前 snapshot run.nodes 到 replanBaseline(仅首次)。机器校验复用 validateReplanPatch。
+// 3.1 精简:回滚入口 rollbackReplanPatch 从未接线(零调用点)已删;replanBaseline 是落盘字段,暂留。
 function applyReplanPatch(run, patchId) {
   try {
     if (!run || typeof run !== 'object') return { ok: false, error: 'run 无效' };
@@ -129,7 +157,7 @@ function applyReplanPatch(run, patchId) {
         const triggerNode = nodes.find(n => n.id === (patch.trigger && patch.trigger.nodeId)) || null;
         const task = String(c.to || '').trim();
         if (!task) return { ok: false, error: 'add_node 缺少 task(to 字段)' };
-        let dependsOn = Array.isArray(c.from) ? c.from.map(String).filter(Boolean).slice(0, 16) : [];
+        let dependsOn = Array.isArray(c.from) ? [...new Set(c.from.map(String).filter(Boolean))] : [];
         if (!dependsOn.length && triggerNode) dependsOn = [triggerNode.id];
         const ids = new Set(nodes.map(n => n.id));
         const missing = dependsOn.filter(d => !ids.has(d));
@@ -141,7 +169,7 @@ function applyReplanPatch(run, patchId) {
           toolTier: 'read',
           engine: triggerNode && (triggerNode.engine === 'claude' || triggerNode.engine === 'openai') ? triggerNode.engine : 'openai',
           model: triggerNode ? triggerNode.model : '',
-          maxIters: 100, outputSchema: null, gate: null, failurePolicy: 'continue', dependencyPolicy: 'all_success',
+          adaptiveIters: triggerNode?.engine !== 'claude', maxIters: 100, outputSchema: null, gate: null, failurePolicy: 'continue', dependencyPolicy: 'all_success',
           degradedPolicy: 'accept', maxRetries: 0, retryFallback: 'block', minSuccessfulToolCalls: 0,
           condition: null, loop: null, position: null, status: 'queued', attempts: 0, loopIteration: 0,
           noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [],
@@ -157,19 +185,5 @@ function applyReplanPatch(run, patchId) {
     run.nodes = nodes;
     patch.status = 'applied'; patch.appliedAt = nowIso();
     return { ok: true, applied, patchId: patch.id };
-  } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
-}
-
-function rollbackReplanPatch(run, patchId) {
-  try {
-    if (!run || typeof run !== 'object') return { ok: false, error: 'run 无效' };
-    const patches = Array.isArray(run.replanPatches) ? run.replanPatches : [];
-    const patch = patches.find(p => p && String(p.id) === String(patchId || ''));
-    if (!patch) return { ok: false, error: 'replan patch 不存在' };
-    if (patch.status !== 'applied') return { ok: false, error: `patch 状态不是 applied(${patch.status})` };
-    if (run.replanBaseline === null || run.replanBaseline === undefined) return { ok: false, error: '无基线快照,无法回滚(基线缺失时禁止再回滚)' };
-    run.nodes = JSON.parse(JSON.stringify(run.replanBaseline));
-    patch.status = 'rolled_back'; patch.appliedAt = null;
-    return { ok: true, patchId: patch.id };
   } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
 }

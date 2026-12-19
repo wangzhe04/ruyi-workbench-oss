@@ -20,6 +20,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const t = createRunner('AGENT PARENT HEARTBEAT');
 const { ok } = t;
 const FRAME_ID = { id: 'chatcmpl-heartbeat' };
+const SILENT_TEAM_SENTINEL = 'SILENT_TEAM_RUN_7Q';
+const parentDispatches = []; // which child task each parent orchestrate_agents call handed out (fixture self-check)
 // 脚本化假 provider(lib/fake-openai-provider)。端口字面量 FP 留在本件里 —— 端口审计只扫 *.e2e.js。
 function handleChat(req) {
   const messages = req.messages;
@@ -41,7 +43,10 @@ function handleChat(req) {
   }
   const hasToolResult = messages.some(m => m && m.role === 'tool' && m.tool_call_id === 'call_team');
   if (hasToolResult) return textFrames('parent completed after team result', FRAME_ID);
-  const task = users.includes('hang') ? 'HANG_NODE' : 'ACTIVE_STREAM_NODE';
+  // Classify by a sentinel only this test sends. A bare 'hang' substring also matched workbench-injected prompt
+  // text (75765442's team guidance says "preserve peer changes"), silently turning the active scenario into the hung one.
+  const task = users.includes(SILENT_TEAM_SENTINEL) ? 'HANG_NODE' : 'ACTIVE_STREAM_NODE';
+  parentDispatches.push(task);
   return toolCallFrames('orchestrate_agents', { nodes: [{ id: 'coder', role: 'coder', task, toolTier: 'read' }] }, 'call_team', FRAME_ID);
 }
 
@@ -88,8 +93,10 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch {} 
     const sid = created && created.session && created.session.id;
 
     const t0 = Date.now();
+    const activeDispatchAt = parentDispatches.length;
     const activeEvents = await streamChat({ sessionId: sid, message: 'run active team', cwd: HOME, agentTeam: true });
     const elapsed = Date.now() - t0;
+    ok(parentDispatches[activeDispatchAt] === 'ACTIVE_STREAM_NODE', 'fixture: the active scenario dispatches the streaming child (not the silent one)');
     ok(elapsed >= 6000, 'active child stream crosses the parent watchdog window');
     ok(activeEvents.filter(e => e.type === 'subagent_progress' && e.note === '模型流式响应中').length >= 3, 'child stream emits throttled parent-visible activity');
     ok(!activeEvents.some(e => e.type === 'stderr' && /turn idle/.test(e.text || '')), 'active multi-agent turn is not falsely idle-aborted');
@@ -97,7 +104,9 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch {} 
     ok(activeEvents.some(e => e.type === 'result' && e.ok === true), 'parent turn completes successfully');
 
     const hungSession = await post(WP, '/api/sessions', { title: 'silent provider', cwd: HOME }, { 'x-wcw-token': token });
-    const hungEvents = await streamChat({ sessionId: hungSession.session.id, message: 'hang team', cwd: HOME, agentTeam: true });
+    const hungDispatchAt = parentDispatches.length;
+    const hungEvents = await streamChat({ sessionId: hungSession.session.id, message: `${SILENT_TEAM_SENTINEL} hang team`, cwd: HOME, agentTeam: true });
+    ok(parentDispatches[hungDispatchAt] === 'HANG_NODE', 'fixture: the silent scenario dispatches the silent child');
     ok(hungEvents.some(e => e.type === 'agent_workflow' && e.state === 'heartbeat'), 'silent workflow emits parent-visible liveness heartbeats');
     ok(!hungEvents.some(e => e.type === 'stderr' && /turn idle/.test(e.text || '')), 'workflow heartbeat prevents the parent turn from falsely timing out');
     ok(hungEvents.some(e => e.type === 'stderr' && /idle/.test(e.text || '')), 'genuinely silent child is still stopped by an idle watchdog');

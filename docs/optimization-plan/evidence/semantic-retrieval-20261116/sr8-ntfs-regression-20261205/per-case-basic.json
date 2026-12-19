@@ -1,0 +1,195 @@
+{
+  "commit": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "method": "Log only when the existing VerifyCapturedBasicUnchanged comparison has already failed. Reject original metadata_changed. All source and application data are synthetic TEMP copies. Diagnostic runs are separate from acceptance.",
+  "fields": [
+    "creation",
+    "lastAccess",
+    "lastWrite",
+    "change"
+  ],
+  "cases": [
+    {
+      "case": "reader-census",
+      "test": "migration-preserved-directory-sharing.test.js",
+      "titlePrefix": "native preserved census excludes",
+      "exit": 1,
+      "originalFailure": true,
+      "guardObservations": [
+        {
+          "method": "VerifyCapturedBasicUnchanged",
+          "relative": "",
+          "kind": "directory",
+          "before": [
+            "134409503023744386",
+            "134409503023744386",
+            "134409503023744386",
+            "134409503023744386"
+          ],
+          "after": [
+            "134409503023744386",
+            "134409503024499580",
+            "134409503023744386",
+            "134409503023744386"
+          ],
+          "beforeAttrs": 16,
+          "afterAttrs": 16,
+          "differentFields": [
+            "lastAccess"
+          ]
+        },
+        {
+          "method": "VerifyCapturedBasicUnchanged",
+          "relative": "",
+          "kind": "directory",
+          "before": [
+            "134409503023744386",
+            "134409503023744386",
+            "134409503023744386",
+            "134409503023744386"
+          ],
+          "after": [
+            "134409503023744386",
+            "134409503024663982",
+            "134409503023744386",
+            "134409503023744386"
+          ],
+          "beforeAttrs": 16,
+          "afterAttrs": 16,
+          "differentFields": [
+            "lastAccess"
+          ]
+        }
+      ],
+      "tapSha256": "1bfde20fc5d8968f462ef0faaa339640932804a30d424111f7392ea8fdefc3f2"
+    },
+    {
+      "case": "portable-output",
+      "test": "migration-preserved-directory-sharing.test.js",
+      "titlePrefix": "owned portable creation publishes",
+      "exit": 1,
+      "originalFailure": true,
+      "guardObservations": [
+        {
+          "method": "VerifyCapturedBasicUnchanged",
+          "relative": "",
+          "kind": "directory",
+          "before": [
+            "134409503038091510",
+            "134408639038091510",
+            "134409503038091510",
+            "134409503038259345"
+          ],
+          "after": [
+            "134409503038091510",
+            "134409503038480519",
+            "134409503038091510",
+            "134409503038259345"
+          ],
+          "beforeAttrs": 16,
+          "afterAttrs": 16,
+          "differentFields": [
+            "lastAccess"
+          ]
+        }
+      ],
+      "tapSha256": "965e9b4e20ab77d9d94d659fb65c9662be29ca25d7409704b3190399c50e9fc2"
+    },
+    {
+      "case": "retire-readonly",
+      "test": "migration-skill-backups-work-data.test.js",
+      "titlePrefix": "committed source retirement verifies",
+      "exit": 1,
+      "originalFailure": true,
+      "guardObservations": [
+        {
+          "method": "VerifyCapturedBasicUnchanged",
+          "relative": "",
+          "kind": "directory",
+          "before": [
+            "134409503044241936",
+            "134409503084671226",
+            "134409503084660120",
+            "134409503084660120"
+          ],
+          "after": [
+            "134409503044241936",
+            "134409503110713720",
+            "134409503084660120",
+            "134409503084660120"
+          ],
+          "beforeAttrs": 48,
+          "afterAttrs": 48,
+          "differentFields": [
+            "lastAccess"
+          ]
+        }
+      ],
+      "tapSha256": "4554baf218264ab35217c5aef7ecb5e3696002107ba96347e73613156706c6f4"
+    },
+    {
+      "case": "large-census",
+      "test": "work-data-census-budget-native.test.js",
+      "titlePrefix": "a data-root census above 10,000 entries",
+      "exit": 1,
+      "originalFailure": true,
+      "guardObservations": [
+        {
+          "method": "VerifyCapturedBasicUnchanged",
+          "relative": "",
+          "kind": "directory",
+          "before": [
+            "134409503113142061",
+            "134409503124840152",
+            "134409503124840152",
+            "134409503124840152"
+          ],
+          "after": [
+            "134409503113142061",
+            "134409503179121695",
+            "134409503124840152",
+            "134409503124840152"
+          ],
+          "beforeAttrs": 16,
+          "afterAttrs": 16,
+          "differentFields": [
+            "lastAccess"
+          ]
+        }
+      ],
+      "tapSha256": "38b8be67fe29968e48ba1948b814c1d5eea674d713e46c002baa4b21738b23d5"
+    },
+    {
+      "case": "legacy-census",
+      "test": "work-data-cold-census-count.test.js",
+      "titlePrefix": "legacy enable: whole-root censuses do not scale",
+      "exit": 1,
+      "originalFailure": true,
+      "guardObservations": [
+        {
+          "method": "VerifyCapturedBasicUnchanged",
+          "relative": "",
+          "kind": "directory",
+          "before": [
+            "134409503224149701",
+            "134409503224195905",
+            "134409503224195905",
+            "134409503224195905"
+          ],
+          "after": [
+            "134409503224149701",
+            "134409503252352983",
+            "134409503224195905",
+            "134409503224195905"
+          ],
+          "beforeAttrs": 16,
+          "afterAttrs": 16,
+          "differentFields": [
+            "lastAccess"
+          ]
+        }
+      ],
+      "tapSha256": "56d5348b79179cbadef32f0e061f500492e451598874014867952944ce13e215"
+    }
+  ],
+  "fileTimeEncoding": "Decimal 100-ns FILETIME strings"
+}

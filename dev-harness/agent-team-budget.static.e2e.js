@@ -10,9 +10,17 @@ const server = require(path.join(WB, 'app', 'server.js'));
 const read = p => fs.readFileSync(path.join(WB, p), 'utf8');
 
 const ordinary = server.resolveToolIterationBudget(100, '请读取这个文件并告诉我标题');
+const policy = server.TOOL_ITERATION_BUDGETS;
+assert.deepStrictEqual([policy.standard, policy.long, policy.extension], [100, 200, 50]);
+assert.equal(ordinary.extension, policy.extension);
+for (const language of ['zh-CN', 'en-US']) {
+  const hint = JSON.parse(read('app/public/locales/' + language + '.json'))['settings.advanced.maxToolIterations.hint'];
+  for (const value of [policy.standard, policy.long, policy.extension]) assert.ok(hint.includes(String(value)), language + ' settings must reflect the exported iteration policy');
+  assert.ok(!hint.includes('300'), language + ' settings must not promise a fixed 300-round ceiling');
+}
 assert.deepStrictEqual(
   { initial: ordinary.initial, hardLimit: ordinary.hardLimit, mode: ordinary.mode, longTask: ordinary.longTask },
-  { initial: 100, hardLimit: 300, mode: 'standard', longTask: false },
+  { initial: 100, hardLimit: Number.MAX_SAFE_INTEGER, mode: 'standard', longTask: false },
 );
 
 const longSingle = server.resolveToolIterationBudget(100, '请全面实现这次迁移，然后测试、打包、重启并提交推送');
@@ -37,6 +45,10 @@ assert.match(hint, /MUST call orchestrate_agents at least once/);
 assert.match(hint, /not the single-agent shorthand/); // 代理模式 v2:spawn_agent 已并入 orchestrate_agents
 assert.match(hint, /matching preset workflowId/);
 assert.match(hint, /at least two execution nodes/);
+assert.match(hint, /parallel with separate file: resources/);
+assert.match(hint, /dependsOn.*re-read and preserve peer changes/);
+assert.match(hint, /partial\/failed/);
+assert.match(hint, /pinned by a preset workflow node or configured Agent role/);
 assert.match(hint, /never use that concern to skip the required orchestrate_agents call/);
 assert.ok(server.appendTurnPolicies('base', server.defaultConfig(), true).includes('<agent-team-mode>'));
 assert.ok(!server.appendTurnPolicies('base', server.defaultConfig(), false).includes('<agent-team-mode>'));

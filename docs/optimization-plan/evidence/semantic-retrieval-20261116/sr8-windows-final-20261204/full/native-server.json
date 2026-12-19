@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "sourceHead": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "variant": "full",
+  "entry": "Ruyi.exe serve",
+  "pid": 31872,
+  "firstStatusAfterRequestMs": 4240,
+  "health": 200,
+  "authenticatedStatus": 200,
+  "pidAndOverlayMatched": true,
+  "pass": true
+}

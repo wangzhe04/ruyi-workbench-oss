@@ -167,7 +167,17 @@ try {
   writeRunning();
   fs.writeFileSync(path.join(HOME, 'sessions', 'fixture-touch.txt'), String(Date.now()), 'utf8');
 
-  const list = await request('GET', '/api/missions?limit=200', undefined, hdr);
+  // 这一步等的是夹具落定,不是被测行为:若服务自己在启动后也写过 sessions 目录(索引落盘等),目录级比对只看名单,
+  // R 这次【外部原地改写】要由后台全量校验看见 —— 13e 的约定是 PRETENDER_VERIFY_MS(30 秒)内。慢机器上就会走到这条。
+  // 那条约定的两半各有单测钉着,不靠这里:unit/pretender-index-incremental 的 I4(纯外部改写,下一次读就可见)与 I4b(同时有自己的写)。
+  // 所以轮询到 R 变成 running 为止,上限放在约定之外一截;到点仍不是就照原样往下走,让 ③ 报红。
+  let list = null;
+  for (const until = Date.now() + 45000; ;) {
+    list = await request('GET', '/api/missions?limit=200', undefined, hdr);
+    const seen = ((list.json && list.json.missions) || []).find(r => r && r.sessionId === R);
+    if ((seen && MissionState.fromCard(seen).state === 'running') || Date.now() >= until) break;
+    await sleep(500);
+  }
   ok(list.status === 200 && Array.isArray(list.json && list.json.missions), `② GET /api/missions -> 200(实 ${list.status})`);
   const rows = (list.json && list.json.missions) || [];
   const at = sid => rows.findIndex(r => r && r.sessionId === sid);

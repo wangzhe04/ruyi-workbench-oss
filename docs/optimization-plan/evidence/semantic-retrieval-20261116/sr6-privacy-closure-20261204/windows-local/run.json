@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "startedAt": "2026-12-04T04:22:23.818Z",
+  "node": "v24.14.0",
+  "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "osRelease": "10.0.26300",
+  "archivedProviderFixtureSha256": "23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86",
+  "inputs": {
+    "free-port.js": "96767f9ef1ade9975e12df10e0a4c2f2b6a51837ec8420d16063881b320f9258",
+    "observation-messages.e2e.js": "7a5fc75417d6f9c3a4de27af86e604119eb0048b63f1954404c00dd0fc1b0cf1",
+    "observation-query.e2e.js": "a4e38fe3c7a5f9033e505191c37a052ab645c0c14729e6a40b2c62d4192aa83c",
+    "observation-full-restore.e2e.js": "f70b4a30a418faf960084c6cab5a4c0f066e2b9cc74b123c24849ed9d368333e",
+    "semantic/sr6-projected-references.cjs": "360d2342d43d2b7e8ef05df857ffdc4e284500db87276a8769d4effb3d7c2e60",
+    "semantic/sr6-compaction-egress.cjs": "74691e7396f2ed0ab88798741a5b9e494fe36dfa0d9117a415524e96a1c18d89",
+    "unit/observation-ref-vault-persistence.test.js": "8c33f109fcc5806fb0cbc586498b2e3ef1a85954ed36700299be2573c62e4827",
+    "lib/fake-openai-provider.js": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202",
+    "lib/self-isolate-home.js": "f8e1f68e0d26991149ed39ec7838d9b4fb19e0140a6a572b02ef84f7a37ecf7e",
+    "lib/fixture-home.js": "3bffc53ee6c1fadf66ca5f231b1f801a04f9aa20ed2dfea14a715e9904cbe3c5",
+    "lib/source-slice.js": "7c3d766b5c0c8dd0fea7ec4445afeb9cdac812e5de52a8763b97deb92896e1c4",
+    "lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
+    "lib/kill-own-tree.js": "8c69745b086d224495db51e46fcbd0ba2935c27c5884e42cf9e66a8ef00a6730",
+    "lib/harness.js": "35b4bd6e02164e39c6967863a31f08f4cf15303fa78b19bd6fef9f257a569eae",
+    "lib/privacy-test-fixture.js": "aa035aed9c26867b0a46550c7e483213c868fac5ace043b65f7636b10ca991f0",
+    "lib/observation-ref-vault-fixture.cjs": "c354623e991063fbcc00665c846469bea962a15ebcec20177b12f719066204fe"
+  },
+  "outputs": [
+    {
+      "file": "projected-pairs.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "7adb887a6a0aeecb07484842db4a976f73599767a48988d609925f7ad560fa5c"
+    },
+    {
+      "file": "compaction-egress.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "513002864ff8cab4185d5025b0765c276f9ef2c8ea051a338ab7235f58d57e3d"
+    },
+    {
+      "file": "provider-message-query.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "07e8ee19230b9fb015ac21fc65d7b3c1a9785028b855401286a18b59b6e852fa"
+    },
+    {
+      "file": "provider-text-reducer.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "90692798b4336a34deb462d259ea38d056cb4eefa64715a30c566044003c5944"
+    },
+    {
+      "file": "provider-json-reducer.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "1470f08f7e247aba69ed48ce04ff0262e360dbdbbfb16e36fe68d9a7f6c26a63"
+    },
+    {
+      "file": "provider-tool-replay.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "8c28af0df5d11618b76cd7aa6791e78ea8555b9ce608c90861bde67953e00134"
+    },
+    {
+      "file": "observations.log",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "c8a0ccaad68ce4b569704171eb02e95055d1020ae4dc2bd98d3f1bf9f7994751"
+    },
+    {
+      "file": "messages.log",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+    },
+    {
+      "file": "vault.log",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "50520326a079ae8fc11a05a09d96704626830f8c7fa24e138ea0cbee755a6d43"
+    },
+    {
+      "file": "synthetic-restore.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "9477e51218b26f9006037be88d34312cd13c9111940786ab72bc249eb449f2d4"
+    },
+    {
+      "file": "native-restore.json",
+      "passed": true,
+      "exitCode": 0,
+      "sha256": "f461f8be827b3c4c0d1cac3350f32189c64ab454d0714ce953f5ccd39cbc3627"
+    }
+  ],
+  "passed": true,
+  "finishedAt": "2026-12-04T04:23:30.591Z"
+}

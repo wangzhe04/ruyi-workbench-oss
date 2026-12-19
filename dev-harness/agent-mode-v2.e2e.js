@@ -19,6 +19,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  H  子代理事件层:子代理的 tool_use/tool_result 带 subagentId;活回合的 liveTail.tools 不含子代理工具(父实时工具列表零泄漏)。
 //  I  MCP 面:tools/list 无 spawn_agent、有 orchestrate_agents/wait_agents/agent_result;tools/call agent_result 经回环取到全文;
 //     tools/call spawn_agent 被翻译成单节点 orchestrate 并附「已并入」提示。
+const { spawnInternalMcpHost, spawnAuthenticatedMcp, spawnMcpWithOwnedHost } = require('./lib/internal-mcp-fixture');
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process');
 const http = require('http');
@@ -81,7 +82,7 @@ async function waitRun(sid, runId, auth, pred, ms) {
 let fail = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { fail++; console.log('FAIL ' + label); } };
 let fake = null, wb = null, mcp = null;
-const BIG = '结论:' + 'ZQ'.repeat(25000); // 50,004 字的节点全文
+const BIG = '结论:' + 'ZQ'.repeat(25000) + '🙂END';
 try {
   fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true }); fs.mkdirSync(CAP, { recursive: true });
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -90,7 +91,9 @@ try {
     // 本件验的是「信封随下一回合开头恰好送达一次」这条投递链;后台代理完成自动唤醒(agent-wake.e2e.js 验)关掉,
     // 否则 run 在空闲时跑完会先被唤醒回合收走,C/F3 的「下一回合里恰好一条通知」就不再是这条链。
     agentAutoWake: false,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE_PORT}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }], activeProvider: 'fake',
+    // Pin the scripted provider above the full tool catalog. This test owns
+    // the turn sequence and does not script a compaction request.
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FAKE_PORT}`, apiKey: 'k', model: 'fake-model', contextWindow: 128000, models: [{ id: 'fake-model', label: 'Fake' }] }], activeProvider: 'fake',
   }, null, 2));
   const script = JSON.stringify({
     parent: [],
@@ -118,7 +121,7 @@ try {
     parentText: '父回合完成。',
   });
   fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_SUBAGENT_SCRIPT: script, FAKE_CAPTURE_DIR: CAP }, windowsHide: true });
-  wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
+  wb = spawnInternalMcpHost({ port: WB_PORT, cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME } });
   wb.stderr.on('data', d => String(d).trim() && console.log('[wb!] ' + String(d).trim()));
   let up = null; for (let i = 0; i < 80 && !up; i++) { await sleep(150); up = await health(); }
   ok(!!up, 'workbench starts');
@@ -166,8 +169,7 @@ try {
 
   // ── C 完成 → 一次投递 ──
   const doneRun = await waitRun(sid, runId, auth, r => r && r.status === 'succeeded' && !r.live, 30000);
-  // 节点全文存档沿用既有的 24000 字上限(09 runNode `slice(0, 24000)`,本波不动);子代理吐了 50k,存档 24k,信封仍只是摘要。
-  ok(doneRun && doneRun.status === 'succeeded' && doneRun.nodes[0].result.length >= 20000, 'C run finished with a ≥20k-char archived node result (sub produced 50k; archive cap 24k pre-exists) — got ' + (doneRun && doneRun.nodes[0] && doneRun.nodes[0].result.length));
+  ok(doneRun && doneRun.status === 'succeeded' && doneRun.nodes[0].result === BIG, 'C full 50k result archived including its final marker');
   await sleep(400);
   const jobsFile = path.join(HOME, 'sessions', 'background-jobs', sid + '.json');
   const jobs = fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, 'utf8')) : [];
@@ -187,7 +189,7 @@ try {
   // ── D agent_result ──
   const evD = await streamChat({ sessionId: sid, message: 'CMD_FETCH4 取全文', cwd: HOME });
   const fetchRes = evD.find(e => e.type === 'tool_result' && !e.subagentId && e.content && e.content.totalChars != null);
-  ok(fetchRes && fetchRes.content.ok === true && fetchRes.content.runId === runId && fetchRes.content.text.length === 5000 && fetchRes.content.totalChars >= 20000 && fetchRes.content.truncated === true && fetchRes.content.nextOffset === 5000, 'D agent_result returns a bounded slice with paging info — ' + JSON.stringify(fetchRes && { len: fetchRes.content.text && fetchRes.content.text.length, total: fetchRes.content.totalChars, truncated: fetchRes.content.truncated, next: fetchRes.content.nextOffset, err: fetchRes.content.error }));
+  ok(fetchRes && fetchRes.content.ok === true && fetchRes.content.runId === runId && fetchRes.content.text.length === 5000 && fetchRes.content.totalChars === BIG.length && fetchRes.content.truncated === true && fetchRes.content.nextOffset === 5000, 'D agent_result returns a bounded slice with paging info — ' + JSON.stringify(fetchRes && { len: fetchRes.content.text && fetchRes.content.text.length, total: fetchRes.content.totalChars, truncated: fetchRes.content.truncated, next: fetchRes.content.nextOffset, err: fetchRes.content.error }));
   const reqD = lastParentRequestFor('CMD_FETCH4');
   ok(reqD && (reqD.messages || []).filter(m => m.role === 'user' && /代理完成通知/.test(msgText(m))).length === 1, 'D the earlier envelope notice is still exactly once (no re-injection)');
 
@@ -271,7 +273,7 @@ try {
   // 改用源锁(agent-mode-v2.static)钉 appendLiveTail 的 subagentId 早退;这里只断言事件层形状。
 
   // ── I MCP 面 ──
-  mcp = cp.spawn(process.execPath, [SERVER, 'mcp'], { env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, WCW_SESSION_ID: sid, WCW_PORT: String(WB_PORT), WCW_HOST: '127.0.0.1', WCW_TOKEN: tok }, windowsHide: true });
+  mcp = spawnAuthenticatedMcp(wb, { env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, WCW_SESSION_ID: sid, WCW_PORT: String(WB_PORT), WCW_HOST: '127.0.0.1', WCW_TOKEN: tok }, windowsHide: true });
   mcp.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[mcp!] ' + l.trim())));
   const pending = new Map(); let mbuf = ''; let idc = 0;
   mcp.stdout.on('data', d => { mbuf += d; let nl; while ((nl = mbuf.indexOf('\n')) >= 0) { const line = mbuf.slice(0, nl); mbuf = mbuf.slice(nl + 1); if (!line.trim()) continue; try { const m = JSON.parse(line); if (m.id !== undefined && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } } catch {} } });
@@ -282,7 +284,10 @@ try {
   ok(!names.includes('spawn_agent') && names.includes('orchestrate_agents') && names.includes('wait_agents') && names.includes('agent_result'), 'I MCP tools/list: no spawn_agent; orchestrate/wait/result present');
   const mcpFetch = await rpc('tools/call', { name: 'agent_result', arguments: { runId, maxChars: 800 } });
   const mcpText = mcpFetch.result && mcpFetch.result.content && mcpFetch.result.content[0] && mcpFetch.result.content[0].text || '';
-  ok(mcpFetch.result && mcpFetch.result.isError !== true && /"totalChars":\s*2\d{4}/.test(mcpText) && /"returnedChars":\s*800/.test(mcpText), 'I MCP agent_result loops back and returns a bounded slice — ' + mcpText.slice(0, 160).replace(/\s+/g, ' '));
+  ok(mcpFetch.result && mcpFetch.result.isError !== true && JSON.parse(mcpText).totalChars === BIG.length && /"returnedChars":\s*800/.test(mcpText), 'I MCP agent_result loops back and returns a bounded slice — ' + mcpText.slice(0, 160).replace(/\s+/g, ' '));
+  const tailPage = await rpc('tools/call', { name: 'agent_result', arguments: { runId, offset: BIG.length - 4, maxChars: 800 } });
+  const tail = JSON.parse(tailPage.result.content[0].text);
+  ok(tail.offset === BIG.length - 5 && tail.text === '🙂END' && !tail.truncated && !tail.nextOffset, 'I MCP fetches the archive tail and aligns an offset inside a surrogate pair');
   const mcpLegacy = await rpc('tools/call', { name: 'spawn_agent', arguments: { task: 'MCP 快任务', toolTier: 'read' } }, 40000);
   const legacyText = mcpLegacy.result && mcpLegacy.result.content && mcpLegacy.result.content[0] && mcpLegacy.result.content[0].text || '';
   ok(mcpLegacy.result && mcpLegacy.result.isError !== true && /agent_envelope/.test(legacyText) && /已并入 orchestrate_agents/.test(legacyText) && /MCP 节点结论/.test(legacyText), 'I MCP spawn_agent is translated into a single-node orchestrate run and returns an envelope with the merge note');

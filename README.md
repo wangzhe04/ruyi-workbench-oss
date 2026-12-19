@@ -1,5 +1,7 @@
 # 如意 Ruyi · 本地 AI 工作台
 
+[Ruyi HyperLink 1.0.0](docs/architecture/ruyi-hyperlink.md) · [Windows x64](https://github.com/wangzhe04/ruyi-toolbox/releases/tag/hyperlink-v1.0.0)
+
 <img src="docs/branding/ruyi-mark.svg" alt="如意 Ruyi" width="72" align="right" />
 
 **简体中文** · [English](README_EN.md)
@@ -14,7 +16,7 @@
 
 **如意（Ruyi）** 是一个 clean-room 实现的 Windows 本地 AI 工作台。给它一个能用的模型：Anthropic Messages 或 OpenAI 兼容端点（云端 API、内网 vLLM、本机 Ollama / LM Studio 都行），或者本机装好的 Claude Code / Kimi Code 命令行。它就能在你的电脑上**真正动手**：读写文件、跑脚本、操作 Office 和桌面、派一队子代理去调研；还有一位「管家」替你盯着所有在办的事。
 
-> **如意 Ruyi 3.0.2。** 修复 Anthropic Messages 多轮对话的提示缓存，以及兼容网关拒收缓存字段后工具调用中断的问题。[下载 3.0.2](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.0.2) · [本版更新](docs/release-notes/v3.0.2.md) · [完整变更记录](CHANGELOG.md)
+> **如意 Ruyi 3.1 Preview 4 · Windows x64**　[下载预览版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-preview.4) · [升级说明与已知限制](docs/release-notes/v3.1.0-preview.4.md) · [下载稳定版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [变更记录](CHANGELOG.md)
 
 > **工程实测：如意 + DeepSeek V4.1 Flash，在 SWE-bench Pro V2 HARD-51（51 题困难子集）通过 44/51（86.27%），整套模型 API 费用估算 ¥42.15。** 与官方 Astra + Codex 的 90.20% 相差 3.93 个百分点，与 Sonnet 5 + Claude Code 的 88.20% 相差 1.93 个百分点。[查看对比、协议与 51 题数据](docs/benchmarks/hard51-2026-10-15/README.md)。这是如意 3.0.0 运行构建的本地单次结果，3.0.1 随附发布。
 
@@ -84,9 +86,9 @@
 
 | | |
 |---|---|
-| **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的 77 个有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端是 70 个原生 ES 模块，无框架、无构建。 |
-| **120 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
-| **8 套模板 · 10 种角色 · 539 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色；仓库里有 539 项 e2e（默认回归 532 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 278 组 unit suite 与 25 组 ACC smoke；Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
+| **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的 150 个有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端采用原生 ES 模块，无框架、无构建。 |
+| **128 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
+| **8 套模板 · 10 种角色 · 692 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 692 项 e2e（默认回归收录 685 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 606 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
 
 > 原名 **Win Claude Workbench**，自 v0.8 起更名**如意 Ruyi**：项目名去掉 "Claude" 一是规避商标风险，二是旧提示词曾让 provider 模型自称「我是 Claude」。「如意」取「称心如意、如你所愿」之意，图标为青花如意云纹。
 
@@ -116,6 +118,8 @@
 
 **管家视角**是一个对话框：你说一件事，它开一条线程去办（或者交给已有的线程），办完回来告诉你。
 
+- 交办和速查时，管家会根据任务主动匹配技能和 MCP。需要启用新技能时会列好清单请你确认，已常驻的技能无需重复确认。明确点名的资源会作为首轮交办要求，按技能正文读取和 MCP 工具成功调用的记录核验。缺少必用项时会提示，不能确认使用时会标记交办未完成。
+- 交办时可以点名技能和 MCP。例如「先看看这个项目有哪些文档技能和 MCP，开一条新线程写周报，启用文档技能，MCP 只用我配置的知识库」。管家会按目标工作区查找技能，启用前请你确认。未指定 MCP 时沿用默认设置，也可以说「这条线程不用任何 MCP」。选择仅影响这条线程的模型服务商桥接工具，保留原有权限和常驻技能。
 - 左栏按状态给线程分组（等你 / 在跑 / 今天收工……），顶栏数着「几条在跑、几条等你」；右栏是选中线程的详情：它在等你什么、能直接按的允许 / 拒绝、权限 / 模型 / 引擎，以及「直接对这条线程说」的输入框（不经管家转述）。
 - 管家只在该出声的时候出声：别的线程出事时只弹一张不抢焦点的「安静卡」，你正在打字时不会被提问弹窗打断，所有待决都汇进右下角「等你处理」小窗。
 - 右栏底部「接下来」列出即将触发的定时任务。
@@ -165,7 +169,7 @@
 | 能力 | 说明 | 详见 |
 |---|---|---|
 | **引擎：任意模型端点** | OpenAI 兼容端点（Chat Completions 或 Responses API）与 Anthropic Messages 端点（官方或兼容网关），不内置厂商预设；本机 Ollama / LM Studio 免密钥；Agent CLI 可选 Claude Code 或 Kimi Code；同一线程里换引擎，上下文自动续接 | [§1](#1-引擎与模型) |
-| **原生工具环** | 120 个原生工具，只读 / 修改 / 执行三级审批；按需装载工具说明；独立调用合批、有依赖的分阶段 | [§2](#2-原生工具) |
+| **原生工具环** | 128 个原生工具，只读 / 修改 / 执行三级审批；按需装载工具说明；独立调用合批、有依赖的分阶段 | [§2](#2-原生工具) |
 | **结构化提问** | 单选、多选、自由输入、「选项＋其他」；确认送达模型后卡片才关闭 | [§1](#1-引擎与模型) |
 | **多 Agent 编排** | 8 套模板、10 种角色、5 种质量门、条件与循环、资源租约、worktree 隔离、图形编辑器与实时画布；团队模式；子代理可后台运行 | [§3](#3-多-agent-编排) |
 | **管家** | 线程五态、等你处理队列、安静卡、人设与口吻、记忆（带到期与作用域）、能改一百多项设置、读过外部内容只提议 | [§4](#4-管家) |
@@ -209,8 +213,9 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 | 文件读取 | `file_read` · `file_list` · `file_search` · `glob` · `project_snapshot` · `audio_transcribe` |
 | 文件写入（进检查点） | `file_write` · `file_edit` · `file_delete` · `file_move` · `file_copy` · `checkpoint_list`（只读：哪些改动可撤销、哪些已被你撤销；撤销只能由你在界面操作，你撤销后下一轮模型会收到一行告知） |
 | 压缩包 | `archive_zip` · `archive_unzip`（防 Zip-Slip） |
-| 终端与脚本 | `powershell_run` · `script_run`（PowerShell / Python / Node 临时脚本）· 持久终端 `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list` |
+| 终端与脚本 | `powershell_run` · `script_run`（PowerShell / Python / Node 临时脚本）· 持久终端 `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list`。每个线程默认可运行 6 个终端，可设为 1–24 个。整个工作台最多 32 个。 |
 | 桌面与 Office 交接 | `desktop_screenshot` · `keyboard_send_keys` · `office_open` |
+| [参考素材生成](docs/media-reference.md) | `media_generate` 生成视频、配音和音效。可在工具卡或产物中播放，截取姿势和带时间码的九宫格，继续建模或 K 动画。 |
 | 联网 | `web_search` · `web_fetch` · `http_request` · `http_download` · `browser_open` |
 | 代码与项目 | `git_status` / `git_diff` / `git_log` / `git_commit` · `dependency_inventory` · `code_review_scan` · `frontend_audit` · `claude_md_audit` · `docs_search` · `codebase_symbol_search` · `debug_hypothesis` · `data_profile` |
 | 子代理 | `orchestrate_agents`（单个代理也走它）· `wait_agents` · `agent_result`（按需取子代理全文）· `spawn_agent`（兼容旧会话） |
@@ -311,6 +316,14 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 完整离线包内置经过校验的 CPython 3.12 运行时、纯 wheel 依赖和匹配的 Chromium，目标机不需要装 Python、也不联网。
 
+#### 让模型看视频、听音频
+
+在服务商设置中选择 **Responses API** 和 `gpt-6.3-astra`。可以直接附上视频或音频，也可以让模型用 `file_read` 读取工作区文件。其他兼容模型可在「按模型设置原生媒体输入」中分别启用音频或视频，切换模型时按实际选择生效。
+
+- **原文件会发给当前服务商**。Responses 直接接收 WAV、MP3、M4A、OGG 和音频 WebM 附件。视频通过同一端点的 Files API 上传，模型用 `video_read` 按需查看。如意在本回合内复用文件，结束时请求删除，上传时另请求一小时后过期。服务商须支持这些接口。已配置的附件语音转写仍会独立运行。
+- 兼容的 Chat Completions 端点可手动启用 `input_audio`（WAV、MP3）或 `video_url`（数据 URL）。工作台每回合最多接收 128 MiB 原始媒体，其中内嵌数据编码前合计最多 36 MiB。服务商还可能限制时长或格式。
+- 隐私模式禁止原始音视频外发。无原生支持或服务商拒收时，可用 `file_read` 的 `as: "image"` 读取视频帧，用 `audio_inspect` 分析响度，或在权限允许时用 `audio_transcribe` 转写。抽帧需要视觉模型和可用的本地解码组件。指定抽帧、字幕或轨道参数时，只做相应的本地读取。
+
 ### 7. 语音输入
 
 - **边说边出字**：说话时每停顿一下，刚说的那句就先转成文字填进输入框，麦克风继续录；说完一句在句尾自动定稿。**不会自动发送**。
@@ -343,7 +356,13 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 ### 12. 长会话与上下文
 
-- **上下文电量表**：线程头实时显示已用 / 上限 token，窗口自动探测，也可以手动锁定。
+点击线程顶部的上下文电量表，可以查看本轮服务商报告的缓存读取量和占比。占比按有缓存读数的请求累计输入 token 计算，未报告的请求不计入。电量表本身显示最近一次请求占用的上下文。
+
+新配置默认将每轮变化的提示放在最新消息末尾。已有配置保留原选择，可在设置中搜索「易变内容放在提示词末尾」。开启「工具定义只追加不改写」后，每个线程按服务商、端点、协议和模型记住最近 8 条线路的工具顺序。切回时重新检查工具可用性。Chat Completions、Responses 和 Anthropic Messages 各自生成请求，实际命中由服务商决定。
+
+- **上下文电量表**显示当前线程已用的 token 和窗口上限。在电量表或服务商设置中留空可自动探测，也可按模型的实际规格输入 8,000 到 10,000,000 之间的整数，支持 `128K`、`3.5M` 等写法。
+- **读取大文件**时，兼容接口的主代理与子代理按已确认的窗口和同批请求数调整文本页大小。单次默认最多 10 万字符，显式指定 `limit` 最多 20 万。只有模型名称可供推断时，仍按默认 4 万、最多 5 万读取。遇到截断，模型可用 `nextOffset` 续读。
+- **并发读取**默认每批同时处理 8 个独立的只读请求，并按原顺序返回。设置中搜索「同时读取数」可选 1–32。写入前后的读取不会跨过写入操作。已有配置沿用原值。
 - **分级压缩**：超过阈值先「蒸发」旧的工具结果，再做摘要；摘要带实体校验与事实表，重播种后重新附上最近读过的文件。可以指定一个通用压缩模型，也可以手动「压缩」。手动压缩与自动压缩同序：先存快照，再折叠旧工具结果（免费，原件可回读），够用就停在第一级，不够才做摘要；摘要之后会附一份「已执行的工具调用」索引，`observation_recall` 能按索引取回原件。
 - **观察结果缩减与按需回读**：大段工具输出在上下文里缩成摘要，模型需要时用 `observation_recall` 逐字节回读原件；历史内的重复读取去重。
 - **会话笔记**：长任务的要点外置成笔记，压缩后回注，不会把刚才那段丢掉。
@@ -435,7 +454,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 ## 部署：离线包、内网与源码运行
 
-**离线包（推荐）**：从 [3.0.2 下载页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.0.2) 获取 Full 或 Slim，完整解压到短路径（如 `C:\Ruyi`），再运行 `Start-Workbench.cmd` 或 `RuyiDesktop.exe`。需要桌面控制和 OCR 选 Full，只用聊天、文件和脚本等能力可选 Slim。模型需另行配置。
+**离线包（推荐）**：从 [稳定版下载页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) 获取 Full 或 Slim，完整解压到短路径（如 `C:\Ruyi`），再运行 `Start-Workbench.cmd` 或 `RuyiDesktop.exe`。需要桌面控制和 OCR 选 Full，只用聊天、文件和脚本等能力可选 Slim。模型需另行配置。
 
 也可以自行打包：
 
@@ -463,9 +482,13 @@ node .\app\server.js serve --open        # 只监听 127.0.0.1（`--host` 绑非
 | 命令 | 作用 |
 |---|---|
 | `node .\app\server.js doctor` | 体检：引擎、依赖、端口、数据目录（界面里「设置 · 系统 · 体检」是同一份） |
+| `node .\app\server.js doctor --recover-work-data-source` | 崩溃后的显式源数据检查：完整验证源可读后退休无完成结果的 owned 标记，保留原始诊断；维护结局仍为 unknown，不重跑操作 |
+| `node .\app\server.js doctor --recover-work-data-intent` | 显式核验已持久完成结果：仅严格匹配的 complete 启用/关闭意图及 owned 标记可退休；完整检查当前源，不重跑迁移，也不补造缺失结果 |
 | `node .\app\server.js mcp-config` | 输出可粘进 `.mcp.json` 的工作台 MCP 配置 |
 | `node .\app\server.js install` | 把工作台 MCP 注册进本机 Claude Code |
 | `node .\app\server.js mcp` | 以 stdio MCP server 方式运行 |
+
+运行源数据恢复检查前，用 `RUYI_HOME` 明确指定原数据根并关闭该根的旧实例。命令要求原父/子进程均已退出、没有待处理 intent/stage，并在同一独占所有者下两次验证完整快照。缺钥、坏数据或无法确认的状态会保留标记；该入口不修复未知恢复目标，也不把 interrupted 操作标成成功。成功输出 `sourceReadable: true` 与 `maintenanceOutcome: "unknown"`，随后可从该源根正常启动。诊断含路径和控制身份，保留在本机 TEMP 中。
 
 ### 升级
 
@@ -534,9 +557,9 @@ Windows 10/11 是一等目标，发布包和桌面控制只支持 Windows。源�
 ```
 .
 ├── ruyi-workbench/
-│   ├── app/src/            后端源码：77 个有序模块（改这里，再跑 build.js）
+│   ├── app/src/            后端源码：150 个有序模块（改这里，再跑 build.js）
 │   ├── app/server.js       后端运行产物（由 app/build.js 拼接，零 npm 运行时依赖）
-│   ├── app/public/         前端：index.html + 70 个原生 ES 模块 + 分层 CSS + 中英语言包
+│   ├── app/public/         前端：index.html + 原生 ES 模块 + 分层 CSS + 中英语言包
 │   ├── desktop/            WinForms + WebView2 桌面壳
 │   ├── resources/          内置 Playbook、离线插件与脚本
 │   ├── config/             配置示例与出厂默认值
@@ -589,10 +612,10 @@ node dev-harness/<改动相关>.e2e.js             # 单件：末行 ... E2E: AL
 | 工具装载设计 | [按需装载与 A/B](ruyi-workbench/docs/TOOL-LOADING_CN.md) | — |
 | 内置技能与一键任务 | [技能与一键任务目录](ruyi-workbench/docs/SKILLS-CATALOG_CN.md) | — |
 | MCP 连接器 | [MCP 连接器](mcp/README.md) | [MCP Connectors](mcp/README_EN.md) |
-| Clean-room 依据 | [源码审阅结论](ruyi-workbench/docs/SOURCE_REVIEW_CN.md) | [Source Review](ruyi-workbench/docs/SOURCE_REVIEW_EN.md) |
+| Clean-room 依据 | [源码审阅结论](docs/archive/SOURCE_REVIEW_CN.md) | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) |
 | 界面多语言契约 | [多语言兼容方案](docs/i18n/README.md) | [Localization Guide](docs/i18n/README_EN.md) |
 | 发布线与路线图 | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) | — |
-| 3.x 管家迭代提案（未实施） | [分轮方案](docs/optimization-plan/62-steward-3x-iterations.md) | — |
+| 3.1 补完与隐私路线（预览） | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | — |
 
 完整的双语文档索引见 [docs/README.md](docs/README.md)。
 
@@ -604,6 +627,7 @@ node dev-harness/<改动相关>.e2e.js             # 单件：末行 ... E2E: AL
 - 支持的文件改动会建立检查点，可逐条回滚；执行级操作永远不能被持久放行。
 - 网页抓取限制私网与回环地址，通用 HTTP 工具访问内网时受权限检查；数据目录里的敏感文件对文件工具双向拒绝；API 响应、状态接口和工作台 MCP 资源里的密钥一律掩码。
 - **零遥测**：唯一的出站流量是你配置的模型端点、搜索后端和你让它访问的网址。
+- **工作数据加密（3.1 实验性，默认隐藏）**：「启用加密」默认不出现，需在「设置 → 高级 → 实验性功能」里打开开关；关着时后台也拒绝新的启用请求且不改任何数据。建议只在约 50 MB 以下、文件不多的数据根上试用：约 10 个文件的根启用约 40–50 秒，上万个文件时每一步要 19–40 分钟，10 万文件尚未跑通；启用后加密副本约为原数据的 1.4 倍，加上保留的旧明文，整个数据根约为原来的 2.4 倍；导出与转为明文按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，所以建议约 50 MB 以下，超过会被拒绝（不改数据）；流式恢复包格式尚未实现。已加密数据根上的转为明文、导出与恢复与实验开关无关（开关关着也照常提供），同样受上面的规模限制。
 - 本项目是 **clean-room 独立实现**：不含 Anthropic 泄露源码，不分发官方 Claude Code（用户自备），不复制第三方插件源码。随包前端静态库（marked、highlight.js、mermaid 等）与随包的 ripgrep 二进制的许可义务见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
 **3.0 统一命名**：数据目录 `~/.win-claude-workbench` → `~/.ruyi-workbench`（首次启动自动搬过去，旧路径留一个指回新目录的目录联接，写死旧路径的脚本、快捷方式照样能用；旧目录正被别的实例占用时先沿用、下次启动再迁）；MCP server id `win-claude-workbench` → `ruyi`（Claude Code / Kimi Code 里的工具名随之是 `mcp__ruyi__*`；`install` 与安装脚本会先移除旧登记，Kimi 的旧条目自动清理，Agent 角色里写的旧 id 照样认）；离线插件市场 `win-workbench-offline` → `ruyi-offline`；环境变量只写 `RUYI_HOME`，旧的 `WIN_CLAUDE_WORKBENCH_HOME` 仍可读。

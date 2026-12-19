@@ -9,12 +9,13 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
-import { toast } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示
+import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
 // steward-chips.js 那一份 —— 本文件两者都不再自带。121-K1（34 号文 §8.2）：那份定义随交办台退役
 // 从 preview-shell.js 搬到叶子 js/shell-mode.js，本文件只改 import 来源，取法一个字未变。
 import { SHELL_MODE_STORAGE_KEY } from './shell-mode.js';
+import { setComposerDisabled } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框的 disabled 与维护闸门共管
 
 // 第117波 117a/117b/117c：管家壳（管家视角 steward）的模式与容器骨架 + avatar 状态派生
 // + 对话区与递话（后两者的实现住 steward-conversation.js / steward-composer.js，本文件只做组装与
@@ -73,6 +74,8 @@ export function stewardEnabledInConfig(config) {
 }
 
 export function createStewardShellDomain({
+  humanizeToolName,
+  isProtectedImage,
   // api / closeSettings / now 在 117a 全程未被调用：按 preview-shell 的注入形状先把口子留好，
   // 117c 起的管家对话（取数、切壳后关设置、消息时间戳）直接接在这三个上，不必再动组合根。
   api = async () => null,
@@ -369,7 +372,7 @@ export function createStewardShellDomain({
   function bindPresence() {
     const input = byId('stewardComposerInput');
     if (input) {
-      input.disabled = false; // 117b：可聚焦但仍不发送(发送归 117c)，仅用来测 listening 态
+      setComposerDisabled(input, false); // 117b：可聚焦但仍不发送(发送归 117c)，仅用来测 listening 态；151-1E：维护闸门关着时不提前放开
       const setTyping = () => setPresenceInputs({ typing: input.value.trim().length > 0 });
       input.addEventListener('input', setTyping);
       input.addEventListener('focus', setTyping);
@@ -460,12 +463,12 @@ export function createStewardShellDomain({
   });
   // 128h-J03:焦点＝右栏抽屉此刻那一条。drawer 在下面才建 —— 这里是个闭包,输入时才调(那时早已就位;
   // 真在建好之前被调到会抛 TDZ,composer 那一侧 try/catch 当「没有焦点」)。
-  const composer = createStewardComposer({ api, state, t, isStewardMode, conversation,
+  const composer = createStewardComposer({ api, state, t, isStewardMode, conversation, isProtectedImage,
     focusThreadId: () => (drawer && typeof drawer.currentSessionId === 'function' ? drawer.currentSessionId() : '') });
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。
   const drawer = createStewardDrawer({ api, state, t, isStewardMode, applyShellMode, openSession });
-  const decisions = createStewardDecisions({ api, t, isStewardMode, eventStream, openThread: id => openInWorkbench(id) });
+  const decisions = createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread: id => openInWorkbench(id) });
   // 117e：设置页「管家」页签 + 头部的盾牌与停机键。它是【唯一】写全局 permissionMode 与管家配置的
   // 地方；四档表与全自动确认文案由它从 steward-chips.js import 复用，本文件不碰。
   // 117j UX-F1：总开关关掉的那一刻要立刻回经典。准入判定的单点就在本文件的
@@ -559,10 +562,14 @@ export function createStewardShellDomain({
   // 逐字钉住，新依赖一律走 setter —— 与 conversation.setPickTargetHandler 同一条迟绑定纪律）。
   drawer.setClassicWindow(sessionId => openInWorkbench(sessionId));
   drawer.setOpenDelivery(source => conversation.openDelivery(source));
+  // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
+  drawer.setMarkdownRenderer(renderMarkdownInto);
   // 两个子域的唯一反向依赖：撤回／换一条之后打开输入区的候选列表。迟绑定（组合根先例
   // previewStreamSink），不让 conversation import composer。
   conversation.setPickTargetHandler(() => composer.openPicker());
   conversation.setHandOffDraftHandler(attempt => composer.restoreHandOffDraft(attempt));
+  // 150 U8（4C 审查建议 4）：到访失败时对话流一行都没有，首屏定形闸也要摘（否则 data-boot 一直挂着、每次切回都重放藏起）。
+  conversation.setVisitSettledHandler(() => onBootVisitSettled());
 
   // 进壳即到访(§8.9「每次打开只汇报本次」)，出壳即收摊(清倒计时与去抖，零后台活动)。触发点与
   // syncPolling 同一路信号(data-shell-mode 的属性变化)，但各自独立观察 —— 轮询门控那一条的形状
@@ -571,6 +578,52 @@ export function createStewardShellDomain({
     conversation.syncEngineGate();   // 走查 #1：没模型时输入框置灰；刚接上时把「已到访」复位，下一句 ensureVisit 重新到访
     if (isStewardMode()) conversation.ensureVisit();
     else { conversation.resetConversation(); composer.resetComposer(); }
+  }
+  // 走查 P0：配置换新（util.js 的 CONFIG_CHANGED_EVENT —— 向导一步一存、设置页保存服务商、/api/status 重拉）就重判
+  // 「先接一个模型」那道闸；接上了且人在管家视角，就重新到访（画首跑那条自我介绍，不再挂着「我还没接上能用的模型」）。
+  // 修前这一拍只挂在 data-shell-mode 的属性变化上：从管家首页点「接一个模型」走完向导，视角本来就是管家，属性不变、
+  // 观察者不响，输入框一直灰着，再点那张卡还会从第一步重开向导，只有手动刷新页面才好。
+  // 不复用 syncConversation：不在管家视角时它会收摊（清草稿、停录音），配置变一下不该有这种副作用。
+  function syncConversationOnConfig() {
+    conversation.syncEngineGate();
+    if (isStewardMode()) conversation.ensureVisit();
+  }
+
+  // 150 U8：首屏定形闸（判据与样式见 css/views/steward-shell.css 的 [data-boot] 头注）。两样都到了才摘：
+  //   ① 看板第一拍 refreshBoard 收尾（第一批行已画、右栏已按焦点定宽 —— board.firstRefresh）；
+  //   ② 对话流里出现了第一行（到访的问候/首跑自我介绍/「先接模型」卡；头像随之搬进那一行，头部已是紧凑式）。
+  // 不看视角：bind 这一拍 config 还没到、视角先落在工作台，config 到了才切进管家（syncStewardShellAvailability），
+  // 所以「此刻不是管家视角」不能当成「闸没用了」。偏好工作台的人第一次切进管家时，这两样同样会到（enterSteward
+  // 的第一拍、进壳到访），闸照样在那时摘。
+  // 本文件零 setTimeout（C2e）：兜底是样式层那条 1.5 s 的延时动画，这里只用观察者与看板那一拍的 promise。
+  // 摘之前先读一次布局：让「右栏一列到位」在 transition:none 之下算定，再摘闸时栅格已无变化可过渡。
+  let bootVisitSettled = null;
+  const onBootVisitSettled = () => { if (typeof bootVisitSettled === 'function') bootVisitSettled(); };
+  function armStewardBoot() {
+    const shell = byId('stewardShell');
+    if (!shell || !shell.hasAttribute('data-boot')) return false;
+    let released = false, boardReady = false, feedReady = false, feedWatch = null;
+    bootVisitSettled = () => { if (!feedReady) { feedReady = true; check(); } };
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (feedWatch) feedWatch.disconnect();
+      bootVisitSettled = null;
+      void shell.offsetWidth;
+      shell.removeAttribute('data-boot');
+    };
+    const check = () => { if (boardReady && feedReady) release(); };
+    const feed = byId('stewardFeed');
+    const feedHasRow = () => Boolean(feed && feed.firstElementChild);
+    feedReady = !feed || feedHasRow() || !globalThis.MutationObserver;
+    if (!feedReady) {
+      feedWatch = new MutationObserver(() => { if (feedHasRow()) { feedReady = true; check(); } });
+      feedWatch.observe(feed, { childList: true });
+    }
+    const boardDone = () => { boardReady = true; check(); };
+    Promise.resolve(typeof board.firstRefresh === 'function' ? board.firstRefresh() : null).then(boardDone, boardDone);
+    check();
+    return !released;
   }
 
   function bindStewardShell() {
@@ -614,6 +667,8 @@ export function createStewardShellDomain({
       new MutationObserver(syncConversation)
         .observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
     }
+    if (globalThis.document) globalThis.document.addEventListener(CONFIG_CHANGED_EVENT, syncConversationOnConfig);   // 走查 P0：见 syncConversationOnConfig 头注
+    armStewardBoot();                     // 150 U8：首屏定形闸（看板与对话流都在上面绑好之后再起）
     return isStewardMode() ? 'steward' : 'classic';
   }
 

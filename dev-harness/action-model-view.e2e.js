@@ -64,22 +64,27 @@ async function runCase(modelViewOn) {
     actionArgumentModelViewV1: modelViewOn,
     defaultWorkspace: HOME, desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
     externalMcpServers: [], bridgeExternalToolsToProvider: false,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${fakePort}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+    // Keep the scripted tool turn independent of local 32K context compaction and its summary requests.
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${fakePort}`, apiKey: 'k', model: 'fake-model', contextWindow: 128000, models: [{ id: 'fake-model', label: 'Fake' }] }],
     activeProvider: 'fake',
   }, null, 2));
   const captureDir = path.join(HOME, 'capture'); fs.mkdirSync(captureDir, { recursive: true });
   const fake = cp.spawn(process.execPath, [path.join(__dirname, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(fakePort), FAKE_TOOL_SEQUENCE: JSON.stringify(sequence), FAKE_CAPTURE_DIR: captureDir }, windowsHide: true });
-  const wb = cp.spawn(process.execPath, [SERVER, 'serve', '--port', String(wbPort)], { cwd: WB, env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
-  let live = null; for (let i = 0; i < 50 && !live; i++) { await sleep(120); live = await health(wbPort); }
-  await postStream(wbPort, { message: 'Write the report file then reply.' });
-  await sleep(500);
-  const requests = fs.readdirSync(captureDir).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(fs.readFileSync(path.join(captureDir, f), 'utf8')));
-  // provider history 原文(证据零损失)
-  const provFile = fs.readdirSync(path.join(HOME, 'sessions')).find(f => /\.provider\.ndjson$/.test(f));
-  const provHistory = provFile ? fs.readFileSync(path.join(HOME, 'sessions', provFile), 'utf8').split(/\r?\n/).filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : [];
-  killTree(fake); killTree(wb); await sleep(150);
-  fs.rmSync(HOME, { recursive: true, force: true });
-  return { requests, provHistory, BIG };
+  let wb;
+  try {
+    wb = cp.spawn(process.execPath, [SERVER, 'serve', '--port', String(wbPort)], { cwd: WB, env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
+    let live = null; for (let i = 0; i < 50 && !live; i++) { await sleep(120); live = await health(wbPort); }
+    await postStream(wbPort, { message: 'Write the report file then reply.' });
+    await sleep(500);
+    const requests = fs.readdirSync(captureDir).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(fs.readFileSync(path.join(captureDir, f), 'utf8')));
+    // provider history 原文(证据零损失)
+    const provFile = fs.readdirSync(path.join(HOME, 'sessions')).find(f => /\.provider\.ndjson$/.test(f));
+    const provHistory = provFile ? fs.readFileSync(path.join(HOME, 'sessions', provFile), 'utf8').split(/\r?\n/).filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : [];
+    return { requests, provHistory, BIG };
+  } finally {
+    killTree(fake); killTree(wb); await sleep(150);
+    fs.rmSync(HOME, { recursive: true, force: true });
+  }
 }
 
 (async () => {

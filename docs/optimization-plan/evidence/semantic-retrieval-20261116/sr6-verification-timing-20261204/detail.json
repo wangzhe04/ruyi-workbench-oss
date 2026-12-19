@@ -1,0 +1,491 @@
+{
+  "control": {
+    "requests": 2,
+    "states": {
+      "200/ready/complete": 1,
+      "200/timeout/partial": 1
+    },
+    "readyScoreTimeouts": 1,
+    "readyScoreTimeoutSlots": 1,
+    "nominalSlots": 2,
+    "unissuedSlots": 0,
+    "httpMs": {
+      "n": 2,
+      "medianMs": 597.584,
+      "p95Ms": 1111.426
+    },
+    "injectedRequests": 1,
+    "earlierIndexAttempts": {},
+    "finalAttemptCoverage": {
+      "complete": {
+        "mapped": 1
+      },
+      "validVectorReadyScoreTimeout": {
+        "before-policy": 1
+      }
+    },
+    "groups": {
+      "complete": {
+        "mappedRequests": 1,
+        "deadlineOnlyFailedCondition": 0,
+        "timingMs": {
+          "totalMs": {
+            "n": 1,
+            "medianMs": 16.823,
+            "p95Ms": 16.823
+          },
+          "evaluatorMs": {
+            "n": 1,
+            "medianMs": 6.742,
+            "p95Ms": 6.742
+          },
+          "combinedAuthorityMs": {
+            "n": 1,
+            "medianMs": 5.545,
+            "p95Ms": 5.545
+          },
+          "verificationBeforePolicyCall": {
+            "n": 1,
+            "medianMs": 9.863,
+            "p95Ms": 9.863
+          },
+          "callToEvaluatorEntry": {
+            "n": 1,
+            "medianMs": 0.101,
+            "p95Ms": 0.101
+          },
+          "startAuthority": {
+            "n": 1,
+            "medianMs": 2.842,
+            "p95Ms": 2.842
+          },
+          "resolvedWindowChecks": {
+            "n": 1,
+            "medianMs": 0.213,
+            "p95Ms": 0.213
+          },
+          "finishAuthority": {
+            "n": 1,
+            "medianMs": 2.703,
+            "p95Ms": 2.703
+          },
+          "otherEvaluation": {
+            "n": 1,
+            "medianMs": 0.984,
+            "p95Ms": 0.984
+          },
+          "returnToCaller": {
+            "n": 1,
+            "medianMs": 0.011,
+            "p95Ms": 0.011
+          },
+          "candidateIndexSetup": {
+            "n": 1,
+            "medianMs": 0.03,
+            "p95Ms": 0.03
+          },
+          "proofExtraction": {
+            "n": 1,
+            "medianMs": 0.045,
+            "p95Ms": 0.045
+          },
+          "proofToMap": {
+            "n": 1,
+            "medianMs": 0.004,
+            "p95Ms": 0.004
+          },
+          "verdictMap": {
+            "n": 1,
+            "medianMs": 0.027,
+            "p95Ms": 0.027
+          },
+          "start.neither": {
+            "n": 1,
+            "medianMs": 0.134,
+            "p95Ms": 0.134
+          },
+          "start.refreshOnly": {
+            "n": 1,
+            "medianMs": 0.88,
+            "p95Ms": 0.88
+          },
+          "start.metadataOnly": {
+            "n": 1,
+            "medianMs": 1.827,
+            "p95Ms": 1.827
+          },
+          "start.both": {
+            "n": 1,
+            "medianMs": 0.0,
+            "p95Ms": 0.0
+          },
+          "finish.neither": {
+            "n": 1,
+            "medianMs": 0.137,
+            "p95Ms": 0.137
+          },
+          "finish.refreshOnly": {
+            "n": 1,
+            "medianMs": 0.821,
+            "p95Ms": 0.821
+          },
+          "finish.metadataOnly": {
+            "n": 1,
+            "medianMs": 1.746,
+            "p95Ms": 1.746
+          },
+          "finish.both": {
+            "n": 1,
+            "medianMs": 0.0,
+            "p95Ms": 0.0
+          }
+        },
+        "resolvedCheckCount": {
+          "7": 1
+        },
+        "completionStates": [
+          {
+            "complete": true,
+            "globalComplete": true,
+            "sourceUnknown": false,
+            "verificationComplete": true,
+            "requests": 1
+          }
+        ]
+      },
+      "validVectorReadyScoreTimeout": {
+        "mappedRequests": 0,
+        "deadlineOnlyFailedCondition": 0,
+        "timingMs": {},
+        "resolvedCheckCount": {},
+        "completionStates": []
+      }
+    },
+    "partials": [
+      {
+        "hash": "5e06f5759f50c05b49a9f89f5161043e97f0410a2188ce67260f76eb3f463ec7",
+        "phase": "control-delayed",
+        "slot": 0,
+        "lane": 0,
+        "state": "200/timeout/partial",
+        "branch": "decision.verify-timeout/verify",
+        "validVectorBeforeEnd": true,
+        "lastScoreStatus": "ready",
+        "group": "validVectorReadyScoreTimeout",
+        "indexAttempts": 1,
+        "finalAttempt": {
+          "status": "before-policy",
+          "verificationToTimeoutMs": 1046.4896,
+          "guard": "verify"
+        }
+      }
+    ]
+  },
+  "long": {
+    "requests": 5040,
+    "states": {
+      "200/ready/complete": 5040
+    },
+    "readyScoreTimeouts": 0,
+    "readyScoreTimeoutSlots": 0,
+    "nominalSlots": 5040,
+    "unissuedSlots": 0,
+    "httpMs": {
+      "n": 5040,
+      "medianMs": 133.965,
+      "p95Ms": 258.834
+    },
+    "injectedRequests": 0,
+    "earlierIndexAttempts": {},
+    "finalAttemptCoverage": {
+      "complete": {
+        "mapped": 5040
+      }
+    },
+    "groups": {
+      "complete": {
+        "mappedRequests": 5040,
+        "deadlineOnlyFailedCondition": 0,
+        "timingMs": {
+          "totalMs": {
+            "n": 5040,
+            "medianMs": 10.868,
+            "p95Ms": 12.39
+          },
+          "evaluatorMs": {
+            "n": 5040,
+            "medianMs": 4.927,
+            "p95Ms": 5.705
+          },
+          "combinedAuthorityMs": {
+            "n": 5040,
+            "medianMs": 4.51,
+            "p95Ms": 5.201
+          },
+          "verificationBeforePolicyCall": {
+            "n": 5040,
+            "medianMs": 5.824,
+            "p95Ms": 6.64
+          },
+          "callToEvaluatorEntry": {
+            "n": 5040,
+            "medianMs": 0.008,
+            "p95Ms": 0.012
+          },
+          "startAuthority": {
+            "n": 5040,
+            "medianMs": 2.259,
+            "p95Ms": 2.647
+          },
+          "resolvedWindowChecks": {
+            "n": 5040,
+            "medianMs": 0.083,
+            "p95Ms": 0.125
+          },
+          "finishAuthority": {
+            "n": 5040,
+            "medianMs": 2.222,
+            "p95Ms": 2.599
+          },
+          "otherEvaluation": {
+            "n": 5040,
+            "medianMs": 0.319,
+            "p95Ms": 0.431
+          },
+          "returnToCaller": {
+            "n": 5040,
+            "medianMs": 0.003,
+            "p95Ms": 0.004
+          },
+          "candidateIndexSetup": {
+            "n": 5040,
+            "medianMs": 0.004,
+            "p95Ms": 0.006
+          },
+          "proofExtraction": {
+            "n": 5040,
+            "medianMs": 0.012,
+            "p95Ms": 0.017
+          },
+          "proofToMap": {
+            "n": 5040,
+            "medianMs": 0.001,
+            "p95Ms": 0.001
+          },
+          "verdictMap": {
+            "n": 5040,
+            "medianMs": 0.007,
+            "p95Ms": 0.01
+          },
+          "start.neither": {
+            "n": 5040,
+            "medianMs": 0.045,
+            "p95Ms": 0.063
+          },
+          "start.refreshOnly": {
+            "n": 5040,
+            "medianMs": 0.758,
+            "p95Ms": 0.91
+          },
+          "start.metadataOnly": {
+            "n": 5040,
+            "medianMs": 1.444,
+            "p95Ms": 1.695
+          },
+          "start.both": {
+            "n": 5040,
+            "medianMs": 0.0,
+            "p95Ms": 0.0
+          },
+          "finish.neither": {
+            "n": 5040,
+            "medianMs": 0.039,
+            "p95Ms": 0.055
+          },
+          "finish.refreshOnly": {
+            "n": 5040,
+            "medianMs": 0.74,
+            "p95Ms": 0.893
+          },
+          "finish.metadataOnly": {
+            "n": 5040,
+            "medianMs": 1.432,
+            "p95Ms": 1.667
+          },
+          "finish.both": {
+            "n": 5040,
+            "medianMs": 0.0,
+            "p95Ms": 0.0
+          }
+        },
+        "resolvedCheckCount": {
+          "7": 5027,
+          "9": 13
+        },
+        "completionStates": [
+          {
+            "complete": true,
+            "globalComplete": true,
+            "sourceUnknown": false,
+            "verificationComplete": true,
+            "requests": 5040
+          }
+        ]
+      }
+    },
+    "partials": []
+  },
+  "natural-a": {
+    "requests": 1020,
+    "states": {
+      "200/ready/complete": 1020
+    },
+    "readyScoreTimeouts": 0,
+    "readyScoreTimeoutSlots": 0,
+    "nominalSlots": 1020,
+    "unissuedSlots": 0,
+    "httpMs": {
+      "n": 1020,
+      "medianMs": 113.997,
+      "p95Ms": 292.584
+    },
+    "injectedRequests": 0,
+    "earlierIndexAttempts": {},
+    "finalAttemptCoverage": {
+      "complete": {
+        "mapped": 1020
+      }
+    },
+    "groups": {
+      "complete": {
+        "mappedRequests": 1020,
+        "deadlineOnlyFailedCondition": 0,
+        "timingMs": {
+          "totalMs": {
+            "n": 1020,
+            "medianMs": 16.064,
+            "p95Ms": 25.634
+          },
+          "evaluatorMs": {
+            "n": 1020,
+            "medianMs": 8.4,
+            "p95Ms": 13.198
+          },
+          "combinedAuthorityMs": {
+            "n": 1020,
+            "medianMs": 7.872,
+            "p95Ms": 12.454
+          },
+          "verificationBeforePolicyCall": {
+            "n": 1020,
+            "medianMs": 7.599,
+            "p95Ms": 12.511
+          },
+          "callToEvaluatorEntry": {
+            "n": 1020,
+            "medianMs": 0.009,
+            "p95Ms": 0.014
+          },
+          "startAuthority": {
+            "n": 1020,
+            "medianMs": 3.912,
+            "p95Ms": 6.283
+          },
+          "resolvedWindowChecks": {
+            "n": 1020,
+            "medianMs": 0.105,
+            "p95Ms": 0.191
+          },
+          "finishAuthority": {
+            "n": 1020,
+            "medianMs": 3.926,
+            "p95Ms": 6.018
+          },
+          "otherEvaluation": {
+            "n": 1020,
+            "medianMs": 0.398,
+            "p95Ms": 0.637
+          },
+          "returnToCaller": {
+            "n": 1020,
+            "medianMs": 0.003,
+            "p95Ms": 0.005
+          },
+          "candidateIndexSetup": {
+            "n": 1020,
+            "medianMs": 0.004,
+            "p95Ms": 0.007
+          },
+          "proofExtraction": {
+            "n": 1020,
+            "medianMs": 0.014,
+            "p95Ms": 0.02
+          },
+          "proofToMap": {
+            "n": 1020,
+            "medianMs": 0.001,
+            "p95Ms": 0.002
+          },
+          "verdictMap": {
+            "n": 1020,
+            "medianMs": 0.008,
+            "p95Ms": 0.013
+          },
+          "start.neither": {
+            "n": 1020,
+            "medianMs": 0.058,
+            "p95Ms": 0.1
+          },
+          "start.refreshOnly": {
+            "n": 1020,
+            "medianMs": 0.794,
+            "p95Ms": 1.227
+          },
+          "start.metadataOnly": {
+            "n": 1020,
+            "medianMs": 3.059,
+            "p95Ms": 4.838
+          },
+          "start.both": {
+            "n": 1020,
+            "medianMs": 0.0,
+            "p95Ms": 0.0
+          },
+          "finish.neither": {
+            "n": 1020,
+            "medianMs": 0.054,
+            "p95Ms": 0.087
+          },
+          "finish.refreshOnly": {
+            "n": 1020,
+            "medianMs": 0.801,
+            "p95Ms": 1.324
+          },
+          "finish.metadataOnly": {
+            "n": 1020,
+            "medianMs": 3.025,
+            "p95Ms": 4.698
+          },
+          "finish.both": {
+            "n": 1020,
+            "medianMs": 0.0,
+            "p95Ms": 0.0
+          }
+        },
+        "resolvedCheckCount": {
+          "9": 1020
+        },
+        "completionStates": [
+          {
+            "complete": true,
+            "globalComplete": true,
+            "sourceUnknown": false,
+            "verificationComplete": true,
+            "requests": 1020
+          }
+        ]
+      }
+    },
+    "partials": []
+  }
+}

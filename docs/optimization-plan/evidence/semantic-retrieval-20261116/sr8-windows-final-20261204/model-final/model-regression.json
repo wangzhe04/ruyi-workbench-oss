@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "kind": "sr8-final-real-model-regression",
+  "scope": "Core and Edge",
+  "source": "131339c80f28895e84c3090eb23d5915699c94a3",
+  "productSource": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "productTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "package": {
+    "file": "Ruyi-slim.zip",
+    "bytes": 254887408,
+    "sha256": "5de90616b8f996d920a674d75a06e54e66771088a4c90659e5717479fbdc9dcc",
+    "files": 985,
+    "entries": 1113
+  },
+  "serverSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "completeCases": [
+    {
+      "stage": "node",
+      "assertions": 43,
+      "frozenHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "executedHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "log": "node-01.log.gz",
+      "rawSha256": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747"
+    },
+    {
+      "stage": "exe",
+      "assertions": 43,
+      "frozenHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "executedHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "log": "exe-01.log.gz",
+      "rawSha256": "477c05c1e3447b87cb9746278dcb959953f216f90e27b3849d5736829787c747"
+    },
+    {
+      "stage": "consumers",
+      "assertions": 14,
+      "frozenHarnessSha256": "9bae8c49725b319046a9d4c979ff08f0e4d60a5354a696c7f1ec6edde2d0c5c2",
+      "executedHarnessSha256": "db4a867d64f5a8e77788796da9b65e48eb22ad0356c19235e7651cf23c609e6a",
+      "log": "consumers-01.log.gz",
+      "rawSha256": "86f78ab07602c86ed311b5ebebf0045b0efa08c210281dd768d89f6dc854c8b9"
+    },
+    {
+      "stage": "cli",
+      "assertions": 2,
+      "frozenHarnessSha256": "e78da8e413d95a93737486ac416b4fdf4f4c80806eb6bdad0e69d4beee576538",
+      "executedHarnessSha256": "e78da8e413d95a93737486ac416b4fdf4f4c80806eb6bdad0e69d4beee576538",
+      "log": "cli-01.log.gz",
+      "rawSha256": "59aa15fc3769fce76fa34126dcaf3eaa46ecc6fe55090ffcca5763e829b52ea1"
+    },
+    {
+      "stage": "sidebar",
+      "assertions": 17,
+      "frozenHarnessSha256": "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c",
+      "executedHarnessSha256": "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c",
+      "log": "sidebar-01.log.gz",
+      "rawSha256": "c242e1a8d57f966c2eb80e4b8b5e3148b07c6fc00d63f046746a0985245a8123"
+    }
+  ],
+  "checksPassed": 119,
+  "cli": "Matching source server, packaged Node and production-generated absolute package profile. Windows graceful handler and real Ctrl+C PseudoConsole exits verified process and private-home cleanup.",
+  "consumers": "SR3 fixture changes only the strict service SHA. Synthetic loopback chat drives tool calls to the real packaged retrieval backend.",
+  "packageFilesBeforeAndAfter": 985,
+  "corpus": "Synthetic functional regression corpus, no independent quality holdout rerun.",
+  "archive": {
+    "file": "model-regression-logs.zip",
+    "bytes": 18427,
+    "sha256": "19e09a679bf32da3e997079e2d6053d147605d07b769908f33cdb4a6c6a23cbe",
+    "members": {
+      "cli-01.json": "d104060c46d5b6c43bb6f5994537ef522a6517d07fc47b5fbb4f575eb50b3827",
+      "cli-01.log.gz": "d747a447e25efa0130459c815f1a1bbaf8a72aff4aa2caf5bc8fb0b6e49a9dbb",
+      "consumer-and-cli-observations.json": "f41a762e102ed8dad2eaeefafab8fb3160464dab029e88b042fb51b89b27ee44",
+      "consumers-01.json": "1a59049fb03ec9c05ea89da5c69305c2bd9d451761ee9522d3aee50614c73ad7",
+      "consumers-01.log.gz": "8616204c408d627776a786ad8a7666a5d408350857707ae3016fd48199dc4188",
+      "exe-01.json": "8f8fbf28ed28457c093bbeb428318761426a2697bcf94771b4271464132704e5",
+      "exe-01.log.gz": "a1ecb119de4683b516f54704e8f76a460b0b035e7e3ae1ab9ee8bba7d5baad99",
+      "node-01.json": "44021323c07ca366268aae7097aef5aac64a7ee92a3a14f700d7edb1ccf92a06",
+      "node-01.log.gz": "a1ecb119de4683b516f54704e8f76a460b0b035e7e3ae1ab9ee8bba7d5baad99",
+      "replay.py": "4b2d8061e2f142ac1d5cc639f5de9c8f7d09f8f4f125feb036d3ab37e400d3bb",
+      "sidebar-01.json": "6c23fefa154913c26cd837478ab70ad3bf35d868232f76521df8a4b10533d28a",
+      "sidebar-01.log.gz": "fc36b404ebaede93fcc04118df19f340f4b545bb3943161a543d8575d160e1ff",
+      "snapshot-after.json": "b78acadb43528000787687927bdc4ba3ead807540edeacda44e9ea9e9c8ced86",
+      "snapshot-before.json": "71743f4e404a1f954c3b30a6d2f013a5a0a19f6c6ec0c81a866428ba6d651342"
+    }
+  },
+  "replay": "Use replay.py with --repo pointing at the frozen candidate, --work at an empty working directory, --pkg at an extracted final Slim, --zip at the release archive and --slim-records at its checksum-bound qualification receipts. Run snapshot-before, node, exe, consumers, cli, sidebar --runner-browser-scope, snapshot-after.",
+  "sidebar": "Real Edge on a fresh profile. Partial to complete coverage, authorized source reread and original source visible in viewport."
+}

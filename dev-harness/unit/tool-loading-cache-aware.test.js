@@ -12,15 +12,100 @@ const os = require('os');
 const path = require('path');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-tool-loading-cache-'));
-process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
-process.env.RUYI_HOME = root;
-const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), root));
+process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR = '1';
+const srv = require('../lib/server-internals').loadServerInternals(['defaultConfig', 'buildOpenAiTools', 'createToolLoadingState', 'classifyToolPacks', 'flushWorkbenchLogs',
+  'createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'toolSchemaFreezeBySessionMap', 'layoutShadowPrevBySessionMap']);
+after(async () => { await srv.flushWorkbenchLogs({ allowFailure: true }); fs.rmSync(root, { recursive: true, force: true }); });
 
 const cfg = srv.defaultConfig();
 const offered = srv.buildOpenAiTools(cfg, null, { skillsEnabled: true });
 const names = state => state.current().map(t => t.function.name);
 const STARTER = ['web_search', 'web_fetch', 'powershell_run'];
+
+test('one thread switches chat → responses → anthropic → chat and restores each ordered catalog after eviction', async () => {
+  const { startFakeProvider } = require('../lib/fake-openai-provider');
+  const requests = [];
+  const fake = await startFakeProvider({
+    handler(req) {
+      if (req.stream) requests.push(['chat', req.body]);
+      return { status: 200, json: { choices: [{ finish_reason: 'stop', message: { content: 'ok', reasoning_content: 'CHAT_PRIVATE' } }] } };
+    },
+    async fallback(req, res) {
+      if (req.method !== 'POST') { res.writeHead(200); return res.end(); }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks));
+      const api = req.url.endsWith('/messages') ? 'anthropic' : 'responses';
+      if (body.stream) requests.push([api, body]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(api === 'anthropic'
+        ? { type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }
+        : { status: 'completed', output: [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: 'RESPONSES_PRIVATE' }] },
+          { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }] }));
+    },
+  });
+  try {
+    const cwd = path.join(root, 'work');
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
+    const providers = ['chat','responses','anthropic'].map(apiStyle => ({ id: 'test-' + apiStyle, apiStyle,
+      model: apiStyle === 'anthropic' ? 'claude-sonnet-5-5' : 'gpt-6.3-astra', baseUrl: fake.url + '/v1', apiKey: 'dummy-test-key' }));
+    fs.writeFileSync(path.join(process.env.RUYI_HOME, 'config.json'), JSON.stringify({
+      defaultWorkspace: cwd, workspaces: [{ path: cwd, read: true }], activeProvider: providers[0].id, providers,
+      toolLoadingMode: 'auto', autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
+    }));
+    const session = await srv.createSession({ cwd, title: 'test routes' });
+    session.skills = ['first-selected', 'last-selected'].map(id => {
+      const dir = path.join(cwd, '.ruyi', 'skills', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ' + id + '\ndescription: test route\n---\nTASK_BODY_' + id);
+      return { id, source: 'project' };
+    });
+    await srv.saveSession(session);
+    const first = 'CHAT_ORIGINAL_' + 'x'.repeat(4200);
+    const asks = [first, '请修改 src/a.js 修复 bug', '帮我读取这个文件'];
+    for (const i of [0,1,2,0,1,2,1,0,2]) {
+      if (requests.length === 3) srv.toolSchemaFreezeBySessionMap.clear();
+      const provider = providers[i];
+      const { result } = await srv.runSessionTurn({ sessionId: session.id, cwd, message: asks[requests.length] || '你好',
+        engineRoute: { engine: 'openai', providerId: provider.id, model: provider.model } });
+      assert.ok(result.ok, result.error);
+      assert.equal(requests.at(-1)?.[0], provider.apiStyle);
+    }
+    assert.equal(requests.length, 9);
+    const schema = i => JSON.stringify(requests[i][1].tools.map(t => t.function?.name || t.name));
+    assert.notEqual(schema(0), schema(1));
+    for (let i = 0; i < 3; i++) assert.equal(schema(i), schema(i + 3), 'restored tool order for ' + providers[i].apiStyle);
+    for (const [i, j] of [[1, 6], [0, 7], [2, 8]]) assert.equal(schema(i), schema(j), 'reverse switch');
+    const saved = await srv.loadSession(session.id);
+    assert.ok(!JSON.stringify(saved.providerHistory).includes('TASK_BODY_'), 'references are only attached at send time');
+    for (const [api, body] of requests) {
+      for (const { id } of session.skills) assert.equal(JSON.stringify(body).split('TASK_BODY_' + id).length, 2, api + ' includes ' + id + ' once');
+    }
+    const original = saved.providerHistory.find(m => m.role === 'user').content;
+    assert.ok(original.startsWith(first)); // includes the immutable local send time
+    assert.equal(requests[3][1].messages.find(m => m.role === 'user').content, original);
+    assert.equal(requests[4][1].input.find(m => m.role === 'user').content[0].text, original);
+    assert.ok(requests[5][1].messages[0].content.some(b => b.text === original));
+    for (const [api, body] of requests) {
+      const raw = JSON.stringify(body);
+      assert.ok(!/prompt_cache_key|prompt_cache_breakpoint/.test(raw), 'no OpenAI-only fields on local gateways');
+      assert.equal(raw.includes('cache_control'), api === 'anthropic');
+    }
+    assert.ok(JSON.stringify(requests[3][1]).includes('CHAT_PRIVATE'), 'chat can replay its own reasoning after switching back');
+    assert.ok(JSON.stringify(requests[4][1]).includes('RESPONSES_PRIVATE'), 'Responses can replay its own reasoning after switching back');
+    for (const [api, body] of requests) {
+      const raw = JSON.stringify(body);
+      assert.ok(!raw.includes('replayRoute'), 'route marker is internal');
+      if (api !== 'chat') assert.ok(!raw.includes('CHAT_PRIVATE'), api + ' cannot replay Chat reasoning');
+      if (api !== 'responses') assert.ok(!raw.includes('RESPONSES_PRIVATE'), api + ' cannot replay Responses reasoning');
+    }
+    assert.equal(saved.toolSchemaRoutes.length, 3);
+    assert.ok(!JSON.stringify(saved.toolSchemaRoutes).includes(fake.url));
+    assert.ok(!JSON.stringify([...srv.layoutShadowPrevBySessionMap.values()]).includes('CHAT_ORIGINAL_'));
+  } finally { await fake.close(); }
+});
 let keySeq = 0;
 const freshKey = () => `sess_cachetest${process.pid}x${(keySeq += 1)}`;   // 冻结表是进程级的,每条用例一把新钥匙
 
@@ -93,4 +178,26 @@ test('[C4] 中途装载只追加在尾部,frozenNames 跟着变', () => {
   const afterNames = names(st);
   assert.deepEqual(afterNames.slice(0, before.length), before, '已有的不挪位(只追加)');
   assert.deepEqual(st.frozenNames(), afterNames);
+});
+
+test('[C5] 动作生成工具一可见,只读的关键姿态规划与知识就跟着可见;旧引擎没有它们时一切照旧', () => {
+  const engine = names => names.map(n => ({ type: 'function', function: { name: 'toolbox_kimodo__' + n, description: n, parameters: {} } }));
+  const route = names => Object.fromEntries(names.map(n => ['toolbox_kimodo__' + n, { serverId: 'toolbox-kimodo', toolName: n }]));
+  const old = ['kimodo_generate', 'kimodo_info', 'motion_compose'], now = [...old, 'motion_plan', 'motion_guide', 'motion_keyframe'];
+  const start = (message, list, key, opts) => srv.createToolLoadingState(cfg, message, null, [...offered, ...engine(list)], route(list), key, opts);
+  const seen = state => names(state).filter(n => n.startsWith('toolbox_kimodo__')).map(n => n.slice(16)).sort();
+  const PLAN = ['motion_guide', 'motion_plan'];
+  assert.deepEqual(seen(start('你好', now, null)), []);
+  assert.deepEqual(seen(start('做一个上车坐下的动画', now, null)), ['kimodo_info', 'motion_compose', ...PLAN]);
+  assert.deepEqual(seen(start('做一个上车坐下的动画', old, null)), ['kimodo_info', 'motion_compose']);
+  // tool_load、代理自动装载、重启后恢复会话工具表:三条路都一样
+  for (const reason of [undefined, 'proxy_promote']) {
+    const st = start('你好', now, freshKey());
+    const r = st.load({ tools: ['toolbox_kimodo__kimodo_generate'] }, reason);
+    assert.deepEqual(r.loaded.map(n => n.slice(16)).sort(), ['kimodo_generate', ...PLAN]);
+  }
+  assert.deepEqual(seen(start('你好', now, freshKey(), { restoredNames: ['toolbox_kimodo__kimodo_generate'] })), ['kimodo_generate', ...PLAN]);
+  const before = start('你好', old, freshKey());
+  before.load({ tools: ['toolbox_kimodo__kimodo_generate'] });
+  assert.deepEqual(seen(before), ['kimodo_generate']);
 });

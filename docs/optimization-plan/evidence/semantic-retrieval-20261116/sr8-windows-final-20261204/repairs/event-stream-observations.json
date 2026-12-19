@@ -1,0 +1,107 @@
+{
+  "scope": "Targeted diagnostic only",
+  "upstreamProduct": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "patchSha256": "5574117b620a467dec912f6b1b3697b91084acaa6250b5d1e39b0612700cc1b5",
+  "originalRawAttempts": [
+    {
+      "attempt": 1,
+      "stdoutSha256": "81ef2782b43537a6d89a1802dc3b2fb4cc5bff4e17afb82a178ccc7443656ef6",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inWindowMs": [
+        4,
+        17,
+        30007
+      ],
+      "windowElapsedMs": 58502,
+      "originalBF": "PASS B-f 指标 f：看板收起时左栏那一行仍在 35 ms 内变回「在跑」（≤1000；「看板关着不刷」那道门已删，32 号文 §5 的两笔债一并还）"
+    },
+    {
+      "attempt": 2,
+      "stdoutSha256": "41fe9ef2b2c1074c94ad765a27fc4d38864b95ea157f54f1e594cc3b5b6b6e69",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inWindowMs": [
+        3,
+        6,
+        30010
+      ],
+      "windowElapsedMs": 58510,
+      "originalBF": "FAIL B-f 指标 f：看板收起时左栏那一行仍在 ∞ ms 内变回「在跑」（≤1000；「看板关着不刷」那道门已删，32 号文 §5 的两笔债一并还）"
+    }
+  ],
+  "fixtureControls": {
+    "expectedRequestsPer58500ms": {
+      "5000": 22,
+      "8000": 14,
+      "30000": 2
+    },
+    "extraInsideWindow": 3,
+    "renamedRowOld": "missing",
+    "renamedRowNew": "exact-id",
+    "duplicatedTitleOld": "wrong-row",
+    "duplicatedTitleNew": "exact-id",
+    "latencyBudgetMs": 1000
+  },
+  "isolatedBrowserAttempts": [
+    {
+      "attempt": "live-1",
+      "fixtureSha256": "88a86b03de159c455bfb2a61f0e1e89d3fe4bd9767bf45117c64cdaaeccab238",
+      "exitCode": 1,
+      "checksPassed": 38,
+      "checksFailed": 1,
+      "failLines": [
+        "FAIL 夹具异常: CDP socket not open (readyState=3): Runtime.evaluate"
+      ],
+      "observations": [
+        "PASS C1 连接正常的 59 s 里 /api/missions 只发了 2 拍（≤2；兜底节拍 30 s，config.stewardPollMs=8000 那一档没有生效）",
+        "PASS B-f0 看板浮层已退役，左栏常开（「收起来还刷不刷」这个前提自此不存在）",
+        "PASS B-f1 上一回合已释放，第二回合可从其他入口发起",
+        "PASS B-f 指标 f：看板收起时左栏那一行仍在 105 ms 内变回「在跑」（≤1000；「看板关着不刷」那道门已删，32 号文 §5 的两笔债一并还）",
+        "EVENT STREAM CLIENT BROWSER E2E: FAIL (1)"
+      ],
+      "rawSha256": {
+        "stdout.log": "4091b9628241d6a176cc1647d020ad7022d6d44fbb5b6346711d13d6fb6c6bc6",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "attempt": "live-final-1",
+      "fixtureSha256": "a07a20132a1503e95c27a70d29a21693dfda5a4f5eef548ca64f472b0c69d0ee",
+      "exitCode": 1,
+      "checksPassed": 6,
+      "checksFailed": 3,
+      "failLines": [
+        "FAIL A7 首屏落管家视角（121-K0 的默认入口）且骨架就位",
+        "FAIL A8 页面用 fetch 读 SSE 且在连接参数里自报在场（§4.3；实得 null）",
+        "FAIL 夹具异常: CDP socket not open (readyState=3): Runtime.evaluate"
+      ],
+      "observations": [
+        "EVENT STREAM CLIENT BROWSER E2E: FAIL (3)"
+      ],
+      "rawSha256": {
+        "stdout.log": "dc0dcbd0e6534024927bbb2cf47ad365a7eea29037b6b4953917635932675f98",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "attempt": "live-final-2",
+      "fixtureSha256": "a07a20132a1503e95c27a70d29a21693dfda5a4f5eef548ca64f472b0c69d0ee",
+      "exitCode": 1,
+      "checksPassed": 10,
+      "checksFailed": 1,
+      "failLines": [
+        "FAIL 夹具异常: CDP socket not open (readyState=3): Runtime.evaluate"
+      ],
+      "observations": [
+        "EVENT STREAM CLIENT BROWSER E2E: FAIL (1)"
+      ],
+      "rawSha256": {
+        "stdout.log": "59b15505a73bab89679150f49fee7e0c851bf78c53e65b4b09e381cf42f21370",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "interpretation": {
+    "C1": "Both original sample windows began amid real startup requests. The replacement anchors just after the last startup request once the fetch stream has settled; all later requests in the unchanged 58.5-second window are counted.",
+    "Bf": "The old observer can lose the correct row after a display-title change. The previous turn can also legally retain ownership after its thread.done frame and reject a cross-source request with 409. Original output only reported infinity, so the individual historical failure cannot be attributed to one of the two conditions. The new check proves release, accepts exactly one new POST, and matches the new SSE sequence and DOM row by session ID."
+  }
+}

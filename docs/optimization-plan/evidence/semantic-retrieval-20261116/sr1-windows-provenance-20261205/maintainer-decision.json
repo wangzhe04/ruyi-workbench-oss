@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr1-maintainer-decision",
+  "date": "2026-12-05",
+  "gate": "SR1",
+  "scope": "Windows x64 Slim and ordinary Full from 57a29995",
+  "source": "57a299950f7725a8b065969949ad35079750d173",
+  "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+  "packages": {
+    "slim": "b28ae2eff9d0c7ba2792d5c079b4c4d25e3ea7c29418cee08e6b8712b8d58d87",
+    "full": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b"
+  },
+  "status": "pass",
+  "decision": "The maintainer accepted SR1 for these two candidates and directed that the outstanding clean Windows x64 qualification be skipped and cease to block progress.",
+  "skippedCheck": {
+    "name": "cleanWindowsOfflineProvisioningAndSearch",
+    "scope": "Record the initial VC runtime on a clean Windows x64 host, run the verified Microsoft installer offline and run packaged semantic search there.",
+    "status": "skipped-by-maintainer",
+    "executed": false,
+    "blocksThisCandidate": false
+  },
+  "basis": "The qualification receipt binds the model, tokenizer, CPU runtime and Node sources and notices to the candidate archives. The standalone Microsoft x64 installer signature was verified. The two final packages each passed 43 search assertions through Node and 43 through Ruyi.exe on the existing Windows 11 host.",
+  "deploymentPrerequisite": "The target Windows host must supply Microsoft Visual C++ v14 x64 for semantic search. The installer is supplied separately.",
+  "qualificationReceipt": {
+    "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr1-windows-provenance-20261205/qualification.json",
+    "sha256": "fc0db16198d3c489bb60173a09a38934e089d63a313bc200783a651c77463960"
+  }
+}

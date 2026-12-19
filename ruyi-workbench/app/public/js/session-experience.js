@@ -3,8 +3,9 @@
 // EC-D：会话侧栏、任务/授权状态、历史渲染、空态与 Playbook 领域。
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from './state.js';
 import { api } from './net.js';
+import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta } from './util.js';
+import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
@@ -27,14 +28,18 @@ import {
   visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
+// 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
+import { nextSessionSearchState, failedSessionSearchState, searchMessageIndex, sessionSearchFollowUp, sessionSearchNotices, sessionSearchRestartable } from './session-search-state.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
 // 用户自己停的（stopped／cancelled）＝中性、失败／超时／中断＝红；表外的状态不编文案，回落一句通用的「已结束」。
+let turnSummaryBodySeq = 0;
+
 export const BACKGROUND_TOAST_OUTCOMES = Object.freeze({
   succeeded: 'ok', partial: 'warn', stopped: '', cancelled: '', failed: 'err', timed_out: 'err', interrupted: 'err',
 });
@@ -44,10 +49,16 @@ export function backgroundToastOutcome(status) {
   return { key: 'chat.background.' + name, kind: BACKGROUND_TOAST_OUTCOMES[name] };
 }
 export function createSessionExperienceDomain({
+  openChangeDiff = null,
+  rememberMessagesStamp = () => {},
+  resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
   eventStream = null,
+  privacyFailure = () => null,
+  openPrivacySettings = () => {},
+  openSessionEngine = () => {},
   apiErrText = error => String(error && error.message || error || ''),
   // 118a-fix: 手册正文的落 DOM 与高亮。组合根透进来的就是 chat-render-primitives 那一份已消毒管线,
   // 阅读器不另造解析器,也不自己拼 HTML。
@@ -74,6 +85,7 @@ export function createSessionExperienceDomain({
   steerPendingList = [],
   steeredSeen = [],
   resetStickyScroll = () => {},
+  releaseSticky = () => {},
   scrollMessagesToBottom = () => {},
   mountActiveTurn = () => false,
   renderWorkspacePicker = () => {},
@@ -116,30 +128,26 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
-  setWorkspacePath: dir => setWorkspace(dir, { alsoDefault: true }),
+  // 走查 P1：向导可以多带一个 replaceHomeDefault（换成专用文件夹时拿掉首跑自动带进来、没人碰过的「整个用户目录」那一行）。
+  setWorkspacePath: (dir, opts) => setWorkspace(dir, { ...(opts || {}), alsoDefault: true }),
   openSettings: tab => { openModal('settingsModal'); switchSettingsTab(tab || 'basic', true); },
   openPlaybook: playbook => openPlaybookModal(playbook),
   openHelpViewer: (...args) => openHelpViewer(...args), // 118a-fix: 完成页「打开手册」走应用内阅读器
-  onConfigChanged: () => { updateEngineDependentUI(); renderWorkspacePicker(); },
+  // 走查 P0：除了工作台这两面，还要告诉所有依赖 config 的读面「配置换新了」—— 管家「先接一个模型」那道闸就听这一个事件
+  // （修前只刷这两面；走完向导时视角本来就是管家，那道闸没人叫醒，输入框一直灰到手动刷新）。
+  onConfigChanged: () => { updateEngineDependentUI(); renderWorkspacePicker(); announceConfigChanged('onboarding'); },
   // 121-K7（34 号文 §8.4「完成页落在管家视角」）：走完向导切回管家。转注入组合根那一个
   // applyShellMode（js/shell-mode.js 仍是 data-shell-mode 的唯一写者，这里只是把它递下去）。
   onFinished: () => applyShellMode('steward'),
 }));
 // 「开始引导」/「重新打开引导」共用的入口。设置页按钮由组合根注入本函数。
 function openOnboardingWizard(options) { return onboardingWizard.openOnboardingWizard(options || {}); }   // options.startStep：管家「先接一个模型」卡直达引擎那一步
-function groupKey(iso) {
-  const d = new Date(iso); const now = new Date();
-  const days = Math.floor((now.setHours(0,0,0,0) - new Date(d).setHours(0,0,0,0)) / 86400000);
-  if (days <= 0) return 'session.today';
-  if (days === 1) return 'session.yesterday';
-  if (days <= 7) return 'session.thisWeek';
-  return 'session.earlier';
-}
 // 113b: 内容搜索的客户端状态。旧的子串过滤一字未改，作为回退路径一直在：
 // 端点关闭、请求失败、还没返回时，侧栏看上去就是今天的样子，不会变成空白或报错。
 let sessionSearchState = { query: '', results: null, loading: false, failed: false };
 let sessionSearchTimer = 0;
 let sessionSearchSeq = 0;
+let sessionSearchAbort = null;
 const SESSION_SEARCH_MIN_QUERY = 2;
 const SESSION_SEARCH_DEBOUNCE_MS = 200;
 
@@ -147,37 +155,80 @@ function sessionSearchQuery() {
   return String($('sessionSearch')?.value || '').trim();
 }
 
-// 去抖 200ms；每次发请求带一个递增序号，只采信最新一次的结果（快打字时先发后到会把
-// 旧结果盖到新查询上）。不取消已发的请求：本机调用代价比 AbortController 的复杂度低。
-function scheduleSessionSearch() {
+function cancelSessionSearch() {
+  clearTimeout(sessionSearchTimer);
+  sessionSearchTimer = 0;
+  sessionSearchSeq += 1;
+  sessionSearchAbort?.abort();
+  sessionSearchAbort = null;
+}
+
+// resume:用户按下「继续搜索」—— 同一查询词手上已有的结果与覆盖率留着(修前按钮一按就先清成 null,等于又清空一次),
+// 连续超时的计数归零(用户亲手再要一次,退避从头算)。
+// restart:3.1 左栏续搜 —— 上一发被服务端以「前提变了」拒绝(409 …_changed,判据 sessionSearchRestartable),这是那一次静默重开:
+// 同一种请求(预览仍是预览、续搜仍是续搜)再发一遍,已画出的结果留着、不出错误说明;重开的这一发再被拒绝才报错。
+function scheduleSessionSearch(refreshAttempt = 0, continueIndex = false, resume = false, restart = false) {
+  if (!Number.isSafeInteger(refreshAttempt)) refreshAttempt = 0;
   const q = sessionSearchQuery();
-  if (sessionSearchTimer) { clearTimeout(sessionSearchTimer); sessionSearchTimer = 0; }
+  const kept = (refreshAttempt > 0 || resume === true || restart === true) && sessionSearchState.query === q ? sessionSearchState : null;
+  const previous = kept && resume === true ? { ...kept, timeouts: 0, canResume: false } : kept;
+  cancelSessionSearch();
   if (q.length < SESSION_SEARCH_MIN_QUERY) {
     // 序号同样要推进:清空搜索框时可能还有一次请求在飞,不推序号的话它回来后会把
     // 已经清掉的搜索态又写回去(渲染时虽有 query 比对兑底,但状态本身不该脏)。
-    sessionSearchSeq += 1;
     sessionSearchState = { query: q, results: null, loading: false, failed: false };
     renderSessions({ refresh: false });
     return;
   }
-  sessionSearchState = { ...sessionSearchState, query: q, loading: true };
+  sessionSearchState = previous
+    ? { ...previous, loading: true, error: '' }
+    : { query: q, results: null, loading: true, failed: false };
   renderSessions({ refresh: false });
   sessionSearchTimer = setTimeout(async () => {
     sessionSearchTimer = 0;
     const seq = ++sessionSearchSeq;
+    const abort = new AbortController();
+    sessionSearchAbort = abort;
+    let response = null;
+    let restartQuietly = false;
     try {
-      const res = await api(`/api/sessions/search?q=${encodeURIComponent(q)}&limit=30`);
+      const res = await api(`/api/sessions/search?q=${encodeURIComponent(q)}&limit=30${continueIndex ? '' : '&preview=1'}`, { signal: abort.signal });
       if (seq !== sessionSearchSeq) return;
       if (res && res.ok && Array.isArray(res.results)) {
-        sessionSearchState = { query: q, results: res.results, loading: false, failed: false };
+        // U2:超时的空回包不覆盖已出的结果(判据在 session-search-state.js)。
+        response = res;
+        sessionSearchState = nextSessionSearchState(previous, res, q);
       } else {
+        // ok:false(如 session_search.disabled):回退子串过滤,与修前一致;不是错误,不出说明。
         sessionSearchState = { query: q, results: null, loading: false, failed: true };
       }
-    } catch {
+    } catch (error) {
       if (seq !== sessionSearchSeq) return;
-      sessionSearchState = { query: q, results: null, loading: false, failed: true };
+      // 3.1:「前提变了」的 409 先静默重开一次(状态仍是发请求前那份:结果留着、还在加载,不出错误说明)。
+      if (restart !== true && sessionSearchRestartable(error)) restartQuietly = true;
+      // 5xx／断网(以及重开后仍被拒绝):保留上一次的结果,说一句人话,允许「继续搜索」重试(修前一律清成 null)。
+      else sessionSearchState = failedSessionSearchState(previous, q, error);
+    } finally {
+      if (sessionSearchAbort === abort) sessionSearchAbort = null;
     }
+    if (restartQuietly) {
+      if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt, continueIndex, resume, true);
+      return;
+    }
+    // A bounded encoding pass can finish its budget after caching useful fragments.
+    // Continue warming that same query; a zero-progress timeout must not poll forever, and consecutive
+    // timeouts back off (0.5 → 1 → 2 → 4 s) before stopping on 「继续搜索」.
+    const step = response ? sessionSearchFollowUp({ response, previous, refreshAttempt, timeouts: sessionSearchState.timeouts || 0 }) : null;
+    // 两发之间的空档(等下一发的那 0.5–4 s)也是「准备中」:说明不在「准备中」与别的状态之间来回跳。
+    if (step && step.next && q === sessionSearchQuery()) sessionSearchState.continuing = true;
     renderSessions({ refresh: false });
+    if (!step) return;
+    if (q === sessionSearchQuery() && step.next) {
+      sessionSearchTimer = setTimeout(() => { if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt + 1, true); }, step.delayMs);
+    } else if (step.resume) {
+      sessionSearchState.canResume = true;
+      renderSessions({ refresh: false });
+    }
   }, SESSION_SEARCH_DEBOUNCE_MS);
 }
 
@@ -214,6 +265,20 @@ function syncOwnTurnLiveIndicator() {
 }
 // opts.refresh === false：只按手上的行重画、不向服务端复核（搜索框每次按键走这条）。
 function renderSessions(opts) {
+  const coverageNode = $('sessionSearchCoverage');
+  if (coverageNode) {
+    // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
+    // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
+    const searchCurrent = sessionSearchState.query === sessionSearchQuery();
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearchState).map(item => t(item.key, item.params)) : [];
+    coverageNode.textContent = lines.join(' ');
+    coverageNode.hidden = !lines.length;
+  }
+  const continueButton = $('sessionSearchContinue');
+  if (continueButton) {
+    continueButton.hidden = sessionSearchState.query !== sessionSearchQuery() || sessionSearchState.loading || !sessionSearchState.canResume;
+    continueButton.onclick = () => scheduleSessionSearch(0, true, true);
+  }
   if (!railRenderer) return false;
   try { railRenderer(opts); } catch { /* 左栏画不出来不该把调用方（开会话／改名／删除）打回去 */ }
   syncOwnTurnLiveIndicator();
@@ -243,6 +308,11 @@ function bindRailSessionActions() {
     // 置顶失败要报出来（修前是一条没人接的 rejection：点了没反应，也不知道为什么）。
     if (action === 'pin') { patchSession(id, { pinned: !(session && session.pinned) }).catch(e => toast(apiErrText(e), 'err')); return; }
     if (action === 'rename') { openRenamePopover(button, session); return; }
+    if (action === 'workspace-group') {
+      import('./thread-workspace-group.js').then(({ openThreadWorkspaceGroup }) =>
+        openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
+      return;
+    }
     if (action === 'delete' && confirm(t('session.delete.confirm'))) removeSession(id);
   });
   return true;
@@ -280,18 +350,23 @@ async function openSession(id, opts = {}) {
   if (restore && sessionChoices > 0) return;
   if (!restore) sessionChoices += 1;
   const seq = ++sessionOpenSeq;
+  invalidateImageOperations();
   sessionOpenPending = seq;
   try {
     const executionRead = ++sessionExecutionReadSeq;
-    const res = await api(`/api/sessions/${encodeURIComponent(id)}`);
+    const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
     const switchedSession = prevId !== id;
     state.currentSession = res.session;
+    rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
     captureLiveTurn(id, res, executionRead); // 117m-A5: 在途回合的活文本跟着同一发 GET 回来，零新请求
-    state.msgWindowStart = null; // v1.0-S7 (perf): each session opens windowed to its tail (recompute per open)
+    const hitIndex = opts?.searchHit ? searchMessageIndex(res.session, opts.searchHit) : -1;
+    state.msgWindowStart = null;
+    state.searchMessageWindow = hitIndex >= 0 && hitIndex < windowStartFor(res.session.messages)
+      ? { sessionId: id, start: Math.max(0, hitIndex - 1), end: hitIndex + 2 } : null;
     try { localStorage.setItem('wcw.lastSession', id); } catch { /* ignore */ }
     // v1.9.1: 会话切换清空 steer 状态(模块级单例不按会话隔离,否则 A 的插话卡片/steeredSeen 残留到 B;
     //   切到流式会话 setStreaming(true) 不清空 -> B 看到 A 的插话 + ×按钮报错 + steeredSeen 孤儿吞事件)。对抗验证发现。
@@ -302,17 +377,25 @@ async function openSession(id, opts = {}) {
     updateEngineDependentUI();
     renderSessions();
     renderCurrentSession();
-    if (switchedSession) scrollMessagesToBottom(); // 旧会话的阅读锚点不能泄漏到新会话
     renderResumeBanner();
     syncStreamingUi();
     mountActiveTurn(id);
+    const hitKey = hitIndex >= 0 && messageDomKey(res.session.messages[hitIndex], hitIndex, id);
+    const box = hitKey && $('messages');
+    const row = box && Array.from(box.children).find(child => child.dataset.messageKey === hitKey);
+    if (row) {
+      releaseSticky();
+      const bounds = row.getBoundingClientRect();
+      // Scroll the transcript only. Long messages start at the top of its viewport.
+      box.scrollTop += bounds.top - box.getBoundingClientRect().top - Math.max(0, (box.clientHeight - bounds.height) / 2);
+    } else if (switchedSession) scrollMessagesToBottom();
     syncOwnTurnLiveIndicator(); // 137x：切回一条仍在跑的会话——这条路径不经过 sendPrompt，补一次同步
     syncLivePolling(); // 117m-A5: 唯一的开表入口 —— 该不该开由 liveTurnPollable() 一处判
     if (switchedSession) syncEventStreamPresence(); // 121-K2b: 在场信号改了(§4.3) —— 服务端只在连接时读它,所以换会话就是重连(去抖 300ms)
     // The global status denominator describes the new-session default. Resolve this session's pinned route
     // after every switch so the context meter and model list do not lag behind until the next completed turn.
-    api(`/api/status?sessionId=${encodeURIComponent(id)}`).then(fresh => {
-      if (state.currentSession?.id !== id || !fresh) return;
+    api(`/api/status?sessionId=${encodeURIComponent(id)}&view=conversation`).then(fresh => {
+      if (seq !== sessionOpenSeq || state.currentSession?.id !== id || !fresh) return;
       if (state.status) {
         state.status.contextWindowResolved = fresh.contextWindowResolved || null;
         if (Array.isArray(fresh.models)) state.status.models = fresh.models;
@@ -401,18 +484,6 @@ function renderMissionBar(mission) {
       list.appendChild(li);
     }
   }
-}
-// 账本状态卡(完成/停滞/预算耗尽)—— 插入对话流,借用 plan/error 卡的视觉语言。
-function missionStateCard(evt) {
-  const meta = {
-    complete: { cls: 'ok', icon: '✓', title: t('mission.complete.title'), body: t('mission.complete.description') },
-    stuck: { cls: 'warn', icon: '⚠', title: t('mission.stuck.title'), body: evt.reason || t('mission.stuck.description') },
-    budget_exhausted: { cls: 'warn', icon: '⏸', title: t('mission.budgetPaused.title'), body: evt.reason || t('mission.budgetPaused.description') },
-  }[evt.state] || { cls: '', icon: '·', title: t('common.unknown'), body: '' };
-  const card = el('div', 'mission-card mission-card-' + meta.cls);
-  card.append(el('div', 'mission-card-head', `${meta.icon} ${meta.title}`));
-  if (meta.body) card.append(el('div', 'mission-card-body', meta.body));
-  return card;
 }
 async function stopMission() {
   const s = state.currentSession; if (!s || !s.mission) return;
@@ -544,27 +615,134 @@ async function submitGrant(ev) {
 // 「本次未改动任何文件」(C5/C6 seed). Returns a DOM node.
 // 撤销一个文件时按它这一轮的 op 选确认说法：新建 → 撤销＝删除；删除 → 撤销＝找回；其余 → 恢复到改动前。
 function revertConfirmName(op) { return op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
-function turnSummaryCard(summary) {
+// Remember only explicit choices for this domain's session/turn cards, not a global preference.
+const turnSummaryExpanded = new Map();
+function summaryPath(value, workspace = '') {
+  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$)|\/)/i;
+  const windowsRoot = /^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/i;
+  const windowsPath = raw => raw.replace(/\\/g,'/').replace(/^\/\/\?\/UNC\//i,'//').replace(/^\/\/\?\/(?=[a-z]:\/)/i,'');
+  const raw = String(value || ''), base = String(workspace || '');
+  const cwd = windowsRoot.test(base) ? windowsPath(base) : base;
+  // Backslashes are legal in POSIX filenames. Normalize them only with evidence
+  // that the stored path (or its recorded working directory) is Windows.
+  let full = windowsRoot.test(raw) || (!raw.startsWith('/') && windowsRoot.test(base)) ? windowsPath(raw) : raw;
+  if (!root.test(full) && !/^[a-z]:/i.test(full) && root.test(cwd)) full = cwd.replace(/\/+$/,'') + '/' + full;
+  const prefix = full.match(root)?.[0] || '';
+  const parts = [];
+  for (const part of full.slice(prefix.length).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
+    else if (part !== '..' || !prefix) parts.push(part);
+  }
+  return prefix + parts.join('/');
+}
+function summaryPathKey(value, workspace = '') {
+  const key = summaryPath(value,workspace);
+  return /^[a-z]:\/|^\/\//i.test(key) ? key.toLowerCase() : key;
+}
+function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCalls = []) {
   const s = summary || {};
-  const files = Array.isArray(s.filesChanged) ? s.filesChanged : [];
+  // The journal owns operation/revert authority; artifacts only supply missing output paths.
+  // Keep one row per path without mutating the persisted summary or inventing undo authority.
+  const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
+  const workspace = absolute(s.cwd) ? s.cwd : '';
+  const displayWorkspace = workspace || (sessionId === state.currentSession?.id ? state.currentSession?.cwd : '');
+  const workspacePrefix = absolute(displayWorkspace) ? summaryPathKey(displayWorkspace).replace(/\/+$/,'') + '/' : '';
+  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
+  const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
+  // Older turns have no recorded working directory. A paired native result can
+  // disambiguate an alias, but only for an absolute path already in this summary.
+  const recorded = new Map(), aliases = new Map();
+  if (!workspace && [...changes,...artifacts].some(f => f?.path && !absolute(f.path))) {
+    for (const f of [...changes,...artifacts]) {
+      if (f?.path && absolute(f.path)) recorded.set(summaryPathKey(f.path),f.path);
+    }
+    for (const call of toolCalls) {
+      const inputPath = call?.input?.path;
+      if (!['file_write','file_edit','file_delete'].includes(call?.name) || !inputPath || absolute(inputPath)) continue;
+      let result = call.result;
+      if (typeof result === 'string') { try { result = JSON.parse(result); } catch { continue; } }
+      if (!result?.ok || !absolute(result.path)) continue;
+      const key = summaryPathKey(inputPath), target = summaryPathKey(result.path);
+      if (!aliases.has(key)) aliases.set(key,target);
+      else if (aliases.get(key) !== target) aliases.set(key,null);
+    }
+  }
+  const sourcePath = value => absolute(value) ? value : workspace ? summaryPath(value,workspace) : recorded.get(aliases.get(summaryPathKey(value))) || value;
+  const pathKey = value => summaryPathKey(sourcePath(value));
+  const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
+    Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
+  const fileRows = new Map();
+  for (const file of changes) {
+    if (!file?.path) continue;
+    const key = pathKey(file.path), previous = fileRows.get(key);
+    // Old rows can contain both a relative tool input and an absolute receipt.
+    // Keep the checkpoint's displayed/action path and the most recent entry.
+    if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
+        (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
+      fileRows.set(key,{...file,path:sourcePath(file.path)});
+    }
+  }
+  for (const artifact of artifacts) {
+    if (!artifact || !artifact.path || artifact.reverted) continue;
+    const fullPath = sourcePath(String(artifact.path));
+    const key = pathKey(fullPath);
+    const existing = fileRows.get(key);
+    if (!existing) fileRows.set(key, { path: fullPath, kind: artifact.kind, artifactOnly: true });
+    else if (!hasEntry(existing) && !absolute(existing.path) && absolute(fullPath)) existing.path = fullPath;
+  }
+  const files = [...fileRows.values()];
+  const names = new Set(), duplicateNames = new Set();
+  for (const file of files) {
+    const name = fileBasename(pathKey(file.path));
+    if (names.has(name)) duplicateNames.add(name);
+    names.add(name);
+  }
   const commands = Number(s.commands) || 0;
-  const turnSeq = Number(s.turnSeq);
-  const hasRevertible = files.some(f => f && f.revertible && !f.reverted);   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
+  const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
+  const hasRevertible = files.some(f => f.revertible && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
   const allReverted = files.length > 0 && files.every(f => !f || !f.revertible || f.reverted) && files.some(f => f && f.reverted);
   const card = el('div', 'turn-summary');
   const head = el('div', 'turn-summary-head');
-  head.append(el('span', '', t('changes.title')));
+  const bits = [];
+  if (files.length) bits.push(tCount('changes.fileCount', files.length));
+  if (commands) bits.push(tCount('changes.commandCount', commands));
+  const toggle = el('button', 'ts-toggle'); toggle.type = 'button';
+  const chevron = el('span', 'ts-disclosure', '▾'); chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(chevron, el('span', '', t('changes.title')));
+  if (bits.length) toggle.append(el('span', 'turn-summary-cmds', bits.join(' · ')));
+  head.append(toggle);
   // v0.8-S4b: 「撤销整轮」— rolls back every journaled file of this turn (default entrySeq). Only shown when
   // there is at least one revertible file AND we know the turnSeq (static or live event both carry it).
   if (hasRevertible && Number.isFinite(turnSeq)) {
     const undoAll = el('button', 'ts-undo-all', t('changes.revertTurn'));
-    undoAll.onclick = async () => { if (!await confirmDanger({ name: 'revertTurn' })) return; rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel')); };
+    undoAll.onclick = async () => { if (!await confirmDanger({ name: 'revertTurn' })) return; rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); };
     head.append(undoAll);
   } else if (allReverted) {
     head.append(el('span', 'ts-undo-all done', t('changes.revert.done')));
   }
   card.append(head);
   const body = el('div', 'turn-summary-body');
+  body.id = 'turn-summary-body-' + (++turnSummaryBodySeq);
+  toggle.setAttribute('aria-controls', body.id);
+  if (sessionId) card.dataset.sessionId = sessionId;
+  if (workspace) card.dataset.workspace = workspace;
+  const choiceKey = sessionId && Number.isFinite(turnSeq) ? JSON.stringify([sessionId, turnSeq]) : '';
+  const setExpanded = expanded => {
+    body.hidden = !expanded;
+    card.classList.toggle('is-collapsed', !expanded);
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.title = t(expanded ? 'changes.collapse' : 'changes.expand');
+  };
+  setExpanded((choiceKey ? turnSummaryExpanded.get(choiceKey) : undefined) ?? files.length < 4);
+  toggle.onclick = () => {
+    const expanded = body.hidden;
+    setExpanded(expanded);
+    if (choiceKey) {
+      turnSummaryExpanded.delete(choiceKey); turnSummaryExpanded.set(choiceKey, expanded);
+      if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
+    }
+  };
   if (!files.length && commands === 0) {
     body.append(el('div', 'turn-summary-empty', t('changes.empty')));
   } else {
@@ -572,65 +750,81 @@ function turnSummaryCard(summary) {
       if (!f) continue;
       const row = el('div', 'turn-summary-file');
       row.dataset.path = String(f.path || '');   // rollbackTurn 按它把撤掉的那几行就地改成「已撤销」
+      row.setAttribute('role','group'); row.setAttribute('aria-label',f.path);
       const op = (f.op === 'create' || f.op === 'modify' || f.op === 'delete') ? f.op : 'unknown';
-      const opLabel = op === 'create' ? t('changes.create') : op === 'modify' ? t('changes.modify') : op === 'delete' ? t('changes.delete') : t('common.unknown');
-      // 走查 U8：普通模式只印文件名，整条路径放悬停提示；专业模式照旧印全路径。
-      const pathNode = el('span', 'ts-path', document.documentElement.getAttribute('data-ui-mode') === 'pro' ? (f.path || '') : (fileBasename(f.path || '') || f.path || ''));
+      row.dataset.op = op;
+      const opLabel = f.artifactOnly ? `${ARTIFACT_KIND_ICON[f.kind] || ARTIFACT_KIND_ICON.other} ${t('tool.artifacts')}`
+        : op === 'create' ? t('changes.create') : op === 'modify' ? t('changes.modify') : op === 'delete' ? t('changes.delete') : t('common.unknown');
+      // In simple mode duplicate names need a visible directory on touch and keyboard, too.
+      let displayPath = f.path;
+      if (document.documentElement.getAttribute('data-ui-mode') !== 'pro') {
+        if (!duplicateNames.has(fileBasename(pathKey(f.path)))) displayPath = fileBasename(f.path) || f.path;
+        else if (workspacePrefix && pathKey(f.path).startsWith(workspacePrefix)) {
+          displayPath = summaryPath(f.path,workspace).split('/').slice(workspacePrefix.split('/').length-1).join('/');
+        }
+      }
+      const pathNode = el('span','ts-path',absolute(f.path) ? displayPath : f.path);
       if (f.path) pathNode.title = f.path;
       row.append(el('span', `ts-op ${op}`, opLabel), pathNode);
+      const actions = el('div', 'ts-file-actions');
+      // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
+      if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
+      else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
       // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
       // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
       if (f.reverted) {
         row.classList.add('reverted');
-        row.append(el('span', 'ts-undo done', t('changes.revert.done')));
-      } else if (f.revertible && Number.isFinite(turnSeq) && Number.isFinite(Number(f.entrySeq))) {
-        const undo = el('button', 'ts-undo', t('changes.revert'));
-        undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || ''); };
-        row.append(undo);
+        actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
+      } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
+        if (openChangeDiff && isTextishPath(f.path)) {
+          const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
+          diff.onclick = () => {
+            let preview = body.querySelector('.ts-diff-preview');
+            if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
+            openChangeDiff({...f,turnSeq},sessionId,preview);
+          };
+          actions.append(diff);
+        }
+        const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
+        undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+        actions.append(undo);
       }
+      row.append(actions);
       body.append(row);
     }
-    const bits = [];
-    if (files.length) bits.push(tCount('changes.fileCount', files.length));
-    if (commands) bits.push(tCount('changes.commandCount', commands));
-    if (bits.length) body.append(el('div', 'turn-summary-cmds', bits.join(' · ')));
     // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
     if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
   }
   card.append(body);
   return card;
 }
-// v1.0.2 (G2): 消息尾部生成文件 chip 行。数据源 summary.artifacts([{path, kind}])。每个 chip:kind 图标 +
-// 文件名 + 两个小按钮(打开 / 📂 定位),走 POST /api/file/reveal。无 artifacts → 返回 null(调用处不追加)。
-// 文件名一律 textContent(el 内部)——XSS 红线:artifacts 来自模型/文件系统。
-function turnArtifactChips(summary) {
-  const arts = summary && Array.isArray(summary.artifacts) ? summary.artifacts.filter(a => a && a.path && !a.reverted) : [];   // 撤掉的新建文件已经不在了
-  if (!arts.length) return null;
-  const wrap = el('div', 'turn-artifacts');
-  // de-dup by path, keep first (newest-in-turn insertion order preserved).
-  const seen = new Set();
-  for (const a of arts) {
-    const p = String(a.path);
-    if (seen.has(p)) continue; seen.add(p);
-    const chip = el('span', 'artifact-chip');
-    chip.append(el('span', 'artifact-chip-icon', ARTIFACT_KIND_ICON[a.kind] || ARTIFACT_KIND_ICON.other));
-    const nameEl = el('span', 'artifact-chip-name', fileBasename(p)); nameEl.title = p; // XSS-safe textContent
-    chip.append(nameEl);
-    const openBtn = el('button', 'artifact-chip-btn', t('file.open')); openBtn.type = 'button'; openBtn.title = t('file.open');
-    openBtn.onclick = () => revealArtifact(p, 'open');
-    const locBtn = el('button', 'artifact-chip-btn', `📂 ${t('file.reveal')}`); locBtn.type = 'button'; locBtn.title = t('file.reveal');
-    locBtn.onclick = () => revealArtifact(p, 'select');
-    chip.append(openBtn, locBtn);
-    wrap.append(chip);
+function summaryFileButton(className,label,glyph) {
+  const button = el('button',className);
+  button.type = 'button'; button.title = label; button.setAttribute('aria-label',label);
+  const image = icon(glyph,16);
+  image.classList.add('ts-action-icon');
+  button.append(image,el('span','ts-action-label',label));
+  return button;
+}
+function setSummaryButtonLabel(button,label) {
+  const caption = button.querySelector('.ts-action-label');
+  if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label',label); }
+  else button.textContent = label;
+}
+function appendSummaryFileActions(actions, fullPath, sessionId) {
+  for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
+    const button = summaryFileButton('ts-file-action',label,mode === 'open' ? 'open' : 'folder');
+    button.dataset.mode = mode;
+    button.onclick = () => revealArtifact(String(fullPath), mode, sessionId);
+    actions.append(button);
   }
-  return wrap;
 }
 // v1.0.2 (G2): POST /api/file/reveal {sessionId, path, mode}. 成功时:若响应带 degradedTo(可执行/脚本文件
 // 「打开」被降级为「定位」),toast 其 note;否则静默(资源管理器已弹出)。失败(400/403/404/非 win)toast 人话。
-async function revealArtifact(fullPath, mode) {
-  const sid = state.currentSession?.id || '';
+async function revealArtifact(fullPath, mode, sessionId, relativeToSession = false) {
+  const sid = sessionId || state.currentSession?.id || '';
   try {
-    const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ sessionId: sid, path: fullPath, mode }) });
+    const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ sessionId: sid, path: fullPath, mode, relativeToSession }) });
     if (!r || !r.ok) { toast(apiErrText(r && r.error) || t('file.open.unavailable'), 'err'); return; }
     if (r.degradedTo && r.note) toast(r.note, '');
   } catch (e) {
@@ -683,7 +877,8 @@ function errorClassAction(cls) {
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
 function errorCard(cls, rawError, noFilesChanged) {
-  const info = errorClassInfo(cls);
+  const privacy = privacyFailure(rawError);
+  const info = privacy ? { title: t(privacy.titleKey), next: t(privacy.key) } : errorClassInfo(cls);
   const card = el('div', 'error-card');
   const head = el('div', 'error-card-head');
   head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', (info && info.title) || t('error.generic.title')));
@@ -691,13 +886,15 @@ function errorCard(cls, rawError, noFilesChanged) {
   const body = el('div', 'error-card-body');
   if (info && info.next) body.append(el('div', 'error-card-next', info.next));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
-  const act = errorClassAction(cls);
+  if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
+  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
   if (act) {
     const btn = el('button', 'error-card-btn', act.label);
+    btn.type = 'button';
     btn.onclick = () => { try { act.run(); } catch { /* ignore */ } };
     body.append(btn);
   }
-  if (noFilesChanged) body.append(el('div', 'error-card-noop', t('changes.empty')));
+  if (noFilesChanged && !privacy) body.append(el('div', 'error-card-noop', t('changes.empty')));
   card.append(body);
   return card;
 }
@@ -725,10 +922,18 @@ function cliMissingCard() {
 // 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
 function markSummaryRowsReverted(card, reverted) {
   if (!card) return;
-  const paths = new Set(reverted.map(x => String(x && x.path || '')));
+  const key = file => summaryPathKey(file,card.dataset.workspace);
+  const paths = new Set(reverted.map(x => key(x && x.path)));
   for (const row of card.querySelectorAll('.turn-summary-file')) {
-    if (!paths.has(row.dataset.path || '')) continue;
+    if (!paths.has(key(row.dataset.path))) continue;
     row.classList.add('reverted');
+    row.querySelector('.ts-diff')?.remove();
+    const actions = row.querySelector('.ts-file-actions');
+    if (row.dataset.op === 'create') {
+      for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
+    } else if (row.dataset.op === 'delete' && actions && !actions.querySelector('.ts-file-action')) {
+      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId);
+    }
     const undo = row.querySelector('button.ts-undo');
     if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.done')));
   }
@@ -736,20 +941,21 @@ function markSummaryRowsReverted(card, reverted) {
   if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t('changes.revert.done')));
 }
 function revertFailureReason(reason) {
+  if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
   return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
 // becomes 「已撤销」+ disabled; on failure a toast surfaces the error. Uses api() (carries the UI token).
-async function rollbackTurn(turnSeq, entrySeq, btn, label) {
-  const sid = state.currentSession?.id;
+async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
+  const sid = sessionId || (btn && btn.closest ? btn.closest('.turn-summary')?.dataset.sessionId : '') || state.currentSession?.id;
   if (!sid) { toast(t('error.generic.description'), 'err'); return; }
-  if (btn) { btn.disabled = true; btn.textContent = t('changes.revert'); }
+  if (btn) { btn.disabled = true; setSummaryButtonLabel(btn,t('changes.reverting')); }
   try {
     const payload = { sessionId: sid, turnSeq };
     if (entrySeq !== undefined) payload.entrySeq = entrySeq;
     const r = await api('/api/checkpoints/rollback', { method: 'POST', body: JSON.stringify(payload) });
     if (!r || !r.ok) {
-      if (btn) { btn.disabled = false; btn.textContent = entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert'); }
+      if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
       toast(t('changes.revert.failed', { reason: apiErrText(r && r.error) || (r && r.failed && r.failed.length ? revertFailureReason(r.failed[0].reason) : t('common.unknown')) }), 'err');
       return;
     }
@@ -758,7 +964,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label) {
     const failed = Array.isArray(r.failed) ? r.failed : [];
     const n = (r.reverted || []).length;
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
-    if (btn) { btn.textContent = failed.length ? t('changes.revert.partialDone') : t('changes.revert.done'); btn.classList.add('done'); btn.disabled = true; }
+    if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
     if (failed.length) {
       toast(tCount('changes.revert.partial', n, { reverted: n, failed: failed.length, reason: revertFailureReason(failed[0].reason) }), 'err');   // W2-F6：按撤回的文件数分 .one/.other
@@ -766,7 +972,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label) {
     }
     toast(t('changes.reverted', { label: `${label}${n ? ` (${tCount('changes.fileCount', n)})` : ''}` }), 'ok');
   } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert'); }
+    if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
     toast(t('changes.revert.failed', { reason: apiErrText(e) }), 'err');
   }
 }
@@ -808,42 +1014,27 @@ function renderResumeBanner() {
 
 // 50-fix:未命名标题的本地化占位显示(后端占位 'New session' / 历史中文占位 '新会话' 均视为未命名)。
 function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v === 'New session' || v === t('chat.newSession'); }
-// 116-5b(27 号文 §11.8.5「消费面」):经典壳这一面的显示名。优先级与服务端 02-session-store 的
-// sessionDisplayTitle 【逐条相同】:人起的名字 > 自动生成的名字 > 原话。原话不被改写,它仍是权威
-// (也是下面 s-title 的 hover 全文与这里的最后回退)。
-// 为什么这一面还要再算一次、而管家壳那边是服务端算好直出的:本函数【本来就是】经典壳唯一的显示名
-// 判据 —— 「未命名 → 本地化占位」那条规则依赖 t(),服务端不认识它。把显示名拆成「服务端算一半、
-// 前端算一半」只会多出一个分叉点。public/ 下读 brief.title / titleSource 的地方只有这一处,
-// 由 thread-brief.static ③ 机械看住。
-function sessionGeneratedTitle(s) {
-  if (!s || s.titleSource === 'user') return '';
-  const brief = (s.brief && typeof s.brief === 'object') ? s.brief : null;
-  return String((brief && brief.title) || '').trim();
-}
-function sessionDisplayTitle(s) {
-  const generated = sessionGeneratedTitle(s);
-  if (generated) return generated;
-  return isUntitledTitle(s && s.title) ? t('session.new') : String(s.title).trim();
-}
 async function newSession(options = {}) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
-  // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 sessionDisplayTitle 本地化占位。
+  // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
+  invalidateImageOperations();
   state.currentSession = res.session;
+  options.onSelected?.();
   state.resumable = null; // fresh session never dangles
   try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }
   syncEventStreamPresence(); // 走查 S-04：新建也换了「坐在哪条线程」，在场信号要跟着重连（openSession 那一路有，这里补）
-  await refreshSessions();
-  if (seq !== sessionOpenSeq) return null;
+  resetThreadChanges();
   updateEngineDependentUI();
   renderCurrentSession();
   renderResumeBanner();
   syncStreamingUi();
   if (options.focus !== false) $('promptInput').focus();
+  void refreshSessions().catch(error => toast(apiErrText(error), 'err'));
   return res.session;
 }
 async function patchSession(id, patch) {
@@ -880,6 +1071,89 @@ async function removeSession(id) {
   await refreshSessions();
   renderCurrentSession();
   return true;
+}
+
+async function openThreadBatchModal(proposalId = '') {
+  const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
+  const body = el('div','thread-batch'),foot = el('div','thread-batch-footer');
+  const close = el('button','',t('common.cancel')),go = el('button','primary',t('session.threadBatch.review'));
+  foot.append(close,go);
+  const modal=buildModal(t('session.threadBatch.title'),body,foot);
+  close.onclick=()=>modal.close();
+  const showError = error => toast(apiErrText(error),'err');
+  const showPlan = plan => {
+    body.replaceChildren();
+    const picks = new Map();
+    for(const item of plan.items){
+      const line=el('label','thread-batch-row'),box=el('input');
+      box.type='checkbox';box.checked=true;picks.set(item.sessionId,box);
+      const change=item.action==='delete'?t('session.threadBatch.deleteRow',{title:item.oldTitle}):
+        t('session.threadBatch.renameRow',{before:item.oldTitle,after:item.title});
+      line.append(box,el('span','',change),el('code','muted',item.sessionId));body.append(line);
+      box.onchange=()=>{go.disabled=![...picks.values()].some(check=>check.checked);};
+    }
+    go.textContent=t('common.confirm');go.disabled=false;go.hidden=false;
+    go.className=plan.items.some(item=>item.action==='delete')?'danger':'primary';
+    go.onclick=async()=>{
+      go.disabled=true;
+      const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
+      try {
+        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true});
+        body.replaceChildren();
+        for(const row of result.results){
+          const item=plan.items.find(item=>item.sessionId===row.sessionId);
+          const applied=row.status==='applied';
+          const reasonKey={'thread_batch.target_busy':'busy','thread_batch.target_changed':'changed','thread_batch.target_unavailable':'unavailable'}[row.reason]||'failed';
+          body.append(el('p','',t('session.threadBatch.result',{title:item.oldTitle,status:t('session.threadBatch.'+(applied?'applied':reasonKey))})));
+          if(applied&&row.action==='delete'){
+            sessionRemoval().done.add(row.sessionId);
+            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}
+          }
+        }
+        go.remove();close.textContent=t('common.close');
+        await refreshSessions();renderCurrentSession();
+      } catch(error){go.disabled=false;showError(error);}
+    };
+  };
+  go.disabled=true;
+  try {
+    const pending=await call({operation:'pending'});
+    if(proposalId){
+      const plan=pending.plans.find(plan=>plan.id===proposalId);
+      if(plan){showPlan(plan);return;}
+      modal.close();toast(t('session.threadBatch.expired'),'');return;
+    }
+    for(const plan of pending.plans){
+      const line=el('div','thread-batch-row');
+      const review=el('button','',t('session.threadBatch.pending',{count:plan.items.length}));
+      const dismiss=el('button','ghost',t('session.threadBatch.dismiss'));
+      review.onclick=()=>showPlan(plan);
+      dismiss.onclick=async()=>{try{await call({operation:'dismiss',id:plan.id});line.remove();}catch(error){showError(error);}};
+      line.append(review,dismiss);body.append(line);
+    }
+    const source=state.currentSession;
+    const targets=source?.cwd&&source.kind!=='steward'?state.sessions.filter(row=>row.id!==source.id&&row.kind!=='steward'&&workspaceKey(row.cwd)===workspaceKey(source.cwd)):[];
+    if(!targets.length){if(!pending.plans.length)body.append(el('p','muted',t('session.threadBatch.empty')));go.hidden=true;return;}
+    const fields=[];
+    for(const row of targets){
+      const line=el('div','thread-batch-row'),label=el('label'),box=el('input'),op=el('select'),title=el('input');
+      box.type='checkbox';label.append(box,document.createTextNode(' '+(row.title||row.id)));
+      for(const [value,key] of [['rename','session.rename'],['delete','session.delete']]){
+        const option=el('option','',t(key));option.value=value;op.append(option);
+      }
+      op.setAttribute('aria-label',t('session.threadBatch.action'));title.setAttribute('aria-label',t('session.threadBatch.newTitle'));
+      title.value=row.title||'';title.maxLength=200;title.disabled=op.disabled=true;
+      const update=()=>{op.disabled=!box.checked;title.disabled=!box.checked||op.value==='delete';go.disabled=!fields.some(item=>item.box.checked);};
+      box.onchange=op.onchange=update;
+      line.append(label,op,title);body.append(line);fields.push({row,box,op,title});
+    }
+    go.onclick=async()=>{
+      const items=fields.filter(item=>item.box.checked).map(({row,op,title})=>({sessionId:row.id,action:op.value,...(op.value==='rename'?{title:title.value}:{})}));
+      go.disabled=true;
+      try{const result=await call({operation:'prepare',sourceId:source.id,items});showPlan(result.plan);}
+      catch(error){go.disabled=false;showError(error);}
+    };
+  }catch(error){modal.close();showError(error);}
 }
 
 function openBulkCleanupModal() {
@@ -1108,9 +1382,10 @@ async function reloadCurrentSessionAfterAway() {
   if (!id || activeTurns.has(id) || state.streaming) return false;
   const executionRead = ++sessionExecutionReadSeq;
   let res = null;
-  try { res = await api(`/api/sessions/${encodeURIComponent(id)}`); } catch { res = null; }
+  try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || activeTurns.has(id) || state.streaming) return false;
   state.currentSession = res.session;
+  rememberMessagesStamp(res.session.messages, res.messagesStamp);
   state.resumable = res.resumable || null;
   captureLiveTurn(id, res, executionRead);
   liveTurnCardEls = null;
@@ -1333,13 +1608,17 @@ function renderCurrentSession() {
   // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
   // conversation does not build an unbounded DOM. `start` = index of the first message we render.
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const start = windowStartFor(msgs);
+  const tailStart = windowStartFor(msgs);
+  const history = state.searchMessageWindow?.sessionId === session.id && state.searchMessageWindow.start < tailStart
+    ? state.searchMessageWindow : null;
+  const start = history ? history.start : tailStart;
+  const gap = history && history.end < tailStart ? { start: history.end, end: tailStart } : null;
   // When windowed (start > 0), prepend a「加载更早的 N 条」button that reveals MSG_WINDOW_STEP more per click
   // (repeatable to full). It sits above the first rendered message so earlier turns become reachable — this
   // is what keeps rewind/checkpoint targets on off-screen messages recoverable (click up until they render).
   const existing = new Map(Array.from(box.querySelectorAll('[data-message-key]')).map(row => [row.dataset.messageKey, row]));
   const nodes = [];
-  if (start > 0) nodes.push(buildLoadEarlierButton(start));
+  if (start > 0) nodes.push(buildLoadEarlierButton(start, history));
   // EC-D 56/56b: 插话已作为 segment 内嵌在助手回合 narrative 内时,跳过其独立 user 行防重复。
   //   ① 活动 live turn(已内嵌 live;turn 结束 activeTurns.delete 后 liveForSession 空 -> 此条失效);
   //   ② 助手回合 segments 已含 steer 段(刷新后静态内嵌,56b)-> 跳过独立行。
@@ -1348,17 +1627,21 @@ function renderCurrentSession() {
   const visibleEntries = visibleSessionMessageEntries(msgs, start, {
     activeTurnSeq: session.turnSeq,
     hasLiveTurn: Boolean(liveForSession),
+    gap,
   });
+  let gapButton = gap && buildSearchHistoryGap(history, gap.end - gap.start);
   for (const { message: m, index: i } of visibleEntries) {
+    if (gapButton && i >= gap.end) { nodes.push(gapButton); gapButton = null; }
     const key = messageDomKey(m, i, session.id);
     const signature = messageRenderSignature(m, getLocale());
     let row = existing.get(key);
-    if (!row || row.dataset.renderSignature !== signature) row = renderStaticMessage(m, key, signature);
+    if (!row || row.dataset.renderSignature !== signature) row = renderStaticMessage(m, key, signature, { sessionId: session.id, messageIndex: i });
     // 132a（53 号文 §1.2）：委托书线程的【第一条】消息 —— 气泡正文只印用户原话，管家补充收进一个折叠块（见 decorateCommissionedFirstMessage）。
     // 行是按 renderSignature 复用的，所以这一步必须幂等；改的是显示层，消息本身一个字没动。
     decorateCommissionedFirstMessage(row, m, i, session);
     nodes.push(row);
   }
+  if (gapButton) nodes.push(gapButton);
   const optimisticPersisted = activeTurnUserIsPersisted(msgs, liveForSession);
   if (liveForSession?.optimisticUserRow && !optimisticPersisted) nodes.push(liveForSession.optimisticUserRow);
   // Locale/config refreshes may legitimately call this while the current turn is streaming. Keep its live
@@ -1399,7 +1682,7 @@ function windowStartFor(msgs) {
 // v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals
 // MSG_WINDOW_STEP more (or all remaining, whichever is smaller) by moving the window cursor up and
 // re-rendering. Preserves the reading position by anchoring scroll to the previously-first row.
-function buildLoadEarlierButton(start) {
+function buildLoadEarlierButton(start, history) {
   const wrap = el('div', 'load-earlier-wrap');
   const step = Math.min(MSG_WINDOW_STEP, start);
   const btn = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
@@ -1409,7 +1692,8 @@ function buildLoadEarlierButton(start) {
   // 与 rewind/compact 同款守卫:流式中提示稍候,不重绘。
   btn.onclick = () => {
     if (state.streaming) { toast(t('chat.waitCurrentTurn'), ''); return; }
-    state.msgWindowStart = Math.max(0, start - MSG_WINDOW_STEP);
+    if (history) history.start = start - step;
+    else state.msgWindowStart = start - step;
     renderCurrentSession();
     // Anchor to the top so the newly-revealed batch reads from its start (don't jump to bottom).
     const box = $('messages');
@@ -1424,10 +1708,35 @@ function buildLoadEarlierButton(start) {
   wrap.appendChild(all);
   return wrap;
 }
+// Keep the live tail mounted alongside an old search hit. Open the intervening history a page at a time.
+function buildSearchHistoryGap(history, remaining) {
+  const wrap = el('div', 'load-earlier-wrap'), step = Math.min(MSG_WINDOW_STEP, remaining);
+  const more = el('button', 'load-earlier', t('chat.loadNewer', { count: step, remaining }));
+  more.type = 'button';
+  more.onclick = () => {
+    if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
+    const preceding = wrap.previousElementSibling;
+    const bottom = preceding?.getBoundingClientRect().bottom;
+    history.end += step;
+    renderCurrentSession();
+    if (preceding?.isConnected) $('messages').scrollTop += preceding.getBoundingClientRect().bottom - bottom;
+  };
+  const latest = el('button', 'load-earlier', t('chat.jumpLatest'));
+  latest.type = 'button';
+  latest.onclick = () => {
+    if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
+    state.searchMessageWindow = null;
+    renderCurrentSession();
+    scrollMessagesToBottom();
+  };
+  wrap.append(more, latest);
+  return wrap;
+}
 // v1.0-S7 (perf): fully expand the window (render every message). Used as the fallback for jump-to-message /
 // search flows so a target on an off-screen message is guaranteed reachable. Idempotent; re-renders once.
 function expandMessageWindowFully() {
   state.msgWindowStart = 0;
+  state.searchMessageWindow = null;
   renderCurrentSession();
 }
 // 132a（53 号文 §1；用户 2026-09-21 反馈后重设计）：委托书线程的【第一条】消息 ——
@@ -1637,14 +1946,42 @@ function buildFirstRunState() {
 /* ---------------- v0.9-S2: Playbooks (§7.8 / §4 C2) ---------------- */
 // Fetch the playbook list (built-in ∪ user, each with availability) into state, then re-render the empty
 // state if it's currently showing. Best-effort — a failure leaves the cards absent, never throws to boot.
+// 3.1:清单路由不再等冷能力探测 —— 开机先拿到卡片,能力还没定的卡是「未知」(不灰)。回包带 capabilitiesPending:true 时
+// 隔一会儿再取一次,定了就停;有界(PLAYBOOK_PENDING_RETRY_MS 那几拍,合计约 30 s):桌面组件真起不来时探针自己会落定成
+// 「需要配置」,不靠前端无限轮询。显式刷新(保存 / 删除之后)重置这一串;后发先至的旧回包不覆盖新的。
+const PLAYBOOK_PENDING_RETRY_MS = Object.freeze([2000, 2000, 3000, 4000, 5000, 6000, 8000]);
+let playbookLoadSeq = 0;
+let playbookRetryTimer = null;
+let playbookRetryAttempt = 0;
+let playbooksPending = false;   // 最近一份清单的能力矩阵还没定:未知的卡说「正在检测」
 async function refreshPlaybooks() {
-  try { const r = await api('/api/playbooks'); state.playbooks = (r && r.playbooks) || []; }
-  catch { state.playbooks = []; }
+  if (playbookRetryTimer) { clearTimeout(playbookRetryTimer); playbookRetryTimer = null; }
+  playbookRetryAttempt = 0;
+  return loadPlaybooks(false);
+}
+async function loadPlaybooks(isRetry) {
+  const seq = ++playbookLoadSeq;
+  let playbooks = null, pending = false;
+  try { const r = await api('/api/playbooks'); playbooks = (r && r.playbooks) || []; pending = !!(r && r.capabilitiesPending); }
+  catch { playbooks = isRetry ? null : []; pending = isRetry; }   // 重取失败:留着手上那份卡,照常排下一拍
+  if (seq !== playbookLoadSeq) return;
+  const before = isRetry ? JSON.stringify([state.playbooks, playbooksPending]) : '';
+  if (playbooks) { state.playbooks = playbooks; playbooksPending = pending; }
+  if (pending && playbookRetryAttempt < PLAYBOOK_PENDING_RETRY_MS.length) {
+    playbookRetryTimer = setTimeout(() => { playbookRetryTimer = null; void loadPlaybooks(true); }, PLAYBOOK_PENDING_RETRY_MS[playbookRetryAttempt++]);
+  } else if (pending) playbooksPending = false;   // 预算用完:不再说「正在检测」,未知的卡回到「状态未知」
   // If the empty state is on screen, refresh it so the freshly-loaded cards appear.
   const box = $('messages');
-  if (box && box.querySelector('.empty-state') && (!state.currentSession || !(state.currentSession.messages || []).length)) {
-    box.innerHTML = ''; box.appendChild(buildEmptyState());
-  }
+  if (!(box && box.querySelector('.empty-state') && (!state.currentSession || !(state.currentSession.messages || []).length))) return;
+  if (!isRetry) { box.innerHTML = ''; box.appendChild(buildEmptyState()); return; }
+  // 重取:卡片没变就不动 DOM;变了只换任务卡那一段(首屏其余部分与焦点不跟着重建)。
+  if (JSON.stringify([state.playbooks, playbooksPending]) === before) return;
+  const wrap = box.querySelector('.empty-state');
+  const old = wrap.querySelector('.pb-section');
+  const next = buildPlaybookSection();
+  if (old && next) { old.parentNode.insertBefore(next, old); old.remove(); }
+  else if (old) old.remove();
+  else if (next) wrap.appendChild(next);
 }
 // Build the playbook card grid section, filtered by the current uiMode (a card's uiMode:'simple'|'pro'|'both'
 // gates where it shows). Returns null when there are no cards to show. XSS discipline: all playbook text goes
@@ -1673,7 +2010,8 @@ function buildPlaybookCard(pb) {
   const description = playbookDisplayDescription(pb);
   if (description) card.appendChild(el('div', 'pb-card-desc', description));
   // 127-⑧:未知/需配置/离线降级一句话(可用 → 不建节点);离线那句已含原因,不再叠 ⛔ 原因行。
-  const statusText = playbookStatusText(pb);
+  // 3.1:能力矩阵还没定(开机探测在飞、桌面组件还在起)时,未知的卡说「正在检测」—— 中性的过渡态,不是坏了。
+  const statusText = pb.status === 'unknown' && playbooksPending ? t('skills.status.checking') : playbookStatusText(pb);
   if (statusText) card.appendChild(el('div', 'muted pb-card-status', statusText)).dataset.status = pb.status || 'unknown';
   if (!available && !(statusText && pb.status === 'unavailable')) card.appendChild(el('div', 'pb-card-reason', playbookDisplayUnavailableReason(pb) || t('skills.unavailable')));
   if (available) card.onclick = () => openPlaybookModal(pb);
@@ -1794,6 +2132,7 @@ function buildEmptyCTA() {
   // 117m-A5：页面藏起来／回到前台就重判一次表。挂在本域内，组合根零改动（app.js 不在本切片白名单）。
   try { globalThis.document.addEventListener('visibilitychange', () => syncLivePolling()); }
   catch { /* 非浏览器宿主（静态件 import 本模块时）：没有表可开 */ }
+  globalThis.addEventListener?.('pagehide', cancelSessionSearch);
   return Object.freeze({
     autonomyFormSync,
     buildEmptyState,
@@ -1806,6 +2145,7 @@ function buildEmptyCTA() {
     sessionSelectionSeq: () => sessionOpenSeq,
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,
+    openThreadBatchModal,
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
@@ -1816,6 +2156,7 @@ function buildEmptyCTA() {
     renderAutonomyBar,
     renderCurrentSession,
     renderMissionBar,
+    revealArtifact,
     renderResumeBanner,
     renderSessions,
     renderStepBar,
@@ -1831,7 +2172,6 @@ function buildEmptyCTA() {
     submitGrant,
     syncLivePolling, // 117m-A5: 在途回合气泡的唯一开关表入口
     toggleStepBar,
-    turnArtifactChips,
     turnSummaryCard,
   });
 }

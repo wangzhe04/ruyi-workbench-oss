@@ -87,12 +87,25 @@ ok(/proposal:null/.test(memoryUiSource) && /_isDraft:\s*true/.test(memoryUiSourc
     sent = JSON.parse(init.body);
     return new Response(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }] }), { status: 200 });
   };
+  const judge = [{ role: 'system', content: 'STRICT JUDGE RULE' }, { role: 'developer', content: 'DEV RULE' }, { role: 'user', content: 'q' }];
+  let knownJudge = null, unknownJudge = null;
   try {
-    await srv.providerRawCompletion({ id: 'resp-judge', apiStyle: 'responses', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', model: 'm' },
-      [{ role: 'system', content: 'STRICT JUDGE RULE' }, { role: 'developer', content: 'DEV RULE' }, { role: 'user', content: 'q' }]);
+    await srv.providerRawCompletion({ id: 'resp-judge', apiStyle: 'responses', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', model: 'm' }, judge);
+    const firstJudge = sent;
+    // 31 版:记忆审稿人(以及线程起名、起草)不再沿用主回合的推理档。用户给主回合配了 xhigh 时,修前每次审稿都深想一遍、
+    // 常撞上 60 s 超时静默失败。远端端点(桩 fetch,不出网)上:已知模型取最低档 + aux 输出档,未知模型不发推理字段。
+    await srv.providerRawCompletion({ id: 'ds-judge', apiStyle: 'responses', baseUrl: 'https://api.deepseek.com', apiKey: 'k', model: 'deepseek-v4-flash', reasoning: true, reasoningEffort: 'xhigh' }, judge);
+    knownJudge = sent;
+    await srv.providerRawCompletion({ id: 'vendor-judge', apiStyle: 'responses', baseUrl: 'https://vendor.example', apiKey: 'k', model: 'vendor-judge', reasoning: true, reasoningEffort: 'xhigh' }, judge);
+    unknownJudge = sent;
+    sent = firstJudge;
   } finally { global.fetch = realFetch; }
   ok(sent && typeof sent.instructions === 'string' && sent.instructions.includes('STRICT JUDGE RULE') && sent.instructions.includes('DEV RULE') && !('messages' in sent),
     'Responses auxiliary calls retain strict system/developer judge instructions');
+  ok(knownJudge && knownJudge.reasoning && knownJudge.reasoning.effort === 'minimal' && knownJudge.max_output_tokens === 8192,
+    'memory judge on a known model uses its lowest effort and the aux output tier, not the main-turn xhigh (got ' + JSON.stringify(knownJudge && { r: knownJudge.reasoning, m: knownJudge.max_output_tokens }) + ')');
+  ok(unknownJudge && !('reasoning' in unknownJudge) && !('max_output_tokens' in unknownJudge),
+    'memory judge on an unknown remote model omits the reasoning field instead of inheriting xhigh');
   console.log('\nMEMORY AUTO PROPOSAL E2E: ' + (failures ? `FAIL (${failures})` : 'ALL PASS'));
   process.exit(failures ? 1 : 0);
 })();

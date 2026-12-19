@@ -221,16 +221,29 @@ function killTree(child) {
 //   opts.prepare    浏览器起来之前调一次:async ({ request, token, work, home, appPort }) => {}(建线程、跑回合)
 //   opts.ok         断言函数(夹具自己的前置步骤也记成 PASS/FAIL 行)
 //   opts.serverEnv  叠在工作台子进程环境上的键(128f-③:测试口 WCW_TEST_* 与 TMP 之类;家目录那几个键不许覆盖)
+//   opts.workbenchRoot optional packaged Windows workbench root; requires its bundled Node and server.
+//   opts.beforeServe optional isolated data seeding before the provider/server start.
+//   opts.evidenceObserver optional test-only observations; post-ownership callbacks must not throw.
 async function startBrowserFixture(opts = {}) {
   const ok = typeof opts.ok === 'function' ? opts.ok : () => {};
   const prefix = String(opts.prefix || 'ruyi-bfx-');
   if (!prefix.startsWith('ruyi-')) throw new Error('fixture prefix must start with ruyi- (run-all reaps test browsers by it)');
   const width = opts.width || 1280;
   const height = opts.height || 900;
+  let workbench = WB;
+  let node = process.execPath;
+  if (opts.workbenchRoot !== undefined) {
+    if (!path.isAbsolute(opts.workbenchRoot)) throw new Error('packaged workbench root must be absolute');
+    workbench = fs.realpathSync(opts.workbenchRoot);
+    node = path.join(workbench, 'runtime', 'node', 'node.exe');
+    for (const file of [node, path.join(workbench, 'app', 'server.js')]) {
+      if (!fs.statSync(file).isFile()) throw new Error('missing packaged fixture input: ' + file);
+    }
+  }
   const appPort = await getFreePort();
   const providerPort = await getFreePort();
   const debugPort = await getFreePort();
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const root = fs.mkdtempSync(path.join(opts.beforeServe ? fs.realpathSync(os.tmpdir()) : os.tmpdir(), prefix));
   const home = path.join(root, 'home');
   const work = path.join(root, 'work');
   const profile = path.join(root, 'profile');
@@ -267,20 +280,27 @@ async function startBrowserFixture(opts = {}) {
   };
   fx.close = async ({ keepRoot = false } = {}) => {
     if (fx.cdp) fx.cdp.close();
+    opts.evidenceObserver?.cleanup(fx, 'browser');
     killTree(fx.browser);
     try { stopRuyiTestBrowsers(profile); } catch { /* best effort */ }
+    opts.evidenceObserver?.cleanup(fx, 'server');
     killTree(fx.server);
+    opts.evidenceObserver?.cleanup(fx, 'provider');
     if (fx.provider) await new Promise(resolve => fx.provider.close(resolve));
     await sleep(300);
     if (!keepRoot) { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* windows 句柄 */ } }
   };
 
+  opts.evidenceObserver?.beforeStart(fx);
+  if (typeof opts.beforeServe === 'function') await opts.beforeServe(fx);
   fx.provider = await startProvider(providerPort, opts.provider);
-  fx.server = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(appPort)], {
-    cwd: WB,
+  opts.evidenceObserver?.provider(fx);
+  fx.server = cp.spawn(node, ['app/server.js', 'serve', '--port', String(appPort)], {
+    cwd: workbench,
     env: { ...process.env, ...(opts.serverEnv || {}), RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, HOME: home, USERPROFILE: home },
     windowsHide: true, stdio: 'ignore',
   });
+  opts.evidenceObserver?.child('server', fx.server, { stdio: 'ignore' });
   const up = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
   ok(Boolean(up), 'F0 工作台起来了');
   if (!up) throw new Error('workbench did not start');
@@ -304,6 +324,7 @@ async function startBrowserFixture(opts = {}) {
     ...(Array.isArray(opts.browserArgs) ? opts.browserArgs.map(String) : []),
     '--remote-debugging-port=' + debugPort, '--user-data-dir=' + profile, appUrl,
   ], { windowsHide: true, stdio: 'ignore' });
+  opts.evidenceObserver?.child('browser', fx.browser, { stdio: 'ignore' });
   // 129j:失败时把 why 打出来再抛 —— 「CDP target unavailable」这七个字什么都没说,
   // 而这一类红在并行全量里反复出现(129b/129i 各一次,签名一字不差)。
   const found = await waitForTarget(debugPort, appUrl, fx.browser);
@@ -361,6 +382,15 @@ async function startBrowserFixture(opts = {}) {
     const shot = await fx.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
     return Buffer.from(shot.data || '', 'base64');
   };
+  // A target can advertise appUrl while its committed document is still about:blank.
+  // Explicit navigation binds readiness to the application document itself.
+  try {
+    const navigation = await fx.cdp.send('Page.navigate', { url: appUrl });
+    if (navigation.errorText) throw new Error('Browser navigation failed: ' + navigation.errorText);
+  } catch (error) {
+    try { await fx.close({ keepRoot: true }); } catch (cleanupError) { error.cleanupError = cleanupError; }
+    throw error;
+  }
   ok(Boolean(await fx.waitForEval(READY)), 'F0e 首屏就绪');
   return fx;
 }

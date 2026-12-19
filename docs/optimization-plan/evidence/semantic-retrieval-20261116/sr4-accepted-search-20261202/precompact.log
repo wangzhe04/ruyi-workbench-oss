@@ -1,0 +1,7 @@
+PASS actual provider auto compaction runs after precompact commit
+PASS uncommitted live history is durably bound before compaction
+PASS fresh process can verify and recover the precompact committed fact
+PASS forced overflow compaction preserves precommitted original evidence
+PASS cancellation after save refuses publication; persisted data is not rolled back
+
+OBSERVATION PRECOMPACT E2E: ALL PASS

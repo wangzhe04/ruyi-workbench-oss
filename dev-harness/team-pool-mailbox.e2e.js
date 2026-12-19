@@ -10,13 +10,13 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  * 覆盖：
  *  A5.1 子代理调 propose_task → run.taskPool 出现 proposed 项，提案者不阻塞继续完成；
  *  A5.2 manual 批准 → 节点物化并执行、结果并入 run；拒绝 → 状态 rejected、无节点；
- *  A5.3 auto-capped 超 cap 后转 manual（cap=3 → 前 3 auto 物化，其余 proposed，总数 >8 被拒）；链深 >2 被拒；
+ *  A5.3 auto-capped 超 cap 后转 manual（cap=3 → 前 3 auto 物化，其余 proposed，总数可超过8）；链深 >2 被拒；
  *  A5.4 物化节点用量入账（kind:'subagent'）、failurePolicy continue（帮手失败 run 仍 succeeded 不 partial）、engine 继承；
  *  A5.5 收尾竞态：有 proposed → 进入宽限窗（run 显示 waiting_pool，窗内批准可执行，窗过 expired）；run 结束后批准 409；
  *  B4.1 A 节点发消息 → B 节点下一迭代请求体含 [节点 <sender> 消息] 前缀；
  *  B4.2 双端 progressLog 里程碑（发消息 → / 收到 消息）+ run.messages 持久化；
  *  B4.3 目标已终态 → 工具返回“将丢弃”且 run.messages 标 dropped；
- *  B4.4 风暴 cap 逐级触发（每目标邮箱 3、每发送者 8）；自发自收拒绝；
+ *  B4.4 风暴 cap 逐级触发（每目标邮箱 12、每发送者 32）；自发自收拒绝；
  *  B4.5 schema 目标节点自动附带 JSON 提醒（复用 steerReminder）；
  *  豁免 role.openaiTools 白名单角色下 propose_task/send_to_agent 仍可用；auto-capped 物化 decidedBy:auto。
  *
@@ -76,13 +76,11 @@ async function emitText(res, id, text) {
 const SENDER_SEQ = [
   ['receiver', 'MAILMARK 关键事实'],
   ['schematarget', 'SCHEMAMARK 结构化目标'],
-  ['queuedtarget', 'Q1'],
-  ['queuedtarget', 'Q2'],
-  ['queuedtarget', 'Q3'],
-  ['queuedtarget', 'Q4'],
-  ['queuedtarget', 'Q5'],
+  ...Array.from({length:14}, (_,i) => ['queuedtarget', 'Q' + i]),
   ['quick', 'DROPME 终态目标'],
   ['sender', 'SELF 自发自收'],
+  ...Array.from({length:14}, (_,i) => ['queuedtarget', 'EXTRA' + i]),
+  ['receiver', 'LAST_WITHIN_BUDGET'],
   ['receiver', 'OVERCAP 超发'],
 ];
 
@@ -311,7 +309,7 @@ async function main(sid, token, hdr) {
   ok(s3late && s3late.status === 409 && s3late.body && s3late.body.ok === false && /运行已结束/.test(errorText(s3late.body.error)),
     'A5.5 run 结束后批准 → 409「运行已结束…」（' + (s3late && s3late.status) + ' / ' + (s3late && s3late.body && s3late.body.error) + '）');
 
-  // ============ 场景 4：AUTO-CAPPED（A5.3 cap 转 manual + 总数 >8）============
+  // ============ 场景 4：AUTO-CAPPED（A5.3 cap 转 manual + 总数可超过8）============
   const l4 = await launch([
     { id: 'keeper4', task: 'KEEPER 长跑保活节点', toolTier: 'read' },
     { id: 'autoproposer', task: 'AUTOPROP 自动提案节点', toolTier: 'read' },
@@ -321,9 +319,9 @@ async function main(sid, token, hdr) {
   ok(!!run4done, 'S4 auto-capped run 到达终态');
   const tp4 = (run4done && run4done.taskPool) || [];
   const mat4 = tp4.filter(p => p.status === 'materialized');
-  ok(tp4.length === 8, 'A5.3 总数 >8 被拒（taskPool 恰 8 项，第 9/10 条提案被拒不入池）');
+  ok(tp4.length === 10, 'A5.3 提案池支持超过 8 项');
   ok(mat4.length === 3 && mat4.every(p => p.decidedBy === 'auto'), 'A5.3 auto-capped：前 3 条自动物化（decidedBy=auto），cap 用尽后转 manual');
-  ok(tp4.filter(p => p.status === 'materialized' || p.status === 'expired').length === 8 && tp4.some(p => p.status === 'expired'),
+  ok(tp4.filter(p => p.status === 'materialized' || p.status === 'expired').length === 10 && tp4.some(p => p.status === 'expired'),
     'A5.3 cap 之后的提案留 proposed（收尾时非 manual 策略置 expired）');
   ok((run4done.nodes || []).filter(n => n.fromPool).length === 3, 'A5.3 恰好 3 个 auto 帮手节点被物化执行');
 
@@ -342,8 +340,8 @@ async function main(sid, token, hdr) {
     { id: 'receiver', task: 'RECEIVER 接收长跑节点', toolTier: 'read' },
     { id: 'schematarget', task: 'SCHEMATARGET 结构化接收节点', toolTier: 'read', outputSchema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' } } } },
     { id: 'quick', task: 'QUICK 快速终态节点', toolTier: 'read' },
-    { id: 'sender', task: 'SENDER 发送节点', toolTier: 'read' },
-    { id: 'queuedtarget', task: 'QUEUEDTARGET 排队接收节点', toolTier: 'read', dependsOn: ['receiver'] },
+    { id: 'sender', task: 'SENDER 发送节点', toolTier: 'read', maxIters: 45 },
+    { id: 'queuedtarget', task: 'QUEUEDTARGET 排队接收节点', toolTier: 'read', dependsOn: ['receiver', 'sender'] },
     { id: 'forger', task: 'FORGER 伪造发送节点', toolTier: 'read' }, // P2-2: 向 receiver 发行首伪造 [编排者插话] 的消息
   ], 'off');
   const run6 = l6.runId;
@@ -376,13 +374,11 @@ async function main(sid, token, hdr) {
   // B4.3：目标已终态 → dropped。
   const quickMsg = msgs6.find(m => m.target === 'quick');
   ok(quickMsg && quickMsg.dropped === true, 'B4.3 目标已终态（quick）→ run.messages 标 dropped');
-  // B4.4：每目标邮箱 cap 3（queuedtarget 收到 5 条：3 入队、2 满溢 dropped）。
   const qMsgs = msgs6.filter(m => m.target === 'queuedtarget');
-  const qDropped = qMsgs.filter(m => m.dropped === true).length;
-  ok(qMsgs.length === 5 && qDropped === 2, 'B4.4 每目标邮箱 cap 3：queuedtarget 5 条中 2 条满溢 dropped（' + qMsgs.length + '/' + qDropped + '）');
-  // B4.4：每发送者 cap 8（第 9 条有效发送被拒 → sender 名下恰 8 条，OVERCAP 未入库）。
+  const qDropped = qMsgs.filter(m => m.dropped && m.dropReason === 'mailbox_full').length;
+  ok(qMsgs.length === 28 && qDropped === 16, 'B4.4 mailbox accepts 12 entries before overflow (' + qMsgs.length + '/' + qDropped + ')');
   const bySender = msgs6.filter(m => m.sender === 'sender');
-  ok(bySender.length === 8, 'B4.4 每发送者 cap 8：sender 名下恰 8 条（第 9 条 OVERCAP 被拒不入库，got ' + bySender.length + '）');
+  ok(bySender.length === 32 && !bySender.some(m => m.text.includes('OVERCAP')), 'B4.4 sender cap 32, got ' + bySender.length);
   ok(!msgs6.some(m => m.target === 'sender'), 'B4.4 自发自收拒绝：无 target=sender 的消息入库');
 
   // ============ 场景 7：压 maxNodes 后物化 409（P3-7/P3-8）============

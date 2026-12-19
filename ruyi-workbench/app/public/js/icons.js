@@ -241,6 +241,13 @@ const ICONS = {
     ['path', { d: 'M8.4 8.8 12 12.4l3.6-3.6' }],
     ['path', { d: 'M4.5 15v3.2a2.3 2.3 0 0 0 2.3 2.3h10.4a2.3 2.3 0 0 0 2.3-2.3V15' }],
   ],
+  // 3.1 走查：显示层的「待验收」(收工了、验收还没齐;steward-drawer.js stewardThreadStateOf 给出)——
+  // 一张带对勾的清单夹板:活交了,等人对着清单过目。与 done 的对勾圈区分开。
+  stateReview: [
+    ['rect', { x: '5.5', y: '4.5', width: '13', height: '16', rx: '2.2' }],
+    ['path', { d: 'M9.5 4.5V3.8c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v.7' }],
+    ['path', { d: 'M9 13l2.2 2.2 4-4.4' }],
+  ],
   // ⑤ 抽屉与看板的动作(其余动作复用表里已有的 send/pause/resume/stop/monitor/sheet/open/plus)。
   rewind: [
     ['path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }],

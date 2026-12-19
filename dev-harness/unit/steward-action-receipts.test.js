@@ -54,6 +54,34 @@ describe('executable steward proposals', () => {
   it('unattended downgrade cannot turn an invalid reminder into a button', () => {
     assert.equal(srv.stewardDowngradeActions([{ tool: 'steward_schedule_create', args: {}, result: { ok: false, error: 'propose_required' } }], []).length, 0);
   });
+  it('a missing launch receipt preserves the thread id and does not offer a duplicate launch', async () => {
+    const { functionBlock } = require('../lib/source-slice');
+    const read = file => require('node:fs').readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', file), 'utf8');
+    const src = read('13k-steward-threads.js');
+    const context = require('node:vm').createContext({
+      stewardUnattendedByModel: () => false, stewardResolveThreadCwd: async () => ({ ok: true, cwd: '/project' }),
+      createSession: async () => ({ id: 'sess_existing', title: 'Check' }), saveSession: async () => {},
+      stewardLaunchTurn: () => ({ registration: Promise.resolve(null) }),
+      stewardAppendDecision() {}, stewardThreadPermissionMode: () => 'default', stewardBasisOf: () => ({}),
+      StewardHooks: { planResources: async () => null, applyThreadTier: () => ({ tier: 'fast' }) }, buildStewardBrief: srv.buildStewardBrief,
+      stewardTurnQuotaTake: () => true, stewardTurnKeyOf: () => 'turn', nowIso: () => '',
+      stewardSanitizeText: String, sessionTextPrefix: String, STEWARD_QUICK_KIND: 'quick_ask',
+      STEWARD_TITLE_MAX: 24, STEWARD_QUICK_ASKS_PER_TURN: 2, STEWARD_QUICK_QUESTION_CHARS: 1000,
+    });
+    const names = ['stewardImplThreadNew', 'stewardImplQuickAsk', 'stewardDelegationSteps', 'stewardThreadResources', 'stewardCreateThreadSession', 'stewardUnconfirmedLaunch'];
+    require('node:vm').runInContext([functionBlock(read('13j-steward-tool-base.js'), 'stewardFail'),
+      ...names.map(name => functionBlock(src, name))].join('\n'), context);
+    for (const [tool, launch, args] of [
+      ['steward_thread_new', context.stewardImplThreadNew, { brief: { userText: 'Check' } }],
+      ['steward_quick_ask', context.stewardImplQuickAsk, { question: 'Check' }],
+    ]) {
+      const result = await launch(args, {}, {});
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, 'launch_unconfirmed');
+      assert.equal(result.sessionId, 'sess_existing');
+      assert.equal(srv.stewardDowngradeActions([], [{ kind: 'tool', tool, args }], [{ tool, args, result }]).length, 0);
+    }
+  });
 });
 let modulePromise;
 function loadModule() {

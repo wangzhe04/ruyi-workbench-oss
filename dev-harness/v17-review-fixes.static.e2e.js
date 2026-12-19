@@ -9,7 +9,7 @@
 //                                        (processCommandLine → image:node+cmdline)。
 //   S4 desktop_screenshot 越界写      —— 模型给定的 outputPath 过 guardFileToolPath 写闸。
 //   S5 uiMode 回退漂移               —— 非法值回退与 defaultConfig 对齐 'simple'(不再 'pro')。
-//   S6 orchestrate maxItems 漂移     —— schema 与实现(slice 0,64)/clamp(1..64)三方对齐 64。
+//   S6 orchestrate maxItems 漂移     —— schema 与调度和存储共享 AGENT_LIMITS.nodes。
 //   S7 D6 主动检索指引名存实亡        —— 自适应装载下按「目录可用」(toolRequirementsMet)判定,
 //                                        不再按「首批 schema 已 offer」。
 //   S8 ACC 护栏/审计/布局            —— capture/desktop_extra 输出路径 protected 护栏、audit 值脱敏、
@@ -43,8 +43,8 @@ ok(!/else delete settings\.model;/.test(server), 'S2: 无条件 else delete sett
 ok(/else if \(prevSyncedModel && settings\.model === prevSyncedModel\) delete settings\.model;/.test(server), 'S2: 仅权属可证时才删除');
 
 // ── S3: freeStalePort 命令行取证 ────────────────────────────────────────────
-ok(/function processCommandLine\(pid\)/.test(server), 'S3: processCommandLine 取证助手存在');
-ok(server.includes("why = 'image:node+cmdline'"), 'S3: node.exe 需命令行佐证(image:node+cmdline)');
+// 3.1 精简:整条端口接管链已删(62 号所有权闸起无调用点),不再有任何按镜像/命令行判定后结束占端口进程的分支。
+ok(!/function freeStalePort\(/.test(server) && !/function processCommandLine\(pid\)/.test(server), 'S3: 端口接管链(freeStalePort／processCommandLine)已退役');
 ok(!/why = 'image:node';/.test(server), 'S3: 裸 image:node 处死分支绝迹');
 
 // ── S4: desktop_screenshot 输出路径写闸 ─────────────────────────────────────
@@ -54,9 +54,13 @@ ok(/guardFileToolPath\(outPathRaw, ctx, \{ tool: 'desktop_screenshot', write: tr
 ok(/config\.uiMode : 'simple'/.test(server), "S5: uiMode 非法值回退 'simple'");
 ok(!/config\.uiMode : 'pro'/.test(server), "S5: 回退 'pro' 绝迹");
 
-// ── S6: orchestrate maxItems 三方对齐 64 ────────────────────────────────────
-ok(/type: 'array', minItems: 1, maxItems: 64,/.test(server), 'S6: orchestrate_agents schema maxItems=64');
-ok(!/maxItems: 32/.test(server), 'S6: schema maxItems:32 绝迹');
+// ── S6: orchestrate maxItems 三方对齐 ────────────────────────────────────
+const dagCap = /maxItems: (\d+), description: 'DAG nodes/.exec(server);
+const runtimeCap = /const AGENT_LIMITS = Object.freeze\(\{\s*concurrency: \d+, perTurn: \d+, nodes: (\d+)/.exec(server);
+ok(dagCap && runtimeCap && dagCap[1] === runtimeCap[1], 'S6: orchestrate_agents schema matches shared DAG ceiling');
+// MCP 服务器清单有自己的 32 项限制。直接验证引擎真正使用的 DAG 节点上限。
+const offeredCap = require(SERVER).nativeToolSchema('orchestrate_agents').properties.nodes.maxItems;
+ok(offeredCap !== 32 && offeredCap === Number(runtimeCap?.[1]), 'S6: 运行时 DAG schema 沿用共享上限，未回退到 32 个节点');
 
 // ── S7: D6 目录可用口径 ─────────────────────────────────────────────────────
 ok(/toolRequirementsMet\('web_search', caps, false, config\)/.test(server), 'S7: D6 按 TOOL_REQUIRES 目录可用判定');

@@ -1,0 +1,186 @@
+{
+  "commitBeforeFix": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "subject": "Two independent nodes requesting the same desktop lease.",
+  "oldFixtureWithEventRecording": [
+    {
+      "events": [
+        {
+          "type": "agent_resource",
+          "state": "acquired",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "waiting",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "start",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "subagent",
+          "state": "end",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "released",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "acquired",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "start",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "end",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "agent_resource",
+          "state": "released",
+          "agentKey": "desktop-a"
+        }
+      ],
+      "fixtureFailCount": 2,
+      "outputSha256": "1581e950a77ab9c04ed38f3fb845217b8ffe0ba1cd80897140633b83a8d4c5d9"
+    },
+    {
+      "events": [
+        {
+          "type": "agent_resource",
+          "state": "acquired",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "waiting",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "start",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "subagent",
+          "state": "end",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "released",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "acquired",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "start",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "end",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "agent_resource",
+          "state": "released",
+          "agentKey": "desktop-a"
+        }
+      ],
+      "fixtureFailCount": 2,
+      "outputSha256": "f7a96bb25b9d9e4f737300b1e59255cc7441d06654835f9d3db49f457bb72d78"
+    },
+    {
+      "events": [
+        {
+          "type": "agent_resource",
+          "state": "acquired",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "agent_resource",
+          "state": "waiting",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "subagent",
+          "state": "start",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "subagent",
+          "state": "end",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "agent_resource",
+          "state": "released",
+          "agentKey": "desktop-a"
+        },
+        {
+          "type": "agent_resource",
+          "state": "acquired",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "subagent",
+          "state": "start",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "subagent",
+          "state": "end",
+          "agentKey": "desktop-b"
+        },
+        {
+          "type": "agent_resource",
+          "state": "released",
+          "agentKey": "desktop-b"
+        }
+      ],
+      "fixtureFailCount": 0,
+      "outputSha256": "9daa2202170415a14a100583b00e37962887cf550eff24fd1df2a25f1dc9d22c"
+    }
+  ],
+  "changedFixture": [
+    {
+      "exit": 0,
+      "passed": 77,
+      "failures": [],
+      "outputSha256": "5653509e9f749db11830eff71537702f222a16ed95ee70c4e86a100d6c19476c"
+    },
+    {
+      "exit": 0,
+      "passed": 77,
+      "failures": [],
+      "outputSha256": "40164dc00e4f0df55f625b466ac31e9ce7ba446f6c17af60456377f7151e6ca1"
+    }
+  ],
+  "changedFixtureSha256": "01418016f3ba596e6d8163ed4dc118222b9107fe6ac610cb016883dd735791fd",
+  "controls": {
+    "matches": 2,
+    "rejects": 6,
+    "rejected": [
+      "no wait",
+      "overlapping starts",
+      "missing end",
+      "duplicate end",
+      "wait after start",
+      "wait recorded for holder"
+    ]
+  }
+}

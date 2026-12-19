@@ -43,7 +43,8 @@ function stream(body){return new Promise((resolve,reject)=>{const raw=JSON.strin
     const names=(subReq&&subReq.tools||[]).map(t=>t.function&&t.function.name);
     ok(!!subReq&&names.includes('file_read')&&!names.includes('file_write'),'role prompt is injected and offered tools are filtered');
     const wfEnd=events.find(e=>e.type==='agent_workflow'&&e.state==='end');
-    ok(wfEnd&&wfEnd.status==='succeeded','DAG node references role and completes');
+    ok(wfEnd&&wfEnd.status==='failed'&&wfEnd.failed===1&&wfEnd.succeeded===0,
+      'a denied role write fails the only DAG node even if the model claims completion');
   }finally{kill(wb);kill(fake);await sleep(250);}
   fs.rmSync(HOME,{recursive:true,force:true});
   console.log('\nAGENT ROLE OPENAI E2E: '+(failures?`FAIL (${failures})`:'ALL PASS'));process.exitCode=failures?1:0;

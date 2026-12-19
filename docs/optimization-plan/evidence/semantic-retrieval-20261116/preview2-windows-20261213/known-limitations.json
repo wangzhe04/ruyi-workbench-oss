@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "kind": "semantic-preview-release-exception",
+  "version": "3.1.0-preview.2",
+  "date": "2026-12-13",
+  "scope": "windows-x64-slim-and-full",
+  "decision": "maintainer-accepted-known-limitations",
+  "gates": [
+    "SR2",
+    "SR5"
+  ],
+  "serverSha256": "5fe7849c0b1b421828b4b5f5870ec7ffabc4fd12beb11937ba1cf14947a593f0",
+  "packages": {
+    "full": "ed14ba38e27ed407997c94da67c6ad29b2f239afa8a4c8db405cb63a1eb3d205",
+    "slim": "19bee2cd6ec84dc67c509e2436a7c598b7a402d4e158d21dd311ca07761900d7"
+  },
+  "basis": "Approved for Windows 3.1 Preview 2 only, subject to successful regression and both package checks and disclosure. The synthetic evaluation showed better recall but no reduction in unsupported memory on the independent set. Historical SR2 and SR5 failures are retained."
+}

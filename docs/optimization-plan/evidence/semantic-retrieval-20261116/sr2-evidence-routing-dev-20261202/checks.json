@@ -1,0 +1,75 @@
+{
+  "sourceBranch": "codex/3.1-ten-field-search-fixes",
+  "packages": [
+    {
+      "package": "slim",
+      "zipBytes": 254699870,
+      "zipSha256": "c17742b99cce9006b2f359c312c2be6a2e142b784e3b9b5ee4bdd8ad3d1be77c",
+      "serverSha256": "e16958cfcbec4936934a0d071100fa8b4502ec6eec99befe1c035f2944efb0f1",
+      "checks": [
+        {
+          "name": "search-node",
+          "outcome": "SESSION SEARCH E2E: ALL PASS",
+          "assertions": 43,
+          "logSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+        },
+        {
+          "name": "search-exe",
+          "outcome": "SESSION SEARCH E2E: ALL PASS",
+          "assertions": 43,
+          "logSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+        },
+        {
+          "name": "upgrade",
+          "outcome": "OFFLINE UPGRADE DRILL E2E: ALL PASS",
+          "assertions": 25,
+          "logSha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+        }
+      ]
+    },
+    {
+      "package": "full-local",
+      "zipBytes": 1172041222,
+      "zipSha256": "f01d30698065f345799361add2a015df145735041dedf01a4dc64a60c34ceb5c",
+      "serverSha256": "e16958cfcbec4936934a0d071100fa8b4502ec6eec99befe1c035f2944efb0f1",
+      "checks": [
+        {
+          "name": "search-node",
+          "outcome": "SESSION SEARCH E2E: ALL PASS",
+          "assertions": 43,
+          "logSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+        },
+        {
+          "name": "search-exe",
+          "outcome": "SESSION SEARCH E2E: ALL PASS",
+          "assertions": 43,
+          "logSha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+        },
+        {
+          "name": "upgrade",
+          "outcome": "OFFLINE UPGRADE DRILL E2E: ALL PASS",
+          "assertions": 25,
+          "logSha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+        }
+      ]
+    }
+  ],
+  "initialRegression": {
+    "tests": 6259,
+    "pass": 6220,
+    "fail": 3,
+    "skipped": 36,
+    "endToEndStarted": false,
+    "note": "The three-lane unit stage started on the candidate tree and ended while the search revision was being developed. This run cannot qualify a frozen revision."
+  },
+  "targetedRetry": {
+    "files": [
+      "media-image-linear-support.test.js",
+      "provider-turn-failure-surface.test.js"
+    ],
+    "tests": 35,
+    "pass": 35,
+    "fail": 0,
+    "concurrency": 1
+  }
+}

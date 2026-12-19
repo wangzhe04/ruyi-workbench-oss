@@ -78,6 +78,7 @@ export function createShellModeController({
   // 所以开一个钩子：返回一个清理函数，动画收尾时调它把名字摘掉。缺省是空操作 —— 不注入就只有
   // 中栏平移与右栏淡入淡出，不会有半个共享元素。
   markSharedThread = () => () => {},
+  preferInstantSwitch = () => false,
 } = {}) {
   const byId = id => {
     try { return documentRef?.getElementById(id) || null; } catch { return null; }
@@ -105,7 +106,7 @@ export function createShellModeController({
   // 时长／缓动全部走 token，命名部件与关掉 root 默认交叉淡入都在 css/layout.css 一处。
   function runShellTransition(write, direction) {
     const root = (() => { try { return documentRef.documentElement; } catch { return null; } })();
-    if (!root || !viewTransitionsSupported(documentRef) || prefersReducedMotion()) { write(); return false; }
+    if (!root || preferInstantSwitch() || !viewTransitionsSupported(documentRef) || prefersReducedMotion()) { write(); return false; }
     let cleanupShared = () => {};
     try { cleanupShared = markSharedThread() || (() => {}); } catch { cleanupShared = () => {}; }
     try { root.dataset.vt = direction; } catch { /* 属性写不上不影响切换本身 */ }
@@ -164,7 +165,9 @@ export function createShellModeController({
       // 被更新的意图取代 → 空操作（属性、控件、落焦一个都不做）。
       if (seq !== intentSeq) return;
       pendingIntent = '';
-      try { documentRef.documentElement.setAttribute('data-shell-mode', mode); } catch { /* pre-DOM failure */ }
+      try {
+        if (documentRef.documentElement.getAttribute('data-shell-mode') !== mode) documentRef.documentElement.setAttribute('data-shell-mode', mode);
+      } catch { /* pre-DOM failure */ }
       syncModeControl(mode);
       // 落焦【必须】排在写完属性之后：要落焦的那个容器是刚刚才变成可见的那一个。
       // 121-K4-3：修前这一下挂在 requestAnimationFrame 上，而 View Transitions 的 update 回调

@@ -1,0 +1,178 @@
+{
+  "baseCommit": "4002b8bed0a9dcaba5b094aa415328824fd72aa2",
+  "fixtureSha256": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+  "serverSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+  "exeSha256": "59fcfb008f689a86eb71c9266868258876b015ee5714816b14f1f5f5af83b7d8",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "v1": {
+    "questions": 268,
+    "positive": 136,
+    "positiveHitsAt5": 126,
+    "positiveMRR": 0.7685049019607844,
+    "negative": 132,
+    "falsePositive": 13,
+    "complete": 268
+  },
+  "v2": {
+    "questions": 268,
+    "positive": 136,
+    "positiveHitsAt5": 95,
+    "positiveMRR": 0.6286764705882353,
+    "negative": 132,
+    "falsePositive": 13,
+    "complete": 268
+  },
+  "v3": {
+    "questions": 268,
+    "positive": 136,
+    "positiveHitsAt5": 126,
+    "positiveMRR": 0.7685049019607844,
+    "negative": 132,
+    "falsePositive": 13,
+    "complete": 268
+  },
+  "byGroup": {
+    "correction": {
+      "questions": 12,
+      "positive": 12,
+      "positiveHitsAt5": 12,
+      "positiveMRR": 0.9166666666666666,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 12
+    },
+    "en-en": {
+      "questions": 24,
+      "positive": 24,
+      "positiveHitsAt5": 22,
+      "positiveMRR": 0.8125,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 24
+    },
+    "en-zh": {
+      "questions": 24,
+      "positive": 24,
+      "positiveHitsAt5": 23,
+      "positiveMRR": 0.7444444444444445,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 24
+    },
+    "exact-entity": {
+      "questions": 12,
+      "positive": 12,
+      "positiveHitsAt5": 12,
+      "positiveMRR": 1.0,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 12
+    },
+    "mixed-ood": {
+      "questions": 16,
+      "positive": 0,
+      "positiveHitsAt5": 0,
+      "positiveMRR": null,
+      "negative": 16,
+      "falsePositive": 2,
+      "complete": 16
+    },
+    "mixed-to-en": {
+      "questions": 8,
+      "positive": 8,
+      "positiveHitsAt5": 6,
+      "positiveMRR": 0.6041666666666666,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 8
+    },
+    "mixed-to-zh": {
+      "questions": 8,
+      "positive": 8,
+      "positiveHitsAt5": 7,
+      "positiveMRR": 0.6875,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 8
+    },
+    "near-topic": {
+      "questions": 24,
+      "positive": 0,
+      "positiveHitsAt5": 0,
+      "positiveMRR": null,
+      "negative": 24,
+      "falsePositive": 6,
+      "complete": 24
+    },
+    "negative-entity": {
+      "questions": 12,
+      "positive": 0,
+      "positiveHitsAt5": 0,
+      "positiveMRR": null,
+      "negative": 12,
+      "falsePositive": 0,
+      "complete": 12
+    },
+    "negative-ood": {
+      "questions": 80,
+      "positive": 0,
+      "positiveHitsAt5": 0,
+      "positiveMRR": null,
+      "negative": 80,
+      "falsePositive": 5,
+      "complete": 80
+    },
+    "zh-en": {
+      "questions": 24,
+      "positive": 24,
+      "positiveHitsAt5": 22,
+      "positiveMRR": 0.7708333333333334,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 24
+    },
+    "zh-zh": {
+      "questions": 24,
+      "positive": 24,
+      "positiveHitsAt5": 22,
+      "positiveMRR": 0.6381944444444444,
+      "negative": 0,
+      "falsePositive": 0,
+      "complete": 24
+    }
+  },
+  "policyCounts": {
+    "embeddinggemma2-session-question-k10-dev-v3": 256,
+    "no-verdict": 12
+  },
+  "checks": {
+    "search-node": {
+      "passAssertions": 43,
+      "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+    },
+    "search-exe": {
+      "passAssertions": 43,
+      "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+    }
+  },
+  "newlyBroadened": {
+    "v2": {
+      "questions": 218,
+      "positive": 119,
+      "positiveHitsAt5": 82,
+      "positiveMRR": 0.6092436974789915,
+      "negative": 99,
+      "falsePositive": 13,
+      "complete": 218
+    },
+    "v3": {
+      "questions": 218,
+      "positive": 119,
+      "positiveHitsAt5": 113,
+      "positiveMRR": 0.7690476190476191,
+      "negative": 99,
+      "falsePositive": 13,
+      "complete": 218
+    }
+  }
+}

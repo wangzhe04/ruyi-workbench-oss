@@ -33,7 +33,7 @@ let fail = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { fail++; console.log('FAIL ' + label); } };
 
 const STEWARD_TOOLS = [
-  'steward_self_status', 'steward_threads_search', 'steward_thread_status', 'steward_thread_read',
+  'steward_self_status', 'steward_threads_search', 'steward_threads_batch_propose', 'steward_thread_status', 'steward_thread_read',
   'steward_runs_status', 'steward_inbox_read', 'steward_usage', 'steward_health', 'steward_audit_tail',
   'steward_missions',
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission',
@@ -61,7 +61,7 @@ const STEWARD_TOOLS = [
   'steward_notify',
 ];
 const EXPECTED_TIER = {
-  steward_self_status: 'read', steward_threads_search: 'read', steward_thread_status: 'read',
+  steward_self_status: 'read', steward_threads_search: 'read', steward_threads_batch_propose: 'read', steward_thread_status: 'read',
   steward_thread_read: 'read', steward_runs_status: 'read', steward_inbox_read: 'read',
   steward_usage: 'read', steward_health: 'read', steward_audit_tail: 'read',
   steward_missions: 'read', // 116g: 事项级只读视图,零副作用
@@ -91,7 +91,7 @@ const EXPECTED_TIER = {
 // StewardHooks 上的实现键 <- 工具名。inbox 的门控壳叫 inboxReadTool:116b 已经把 inboxRead 用作
 // 【原始读取器】(签名 (opts),无门控),契约不能被 116c 改语义,故工具壳另起一个键。
 const HOOK_KEY = {
-  steward_self_status: 'selfStatus', steward_threads_search: 'threadsSearch', steward_thread_status: 'threadStatus',
+  steward_self_status: 'selfStatus', steward_threads_search: 'threadsSearch', steward_threads_batch_propose: 'stewardThreadBatchProposal', steward_thread_status: 'threadStatus',
   steward_thread_read: 'threadRead', steward_runs_status: 'runsStatus', steward_inbox_read: 'inboxReadTool',
   steward_usage: 'usage', steward_health: 'health', steward_audit_tail: 'auditTail',
   steward_missions: 'missions',
@@ -121,6 +121,7 @@ const src07 = read('07-autonomy.js');
 const src11 = read('11-native-tools.js');
 const src12 = read('12-tool-dispatch.js');
 const src13 = read('13-http-router.js');
+const src13af = read('13af-internal-mcp-relay.js');
 const src13f = read('13f-native-tool-schemas.js');
 const src13g = read('13g-steward.js');
 const src13h = read('13h-steward-runner.js');
@@ -144,16 +145,17 @@ const packNames = Object.keys(srv.NATIVE_TOOL_PACKS).filter(n => n.startsWith('s
 const schemaNames = [...new Set((src13f.match(/name: '(steward_[a-z_]+)'/g) || []).map(m => m.slice(7, -1)))].sort();
 const expected = [...STEWARD_TOOLS].sort();
 
-ok(JSON.stringify(schemaNames) === JSON.stringify(expected), `① 13f schema 恰好登记 43 个 steward_*(got ${schemaNames.length})`);
-ok(JSON.stringify(regNames) === JSON.stringify(expected), `① 12 TOOL_HANDLERS 恰好登记 43 个 steward_*(got ${regNames.length})`);
-ok(JSON.stringify(tierNames) === JSON.stringify(expected), `① 07 NATIVE_TOOL_TIER 恰好登记 43 个 steward_*(got ${tierNames.length})`);
-ok(JSON.stringify(packNames) === JSON.stringify(expected), `① 07 NATIVE_TOOL_PACKS 恰好登记 43 个 steward_*(got ${packNames.length})`);
+ok(JSON.stringify(schemaNames) === JSON.stringify(expected), `① 13f schema 恰好登记 44 个 steward_*(got ${schemaNames.length})`);
+ok(JSON.stringify(regNames) === JSON.stringify(expected), `① 12 TOOL_HANDLERS 恰好登记 44 个 steward_*(got ${regNames.length})`);
+ok(JSON.stringify(tierNames) === JSON.stringify(expected), `① 07 NATIVE_TOOL_TIER 恰好登记 44 个 steward_*(got ${tierNames.length})`);
+ok(JSON.stringify(packNames) === JSON.stringify(expected), `① 07 NATIVE_TOOL_PACKS 恰好登记 44 个 steward_*(got ${packNames.length})`);
 // 117m-A4 重钉 89 -> 90。理由:本波【真的新增了一个工具】(steward_thread_stop),数字变化就是被测事实
 // 本身,不是把闸门放宽 —— 这条断言的语义是「注册表里一个不多一个不少」,重钉后它仍是等号。
 // 按「断言只加不改」的纪律,重钉的同时补两条【更强】的伴随断言(下面 ①b/①c):新增的这一个必须
 // 恰好是决策族里【唯一】的线程级停止原语,且必须真的登记进了 13h 的 STEWARD_ACTION_HOOKS ——
 // 只钉总数会让「加错了一个工具」也照样过。
-ok(Object.keys(srv.TOOL_HANDLERS).length === 120, `① 注册表总数 120(67 bot setup +1;thread_title_update +1;跨线程两个只读工具 +2;61-C2 增 scratchpad_write 111→112;61-C1 增 playbook_list / playbook_read / skill_list 三个只读工具 108→111;61 号文 C4 增只读 checkpoint_list 107→108;代理模式 v2:spawn_agent 退役 -1、wait_agents/agent_result 入表 +2,106→107;此前 63 + 42 steward_* + 1 audio_transcribe;123-M2 增六件定时任务 90→96,127-114c③ 增 audio_transcribe 96→97,129b 增三张只读清单 97→100,129d 增眼睛四件 100→104,129e 增 steward_thread_workspace 104→105,129f 增 steward_notify 105→106;got ${Object.keys(srv.TOOL_HANDLERS).length})`);
+ok(srv.TOOL_HANDLERS.media_generate?.paths === 'write', 'media_generate writes a guarded workspace artifact');
+ok(Object.keys(srv.TOOL_HANDLERS).length === 128, `① 注册表总数 128(hyperlink / hyperlink_select +2;motion_build / motion_search +2;media_generate +1;普通与管家线程批量提案 +2;M2-7 mcp_resource +1;67 bot setup +1;thread_title_update +1;跨线程两个只读工具 +2;61-C2 增 scratchpad_write 111→112;61-C1 增 playbook_list / playbook_read / skill_list 三个只读工具 108→111;61 号文 C4 增只读 checkpoint_list 107→108;代理模式 v2:spawn_agent 退役 -1、wait_agents/agent_result 入表 +2,106→107;此前 63 + 42 steward_* + 1 audio_transcribe;123-M2 增六件定时任务 90→96,127-114c③ 增 audio_transcribe 96→97,129b 增三张只读清单 97→100,129d 增眼睛四件 100→104,129e 增 steward_thread_workspace 104→105,129f 增 steward_notify 105→106;got ${Object.keys(srv.TOOL_HANDLERS).length})`);
 const stopPrimitives = expected.filter(n => /_stop$/.test(n));
 ok(JSON.stringify(stopPrimitives) === JSON.stringify(['steward_thread_stop']),
   `①b 决策族里恰好【一个】线程级停止原语(多一个 = 两条停机路径,少一个 = 管家又只能拿 run_action 凑;got ${JSON.stringify(stopPrimitives)})`);
@@ -289,7 +291,7 @@ const filled = Object.keys(srv.StewardHooks);
 const missingFill = contractKeys.filter(k => typeof srv.StewardHooks[k] !== 'function');
 ok(contractKeys.length >= 30, `③ 06i 契约注释列出 ≥30 个预留键(116h 增 threadPrioritize 与 5 个仲裁键;got ${contractKeys.length})`);
 ok(missingFill.length === 0, '③ 13g 填充键集 ⊇ 06i 契约注释列出的键' + (missingFill.length ? ' → 未填充: ' + missingFill.join(',') : ''));
-ok(STEWARD_TOOLS.every(n => typeof srv.StewardHooks[HOOK_KEY[n]] === 'function'), '③ 43 个工具的实现键全部落在 StewardHooks 上');
+ok(STEWARD_TOOLS.every(n => typeof srv.StewardHooks[HOOK_KEY[n]] === 'function'), '③ 44 个工具的实现键全部落在 StewardHooks 上');
 ok(filled.length >= 30, `③ StewardHooks 至少 30 个实现键(4 个 116b 基础设施 + 26 个工具 + 116f/116-pre/116h 的运行器与仲裁键 + 116-2e 的三个基础设施键;got ${filled.length})`);
 ok(/Object\.assign\(StewardHooks, \{/.test(src13g), '③ 13g 经 Object.assign(StewardHooks, {...}) 单向填充(06i 从不引用 13g)');
 
@@ -307,8 +309,8 @@ ok(srv.toolPackForName('steward_decide', {}) === 'steward', "④ toolPackForName
 
 ok(/if \(isStewardToolName\(t\.name\) && !\(opts && opts\.stewardSession === true\)\) continue;/.test(src07),
   '⑤ 面 1:07 buildOpenAiTools 有 isStewardToolName 门(fail-closed 默认不 offer)');
-ok(/isStewardToolName\(t\.name\) && !stewardSession/.test(src13) && /process\.env\.WCW_SESSION_KIND === 'steward'/.test(src13),
-  '⑤ 面 2:13 MCP tools/list 桥有 isStewardToolName 门(身份来自注入的 WCW_SESSION_KIND,缺失即隐藏)');
+ok(/isStewardToolName\(t\.name\) && !stewardSession/.test(src13af) && /steward: !nodeContext && session\.kind === 'steward'/.test(src13af) && /const stewardSession = grant\.policy\.steward/.test(src13af),
+  '⑤ 面 2:13 MCP tools/list 桥有 isStewardToolName 门(身份来自已注册主回合 session.kind,节点与缺失身份均隐藏)');
 ok(/!isStewardToolName\(t\.name\) \|\| stewardSession/.test(src11),
   '⑤ 面 3:11 adaptiveCatalogForMcp 有 isStewardToolName 门');
 ok(/!isStewardToolName\(t\.name\)\)\.map\(t => \(\{ name: t\.name/.test(src13),
@@ -320,7 +322,7 @@ const offeredSteward = srv.buildOpenAiTools(cfg, null, { stewardSession: true })
 ok(offeredPlain.length === 0, `⑤ 回环:普通会话 buildOpenAiTools 零 steward_*(got ${offeredPlain.length})`);
 // 117m-A4 重钉 26 -> 27(理由同 ① 的重钉:本波真的多了一个工具)。同时把这条从【只数个数】
 // 换成【逐名对账】—— 那是更强的断言:个数对但少一个多一个的错法从此也会红。
-ok(offeredSteward.length === 43, `⑤ 回环:管家会话 buildOpenAiTools 拿到 43 个 steward_*(got ${offeredSteward.length})`);
+ok(offeredSteward.length === 44, `⑤ 回环:管家会话 buildOpenAiTools 拿到 44 个 steward_*(got ${offeredSteward.length})`);
 ok(JSON.stringify([...offeredSteward].sort()) === JSON.stringify(expected),
   `⑤b 回环:offer 出去的那一份与四张登记表【逐名】相同(缺: ${expected.filter(n => !offeredSteward.includes(n)).join(',') || '无'};多: ${offeredSteward.filter(n => !expected.includes(n)).join(',') || '无'})`);
 ok(/steward\.forbidden/.test(src13g) && /steward\.disabled/.test(src13g), '⑤ 13g 门控壳含 steward.forbidden / steward.disabled 两个稳定信封');
@@ -425,11 +427,19 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   //       === true —— 挪到别的线程族工具里、或者去掉「只在放宽方向上读」这个限定,都当场红。
   const readerLines = STEWARD_TOOL_FAMILY.flatMap(f => read(f).split(NEWLINE_RE)
     .filter(line => line.includes('ctx.userPressed') && !COMMENT_RE.test(line)).map(() => f));
-  ok(readerLines.length === 3, `⑦ 13g 族里恰好三处读 ctx.userPressed(config_set / skill_toggle 的须确认判定 + thread_permission 的桌面放宽;got ${readerLines.length})`);
+  // 3.1 第四处只用于区分明确点击的手动重跑和管家提出的自动重试。后者走节点预算与确认检查。
+  ok(readerLines.length === 4, `⑦ 13g 族里恰好四处读 ctx.userPressed(设置、技能、桌面放宽和手动重跑;got ${readerLines.length})`);
   const readerTally = readerLines.reduce((acc, f) => { acc[f] = (acc[f] || 0) + 1; return acc; }, {});
-  ok(readerTally['13l-steward-ops.js'] === 2 && readerTally['13k-steward-threads.js'] === 1
+  ok(readerTally['13l-steward-ops.js'] === 3 && readerTally['13k-steward-threads.js'] === 1
     && Object.keys(readerTally).length === 2,
-    `⑦ 落点逐名对账:13l 两处(设置族与内容管理族)+ 13k 一处(桌面放宽);got ${JSON.stringify(readerTally)}`);
+    `⑦ 落点逐名对账:13l 三处(设置、内容管理和手动重跑)+ 13k 一处(桌面放宽);got ${JSON.stringify(readerTally)}`);
+  {
+    const body = functionBlock(read('13l-steward-ops.js'), 'stewardImplRunAction');
+    ok(body.includes("(action === 'retry_node' || action === 'resume') && ctx.userPressed === true")
+      && body.indexOf('ctx.userPressed') > body.indexOf("if (mayAct !== 'auto')")
+      && body.includes('allowPrompt: false'),
+      '⑦ 手动重跑判定仅在目标权限检查之后生效，自动重试无权代用户确认');
+  }
   {
     const src13k = read('13k-steward-threads.js');
     const body = functionBlock(src13k, 'stewardImplThreadPermission');
@@ -627,8 +637,8 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   const EXPIRY_FILTER_EXEMPT = {
     '13g-steward.js:stewardMemoryPanelList':
       '面板照常列出过期条目,只多打一枚「已过期」标(44 号文 §6 ②:时效是过滤不是删除)。逐条的 expired 由 stewardMemoryPanelRow 现算 —— 在这里滤掉等于用户再也看不见它过期了',
-    '13g-steward.js:stewardMemoryPanelExport':
-      '导出只滤 state !== active。含过期条目是有意的:导出再导入不该静默丢数据,expiresAt 本身也在导出字段集里',
+    '13ab-privacy-api.js:memorySource':
+      '受保护导出的权威来源仍包含全部 active 条目及 expiresAt，沿用记忆旧导出合同，不因隐私投影丢弃过期记录；时效筛选只影响任务召回而不是用户副本',
     '13j-steward-tool-base.js:stewardMutateMemory':
       '写事务必须看到全库(含过期与已否决)。滤掉的话同义写入会把过期条目当成不存在、再落一条重复的 —— 44 号文 §1.2 记的「合并时那个陷阱」正是这个',
   };
@@ -639,20 +649,26 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   const brokenRuler = [];
   let occurrences = 0, storeDefs = 0;
   for (const name of srcAllFiles) {
-    const lines = fs.readFileSync(path.join(SRC, name), 'utf8').split(/\r?\n/);
+    const source = fs.readFileSync(path.join(SRC, name), 'utf8');
+    const lines = source.split(/\r?\n/);
+    const lineOffsets = [...source.matchAll(/^/gm)].map(match => match.index);
+    // Source-slice pairs braces inside strings/comments/regex correctly. Select
+    // the innermost named function containing this exact call, including IIFEs.
+    const functions = [...source.matchAll(/^\s*(?:async\s+)?function\s+(\w+)\s*\(/gm)].map(match => {
+      const body = functionBlock(source, match[1]);
+      const start = body ? source.indexOf(body, match.index) : -1;
+      return { name: match[1], body, start, end: start + body.length };
+    }).filter(fn => fn.start >= 0);
     for (let i = 0; i < lines.length; i++) {
       if (!READ_STORE_RE.test(lines[i]) || isCommentLine(lines[i])) continue;
       occurrences += 1;
       if (/function\s+stewardReadMemoryStore\s*\(/.test(lines[i])) { storeDefs += 1; continue; }
-      // 所在顶层函数:向上找最近的【第 0 列】function 行,函数体到下一个第 0 列的 `}` 为止。
-      let head = -1;
-      for (let j = i; j >= 0; j--) { if (/^(async\s+)?function\s+\w+\s*\(/.test(lines[j])) { head = j; break; } }
-      const fnName = head >= 0 ? ((lines[head].match(/function\s+(\w+)\s*\(/) || [])[1] || '') : '';
-      let tail = lines.length;
-      for (let j = head + 1; j < lines.length; j++) { if (/^\}/.test(lines[j])) { tail = j; break; } }
-      const body = lines.slice(head + 1, tail);
+      const offset = lineOffsets[i] + lines[i].search(READ_STORE_RE);
+      const owner = functions.filter(fn => fn.start <= offset && offset < fn.end).sort((a, b) => a.body.length - b.body.length)[0];
+      const fnName = owner?.name || '';
+      const body = (owner?.body || '').split(/\r?\n/);
       // 自带尺子:取出来的函数体必须真的把这个调用点圈在里面,否则下面「有没有滤」判的是别人的身子。
-      if (head < 0 || !body.some(l => READ_STORE_RE.test(l))) brokenRuler.push(`${name}:${i + 1}`);
+      if (!owner || !body.some(l => READ_STORE_RE.test(l))) brokenRuler.push(`${name}:${i + 1}`);
       sites.push({
         key: `${name}:${fnName}`,
         at: `${name}:${i + 1}`,
@@ -660,6 +676,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
       });
     }
   }
+  // 3.1 精简:13g 的 stewardMemoryPanelExport 零调用点(导出路由早已改走 13ab 的 memorySource)已删,读取口 7 → 6。
   ok(occurrences === 7, `⑫b stewardReadMemoryStore 在 src/ 出现 7 次 = 定义 1 + 调用点 6(实得 ${occurrences};扫不到 = 本条静默失效)`);
   ok(storeDefs === 1, `⑫b 库读取只有一处实现(实得 ${storeDefs} 处定义)`);
   // 129g 把第 6 个读取口加在 13k 的 stewardResolveAnswerBasis(代答的依据核实:给的记忆 id 必须

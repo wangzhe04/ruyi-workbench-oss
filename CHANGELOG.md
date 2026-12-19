@@ -1,9 +1,79 @@
 # 发行说明 · Changelog
 
+## [3.1.0-preview.4](docs/release-notes/v3.1.0-preview.4.md) · Windows x64 · 2026-12-17
+
+- 增加 Ruyi HyperLink、Tower 媒体生成和动作工具。请使用新 ZIP，勿套用内部 Preview 3 的旧叠加包。
+- 共享工作区的代理可先处理未被占用的资源，避免覆盖其他线程刚写的文件。主会话可申请更换服务商或模型重跑失败分支。
+- 改善本地模型上下文、管家权限说明、搜索续看、工作流编辑和隐私设置。
+- Added HyperLink, media generation, shared workspace coordination and failed-step retries with approval for model changes. See the preview notes for known limitations.
+
+## [3.1.0-preview.2](docs/release-notes/v3.1.0-preview.2.md) · Windows x64 · 2026-12-14
+
+- 复用内容校验一致的旧会话索引，优化空闲时批量建库、相同片段编码与记忆预热。
+- 改进中英文会话检索和自动记忆的事实核对，识别时长、周期、数量、人物及相近对象。保留无模型时的原有回退路径。
+- 在独立的 72 题测试中，跨语言搜索首位命中提高，无答案时自动记忆误带率仍为 7/24。详见发行说明。
+- Improved bilingual search and automatic memory selection. Related information may still appear when no record answers a question.
+
+## [3.1.0-preview.1](docs/release-notes/v3.1.0-preview.1.md) · Windows x64 · 2026-12-13
+
+- 按模型选择原生音视频输入。增强共享工作区的多代理协作，改善三种协议的长任务缓存复用和成本统计。
+- 修复 Windows 备份清点期间的访问时间变化，并修复超长记忆读取工具名导致的预算误判。
+- Native media routing, shared-workspace coordination, prompt cache reuse and Windows backup fixes. See the preview notes for known cross-language search and memory limitations.
+
 本文件记录面向用户的重要发行变化，不替代完整的 Git 提交历史。版本遵循 `ruyi-workbench/package.json`。
 This file records user-facing release highlights; it does not replace the complete Git history. Versions follow `ruyi-workbench/package.json`.
 
 ## 未发布 / Unreleased
+
+### 3.1.0-rc.2
+
+- 修复 Agent 抢改同一文件或被拒绝写入时的成功误报。运行卡片和班组总览直接显示原因，旧文本仍不匹配时，重试也按文件修改冲突处理。
+- Windows x64 Slim 与 Full 候选包的功能、已知限制和验收范围见[用户发布说明](docs/release-notes/v3.1.0-rc.2.md)。
+
+### 3.1.0-rc.1
+
+- 同一工作区中的代理可以并行写入不同文件，也可以提交同一文本文件中互不重叠的局部修改。旧版本的整文件覆盖会提示冲突。默认自动压缩线为生效上下文窗口的 95%。
+- Agents in a shared workspace can write different files in parallel and submit non-overlapping edits to the same text file. Replacing a file from a stale version reports a conflict. Automatic compaction defaults to 95% of the effective context window.
+- Windows x64 Slim 和普通 Full 候选版沿用当前语义搜索与自动记忆补入策略。跨语言检索可能漏掉匹配内容，相似问题可能出现误召回或错误记忆补入。低资源机器上的首次索引和查询可能较慢。
+- The Windows x64 Slim and standard Full candidates use the current semantic search and automatic memory behavior. Cross-language searches can miss relevant results, and similar questions can retrieve irrelevant results or add unrelated memories. Initial indexing and queries can take longer on lower-resource machines.
+- Windows x64 RC1 按通过的回归范围完成验收。干净 Windows 离线安装验收和 SR8 清单中的 36 项用例未运行。[SR8 清单](docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json)
+- Windows x64 RC1 was accepted on the verified regression scope. Clean Windows offline provisioning and the 36 listed SR8 cases were skipped. [SR8 inventory](docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json)
+
+- 工作数据加密在 3.1 标为实验性功能，「启用加密」默认隐藏：需在「设置 → 高级 → 实验性功能」里打开开关才会出现，开关关着时后台也拒绝新的启用请求（`work_data_setup.experimental_disabled`），不改任何数据。已知限制：建议只在约 50 MB 以下、文件不多的数据根上试用：约 10 个文件的根启用约 40–50 秒，上万个文件时每一步要 19–40 分钟，10 万文件尚未跑通；启用后加密副本约为原数据的 1.4 倍，加上保留的旧明文，整个数据根约为原来的 2.4 倍；导出与转为明文按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，所以建议约 50 MB 以下，超过会被拒绝（不改数据）；流式恢复包格式尚未实现。已加密数据根上的转为明文、导出、恢复与口令相关操作与实验开关无关；其中转为明文、导出与恢复同样受上述规模限制。
+- Work data encryption is experimental in 3.1 and "Enable encryption" is hidden by default: it appears only after you turn on the switch under Settings → Advanced → Experimental features, and while the switch is off the backend also refuses new enable requests (`work_data_setup.experimental_disabled`) without changing any data. Known limits: Try it only on data roots under about 50 MB with few files: a root of about 10 files takes about 40–50 s to enable, each step takes 19–40 minutes with tens of thousands of files, and 100,000 files have not completed. After enabling, the encrypted copy is about 1.4 times the original data, and with the retained plaintext the whole data root is about 2.4 times its original size; exporting and switching to plaintext count the whole root (including earlier generations and the retained plaintext root) against the 120 MiB limit, hence the advice to stay under about 50 MB; above it they are refused without changing any data. The streaming recovery-package format is not implemented. On an already encrypted root, switching to plaintext, exporting, restoring and password-related actions do not depend on the experimental switch; switching to plaintext, exporting and restoring are subject to the same size limits.
+
+- 新建记忆（编辑弹窗与模型批量提议卡）默认不再加入核心记忆；核心摘要每轮都会进入提示词，现在只有你在卡上打开「加入核心」才会加入。
+- New memories (edit dialog and the model's batch proposal card) are no longer added to core memory by default; core summaries enter every turn's prompt, so they are added only when you turn on "Add to core".
+
+- 设置页去掉已不起作用的「启动时接管被旧实例占用的端口」选项（端口被占时一直是自动顺延，旧配置里的该项读取时自动清除）；同时移除若干已无调用的旧代码与旧会话搜索索引。
+- Remove the no-longer-effective "take over the port held by an old instance on start" setting (an occupied port has always fallen back to the next free one; the key is cleared from old configs on read), along with unused legacy code and the old session-search index.
+
+- 修复 Claude 工具回合更新任务或改写既有请求前缀后仍回放旧思考签名的问题；配置恢复后，审计日志读取可在严格验证后解除策略拒读；显式会话索引刷新现在等待已在途的写入完成。
+- Fix stale Claude thinking replay after task updates or request-prefix edits, recover audit reads after strict policy revalidation, and make explicit session-index flushes wait for writes already in flight.
+
+- 进一步优化 Claude Messages 跨用户回合的缓存：固定指南与当前引用分别布局，目录撤销及时生效，引用变化时预先停用旧思考签名回放。保留受保护图片引用的严格形状和发送预算快照。
+- Improve Claude Messages caching across user turns by separating fixed guidance from current reference data, refreshing revoked catalog entries and dropping bound thinking before changed-prefix requests. Preserve protected-image reference shapes and the budgeted send snapshot.
+
+- 修复 Claude 的 Anthropic Messages 回合未启用提示缓存及动态提示破坏历史前缀的问题。流式工具循环使用缓存断点与稳定用户正文边界；兼容网关拒收缓存字段时保留工具继续完成回合，非流式起草/摘要保持原请求形状。
+- Fix missing prompt-cache activation and unstable history prefixes in Claude Anthropic Messages turns. Streamed tool loops now use cache breakpoints and stable user-content boundaries; gateways rejecting cache fields retain tools during fallback, while non-streaming drafts and summaries keep their existing request shape.
+
+- 开启发送前隐私保护时，原生视觉模型可通过文件读取工具查看受支持的本地图片及已保存截图。需要已核验的 Windows Full 媒体组件，发送的是本地遮盖后的 PNG；原件、文件名和元数据不会随图片交付，派生图片不留在后续请求或会话历史中。无可用组件或视觉模型时明确拒绝。
+- With pre-send privacy protection enabled, native vision models can read supported local images and saved screenshots through the file tool. Verified Windows Full media components are required. The model receives a locally redacted PNG without the original file, name or metadata; derived images stay out of later requests and session history. Missing components or vision support produce an explicit refusal.
+
+- 修复受保护图片到期后，即使清理成功仍持续占用准备名额，最终无法再准备图片的问题。真正清理失败的记录仍保守保留；维护门禁止时继续拒绝操作，不回退原图。
+- Fix expired protected images continuing to consume preparation slots after successful cleanup, eventually blocking new images. Real cleanup failures remain retained, and maintenance restrictions still reject operations without falling back to the original image.
+
+- 开启发送前隐私保护时，原值还原改为按宿主确认的接收方、用途和字段授权。明确适配的本地文件、文本检索和会话工具保持原权限及正常操作；未适配的脚本、任意HTTP和MCP输入不再仅凭工具登记取得代号原值。权限改参、策略或目标变化后重新核对，不增加日常密码或重复确认；该约束不代表操作系统隔离，网络盘等支持边界见当前隐私方案。
+- With pre-send privacy protection enabled, original values are restored only under host-bound recipient, purpose and field authorization. Supported local file, text-search and session tools retain their existing permissions and normal workflows. Unadapted scripts, arbitrary HTTP and MCP inputs no longer obtain originals merely by registering a tool. Permission edits and policy or destination changes are checked again without extra routine passwords or confirmations. This is not operating-system isolation; current privacy documentation records filesystem and channel support limits.
+
+- 修复部分模型请求在准备正文期间开启或改变隐私保护后，仍可能按旧策略发送的问题。统一模型发送入口绑定当前策略，正文准备和编码后再次检查；保留各协议、取消和兼容重试行为。
+- Fix some model requests sending under an outdated privacy policy when protection changes during body preparation. The shared send boundary binds the policy and checks it again after preparation and encoding, preserving protocol, cancellation, and compatibility-retry behavior.
+
+- 修复语音服务初始化或配置读取期间开启隐私保护后，待发送原音频仍可能外发的问题。转写与实时音频块在发送前重新检查当前策略，迟到的旧配置读取不再覆盖新设置；关闭语音会话的清理仍可用。
+- Fix pending original audio being sent after privacy protection is enabled during speech-service initialization or configuration reads. Transcription and live audio chunks check the current policy before sending; late reads cannot overwrite newer settings. Voice-session cleanup remains available.
+
+- 新增可选的本地凭据加密与发送前隐私保护，默认均关闭。原生文字模型、主／子任务及受管 MCP 文字可用代号处理已识别的敏感内容，工具执行副本按原权限还原；支持分档规则、独立技术信息开关、自定义规则和本地试验。Windows 凭据库与口令恢复包保护支持的凭据配置，恢复包不包含聊天、隐私规则或代号映射。当前未覆盖的 CLI、媒体及独立 MCP 通道在开启脱敏时明确阻止，工作数据整体加密尚未提供。以上已随 PR #58 合入；扩围后的 3.1 仍按[当前规划](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md)完成后再发布。
+- Add opt-in local credential encryption and pre-send privacy protection, both off by default. Native text model requests, main/subtask loops and managed MCP text use references for recognized sensitive values; execution copies restore values under existing permissions. Protection levels, a separate technical-data option, custom rules and local previews are available. The Windows vault and password-protected recovery package cover supported credential configuration; the package does not restore conversations, privacy rules or reference mappings. Unsupported CLI, media and independent MCP channels are blocked while disclosure protection is enabled; encryption of all work data is not yet available. These changes are merged in PR #58; the expanded 3.1 release awaits the [current completion plan](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md).
 
 - 别处发起的回合在最终消息保存前继续保持运行状态，避免查看全文时提前停表而漏掉最终回复。管家到访回执迟到时保留期间新增的原话、回复与递话回执。
 - Turns started elsewhere remain live until their final messages are saved, so full-text views keep polling through settlement. Late Steward arrival receipts preserve messages, replies, and hand-off receipts added while they were loading.
@@ -295,7 +365,7 @@ This file records user-facing release highlights; it does not replace the comple
      还差的人工终验见 55 号文。正式发布时把本节标题改成 `## 如意 Ruyi Pretender 3.0 · v3.0.0 · <发布日> · …`，
      并把 preview 之后的变化并进来。 -->
 
-> **如意 Ruyi Pretender 3.0 预览版 1 · 2026-09-24** —— 第 128 波（偿债波）起到第 136 波的用户可见变化。主线是两件事：**把地基上的裂缝补上**，以及**让管家从「只会说」变成「能自己看、能自己办，但每一步都说得出凭据」**。这是预览版：功能冻结、自动化全量回归与离线包冒烟已过；独立安全红队终审、真读屏与人因走查、Full 包真实桌面双击这几项人工终验留到正式版前（见 [55 号文](docs/optimization-plan/55-release-3.0-preview.md)）。上一个 GitHub Release 是 v2.6.2，2.7.0／2.8.0 的变化见下方各节，一并随本预览发布。
+> **如意 Ruyi Pretender 3.0 预览版 1 · 2026-09-24** —— 第 128 波（偿债波）起到第 136 波的用户可见变化。主线是两件事：**把地基上的裂缝补上**，以及**让管家从「只会说」变成「能自己看、能自己办，但每一步都说得出凭据」**。这是预览版：功能冻结、自动化全量回归与离线包冒烟已过；独立安全红队终审、真读屏与人因走查、Full 包真实桌面双击这几项人工终验留到正式版前（见 [55 号文](docs/archive/optimization-plan/55-release-3.0-preview.md)）。上一个 GitHub Release 是 v2.6.2，2.7.0／2.8.0 的变化见下方各节，一并随本预览发布。
 > **Ruyi Pretender 3.0 Preview 1 · 2026-09-24** — user-facing changes from wave 128 (debt repayment) through wave 136. Two themes: repairing cracks in the foundation, and moving the steward from "can only talk" to "can look and act on its own — while always able to show its grounds". This is a pre-release: features are frozen and the full automated regression plus offline-package smoke tests pass; the human sign-offs (independent security red-team review, real screen-reader and human-factors walkthroughs, double-clicking the Full launcher on a real desktop) remain before 3.0 final. The last GitHub Release was v2.6.2; the 2.7.0 and 2.8.0 sections below ship as part of this preview.
 
 ### 中文

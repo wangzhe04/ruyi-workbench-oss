@@ -10,6 +10,12 @@
   max-width: 340px;
   pointer-events: none;
 }
+/* 首启提示和窄框工具抽屉会占用同一块区域。抽屉收起后恢复这张卡，留给用户处理。 */
+@container frame (max-width: 1180px) {
+  :root[data-shell-mode="classic"]:has(.app-shell.tools-open, .app-frame.side-open) #migrationCardHost {
+    visibility: hidden;
+  }
+}
 #migrationCardHost:empty { display: none; }
 #migrationCardHost .quiet-card { pointer-events: auto; }
 .migration-card-dot { background: var(--accent); }

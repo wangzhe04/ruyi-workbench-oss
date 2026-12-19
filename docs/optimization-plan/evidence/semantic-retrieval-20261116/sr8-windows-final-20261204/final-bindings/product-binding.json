@@ -1,0 +1,349 @@
+{
+  "schema": 1,
+  "frozen": "6c9971d983814b0384816ba43a19d3eaf0334f40",
+  "packageSource": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "previousPackageSource": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "productGitTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "harnessGitTree": "d24820815b7d4216a02e091e807836005a4a4cca",
+  "sourceCheckout": {
+    "files": 448,
+    "bytes": 41110922,
+    "tuplesSha256": "d14bf838cce9b795999074ca9bbbe036f91b1b3e2e962e17f3b157850528c68a"
+  },
+  "checkoutProfilesVerified": [
+    "core.autocrlf=true",
+    "core.autocrlf=false"
+  ],
+  "sourceScope": "Every Git-tracked file under ruyi-workbench/ at the frozen commit, after Git applies its checked-in attributes.",
+  "legacy": {
+    "total": 168,
+    "retained": 166,
+    "retainedWithUpdatedHash": 93,
+    "additions": 282,
+    "removed": [
+      {
+        "path": "ruyi-workbench/app/src/01u-work-data-transition.js",
+        "previousSha256": "59f4a18702b2cd9d15f6c3479e8c7d005de60fc017194f34aeb106095ca093f7",
+        "deletedBy": "0aa09851784c0ed06295649146d2b05d10081f44"
+      },
+      {
+        "path": "ruyi-workbench/semantic-runtime/licenses/minilm-Apache-2.0.txt",
+        "previousSha256": "624b030fd62b8b989dd502d5bb6322cbc0dbb524ab9c9708f32efe33d7275735",
+        "deletedBy": "3a47b2a347028798ebe9b23e74184b6d88bc663e"
+      }
+    ]
+  },
+  "variants": {
+    "slim": {
+      "file": "Ruyi-slim.zip",
+      "bytes": 254887408,
+      "sha256": "5de90616b8f996d920a674d75a06e54e66771088a4c90659e5717479fbdc9dcc",
+      "files": 985,
+      "memberCensus": {
+        "files": 985,
+        "bytes": 485922309,
+        "tuplesSha256": "9fe1cfc30d92ba6ee5569a2ab1ba1629103bcf1aaf3b7f4c52fc19374155b463"
+      },
+      "exeSha256": "f1f2274fdd21e98a79d63726f21098ac5e65b61056e96d4259fd295625e88a62",
+      "serverSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "sharedTrees": {
+        "app/": {
+          "files": 281,
+          "bytes": 34448932,
+          "tuplesSha256": "a774c6c34994930d8d95dde03c62c19eed9da93f9d895ae11caaa0518fb5b19c"
+        },
+        "resources/gemma2/": {
+          "files": 605,
+          "bytes": 237932875,
+          "tuplesSha256": "802254baa22e4562d3f02d83930100378ea7b1b1edf154c543751934c78db75d"
+        },
+        "semantic-runtime/": {
+          "files": 3,
+          "bytes": 16903,
+          "tuplesSha256": "4412a366bf2fe89c4ae52335c86a9216130b6a48a70dc23298756253f891f76c"
+        },
+        "runtime/node/": {
+          "files": 5,
+          "bytes": 91545584,
+          "tuplesSha256": "7bcc9d5d7a880d7c99523bce97da46ad46ad833df828fe7f37f88282f64e687b"
+        }
+      },
+      "model": {
+        "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "id": "embeddinggemma-2-text-q4",
+        "dimensions": 768,
+        "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+        "modelAssetsVerified": 6,
+        "runtimeMembersVerified": 586,
+        "workerSourceFilesVerified": 4,
+        "licenseFilesVerified": 6,
+        "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+        "weightBytes": 174028800,
+        "node": {
+          "file": "runtime/node/node.exe",
+          "bytes": 91380224,
+          "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+        }
+      },
+      "sourceMatchedInAppSemanticAndNode": 288,
+      "changedFromSR7": [
+        {
+          "path": "Ruyi.exe",
+          "previous": {
+            "bytes": 117164187,
+            "sha256": "cc84f201eacc6cfc9c7da0689427059243fd149ea9228299fcc8e5ee037141b9"
+          },
+          "current": {
+            "bytes": 117164667,
+            "sha256": "f1f2274fdd21e98a79d63726f21098ac5e65b61056e96d4259fd295625e88a62"
+          }
+        },
+        {
+          "path": "RuyiDesktop.exe",
+          "previous": {
+            "bytes": 108544,
+            "sha256": "8fd7058c7bc40173ddad432607686caecb05dc38e1aaec51b2b72a3ecd3f9940"
+          },
+          "current": {
+            "bytes": 108544,
+            "sha256": "f44dbc4774fb9432d636e2badb4bc15930d448f172cde5849682d5d0c8454371"
+          }
+        },
+        {
+          "path": "app/public/js/provider-settings.js",
+          "previous": {
+            "bytes": 190891,
+            "sha256": "1dbbb115596fceb33856118bde679f1dee020664cc032297ec1de3fa94fa9d4e"
+          },
+          "current": {
+            "bytes": 190987,
+            "sha256": "2279bc73fe4934de433dcb39ff5da3122ecef910b7f19bf83ffe02b5a592b013"
+          }
+        },
+        {
+          "path": "app/server.js",
+          "previous": {
+            "bytes": 9800441,
+            "sha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2"
+          },
+          "current": {
+            "bytes": 9801372,
+            "sha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383"
+          }
+        },
+        {
+          "path": "app/src/08-agent-runs.js",
+          "previous": {
+            "bytes": 257953,
+            "sha256": "ff45e911f662865bdae9e2460ce6c7b19f40635c79805ab3bbd559cc7e777810"
+          },
+          "current": {
+            "bytes": 258028,
+            "sha256": "89b7df612f5ffac98e9b707152ac7c97a7775b3e81aaf66f0e6bab2f0bff8574"
+          }
+        },
+        {
+          "path": "app/src/09-workflow.js",
+          "previous": {
+            "bytes": 380310,
+            "sha256": "91a2c61d9735fd4e9585fc09070b89a8b2936a1cc6d059df6d8029257a0c80a4"
+          },
+          "current": {
+            "bytes": 380354,
+            "sha256": "6f6167644e7ba08f36c8beaa8453004a59fb6427163bff57b52d1311ec3ee1fd"
+          }
+        },
+        {
+          "path": "app/src/13d-core-domain-routes.js",
+          "previous": {
+            "bytes": 172188,
+            "sha256": "fd653c8d67b5f13da0783206e7721e6499851ac39cde3b6a04a942742968bf17"
+          },
+          "current": {
+            "bytes": 172736,
+            "sha256": "7a69df14c458fb98b1294ab6f6e27f9e9fd21b899ae00d56a5de92bd286a9561"
+          }
+        },
+        {
+          "path": "app/src/13f-native-tool-schemas.js",
+          "previous": {
+            "bytes": 151183,
+            "sha256": "1e515ec087e49fc0c4f76f1585818af2ebd68f56d799fbefc9ed2010c1b41950"
+          },
+          "current": {
+            "bytes": 151447,
+            "sha256": "e9c3b9f1380be1d4ddb662744c712fab9196be71c2eefaacc7f94e4899992028"
+          }
+        },
+        {
+          "path": "app/src/manifest.json",
+          "previous": {
+            "bytes": 41072,
+            "sha256": "0cbc32c2e90b5b02e5e00c5666b3a97f2ce2bc3b407457cbcf26214a82578bab"
+          },
+          "current": {
+            "bytes": 41072,
+            "sha256": "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b"
+          }
+        }
+      ],
+      "unchangedFromSR7": 976
+    },
+    "full": {
+      "file": "Ruyi-full.zip",
+      "bytes": 1171596892,
+      "sha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+      "files": 18670,
+      "memberCensus": {
+        "files": 18670,
+        "bytes": 2217338921,
+        "tuplesSha256": "4e64dc34dfd39d3b258b5cc3208d6aaf9ce2e6c594ab45f55cf18b038a478d86"
+      },
+      "exeSha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592",
+      "serverSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+      "sharedTrees": {
+        "app/": {
+          "files": 281,
+          "bytes": 34448932,
+          "tuplesSha256": "a774c6c34994930d8d95dde03c62c19eed9da93f9d895ae11caaa0518fb5b19c"
+        },
+        "resources/gemma2/": {
+          "files": 605,
+          "bytes": 237932875,
+          "tuplesSha256": "802254baa22e4562d3f02d83930100378ea7b1b1edf154c543751934c78db75d"
+        },
+        "semantic-runtime/": {
+          "files": 3,
+          "bytes": 16903,
+          "tuplesSha256": "4412a366bf2fe89c4ae52335c86a9216130b6a48a70dc23298756253f891f76c"
+        },
+        "runtime/node/": {
+          "files": 5,
+          "bytes": 91545584,
+          "tuplesSha256": "7bcc9d5d7a880d7c99523bce97da46ad46ad833df828fe7f37f88282f64e687b"
+        }
+      },
+      "model": {
+        "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "id": "embeddinggemma-2-text-q4",
+        "dimensions": 768,
+        "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+        "modelAssetsVerified": 6,
+        "runtimeMembersVerified": 586,
+        "workerSourceFilesVerified": 4,
+        "licenseFilesVerified": 6,
+        "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+        "weightBytes": 174028800,
+        "node": {
+          "file": "runtime/node/node.exe",
+          "bytes": 91380224,
+          "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+        }
+      },
+      "sourceMatchedInAppSemanticAndNode": 288,
+      "changedFromSR7": [
+        {
+          "path": "Ruyi.exe",
+          "previous": {
+            "bytes": 117164139,
+            "sha256": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942"
+          },
+          "current": {
+            "bytes": 117164827,
+            "sha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592"
+          }
+        },
+        {
+          "path": "RuyiDesktop.exe",
+          "previous": {
+            "bytes": 108544,
+            "sha256": "e21733028e5683d7d7afef3943cf1d749c0b5b7e3466c085ec8c53bdbe73c27d"
+          },
+          "current": {
+            "bytes": 108544,
+            "sha256": "1ffc6a427570152e86f51844c3612513505cab32078a475d0d84f783fbbfbc4b"
+          }
+        },
+        {
+          "path": "app/public/js/provider-settings.js",
+          "previous": {
+            "bytes": 190891,
+            "sha256": "1dbbb115596fceb33856118bde679f1dee020664cc032297ec1de3fa94fa9d4e"
+          },
+          "current": {
+            "bytes": 190987,
+            "sha256": "2279bc73fe4934de433dcb39ff5da3122ecef910b7f19bf83ffe02b5a592b013"
+          }
+        },
+        {
+          "path": "app/server.js",
+          "previous": {
+            "bytes": 9800441,
+            "sha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2"
+          },
+          "current": {
+            "bytes": 9801372,
+            "sha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383"
+          }
+        },
+        {
+          "path": "app/src/08-agent-runs.js",
+          "previous": {
+            "bytes": 257953,
+            "sha256": "ff45e911f662865bdae9e2460ce6c7b19f40635c79805ab3bbd559cc7e777810"
+          },
+          "current": {
+            "bytes": 258028,
+            "sha256": "89b7df612f5ffac98e9b707152ac7c97a7775b3e81aaf66f0e6bab2f0bff8574"
+          }
+        },
+        {
+          "path": "app/src/09-workflow.js",
+          "previous": {
+            "bytes": 380310,
+            "sha256": "91a2c61d9735fd4e9585fc09070b89a8b2936a1cc6d059df6d8029257a0c80a4"
+          },
+          "current": {
+            "bytes": 380354,
+            "sha256": "6f6167644e7ba08f36c8beaa8453004a59fb6427163bff57b52d1311ec3ee1fd"
+          }
+        },
+        {
+          "path": "app/src/13d-core-domain-routes.js",
+          "previous": {
+            "bytes": 172188,
+            "sha256": "fd653c8d67b5f13da0783206e7721e6499851ac39cde3b6a04a942742968bf17"
+          },
+          "current": {
+            "bytes": 172736,
+            "sha256": "7a69df14c458fb98b1294ab6f6e27f9e9fd21b899ae00d56a5de92bd286a9561"
+          }
+        },
+        {
+          "path": "app/src/13f-native-tool-schemas.js",
+          "previous": {
+            "bytes": 151183,
+            "sha256": "1e515ec087e49fc0c4f76f1585818af2ebd68f56d799fbefc9ed2010c1b41950"
+          },
+          "current": {
+            "bytes": 151447,
+            "sha256": "e9c3b9f1380be1d4ddb662744c712fab9196be71c2eefaacc7f94e4899992028"
+          }
+        },
+        {
+          "path": "app/src/manifest.json",
+          "previous": {
+            "bytes": 41072,
+            "sha256": "0cbc32c2e90b5b02e5e00c5666b3a97f2ce2bc3b407457cbcf26214a82578bab"
+          },
+          "current": {
+            "bytes": 41072,
+            "sha256": "a92f858a52f7e9951ff9160c0b09b2cc2be3be21c1ed42ca2b68b28c110ae45b"
+          }
+        }
+      ],
+      "unchangedFromSR7": 18661,
+      "sourceAttachmentSha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+    }
+  }
+}

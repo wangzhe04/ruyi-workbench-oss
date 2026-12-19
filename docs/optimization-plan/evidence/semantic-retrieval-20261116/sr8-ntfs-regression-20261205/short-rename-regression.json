@@ -1,0 +1,46 @@
+{
+  "source": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+  "case": "migration-native-short-rename.e2e.js",
+  "attempts": [
+    {
+      "attempt": 1,
+      "firstFailure": {
+        "status": "PERMANENT_RED_UNKNOWN",
+        "code": "work_data_backup.metadata_changed",
+        "elapsedMs": 4144,
+        "unknown": true,
+        "ownerReleased": false,
+        "rootsRetained": true,
+        "lateSuccessCannotClear": true
+      },
+      "phase": "initial-preserved",
+      "sourceSha256": {
+        "stdout": "7751cd87f163a1910c3cd0665360b8ee2800a7416982600fe9c05dee64b6f5fd",
+        "stderr": "bf382e1b062f4b70864dad2aeab5964e0e61384e98f4a82536e1a04f8b05074b",
+        "events": "892a68995304539c03cf4dbad370a49cb9d8503079cef8525b689f9dffa3fbbe",
+        "firstFailure": "c40ea33763e5fa9b9914230b55db1a2d88ff8dce1acec8b38d29f0198439421d"
+      }
+    },
+    {
+      "attempt": 2,
+      "firstFailure": {
+        "status": "PERMANENT_RED_UNKNOWN",
+        "code": "work_data_backup.metadata_changed",
+        "elapsedMs": 3383,
+        "unknown": true,
+        "ownerReleased": false,
+        "rootsRetained": true,
+        "lateSuccessCannotClear": true
+      },
+      "phase": "initial-preserved",
+      "sourceSha256": {
+        "stdout": "7751cd87f163a1910c3cd0665360b8ee2800a7416982600fe9c05dee64b6f5fd",
+        "stderr": "fafd58f0e18264f349867e1b04e364e96dc09ca1b533539c25a18068ad46f43e",
+        "events": "5589617ec56fa912eb93ed211e9bb66ee9e1f6040057fa3c44bdf7f75d559793",
+        "firstFailure": "e8b8e3f5cfb3051ff8223ce4d975bd2d737a520c7f32db9d376ca41cc0174256"
+      }
+    }
+  ],
+  "terminal": "FAIL after retry, outer harness timeout >120s",
+  "pinCheckReachedNativeHelper": true
+}

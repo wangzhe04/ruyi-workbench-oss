@@ -30,14 +30,6 @@
 // ────────────────────────────────────────────────────────────────────────────
 // 形态与 handleOverlayApiRoutes 一致:命中即 send(调用方以 res.writableEnded 为命中信号),
 // 不命中就自然返回让路由链继续(不写前缀早退守卫 —— 那会在路由清册里多出一个无鉴权首配的裸前缀判定点)。
-// 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
-// 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
-async function stewardPanelGate(req) {
-  if (!tokenOk(req)) return apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403);
-  const config = await readConfig();
-  if (config.stewardEnabledV1 !== true) return apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409);
-  return null;
-}
 // 域层稳定信封 -> 路由层 apiFailure(不转的话会被 normalizeApiErrorPayload 归一成 api.request_failed)。
 function stewardPanelFailure(result) {
   const code = String((result && result.error) || 'invalid_request');
@@ -124,7 +116,14 @@ async function handleStewardApiRoutes(req, res, pathname) {
 
   if (req.method === 'GET' && pathname === '/api/steward/memory/export') {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
-    return send(res, json(await stewardMemoryPanelExport()));
+    try {
+      const prepared = await StewardHooks.prepareMemoryExportCopy();
+      const response = json(prepared.payload, 200, { 'cache-control': 'no-store' });
+      prepared.assert(); return send(res, response);
+    } catch (error) {
+      const code = /^privacy\.[a-z_]+$/.test(error.code || '') ? error.code : 'privacy.request_failed';
+      return send(res, apiFailure(code, {}, code, 409));
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/steward/memory/edit') {
@@ -136,6 +135,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/memory/veto') {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
     const body = await readJsonBody(req).catch(() => ({}));
+    await stewardPreflightDecision();
     const result = await stewardImplMemoryVeto({ id: (body && body.id) || '' });
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
@@ -269,6 +269,35 @@ function stewardTaintGateApplies(toolName, args) {
 
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
 async function stewardImplBotSetup(args, ctx) { return ExternalBotHooks.stewardSetup(args, ctx); }
+// Receipt producers have a separate admission policy from taint gates: even a
+// tightening action must authenticate its journal before changing business state.
+const STEWARD_DECISION_TOOLS = new Set([
+  'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_workspace',
+  'steward_thread_permission', 'steward_thread_note', 'steward_thread_prioritize', 'steward_thread_stop',
+  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_notify',
+  'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
+  'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
+]);
+// 同一管家回合重复直调时复用首次创建的回执。以真实会话对象隔离，不跨回合、按钮或失败重试。
+const stewardDirectLaunches = new WeakMap();
+async function stewardDirectLaunch(tool, args, ctx, execute) {
+  const session = ctx.session;
+  let turn = stewardDirectLaunches.get(session);
+  if (!turn || turn.seq !== session.turnSeq) {
+    turn = { seq: session.turnSeq, requests: new Map() };
+    stewardDirectLaunches.set(session, turn);
+  }
+  const key = configCanonicalJson([tool, args]);
+  if (turn.requests.has(key)) return turn.requests.get(key);
+  const request = execute();
+  turn.requests.set(key, request);
+  let result;
+  try { result = await request; return result; }
+  finally {
+    if (!result?.sessionId || !(result.ok || result.reason === 'launch_unconfirmed')) turn.requests.delete(key);
+  }
+}
+
 function stewardToolHandler(toolName, impl) {
   return async (args, ctx) => {
     let config = null;
@@ -297,8 +326,13 @@ function stewardToolHandler(toolName, impl) {
           });
         }
       }
-      return await impl(clean, turnCtx, config);
+      if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
+      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask')) {
+        return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
+      }
+      return toolName==='steward_threads_search' ? await SessionFullTextHooks.withModel(turnCtx,toolName,null,()=>impl(clean,turnCtx,config)) : await impl(clean, turnCtx, config);
     } catch (error) {
+      if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       if (error && error.code === 'external_channel.control_revoked') return stewardFail(error.code, 'external owner authorization was revoked');
       const message = String((error && error.message) || error);
       logEvent({ kind: 'steward_tool_error', tool: toolName, message: message.slice(0, 400) });
@@ -374,6 +408,7 @@ async function stewardMemoryPanelEdit(body) {
     return stewardFail('sensitive_rejected', 'the text looks like a credential/secret and will never be stored in steward memory');
   }
   const version = body && body.version != null ? String(body.version) : '';
+  await stewardPreflightDecision();
   return stewardMutateMemory(async store => {
     const entry = store.entries.find(e => e.id === id);
     if (!entry) return { persist: false, result: stewardFail('not_found', `memory ${stewardSanitizeText(id)} not found`) };
@@ -396,6 +431,7 @@ async function stewardMemoryPanelEdit(body) {
 async function stewardMemoryPanelRestore(idArg) {
   const id = String(idArg || '');
   if (!id) return stewardFail('invalid_request', 'id is required');
+  await stewardPreflightDecision();
   return stewardMutateMemory(async store => {
     const entry = store.entries.find(e => e.id === id);
     if (!entry) return { persist: false, result: stewardFail('not_found', `memory ${stewardSanitizeText(id)} not found`) };
@@ -410,23 +446,13 @@ async function stewardMemoryPanelRestore(idArg) {
 // 清空:confirm 必须【逐字】等于 'clear'(同 DELETE /api/skills 的「输入 id 才解锁」摩擦)。
 async function stewardMemoryPanelClear(confirm) {
   if (String(confirm) !== 'clear') return stewardFail('invalid_request', "confirm must be exactly 'clear'");
+  await stewardPreflightDecision();
   return stewardMutateMemory(async store => {
     const removed = store.entries.length;
     store.entries = [];
     stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
     return { persist: true, result: { ok: true, removed } };
   });
-}
-
-// 导出:只含 active,字段就是条目本身那几个(不含 isNew 这类派生视图字段,也不含任何别处的东西)。
-async function stewardMemoryPanelExport() {
-  const store = await stewardReadMemoryStore();
-  return {
-    ok: true,
-    schema: STEWARD_MEMORY_SCHEMA,
-    exportedAt: nowIso(),
-    entries: store.entries.filter(e => e.state === 'active'),
-  };
 }
 
 
@@ -436,7 +462,9 @@ async function stewardMemoryPanelExport() {
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: async (args, ctx) => stewardImplThreadsSearch({ includeClosed: true, ...args }, ctx || {}, await readConfig()),
+  threadHistorySearch: async (args, ctx) => SessionFullTextHooks.withModel(ctx,'threads_search',null,async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())),
+  threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
+  stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
   threadHistoryRead: async (args, ctx) => {
     const session = (ctx && ctx.session) || await loadSession(process.env.WCW_SESSION_ID || '').catch(() => null);
     if (!session) return stewardFail('invalid_request', 'thread_read requires a calling session');

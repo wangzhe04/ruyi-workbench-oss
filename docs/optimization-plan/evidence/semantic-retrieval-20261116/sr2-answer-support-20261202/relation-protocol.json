@@ -1,0 +1,14 @@
+{
+  "protocol": "Query-conditioned support contrast, development only",
+  "queryTransform": "Delete common English/Chinese interrogatives and generic sought-attribute words. Preserve remaining subject and relation wording. If no cue was deleted or fewer than two alphanumeric or Han characters remain, retain original policy without this contrast.",
+  "candidatePool": "Original ten distinct qualified fields; original query determines the best 96 UTF-16-unit window, stride 80, and the existing local support rule. Compare the two query vectors on precisely that same window.",
+  "delta": "cos(original, window) - cos(topic, window)",
+  "center": "mean of the same delta on the 32 public neutral anchor documents fixed by admission-dev-corpus.cjs",
+  "policies": ["baseline", "rawPositive", "centeredPositive", "centeredSoft"],
+  "rawPositive": "Discard fields when delta <= 0; keep original ordering.",
+  "centeredPositive": "Discard fields when delta-center <= 0; keep original ordering.",
+  "centeredSoft": "Add delta-center to original adjusted field score before ranking. Do not introduce an extra rejection threshold.",
+  "pairs": "Same 32 prompts run in separate 32-positive and 32-negative pools; report hits@5, false-positive queries, MRR@5, and positive found plus matching negative pool empty.",
+  "development": "All 268 consumed V7R3 queries with 96 documents, label information used only after ranking; positive hits@5/MRR@5 and count of negative queries returning any result.",
+  "tuning": "No threshold search or post-result input edits."
+}

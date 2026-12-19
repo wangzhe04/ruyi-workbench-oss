@@ -336,6 +336,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 .memory-filter { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
 .memory-filter button { min-height: 28px; margin: 0 !important; padding: 3px 7px; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--fs-xs); }
 .memory-filter button.active { border-color: var(--line); background: var(--panel); color: var(--accent); box-shadow: var(--elev-1); font-weight: 650; }
+/* 150 U7：搜了词才出现的那一句（字面匹配的范围 + 找到几条）。 */
+.memory-search-note { margin: 6px 2px 0; font-size: var(--fs-xs); line-height: 1.5; }
 .memory-toolbox-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
 .memory-card { position: relative; padding: 11px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); transition: border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .memory-card:hover { transform: translateY(-1px); border-color: var(--line-2); box-shadow: var(--elev-1); }
@@ -395,7 +397,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 /* 走查 U13：管家视角右栏底部是「在工作台打开／停止」那一行，提示条改到中栏输入框上方居中，不再压着它。 */
 :root[data-shell-mode="steward"] .toast-tray { right: auto; left: 50%; bottom: 96px; transform: translateX(-50%); align-items: center; }
 .toast { background: var(--glass-bg-2); border: 1px solid var(--glass-border); border-left: 3px solid var(--accent);
-  -webkit-backdrop-filter: var(--glass-blur-1); backdrop-filter: var(--glass-blur-1); /* 第50波:浮层族,blur-1 防多 toast 叠爆预算 */ border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 10px 14px; font-size: var(--fs-md); max-width: 340px; animation: slidein var(--dur-base) var(--ease-out); }
+  -webkit-backdrop-filter: var(--glass-blur-1); backdrop-filter: var(--glass-blur-1); /* 第50波:浮层族,blur-1 防多 toast 叠爆预算 */ border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 10px 14px; font-size: var(--fs-md); max-width: min(340px, calc(100vw - 36px)); overflow-wrap: anywhere; max-height: 40vh; overflow: hidden; animation: slidein var(--dur-base) var(--ease-out); }
 .toast.err { border-left-color: var(--danger); }
 .toast.ok { border-left-color: var(--ok); }
 .toast.warn { border-left-color: var(--warn); } /* v1.0-S6 (B4): failover 提示 — 复用既有 --warn 令牌，无新色字面量 */

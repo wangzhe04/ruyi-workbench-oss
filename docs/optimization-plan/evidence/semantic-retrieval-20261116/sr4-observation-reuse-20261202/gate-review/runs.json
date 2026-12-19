@@ -1,0 +1,194 @@
+{
+  "productCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "bundledNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "sharedEnv": {
+    "RUYI_DISABLE_SEMANTIC": "1",
+    "RUYI_TEST_SERVER_JS": "<package>/app/server.js",
+    "TMP": "<fresh-test-temp>",
+    "TEMP": "<fresh-test-temp>"
+  },
+  "runs": [
+    {
+      "id": "goal-evolution",
+      "arguments": [
+        "dev-harness/goal-evolution.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/goal-evolution.e2e.js": "d8e6bea86c08dd10a6845cc106d85ac6f182290c20f5233a5030dc55ad291d09"
+      },
+      "startedUtc": "2026-12-02T11:28:34.189838+00:00",
+      "endedUtc": "2026-12-02T11:28:36.631174+00:00",
+      "exitCode": 1,
+      "stdout": "goal-evolution.txt",
+      "sha256": "15241de91d7f2aaab5398d7a4f6cab16fbbc5872cd3a2e74590f754787cc7a4e",
+      "passedAssertions": 42,
+      "failedAssertions": 1
+    },
+    {
+      "id": "summary-task",
+      "arguments": [
+        "dev-harness/summary-task-evidence.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/summary-task-evidence.e2e.js": "4b942167eaac5ce27374ed236f7f23c0da0a672491d1abb6839d27a270c9324e"
+      },
+      "startedUtc": "2026-12-02T11:28:36.729175+00:00",
+      "endedUtc": "2026-12-02T11:28:39.904539+00:00",
+      "exitCode": 0,
+      "stdout": "summary-task.txt",
+      "sha256": "7393abcc4fb7508d5424cd86de31c3fabda44218a0d85c0ef72481911d5a1352",
+      "passedAssertions": 48,
+      "failedAssertions": 0
+    },
+    {
+      "id": "encrypted-snapshots",
+      "arguments": [
+        "dev-harness/observation-query.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/observation-query.e2e.js": "a4e38fe3c7a5f9033e505191c37a052ab645c0c14729e6a40b2c62d4192aa83c"
+      },
+      "startedUtc": "2026-12-02T11:28:40.004539+00:00",
+      "endedUtc": "2026-12-02T11:28:51.618761+00:00",
+      "exitCode": 0,
+      "stdout": "encrypted-snapshots.txt",
+      "sha256": "f8db0af5b285fa701b14cd8dca3aaaedb9c77776165653c2b9fb2880900f1a6a",
+      "extraEnv": {
+        "RUYI_TEST_OWNER_ENCRYPTED": "1"
+      },
+      "passedAssertions": 28,
+      "failedAssertions": 0
+    },
+    {
+      "id": "messages",
+      "arguments": [
+        "dev-harness/observation-messages.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/observation-messages.e2e.js": "7a5fc75417d6f9c3a4de27af86e604119eb0048b63f1954404c00dd0fc1b0cf1"
+      },
+      "startedUtc": "2026-12-02T11:28:51.718761+00:00",
+      "endedUtc": "2026-12-02T11:28:56.086363+00:00",
+      "exitCode": 0,
+      "stdout": "messages.txt",
+      "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac",
+      "passedAssertions": 38,
+      "failedAssertions": 0
+    },
+    {
+      "id": "bounds",
+      "arguments": [
+        "dev-harness/observation-recall.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/observation-recall.e2e.js": "61f53c5d6bc02c5c46f5d9af8b1c51812611f4cdbc8705cde5bb01135065a0e3"
+      },
+      "startedUtc": "2026-12-02T11:28:56.179365+00:00",
+      "endedUtc": "2026-12-02T11:29:09.301660+00:00",
+      "exitCode": 0,
+      "stdout": "bounds.txt",
+      "sha256": "388541bd167497506a6141fabcaf8b7b80a6ede40493da9ae013c0f7b627f5fa",
+      "passedAssertions": 26,
+      "failedAssertions": 0
+    },
+    {
+      "id": "subagent",
+      "arguments": [
+        "dev-harness/subagent-compaction-parity.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/subagent-compaction-parity.e2e.js": "c8e946498c1bddae0d653940615089002f5dc25c4fa30cf2576edb670daa8b1a"
+      },
+      "startedUtc": "2026-12-02T11:29:09.403657+00:00",
+      "endedUtc": "2026-12-02T11:29:39.486902+00:00",
+      "exitCode": 0,
+      "stdout": "subagent.txt",
+      "sha256": "7591981db18e1e4c5f4a264d0ea2124ba8dc7c97de29f79e9b8029090c9f1a66",
+      "unredactedStdoutSha256": "23267e4455da6960424d8c2f65fb0e3ed3745347f4586bb1fc9185e12b4f56a6",
+      "substitution": "Replaced one synthetic sealed rawRef with its SHA-256.",
+      "passedAssertions": 19,
+      "failedAssertions": 0
+    },
+    {
+      "id": "lifecycle",
+      "arguments": [
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=tap",
+        "dev-harness/unit/observation-owner-publication.test.js",
+        "dev-harness/unit/observation-precompact.test.js",
+        "dev-harness/unit/observation-document-reuse.test.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/unit/observation-owner-publication.test.js": "54b6e1204a16b7cbd86a3cbb0227b567f4a613236b8520cb826a485d1c381745",
+        "dev-harness/unit/observation-precompact.test.js": "a92be66a04b57f10aa73fdb3fa2131bf7c3ddfa68729bd96f6a0a18a818e9d05",
+        "dev-harness/unit/observation-document-reuse.test.js": "b50da3344098e8c76c01bfd1819b5740a62fe36a0824ad1e08bf49a046252db4"
+      },
+      "startedUtc": "2026-12-02T11:29:39.583975+00:00",
+      "endedUtc": "2026-12-02T11:29:45.125755+00:00",
+      "exitCode": 0,
+      "stdout": "lifecycle.txt",
+      "sha256": "7d187a48aa0ccfd0833c537571ea608b4f6cb86a4261641e9d120ae027502342",
+      "passedAssertions": 9,
+      "failedAssertions": 0
+    },
+    {
+      "id": "managed-cli",
+      "arguments": [
+        "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/managed-cli-probe.cjs",
+        ".",
+        "<package>",
+        "<new-cli-output>"
+      ],
+      "sourceFiles": {
+        "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-accepted-search-20261202/managed-cli-probe.cjs": "6526d3eab17a2b98dfc5857dc2c99d376e3fd4d6fe5c01c6814b74d28f1b769a"
+      },
+      "startedUtc": "2026-12-02T11:29:45.229755+00:00",
+      "endedUtc": "2026-12-02T11:29:55.229632+00:00",
+      "exitCode": 0,
+      "stdout": "managed-cli.txt",
+      "sha256": "b22ae189bb6cb78133cb084e9b9abf9fdaa7834aefb03c5f3eb4ce4c6cfef286",
+      "passedAssertions": 2,
+      "failedAssertions": 0
+    },
+    {
+      "id": "goal-config-disabled",
+      "arguments": [
+        "dev-harness/goal-evolution.e2e.js"
+      ],
+      "sourceFiles": {
+        "dev-harness/goal-evolution.e2e.js": "d8e6bea86c08dd10a6845cc106d85ac6f182290c20f5233a5030dc55ad291d09"
+      },
+      "overrides": {
+        "unset": [
+          "RUYI_DISABLE_SEMANTIC"
+        ],
+        "RUYI_SEMANTIC_GEMMA2_ROOT": "<unused nonexistent directory>",
+        "RUYI_SEMANTIC_GEMMA2_LOCK_SHA256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "fixtureMethod": "The fixture explicitly enables method selection at its final metadata-only step. An empty profile leaves no real encoder or model available.",
+      "exitCode": 0,
+      "stdout": "goal-config-disabled.txt",
+      "sha256": "f4586763bedad565dbfbaa44273db203be500af52e6c0efb9024b21ab4fa3453",
+      "passedAssertions": 43,
+      "failedAssertions": 0
+    },
+    {
+      "id": "historical-role",
+      "arguments": [
+        "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/gate-review/historical-role.cjs",
+        ".",
+        "<package>"
+      ],
+      "sourceFiles": {
+        "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr4-observation-reuse-20261202/gate-review/historical-role.cjs": "9ccb10fbd6833f03349531b55e58b71e1a7c5c7eefae280c6e11f7594cdb817a"
+      },
+      "exitCode": 0,
+      "stdout": "historical-role.txt",
+      "sha256": "2d8b19ca8317e03b85d9f0b9a600719b8b9868f214f47b6e05e9440ad1ca09fc",
+      "passedAssertions": 3,
+      "failedAssertions": 0
+    }
+  ]
+}

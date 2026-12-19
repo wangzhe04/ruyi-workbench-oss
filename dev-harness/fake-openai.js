@@ -70,7 +70,7 @@ const REJECT_TOOLS_WORDING = process.env.FAKE_REJECT_TOOLS_WORDING ||
 // image actually arrives. Applies to the plain-chat and echo (final-answer) paths.
 const VISION = process.env.FAKE_VISION === '1';
 // v0.9-S7 FAKE_SEQUENCE_PRIORITY: normally the image-echo branch takes priority (once an image is in history
-// the model just echoes SEEN_IMAGE). For the 保图≤2 test we need to keep emitting screenshot tool_calls even
+// the model just echoes SEEN_IMAGE). For the visual history test we need to keep emitting screenshot tool_calls even
 // AFTER images accumulate, so this flag makes an un-exhausted FAKE_TOOL_SEQUENCE win over the image-echo
 // branch. Once the sequence is exhausted the image-echo branch resumes (final answer proves the last image
 // still reached the model). Inert unless FAKE_TOOL_SEQUENCE is also set.
@@ -663,6 +663,18 @@ const server = http.createServer((req, res) => {
         const stepDelay = Math.max(0, Number(step && typeof step === 'object' ? step.delayMs : 0) || 0);
         (async () => {
           sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] });
+          // An IPC fixture may hold one named user's scripted reply until its observations are complete.
+          if (step?.holdForUser && process.send && msgs.some(m => m?.role === 'user' && JSON.stringify(m.content ?? '').includes(step.holdForUser))) {
+            await new Promise(resolve => {
+              const release = value => {
+                if (value !== step.holdForUser) return;
+                process.off('message', release);
+                resolve();
+              };
+              process.on('message', release);
+              process.send(step.holdForUser);
+            });
+          }
           if (stepDelay) await sleep(stepDelay);
           for (const piece of out.match(/[\s\S]{1,40}/g) || [out]) { if (STREAM_DELAY_MS) await sleep(STREAM_DELAY_MS); sse(res, { id, choices: [{ index: 0, delta: { content: piece }, finish_reason: null }] }); }
           sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
@@ -803,7 +815,7 @@ const server = http.createServer((req, res) => {
       // a screenshot tool result, appends a user image message; the very next request lands here and the
       // reply proves the image reached the model. Takes priority over the tool/echo branches (the image only
       // appears AFTER the tool round, so a first tools request with no image still emits its tool call below).
-      // v0.9-S7: unless SEQUENCE_PRIORITY defers us (keep screenshotting while images pile up — 保图≤2 test),
+      // v0.9-S7: unless SEQUENCE_PRIORITY defers us (keep screenshotting while images pile up — visual history test),
       // an image in history short-circuits to the SEEN_IMAGE echo.
       const sequenceLeft = hasTools && TOOL_SEQUENCE && countToolMsgs(msgs) < TOOL_SEQUENCE.length;
       if (imgUri && !(SEQUENCE_PRIORITY && sequenceLeft)) {
@@ -838,7 +850,7 @@ const server = http.createServer((req, res) => {
           if (step.argsFromLastRawRef) {
             let found = '';
             // 两种模型可见形态都要认:文本视图的 rawRef=history:... 与 JSON meta 的 "rawRef":"history:..."。
-            const re = /rawRef["']?\s*[:=]\s*["']?(history:\d+:[a-f0-9]{16}:\d+:[a-f0-9]{16})/g;
+            const re = /rawRef["']?\s*[:=]\s*["']?(history:v2:[a-f0-9]{32}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|history:\d+:[a-f0-9]{16}:\d+:[a-f0-9]{16})/g;
             for (const m of msgs || []) {
               const c = m && typeof m.content === 'string' ? m.content : '';
               let mm; while ((mm = re.exec(c))) found = mm[1];

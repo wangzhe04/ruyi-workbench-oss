@@ -44,6 +44,8 @@ const SLOTS = {
 };
 const slot = (o) => ({ orientation: o, overview: `overview ${o}`, tradeoffs: `tradeoffs ${o}`, risks: `risks ${o}` });
 const GOOD = JSON.stringify({ option_a: slot('conservative'), option_b: slot('performance'), option_c: slot('minimal') });
+const LONG = GOOD.replace('overview conservative', 'x'.repeat(28000));
+const OVERSIZE = GOOD.padEnd(99999, ' ') + '🙂tail';
 const MISSING = JSON.stringify({ option_a: slot('conservative'), option_b: slot('performance') });
 const EXTRA = JSON.stringify({ option_a: slot('conservative'), option_b: slot('performance'), option_c: slot('minimal'), option_d: slot('surprise') });
 const BADTYPE = JSON.stringify({ option_a: slot('conservative'), option_b: 'not-an-object', option_c: slot('minimal') });
@@ -54,6 +56,8 @@ const BADTYPE = JSON.stringify({ option_a: slot('conservative'), option_b: 'not-
     subText: 'plain done',
     subTextByTask: {
       BATCH_OK: GOOD,
+      BATCH_LONG: LONG,
+      BATCH_OVERSIZE: OVERSIZE,
       BATCH_MISSING: MISSING,
       BATCH_EXTRA: EXTRA,
       BATCH_BADTYPE: BADTYPE,
@@ -91,6 +95,17 @@ const BADTYPE = JSON.stringify({ option_a: slot('conservative'), option_b: 'not-
     ok(keys1.join(',') === 'option_a,option_b,option_c', 'run1 stable candidate ids = exactly the three slots');
     ok(['option_a', 'option_b', 'option_c'].every(k => sr1[k] && typeof sr1[k].overview === 'string' && typeof sr1[k].tradeoffs === 'string' && typeof sr1[k].risks === 'string' && typeof sr1[k].orientation === 'string'), 'run1 every slot carries the full field set');
     ok(by(r1, 'decide').status === 'succeeded', 'run1 decide consumes the batch result');
+
+    const longRun = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [
+      { id: 'long', task: 'BATCH_LONG', outputSchema: SLOTS },
+      { id: 'oversize', task: 'BATCH_OVERSIZE', outputSchema: SLOTS, dependsOn: ['long'] },
+    ] }, hdr);
+    const large = by(longRun, 'long'), clipped = by(longRun, 'oversize');
+    ok(large.status === 'succeeded' && large.result === LONG && !large.jsonRepaired &&
+      large.structuredResult?.option_c?.orientation === 'minimal', 'long JSON keeps the final field without repair');
+    ok(clipped.status === 'failed' && clipped.errorClass === 'schema_failed' && !clipped.jsonRepaired &&
+      !clipped.structuredResult && clipped.resultTruncated && clipped.originalChars === OVERSIZE.length &&
+      clipped.result === OVERSIZE.slice(0, 99999), 'oversize JSON never accepts a valid prefix or stores a split surrogate');
 
     // Run 2: 漏项 → schema 拒绝 → 整体重试仍失败 → condition 接管的逐项兜底三节点
     const r2 = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [

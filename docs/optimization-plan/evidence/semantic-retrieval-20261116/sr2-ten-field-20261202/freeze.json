@@ -1,0 +1,30 @@
+{
+  "mode": "freeze",
+  "serverSha256": "3d545cd8460095b0cf467dd3beab1640185886f1cfb4b34ea83c591f25459dd9",
+  "samples": [],
+  "encryptedSource": true,
+  "privacy": "enhanced",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "coldReadyMs": 6733.2665,
+  "fixtureSha256": "d9a7f65997772cc247edcbc5e43538282b3ceace044dca289c2cbce2f7e175c4",
+  "auditSha256": "096f3b54990b2d97f2a9c8d20bccb58c01d72f7a60a012a36cc9e9926622ab55",
+  "sourceTree": "ea374f79201f59656eee590346df9a23d3fe3b461da030f8b7e3dfd53ea94217",
+  "fixtureLibrary": "eb7ba5400997105840da22848272e133763790f1569760a9a033e31eaef26cc0",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "tools": {
+    "sr2-product-evaluation.cjs": "2cb09b31eb5bb8760b19119025fdcdb287d7e9bf59fc249700ed00cb61fd732a",
+    "sr2-full-corpus.cjs": "3ae1cde2185681756732b39c0e3a70855eeff18fb3a6c35a4f947858b4911d83",
+    "sr2-product-summary.cjs": "65f7dd38736a71212a9aa95f23de7ff83aefffbe227e68c148105a718ce6b223",
+    "semantic-release-gates.cjs": "fcb8e5b71090781263237e06b5c2295d1fbd65f050fc8e51c16a3277a26cfb5a"
+  },
+  "runtimeLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "qualityMode": "quality-full",
+  "performanceMode": "hot",
+  "queries": 224,
+  "documents": 1000,
+  "performanceQueries": 20,
+  "performanceLogicalCpus": 2,
+  "maxPrewarmMs": 600000,
+  "frozenAt": "2026-12-02T06:42:35.038Z",
+  "completed": true
+}

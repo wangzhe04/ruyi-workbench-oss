@@ -1,0 +1,440 @@
+{
+  "started": "2026-12-02T10:54:33.132Z",
+  "target": "sess_sr3_target",
+  "query": "powersell here string",
+  "original": "把 powershell 脚本里的多行字符串改成 here-string",
+  "checks": {
+    "F0 工作台起来了": true,
+    "F0b runtime token 可读": true,
+    "no-token-403": true,
+    "F0c 找到 Edge/Chrome": true,
+    "F0d 浏览器 target 可连": true,
+    "F0e 首屏就绪": true,
+    "browser-authorized-search": true,
+    "partial-receipt": true,
+    "partial-ui": true,
+    "complete-model-response": true,
+    "correct-hit-with-original-snippet": true,
+    "rendered-original": true,
+    "opened-correct-session": true,
+    "read-correct-message": true,
+    "reference-matches-authorized-source": true,
+    "message-in-viewport-after-result-click": true,
+    "browser-and-network-capture-clean": true
+  },
+  "network": [
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30&preview=1",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": false,
+        "indexedSessions": 0,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "deferred",
+        "coverage": "partial",
+        "candidateFragments": 0,
+        "cachedFragments": 0,
+        "truncated": false,
+        "minScore": 0.85
+      },
+      "results": []
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "loading",
+        "coverage": "partial",
+        "candidateFragments": 18,
+        "cachedFragments": 0,
+        "truncated": false,
+        "minScore": 0.85,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "partial",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        }
+      },
+      "results": []
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "loading",
+        "coverage": "partial",
+        "candidateFragments": 18,
+        "cachedFragments": 0,
+        "truncated": false,
+        "minScore": 0.85,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "partial",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        }
+      },
+      "results": []
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "loading",
+        "coverage": "partial",
+        "candidateFragments": 18,
+        "cachedFragments": 0,
+        "truncated": false,
+        "minScore": 0.85,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "partial",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        }
+      },
+      "results": []
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "loading",
+        "coverage": "partial",
+        "candidateFragments": 18,
+        "cachedFragments": 0,
+        "truncated": false,
+        "minScore": 0.85,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "partial",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        }
+      },
+      "results": []
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "timeout",
+        "coverage": "partial",
+        "candidateFragments": 18,
+        "cachedFragments": 8,
+        "truncated": false,
+        "minScore": 0.7,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "partial",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        },
+        "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+      },
+      "results": [
+        {
+          "id": "sess_sr3_target",
+          "snippet": "把 powershell 脚本里的多行字符串改成 here-string",
+          "matchMode": "lexical",
+          "reference": {
+            "sessionId": "sess_sr3_target",
+            "turnSeq": 1,
+            "turnSeqBasis": "explicit",
+            "messageId": "legacy-ordinal:0",
+            "messageIdBasis": "physical-ordinal",
+            "chunkOrdinal": 0,
+            "messageOrdinal": 0,
+            "source": "content",
+            "coordinate": "utf16",
+            "start": 0,
+            "end": 36,
+            "matchStart": 0,
+            "matchEnd": 36,
+            "matchKind": "verified-window",
+            "snippetStart": 0,
+            "snippetEnd": 36,
+            "session": {
+              "id": "sess_sr3_target"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "timeout",
+        "coverage": "partial",
+        "candidateFragments": 18,
+        "cachedFragments": 17,
+        "truncated": false,
+        "minScore": 0.7,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "partial",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        },
+        "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+      },
+      "results": [
+        {
+          "id": "sess_sr3_target",
+          "snippet": "把 powershell 脚本里的多行字符串改成 here-string",
+          "matchMode": "lexical",
+          "reference": {
+            "sessionId": "sess_sr3_target",
+            "turnSeq": 1,
+            "turnSeqBasis": "explicit",
+            "messageId": "legacy-ordinal:0",
+            "messageIdBasis": "physical-ordinal",
+            "chunkOrdinal": 0,
+            "messageOrdinal": 0,
+            "source": "content",
+            "coordinate": "utf16",
+            "start": 0,
+            "end": 36,
+            "matchStart": 0,
+            "matchEnd": 36,
+            "matchKind": "verified-window",
+            "snippetStart": 0,
+            "snippetEnd": 36,
+            "session": {
+              "id": "sess_sr3_target"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "/api/sessions/search?q=powersell%20here%20string&limit=30",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "ok": true,
+      "coverage": {
+        "complete": true,
+        "indexedSessions": 2,
+        "sessions": 2
+      },
+      "semantic": {
+        "status": "ready",
+        "coverage": "complete",
+        "candidateFragments": 18,
+        "cachedFragments": 18,
+        "truncated": false,
+        "minScore": 0.7,
+        "admission": {
+          "policyId": "embeddinggemma2-global-eligible-k1-cos070-window-v1",
+          "status": "evaluated",
+          "purpose": "search-relevance",
+          "answerability": "not-assessed"
+        },
+        "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+      },
+      "results": [
+        {
+          "id": "sess_sr3_target",
+          "snippet": "把 powershell 脚本里的多行字符串改成 here-string",
+          "matchMode": "both",
+          "reference": {
+            "sessionId": "sess_sr3_target",
+            "turnSeq": 1,
+            "turnSeqBasis": "explicit",
+            "messageId": "legacy-ordinal:0",
+            "messageIdBasis": "physical-ordinal",
+            "chunkOrdinal": 0,
+            "messageOrdinal": 0,
+            "source": "content",
+            "coordinate": "utf16",
+            "start": 0,
+            "end": 36,
+            "matchStart": 0,
+            "matchEnd": 36,
+            "matchKind": "verified-window",
+            "snippetStart": 0,
+            "snippetEnd": 36,
+            "session": {
+              "id": "sess_sr3_target"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "notices": [
+    {
+      "text": "正在准备搜索索引，先显示目前可用的关键词结果。",
+      "shown": true,
+      "continueVisible": false,
+      "row": null,
+      "matchMode": null
+    },
+    {
+      "text": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
+      "shown": true,
+      "continueVisible": false,
+      "row": null,
+      "matchMode": null
+    },
+    {
+      "text": "正在加载本地语义模型，关键词结果已可用。",
+      "shown": true,
+      "continueVisible": false,
+      "row": null,
+      "matchMode": null
+    },
+    {
+      "text": "正在加载本地语义模型，关键词结果已可用。",
+      "shown": true,
+      "continueVisible": true,
+      "row": null,
+      "matchMode": null
+    },
+    {
+      "text": "正在加载本地语义模型，关键词结果已可用。",
+      "shown": true,
+      "continueVisible": false,
+      "row": null,
+      "matchMode": null
+    },
+    {
+      "text": "语义检索已准备 8 / 18 个候选片段，结果可能不全。",
+      "shown": true,
+      "continueVisible": false,
+      "row": "关键词把 powershell 脚本里的多行字符串改成 here-string",
+      "matchMode": "lexical"
+    },
+    {
+      "text": "语义检索已准备 17 / 18 个候选片段，结果可能不全。",
+      "shown": true,
+      "continueVisible": false,
+      "row": "关键词把 powershell 脚本里的多行字符串改成 here-string",
+      "matchMode": "lexical"
+    },
+    {
+      "text": "已索引 2 / 2 个线程。",
+      "shown": true,
+      "continueVisible": false,
+      "row": "关键词＋意思把 powershell 脚本里的多行字符串改成 here-string",
+      "matchMode": "both"
+    }
+  ],
+  "sourceReads": [
+    {
+      "path": "/api/sessions/sess_sr3_target",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "id": "sess_sr3_target",
+      "sourceIndex": 0,
+      "source": {
+        "role": "user",
+        "content": "把 powershell 脚本里的多行字符串改成 here-string",
+        "messageId": "sess_sr3_target-m0",
+        "createdAt": "2026-12-02T10:50:33.262Z",
+        "turnSeq": 1
+      }
+    },
+    {
+      "path": "/api/sessions/sess_sr3_target?view=live",
+      "tokenPresent": true,
+      "method": "GET",
+      "status": 200,
+      "id": "sess_sr3_target",
+      "sourceIndex": 0,
+      "source": {
+        "role": "user",
+        "content": "把 powershell 脚本里的多行字符串改成 here-string",
+        "messageId": "sess_sr3_target-m0",
+        "createdAt": "2026-12-02T10:50:33.262Z",
+        "turnSeq": 1
+      }
+    }
+  ],
+  "bindings": {
+    "app/server.js": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "app/public/app.js": "d282e91c2df2b4f425b1eef4d11438b0a94f4e718aedf7b79c380cbfbad46044",
+    "app/public/js/session-experience.js": "52456d001258a8a55e37c11a9c565886de82d8ba917e192b7457d1399973774b",
+    "app/public/js/session-search-state.js": "6dd979de828b27535be7cf5afe0a34de57d838f38e80c0eed1cb37745dd710b3",
+    "app/public/js/steward-board.js": "b5dc943f519d14e66c2ccb815f87dba9f0cf2f3745e8464d69a5fdbbd3a294b2",
+    "app/public/js/turn-narrative.js": "80aa0c63596e57eedd229151bed897edae1ab4b1f37d4343de0fe12dcd83b9dd",
+    "app/public/locales/zh-CN.json": "e2162145c96f781072666960eb8fa501c7966825b6498565be0ebd111933ab09",
+    "app/public/locales/en-US.json": "49540137459e684fed34d3a7381e2f44b9e2eeb989207e9294e246b5737822e1",
+    "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+  },
+  "continued": true,
+  "opened": {
+    "rowKey": "sess_sr3_target:1:user:2026-12-02T10:50:33.262Z:0",
+    "text": "你\n12/02 18:50\n把 powershell 脚本里的多行字符串改成 here-string\n复制\n⋯\n编辑重发\n重试\n⏪ 回溯到此处",
+    "rendered": true,
+    "messageCount": 17,
+    "sourceInChatViewport": true,
+    "chatTop": 179,
+    "chatBottom": 815,
+    "sourceTop": 203,
+    "sourceBottom": 277.75,
+    "scrollTop": 0,
+    "scrollHeight": 2337,
+    "clientHeight": 636
+  },
+  "browserExceptions": [],
+  "ended": "2026-12-02T10:55:01.385Z"
+}

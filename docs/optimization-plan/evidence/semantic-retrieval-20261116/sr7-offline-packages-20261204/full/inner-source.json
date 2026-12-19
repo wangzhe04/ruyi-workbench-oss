@@ -1,0 +1,39 @@
+{
+  "fontRows": [
+    {
+      "bytes": 18,
+      "path": "fonts/wenquanyi/.gitignore",
+      "sha256": "e663e1b2d9a39bb2bd69790b50a0d4d25af7531778feb837c62a3de692a0fd25"
+    },
+    {
+      "bytes": 20773,
+      "path": "fonts/wenquanyi/README.md",
+      "sha256": "0b0ad915a2336960ebc9804ae9b5dac61708315f16e86a24bdda8e507610481d"
+    },
+    {
+      "bytes": 10256,
+      "path": "fonts/wenquanyi/WQY_APL2.txt",
+      "sha256": "bbdb95af89264d4956c800188fa7656264be47917d189824b08a5427c99206b4"
+    },
+    {
+      "bytes": 2104595,
+      "path": "fonts/wenquanyi/WenQuanYiMicroHei.ttf.gz",
+      "sha256": "70c5634fe8326a20a18f4d634d08c510f2c05f6613d2d5aa3566f162cc02804f"
+    }
+  ],
+  "schema": 1,
+  "sourceHead": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "profile": "upstream-full-v1",
+  "ordinaryFullExtractedSidecar": {
+    "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 185666470,
+    "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+  },
+  "sourceArchiveProfile": "ordinary-full-opencv-ffmpeg-sources-20261204",
+  "contentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+  "filesChecked": 57,
+  "archiveEntries": 58,
+  "expandedMemberBytes": 185657098,
+  "sourceFileBytes": 185646836,
+  "crcAndContentDigestsMatched": true
+}

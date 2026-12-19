@@ -1,0 +1,59 @@
+--- a/ruyi-workbench/app/src/06ha-semantic-retrieval.js
++++ b/ruyi-workbench/app/src/06ha-semantic-retrieval.js
+@@ -382,7 +382,10 @@
+       const field = rows[item.index].fieldKey;
+       if (!bestByField.has(field)) bestByField.set(field, item);
+     }
+-    const selected = globalComplete ? order.slice(0, CONTRACT.topK).map(item => item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
++    const windowCounts = new Map();
++    for (const row of rows) windowCounts.set(row.fieldKey, 1 + (windowCounts.get(row.fieldKey) || 0));
++    const adjusted = item => item.score - .02 * Math.log(windowCounts.get(rows[item.index].fieldKey));
++    const selected = globalComplete ? [...bestByField.values()].filter(item => item.score >= CONTRACT.threshold).sort((a,b) => adjusted(b) - adjusted(a)).slice(0,10).map(item=>item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
+     function* evidence(index, wholeField, role, lexicalKey = null) {
+       let source = yield* resolved(index, wholeField);
+       if (!source) { sourceUnknown = true;if(role==='semantic')accepted[index]=null; if (lexicalKey !== null) lexicalDecisions.set(lexicalKey, null); if(rows[index].metadata)metadataDecisions.set(rows[index].fieldKey,null); return; }
+--- a/dev-harness/semantic/sr2-product-evaluation.cjs
++++ b/dev-harness/semantic/sr2-product-evaluation.cjs
+@@ -118,18 +118,27 @@
+     report.indexBuildMs=performance.now()-build;
+     async function search(q) {
+       timings=[];const start=performance.now();
+-      const r=await f.ui(q,null,()=>f.hooks.search(q,5));
++      const r=await f.ui(q,null,()=>f.hooks.search(q,10));
+       const ms=performance.now()-start;
+-      let sourceContrast;
++      let sourceContrast, rankedContrast;
+       if (contrast) {
+         const {requirements, supported, windows} = require('./admission-source-evidence.cjs');
+         const need = requirements(q);
+-        sourceContrast = r.results.filter(hit => windows({id:'snippet',text:hit.snippet || ''})
++        const filtered = r.results.filter(hit => windows({id:'snippet',text:hit.snippet || ''})
+           .some(window => window.clauses.some(clause => supported(need, clause, 4))))
+-          .map(hit => map.get(hit.reference?.sessionId ?? hit.id));
++          ;
++        const docId = hit => map.get(hit.reference?.sessionId ?? hit.id);
++        const score = hit => {
++          if (!Number.isFinite(hit.semanticScore)) return -Infinity;
++          const text = corpus.documents.find(doc=>doc.id===docId(hit))?.text || '';
++          const count = 1 + Math.ceil(Math.max(0,text.length - 96)/80);
++          return hit.semanticScore - .02 * Math.log(count);
++        };
++        sourceContrast = filtered.slice(0,5).map(docId);
++        rankedContrast = filtered.slice().sort((a,b)=>score(b)-score(a)).slice(0,5).map(docId);
+       }
+       const resultDigest=sha(JSON.stringify(r.results.map(v=>[v.id,v.reference?.messageId,v.snippet,v.matchMode])));
+-      return {ms,resultDigest,sourceContrast,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.map(v=>fullQuality?full.resolveHit(map,v):map.get(v.reference?.sessionId??v.id))};
++      return {ms,resultDigest,sourceContrast,rankedContrast,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.slice(0,5).map(v=>fullQuality?full.resolveHit(map,v):map.get(v.reference?.sessionId??v.id))};
+     }
+     const warm=performance.now();
+     report.prewarm=[];
+@@ -156,7 +165,8 @@
+       catch(error){report.samples.push({...label,group:q.group,kind:q.kind,error:error.message});save();continue;}
+       assert.ok(r.top.every(Boolean));
+       const rank=corpus?r.top.findIndex(id=>q.relevant?.includes(id))+1:undefined;
+-      const {top,sourceContrast,...metrics}=r;
++      const {top,sourceContrast,rankedContrast,...metrics}=r;
++      if(rankedContrast) metrics.rankedContrast = {hits:rankedContrast.length,rank:rankedContrast.findIndex(id=>q.relevant?.includes(id))+1};
+       if (sourceContrast) {
+         metrics.sourceContrast = {hits:sourceContrast.length,rank:sourceContrast.findIndex(id=>q.relevant?.includes(id))+1};
+       }

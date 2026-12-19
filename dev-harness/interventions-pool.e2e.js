@@ -187,9 +187,9 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
     const rej = await requestJson(WB_PORT, '/api/agent-runs/' + encodeURIComponent(runId), { sessionId: sid, action: 'pool_reject', poolId: itemR.id }, token);
     ok(rej.status === 200 && rej.json && rej.json.ok === true, '(a) pool_reject 200');
     const ivA2 = await waitForIv(sid, itemA.id, 'approved');
-    ok(!!ivA2 && ivA2.decidedBy === 'user', '(a3) 批准 -> settle approved(decidedBy=user)');
+    ok(ivA2?.status === 'approved' && ivA2.decidedBy === 'user', '(a3) 批准 -> settle approved(decidedBy=user)');
     const ivR2 = await waitForIv(sid, itemR.id, 'rejected');
-    ok(!!ivR2 && ivR2.decidedBy === 'user', '(a3) 拒绝 -> settle rejected(decidedBy=user)');
+    ok(ivR2?.status === 'rejected' && ivR2.decidedBy === 'user', '(a3) 拒绝 -> settle rejected(decidedBy=user)');
 
     // 宽限窗到期 -> run 收尾 -> EXPME expire + 旁路结算
     let terminal = null;
@@ -200,9 +200,10 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
     }
     ok(!!terminal, '(a) run 已终态(' + (terminal && terminal.status) + ')');
     const ivE2 = await waitForIv(sid, itemE.id, 'expired');
-    ok(!!ivE2 && ivE2.decidedBy === 'auto', '(a4) 宽限窗到期 -> 余留提案 expire + settle expired(decidedBy=auto)');
+    ok(ivE2?.status === 'expired' && ivE2.decidedBy === 'auto' && ivE2.type === 'pool' && ivE2.runId === runId, '(a4) 宽限窗到期 -> 余留提案 expire + settle expired(decidedBy=auto)');
     const det2 = await requestJson(WB_PORT, '/api/missions/' + sid, null, token);
-    ok(det2.json && det2.json.snapshot && det2.json.snapshot.pending && det2.json.snapshot.pending.pool === 0, '(a5) 全部终态后 pending.pool=0');
+    const finalCount = det2.json?.snapshot?.pending?.pool;
+    ok(det2.status === 200 && finalCount === 0, '(a5) 全部终态后 pending.pool=0 (HTTP ' + det2.status + ', count=' + finalCount + ')');
 
     // ============ (b) boot 路径:kill + 播种 + respawn ============
     const tokenBeforeB = token; // 117q-P1-32:重启前留旧值,供下面等 token 真的换过再用
@@ -214,6 +215,15 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
     fs.writeFileSync(runFile(sid, 'run_bbb2'), JSON.stringify(mkRun(sid, 'run_bbb2', 'running', [mkPoolItem('pool-l2', 'LEGACY2 崩溃待批')])), 'utf8');
     // b-seed 3: 孤儿 pool pending(run 不存在)
     fs.appendFileSync(ivFile(sid), JSON.stringify({ id: 'pool-orphan', type: 'pool', sessionId: sid, runId: 'run_zzz9', status: 'pending', requestedAt: new Date().toISOString(), decidedAt: '', decidedBy: '' }) + '\n', 'utf8');
+    // Imported sparse rows survive a real restart before the old snapshots appear.
+    const oldExpiry = { sessionId: sid, status: 'expired', decidedBy: 'auto', decidedAt: new Date().toISOString(), interventionVersion: 1 };
+    const historicalRows = [
+      { ...oldExpiry, id: 'pool-prior-boot', note: 'run interrupted at boot' },
+      { ...oldExpiry, id: 'pool-prior-final', note: 'run finalized' },
+      { ...oldExpiry, id: 'pool-other-kind', type: 'question', note: 'run finalized' },
+      { ...oldExpiry, id: 'pool-unattributed', note: 'unrelated expiry' },
+    ];
+    fs.appendFileSync(ivFile(sid), historicalRows.map(row => JSON.stringify(row) + '\n').join(''), 'utf8');
     // b-seed 4: 残留 pending 叙事段(改 messages 正文 + 头 messageCount)
     const headPath = path.join(HOME, 'sessions', sid + '.json');
     const head = JSON.parse(fs.readFileSync(headPath, 'utf8'));
@@ -248,7 +258,7 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
 
     // b3: 中断 expire + 旁路结算
     const ivL2 = await waitForIv(sid, 'pool-l2', 'expired', 5000);
-    ok(!!ivL2 && ivL2.decidedBy === 'auto', '(b3) 崩溃 running run -> boot 中断 + 提案 expire + settle expired(auto)');
+    ok(ivL2?.status === 'expired' && ivL2.decidedBy === 'auto' && ivL2.type === 'pool' && ivL2.runId === 'run_bbb2', '(b3) 崩溃 running run -> boot 中断 + 提案 expire + settle expired(auto)');
     const runB = readRun(sid, 'run_bbb2');
     ok(!!runB && runB.status === 'interrupted' && runB.taskPool[0].status === 'expired', '(b3) run 快照同步:interrupted + 提案 expired');
 
@@ -270,6 +280,29 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
     const det3 = await requestJson(WB_PORT, '/api/missions/' + sid, null, token);
     ok(det3.json && det3.json.snapshot.pending.pool === 2, '(b6) 并集兜底:无 iv 记录的 proposed 也计入(pool=2)');
 
+    // A terminal journal row can become visible before its final run snapshot is saved.
+    // Put back the older snapshot for that same run while keeping its settled journal.
+    fs.writeFileSync(runFile(sid, 'run_bbb2'), JSON.stringify(mkRun(sid, 'run_bbb2', 'running', [mkPoolItem('pool-l2', 'LEGACY2 崩溃待批')])), 'utf8');
+    const skew = await requestJson(WB_PORT, '/api/missions/' + sid, null, token);
+    const staleRun = skew.json?.snapshot?.runs?.find(run => run.id === 'run_bbb2');
+    ok(skew.status === 200 && staleRun?.status === 'running' && staleRun.poolPending === 1 && skew.json.snapshot.pending.pool === 2,
+      '(b6b) 详情已读入含提案的旧运行快照；已过期干预不复活，其余两条仍计入');
+
+    const historicRunFile = runFile(sid, 'run_ddd4');
+    const historicRun = mkRun(sid, 'run_ddd4', 'succeeded', historicalRows.slice(0, 2).map(row => mkPoolItem(row.id, row.id)));
+    fs.writeFileSync(historicRunFile, JSON.stringify(historicRun), 'utf8');
+    const migrated = await requestJson(WB_PORT, '/api/missions/' + sid, null, token);
+    const historicalDigest = migrated.json?.snapshot?.runs?.find(run => run.id === historicRun.id);
+    ok(migrated.status === 200 && historicalDigest?.poolPending === 2 && migrated.json.snapshot.pending.pool === 2,
+      '(b6c) 重启后读到两条旧提案，历史无类型的启动过期和收尾过期均不复活');
+
+    historicRun.taskPool.push(...historicalRows.slice(2).map(row => mkPoolItem(row.id, row.id)));
+    fs.writeFileSync(historicRunFile, JSON.stringify(historicRun), 'utf8');
+    const separate = await requestJson(WB_PORT, '/api/missions/' + sid, null, token);
+    const separateDigest = separate.json?.snapshot?.runs?.find(run => run.id === historicRun.id);
+    ok(separate.status === 200 && separateDigest?.poolPending === 4 && separate.json.snapshot.pending.pool === 4,
+      '(b6d) 其他干预类型及来源不明的过期行不遮掉同名提案');
+
     // b7: 残留 pending 叙事段清理
     const sess1 = await requestJson(WB_PORT, '/api/sessions/' + sid, null, token);
     const segs = (((sess1.json || {}).session || {}).messages || []).flatMap(m => (m && m.segments) || []);
@@ -290,13 +323,12 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
     ok(/function healStalePendingSegments\(session\)/.test(src), 's 02 有 healStalePendingSegments 清理器');
     ok(/!activeChildren\.has\(session\.id\) && !turnSettlers\.has\(session\.id\)/.test(src), 's 02 loadSession 竞态守卫(activeChildren + turnSettlers)');
     ok(/iv\.type === 'pool'/.test(src) && /run\.status === 'paused'\) continue; \/\/ 恢复后可决策/.test(src), 's 02 markInterruptedInterventions pool 分流(paused 保留)');
-    ok(/settleIntervention\(run\.sessionId, p\.id, 'expired', \{ decidedBy: 'auto', note: 'run interrupted at boot' \}\)/.test(src), 's 08 中断 expire 旁路 settle');
+    ok(/settleIntervention\(run\.sessionId, p\.id, 'expired', \{ type: 'pool', runId: run\.id, decidedBy: p\.decidedBy, note: 'run interrupted at boot' \}\)/.test(src), 's 08 中断 expire 旁路 settle');
     ok(/legacyPoolProposed/.test(src) && /backfilled: true/.test(src), 's 08 存量对账补登记(legacyPoolProposed + backfilled)');
     ok(/registerIntervention\(run\.sessionId, 'pool', item\.id,/.test(src), 's 09 proposeTaskImpl 注册 pool Intervention');
-    ok(/settleIntervention\(run\.sessionId, p\.id, 'expired', \{ decidedBy: p\.decidedBy \|\| 'auto', note: 'run finalized' \}\)/.test(src), 's 09 收尾 expire 旁路 settle');
+    ok(/settleIntervention\(run\.sessionId, p\.id, 'expired', \{ type: 'pool', runId: run\.id, decidedBy: p\.decidedBy, note: 'run finalized' \}\)/.test(src), 's 09 收尾 expire 旁路 settle');
     ok(/source: 'legacy_pool'/.test(src) && /payload: \{ action: action === 'pool_approve' \? 'approve' : 'reject' \}/.test(src), 's 13d pool_approve/pool_reject 适配到 decideIntervention');
     ok(/type === 'pool'/.test(src) && /materializePoolItem\(live\.run, item/.test(src), 's 13d pool 实际动作仅在 command core');
-    ok(/poolPendingIds/.test(src) && /iv\.type === 'pool'\) \{ pool\+\+;/.test(src), 's 13d missionPendingCounts 四源统一(pool 从 iv + 并集兜底)');
 
   } finally {
     kill(wb); await new Promise(r => provider.close(r));

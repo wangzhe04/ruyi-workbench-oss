@@ -40,12 +40,15 @@ const optionalLoop = bracedBlock(boSrc, 'for (const rel of OPTIONAL_PAYLOAD_FILE
 ok(/if \(!fs\.existsSync\(src\)\) \{[^\n]*continue; \}/.test(optionalLoop) && !/process\.exit/.test(optionalLoop),
   '109a 打包器对可选载荷做存在性跳过而非报错');
 
-// ② 每条载荷在磁盘存在。桌面壳两件是 Windows 上 build-desktop.ps1 的编译/拷贝产物(release-dryrun ①.5 先编译
-// 再装配),源码树里本来就没有 —— 修前的字面量正则只认 app/|resources/|tools/ 开头,把它俩静默漏在判据外;
-// 现在显式登记,且根目录下只许出现这两件(再多一件没登记的根目录条目 = 红)。
-const DESKTOP_BUILD_OUTPUTS = ['RuyiDesktop.exe', 'WebView2Loader.dll'];
+// ② 桌面构建负责生成两个程序并复制 WebView2。私密启动脚本必须在源码树中实际存在。
+const DESKTOP_BUILD_OUTPUTS = ['RuyiDesktop.exe', 'RuyiTower.exe', 'WebView2Loader.dll'];
+const expectedRoot = [...DESKTOP_BUILD_OUTPUTS, 'RuyiTower-Private.cmd'];
 const rootLevel = [...payload].filter(f => !/^(app|resources|tools)\//.test(f));
-ok(rootLevel.every(f => DESKTOP_BUILD_OUTPUTS.includes(f)), '② 根目录载荷只有桌面壳两件编译产物' + (rootLevel.length ? '(实得 ' + rootLevel.join(', ') + ')' : ''));
+ok(rootLevel.length === expectedRoot.length && expectedRoot.every(f => payload.has(f)),
+  '② 根目录载荷与桌面程序、运行库及启动脚本一致 (实得 ' + rootLevel.join(', ') + ')');
+const desktop = file => fs.readFileSync(path.join(ROOT, 'desktop', file), 'utf8');
+ok(desktop('build-desktop.ps1').includes('build-tower.ps1') && desktop('build-tower.ps1').includes("'RuyiTower.exe'"),
+  '② 桌面构建负责生成 RuyiTower.exe');
 const missingOnDisk = [...payload].filter(f => !DESKTOP_BUILD_OUTPUTS.includes(f) && !fs.existsSync(path.join(ROOT, f)));
 ok(missingOnDisk.length === 0, '② 载荷表每条在磁盘存在' + (missingOnDisk.length ? '(缺: ' + missingOnDisk.join(', ') + ')' : ''));
 
@@ -53,6 +56,11 @@ ok(missingOnDisk.length === 0, '② 载荷表每条在磁盘存在' + (missingOn
 // 未打补丁的 Kimi CLI。把这两个跨目录依赖单独锁住，避免只靠 PAYLOAD_FILES 正则重建时漏审。
 const kimiCompatResources = ['resources/kimi-acp-compat-register.mjs', 'resources/kimi-acp-compat-loader.mjs'];
 ok(kimiCompatResources.every(file => payload.has(file)), '② Kimi ACP loader/register 均登记进 overlay 载荷');
+const mediaOverlayFiles = ['resources/native-file-read.py', 'resources/native-video-read.py',
+  'resources/media-runtime-dependencies.json',
+  'tools/media-runtime-lock.cjs', 'tools/verify-media-artifacts.cjs'];
+ok(!payload.has('resources/media-runtime-sources.json'), 'overlay preserves the source lock matched to the installed Full archive');
+ok(mediaOverlayFiles.every(file => payload.has(file)), '② 文档和视频 worker、离线清册及校验器随 overlay 发放');
 const registerSource = fs.readFileSync(path.join(ROOT, 'resources', 'kimi-acp-compat-register.mjs'), 'utf8');
 ok(registerSource.includes("./kimi-acp-compat-loader.mjs"), '② Kimi ACP register 的 loader 依赖仍在资源包内');
 
@@ -118,13 +126,22 @@ ok(unregistered.length === 0, '③ 敏感目录(app/public 整棵、app/src、re
   }
   // 'resources' 根本身只出现在 doctor 的 resourcesRoot 字段(13-http-router 打印路径,不读内容),不算读口。
   readPoints.delete('resources');
+  // The verified corresponding-source archive belongs to the Full package.
+  // Source and overlay trees must work without carrying that binary archive.
+  const fullMediaSourceDir = 'resources/media-runtime-sources';
+  const fullPackager = fs.readFileSync(path.join(ROOT, 'tools', 'package-offline.ps1'), 'utf8');
+  const fullMediaSourcesCovered = fullPackager.includes('$mediaDestination = Join-Path $stage "resources\\media-runtime-sources"')
+    && fullPackager.includes('Copy-Item -LiteralPath (Join-Path $mediaSources "opencv-windows-ffmpeg-source-sidecar.zip") -Destination $mediaDestination')
+    && fullPackager.includes('Assert-MediaArtifactInventory $stage $accDst $mediaDestination');
+  ok(fullMediaSourcesCovered, '③b Full 包提供并验证对应源码目录');
   ok(readPoints.size >= 4, `③b 服务端 resources 读口扫得到(实得 ${readPoints.size} 处:${[...readPoints].join('、')})`);
   const uncovered = [...readPoints].filter(rp => {
+    if (rp === fullMediaSourceDir) return !fullMediaSourcesCovered;
     const abs = path.join(ROOT, rp);
     if (fs.existsSync(abs) && fs.statSync(abs).isFile()) return !payload.has(rp);
     return !sensitiveDirs.some(d => d === rp || d.startsWith(rp + '/') || rp.startsWith(d + '/'));
   });
-  ok(uncovered.length === 0, '③b 每个服务端 resources 读口都有载荷覆盖(文件已登记／目录在 ③ 扫描里)' + (uncovered.length ? '(没覆盖: ' + uncovered.join(', ') + ')' : ''));
+  ok(uncovered.length === 0, '③b 每个服务端 resources 读口都有载荷覆盖' + (uncovered.length ? '(没覆盖: ' + uncovered.join(', ') + ')' : ''));
 }
 
 // 走查第二波 #21:build-overlay 的 <version> 必填。修前默认 '0.3.0',不带参数时每个覆盖包的 version 都是 0.3.0,

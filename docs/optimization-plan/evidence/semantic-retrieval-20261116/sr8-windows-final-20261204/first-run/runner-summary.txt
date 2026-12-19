@@ -1,0 +1,17 @@
+runner_exit=1
+complete_runner_summary=present
+runner.pass=648
+runner.fail=12
+runner.knownFail=0
+runner.unexpectedPass=0
+runner.flaky=4
+runner.ran=660
+runner.skippedLive=7
+unit.tests=6284
+unit.suites=193
+unit.pass=6248
+unit.fail=0
+unit.cancelled=0
+unit.skipped=36
+unit.todo=0
+unit.duration_ms=624579.628

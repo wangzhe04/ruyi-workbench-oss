@@ -8,7 +8,7 @@
 // 本件不开浏览器、不杀任何进程：夹具侧用真子进程（node --require 那个文件）看它把 os.tmpdir() 指到了哪、
 // 拦不拦根外的 profile；run-all 侧用一个假收尸器记下它被怎样调用。
 //
-// 六条：
+// 主要检查项：
 //   A 承重：装上范围的夹具里，mkdtemp(os.tmpdir()) 建的 profile 落在本件的根里 —— 收尸的针能扎到它，
 //     别的车道的针扎不到它；
 //   B 根外的 --user-data-dir 当场拦下（不许放出一个收尸收不到的浏览器），子进程根本没起；
@@ -147,6 +147,34 @@ describe('测试浏览器 profile 范围（107-F9b）', () => {
     const perCase = [...src.matchAll(/\breapBrowserScope\s*\(\s*browserScope\s*,\s*stopRuyiTestBrowsers\s*\)/g)];
     assert.ok(perCase.length >= 1, '每件收尾按本件的根收尸（reapBrowserScope(browserScope, stopRuyiTestBrowsers)）');
     assert.ok(/\['--require', FIXTURE_GUARD, \.\.\.scopeArgs, full\]/.test(src), '开浏览器的件以 --require 装上 browser-profile-scope');
+  });
+
+  it('J 每个浏览器用例在 finally 按自己的临时 profile 清理，包括独立向导窗口', () => {
+    const harness=path.join(repo,'dev-harness');
+    const read=name=>fs.readFileSync(path.join(harness,name),'utf8').replace(/\r/g,'');
+    // The runner can scope its own cleanup, but an unscoped call made by a
+    // case itself still closes browsers on other lanes. Cover direct runs too.
+    for (const name of fs.readdirSync(harness).filter(n=>n.endsWith('.e2e.js'))) {
+      assert.doesNotMatch(read(name),/\bstopRuyiTestBrowsers\s*\(\s*(?:''|""|null|undefined)?\s*\)/,
+        name+' 不能清理其他测试的浏览器');
+    }
+    for (const name of ['a11y-walkthrough','focus-rail','rail-pocket','walkthrough-round1','walkthrough-round2']) {
+      const src=read(name+'.browser.e2e.js');
+      const start=src.lastIndexOf('} finally {');
+      const end=src.indexOf('\n}',start);
+      assert.ok(start>=0 && end>start,name+' 必须在 finally 清理失败或成功的浏览器');
+      const cleanup=src.slice(start,end);
+      assert.match(src,/const root = fs\.mkdtempSync\(path\.join\(os\.tmpdir\(\), 'ruyi-/);
+      assert.ok(src.includes("'--user-data-dir=' + profile"),name+' 只启动自建的浏览器目录');
+      const owned=name==='rail-pocket'?['profile','wizardProfile']:['profile'];
+      const calls=[...cleanup.matchAll(/\bstopRuyiTestBrowsers\s*\(\s*([^)]*)\)/g)].map(m=>m[1].trim());
+      assert.deepEqual(calls.sort(),owned,name+' 对每个 profile 都有明确的清理范围');
+      assert.ok(src.includes("const profile = path.join(root, 'profile')"));
+      if (name==='rail-pocket') {
+        assert.ok(src.includes("const wizardProfile = path.join(root, 'wizard-profile')"));
+        assert.match(src,/launchBrowser\(executable, wizardDebugPort, wizardProfile,/);
+      }
+    }
   });
 
   it('G 拉起测试浏览器时家目录四个变量还原成真机的（纯函数：只认带 --user-data-dir 的调用，options 位置认不准就不改）', () => {

@@ -74,7 +74,16 @@ async function until(test, label) { for (let i = 0; i < 800; i++) { if (await te
     const written = await s.StewardHooks.threadNew({ title: '真实文件整理', cwd: home, brief: { userText: '先写整理清单，再回读核对。' }, steps: [{ task: 'NODE_WRITE 写整理清单', toolTier: 'edit' }, { task: 'NODE_READ 回读核验', toolTier: 'read' }] }, ctx);
     await settle(written.sessionId);
     const fileRun = (await s.listAgentRuns(written.sessionId))[0];
-    ok(fileRun.status === 'succeeded' && fs.readFileSync(path.join(home, 'organized.txt'), 'utf8').includes('EVIDENCE_42') && fileRun.nodes.every(n => n.toolCalls > 0), '文件整理实际写盘再回读，两个节点均有真实工具证据');
+    const readRequests = fake.requests.filter(req => String(req.messages.findLast(m => m.role === 'user')?.content).includes('NODE_READ 回读核验'));
+    const readResult = readRequests.some(req => {
+      const readId = req.messages.flatMap(m => m.tool_calls || []).find(call => call.function?.name === 'file_read')?.id;
+      if (!readId) return false;
+      const result = req.messages.find(m => m.role === 'tool' && m.tool_call_id === readId);
+      const read = result && JSON.parse(result.content);
+      return read?.ok === true && read.content === 'EVIDENCE_42\n';
+    });
+    ok(fileRun.status === 'succeeded' && fs.readFileSync(path.join(home, 'organized.txt'), 'utf8') === 'EVIDENCE_42\n' &&
+      fileRun.nodes.every(n => n.toolCalls > 0) && readResult, '文件整理实际写盘再回读，两个节点均有真实工具证据');
     ok(fileRun.nodes[0].resources.includes('workspace:' + home) && fileRun.nodes[1].resources.includes('read:workspace:' + home), '写步骤用独占工作区租约、读步骤用共享租约');
     const stepsStatus = await s.StewardHooks.runsStatus({ sessionId: written.sessionId }, ctx);
     ok(stepsStatus.runs[0].steps.every(n => n.status === 'succeeded') && stepsStatus.runs[0].steps[1].dependsOn[0] === 'step-1', '管家可查逐步骤真实状态与依赖');
@@ -166,7 +175,9 @@ async function until(test, label) { for (let i = 0; i < 800; i++) { if (await te
     await settle(held.sessionId);
     const stoppedRun = (await s.listAgentRuns(held.sessionId))[0];
     ok(stoppedRun.status === 'stopped' && stoppedRun.nodes[1].attempts === 0 && !s.activeAgentRuns.has(stoppedRun.id), '停止传播到正在运行的子步骤，后序不启动，无残余运行');
-    s.__eval('globalThis.multistepOriginalWorkflow = runAgentWorkflow; globalThis.multistepLateReached = false; runAgentWorkflow = async options => { const result = await globalThis.multistepOriginalWorkflow(options); if (options.runKind === "steward_delegation" && options.contextText.includes("LATE_COORDINATOR")) { globalThis.multistepLateReached = true; await new Promise(resolve => { globalThis.multistepReleaseLate = resolve; }); } return result; };');
+    // The real maintenance admission re-enters the global workflow. Hold this
+    // artificial late result once, including across its inner/outer wrappers.
+    s.__eval('globalThis.multistepOriginalWorkflow = runAgentWorkflow; globalThis.multistepLateReached = false; runAgentWorkflow = async options => { const result = await globalThis.multistepOriginalWorkflow(options); if (options.runKind === "steward_delegation" && options.contextText.includes("LATE_COORDINATOR") && !globalThis.multistepLateReached) { globalThis.multistepLateReached = true; await new Promise(resolve => { globalThis.multistepReleaseLate = resolve; }); } return result; };');
     const late = await make('LATE_COORDINATOR', ['NODE_FIRST', 'NODE_SECOND']);
     await until(() => s.__eval('globalThis.multistepLateReached'), 'late result');
     const oldStatus = await s.StewardHooks.threadStatus({ sessionId: late.sessionId }, ctx);

@@ -1,0 +1,17 @@
+{
+  "at": "2026-12-04T04:13:50.215Z",
+  "journalEntries": 1,
+  "homeEntries": 1,
+  "markerSha256": "cf80b732dfcc1113f6084268fac26709d3993e57fc1d814a454d8587fa4ad1ed",
+  "journalSha256": "a11dabd17fddaefa7ac36a5d89a9690f89eeb3afa9becff53e4164038e79b05b",
+  "service": {
+    "exists": true,
+    "pid": 12108,
+    "creationFileTime": "134408310785470153"
+  },
+  "worker": {
+    "exists": true,
+    "pid": 25004,
+    "creationFileTime": "134408310830103105"
+  }
+}

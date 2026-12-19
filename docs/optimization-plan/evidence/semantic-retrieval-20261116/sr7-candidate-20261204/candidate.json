@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "source": "5443091cdd27b6a135bdc5093ed5cfdbb3720650",
+  "date": "2026-12-04",
+  "releaseCandidate": "3.1",
+  "packageDisplayVersion": "3.0.1",
+  "platform": "Windows x64",
+  "variants": {
+    "slim": {
+      "status": "pass",
+      "file": "Ruyi-slim.zip",
+      "bytes": 254886040,
+      "sha256": "72848fdc32a998d3ca1a8e309d0dbee0c4e814fc1b2a3553826504fb109d3268",
+      "files": 985,
+      "journeyExecutions": 16,
+      "migrationChecks": 55
+    },
+    "full": {
+      "status": "blocked",
+      "zipProduced": false,
+      "reason": "media.component_missing",
+      "missing": {
+        "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+        "bytes": 19922194,
+        "sha256": "09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7"
+      }
+    }
+  },
+  "evidence": [
+    {
+      "path": "full/archive-endpoints.json",
+      "sha256": "77444d1de37f6c1d850ce757d535e2e61cf908bc8b80b585df8d125686f0cfaf"
+    },
+    {
+      "path": "full/component-downloads.json",
+      "sha256": "e2bca4b26fc68279e09489b65b7fc31b7b7082870cbea27253b7aba03868a80e"
+    },
+    {
+      "path": "full/full-build-and-acc.json",
+      "sha256": "472ff779d687aac26b6c577effe9c8b1b1011db6df79f22379e362f4161a655a"
+    },
+    {
+      "path": "full/full-package.log",
+      "sha256": "17e3dc1ce0f0121382431a93a44481089b7d710f8bb2830c2b370d1bba6fb961"
+    },
+    {
+      "path": "full/full-source-recovery.json",
+      "sha256": "194f14a0e7c30cba096dfc00bc41c0f8cba1ff1d6d4e7975e73a159d01275883"
+    },
+    {
+      "path": "full/history.json",
+      "sha256": "67cbe09a8af101949fa06da5bb577ef05dcac1148837d3cb591d76e4850af20f"
+    },
+    {
+      "path": "full/local-archive-inventory.json",
+      "sha256": "aebcf7b094f228b83e9e5efa24e03a0000a33ed9d32f96a6203b3bf15d24dbf5"
+    },
+    {
+      "path": "full/upstream-project-zips.json",
+      "sha256": "e72206da91fae70ad1b0a728f24247a491d725afba428135d7cfc1d9c3c4e9af"
+    },
+    {
+      "path": "journeys/package-journey-logs.zip",
+      "sha256": "c16407d2a9bc64af5057f6204dca8126543a3f71c10802060f1af511a6f5f889"
+    },
+    {
+      "path": "journeys/package-journeys.json",
+      "sha256": "d0db0ad41925a78fe32f16c8f4fc040e7248400ed2eaadbe607d7974b0f63e4f"
+    },
+    {
+      "path": "journeys/replay-probes.zip",
+      "sha256": "2271fcd9f6155e5c271a5b423e92b1f4f4b75970488ffcf4f53c44d75e2589b7"
+    },
+    {
+      "path": "slim/binding.json",
+      "sha256": "6ea3bea3d84d22a1b245f43244a72fb4ac677ce2f832e24b9090e6fc641dd486"
+    },
+    {
+      "path": "slim/network-guard.ndjson",
+      "sha256": "70ab8acac421097adf673d12fbfafa212c98a6c0c47774fac07937deb511066e"
+    },
+    {
+      "path": "slim/qualification.json",
+      "sha256": "29fff875430e293c1d5c058c17c462de0f3e6bf165eab003f28abd4542431760"
+    },
+    {
+      "path": "slim/semantic.json",
+      "sha256": "3cdc6cd9c2e3abb5d179de18b9f783c73d9ac9ce93cb4311251f6cfb26017259"
+    },
+    {
+      "path": "slim/sr7-egress-guard.cjs",
+      "sha256": "8324dbc0f36ac18e51583d3cf6210c8a3a30edfb5dd8036aa74b37d7a3b9d3f5"
+    },
+    {
+      "path": "slim/sr7-semantic.cjs",
+      "sha256": "709962b598f1e7eb160fb8146fef99e910e1b05c027dd6e3734e267c8aed6fa3"
+    },
+    {
+      "path": "slim/stage-census.json.gz",
+      "sha256": "64e6b467bcd2249f63a1a2c1629cfb611e6c41d9cf40b63e63b63f145f7f4b1f"
+    },
+    {
+      "path": "slim/zip-compressed-entries.jsonl.gz",
+      "sha256": "ced45df856173bf939f2a70a4cf9a2b9d4f074034072626f21bc1158b10b17a3"
+    },
+    {
+      "path": "slim/zip-readback.json.gz",
+      "sha256": "37194b65493c976e75b12af3c9b12dba3b2cb9f831da2f2db47e40578cfe1581"
+    }
+  ]
+}

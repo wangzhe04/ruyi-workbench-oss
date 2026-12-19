@@ -18,6 +18,19 @@ export function commandInsertionText(entry, providerMode, agentCliType) {
   return expand ? (entry.prompt || entry.description || entry.name || '') : (entry.insert || ('/' + entry.id));
 }
 
+// 150 U7：记忆面板的搜索是【字面】匹配，范围就是卡片上看得见的字：标题、摘要（核心摘要或说明，卡片显示哪个就是哪个）、类型与范围的显示名。
+// 修前把内部 id 与类型/范围的内部代号（preference、global…）也拼进去 —— 搜「mem」「pref」会命中一批卡片上
+// 根本看不到这几个字母的记忆。语义检索只在对话召回记忆时用（它要过隐私与来源复核），面板不另开一条语义通道，
+// 改为在搜索框下如实写明范围（memory.toolbox.searchScope）。
+function memoryToolboxFold(value) { return String(value || '').normalize('NFKC').toLowerCase(); }
+// 与 buildMemoryToolboxCard 逐项同源：标题是 name（没有就是 id —— 卡片上真显示它）；摘要是「核心且有核心摘要就显示摘要，
+// 否则显示说明」二选一（被藏起来的那一段不参与匹配）；外加类型与范围的显示名。
+export function memoryToolboxSearchText(m, labels = {}) {
+  const item = m && typeof m === 'object' ? m : {};
+  const title = item.name || item.id;
+  const summary = item.core && item.coreSummary ? item.coreSummary : item.description;
+  return memoryToolboxFold([title, summary, labels.type, labels.scope].filter(Boolean).join(' '));
+}
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -201,9 +214,40 @@ function skillMatchesQuery(entry, query) {
   const fields = [skillDisplayName(entry), skillDisplayDescription(entry), entry?.name, entry?.description, entry?.id];
   return fields.some(value => String(value || '').toLowerCase().includes(query));
 }
-// P3-5: 技能开关串行化 —— 模块级单飞 promise 链(并发点击按序落盘,避免读改写竞态覆盖)+ 在途 id 集合(禁用对应行开关)。
-let skillToggleChain = Promise.resolve();
-const skillTogglePending = new Set();
+// 同一线程的开关按点击顺序读改写。切走时尚未发出的操作不迁移到新线程，已发出的也不重画别的项目。
+function createToggleQueue(render, projectKey = () => '') {
+  const queues = new Map();
+  const target = () => JSON.stringify([state.currentSession?.id, currentWorkspace(), projectKey()]);
+  function enqueue(key, run) {
+    const owner = target();
+    const queue = queues.get(owner) || { tail: Promise.resolve(), pending: new Set() };
+    if (queue.pending.has(key)) return;
+    queues.set(owner, queue);
+    queue.pending.add(key);
+    render();
+    queue.tail = queue.tail.then(async () => {
+      if (owner !== target()) { toast(t('session.threadBatch.changed')); return; }
+      const message = await run(state.currentSession);
+      if (message === false) queue.failed = true;
+      if (message && owner === target()) toast(message);
+    }).finally(() => {
+      queue.pending.delete(key);
+      if (!queue.pending.size) queues.delete(owner);
+      if (owner === target()) render();
+    }).catch(e => { queue.failed = true; toast(apiErrText(e), 'err'); });
+  }
+  async function settled() {
+    const owner = target();
+    while (queues.has(owner)) {
+      const queue = queues.get(owner);
+      await queue.tail;
+      if (queue.failed || owner !== target()) return false;
+    }
+    return true;
+  }
+  return { enqueue, settled, pending: key => queues.get(target())?.pending.has(key) };
+}
+const skillToggles = createToggleQueue(() => { renderSkillList(); updateSkillBadge(); });
 // P2-2: session.skills 元素为 {id, source}(或旧裸字符串);统一取出 id 列表。
 function enabledSkillIds() {
   const arr = (state.currentSession && Array.isArray(state.currentSession.skills)) ? state.currentSession.skills : [];
@@ -393,7 +437,7 @@ function buildSkillRow(s, i, enabled, resident) {
   const sessionOn = enabled.has(s.id);
   const residentOn = resident.has(s.id);
   const on = sessionOn || residentOn;
-  const pending = skillTogglePending.has(s.id); // P3-5: 该行有在途请求 → 开关禁用 + 显示「…」
+  const pending = skillToggles.pending(s.id);
   const it = el('div', `skill-item sk-card${on ? ' on' : ''}${i === skillIndex ? ' sel' : ''}${unavailable ? ' unavailable' : ''}`);
   const head = el('div', 'sk-card-h');
   head.appendChild(skillCardIco('skill', s));
@@ -411,12 +455,29 @@ function buildSkillRow(s, i, enabled, resident) {
     detail.onclick = e => { e.stopPropagation(); openSkillDetail(s); };
     foot.appendChild(detail);
   }
-  const toggle = el('button', 'skill-toggle' + (sessionOn ? ' on' : ''), unavailable ? t('skills.unavailable') : (pending ? '…' : (sessionOn ? t('skills.enabledForSession') : t('skills.enableForSession'))));
-  if (unavailable || pending) toggle.disabled = true;
+  if (sessionOn && enabled.size > 1) {
+    const index = [...enabled].indexOf(s.id);
+    const order = el('div', 'skill-order');
+    order.appendChild(el('span', '', t('skills.order', { n: index + 1, total: enabled.size })));
+    for (const delta of [-1, 1]) {
+      const button = el('button', 'skill-detail-btn', delta < 0 ? '↑' : '↓');
+      button.title = t(delta < 0 ? 'skills.earlier' : 'skills.later');
+      button.setAttribute('aria-label', button.title);
+      button.disabled = pending || index + delta < 0 || index + delta >= enabled.size;
+      button.onclick = e => {
+        e.stopPropagation();
+        skillToggles.enqueue(s.id, session => doToggleSkill(s, session, delta));
+      };
+      order.appendChild(button);
+    }
+    it.appendChild(order);
+  }
+  const toggle = el('button', 'skill-toggle' + (sessionOn ? ' on' : ''), pending ? '…' : sessionOn ? t('skills.enabledForSession') : unavailable ? t('skills.unavailable') : t('skills.enableForSession'));
+  toggle.disabled = pending || (unavailable && !sessionOn);
   toggle.onclick = e => { e.stopPropagation(); toggleSkill(s); };
   foot.appendChild(toggle);
   const keep = el('button', 'skill-toggle resident' + (residentOn ? ' on' : ''), residentOn ? t('skills.resident') : t('skills.keepResident'));
-  if (unavailable) keep.disabled = true;
+  keep.disabled = unavailable && !residentOn;
   keep.onclick = e => { e.stopPropagation(); toggleResidentSkill(s); };
   foot.appendChild(keep);
   // v2.5: 用户技能可删(快速删除 + 确认摩擦)。仅 source==='user' 显示;builtin/project/claude-code 不显示删除键。
@@ -429,7 +490,7 @@ function buildSkillRow(s, i, enabled, resident) {
   }
   it.appendChild(foot);
   it.onmouseenter = () => { skillIndex = i; updateSkillSel(); };
-  it.onclick = () => { if (!unavailable && !pending) toggleSkill(s); };
+  it.onclick = () => { if (!toggle.disabled) toggleSkill(s); };
   return it;
 }
 
@@ -508,11 +569,12 @@ async function confirmDeleteSkill(entry, { afterDelete = null } = {}) {
 const RESIDENT_SKILL_MAX = 8; // 常驻技能上限(设置页「技能与模板」的开关锁也读它)
 let residentSkillTogglePending = false;
 async function toggleResidentSkill(entry) {
-  if (residentSkillTogglePending || entry.available === false) return;
+  if (residentSkillTogglePending) return;
   const current = residentSkillEntries();
   const on = current.some(x => (typeof x === 'string' ? x : x && x.id) === entry.id);
   let next = current.filter(x => (typeof x === 'string' ? x : x && x.id) !== entry.id);
   if (!on) {
+    if (entry.available === false) return;
     if (next.length >= RESIDENT_SKILL_MAX) { toast(t('skills.toast.maxResident', { count: RESIDENT_SKILL_MAX }), 'err'); return; }
     next.push({ id: entry.id, source: entry.source || '' });
   }
@@ -572,34 +634,34 @@ function buildPlaybookRow(s, i) {
   return it;
 }
 // 启用/停用一个技能:更新 session.skills 并 POST 落盘。上限 8;不可用技能拒启用。
-// P3-5: 串行化 —— 接到模块级单飞链尾,并把该 id 记为在途(禁用其开关),避免快速连点产生读改写竞态/覆盖。
 function toggleSkill(entry) {
-  const session = state.currentSession;
-  if (!session) { toast(t('skills.toast.selectSession'), 'err'); return; }
-  if (entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return; }
-  if (skillTogglePending.has(entry.id)) return; // 该行已有在途请求 → 忽略重复点击
-  skillTogglePending.add(entry.id);
-  renderSkillList(); // 立刻反映 disabled 态
-  skillToggleChain = skillToggleChain.then(() => doToggleSkill(entry)).catch(() => {}).then(() => {
-    skillTogglePending.delete(entry.id);
-    renderSkillList();
-    updateSkillBadge();
-  });
+  if (!state.currentSession) { toast(t('skills.toast.selectSession'), 'err'); return; }
+  skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
 }
-async function doToggleSkill(entry) {
-  const session = state.currentSession;
-  if (!session) return;
+async function doToggleSkill(entry, session, delta = 0) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)
   const on = cur.includes(entry.id);
+  if (!on && entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return false; }
   let next;
-  if (on) next = cur.filter(x => x !== entry.id);
-  else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return; } next = cur.concat(entry.id); }
+  if (delta) {
+    const i = cur.indexOf(entry.id);
+    if (i < 0 || !cur[i + delta]) return;
+    next = cur.slice();
+    [next[i], next[i + delta]] = [next[i + delta], next[i]];
+  } else if (on) next = cur.filter(x => x !== entry.id);
+  else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return false; } next = cur.concat(entry.id); }
   try {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(id => ({ id, source: '' }));
+    const saved = session.skills.map(s => typeof s === 'string' ? s : s.id);
+    if (saved.length !== next.length || next.some((id, i) => saved[i] !== id)) {
+      toast(t('skills.toast.unavailable'), 'err');
+      return false;
+    }
+    if (delta) return;
     const name = skillDisplayName(entry);
-    toast(on ? t('skills.toast.disabled', { name }) : t('skills.toast.enabled', { name }));
-  } catch (e) { toast(t('skills.toast.updateFailed', { reason: apiErrText(e) }), 'err'); }
+    return on ? t('skills.toast.disabled', { name }) : t('skills.toast.enabled', { name });
+  } catch (e) { toast(t('skills.toast.updateFailed', { reason: apiErrText(e) }), 'err'); return false; }
 }
 // composer 技能按钮的数量徽标(已启用技能数)。会话切换/启用变更时刷新。
 function updateSkillBadge() {
@@ -645,8 +707,7 @@ let memoryCurrentProjectKey = '';
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
 let memoryToolboxFilter = 'all';
-let memoryToggleChain = Promise.resolve();
-const memoryTogglePending = new Set();
+const memoryToggles = createToggleQueue(renderMemoryViews, () => memoryCurrentProjectKey);
 // 会话有效候选集:显式设置过 → 固定选择；否则项目 + 全局全部参与元数据检索，再扣除会话排除项。
 function enabledMemoryKeySet() {
   const session = state.currentSession;
@@ -719,7 +780,7 @@ function renderMemoryList() {
   if (!session) list.appendChild(el('div', 'muted', t('memory.needSessionHint')));
   const explicit = session && session.memoriesExplicit === true;
   if (session && !explicit) {
-    const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 8);
+    const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
     list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
   }
   if (session && explicit) list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint') : t('memory.sessionDisabledHint')));
@@ -799,20 +860,27 @@ function renderMemoryToolbox() {
   budget.append(budgetLine, track, el('p', '', t('memory.toolbox.lruHint', { count: stats.itemLimit || coreItemFallback })));
   overview.append(overviewTop, budget);
 
-  const query = String($('memoryToolboxSearch')?.value || '').normalize('NFKC').toLowerCase().trim();
+  const query = memoryToolboxFold($('memoryToolboxSearch')?.value).trim();
   let items = (memoryRegistry || []).filter(m => {
     if (memoryToolboxFilter === 'core' && !m.core) return false;
     if (memoryToolboxFilter === 'review' && !m.reviewDue && !m.expired) return false;
     if (!query) return true;
-    return [m.name, m.description, m.id, m.type, m.scope].filter(Boolean).join(' ').normalize('NFKC').toLowerCase().includes(query);
+    return memoryToolboxSearchText(m, { type: memoryTypeLabel(m.type), scope: m.scope === 'global' ? t('memory.scope.global') : t('memory.scope.project') }).includes(query);
   });
+  // 150 U7：搜了词就说清楚这是怎么搜的（字面，不按意思）与找到几条 —— 修前只有一句「没有匹配的记忆」，
+  // 用户分不清是真没有，还是换个说法（语义）才找得到。
+  const scopeNote = $('memoryToolboxSearchNote');
+  if (scopeNote) {
+    scopeNote.hidden = !query;
+    scopeNote.textContent = query ? t('memory.toolbox.searchScope', { count: items.length }) : '';
+  }
   const statusOrder = { active: 0, standby: 1, expired: 2, library: 3 };
   items.sort((a, b) => (statusOrder[a.coreStatus] ?? 4) - (statusOrder[b.coreStatus] ?? 4)
     || String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   host.innerHTML = '';
   if (!items.length) {
     const empty = el('div', 'memory-empty');
-    empty.append(el('span', 'memory-empty-mark', '◌'), el('strong', '', t('memory.toolbox.empty')), el('p', '', t('memory.toolbox.emptyHint')));
+    empty.append(el('span', 'memory-empty-mark', '◌'), el('strong', '', t('memory.toolbox.empty')), el('p', '', t(query ? 'memory.toolbox.searchEmptyHint' : 'memory.toolbox.emptyHint')));
     host.appendChild(empty); return;
   }
   for (const m of items) host.appendChild(buildMemoryToolboxCard(m));
@@ -860,7 +928,7 @@ async function updateMemoryMetadata(memory, patch, button) {
 function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
   const on = enabled.has(key);
-  const pending = memoryTogglePending.has(key);
+  const pending = memoryToggles.pending(key);
   // P3-3: 已启用但会话锁定的 projectKey 与当前项目组不符 → 服务端实际会跳过注入,给用户一个失配提示。
   let stale = false;
   if (on && m.scope === 'project' && memoryCurrentProjectKey) {
@@ -920,20 +988,10 @@ function buildOtherProjectRow(p) {
   return it;
 }
 function toggleMemory(m) {
-  const session = state.currentSession;
-  if (!session) { toast(t("toast.needSession"), 'err'); return; }
-  const key = m.scope + ':' + m.id;
-  if (memoryTogglePending.has(key)) return;
-  memoryTogglePending.add(key);
-  renderMemoryViews();
-  memoryToggleChain = memoryToggleChain.then(() => doToggleMemory(m)).catch(() => {}).then(() => {
-    memoryTogglePending.delete(key);
-    renderMemoryViews();
-  });
+  if (!state.currentSession) { toast(t("toast.needSession"), 'err'); return; }
+  memoryToggles.enqueue(m.scope + ':' + m.id, session => doToggleMemory(m, session));
 }
-async function doToggleMemory(m) {
-  const session = state.currentSession;
-  if (!session) return;
+async function doToggleMemory(m, session) {
   const enabled = enabledMemoryKeySet();
   const key = m.scope + ':' + m.id;
   if (session.memoriesExplicit !== true) {
@@ -946,7 +1004,7 @@ async function doToggleMemory(m) {
       session.memories = [];
       session.memoriesExplicit = false;
       session.memoryExclusions = (r && Array.isArray(r.memoryExclusions)) ? r.memoryExclusions : nextExcluded;
-      toast(enabled.has(key) ? t('memory.toast.excluded', { name: m.name || m.id }) : t('memory.toast.included', { name: m.name || m.id }));
+      return enabled.has(key) ? t('memory.toast.excluded', { name: m.name || m.id }) : t('memory.toast.included', { name: m.name || m.id });
     } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); }
     return;
   }
@@ -961,7 +1019,7 @@ async function doToggleMemory(m) {
     session.memories = (r && Array.isArray(r.memories)) ? r.memories : next;
     session.memoriesExplicit = true;
     session.memoryExclusions = [];
-    toast(enabled.has(key) ? t('memory.toast.disabled', { name: m.name || m.id }) : t('memory.toast.enabled', { name: m.name || m.id }));
+    return enabled.has(key) ? t('memory.toast.disabled', { name: m.name || m.id }) : t('memory.toast.enabled', { name: m.name || m.id });
   } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); }
 }
 async function disableMemoryForSession(btn) {
@@ -1067,7 +1125,7 @@ async function suggestMemoryFromTurn(sessionId, host) {
 // suggestMemoryFromTurn),刷新、切线程、回合被中断之后卡就没了,候选却在服务端一直 pending 到下一回合被顶掉。
 // 走 replay:true 的只读回放(服务端不跑自动审稿、不写状态);卡挂在最后一条助手消息上,与回合刚结束时画的位置一致。
 // 不重复画:同一个 proposalId 的卡已经在对话里了就什么都不做;回合刚结束再画新卡时,renderMemoryProposalResult 会先摘掉旧卡。
-async function restoreMemoryProposalCard(sessionId) {
+async function restoreMemoryProposalCard(sessionId, refresh = false) {
   if (!sessionId || state.currentSession?.id !== sessionId) return;
   let result;
   try { result = await api('/api/memory/proposal', { method: 'POST', body: JSON.stringify({ sessionId, replay: true }) }); }
@@ -1079,11 +1137,17 @@ async function restoreMemoryProposalCard(sessionId) {
   const hosts = box.querySelectorAll('article.message.assistant .msg-main');
   const host = hosts[hosts.length - 1];
   if (!host || !host.isConnected) return;
-  for (const card of box.querySelectorAll('.memory-proposal-card')) if (card.dataset.proposalId === String(result.proposalId)) return;
+  for (const card of box.querySelectorAll('.memory-proposal-card')) if (!refresh && card.dataset.proposalId === String(result.proposalId)) return;
   renderMemoryProposalResult(sessionId, host, result);
 }
 function memoryScopeText(scope) { return scope === 'global' ? t('memory.scope.global') : t('memory.scope.project'); }
 // 候选卡上的作用域下拉(单条卡与批量卡每一条共用):用户保存前随时能在「全局 / 项目」之间改。
+function appendMemoryRevisionDates(element, proposal) {
+  for (const [field, value] of Object.entries(proposal.dates || {})) {
+    if (field !== 'reviewAfter' && field !== 'expiresAt') continue;
+    element.append(el('div', 'memory-proposal-desc', t('memory.proposal.' + field, { value: value || t('memory.proposal.noDate') })));
+  }
+}
 function buildMemoryScopeSelect(scope) {
   const sel = el('select', 'memory-proposal-scope');
   sel.setAttribute('aria-label', t('memory.proposal.scopeAria'));
@@ -1103,7 +1167,23 @@ function renderMemoryProposalResult(sessionId, host, result) {
   for (const old of (messages ? messages.querySelectorAll('.memory-proposal-card') : [])) old.remove();
   const proposal = result.proposal;
   const kind = proposal.kind || 'memory';
-  // C3:一次提议里 2–3 条新记忆 → 一张批量卡(逐条勾选)。其余 kind 仍是下面这张单条卡,形状不变。
+  // The persisted kind determines which review controls to restore.
+  if (kind === 'unavailable') {
+    const card = el('section', 'memory-proposal-card');
+    card.dataset.proposalId = String(result.proposalId);
+    const dismiss = el('button', 'mini', t('memory.proposal.dismiss'));
+    dismiss.onclick = async () => {
+      dismiss.disabled = true;
+      try {
+        const response = await api('/api/memory/proposal/decision', { method: 'POST', body: JSON.stringify({ sessionId, proposalId: result.proposalId, decision: 'dismissed' }) });
+        if (!response?.ok) throw Error(apiErrText(response?.error));
+        card.remove();
+      } catch (error) { dismiss.disabled = false; toast(apiErrText(error), 'err'); }
+    };
+    card.append(el('p', '', t('memory.proposal.unavailable')), dismiss);
+    host.append(card);
+    return;
+  }
   if (kind === 'memory_batch') { host.appendChild(buildMemoryBatchProposalCard(sessionId, result)); return; }
   const card = el('section', 'memory-proposal-card');
   card.dataset.proposalId = String(result.proposalId);
@@ -1142,6 +1222,12 @@ function renderMemoryProposalResult(sessionId, host, result) {
   if (kind === 'relation_propose') { title = (proposal.from || '') + ' ' + (proposal.relationType || '') + ' ' + (proposal.to || ''); desc = proposal.note || proposal.description || ''; }
   else if (kind === 'relation_revoke') { title = proposal.relation ? (proposal.relation.type + ' ' + proposal.relation.from + ' → ' + proposal.relation.to) : (proposal.relationId || ''); desc = proposal.note || ''; }
   card.append(head, el('div', 'memory-proposal-title', title), el('div', 'memory-proposal-desc', desc));
+  if (kind === 'memory_revise') {
+    appendMemoryRevisionDates(card, proposal);
+    const preview = el('details', 'memory-proposal-body');
+    preview.append(el('summary', '', t('memory.proposal.batchBody')), el('div', 'memory-proposal-body-text', proposal.body || ''));
+    card.append(preview);
+  }
   if (scopeSelect) {
     const note = el('div', 'memory-proposal-scope-note', memoryScopeNoteText(proposal, scopeSelect.value));
     note.hidden = !note.textContent;
@@ -1191,11 +1277,7 @@ function memoryMovedToast(res) {
   const dropped = Math.max(0, Math.floor(Number(moved.relationsDropped) || 0));
   return dropped ? tCount('memory.proposal.movedDropped', dropped, { scope }) : t('memory.proposal.moved', { scope });
 }
-// C3 批量候选卡:模型一次提议的 2–3 条相互独立的新记忆。每条一行(勾选框默认勾上、名称、作用域下拉/类型、何时有用、
-// 提议原因、「加入核心」开关,正文收在「正文(N 字)」折叠里);「保存选中」只存勾上的(后端按 accept 逐条落盘,其余记成忽略),
-// 「全部忽略」整张丢弃。和单条卡一样:不点就什么都不写。保存失败时卡片留着、勾选不丢,再点只重试还没存上的。
-// 每条的作用域与「加入核心」都在卡上可见可改(修前批量卡没有作用域控件,保存直接落 project,偏好/惯例还悄悄进核心 = 每轮注入)。
-// 默认仍全勾:这些是模型已筛过的 ≤3 条,逐条可见可改,且不点「保存选中」什么都不写 —— 默认全不勾只会让常见的 2–3 条多点 3 下。
+// Review all selected memory changes in one request.
 function buildMemoryBatchProposalCard(sessionId, result) {
   const proposal = result.proposal || {};
   const items = Array.isArray(proposal.items) ? proposal.items : [];
@@ -1205,7 +1287,8 @@ function buildMemoryBatchProposalCard(sessionId, result) {
   card.dataset.proposalId = String(result.proposalId);
   card.setAttribute('aria-label', t('memory.proposal.aria'));
   const head = el('div', 'memory-proposal-head');
-  head.append(el('span', 'memory-proposal-kicker', t('memory.proposal.kickerBatch', { count: entries.length })));
+  const maintenance = entries.some(({ item }) => !!item.targetId);
+  head.append(el('span', 'memory-proposal-kicker', t(maintenance ? 'memory.proposal.maintenanceBatch' : 'memory.proposal.kickerBatch', { count: entries.length })));
   card.appendChild(head);
   const list = el('div', 'memory-proposal-items');
   const rows = entries.map(({ item, index }) => {
@@ -1218,19 +1301,25 @@ function buildMemoryBatchProposalCard(sessionId, result) {
     box.checked = true;
     box.setAttribute('aria-label', t('memory.proposal.batchPick', { name: item.name || '' }));
     pick.append(box, el('span', 'memory-proposal-title', item.name || ''));
-    const scopeSel = buildMemoryScopeSelect(item.scope);
+    const scopeSel = buildMemoryScopeSelect(item.confirmedScope || item.scope);
     const tags = el('span', 'memory-proposal-tags');
-    tags.append(scopeSel, el('span', 'memory-proposal-tag', memoryTypeLabel(item.type)));
+    if (item.targetId) {
+      const label = item.kind === 'memory_delete' ? 'memory.proposal.deleteItem' : 'memory.proposal.reviseItem';
+      tags.append(el('strong', 'memory-proposal-tag', t(label)), el('span', 'memory-proposal-tag', (item.targetScope || 'project') + ' · ' + item.targetId));
+      if (item.newScope) tags.append(el('span', 'memory-proposal-tag', '→ ' + item.newScope));
+    } else tags.append(scopeSel, el('span', 'memory-proposal-tag', memoryTypeLabel(item.type)));
     top.append(pick, tags);
     row.append(top, el('div', 'memory-proposal-desc', item.description || ''));
     const note = el('div', 'memory-proposal-scope-note', memoryScopeNoteText(item, scopeSel.value));
     note.hidden = !note.textContent;
     scopeSel.onchange = () => { note.textContent = memoryScopeNoteText(item, scopeSel.value); note.hidden = !note.textContent; };
-    row.appendChild(note);
+    if (!item.targetId) row.appendChild(note);
+    appendMemoryRevisionDates(row, item);
     if (item.reason) row.appendChild(el('div', 'memory-proposal-reason', t('memory.proposal.reason', { reason: item.reason })));
-    // 「加入核心」= 这条的 description 会成为每轮注入的核心摘要:默认与单条弹窗一致(偏好/惯例开,其余关),卡上可见可改。
+    // 「加入核心」= 这条的 description 会成为每轮注入的核心摘要:默认关(与单条弹窗一致,只由用户在卡上打开),卡上可见可改。
+    // 修前偏好/惯例默认开,新建记忆于是默认进每轮提示词(150 号文 U13,用户确认非有意);后端 applyMemoryBatchProposal 的兜底同口径。
     // 用 aria-pressed 的开关按钮而不是复选框:这一行里的 input[type=checkbox] 只留「保存这条」那一个。
-    let coreOn = item.type === 'preference' || item.type === 'convention';
+    let coreOn = item.confirmedCore === true;
     const coreBtn = el('button', 'memory-proposal-core');
     coreBtn.type = 'button';
     const paintCore = () => { coreBtn.setAttribute('aria-pressed', coreOn ? 'true' : 'false'); coreBtn.textContent = coreOn ? t('memory.proposal.coreOn') : t('memory.proposal.coreOff'); };
@@ -1238,12 +1327,12 @@ function buildMemoryBatchProposalCard(sessionId, result) {
     coreBtn.onclick = () => { coreOn = !coreOn; paintCore(); };
     const opts = el('div', 'memory-proposal-opts');
     opts.appendChild(coreBtn);
-    row.appendChild(opts);
+    if (!item.targetId) row.appendChild(opts);
     const more = el('details', 'memory-proposal-body');
     more.append(el('summary', '', t('memory.proposal.batchBody') + t('memory.proposal.batchBodyCount', { count: String(item.body || '').length })), el('div', 'memory-proposal-body-text', item.body || ''));
-    row.appendChild(more);
+    if (item.kind !== 'memory_delete') row.appendChild(more);
     list.appendChild(row);
-    return { index, box, scopeSel, coreBtn, core: () => coreOn, scope0: scopeSel.value, core0: coreOn };
+    return { index, box, scopeSel, coreBtn, confirmed: typeof item.confirmedCore === 'boolean', core: () => coreOn, scope0: scopeSel.value, core0: coreOn };
   });
   card.appendChild(list);
   const actions = el('div', 'memory-proposal-actions');
@@ -1255,10 +1344,10 @@ function buildMemoryBatchProposalCard(sessionId, result) {
   const picked = () => rows.filter(r => r.box.checked).map(r => r.index);
   const sync = () => {
     const count = picked().length;
-    save.textContent = t('memory.proposal.saveSelected', { count });
+    save.textContent = t(maintenance ? 'memory.proposal.applySelected' : 'memory.proposal.saveSelected', { count });
     save.disabled = busy || count === 0;   // 一条都不勾 = 用「全部忽略」
     dismiss.disabled = busy;
-    for (const r of rows) { r.box.disabled = busy; r.scopeSel.disabled = busy; r.coreBtn.disabled = busy; }
+    for (const r of rows) { r.box.disabled = busy; r.scopeSel.disabled = busy || r.confirmed; r.coreBtn.disabled = busy || r.confirmed; }
   };
   for (const r of rows) r.box.onchange = sync;
   sync();
@@ -1288,13 +1377,13 @@ function buildMemoryBatchProposalCard(sessionId, result) {
     try {
       const r = await api('/api/memory/proposal/apply', { method: 'POST', body: JSON.stringify(body) });
       if (!r || !r.ok) throw new Error((r && r.error) || t('common.unknownError'));
-      toast(tCount('memory.proposal.batchSaved', Array.isArray(r.saved) ? r.saved.length : accept.length), 'ok');
+      toast(maintenance ? t('memory.proposal.appliedCount', { count: r.saved.length }) : tCount('memory.proposal.batchSaved', Array.isArray(r.saved) ? r.saved.length : accept.length), 'ok');
       removeCard();
       await refreshMemoryViews();
     } catch (error) {
       toast(t('memory.proposal.applyFailed', { err: apiErrText(error) }), 'err');
       busy = false;
-      if (card.isConnected) sync();
+      if (card.isConnected) { sync(); await restoreMemoryProposalCard(sessionId, true); }
     }
   };
   return card;
@@ -1338,14 +1427,12 @@ async function openMemoryEditModal(m) {
   const corePanel = el('div', 'memory-edit-core');
   const coreLabel = el('label', 'check memory-core-check');
   const coreCheck = el('input'); coreCheck.type = 'checkbox';
-  const hasCoreChoice = !!(full && Object.prototype.hasOwnProperty.call(full, 'core'));
-  coreCheck.checked = hasCoreChoice ? full.core === true : ['preference', 'convention'].includes(typeSel.value);
+  // 核心摘要每轮都进基础提示词，只能由用户（或带明确 core 的草稿/提案）选择加入。修前没有 core 时按类型
+  // 自动勾选，而类型下拉默认第一项就是 preference，于是每条新建记忆都默认进了核心（150 号文 U13，用户确认非有意）。
+  coreCheck.checked = !!(full && full.core === true);
   coreLabel.append(coreCheck, el('span', '', t('memory.edit.core')));
   corePanel.append(coreLabel, el('p', 'field-help muted', t('memory.edit.coreHint')));
   body.appendChild(corePanel);
-  let coreTouched = hasCoreChoice;
-  coreCheck.onchange = () => { coreTouched = true; };
-  typeSel.onchange = () => { if (!coreTouched) coreCheck.checked = ['preference', 'convention'].includes(typeSel.value); };
   const coreSummaryEl = mkField(t('memory.edit.coreSummary'), full ? full.coreSummary : '', 3);
   coreSummaryEl.maxLength = 520;
   // 核心摘要每轮注入,说明改了摘要却还停在旧文字就是在注入旧内容。摘要还只是「说明的副本」(没单独写过)时,说明一改它就跟着改;
@@ -1400,12 +1487,7 @@ async function openMemoryEditModal(m) {
       modal.close();
       toast(memoryMovedToast(r) || t("toast.memorySaved"), 'ok');
       editSettled = true;
-      if (full && full._proposalId && full.sourceSessionId) {
-        // The save route settles this server-side; this idempotent best-effort call is
-        // a fallback for metadata write failures and older backends.
-        settleMemoryProposal(full.sourceSessionId, full._proposalId, 'saved');
-        if (typeof full._onProposalSaved === 'function') full._onProposalSaved();
-      }
+      if (typeof full?._onProposalSaved === 'function') full._onProposalSaved();
       await refreshMemoryViews();
     } catch (e) { toast(t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
   };
@@ -1474,5 +1556,6 @@ async function openMemoryEditModal(m) {
     saveAsMemory,
     suggestMemoryFromTurn,
     updateSkillBadge,
+    waitForSkillSelection: skillToggles.settled,
   });
 }

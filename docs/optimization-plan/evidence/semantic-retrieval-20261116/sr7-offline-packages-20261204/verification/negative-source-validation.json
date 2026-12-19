@@ -1,0 +1,21 @@
+{
+  "source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "testedSourceSha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+  "cases": [
+    {
+      "case": "missing ordinary Full attachment",
+      "exit": 1,
+      "error": "media.component_missing"
+    },
+    {
+      "case": "same name and expected size with different contents",
+      "exit": 1,
+      "error": "media.artifact_changed"
+    },
+    {
+      "case": "superseded source ZIP with matching filename",
+      "exit": 1,
+      "error": "media.artifact_changed"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+TAP version 13
+# Subtest: actual source rewrite during vector inference refuses, never substitutes stale cached field
+ok 1 - actual source rewrite during vector inference refuses, never substitutes stale cached field
+  ---
+  duration_ms: 311.9635
+  type: 'test'
+  ...
+# Subtest: actual13k mapping retains the private source capability through its last awaited projection
+ok 2 - actual13k mapping retains the private source capability through its last awaited projection
+  ---
+  duration_ms: 383.3728
+  type: 'test'
+  ...
+# Subtest: strong title does not promote sibling summary/gist/recent request into UI or mapped model context
+ok 3 - strong title does not promote sibling summary/gist/recent request into UI or mapped model context
+  ---
+  duration_ms: 504.9285
+  type: 'test'
+  ...
+# Subtest: selected Gemma2 loading/unavailable/timeout/partial never enters legacy weak metadata mode
+ok 4 - selected Gemma2 loading/unavailable/timeout/partial never enters legacy weak metadata mode
+  ---
+  duration_ms: 529.9631
+  type: 'test'
+  ...
+# Subtest: final Gemma2 source deadline returns partial admission without semantic-only results
+ok 5 - final Gemma2 source deadline returns partial admission without semantic-only results
+  ---
+  duration_ms: 359.9239
+  type: 'test'
+  ...
+# Subtest: actual destination revocation wins over the final Gemma2 source deadline
+ok 6 - actual destination revocation wins over the final Gemma2 source deadline
+  ---
+  duration_ms: 92.3442
+  type: 'test'
+  ...
+# Subtest: actual source rewrite wins over the final Gemma2 source deadline
+ok 7 - actual source rewrite wins over the final Gemma2 source deadline
+  ---
+  duration_ms: 92.0114
+  type: 'test'
+  ...
+# Subtest: the outer request deadline still stops disclosure after a late encode
+ok 8 - the outer request deadline still stops disclosure after a late encode
+  ---
+  duration_ms: 136.5347
+  type: 'test'
+  ...
+# Subtest: soft deadline during final epoch checks keeps the already validated lexical window
+ok 9 - soft deadline during final epoch checks keeps the already validated lexical window
+  ---
+  duration_ms: 337.6712
+  type: 'test'
+  ...
+# Subtest: a rewrite between window admission and snippet reuse blocks disclosure
+ok 10 - a rewrite between window admission and snippet reuse blocks disclosure
+  ---
+  duration_ms: 214.0999
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3090.3308

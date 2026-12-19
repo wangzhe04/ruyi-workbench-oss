@@ -1,0 +1,532 @@
+{
+  "scope": "SR4 on the accepted search integration Slim candidate",
+  "outcome": "Partial. Original references and supported main-session authorization verified. Reproducible natural-language recovery via the 1 s committed-display semantic admission deadline is outstanding.",
+  "productSourceCommit": "b4d3e8319e5ea89b39173e536e1398783862a140",
+  "package": {
+    "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+    "exeSha256": "cc5720f29db6ac69e7bd18df6bb142240c40bd7962b0379316c13c6759766df0",
+    "portableGemmaLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "transport": "Packaged Ruyi.exe HTTP provider turn loop, loopback scripted chat/summary provider, real bundled local embedding model; isolated synthetic records."
+  },
+  "compactions": [
+    {
+      "level": 1,
+      "ok": true,
+      "recoverable": true,
+      "beforeTokens": 6232,
+      "afterTokens": 3269
+    },
+    {
+      "level": 2,
+      "ok": true,
+      "beforeTokens": 3269,
+      "afterTokens": 435
+    },
+    {
+      "level": 2,
+      "ok": true,
+      "beforeTokens": 3786,
+      "afterTokens": 435
+    },
+    {
+      "level": 2,
+      "ok": true,
+      "beforeTokens": 3554,
+      "afterTokens": 503
+    }
+  ],
+  "runtimeWarm": {
+    "attempts": 5,
+    "elapsedMs": 3569,
+    "status": "ready",
+    "coverage": "complete",
+    "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1"
+  },
+  "restore": {
+    "currentRecoveryIndex": {
+      "references": 3,
+      "pagesRead": 1,
+      "exact": true
+    },
+    "reopenedSavedToolReference": {
+      "ok": true,
+      "exact": true,
+      "refKind": "history:v2"
+    },
+    "message": {
+      "ok": true,
+      "exact": true,
+      "coordinate": "privacy-projected-utf16"
+    },
+    "exactMessageLocator": {
+      "snapshot": {
+        "status": "unavailable"
+      },
+      "display": {
+        "status": "ready",
+        "answerability": "not-assessed"
+      },
+      "index": "partial",
+      "coverage": {
+        "source": "committed-display-messages",
+        "complete": true,
+        "selection": "most-recent",
+        "eligibleMessages": 17,
+        "scannedMessages": 17,
+        "omittedMessages": 0,
+        "retainedMessageFragments": 17,
+        "scannedFragments": 17,
+        "truncated": false
+      },
+      "queryError": null,
+      "hit": {
+        "role": "user",
+        "kind": "message",
+        "rankScore": 103,
+        "lexicalScore": 3
+      }
+    },
+    "otherSessionRejectedBoth": true,
+    "snapshotQuerySemanticStatus": "unavailable"
+  },
+  "fixedNaturalQuestions": {
+    "fixture": {
+      "path": "meaning-fixtures.json",
+      "sha256": "591b11b595a7c614ef775e0119018a3497eb9c0f6c521d90e8d9bc1c0f1ee32a"
+    },
+    "firstAttempt": {
+      "observedResponses": 1,
+      "semanticOnlyExact": 1,
+      "remaining": 2,
+      "reason": "the original fixture reused tool IDs; no second or third tool result was captured"
+    },
+    "firstCompleteRun": {
+      "semanticOnlyExact": 0,
+      "partialTimeouts": 3,
+      "validToolResponses": 3
+    },
+    "sameTurnDiagnostic": {
+      "semanticOnlyExact": 0,
+      "partialTimeouts": 9,
+      "validToolResponses": 9,
+      "eligibleCounts": [
+        27,
+        29,
+        31
+      ],
+      "toolRoundTripMs": [
+        2015,
+        2345
+      ]
+    },
+    "interpretation": "The first valid answer for the first natural question scored 0.7827 and re-read the exact synthetic amount. The complete batch and the separate 3x3 diagnostic returned no semantic hit. The candidate must not be qualified on the successful individual response.",
+    "diagnosis": "10-context-governance.js:1089 gives committed display message admission a fixed 1000 ms. Cache identities for this path include the complete session epoch and revision. 06ha-semantic-retrieval.js:160,221,239 return timeout when a deadline or its minimum encoding reservation is exhausted. The semantic engine was warmed; the 3x3 took 2015–2345 ms for the full tool call with 27–31 eligible messages, apart from the per-stage 1000 ms deadline. The public tool response does not time the individual checks or encode operations; their relative cost and the specific timeout branch were not measured."
+  },
+  "managedMainCLI": {
+    "runs": [
+      {
+        "client": "fixture Claude stream-json",
+        "transport": "production stdio internal MCP",
+        "rereadExact": true,
+        "postTurnDenied": true,
+        "receipt": {
+          "path": "managed-cli-1/claude.json",
+          "sha256": "eb717512b106383cd3112f5378061140d7c8fbc4ab7dc58d53582435fc742403"
+        }
+      },
+      {
+        "client": "fixture Kimi ACP",
+        "transport": "production stdio internal MCP",
+        "rereadExact": true,
+        "postTurnDenied": true,
+        "receipt": {
+          "path": "managed-cli-1/kimi.json",
+          "sha256": "8b41bbac2da668d90c568dff0db37a77ccd67d39b4e91afaf5e9897d7e3cbd19"
+        }
+      }
+    ],
+    "bindings": {
+      "path": "managed-cli-1/bindings.json",
+      "sha256": "ce660276de73d265d4012ed60b2a4861c1363a48d553c5471d6ba5e386e19ca2"
+    },
+    "probe": {
+      "path": "managed-cli-probe.cjs",
+      "sha256": "6526d3eab17a2b98dfc5857dc2c99d376e3fd4d6fe5c01c6814b74d28f1b769a"
+    },
+    "log": {
+      "path": "managed-cli-1.log",
+      "sha256": "c83753e4f57128409ce803b82f4d617aed78ef00491f2c50241f1736c26b68fc"
+    },
+    "scope": "Real packaged MCP stdio with fixture Claude stream-json and Kimi ACP clients. Embeddings disabled in this boundary run. Native model CLI private transcripts not returned to the workbench are outside the accessible source set. InternalMcpRelay.current accepts only claude and kimi-acp for a registered main CLI; no other engine is qualified here."
+  },
+  "sourceChecks": [
+    {
+      "scope": "scope",
+      "passes": 9,
+      "command": {
+        "path": "scope.json",
+        "sha256": "4c6426f2920521ba9c5191899275f531bd4b8ef0270dfc1c0b558b03e0cb423f"
+      },
+      "raw": {
+        "path": "scope.log",
+        "sha256": "dd2be80349b66404d96903d3146bb918a0b184128d622d7486cea57686290cd8"
+      }
+    },
+    {
+      "scope": "messages",
+      "passes": 38,
+      "command": {
+        "path": "messages.json",
+        "sha256": "db6270241f97913a6d9c59bb1e5021c2ae765967ebf15c827490d840e24edcb1"
+      },
+      "raw": {
+        "path": "messages.log",
+        "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+      }
+    },
+    {
+      "scope": "precompact",
+      "passes": 5,
+      "command": {
+        "path": "precompact.json",
+        "sha256": "b51d55f206dd0802e0a1cacabe8feaf0f17da5d7485aa28d3cd3daa5de7adb54"
+      },
+      "raw": {
+        "path": "precompact.log",
+        "sha256": "f0d81d21ea25578dd744211e2c02505007ea95284004cb9e211417189eb76380"
+      }
+    },
+    {
+      "scope": "snapshot-cap",
+      "passes": 11,
+      "command": {
+        "path": "snapshot-cap.json",
+        "sha256": "cadbac2c9ba21eabe23615f108adca0a70bf3d9c40c5fce0d221ad70a6d49106"
+      },
+      "raw": {
+        "path": "snapshot-cap.log",
+        "sha256": "72aad273be5dfccccc9e4ddbb256d96bff9217dda52952d340f546a4187c7030"
+      }
+    }
+  ],
+  "sourceCheckBoundary": "Source harness only. The owner/authorization tests use isolated temporary stores, test keys and controlled encoders or time as each fixture specifies. They cover fresh-process verification, changed sources/rewind/owner and missing snapshots; they are separate from the packaged HTTP and managed CLI trials.",
+  "trials": [
+    {
+      "stage": "Initial cold checkout",
+      "receipt": {
+        "path": "initial-cold/package-observations.json",
+        "sha256": "4d3ac57c541800d9aacd5e995ff939cce5154d48d61fc8c0227f381ed988dcf1"
+      },
+      "command": {
+        "path": "initial-cold/package-run.json",
+        "sha256": "a79e3fec8fc52b6409feaf02faf7deb5d8f220149a28cbbefa60da603bc43893"
+      },
+      "raw": {
+        "path": "initial-cold/package.log",
+        "sha256": "218d8aeb132c8527d19208041169a18561e845dff1b610c368ffdaae385b7f23"
+      },
+      "probe": {
+        "path": "initial-cold/package-probe.cjs",
+        "sha256": "34d41ffd13aa7e20a21f59959afdcec6dafd9f5395562b6ada9290e67a47ea7a"
+      },
+      "exitCode": 0,
+      "fixedMeaningResponses": []
+    },
+    {
+      "stage": "Warmed model and two L2 size reductions",
+      "receipt": {
+        "path": "warm-lexical/package-observations.json",
+        "sha256": "5a299f6c75f91058aa0a474e1e71d5e9414d38d0c3ae659e902915bac96e77f9"
+      },
+      "command": {
+        "path": "warm-lexical/package-run.json",
+        "sha256": "9f7feaa1ef7b6e32873148d33398a1fe3f4017eb2d5daf28bd213110a1c89a2a"
+      },
+      "raw": {
+        "path": "warm-lexical/package.log",
+        "sha256": "023cb6d33efe52158e46d5d211fc694cf9a566e8c28bf5389d7d5c4896061ea8"
+      },
+      "probe": {
+        "path": "warm-lexical/package-probe.cjs",
+        "sha256": "66ecb341750c059e5306d4a089f96d7383758efbde3e5a2b364e18f6d879593a"
+      },
+      "exitCode": 0,
+      "fixedMeaningResponses": []
+    },
+    {
+      "stage": "Exploratory phrase, first qualifying result; not a fixed natural-question set",
+      "receipt": {
+        "path": "exploratory-meaning/package-observations.json",
+        "sha256": "4e5df225b7407bbff1cefd33e5c83371b5d357be634c9c089e519cc0529cb33f"
+      },
+      "command": {
+        "path": "exploratory-meaning/package-run.json",
+        "sha256": "ac52541cf1fb0acb90b287e78935fb65874e8f20f632ee86bce3cafce03009d5"
+      },
+      "raw": {
+        "path": "exploratory-meaning/package.log",
+        "sha256": "6a4899775b1a7aa9e09884d4fc5526e1656c96161e0741ec9e5b44914587c3f8"
+      },
+      "probe": {
+        "path": "exploratory-meaning/package-probe.cjs",
+        "sha256": "3cd9a92178d0df2da4a700b4738f6ce8b017b933248309db7975dab32ee2c7e6"
+      },
+      "exitCode": 0,
+      "fixedMeaningResponses": [
+        {
+          "query": "Amber suitcase bookkeeping audit valuation",
+          "displayStatus": "ready",
+          "displayComplete": true,
+          "found": true,
+          "semanticScore": 0.7164330225502231,
+          "lexicalScore": null,
+          "exact": true,
+          "referenceSha256": "c205d3f1d65cc043c77acd6091a666ce567b487f57ba008c173080aec4dc78c0"
+        }
+      ]
+    },
+    {
+      "stage": "Fixed questions, initial harness: only the first tool result reached the collector; later missing results are not misses",
+      "receipt": {
+        "path": "fixed-first/package-observations.json",
+        "sha256": "98e16a39848a1d59d6c50abfae04f452ea7bff69a678fa6cbf2de91b9968a235"
+      },
+      "command": {
+        "path": "fixed-first/package-run.json",
+        "sha256": "6f6ba48b5efdf79e339de09842f9a0e488b8de9fea4b323ef002be4731d11ed5"
+      },
+      "raw": {
+        "path": "fixed-first/package.log",
+        "sha256": "8892d17925a0d028b013981cc70d1d5cb3c1f2425b963bdb637bb1d890b52bad"
+      },
+      "probe": {
+        "path": "fixed-first/package-probe.cjs",
+        "sha256": "595f6d4c1fce4c298e0c6a0cd5eaf35d1d5cefffe41496f4e924804a871a6d1a"
+      },
+      "exitCode": 0,
+      "fixedMeaningResponses": [
+        {
+          "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+          "displayStatus": "ready",
+          "displayComplete": true,
+          "found": true,
+          "semanticScore": 0.782703668354491,
+          "lexicalScore": null,
+          "exact": true,
+          "referenceSha256": "100615cc08ef77a530d32ddc525dcd6f5d9ba829fb0fb59a33155c1b543c59a6"
+        },
+        {
+          "query": "What was the recorded price for the amber-coloured bag?",
+          "found": false,
+          "status": "missing the tool result"
+        },
+        {
+          "query": "How much was written down for that honey-coloured piece of luggage?",
+          "found": false,
+          "status": "missing the tool result"
+        }
+      ]
+    },
+    {
+      "stage": "Fixed questions, unique tool IDs, all three first responses collected",
+      "receipt": {
+        "path": "package-observations.json",
+        "sha256": "931aaff324930b6d804d43f5eed739bd18a61d959ca83eb0e5adc276cbd3a1e1"
+      },
+      "command": {
+        "path": "package-run.json",
+        "sha256": "b753b8dce5994a49135835c3c7d68e2fcc65fcb09ee220c0ab564246d73c5121"
+      },
+      "raw": {
+        "path": "package.log",
+        "sha256": "0fa953830ff8816b6b9d507ed0bbfb4d5ff60be33be8b6ee755699c15d90197a"
+      },
+      "probe": {
+        "path": "package-probe.cjs",
+        "sha256": "84f3ffbbe71e0339b9481939b930e1fe5fa62dc2f2017302500bd069a66a61d3"
+      },
+      "exitCode": 0,
+      "fixedMeaningResponses": [
+        {
+          "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "What was the recorded price for the amber-coloured bag?",
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "How much was written down for that honey-coloured piece of luggage?",
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        }
+      ]
+    },
+    {
+      "stage": "Same fixed questions, three unique calls per turn against the same committed display history",
+      "receipt": {
+        "path": "budget-diagnostic/package-observations.json",
+        "sha256": "5f02036c9027b574e7cd77a80ee894ea36dd205f06c112f5fb116a66beba73ad"
+      },
+      "command": {
+        "path": "budget-diagnostic/package-run.json",
+        "sha256": "9ea2222264f1ac7c97267148bbb9fcbff37beb10bb9f5ef3b71ce939b235b149"
+      },
+      "raw": {
+        "path": "budget-diagnostic/package.log",
+        "sha256": "f9c60f74f17722ed983d0f53eabb215ed4b5db535a20da9db9ece46c0138a405"
+      },
+      "probe": {
+        "path": "budget-diagnostic/package-probe.cjs",
+        "sha256": "e7589c4076136d0cc2a4bb0bf52e6c365e5cf7af244abc2fee9b5e327bf691d2"
+      },
+      "exitCode": 1,
+      "fixedMeaningResponses": [
+        {
+          "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+          "attemptInSameTurn": 1,
+          "toolRoundTripMs": 2015,
+          "eligibleMessages": 27,
+          "scannedFragments": 27,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+          "attemptInSameTurn": 2,
+          "toolRoundTripMs": 2055,
+          "eligibleMessages": 27,
+          "scannedFragments": 27,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+          "attemptInSameTurn": 3,
+          "toolRoundTripMs": 2045,
+          "eligibleMessages": 27,
+          "scannedFragments": 27,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "What was the recorded price for the amber-coloured bag?",
+          "attemptInSameTurn": 1,
+          "toolRoundTripMs": 2037,
+          "eligibleMessages": 29,
+          "scannedFragments": 29,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "What was the recorded price for the amber-coloured bag?",
+          "attemptInSameTurn": 2,
+          "toolRoundTripMs": 2076,
+          "eligibleMessages": 29,
+          "scannedFragments": 29,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "What was the recorded price for the amber-coloured bag?",
+          "attemptInSameTurn": 3,
+          "toolRoundTripMs": 2055,
+          "eligibleMessages": 29,
+          "scannedFragments": 29,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "How much was written down for that honey-coloured piece of luggage?",
+          "attemptInSameTurn": 1,
+          "toolRoundTripMs": 2345,
+          "eligibleMessages": 31,
+          "scannedFragments": 31,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "How much was written down for that honey-coloured piece of luggage?",
+          "attemptInSameTurn": 2,
+          "toolRoundTripMs": 2105,
+          "eligibleMessages": 31,
+          "scannedFragments": 31,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        },
+        {
+          "query": "How much was written down for that honey-coloured piece of luggage?",
+          "attemptInSameTurn": 3,
+          "toolRoundTripMs": 2260,
+          "eligibleMessages": 31,
+          "scannedFragments": 31,
+          "toolOk": true,
+          "toolError": null,
+          "displayStatus": "timeout",
+          "displayComplete": false,
+          "found": false,
+          "semanticScore": null,
+          "lexicalScore": null
+        }
+      ]
+    }
+  ],
+  "replay": "From a local checkout run node package-probe.cjs <repo> <extracted-Slim> <output-json> <meaning-fixtures.json>. Use the supplied pinned fixture. Distinct trial directories retain their original probes, raw logs, and command receipts."
+}

@@ -4,6 +4,8 @@
 // 本模块此前零 import（一切靠 deps 注入，为 vm 直跑留门）；这里只引一个无状态纯字符串函数 ——
 // 它是 util.js 里的叶子实现，注入路线需要动 app.js 的 deps 对象，而组合根已无行余量。
 import { stewardShortTitle } from './util.js';
+// 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
+import { appendStaticMemoryBadge } from './memory-check-badge.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -22,13 +24,16 @@ export function createChatStaticRenderer(deps = {}) {
     tCount,
     thinkingPanel,
     toolCard,
-    turnArtifactChips,
     turnSummaryCard,
     turnToolAnchorId,
     usageLine,
     wrapPreWithCopy,
     humanizeToolName = name => name,   // 走查 #5/#12:待决权限卡说人话动词、就地给「允许／拒绝」
     decidePermission = null,
+    bindMermaidDocument = () => {},
+    privacyFailure = () => null,
+    errorCard = () => null,
+    bindDisclosureSource = () => {},
   } = deps;
   // Formatting is synchronous in marked/sanitizer/highlight.js. Beyond this bounded size, keep the raw
   // source as selectable plain text so one answer cannot monopolize dragging/scrolling at settle/re-entry.
@@ -90,15 +95,17 @@ export function createChatStaticRenderer(deps = {}) {
   function narrativeToolAnchor(toolCallId, scope) {
     return turnToolAnchorId(toolCallId, scope);
   }
-  function narrativeTextBubble(text) {
+  function narrativeTextBubble(text, sourceLocator) {
     const bubble = el('div', 'bubble');
     const value = String(text || '');
     if (value.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(value); highlightIn(bubble);
+      bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(value);
+      if (sourceLocator) bindMermaidDocument(bubble, sourceLocator, value);
+      highlightIn(bubble);
     } else { bubble.classList.add('plain'); bubble.textContent = value; }
     return bubble;
   }
-  function narrativePlanCard(segment) {
+  function narrativePlanCard(segment, sourceLocator) {
     const kimiSnapshot = segment && segment.readOnly === true && segment.source === 'kimi-acp';
     const card = el('div', `plan-card narrative-plan${kimiSnapshot ? ' kimi-plan-snapshot' : ''}`);
     if (kimiSnapshot) {
@@ -120,7 +127,9 @@ export function createChatStaticRenderer(deps = {}) {
     const body = el('div', 'plan-card-body md');
     const markdown = String(segment.markdown || '');
     if (markdown.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      body.innerHTML = renderMarkdown(markdown); highlightIn(body);
+      body.innerHTML = renderMarkdown(markdown);
+      if (sourceLocator) bindMermaidDocument(body, sourceLocator, markdown);
+      highlightIn(body);
     } else { body.classList.add('plain'); body.textContent = markdown; }
     card.append(body);
     if (kimiSnapshot && segment.path) {
@@ -339,7 +348,7 @@ export function createChatStaticRenderer(deps = {}) {
     }
     flush(block);
   }
-  function renderStaticTurnNarrative(msg, host, idScope = '') {
+  function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null) {
     const rawSegments = validTurnSegments(msg);
     if (!rawSegments.length) return null;
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
@@ -357,7 +366,7 @@ export function createChatStaticRenderer(deps = {}) {
           const toolSegment = segments[i++];
           const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
           const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true };
-          const card = toolCard(staticTc).d;
+          const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
           if (anchorId !== 'turn-tool-') card.id = anchorId;
@@ -395,7 +404,7 @@ export function createChatStaticRenderer(deps = {}) {
         continue;
       }
       i += 1;
-      if (segment.type === 'text') narrative.append(narrativeTextBubble(segment.text));
+      if (segment.type === 'text') narrative.append(narrativeTextBubble(segment.text, sourceLocator && { ...sourceLocator, slot: 'segment-text', segmentIndex: msg.segments.indexOf(segment) }));
       else if (segment.type === 'steer') narrative.append(buildNarrativeSteerSegment(segment.text, segment.attachments || [])); // 刷新后插话与附件同源。
       else if (segment.type === 'thinking') narrative.append(thinkingPanel(segment.text || '').d);
       else if (segment.type === 'plan') {
@@ -405,16 +414,17 @@ export function createChatStaticRenderer(deps = {}) {
         // A removal/update may carry only planId + status. Merge it with the last snapshot so static replay
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
         const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment;
-        const card = narrativePlanCard(normalizedSegment);
+        const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex;
+        const card = narrativePlanCard(normalizedSegment, sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
         if (previous) previous.card.replaceWith(card);
         else narrative.append(card);
-        if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment });
+        if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
       }
       else if (segment.type === 'question') narrative.append(narrativeQuestionCard(segment));
       else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
       else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment));
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
-      else if (segment.type === 'error') narrative.append(el('div', 'msg-error', segment.text || ''));
+      else if (segment.type === 'error') { const card = privacyFailure(segment) ? errorCard(segment.errorClass, segment, false) : null; narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
         const record = nativeAgents.get(String(segment.toolCallId || ''));
         if (record) { narrative.append(renderStaticNativeAgent(record)); renderedNative.add(String(segment.toolCallId || '')); }
@@ -546,7 +556,69 @@ export function createChatStaticRenderer(deps = {}) {
     try { backdrop.focus(); } catch { /* ignore */ }
   }
 
+  // Only Provider markers have this estimate and retention contract. Keep native measurements,
+  // external model/reset notices and older plain-text records intact. Never read a model summary.
+  function compactRecord(msg) {
+    if (msg.source !== 'compact'
+        || !['auto', 'provider-manual'].includes(msg.compactKind)) return null;
+    const meta = msg.compactMeta;
+    const positive = n => Number.isSafeInteger(n) && n > 0;
+    if (!positive(meta?.beforeTokens) || !positive(meta.afterTokens)
+        || (!positive(meta.evaporated) && meta.reseeded !== true)) return null;
+    const details = el('details', 'turn-record compact-record');
+    const heading = msg.compactKind === 'auto' ? 'chat.compactRecord.auto' : 'chat.compactRecord.manual';
+    const uiLocale = document.documentElement.lang || undefined;
+    details.appendChild(el('summary', 'turn-record-head', t(heading, {
+      before: meta.beforeTokens.toLocaleString(uiLocale), after: meta.afterTokens.toLocaleString(uiLocale),
+    })));
+    const body = el('div', 'turn-record-body');
+    const add = text => body.appendChild(el('div', 'field-help', text));
+    if (positive(meta.passes) && meta.passes > 1) add(t('chat.compactRecord.passes', { count: meta.passes }));
+    if (positive(meta.evaporated)) add(tCount('chat.compactRecord.folded', meta.evaporated));
+    if (meta.reseeded === true) {
+      add(t('chat.compactRecord.summary'));
+      if (positive(meta.retainedInstructions)) add(tCount('chat.compactRecord.instructions', meta.retainedInstructions));
+      if (positive(meta.retainedToolCalls)) add(tCount('chat.compactRecord.tools', meta.retainedToolCalls));
+    }
+    if ((meta.todosDone === 0 || positive(meta.todosDone)) && (meta.todosOpen === 0 || positive(meta.todosOpen))
+        && (meta.todosDone || meta.todosOpen)) {
+      add(t('chat.compactRecord.tasks', { done: meta.todosDone, open: meta.todosOpen }));
+    }
+    details.appendChild(body);
+    return details;
+  }
+
+  // 流式与历史共用同一个视图。回执来自模型，工具次数来自实际成功调用。
+  function renderSkillProgress(items, existing) {
+    if (!Array.isArray(items) || !items.length) return null;
+    const box = existing || el('details', 'skill-progress');
+    if (!existing) box.open = true;
+    const done = items.filter(item => item?.state === 'completed').length;
+    const summary = el('summary', '', t('skills.progress.summary', { done, total: items.length }));
+    const list = el('ol');
+    for (const item of items) {
+      if (!item?.id) continue;
+      const line = el('li');
+      line.dataset.state = item.state;
+      line.appendChild(el('strong', '', item.id));
+      const labels = [];
+      if (['inline', 'partial', 'read'].includes(item.guide)) labels.push(t('skills.progress.' + item.guide));
+      if (item.resources) labels.push(t('skills.progress.resources', { n: item.resources }));
+      if (item.actions) labels.push(t('skills.progress.actions', { n: item.actions }));
+      labels.push(t('skills.progress.' + item.state));
+      line.appendChild(el('span', '', labels.join(' · ')));
+      list.appendChild(line);
+    }
+    box.replaceChildren(summary, list);
+    return box;
+  }
+
   function renderStaticMessage(msg, messageKey, renderSignature, options = {}) {
+    const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) && !options.running ? {
+      sessionId: options.sessionId, messageIndex: options.messageIndex,
+      messageIdentity: { id: msg.id || '', role: msg.role, createdAt: msg.createdAt || '', turnSeq: msg.turnSeq ?? null },
+      messageSnapshot: JSON.stringify(msg),
+    } : null;
     // 后台代理唤醒(服务端 10 scheduleAgentWake):那条 user 消息是工作台替模型起回合的系统通知,不是用户说的话 ——
     // 画成一行系统提示(本地化的短句),不出「编辑重发 / 重试 / 回溯」这些只对用户原话有意义的按钮。
     if (msg.role === 'user' && msg.meta && msg.meta.origin === 'agent_wake') {
@@ -562,6 +634,10 @@ export function createChatStaticRenderer(deps = {}) {
     }
     const meta = msg.role === 'assistant' ? metaFromMessage(msg) : null;
     const { row, main } = messageShell(msg.role, msg.createdAt, meta);
+    if (options.sessionId) row.dataset.sessionId = options.sessionId;
+    if (sourceLocator) bindDisclosureSource(row, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
+    const progress = msg.role === 'assistant' && renderSkillProgress(msg.skillProgress);
+    if (progress) main.appendChild(progress);
     const segments = validTurnSegments(msg);
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)
     //   统一在此加「插话」徽章,与流式期 renderSteeredMessage 同源(后者也传 steered:true 走此路径)。
@@ -574,23 +650,27 @@ export function createChatStaticRenderer(deps = {}) {
       ? msg.toolCalls.filter(tc => !nativeAgents.length || !['Agent', 'Task', 'TaskOutput'].includes(tc && tc.name))
       : [];
     let narrativeResult = null;
-    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '');
+    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '', sourceLocator);
     else {
       if (msg.thinking) { const { d } = thinkingPanel(msg.thinking); main.appendChild(d); }
       const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;
       if (attachmentStrip) main.appendChild(attachmentStrip);
       const content = String(msg.content || '');
-      if (content || !attachmentStrip) {
+      const record = msg.role === 'system' ? compactRecord(msg) : null;
+      if (record) main.appendChild(record);
+      else if (content || !attachmentStrip) {
         const bubble = el('div', 'bubble');
         if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
-          bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content); highlightIn(bubble);
+          bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content);
+          if (sourceLocator) bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
+          highlightIn(bubble);
         } else { bubble.classList.add('plain'); bubble.textContent = content; }
         main.appendChild(bubble);
       }
     }
     if (!narrativeResult && visibleToolCalls.length) {
       // v1.0.2 (G4): >3 top-level tool cards → collapse them all into one <details.tool-group>. ≤3 render flat.
-      const cardEls = visibleToolCalls.map(tc => toolCard(tc).d);
+      const cardEls = visibleToolCalls.map(tc => toolCard(tc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d);
       const group = buildStaticToolGroup(cardEls);
       if (group) main.appendChild(group);
       else for (const c of cardEls) main.appendChild(c);
@@ -607,10 +687,12 @@ export function createChatStaticRenderer(deps = {}) {
       if (record) main.appendChild(record);
     }
     if (msg.turnSummary && !options.readonly) {
-      main.appendChild(turnSummaryCard(msg.turnSummary)); // v0.8-S3 「本轮变更」
-      const chips = turnArtifactChips(msg.turnSummary); if (chips) main.appendChild(chips); // v1.0.2 (G2)
+      main.appendChild(turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls));
     }
-    if (msg.usage) main.appendChild(usageLine(msg.usage, meta));
+    // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
+    const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
+    if (usageRow) main.appendChild(usageRow);
+    if (msg.role === 'assistant' && msg.memoryCheck) appendStaticMemoryBadge(main, msg, usageRow, { t });
     if (!options.readonly) main.appendChild(msgActions(msg));
     if (messageKey) row.dataset.messageKey = messageKey;
     if (renderSignature) row.dataset.renderSignature = renderSignature;
@@ -624,6 +706,7 @@ export function createChatStaticRenderer(deps = {}) {
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
+    renderSkillProgress,
     renderStaticMessage,
     turnToolIndexCard,
   };

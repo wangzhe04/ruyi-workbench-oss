@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "date": "2026-12-04",
+  "result": "ORIGINAL_SIDECAR_NOT_RECOVERED",
+  "required": {
+    "filename": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 19922194,
+    "sha256": "09b13acc951b1ca1ed5f0971a51564599daad1bf733d2bf1f02c29d5c124f0d7",
+    "originalProvenanceSha256": "19f223b29e6ff7b1eef46a08685e157e7e5f2c81ce76c6ad48a968bb8f8aa249",
+    "originalContentLockSha256": "9129d3e4e08b5cf59311e97bf71f64ed1ba521533c35aa859362ddfca8d4db40"
+  },
+  "earliestGitCommit": "72af3aa2e",
+  "recordedAt": "2026-10-26T00:04:41+08:00",
+  "originalHandoff": "E:/Claude/handoffs/ruyi-3.1-resume-20261025/media-source-sidecar/opencv-windows-ffmpeg-source-sidecar.zip",
+  "laterFull": {
+    "path": "E:/Claude/worktrees/q31-c0ab478b/ruyi-workbench/dist/pq-r3/Ruyi-full.zip",
+    "bytes": 839619269,
+    "sha256": "266505ee1e1d7f2c75833ae5ffdf7268d07585314719472076b73fdd91c4d047",
+    "member": "resources/media-runtime-sources/opencv-windows-ffmpeg-source-sidecar.zip"
+  },
+  "repositoryEvidence": {
+    "eligibleEvidenceFiles": 17147,
+    "gzipDecoded": 16206,
+    "gzipDecodedBytes": 1600364755,
+    "zipEntriesRead": 1838,
+    "uniqueReferencingPayloads": 47,
+    "allThreeExactDigestsRecovered": false,
+    "errorCount": 0,
+    "gitObjectsInspected": 65649,
+    "gitBlobsInspected": 46153,
+    "targetSizeGitBlobCount": 0
+  },
+  "localPackageSearch": {
+    "roots": 65,
+    "topLevelArchives": 419,
+    "archivesIncludingNested": 567,
+    "nestedArchives": 148,
+    "fileEntriesInspected": 1090959,
+    "matchedNameOrUncompressedSize": 0,
+    "errorCount": 0
+  },
+  "evidenceReferences": [
+    "docs/optimization-plan/evidence/source-handoff-20261025.zip!durable/m4-closure-root-review/functions-actual-plan.json",
+    "docs/optimization-plan/146-3.1-package-acceptance-20261116.md",
+    "docs/optimization-plan/evidence/package-acceptance-20261116/r3/stages/qualify-full/evidence/zip-readback.json.gz",
+    "ruyi-workbench/resources/media-runtime-sources.json"
+  ],
+  "conclusion": "Earliest tracked code verifies a pre-existing external archive. Available records preserve the outer digest and two inner evidence digests. No original byte payload, inner manifest, original archive producer with its metadata, or public delivery URL was found. A new archive of upstream FFmpeg sources cannot currently be asserted byte-for-byte identical. Reading and hashing the original handoff or the named earlier Full member remains a known recovery path."
+}

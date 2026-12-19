@@ -1,0 +1,16 @@
+{
+  "fileSha256": {
+    "dual-restart.json": "3cb268950f045765a63113b25f5da98bfbc6eae48cb568f1b55dd952624f109b",
+    "ownership.json": "224840d6bd47b632a678c6f754719b49268bbf6f3ad297fcf6e56cd08aeb9ca6",
+    "package-inventory.json": "fc7caec9c40b4c382025224fc131d225a2f624862f2d8a0aebb68d439f277b32",
+    "phases.jsonl.gz": "eefa6ad46422cc43cc19a59259916de48be4d7db0c4b11b062492db17563c4ef",
+    "protocol.json": "b12bc87acd1b32ff8996419a06f28ce95f10518e21c01fc6b60237e6c6247720",
+    "README.md": "07ff94988950ed26a1778b57371eacd3a6fc9bc95891a4c2cfac0feb0997ca15",
+    "receipt.json": "ffa67e2d7b40a11def86aaa3d0b2fdca001d44b359251e9c7e84b906fca641b3",
+    "requests.jsonl.gz": "388e629bea1a37ec5a1f8f5f7b0cf8218e798ed02480d435216d8904f7aa3adc",
+    "samples.jsonl.gz": "0cc7cb079865578ae8470e3ca4214f6696e81ae51e9a4470ffc2f029406a6f45",
+    "shutdown.json": "282124259ccfa2486e5297e1667801a11d29d082f6804ff6d31a8ba55fe9bf4c",
+    "summary.json": "eb1bac429c6d584ac4940063070ab66283ae72d480ba0a746565154f0d4f0365",
+    "window.json": "2ae2e7aa96e614cf21786a18e049ff92b09de1d46b3ee10002a2e9f7a587d7a4"
+  }
+}

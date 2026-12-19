@@ -1,0 +1,95 @@
+{
+  "scope": "Official --full-media qualification of final production Full stage and ZIP with system Python on Windows",
+  "frozenSourceCommit": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "result": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+  "outerCommandExit": 0,
+  "startedAt": "2026-12-04T07:22:30.475Z",
+  "finishedAt": "2026-12-04T07:26:57.112Z",
+  "zipSha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+  "expectedServerSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+  "qualificationHarnessGitBlob": "2b44b26b30040e0bc848642f5b88efdec01267a2",
+  "reportSha256": "1320951dddb6e11151fa1d8047814f93b7f4c058d1ccc23f27cc98e763250c7b",
+  "businessPasses": [
+    "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+    "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+    "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+    "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+    "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+    "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+    "Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact",
+    "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+    "stage and ZIP remain byte-identical after both normal EXE scenarios"
+  ],
+  "archive": {
+    "files": 18670,
+    "entries": 21305,
+    "bytes": 2217336275,
+    "python": "3.12.10",
+    "reportSha256": "257cb399178e5f12a882b794eebf2db765a08647304ed2db75acad410aa82d0e",
+    "hostToolOnly": true,
+    "crcReadToEof": true
+  },
+  "stageCensus": {
+    "files": 18670,
+    "directories": 2635,
+    "sha256": "7423d2496a41de44b0d7c43c1f7ad039eaedeed8a99f184de445e675ec4b0c50"
+  },
+  "binarySha256": {
+    "app/server.js": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+    "app/public/js/steward-decisions.js": "bce7b01096f6398e179ff62bb150c000bcd866fa497d4e339b4f6d9d6a19929a",
+    "Ruyi.exe": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942",
+    "RuyiDesktop.exe": "e21733028e5683d7d7afef3943cf1d749c0b5b7e3466c085ec8c53bdbe73c27d",
+    "WebView2Loader.dll": "462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+  },
+  "scenarios": [
+    {
+      "mode": "plain",
+      "embeddedNode": "v24.18.0",
+      "bundledNode": "v24.14.0",
+      "providerPosts": 3,
+      "writeCalls": 1
+    },
+    {
+      "mode": "encrypted",
+      "embeddedNode": "v24.18.0",
+      "bundledNode": "v24.14.0",
+      "providerPosts": 3,
+      "writeCalls": 1
+    }
+  ],
+  "protectedMedia": {
+    "original": "synthetic uniform BMP",
+    "privacyMode": "enhanced",
+    "workDataEncryption": "Windows CurrentUser DPAPI",
+    "workerOcrLanguage": "en-US",
+    "defaults": "packaged runtime and ordinary source lock",
+    "httpPrepareStatus": 200,
+    "width": 320,
+    "height": 192,
+    "processorVersion": "m4-image-components-v3-linear-support-unscored",
+    "processorHash": "292af2a698191d11bcbb4ef94365542d59071a0d1fa821724ef54a422186a504",
+    "coverage": "single-canonical-frame-ocr+local-codes+explicit-regions",
+    "previewEqualsProviderPayload": true,
+    "providerPayloadSha256": "c9ab58b12d36384218f329319d9339f03d342796182159d447343ac4c6089181",
+    "pngBytes": 642,
+    "totalLoopbackPosts": 7,
+    "postsContainingImage": 1,
+    "imageCount": 1,
+    "originalBmpNameAndPrivateReferenceAbsent": true,
+    "originalUploadRemainedByteIdentical": true,
+    "explicitBoxesInThisFixture": 0
+  },
+  "cleanup": {
+    "status": "KNOWN_ORIGINAL_ACTORS_CLOSED",
+    "allDescendantKernelExitCertified": false,
+    "errors": []
+  },
+  "qualificationProvider": "synthetic HTTP provider on loopback; genuine EXE, model adapter, native media processor and encryption path",
+  "encryptedColdReader": {
+    "status": "PASS",
+    "node": "v24.14.0",
+    "originalHeadAndBodyBytesUnchanged": true,
+    "historyScope": "id/title/turnSeq and complete messages/providerHistory arrays"
+  }
+}

@@ -1,0 +1,260 @@
+'use strict';
+// Build one local draft from five actual receipts. No writes in docs, no Git mutation.
+const fs = require('node:fs');
+const path = require('node:path');
+const { parseArgs } = require('node:util');
+const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const assert = require('node:assert/strict');
+const { sr6Accepted } = require('../../dev-harness/lib/semantic-release-gates.cjs');
+const root = path.resolve(__dirname, '../..');
+const version = '3.1.0-preview.4';
+const evidence = 'docs/optimization-plan/evidence/semantic-retrieval-20261116';
+const manifest = evidence + '/release-gates.json';
+const usage = 'node output/rel31-continue/prepare-gates.cjs --stage DIR --product COMMIT --date YYYY-MM-DD --out output/rel31-continue/NEW.json [--full-zip FILE --slim-zip FILE] [--logs DIR]';
+const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const read = file => fs.readFileSync(path.join(root, file));
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true,
+  env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 8 * 1024 * 1024 });
+function hashFile(file) {
+  const hash = crypto.createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(file, 'r');
+  try {
+    for (let count; (count = fs.readSync(fd, buffer)) > 0;) hash.update(buffer.subarray(0, count));
+    return hash.digest('hex');
+  } finally { fs.closeSync(fd); }
+}
+function checkOutput(file) {
+  assert.ok(file && /^[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$/.test(path.basename(file)), 'Specify a new local JSON file');
+  const out = path.resolve(file);
+  const scratch = path.join(fs.realpathSync(root), 'output', 'rel31-continue');
+  assert.equal(path.dirname(out), scratch, 'Output must be directly under output/rel31-continue');
+  assert.equal(fs.realpathSync(path.dirname(out)), scratch, 'Refusing redirected output');
+  assert.ok(!fs.lstatSync(out, { throwIfNoEntry: false }), 'Output exists');
+  return out;
+}
+function checkTree(products, productTree) {
+  assert.equal(git('rev-parse', 'HEAD:ruyi-workbench').trim(), productTree, 'HEAD product differs from ' + products);
+  assert.equal(git('status', '--porcelain', '--untracked-files=all', '--', 'ruyi-workbench', manifest), '', 'Dirty product or base manifest');
+}
+function bindTree(products, previous) {
+  const rows = git('ls-tree', '-r', '-z', '--full-tree', products, '--', 'ruyi-workbench').split('\0').filter(Boolean);
+  const hashes = new Map();
+  for (const row of rows) {
+    const [, blob, file] = /^(?:100644|100755) blob ([a-f0-9]{40})\t(ruyi-workbench\/.+)$/.exec(row) || [];
+    assert.ok(file && fs.lstatSync(path.join(root, file)).isFile(), 'Unexpected product entry ' + row);
+    const bytes = read(file);
+    // Hash checkout bytes for bindings. For comparison with the Git blob only,
+    // undo the CRLF checkout rule on Windows launchers and nothing else.
+    let canonical = bytes;
+    if (/\.(?:cmd|bat|ps1)$/i.test(file)) {
+      const latin = bytes.toString('latin1');
+      assert.ok(latin.includes('\r\n') && !/(^|[^\r])\n/.test(latin), file + ' must use CRLF');
+      canonical = Buffer.from(latin.replace(/\r\n/g, '\n'), 'latin1');
+    }
+    const actual = crypto.createHash('sha1').update('blob ' + canonical.length + '\0').update(canonical).digest('hex');
+    assert.equal(actual, blob, 'Checkout differs from product commit for ' + file);
+    hashes.set(file, sha(bytes));
+  }
+  const ordered = new Set(previous.map(row => row.path).filter(file => hashes.has(file)));
+  for (const file of hashes.keys()) ordered.add(file);
+  const pins = read('ruyi-workbench/app/src/06hb-semantic-runtime.js').toString('utf8');
+  for (const name of ['gemma2-provider.cjs', 'gemma2-resident-homes.cjs', 'gemma2-profile-validation.cjs']) {
+    const pin = hashes.get('ruyi-workbench/semantic-runtime/' + name);
+    assert.ok(pin && pins.includes("'" + name + "':'" + pin + "'"), 'Mismatched semantic runtime pin ' + name);
+  }
+  return { hashes, bindings: [...ordered].map(file => ({ path: file, sha256: hashes.get(file) })) };
+}
+// Match the acceptance harness's recursive locale-sorted app tree hash. Reject
+// extra app files (including ignored files) instead of binding a different tree.
+function appDigest(hashes) {
+  const files = [];
+  function walk(prefix) {
+    const dir = path.join(root, 'ruyi-workbench/app', prefix);
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    for (const entry of entries) {
+      const name = prefix + entry.name;
+      if (entry.isDirectory()) walk(name + '/');
+      else {
+        const hash = hashes.get('ruyi-workbench/app/' + name);
+        assert.ok(entry.isFile() && hash, 'Unexpected app file ' + name);
+        files.push([name, hash]);
+      }
+    }
+  }
+  walk('');
+  return sha(JSON.stringify(files));
+}
+function validateSmoke(smoke, hashes) {
+  assert.ok(!Object.hasOwn(smoke, 'originals'), 'Strip private process identities');
+  assert.equal(smoke.nodeSha256, JSON.parse(read('ruyi-workbench/runtime/node/provenance.lock.json')).binary.sha256);
+  assert.equal(smoke.workerSha256, hashes.get('ruyi-workbench/semantic-runtime/gemma2-source/embeddinggemma2-live-worker.cjs'));
+  assert.ok(digest(smoke.portableLockSha256));
+  assert.equal(smoke.distinctModelFingerprints.length, 1);
+  assert.match(smoke.distinctModelFingerprints[0], /^sha256:[a-f0-9]{64}$/);
+  assert.equal(smoke.workerStarts.length, 1);
+  assert.equal(smoke.workerCloses.length, 1);
+  assert.ok(smoke.workerStarts[0].pid > 0 && smoke.workerStarts[0].pid === smoke.workerCloses[0].pid);
+  assert.equal(smoke.workerCloses[0].code, 0);
+  assert.deepEqual(smoke.serviceExit, { code: 0, signal: null });
+  assert.deepEqual(smoke.remainingOriginalIdentities, []);
+  assert.deepEqual(smoke.remainingResidentHomes, []);
+  assert.equal(smoke.stats.length, 1);
+  const stat = smoke.stats[0];
+  assert.equal(stat.name, 'serial');
+  assert.ok(Number.isInteger(stat.requests) && stat.requests > 0);
+  assert.deepEqual(stat.states, { '200/ready/complete': stat.requests });
+  assert.equal(stat.completeWithPhysicalQuery, stat.requests);
+}
+function buildDraft(options) {
+  const date = options.date;
+  assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(new Date(date).toISOString().slice(0, 10), date, 'Invalid receipt date');
+  assert.match(options.product, /^[0-9a-f]{7,40}$/);
+  const stage = fs.realpathSync(options.stage);
+  const folder = evidence + '/preview4-windows-' + date.replaceAll('-', '');
+  const staged = new Map();
+  function receipt(name) {
+    const file = path.join(stage, name + '.json');
+    assert.ok(fs.lstatSync(file).isFile(), 'Missing regular receipt ' + name);
+    const raw = fs.readFileSync(file), value = JSON.parse(raw);
+    const ref = { path: folder + '/' + name + '.json', sha256: sha(raw) };
+    staged.set(ref.path, file);
+    return { value, ref };
+  }
+  const { value: decision, ref: releaseException } = receipt('known-limitations');
+  assert.equal(decision.version, version);
+  assert.equal(decision.date, date);
+  assert.equal(decision.schema, 1);
+  assert.equal(decision.kind, 'semantic-preview-release-exception');
+  assert.equal(decision.scope, 'windows-x64-slim-and-full');
+  assert.equal(decision.decision, 'maintainer-accepted-known-limitations');
+  assert.deepEqual([...decision.gates].sort(), ['SR2', 'SR5']);
+  const { value: pkg, ref: packageQualification } = receipt('package-qualification');
+  const { value: reg, ref: regression } = receipt('regression');
+  const full = receipt('full-smoke'), slim = receipt('slim-smoke');
+  const smokes = [full.ref, slim.ref];
+  assert.notEqual(full.ref.sha256, slim.ref.sha256, 'Both archives need independent smoke results');
+  const products = git('rev-parse', '--verify', options.product + '^{commit}').trim();
+  const productTree = git('rev-parse', products + ':ruyi-workbench').trim();
+  checkTree(products, productTree);
+  assert.equal(JSON.parse(read('ruyi-workbench/package.json')).version, version);
+  assert.equal(pkg.applicationVersion, version);
+  assert.equal(pkg.sourceBaseRevision, products);
+  assert.equal(reg.version, version);
+  assert.equal(reg.candidateCommit, products);
+  assert.equal(reg.productTree, productTree);
+  assert.ok(reg.schema === 1 && reg.scope && reg.logDigests?.length >= 4 && reg.logDigests.every(digest));
+  for (const name of ['syntax', 'unit', 'static', 'e2e']) {
+    const row = reg[name];
+    assert.ok(Number.isSafeInteger(row?.pass) && row.pass > 0 && row.fail === 0, 'Incomplete regression ' + name);
+    if (name === 'static' || name === 'e2e') assert.equal(new Set(row.suites).size, row.pass, 'Suite count mismatch');
+  }
+  assert.equal(reg.unit.cancelled, 0);
+  if (options.logs) {
+    for (const file of ['syntax.log', 'unit.log', 'results.log', 'full.log']) {
+      const hash = hashFile(path.join(options.logs, file));
+      assert.ok(reg.logs?.[file] === hash && reg.logDigests.includes(hash), 'Log mismatch ' + file);
+    }
+  }
+  assert.ok(pkg.schema === 1 && pkg.platform === 'win32' && pkg.complete === true && pkg.failures === 0 && pkg.sourceDirty === false);
+  assert.equal(pkg.sourceDiffSha256, sha(''));
+  const checks = pkg.checks.filter(row => row.label !== 'waiting-for-browser-journey-barrier');
+  assert.ok(checks.length && checks.every(row => row.passed === true), 'Package acceptance has incomplete checks');
+  assert.ok(pkg.fullInstall?.mcpStdioPassed === true && pkg.fullInstall.idempotent === true && pkg.fullInstall.isolated === true);
+  assert.equal(pkg.baseline.tag, 'v3.0.1');
+  assert.equal(pkg.baseline.revision, git('rev-parse', 'v3.0.1^{commit}').trim());
+  const packages = {};
+  assert.equal(!!options['full-zip'], !!options['slim-zip'], 'Provide both ZIPs or neither');
+  for (const variant of ['full', 'slim']) {
+    const row = pkg.packages[variant], archive = options[variant + '-zip'];
+    assert.ok(row?.version === version && digest(row.zipSha256) && row.zipBytes > 0 && !Object.hasOwn(row, 'root'), 'Invalid package ' + variant);
+    assert.equal(row.zipSha256, decision.packages[variant]);
+    if (archive) {
+      assert.equal(fs.statSync(archive).size, row.zipBytes);
+      assert.equal(hashFile(archive), row.zipSha256, 'Archive digest mismatch ' + variant);
+    }
+    packages[variant] = row.zipSha256;
+  }
+  assert.notEqual(packages.full, packages.slim);
+  const base = read(manifest);
+  const data = JSON.parse(base), work = data.currentWork;
+  assert.ok(data.schema === 1 && data.release === '3.1' && data.status === 'pass');
+  assert.equal(work.finalWindowsCandidate.version, '3.1.0-preview.2');
+  assert.ok(!Object.hasOwn(work, 'preview2WindowsCandidate'), 'Preview 2 already archived');
+  const { bindings, hashes } = bindTree(products, data.bindings);
+  const serverSha256 = hashes.get('ruyi-workbench/app/server.js');
+  assert.ok(digest(serverSha256) && read('ruyi-workbench/app/server.js').includes("const VERSION = '" + version + "';"));
+  for (const record of [decision, pkg, reg, full.value, slim.value]) assert.equal(record.serverSha256, serverSha256);
+  assert.equal(pkg.sourceAppSha256, appDigest(hashes));
+  assert.equal(pkg.desktopSourceSha256, hashes.get('ruyi-workbench/desktop/RuyiDesktop.cs'));
+  for (const [file, hash] of [
+    ['dev-harness/release-package-acceptance.js', pkg.acceptanceHarnessSha256],
+    ['dev-harness/lib/release-checks.js', pkg.releaseChecksSha256],
+    ['dev-harness/privacy-31/browser-input-validation.js', pkg.privacyBrowserValidation?.sha256],
+  ]) assert.equal(sha(read(file)), hash, 'Acceptance code changed ' + file);
+  validateSmoke(full.value, hashes);
+  validateSmoke(slim.value, hashes);
+  assert.deepEqual(full.value.distinctModelFingerprints, slim.value.distinctModelFingerprints);
+  assert.equal(full.value.portableLockSha256, slim.value.portableLockSha256);
+
+  // Keep old evidence paths and historical decisions intact. Only the current
+  // qualification rows, source bindings, status and timestamp are replaced.
+  work.preview2WindowsCandidate = { ...work.finalWindowsCandidate, releaseException: data.releaseException };
+  work.finalWindowsCandidate = { version, products, productTree, packageQualification, regression,
+    sr1: 'pass', sr7: 'pass', sr8: 'pass', smokes };
+  data.releaseException = releaseException;
+  data.bindings = bindings;
+  data.currentStatus = data.implementationStatus = 'WINDOWS_X64_PREVIEW4_ACCEPTED_WITH_RECORDED_EXCEPTIONS';
+  data.updatedAt = new Date().toISOString();
+  const validated = new Set();
+  function verify(ref) {
+    assert.ok(ref?.path && digest(ref.sha256) && !ref.path.split('/').some(s => !s || s === '.' || s === '..' || /[\\:]/.test(s)));
+    if (validated.has(ref.sha256 + ref.path)) return;
+    const file = staged.get(ref.path) || path.join(root, ref.path);
+    assert.equal(sha(fs.readFileSync(file)), ref.sha256, 'Evidence changed ' + ref.path);
+    validated.add(ref.sha256 + ref.path);
+  }
+  const old = work.preview2WindowsCandidate;
+  for (const ref of [old.releaseException, old.packageQualification, old.regression, ...old.smokes, releaseException]) verify(ref);
+  for (let no = 1; no <= 8; no++) {
+    const id = 'SR' + no, rows = data.gates.filter(row => row.id === id);
+    assert.equal(rows.length, 1);
+    const gate = rows[0];
+    assert.equal(gate.status, decision.gates.includes(id) ? 'failed' : 'pass', 'Unexpected status ' + id);
+    if (['SR1', 'SR7', 'SR8'].includes(id)) {
+      assert.equal(gate.currentCandidate.version, old.version);
+      gate.currentCandidate = { version, products, productTree, serverSha256, packages };
+      gate.evidence = [packageQualification, ...smokes];
+      if (id === 'SR8') gate.evidence.push(regression);
+      if (id !== 'SR1') gate.notes = gate.notes.replace('Preview 2', 'Preview 4');
+    }
+    assert.ok(gate.evidence.length);
+    gate.evidence.forEach(verify);
+    if (id === 'SR6') {
+      verify(gate.acceptance);
+      const accepted = JSON.parse(read(gate.acceptance.path));
+      assert.ok(sr6Accepted(accepted));
+      accepted.rawEvidence.forEach(verify);
+    }
+  }
+  assert.equal(sha(read(manifest)), sha(base), 'Base manifest changed while preparing draft');
+  checkTree(products, productTree);
+  return data;
+}
+function main() {
+  const options = Object.fromEntries(['stage', 'product', 'date', 'out', 'full-zip', 'slim-zip', 'logs'].map(key => [key, { type: 'string' }]));
+  const { values } = parseArgs({ options: { ...options, help: { type: 'boolean' } } });
+  if (values.help) return console.log(usage);
+  for (const key of ['stage', 'product', 'date', 'out']) assert.ok(values[key], usage);
+  const out = checkOutput(values.out);
+  const data = buildDraft(values);
+  const raw = JSON.stringify(data, null, 2) + '\n';
+  fs.writeFileSync(checkOutput(out), raw, { flag: 'wx' });
+  console.log(JSON.stringify({ draft: out, sha256: sha(raw), version, product: data.currentWork.finalWindowsCandidate.products,
+    bindings: data.bindings.length, zipBytesVerified: !!values['full-zip'], logBytesVerified: !!values.logs }));
+}
+if (require.main === module) {
+  try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

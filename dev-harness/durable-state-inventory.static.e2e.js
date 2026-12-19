@@ -20,18 +20,23 @@ try {
   // 架构还债批 2 B3:06d 的两个「坏了就当空」小存储迁到 DurableJsonStore(quarantine:false + cache:false),
   // 不再各自手写 read/parse/schema/mkdir/atomicWriteJson;清册里记的写原语跟着改。
   const src06d = fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'src', '06d-memory-domain.js'), 'utf8');
-  for (const [id, storeName, fileFn] of [['memory-import-marker', 'accMemoryImportStore', 'accMemoryImportMarker'], ['agent-instructions-import', 'agentInstructionImportStore', 'agentInstructionImportFile']]) {
+  for (const [id, storeName, fileFn, creator] of [['memory-import-marker', 'accMemoryImportStore', 'accMemoryImportMarker', 'DurableJsonStore.create'], ['agent-instructions-import', 'agentInstructionImportStore', 'agentInstructionImportFile', 'WorkDataStore.createJson']]) {
     const entry = data.entries.find(item => item.id === id);
-    ok(entry && /DurableJsonStore/.test(entry.writePrimitive) && entry.lifecycle === 'shared-lifecycle', `${id} is recorded on the DurableJsonStore lifecycle`);
-    ok(new RegExp('const ' + storeName + ' = DurableJsonStore\\.create\\(').test(src06d) && !new RegExp('atomicWriteJson\\(' + fileFn + '\\(').test(src06d),
+    ok(entry && entry.writePrimitive.includes(creator.split('.')[0]) && entry.lifecycle === 'shared-lifecycle', `${id} is recorded on its managed lifecycle`);
+    ok(src06d.includes('const ' + storeName + ' = ' + creator + '(') && !new RegExp('atomicWriteJson\\(' + fileFn + '\\(').test(src06d),
       `${id}: 06d writes it only through ${storeName} (no private atomicWriteJson on that file)`);
   }
   const server = fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'server.js'), 'utf8');
-  // 5 处固定 tmp 写点与 autonomy-durability 的白名单同源:④ 处既有豁免 + 134 后台任务台账
-  // background-jobs/<sessionId>.json(child close 同步事件内串行写,已在 durable-state-inventory.js 登记)。
-  // 工具集优化批 F11:11b 的 atomicWriteFile 给【用户文件】做同目录 tmp+rename(名字带 pid+随机后缀,不是固定 tmp,
-  // 也不是工作台自有的 JSON 状态,故不进清册),计数 5 -> 6。
-  ok((server.match(/\+ '\.tmp'/g) || []).length === 6, 'no undeclared fixed-tmp JSON writer remains');
+  // Compare individual writers: a UUID staging path cannot mask a new fixed name.
+  const stages = server.split(/\r?\n/).filter(line => /\+\s*(['"])\.tmp\1/.test(line))
+    .map(line => line.trim().split(';')[0]).sort();
+  const randomFinal = "const tmpPath = finalPath + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'";
+  ok(server.includes("const tmpRestore = e.path + '.rollback-' + crypto.randomBytes(10).toString('hex')")
+    && /fsp\.open\(tmpRestore,\s*'wx'\)/.test(server), 'checkpoint restore stages exclusively under a random sibling name');
+  const declared = [randomFinal, randomFinal, "const gzTmp = gzFile + '.tmp'",
+    "const tmp = nodePath.join(dir, '.' + nodePath.basename(target) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp')",
+    "const staging = path.join(profile, crypto.randomUUID() + '.tmp')"].sort();
+  ok(JSON.stringify(stages) === JSON.stringify(declared), 'no undeclared fixed-tmp JSON writer remains');
 } catch (error) { console.error(error.stack || error); failures++; }
 
 if (failures) process.exitCode = 1;

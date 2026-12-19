@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "sourceHead": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "variant": "full",
+  "displayVersion": "3.0.1",
+  "buildCommand": "package-offline.ps1 -Variant full -IncludeAcc -OutputDir dist -MediaSourcesRoot <locked> -AccOfflineSource <private hydrated ACC> -Gemma2Profile <pinned>",
+  "buildExitCode": 0,
+  "sourceExportSha256": "ffce3d3d8117bbd387074708d05b07ae18e7aa63c2105e07c5ffd929e4efe818",
+  "buildLogSha256": "d0303aaa667109151e64619ce031e523b19ca4c9038d2366cdca18eace8958cf",
+  "input": {
+    "schema": 1,
+    "acc": {
+      "privateFiles": 17682,
+      "privateBytes": 1544348682,
+      "staticLinks": 0,
+      "staticBytes": 908394418,
+      "offlineManifestSha256": "9945431dc94a1ad6ea4f203081f90945ce0f88fbf08b06703c9bdfaa74a19731",
+      "immutableFiles": "Every ACC donor member is a build-owned private physical copy. No user package is used as a write destination.",
+      "copiedPreviouslyLinkedFiles": 696,
+      "allDonorFilesSourceAndPrivateReadbackSha256": "acd27e183560b5b0ec0582d58a40b93786b75edeb331d58d84745aae0640192d",
+      "independentFileIdentitiesVerified": 17682
+    },
+    "gemmaAbsoluteLockSha256": "a5758846fd9c9d602aaab2933535eb2359c2dc3a5480e3db2cc99797c3e6df05",
+    "sidecarSha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+    "sidecarBytes": 185666470
+  },
+  "zip": {
+    "file": "Ruyi-full.zip",
+    "sha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+    "bytes": 1171596892,
+    "files": 18670,
+    "entries": 21305,
+    "expandedBytes": 2217338921
+  },
+  "serverSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "exeSha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592",
+  "model": {
+    "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "weight": "onnx/model_q4.onnx_data",
+    "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+    "weightBytes": 174028800
+  },
+  "ordinarySourceProfile": "upstream-full-v1",
+  "qualificationHarnessBlob": "2b44b26b30040e0bc848642f5b88efdec01267a2",
+  "readbackVerifierSha256": "97edcea7163ce7412d5de7d7d1b4ba4320bafd3c5c023b3d99aad1c18389cb62",
+  "readbackMethod": "Every ZIP member passed CRC on complete extraction and each file SHA-256 equalled both the stage and installed tree.",
+  "networkScope": "External socket checks on packaged Node service and real Gemma child; isolated ACC no-index/loopback proxy. Host network remained online.",
+  "receipts": {
+    "acc-install.json": "8ee4509c8627804144f4dc8df4a3f95de38b8720aa908ce9911eba8fc4d05e0a",
+    "archive-inventory.jsonl.gz": "af536af800f9cb94b0f05884f74aa3ee37861c2d4eb3614d4d8eee63f073fce9",
+    "delta-and-upstream.json": "9017f773b8e0748bed830b1d401449302af76a373ac8503b1f8f0c338f8a7601",
+    "full-media-qualification.json": "bb90c7ce5cf87ebc325d97b1283bda922a108094a70e3f1870b1be8be63abfaa",
+    "inner-source.json": "d5759f40ffaf29dfb262e9810fe7443153a7b07703842dec8b8269be1daf909a",
+    "media-verification.json": "a910f8902e918a34f1e8d73244b98bb76a75472f7e8a8d61d311eb2a70717ab7",
+    "native-server.json": "30f498a8963b783f618b43f3aa0c7d721bb71a54d2939b3a879ea55b04283953",
+    "network-guard.ndjson": "059118718e0f17dac57ef9963637b2c3586c9f2016a5cb5b096c2fbbfb93e6d7",
+    "offline-model.json": "e0121347fa7380f68ff005bbd0e0d89a74d4f09c44b954f38fa0719bc73a60ab",
+    "packaged-mission-http.json": "f175b28ee173031b53df526ddd9e5329d7bef1420ce43c19c70fdde0c3d4a5d6",
+    "pool-direct-no-live-anchors.log": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f",
+    "pool-exe.log": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f",
+    "pool-node.log": "40330d036b4d8c4b1f702c47dabef7a2dcdb0312af5bbe12c1e7bb97382bc81f",
+    "post-test-tree.json": "0c965ec57f143496b5d1b871ac3cd981c2df5c4b675db5e38e7db9fa1cf64760",
+    "protected-region.json": "46e699c9ab6948de42d5e56d10a5af74d5ab41b95a9305628d6c31adc40219de",
+    "zip-readback.json": "3889a6e10d0da7f5a29e55a9f0793fade503f0afbd705f03441aba6b6a7a9c74"
+  }
+}

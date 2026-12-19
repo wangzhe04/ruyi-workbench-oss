@@ -1,0 +1,4136 @@
+{
+  "schema": 1,
+  "candidateCommit": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+  "gitProductTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+  "scope": {
+    "historicalE2E": 660,
+    "selectedE2E": 649,
+    "excludedE2E": 11,
+    "excludedNamedUnitTests": 25,
+    "baselineScopeSha256": "48cde04a79689a8d575ffd72df5e63b40174fa46b03fabb271e0e68c737a66f8"
+  },
+  "unit": {
+    "initial": {
+      "counts": {
+        "tests": 6262,
+        "pass": 6225,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 36
+      },
+      "logSha256": "2f4d247081c6ff3436430c26ee288a90d678c9013803d7f31f3c16389df190d2"
+    },
+    "fixtureRepair": "VM fixture provides Windows process identity dependency introduced by startup PID reuse handling. Product bytes and business assertions are unchanged.",
+    "replayedWithTemporaryFixtureRepair": {
+      "counts": {
+        "tests": 6262,
+        "pass": 6226,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 36
+      },
+      "logSha256": "64f794cc06b877aa82370b520914e09ed5b7ffeb03534db2575a4d83149edeae"
+    },
+    "replayedWithTrackedFixtureRepair": {
+      "counts": {
+        "tests": 6262,
+        "pass": 6225,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 36
+      },
+      "logSha256": "0f9ec269685d32cf2c882e415a69156395579037681389c9453730e42cf72f2f"
+    },
+    "trackedFixtureIndependentRerun": {
+      "family": "observation-document-reuse",
+      "initialFailingCase": "cached observation vectors remain scoped to the session, current privacy projection and live authority",
+      "counts": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "logSha256": "1fc77747fb47e065c0890296212c9669ed320370193821c0894ddfe18a49a4c1"
+    }
+  },
+  "e2e": {
+    "firstBatchCounts": {
+      "PASS": 638,
+      "FAIL": 4,
+      "FLAKY_PASS": 7
+    },
+    "verifiedPass": 649,
+    "logSha256": "09cfe14457f083c5cd64f835c1f40976f392894ab88af9948652cdcbb67a59b3",
+    "summarySha256": "2808c185e69dbc2eca15416657484d326e656686e45117dc4604183f9476c9b1",
+    "fixtureRepairs": [
+      {
+        "case": "prompt-snapshot.static.e2e.js",
+        "rawStableCharacters": 1904,
+        "normalizedStableCharacters": 1899,
+        "budgetCharacters": 1900,
+        "note": "Normalize the release identifier only for the prose budget. The real release identifier is independently asserted."
+      },
+      {
+        "case": "mission-index-scale.e2e.js",
+        "diagnosticSha256": "6f84e466dea4f3e8c1d089246b92cf2e41a34ab7e4365ae36519b2cd2ce5ce4f",
+        "note": "The cold usage index changed its usage ETag stamp while the page projection revision stayed constant. The current ETag received 304 on the next request. Performance limits and the identity of the paged snapshot remain asserted."
+      }
+    ],
+    "caseResults": [
+      {
+        "case": "acc-offline-installer.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 95,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflows-polling-visibility.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 86,
+        "verifiedPass": true
+      },
+      {
+        "case": "c2-evidence-spawn-budget.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 90,
+        "verifiedPass": true
+      },
+      {
+        "case": "css-typography-debt.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 96,
+        "verifiedPass": true
+      },
+      {
+        "case": "ec-d-closure.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 197,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-progress.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 280,
+        "verifiedPass": true
+      },
+      {
+        "case": "frontend-domains.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 178,
+        "verifiedPass": true
+      },
+      {
+        "case": "inline-script-csp-hash.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 212,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-ops-gui.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 193,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-runtime-source-evidence.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 302,
+        "verifiedPass": true
+      },
+      {
+        "case": "module-dependency-graph.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4318,
+        "verifiedPass": true
+      },
+      {
+        "case": "onboarding.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 240,
+        "verifiedPass": true
+      },
+      {
+        "case": "progress-events.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 567,
+        "verifiedPass": true
+      },
+      {
+        "case": "resume-banner-dismiss.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 99,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-cold-effects.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2195,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-r5.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4108,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-save-census.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 287,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-board.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 272,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-events.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 527,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-tools.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9218,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-brief.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 501,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay-dispatch.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 732,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-verb-coverage.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 463,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-v3-p2.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 262,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-v4-glass.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 162,
+        "verifiedPass": true
+      },
+      {
+        "case": "a11y-lint.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 31083,
+        "verifiedPass": true
+      },
+      {
+        "case": "action-model-view.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16039,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-deadlock-watchdog.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28673,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-node-wrapup.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17617,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-quality-workflow.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22793,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-run-lifecycle.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 34492,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-team-mode.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15547,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-claude-engine.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 62920,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-node-context.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12685,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-templates.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2995,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-worktree.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7214,
+        "verifiedPass": true
+      },
+      {
+        "case": "asr-transcribe.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 29261,
+        "verifiedPass": true
+      },
+      {
+        "case": "audit-log-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15020,
+        "verifiedPass": true
+      },
+      {
+        "case": "autocompact.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11509,
+        "verifiedPass": true
+      },
+      {
+        "case": "autonomy-resume.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 34861,
+        "verifiedPass": true
+      },
+      {
+        "case": "batch-output-discipline.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12595,
+        "verifiedPass": true
+      },
+      {
+        "case": "bridged-prefix-tolerance.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12619,
+        "verifiedPass": true
+      },
+      {
+        "case": "capabilities.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 63735,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint-coverage.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11688,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint-visibility.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12282,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-cmdline-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27149,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-permission-bridge-mode.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7868,
+        "verifiedPass": true
+      },
+      {
+        "case": "codebase-symbol-search.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8364,
+        "verifiedPass": true
+      },
+      {
+        "case": "composer-voice-warmup.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 39192,
+        "verifiedPass": true
+      },
+      {
+        "case": "context-compact-v2.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 33620,
+        "verifiedPass": true
+      },
+      {
+        "case": "crew-experience.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 26870,
+        "verifiedPass": true
+      },
+      {
+        "case": "debug-hypothesis.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3443,
+        "verifiedPass": true
+      },
+      {
+        "case": "desktop-probe-follow.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25332,
+        "verifiedPass": true
+      },
+      {
+        "case": "durable-json-store.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 650,
+        "verifiedPass": true
+      },
+      {
+        "case": "e4-no-usage.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12191,
+        "verifiedPass": true
+      },
+      {
+        "case": "estimate-buckets.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3510,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bot-credentials.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9719,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bot-setup.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 55085,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-human-decisions.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 97798,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 26542,
+        "verifiedPass": true
+      },
+      {
+        "case": "failover.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 42821,
+        "verifiedPass": true
+      },
+      {
+        "case": "first-chat-provider-default.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12666,
+        "verifiedPass": true
+      },
+      {
+        "case": "frontend-wave3.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 136297,
+        "verifiedPass": true
+      },
+      {
+        "case": "help-viewer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2830,
+        "verifiedPass": true
+      },
+      {
+        "case": "interactive-question.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6717,
+        "verifiedPass": true
+      },
+      {
+        "case": "interventions-cas.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 35583,
+        "verifiedPass": true
+      },
+      {
+        "case": "interventions-snapshot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9630,
+        "verifiedPass": true
+      },
+      {
+        "case": "kimi-search-policy.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 297,
+        "verifiedPass": true
+      },
+      {
+        "case": "long-tool-liveness-steer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19474,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-bridge.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7129,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-consumer-restart.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 58816,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-remote-transport.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3243,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-rendered-prepare.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2918,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-auto-proposal.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 466,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-body-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6417,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-domain-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2948,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-graph-relations.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2767,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-recall-injection.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19508,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-semantic.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4687,
+        "verifiedPass": true
+      },
+      {
+        "case": "meta-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 319,
+        "verifiedPass": true
+      },
+      {
+        "case": "migration-center.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24237,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-index-gate.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12796,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-start-race.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 39552,
+        "verifiedPass": true
+      },
+      {
+        "case": "model-menu-no-shift.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20155,
+        "verifiedPass": true
+      },
+      {
+        "case": "native-protected-image.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14911,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-precompact.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14318,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-recall-snapshot-cap.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15803,
+        "verifiedPass": true
+      },
+      {
+        "case": "onboarding-workspace.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20724,
+        "verifiedPass": true
+      },
+      {
+        "case": "orchestrate-model-select.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9399,
+        "verifiedPass": true
+      },
+      {
+        "case": "perf-config-cache.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8550,
+        "verifiedPass": true
+      },
+      {
+        "case": "personal-visits-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10186,
+        "verifiedPass": true
+      },
+      {
+        "case": "playbook-skill-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19434,
+        "verifiedPass": true
+      },
+      {
+        "case": "preflight-relative-write.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14764,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-disclosure-contract.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 38202,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-model-send-boundary.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 1468,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-public-network.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 68009,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-compact-recall.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14018,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-no-model-locale.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7765,
+        "verifiedPass": true
+      },
+      {
+        "case": "proxy-models-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4026,
+        "verifiedPass": true
+      },
+      {
+        "case": "read-pool.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24902,
+        "verifiedPass": true
+      },
+      {
+        "case": "repo-hygiene.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 47043,
+        "verifiedPass": true
+      },
+      {
+        "case": "responses-websearch-inline.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28178,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 41167,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-reducer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 243,
+        "verifiedPass": true
+      },
+      {
+        "case": "search-robust.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13380,
+        "verifiedPass": true
+      },
+      {
+        "case": "semantic-retrieval.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3495,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-artifacts-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16798,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-get-etag.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10125,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-notes-merge.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3216,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-scratchpad.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22147,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-stop-identity.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20909,
+        "verifiedPass": true
+      },
+      {
+        "case": "settings-ia.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 34981,
+        "verifiedPass": true
+      },
+      {
+        "case": "shell-session.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19453,
+        "verifiedPass": true
+      },
+      {
+        "case": "spawn-background-dag.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12255,
+        "verifiedPass": true
+      },
+      {
+        "case": "steer-interrupt.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18178,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-attachments-search.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12732,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-config-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10957,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-decisions.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 23541,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-deliverable.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8816,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-drawer-keep-frame.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16641,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-exempt-shell-send.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18059,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-handoff-recovery.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24630,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-multistep.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16461,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-no-model.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11892,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-quick-ask.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17937,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-runner.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20547,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-shell-redesign.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25889,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-signals.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 81221,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-thread-order.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20877,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-viewing-gate.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25429,
+        "verifiedPass": true
+      },
+      {
+        "case": "subagent-compaction-parity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 64751,
+        "verifiedPass": true
+      },
+      {
+        "case": "subagent-thinking-continuity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 42820,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-fact-table.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9313,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-task-evidence.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3984,
+        "verifiedPass": true
+      },
+      {
+        "case": "theme-default.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19498,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-batch.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19984,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay-nested.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12842,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-workspace-group.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25740,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-audit-fixes.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9575,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-audit-r2-steward.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25291,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-loading.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12911,
+        "verifiedPass": true
+      },
+      {
+        "case": "tools-v2.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 72836,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-polish.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10852,
+        "verifiedPass": true
+      },
+      {
+        "case": "usage-claude-cached.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8686,
+        "verifiedPass": true
+      },
+      {
+        "case": "vision-loop.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18759,
+        "verifiedPass": true
+      },
+      {
+        "case": "voice-setup.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15151,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-bound-directory-deep-path.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 385538,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-hygiene.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9386,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-production-restore.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 272564,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-session-journals.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4449,
+        "verifiedPass": true
+      },
+      {
+        "case": "workbench-memory-core.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2083,
+        "verifiedPass": true
+      },
+      {
+        "case": "workspace-picker-popover.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8197,
+        "verifiedPass": true
+      },
+      {
+        "case": "action-feedback.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 104,
+        "verifiedPass": true
+      },
+      {
+        "case": "architecture-contract-snapshots.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 477,
+        "verifiedPass": true
+      },
+      {
+        "case": "copy-path-guard.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 414,
+        "verifiedPass": true
+      },
+      {
+        "case": "desktop-dpi.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 102,
+        "verifiedPass": true
+      },
+      {
+        "case": "encrypted-storage-freeze.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 97,
+        "verifiedPass": true
+      },
+      {
+        "case": "facts.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 538,
+        "verifiedPass": true
+      },
+      {
+        "case": "health-i18n.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 176,
+        "verifiedPass": true
+      },
+      {
+        "case": "kimi-plan-ui.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 160,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-artifact-package.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 114,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-toolbox.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 119,
+        "verifiedPass": true
+      },
+      {
+        "case": "ndjson-line-feeder.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 232,
+        "verifiedPass": true
+      },
+      {
+        "case": "overlay-payload-lock.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 273,
+        "verifiedPass": true
+      },
+      {
+        "case": "prompt-snapshot.static.e2e.js",
+        "initialResult": "FAIL",
+        "elapsedMs": 936,
+        "independentReruns": [
+          {
+            "name": "prompt-snapshot.static.e2e.js",
+            "ok": false,
+            "status": 1,
+            "timedOut": false,
+            "ms": 296,
+            "receipt": "327d28d1ded71c6f79821c290d9ef82f18990c34515c5af80ed3fd8c14b1b8b0"
+          },
+          {
+            "name": "prompt-snapshot.static.e2e.js",
+            "ok": true,
+            "status": 0,
+            "timedOut": false,
+            "ms": 300,
+            "receipt": "a02eb51c929c2167d5a251d6a4319b2daf3798eb36670dbe832e7ff5f9117576"
+          }
+        ],
+        "verifiedPass": true
+      },
+      {
+        "case": "route-inventory.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 1685,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-contract.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 480,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-r6.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 33910,
+        "verifiedPass": true
+      },
+      {
+        "case": "software-engineering-prompt.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 367,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-config.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2182,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-runner.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 711,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-walkthrough.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 381,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-commission.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 200,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay-nested.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 566,
+        "verifiedPass": true
+      },
+      {
+        "case": "turn-narrative.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 431,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-v3-p3a.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 264,
+        "verifiedPass": true
+      },
+      {
+        "case": "v17-review-fixes.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 606,
+        "verifiedPass": true
+      },
+      {
+        "case": "acc-capability-gates.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 30595,
+        "verifiedPass": true
+      },
+      {
+        "case": "adaptive-budget.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9130,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-final-mailbox.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8693,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-parent-heartbeat.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20514,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-resource-wait-stop.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 32612,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-run-snapshot-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11049,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-wake.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 107374,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-claude-transient-repro.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9326,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-replan-approve.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15578,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-transient-repro.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11598,
+        "verifiedPass": true
+      },
+      {
+        "case": "anthropic-fake.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11092,
+        "verifiedPass": true
+      },
+      {
+        "case": "asr-warmup.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15582,
+        "verifiedPass": true
+      },
+      {
+        "case": "audit-w23.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11603,
+        "verifiedPass": true
+      },
+      {
+        "case": "autonomy-benchmark.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12983,
+        "verifiedPass": true
+      },
+      {
+        "case": "aux-journals-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24266,
+        "verifiedPass": true
+      },
+      {
+        "case": "boot-failure-kind.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22407,
+        "verifiedPass": true
+      },
+      {
+        "case": "bridged-read-noprompt.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 37194,
+        "verifiedPass": true
+      },
+      {
+        "case": "changes-diff.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7058,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint-gc-cache.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12281,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7506,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-context-continuity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16610,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-resume-recovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7750,
+        "verifiedPass": true
+      },
+      {
+        "case": "compaction-refetch-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10298,
+        "verifiedPass": true
+      },
+      {
+        "case": "config-mutate-mcp-parity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11482,
+        "verifiedPass": true
+      },
+      {
+        "case": "context-governance.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 781,
+        "verifiedPass": true
+      },
+      {
+        "case": "cross-thread-history.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24474,
+        "verifiedPass": true
+      },
+      {
+        "case": "deepseek-search-fetch.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2708,
+        "verifiedPass": true
+      },
+      {
+        "case": "desktop-probe-status.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17634,
+        "verifiedPass": true
+      },
+      {
+        "case": "e1-parallel-noindex.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9486,
+        "verifiedPass": true
+      },
+      {
+        "case": "e5-multiline-sse.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10156,
+        "verifiedPass": true
+      },
+      {
+        "case": "event-stream-pageshow.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15106,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bot-discovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25027,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bot-setup.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 59557,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-progress-source.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7915,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19773,
+        "verifiedPass": true
+      },
+      {
+        "case": "fake-mcp-contract.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14959,
+        "verifiedPass": true
+      },
+      {
+        "case": "first-screen-cls.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 42595,
+        "verifiedPass": true
+      },
+      {
+        "case": "goal-evolution.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3272,
+        "verifiedPass": true
+      },
+      {
+        "case": "i18n.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9114,
+        "verifiedPass": true
+      },
+      {
+        "case": "internal-mcp-cli-lifecycle.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24778,
+        "verifiedPass": true
+      },
+      {
+        "case": "interventions-changeseq.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10516,
+        "verifiedPass": true
+      },
+      {
+        "case": "judge-json-repair.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13236,
+        "verifiedPass": true
+      },
+      {
+        "case": "launcher-spaced-path.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2651,
+        "verifiedPass": true
+      },
+      {
+        "case": "loop-guard-read-exempt.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27047,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-config.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 43085,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-import-config.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9666,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-resource-config-mask.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11511,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-resource-profile.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12372,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-auto-semantic-additions.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25781,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-caller-safety.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10478,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-explicit-semantic.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3275,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-maintenance-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3093,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-recall-quality.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 462,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-subagent.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12083,
+        "verifiedPass": true
+      },
+      {
+        "case": "meta-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11742,
+        "verifiedPass": true
+      },
+      {
+        "case": "migration-records-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6351,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-index-late-materialize.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4397,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-threads.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6240,
+        "verifiedPass": true
+      },
+      {
+        "case": "monitor-incremental.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10443,
+        "verifiedPass": true
+      },
+      {
+        "case": "new-thread-engine-default.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10013,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-query.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3512,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-recall.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12457,
+        "verifiedPass": true
+      },
+      {
+        "case": "onboarding.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3394,
+        "verifiedPass": true
+      },
+      {
+        "case": "orchestration-blindspots.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8811,
+        "verifiedPass": true
+      },
+      {
+        "case": "perm-v2.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 38287,
+        "verifiedPass": true
+      },
+      {
+        "case": "plan-mode.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15439,
+        "verifiedPass": true
+      },
+      {
+        "case": "playbooks.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22984,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-audio-send-boundary.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2373,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-failure.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 69857,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-model-tool-result.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16052,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-text-export.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 21798,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-compact.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 25312,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-pairing-repair.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 26321,
+        "verifiedPass": true
+      },
+      {
+        "case": "rail-reconcile.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28145,
+        "verifiedPass": true
+      },
+      {
+        "case": "readfiletail-torntail.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 984,
+        "verifiedPass": true
+      },
+      {
+        "case": "resource-awareness.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 750,
+        "verifiedPass": true
+      },
+      {
+        "case": "resume-dangling.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8311,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 46905,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-steward.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 31237,
+        "verifiedPass": true
+      },
+      {
+        "case": "self-check.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14207,
+        "verifiedPass": true
+      },
+      {
+        "case": "semantic-unavailable-fallback.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19544,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-atomic.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14479,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-id-path-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12738,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-notes.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5256,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-search-background.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 55084,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-storage-v2.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18408,
+        "verifiedPass": true
+      },
+      {
+        "case": "settings-skills.browser.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 60700,
+        "verifiedPass": true
+      },
+      {
+        "case": "simple-mode.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20643,
+        "verifiedPass": true
+      },
+      {
+        "case": "ssrf-hardening.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 490,
+        "verifiedPass": true
+      },
+      {
+        "case": "steering-claude.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 70904,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-attachments.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25661,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-content-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28130,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-decisions.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15358,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-delivery-history.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16461,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-drawer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 32145,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-eyes.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4879,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-inbox-integrity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 34781,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-multistep.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 45619,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-notify.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5100,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-quickask-board.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16301,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-settings-scope.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 21753,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-shell-wave1.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 29362,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-stop-receipts.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20498,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-thread-title.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19061,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-workspace-affinity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28293,
+        "verifiedPass": true
+      },
+      {
+        "case": "subagent-net-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 760,
+        "verifiedPass": true
+      },
+      {
+        "case": "subagent.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 68223,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-parallel-cap.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10277,
+        "verifiedPass": true
+      },
+      {
+        "case": "surface-hardening-w2.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17921,
+        "verifiedPass": true
+      },
+      {
+        "case": "theme.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 171,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-brief.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 38146,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 23528,
+        "verifiedPass": true
+      },
+      {
+        "case": "todo-loopback.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12773,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-audit-r2-dev.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7179,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-dispatch-hardening.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11836,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-result-bounds.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5960,
+        "verifiedPass": true
+      },
+      {
+        "case": "turn-stop-supersede.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 43630,
+        "verifiedPass": true
+      },
+      {
+        "case": "uimode-style.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15642,
+        "verifiedPass": true
+      },
+      {
+        "case": "usage-dashboard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 244,
+        "verifiedPass": true
+      },
+      {
+        "case": "voice-learn.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16526,
+        "verifiedPass": true
+      },
+      {
+        "case": "wait-primitive.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10797,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-completed-claim-recovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 168635,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-key-rewrap.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 79781,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-production-upload.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28159,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-settings.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11316,
+        "verifiedPass": true
+      },
+      {
+        "case": "workbench-memory.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16227,
+        "verifiedPass": true
+      },
+      {
+        "case": "workspace-resolve.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11003,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-mode-v2.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 432,
+        "verifiedPass": true
+      },
+      {
+        "case": "asr-config-ui.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 166,
+        "verifiedPass": true
+      },
+      {
+        "case": "copy-terms.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 196,
+        "verifiedPass": true
+      },
+      {
+        "case": "desktop-shell.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 100,
+        "verifiedPass": true
+      },
+      {
+        "case": "engine-env-brief.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 673,
+        "verifiedPass": true
+      },
+      {
+        "case": "finalize-segments.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 169,
+        "verifiedPass": true
+      },
+      {
+        "case": "i18n-en-terms.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 126,
+        "verifiedPass": true
+      },
+      {
+        "case": "live-full-text.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 174,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-runtime-inventory.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 157,
+        "verifiedPass": true
+      },
+      {
+        "case": "mermaid-render.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 616,
+        "verifiedPass": true
+      },
+      {
+        "case": "net-token-replay.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 110,
+        "verifiedPass": true
+      },
+      {
+        "case": "overlay-update-gui.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 152,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-reasoning-effort-ui.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 87,
+        "verifiedPass": true
+      },
+      {
+        "case": "runtime-optimization.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 907,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-lifecycle.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 369,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-r7.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 1294,
+        "verifiedPass": true
+      },
+      {
+        "case": "start-experience.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 132,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-conversation.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 239,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-settings.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 321,
+        "verifiedPass": true
+      },
+      {
+        "case": "streaming-responsiveness.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 172,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay-admission.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 408,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay-retirement.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 620,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-bugfix.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 176,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-v3-p3b.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 239,
+        "verifiedPass": true
+      },
+      {
+        "case": "workflow-combination.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 496,
+        "verifiedPass": true
+      },
+      {
+        "case": "acceptance-provenance.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5934,
+        "verifiedPass": true
+      },
+      {
+        "case": "adversarial-w21.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 316,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-loop.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15552,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-parent-mailbox.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17790,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-role-openai.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9924,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-steer-node.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18944,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-audit-fixes.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19190,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-editor-ui.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 364,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-replan-review.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11160,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-ui-progress.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9312,
+        "verifiedPass": true
+      },
+      {
+        "case": "anthropic-gateway-setup.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9346,
+        "verifiedPass": true
+      },
+      {
+        "case": "attachment-http-roundtrip.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 65804,
+        "verifiedPass": true
+      },
+      {
+        "case": "audit.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8751,
+        "verifiedPass": true
+      },
+      {
+        "case": "autonomy-grant.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10143,
+        "verifiedPass": true
+      },
+      {
+        "case": "background-completion.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13876,
+        "verifiedPass": true
+      },
+      {
+        "case": "boot-resume-parallel.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10571,
+        "verifiedPass": true
+      },
+      {
+        "case": "budget-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 81101,
+        "verifiedPass": true
+      },
+      {
+        "case": "chat-stream-remount.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17995,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint-mcpchild.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15043,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11476,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-exe-resolve.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12795,
+        "verifiedPass": true
+      },
+      {
+        "case": "cli-probe-stall.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15754,
+        "verifiedPass": true
+      },
+      {
+        "case": "composer-session-races.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 21245,
+        "verifiedPass": true
+      },
+      {
+        "case": "config-providers-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9964,
+        "verifiedPass": true
+      },
+      {
+        "case": "context-window.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11483,
+        "verifiedPass": true
+      },
+      {
+        "case": "data-profile.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 798,
+        "verifiedPass": true
+      },
+      {
+        "case": "derived-index-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3632,
+        "verifiedPass": true
+      },
+      {
+        "case": "dns-rebind.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8019,
+        "verifiedPass": true
+      },
+      {
+        "case": "e2-append-system-prompt.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19293,
+        "verifiedPass": true
+      },
+      {
+        "case": "economics-shadow.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7192,
+        "verifiedPass": true
+      },
+      {
+        "case": "evidence-claims-m4-benchmark.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 595,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bot-gateway.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2285,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-control.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 70523,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-retention.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16827,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-channel-delivery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5295,
+        "verifiedPass": true
+      },
+      {
+        "case": "file-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8731,
+        "verifiedPass": true
+      },
+      {
+        "case": "foreign-turn-busy-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 29270,
+        "verifiedPass": true
+      },
+      {
+        "case": "harness-friction.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16745,
+        "verifiedPass": true
+      },
+      {
+        "case": "ia.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8462,
+        "verifiedPass": true
+      },
+      {
+        "case": "intervention-mission-gate.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27947,
+        "verifiedPass": true
+      },
+      {
+        "case": "interventions-persist.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24148,
+        "verifiedPass": true
+      },
+      {
+        "case": "kimi-agent-cli.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 56138,
+        "verifiedPass": true
+      },
+      {
+        "case": "live-full-text.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11654,
+        "verifiedPass": true
+      },
+      {
+        "case": "loop-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12186,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-consumer-relay.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 42492,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-import-origin.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 36761,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-image-http-lifecycle.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8962,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-active-scope.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18853,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-batch-card.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 39505,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-check-persist.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7576,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-graph-auto-proposal.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4376,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-meta-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3662,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-scope-card.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 33972,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-veto-precedence.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3073,
+        "verifiedPass": true
+      },
+      {
+        "case": "metrics-panel.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9051,
+        "verifiedPass": true
+      },
+      {
+        "case": "migration-skill-backups-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 224259,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-playbook-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4267,
+        "verifiedPass": true
+      },
+      {
+        "case": "missions-readmodel.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11016,
+        "verifiedPass": true
+      },
+      {
+        "case": "multi-session-parallel.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9221,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-full-restore.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15884,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-recall-realhistory.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 793,
+        "verifiedPass": true
+      },
+      {
+        "case": "offline-upgrade-drill.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5815,
+        "verifiedPass": true
+      },
+      {
+        "case": "openai-engine.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16155,
+        "verifiedPass": true
+      },
+      {
+        "case": "overlay-update-core.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 247835,
+        "verifiedPass": true
+      },
+      {
+        "case": "permission-plain.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28538,
+        "verifiedPass": true
+      },
+      {
+        "case": "playbook-reuse.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27956,
+        "verifiedPass": true
+      },
+      {
+        "case": "port-fallback.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 23867,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-bot-disclosure.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7506,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-label-truncation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4115,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-preparation-stop.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 67081,
+        "verifiedPass": true
+      },
+      {
+        "case": "protected-document-video.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11924,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-custom-headers.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3061,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-protocol-display.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22957,
+        "verifiedPass": true
+      },
+      {
+        "case": "rail-session-search.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 85606,
+        "verifiedPass": true
+      },
+      {
+        "case": "reading-continuation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 37270,
+        "verifiedPass": true
+      },
+      {
+        "case": "responses-fake.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11156,
+        "verifiedPass": true
+      },
+      {
+        "case": "rewind.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 21355,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-api.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 23486,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-tasks-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 28672,
+        "verifiedPass": true
+      },
+      {
+        "case": "semantic-loop-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14257,
+        "verifiedPass": true
+      },
+      {
+        "case": "server-ownership.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 47567,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-bulk-cleanup.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8490,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-index.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19561,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-permission-mode.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 52773,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-search.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18252,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-turn-core.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18863,
+        "verifiedPass": true
+      },
+      {
+        "case": "settings-wave1.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 32692,
+        "verifiedPass": true
+      },
+      {
+        "case": "skills-registry.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24086,
+        "verifiedPass": true
+      },
+      {
+        "case": "stale-source-badge.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18402,
+        "verifiedPass": true
+      },
+      {
+        "case": "steering.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16640,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-background-hold.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6558,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-continue-unfinished.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 55079,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-deferred-notice.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17188,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-delivery.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 35472,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-exempt-delegation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 40715,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-global-health.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27736,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-inbox.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 55432,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-new-conversation.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17092,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-preroute.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 41079,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-read-routing.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10419,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-settings-scope.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3411,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-shell.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12701,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-stop-respected.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3811,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-thread-workspace.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4093,
+        "verifiedPass": true
+      },
+      {
+        "case": "storage-steward.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7118,
+        "verifiedPass": true
+      },
+      {
+        "case": "subagent-retry-after.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9399,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-call-policy.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7805,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-refine.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8407,
+        "verifiedPass": true
+      },
+      {
+        "case": "surface-hardening-w2.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19776,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-arbiter.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 54782,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-commission.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14261,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22312,
+        "verifiedPass": true
+      },
+      {
+        "case": "todo-summary.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7114,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-audit-r2-files.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3714,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-dispatch.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2209,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-result-render.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8861,
+        "verifiedPass": true
+      },
+      {
+        "case": "turn-undo.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13592,
+        "verifiedPass": true
+      },
+      {
+        "case": "upload-range.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3579,
+        "verifiedPass": true
+      },
+      {
+        "case": "usage-ledger.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9030,
+        "verifiedPass": true
+      },
+      {
+        "case": "voice-learn.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4296,
+        "verifiedPass": true
+      },
+      {
+        "case": "web-cache-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2894,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-encryption-experimental.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14696,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-maintenance-runtime.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 38625,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-recovery-foundation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8199,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-status-backup-moved.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10603,
+        "verifiedPass": true
+      },
+      {
+        "case": "workbench-self-status.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6105,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-team-budget.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2336,
+        "verifiedPass": true
+      },
+      {
+        "case": "browser-mcp.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2061,
+        "verifiedPass": true
+      },
+      {
+        "case": "cost-zero.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 95,
+        "verifiedPass": true
+      },
+      {
+        "case": "durable-state-inventory.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 438,
+        "verifiedPass": true
+      },
+      {
+        "case": "eol-policy.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11457,
+        "verifiedPass": true
+      },
+      {
+        "case": "fixture-home.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4367,
+        "verifiedPass": true
+      },
+      {
+        "case": "i18n.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2379,
+        "verifiedPass": true
+      },
+      {
+        "case": "manifest-ranges.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 255,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-runtime-notices.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 229,
+        "verifiedPass": true
+      },
+      {
+        "case": "model-menu-classes.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 139,
+        "verifiedPass": true
+      },
+      {
+        "case": "new-thread-engine-default.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 329,
+        "verifiedPass": true
+      },
+      {
+        "case": "process-safety.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 1314,
+        "verifiedPass": true
+      },
+      {
+        "case": "rail-pocket.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 139,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-calendar-editor.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 253,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduled-playbooks-permissions.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 334,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-ui.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 427,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-avatar.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 108,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-drawer.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 210,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-shell.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 240,
+        "verifiedPass": true
+      },
+      {
+        "case": "thinking-boundary.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 117,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-relay-contract.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 260,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-image-inline.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 146,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-v3-p1.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 223,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-v3-wave1.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 239,
+        "verifiedPass": true
+      },
+      {
+        "case": "workflow-editor-v2.static.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 206,
+        "verifiedPass": true
+      },
+      {
+        "case": "action-feedback.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19795,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-coordination.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14676,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-mode-v2.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 101131,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-quality-gates.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 744,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-roles.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19739,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-subturn-loop-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12360,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-budget-finalizer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10517,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-monitor-ui.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 185,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workflow-replan.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11553,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-workspace-changes.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 32520,
+        "verifiedPass": true
+      },
+      {
+        "case": "anthropic-provider-setup.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 42873,
+        "verifiedPass": true
+      },
+      {
+        "case": "audit-desktop-records.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4205,
+        "verifiedPass": true
+      },
+      {
+        "case": "auth-deny-default.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9306,
+        "verifiedPass": true
+      },
+      {
+        "case": "autonomy-pause.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 361,
+        "verifiedPass": true
+      },
+      {
+        "case": "background-ledger-work-data.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10150,
+        "verifiedPass": true
+      },
+      {
+        "case": "bridge-cancel-timeout.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12147,
+        "verifiedPass": true
+      },
+      {
+        "case": "c2-deterministic-evidence.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 468,
+        "verifiedPass": true
+      },
+      {
+        "case": "chat-ux-wave1.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 66418,
+        "verifiedPass": true
+      },
+      {
+        "case": "checkpoint-reviewed-restore.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 22769,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-cli-bridged-read-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8608,
+        "verifiedPass": true
+      },
+      {
+        "case": "claude-models-cache.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16752,
+        "verifiedPass": true
+      },
+      {
+        "case": "cli-semantic-lifetime.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 128,
+        "verifiedPass": true
+      },
+      {
+        "case": "composer-voice-stream.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 41809,
+        "verifiedPass": true
+      },
+      {
+        "case": "config-read-safety.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18176,
+        "verifiedPass": true
+      },
+      {
+        "case": "credential-vault.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 30423,
+        "verifiedPass": true
+      },
+      {
+        "case": "data-root-migration.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 42042,
+        "verifiedPass": true
+      },
+      {
+        "case": "desktop-lifetime.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9265,
+        "verifiedPass": true
+      },
+      {
+        "case": "dom-contract.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 520,
+        "verifiedPass": true
+      },
+      {
+        "case": "e3-engine-switch-continuity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14344,
+        "verifiedPass": true
+      },
+      {
+        "case": "engine-env-runtime.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27537,
+        "verifiedPass": true
+      },
+      {
+        "case": "exec-result-cache.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 30419,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bot-portable-recovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17593,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-group-decisions.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11012,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-bots-retention.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12199,
+        "verifiedPass": true
+      },
+      {
+        "case": "external-code-diff.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13644,
+        "verifiedPass": true
+      },
+      {
+        "case": "file-text-encoding.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9046,
+        "verifiedPass": true
+      },
+      {
+        "case": "frontend-wave2.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 60090,
+        "verifiedPass": true
+      },
+      {
+        "case": "help-menu.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3730,
+        "verifiedPass": true
+      },
+      {
+        "case": "index-dedup.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17579,
+        "verifiedPass": true
+      },
+      {
+        "case": "interventions-c4.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11324,
+        "verifiedPass": true
+      },
+      {
+        "case": "interventions-pool.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25538,
+        "verifiedPass": true
+      },
+      {
+        "case": "kimi-prompt-parts.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 415,
+        "verifiedPass": true
+      },
+      {
+        "case": "locale-en-us.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 34568,
+        "verifiedPass": true
+      },
+      {
+        "case": "manuals.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 196,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-consumer-resources.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 241277,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-ops-closure.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25182,
+        "verifiedPass": true
+      },
+      {
+        "case": "media-image-ocr-budget-source.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 284,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-auto-proposal-api.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10316,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-batch-proposal.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11865,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-cli-relay.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27272,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-graph-maintenance.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3715,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-preflight-stale-core.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2558,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-scope.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16010,
+        "verifiedPass": true
+      },
+      {
+        "case": "mermaid-viewer.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20151,
+        "verifiedPass": true
+      },
+      {
+        "case": "migration-center.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25985,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-index-boot-race.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 26244,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-result.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25225,
+        "verifiedPass": true
+      },
+      {
+        "case": "model-execution-identity.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13594,
+        "verifiedPass": true
+      },
+      {
+        "case": "native-media-boundaries.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7431,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-messages.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10314,
+        "verifiedPass": true
+      },
+      {
+        "case": "observation-recall-replay.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 133,
+        "verifiedPass": true
+      },
+      {
+        "case": "onboard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19415,
+        "verifiedPass": true
+      },
+      {
+        "case": "openai-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12842,
+        "verifiedPass": true
+      },
+      {
+        "case": "parallel-read-island.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 53641,
+        "verifiedPass": true
+      },
+      {
+        "case": "permission-survives-reload.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 26712,
+        "verifiedPass": true
+      },
+      {
+        "case": "playbook-reuse.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12963,
+        "verifiedPass": true
+      },
+      {
+        "case": "prefix-layout.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 68644,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-channels.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 42751,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-managed-mcp.e2e.js",
+        "initialResult": "FAIL",
+        "elapsedMs": 247444,
+        "independentReruns": [
+          {
+            "name": "privacy-managed-mcp.e2e.js",
+            "ok": true,
+            "status": 0,
+            "timedOut": false,
+            "ms": 85719,
+            "receipt": "41b12ee1b4a9309b1fef4efd1266ada39bc9722422c8c77325ec09ad48f058df"
+          }
+        ],
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-protocols.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 230762,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-api-style.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14604,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-model-switch.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16535,
+        "verifiedPass": true
+      },
+      {
+        "case": "provider-turnloop-hardening.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 33892,
+        "verifiedPass": true
+      },
+      {
+        "case": "rail-tool-height.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 21762,
+        "verifiedPass": true
+      },
+      {
+        "case": "reject-attribution.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19871,
+        "verifiedPass": true
+      },
+      {
+        "case": "responses-websearch-fake.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16378,
+        "verifiedPass": true
+      },
+      {
+        "case": "run-health.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19336,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-crash.e2e.js",
+        "initialResult": "FAIL",
+        "elapsedMs": 179548,
+        "independentReruns": [
+          {
+            "name": "scheduler-crash.e2e.js",
+            "ok": true,
+            "status": 0,
+            "timedOut": false,
+            "ms": 40698,
+            "receipt": "327d28d1ded71c6f79821c290d9ef82f18990c34515c5af80ed3fd8c14b1b8b0"
+          }
+        ],
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 52636,
+        "verifiedPass": true
+      },
+      {
+        "case": "semantic-owner-observation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7109,
+        "verifiedPass": true
+      },
+      {
+        "case": "service-match.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 29032,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-delete-agent-runs.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9906,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-notes-inject.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 30349,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-rewind-execution.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12316,
+        "verifiedPass": true
+      },
+      {
+        "case": "session-stop-execution.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9220,
+        "verifiedPass": true
+      },
+      {
+        "case": "settings-catalog.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 47977,
+        "verifiedPass": true
+      },
+      {
+        "case": "shell-mcp-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8472,
+        "verifiedPass": true
+      },
+      {
+        "case": "source-fields.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13060,
+        "verifiedPass": true
+      },
+      {
+        "case": "start-error-surface.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 25051,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-answer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9096,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-catalogs.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4551,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-contract-guard.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7968,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-deferred-permission.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 51435,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-delivery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 4392,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-exempt-no-swap.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 11795,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-guardrails.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20382,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-memory.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9470,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-new-conversation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9699,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-presence-gate.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 58414,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-relay-channels.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 27694,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-settings.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12118,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-side-collapse.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18526,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-task-decisions.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 2062,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-tools.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 23566,
+        "verifiedPass": true
+      },
+      {
+        "case": "store-walkthrough-w1.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8780,
+        "verifiedPass": true
+      },
+      {
+        "case": "subagent-thinking-continuity.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 32613,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-entity-check.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 21520,
+        "verifiedPass": true
+      },
+      {
+        "case": "summary-single-shot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5912,
+        "verifiedPass": true
+      },
+      {
+        "case": "team-pool-mailbox.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18211,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-batch.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8173,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-index-visibility.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 24129,
+        "verifiedPass": true
+      },
+      {
+        "case": "thread-switch-race.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16609,
+        "verifiedPass": true
+      },
+      {
+        "case": "token-bootstrap-csp.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3605,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-audit-r2-meta.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8639,
+        "verifiedPass": true
+      },
+      {
+        "case": "tool-invoke-promote.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 8456,
+        "verifiedPass": true
+      },
+      {
+        "case": "toolbox-discovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 59983,
+        "verifiedPass": true
+      },
+      {
+        "case": "ui-misc-wave1.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 19692,
+        "verifiedPass": true
+      },
+      {
+        "case": "usage-accum.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6081,
+        "verifiedPass": true
+      },
+      {
+        "case": "usage-subagent-ledger.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7108,
+        "verifiedPass": true
+      },
+      {
+        "case": "voice-lexicon.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 5477,
+        "verifiedPass": true
+      },
+      {
+        "case": "websearch.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10621,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-full-snapshot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13359,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-production-maintenance.e2e.js",
+        "initialResult": "FLAKY_PASS",
+        "elapsedMs": 373377,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-root-authority.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12834,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-successor-handshake.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 1098,
+        "verifiedPass": true
+      },
+      {
+        "case": "workflow-editor-inspector.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10963,
+        "verifiedPass": true
+      },
+      {
+        "case": "a11y-walkthrough.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16730,
+        "verifiedPass": true
+      },
+      {
+        "case": "agent-node-limits.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 39644,
+        "verifiedPass": true
+      },
+      {
+        "case": "autonomy-durability.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 32694,
+        "verifiedPass": true
+      },
+      {
+        "case": "boot-listen-budget.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3786,
+        "verifiedPass": true
+      },
+      {
+        "case": "classic-window-live-steer.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 33504,
+        "verifiedPass": true
+      },
+      {
+        "case": "composer-voice.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 53156,
+        "verifiedPass": true
+      },
+      {
+        "case": "dom-screenshot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10188,
+        "verifiedPass": true
+      },
+      {
+        "case": "dom-smoke.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 7092,
+        "verifiedPass": true
+      },
+      {
+        "case": "ec-d-performance.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9960,
+        "verifiedPass": true
+      },
+      {
+        "case": "event-stream-client.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 110796,
+        "verifiedPass": true
+      },
+      {
+        "case": "event-stream-replay.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16069,
+        "verifiedPass": true
+      },
+      {
+        "case": "event-stream.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13043,
+        "verifiedPass": true
+      },
+      {
+        "case": "focus-rail.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 44709,
+        "verifiedPass": true
+      },
+      {
+        "case": "keyboard-walkthrough.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18733,
+        "verifiedPass": true
+      },
+      {
+        "case": "live-full-text.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 53717,
+        "verifiedPass": true
+      },
+      {
+        "case": "memory-preflight-snapshot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 13928,
+        "verifiedPass": true
+      },
+      {
+        "case": "migration-native-short-rename.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 10728,
+        "verifiedPass": true
+      },
+      {
+        "case": "migration-skill-backup-representation.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 130681,
+        "verifiedPass": true
+      },
+      {
+        "case": "mission-index-scale.e2e.js",
+        "initialResult": "FAIL",
+        "elapsedMs": 16190,
+        "independentReruns": [
+          {
+            "name": "mission-index-scale.e2e.js",
+            "ok": false,
+            "status": 1,
+            "timedOut": false,
+            "ms": 7910,
+            "receipt": "08fe0d52a45c21a07c63dfea99509a2861c5e4e0c827dd89242a585eb11697be"
+          },
+          {
+            "name": "mission-index-scale.e2e.js",
+            "ok": true,
+            "status": 0,
+            "timedOut": false,
+            "ms": 7827,
+            "receipt": "ae224193bf0cc3532da5e95da15658edffb066974c90223513e45910319e15a5"
+          }
+        ],
+        "verifiedPass": true
+      },
+      {
+        "case": "one-workbench-frame.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 18235,
+        "verifiedPass": true
+      },
+      {
+        "case": "perf.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3641,
+        "verifiedPass": true
+      },
+      {
+        "case": "quiet-card-snooze.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9280,
+        "verifiedPass": true
+      },
+      {
+        "case": "quiet-card-typing.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17067,
+        "verifiedPass": true
+      },
+      {
+        "case": "quiet-card.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 31908,
+        "verifiedPass": true
+      },
+      {
+        "case": "rail-pocket.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 34028,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-ready-queue.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14137,
+        "verifiedPass": true
+      },
+      {
+        "case": "scheduler-ui.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 17840,
+        "verifiedPass": true
+      },
+      {
+        "case": "shell-mode-late-config.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16796,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-board.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 26748,
+        "verifiedPass": true
+      },
+      {
+        "case": "steward-shell-pixels.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 12861,
+        "verifiedPass": true
+      },
+      {
+        "case": "walkthrough-round1.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20341,
+        "verifiedPass": true
+      },
+      {
+        "case": "walkthrough-round2.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16730,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-cold-failure-recovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 90383,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-cold-operations.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 129293,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-cold-preserved-snapshot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 15720,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-completed-intent-recovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 275807,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-migration-preserved-source.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9932,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-owned-source-recovery.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 183476,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-preserved-snapshot.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6816,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-production-enable.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 68755,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-production-restore-encrypted.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 201028,
+        "verifiedPass": true
+      },
+      {
+        "case": "work-data-production-restore.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 90632,
+        "verifiedPass": true
+      },
+      {
+        "case": "workbench-thread-head.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 14570,
+        "verifiedPass": true
+      }
+    ]
+  },
+  "p0m2": {
+    "selected": 14,
+    "excluded": 1,
+    "receiptSha256": "d1830029bc2deb3f90261cfad7b69355d946fcca734cef429f20ccc6d18595ec",
+    "stdoutSha256": "0e91a1d85ce082a0c184354dbe31da6503dd61c0c48b5384f5fcc600402b20bf",
+    "verifiedPass": 14,
+    "caseResults": [
+      {
+        "case": "composer-voice-stream.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 45667,
+        "verifiedPass": true
+      },
+      {
+        "case": "composer-voice-warmup.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 35842,
+        "verifiedPass": true
+      },
+      {
+        "case": "composer-voice.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 59303,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-consumer-relay.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 30908,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-consumer-resources.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 244144,
+        "verifiedPass": true
+      },
+      {
+        "case": "mcp-consumer-restart.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 59006,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-audio-send-boundary.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 3287,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-bot-disclosure.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 6926,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-channels.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 20662,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-failure.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 90470,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-managed-mcp.e2e.js",
+        "initialResult": "FAIL",
+        "elapsedMs": 121808,
+        "independentReruns": [
+          {
+            "name": "privacy-managed-mcp.e2e.js",
+            "ok": true,
+            "status": 0,
+            "timedOut": false,
+            "ms": 85719,
+            "receipt": "41b12ee1b4a9309b1fef4efd1266ada39bc9722422c8c77325ec09ad48f058df"
+          }
+        ],
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-text-export.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 16435,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-bot-disclosure.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 9275,
+        "verifiedPass": true
+      },
+      {
+        "case": "privacy-failure.browser.e2e.js",
+        "initialResult": "PASS",
+        "elapsedMs": 85773,
+        "verifiedPass": true
+      }
+    ]
+  }
+}

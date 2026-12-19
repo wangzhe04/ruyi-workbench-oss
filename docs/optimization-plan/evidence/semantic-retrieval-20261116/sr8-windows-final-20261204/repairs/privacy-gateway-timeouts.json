@@ -1,0 +1,85 @@
+{
+  "current": [
+    {
+      "attempt": 1,
+      "durationSeconds": 123.235,
+      "stdoutLines": 22,
+      "passed": 22,
+      "failed": 0,
+      "stderrBytes": 0,
+      "lastLine": "PASS MENU light/768/steward: Escape uses the existing close and focus-return behavior",
+      "stdoutSha256": "cf68bcbaf4f1910fc5e2dcf45a059966de6b8ec410fee5317c8202a45046a2be",
+      "overlappingHarnessChildren": [
+        "session-notes-inject.e2e.js",
+        "semantic-loop-guard.e2e.js",
+        "session-rewind-execution.e2e.js",
+        "steward-drawer.e2e.js",
+        "steward-eyes.e2e.js",
+        "session-stop-execution.e2e.js",
+        "server-ownership.e2e.js",
+        "session-bulk-cleanup.e2e.js",
+        "steward-inbox-integrity.e2e.js",
+        "session-index.e2e.js",
+        "steward-multistep.e2e.js",
+        "settings-catalog.browser.e2e.js",
+        "steward-notify.e2e.js",
+        "shell-mcp-guard.e2e.js",
+        "steward-quickask-board.e2e.js",
+        "source-fields.e2e.js",
+        "session-permission-mode.e2e.js",
+        "steward-settings-scope.browser.e2e.js",
+        "session-search.e2e.js",
+        "start-error-surface.e2e.js"
+      ]
+    },
+    {
+      "attempt": 2,
+      "durationSeconds": 124.686,
+      "stdoutLines": 75,
+      "passed": 75,
+      "failed": 0,
+      "stderrBytes": 0,
+      "lastLine": "PASS UX10b scrolling to the trial textarea leaves its actual input surface visible and clickable above the footer",
+      "stdoutSha256": "3d2b24fecdbbf90f9fac74a954d8cab0d0496fc31c2052082250390d8f4490b2",
+      "overlappingHarnessChildren": [
+        "steward-settings-scope.browser.e2e.js",
+        "session-search.e2e.js",
+        "start-error-surface.e2e.js",
+        "session-turn-core.e2e.js",
+        "steward-shell-wave1.browser.e2e.js",
+        "steward-answer.e2e.js",
+        "steward-stop-receipts.browser.e2e.js",
+        "steward-catalogs.e2e.js",
+        "steward-contract-guard.e2e.js",
+        "steward-thread-title.e2e.js",
+        "settings-wave1.browser.e2e.js",
+        "steward-workspace-affinity.e2e.js",
+        "subagent-net-tools.e2e.js",
+        "steward-deferred-permission.e2e.js",
+        "settings-wave1.browser.e2e.js",
+        "steward-delivery.e2e.js",
+        "subagent.e2e.js"
+      ]
+    }
+  ],
+  "historical": [
+    {
+      "receipt": "docs/optimization-plan/evidence/acceptance-round2-20261115/privacy-gateway-receipt.json.gz",
+      "sourceSha256": "6201d8813ce01ed9fb07cfe803398bae3d7d23881d104e31d7a9d2b9194740c7",
+      "budgetMs": 120000,
+      "seconds": 79.438,
+      "exitCode": 0,
+      "lastLine": "PRIVACY GATEWAY E2E: ALL PASS"
+    },
+    {
+      "receipt": "docs/optimization-plan/evidence/package-acceptance-20261116/navigation-retest/privacy-gateway/receipt.json.gz",
+      "sourceSha256": "6201d8813ce01ed9fb07cfe803398bae3d7d23881d104e31d7a9d2b9194740c7",
+      "budgetMs": 120000,
+      "seconds": 80.468,
+      "exitCode": 0,
+      "lastLine": "PRIVACY GATEWAY E2E: ALL PASS"
+    }
+  ],
+  "interpretation": "The two current timeouts end at different stages; receipt timing only bounds visibility between assertions. Check original 120s in the existing exclusive group at the actual frozen release and retain all assertions.",
+  "stockTimeoutMs": 120000
+}

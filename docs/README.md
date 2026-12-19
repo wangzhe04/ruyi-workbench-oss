@@ -1,8 +1,8 @@
 # 如意文档导航
 
-现行产品基线为 3.0.1，当前研发重点是 3.x 管家体验与功能扩展。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
+现行已发布基线为 3.0.1。PR #58 已合入；3.1 暂不发布，先完成 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md) 纳入的原未完成范围。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
 
-Ruyi ships Chinese and English user and deployment guides. Historical design and audit records remain in their original language. Current planning focuses on Steward improvements in the 3.x series; 4.0 is not scheduled.
+Ruyi ships Chinese and English user and deployment guides. Historical design and audit records remain in their original language. 3.1 remains unreleased while the completion and privacy roadmap is implemented; 4.0 is not scheduled.
 
 ## 使用与部署
 
@@ -20,12 +20,24 @@ Ruyi ships Chinese and English user and deployment guides. Historical design and
 | 入口 | 状态与用途 |
 |---|---|
 | [发布与迭代路线](OPTIMIZATION-ROADMAP.md) | 当前发布基线、未发布内容和下一步范围 |
-| [3.x 管家六轮迭代方案](optimization-plan/62-steward-3x-iterations.md) | 待实施；优先级、工作包、依赖、验收和暂缓项 |
+| [3.1 补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | 当前执行入口；范围、隐私支持边界、依赖与发布门 |
+| [3.1 后续实施交接](optimization-plan/92-3.1-implementation-handoff.md) | 6.1 Sol 接手：实施批次、代码入口、设计约束、依赖与验收 |
+| [恢复演练保留读取与安全清理](optimization-plan/103-m3-native-rehearsal-preserved-20261103.md) | 2026-11-03有限交付：原生演练及240秒长回归双轮、生产维护/恢复；最终unit/static通过，M3后续继续 |
+| [冷维护快照保留读取接线](optimization-plan/102-m3-cold-preserved-snapshot-20261103.md) | 2026-11-03前片：原生双轮、单件新240秒双轮、生产维护/恢复；原首红保留，完整M3/3.1仍待 |
+| [子代理窗口与体验修正](optimization-plan/95-context-window-and-ux-fixes.md) | 子代理上下文窗口、撤回失败提示、管家默认模型调查 |
+| [M3-2 加密存储适配](optimization-plan/94-m3-2-encrypted-storage-adapter.md) | 受管记录存储边界、独立工作数据主钥、默认关闭的开关与首个族接线 |
+| [M3-1 工作数据加密冻结](optimization-plan/93-m3-1-encrypted-storage-freeze.md) | 存储族清册、独立密钥用途、v2 envelope、迁移/唯一权威合同与合成性能基线 |
+| [代码规模与合理精简审计](optimization-plan/87-code-size-and-simplification-audit.md) | 当前基线统计、重复机制与精简候选；实施安排见 86 |
+| [M1 隐私边界原型](optimization-plan/88-privacy-m1-prototypes.md) | 外发清册、CLI 隔离与本地媒体实验；已验证与未完成分别记录 |
+| [音频修复与 CLI 隔离续验](optimization-plan/89-audio-and-cli-isolation-followup.md) | 音频发送和配置竞态、LPAC/网关验证、ASR 可选范围 |
+| [独立命名空间与成本裁决](optimization-plan/91-independent-namespace-cost-decision.md) | VM 依赖、实现/部署成本、暂缓边界与 Claude HTTP 基线 |
+| [Claude 与严格文件边界验证](optimization-plan/90-claude-and-filesystem-feasibility.md) | 原生 Claude 启动障碍、LPAC 文件反例、受限令牌及进程回收调查 |
+| [3.x 管家分轮设计](optimization-plan/62-steward-3x-iterations.md) | 既有旅程与采用门来源；旧版本归属和候选排期由 86 更新 |
 | [优化方案目录](optimization-plan/README.md) | 当前方案、候选研究、历史设计分别列出 |
 | [CHANGELOG](../CHANGELOG.md) | 面向用户的发布与未发布变化 |
 | [3.0.1 发布说明](release-notes/v3.0.1.md) | 2026-10-16 发布基线；[HARD-51 实测与逐题数据](benchmarks/hard51-2026-10-15/README.md) · [English report](benchmarks/hard51-2026-10-15/README_EN.md) |
 | [3.0 正式版](release-notes/v3.0.0.md) | 2026-10-08 发布范围；[预览一](release-notes/v3.0.0-preview.1.md)、[预览二](release-notes/v3.0.0-preview.2.md)、[预览三](release-notes/v3.0.0-preview.3.md)保留原发布口径 |
-| [Traveler 概念](TRAVELER-CONCEPT.md) | 历史探索，4.0 暂缓定案；不属于当前承诺 |
+| [Traveler 概念](archive/TRAVELER-CONCEPT.md) | 历史探索，4.0 暂缓定案；不属于当前承诺 |
 
 ## 开发与扩展
 
@@ -41,7 +53,7 @@ Ruyi ships Chinese and English user and deployment guides. Historical design and
 | 技能与一键任务 | [技能目录](../ruyi-workbench/docs/SKILLS-CATALOG_CN.md)；随包技能正文属于运行时资源，按功能变更维护 |
 | 测试 | [离线 harness](../dev-harness/README.md) · [提示词评测](../dev-harness/prompt-benchmark/README.md) · [语音评测](../dev-harness/bench-voice/README.md) |
 | 多语言 | [中文约定](i18n/README.md) · [English](i18n/README_EN.md) · [字符串目录](i18n/STRING-CATALOG.md) |
-| 视觉语言 | [V4 设计基线](UI-DESIGN-V4.md)，现行交互形态以产品和浏览器测试为准 |
+| 视觉语言 | [V4 设计基线](UI-DESIGN-V4.md) · [原型与历史夹具](mockups/README.md)，现行交互形态以产品和浏览器测试为准 |
 | 文档维护 | [文档分类与维护规则](DOCUMENTATION-GUIDE.md) |
 
 ## 架构清册
@@ -50,6 +62,7 @@ Ruyi ships Chinese and English user and deployment guides. Historical design and
 
 | 清册 | 维护方式 |
 |---|---|
+| [管家持续监工与长任务恢复](architecture/steward-supervision.md) | 唤醒、持久委托、1M 上下文与运行限制审计 |
 | [路由](architecture/route-inventory.md) | node dev-harness/route-inventory.js |
 | [模块依赖](architecture/module-dependency-graph.md) | node dev-harness/module-dependency-graph.js --write |
 | [架构契约快照](architecture/architecture-contract-snapshots.md) | 生成命令见该文页首 |
@@ -59,6 +72,6 @@ Ruyi ships Chinese and English user and deployment guides. Historical design and
 
 ## 历史记录
 
-[归档目录](archive/README.md)收录旧路线、退役界面和历次决策。[旧交办台概念](UI-VNEXT-CONCEPT.md)已经由管家与工作台两视角替代，其数据契约仍有沿用；不能将旧壳层的搁置误读为 3.0 产品尚未发布。
+[归档目录](archive/README.md)收录旧路线、退役界面和历次决策；[69 篇历史方案](archive/optimization-plan/README.md)与现行规划分开存放。[旧交办台概念](archive/UI-VNEXT-CONCEPT.md)已经由管家与工作台两视角替代，其数据契约仍有沿用；不能将旧壳层的搁置误读为 3.0 产品尚未发布。
 
-[2026-09-23 审计](RELEASE-3.0-AUDIT-2026-09-23.md)、[2026-10-08 审计](RELEASE-3.0-AUDIT-2026-10-08.md)、[源码阅读记录](../ruyi-workbench/docs/SOURCE_REVIEW_CN.md)和[视觉审阅记录](../VISUAL-REVIEW.md)均是带基线的历史证据。已修复与尚未验证的项目按原文及后续提交核对，不按文档存在与否判定完成。
+[2026-09-23 审计](archive/RELEASE-3.0-AUDIT-2026-09-23.md)、[2026-10-08 审计](archive/RELEASE-3.0-AUDIT-2026-10-08.md)、[源码阅读记录](archive/SOURCE_REVIEW_CN.md)和[视觉审阅记录](archive/VISUAL-REVIEW.md)均是带基线的历史证据。已修复与尚未验证的项目按原文及后续提交核对，不按文档存在与否判定完成。

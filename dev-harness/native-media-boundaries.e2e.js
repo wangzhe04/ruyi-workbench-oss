@@ -85,13 +85,15 @@ async function imageLoop(engine, vision, attachments = false) {
     if (!first || !later) return;
     const sent = imageParts(first.messages), retained = imageParts(later.messages);
     ok(sent.length === (vision ? 3 : 0) && (!vision || pixels.every(b => sent.some(p => p.image_url.url.endsWith(b)))), `${label}: every fresh image reaches the first request`);
-    ok(retained.length === (vision ? 2 : 0) && (!vision || !retained.some(p => p.image_url.url.endsWith(pixels[0]))), `${label}: subsequent text-only tool iteration retains at most two old images`);
+    // RC.11 retains all small batches until the byte budget is exhausted.
+    const urls = parts => parts.map(p => p.image_url.url);
+    ok(JSON.stringify(urls(retained)) === JSON.stringify(urls(sent)), `${label}: later text-only iteration preserves the complete in-budget image batch`);
     const toolMessages = first.messages.filter(m => m.role === 'tool');
     ok(toolMessages.every(m => pixels.every(b => !m.content.includes(b))), `${label}: tool JSON contains no base64 pixels`);
     if (!vision) ok(toolMessages.length === 3 && toolMessages.every(m => /model has no vision/.test(m.content)), `${label}: non-vision placeholders remain explicit`);
     if (engine === 'main') {
       const saved = await srv.loadSession(session.id);
-      ok(imageParts(saved.providerHistory).length <= 2, `${label}: saved history obeys the image budget`);
+      ok(JSON.stringify(urls(imageParts(saved.providerHistory))) === JSON.stringify(urls(sent)), `${label}: saved history preserves exactly the in-budget images`);
     }
   } finally { await fake.close(); }
 }

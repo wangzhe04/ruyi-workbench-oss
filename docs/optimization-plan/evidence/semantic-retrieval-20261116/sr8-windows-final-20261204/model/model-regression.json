@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "kind": "sr8-real-model-regression",
+  "source": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "package": {
+    "file": "Ruyi-slim.zip",
+    "bytes": 254887390,
+    "sha256": "1b862b9edb710d98753395a3ab3a52b784afdba581bfd4515d0d397180a66776",
+    "files": 985
+  },
+  "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "completeCases": [
+    {
+      "stage": "node",
+      "assertions": 43,
+      "frozenHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "executedHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "log": "node-01.log.gz"
+    },
+    {
+      "stage": "exe",
+      "assertions": 43,
+      "frozenHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "executedHarnessSha256": "c86d13dd71dea33a57a4be2faadfd21d25e1ddf9a331f7e9ba9f6e21d172aa10",
+      "log": "exe-01.log.gz"
+    },
+    {
+      "stage": "consumers",
+      "assertions": 14,
+      "frozenHarnessSha256": "9bae8c49725b319046a9d4c979ff08f0e4d60a5354a696c7f1ec6edde2d0c5c2",
+      "executedHarnessSha256": "f02ef9e2a5392ac47ef665f6eb2e9b50d938ae2a41b0e3f5473fe17f69c476a3",
+      "log": "consumers-01.log.gz"
+    },
+    {
+      "stage": "cli",
+      "assertions": 2,
+      "frozenHarnessSha256": "e78da8e413d95a93737486ac416b4fdf4f4c80806eb6bdad0e69d4beee576538",
+      "executedHarnessSha256": "e78da8e413d95a93737486ac416b4fdf4f4c80806eb6bdad0e69d4beee576538",
+      "log": "cli-01.log.gz"
+    },
+    {
+      "stage": "sidebar",
+      "assertions": 17,
+      "frozenHarnessSha256": "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c",
+      "executedHarnessSha256": "0b05e16d634d78017b6ad5d1a13c9287322042cfab6a9760285aeca862833e5c",
+      "log": "sidebar-03.log.gz"
+    }
+  ],
+  "checksPassed": 119,
+  "firstRunIssues": {
+    "stage": "sidebar",
+    "attempts": [
+      {
+        "number": 1,
+        "passLines": 4,
+        "log": "sidebar-01.log.gz"
+      },
+      {
+        "number": 2,
+        "passLines": 4,
+        "log": "sidebar-02.log.gz"
+      }
+    ],
+    "observed": "Twice the isolated standalone Edge child exited 0 before it offered a CDP target. Neither attempt reached the page. Frozen run-all browser-scope helper enabled on the third attempt; same probe and package, new dedicated profile, 17 checks passed.",
+    "secondDirectAttempt": "A local orchestration edit failed to read UTF-8 under the default code page, and the unchanged direct runner repeated before the correction. Both receipts are included."
+  },
+  "cli": "Source server identical to package server; packaged Node, production-generated absolute profile for the packaged model; real Windows CLI graceful handler and Ctrl+C PseudoConsole. Both source processes and their models were gone and private homes removed.",
+  "consumerRouting": "Historical SR3 probe changed only its one server digest pin. A synthetic loopback chat provider issues tool calls; the real packaged backend retrieves and checks the source.",
+  "sidebar": "Actual Edge with a fresh disposable profile. Partial to complete coverage, authorized current source reread, and original hit in visible viewport.",
+  "packageFilesBeforeAndAfter": 985,
+  "corpus": "Synthetic fixtures. Independent quality holdouts were not read or executed.",
+  "archive": {
+    "file": "model-regression-logs.zip",
+    "bytes": 21910,
+    "sha256": "b686368951985fd3af8766bd97b143ccb5375a08cbebc8f510eb2b0a968a7e83",
+    "members": {
+      "cli-01.json": "9cae2443be4969a87f16806b04a6691a2130dae85b1cb819d55e7565d100815b",
+      "cli-01.log.gz": "4a005c5b6d109c283563a69de0b4c88ed5a2177fc8ee5427eff5802e1d2d3b18",
+      "consumer-and-cli-observations.json": "097a25cd7b12e73a19ecec34b04fcbfeb5056911e82e30b1655a6e29db844b7a",
+      "consumers-01.json": "7f2bee97e515e5136e07fb2b57a355312b039492cc4d9778eae13c8e13e5dc89",
+      "consumers-01.log.gz": "a8d6511b151d98668cdefca85eeb521fd146c3412ea8238a23718b5c139bab60",
+      "exe-01.json": "725346c0d22cc906a0b4246a2e0fe25d270bc8256dc18de2f1ad55f9e66d7157",
+      "exe-01.log.gz": "a1ecb119de4683b516f54704e8f76a460b0b035e7e3ae1ab9ee8bba7d5baad99",
+      "node-01.json": "9bb3aaa4ef08f73f62fd554b9f07ddfd2a444005a1e39e5b6041dc6ea5368edf",
+      "node-01.log.gz": "a1ecb119de4683b516f54704e8f76a460b0b035e7e3ae1ab9ee8bba7d5baad99",
+      "replay.py": "91ac2c101b2d9e090744e463f3207b2a7b32d2b1413f71133714f27a5e4fc5d2",
+      "sidebar-01.json": "d3a0825f20be52d36c28d6b7805b452e05d95f92e37237be4daa2cbbb7ac084c",
+      "sidebar-01.log.gz": "f8f459131aa952770281b2297e11b426594db9efdaf1975e13127776d6e585fd",
+      "sidebar-02.json": "72b5f31de4917d1256e07c25e60cb2c8f2df5eed58a2dac5ae4b84d3390818b2",
+      "sidebar-02.log.gz": "f8f459131aa952770281b2297e11b426594db9efdaf1975e13127776d6e585fd",
+      "sidebar-03.json": "05ce2f7f0afccb512134fb5f5c025f8cebe6ead015f92b40e89eebdb3928eb28",
+      "sidebar-03.log.gz": "fc36b404ebaede93fcc04118df19f340f4b545bb3943161a543d8575d160e1ff",
+      "snapshot-after.json": "8cbf694ab74c6ebca585e3694f4be04abd31a6334912a918a5677bc9123d2b64",
+      "snapshot-before.json": "48f10352edcbe26c0f7904573105600647b8d4940a0ea2a780eca5f1b791cde9"
+    }
+  },
+  "replay": "At frozen checkout, extract replay.py and invoke it with --work <fresh-directory> --repo <checkout> --pkg <extracted-Slim> for each stage in order: snapshot-before, node, exe, consumers, sidebar --runner-browser-scope, cli, snapshot-after. For historical standalone Edge behavior omit --runner-browser-scope."
+}

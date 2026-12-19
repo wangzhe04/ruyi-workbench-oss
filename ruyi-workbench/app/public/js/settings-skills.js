@@ -39,14 +39,13 @@ export function residentGhostIds(rows, residentIds) {
   return out;
 }
 
-// 一行常驻开关该是什么样：on=当前是否常驻；locked=不能再开（名额满了且这行本来没开）；unavailable=技能当下用不了
-// （技能库里同一口径：不可用的技能不让动常驻开关）。disabled = 二者任一。
+// 依赖不可用或名额已满时禁止新增，已常驻的仍能关闭以释放名额。
 export function residentSwitchState(entry, residentIds, max) {
   const ids = Array.isArray(residentIds) ? residentIds : [];
   const on = ids.includes(entry && entry.id);
   const unavailable = Boolean(entry) && entry.available === false;
   const locked = !on && ids.length >= max;
-  return { on, unavailable, locked, disabled: unavailable || locked };
+  return { on, unavailable, locked, disabled: (!on && unavailable) || locked };
 }
 
 // 「内置」与「用户存的」一键任务分开。服务端给每条标了 builtin（true=只来自内置、没有用户文件）；

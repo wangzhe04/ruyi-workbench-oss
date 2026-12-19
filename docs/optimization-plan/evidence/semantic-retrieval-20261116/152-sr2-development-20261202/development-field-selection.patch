@@ -1,0 +1,14 @@
+--- a/ruyi-workbench/app/src/06ha-semantic-retrieval.js
++++ b/ruyi-workbench/app/src/06ha-semantic-retrieval.js
+@@ -382,7 +382,10 @@
+       const field = rows[item.index].fieldKey;
+       if (!bestByField.has(field)) bestByField.set(field, item);
+     }
+-    const selected = globalComplete ? order.slice(0, CONTRACT.topK).map(item => item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
++    const windowCounts = new Map();
++    for (const row of rows) windowCounts.set(row.fieldKey, 1 + (windowCounts.get(row.fieldKey) || 0));
++    const adjusted = item => item.score - .02 * Math.log(windowCounts.get(rows[item.index].fieldKey));
++    const selected = globalComplete ? [...bestByField.values()].filter(item => item.score >= CONTRACT.threshold).sort((a,b) => adjusted(b) - adjusted(a)).slice(0,5).map(item=>item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
+     function* evidence(index, wholeField, role, lexicalKey = null) {
+       let source = yield* resolved(index, wholeField);
+       if (!source) { sourceUnknown = true;if(role==='semantic')accepted[index]=null; if (lexicalKey !== null) lexicalDecisions.set(lexicalKey, null); if(rows[index].metadata)metadataDecisions.set(rows[index].fieldKey,null); return; }

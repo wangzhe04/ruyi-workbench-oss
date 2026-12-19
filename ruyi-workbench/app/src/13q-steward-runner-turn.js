@@ -36,6 +36,7 @@ const stewardDecideNudged = new Set();
 // hunt2-steward ①:排队等槽位的用户回合(到达先后;只有排头能认领。见 runStewardTurn 的等待循环)。
 const stewardUserWaiters = [];
 async function runStewardTurn(input) {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-turn')) return WorkDataMaintenanceHooks.run('steward-turn', () => runStewardTurn(...arguments));
   const generation = stewardRunnerRuntime.conversationGeneration;
   const opts = (input && typeof input === 'object') ? input : {};
   const trigger = opts.trigger === 'external' ? 'external' : opts.trigger === 'inbox' ? 'inbox' : 'user';
@@ -186,7 +187,7 @@ function stewardDelegationReceiptLabel(result, title) {
   const labels = (result && result.exemptDelegation && Array.isArray(result.exemptDelegation.labels))
     ? result.exemptDelegation.labels.map(stewardSanitizeText).filter(Boolean) : [];
   const kinds = labels.length ? `「${labels.join('」「')}」` : '';
-  const where = title ? ` · 线程「${stewardSanitizeText(title).slice(0, 24)}」` : '';
+  const where = title ? ` · 线程「${sessionTextPrefix(stewardSanitizeText(title), 24)}」` : '';   // 150 P1:落进管家历史,截断不切开敏感值
   return `代批${kinds}${where}`;
 }
 function stewardMergeDelegationReceipts(executedRows, delegationToolCalls, titleOf) {
@@ -265,7 +266,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         source: 'steward',
         engineRoute: ensured.route,
         // 收件箱回合的这条 user 消息【不是用户本人说的话】:origin 随会话正文落盘,
-        // steward_memory_write 的来源校验据此确定性拒绝它(13g stewardSourceIsUserMessage)。
+        // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
         messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs: events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN) }
           : trigger === 'external' ? { origin: 'external-owner', externalSource: entry.externalSource } : null,
         requestMeta: { steward: true, trigger, ...(trigger === 'external' ? { external: entry.externalSource } : {}) },
@@ -367,16 +368,25 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 修前传的是回合开始前 ensureStewardSession 装载的那份会话对象,turnSeq 还停在上一回合 —— 同一回合里读过网页打下的污点(键 t N)
   // 在这里查成 t(N-1):查不到本回合的,反而可能查到上一回合的。按本回合的序号给一份浅拷贝(只用作 ctx,不落盘)。
   const actionSession = (turn && Number(turn.turnSeq) > 0) ? { ...session, turnSeq: Number(turn.turnSeq) } : session;
+  const directReceipts = turnToolCalls.map(call => ({ tool: call.name, args: call.input || {}, result: call.result }));
   const actionRows = parsedReply.actions.length
-    ? await stewardExecuteActions(parsedReply.actions, actionSession, config, trigger, selfServeTargets, entry.externalActor)
+    ? await stewardExecuteActions(parsedReply.actions, actionSession, config, trigger, selfServeTargets, entry.externalActor, directReceipts)
     : [];
   // 127 波 2-quater B2:回合里工具直调的代批补进回执(上面已取出)。顺序按事情发生的先后:自理(模型之前)→
   // 回合里的工具调用 → 回合结束后执行的结构化 actions。没有代批时 delegationRows 为空,executed 与修前逐元素相同。
   const delegationRows = stewardMergeDelegationReceipts(selfServe.executed.concat(actionRows), delegationCalls, delegationTitleOf);
-  const executed = selfServe.executed.concat(settingReceipts, delegationRows, actionRows);
+  // 直调创建也需要可导航的回执。只投影实际创建的线程，不把委托原文再写进摘要。
+  const launched = new Map();
+  for (const { tool, result } of directReceipts) {
+    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask') && result?.sessionId
+        && (result.ok === true || result.reason === 'launch_unconfirmed')) {
+      const { ok, sessionId, missionId, kind, reason, created, error, undoRef } = result;
+      launched.set(sessionId, { tool, label: stewardActLabel(tool, {}), result: { ok, sessionId, missionId, kind, reason, created, error, undoRef } });
+    }
+  }
+  const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows);
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
-  const directReceipts = turnToolCalls.map(call => ({ tool: call.name, args: call.input || {}, result: call.result }));
   const acts = stewardDowngradeActions(executed, parsedReply.acts, directReceipts);
   if (trigger === 'user') {
     const prepared = turnToolCalls.find(call => call.name === 'steward_bot_setup' && call.input?.op === 'prepare'
@@ -491,24 +501,23 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 // 收件箱驱动:116b 每轮写完箱子调 onInboxBatch,这里做 5 秒去抖后起一个收件箱回合。
 // ────────────────────────────────────────────────────────────────────────────
 // hunt2-steward ③:收件箱回合失败(端点不通 / 引擎不可用)时这一批事件回到队列【头部】,下一次排空
-// 先处理它们 —— 修前它们在定时器里被 splice 出去之后就再也没人管。重试有界:同一条事件最多再试
-// STEWARD_INBOX_TURN_RETRY_MAX 次,端点长期不通时不会每 5 秒空转一次到天荒地老;超过就放弃并记审计
-// (事件本身仍在收件箱落盘的账里,到访摘要照样看得见它)。次数记在 WeakMap 上,不改事件对象的形状。
-const STEWARD_INBOX_TURN_RETRY_MAX = 3;
+// 先处理它们。失败按指数退避、最长一分钟重判，不再因端点暂时不可用三次就丢掉监工机会。
 const stewardInboxRetryCounts = new WeakMap();
 function stewardRequeueFailedInboxBatch(events, reason) {
   if (stewardRunnerRuntime.stopped) return;
   const keep = [];
-  let dropped = 0;
   for (const evt of (Array.isArray(events) ? events : [])) {
     if (!evt || typeof evt !== 'object') continue;
-    const tries = (stewardInboxRetryCounts.get(evt) || 0) + 1;
-    if (tries > STEWARD_INBOX_TURN_RETRY_MAX) { dropped += 1; continue; }
+    const tries = Math.min(6, (stewardInboxRetryCounts.get(evt) || 0) + 1);
     stewardInboxRetryCounts.set(evt, tries);
-    keep.push(evt);
+    if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
   }
   if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
-  logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped });
+  logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+}
+function stewardInboxRetryDelay(events) {
+  const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
+  return tries ? Math.min(60000, 1000 * 2 ** tries) : 0;
 }
 // 116-3 P1-10:排空是【自持】的。修前只有「轮询器又写了新的一批」才会排一次定时器,于是一次大批量
 // 积压超过 30 条之后,只要活动很快安静下来,剩下的条目会一直躺在内存队列里没人处理(而且是纯内存态,
@@ -574,12 +583,12 @@ function stewardHoldViewedEvents(batch) {
   }
   return run;
 }
-function stewardScheduleInboxDrain() {
+function stewardScheduleInboxDrain(retryDelayMs = 0) {
   if (stewardRunnerRuntime.inflight?.kind === 'reset') return;
   if (stewardRunnerRuntime.stopped) return;
   if (!stewardRunnerRuntime.queue.length) return;
   // 116-4:去抖时长由【队列内容】决定,不由调用方决定 —— 五个调用点一行都不用改,新语义自动覆盖全部。
-  const delay = stewardInboxDebounceMs(stewardRunnerRuntime.queue);
+  const delay = Math.max(stewardInboxDebounceMs(stewardRunnerRuntime.queue), Number(retryDelayMs) || 0);
   if (stewardRunnerRuntime.debounceTimer) {
     // 已经排着的那个更快或一样快:不动。更慢:重排 —— 否则一条先到的普通通知会把速查答案一起按住 5 秒。
     if (delay >= stewardRunnerRuntime.debounceMs) return;
@@ -588,18 +597,23 @@ function stewardScheduleInboxDrain() {
   }
   stewardRunnerRuntime.debounceMs = delay;
   const timer = setTimeout(() => {
+    if (!stewardRunnerRuntime.queue.length) { stewardRunnerRuntime.debounceTimer = null; stewardRunnerRuntime.debounceMs = -1; return; }
+    const drain = () => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
     if (stewardRunnerRuntime.stopped) return;
     const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
     void runStewardTurn({ trigger: 'inbox', events: batch }).then(
-      // 熔断(停机 / 小时窗触顶 / 日费用触顶 / 无进展退避)时【不】自排下一轮:那一路会把这批事件
-      // 原样退回队列,再排就是一个 5 秒一次的空转循环,而解除熔断的条件(用户说话)本来就会在
-      // 用户回合收尾时踢一次排空。其余情况(含 steward.busy 与引擎不可用)照常接着排。
-      result => { if (!(result && result.circuit)) stewardScheduleInboxDrain(); },
-      () => { /* 抛错不自排:等下一批新事件或下一次用户回合 */ },
+      // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
+      result => { stewardScheduleInboxDrain(result?.circuit ? 60000 : stewardInboxRetryDelay(batch)); },
+      () => {
+        stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
+        stewardScheduleInboxDrain(stewardInboxRetryDelay(batch));
+      },
     );
+    };
+    if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.continueOwner) void WorkDataMaintenanceHooks.continueOwner(stewardRunnerRuntime, drain).catch(() => {}); else drain();
   }, delay);
   if (timer && typeof timer.unref === 'function') timer.unref();
   stewardRunnerRuntime.debounceTimer = timer;
@@ -608,6 +622,8 @@ function stewardOnInboxBatch(rows) {
   if (stewardRunnerRuntime.stopped) return;
   const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
   if (!list.length) return;
+  // 新事实代表新的处置机会，历史上几次「无需动作」不能把后来的线程交付和待决一起封死。
+  stewardRunnerRuntime.noProgress = 0;
   stewardRunnerRuntime.queue.push(...list);
   stewardScheduleInboxDrain();
 }
@@ -619,10 +635,43 @@ function stewardOnInboxBatch(rows) {
 // 等一次模型往返,也不该因为端点不通就什么都看不到。
 // ────────────────────────────────────────────────────────────────────────────
 function stewardVisitsDir() { return path.join(stewardDir(), STEWARD_VISITS_DIR); }
+const stewardArchiveChains = new Map(); // one read/persist/truncate transaction per conversation
 
 // 归档文件名:ISO 时间戳里的 ':' 与 '.' 在 Windows 文件名里非法,换成 '-'(§CONTRIBUTING 第 4 条)。
 function stewardVisitFileName(at) {
   return String(at || nowIso()).replace(/[:.]/g, '-') + '.json';
+}
+
+function stewardVisitStore(file) {
+  const name = path.basename(String(file || ''));
+  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
+  return WorkDataStore.createText({
+    file: () => file,
+    purpose: 'memory', schema: STEWARD_VISIT_SCHEMA, scopeId: STEWARD_SESSION_ID,
+    recordId: 'visit:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
+    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
+    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
+    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
+    writeJson: atomicWriteJson,
+    validateSealedText: text => {
+      const raw = JSON.parse(text);
+      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schema === STEWARD_VISIT_SCHEMA
+        && raw.sessionId === STEWARD_SESSION_ID && Array.isArray(raw.messages));
+    },
+  });
+}
+
+async function stewardUnusedVisitFile(baseFile) {
+  for (let collision = 0; ; collision++) {
+    const file = collision ? baseFile.replace(/\.json$/, '-' + makeId('archive') + '-' + collision + '.json') : baseFile;
+    try { await stewardVisitStore(file).read(); }
+    catch (error) {
+      if (error && error.code === 'ENOENT') return file;
+      throw error; // unreadable ciphertext or an occupied/unreadable path is never permission to overwrite
+    }
+    // Existing plaintext or an authenticated archive remains untouched. The process-wide archive
+    // chain prevents a second local archiver from claiming the same missing path before it persists.
+  }
 }
 
 async function stewardTrimVisits() {
@@ -695,72 +744,85 @@ async function stewardResetConversation() {
 //   forever : 不归档不清空。
 // 返回 { archived, file, kept }。
 async function stewardArchiveConversation(config, startedAt, options = {}) {
-  const retention = options.reset === true ? 'visit' : String((config && config.stewardConversationRetention) || 'visit');
-  if (retention === 'forever') return { archived: 0, file: '', kept: -1 };
-  const session = await loadSession(STEWARD_SESSION_ID).catch(() => null);
-  if (!session) return { archived: 0, file: '', kept: 0 };
-  if (options.generation !== undefined && options.generation !== stewardRunnerRuntime.conversationGeneration) throw new Error('conversation changed');
-  const baseGen = Number(session.rewindGen) || 0;   // 128b:归档文件与截断必须基于同一份正文
-  const messages = Array.isArray(session.messages) ? session.messages : [];
-  if (!messages.length && !options.reset) return { archived: 0, file: '', kept: 0 };
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const keepFrom = retention === '24h'
-    ? messages.findIndex(m => {
-      const at = Date.parse(String((m && m.createdAt) || ''));
-      return Number.isFinite(at) && at >= cutoff;
-    })
-    : messages.length;
-  const splitAt = keepFrom < 0 ? messages.length : keepFrom;
-  const archived = messages.slice(0, splitAt);
-  if (!archived.length && !options.reset) return { archived: 0, file: '', kept: messages.length };
-  const at = nowIso();
-  const file = path.join(stewardVisitsDir(), options.reset ? stewardVisitFileName(at).replace('.json', '-' + makeId('reset') + '.json') : stewardVisitFileName(startedAt || at));
-  await fsp.mkdir(stewardVisitsDir(), { recursive: true });
-  await atomicWriteJson(file, {
-    schema: STEWARD_VISIT_SCHEMA,
-    sessionId: STEWARD_SESSION_ID,
-    startedAt: String(startedAt || ''),
-    archivedAt: at,
-    retention,
-    messages: archived,
-    ...(options.reset ? { sessionNotes: await readSessionNotes(STEWARD_SESSION_ID) } : {}),
+  return runKeyedChain(stewardArchiveChains, STEWARD_SESSION_ID, async () => {
+    const retention = options.reset === true ? 'visit' : String((config && config.stewardConversationRetention) || 'forever');
+    if (retention === 'forever') return { archived: 0, file: '', kept: -1 };
+    const session = await loadSession(STEWARD_SESSION_ID).catch(error => {
+      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      return null;
+    });
+    if (!session) return { archived: 0, file: '', kept: 0 };
+    if (options.generation !== undefined && options.generation !== stewardRunnerRuntime.conversationGeneration) throw new Error('conversation changed');
+    const baseGen = Number(session.rewindGen) || 0;   // 128b:归档文件与截断必须基于同一份正文
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    if (!messages.length && !options.reset) return { archived: 0, file: '', kept: 0 };
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const keepFrom = retention === '24h'
+      ? messages.findIndex(m => {
+        const at = Date.parse(String((m && m.createdAt) || ''));
+        return Number.isFinite(at) && at >= cutoff;
+      })
+      : messages.length;
+    const splitAt = keepFrom < 0 ? messages.length : keepFrom;
+    const archived = messages.slice(0, splitAt);
+    if (!archived.length && !options.reset) return { archived: 0, file: '', kept: messages.length };
+    const at = nowIso();
+    const baseFile = path.join(stewardVisitsDir(), options.reset ? stewardVisitFileName(at).replace('.json', '-' + makeId('reset') + '.json') : stewardVisitFileName(startedAt || at));
+    await fsp.mkdir(stewardVisitsDir(), { recursive: true });
+    const file = await stewardUnusedVisitFile(baseFile);
+    const archive = {
+      schema: STEWARD_VISIT_SCHEMA,
+      sessionId: STEWARD_SESSION_ID,
+      startedAt: String(startedAt || ''),
+      archivedAt: at,
+      retention,
+      messages: archived,
+      ...(options.reset ? { sessionNotes: await readSessionNotes(STEWARD_SESSION_ID) } : {}),
+    };
+    // Preserve the old JSON bytes while OFF. While ON, sealing must finish before live truncation.
+    await stewardVisitStore(file).write(JSON.stringify(archive, null, 2));
+    // 正文按保留策略截断。providerHistory 与消息不是一一对应(工具轮次更多),整段清空是唯一
+    // 安全的做法:留半截会让下一回合带着孤儿 tool_calls 去请求(strict provider 直接 400)。
+    // 128b:修前是裸 saveSession(...).catch —— 被撤回闸丢掉时,归档文件已经写了、会话里那几条却还在(同一段对话存两份,
+    // 下次拜访再归档一次)。现在截断带 expectGen 走 mutateSession:期间撤回过,或正文头部已不是刚归档的那几条,就不截断,
+    // 并把刚写的归档文件删掉 —— 归档先写、截断后做的次序不变(截断之前归档一定已经在盘上,不会两头都没有)。
+    let kept = messages.length - splitAt;
+    let truncated = false;
+    let storageError = null;
+    try {
+      const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
+        if (options.generation !== undefined && options.generation !== stewardRunnerRuntime.conversationGeneration) return { abort: 'conversation_changed' };
+        const now = Array.isArray(fresh.messages) ? fresh.messages : [];
+        const samePrefix = now.length >= splitAt && archived.every((m, i) => now[i] && now[i].createdAt === m.createdAt && now[i].role === m.role);
+        if (!samePrefix) return { abort: 'prefix_changed' };
+        fresh.messages = now.slice(splitAt);
+        fresh.providerHistory = [];
+        fresh.providerHistoryCursor = fresh.messages.length;
+        fresh.autoCompactWatermark = 0;
+        if (options.reset) {
+          fresh.summary = '';
+          fresh.claudeSessionId = null;
+          fresh.attachments = [];
+          delete fresh.stewardTaint;
+        }
+        kept = fresh.messages.length;
+        return undefined;
+      }, { writer: 'steward_archive', expectGen: baseGen, saveOpts: { shrinkBody: true, ...(options.reset ? { rewindBump: true, throwIfStale: true } : {}) } });   // 有意截短:不让 saveSession 当旧副本补回
+      truncated = Boolean(written && written.ok);
+    } catch (error) {
+      truncated = false;
+      if (String(error && error.code || '').startsWith('work_data')) storageError = error;
+    }
+    if (!truncated) {
+      await fsp.unlink(file).catch(() => {});
+      logEvent({ kind: 'steward_archive_rolled_back', sessionId: STEWARD_SESSION_ID, archived: archived.length });
+      if (storageError) throw storageError;
+      if (options.reset) throw new Error('conversation reset could not persist');
+      return { archived: 0, file: '', kept: messages.length };
+    }
+    await stewardTrimVisits();
+    return { archived: archived.length, file: path.basename(file), kept };
   });
-  // 正文按保留策略截断。providerHistory 与消息不是一一对应(工具轮次更多),整段清空是唯一
-  // 安全的做法:留半截会让下一回合带着孤儿 tool_calls 去请求(strict provider 直接 400)。
-  // 128b:修前是裸 saveSession(...).catch —— 被撤回闸丢掉时,归档文件已经写了、会话里那几条却还在(同一段对话存两份,
-  // 下次拜访再归档一次)。现在截断带 expectGen 走 mutateSession:期间撤回过,或正文头部已不是刚归档的那几条,就不截断,
-  // 并把刚写的归档文件删掉 —— 归档先写、截断后做的次序不变(截断之前归档一定已经在盘上,不会两头都没有)。
-  let kept = messages.length - splitAt;
-  let truncated = false;
-  try {
-    const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
-      if (options.generation !== undefined && options.generation !== stewardRunnerRuntime.conversationGeneration) return { abort: 'conversation_changed' };
-      const now = Array.isArray(fresh.messages) ? fresh.messages : [];
-      const samePrefix = now.length >= splitAt && archived.every((m, i) => now[i] && now[i].createdAt === m.createdAt && now[i].role === m.role);
-      if (!samePrefix) return { abort: 'prefix_changed' };
-      fresh.messages = now.slice(splitAt);
-      fresh.providerHistory = [];
-      fresh.providerHistoryCursor = fresh.messages.length;
-      fresh.autoCompactWatermark = 0;
-      if (options.reset) {
-        fresh.summary = '';
-        fresh.claudeSessionId = null;
-        fresh.attachments = [];
-        delete fresh.stewardTaint;
-      }
-      kept = fresh.messages.length;
-      return undefined;
-    }, { writer: 'steward_archive', expectGen: baseGen, saveOpts: { shrinkBody: true, ...(options.reset ? { rewindBump: true, throwIfStale: true } : {}) } });   // 有意截短:不让 saveSession 当旧副本补回
-    truncated = Boolean(written && written.ok);
-  } catch { truncated = false; }
-  if (!truncated) {
-    await fsp.unlink(file).catch(() => {});
-    logEvent({ kind: 'steward_archive_rolled_back', sessionId: STEWARD_SESSION_ID, archived: archived.length });
-    if (options.reset) throw new Error('conversation reset could not persist');
-    return { archived: 0, file: '', kept: messages.length };
-  }
-  await stewardTrimVisits();
-  return { archived: archived.length, file: path.basename(file), kept };
 }
 
 // 确定性到访摘要:自上次到访以来的收件箱事件按七类归纳成 ≤5 条人话,再加 123-M2 的【承诺三项】。
@@ -776,7 +838,8 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
 const STEWARD_COMMITMENT_TEXT = Object.freeze({
   upcoming: n => `${n} 件定时任务 24 小时内要触发`,
   missed: n => `${n} 件定时任务过期或结果未知`,
-  needsYou: n => `${n} 件定时任务等你批准`,
+  // needs_you 不只是「等你批准」:还有「操作可能已经执行、先核对」(06j SCHEDULER_MAY_HAVE_EXECUTED),统称「等你处理」。
+  needsYou: n => `${n} 件定时任务等你处理`,
 });
 const STEWARD_COMMITMENT_I18N = Object.freeze({
   upcoming: 'stewardShell.digest.commitment.upcoming',
@@ -1020,7 +1083,6 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
 // ════════════════════════════════════════════════════════════════════════════
 // 117l-A1-fix (1):第五种目标状态 'queued'(在仲裁器队列里等着开跑)。它排在 steer 之前 ——
 // 见 stewardRelayChannelFor 里那段头注。
-const STEWARD_RELAY_CHANNELS = Object.freeze(['answer', 'permission', 'queued', 'steer', 'turn']);
 // hunt2-steward ②:递话撞上「回合起步 / 收尾」窗口时最多等多久再重判(见 stewardRelayDeliver)。
 const STEWARD_RELAY_SETTLE_WAIT_MS = 5000;
 
@@ -1255,11 +1317,10 @@ async function stewardRunActOnce(act, config) {
   // 用户【亲自】按下的按钮:自理清单不适用(那是「管家该不该主动做」的清单),但目标线程权限与
   // 永久豁免清单照旧由 13g 内部裁决 —— 管家不会因为用户点了一下就获得放宽权限的能力。
   // 116-2e:`userPressed` 的【唯一】来源就是这一行 —— 用户在界面上亲手按下了这个按钮。
-  // 只有 steward_config_set 与 steward_skill_toggle 的「须确认」判定读它;stewardMayAct、
-  // 永久豁免清单与线程权限判定一概不读(06i 契约注释与 steward-tools.static ⑦ 机械看住)。
+  // 配置和技能确认、桌面权限放宽与手动重跑读取它。读点由 06i 契约与 steward-tools.static ⑦ 锁定。
   // 116-3 P0-2:trigger:'user' —— 用户就站在这个按钮前面,线程族的「无人值守」闸门不适用。
   // 它与 userPressed 是两件不同的事:trigger 说的是「用户在不在场」,userPressed 说的是
-  // 「这一次配置改动是不是用户亲手按的」,后者的读者只有 config_set / skill_toggle 两处(06i 契约)。
+  // 「这一次操作是不是用户亲手按的」。
   const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true });
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:

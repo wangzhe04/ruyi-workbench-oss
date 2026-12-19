@@ -61,6 +61,45 @@ let fx;
       const node = [...document.querySelectorAll('#stewardFeed .steward-act')].filter(n => n.textContent.trim() === ${JSON.stringify(label)}).pop();
       if (!node) return false; node.click(); return true;
     })()`);
+    const dropped = await fx.evaluate(`(() => {
+      const input = document.getElementById('stewardComposerInput');
+      const data = new DataTransfer();
+      data.items.add(new File(['one'], 'drop.txt', { type: 'text/plain' }));
+      input.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+      input.value = '等待附件上传';
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      return input.value;
+    })()`);
+    ok(dropped === '等待附件上传', '上传完成前回车保留原话');
+    ok(await fx.waitForEval("document.getElementById('stewardAttachTray').textContent.includes('drop.txt')"), '管家视角拖放文件进入管家托盘');
+    const paste = async text => fx.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['fixture'], 'paste.png', { type: 'image/png' }));
+      if (${JSON.stringify(text)}) data.setData('text/plain', ${JSON.stringify(text)});
+      const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      document.getElementById('stewardComposerInput').dispatchEvent(event);
+      return event.defaultPrevented;
+    })()`);
+    ok(!await paste('带图文字') && await paste(''), '管家输入框只接收纯图片粘贴，混合内容保留文字');
+    ok(await fx.waitForEval("document.getElementById('stewardAttachTray').textContent.includes('paste.png')"), '粘贴图片进入管家托盘');
+    ok(await fx.evaluate(`(() => {
+      window.__savedPrivacy = window.state.config.privacyModeV1;
+      window.state.config.privacyModeV1 = 'strict';
+      return true;
+    })()`), '切换为严格隐私模式');
+    await send('请处理这张图');
+    ok(await fx.evaluate(`(() => {
+      window.state.config.privacyModeV1 = window.__savedPrivacy;
+      return document.getElementById('stewardComposerInput').value === '请处理这张图'
+        && document.getElementById('stewardComposerNote').textContent.includes('工作台')
+        && document.getElementById('stewardAttachTray').textContent.includes('paste.png');
+    })()`), '隐私模式发送前提示去工作台确认图片，保留原话与附件');
+    ok(await fx.evaluate(`(() => {
+      const tray = document.getElementById('stewardAttachTray');
+      const count = tray.querySelectorAll('.attachment-pill').length;
+      for (let i = 0; i < count; i++) tray.querySelector('.attach-x')?.click();
+      return count === 2 && !tray.childElementCount && !window.state.attachments.length && !window.state.uploading;
+    })()`), '管家附件没有串入工作台托盘');
     await select();
     ok(await fx.evaluate("document.getElementById('stewardTargetPicker').textContent.includes('有限正文索引')"), '候选面板说明搜索范围和未命中的边界');
     const first = await upload('新表.csv');

@@ -1,18 +1,22 @@
 'use strict';
 import { providerModels, bindModelSelect } from './model-catalog.js';
+import { providerForSelectedModel, providerModelChoices } from './model-protocol-selection.js';
+import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
 
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, toast, chatProviders } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, toast, chatProviders } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
+import { followSemanticRuntimeStatus, paintSemanticStatus } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
 import { t, tCount } from './i18n.js';
 // 32 号文 §4（M1-b）：浮层原语（popover/closePopover）搬成叶子模块 js/popover.js —— 两壳共用同一份
 // 「开合」，而 3.0 不必为了它把本域的组合根（help-menu / help-viewer / onboarding-wizard）一起拉进来。
 import { popover, popoverAnchor } from './popover.js';
 // 118d: 常驻帮助菜单。菜单本体是壳无关工厂,住在这里只因为 popover 原语在本域;手册阅读器与新手向导
 // 都走各自模块的「共用实例登记处」(help-viewer / onboarding-wizard),所以组合根不必再多注入两条依赖。
+import { copyPrivacyExport } from './privacy-export.js';
 import { createHelpMenuDomain } from './help-menu.js';
 import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
@@ -82,6 +86,7 @@ export function createNavigationControlsDomain({
 } = {}) {
 // 118d: 帮助菜单实例。手册与向导都取各自模块的共用实例,拿不到时(理论上只有预览壳单跑)静默不动作。
 const helpMenu = createHelpMenuDomain({
+  copyLogTail: request => copyPrivacyExport(request),
   api, el, t, toast, apiErrText, buildModal,
   popover: (...args) => popover(...args),
   openHelpDoc: options => openSharedHelpDoc(options),
@@ -101,6 +106,8 @@ function initHelpEntries() {
   // 2026-10 设置补全「存储与数据」：会话导出／导入与日志查看器修前只在命令面板与帮助菜单里。
   const exportBtn = $('settingsExportSessionBtn');
   if (exportBtn) exportBtn.onclick = () => exportSession(($('settingsExportFormat') || {}).value || 'md');
+  const plainExport = $('settingsExportSessionPlainBtn');
+  if (plainExport) plainExport.onclick = () => exportSession(($('settingsExportFormat') || {}).value || 'md', true);
   const importBtn = $('settingsImportSessionBtn'); if (importBtn) importBtn.onclick = () => importSession();
   const logsBtn = $('settingsViewLogsBtn'); if (logsBtn) logsBtn.onclick = () => helpMenu.openLogPanel();
 }
@@ -112,7 +119,7 @@ function paletteActions() {
     { label: t('palette.openSettings'), hint: '', run: () => openModal('settingsModal') },
     { label: t('palette.openProviders'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     { label: t('palette.openDataDirectory'), hint: '', run: () => helpMenu.openWorkbenchFolder('data') }, // 118g: 走 /api/open-path 枚举,前端不再经手路径串
-    { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); refreshStatus(); } },
+    { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); } },
     { label: t('palette.stopCurrentTurn'), hint: 'Esc', run: stopTurn },
     { label: t('palette.exportMarkdown'), hint: 'export', run: () => exportSession('md') },
     { label: t('palette.exportJson'), hint: 'export', run: () => exportSession('json') },
@@ -142,12 +149,9 @@ function paletteActions() {
     const isCur = curPid === '' && (m.id || '') === (curModel || '');
     acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel('', m.id || '') });
   }
-  for (const p of chatProviders(state.config)) {   // 只做语音的服务商不进对话候选(state.js)
-    for (const m of providerModels(p)) {
-      if (!m.id) continue;
-      const isCur = curPid === p.id && (m.id || '') === (curModel || '');
-      acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel(p.id, m.id) });
-    }
+  for (const { provider: p, model: m } of providerModelChoices(chatProviders(state.config))) {
+    const isCur = curPid === p.id && m.id === curModel;
+    acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel(p.id, m.id) });
   }
   for (const s of state.sessions.slice(0, 12)) acts.push({ label: t('palette.session', { title: s.title }), hint: 'session', run: () => openSession(s.id) });
   return acts;
@@ -233,7 +237,12 @@ async function setProviderReasoningEffort(providerId, value) {
 // 逐字就是修前那条全局路径。
 async function setEngineModel(providerId, modelId, opts = {}) {
   const scope = opts.scope || 'global';
-  const pid = providerId || '';
+  let pid = providerId || '';
+  if (pid && pid !== 'claude-cli' && modelId) {
+    const { provider, protocol } = providerForSelectedModel(chatProviders(state.config), pid, modelId);
+    if (!provider) { toast(t('modelMenu.noProtocolEndpoint', { model: modelId, protocol }), 'err'); return; }
+    pid = provider.id;
+  }
   const previousRoute = state.currentSession?.engineRoute ? { ...state.currentSession.engineRoute } : null;
   const agentMeta = currentEngineMeta();
   // 路由上是非缺省 CLI 就用它，否则落到全局那一个（修前逐字：路由是 kimi → kimi；否则全局是 kimi → kimi；否则 claude）。
@@ -277,7 +286,7 @@ async function setEngineModel(providerId, modelId, opts = {}) {
   // Re-resolve after persistence so probe/manual/table values (including learned provider caps) appear
   // without waiting for a restart or another chat turn. Ignore a late response after a second switch.
   if (saved) {
-    const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}` : '/api/status';
+    const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}&view=conversation` : '/api/status?view=conversation';
     api(statusUrl).then(fresh => {
       const nowMeta = currentEngineMeta();
       const nowPid = isProviderMode() ? String(nowMeta.providerId || '') : '';
@@ -485,6 +494,15 @@ function openContextPopover() {
     barIn.style.width = Math.max(0, Math.min(100, pct)) + '%';
     if (pct >= 90) barIn.style.background = 'var(--danger)'; else if (pct >= 70) barIn.style.background = 'var(--warn)'; else barIn.style.background = 'var(--ok)';
     bar.appendChild(barIn); wrap.appendChild(bar);
+    // Cache reads cover the entire turn, whereas the meter shows the last call.
+    // Count only measured inputs. A gateway may omit counters on some requests.
+    const cache = u?.cacheUsage;
+    if (!u?.estimated && cache?.input > 0 && cache.read >= 0 && cache.read <= cache.input) {
+      const ratio = Math.round(1000 * cache.read / cache.input) / 10;
+      wrap.appendChild(el('div', 'ctx-pop-cache muted', t('ctx.pop.cacheRead', {
+        read: fmtTokens(cache.read), input: fmtTokens(cache.input), pct: ratio, calls: cache.calls,
+      })));
+    }
     wrap.appendChild(el('div', 'ctx-pop-src muted', `${t('ctx.currentModel', {model: currentModelId() || t('common.default')})} · ${t('ctx.limitSource', {src: srcLabel})}`));
     // v1.4.1: 端点未报告真实上限时(名称推测),明确提示可能不准 + 手动锁定仅对当前模型生效。
     if (manual <= 0 && srcLabel === t('ctx.sourceLabel.guessed')) {
@@ -494,7 +512,7 @@ function openContextPopover() {
     const chips = el('div', 'ctx-chips');
     // Keep 200K: it is a real advertised limit (not a rounded 256K). Add binary 256K and a useful 512K
     // midpoint rather than making users jump directly from 200K to 1M.
-    const presets = [['64K', 65536], ['128K', 131072], ['200K', 200000], ['256K', 262144], ['512K', 524288], ['1M', 1000000], [t('ctx.auto'), 0]];
+    const presets = [['64K', 65536], ['128K', 131072], ['200K', 200000], ['256K', 262144], ['512K', 524288], ['1M', 1000000], ['2M', 2000000], ['4M', 4000000], ['10M', 10000000], [t('ctx.auto'), 0]];
     const applyWin = async n => {
       try { await setCtxWindowManual(n); updateContextMeter(); close(); }
       catch (e) { toast(apiErrText(e), 'err'); }
@@ -508,10 +526,20 @@ function openContextPopover() {
     wrap.appendChild(chips);
     const custom = el('input', 'ctx-custom'); custom.type = 'text'; custom.placeholder = t('ctx.customLimit');
     custom.value = manual > 0 ? String(manual) : '';
+    custom.setAttribute('aria-label', t('ctx.customLimit'));
+    const applyCustom = () => {
+      const n = parseContextWindow(custom.value);
+      if (!Number.isFinite(n)) {
+        toast(t('ctx.invalidLimit'), 'err'); custom.focus(); return;
+      }
+      return applyWin(n);
+    };
     custom.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const v = custom.value.replace(/[,\s]/g, ''); const n = parseInt(v, 10); if (v === '') applyWin(0); else if (Number.isFinite(n) && n > 0) applyWin(n); }
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyCustom(); }
     });
-    wrap.appendChild(custom);
+    const apply = el('button', 'ctx-chip', t('common.apply'));
+    apply.type = 'button'; apply.onclick = applyCustom;
+    wrap.append(custom, apply);
     // Universal compaction model: default follows the current access mode (Claude/Kimi native or active
     // Provider); every explicitly configured Provider/Ollama model is available across all three modes.
     const compactLabel = el('label', 'ctx-compact-model-label muted', t('ctx.compact.label'));
@@ -661,7 +689,12 @@ function openCapPopover(anchorOverride) {
     };
     wrap.appendChild(el('h4', null, t('capability.networkAndEngine')));
     wrap.appendChild(item(t('capability.network.label'), netLabel, netCls));
-    wrap.appendChild(item(t('capability.engine.label'), caps.engine === 'openai' ? t('capability.engine.providerNative') : engineLabel()));
+    // Capabilities describe the server's captured global route, which can differ
+    // from the open conversation. Use only explicit recognized snapshot evidence.
+    const nativeLabel = t('capability.engine.providerNative');
+    const capProvider = caps.provider && isProviderApiStyle(caps.provider.apiStyle) ? caps.provider : null;
+    const capEngineLabel = capProvider ? providerDisplayLabel({ ...capProvider, label: nativeLabel }, t) : nativeLabel;
+    wrap.appendChild(item(t('capability.engine.label'), caps.engine === 'openai' ? capEngineLabel : engineLabel()));
     if (caps.provider) {
       wrap.appendChild(item(t('capability.visionInput'), caps.provider.vision ? t('capability.supported') : t('capability.unsupported'), caps.provider.vision ? 'ok' : 'muted'));
       wrap.appendChild(item(t('capability.reasoningModel'), caps.provider.reasoning ? t('common.yes') : t('common.no'), 'muted'));
@@ -778,13 +811,21 @@ function syncMoreMenuLabels() {
 // §4.9: opening records the trigger on the backdrop so closeModal (Esc/✕/backdrop/programmatic) can
 // return focus to it; on open we focus the first interactive element inside the modal/palette panel.
 const _modalTriggers = new WeakMap();
+let settingsStatusRefresh = null;
+function refreshSettingsStatus() {
+  if (!settingsStatusRefresh) {
+    settingsStatusRefresh = refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'))
+      .finally(() => { settingsStatusRefresh = null; });
+  }
+  return settingsStatusRefresh;
+}
 function openModal(id) {
   const bd = $(id);
   _modalTriggers.set(bd, document.activeElement);
   bd.classList.remove('hidden');
   if (id === 'settingsModal') {
     fillSettings(); switchSettingsTab(state._settingsTab || 'basic');
-    void refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'));
+    void refreshSettingsStatus();
   }
   const panel = bd.querySelector('.modal, .palette');
   // 打开者若已把焦点放进弹层（如左栏「定时任务」直达某一段），就不再抢回页首第一个控件——抢回会把滚动拽回顶部。
@@ -803,10 +844,10 @@ function modalReturnTarget(trigger) {
 function closeModal(id) {
   const bd = $(id);
   bd.classList.add('hidden');
+  bd.dispatchEvent(new Event('ruyi:modalclosed'));
   const t = modalReturnTarget(_modalTriggers.get(bd)); _modalTriggers.delete(bd);
   if (t) { try { t.focus(); } catch { /* ignore */ } }
 }
-function anyModalOpen() { return [...document.querySelectorAll('.modal-backdrop')].some(m => !m.classList.contains('hidden')); }
 // 2026-10 设置补全（用户：「工具与集成里啥都没有」「把所有能配置的都放进设置页」）：设置弹窗不再按界面模式藏页签。
 // 修前简易模式（出厂默认）把 Agent CLI／Agent 角色／集成与 MCP／高级四枚页签连同页内 .settings-expert-only 的行一起藏掉，
 // 迁移中心、扩展组件、MCP 都住在被藏的那一页里 —— 用户看到的「工具与集成」只剩一枚联网搜索，而且没有任何提示说还藏着东西。
@@ -908,7 +949,12 @@ function buildSettingsJumpList(panelId) {
     chip.className = 'settings-jump-chip';
     chip.textContent = item.label;
     chip.addEventListener('click', () => {
-      document.getElementById(item.id)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      const target = document.getElementById(item.id);
+      if (!target) return;
+      // 150 U13「吸顶条遮挡」：锚点条本身吸顶，block:'start' 会把目标段的标题滚到它底下。滚之前按锚点条此刻的
+      // 实际高度（会折行，所以现量）给目标留出上边距。
+      target.style.scrollMarginTop = Math.ceil(nav.getBoundingClientRect().height + 8) + 'px';
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
     });
     nav.appendChild(chip);
   }
@@ -935,10 +981,19 @@ function switchSettingsTab(name, force) {
   document.querySelectorAll('.settings-tab').forEach(s => s.classList.toggle('active', s.id === `stab-${name}`));
   if (name === 'agents') loadAgentRoles();
   if (name === 'doctor') {
-    refreshStatus();
+    void refreshSettingsStatus();
     renderRawEventSnapshot();
   }
   if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
+  // 150 U10：语义开关那一行的模型状态要是此刻的。只读 GET /api/status、只更新 status.semanticRuntime 与那一行
+  // （不走整份 refreshStatus —— 它会刷模型清单、现拉远端服务商的 /models；4C 审查应改 1）；边界按这一次访问计。
+  if (name === 'advanced') followSemanticRuntimeStatus({
+    fetchStatus: () => api('/api/status'),
+    getConfig: () => state.config,
+    setRuntime: runtime => { if (state.status) state.status.semanticRuntime = runtime; else state.status = { semanticRuntime: runtime }; },
+    visible: () => state._settingsTab === 'advanced' && !$('settingsModal')?.classList.contains('hidden'),
+    paint: () => paintSemanticStatus({ t, config: state.config || {}, status: state.status }),
+  });
   // 技能与模板页的三段是 open() 首次拉到数据后才挂上的 —— 挂完再重建一次锚点条，首次进页也有段内跳转。
   if (name === 'skills') Promise.resolve(openSettingsSkills()).then(() => { if (state._settingsTab === 'skills') buildSettingsJumpList('stab-skills'); }).catch(() => {});
   if (name === 'update') refreshOverlayStatus();

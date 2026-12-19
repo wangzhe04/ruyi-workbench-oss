@@ -1,0 +1,3 @@
+ufbx v0.23.1 (26a482ae66871d7de36eb722aa060bce95bce274)
+https://github.com/ufbx/ufbx
+Unmodified ufbx.c, ufbx.h and LICENSE. The package uses the MIT license option.

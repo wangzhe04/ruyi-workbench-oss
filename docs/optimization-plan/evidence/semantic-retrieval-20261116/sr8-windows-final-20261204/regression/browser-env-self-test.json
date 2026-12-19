@@ -1,0 +1,27 @@
+{
+  "contract": "SR8 browser AppData path handoff",
+  "frozenCommit": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "addedEnvironmentNames": [
+    "RUYI_REAL_APPDATA",
+    "RUYI_REAL_LOCALAPPDATA"
+  ],
+  "ordinaryAppDataIsExternalSynthetic": true,
+  "unexpectedVariableInherited": false,
+  "scopeProbe": {
+    "ordinaryFixtureAppDataIsolated": true,
+    "browserEnvironmentUsesHostPaths": true,
+    "browserProfileInScopedTemporaryRoot": true,
+    "launchedBrowser": false
+  },
+  "tools": {
+    "beforeController": "f62de6fc60579a40184637251de1bc3b3e096b11f52cf317b246cfbd6e9fd40c",
+    "controller": "9ac6c8a7c48b36766f098e1324b6326bd9f1b78762a9518268165ca4058a8b5d",
+    "observer": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8"
+  },
+  "expectedFullCases": 660,
+  "selectionSha256": "dbe987c3d9a8eec53118f7b07ef5abc96cd0ceae036a9dbb9d7eecd39a328149",
+  "selectionMatchesOld": true,
+  "p0ScheduledRuns": 15,
+  "p0Distinct": 13,
+  "nodeGitWindowsPowershellAvailableInFilteredPath": true
+}

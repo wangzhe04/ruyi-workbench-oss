@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "scope": "One independent positive enable attempt. Supplemental diagnostic outside the qualification runs; the original source publication and successor-match assertions and 120s budget are retained. A single read-only job lookup observed the terminal result after the worker was ready. No repeated operation, new product code, or constructed crash phases.",
+  "sourceCommit": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "boundRuntimeFiles": {
+    "ruyi-workbench/app/server.js": {
+      "sha256": "ab9f9a85b678c40aa551dd67626be6efaf7cc126691544fc450e1602dcd7ede6",
+      "gitBlob": "6addb492b1b7e4cf01b5cf57ccc976b8c493d73c"
+    },
+    "ruyi-workbench/app/src/13u-migration-center.js": {
+      "sha256": "d9db965e4e8700083927eaf79c5b357097d8b85875d93546d1c50d6cdc18b51f",
+      "gitBlob": "89986b36baa75f50eceb49023c887daf3174f2ad"
+    },
+    "ruyi-workbench/app/src/manifest.json": {
+      "sha256": "2e5bd02d28eadbdd08d402e156d5b27a5070ad278bfa7c75c07e3054642c2078",
+      "gitBlob": "ebca43f832bdf3b1b1cfb1d1e60b2f34ec77b43e"
+    }
+  },
+  "correspondingPriorCasesReceiptSha256": "d35ca1c1f7be3a035c5267218724166dde75900e0481914adceb8ff01e7d0c46",
+  "setup": {
+    "beforeProductSource": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+    "originalRestoreHarnessGitSha256": "da93b9b6368ecd3e0068b2e1a2ebcda754639ad63a9571dc2f4bd971c6a7dede",
+    "positiveSampleHarnessSha256": "172ad39de506980875310c9fa76fc595dd6fcd723d87d4129926ae1eb39f1e8d",
+    "positiveSeedSha256": "9e07d14c75774b4e4002849e2951b044289c2acc41e3c041e944cff0cb9360d6",
+    "scope": "One positive enable seed only. Its original verification function and warm-successor match/deadline are preserved. A single side-band read uses the normal job endpoint after the first ready, unmatched warm worker. No product changes. Unrelated HTTP negative probes and all constructed crash/mutation stages are omitted."
+  },
+  "sampleDriverSha256": "93053b3139670a030289d0db550cd508b79d1d2c35067188d9f069f52e7143b0",
+  "startedUtc": "2026-12-05T14:14:47.472561+00:00",
+  "finishedUtc": "2026-12-05T14:17:03.779303+00:00",
+  "runnerExitCode": 1,
+  "fixtureFailure": "completed-enable-successor: successor readiness deadline",
+  "successorMatchBudgetMs": 120000,
+  "observed": {
+    "coldSnapshotMs": 1071,
+    "warmWorkerReadyButResultUnmatchedMs": 3031,
+    "deadlineObservedMs": 120034,
+    "authorityAtDeadline": {
+      "mode": "plain",
+      "generation": 0
+    },
+    "activeJobAtDeadline": null,
+    "terminalJobLookup": {
+      "status": 200,
+      "jobBound": true,
+      "state": "failed",
+      "error": "work_data_setup.preparation_failed",
+      "reason": "work_data_backup.metadata_changed",
+      "recovered": true,
+      "retry": false,
+      "operationMayHaveExecuted": false
+    },
+    "terminalJobLookupCount": 1
+  },
+  "classification": "This otherwise ordinary seed reached the original warm authority following a failed preparation. Its exact terminal reason identifies a native backup metadata recheck. The same metadata_changed code compares multiple Basic fields (creation, last access, last write, change time and attributes). This witness cannot isolate last access or identify the cause of the distinct restore or boot failures.",
+  "counterpart": "The prior two qualification attempts of the completed-claim case had the same cold-snapshot/warm-ready/no-matching-result signature without retaining the terminal job endpoint; their observed evidence and verdict remain as recorded.",
+  "artifactsSha256": {
+    "terminalJson": "8944121a70aec6397ec83fbce4ea6aa28705368635cce732e0d2e972c7fb4d8d",
+    "stdout": "b1b2c62a9623b08e182dce6ff9a298103a1e211f230a7aece8ae1e4b2e1a6492",
+    "stderr": "3c6b57acdf3ea6be33cf242ba883372431eac8f18486e5960310a1967c0a8cce",
+    "fixtureJournal": "03ced538feaf28bdf681ed2c51458a152c44f098658dba347a07b472b82a2c3b",
+    "failureSummary": "f1aa6df5baf01f1659d5421b15090f78d79bc44be3536de9692ace5a2ccafcdd",
+    "runResult": "c4850d61e591dc0d6b722df35e73bbc173ba882254d97ed5a91fa0b0a667f4bb"
+  }
+}

@@ -26,11 +26,15 @@
 //                              foldSystem 再把历史里后插的 system/developer 规则折进去(Responses 没有多 system 通道);
 //                              serverItems 是上一发回来的服务端工具项(Responses 的 web_search_call),原样接在历史之后
 //   applyEffort(body, effort)  推理强度字段(effort 为空不写)
-//   applyTemperature(body, t)  采样温度(t 为 undefined 不写;anthropic 对拒收采样参数的新 Claude 模型不写)
+//   applyTemperature(body, t, { url })  采样温度(t 为 undefined 不写;anthropic 对拒收采样参数的新 Claude 模型不写;
+//                              chat / responses 在这个端点 + 模型从 400 学到「不收采样参数」之后不写,见 retryWithoutSampling)
 //   applyTools(body, tools, { serverWebSearch })   工具 + tool_choice:'auto'(工具是 chat 形,协议自己翻译)
 //   outputTokensField          输出上限字段名
+//   applyOutputLimit(body, tokens, { provider })   调用策略给的输出上限档位(10 摘要 / 06 辅助调用):写进 outputTokensField;
+//                              anthropic 再按「端点 + 模型」学到的网关上限封顶,经典思考的预算放不下就跟着收
 //   encodeQuick({ model, messages, plain, provider })  句尾改字那种短补全:400 token、尽量关思考;plain = 去掉思考开关重打的那一发
-//                              (provider 可选:anthropic 据它的端点取「学到的 max_tokens 上限」,另两种协议不看)
+//                              (provider 可选:anthropic 据它的端点取「学到的 max_tokens 上限」;chat 据它的端点认「学到的拒收采样参数」,
+//                              学到之后不带 temperature:0;responses 不看)
 //   decodeCompletion(payload, { requestModel })    非流式回体 → { text, reasoning, toolCalls, finishReason, incomplete, incompleteReason,
 //                              failed, failedDetail, failureText, usage, responseId[, providerBlocks] }(text 未 trim)
 //                              failureText:回体本身装着失败(chat 200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal)时
@@ -41,6 +45,7 @@
 //   assistantHistoryFields(call)                   本次回复随 assistant 消息落进历史的协议字段
 //   retryOn400(body, errText, { url })  400 的协议内兼容重打:返回去掉冲突字段的新请求体,或 null(不重打;chat / responses 恒 null)
 //   retryBeforeToolsOn400(body, errText, { url }) 明确的协议字段拒收，在工具归因前处理；确凿超窗与禁止重放仍优先。
+//                              chat / responses:推理模型拒收 temperature / top_p(去掉并记住端点 + 模型)、缓存提示字段被拒。
 //                              (url = 本次请求的端点:anthropic 把从 400 学到的 max_tokens 上限记在「端点 + 模型」名下)
 //
 // encodeMessages 还收 provider(可选,anthropic 据它决定思考方式)与 hasTools(这一发随后会不会 applyTools;anthropic 不带 tools
@@ -114,7 +119,9 @@ function buildResponsesInputItems(history) {
       // requires every prior reasoning_text to be passed back; dropping it makes the next tool-loop request
       // fail with HTTP 400. Keep the normalized history chat-shaped, but project its reasoning_content into
       // a first-class Responses reasoning item immediately before the adjacent assistant/function_call items.
-      const reasoning = typeof m.reasoning_content === 'string' ? m.reasoning_content : '';
+      // Messages stores its signed thinking plus a display copy. That copy is
+      // not a Responses reasoning item. The same marker exists in old history.
+      const reasoning = m.providerBlocks?.protocol !== 'anthropic' && typeof m.reasoning_content === 'string' ? m.reasoning_content : '';
       if (reasoning) items.push({ type: 'reasoning', content: [{ type: 'reasoning_text', text: reasoning }] });
       const said = typeof m.content === 'string' ? m.content : '';
       if (said) items.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] });
@@ -155,10 +162,13 @@ function toResponsesTools(tools, serverWebSearch) {
       out.push({ type: 'web_search' });
       continue;
     }
-    if (t.type === 'function' && t.function && typeof t.function === 'object') {
-      out.push({ type: 'function', name: t.function.name || '', description: t.function.description || '', parameters: t.function.parameters || { type: 'object', properties: {} } });
-    } else if (t.type === 'function') {
-      out.push({ type: 'function', name: t.name || '', description: t.description || '', parameters: t.parameters || { type: 'object', properties: {} } });
+    if (t.type === 'function') {
+      const fn = t.function && typeof t.function === 'object' ? t.function : t;
+      // Responses can normalize omitted strictness into all-required fields.
+      // A synthetic subtitleStream:0 changes a whole-file read into a subtitle request.
+      out.push({ type: 'function', name: fn.name || '', description: fn.description || '',
+        parameters: fn.parameters || { type: 'object', properties: {} },
+        ...(fn.name === 'file_read' && { strict: false }) });
     } else {
       out.push(t); // web_search etc. pass through verbatim
     }
@@ -219,10 +229,11 @@ function providerWireContentFiltered(finishReason) {
   return String(finishReason || '').toLowerCase() === 'content_filter';
 }
 function providerWireContextExceeded(finishReason) {
-  return String(finishReason || '').toLowerCase() === 'context_exceeded';
+  return /^(?:model_)?context_(?:(?:length|window)_)?exceeded$/i.test(String(finishReason || ''));
 }
-// Responses 的 incomplete 原因 → finishReason:内容安全拦截单列,其余(max_output_tokens、缺省)仍是 length。
+// Responses 的 incomplete 原因单列上下文与内容拦截，输出上限和缺省仍是 length。
 function responsesIncompleteFinishReason(reason) {
+  if (providerWireContextExceeded(reason)) return 'context_exceeded';
   return /content[_-]?filter/i.test(String(reason || '')) ? 'content_filter' : 'length';
 }
 function providerWireFailureDetail(payload) {
@@ -334,7 +345,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
       if (evt.usage) lastUsage = evt.usage;
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
-      if (evt.error && !evt.choices) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
+      if (evt.error && !evt.choices?.length) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
       const ch = evt.choices && evt.choices[0];
       if (!ch) return false;
       if (ch.finish_reason) finishReason = ch.finish_reason;
@@ -355,7 +366,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
       }
       // finish_reason:'error'(vLLM 等在生成中途出错时这样收尾):同样是失败,不是一个正常结束的回答。
       if (String(ch.finish_reason || '').toLowerCase() === 'error' && !streamError) {
-        streamError = providerWireStreamErrorText({ type: 'error', message: 'finish_reason=error' }, emitted);
+        streamError = providerWireStreamErrorText(ch.error || evt.error || { type: 'error', message: 'finish_reason=error' }, emitted);
       }
       return false;
     },
@@ -398,7 +409,9 @@ function responsesOutputText(payload) {
 // 错误含 context / length / token 语义时带 HTTP 400 前缀,让 45b 强压重试能识别(对抗轮 P1-3 / P2-1 / P2-3)。
 function responsesFailedText(resp) {
   const err = resp && (resp.error || resp.last_error);
-  const em = (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
+  // 错误文案可能只有“缩短请求”，保留超窗码供重试分类。
+  const em = providerWireContextExceeded(err?.code) ? [err.code, err.message].filter(Boolean).join(' ')
+    : (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
   const said = 'Responses failed' + (em ? ': ' + ProviderWireHooks.redact(String(em).slice(0, 400)) : ' (no error detail)');
   return /context|length|token/i.test(said) ? 'HTTP 400: ' + said : said;
 }
@@ -417,7 +430,8 @@ function decodeResponsesCompletion(j) {
     }
   }
   const status = j && j.status;
-  const failureText = String(status || '').toLowerCase() === 'failed' ? responsesFailedText(j) : '';
+  const failureText = String(status || '').toLowerCase() === 'failed' ? responsesFailedText(j)
+    : j?.error && !out.length ? providerWireStreamErrorText(j.error, false, 'Provider error') : '';
   return providerWireDecoded(j, {
     text: responsesOutputText(j), reasoning, toolCalls: toolCalls.filter(t => t.name),
     finishReason: status === 'incomplete' ? responsesIncompleteFinishReason(j.incomplete_details && j.incomplete_details.reason) : (status === 'failed' ? 'error' : 'stop'),
@@ -592,38 +606,257 @@ function providerServerSearchCard(stc) {
 // ── 登记表 ────────────────────────────────────────────────────────────────────────────────────────────
 const reasoningContentField = call => (call && call.reasoning ? { reasoning_content: call.reasoning } : {});
 const noRetryOn400 = () => null;
-const setTemperature = (body, temperature) => { if (temperature !== undefined) body.temperature = temperature; return body; };
+
+// A strict gateway should cost at most one compatibility attempt per route per
+// cooldown. Only an explicit rejection of a field we actually sent qualifies.
+const cacheHintRejections = new Map();
+function cacheHintRoute(endpoint, model) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([endpoint, model])).digest('hex');
+}
+function cacheHintsRejected(endpoint, model) {
+  if (!endpoint) return false;
+  const key = cacheHintRoute(endpoint, model);
+  if (cacheHintRejections.get(key) > Date.now()) return true;
+  cacheHintRejections.delete(key);
+  return false;
+}
+function rememberCacheRejection(url, model) {
+  if (!url) return;
+  cacheHintRejections.set(cacheHintRoute(url, model), Date.now() + 15 * 60 * 1000);
+  if (cacheHintRejections.size > 128) cacheHintRejections.delete(cacheHintRejections.keys().next().value);
+}
+function openAiPromptHints(body, endpoint, prefix, scope, userOffset = 0) {
+  if (!body.stream || !endpoint || cacheHintsRejected(endpoint, body.model)) return body;
+  // Check the actual failover destination. Do not infer gateway support from a model alias.
+  try { if (new globalThis.URL(endpoint).origin !== 'https://api.openai.com') return body; } catch { return body; }
+  if (/^(?:gpt-4(?:o|\.1)|gpt-5(?:\.[0-5])?|o[134])(?:-|$)/i.test(body.model) && scope) {
+    body.prompt_cache_key = cacheHintRoute(scope, body.model);
+  }
+  // Newer models route automatically. Preserve the actual user text as a
+  // reusable block before per-turn data, alongside the implicit end marker.
+  if (!body.input || !/^gpt-(?:5\.[6-9]|[6-9](?:\.\d+)?)(?:-|$)/i.test(body.model)) return body;
+  const users = body.input.filter(item => item?.type === 'message' && item.role === 'user');
+  const position = users.length - 1 - userOffset;
+  const parts = users[position]?.content;
+  if (!Array.isArray(parts)) return body;
+  let boundary = -1;
+  if (typeof prefix === 'string' && prefix.trim() && parts.length === 1 && parts[0]?.type === 'input_text'
+    && parts[0].text.startsWith(prefix + '\n\n')) {
+    const suffix = parts[0].text.slice(prefix.length);
+    parts.splice(0, 1, { type: 'input_text', text: prefix }, { type: 'input_text', text: suffix });
+    boundary = 0;
+  } else if (Array.isArray(prefix) && prefix.length && prefix.length < parts.length) {
+    // Keep images in place. Only annotate a verified text block, never a URL or protected reference.
+    const original = toResponsesContent(prefix);
+    if (original.length === prefix.length && original.every((p,i) => p.type === parts[i]?.type &&
+        (p.type === 'input_text' ? p.text === parts[i].text : p.image_url === parts[i].image_url))) {
+      boundary = original.findLastIndex(p => p.type === 'input_text' && p.text.trim());
+    }
+  }
+  if (boundary < 0) return body;
+  parts[boundary].prompt_cache_breakpoint = { mode: 'explicit' };
+  const previous = users[position - 1]?.content?.findLast(p => p?.type === 'input_text' && p.text.trim());
+  if (previous?.type === 'input_text' && previous.text.trim()) previous.prompt_cache_breakpoint = { mode: 'explicit' };
+  return body;
+}
+// 推理模型拒收采样参数:OpenAI o 系、gpt-5.x 推理档只认缺省 temperature/top_p,用户配了温度就每个回合 400
+// (「Unsupported value: 'temperature' does not support 0.7 with this model. Only the default (1) value is supported.」/
+// 「Unsupported parameter: 'top_p' is not supported with this model.」)。认法从严:报文点名的采样参数正是这一发带了的那个,
+// 且带拒收字样(「Invalid value for temperature: must be between 0 and 2」这种范围错不算);去掉两样重打一次,并把「端点 + 模型」
+// 记在进程里 —— 之后 applyTemperature 直接不发(与 anthropic 从 400 学 max_tokens 上限同一个思路;Anthropic 这边新 Claude
+// 由 noSampling 名单先挡住,不走这里)。
+// 「点名」要求采样参数是报文的主语(samplingParamRejected):OpenAI 形回体的 "param":"temperature",或报文正文里单独出现的
+// temperature / 'temperature'(不在 properties[temperature]、parameters.temperature 这种路径里),且拒收字样就在它旁边;
+// 报文在说工具 / 函数的参数结构(tools[…]、function_declarations、properties、schema)时一律不认 —— 那是某个工具的参数恰好
+// 叫 temperature(温控、图像、LLM 类 MCP 工具),去掉用户的温度并记住,既治不好这一发,还会让这条路由之后都丢掉温度。
+const samplingRejections = new Map();
+const SAMPLING_PARAMS = ['temperature', 'top_p'];
+const SAMPLING_REJECTED_RE = /unsupported|not\s*support|unknown|unrecognized|not\s*(?:permitted|allowed)|extra inputs|only the default|only\s+[\d.]+\s+(?:is|are)\s+(?:allowed|supported)|不支持|不被支持|不允许|不接受|(?:仅|只)(?:支持|允许|接受|能(?:为|是|取|设为?))\s*(?:默认值?|1(?:\.0)?(?![\d.]))/i;
+const SAMPLING_SCHEMA_CONTEXT_RE = /\btools?\s*[[.]|function_declarations|\bproperties\b|input_schema|\bschema\b|\$defs/i;
+function samplingParamRejected(msg, key) {
+  if (new RegExp(`"param"\\s*:\\s*"${key}"`, 'i').test(msg)) return SAMPLING_REJECTED_RE.test(msg);
+  if (SAMPLING_SCHEMA_CONTEXT_RE.test(msg)) return false;
+  const mention = new RegExp(`(?:^|[^\\w.[\\]/$-])(['"\`]?)${key}\\1(?![\\w.[\\]/-])`, 'gi');
+  for (const m of msg.matchAll(mention)) {
+    if (SAMPLING_REJECTED_RE.test(msg.slice(Math.max(0, m.index - 80), m.index + m[0].length + 120))) return true;
+  }
+  return false;
+}
+function samplingRoute(url, model) {
+  return String(url || '') + '\n' + String(model || '');
+}
+function samplingRejected(url, model) {
+  return Boolean(url) && samplingRejections.has(samplingRoute(url, model));
+}
+function retryWithoutSampling(body, error, ctx) {
+  if (!body || typeof body !== 'object') return null;
+  const msg = String(error || '');
+  if (!SAMPLING_PARAMS.some(k => body[k] !== undefined && samplingParamRejected(msg, k))) return null;
+  const { temperature, top_p, ...plain } = body;
+  if (ctx && ctx.url) {
+    samplingRejections.set(samplingRoute(ctx.url, body.model), true);
+    if (samplingRejections.size > 256) samplingRejections.delete(samplingRejections.keys().next().value);
+  }
+  return plain;
+}
+// chat / responses 的工具归因前兼容重打:先认采样参数拒收,再认缓存提示字段拒收。
+function openAiRetryBeforeToolsOn400(body, error, ctx) {
+  return retryWithoutSampling(body, error, ctx) || retryWithoutOpenAiHints(body, error, ctx);
+}
+function retryWithoutOpenAiHints(body, error, ctx) {
+  if (!body || !/unknown|unsupported|not supported|unrecognized|not permitted|not allowed|extra inputs/i.test(error)) return null;
+  if (body.prompt_cache_key && /prompt_cache_key/i.test(error)) {
+    const { prompt_cache_key, ...plain } = body;
+    rememberCacheRejection(ctx?.url, body.model);
+    return plain;
+  }
+  if (!Array.isArray(body.input) || !/prompt_cache_breakpoint/i.test(error)) return null;
+  let changed = false;
+  const input = body.input.map(item => {
+    if (item?.role !== 'user' || !Array.isArray(item.content)) return item;
+    return { ...item, content: item.content.map(part => {
+      if (!part?.prompt_cache_breakpoint) return part;
+      changed = true;
+      const { prompt_cache_breakpoint, ...plain } = part;
+      return plain;
+    }) };
+  });
+  if (!changed) return null;
+  rememberCacheRejection(ctx?.url, body.model);
+  return { ...body, input };
+}
+// ctx.url:这一发的补全端点。同一「端点 + 模型」从 400 学到拒收采样参数之后就不再发(见 retryWithoutSampling)。
+const setTemperature = (body, temperature, ctx) => {
+  if (temperature !== undefined && !samplingRejected(ctx && ctx.url, body && body.model)) body.temperature = temperature;
+  return body;
+};
+// 调用策略给的输出上限档位(摘要 / 辅助调用)按协议自己的字段名写;anthropic 另按学到的网关上限封顶(见 04i-provider-anthropic)。
+const setOutputLimit = field => (body, tokens) => {
+  const n = Math.round(Number(tokens));
+  if (body && typeof body === 'object' && Number.isFinite(n) && n > 0) body[field] = n;
+  return body;
+};
 const PROVIDER_WIRE_DEFAULT = 'chat';
+// Media permissions follow the actual model (including a subagent override).
+// Vision, speech transcription and accepting original recordings are independent.
+function providerMediaCaps(provider, model, defaults) {
+  const tags = provider.models?.find(row => row?.id === model)?.caps || [];
+  const enabled = kind => !tags.includes('no-' + kind + '-input') && (defaults || tags.includes(kind + '-input'));
+  // Detecting a model's input type is not consent to upload arbitrary local
+  // files. Only a per-model opt-in can enable originals from file_read.
+  return { audio: enabled('audio'), video: enabled('video'),
+    fileVideo: Array.isArray(tags) && tags.includes('video-input') && !tags.includes('no-video-input') };
+}
+// One turn owns these offsets. They refer to the encoded history without recordings, so a new
+// tool result or steer never moves media already sent. Keep only a digest of each boundary.
+function placeRecordingBatches(items, rows, placements, encode) {
+  const digest = end => {
+    const { createHash } = require('node:crypto');
+    // Avoid constructing a second multi-MB JSON string for an image-heavy boundary.
+    const json = JSON.stringify(items[end-1] ?? null, (_, value) =>
+      typeof value === 'string' && value.length > 8192
+        ? { sha256: createHash('sha256').update(value).digest('hex') } : value);
+    return createHash('sha256').update(json).digest('hex');
+  };
+  let count = 0, start = 0;
+  for (const group of placements) {
+    const next = items[group.end];
+    if (group.end > items.length || next?.role === 'tool' || next?.type === 'function_call_output' ||
+        digest(group.end) !== group.digest) {
+      // Rebase the invalid suffix on compaction, edits or tool-pair repair.
+      placements.length = count;
+      break;
+    }
+    start = group.until;
+    count++;
+  }
+  if (start < rows.length) placements.push({ end: items.length, digest: digest(items.length), start, until: rows.length });
+  const result = [];
+  let cursor = 0;
+  for (const { end, start, until } of placements) {
+    while (cursor < end) result.push(items[cursor++]);
+    result.push({ role: 'user', content: encode(rows.slice(start, until)) });
+  }
+  while (cursor < items.length) result.push(items[cursor++]);
+  return result;
+}
+function responsesNativeMedia(provider, model) {
+  const astra = /^(?:openai\/)?gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/i.test(model);
+  const caps = providerMediaCaps(provider, model, astra);
+  return {
+    audio: caps.audio && ['wav', 'mp3', 'm4a', 'ogg', 'webm'],
+    video: caps.video, fileVideo: caps.fileVideo, upload: providerUploadVideo,
+    append(body, rows, placements = []) {
+      const input = placeRecordingBatches(body.input, rows, placements, batch => {
+        const content = [];
+        for (const { note, audio, fileId, images } of batch) {
+          content.push({ type: 'input_text', text: note });
+          if (audio) content.push({ type: 'input_audio', audio_url: audio });
+          if (fileId) content.push({ type: 'input_video_reference', execution: 'server', file_id: fileId });
+          for (const url of images || []) content.push({ type: 'input_image', image_url: url });
+        }
+        return content;
+      });
+      const next = { ...body, input };
+      if (rows.some(row => row.fileId) && !body.tools?.some(tool => tool.type === 'video_read')) next.tools = [...(body.tools || []), { type: 'video_read', execution: 'server' }];
+      return next;
+    },
+  };
+}
+function chatNativeMedia(provider, model) {
+  const caps = providerMediaCaps(provider, model, false);
+  return {
+    audio: caps.audio && ['mp3', 'wav'], video: caps.video, fileVideo: caps.fileVideo,
+    append(body, rows, placements = []) {
+      const messages = placeRecordingBatches(body.messages, rows, placements, batch => {
+        const content = [];
+        for (const { note, audio, format, video, images } of batch) {
+          content.push({ type: 'text', text: note });
+          if (audio) content.push({ type: 'input_audio', input_audio: { format, data: audio.slice(audio.indexOf(',') + 1) } });
+          if (video) content.push({ type: 'video_url', video_url: { url: video } });
+          for (const url of images || []) content.push({ type: 'image_url', image_url: { url } });
+        }
+        return content;
+      });
+      return { ...body, messages };
+    },
+  };
+}
 const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   chat: Object.freeze({
-    retryBeforeToolsOn400: noRetryOn400,
+    nativeMedia: chatNativeMedia,
+    retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
-    id: 'chat',
+    id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
     endpointBase: baseUrl => providerApiBase(baseUrl, false),
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, false),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream }) => {
+    encodeMessages: ({ model, messages, stream, cacheEndpoint, cacheScope }) => {
       // Signed replay blocks and message provenance belong to internal history only.
       // Switching protocols must preserve chat/tool history without sending this
       // private metadata to strict OpenAI-compatible servers.
       const wireMessages = messages.map(message => {
         if (!message || (!Object.prototype.hasOwnProperty.call(message, 'providerBlocks') && !Object.prototype.hasOwnProperty.call(message, 'meta'))) return message;
         const { providerBlocks, meta, ...chatMessage } = message;
+        if (providerBlocks?.protocol === 'anthropic') delete chatMessage.reasoning_content;
         return chatMessage;
       });
       return stream
-        ? { model, messages: wireMessages, stream, stream_options: { include_usage: true } }
+        ? openAiPromptHints({ model, messages: wireMessages, stream, stream_options: { include_usage: true } }, cacheEndpoint, null, cacheScope)
         : { model, messages: wireMessages, stream };
     },
     applyEffort: (body, effort) => { if (effort) body.reasoning_effort = effort; return body; },
     applyTemperature: setTemperature,
     applyTools: (body, tools) => { body.tools = tools; body.tool_choice = 'auto'; return body; },
     outputTokensField: 'max_tokens',
+    applyOutputLimit: setOutputLimit('max_tokens'),
     // flash 系模型缺省思考,400 token 的预算会被隐藏推理吃光、正文为空(52 号文 §3 实测),所以显式关思考;端点不认这两个字段回 400 时
-    // 调用方以 plain:true 去掉重打一次。
-    encodeQuick: ({ model, messages, plain }) => ({ model, messages, stream: false, temperature: 0, max_tokens: 400, ...(plain ? {} : { thinking: { type: 'disabled' }, enable_thinking: false }) }),
+    // 调用方以 plain:true 去掉重打一次。temperature:0 求稳;这个端点 + 模型已从 400 学到拒收采样参数(推理模型)就不带(见 retryWithoutSampling)。
+    encodeQuick: ({ model, messages, plain, provider }) => ({ model, messages, stream: false,
+      ...(samplingRejected(providerCompletionUrl(provider && provider.baseUrl, false), model) ? {} : { temperature: 0 }),
+      max_tokens: 400, ...(plain ? {} : { thinking: { type: 'disabled' }, enable_thinking: false }) }),
     decodeCompletion: decodeChatCompletion,
     createStreamDecoder: createChatStreamDecoder,
     normalizeUsage: usage => usage,
@@ -631,29 +864,31 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryOn400: noRetryOn400,
   }),
   responses: Object.freeze({
-    retryBeforeToolsOn400: noRetryOn400,
+    nativeMedia: responsesNativeMedia,
+    retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
-    id: 'responses',
+    id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
     // 对抗轮(open-risk):responses 走原样 baseUrl + /responses(不加 /v1,与官方 SDK 示例一致),见 04h providerResponsesBase。
     endpointBase: baseUrl => providerApiBase(baseUrl, true),
     completionUrl: baseUrl => providerCompletionUrl(baseUrl, true),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
-    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem }) => ({
+    encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope, cacheUserOffset }) => openAiPromptHints({
       model,
       instructions: typeof instructions === 'string' ? instructions : responsesInstructions(messages, foldSystem === true),
       // v1.8: server-side tool items (web_search_call) are appended to `input` AFTER the translated history —
       // DeepSeek restores the search results server-side and the model continues on the next call.
       input: [...buildResponsesInputItems(messages), ...(Array.isArray(serverItems) ? serverItems : [])],
       stream,
-    }),
+    }, cacheEndpoint, cacheUserPrefix, cacheScope, cacheUserOffset),
     applyEffort: (body, effort) => { if (effort) body.reasoning = { effort }; return body; },
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —
     // otherwise web_search stays a LOCAL function tool (builtin backend fallback, works on any provider).
     applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = 'auto'; return body; },
     outputTokensField: 'max_output_tokens',
+    applyOutputLimit: setOutputLimit('max_output_tokens'),
     encodeQuick: ({ model, messages, plain }) => {
       const list = Array.isArray(messages) ? messages : [];
       const system = list.filter(m => m && m.role === 'system').map(m => m.content).join('\n\n');
@@ -668,16 +903,21 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   }),
   // 批 2:Anthropic Messages(官方与兼容网关)。编解码见 04i-provider-anthropic.js;这里只接线:配对自愈、makeId / redact 钩子。
   anthropic: Object.freeze({
-    retryBeforeToolsOn400: anthropicCacheRetryBodyOn400,
+    nativeMedia: () => null,
+    retryBeforeToolsOn400: (body, error, ctx) => {
+      const plain = anthropicCacheRetryBodyOn400(body, error);
+      if (plain) rememberCacheRejection(ctx?.url, body.model);
+      return plain;
+    },
+    id: 'anthropic', displayLabel: 'Anthropic Messages',
     preferVolatileTail: model => anthropicModelTraits(model).claude,
-    id: 'anthropic',
     serverWebSearch: false, // 批 3 映射 web_search_20260209
     endpointBase: anthropicApiBase,
     completionUrl: anthropicMessagesUrl,
     modelsUrl: anthropicModelsUrl,
     requestHeaders: anthropicRequestHeaders,
-    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt }) => encodeAnthropicMessages({
-      model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt,
+    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint }) => encodeAnthropicMessages({
+      model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, omitCacheMarkers: cacheHintsRejected(cacheEndpoint, model),
       // 与 Responses 同一个配对自愈:tool_use 必须紧跟 tool_result,缺了补合成结果(只改副本)。
       messages: responsesHistoryWithCompleteToolPairs(messages).history,
     }),
@@ -685,6 +925,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     applyTemperature: applyAnthropicTemperature,
     applyTools: applyAnthropicTools,
     outputTokensField: 'max_tokens',
+    applyOutputLimit: applyAnthropicOutputLimit,
     encodeQuick: encodeAnthropicQuick,
     decodeCompletion: (payload, opts) => decodeAnthropicCompletion(payload, { requestModel: opts && opts.requestModel, newId: ProviderWireHooks.makeId, scrub: ProviderWireHooks.redact }),
     createStreamDecoder: opts => createAnthropicStreamDecoder({ ...opts, newId: ProviderWireHooks.makeId, scrub: ProviderWireHooks.redact }),

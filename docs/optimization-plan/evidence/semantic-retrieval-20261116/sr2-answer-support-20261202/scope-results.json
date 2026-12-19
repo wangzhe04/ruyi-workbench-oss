@@ -1,0 +1,999 @@
+{
+  "scriptSha256": "d461ed3a2c4813cac75c4b4779f8e0e413fabc28f54492f12105ef053905b531",
+  "fixture": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+  "matrix": "002b825765a69708234ec680d02d1c8619cfab386feb2c864de68843dbae740b",
+  "pairs": "22c72de33d79c26d8121df5ed64288ae48e7b12e37db4f4a99ed60a092e7d1a2",
+  "pairedFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "serverSha256": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+  "developmentFingerprint": "sha256:9d41595d7508ff328b6c5a4223c7af26a91ed2fe53662cc9d633c1373eb4163e",
+  "development": {
+    "baseline": {
+      "all": {
+        "positive": 136,
+        "hits5": 126,
+        "mrr5": 0.7685,
+        "negative": 132,
+        "falsePositives": 13
+      },
+      "groups": {
+        "zh-zh": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.63819,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "en-zh": {
+          "positive": 24,
+          "hits5": 23,
+          "mrr5": 0.74444,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "zh-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.77083,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "en-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.8125,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "exact-entity": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 1,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "correction": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 0.91667,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "mixed-to-zh": {
+          "positive": 8,
+          "hits5": 7,
+          "mrr5": 0.6875,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "mixed-to-en": {
+          "positive": 8,
+          "hits5": 6,
+          "mrr5": 0.60417,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "near-topic": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 24,
+          "falsePositives": 6
+        },
+        "negative-entity": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 12,
+          "falsePositives": 0
+        },
+        "negative-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 80,
+          "falsePositives": 5
+        },
+        "mixed-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 16,
+          "falsePositives": 2
+        }
+      }
+    },
+    "dropContradictions": {
+      "all": {
+        "positive": 136,
+        "hits5": 126,
+        "mrr5": 0.7685,
+        "negative": 132,
+        "falsePositives": 13
+      },
+      "groups": {
+        "zh-zh": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.63819,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "en-zh": {
+          "positive": 24,
+          "hits5": 23,
+          "mrr5": 0.74444,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "zh-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.77083,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "en-en": {
+          "positive": 24,
+          "hits5": 22,
+          "mrr5": 0.8125,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "exact-entity": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 1,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "correction": {
+          "positive": 12,
+          "hits5": 12,
+          "mrr5": 0.91667,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "mixed-to-zh": {
+          "positive": 8,
+          "hits5": 7,
+          "mrr5": 0.6875,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "mixed-to-en": {
+          "positive": 8,
+          "hits5": 6,
+          "mrr5": 0.60417,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "near-topic": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 24,
+          "falsePositives": 6
+        },
+        "negative-entity": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 12,
+          "falsePositives": 0
+        },
+        "negative-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 80,
+          "falsePositives": 5
+        },
+        "mixed-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 16,
+          "falsePositives": 2
+        }
+      }
+    },
+    "onlySupport": {
+      "all": {
+        "positive": 136,
+        "hits5": 0,
+        "mrr5": 0,
+        "negative": 132,
+        "falsePositives": 0
+      },
+      "groups": {
+        "zh-zh": {
+          "positive": 24,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "en-zh": {
+          "positive": 24,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "zh-en": {
+          "positive": 24,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "en-en": {
+          "positive": 24,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "exact-entity": {
+          "positive": 12,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "correction": {
+          "positive": 12,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "mixed-to-zh": {
+          "positive": 8,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "mixed-to-en": {
+          "positive": 8,
+          "hits5": 0,
+          "mrr5": 0,
+          "negative": 0,
+          "falsePositives": 0
+        },
+        "near-topic": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 24,
+          "falsePositives": 0
+        },
+        "negative-entity": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 12,
+          "falsePositives": 0
+        },
+        "negative-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 80,
+          "falsePositives": 0
+        },
+        "mixed-ood": {
+          "positive": 0,
+          "hits5": 0,
+          "mrr5": null,
+          "negative": 16,
+          "falsePositives": 0
+        }
+      }
+    }
+  },
+  "paired": {
+    "baseline": {
+      "all": {
+        "n": 32,
+        "hits5": 24,
+        "falsePositives": 27,
+        "pairedCorrect": 0
+      },
+      "groups": {
+        "zh-zh": {
+          "n": 8,
+          "hits5": 7,
+          "falsePositives": 7,
+          "pairedCorrect": 0
+        },
+        "en-en": {
+          "n": 8,
+          "hits5": 5,
+          "falsePositives": 7,
+          "pairedCorrect": 0
+        },
+        "zh-en": {
+          "n": 8,
+          "hits5": 6,
+          "falsePositives": 7,
+          "pairedCorrect": 0
+        },
+        "en-zh": {
+          "n": 8,
+          "hits5": 6,
+          "falsePositives": 6,
+          "pairedCorrect": 0
+        }
+      },
+      "rows": [
+        {
+          "i": 0,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 1,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 2,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 3,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 4,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 5,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 6,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 4
+        },
+        {
+          "i": 7,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 8,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 9,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 1
+        },
+        {
+          "i": 10,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 11,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 12,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 13,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 14,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 4
+        },
+        {
+          "i": 15,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 1
+        },
+        {
+          "i": 16,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 17,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 18,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 19,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 20,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 21,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 22,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 23,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 1
+        },
+        {
+          "i": 24,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 25,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 26,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 3
+        },
+        {
+          "i": 27,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 28,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 3
+        },
+        {
+          "i": 29,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 4
+        },
+        {
+          "i": 30,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 3
+        },
+        {
+          "i": 31,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 5
+        }
+      ]
+    },
+    "dropContradictions": {
+      "all": {
+        "n": 32,
+        "hits5": 24,
+        "falsePositives": 27,
+        "pairedCorrect": 0
+      },
+      "groups": {
+        "zh-zh": {
+          "n": 8,
+          "hits5": 7,
+          "falsePositives": 7,
+          "pairedCorrect": 0
+        },
+        "en-en": {
+          "n": 8,
+          "hits5": 5,
+          "falsePositives": 7,
+          "pairedCorrect": 0
+        },
+        "zh-en": {
+          "n": 8,
+          "hits5": 6,
+          "falsePositives": 7,
+          "pairedCorrect": 0
+        },
+        "en-zh": {
+          "n": 8,
+          "hits5": 6,
+          "falsePositives": 6,
+          "pairedCorrect": 0
+        }
+      },
+      "rows": [
+        {
+          "i": 0,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 1,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 2,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 3,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 4,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 5,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 6,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 4
+        },
+        {
+          "i": 7,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 8,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 9,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 1
+        },
+        {
+          "i": 10,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 11,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 12,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 13,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 14,
+          "group": "en-en",
+          "rank": 1,
+          "negativeHits": 4
+        },
+        {
+          "i": 15,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 1
+        },
+        {
+          "i": 16,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 17,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 18,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 19,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 20,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 21,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 2
+        },
+        {
+          "i": 22,
+          "group": "zh-en",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 23,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 1
+        },
+        {
+          "i": 24,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 25,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 26,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 3
+        },
+        {
+          "i": 27,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 5
+        },
+        {
+          "i": 28,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 3
+        },
+        {
+          "i": 29,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 4
+        },
+        {
+          "i": 30,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 3
+        },
+        {
+          "i": 31,
+          "group": "en-zh",
+          "rank": 1,
+          "negativeHits": 5
+        }
+      ]
+    },
+    "onlySupport": {
+      "all": {
+        "n": 32,
+        "hits5": 2,
+        "falsePositives": 2,
+        "pairedCorrect": 0
+      },
+      "groups": {
+        "zh-zh": {
+          "n": 8,
+          "hits5": 2,
+          "falsePositives": 2,
+          "pairedCorrect": 0
+        },
+        "en-en": {
+          "n": 8,
+          "hits5": 0,
+          "falsePositives": 0,
+          "pairedCorrect": 0
+        },
+        "zh-en": {
+          "n": 8,
+          "hits5": 0,
+          "falsePositives": 0,
+          "pairedCorrect": 0
+        },
+        "en-zh": {
+          "n": 8,
+          "hits5": 0,
+          "falsePositives": 0,
+          "pairedCorrect": 0
+        }
+      },
+      "rows": [
+        {
+          "i": 0,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 1,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 2,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 3,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 4,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 5,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 6,
+          "group": "zh-zh",
+          "rank": 1,
+          "negativeHits": 1
+        },
+        {
+          "i": 7,
+          "group": "zh-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 8,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 9,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 10,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 11,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 12,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 13,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 14,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 15,
+          "group": "en-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 16,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 17,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 18,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 19,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 20,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 21,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 22,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 23,
+          "group": "zh-en",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 24,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 25,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 26,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 27,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 28,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 29,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 30,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        },
+        {
+          "i": 31,
+          "group": "en-zh",
+          "rank": 0,
+          "negativeHits": 0
+        }
+      ]
+    }
+  },
+  "eligibleVerdicts": {
+    "development": {
+      "support": 0,
+      "contradiction": 0,
+      "unknown": 978
+    },
+    "positivePool": {
+      "support": 4,
+      "contradiction": 0,
+      "unknown": 85
+    },
+    "negativePool": {
+      "support": 2,
+      "contradiction": 1,
+      "unknown": 98
+    }
+  }
+}

@@ -5,6 +5,7 @@
 // 且结果未显式标记失败(success/ok !== false)时,返回该图片的绝对路径;否则返回 null。
 const TOOL_IMAGE_TOOL_NAMES = new Set([
   'chart_image',
+  'media_generate',
   'desktop_screenshot',
   'window_screenshot',
   'screenshot',
@@ -52,6 +53,132 @@ function resultImageDataUri(key, v) {
     : v.startsWith('UklGR') ? 'image/webp' : v.startsWith('Qk') ? 'image/bmp' : '';
   return mime && /^[A-Za-z0-9+/=\s]+$/.test(v) ? `data:${mime};base64,${v}` : '';
 }
+// Workbench receipts are data. Never make returned file names executable links,
+// and never treat a tool's successful RPC as a verified external delivery.
+// tool_invoke_read / _edit / _exec run one discovered tool named by input.name (bridged Kimodo jobs usually go
+// this way in the default toolLoadingMode:'auto'); the result and its rlink belong to that inner tool, so the
+// card summary is judged by the inner name. Any other card keeps its own name. The inner name is read the way the
+// server executes it (02f normalizeToolInvokeArgs): trimmed, after unwrapping at most two mis-wrapped {name, arguments}
+// envelopes (the whole proxy call passed as arguments, or the target nested in arguments). Unresolvable -> ''.
+const TOOL_INVOKE_PROXY = /^tool_invoke_(?:read|edit|exec)$/;
+const invokeObject = v => {
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+};
+const onlyEnvelopeKeys = v => Object.keys(v).every(k => k === 'name' || k === 'arguments');
+export function hyperlinkToolName(name, input) {
+  if (!TOOL_INVOKE_PROXY.test(String(name || ''))) return name;
+  let args = invokeObject(input);
+  for (let depth = 0; args && depth < 2; depth += 1) {
+    const inner = invokeObject(args.arguments);
+    if (!inner || typeof inner.name !== 'string' || !onlyEnvelopeKeys(inner)) break;
+    const outer = typeof args.name === 'string' ? args.name.trim() : '';
+    if (outer.startsWith('tool_invoke_') || (!outer && (args.name == null || typeof args.name === 'string') && onlyEnvelopeKeys(args))) args = inner;
+    else break;
+  }
+  const target = args && typeof args.name === 'string' ? args.name.trim() : '';
+  return target.startsWith('tool_invoke_') ? '' : target;
+}
+// Where an imported clip expects its actor, and how large that character is. `say` adds the hl. prefix.
+export function actorLabels(editor, say) {
+  const spot=editor?.placement, size=editor?.characterScale, short=v=>Number(v.toFixed(3)), out=[];
+  if (Number.isFinite(spot?.xMetres) && Number.isFinite(spot.zMetres)) out.push(say('actorPosition',{x:short(spot.xMetres),z:short(spot.zMetres)})+
+    (Number.isFinite(spot.yawDegrees)?' · '+say('actorTurn',{n:short(spot.yawDegrees)}):''));
+  if (Number.isFinite(size) && size>0 && size<=100) out.push(say('actorScale',{n:short(size)}));
+  return out;
+}
+// Count-bearing labels go through tCount (.one/.other). Without one (pure-function callers), take .other.
+export function hyperlinkSummary(name, result, t, tCount) {
+  const count = typeof tCount === 'function' ? tCount : (key, n, params = {}) => t(key + '.other', { ...params, count: n });
+  if (name==='toolbox_kimodo__motion_editor_inspect') return result?.ok===true ? actorLabels(result,(k,v)=>t('hl.'+k,v)) : [];
+  if (name==='hyperlink' && result?.ok===true && result.schema==='ruyi.hyperlink.v1') {
+    if (Number.isSafeInteger(result.nodeCount) && Number.isSafeInteger(result.edgeCount))
+      return [t('hyperlink.graph',{nodes:result.nodeCount,edges:result.edgeCount})];
+    if (Array.isArray(result.tracks) && Number.isSafeInteger(result.durationMs))
+      return [count('hyperlink.timeline',result.tracks.length,{ms:result.durationMs})];
+    if (Array.isArray(result.tasks) && Array.isArray(result.reused))
+      return [count('hyperlink.rebuild',result.tasks.length,{reused:result.reused.length})];
+  }
+  const link = name === 'hyperlink' ? result?.receipt : result?.rlink;
+  // The direct engine result keeps ok=false for a partial batch. A saved
+  // inspect response wraps that same partial receipt in a successful read.
+  const partial=name!=='hyperlink' && result?.ok===false && result.code==='motion.partial' && result.state==='partial' &&
+    link?.state==='partial' && link.profile==='motion' && link.operation==='kimodo_generate' &&
+    Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
+  if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
+      !['motion','asr','reference','video','asset'].includes(link.profile) ||
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop|motion_keyframe))$/.test(name)) return [];
+  const labels = [];
+  if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
+    labels.push(count('hyperlink.frames', link.frameIndices.length));
+  } else if (link.profile === 'asr') {
+    labels.push(link.timeline?.precision === 'chunk' && Array.isArray(link.timeline.segments)
+      ? count('hyperlink.asr', Number.isSafeInteger(link.timeline.count) ? link.timeline.count : link.timeline.segments.length) : t('hyperlink.noTiming'));
+  } else if (result.pending) {
+    labels.push(t('hyperlink.pending'));
+  } else if ((link.state === 'done' || link.state === 'partial') && Array.isArray(link.artifacts)) {
+    if (link.state==='partial') {
+      const q=link.quality;
+      if (Number.isSafeInteger(q?.acceptedCount) && q.acceptedCount>=0 && Number.isSafeInteger(q?.targetAccepted) && q.acceptedCount<q.targetAccepted) {
+        labels.push(t('hl.shortfall',{accepted:q.acceptedCount,target:q.targetAccepted}));
+      }
+      if (link.reviewUnavailable?.reason==='preview_failed' || Array.isArray(link.checks) &&
+          link.checks.some(c=>c?.name==='preview_unavailable' && c.status==='not_verified' && c.reason==='preview_failed')) {
+        labels.push(t('hl.masterPreviewFailed'));
+      }
+      if (!labels.length) labels.push(t('hl.state.partial'));
+    }
+    const master = link.artifacts.find(a => a?.type === 'motion.clip' && a.role === 'master');
+    if (Number.isSafeInteger(master?.joints) && Number.isSafeInteger(master.frames)) {
+      labels.push(t('hyperlink.motion', {joints:master.joints,frames:master.frames}));
+      if (master.fidelity === 'contains_estimated_pose') labels.push(t('hyperlink.estimated'));
+    } else if (link.artifacts.some(a=>a?.type === 'motion.proxy')) labels.push(t('hyperlink.proxy'));
+    if (link.legacy) labels.push(t('hyperlink.legacy'));
+    if (Array.isArray(link.seams)) for (const seam of link.seams.slice(0,4)) {
+      if (Number.isSafeInteger(seam?.startFrame) && Number.isSafeInteger(seam.endExclusive)) {
+        labels.push(t('hyperlink.seam', {first:seam.startFrame, last:seam.endExclusive-1}));
+      }
+    }
+    if (link.profile==='asset') labels.push(t('hyperlink.asset'));
+    const reloaded=link.state==='done' && link.editor?.reloaded===true && Array.isArray(link.checks) &&
+      link.checks.some(c=>c?.name==='editor_asset_reload' && c.status==='passed');
+    if (link.delivery==='editor_asset_reloaded' && Number.isSafeInteger(link.editor?.tracks) && link.editor.tracks>0)
+      labels.push(count(reloaded?'hyperlink.editor':'hl.reportedTracks',link.editor.tracks));
+    if (reloaded && link.delivery==='editor_asset_reloaded') labels.push(...actorLabels(link.editor,(k,v)=>t('hl.'+k,v)));
+    if (link.delivery==='editor_playback_verified') labels.push(t(reloaded && Number.isSafeInteger(link.editor?.framesChecked)
+      && link.editor.framesChecked>0 ? 'hl.playbackVerified' : 'hl.editorUnverified'));
+    if (link.scope==='masters') labels.push(t('hl.mastersOnly'));
+    if (link.delivery==='scene_unmet') labels.push(t('hl.sceneUnmet'));
+    const scene=Array.isArray(link.checks) && link.checks.find(c=>c?.name==='scene_constraints');
+    if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
+      labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
+    for (const [name,delivery,key] of [['effector_targets','targets_unmet','targetsUnmet'],['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet'],
+      ['body_clearance','clearance_unmet','clearanceUnmet'],['limb_reach','reach_unmet','reachUnmet']]) {
+      const flag=Array.isArray(link.checks) && link.checks.find(c=>c?.name===name)?.status;
+      if (link.delivery===delivery || ['failed','inconclusive','not_verified'].includes(flag)) labels.push(t('hl.'+key));
+    }
+    const trial=link.operation==='motion_audition' && link.audition;
+    if (trial?.reviewRequired===true && Number.isSafeInteger(trial.count) && trial.count>0 && trial.count<=12 &&
+        Number.isSafeInteger(trial.eligibleCount) && trial.eligibleCount>=0 && trial.eligibleCount<=trial.count) {
+      labels.push(t('hl.trialCount',{hits:trial.eligibleCount,total:trial.count}));
+      if (trial.eligibleCount && trial.recommendedIndex===null &&
+          ['idle','walk','run','turn','stop','jump','slide'].includes(trial.intent)) labels.push(t('hl.cueNoPick'));
+    }
+    if (['passed','failed','measured','inconclusive'].includes(link.analysis?.status))
+      labels.push(t('hl.analysis')+' · '+t('hl.analysis.'+link.analysis.status));
+    if (link.state==='done' && link.quality?.passed===true && Array.isArray(link.quality.attempts))
+      labels.push(count('hyperlink.quality',link.quality.attempts.length));
+    if (Number.isSafeInteger(link.replaceRange?.generatedFrames) && Number.isSafeInteger(link.replaceRange?.preservedFrames))
+      labels.push(count('hyperlink.patch',link.replaceRange.generatedFrames,{preserved:link.replaceRange.preservedFrames}));
+    if (link.delivery === 'ue_package_only') labels.push(t('hyperlink.package'));
+    if (Array.isArray(link.checks) && link.checks.some(c=>c?.name === 'seam_sliding' && c.status === 'inconclusive')) {
+      labels.push(t('hyperlink.contact'));
+    }
+  }
+  if (labels.length && result.cached) labels.unshift(t('hyperlink.snapshot'));
+  return labels;
+}
+
 export function toolResultRichParts(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const texts = [], images = [], meta = {};
@@ -118,13 +245,37 @@ export function sanitizeMarkdownClassValue(value) {
   return String(value == null ? '' : value).split(/\s+/).filter(token => SAFE_MARKDOWN_CLASS_RE.test(token)).join(' ');
 }
 
+// Only chat links opt into local file actions. Manuals and file previews keep their own link routing.
+function conversationFilePath(href) {
+  let raw = String(href || '').trim();
+  if (!raw || /[\x00-\x1f\x7f]/.test(raw) || /^(?:[#?]|\/\/)/.test(raw)) return '';
+  if (/^file:/i.test(raw)) {
+    try {
+      const url = new URL(raw);
+      if (!url.pathname || url.username || url.password || url.port) return '';
+      raw = (url.hostname && url.hostname !== 'localhost' ? '//' + url.hostname : '') + url.pathname;
+    } catch { return ''; }
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z]:(?:[\\/]|%5c|%2f)/i.test(raw)) return '';
+  // Decode URL escapes once. Keep literal percent signs in ordinary filenames.
+  raw = raw.replace(/#L\d+(?:(?:C\d+)?-L?\d+(?:C\d+)?)?$/i, '');
+  try { raw = decodeURIComponent(raw); } catch { /* literal percent or legacy path */ }
+  if (/[\x00-\x1f\x7f]/.test(raw)) return '';
+  return raw.replace(/^\/([a-z]:[\\/])/i, '$1').replace(/(:\d+){1,2}$/, '');
+}
+
 export function createChatRenderPrimitives(deps = {}) {
   const {
     $,
     api,
     apiErrText,
+    privacyFailure = () => null,
+    privacyFailureCard = () => null,
+    bindDisclosureSource = () => {},
+    copyDisclosure = () => { toast(t("privacy.export.sourceMissing"), "err"); },
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
+    // 本机 / 局域网端点判据（js/provider-api-styles.js，与服务端 04h 同构）。缺省按远端处理（与修前一致）。
+    providerBaseIsLocalOrLan = () => false,
     autoGrow,
     buildModal,
     currentEngineMeta,
@@ -151,6 +302,8 @@ export function createChatRenderPrimitives(deps = {}) {
     marked,
     // 109b: 图片超过预览上限(image-toobig)时,「在侧栏预览」按钮的落点,由组合根注入(打开工具面板 +
     // 切到文件页签 + renderFilePreviewInto)。缺省空实现,按钮点了也不报错,只是静默无动作。
+    mountReference = () => {},
+    openHyperLinkProject,
     openFilePreview = () => {},
     refreshPlaybooks,
     refreshSessions,
@@ -181,7 +334,7 @@ export function createChatRenderPrimitives(deps = {}) {
 
   /* ---------------- markdown rendering (XSS-safe) ---------------- */
   const ALLOWED_TAGS = new Set(['A','P','BR','HR','STRONG','B','EM','I','DEL','S','CODE','PRE','BLOCKQUOTE','UL','OL','LI','H1','H2','H3','H4','H5','H6','TABLE','THEAD','TBODY','TR','TH','TD','IMG','SPAN','DIV']);
-  function sanitizeNode(root) {
+  function sanitizeNode(root, fileActions) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, null);
     const toRemove = [];
     let node = walker.nextNode();
@@ -189,10 +342,18 @@ export function createChatRenderPrimitives(deps = {}) {
       if (!ALLOWED_TAGS.has(node.tagName)) {
         toRemove.push(node);
       } else {
+        let filePath;
         for (const attr of [...node.attributes]) {
           const name = attr.name.toLowerCase();
-          const val = attr.value;
+          let val = attr.value;
           if (name.startsWith('on')) { node.removeAttribute(attr.name); continue; }
+          if (fileActions && node.tagName === 'A' && name === 'href') {
+            if (/^www\.[a-z0-9.-]+(?:[:/?#]|$)/i.test(val)) val = 'https://' + val;
+            else if (/^(?:localhost|127\.0\.0\.1|\[::1\]):\d+(?:[/?#]|$)/i.test(val)) val = 'http://' + val;
+            if (val !== attr.value) node.setAttribute('href', val);
+            filePath = conversationFilePath(val);
+            if (filePath) { node.removeAttribute(attr.name); continue; }
+          }
           if (name === 'href' || name === 'src') {
             // Strip control/whitespace chars (browsers ignore them in schemes, e.g. "java\tscript:")
             // then allowlist protocols: http/https/mailto + relative/fragment. Everything else out.
@@ -214,6 +375,7 @@ export function createChatRenderPrimitives(deps = {}) {
             node.removeAttribute(attr.name);
           }
         }
+        if (filePath) fileActions.push({ node, filePath });
       }
       node = walker.nextNode();
     }
@@ -227,13 +389,13 @@ export function createChatRenderPrimitives(deps = {}) {
   const MD_CACHE_MAX = 128;
   const MD_CACHE_MAX_CHARS = 64 * 1024;
   const mdCache = new Map();
-  function prepareExternalLinks(root) {
+  function prepareExternalLinks(root, conversation) {
     for (const link of root.querySelectorAll('a[href]')) {
       try {
         const url = new URL(link.getAttribute('href'), location.href);
         const isWebLink = url.protocol === 'http:' || url.protocol === 'https:';
         const isExternal = url.protocol === 'mailto:' || (isWebLink && url.origin !== location.origin);
-        if (!isExternal) continue;
+        if (!isExternal && !(conversation && isWebLink && !link.getAttribute('href').startsWith('#'))) continue;
         // These attributes are added only after sanitization, so untrusted Markdown cannot
         // smuggle its own target/rel values through the attribute allowlist.
         link.setAttribute('target', '_blank');
@@ -256,7 +418,8 @@ export function createChatRenderPrimitives(deps = {}) {
   function renderMarkdown(text, opts) {
     const key = String(text || '');
     const breaks = !(opts && opts.breaks === false);
-    const cacheKey = breaks ? key : '\u0000nobr\u0000' + key;
+    const conversation = opts?.conversation === true;
+    const cacheKey = (conversation ? 'chat:' : 'doc:') + (breaks ? 'break:' : 'flow:') + key;
     const cacheable = key.length > 0 && key.length <= MD_CACHE_MAX_CHARS;
     if (cacheable) {
       const hit = mdCache.get(cacheKey);
@@ -274,8 +437,18 @@ export function createChatRenderPrimitives(deps = {}) {
         const html = parser ? parser.parse(key) : marked.parse(key, { gfm: true, breaks });
         const tpl = document.createElement('template');
         tpl.innerHTML = html;
-        sanitizeNode(tpl.content);
-        prepareExternalLinks(tpl.content);
+        const fileActions = conversation ? [] : null;
+        sanitizeNode(tpl.content, fileActions);
+        for (const { node, filePath } of fileActions || []) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'chat-file-link';
+          button.dataset.filePath = filePath;
+          button.title = filePath;
+          button.append(...node.childNodes);
+          node.replaceWith(button);
+        }
+        prepareExternalLinks(tpl.content, conversation);
         out = tpl.innerHTML;
       }
     } catch { out = `<div class="plain">${escapeHtml(key)}</div>`; }
@@ -293,13 +466,23 @@ export function createChatRenderPrimitives(deps = {}) {
     container.innerHTML = renderMarkdown(text, opts);
     return container;
   }
+  function addPlainCopyAction(host, sourceNode, options) {
+    const menu = el('details', 'privacy-copy-options');
+    const summary = el('summary', '', '⋯'); summary.setAttribute('aria-label', t('privacy.copy.options')); summary.title = t('privacy.copy.options');
+    const plain = el('button', '', t('privacy.copy.plain')); plain.type = 'button';
+    plain.title = t('privacy.copy.plainNotice');
+    plain.onclick = event => { event.preventDefault(); event.stopPropagation(); menu.open = false; copyDisclosure(sourceNode, { ...options, plaintext: true }); };
+    menu.append(summary, plain); host.appendChild(menu);
+  }
   function highlightCodeBlock(block) {
     if (block.dataset.hl) return;
     const pre = block.parentElement;
     if (pre && !pre.querySelector('.copy-code')) {
       const btn = el('button', 'copy-code', t('common.copy'));
-      btn.onclick = () => { navigator.clipboard?.writeText(block.textContent).then(() => toast(t("toast.copyCode"), 'ok')); };
+      btn.onclick = () => { copyDisclosure(block, { kind: 'code', localText: () => block.textContent }); };
       pre.appendChild(btn);
+      const wrap = el('div', 'privacy-code-copy-wrap'); pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(pre);
+      addPlainCopyAction(wrap, block, { kind: 'code', localText: () => block.textContent });
     }
     // Highlight.js is synchronous. Very large individual blocks stay readable/copyable plain text;
     // smaller blocks are processed in idle slices when their combined weight is high.
@@ -344,7 +527,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 109a: 在同一趟里分流 mermaid 围栏: `pre > code.language-mermaid` 不进 hljs,交给懒加载的
     // 图表运行时;vendor/mermaid.min.js 缺失或渲染失败时它把原代码块留在原地并补一行提示。
     // 异步且不阻塞高亮;失败已在运行时内部收敛,这里只兜住 promise 防未处理拒绝。
-    try { Promise.resolve(renderMermaidBlocks(container, { t, toast })).catch(() => {}); } catch { /* ignore */ }
+    try { Promise.resolve(renderMermaidBlocks(container, { t, toast, renderMarkdownInto })).catch(() => {}); } catch { /* ignore */ }
     if (typeof hljs === 'undefined') return;
     const blocks = Array.from(container.querySelectorAll('pre code'))
       .filter(block => !block.dataset.hl && !(block.classList && block.classList.contains('language-mermaid')));
@@ -511,8 +694,8 @@ export function createChatRenderPrimitives(deps = {}) {
   function wrapPreWithCopy(pre) {
     const wrap = el('div', 'tc-pre-wrap');
     const btn = el('button', 'copy-code', t('common.copy')); btn.type = 'button';
-    btn.onclick = e => { e.preventDefault(); e.stopPropagation(); navigator.clipboard?.writeText((typeof pre.copyText === 'function' ? pre.copyText() : pre.textContent) || '').then(() => toast(t("toast.copied"), 'ok')); };
-    wrap.append(pre, btn);
+    btn.onclick = e => { e.preventDefault(); e.stopPropagation(); copyDisclosure(pre, { kind: 'tool', localText: () => (typeof pre.copyText === 'function' ? pre.copyText() : pre.textContent) || '' }); };
+    wrap.append(pre, btn); addPlainCopyAction(wrap, pre, { kind: 'tool', localText: () => (typeof pre.copyText === 'function' ? pre.copyText() : pre.textContent) || '' });
     return wrap;
   }
   // v1.0-S4: pull the unified-diff text out of a git_diff tool result (accepts an object with `.diff`, or a
@@ -564,7 +747,7 @@ export function createChatRenderPrimitives(deps = {}) {
   // (running/ok/err), arg summary, optional duration, copy buttons on both <pre>. All states stay collapsed
   // by default; failures remain visible through their red status and can be opened on demand.
   // Returns handles the streaming path uses to fill the result + timing + status bar post-render.
-  function toolCard(tc) {
+  function toolCard(tc, sourceLocator = null) {
     const d = el('details', 'tool-card');
     // 117o-A7:在途回合(经典壳「看全文」那张临时卡)走的是【同一张工具卡】,但它手上没有工具结果 ——
     // 服务端的 liveTurn 信封只送 {id,name,inputPreview,status},结果一律不下发(可能是整份文件、可能含密钥)。
@@ -624,11 +807,14 @@ export function createChatRenderPrimitives(deps = {}) {
     const detailSum = el('summary', 'tc-detail-sum'); detailSum.textContent = t('chat.details'); detail.appendChild(detailSum);
     detail.appendChild(el('div', 'tc-label', t('chat.input')));
     // 在途卡没有完整参数(只有那一行摘要)也没有结果:详情区如实写清楚,不留一个空框让人以为丢了东西。
-    const inp = el('pre'); inp.textContent = safeStringify(tc.input) || argSource; detail.appendChild(wrapPreWithCopy(inp));
+    const inp = el('pre'); inp.textContent = safeStringify(tc.input) || argSource;
+    if (sourceLocator && tc.input !== undefined) bindDisclosureSource(inp, { ...sourceLocator, slot: 'tool-input' }, safeStringify(tc.input));
+    detail.appendChild(wrapPreWithCopy(inp));
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
-    if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result);
+    if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input);
     else resPre.textContent = settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
+    if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
     detail.appendChild(wrapPreWithCopy(resPre));
     body.appendChild(detail);
     // 109b: 结果图内联缩略图,挂在含 result <pre> 的 detail 之后,只在终态(done)且非错误时懒请求预览。
@@ -637,7 +823,7 @@ export function createChatRenderPrimitives(deps = {}) {
     body.appendChild(imageHost);
     if (settled && !isError && tc.result !== undefined) renderToolImageInto(imageHost, tc.name, tc.result);
     d.appendChild(body);
-    return { d, status, inp, resPre, statusbar, dur, argEl, diffHost, imageHost, staleHost, nameEl, verbEl, name: tc.name };
+    return { d, status, inp, resPre, statusbar, dur, argEl, diffHost, imageHost, staleHost, nameEl, verbEl, name: tc.name, input: tc.input };
   }
   // 125-P2:「这份资料是哪天抓的」由工作台印,不靠模型自觉。
   // 判据只看两个【结构化字段】:web_fetch 自己回的 fromCache 与 ts。返回 null = 不该印
@@ -682,7 +868,11 @@ export function createChatRenderPrimitives(deps = {}) {
   async function renderToolImageInto(host, name, result) {
     if (!host || host.dataset.tiDone === '1') return;
     host.dataset.tiDone = '1';
-    const filePath = detectToolImagePath(name, result);
+    if (result?.ok && result.kind !== 'image' && typeof result.output_path === 'string' && (['media_generate', 'motion_build'].includes(stripBridgedToolPrefix(name)) || (name === 'tool_invoke_exec' && ['video', 'sound', 'speech'].includes(result.kind)))) {
+      mountReference(host, result.output_path, state?.currentSession?.id, true, result.summary);
+      return;
+    }
+    const filePath = detectToolImagePath(name === 'tool_invoke_exec' && result?.kind === 'image' ? 'media_generate' : name, result);
     if (!filePath) return;
     let preview;
     try { preview = await fetchFilePreview(filePath); } catch { return; }
@@ -775,13 +965,45 @@ export function createChatRenderPrimitives(deps = {}) {
     }
     return wrap;
   }
-  function renderToolResultInto(resPre, name, result) {
+  // input = the card's tool arguments; only consulted to resolve the tool a tool_invoke_* proxy actually ran.
+  function renderToolResultInto(resPre, name, result, input) {
     if (!resPre) return;
+    const privacyErrorResult = result && typeof result === 'object' && result.ok !== true && result.isError !== false
+      && (result.ok === false || result.isError === true || result.type === 'error' || result.resultUnavailable === true
+        || result.errorInfo && typeof result.errorInfo === 'object' || result.error && typeof result.error === 'object');
+    if (privacyErrorResult && privacyFailure(result)) { const card = privacyFailureCard(result); if (card) { resPre.textContent = ''; resPre.copyText = () => card.textContent; resPre.classList.add('tc-result-rich'); resPre.appendChild(card); return; } }
+    const linkedTool = hyperlinkToolName(name, input);
+    const receipt = hyperlinkSummary(linkedTool, result, t, tCount);
     const parts = toolResultRichParts(result);
+    if (receipt.length && !parts) {
+      resPre.textContent = '';
+      resPre.copyText = () => safeStringify(result);
+      resPre.classList.add('tc-result-rich');
+      const details = el('details', 'tc-rlink');
+      details.appendChild(el('summary', '', 'HyperLink · ' + receipt.join(' · ')));
+      if (linkedTool === 'audio_transcribe') details.open = true;
+      details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
+      resPre.appendChild(details);
+      const link = linkedTool === 'hyperlink' ? result?.receipt : result?.rlink;
+      if (typeof openHyperLinkProject === 'function' && link?.profile === 'motion'
+          && typeof link.run === 'string' && /^[a-f0-9]{32}$/.test(link.run)) {
+        const open = el('button','mini hl-card-open',t('hl.openReceipt'));
+        open.type = 'button';
+        open.setAttribute('aria-haspopup','dialog');
+        const sessionId = state?.currentSession?.id;
+        open.onclick = () => {
+          if (sessionId && sessionId === state.currentSession?.id) openHyperLinkProject({run:link.run,
+            history:!Array.isArray(link.artifacts) || !link.artifacts.some(a => a?.role === 'master')});
+        };
+        resPre.appendChild(open);
+      }
+      return;
+    }
     resPre.classList.toggle('tc-result-rich', Boolean(parts));
     resPre.copyText = parts ? () => safeStringify(result) : undefined;
     if (!parts) { resPre.textContent = safeStringify(result); return; }
     resPre.textContent = '';
+    if (receipt.length) resPre.appendChild(el('div', 'tc-res-key', 'HyperLink · ' + receipt.join(' · ')));
     if (Object.keys(parts.meta).length) resPre.appendChild(el('div', 'tc-res-meta', safeStringify(parts.meta)));
     for (const img of parts.images) resPre.appendChild(resultImageBlock(img));
     for (const tx of parts.texts) resPre.appendChild(resultTextBlock(tx.key, tx.text));
@@ -827,68 +1049,37 @@ export function createChatRenderPrimitives(deps = {}) {
   // v1.3-FE1:fmtTokens 已搬入 ./js/util.js(纯格式化,顶部 import 取回);此处 ctx-meter 族仍用同名调用。
   // Best-effort context limit by model name — LAST-RESORT fallback only (server's contextWindowResolved is
   // preferred, see ctxWindow). v1.0.2 返修三:此前 deepseek 一律 65536 —— 电量表分母恒为 64K,deepseek-v4(1M)
-  // 被当 64K,「12K/64K·18%」而非真实「12K/1M·1%」,正是用户看到的 65.5k。此处只作服务端
-  // 状态不可用时的最后兜底，具体窗口与服务端 MODEL_CONTEXT_TABLE 保持同序。
-  function ctxWindowGuess(model) {
+  // 被当 64K,「12K/64K·18%」而非真实「12K/1M·1%」,正是用户看到的 65.5k。此处只作服务端状态不可用时的最后兜底。
+  // 表与判据与服务端 10 contextWindowFromTable / resolveContextWindow 逐行同构(context-governance-rules.json 的 modelWindows,
+  // 同序、同「子串 / exact = 全等或 vendor/ 前缀」);unit/local-context-window 逐行、逐名比对两边。函数自包含(测试按源码切片求值)。
+  // local = 本机 / 局域网端点(provider-api-styles.js providerBaseIsLocalOrLan):用表里的原值、未知模型 32768;
+  // 远端:名称猜测至少按 1M(用户 2026-09-22 拍板，与服务端 CONTEXT_WINDOW_FALLBACK 同步)。
+  function ctxWindowGuess(model, local = false) {
     const m = String(model || '').toLowerCase();
-    if (/k3-256k/.test(m)) return 262144;          // k3 的 256K 变体先于 1M 的 k3 命中
-    if (/kimi-k3|(^|[\/-])k3$/.test(m)) return 1048576;
-    if (/haiku/.test(m)) return 200000;
-    if (/opus-5|opus-4|sonnet-5|sonnet-4|fable|mythos/.test(m)) return 1000000;
-    if (/deepseek-v4/.test(m)) return 1000000;   // deepseek-v4 = 1M(此前被并入 65536)
-    if (/deepseek/.test(m)) return 131072;        // 其余 deepseek(v3/chat/reasoner)= 128K
-    if (/mimo-v2\.5-pro(?:$|[^a-z0-9])/.test(m) || /(?:^|\/)mimo-v2\.5$/.test(m)) return 1000000;
-    if (/kimi|moonshot/.test(m)) return 262144;
-    if (/qwen3\.8|qwen3\.7/.test(m)) return 1000000;
-    if (/qwen3\.6-max/.test(m)) return 262144;
-    if (/qwen3\.6-(plus|flash)/.test(m)) return 1000000;
-    if (/qwen3\.6/.test(m)) return 262144;
-    if (/qwen3\.5-omni/.test(m)) return 65536;
-    if (/qwen3\.5-(plus|flash)/.test(m)) return 1000000;
-    if (/qwen3\.5/.test(m)) return 32768;
-    if (/qwen3-coder-plus/.test(m)) return 1000000;
-    if (/qwen3-coder-next|qwen3-max|qwen3(?:$|[^.0-9])/.test(m)) return 262144;
-    if (/qwen-plus-2025-01-25/.test(m)) return 131072;
-    if (/qwen-plus|qwen-flash/.test(m)) return 1000000;
-    if (/qwen-turbo/.test(m)) return 131072;
-    if (/qwen-max/.test(m)) return 32768;
-    if (/qwen-long/.test(m)) return 10000000;
-    if (/qwen|qwq/.test(m)) return 131072;
-    if (/glm-5\.3|glm-5\.2/.test(m)) return 1000000;
-    if (/glm-5\.1|glm-5-turbo|glm-5|glm-4\.7|glm-4\.6/.test(m)) return 202752;
-    if (/glm-4-long/.test(m)) return 1000000;
-    if (/glm-4\.5|glm-4/.test(m)) return 131072;
-    if (/glm/.test(m)) return 131072;
-    if (/minimax-m3/.test(m)) return 1000000;
-    if (/minimax-m2\.7|minimax-m2\.5/.test(m)) return 196608;
-    if (/gemma4|minicpm5|whiskyakm/.test(m)) return 131072;
-    if (/gemini/.test(m)) return 1048576;
-    if (/grok/.test(m)) return 500000;
-    if (/llama-4-scout/.test(m)) return 10000000;
-    if (/llama/.test(m)) return 131072;
-    if (/mistral/.test(m)) return 131072;
-    if (/doubao/.test(m)) return 131072;
-    if (/hunyuan/.test(m)) return 1000000;
-    if (/ernie/.test(m)) return 131072;
-    if (/step-5/.test(m)) return 1000000;
-    if (/step/.test(m)) return 131072;
-    if (/yi-large|yi-medium/.test(m)) return 32000;
-    if (/gpt-6/.test(m)) return 1050000;
-    if (/gpt-5\.6/.test(m)) return 1050000;
-    if (/gpt-5\.5/.test(m)) return 1050000;
-    if (/gpt-5\.4-pro/.test(m)) return 1050000;
-    if (/gpt-5\.4-(mini|nano)/.test(m)) return 400000;
-    if (/gpt-5\.4/.test(m)) return 1050000;
-    if (/gpt-5\.2-chat-latest/.test(m)) return 128000;
-    if (/gpt-5\.2/.test(m)) return 400000;
-    if (/gpt-5\.1-chat-latest/.test(m)) return 128000;
-    if (/gpt-5\.1/.test(m)) return 400000;
-    if (/gpt-5-chat-latest/.test(m)) return 128000;
-    if (/(^|\/)gpt-5(?:$|[^.0-9])/.test(m)) return 400000;
-    if (/gpt-4o|gpt-4\.1/.test(m)) return 128000;
-    if (/o3|o4/.test(m)) return 200000;
-    if (/claude/.test(m)) return 200000;
-    return 1000000; // 未知模型默认 1M（用户 2026-09-22 拍板，与服务端 CONTEXT_WINDOW_FALLBACK 同步）
+    const table = [
+      ['deepseek-v4', 1000000], ['mimo-v2.5-pro', 1000000, 1], ['mimo-v2.5', 1000000, 1], ['qwen3.8', 1000000],
+      ['qwen3.7', 1000000], ['qwen3.6-max', 262144], ['qwen3.6-plus', 1000000], ['qwen3.6-flash', 1000000],
+      ['qwen3.6', 262144], ['qwen3.5-omni', 65536], ['qwen3.5-plus', 1000000], ['qwen3.5-flash', 1000000], ['qwen3.5', 32768],
+      ['qwen3-coder-plus', 1000000], ['qwen3-coder-next', 262144], ['qwen3-max', 262144], ['qwen3', 262144],
+      ['qwen-plus-2025-01-25', 131072], ['qwen-plus', 1000000], ['qwen-flash', 1000000], ['qwen-turbo', 131072],
+      ['qwen-max', 32768], ['qwen-long', 10000000], ['deepseek-flash', 1000000], ['deepseek', 131072], ['qwen', 131072],
+      ['glm-5.3', 1000000], ['glm-5.2', 1000000], ['glm-5.1', 202752], ['glm-5-turbo', 202752], ['glm-5', 202752],
+      ['glm-4.7', 202752], ['glm-4.6', 202752], ['glm-4.5', 131072], ['glm-4-long', 1000000], ['glm', 131072],
+      ['k3-256k', 262144], ['kimi-k3', 1048576], ['k3', 1048576, 1], ['kimi', 262144], ['moonshot', 262144],
+      ['minimax-m3', 1000000], ['minimax-m2.7', 196608], ['minimax-m2.5', 196608], ['gemma4', 131072], ['minicpm5', 131072],
+      ['whiskyakm', 131072], ['gemini', 1048576], ['grok', 500000], ['llama-4-scout', 10000000], ['llama', 131072],
+      ['mistral', 131072], ['doubao', 131072], ['hunyuan', 1000000], ['ernie', 131072], ['step-5', 1000000], ['step', 131072],
+      ['yi-large', 32000], ['yi-medium', 32000], ['gpt-6', 1050000], ['gpt-5.6', 1050000], ['gpt-5.5', 1050000],
+      ['gpt-5.4-pro', 1050000], ['gpt-5.4-mini', 400000], ['gpt-5.4-nano', 400000], ['gpt-5.4', 1050000],
+      ['gpt-5.2-chat-latest', 128000, 1], ['gpt-5.2', 400000], ['gpt-5.1-chat-latest', 128000, 1], ['gpt-5.1', 400000],
+      ['gpt-5-chat-latest', 128000, 1], ['gpt-5', 400000], ['gpt-4o', 128000], ['gpt-4.1', 128000], ['o3', 200000],
+      ['o4', 200000], ['opus-5', 1000000], ['opus-4', 1000000], ['sonnet-5', 1000000], ['sonnet-4', 1000000],
+      ['fable', 1000000], ['mythos', 1000000], ['haiku', 200000], ['claude', 200000],
+    ];
+    for (const [needle, size, exact] of table) {
+      if (exact ? (m === needle || m.endsWith('/' + needle)) : (m && m.includes(needle))) return local ? size : Math.max(1000000, size);
+    }
+    return local ? 32768 : 1000000;
   }
   // Persist manual limits by engine/provider/model so the meter and server-side auto-compaction agree.
   // Read old localStorage settings until they are migrated successfully, before sending the next turn.
@@ -898,7 +1089,7 @@ export function createChatRenderPrimitives(deps = {}) {
     return JSON.stringify([route.engine, route.providerId || route.agentCliType, String(model ?? route.model).trim()]);
   }
   function clampContextWindow(n) {
-    return Number.isFinite(n) && n > 0 ? Math.round(Math.min(2000000, Math.max(8000, n))) : 0;
+    return Number.isFinite(n) && n > 0 ? Math.round(Math.min(10000000, Math.max(8000, n))) : 0;
   }
   function ctxWindowManual(model) {
     const overrides = state.config?.contextWindowOverrides || {};
@@ -925,7 +1116,7 @@ export function createChatRenderPrimitives(deps = {}) {
       if (state.status) state.status.contextWindowResolved = null;
       try { localStorage.removeItem(legacyKey); localStorage.removeItem('wcw.ctxWindow'); } catch { /* ignore */ }
       try {
-        const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}` : '/api/status';
+        const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}&view=conversation` : '/api/status?view=conversation';
         const fresh = await api(statusUrl);
         if (state.status && contextOverrideKey() === key) state.status.contextWindowResolved = fresh.contextWindowResolved;
       } catch { /* The setting is already saved; a status refresh failure must not undo it. */ }
@@ -1008,16 +1199,21 @@ export function createChatRenderPrimitives(deps = {}) {
     const value = Number(r.value);
     return Number.isFinite(value) && value > 0 ? { value, source: r.source } : null;
   }
+  // The name guess for a local / LAN provider route uses the table value as written (server: no 1M uplift).
+  function currentRouteIsLocalEndpoint() {
+    const route = currentContextRoute();
+    if (route.engine !== 'openai') return false;
+    const provider = (state.config?.providers || []).find(item => item && item.id === route.providerId);
+    return !!(provider && providerBaseIsLocalOrLan(provider.baseUrl));
+  }
   function automaticContextWindow() {
     // Provider status is recomputed from the current persisted provider/model and may include a learned
     // cap, so it wins there. Agent-reported native usage wins over a name-based status estimate.
     return (isProviderMode() ? statusWindowForCurrentRoute() || usageWindowForCurrentRoute() : usageWindowForCurrentRoute() || statusWindowForCurrentRoute())
-      || { value: ctxWindowGuess(currentModelId()), source: 'guess' };
+      || { value: ctxWindowGuess(currentModelId(), currentRouteIsLocalEndpoint()), source: 'guess' };
   }
   function ctxWindow() {
     const o = ctxWindowManual();
-    const cap = Number(state.status?.contextWindowResolved?.learnedCap);
-    if (o > 0 && isProviderMode() && statusWindowForCurrentRoute() && cap > 0) return Math.min(o, cap);
     return o > 0 ? o : automaticContextWindow().value;
   }
   // 当前上限读数的来源人话标签(供电量表 tooltip + 弹层)。「按名称推测」= 端点未报告真实上限、只能按模型名猜,可能不准。
@@ -1026,6 +1222,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const resolved = automaticContextWindow();
     if (resolved.source === 'usage' || resolved.source === 'probe') return t('ctx.sourceLabel.probe');
     if (resolved.source === 'manual') return t('ctx.sourceLabel.settingsFixed');
+    if (resolved.source === 'learned') return t('ctx.sourceLabel.learned');
     return t('ctx.sourceLabel.guessed');
   }
   // Context "in play" after a turn. Prefer the server's accurate per-call figure (contextTokens);
@@ -1083,9 +1280,12 @@ export function createChatRenderPrimitives(deps = {}) {
     const plain = ctxPlainMode();
     const paint = shownN => {
       const p = win > 0 ? shownN / win : 0;
+      // 150 U13：用量不到 1% 时四舍五入成「0%」—— 估算帧爬到 0.5% 显示「1%」，真实用量帧一到又回落「0%」，
+      // 读着像对话被清空了。有用量就至少写「<1%」，不再出现「已用 0%」。
+      const pctText = p > 0 && p < 0.005 ? '<1' : String(Math.round(p * 100));
       txt.textContent = plain
-        ? t('ctx.plain.used', { pct: Math.min(100, Math.round(p * 100)) })
-        : `${estMark ? '≈' : ''}${fmtTokens(Math.round(shownN))} / ${fmtTokens(win)}${locked ? ' 🔒' : ''} · ${Math.round(p * 100)}%`;
+        ? t('ctx.plain.used', { pct: pctText === '<1' ? pctText : Math.min(100, Number(pctText)) })
+        : `${estMark ? '≈' : ''}${fmtTokens(Math.round(shownN))} / ${fmtTokens(win)}${locked ? ' 🔒' : ''} · ${pctText}%`;
     };
     if (box._ctxTween) { cancelAnimationFrame(box._ctxTween); box._ctxTween = null; }
     const targetN = Math.max(0, Math.round(n));
@@ -1112,7 +1312,11 @@ export function createChatRenderPrimitives(deps = {}) {
       ? t('ctx.tooltip.locked', { win: win.toLocaleString(uiLocale) })
       : t('ctx.tooltip.srcAuto', { src: srcLabel }) + (srcLabel === t('ctx.sourceLabel.guessed') ? ' ' + t('ctx.tooltip.srcGuessed') : '');
     box.title = (plain ? t('ctx.plain.hint') + '\n' : '') + t('ctx.tooltip.summary', { n: n.toLocaleString(uiLocale), win: win.toLocaleString(uiLocale) }) + '\n' +
-      t('ctx.tooltip.usageLine', { input: g.input_tokens || 0, cacheRead: g.cache_read_input_tokens || 0, cacheWrite: g.cache_creation_input_tokens || 0, output: g.output_tokens || 0 }) + '\n' + srcHint;
+      t('ctx.tooltip.usageLine', {
+        input: g.input_tokens || 0, output: g.output_tokens || 0,
+        cacheRead: u.cacheUsage ? (u.cacheUsage.calls ? u.cacheUsage.read : '—') : g.cached_input_tokens ?? g.cache_read_input_tokens ?? '—',
+        cacheWrite: u.cacheUsage?.writeReports ? u.cacheUsage.writes : g.cache_creation_input_tokens ?? '—',
+      }) + '\n' + srcHint;
     box.classList.remove('hidden');
   }
   function updateContextMeter() { renderContextMeter(state.shownUsage || latestUsage(state.currentSession)); }
@@ -1120,8 +1324,8 @@ export function createChatRenderPrimitives(deps = {}) {
   function msgActions(msg) {
     const bar = el('div', 'msg-actions');
     const copy = el('button', '', t('common.copy'));
-    copy.onclick = () => { navigator.clipboard?.writeText(msg.content || '').then(() => toast(t("toast.copied"), 'ok')); };
-    bar.appendChild(copy);
+    copy.onclick = () => { copyDisclosure(copy, { kind: 'message', localText: () => msg.content || '' }); };
+    bar.appendChild(copy); addPlainCopyAction(bar, copy, { kind: 'message', localText: () => msg.content || '' });
     if (msg.role === 'user') {
       // F9:这条消息发出去时带的附件。重试 / 编辑重发都要带上 —— 修前只重发文字,附件丢了。
       // 去掉 previewUrl(托盘缩略图的 blob URL 只在原页面生命周期里有效,早被释放了)。
@@ -1274,6 +1478,24 @@ export function createChatRenderPrimitives(deps = {}) {
     }
     return { turns, fileCount: filePaths.size };
   }
+  // Post-rewind refresh. The truncation is already durable when this runs, so every step is
+  // best-effort: a failed reload must still leave the truthful "rewound" toast on screen. The 2026-10
+  // report ("rewind shows a failure but the messages are gone") came from one shared try/catch that
+  // reported any refresh error as a rewind failure.
+  async function refreshAfterRewind(sid) {
+    try {
+      // GET 期间切到了别的会话:别把回溯后的这条写回 state(会盖掉刚打开的那条)—— 取回来之后再判一次。
+      if (state.currentSession?.id === sid) {
+        const s = await api(`/api/sessions/${sid}`);
+        if (state.currentSession?.id === sid) {
+          state.currentSession = s.session; state.resumable = s.resumable || null; state.msgWindowStart = null;
+          renderCurrentSession(); renderResumeBanner();
+        }
+      }
+      await refreshSessions();
+      try { refreshToolPane(); } catch { /* 128f-⑫：回溯连文件一起退的话，「变更」页签要当场跟上 */ }
+    } catch (error) { console.warn('[rewind] refresh after a successful rewind failed', error); }
+  }
   function openRewindModal(msg) {
     if (state.streaming) { toast(t("toast.rewindStopTurn"), ''); return; }
     const sid = state.currentSession?.id;
@@ -1299,24 +1521,30 @@ export function createChatRenderPrimitives(deps = {}) {
     cancel.onclick = () => modal.close();
     go.onclick = async () => {
       go.disabled = true; go.textContent = t('chat.rewinding');
+      let r;
       try {
-        const r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, rollbackFiles: !!(fileBox && fileBox.checked) }) });
-        modal.close();
-        if (!r || !r.ok) { toast(t("toast.rewindFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
-        // Reload the truncated session and re-render; refill the composer with the removed user text.
-        // v1.0-S7 (perf): reset the window cursor so the shrunken conversation re-windows from its new tail.
-        // GET 期间切到了别的会话:别把回溯后的这条写回 state(会盖掉刚打开的那条)—— 取回来之后再判一次。
-        if (state.currentSession?.id === sid) { const s = await api(`/api/sessions/${sid}`); if (state.currentSession?.id === sid) { state.currentSession = s.session; state.resumable = s.resumable || null; state.msgWindowStart = null; renderCurrentSession(); renderResumeBanner(); } }
-        await refreshSessions();
-        try { refreshToolPane(); } catch { /* 128f-⑫：回溯连文件一起退的话，「变更」页签要当场跟上 */ }
-        if (r.lastUserText != null) { $('promptInput').value = r.lastUserText; autoGrow($('promptInput')); $('promptInput').focus(); }
-        const reverted = (r.filesReverted || []).length;
-        const failed = (r.filesFailed || []).length;
-        let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
-        if (reverted) m += t('chat.rewindToastFiles', { reverted });
-        if (failed) m += t('chat.rewindToastFailed', { failed });
-        toast(m, failed ? '' : 'ok');
-      } catch (e) { modal.close(); toast(t("toast.rewindFail", { p1: apiErrText(e) }), 'err'); }
+        r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, rollbackFiles: !!(fileBox && fileBox.checked) }) });
+      } catch (e) {
+        // Only the rewind request itself decides success: an error here means nothing was cut.
+        go.disabled = false; go.textContent = t('chat.rewind');
+        toast(t("toast.rewindFail", { p1: apiErrText(e) }), 'err');
+        return;
+      }
+      modal.close();
+      if (!r || !r.ok) {
+        go.disabled = false; go.textContent = t('chat.rewind');
+        toast(t("toast.rewindFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err');
+        return;
+      }
+      // The truncation is already on disk from here on: reload failures must not read as a failure.
+      await refreshAfterRewind(sid);
+      if (r.lastUserText != null) { $('promptInput').value = r.lastUserText; autoGrow($('promptInput')); $('promptInput').focus(); }
+      const reverted = (r.filesReverted || []).length;
+      const failed = (r.filesFailed || []).length;
+      let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
+      if (reverted) m += t('chat.rewindToastFiles', { reverted });
+      if (failed) m += t('chat.rewindToastFailed', { failed });
+      toast(m, failed ? '' : 'ok');
     };
   }
   return {

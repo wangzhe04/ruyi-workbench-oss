@@ -114,12 +114,18 @@ try {
   const a4b = await srv.proposeWorkbenchMemory({ name: 'kqpromo vale kqpromo mirt', description: 'when editing kqpromo sorn kqpromo pelt', type: 'convention', scope: 'project', body: '同 scope 再提', reason: 'x' }, ctx(newSid(), 1, '再提一次'));
   ok(!a4b.ok && a4b.duplicate === true && a4b.promotable === undefined && /same or very similar/.test(a4b.error), 'A4b 同 scope 仍是普通重复(不带 promotable)');
 
+  async function savedCtx(sid, turn, message) {
+    const context = ctx(sid, turn, message);
+    context.session.createdAt = '2026-01-01T12:00:00.000Z';
+    await srv.saveSession(context.session);
+    return context;
+  }
   // A5
   const SR = newSid();
-  const rev = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'global', reason: '用户说对所有项目都适用' }, ctx(SR, 1, '把它升成全局'));
+  const rev = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'global', reason: '用户说对所有项目都适用' }, await savedCtx(SR, 1, '把它升成全局'));
   ok(rev.ok && rev.proposal.kind === 'memory_revise' && rev.proposal.targetScope === 'project' && rev.proposal.newScope === 'global' && typeof rev.proposal.baseUpdatedAt === 'string' && rev.proposal.baseUpdatedAt === existingP.memory.updatedAt,
     `A5 revise 带 newScope → proposal.newScope=global,baseUpdatedAt 记下提议时记忆的 updatedAt(got ${JSON.stringify(rev.proposal || rev)})`);
-  const same = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'project', reason: 'x' }, ctx(newSid(), 1, 'x'));
+  const same = await srv.proposeMemoryRevision({ id: 'prom-1', scope: 'project', newScope: 'project', reason: 'x' }, await savedCtx(newSid(), 1, 'x'));
   ok(!same.ok && /至少提供/.test(same.error), 'A5b newScope 与现作用域相同 = 没给,没有别的改动就拒绝');
   await srv.saveMemory({ id: 'prom-rel', scope: 'project', type: 'reference', name: 'rel other', description: 'other', body: 'o' }, PROJ);
   await srv.proposeMemoryRelation({ type: 'supports', from: 'prom-1', to: 'prom-rel', scope: 'project' }, PROJ).then(r => srv.confirmMemoryRelation(r.relation.id, PROJ));
@@ -133,7 +139,7 @@ try {
   // A6
   await srv.saveMemory({ id: 'stale-1', scope: 'project', type: 'convention', name: 'kqstale vale kqstale mirt', description: 'STALE-OLD description', body: '旧正文' }, PROJ);
   const SS = newSid();
-  const staleRev = await srv.proposeMemoryRevision({ id: 'stale-1', scope: 'project', description: 'AI 建议的新描述', body: 'AI 建议的新正文', reason: '过时了' }, ctx(SS, 1, '改一下'));
+  const staleRev = await srv.proposeMemoryRevision({ id: 'stale-1', scope: 'project', description: 'AI 建议的新描述', body: 'AI 建议的新正文', reason: '过时了' }, await savedCtx(SS, 1, '改一下'));
   await sleep(15);
   await srv.saveMemory({ id: 'stale-1', scope: 'project', type: 'convention', name: 'kqstale vale kqstale mirt', description: '用户后来的手改', body: '用户后来的正文' }, PROJ);
   const staleApply = await srv.applyMemoryRelationProposal(SS, staleRev.proposalId, PROJ);
@@ -146,7 +152,7 @@ try {
   // A7
   await srv.saveMemory({ id: 'core-1', scope: 'global', type: 'preference', name: 'kqcore vale kqcore mirt', description: 'OLDCORE 用中文回复', body: '正文', core: true, sourceSessionId: 'orig-session-1' }, '');
   const SC = newSid();
-  const coreRev = await srv.proposeMemoryRevision({ id: 'core-1', scope: 'global', description: 'NEWCORE 用简洁中文回复', reason: '更准确' }, ctx(SC, 1, '改一下'));
+  const coreRev = await srv.proposeMemoryRevision({ id: 'core-1', scope: 'global', description: 'NEWCORE 用简洁中文回复', reason: '更准确' }, await savedCtx(SC, 1, '改一下'));
   const coreApplied = await srv.applyMemoryRelationProposal(SC, coreRev.proposalId, PROJ);
   const coreFile = path.join(HOME_A, 'memory', 'global', 'core-1.md');
   ok(coreRev.ok && coreApplied.ok && fmField(coreFile, 'coreSummary') === 'NEWCORE 用简洁中文回复', `A7 revise 改 description → coreSummary 跟随(got ${fmField(coreFile, 'coreSummary')})`);
@@ -162,6 +168,7 @@ try {
   const ap8 = await srv.applyMemoryRelationProposal(S8, b8.proposalId, PROJ, { accept: [0, 1], overrides: { 0: { scope: 'global', core: false }, 1: { scope: 'project', core: true }, 2: { scope: 'global' } } });
   const f40 = globalFiles(HOME_A).find(f => /kqs40vale/.test(readText(f)));
   const f41 = projectFiles(HOME_A).find(f => /kqs41vale/.test(readText(f)));
+  // 0:{core:false} 现与默认值相同(150 号文 U13),这里只钉 override 的 scope 与第 1 条 core:true 被尊重。
   ok(ap8.ok && ap8.saved.length === 2 && f40 && fmField(f40, 'core') === 'false' && f41 && fmField(f41, 'core') === 'true',
     `A8 批量 apply 的 overrides:第 0 条改成全局且不加入核心、第 1 条(lesson)改成加入核心(got ${JSON.stringify({ saved: ap8.saved, f40: Boolean(f40), f41: Boolean(f41) })})`);
   ok(!globalFiles(HOME_A).concat(projectFiles(HOME_A)).some(f => /kqs42vale/.test(readText(f))), 'A8b 没勾上的第 2 条即使带了 override 也不写');
@@ -170,7 +177,8 @@ try {
   const S8n = b8n.proposal.sourceSessionId;
   const ap8n = await srv.applyMemoryRelationProposal(S8n, b8n.proposalId, PROJ, { accept: [0, 1] });
   const f43 = projectFiles(HOME_A).find(f => /kqs43vale/.test(readText(f))), f44 = projectFiles(HOME_A).find(f => /kqs44vale/.test(readText(f)));
-  ok(ap8n.ok && f43 && fmField(f43, 'core') === 'true' && f44 && fmField(f44, 'core') === 'true', 'A8d 不带 overrides 时与修前一致:偏好/惯例默认进核心');
+  // 150 号文 U13:新建记忆默认不进核心(用户确认修前「偏好/惯例默认进核心」非有意);用户打开核心的 override 由上面 A8 钉住。
+  ok(ap8n.ok && f43 && fmField(f43, 'core') === 'false' && f44 && fmField(f44, 'core') === 'false', 'A8d 不带 overrides 时默认不进核心(与单条弹窗、批量卡的默认一致)');
 
   /* ───────────────────────── [H] 真服务 + 假 provider ───────────────────────── */
   const HOME_H = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-mem-scope-h-'));
@@ -243,7 +251,7 @@ try {
     });
     r.on('error', reject); r.on('timeout', () => r.destroy(new Error('timeout'))); r.write(raw); r.end();
   });
-  const newSession = async () => { const c = await requestJson('POST', '/api/sessions', { cwd: WS }); return c.body && c.body.session && c.body.session.id; };
+  const newSession = async (title) => { const c = await requestJson('POST', '/api/sessions', { cwd: WS, title }); return c.body && c.body.session && c.body.session.id; };
   const turn = async (sid, message) => streamTurn({ sessionId: sid, cwd: WS, message });
   const toolResultOf = (callId, tag) => {
     const second = fake.requests.filter(r => r.stream && JSON.stringify(r.messages).includes('[' + tag + ']')).find(r => r.messages.some(m => m && m.role === 'tool' && m.tool_call_id === callId));
@@ -258,7 +266,8 @@ try {
     ok(Boolean(TOKEN), 'H0b 读到 token');
 
     // H1
-    const H1 = await newSession();
+    // A fixed title keeps automatic naming outside the replay measurement.
+    const H1 = await newSession('Memory scope replay');
     const out1 = await turn(H1, '记住:提交信息用中文写 [DOWN]');
     ok(Boolean(H1) && /"type":"result","ok":true/.test(out1), 'H1 回合跑完(主回合真的调了 workbench_memory_propose{scope:global})');
     const res1 = toolResultOf('c_down', 'DOWN');

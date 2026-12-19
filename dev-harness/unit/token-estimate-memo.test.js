@@ -99,6 +99,25 @@ function oracleHistory(history, systemPrompt, tools, on) {
 const source = readServerSource();
 const cluster = sliceBlock(source, 'let estimateBucketsV1On', '// v0.8-S5 — Context management');
 const toolSchema = functionBlock(source, 'estimateToolSchemaTokens');
+test('streaming estimates match the full prefix while counting each delta only once', () => {
+  const { ctx, calls } = loadCluster();
+  const chunks = ['{"x":1}', '汉'.repeat(RULES.sampleChars), '🙂', 'abc'.repeat(RULES.sampleChars * 3),
+    ...Array.from({ length: 30 }, (_, i) => ('  return x => ' + i + ' 中文\n').repeat(80))];
+  for (const enabled of [false, true]) {
+    calls.cjk.length = 0;
+    ctx.setEstimateBucketsV1(enabled);
+    const stream = ctx.createStreamingTextEstimate();
+    let prefix = '';
+    for (const chunk of chunks) {
+      stream.append(chunk);
+      prefix += chunk;
+      assert.equal(stream.tokens(), oracleText(prefix, enabled));
+    }
+    assert.deepEqual(calls.cjk, chunks);
+    assert.ok(calls.classify.every(text => text.length <= 4 * RULES.sampleChars));
+  }
+});
+
 function loadCluster() {
   const ctx = vm.createContext({ ESTIMATION_RULES: RULES });
   vm.runInContext(cluster + '\n' + toolSchema + '\n'
@@ -385,4 +404,72 @@ test('[M8] 同长长串:按采样键分桶,命中逐字确认;采样撞键不认
   const memo = ctx.__memo();
   let sum = 0; for (const e of memo.map.values()) sum += e.str.length;
   assert.equal(sum, memo.chars, '字符账与表内一致');
+});
+
+test('dense spans get their own budget in tool JSON, replay, stream, memo and calibration', () => {
+  const { ctx } = loadCluster();
+  vm.runInContext(functionBlock(source, 'calibratedEstimate'), ctx);
+  const dense = 'a1B2c3D4'.repeat(168750);
+  const wrapped = JSON.stringify({ before: '普通'.repeat(2000), value: dense, end: 'Z'.repeat(8000) });
+  const rows = [{ role: 'tool', content: wrapped }];
+  for (const on of [false, true]) {
+    ctx.setEstimateBucketsV1(on);
+    const direct = ctx.estimateTextTokens(wrapped);
+    assert.ok(direct > dense.length && direct < dense.length * 1.03);
+    assert.equal(ctx.estimateTextTokensMemo(wrapped), direct);
+    assert.equal(ctx.estimateHistoryTokens(rows), Math.round(direct + 40));
+    assert.equal(ctx.estimateHistoryTokens([{ type: 'function_call_output', output: wrapped }]), Math.round(direct + 40));
+    assert.ok(ctx.calibratedEstimate(null, '', rows, [], { factor: 0.5 }) > 1349000);
+    const stream = ctx.createStreamingTextEstimate();
+    const sample = wrapped.slice(0, 10000);
+    for (let i = 0; i < sample.length; i += 37) {
+      stream.append(sample.slice(i, i + 37));
+      assert.equal(stream.tokens(), ctx.estimateTextTokens(sample.slice(0, i + 37)));
+    }
+  }
+});
+
+test('encoded records, numeric tables and ordinary prose stay in separate ranges', () => {
+  const { ctx } = loadCluster();
+  for (const [text, min, max] of [
+    ['1a2b'.repeat(1024), .99, 1],
+    ['0123456789'.repeat(500), .35, .4],
+    ['123,256,352,197,'.repeat(256), .49, .54],
+    ['1f3de860-4195-4cbd-a7f9-567e27e7b222\n'.repeat(100), .64, .78],
+    ['N4VKQ2aS08a2957xM4py/Cg+'.repeat(200), .7, .8],
+    ['deadbeef01ac75f6'.repeat(256), .6, .7],
+    ['Check the previous result and continue. '.repeat(100), .27, .29],
+    ['a'.repeat(4096), .27, .29],
+  ]) {
+    const ratio = ctx.estimateTextTokens(text) / text.length;
+    assert.ok(ratio >= min && ratio <= max, text.slice(0, 16) + ' ratio ' + ratio);
+  }
+});
+
+test('JSON-escaped line breaks and short records keep the density of their payload', () => {
+  const { ctx } = loadCluster();
+  const id = '1f3de860-4195-4cbd-a7f9-567e27e7b222';
+  for (const data of [(id + '\n').repeat(300), Array.from({length: 300}, () => ({ id }))]) {
+    const text = JSON.stringify({ content: data });
+    assert.ok(ctx.estimateTextTokensMemo(text) > text.length * .55);
+    const stream = ctx.createStreamingTextEstimate();
+    for (let i = 0; i < text.length; i += 19) stream.append(text.slice(i, i + 19));
+    assert.equal(stream.tokens(), ctx.estimateTextTokens(text));
+  }
+});
+
+test('disconnect recovery preserves dense tokens under a low calibration, including schemas', () => {
+  const { ctx } = loadCluster();
+  Object.assign(ctx, {
+    estimateFactor: () => 0.5, providerConversationContextWindow: () => 100000,
+    isContextOverflowError: () => false, providerWireContextExceeded: () => false,
+    CONTEXT_GOVERNANCE_RULES: { compactionPlan: { defaultThreshold: 0.85 } },
+  });
+  vm.runInContext(functionBlock(source, 'calibratedEstimate') + '\n' + functionBlock(source, 'contextRecoveryReason'), ctx);
+  const dense = 'a2'.repeat(45000);
+  const reason = (messages, tools) => ctx.contextRecoveryReason({ disconnected: true }, {}, 'm', {},
+    () => ctx.calibratedEstimate({}, 'm', messages, tools));
+  assert.equal(reason([{ role: 'tool', content: dense }]), 'disconnect');
+  assert.equal(reason([], [{ type: 'function', function: { name: 'demo', description: dense } }]), 'disconnect');
+  assert.equal(reason([{ role: 'tool', content: 'normal text '.repeat(26000) }]), '');
 });

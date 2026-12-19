@@ -1,0 +1,329 @@
+{
+  "packageSha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+  "oldSr8ZipSha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+  "zipFilesChecked": 18670,
+  "changedSamePath": 4926,
+  "unchangedSamePath": 13743,
+  "added": [
+    "mcp/ai-computer-control/playwright_browsers/.links/86803e65af719f4c1fcaaf05c2629fa43727a718"
+  ],
+  "removed": [
+    "mcp/ai-computer-control/playwright_browsers/.links/84e68e59be4cca72e667088f50ea6032e7443064"
+  ],
+  "nonAccChanges": [
+    "README-START-HERE.txt",
+    "Ruyi.exe",
+    "RuyiDesktop.exe",
+    "app/server.js",
+    "app/src/06hb-semantic-runtime.js",
+    "resources/gemma2/portable-lock.json",
+    "resources/gemma2/runtime/licenses/NOTICE.txt",
+    "semantic-runtime/gemma2-profile-validation.cjs"
+  ],
+  "changedAndAddedAcc": {
+    "Playwright browser cache link": 1,
+    "Git installer source": 1,
+    "generated release manifest": 1,
+    "checked wheel": 7,
+    "checked Python code object": 4869,
+    "Python distribution RECORD": 17,
+    "Python console EXE": 22,
+    "Python script": 1
+  },
+  "releaseManifestVerified": 17595,
+  "mediaManifestVerified": 4987,
+  "donorManifestVerified": "bd23819d2942f520fd184ba73557cf8fc8034ea48ea7f775266312027656143e",
+  "wheelInspections": {
+    "offline_packages/ai_computer_control-1.9.1-py3-none-any.whl": {
+      "oldSha256": "f4cf7d659bacfb13106d18c48c81a236f3c48e8cc820acbbcd359272e07cb9ad",
+      "newSha256": "b1c5e347d787ca9358e04bf024ce2ec9bd996fdb89db0363cba67463ad50f9b6",
+      "members": 48,
+      "hashedRecordRows": 47,
+      "pythonMembersMatchInstallation": 6,
+      "pythonMembersReplacedByGitSource": [
+        "ai_computer_control/__init__.py",
+        "ai_computer_control/server.py",
+        "ai_computer_control/tools/act_and_verify.py",
+        "ai_computer_control/tools/application.py",
+        "ai_computer_control/tools/audio.py",
+        "ai_computer_control/tools/audit.py",
+        "ai_computer_control/tools/batch.py",
+        "ai_computer_control/tools/browser.py",
+        "ai_computer_control/tools/capture.py",
+        "ai_computer_control/tools/clipboard.py",
+        "ai_computer_control/tools/desktop_extra.py",
+        "ai_computer_control/tools/diagnostics.py",
+        "ai_computer_control/tools/dialog.py",
+        "ai_computer_control/tools/document.py",
+        "ai_computer_control/tools/editing.py",
+        "ai_computer_control/tools/filesystem.py",
+        "ai_computer_control/tools/image_tools.py",
+        "ai_computer_control/tools/keyboard.py",
+        "ai_computer_control/tools/memory.py",
+        "ai_computer_control/tools/mouse.py",
+        "ai_computer_control/tools/observe.py",
+        "ai_computer_control/tools/ocr.py",
+        "ai_computer_control/tools/office_chart.py",
+        "ai_computer_control/tools/office_excel.py",
+        "ai_computer_control/tools/office_pptx.py",
+        "ai_computer_control/tools/office_read.py",
+        "ai_computer_control/tools/office_style.py",
+        "ai_computer_control/tools/record.py",
+        "ai_computer_control/tools/screen.py",
+        "ai_computer_control/tools/shell.py",
+        "ai_computer_control/tools/sync.py",
+        "ai_computer_control/tools/thinking.py",
+        "ai_computer_control/tools/uia.py",
+        "ai_computer_control/tools/vision.py",
+        "ai_computer_control/tools/web_fetch.py",
+        "ai_computer_control/tools/window.py",
+        "ai_computer_control/utils/image.py"
+      ]
+    },
+    "offline_packages/mouseinfo-0.1.3-py3-none-any.whl": {
+      "oldSha256": "40db46c032ba777f720f16cc66f98fd91030b310a21b736c8696ee9c297e3d79",
+      "newSha256": "efa4f33a954af0aec528d32921a1095b4b293a6cbd87fae83da90ae578e7a9ac",
+      "members": 6,
+      "hashedRecordRows": 5,
+      "pythonMembersMatchInstallation": 2,
+      "pythonMembersReplacedByGitSource": []
+    },
+    "offline_packages/pyautogui-0.9.54-py3-none-any.whl": {
+      "oldSha256": "4761506cf0bf4c9bada33f4885404245d98d0496a841584b07a31397895f62cb",
+      "newSha256": "a981b250c5a7660180af0300ddfdcd812d35bfe82addcc8fedf1b8708dc71ef2",
+      "members": 12,
+      "hashedRecordRows": 11,
+      "pythonMembersMatchInstallation": 6,
+      "pythonMembersReplacedByGitSource": []
+    },
+    "offline_packages/pygetwindow-0.0.9-py3-none-any.whl": {
+      "oldSha256": "49ea76ad67775fc279246556d224d504e26eb15ed2c6dd10f8cab4a182e5babe",
+      "newSha256": "7b8919c63184f214dab5efda52619ae7e0ec4da99b46f217f0a23c628aab27d5",
+      "members": 7,
+      "hashedRecordRows": 6,
+      "pythonMembersMatchInstallation": 3,
+      "pythonMembersReplacedByGitSource": []
+    },
+    "offline_packages/pyrect-0.2.0-py2.py3-none-any.whl": {
+      "oldSha256": "250e6e797d11d04fa4b6f0f1bdb5762277f9378fc568475c1f41cc2fab403d66",
+      "newSha256": "3eb85bec3606b5d176e37726a9592b804064eef5e9be5b387b6de76d538db046",
+      "members": 7,
+      "hashedRecordRows": 6,
+      "pythonMembersMatchInstallation": 1,
+      "pythonMembersReplacedByGitSource": []
+    },
+    "offline_packages/pyscreeze-1.0.1-py3-none-any.whl": {
+      "oldSha256": "43f20386fdde9a5bdc29fe35e45dce122a285875fd91a82cee779fc8fec7c195",
+      "newSha256": "7e507fdd9bc071660f2b09e177884381684c51174150e37ca2ba5a751067316d",
+      "members": 7,
+      "hashedRecordRows": 6,
+      "pythonMembersMatchInstallation": 1,
+      "pythonMembersReplacedByGitSource": []
+    },
+    "offline_packages/pytweening-1.2.0-py3-none-any.whl": {
+      "oldSha256": "8ffebcf39a52a2097f843e563c58b7a024b740760628000d6cee647c5362c6eb",
+      "newSha256": "a365c1d96becbf8902fd0c833d87a6a9906a05cd9c23e714fd48751ba3add64f",
+      "members": 7,
+      "hashedRecordRows": 6,
+      "pythonMembersMatchInstallation": 1,
+      "pythonMembersReplacedByGitSource": []
+    }
+  },
+  "changedConsoleLaunchers": {
+    "python_embed/Scripts/ai-computer-control.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "efc5a873392e7dde6fed3227a5bc5790f72013ef72dd404826b97d7ce05ca172",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/clear_comtypes_cache.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "42966238da611ddf27a22debdccd5a583e00f6066ad33c9579be2bf0ee21b78e",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/dotenv.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "c886cd9382beaf787ea6e374f41eb8bdd2c85eeb337e57eeae982b32b83ca51f",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/fonttools.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "fcffb820f3deb7de40c8bb91a4092b57e350ff485f6a6de0af1d9d6afa79e961",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/httpx.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "d6db284e41bc337eb25466601bdec801e51fa72ff3a8d8080f297a14755888d7",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/idna.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "394fc961587249ec4e837372d202228905ce236a018f5ca71c765ae02c69c1d2",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/jsonschema.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "4706a6efb3937975e945b871e230d5e275ca2183f126bcb229f8262c42a93f2b",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/markdown-it.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "e28dfaae1092286285a901d69aca90256a38e0bdecf6ce7d9d0f70fba7c96e1f",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/mcp.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "c7be767256ea14f1c3ec9776669fab98e8375de7367dc0f6cc13aeb5610e3df3",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pip.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "97203cc516ae3e026a13ca84e466e3acd3b96f4809b7465eee4086f65e46185c",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pip3.12.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "97203cc516ae3e026a13ca84e466e3acd3b96f4809b7465eee4086f65e46185c",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pip3.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "97203cc516ae3e026a13ca84e466e3acd3b96f4809b7465eee4086f65e46185c",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/playwright.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "bdc88121c83fcb6c9aec7fccd6d41ed4de2186db2e97d66e0b9b2274e03cbfc8",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pyftmerge.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "b14fa11bdc40b56f14fd1b7f6d540eab10c9b4ccd1d0dc7ef70366b05345d1f5",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pyftsubset.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "0dfbc57e51f5e957587782fe7e4265d36795c79a14b41f452d81e33bfad959fa",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pygmentize.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "bfb09b51ba2da766972becf3584f87b303fef077dc07cf305f8298b8575702ab",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pywin32_postinstall.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "a9cb272ade9dc676df63686bd7f21f76c41eaf8790d245f18d23c18e349c7402",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/pywin32_testall.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "d12738a8d2bfbbe923bdd480e53dc5911d2293e1ae0e1c79c06a077566d4ae88",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/ttx.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "6130f2105dd26e33329848b5ddead4b94e52973ddc035ea4b759536c03036ab5",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/typer.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "db108905490331e757f36a3ebde45936398f92bfc36e4637dd8f83e3054e01ac",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/uvicorn.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "1a66daea329859fa104c75c01c5642d5296a6fc49252ed9341f18441233a80d4",
+      "absoluteBuildInterpreter": true
+    },
+    "python_embed/Scripts/wheel.exe": {
+      "stubSha256": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+      "entrySha256": "d8dc105adf1baf74fc00aa1d95363109924358bfc58911b808d4fd4f32e98438",
+      "absoluteBuildInterpreter": true
+    }
+  },
+  "changedInstalledRecords": {
+    "python_embed/Lib/site-packages/ai_computer_control-1.9.1.dist-info/RECORD": {
+      "matched": 13,
+      "noDigestInRecord": 44,
+      "wheelEntryReplacedByGitSource": 37
+    },
+    "python_embed/Lib/site-packages/comtypes-1.4.16.dist-info/RECORD": {
+      "matched": 158,
+      "noDigestInRecord": 141
+    },
+    "python_embed/Lib/site-packages/fonttools-4.63.0.dist-info/RECORD": {
+      "matched": 363,
+      "noDigestInRecord": 338
+    },
+    "python_embed/Lib/site-packages/httpx-0.28.1.dist-info/RECORD": {
+      "matched": 30,
+      "noDigestInRecord": 24
+    },
+    "python_embed/Lib/site-packages/idna-3.18.dist-info/RECORD": {
+      "matched": 17,
+      "noDigestInRecord": 11
+    },
+    "python_embed/Lib/site-packages/jsonschema-4.26.0.dist-info/RECORD": {
+      "matched": 44,
+      "noDigestInRecord": 38
+    },
+    "python_embed/Lib/site-packages/markdown_it_py-4.2.0.dist-info/RECORD": {
+      "matched": 75,
+      "noDigestInRecord": 67
+    },
+    "python_embed/Lib/site-packages/mcp-1.29.0.dist-info/RECORD": {
+      "matched": 118,
+      "noDigestInRecord": 111
+    },
+    "python_embed/Lib/site-packages/pip-26.2.dist-info/RECORD": {
+      "matched": 480,
+      "noDigestInRecord": 405
+    },
+    "python_embed/Lib/site-packages/playwright-1.62.0.dist-info/RECORD": {
+      "matched": 189,
+      "noDigestInRecord": 67
+    },
+    "python_embed/Lib/site-packages/pygments-2.20.0.dist-info/RECORD": {
+      "matched": 346,
+      "noDigestInRecord": 340
+    },
+    "python_embed/Lib/site-packages/python_dotenv-1.2.2.dist-info/RECORD": {
+      "matched": 16,
+      "noDigestInRecord": 9
+    },
+    "python_embed/Lib/site-packages/pywin32-312.dist-info/RECORD": {
+      "noDigestInRecord": 454,
+      "matched": 614
+    },
+    "python_embed/Lib/site-packages/typer-0.27.1.dist-info/RECORD": {
+      "matched": 41,
+      "noDigestInRecord": 32
+    },
+    "python_embed/Lib/site-packages/uiautomation-2.0.29.dist-info/RECORD": {
+      "noDigestInRecord": 5,
+      "matched": 13
+    },
+    "python_embed/Lib/site-packages/uvicorn-0.52.1.dist-info/RECORD": {
+      "matched": 49,
+      "noDigestInRecord": 43
+    },
+    "python_embed/Lib/site-packages/wheel-0.47.0.dist-info/RECORD": {
+      "matched": 22,
+      "noDigestInRecord": 16
+    }
+  },
+  "nativeInventoryMatchedOldAndWheel": {
+    "cv2.pyd": [
+      85848064,
+      "eefedf6ee006a84bbc7d3df5ec66046429b8c95dbfd5f8f8f98c5772b91d6d48"
+    ],
+    "opencv_videoio_ffmpeg500_64.dll": [
+      30876160,
+      "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31"
+    ],
+    "opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl": [
+      43825962,
+      "829717b6a95554f273e49e357cee3b3a2a26b6f4842fbc1bed2b45bdd8f87e0e"
+    ]
+  }
+}

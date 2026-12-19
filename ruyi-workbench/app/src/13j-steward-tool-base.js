@@ -49,7 +49,6 @@ const STEWARD_MEMORY_SCHEMA = 1;
 const STEWARD_SEARCH_LIMIT_DEFAULT = 10, STEWARD_SEARCH_LIMIT_MAX = 50;
 const STEWARD_READ_TAIL_DEFAULT = 6, STEWARD_READ_TAIL_MAX = 20;
 const STEWARD_READ_CHARS_DEFAULT = 12000, STEWARD_READ_CHARS_MIN = 1000, STEWARD_READ_CHARS_MAX = 12000;
-const STEWARD_READ_CALLS_PER_TURN = 6;      // §11.2:每回合 ≤6 次深读
 const STEWARD_READ_ROW_OVERHEAD = 16;       // 每行的行首开销(角色/回合号那一截),算预算时按行计
 const STEWARD_READ_CLIP_MARK = '…';         // 117s-H3:被截了头的那一行的行首标记
 const STEWARD_AUDIT_LIMIT_DEFAULT = 20, STEWARD_AUDIT_LIMIT_MAX = 100;
@@ -88,7 +87,7 @@ async function stewardReadSessionHead(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return null;
   try {
-    const head = safeJsonParse(await fsp.readFile(sessionPath(sid), 'utf8'), null);
+    const head = await readSessionHeadResilient(sid);   // M3-2c: 唯一解密读口
     // 116-2a: 这条读路径绕过 loadSession(只要头,不装正文),所以要自己盖一次会话级权限档的内存
     // 覆盖表 —— 否则用户刚在活回合期间切了档、还没落盘,管家读到的就是旧档(见 02 的覆盖表头注)。
     return head && typeof head === 'object' ? applySessionPermissionModeOverride(head) : head;
@@ -182,9 +181,19 @@ function stewardBasisOf(args, extra) {
   return base;
 }
 
+function stewardDecisionJournal() {
+  return WorkDataJournals.create({ file: stewardDecisionsPath, context: { sessionId: 'steward', kind: 'steward-decisions' },
+    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
+    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && !!row.tool; } });
+}
+function stewardPreflightDecision() {
+  const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().preflight());
+  stewardDecisionChain = next.catch(() => {}); return next;
+}
+StewardHooks.preflightDecision = stewardPreflightDecision;
 function stewardAppendDecision(row) {
   const record = {
-    seq: ++stewardDecisionSeq,
+    seq: 0,
     at: nowIso(),
     tool: String((row && row.tool) || ''),
     args: (row && row.args && typeof row.args === 'object') ? row.args : {},
@@ -194,13 +203,17 @@ function stewardAppendDecision(row) {
     undoRef: (row && row.undoRef) || null,
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
   };
-  const line = JSON.stringify(record) + '\n';
-  stewardDecisionChain = stewardDecisionChain.then(async () => {
-    await fsp.mkdir(stewardDir(), { recursive: true });
-    const file = stewardDecisionsPath();
-    await repairMissionChangeTornTail(file);
-    await fsp.appendFile(file, line, 'utf8');
-  }).catch(() => {}); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
+  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
+    const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
+    await journal.preflight(operation);
+    const seq = stewardDecisionSeq + 1, line = JSON.stringify({ ...record, seq });
+    await journal.append([line], async () => {
+      await fsp.mkdir(stewardDir(), { recursive: true });
+      await repairMissionChangeTornTail(file);
+      await fsp.appendFile(file, line + '\n', 'utf8');
+    }, operation);
+    stewardDecisionSeq = seq; record.seq = seq;
+  })).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
   return record;
 }
 
@@ -232,7 +245,7 @@ function stewardMaskDecisionArgs(value, depth = 0) {
   return out;
 }
 
-async function stewardReadDecisionsText() {
+async function stewardReadDecisionsLegacyText() {
   const file = stewardDecisionsPath();
   let size = -1;
   try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
@@ -246,6 +259,12 @@ async function stewardReadDecisionsText() {
     return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
   } catch { return { text: '', droppedHead: false }; }
 }
+async function stewardReadDecisionsText() {
+  const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false, stewardReadDecisionsLegacyText));
+  stewardDecisionChain = next.catch(() => {}); return next;
+}
+
 
 // { limit, sessionId, since } -> { ok, rows, total, limit }
 //   · rows 按时间【倒序】(最近的在最前),这是行动流水页的自然阅读序;
@@ -343,7 +362,31 @@ function stewardMemoryScopeLabel(scope, config) {
 
 // ── 管家记忆存储(§4)────────────────────────────────────────────────────────────────────
 const stewardMemoryPath = () => path.join(stewardDir(), STEWARD_MEMORY_FILE);
+// M3-2d: 管家记忆接整文件适配器（purpose=memory / scope=global）。读-改-写链上，解不开必须冒泡：
+// 否则 mutator 会在空库上跑完再把空库写回，把已有记忆盖掉。
+const stewardMemoryStore = WorkDataStore.createJson({
+  id: 'steward-memory',
+  file: () => stewardMemoryPath(),
+  schemaVersion: STEWARD_MEMORY_SCHEMA,
+  defaultValue: () => stewardEmptyMemoryStore(),
+  sanitize: value => ({ ...(value && typeof value === 'object' ? value : {}), schema: STEWARD_MEMORY_SCHEMA, entries: Array.isArray(value && value.entries) ? value.entries : [] }),
+  validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
+  quarantine: false,
+  purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
+  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
+  writeJson: atomicWriteJson,
+  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
+});
+// 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
+// 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
+async function stewardPanelGate(req) {
+  if (!tokenOk(req)) return apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403);
+  const config = await readConfig();
+  if (config.stewardEnabledV1 !== true) return apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409);
+  return null;
+}
 let stewardMemoryChain = Promise.resolve();
+let stewardMemoryWriteEpoch = 0;
 function stewardEmptyMemoryStore() { return { schema: STEWARD_MEMORY_SCHEMA, updatedAt: '', entries: [] }; }
 function stewardNormalizeMemoryEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -392,7 +435,12 @@ function stewardNormalizeMemoryEntry(raw) {
 }
 async function stewardReadMemoryStore() {
   let raw = null;
-  try { raw = safeJsonParse(await fsp.readFile(stewardMemoryPath(), 'utf8'), null); } catch { raw = null; }
+  try { raw = await stewardMemoryStore.read(); }
+  catch (error) {
+    // 加密类读失败绝不当空库：读-改-写链会拿空库覆盖密文（同 voice-lexicon 的 H1）。
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;
+    raw = null;
+  }
   // 损坏/缺失/错 schema = 空库(不抢救、不 mkdir):记忆是旁路增强,坏了不该拖住任何回合。
   if (!raw || raw.schema !== STEWARD_MEMORY_SCHEMA || !Array.isArray(raw.entries)) return stewardEmptyMemoryStore();
   // 生效条与被否决条【各自】封顶 maxEntries:写入闸只数生效条(13l),修前读库却把【总条数】截在 maxEntries ——
@@ -420,9 +468,11 @@ function stewardMutateMemory(mutator) {
     const store = await stewardReadMemoryStore();
     const outcome = await mutator(store);
     if (outcome && outcome.persist) {
-      store.updatedAt = nowIso();
-      await fsp.mkdir(stewardDir(), { recursive: true });
-      await atomicWriteJson(stewardMemoryPath(), store);
+      stewardMemoryWriteEpoch++;
+      try {
+        store.updatedAt = nowIso();
+        await stewardMemoryStore.write(store);
+      } finally { stewardMemoryWriteEpoch++; }
     }
     return outcome ? outcome.result : null;
   });
@@ -430,7 +480,7 @@ function stewardMutateMemory(mutator) {
   return next;
 }
 
-// ── §11.2 深读预算:每回合 ≤6 次、累计字符 ≤ stewardReadBudgetChars ─────────────────────────
+// ── 深读预算:不限调用次数，累计字符 ≤ stewardReadBudgetChars ─────────────────────────
 // 桶键与 105a observation_recall 同款:会话 id + 回合键(10 providerTurnQuotaKey:优先 turnSeq,回合内稳定、
 // 压缩不改它)。每会话保留最近 4 个桶,全局最多 64 个会话,先进先出。
 const _stewardReadBudget = new Map(); // sessionId -> Map(turnKey -> { calls, chars })
@@ -560,4 +610,55 @@ function stewardQuickThread(head) {
 function stewardDisplayKind(head) {
   if (stewardRawKind(head) === 'steward') return 'steward';
   return stewardQuickThread(head) ? 'quick_ask' : 'mission';
+}
+
+// 127 波 2-quater B2(45 号文 §2-quater.2 闸 2 / 闸 8):代批要的两件【活回合】事实,从活回合登记表上现读。
+// 线程与管家决策共用这些实时判据，放在管家工具底座。
+//   mode  —— 活回合此刻的实效档位:09 在 runOpenAiTurn 里挂到登记表上的 effectivePermissionMode(与闸门
+//            gateWithLiveMode 读同一个函数)。没有活回合 / 登记表上没有这个函数(Claude CLI、Kimi)/ 调用抛错
+//            → 空串,闸 2 据此拦下(判不出档位就不代批)。**不读会话头** —— 那正是要堵的错位。
+//   taint —— 06i stewardTurnTaint 在活回合段表上判(a),再叠会话级粘性污染位(b)。判不出一律算污染(c):
+//            没有活回合 'no_live_turn';登记表没有 liveSegments(Kimi 的就没有)'no_live_segments'。
+//            粘性位优先读活回合里那一份会话对象(10 的 emit 写的就是它,比盘上新),盘上的会话头兜底。
+//            10 只在读外部内容的那条工具调用【结果回来】时置位 —— 这条待决自己(还没执行、没有结果)不会把自己算进去。
+// 审计 E:非代批的待决判 mayAct 也要看【活回合此刻的实效档】—— 定时任务(请求级 autonomy.permissionMode)与
+// 交办卡的请求级收紧只活在回合里,不在会话头上。只读档位,不碰污染判定(那是代批十道闸的事)。
+// 09 的登记表挂 effectivePermissionMode();Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
+// 都没有(Kimi、无活回合、调用抛错)→ 空串,由调用方决定怎么兜底。
+function stewardLiveTurnPermissionMode(liveSessionId) {
+  const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
+  if (!liveReg) return '';
+  try {
+    if (typeof liveReg.effectivePermissionMode === 'function') return String(liveReg.effectivePermissionMode() || '');
+  } catch { return ''; }
+  return typeof liveReg.permissionMode === 'string' ? liveReg.permissionMode : '';
+}
+function stewardExemptLiveTurn(liveSessionId, liveInterventionId, liveHead) {
+  const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
+  if (!liveReg) return { live: false, mode: '', taint: { tainted: true, taintBy: 'no_live_turn' } };
+  let mode = '';
+  try { mode = typeof liveReg.effectivePermissionMode === 'function' ? String(liveReg.effectivePermissionMode() || '') : ''; } catch { mode = ''; }
+  const sticky = (liveReg.session && liveReg.session.stewardTaint) || (liveHead && liveHead.stewardTaint) || null;
+  let taint = { tainted: true, taintBy: 'no_live_segments' };
+  if (liveReg.liveSegments && typeof liveReg.liveSegments.snapshot === 'function') {
+    try { taint = stewardTurnTaint(liveReg.liveSegments.snapshot(), liveInterventionId, sticky); } catch { taint = { tainted: true, taintBy: 'no_live_segments' }; }
+  }
+  return { live: true, mode, taint };
+}
+// 代批落定之后的审计行。**只放元数据**:类别、判据来源、有没有写理由、窗口里第几次 —— 命令摘录与 riskNote
+// 正文都不进日志(日志会被 /api/audit 与导出面读走;摘录与理由只进决策账本与回执)。
+function stewardExemptDelegatedLog(delegatedMeta) {
+  const m = (delegatedMeta && typeof delegatedMeta === 'object') ? delegatedMeta : {};
+  try {
+    logEvent({
+      kind: 'steward_exempt_delegated',
+      sessionId: String(m.sessionId || ''),
+      interventionId: String(m.interventionId || ''),
+      toolName: String(m.toolName || '').slice(0, 120),
+      categories: Array.isArray(m.categories) ? m.categories.slice(0, 5) : [],
+      exemptBy: String(m.exemptBy || ''),
+      riskNoteChars: Math.max(0, Number(m.riskNoteChars) || 0),
+      windowCount: Math.max(0, Number(m.windowCount) || 0),
+    });
+  } catch { /* 审计旁路:写不进去不反噬已经落定的决定 */ }
 }

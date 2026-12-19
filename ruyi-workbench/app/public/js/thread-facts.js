@@ -10,7 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 // 五态 → 圆点色调。原住 preview-shell.js:54。
-// 117n-M1③：settled 只在 done 且【调用方主动选它】时才出（看板的 paintDot 传 settleDone:true）；
+// 117n-M1③：settled 只在 done 且【调用方主动选它】时才出（看板调用方传 settleDone:true）；
 // 不传这个选项时的返回值一个字没变（done 仍落 quiet）。
 // 121-K1 落点交代：34 号文 §8.2 原计划把它搬进 mission-state.js（「五态的表现与五态同住」）。
 // 实测不行，两条硬理由：① mission-state.js 是 UMD（六件 Node 测试 require 它），加不了 ESM 命名导出，
@@ -229,9 +229,41 @@ export function missionStateSettled(value) {
 // 「做完了」，用户看一眼就放心走了。判据【不是】五态里的 stopped：它还包着「有账本、没结章、此刻没在跑」的
 // 闲置线程和事实未知的普通聊天（Windows CI 的 one-workbench-frame G3 抓到：修前「今天跑完的 C」被分进
 // 「今天没做完」）。唯一硬事实是卡片上的最后一回合（13d buildMissionCard 投影的 lastTurn）：失败或被中断。
+// 3.1 走查：那笔账只在【盖得住当前回合】（lastTurn.seq >= turnSeq）时才算数 —— 与 mission-state.js
+// coveringLastTurn ／ 06i stewardCoveringLastTurn 同一条纪律。修前不核 seq：中途被叫停、后来又跑成功了
+// 一回合的线程（成功回合不一定再落账），卡头说「已收工」，左栏却永远把它留在「今天没做完」，刷新也不走。
+// 本函数的输出与五态证据 fromCard(row).sources.lastTurnFailed 逐格相同（unit/thread-facts.test.js 在网格上钉）。
 export function threadLastTurnFailed(row) {
   const last = row && row.lastTurn;
-  return Boolean(last && (last.ok === false || last.aborted === true));
+  if (!last || typeof last !== 'object') return false;
+  if (Math.max(0, Number(last.seq) || 0) < Math.max(0, Number(row.turnSeq) || 0)) return false;
+  return last.ok === false || last.aborted === true;
+}
+
+// 3.1 走查（管家交办的两步任务跑完：卡头「进行中」、左栏「已停工」、右栏「已完成 2/2」、交付卡「尚未完成」
+// 四种说法）：线程自己已经收工（五态 done），而它【自己的验收账本】还有没过的项 —— 这一格对用户只有一个
+// 说法：「待验收」。与 dockToneForMissionState／missionStateSettled 同族：它**不判五态**，入参是调用方
+// 已经从 mission-state.js 拿到的那个字符串，本函数只读卡片上的账本事实（13d buildMissionCard 投影的
+// status 与 mission.milestonesTotal／done）做一次折算。结果章 complete（status 'complete'）与无账本线程
+// （status 'none'）都不算：前者验收已齐，后者没有可验的东西。
+export function threadAwaitingReview(row, state) {
+  if (state !== 'done' || !row || typeof row !== 'object') return false;
+  const status = String(row.status || '');
+  if (!status || status === 'none' || status === 'complete') return false;
+  const mission = (row.mission && typeof row.mission === 'object') ? row.mission : {};
+  const total = Math.max(0, Number(mission.milestonesTotal) || 0);
+  const done = Math.max(0, Number(mission.done) || 0);
+  return total > done;
+}
+
+// 3.1 复审（多线程任务：展开的每条线程都说「待验收」，任务行却说「已收工」）：任务行药丸的【显示态】。
+// 聚合态仍只读行上的 aggregateState（06i aggregateMissionState 一处算出，本函数不判五态、不另起聚合）——
+// 只是同一个 done 在「组里有线程待验收」时换成 review，与线程行的 stewardThreadStateOf 同一种折算。
+// 聚合态 done ＝ 每条子线程五态都是 done，于是子线程的显示态只可能是 done／review：有一条 review 就是 review。
+export function missionDisplayState(aggregateState, threadDisplayStates) {
+  const aggregate = String(aggregateState || '');
+  if (aggregate !== 'done') return aggregate;
+  return (Array.isArray(threadDisplayStates) ? threadDisplayStates : []).includes('review') ? 'review' : aggregate;
 }
 
 // W2-F5：「在等什么」那一句的本地化。服务端 06i waitReasonFor 的 label 是【中文整句】（给 agent 工具与日志读），
@@ -275,7 +307,7 @@ export function stewardWaitText(wait, translate) {
 // 其余几类（question／plan／pool）的原话来自模型或用户，不在此列。纯函数，translate 由调用方递进来。
 const ASK_PERMISSION_VERB_KEYS = Object.freeze({
   file_write: 'tools.verb.file_write', file_edit: 'tools.verb.file_edit', file_delete: 'tools.verb.file_delete',
-  file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy', http_download: 'tools.verb.http_download',
+  file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy', http_download: 'tools.verb.http_download', media_generate: 'tools.verb.media_generate', motion_build: 'tools.verb.motion_build', motion_search: 'tools.verb.motion_search', hyperlink: 'tools.verb.hyperlink', hyperlink_select: 'tools.verb.hyperlink_select',
   powershell_run: 'tools.verb.exec_command', script_run: 'tools.verb.exec_command',
 });
 export function stewardAskText(asks, translate) {

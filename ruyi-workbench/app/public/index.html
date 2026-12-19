@@ -11,7 +11,7 @@
          换行归一后的 UTF-8 字节)的 SHA-256。【改动那段内联脚本的任何字符,都要同步重算这个哈希】,否则浏览器会拒跑预绘、
          首帧闪错主题;静态锁 inline-script-csp-hash.static.e2e.js 会在不一致时变红,并给出新值。
          style-src 仍保留 'unsafe-inline'(界面里大量 style= 属性与动态 style,不属本次收紧范围)。 -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-cEZAaMEoutk22UQJv1fdgsnXprYXVfAvyBZqNZBTt7I='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-cEZAaMEoutk22UQJv1fdgsnXprYXVfAvyBZqNZBTt7I='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="wcw-token" content="__WCW_TOKEN__" />
     <title data-i18n="app.title">如意工作台</title>
     <!-- v0.8-S8 favicon:内联如意 tile 主标(藏蓝墨底 + 固定深色版青花/鎏金 #6b8ff2/#f2c14e)。data-URI,无外链。 -->
@@ -43,6 +43,7 @@
     <link rel="stylesheet" href="/css/views/prompt-dock.css" />
     <link rel="stylesheet" href="/css/views/background-tray.css" />
     <link rel="stylesheet" href="/css/views/migration.css" />
+    <link rel="stylesheet" href="/css/views/hyperlink.css" />
     <link id="hljs-dark" rel="stylesheet" href="/vendor/github-dark.min.css" />
     <link id="hljs-light" rel="stylesheet" href="/vendor/github.min.css" disabled />
     <script>
@@ -183,6 +184,7 @@
               <!-- 体验走查 #21：「清理历史」是破坏性操作，不和「快捷键」「主题」并排 —— 挪到最后、隔一道分隔线、用危险色。
                    按钮本身（id、i18n、handler）一个没动，只换了位置。 -->
               <hr class="app-gear-sep" role="separator">
+              <button id="threadBatchBtn" class="ghost btn-ic" data-icon="edit" role="menuitem"><span data-i18n="session.threadBatch.title">线程操作</span></button>
               <button id="bulkCleanupBtn" class="ghost btn-ic gear-danger" data-icon="trash" role="menuitem"><span data-i18n="session.bulkCleanup">清理历史</span></button>
             </div>
           </div>
@@ -208,6 +210,8 @@
 
         <div class="search-wrap">
           <input id="sessionSearch" type="search" placeholder="搜索线程" data-i18n-attr="placeholder:session.search" autocomplete="off" />
+          <div id="sessionSearchCoverage" class="muted" role="status" hidden></div>
+          <button id="sessionSearchContinue" type="button" data-i18n="session.searchContinue" hidden>继续搜索</button>
         </div>
 
         <div class="classic-sidebar-primary-actions">
@@ -282,7 +286,7 @@
             </div>
             <div class="topbar-actions">
               <!-- v0.9-S3 (C3): 常驻工作文件夹选择器。显示当前会话 cwd 短名 + 完整路径 title;点击弹原生选择器。 -->
-              <button id="workspacePicker" class="workspace-picker" title="工作文件夹" aria-label="选择工作文件夹" data-i18n-attr="aria-label:workspace.select">
+              <button id="workspacePicker" class="workspace-picker" title="工作文件夹" aria-label="选择工作文件夹" data-i18n-attr="aria-label:workspace.select;title:tool.workspaceFolder">
                 <span class="wp-icon" aria-hidden="true" data-icon="folder" data-icon-size="15"></span>
                 <span class="wp-name">工作台</span>
               </button>
@@ -298,7 +302,7 @@
             <div id="threadChips" class="steward-chips" aria-label="线程配置"
                  data-i18n-attr="aria-label:threadHead.chips"></div>
             <div id="contextMeter" class="ctx-meter" title="上下文用量（点击查看/设置）" aria-haspopup="dialog" role="button" tabindex="0"
-                 aria-label="上下文用量" aria-describedby="contextMeterText" data-i18n-attr="aria-label:ctx.meter.aria">
+                 aria-label="上下文用量" aria-describedby="contextMeterText" data-i18n-attr="aria-label:ctx.meter.aria;title:ctx.meter.aria">
               <svg class="ctx-batt" viewBox="0 0 26 13" width="26" height="13" aria-hidden="true">
                 <rect class="batt-body" x="0.6" y="1.6" width="21.8" height="9.8" rx="2.2" fill="none" stroke-width="1"/>
                 <rect class="batt-cap" x="23" y="4.4" width="2.4" height="4.2" rx="1"/>
@@ -445,7 +449,7 @@
             <textarea id="promptInput" rows="1" placeholder="说你想做什么" data-i18n-attr="placeholder:chat.placeholder" data-testid="promptInput"></textarea>
             <div class="composer-actions">
               <button id="composerMoreBtn" class="file-label btn-ic" title="更多" aria-label="更多操作" aria-haspopup="menu" data-i18n-attr="title:common.more;aria-label:common.more" data-icon="plus" data-testid="composerMoreBtn"></button>
-              <button id="agentTeamBtn" class="file-label agent-team-btn" type="button" aria-pressed="false" title="Agent 团队" aria-label="Agent 团队" data-testid="agentTeamBtn"></button>
+              <button id="agentTeamBtn" class="file-label agent-team-btn" type="button" aria-pressed="false" title="Agent 团队" aria-label="Agent 团队" data-i18n-attr="aria-label:composer.agentTeam.label;title:composer.agentTeam.label" data-testid="agentTeamBtn"></button>
               <button id="skillBtn" class="file-label btn-ic" title="技能库：启用技能 / 命令 / 一键任务 (/)" aria-label="技能库" data-i18n-attr="title:skills.button.title;aria-label:skills.title"></button>
               <label class="file-label composer-file btn-ic" title="添加文件" data-i18n-attr="title:composer.attachFile" data-icon="paperclip">
                 <input id="fileInput" type="file" multiple />
@@ -525,6 +529,10 @@
             <label data-i18n="tool.sessionArtifacts">本线程产物</label>
             <button id="artifactsRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
           </div>
+          <button type="button" id="hyperlinkProjectBtn" class="hl-open" aria-haspopup="dialog">
+            <span aria-hidden="true" data-icon="play" data-icon-size="16"></span>
+            <span data-i18n="hl.title">HyperLink 动作项目</span>
+          </button>
           <div id="artifactsList" class="artifacts-list"></div>
           <div id="artifactPreview" class="file-preview hidden"></div>
         </section>
@@ -566,13 +574,15 @@
               <button type="button" data-memory-filter="review" role="tab" aria-selected="false" data-i18n="memory.toolbox.review">待复核</button>
             </div>
           </div>
+          <!-- 150 U7：搜了词才出现 —— 写明这是字面匹配（名称、说明、类型），以及找到几条；文案由 skills-memory.js 用 t() 写。 -->
+          <p id="memoryToolboxSearchNote" class="memory-search-note muted" role="status" aria-live="polite" hidden></p>
           <div id="memoryToolboxList" class="memory-toolbox-list"></div>
         </section>
 
         <section class="tool-section" id="tab-agent-runs">
           <div class="debug-head">
             <label data-i18n="workflow.title">Agent 工作流</label>
-            <div class="row-actions"><button id="workflowEditorBtn" class="mini primary" data-testid="workflowEditorBtn" data-i18n="workflow.editorButton">新建 / 编辑</button><button id="agentRunsRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button></div>
+            <div class="row-actions"><button id="workflowEditorBtn" class="mini primary" data-testid="workflowEditorBtn" data-i18n="workflow.editorButton">新建 / 编辑</button><button id="threadRelayBtn" class="mini" data-i18n="relay.title">已有线程接力</button><button id="agentRunsRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button></div>
           </div>
           <!-- v3 (§B2): 简易模式「AI 工作」聚合入口 —— 顶部两个 mini 链接切到隐藏的「用量 / 审计」页签
                (专家模式它们是常驻页签;本行由 CSS 仅在简易模式显示)。switchTab 不拦这两个 tab,点击即切。 -->
@@ -644,7 +654,7 @@
          这里只剩「中栏 ＋ 右栏」两列，列宽与 .app-shell 逐字相同（切视角时栅格不动，只换栏内内容）。
          117a 的骨架四个空位（顶栏 / 对话流 / 输入区 / 状态区）仍在，avatar 七态与对话、递话、抽屉
          仍归 117b–h；此处不放任何轮询之外的数据读取（见 steward-shell.js 头注）。 -->
-    <section id="stewardShell" class="steward-shell" tabindex="-1" aria-label="管家" data-i18n-attr="aria-label:stewardShell.label" data-testid="stewardShell">
+    <section id="stewardShell" class="steward-shell" data-boot="1" tabindex="-1" aria-label="管家" data-i18n-attr="aria-label:stewardShell.label" data-testid="stewardShell">
       <!-- 117i 立的这层包裹留着，语义改了：它从「居中的玻璃舞台卡」变成管家视角的【中栏】
            （§7.1 退役场景层与钉宽；内容读宽 880px 由样式层的 .steward-stage > * 一条规则给）。
            节点、id 与先后顺序一个没动，所以 avatar／对话流／输入区／状态区的 e2e 锚点全部有效。 -->
@@ -1082,7 +1092,6 @@
             </div>
             <div class="field-row">
               <label class="check"><input type="checkbox" id="cfgKillDisc" /> <span data-i18n="settings.stopTasksOnClose">关闭页面时同时结束正在运行的任务</span></label>
-              <label class="check"><input type="checkbox" id="cfgKillPort" /> <span data-i18n="settings.takeOverPort">启动时接管被旧实例占用的端口</span></label>
             </div>
             </details>
           </div>
@@ -1092,6 +1101,7 @@
           <!-- 写口仍是 js/steward-settings.js 的 setDefaultPermission（切「全自动」就地二次确认 ＋ confirm:true），与顶栏盾牌写同一个键。 -->
           <div class="settings-tab" id="stab-security">
             <section class="settings-section" id="privacySettings" aria-label="Privacy"></section>
+            <section class="settings-section" id="workDataSettings" aria-label="Work data"></section>
             <p class="muted prov-hint" data-i18n="settings.security.hint">下方权限设置修改后即时生效。上方隐私设置需点击自己的保存按钮；每条线程仍可单独设置权限。</p>
             <section class="steward-settings-group" id="cfgStewardGroupPermission" aria-labelledby="cfgStewardPermissionHeading">
               <h4 id="cfgStewardPermissionHeading" class="settings-subhead" data-i18n="settings.steward.group.permission">新线程默认权限</h4>
@@ -1183,12 +1193,12 @@
                   <input id="cfgStewardGlobalMaxTurnsPerHour" type="number" min="1" max="2000" step="1" />
                 </div>
               </div>
-              <!-- v1.6.3: Provider 工具预算采用 100/200/300 自适应策略。 -->
+              <!-- 兼容模型的起始轮数和进展续增规则。 -->
               <div class="field-grid settings-expert-only">
                 <div class="field-block">
-                  <label for="cfgOpenaiMaxToolIterations" data-i18n="settings.advanced.maxToolIterations">单回合工具调用上限</label>
+                  <label for="cfgOpenaiMaxToolIterations" data-i18n="settings.advanced.maxToolIterations">工具调用起始轮数</label>
                   <input id="cfgOpenaiMaxToolIterations" type="number" min="1" max="200" step="1" placeholder="100" />
-                  <p class="field-help muted" data-i18n="settings.advanced.maxToolIterations.hint">普通任务按此基础预算运行（默认 100）；长任务从 200 起步，有持续进展时最多自动续到 300。</p>
+                  <p class="field-help muted" data-i18n="settings.advanced.maxToolIterations.hint">兼容模型的普通任务可设 1–200 轮，默认 100 轮。长任务和团队模式主线程从 200 轮开始。主、子 Agent 持续取得进展时，每次增加 50 轮，没有固定总上限。节点或自定义角色指定的上限仍生效。</p>
                 </div>
                 <div class="field-block" data-agent-cli-only="claude">
                   <label for="cfgMaxTurns" data-i18n="settings.maxTurns">最大轮次 --max-turns</label>
@@ -1202,16 +1212,20 @@
                 <label for="cfgStewardMaxParallelThreads" data-i18n="settings.steward.maxParallelThreads">同时最多跑几条线程</label>
                 <input id="cfgStewardMaxParallelThreads" type="number" min="1" max="32" step="1" />
               </div>
+              <div class="field-block">
+                <label><input type="checkbox" id="cfgStewardWorkspaceParallel" /> <span data-i18n="settings.steward.workspaceParallel">允许同一工作区的服务商线程并行</span></label>
+                <p class="field-help muted" data-i18n="settings.steward.workspaceParallelHint">独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。</p>
+              </div>
               <div class="field-grid settings-expert-only">
                 <div class="field-block">
                   <label for="cfgSubagentMaxConcurrent" data-i18n="settings.advanced.subagentConcurrency">子代理每阶段并发数</label>
-                  <input id="cfgSubagentMaxConcurrent" type="number" min="1" max="8" step="1" placeholder="8" />
-                  <p class="field-help muted" data-i18n="settings.advanced.subagentConcurrency.hint">同一阶段可同时运行的子代理数，范围 1–8（默认 8，上限）。</p>
+                  <input id="cfgSubagentMaxConcurrent" type="number" min="1" max="64" step="1" placeholder="16" />
+                  <p class="field-help muted" data-i18n="settings.advanced.subagentConcurrency.hint">每个工作流最多同时运行 1–64 个子代理，默认 16。并发越高，对模型接口的请求越密集。</p>
                 </div>
                 <div class="field-block">
                   <label for="cfgSubagentMaxPerTurn" data-i18n="settings.advanced.subagentPerTurn">子代理每回合总数</label>
-                  <input id="cfgSubagentMaxPerTurn" type="number" min="0" max="32" step="1" placeholder="32" />
-                  <p class="field-help muted" data-i18n="settings.advanced.subagentPerTurn.hint">单次对话回合内经 orchestrate_agents 累计启动的代理节点数上限；设为 0 可关闭代理。</p>
+                  <input id="cfgSubagentMaxPerTurn" type="number" min="0" max="256" step="1" placeholder="64" />
+                  <p class="field-help muted" data-i18n="settings.advanced.subagentPerTurn.hint">单次对话回合累计可启动 0–256 个代理节点，默认 64。设为 0 可关闭回合内派遣。</p>
                 </div>
               </div>
               <div class="field-row">
@@ -1224,13 +1238,13 @@
               <div class="field-grid">
                 <div class="field-block">
                   <label for="cfgAgentWorkflowMaxNodes" data-i18n="settings.advanced.workflowMaxNodes">Agent 工作流节点数上限</label>
-                  <input id="cfgAgentWorkflowMaxNodes" type="number" min="1" max="64" step="1" placeholder="48" />
-                  <p class="field-help muted" data-i18n="settings.advanced.workflowMaxNodes.hint">持久化 DAG 工作流（图形编辑器/模板）单次运行最多多少个节点，范围 1–64（默认 48）。与上面的“每回合总数”是两个独立预算。</p>
+                  <input id="cfgAgentWorkflowMaxNodes" type="number" min="1" max="256" step="1" placeholder="128" />
+                  <p class="field-help muted" data-i18n="settings.advanced.workflowMaxNodes.hint">单个工作流可包含 1–256 个节点，默认 128，包含任务池追加的节点。对话中发起的工作流还受每回合总数限制。</p>
                 </div>
                 <div class="field-block">
                   <label for="cfgAgentNodeWrapUpMinutes" data-i18n="settings.advanced.agentNodeWrapUp">节点自动收尾（分钟）</label>
-                  <input id="cfgAgentNodeWrapUpMinutes" type="number" min="0" max="120" step="1" placeholder="30" />
-                  <p class="field-help muted" data-i18n="settings.advanced.agentNodeWrapUp.hint">单个模型节点运行超过该时长（默认 30 分钟）后，编排器会要求它停止扩展并立即总结，这一步不会中止它。此后只有两种情况才会中止该节点（兄弟节点不受影响）：宽限期内完全没有进展，或总时长达到硬上限（约为该值的 2 倍，默认 60 分钟）；仍在持续产出的节点不会被中止。设为 0 可关闭。</p>
+                  <input id="cfgAgentNodeWrapUpMinutes" type="number" min="0" max="120" step="1" placeholder="0" />
+                  <p class="field-help muted" data-i18n="settings.advanced.agentNodeWrapUp.hint">默认 0，不按总运行时长催停长任务。设置正数后，到时要求节点收尾；此后无进展超过宽限期，或总时长达到约两倍设置值时才中止该节点。空闲超时、明确停止和用户预算始终生效。</p>
                 </div>
               </div>
               <!-- turnIdleTimeoutMs 此前没有界面：服务端钳 [1, 60] 分钟、出厂 10 分钟（01-config normalizeConfig）。 -->
@@ -1434,6 +1448,7 @@
                     <select id="cfgStewardSchedulePayloadKind">
                       <option value="reminder" data-i18n="settings.steward.schedule.payload.reminder">只提醒我（不动模型）</option>
                       <option value="prompt" data-i18n="settings.steward.schedule.payload.prompt">让如意跑一个回合</option>
+                      <option value="playbook" data-i18n="settings.steward.schedule.payload.playbook">按保存的做法执行</option>
                     </select>
                   </div>
                   <div class="field-block" id="cfgStewardScheduleTargetBlock">
@@ -1444,9 +1459,28 @@
                     </select>
                   </div>
                 </div>
-                <div class="field-block">
+                <div class="field-block" id="cfgStewardScheduleTextBlock">
                   <label for="cfgStewardScheduleText" data-i18n="settings.steward.schedule.form.text">说什么</label>
                   <textarea id="cfgStewardScheduleText" rows="3" maxlength="4000" placeholder="到点要提醒的话，或要让如意去做的那件事" data-i18n-attr="placeholder:settings.steward.schedule.form.textPlaceholder"></textarea>
+                </div>
+                <div id="cfgStewardSchedulePlaybookBlock" hidden>
+                  <div class="field-block">
+                    <label for="cfgStewardSchedulePlaybook" data-i18n="settings.steward.schedule.form.playbook">选择保存的做法</label>
+                    <select id="cfgStewardSchedulePlaybook"></select>
+                    <button type="button" id="cfgStewardSchedulePlaybookRefresh" class="btn btn-sm" data-i18n="settings.steward.schedule.form.reloadTemplates">重新载入做法</button>
+                  </div>
+                  <div id="cfgStewardScheduleInputs" class="field-grid"></div>
+                  <div class="field-block">
+                    <label for="cfgStewardScheduleChecks" data-i18n="settings.steward.schedule.form.checks">怎样算完成（每行一项）</label>
+                    <textarea id="cfgStewardScheduleChecks" rows="3" maxlength="2400"></textarea>
+                  </div>
+                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.snapshotHint">保存后使用这份做法。修改只影响未来尚未生成的任务；已经等待、待批准或运行中的任务保留原内容。每次执行仍遵循当前权限。</p>
+                </div>
+                <div class="field-block">
+                  <label for="cfgStewardScheduleTimezone" data-i18n="settings.steward.schedule.form.timezone">时区</label>
+                  <input id="cfgStewardScheduleTimezone" type="text" list="cfgStewardScheduleZones" value="Asia/Shanghai" />
+                  <datalist id="cfgStewardScheduleZones"><option value="Asia/Shanghai"></option><option value="UTC"></option><option value="America/New_York"></option><option value="Europe/London"></option><option value="Asia/Tokyo"></option></datalist>
+                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.timezoneHint">按所选时区的当地时间执行。夏令时跳过的时间顺延，重复的时间只执行一次。</p>
                 </div>
                 <div class="field-grid">
                   <div class="field-block" id="cfgStewardScheduleSessionBlock">
@@ -1475,6 +1509,14 @@
                   </div>
                 </div>
                 <p class="field-help muted" id="cfgStewardScheduleFormError" role="status"></p>
+                <div class="field-grid">
+                  <div class="field-block"><label for="cfgStewardScheduleOnMissed" data-i18n="settings.steward.schedule.form.onMissed">错过时间时</label>
+                    <select id="cfgStewardScheduleOnMissed"><option value="run-once-late" data-i18n="settings.steward.schedule.form.runLate">宽限内补做一次</option><option value="skip" data-i18n="settings.steward.schedule.form.skip">跳过这一次</option></select>
+                  </div>
+                  <div class="field-block"><label for="cfgStewardScheduleGrace" data-i18n="settings.steward.schedule.form.grace">最多迟到多少分钟</label><input id="cfgStewardScheduleGrace" type="number" min="0" max="10080" value="720" /></div>
+                </div>
+                <button type="button" id="cfgStewardSchedulePreviewBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.form.preview">预览接下来五次</button>
+                <ol id="cfgStewardSchedulePreview" aria-live="polite"></ol>
                 <div class="steward-settings-row">
                   <button type="submit" id="cfgStewardScheduleSubmitBtn" class="btn btn-sm btn-primary" data-i18n="settings.steward.schedule.form.submit">建这一条</button>
                   <button type="button" id="cfgStewardScheduleCancelBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.form.cancel">取消</button>
@@ -1508,9 +1550,40 @@
                   <label class="external-bots-field" for="cfgStewardBotAllowedConversations"><span data-i18n="externalBots.allowedConversations">允许的聊天 ID</span><textarea id="cfgStewardBotAllowedConversations" rows="2" spellcheck="false"></textarea></label>
                 </div>
                 <p class="field-help muted" data-i18n="externalBots.platformHint">飞书必填租户 ID 与机器人 open_id；QQ 可留空这两项。</p><p class="field-help muted" data-i18n="externalBots.envHint">只填 RUYI_BOT_ 开头的环境变量名，不填密钥。飞书使用验证令牌和加密密钥；QQ 使用机器人密钥。环境变量须在工作台启动前设置。</p><p class="field-help muted" data-i18n="externalBots.allowHint">每行一个 ID 或用逗号分隔。启用前须同时配置发送者与聊天名单。</p><p class="field-help muted" data-i18n="externalBots.identityHint">平台、应用、租户和机器人身份创建后固定；更换应用请新建连接。删除后该连接 ID 永不复用。</p>
+                <label class="external-bots-enabled" for="cfgStewardBotProgress"><input type="checkbox" id="cfgStewardBotProgress" /><span data-i18n="externalBots.progressUpdates">发送开始处理提示（平台允许时）</span></label>
+                <p class="field-help muted" data-i18n="externalBots.progressCompatibility">开启进度提示或首次查询后，这些记录需要当前或更新版本的工作台，旧版本将拒绝读取。</p>
+                <p class="field-help muted" data-i18n="externalBots.progressQueryHelp">在已授权的聊天中发送“进度”或“进度 指令编号”可查询现有指令，不会重新执行。平台窗口关闭时，答复保留在如意本地。</p>
                 <label class="external-bots-enabled" for="cfgStewardBotEnabled"><input type="checkbox" id="cfgStewardBotEnabled" /><span data-i18n="externalBots.enableForm">启用此连接（新连接默认关闭）</span></label>
                 <div class="external-bots-actions"><button type="submit" id="cfgStewardBotSave" class="btn btn-sm btn-primary" data-i18n="externalBots.save">保存连接</button><button type="button" id="cfgStewardBotCancel" class="btn btn-sm" data-i18n="externalBots.cancel">取消</button></div>
               </form>
+              <details id="cfgStewardBotDeliverySection" class="external-bots-delivery-section">
+                <summary class="settings-subhead" data-i18n="externalBots.deliveries">投递记录</summary>
+                <p class="field-help muted" data-i18n="externalBots.retryCompatibility">重试只重新发送原回复，不重跑任务。首次成功保存重试请求后，整份机器人账本升级为 payload4，须使用当前或更新版本；旧发送尝试保留。结果未知时先刷新，再用同一请求核对或继续待发回复，不强制重试未知发送或限流回复。</p>
+                <p class="field-help muted" data-i18n="externalBots.archiveHint">归档只整理列表，不会停止业务或待发回复，也不释放容量。</p>
+                <p class="field-help muted" data-i18n="externalBots.archiveCompatibility">首次归档后，全部机器人记录只能用当前或更新版本打开，取消归档不会改变这一限制。</p>
+                <p class="field-help muted" data-i18n="externalBots.cancelCompatibility">取消只阻止尚未提交的回复，不停止或撤销业务。首次取消会升级账本，旧版将拒绝读取；发送未知须先核对。</p>
+                <fieldset class="external-bots-retention">
+                  <legend data-i18n="externalBots.retentionTitle">正文保留与回收</legend>
+                  <p class="field-help muted" data-i18n="externalBots.retentionHint">仅手动回收：接收、业务完成和最后发送尝试均早于所选天数。已读的普通收件，或已归档且业务和发送均已确定结束的投递可选；运行中、未知、待决或动作失败的记录保留。</p>
+                  <p class="field-help muted" data-i18n="externalBots.retentionBoundary">每批最多 100 条，实际移除本账本中的原文与回复并释放 1000 条正文容量；永久保留最多 4096 条去重和终态回执、4096 条回收请求回执，满后拒绝回收且不淘汰旧回执。不会自动删除；保留龄不从已读或归档时起算。</p>
+                  <p class="field-help muted" data-i18n="externalBots.retentionPrivacy">回收后无法在此查看原文或重新发送回复；旧发送和人工请求回执仍有效。普通删除不等于 SSD 安全擦除，不删除线程、草稿、外部平台副本、导出或历史备份。首次回收会升级机器人记录格式，旧版无法打开整份记录。</p>
+                  <div class="external-bots-toolbar">
+                    <label for="cfgStewardBotRetentionDays"><span data-i18n="externalBots.retentionDays">至少保留天数</span><select id="cfgStewardBotRetentionDays"><option value="7">7</option><option value="30" selected>30</option><option value="90">90</option><option value="365">365</option></select></label>
+                    <button type="button" id="cfgStewardBotRetentionPreview" class="btn btn-sm" data-i18n="externalBots.retentionPreview">预览可回收正文</button>
+                    <button type="button" id="cfgStewardBotRetentionCommit" class="btn btn-sm" hidden data-i18n="externalBots.retentionCommit">确认回收这批正文</button>
+                  </div>
+                  <p id="cfgStewardBotRetentionNote" class="field-help" role="status" aria-live="polite"></p>
+                </fieldset>
+                <div class="external-bots-toolbar external-bots-delivery-filters">
+                  <label class="external-bots-field" for="cfgStewardBotDeliveryConnection"><span data-i18n="externalBots.connectionFilter">连接</span><select id="cfgStewardBotDeliveryConnection"></select></label>
+                  <label class="external-bots-field" for="cfgStewardBotDeliveryArchive"><span data-i18n="externalBots.archiveFilter">记录范围</span><select id="cfgStewardBotDeliveryArchive"><option value="active" data-i18n="externalBots.activeRecords">未归档</option><option value="archived" data-i18n="externalBots.archived">已归档</option><option value="all" data-i18n="externalBots.allRecords">全部记录</option></select></label>
+                  <button type="button" id="cfgStewardBotDeliveryRefresh" class="btn btn-sm" data-i18n="externalBots.refreshLatest">刷新最新</button>
+                </div>
+                <p id="cfgStewardBotDeliveryStatus" class="field-help muted" role="status" aria-live="polite"></p>
+                <ul id="cfgStewardBotDeliveries" class="external-bots-list" aria-busy="false"></ul>
+                <div class="external-bots-toolbar"><span id="cfgStewardBotDeliveryCount" class="muted"></span><button type="button" id="cfgStewardBotDeliveryMore" class="btn btn-sm" hidden data-i18n="externalBots.moreDeliveries">更早记录</button></div>
+                <p id="cfgStewardBotDeliveryNote" class="field-help" role="status" aria-live="polite"></p>
+              </details>
               <div class="external-bots-toolbar"><strong data-i18n="externalBots.inbox">外部收件箱</strong><select id="cfgStewardBotInboxConnection" aria-labelledby="cfgStewardBotInboxLabel"></select><span id="cfgStewardBotInboxLabel" class="sr-only" data-i18n="externalBots.allConnections">全部连接</span><button type="button" id="cfgStewardBotInboxRefresh" class="btn btn-sm" data-i18n="externalBots.refreshLatest">刷新最新</button></div>
               <p id="cfgStewardBotInboxStatus" class="muted" role="status"></p><p id="cfgStewardBotInboxWorkerStatus" class="field-help" role="status"></p>
               <ul id="cfgStewardBotInbox" class="external-bots-list"></ul>
@@ -1524,7 +1597,7 @@
               <p class="muted prov-hint" data-i18n="settings.steward.group.memoryHint">这些只进管家自己的提示词，不会进普通线程。每条都能改、能否决、能恢复。</p>
               <div class="steward-settings-row">
                 <button type="button" id="cfgStewardMemoryRefreshBtn" class="btn btn-sm" data-i18n="settings.steward.memory.refresh">刷新</button>
-                <button type="button" id="cfgStewardMemoryExportBtn" class="btn btn-sm" data-i18n="settings.steward.memory.export">导出 JSON</button>
+                <button type="button" id="cfgStewardMemoryExportBtn" class="btn btn-sm" data-i18n="settings.steward.memory.export">导出 JSON</button><button type="button" id="cfgStewardMemoryExportPlainBtn" class="btn btn-sm" data-i18n="privacy.export.plain" data-i18n-attr="title:privacy.export.plainNotice">导出明文副本</button>
                 <button type="button" id="cfgStewardMemoryClearBtn" class="btn btn-sm" data-i18n="settings.steward.memory.clear">清空全部</button>
               </div>
               <div class="steward-settings-confirm" id="cfgStewardMemoryClearConfirm" role="dialog" aria-labelledby="cfgStewardMemoryClearTitle" hidden>
@@ -1643,6 +1716,12 @@
                 </div>
               </div>
             </section>
+            <section class="settings-section model-assign" aria-labelledby="mediaGenerationHeading">
+              <h4 id="mediaGenerationHeading" class="settings-subhead" data-i18n="media.settings">参考视频与音频生成</h4>
+              <p class="muted prov-hint" data-i18n="media.notice">先在服务商页保存地址和密钥。启用后，Agent 可将提示词或台词发送给所选服务商，服务商可能收费。</p>
+              <div class="model-assign-list" id="mediaGenerationRows"></div>
+              <button type="button" class="btn btn-sm" id="saveMediaGeneration" data-i18n="media.save">保存生成设置</button>
+            </section>
           </div>
 
           <!-- ===== Providers ===== -->
@@ -1685,7 +1764,6 @@
             </div>
             <div class="field-row" data-agent-cli-only="claude">
               <label class="check"><input type="checkbox" id="cfgPartial" /> <span data-i18n="settings.partialStreaming">实时流式 (--include-partial-messages)</span></label>
-              <label class="check"><input type="checkbox" id="cfgBeta" /> <span data-i18n="settings.betaThinking">交错思维 beta（仅老 CLI 需要；新模型请勿勾）</span></label>
             </div>
             <div class="field-row">
               <label class="check"><input type="checkbox" id="cfgResume" /> <span data-i18n="settings.resumeAgentCli">自动续接 Agent CLI 会话</span></label>
@@ -1701,10 +1779,6 @@
                   <option value="xhigh" data-i18n="thinkingEffort.xhigh">超高</option>
                   <option value="max" data-i18n="thinkingEffort.max">最大</option>
                 </select>
-              </div>
-              <div class="field-block" data-agent-cli-only="claude">
-                <label for="cfgThinkBudget" data-i18n="settings.thinkingBudget">思考预算 MAX_THINKING_TOKENS</label>
-                <input id="cfgThinkBudget" type="text" placeholder="留空=自适应(adaptive，推荐新模型)；填数字=固定预算(enabled)" data-i18n-attr="placeholder:settings.thinkingBudgetPlaceholder" />
               </div>
             </div>
             <div class="field-block">
@@ -1774,8 +1848,21 @@
             </div>
             <div class="field-block">
               <label for="cfgExtraModels" data-i18n="settings.extraModels">自定义模型（每行一个，可写 id 或 id|显示名）</label>
-              <textarea id="cfgExtraModels" rows="2" placeholder="claude-opus-4-8|我的Opus&#10;my-internal-model" data-i18n-attr="placeholder:settings.extraModelsPlaceholder"></textarea>
+              <textarea id="cfgExtraModels" rows="2" placeholder="claude-opus-5-5|我的Opus&#10;my-internal-model" data-i18n-attr="placeholder:settings.extraModelsPlaceholder"></textarea>
             </div>
+            </section>
+            <!-- 31 版：交错思维 beta 与 MAX_THINKING_TOKENS 只对不认自适应思考的老模型／老 CLI 有意义（Opus／Sonnet 4.6 起由上方「思考强度」控制）， -->
+            <!-- 从「命令行引擎」段挪进这一段专家项；控件 id 与设置键（betaInterleavedThinking／thinkingBudget）一个没动。 -->
+            <section class="settings-section settings-expert-only" id="settingsSecCliLegacyThinking" data-agent-cli-only="claude" aria-labelledby="settingsSecCliLegacyThinkingHeading">
+              <h4 id="settingsSecCliLegacyThinkingHeading" class="settings-subhead" data-i18n="settings.agentCli.sectionLegacyThinking">老模型思考选项（专家）</h4>
+              <p class="field-help muted" data-i18n="settings.agentCli.legacyThinkingHint">新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。</p>
+              <div class="field-row">
+                <label class="check"><input type="checkbox" id="cfgBeta" /> <span data-i18n="settings.betaThinking">交错思维 beta（仅老 CLI 需要；新模型请勿勾）</span></label>
+              </div>
+              <div class="field-block">
+                <label for="cfgThinkBudget" data-i18n="settings.thinkingBudget">思考预算 MAX_THINKING_TOKENS</label>
+                <input id="cfgThinkBudget" type="text" placeholder="留空=自适应(adaptive，推荐新模型)；填数字=固定预算(enabled)" data-i18n-attr="placeholder:settings.thinkingBudgetPlaceholder" />
+              </div>
             </section>
           </div>
 
@@ -1889,6 +1976,7 @@
               </div>
               <p class="field-help muted" id="mcpListHint"> </p>
               <div class="mcp-conn-list" id="mcpConnList"></div>
+              <section id="mcpConsumersPanel"></section>
               <div class="field-row">
                 <label class="check"><input type="checkbox" id="cfgBridgeExternal" /> <span data-i18n="settings.bridgeExternalMcp">把外部 MCP 工具也桥接给原生 Provider 引擎（关闭则 Provider 只用工作台自有工具）</span></label>
               </div>
@@ -1947,7 +2035,7 @@
                   <label data-i18n="settings.doctor.rawEventStream">原始事件流</label>
                   <div class="debug-actions">
                     <button id="debugClearBtn" class="mini" data-i18n="common.clear">清空</button>
-                    <button id="debugDownloadBtn" class="mini" data-i18n="settings.doctor.downloadLog">下载 .ndjson</button>
+                    <button id="debugDownloadBtn" class="mini" data-i18n="settings.doctor.downloadLog">下载 .ndjson</button><button type="button" id="debugDownloadPlainBtn" class="btn btn-sm" data-i18n="privacy.export.plain" data-i18n-attr="title:privacy.export.plainNotice">导出明文副本</button>
                     <label class="mini-check"><input type="checkbox" id="debugAutoscroll" checked /> <span data-i18n="settings.doctor.followLog">跟随</span></label>
                   </div>
                 </div>
@@ -1970,7 +2058,7 @@
                   <option value="html">HTML</option>
                   <option value="json">JSON</option>
                 </select>
-                <button type="button" id="settingsExportSessionBtn" class="btn btn-sm" data-i18n="settings.storage.exportSession">导出当前线程</button>
+                <button type="button" id="settingsExportSessionBtn" class="btn btn-sm" data-i18n="settings.storage.exportSession">导出当前线程</button><button type="button" id="settingsExportSessionPlainBtn" class="btn btn-sm" data-i18n="privacy.export.plain" data-i18n-attr="title:privacy.export.plainNotice">导出明文副本</button>
                 <button type="button" id="settingsImportSessionBtn" class="btn btn-sm" data-i18n="settings.storage.importSession">导入线程（.json）</button>
                 <button type="button" id="settingsViewLogsBtn" class="btn btn-sm" data-i18n="settings.storage.viewLogs">查看日志</button>
               </div>

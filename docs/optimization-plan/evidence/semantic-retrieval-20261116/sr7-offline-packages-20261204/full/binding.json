@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "sourceHead": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "variant": "full",
+  "packageDisplayVersion": "3.0.1",
+  "packageEntry": "ruyi-workbench/tools/package-offline.ps1",
+  "buildFlags": [
+    "-Variant",
+    "full",
+    "-IncludeAcc",
+    "-OutputDir",
+    "dist",
+    "-AccOfflineSource",
+    "<verified hydrated ACC>",
+    "-MediaSourcesRoot",
+    "<corresponding upstream source bundle>",
+    "-Gemma2Profile",
+    "<pinned portable Gemma profile>"
+  ],
+  "buildExitCode": 0,
+  "sourceExportSha256": "1cee8d7ade81a02d0580443cbc18a2630f37a184719017eaff9335bc640c47ce",
+  "rawBuildLogSha256": "71ecb3d6de1cad984c5549609fd49ab96c2b19383b36163bc4b416fb54fe724c",
+  "zip": {
+    "file": "Ruyi-full.zip",
+    "bytes": 1171595027,
+    "sha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+    "files": 18670,
+    "entries": 21305,
+    "expandedBytes": 2217336275
+  },
+  "serverSha256": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+  "exeSha256": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942",
+  "fullSourceProfile": "upstream-full-v1",
+  "model": {
+    "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "weight": "onnx/model_q4.onnx_data",
+    "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+    "weightBytes": 174028800
+  },
+  "networkScope": "Process-scoped Node network instrumentation checked the packaged service and its actual model worker. Each emitted a blocked outbound TCP canary. ACC installation used an isolated profile, no pip indexes and loopback-only proxy settings. Windows host network adapters stayed online.",
+  "perFileVerification": "Full ZIP inflation checked each CRC. Independent SHA-256 reads of both the stage and installed trees matched each ZIP member.",
+  "testFiles": {
+    "acc-install.json": "ec05d41cee5505e908182333030186be37330c466f45bdbadd1eb1d7b4285929",
+    "archive-inventory.jsonl.gz": "f62c835a2029949a744b2985558619ec45ff8defe1046d9fb211a2c1d345d56b",
+    "initial-run.json": "2cefa0c68dbbfce72406c363fbe34c4e31f30cb3f80b537e68ec795995773594",
+    "inner-source.json": "826f965661f79b868a82a1687048de078d864a99126cee659143e7c32b8d0679",
+    "media-verification.json": "83800b8fb7e9a391ef854b9ba564898f71f83fd5d5d0443bc69b5ee7c30587f2",
+    "native-server.json": "9babcfd2615735a4723aa94e9d79c507120b5cdc006ea416ea73f6b2b133a7a3",
+    "network-guard.ndjson": "a0e56c3dc3571c581113ac096641212860cfacd99b65a880fca6774b47d8eed1",
+    "offline-model.json": "989810035cbe31fa0d508064370958b232faa365cd7ec2a1b58fd9ba98c76ff9",
+    "post-test-tree.json": "ed134ffb2a2e3b15618e302594c1f9325ae857ed9db226218a48931d9be56436",
+    "post-test-tree.py": "85a46ec59fbec360d5d2cd4887dd126085bedf0dfd048cc33ab2d5b822dff592",
+    "readback.py": "97edcea7163ce7412d5de7d7d1b4ba4320bafd3c5c023b3d99aad1c18389cb62",
+    "sr7-egress-guard.cjs": "8324dbc0f36ac18e51583d3cf6210c8a3a30edfb5dd8036aa74b37d7a3b9d3f5",
+    "sr7-semantic.cjs": "8ce918416436c04ffbb8548ac11c10a755428e9af3d61cf8b099643a6a10118c",
+    "verify-acc.py": "2c20bc8414b7a298b3d945d6d4c051c11771a5d2b3541e799ada7734da3a9da3",
+    "verify-exe.cjs": "b1214abfb21242ef15eddc5c3dfb0ec25fe28666ec8f306fbc64e637d5409152",
+    "verify-inner.py": "e2781f00e2b5b3ef1a75ccd475076c4afdd5e15472a832d08cf9b5169edcaf96",
+    "verify-material.cjs": "75ab70f5464cd5a89177e75bf9b5112ea8f902b56e05d4ff76f5bca54898f2d2",
+    "zip-readback.json": "557de7e49919c280148e14b540a2f08be779604475df834c217263ffaf0e5c88"
+  }
+}

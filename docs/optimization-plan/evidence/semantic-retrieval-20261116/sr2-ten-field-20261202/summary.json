@@ -1,0 +1,141 @@
+{
+  "passed": false,
+  "groups": {
+    "en-en": {
+      "n": 32,
+      "hits": 30,
+      "recallAt5": 0.9375,
+      "mrr": 0.8541666666666666,
+      "anyResult": 31,
+      "errors": 0,
+      "complete": 32
+    },
+    "negative-ood": {
+      "n": 96,
+      "hits": 0,
+      "recallAt5": 0,
+      "mrr": 0,
+      "anyResult": 67,
+      "errors": 0,
+      "complete": 96
+    },
+    "zh-zh": {
+      "n": 32,
+      "hits": 30,
+      "recallAt5": 0.9375,
+      "mrr": 0.921875,
+      "anyResult": 31,
+      "errors": 0,
+      "complete": 32
+    },
+    "en-zh": {
+      "n": 32,
+      "hits": 2,
+      "recallAt5": 0.0625,
+      "mrr": 0.0625,
+      "anyResult": 24,
+      "errors": 0,
+      "complete": 32
+    },
+    "zh-en": {
+      "n": 32,
+      "hits": 29,
+      "recallAt5": 0.90625,
+      "mrr": 0.8421875,
+      "anyResult": 29,
+      "errors": 0,
+      "complete": 32
+    }
+  },
+  "positive": {
+    "n": 128,
+    "hits": 91,
+    "recallAt5": 0.7109375,
+    "mrr": 0.6701822916666667,
+    "anyResult": 115,
+    "errors": 0,
+    "complete": 128
+  },
+  "qualityComplete": 224,
+  "qualityErrors": 0,
+  "initial": {
+    "fragments": 1000,
+    "complete": 20,
+    "errors": 0,
+    "availableEncodes": 20,
+    "totalP95": 827.3058000000019,
+    "encodeP95": 200.34419999999227,
+    "cachedRange": [
+      1000,
+      1000
+    ],
+    "prewarmMs": 215826.7469,
+    "indexBuildMs": 685.5572999999995,
+    "coldReadyMs": 5654.8715999999995
+  },
+  "byCategory": {
+    "workbench-note": {
+      "n": 96,
+      "hits": 68,
+      "recallAt5": 0.7083333333333334,
+      "mrr": 0.6539930555555556,
+      "anyResult": 91,
+      "errors": 0,
+      "complete": 96
+    },
+    "chitchat": {
+      "n": 40,
+      "hits": 0,
+      "recallAt5": 0,
+      "mrr": 0,
+      "anyResult": 36,
+      "errors": 0,
+      "complete": 40
+    },
+    "missing_attribute": {
+      "n": 11,
+      "hits": 0,
+      "recallAt5": 0,
+      "mrr": 0,
+      "anyResult": 8,
+      "errors": 0,
+      "complete": 11
+    },
+    "missing_number": {
+      "n": 24,
+      "hits": 0,
+      "recallAt5": 0,
+      "mrr": 0,
+      "anyResult": 11,
+      "errors": 0,
+      "complete": 24
+    },
+    "wrong_entity": {
+      "n": 13,
+      "hits": 0,
+      "recallAt5": 0,
+      "mrr": 0,
+      "anyResult": 11,
+      "errors": 0,
+      "complete": 13
+    },
+    "personal-detail-absent": {
+      "n": 8,
+      "hits": 0,
+      "recallAt5": 0,
+      "mrr": 0,
+      "anyResult": 1,
+      "errors": 0,
+      "complete": 8
+    },
+    "reading-note": {
+      "n": 32,
+      "hits": 23,
+      "recallAt5": 0.71875,
+      "mrr": 0.71875,
+      "anyResult": 24,
+      "errors": 0,
+      "complete": 32
+    }
+  }
+}

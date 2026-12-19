@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr1-progress",
+  "scope": "Windows x64 Slim and ordinary Full",
+  "status": "pending",
+  "source": "57a299950f7725a8b065969949ad35079750d173",
+  "productTree": "a6236060e3734e5738fe7e09ac130536816dae80",
+  "previousSr8Source": "4aa81a3e27bede4e1b6da6d5d93e9025a81fbbe4",
+  "candidatePackages": [
+    {
+      "variant": "slim",
+      "archive": "Ruyi-slim.zip",
+      "sha256": "b28ae2eff9d0c7ba2792d5c079b4c4d25e3ea7c29418cee08e6b8712b8d58d87",
+      "bytes": 254921875,
+      "filesReadToEof": 985,
+      "finalPackagedSessionSearchAssertions": {
+        "node": 43,
+        "exe": 43
+      }
+    },
+    {
+      "variant": "full",
+      "archive": "Ruyi-full.zip",
+      "sha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+      "bytes": 1171367177,
+      "filesReadToEof": 18670,
+      "finalPackagedSessionSearchAssertions": {
+        "node": 43,
+        "exe": 43
+      }
+    }
+  ],
+  "nodeAndModelMembersPerVariant": 610,
+  "unchangedSharedFilesSinceSr8": 608,
+  "changedSharedFiles": [
+    "resources/gemma2/runtime/licenses/NOTICE.txt",
+    "resources/gemma2/portable-lock.json"
+  ],
+  "runtimeQualification": {
+    "measuredHost": "Windows 11 x64, existing installation",
+    "hostCrtVersion": "14.51.36247.0",
+    "microsoftOfflineInstallerVerified": "14.52.37029.0",
+    "cleanWindowsOfflineProvisioningAndSearch": "pending"
+  },
+  "checks": {
+    "syntax": {
+      "files": 1666,
+      "fail": 0
+    },
+    "generatedServerFresh": true,
+    "focusedUnit": {
+      "pass": 22,
+      "fail": 0,
+      "skip": 0
+    },
+    "fullUnitFirst": {
+      "pass": 6251,
+      "fail": 6,
+      "skip": 29
+    },
+    "failedUnitBaselineComparison": "all six reproduced on both 4aa81a3e and the candidate with C: and E: fixtures; observed LastAccess changes",
+    "independentFinalStatic": {
+      "pass": 100,
+      "fail": 0,
+      "flaky": 0
+    }
+  },
+  "evidence": [
+    {
+      "file": "final-search.zip",
+      "sha256": "755020652008606c5c03517e0f4816125b518538ad5f2a748a88d3dc459ace35"
+    },
+    {
+      "file": "full-checks.zip",
+      "sha256": "683417d542838483fee2a72d0b181802e0a2d27e23810820386d1fd9446b0794"
+    },
+    {
+      "file": "full-final-readback.json",
+      "sha256": "3cdef1c267eeb743948d51be482ef584d9a4494d87d25b55eeeedc991e20ff19"
+    },
+    {
+      "file": "observe-crt.ps1",
+      "sha256": "87575ab208be83c06a75f35b9d15cc31e8f6320711416f4b722aa52069541215"
+    },
+    {
+      "file": "regression.zip",
+      "sha256": "ee578272a18b1550abe2781c01200c0fcbb39f4524061ba9efda4314d8e30d6a"
+    },
+    {
+      "file": "result.json",
+      "sha256": "496abd836a51bc4c914179d95ce2b498c7192616174fd3d10ac69f6d426b5a32"
+    },
+    {
+      "file": "revise-start-guide.py",
+      "sha256": "290d7acc1fbd62ccc8b13e90b9194bdbf47b83ee33ecd78eb69c2aaaeefe5973"
+    },
+    {
+      "file": "slim-checks.zip",
+      "sha256": "3b8d04060f76e68cddc9ac2eb399a6ce3cc1abfe4ab10e9c8f3a586e5c9f9851"
+    },
+    {
+      "file": "slim-final-readback.json",
+      "sha256": "4f574af2a00b7b67b7c1a5b2829c52af761a3b80129219cbb6e9bcd7ad887791"
+    },
+    {
+      "file": "vc-prerequisite.json",
+      "sha256": "9ac1a0e9f6025b11e7918d61d339defc8506eeb313d87d5ce877ac9d8e66acc6"
+    },
+    {
+      "file": "verify.py",
+      "sha256": "c5b8aaed4d5f0bd21711662af5cd2886a412ef9115699241c723ab45373ee6a9"
+    }
+  ]
+}

@@ -272,3 +272,60 @@ describe('threadShownTitle —— 看板／抽屉页签上的线程名', () => {
     assert.equal(threadShownTitle(null, '未命名线程'), '未命名线程');
   });
 });
+
+// 3.1 走查（左栏分组）：中途被叫停、后来又跑成功了一回合的线程，卡头说「已收工」，左栏却永远留在「今天没做完」，
+// 刷新也不走。病根是 threadLastTurnFailed 不核【盖得住当前回合】（lastTurn.seq >= turnSeq）—— mission-state.js
+// coveringLastTurn 与 06i stewardCoveringLastTurn 都核。这里两件事：真值表 ＋ 与五态证据逐格同判。
+describe('threadLastTurnFailed —— 只认盖得住当前回合的那笔失败账', () => {
+  it('过期的失败／叫停账不算数（seq 落后于 turnSeq）', async () => {
+    const { threadLastTurnFailed } = await loadModule();
+    assert.equal(threadLastTurnFailed({ turnSeq: 3, lastTurn: { seq: 2, ok: true, aborted: true } }), false, '第 2 回合被叫停、第 3 回合已跑完');
+    assert.equal(threadLastTurnFailed({ turnSeq: 3, lastTurn: { seq: 1, ok: false } }), false);
+    assert.equal(threadLastTurnFailed({ turnSeq: 3, lastTurn: { seq: 3, ok: true, aborted: true } }), true, '盖得住的叫停仍算没做完');
+    assert.equal(threadLastTurnFailed({ turnSeq: 3, lastTurn: { seq: 3, ok: false } }), true);
+    assert.equal(threadLastTurnFailed({ turnSeq: 3, lastTurn: { seq: 4, ok: false } }), true, 'seq 超前也盖得住');
+    assert.equal(threadLastTurnFailed({ turnSeq: 3, lastTurn: { seq: 3, ok: true } }), false);
+  });
+  it('与五态证据 fromCard(row).sources.lastTurnFailed 在卡片网格上逐格相同', async () => {
+    const { threadLastTurnFailed } = await loadModule();
+    const MissionState = require(path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'mission-state.js'));
+    let cells = 0;
+    for (const turnSeq of [undefined, 0, 1, 3]) {
+      for (const lastTurn of [null, undefined, 'x', {}, { ok: true }, { ok: false }, { ok: true, aborted: true },
+        { seq: 0, ok: false }, { seq: 1, ok: false }, { seq: 3, ok: false }, { seq: 3, ok: true }, { seq: 2, aborted: true }, { seq: 9, ok: true, aborted: true }]) {
+        const row = { status: 'idle', turnSeq, lastTurn, mission: {} };
+        assert.equal(threadLastTurnFailed(row), MissionState.fromCard(row).sources.lastTurnFailed,
+          `两边不同判 @ ${JSON.stringify(row)}`);
+        cells++;
+      }
+    }
+    assert.ok(cells >= 50);
+  });
+});
+
+// 3.1 走查（管家交办的两步任务跑完：卡头「进行中」、左栏「已停工」、右栏「已完成 2/2」、交付卡「尚未完成」四种说法）：
+// 线程自己收工了（五态 done）、自己的验收账本还有没过的项 —— 显示层统一说「待验收」。不判五态，只折算。
+describe('threadAwaitingReview —— 收工了、验收还没齐', () => {
+  const card = (mission, status = 'idle') => ({ status, mission });
+  it('只在五态 done ＋ 有账本 ＋ 没结章 ＋ 还有没过的里程碑时成立', async () => {
+    const { threadAwaitingReview } = await loadModule();
+    assert.equal(threadAwaitingReview(card({ milestonesTotal: 2, done: 0 }), 'done'), true);
+    assert.equal(threadAwaitingReview(card({ milestonesTotal: 2, done: 1 }), 'done'), true);
+    assert.equal(threadAwaitingReview(card({ milestonesTotal: 2, done: 2 }), 'done'), false, '账本已齐');
+    assert.equal(threadAwaitingReview(card({ milestonesTotal: 0, done: 0 }), 'done'), false, '有账本但还没定里程碑：没东西可验');
+    assert.equal(threadAwaitingReview(card({ milestonesTotal: 2, done: 0 }, 'complete'), 'done'), false, '结果章 complete');
+    assert.equal(threadAwaitingReview(card({ milestonesTotal: 2, done: 0 }, 'none'), 'done'), false, '无账本线程');
+  });
+  it('不是 done 的五态一律不算（停工、在跑、等你都有自己的说法）', async () => {
+    const { threadAwaitingReview } = await loadModule();
+    for (const state of ['stopped', 'running', 'needs_you', 'dispatching', 'quick_ask', '', undefined]) {
+      assert.equal(threadAwaitingReview(card({ milestonesTotal: 2, done: 0 }), state), false, String(state));
+    }
+  });
+  it('坏入参不抛', async () => {
+    const { threadAwaitingReview } = await loadModule();
+    assert.equal(threadAwaitingReview(null, 'done'), false);
+    assert.equal(threadAwaitingReview({ status: 'idle' }, 'done'), false);
+    assert.equal(threadAwaitingReview({ status: 'idle', mission: null }, 'done'), false);
+  });
+});

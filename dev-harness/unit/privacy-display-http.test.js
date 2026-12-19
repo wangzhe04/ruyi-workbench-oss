@@ -159,7 +159,7 @@ test('full, delta, since and live history use display copies and private mapping
   const token = await reference('steward'); state.session = canonical('steward', token);
   state.live = { live: true, liveTail: { text: token, full: token }, liveTurn: { segments: [{ type: 'text', text: token }, { type: 'thinking', text: token }], toolCalls: [] } };
   const before = JSON.stringify(state.session), stamp = app.sessionMessagesStamp(state.session.messages.slice(0, 1));
-  for (const mode of ['enhanced', 'off']) for (const suffix of ['', '?fromIndex=1&prefixStamp=' + encodeURIComponent(stamp), '?since=2026-10-20T01:30:00Z', '?view=live']) {
+  for (const mode of ['enhanced', 'off']) for (const suffix of ['', '?fromIndex=1&prefixStamp=' + encodeURIComponent(stamp), '?since=2026-10-20T01:30:00Z', '?view=live', '?view=transcript']) {
     state.config = policy(mode); app.PrivacyGateway.configure(state.config);
     const req = request('GET', '/api/sessions/steward' + suffix); req.headers['if-none-match'] = '*';
     const res = response(); await app.handleSessionApiRoutes(req, res, '/api/sessions/steward'); const shown = envelope(res);
@@ -167,7 +167,11 @@ test('full, delta, since and live history use display copies and private mapping
     assert.equal(shown.messagesFrom, undefined); assert.equal(shown.liveTail.text, synthetic); assert.equal(shown.liveTail.full, synthetic);
     assert.equal(shown.liveTurn.segments[0].text, synthetic);
     if (suffix !== '?view=live') {
-      assert.equal(shown.session.messages.at(-1).content, synthetic); assert.equal(shown.session.providerHistory[0].content, token);
+      assert.equal(shown.session.messages.at(-1).content, synthetic);
+      if (suffix === '?view=transcript') {
+        assert.equal(shown.messagesStamp, undefined);
+        assert.equal(shown.session.providerHistory, undefined);
+      } else assert.equal(shown.session.providerHistory[0].content, token);
       assert.equal(shown.session.messages.length, suffix.startsWith('?since=') ? 1 : 2);
     }
   }

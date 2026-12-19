@@ -1,4 +1,5 @@
 'use strict';
+import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { bindModelSelect, fillProviderSelect } from './model-catalog.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { createExternalBotsPanel } from './external-bots.js';
@@ -41,6 +42,7 @@ import { chatProviders } from './util.js';
 // 不再复用 readScheduleTasks；排序也换成「暂停与算不出下一次的也要在表里」（upcomingSchedules
 // 按设计会把它们滤掉，那是「接下来」要的语义，不是这张表要的）。
 import { scheduleWhenLabel } from './rail-pocket.js';
+import { apiErrorInfo } from './net.js';
 // 40 号文 P0①：危险动作的确认件与文案键都住 js/confirm-panel.js（33 号文 §4「四套收一套」的那一份）。
 // 本文件只调，不自己拼键、更不用 globalThis.confirm（119 波已把原生框清零）。
 import { confirmDanger } from './confirm-panel.js';
@@ -63,7 +65,7 @@ import { confirmDanger } from './confirm-panel.js';
 //   · 零 setInterval／setTimeout —— 设置页不轮询，停机态由「打开页签／按下按钮／壳层轮询喂进来」
 //     三个确定性时刻刷新（壳层那一处是 steward-shell.js 已有的唯一计时器，本模块不另起）；
 //   · 配置写口只有注入的 saveConfigPartial（= POST /api/config），本模块不自己拼那条请求；
-//   · `<a download>` 只用于记忆导出这一处（浏览器把 blob 存到本地，不经服务端）。
+//   · 记忆导出惰性委托 privacy-export，保护与文件编码由宿主负责。
 //
 // 一条产品纪律（§8.6）：切到「全自动」要二次确认。116-3 B1 之后这是【两半】——界面这一半出弹窗
 // （用的还是 chips 那五条文案，不写第二份），服务端那一半由 `POST /api/config` 的 applyConfigPatch
@@ -557,23 +559,11 @@ export function createStewardSettingsDomain({
     return loadMemory();
   }
 
-  // 导出：把 GET /api/steward/memory/export 的 JSON 包成 blob 交给浏览器存。整个前端只有这一处
-  // `<a download>`（静态锁看住）——服务端不生成文件，也不给可点的路径（§8.1 原则 4 的反面：
-  // 这不是「给你一个路径你自己去开」，是直接把文件交到手上）。
-  async function exportMemory() {
-    const payload = await call('/api/steward/memory/export');
-    if (!payload) return null;
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = el('a');
-    anchor.href = url;
-    anchor.download = 'steward-memory.json';
-    doc().body.appendChild(anchor);
-    anchor.click();
-    doc().body.removeChild(anchor);
-    URL.revokeObjectURL(url);
-    note(t('settings.steward.memory.exportDone'));
-    return payload;
+  // 宿主准备完整副本，共用下载器复验后交给浏览器；惰性 import
+  // 保持此设置模块可在不提供浏览器全局量的纯契约测试中加载。
+  async function exportMemory(plaintext = false) {
+    const { downloadPrivacyExport } = await import('./privacy-export.js');
+    return downloadPrivacyExport({ kind: 'memory', plaintext });
   }
 
   function toggleClearConfirm(show) {
@@ -608,15 +598,6 @@ export function createStewardSettingsDomain({
     const key = permissionLabelKey(String(mode || ''));
     return key ? t(key) : (String(mode || '') || t('settings.steward.decisions.noPermission'));
   }
-  // 127 波 2-quater B2：代批账本里的类别键 → 人话键。表内写死五个（与 06i STEWARD_EXEMPT_CATEGORY_LABELS 同一组键）：
-  // t() 是扁平查找，拼出来的键不在表里会渲染成 [key]，所以不拼键；表外的类别原样显示机器键（诚实兜底）。
-  const EXEMPT_CATEGORY_KEYS = Object.freeze({
-    delete_data: 'settings.steward.decisions.exemptCategory.deleteData',
-    system_change: 'settings.steward.decisions.exemptCategory.systemChange',
-    install: 'settings.steward.decisions.exemptCategory.install',
-    outbound_send: 'settings.steward.decisions.exemptCategory.outboundSend',
-    push_remote: 'settings.steward.decisions.exemptCategory.pushRemote',
-  });
   function basisText(row) {
     const basis = (row && row.basis) || {};
     const parts = [];
@@ -633,7 +614,7 @@ export function createStewardSettingsDomain({
     const delegation = (basis.delegation && typeof basis.delegation === 'object') ? basis.delegation : null;
     if (delegation) {
       const categories = (Array.isArray(delegation.categories) ? delegation.categories : [])
-        .map(key => (EXEMPT_CATEGORY_KEYS[String(key)] ? t(EXEMPT_CATEGORY_KEYS[String(key)]) : String(key)))
+        .map(key => stewardExemptCategoryLabel(key, t))
         .filter(Boolean);
       parts.push(t('settings.steward.decisions.basisDelegation', { categories: categories.join(t('common.listSeparator')), note: String(delegation.riskNote || '') }));
     }
@@ -819,6 +800,7 @@ export function createStewardSettingsDomain({
   // normalizeScheduleTasks 那一份只留 K7 要的四个字段，够不着徽标与展开。
   const SCHEDULE_TASKS_PATH = '/api/scheduler/tasks';
   const SCHEDULE_RUNS_LIMIT = 5;
+  let scheduleEditingId = '', scheduleTemplates = [], schedulePreviewBody = '', scheduleTemplatesTicket = 0, scheduleEditingEpoch = 0;
   // 五档计划各自要显示哪几个字段块（表单里的其余块 hidden）。表在这里只有一份。
   const SCHEDULE_KIND_FIELDS = Object.freeze({
     once: ['at', 'date'], daily: ['at'], weekly: ['at', 'days'], monthly: ['at', 'dom'], cron: ['cron'],
@@ -865,6 +847,27 @@ export function createStewardSettingsDomain({
     return { text: modeText ? `${outcomeText} · ${modeText}` : outcomeText, outcome, mode };
   }
 
+  function scheduleRecoveryKey(error) {
+    // 06j SCHEDULER_MAY_HAVE_EXECUTED（13s 记 needs_you）：回合没正常收尾，但此前已成功执行过有副作用的操作。
+    // 先于下面按原因给的提示：这时最要紧的是别原样重跑，免得把已经发出的东西再发一遍。
+    if (typeof error === 'string' && error.startsWith('may_have_executed:')) return 'settings.steward.schedule.recovery.mayHaveExecuted';
+    switch (error) {
+      case 'empty_reply': return 'settings.steward.schedule.recovery.emptyReply';
+      case 'output_limit': return 'settings.steward.schedule.recovery.outputLimit';
+      case 'context_exceeded': return 'settings.steward.schedule.recovery.contextExceeded';
+      case 'content_filter': return 'settings.steward.schedule.recovery.contentFiltered';
+      case 'tool_loop': return 'settings.steward.schedule.recovery.toolLoop';
+      case 'tool_call_limit': return 'settings.steward.schedule.recovery.toolCallLimit';
+      case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
+      case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
+    }
+    if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
+    if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
+    if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
+    if (/interrupted/.test(error)) return 'settings.steward.schedule.recovery.unknown';
+    return 'settings.steward.schedule.recovery.failedRun';
+  }
+
   function scheduleRunRow(run) {
     const item = el('li', 'steward-schedule-run');
     const firedAt = Date.parse(String(run.firedAt || run.dueAt || ''));
@@ -875,6 +878,11 @@ export function createStewardSettingsDomain({
     chip.dataset.outcome = badge.outcome;
     chip.dataset.mode = badge.mode;
     item.appendChild(chip);
+    if (run.snapshot?.payload?.kind === 'playbook') item.appendChild(el('span', 'field-help muted', run.snapshot.payload.template.title));
+    if (run.error) {
+      const key = scheduleRecoveryKey(run.error);
+      item.appendChild(el('span', 'field-help muted', t(key)));
+    }
     if (run.sessionId) {
       // 唯一的落点：在如意里打开那条线程。**不印路径、不给复制**（28 号 §2 的 UX 红线）。
       const open = button('steward-schedule-run-open', t('settings.steward.schedule.openThread'),
@@ -942,10 +950,13 @@ export function createStewardSettingsDomain({
     chip.dataset.outcome = badge.outcome;
     chip.dataset.mode = badge.mode;
     head.appendChild(chip);
+    if (task.payload?.kind === 'playbook') head.appendChild(el('span', 'field-help muted', task.payload.template.title));
+    if (state.queuedOccurrence || state.inFlightSnapshot) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.waitingCopy')));
     item.appendChild(head);
 
     const actions = el('div', 'steward-schedule-actions');
     const id = encodeURIComponent(String(task.id || ''));
+    actions.appendChild(button('steward-schedule-act', t('settings.steward.schedule.edit'), () => editSchedule(task)));
     actions.appendChild(button('steward-schedule-act',
       t(state.enabled === false ? 'settings.steward.schedule.resume' : 'settings.steward.schedule.pause'),
       () => scheduleAction(`${SCHEDULE_TASKS_PATH}/${id}`, {
@@ -1036,7 +1047,13 @@ export function createStewardSettingsDomain({
       const block = byId(blockId);
       if (block) block.hidden = !wanted.includes(field);
     }
-    const isPrompt = String((byId('cfgStewardSchedulePayloadKind') || {}).value || '') === 'prompt';
+    const payloadKind = String((byId('cfgStewardSchedulePayloadKind') || {}).value || 'reminder');
+    const isPrompt = payloadKind !== 'reminder';
+    const playbookBlock = byId('cfgStewardSchedulePlaybookBlock');
+    if (playbookBlock) playbookBlock.hidden = payloadKind !== 'playbook';
+    const textBlock = byId('cfgStewardScheduleTextBlock');
+    if (textBlock) textBlock.hidden = payloadKind === 'playbook';
+    for (const field of (byId('cfgStewardScheduleInputs')?.querySelectorAll('[data-input-key]') || [])) field.disabled = payloadKind !== 'playbook';
     const targetBlock = byId('cfgStewardScheduleTargetBlock');
     if (targetBlock) targetBlock.hidden = !isPrompt;
     const permissionBlock = byId('cfgStewardSchedulePermissionBlock');
@@ -1050,7 +1067,7 @@ export function createStewardSettingsDomain({
     return kind;
   }
   // 「哪一条线程」的候选来自左栏已经取回来的那一份（GET /api/missions），不裸发第二份请求。
-  async function fillScheduleSessions() {
+  async function fillScheduleSessions(epoch = scheduleEditingEpoch) {
     const select = byId('cfgStewardScheduleSessionId');
     if (!select) return 0;
     let rows = [];
@@ -1058,6 +1075,7 @@ export function createStewardSettingsDomain({
       const payload = await api('/api/missions?limit=50');
       rows = (payload && Array.isArray(payload.missions)) ? payload.missions : [];
     } catch { rows = []; }
+    if (epoch !== scheduleEditingEpoch || byId('cfgStewardScheduleForm')?.hidden) return 0;
     clear(select);
     for (const row of rows) {
       const sessionId = String((row && row.sessionId) || '');
@@ -1067,6 +1085,76 @@ export function createStewardSettingsDomain({
       select.appendChild(option);
     }
     return select.options.length;
+  }
+  function fillScheduleInputs(values = null, checks = null) {
+    const host = byId('cfgStewardScheduleInputs'), select = byId('cfgStewardSchedulePlaybook');
+    if (!host || !select) return;
+    const template = scheduleTemplates[Number(select.value)];
+    clear(host);
+    for (const input of (template?.inputs || [])) {
+      const wrap = el('label', 'field-block');
+      wrap.appendChild(el('span', '', input.label + (input.required ? ' *' : '') + ' · ' + t('playbook.reuse.type.' + input.type)));
+      const field = el(input.type === 'text' ? 'textarea' : 'input', '');
+      if (input.type === 'text') field.rows = 2; else field.type = 'text';
+      field.dataset.inputKey = input.key; field.dataset.inputType = input.type;
+      field.maxLength = 4000; field.required = input.required === true;
+      field.disabled = byId('cfgStewardSchedulePayloadKind')?.value !== 'playbook';
+      field.value = values?.[input.key] || '';
+      wrap.appendChild(field); host.appendChild(wrap);
+    }
+    const node = byId('cfgStewardScheduleChecks');
+    if (node) node.value = (checks || template?.reuse?.checks || []).join('\n');
+    schedulePreviewBody = '';
+  }
+  function schedulePlaybookDraft() {
+    const template = scheduleTemplates[Number(byId('cfgStewardSchedulePlaybook')?.value)];
+    if (!template) return null;
+    const values = {};
+    for (const field of (byId('cfgStewardScheduleInputs')?.querySelectorAll('[data-input-key]') || [])) values[field.dataset.inputKey] = field.value;
+    return { payload: { kind: 'playbook', template, values, checks: String(byId('cfgStewardScheduleChecks')?.value || '').split('\n') } };
+  }
+  async function fillSchedulePlaybooks(task = null, epoch = scheduleEditingEpoch, preserveDraft = false) {
+    if (epoch !== scheduleEditingEpoch || byId('cfgStewardScheduleForm')?.hidden) return;
+    const select = byId('cfgStewardSchedulePlaybook'); if (!select) return;
+    const ticket = ++scheduleTemplatesTicket;
+    scheduleFormError('');
+    try {
+      const response = await api('/api/playbooks');
+      if (epoch !== scheduleEditingEpoch || ticket !== scheduleTemplatesTicket || byId('cfgStewardScheduleForm')?.hidden) return;
+      if (preserveDraft) task = schedulePlaybookDraft(); // read latest typing before replacing options
+      scheduleTemplates = response?.playbooks || [];
+      const pinned = task?.payload?.kind === 'playbook' ? task.payload.template : null;
+      if (pinned && !scheduleTemplates.some(pb => pb.id === pinned.id && pb.revision === pinned.revision)) scheduleTemplates.unshift(pinned);
+      clear(select);
+      for (const [index, template] of scheduleTemplates.entries()) {
+        const option = el('option', '', template.title + (template === pinned ? ' · ' + t('settings.steward.schedule.savedCopy') : ''));
+        option.value = String(index); select.appendChild(option);
+      }
+      if (pinned) select.value = String(scheduleTemplates.findIndex(pb => pb.id === pinned.id && pb.revision === pinned.revision));
+      fillScheduleInputs(task?.payload?.values, task?.payload?.checks);
+    } catch (error) {
+      if (epoch === scheduleEditingEpoch && ticket === scheduleTemplatesTicket && !byId('cfgStewardScheduleForm')?.hidden) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: stewardErrorText(error) }));
+    }
+  }
+  async function editSchedule(task) {
+    scheduleEditingId = task.id;
+    toggleScheduleForm(true);
+    const epoch = scheduleEditingEpoch;
+    const put = (id, value) => { const node = byId('cfgStewardSchedule' + id); if (node) node.value = value == null ? '' : String(value); };
+    put('Title', task.title); put('Kind', task.schedule.kind); put('At', task.schedule.at);
+    put('Date', task.schedule.date); put('Dom', task.schedule.dayOfMonth || 1); put('Cron', task.schedule.expr);
+    put('Timezone', task.schedule.tz === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : task.schedule.tz);
+    put('PayloadKind', task.payload.kind); put('Text', task.payload.text); put('Target', task.target.mode);
+    put('Permission', task.autonomy.permissionMode); put('Tier', task.target.tier);
+    put('OnMissed', task.policy.onMissed); put('Grace', task.policy.graceMinutes);
+    const days = byId('cfgStewardScheduleDaysBlock');
+    if (days) for (const node of days.querySelectorAll('input[data-dow]')) node.checked = (task.schedule.days || []).includes(Number(node.dataset.dow));
+    await fillScheduleSessions(epoch);
+    if (epoch !== scheduleEditingEpoch) return;
+    put('SessionId', task.target.sessionId);
+    await fillSchedulePlaybooks(task, epoch);
+    if (epoch !== scheduleEditingEpoch) return;
+    syncScheduleForm();
   }
   function scheduleFormPlan(kind) {
     const at = String((byId('cfgStewardScheduleAt') || {}).value || '');
@@ -1091,7 +1179,26 @@ export function createStewardSettingsDomain({
     finally { scheduleSubmitting = false; if (submitBtn) submitBtn.disabled = false; }
   }
   async function submitScheduleOnce() {
+    const epoch = scheduleEditingEpoch;
     scheduleFormError('');
+    const body = scheduleFormBody();
+    if (body.payload.kind === 'playbook' && schedulePreviewBody !== JSON.stringify(body)) {
+      await previewSchedule();
+      return false;
+    }
+    let response = null;
+    try { response = await api(scheduleEditingId ? `${SCHEDULE_TASKS_PATH}/${encodeURIComponent(scheduleEditingId)}` : SCHEDULE_TASKS_PATH, { method: scheduleEditingId ? 'PATCH' : 'POST', body: JSON.stringify(body) }); }
+    catch (error) { response = { ok: false, error }; }
+    if (epoch !== scheduleEditingEpoch) return false;
+    if (!response || response.ok !== true) {
+      scheduleFormError(t('settings.steward.schedule.form.failed', { reason: scheduleErrorReason(response) }));
+      return false;
+    }
+    toggleScheduleForm(false);
+    await loadSchedule();
+    return true;
+  }
+  function scheduleFormBody() {
     const kind = String((byId('cfgStewardScheduleKind') || {}).value || 'once');
     const payloadKind = String((byId('cfgStewardSchedulePayloadKind') || {}).value || 'reminder');
     const body = {
@@ -1099,7 +1206,18 @@ export function createStewardSettingsDomain({
       schedule: scheduleFormPlan(kind),
       payload: { kind: payloadKind, text: String((byId('cfgStewardScheduleText') || {}).value || '').trim() },
     };
-    if (payloadKind === 'prompt') {
+    body.schedule.tz = String(byId('cfgStewardScheduleTimezone')?.value || 'local');
+    body.policy = { ...(scheduleRows.find(row => row.id === scheduleEditingId)?.policy || {}),
+      onMissed: String(byId('cfgStewardScheduleOnMissed')?.value || 'run-once-late'), graceMinutes: Number(byId('cfgStewardScheduleGrace')?.value || 0) };
+    if (scheduleEditingId) body.taskId = scheduleEditingId;
+    if (payloadKind === 'playbook') {
+      const template = scheduleTemplates[Number(byId('cfgStewardSchedulePlaybook')?.value)];
+      const values = {};
+      for (const field of (byId('cfgStewardScheduleInputs')?.querySelectorAll('[data-input-key]') || [])) values[field.dataset.inputKey] = field.value;
+      body.payload = { kind: 'playbook', playbookId: template?.id || '', revision: template?.revision || '', values,
+        checks: String(byId('cfgStewardScheduleChecks')?.value || '').split('\n').map(check => check.trim()).filter(Boolean) };
+    }
+    if (payloadKind !== 'reminder') {
       const mode = String((byId('cfgStewardScheduleTarget') || {}).value || 'new-session');
       body.target = mode === 'existing-session'
         ? { mode, sessionId: String((byId('cfgStewardScheduleSessionId') || {}).value || '') }
@@ -1108,33 +1226,63 @@ export function createStewardSettingsDomain({
       const tier = mode === 'existing-session' ? '' : String((byId('cfgStewardScheduleTier') || {}).value || '');
       if (tier) body.target.tier = tier;
       const permission = String((byId('cfgStewardSchedulePermission') || {}).value || '');
-      if (permission) body.autonomy = { permissionMode: permission };
+      if (permission || scheduleEditingId) body.autonomy = { permissionMode: permission };
     }
-    let response = null;
-    try { response = await api(SCHEDULE_TASKS_PATH, { method: 'POST', body: JSON.stringify(body) }); }
-    catch (error) { response = { ok: false, error }; }
-    if (!response || response.ok !== true) {
-      // 建不成【留在表单里】并把原因印在旁边（不 toast 完就把表单收掉——用户刚填的东西还在里面）。
-      scheduleFormError(t('settings.steward.schedule.form.failed', { reason: stewardErrorText((response && response.error) || response) }));
-      return false;
+    return body;
+  }
+  function scheduleErrorReason(response) {
+    const code = apiErrorInfo(response?.error || response).code;
+    if (/playbook_changed/.test(code)) return t('settings.steward.schedule.form.templateChanged');
+    if (/playbook_inputs_invalid/.test(code)) return t('settings.steward.schedule.form.inputsInvalid');
+    if (/playbook_checks_required/.test(code)) return t('settings.steward.schedule.form.checksRequired');
+    if (/invalid_timezone/.test(code)) return t('settings.steward.schedule.form.zoneInvalid');
+    return stewardErrorText(response?.error || response);
+  }
+  async function previewSchedule() {
+    const epoch = scheduleEditingEpoch;
+    const body = scheduleFormBody(), list = byId('cfgStewardSchedulePreview');
+    if (list) clear(list);
+    let response;
+    try { response = await api(`${SCHEDULE_TASKS_PATH}/preview`, { method: 'POST', body: JSON.stringify(body) }); }
+    catch (error) { response = { error }; }
+    if (epoch !== scheduleEditingEpoch) return false;
+    if (!response?.ok) { scheduleFormError(t('settings.steward.schedule.form.failed', { reason: scheduleErrorReason(response) })); return false; }
+    if (JSON.stringify(body) !== JSON.stringify(scheduleFormBody())) return false;
+    for (const value of response.times) {
+      const timeZone = response.timezone === 'local' ? undefined : response.timezone;
+      list?.appendChild(el('li', '', new Date(value).toLocaleString(lang() === 'en' ? 'en-US' : 'zh-CN', { timeZone, timeZoneName: 'short' })));
     }
-    toggleScheduleForm(false);
-    await loadSchedule();
+    schedulePreviewBody = JSON.stringify(body);
+    scheduleFormError(t('settings.steward.schedule.form.previewReady'));
     return true;
   }
   function toggleScheduleForm(open) {
+    // Every open/close starts a new owner, including create and switching tasks.
+    scheduleEditingEpoch++;
+    scheduleTemplatesTicket++;
+    schedulePreviewBody = '';
+    const preview = byId('cfgStewardSchedulePreview'); if (preview) clear(preview);
     const form = byId('cfgStewardScheduleForm');
     if (!form) return false;
     form.hidden = !open;
+    const submit = byId('cfgStewardScheduleSubmitBtn');
+    if (submit) { const key = scheduleEditingId ? 'common.save' : 'settings.steward.schedule.form.submit'; submit.dataset.i18n = key; submit.textContent = t(key); }
     if (open) {
       scheduleFormError('');
       const date = byId('cfgStewardScheduleDate');
       if (date && !date.value) date.value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
       syncScheduleForm();
-      void fillScheduleSessions();
+      if (!scheduleEditingId) {
+        void fillScheduleSessions();
+        const zone = byId('cfgStewardScheduleTimezone'); if (zone) zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        void fillSchedulePlaybooks();
+      }
+    } else {
+      scheduleEditingId = ''; schedulePreviewBody = '';
     }
     return open;
   }
+  byId('settingsModal')?.addEventListener('ruyi:modalclosed', () => toggleScheduleForm(false));
 
   /* ═══════════════ 填充与接线 ═══════════════ */
 
@@ -1169,6 +1317,7 @@ export function createStewardSettingsDomain({
       const visitIdle = byId('cfgStewardVisitIdle'); if (visitIdle) visitIdle.value = String(Number(c.stewardVisitIdleMinutes || 60));
       const turns = byId('cfgStewardMaxTurnsPerHour'); if (turns) turns.value = String(Number(c.stewardMaxTurnsPerHour || 12));
       const cost = byId('cfgStewardMaxCostPerDay'); if (cost) cost.value = String(Number(c.stewardMaxCostPerDay ?? 5));
+      const shared = byId('cfgStewardWorkspaceParallel'); if (shared) shared.checked = c.stewardWorkspaceParallelV1 === true;
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 50));
@@ -1283,6 +1432,10 @@ export function createStewardSettingsDomain({
     onChange('cfgStewardMaxTurnsPerHour', event => saveConfig({ stewardMaxTurnsPerHour: num(event.target, 12) }));
     onChange('cfgStewardMaxCostPerDay', event => saveConfig({ stewardMaxCostPerDay: num(event.target, 5) }));
     // 128f-⑫（审计 F）：存成功之后页内广播一帧 —— 左栏头上那个「同时最多 N 条」读的是仲裁面，不是这份配置。
+    onChange('cfgStewardWorkspaceParallel', async event => {
+      const input = event.target;
+      if (!await saveConfig({ stewardWorkspaceParallelV1: input.checked })) input.checked = config().stewardWorkspaceParallelV1 === true;
+    });
     onChange('cfgStewardMaxParallelThreads', async event => {
       const saved = await saveConfig({ stewardMaxParallelThreads: num(event.target, 5) });
       if (saved && settingsEventStream && typeof settingsEventStream.publishLocal === 'function') settingsEventStream.publishLocal('steward.arbiter.changed', {});
@@ -1294,7 +1447,7 @@ export function createStewardSettingsDomain({
     // 136:预算两格 —— 送原样数字、服务端 normalizeConfig 钳完再回填(与 cfgStewardThreadIndexRecent 同一模具,
     // 客户端不抄第二份钳位)。tokens 键在 06i 是 forbidden(密钥正则),管家改不了,只能在这里改。
     onChange('cfgStewardContextBudget', async event => {
-      if (!await saveConfig({ stewardContextBudgetTokens: num(event.target, 200000) })) return;
+      if (!await saveConfig({ stewardContextBudgetTokens: num(event.target, 1000000) })) return;
       const clamped = Number(config().stewardContextBudgetTokens);
       if (Number.isFinite(clamped)) event.target.value = String(clamped);
     });
@@ -1327,7 +1480,10 @@ export function createStewardSettingsDomain({
     // 123-M2（§3.6）：新建表单。计划四档＋cron 高级用同一张 SCHEDULE_KIND_FIELDS 表切字段块，
     // 不重画表单（零 innerHTML 的另一半：DOM 是静态的，JS 只改 hidden 与 value）。
     const newSchedule = byId('cfgStewardScheduleNewBtn');
-    if (newSchedule) newSchedule.onclick = () => toggleScheduleForm(byId('cfgStewardScheduleForm') ? byId('cfgStewardScheduleForm').hidden : true);
+    if (newSchedule) newSchedule.onclick = () => { scheduleEditingId = ''; return toggleScheduleForm(byId('cfgStewardScheduleForm') ? byId('cfgStewardScheduleForm').hidden : true); };
+    const previewScheduleBtn = byId('cfgStewardSchedulePreviewBtn'); if (previewScheduleBtn) previewScheduleBtn.onclick = () => previewSchedule();
+    const templateSelect = byId('cfgStewardSchedulePlaybook'); if (templateSelect) templateSelect.onchange = () => fillScheduleInputs();
+    const reloadTemplates = byId('cfgStewardSchedulePlaybookRefresh'); if (reloadTemplates) reloadTemplates.onclick = () => fillSchedulePlaybooks(null, scheduleEditingEpoch, true);
     const cancelSchedule = byId('cfgStewardScheduleCancelBtn');
     if (cancelSchedule) cancelSchedule.onclick = () => toggleScheduleForm(false);
     const scheduleForm = byId('cfgStewardScheduleForm');
@@ -1341,6 +1497,8 @@ export function createStewardSettingsDomain({
     if (refreshMemory) refreshMemory.onclick = () => loadMemory();
     const exportBtn = byId('cfgStewardMemoryExportBtn');
     if (exportBtn) exportBtn.onclick = () => exportMemory();
+    const plainExport = byId('cfgStewardMemoryExportPlainBtn');
+    if (plainExport) plainExport.onclick = () => exportMemory(true);
     const clearBtn = byId('cfgStewardMemoryClearBtn');
     if (clearBtn) clearBtn.onclick = () => toggleClearConfirm(true);
     const clearCancel = byId('cfgStewardMemoryClearCancel');

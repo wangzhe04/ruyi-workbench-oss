@@ -1,0 +1,78 @@
+{
+  "ready": {
+    "at": "2026-12-04T04:11:30.420Z",
+    "originals": [
+      {
+        "pid": 23792,
+        "parent": 26224,
+        "created": "134408310784022770",
+        "executable": "RuyiDesktop.exe"
+      },
+      {
+        "pid": 12108,
+        "parent": 23792,
+        "created": "134408310785470150",
+        "executable": "node.exe"
+      },
+      {
+        "pid": 25004,
+        "parent": 12108,
+        "created": "134408310830103100",
+        "executable": "node.exe"
+      },
+      {
+        "pid": 22488,
+        "parent": 23792,
+        "created": "134408310785887450",
+        "executable": "msedgewebview2.exe"
+      }
+    ],
+    "readyWindow": true,
+    "warmSearchComplete": true,
+    "crossSession": [
+      {
+        "target": "sess-sr6-desktop-load",
+        "at": "2026-12-04T04:11:28.252Z",
+        "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "originalWorkerPid": 25004
+      },
+      {
+        "target": "sess-sr6-desktop-library",
+        "at": "2026-12-04T04:11:29.381Z",
+        "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+        "originalWorkerPid": 25004
+      }
+    ],
+    "ownerMarkerSha256": "cf80b732dfcc1113f6084268fac26709d3993e57fc1d814a454d8587fa4ad1ed",
+    "directoryIds": {
+      "cache": {
+        "volume": "1587757136",
+        "id": "11821949028554105"
+      },
+      "local": {
+        "volume": "1587757136",
+        "id": "11258999075132794"
+      },
+      "roaming": {
+        "volume": "1587757136",
+        "id": "8444249308026236"
+      },
+      "tmp": {
+        "volume": "1587757136",
+        "id": "10414574145000829"
+      }
+    }
+  },
+  "originalHomeAndSubdirectoriesPreservedUntilClose": true,
+  "closed": {
+    "exit": {
+      "code": 0,
+      "signal": null
+    },
+    "homeRetained": false,
+    "allSampledIdentitiesExited": 16,
+    "residentHomesRemaining": 0,
+    "runtimeFilePresent": true,
+    "at": "2026-12-04T05:11:34.597Z"
+  }
+}

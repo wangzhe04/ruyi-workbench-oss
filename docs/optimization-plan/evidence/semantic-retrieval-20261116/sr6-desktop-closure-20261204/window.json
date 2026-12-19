@@ -1,0 +1,15 @@
+{
+  "at": "2026-12-04T04:24:30.410Z",
+  "pid": 23792,
+  "created": "134408310784022770",
+  "nativeCreated": "134408310784022770",
+  "exeSha256": "5c2f87259f10216fc2e9e3697ddfcaaff67deeeed85eabc1510ce099d40aea71",
+  "hwnd": "15468200",
+  "titleSha256": "8ba5ae2add4a61e30ef4d04373eadd02cd9ff0389445e8729d293ff3ab2249ce",
+  "workbenchTitleMatched": true,
+  "documentNameHashes": [
+    "336bb2b40315135b4bacadb0048627a03919c1a62edac7719a365c352661dcc4"
+  ],
+  "documentOriginSha256": "72b0e86b156f08eb458acaa497126a06506565a00cbc375b40c2c304f4266442",
+  "registeredLoopbackOriginMatched": true
+}

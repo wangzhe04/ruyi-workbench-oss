@@ -55,14 +55,16 @@ async function waitFor(fn, tries = 100, gap = 120) {
 }
 
 (async () => {
-  // 两份 ~200KB 的文件:file_read 截断后每份 ~48KB(≈13K 估算 token)。窗口 32000 × 0.8 = 预算 25600:
-  // 固定开销(系统提示 + 工具表)≈6K + 一份 ≈19K 放得下,两份 ≈33K 放不下。
+  // 两份 ~64K 汉字的文件,整份读显式 limit:50000:每份结果 ≈50K 汉字(≈33K 估算 token)。窗口 131072 × 0.5 = 预算 65536:
+  // 固定开销(系统提示 + 工具表)≈6K + 一份 ≈39K 放得下,两份 ≈73K 放不下。
+  // 3.1:窗口 < 128K 时工具结果预算按窗口同比例缩(10 toolResultBudgetChars)—— 修前的「32K 窗口 + 每份 48KB 英文」在新口径下
+  // 一页只剩 ~5K 字符、两份永远放得下;改到 ≥128K(工具预算与修前逐字一致)并用汉字把每份的 token 量撑到预算的一半以上。
   const fileA = path.join(HOME, 'alpha.txt');
   const fileB = path.join(HOME, 'beta.txt');
-  fs.writeFileSync(fileA, ('alpha lorem ipsum dolor sit amet ' .repeat(32) + '\n').repeat(190), 'utf8');
-  fs.writeFileSync(fileB, ('beta consectetur adipiscing elit ' .repeat(32) + '\n').repeat(190), 'utf8');
-  const argsA = { path: fileA };
-  const argsB = { path: fileB };
+  fs.writeFileSync(fileA, ('阿尔法对照文本第一份文件的正文内容'.repeat(20) + '\n').repeat(200), 'utf8');
+  fs.writeFileSync(fileB, ('贝塔对照文本第二份文件的正文内容'.repeat(20) + '\n').repeat(200), 'utf8');
+  const argsA = { path: fileA, limit: 50000 };
+  const argsB = { path: fileB, limit: 50000 };
   const narrowA = { path: fileA, offset: 1, limit: 20 };
 
   let mainRequests = 0;
@@ -95,9 +97,9 @@ async function waitFor(fn, tries = 100, gap = 120) {
 
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 9, permissionMode: 'bypass', defaultWorkspace: HOME, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', contextWindow: 32000 }],
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', contextWindow: 131072 }],
     activeProvider: 'fake',
-    autoCompactThreshold: 0.8,
+    autoCompactThreshold: 0.5,
   }));
   const WP = await getFreePort();
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], {

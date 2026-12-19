@@ -185,8 +185,14 @@ async function waitAck(stream) {
       `V0c presence.ack 回显 viewing(实得 ${JSON.stringify(ack && ack.data && ack.data.viewing)})`);
     ok(Boolean(await waitFor(async () => (await pendingOf(Y)).length > 0, 20000, 100)), 'V0d 线程 Y 挂上了一条待决');
     await sleep(4000);   // 叫醒的两拍(0.4 s / 2.5 s)都过去了
-    // 管家回合里提没提到 Y:只看「[收件箱]」那一段事件行(第一条用户消息前面还拼着全体线程的总览,Y 在那里出现不算)。
-    const inboxPart = text => { const at = text.indexOf('[收件箱]'); return at >= 0 ? text.slice(at) : ''; };
+    // 总览可能在首条 user 前缀，也可能追加在最后一条 user 的尾部。只查 13p 收件箱正文。
+    const inboxPart = text => {
+      const start = text.indexOf('[收件箱]');
+      if (start < 0) return '';
+      const end = text.indexOf('\n按上面的事件判断要不要动手:', start);
+      if (end < 0) throw new Error('收件箱缺少结束提示，无法区分本轮事件和线程总览');
+      return text.slice(start, end);
+    };
     const stewardSawY = since => stewardInputs.some(item => item.at >= since && (inboxPart(item.text).includes(Y) || inboxPart(item.text).includes('我正看着它的提问')));
     ok(await inboxHas(Y), 'V1a Y 的 needs_you 照常进了收件箱(安静卡、到访摘要读它,用户看着也不该让它消失)');
     ok(!stewardSawY(0), `V1 用户正看着 Y 的提问:管家没有为它起回合(管家回合 ${stewardInputs.length} 次,没有一次提到 Y)`);

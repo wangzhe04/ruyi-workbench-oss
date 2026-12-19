@@ -6,36 +6,29 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  D-P3  行内 JSON(前有含 { 的 prose)可解析。
 //  B-P2  normalizeAgentGate: 显式 false 持久化(经两轮 normalize 仍为 false,不被 reviewer autoMode 回填);
 //        编辑器条件文本 parse 支持 无node前缀 / 空path / 纯op 形态(与 evaluateWorkflowCondition 合法形态对齐)。
-// 纯函数按锚点从 server.js / app.js 逐字节抽出实跑(不 spawn 服务,不碰 dataRoot)。
+// 后端纯函数走 loadServerInternals 取【真】server.js 的运行时绑定(3.1 门修复:f9181627 把节点上限挪进 00-boot 的
+// AGENT_LIMITS 后,旧的按行锚点切片把 normalizeAgentWorkflow 抽离了它的模块级依赖,整件 ReferenceError 崩溃;
+// 运行时取值不再随依赖搬家漂移)。前端条件文本函数不导出(嵌在 createAgentWorkflowsDomain 闭包里),仍按函数体切片实跑。
+// 不 spawn 服务;家目录由首行 self-isolate-home 隔离。
 'use strict';
-const { readServerSource } = require('./src-reader');
+const { loadServerInternals } = require('./lib/server-internals');
 const { readFrontendSrc } = require('./read-frontend-src.js'); // 2.2 门修复:845bb8c 拆域后条件文本函数搬到 js/agent-workflows.js,单读 app.js 锚点全失
-const fs = require('fs');
-const path = require('path');
+const { functionBlock } = require('./lib/source-slice');
 
 let failures = 0;
 function ok(cond, label) { if (cond) { console.log(`PASS ${label}`); } else { failures++; console.log(`FAIL ${label}`); } }
 
-function cutBlock(src, startAnchor, endAnchor, what) {
-  const lines = src.split('\n');
-  const s = lines.findIndex(l => l.includes(startAnchor));
-  const e = lines.findIndex(l => l.includes(endAnchor));
-  if (s < 0 || e < 0 || e <= s) { console.error(`anchor not found for ${what}: ${s}..${e}`); process.exit(1); }
-  return lines.slice(s, e).join('\n');
-}
+// ---- server.js 纯函数(运行时绑定,带真实模块级依赖如 AGENT_LIMITS) ----
+const S = loadServerInternals(['parseStructuredAgentOutput', 'repairJson', 'normalizeAgentGate', 'normalizeAgentWorkflow', 'verdictPasses', 'AGENT_LIMITS']);
+ok(S.AGENT_LIMITS && Number.isInteger(S.AGENT_LIMITS.nodes) && S.AGENT_LIMITS.nodes >= 1, 'setup 运行时取到 AGENT_LIMITS.nodes(normalizeAgentWorkflow 的节点上限来源)');
 
-// ---- 抽取 server.js 纯函数 ----
-const serverSrc = readServerSource();
-const blockA = cutBlock(serverSrc, 'const EVIDENCE_REFS_MAX_ITEMS', 'const BUILTIN_AGENT_WORKFLOWS', 'judge fns');
-const blockB = cutBlock(serverSrc, 'function normalizeWorkflowCondition(', 'function projectAgentWorkflowsFile(', 'normalize fns');
-const S = {};
-new Function('exports', blockA + '\n' + blockB + '\nexports.parseStructuredAgentOutput=parseStructuredAgentOutput;exports.repairJson=repairJson;exports.structuredJsonCandidates=structuredJsonCandidates;exports.balancedJsonSpan=balancedJsonSpan;exports.normalizeAgentGate=normalizeAgentGate;exports.normalizeAgentWorkflow=normalizeAgentWorkflow;exports.verdictPasses=verdictPasses;')(S);
-
-// ---- 抽取前端条件文本纯函数(聚合读:拆域后在 js/agent-workflows.js) ----
+// ---- 前端条件文本纯函数(聚合读:拆域后在 js/agent-workflows.js;不导出,按函数体切片) ----
 const appSrc = readFrontendSrc();
-const blockF = cutBlock(appSrc, 'function workflowConditionText(', 'async function openWorkflowEditor(', 'condition fns');
+const fnText = functionBlock(appSrc, 'workflowConditionText');
+const fnParse = functionBlock(appSrc, 'parseWorkflowConditionText');
+if (!fnText || !fnParse) { console.error(`condition fns not found: text=${fnText.length} parse=${fnParse.length}`); process.exit(1); }
 const F = {};
-new Function('exports', blockF + '\nexports.workflowConditionText=workflowConditionText;exports.parseWorkflowConditionText=parseWorkflowConditionText;')(F);
+new Function('exports', fnText + '\n' + fnParse + '\nexports.workflowConditionText=workflowConditionText;exports.parseWorkflowConditionText=parseWorkflowConditionText;')(F);
 
 // ============ D-P1a: 完整合法围栏 fail 裁决(字符串含 ``` + 尾注 {完}) ============
 const p1a = [
@@ -126,6 +119,14 @@ const p2a = [
   ok(wf1 && wf1.nodes[0].gate === false, 'B-P2 保存期 normalize: reviewer 节点 gate:false 持久为 false');
   const wf2 = S.normalizeAgentWorkflow(JSON.parse(JSON.stringify(wf1)), { source: 'personal' });
   ok(wf2 && wf2.nodes[0].gate === false, 'B-P2 launch 期二次 normalize: gate 仍为 false(不被 autoMode 复活)');
+  // 上限两侧用同一形状的节点:恰好 AGENT_LIMITS.nodes 个必须收下(正对照),多一个必须拒收。没有正对照时,
+  // normalize 哪天因别的理由(角色、task 长度等)拒收这些合成节点,超限那条照样绿,删掉上限判断也看不出来。
+  const capNodes = n => Array.from({ length: n }, (_, i) => ({ id: `n${i}`, task: 't', role: 'worker' }));
+  const atCap = S.normalizeAgentWorkflow({ id: 'g-cap', title: 'Cap', nodes: capNodes(S.AGENT_LIMITS.nodes) }, { source: 'personal' });
+  ok(atCap && atCap.nodes.length === S.AGENT_LIMITS.nodes && atCap.nodes.every((n, i) => n.id === `n${i}` && n.role === 'worker'),
+    `B-P2 节点数恰为 AGENT_LIMITS.nodes(${S.AGENT_LIMITS.nodes})的同形工作流被 normalize 收下(上限判断的正对照)`);
+  ok(S.normalizeAgentWorkflow({ id: 'g-cap', title: 'Cap', nodes: capNodes(S.AGENT_LIMITS.nodes + 1) }, { source: 'personal' }) === null,
+    `B-P2 节点数超 AGENT_LIMITS.nodes(${S.AGENT_LIMITS.nodes})的工作流被 normalize 拒收`);
 }
 
 // ============ B-P2: 编辑器条件文本四形态 round-trip ============

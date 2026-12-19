@@ -106,10 +106,13 @@ const { getFreePort } = require('./free-port.js');
     const sessionId2 = created2.body && created2.body.session && created2.body.session.id;
     await streamTurn({ sessionId: sessionId2, cwd: workspace, message: '把这条作为项目规范：以后桌面端回答里的外部链接默认用系统浏览器打开，不要覆盖工作台。' });
     const proposed2 = await requestJson('POST', '/api/memory/proposal', { sessionId: sessionId2 });
-    const saved = await requestJson('POST', '/api/memory', {
+    const confirm = () => requestJson('POST', '/api/memory', {
       memory: { ...proposed2.body.proposal, id: 'auto-proposal-saved', scope: 'project' }, cwd: workspace,
       proposalId: proposed2.body.proposalId, sourceSessionId: sessionId2,
     });
+    const confirmations = await Promise.all([confirm(), confirm()]);
+    const saved = confirmations.find(r => r.status === 200);
+    ok(saved && confirmations.filter(r => r.status === 404).length === 1, 'concurrent confirmation requests write a single candidate once');
     ok(saved.status === 200 && saved.body && saved.body.ok && fs.existsSync(saved.body.memory.file), 'reviewed candidate saves through the normal memory API');
     const savedState = JSON.parse(fs.readFileSync(path.join(root, 'memory', 'proposals', sessionId2 + '.json'), 'utf8'));
     ok(savedState.current && savedState.current.status === 'saved', 'the successful memory save request also records the candidate as user-confirmed');

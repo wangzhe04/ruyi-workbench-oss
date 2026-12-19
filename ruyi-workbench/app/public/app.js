@@ -1,4 +1,6 @@
 'use strict';
+import { bindDisclosureSource } from './js/disclosure-source.js';
+import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export.js';
 /* ============================================================
    如意 Ruyi — client (overlay v0.3;原 Win Claude Workbench,v0.8-S8 品牌落地)
    ============================================================ */
@@ -17,6 +19,8 @@ import { getLocale, initI18n, setLocale, t, tCount } from './js/i18n.js';
 import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageRenderSignature, normalizeTurnSegments, restoreScrollAnchor, turnToolAnchorId } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
+import { mountReference } from './js/reference-player.js';
+import { openHyperLinkProject } from './js/hyperlink-project.js';
 import { createFileBrowserDomain } from './js/file-browser.js';
 import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
@@ -26,6 +30,11 @@ import { createSkillsMemoryDomain } from './js/skills-memory.js';
 import { createProviderSettingsDomain } from './js/provider-settings.js';
 import { createAgentWorkflowsDomain } from './js/agent-workflows.js';
 import { createNavigationControlsDomain } from './js/navigation-controls.js'; import { createSettingsSkillsDomain } from './js/settings-skills.js'; // 设置页「技能与模板」
+import { privacyFailure, privacyVoiceFailure } from './js/privacy-failure.js';
+import { createApiErrorPresenter } from './js/api-error-i18n.js';
+import { createMaintenanceGate } from './js/work-data-maintenance-gate.js'; // 151-U3
+import { createMemoryBadgeAttacher } from './js/memory-check-badge.js'; // 151-U4
+import { bindConversationFileLinks } from './js/conversation-file-links.js';
 import { createSessionExperienceDomain } from './js/session-experience.js';
 import { createInteractionPromptsDomain } from './js/interaction-prompts.js';
 import { createToolRuntimeDomain } from './js/tool-runtime.js';
@@ -34,9 +43,10 @@ import { createChatRenderPrimitives } from './js/chat-render-primitives.js';
 import { createAttachmentTray } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
 // Agent CLI 登记表（ENGINEERING-SPEC §11.1）：两个零 import 工厂（渲染原语／流运行时）经 deps.agentCliMeta 拿它。
 import { agentCliMeta } from './js/agent-cli-registry.js';
-import { renderMermaidBlocks } from './js/mermaid-runtime.js';
+import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
+import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js';
-import { createChatStreamRuntime } from './js/chat-stream-runtime.js';
+import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
@@ -45,6 +55,7 @@ import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; // 135c:线程内后台任务条
 import { confirmDanger } from './js/confirm-panel.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
+import { isProtectedImage } from './js/protected-image-state.js';
 import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
 import { bindNotifySettings } from './js/notify-policy.js'; // 121-K1
 import { bindRailPocket } from './js/rail-pocket.js'; // 121-K7：左栏栏底的口袋（§2.3 末段）
@@ -76,54 +87,8 @@ const {
 // 丝滑滚轮：rAF 插值替代原生每格 ~100px 阶跃；上滑显式解除粘性（含宽限窗），
 // 不再被流式跟随拉回底部（“弹回去滑不动”）。
 const messagesSmoothWheel = enableSmoothWheelScroll(() => $('messages'), chatScrollController);
-const API_ERROR_I18N = {
-  'auth.token_invalid': 'error.api.authToken',
-  'api.route_not_found': 'error.api.routeNotFound',
-  'api.request_failed': 'error.api.requestFailed',
-  'api.internal_error': 'error.api.internalError',
-  'api.method_not_allowed': 'error.api.methodNotAllowed',
-  'api.host_rejected': 'error.api.hostRejected',
-  'request.action_unknown': 'error.api.actionUnknown',
-  'session.id_invalid': 'error.api.sessionInvalid',
-  'session.id_required': 'error.api.sessionRequired',
-  'session.not_found': 'error.api.sessionNotFound', 'agent_workflow.cycle': 'error.api.agentWorkflowCycle', 'agent_workflow.unknown_role': 'error.api.agentWorkflowUnknownRole',
-  'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.move_conflict': 'error.api.memoryMoveConflict',
-  'checkpoint.not_found': 'error.api.checkpointNotFound',
-  'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
-  'file.path_required': 'error.api.pathRequired',
-  'file.path_not_absolute': 'error.api.pathNotAbsolute',
-  'request.field_required': 'error.api.fieldRequired',
-  'agent_run.id_required': 'error.api.agentRunRequired',
-  'question.not_pending': 'error.api.questionNotPending',
-  'question.delivery_failed': 'error.api.questionDeliveryFailed',
-  'steer.claude_requires_interactive': 'error.api.steerClaudeRequiresInteractive',
-  // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
-  'session.rewind_superseded': 'error.api.rewindSuperseded',
-  'session.rewound_during_write': 'error.api.rewoundDuringWrite',
-  'session.history_changed_during_compact': 'error.api.historyChangedDuringCompact',
-};
-// 124 真机 bug（用户 2026-09-15）：**api.request_failed 是「没有稳定码」的兜底码，按它翻译等于把
-// 服务端刚说清楚的原因抹掉。** 00-boot 的 normalizeApiErrorPayload 对任何不在 LEGACY_API_ERROR_CODES
-// 表里的遗留字符串错误一律派这个码，真话全留在 message 里；这里若先查表，屏幕上就只剩一句
-// 「请求失败。」。用户那次看到的正是它 —— 服务端说的是「当前 Kimi 回合正在收尾，请作为下一条
-// 消息发送」，该怎么做都写在里面了，却被吞掉。
-// 所以这个码【单独】走 message 优先。其余码都是真码（服务端明确选的），仍然按表翻译，
-// 因为那才是能本地化的那一半。
-// provider-settings.js 的 mcpErrText 早就为同一个坑就地打过一块（它的注释写的是同一个诊断）。
-// 上游收口之后那一块已经是冗余的，但删它是另一处回归面，本刀不顺手动：登记在号文里。
-function apiErrText(error) {
-  const info = apiErrorInfo(error);
-  if (info.code === 'api.request_failed' && info.message) return info.message;
-  // 128f-①（同一个模具，用户首启走查「显示不出具体原因」）：api.internal_error 是服务端 sendError 的兜底码，
-  // 真原因在 message 里（那一刻抛出来的 err.message）。只按码翻译，屏幕上就剩「服务发生内部错误。」——
-  // 现在译文后面带上原话（过长截断；message 只是码本身时不带）。
-  if (info.code === 'api.internal_error' && info.message && info.message !== info.code) {
-    const detail = info.message.length > 300 ? info.message.slice(0, 300) + '…' : info.message;
-    return t('error.api.internalErrorDetail', { detail });
-  }
-  const key = API_ERROR_I18N[info.code];
-  return key ? t(key, info.params) : rawApiErrText(error);
-}
+const apiErrText = createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privacyFailure });
+const maintenanceGate = createMaintenanceGate({ api, apiErrorInfo, t });
 const {
   bindSettingsOperations,
   refreshMcpOps,
@@ -140,6 +105,7 @@ const {
   renderFilePreviewInto,
 } = createFileBrowserDomain({
   apiErrText,
+  attachReference: attachReferenceFrame,
   currentWorkspace: () => currentWorkspace(),
   renderMarkdown: text => renderMarkdown(text),
   highlightIn: container => highlightIn(container),
@@ -149,6 +115,8 @@ const {
 const {
   bindArtifactChanges,
   loadChanges,
+  renderChanges,
+  openChangeDiff,
   refreshLocalizedArtifactChanges,
   renderArtifactsGallery,
 } = createArtifactChangesDomain({
@@ -199,6 +167,7 @@ const {
   saveAsMemory,
   settingsSkillsApi, suggestMemoryFromTurn, restoreMemoryProposalCard,
   updateSkillBadge,
+  waitForSkillSelection,
 } = createSkillsMemoryDomain({
   apiErrText,
   currentWorkspace: () => currentWorkspace(),
@@ -264,7 +233,11 @@ const {
   fillStewardSettings: () => stewardShellGuard?.fillStewardSettings(), // 117e：设置页「管家」页签随 config 回填
 });
 
-const { renderAttachments, revokeAttachmentPreview, uploadFiles, resetUploads } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+function attachReferenceFrame(file, sessionId) {
+  if (sessionId && sessionId !== state.currentSession?.id) return;
+  return uploadFiles([file]);
+}
+const { renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -297,11 +270,15 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({
+  openHyperLinkProject,
+  bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
+  mountReference: (host, path, sessionId, lazy, motion) => mountReference(host, path, sessionId, lazy, attachReferenceFrame, motion),
   fetchAttachmentImage: att => attachmentImageUrl(att), // N11: 落盘截图走既有 /api/upload/content(带鉴权头 fetch → objectURL)
   apiErrText,
   agentCliMeta,
+  providerBaseIsLocalOrLan,
   autoGrow,
   buildModal: (...args) => buildModal(...args),
   currentEngineMeta: () => currentEngineMeta(),
@@ -324,7 +301,8 @@ const {
   renderCurrentSession: (...args) => renderCurrentSession(...args),
   renderAttachments: () => renderAttachments(),   // F9:编辑重发把原附件放回托盘
   // 109a: mermaid 图表渲染(懒加载 vendor,缺文件时原样降级);每张图换上去时经 keepPinnedAcross 保持贴底。
-  renderMermaidBlocks: (container, opts) => renderMermaidBlocks(container, { ...opts, withLayoutChange: keepPinnedAcross }),
+  privacyFailure, privacyFailureCard: value => errorCard('', value, false),
+  renderMermaidBlocks: (container, opts) => renderMermaidBlocks(container, { ...opts, withLayoutChange: keepPinnedAcross, privacyMode: () => state.config?.privacyModeV1 || 'off', exportSnapshot: () => ({ sessionId: state.currentSession?.id, privacy: { mode: state.config?.privacyModeV1 || 'off', technical: state.config?.privacyTechnicalV1 === true, rules: state.config?.privacyRulesV1 || [] } }) }),
   renderResumeBanner: (...args) => renderResumeBanner(...args),
   saveAsMemory: (...args) => saveAsMemory(...args),
   sendPrompt: (...args) => sendPrompt(...args),
@@ -351,6 +329,8 @@ const {
   updateAgentTeamButton,
   updateSendBtn,
 } = createChatStreamRuntime({
+  waitForSkillSelection,
+  openThreadBatch: id => openThreadBatchModal(id),
   $,
   api,
   apiErrText,
@@ -369,6 +349,7 @@ const {
   el,
   engineLabel: () => engineLabel(),
   errorCard: (...args) => errorCard(...args),
+  privacyFailure,
   fmtTokens,
   handleAgentWorkflowEvent: (...args) => handleAgentWorkflowEvent(...args),
   handlePermissionRequest: (...args) => handlePermissionRequest(...args),
@@ -400,14 +381,16 @@ const {
   renderContextMeter,
   renderCurrentSession: (...args) => renderCurrentSession(...args),
   renderGitDiffInto,
-  renderMarkdown,
+  renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   renderMissionBar: (...args) => renderMissionBar(...args),
   refreshToolPane: () => refreshToolPane(),
   renderResumeBanner: (...args) => renderResumeBanner(...args),
   renderToolImageInto, // 109b: 工具产出图内联缩略图,tool_result 到达后补渲染。
   renderToolResultInto, // N11: 结果框富渲染(多行文本块/截图缩略图)
+  attachMemoryBadge: createMemoryBadgeAttacher({ t }), noteMaintenanceFailure: (error, message) => { const box = $('promptInput'); if (maintenanceGate.noteFailure(error) && message && box && !box.value.trim()) { box.value = message; autoGrow(box); updateSendBtn(); } },
   renderStaleBadgeInto, // 125-P2:缓存徽标,同一趟补渲染(判据只看结构化字段 fromCache/ts)。
   renderSessions: (...args) => renderSessions(...args),
+  renderSkillProgress: (...args) => renderSkillProgress(...args),
   renderStaticMessage: (...args) => renderStaticMessage(...args),
   renderStepBar: (...args) => renderStepBar(...args),
   safeStringify,
@@ -424,7 +407,6 @@ const {
   toolCard,
   toolArgSummary,
   toolGroupSummaryText,
-  turnArtifactChips: (...args) => turnArtifactChips(...args),
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
   messageAttachmentStrip: (...args) => messageAttachmentStrip(...args),
@@ -459,6 +441,7 @@ const {
   },
   newSession: () => newSession(),
   openToolPane: () => openToolPane(),
+  openExistingThread: id => openSession(id),
   scheduleRender: live => scheduleRender(live),
   renderCurrentSession: () => renderCurrentSession(),
   renderSessions: () => renderSessions(), scrollIsSticky: () => isStickyScroll(),
@@ -496,7 +479,7 @@ const {
   apiErrText,
   fillSettings: () => fillSettings(), // 118b: 补上 openModal('settingsModal') 里一直缺的注入(原为自由标识符,每次开设置都抛错)
   buildModal: (...args) => buildModal(...args), // 118d: 帮助菜单的应用内日志面板
-  newSession: () => newSession(),
+  newSession: startFromRail,
   runTool: (...args) => runTool(...args),
   stopTurn: () => stopTurn(),
   exportSession: format => exportSession(format),
@@ -586,7 +569,7 @@ const {
   decidePlan: (...args) => decidePlan(...args),
   setComposerHint: text => setComposerHint(text),
   engineLabel: () => engineLabel(),
-  renderMarkdown: text => renderMarkdown(text),
+  renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   highlightIn: container => highlightIn(container),
   sealLiveTextSegment: (...args) => sealLiveTextSegment(...args),
   maybeScrollToBottom: () => maybeScrollToBottom(),
@@ -619,10 +602,13 @@ const {
   narrativeQuestionCard,
   narrativeSemanticCard,
   narrativeToolAnchor,
-  renderStaticMessage,
+  renderSkillProgress, renderStaticMessage,
   turnToolIndexCard,
   messageAttachmentStrip,
 } = createChatStaticRenderer({
+  privacyFailure, errorCard: (...args) => errorCard(...args),
+  bindDisclosureSource,
+  bindMermaidDocument,
   attachmentImageUrl,
   buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args),
   buildStaticToolGroup,
@@ -633,13 +619,12 @@ const {
   metaFromMessage,
   msgActions,
   normalizeTurnSegments,
-  renderMarkdown,
+  renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   t,
   tCount,
   thinkingPanel,
   toolCard,
-  turnArtifactChips: summary => turnArtifactChips(summary),
-  turnSummaryCard: summary => turnSummaryCard(summary),
+  turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolAnchorId,
   usageLine,
   wrapPreWithCopy,
@@ -798,20 +783,25 @@ function chooseWorkspaceMatch(name, matches) {
 // directories → fingerprint → resolve. Mixed drops handle both, independently. Falls back to the plain
 // file list when the entry API is unavailable (older/edge browsers).
 async function handleDrop(e) {
+  // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
+  const attach = document.documentElement.getAttribute('data-shell-mode') === 'steward' ? stewardShellDomain.composer.addFiles : uploadFiles;
   const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
-  const getEntry = it => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null);
-  const entries = items.map(getEntry).filter(Boolean);
+  const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
   if (!entries.length) {
     // No entry API → treat everything as files (legacy behavior).
-    if (e.dataTransfer?.files?.length) uploadFiles([...e.dataTransfer.files]);
+    if (e.dataTransfer?.files?.length) void attach([...e.dataTransfer.files]);
     return;
   }
-  const fileEntries = entries.filter(en => en.isFile);
-  const dirEntries = entries.filter(en => en.isDirectory);
-  // Files → attachments (read each entry's File object).
+  const fileEntries = entries.filter(({ entry }) => entry.isFile);
+  const dirEntries = entries.map(({ entry }) => entry).filter(en => en.isDirectory);
+  // 先同步取 File，让托盘在用户下一次按发送前标记上传中；老宿主保留条目回退。
   if (fileEntries.length) {
-    const files = await Promise.all(fileEntries.map(en => new Promise(res => en.file(res, () => res(null)))));
-    uploadFiles(files.filter(Boolean));
+    const files = fileEntries.map(({ item }) => item.getAsFile?.());
+    if (files.every(Boolean)) void attach(files);
+    else {
+      const loaded = await Promise.all(fileEntries.map(({ entry }, i) => files[i] || new Promise(res => entry.file(res, () => res(null)))));
+      void attach(loaded.filter(Boolean));
+    }
   }
   // Directories → resolve each (usually one; multiple dropped dirs each get their own confirm).
   for (const dir of dirEntries) {
@@ -851,6 +841,7 @@ const {
   newSession,
   sessionSelectionSeq,
   openBulkCleanupModal,
+  openThreadBatchModal,
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
@@ -860,6 +851,7 @@ const {
   refreshSessions,
   renderAutonomyBar,
   renderCurrentSession,
+  revealArtifact,
   renderMissionBar,
   renderResumeBanner,
   renderSessions,
@@ -872,9 +864,13 @@ const {
   stopMission,
   submitGrant,
   toggleStepBar,
-  turnArtifactChips,
   turnSummaryCard,
 } = createSessionExperienceDomain({
+  openChangeDiff, rememberMessagesStamp,
+  resetThreadChanges: () => renderChanges([]),
+  privacyFailure,
+  openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },
+  openSessionEngine: () => { const chip = document.querySelector('#threadChips [data-chip="engine"]'); if (chip && !chip.disabled) { chip.focus(); chip.click(); } else { openModal('settingsModal'); switchSettingsTab('providers'); } },
   applyShellMode: mode => applyShellMode(mode), // 121-K7（§8.4）：向导完成页落在管家视角（迟绑定：控制器在下面才建）
   eventStream, // 121-K2b：2.0「它正在跑」卡吃 thread.live；换会话时由 openSession 报新的在场信号
   apiErrText,
@@ -900,6 +896,7 @@ const {
   steerPendingList,
   steeredSeen,
   resetStickyScroll: () => resetStickyScroll(),
+  releaseSticky: () => chatScrollController.releaseSticky(),
   scrollMessagesToBottom: () => scrollMessagesToBottom(),
   mountActiveTurn: sessionId => mountActiveTurn(sessionId),
   renderWorkspacePicker: () => renderWorkspacePicker(),
@@ -921,6 +918,8 @@ const {
 const shellModeController = createShellModeController({
   // 121-K4（§2.9）：切视角走 View Transitions，共享元素的名字在拍旧帧之前由外框那一层挂上。
   // 迟绑定闭包（appFrame 在下面才建）：与 stewardShellGuard 同一条解环手法。
+  preferInstantSwitch: () => state.sessions.length >= MSG_WINDOW_THRESHOLD
+    || (state.currentSession?.messages?.length || 0) >= MSG_WINDOW_THRESHOLD,
   markSharedThread: () => (appFrame ? appFrame.markSharedThread() : () => {}),
   canEnterSteward: () => Boolean(stewardShellGuard && stewardShellGuard.canEnterSteward()),
   recoverStewardShell: options => (stewardShellGuard ? stewardShellGuard.recoverStewardShell(options) : ''),
@@ -932,6 +931,8 @@ const { applyShellMode, openInWorkbench, bindShellModeControl } = shellModeContr
 
 // 117a：管家壳（第三种壳模式，默认关）。只组合模式与容器骨架；avatar/对话/递话/抽屉/看板归 117b–h。
 const stewardShellDomain = createStewardShellDomain({
+  humanizeToolName,
+  isProtectedImage,
   api,
   state,
   t,
@@ -960,6 +961,7 @@ const stewardShellDomain = createStewardShellDomain({
   renderFilePreviewInto,
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
+bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
 stewardShellGuard = stewardShellDomain;
 const { bindStewardShell } = stewardShellDomain;
 // 121-K4（§2.3）：左栏是两视角共用的那一份 DOM，画它的只有管家域里那一处 renderRail。
@@ -993,33 +995,29 @@ const { bindAppFrame } = appFrame;
 //     它派的是 steward:new-thread（missionId 空串＝没有事项可挂，composer 的 markNewInMission
 //     把它落到「另起一件」那一档），与抽屉／左栏行上的「＋ 线程」同一条通道，不新起第二条。
 //   工作台视角「＋ 新线程」= 立即开一条线程（2.0 那条 createSession），**并且清空中栏现场**。
+let composerEditSequence = 0;
 function startFromRail() {
   if (document.documentElement.getAttribute('data-shell-mode') === 'steward') {
     try { document.dispatchEvent(new CustomEvent(STEWARD_NEW_THREAD_EVENT, { detail: { missionId: '', fromSessionId: '' } })); }
     catch { /* 无 CustomEvent 的宿主 */ }
     return null;
   }
-  clearThreadStage();
-  return newSession();
-}
-// 「清空中栏现场」（用户 2026-09-10 晚追加，§2.3）：消息流、附件托盘、草稿、「它正在跑」卡、
-// 右栏「项目与进度」的本轮变更全部归零，不把上一条线程的任何内容带进新线程；工作区沿用
-// （那是唯一保留的上下文，newSession 自己读 state.config.defaultWorkspace）。
-//   · 消息流与空态：newSession → renderCurrentSession 已经重画（新会话没有消息）；
-//   · 「它正在跑」卡：liveTurnVisible() 的第一道门就是「手上这份活文本是不是当前会话的」，
-//     换到新会话后它自然为假（session-experience 的那处判据，不在这里抄第二份）；
-//   · 附件托盘／草稿／本轮变更这三样是【本页自己的状态】，没人替它们归零 —— 就是这里。
-function clearThreadStage() {
-  for (const record of state.attachments) revokeAttachmentPreview(record);
-  state.attachments.length = 0;
-  resetUploads();   // W2-F10：在飞的上传一并中止、占位撤掉、回来的结果作废（内部会重画托盘）
   const input = $('promptInput');
-  if (input) { input.value = ''; autoGrow(input); }
-  try { localStorage.removeItem('wcw.draft'); } catch { /* 本机偏好不可用不影响本次清场 */ }
+  const draft = input?.value;
+  const editSequence = composerEditSequence;
+  const clearOldAttachments = captureAttachmentCleanup();
+  return newSession({ onSelected: () => clearThreadStage(input, draft, editSequence, clearOldAttachments) })
+    .catch(error => { toast(apiErrText(error), 'err'); return null; });
+}
+function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
+  if (input && input.value === draft && composerEditSequence === editSequence) {
+    input.value = '';
+    autoGrow(input);
+    try { localStorage.removeItem('wcw.draft'); } catch { /* 本机偏好不可用 */ }
+  }
+  clearOldAttachments();
   const hint = $('composerHint');
   if (hint) { hint.innerHTML = ''; hint.style.display = 'none'; }
-  void loadChanges();   // 右栏「本轮变更」：新会话一条都没有，它会落回空态提示
-  return true;
 }
 
 function bindEvents() {
@@ -1036,6 +1034,7 @@ function bindEvents() {
   // 失败/关闭/还没回来时自动回退到旧的子串过滤。
   $('sessionSearch').oninput = scheduleSessionSearch;
   $('bulkCleanupBtn').onclick = () => openBulkCleanupModal();
+  $('threadBatchBtn').onclick = () => openThreadBatchModal();
   $('openSettingsBtn').onclick = () => openModal('settingsModal');
   $('helpBtn').onclick = () => openModal('helpModal');
   initHelpEntries(); // 118d: 齿轮菜单里的「帮助」(手册/管理员手册/重开引导/看日志/打开数据目录)与设置页「?」
@@ -1085,12 +1084,12 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); // 50-fix:输入变化即时切「插话/停止」
+  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); // 50-fix:输入变化即时切「插话/停止」
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
   });
   $('sendBtn').onclick = () => sendPrompt();
-  createComposerVoice({ state, t, id: 'composerVoiceBtn', input: () => $('promptInput'), anchor: () => $('sendBtn') }); // 127-⑦：只回填不发送
+  createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'composerVoiceBtn', input: () => $('promptInput'), anchor: () => $('sendBtn') }); // 127-⑦：只回填不发送
   // 128f-⑭：两个视角的待开启麦克风都派这一帧。定位排在 openModal 自己那一拍「聚焦第一个可交互件」（setTimeout 0）之后，否则被它抢走。
   document.addEventListener(COMPOSER_VOICE_SETUP_EVENT, () => { openModal('settingsModal'); switchSettingsTab('voice', true); setTimeout(() => { focusAsrSettings(); }, 0); });
   $('agentTeamBtn').onclick = toggleAgentTeamTurn;
@@ -1107,14 +1106,16 @@ function bindEvents() {
     if (e.key === '/' && ta.value === '') { e.preventDefault(); openSkillPanel(); }
   });
   $('fileInput').addEventListener('change', e => { uploadFiles([...e.target.files]); e.target.value = ''; });
-  ta.addEventListener('paste', e => {
+  function pasteImages(e, attach) {
     const imgs = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/'));
     // 从 Excel / PPT / 网页复制时剪贴板里【同时】有文字和一张渲染出来的图:用户要的是文字。修前只要有图就整个拦下当附件、
     // 文字丢了。有 text/plain 就不拦截(浏览器照常粘文字);只有没文字时才把图片当附件。
     let hasText = false;
     try { hasText = String(e.clipboardData?.getData('text/plain') || '').trim() !== ''; } catch { hasText = false; }
-    if (imgs.length && !hasText) { e.preventDefault(); uploadFiles(imgs.map(i => i.getAsFile()).filter(Boolean)); }
-  });
+    if (imgs.length && !hasText) { e.preventDefault(); void attach(imgs.map(i => i.getAsFile()).filter(Boolean)); }
+  }
+  ta.addEventListener('paste', e => pasteImages(e, uploadFiles));
+  $('stewardComposerInput')?.addEventListener('paste', e => pasteImages(e, stewardShellDomain.composer.addFiles));
 
   // full-window dropzone
   const shell = document.body;
@@ -1134,6 +1135,7 @@ function bindEvents() {
   bindWorkbench(); // 第60波:主视图 Tab 与窄屏右板 backdrop 由 Workbench 域自持
   bindFileBrowser(); // 第59波:文件树刷新按钮由领域模块自持
   bindArtifactChanges(); // 第59波:产物与变更中心按钮接线由领域模块自持
+  $('hyperlinkProjectBtn').onclick = () => openHyperLinkProject();
   // 29a 对抗轮 P2(#14): 手动刷新必须【强制全量】。旧写法 `ar.onclick = loadAgentRuns` 把 MouseEvent 当首参传入,
   // loadAgentRuns(force) 的 `force !== true` 判定 MouseEvent≠true → 走增量路径,退化成又一次普通 tick;用户面对缓存
   // 陈旧(如冷路径 apply_isolation 后)点"刷新"得到同一份 digest 对比结论,无法恢复。显式传 true = 设计承诺的手动 force。
@@ -1145,6 +1147,7 @@ function bindEvents() {
   $('refreshDoctorBtn').onclick = () => refreshStatus();
   $('debugClearBtn').onclick = () => { state.rawEvents = []; $('rawEvents').innerHTML = ''; };
   $('debugDownloadBtn').onclick = downloadRawEvents;
+  $('debugDownloadPlainBtn').onclick = () => downloadRawEvents(true);
 
   // settings modal
   $('saveConfigBtn').onclick = saveSettings;
@@ -1177,7 +1180,7 @@ function bindEvents() {
   };
   window.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); newSession(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
     // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合。
     else if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
       const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];
@@ -1197,11 +1200,8 @@ function bindEvents() {
     else if (e.key === '?' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { openModal('helpModal'); }
   });
 }
-function downloadRawEvents() {
-  const blob = new Blob([state.rawEvents.map(r => r.line).join('\n')], { type: 'application/x-ndjson' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = `claude-events-${Date.now()}.ndjson`; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function downloadRawEvents(plaintext = false) {
+  return downloadPrivacyExport({ kind: 'raw-events', events: state.rawEvents.map(item => ({ ...item })), plaintext: plaintext === true });
 }
 
 /* ---------------- v1.5 (§1.3): 首次连接失败故障卡 ---------------- */

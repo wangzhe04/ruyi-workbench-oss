@@ -23,7 +23,8 @@ const HERE = __dirname;
 const FAKE = path.join(HERE, 'fake-openai.js');
 const FAKE_CLAUDE = path.join(WB, 'tools', 'fake-claude.js');
 // 纯函数断言用(P3-4b 截断契约):只 require 模块取导出,不启服务 —— 与 workbench-memory-core.e2e.js 同法。
-const SRV = require(path.join(WB, 'app', 'server.js'));
+const serverFile = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(WB, 'app', 'server.js'));
+const SRV = require(serverFile);
 const HOME = path.join(os.tmpdir(), 'wcw-memory-e2e');       // dataRoot AND ~/.claude
 const PROJ_A = path.join(HOME, 'projectA');
 const PROJ_B = path.join(HOME, 'projectB');
@@ -139,7 +140,7 @@ async function saveMem(id, scope, name, description, body, cwd, type = 'conventi
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
   await startFake({});
   const env = { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, WCW_DATA_DIR: path.join(HOME, 'isolated-acc-data'), USERPROFILE: HOME, HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE, WCW_FAKE_ARGV_CAPTURE: ARGV_CAP, WCW_FAKE_STDIN_CAPTURE: STDIN_CAP };
-  const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env, windowsHide: true });
+  const wb = cp.spawn(process.execPath, [serverFile, 'serve', '--port', String(WB_PORT)], { cwd: path.dirname(path.dirname(serverFile)), env, windowsHide: true });
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
@@ -275,7 +276,7 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     ok(/用 workbench_memory_read 工具按方括号里的 id 读取/.test(sysA) && !/用 file_read 工具/.test(sysA), '(2) provider index tells the model to use workbench_memory_read by bracketed id (not file_read)');
     ok(/核心能力：工作台记忆/.test(sysA) && /workbench_memory_propose/.test(sysA) && !/ACC 跨会话记忆库指引/.test(sysA), '(2) provider built-in prompt exposes Workbench Memory as the sole user-confirmed memory capability');
     const secA = memorySection(sysA);
-    ok(secA && secA.length <= 6000, '(2) memory section length ≤ 6000 = memoryIndexCharCapV1 default (got ' + secA.length + ')');
+    ok(secA && secA.length <= 16000, '(2) memory section length ≤ 16000 = memoryIndexCharCapV1 default (got ' + secA.length + ')');
 
     // ---------- (5) 默认项目+全局检索：零命中仍有回执，相关全局记忆自动命中 ----------
     const S_C = await mkSession(PROJ_C);
@@ -313,14 +314,19 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     ok((sysD.split('</workbench-memory>').length - 1) === 1, 'fence: exactly ONE real closing fence survives (spoofed one neutralized)');
 
     // ---------- P3-4(b): 索引段字数上限与截断契约 ----------
-    // 2026-09-04: 上限从硬常量 2600 改为可配(memoryIndexCharCapV1,默认 6000)。本夹具的 12 条
-    // 在新默认下不再溢出(这正是抬上限的目的 —— 以前它们会被砍掉一半),所以这里只留
-    // 「不超上限 + 围栏完整」两条;「超了就截且带省略标记」改用窄上限直接验函数(见下方),
-    // 不再依赖“夹具息好能溢出”这个脆弱前提。
-    const INDEX_CAP = 6000; // = defaultConfig().memoryIndexCharCapV1
+    // Verify both automatic recall in the captured provider request and a tight explicit index budget.
+    const INDEX_CAP = 16000; // = defaultConfig().memoryIndexCharCapV1
     const longDesc = 'D'.repeat(160);
     const truncMems = [];
     for (let i = 1; i <= 12; i++) truncMems.push(await saveMem('trunc-note-' + i, 'project', 'Truncation Note ' + i, longDesc + ' #' + i, 'trunc body ' + i, PROJ_TRUNC));
+    const candidates = [...truncMems];
+    for (let i = 13; i <= 70; i++) candidates.push(await saveMem('trunc-note-' + i, 'project', 'Truncation Note ' + i, 'Truncation fixture', 'body', PROJ_TRUNC, 'reference'));
+    const automatic = await mkSession(PROJ_TRUNC);
+    clearCap();
+    await postStream(WB_PORT, { sessionId: automatic.id, message: 'Truncation Note', cwd: PROJ_TRUNC });
+    const automaticIndex = memorySection(sysOfLastStreamBody());
+    ok(candidates.filter(m => automaticIndex.includes('[' + m.id + '](project)')).length === 64,
+      'automatic provider prompt includes 64 of 70 matching memories without a fixed selection');
     const S_trunc = await mkSession(PROJ_TRUNC);
     await postJson(WB_PORT, '/api/session/memories', { sessionId: S_trunc.id, memories: truncMems.map(m => ({ id: m.id, scope: 'project' })) });
     clearCap();

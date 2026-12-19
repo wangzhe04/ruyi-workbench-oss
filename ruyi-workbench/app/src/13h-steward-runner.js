@@ -217,6 +217,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     if (!safeSessionId(body && body.sessionId)) {
       return send(res, apiFailure('invalid_session', {}, 'invalid sessionId', 400));
     }
+    await stewardPreflightDecision();
     const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config }, config);
     // 116g 硬教训:域层的 {ok:false,error} 直接送进 json() 会被 normalizeApiErrorPayload 归一成
     // api.request_failed,稳定信封必须在【路由层】转成 apiFailure。
@@ -464,6 +465,11 @@ Object.assign(StewardHooks, {
   // 补法放在 13g 的 stewardToolHandler 一处(42 个工具的唯一咽喉),它经本口取真值;
   // inflight 在回合本体开跑【前】同步认领、收尾时清空,所以工具循环期间它就是当前回合的那一个。
   currentTurnTrigger: () => (stewardRunnerRuntime.inflight ? String(stewardRunnerRuntime.inflight.kind || '') : ''),
+  recoverWatchedThreads: async config => {
+    const rows = await stewardRecoveryEvents(config);
+    stewardOnInboxBatch(rows);
+    return rows.length;
+  },
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
     return entry ? { trigger: String(entry.kind || ''), ...(entry.kind === 'external' ? { externalActor: entry.externalActor } : {}) } : null;
@@ -481,6 +487,7 @@ function stewardSanitizeAttachments(raw) {
     const id = String(a.id || '').slice(0, 80), name = String(a.name || '').slice(0, 260);
     if (!id || !name) continue;
     const rec = { id, name, path: String(a.path || '').slice(0, 1200), size: Math.max(0, Number(a.size) || 0) };
+    if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
     if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
     out.push(rec);

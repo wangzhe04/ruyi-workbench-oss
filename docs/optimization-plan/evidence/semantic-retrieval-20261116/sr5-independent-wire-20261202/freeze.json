@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "registeredAtUtc": "2026-12-02T12:41:41.560234+00:00",
+  "packageCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "archiveVerification": {
+    "archive": "Ruyi-slim.zip",
+    "sha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+    "membersCompared": 981,
+    "uncompressedBytes": 485486310
+  },
+  "packageFiles": {
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "app/server.js": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+    "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+  },
+  "repoHelpers": {
+    "dev-harness/lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
+    "dev-harness/lib/fake-openai-provider.js": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202"
+  },
+  "files": {
+    "gold.json": "dd71e64efcf6638a385c878d81e486bdba6e82bdee0dcdbe96a30afa7c5a7e49",
+    "inputs.json": "8eed0bed495e25fce288f5f74b816cf9ab0d9f381db5a8298b8b076e4f3d1785",
+    "label-review.json": "e6b5b6e0aadbfeb2106d33a2981ac5bf5f2b5883708c62d7e0dab211daa60b88",
+    "manifest.json": "3359a092c2771555b8d4d5d2fcc30fe82e926095739d92160fc0de27781993a1",
+    "pre-review.zip": "901724fc9f241bfc2faf0872a01c6f1ace214e78ed1d1376e5e7e1cb891e59e4",
+    "protocol.md": "5b4329e2070708d1a4712d67b5080e2f4d45e7bc82398e2087b04cb1a57e0b75",
+    "run_matrix.py": "6293525cb511175248b7940f23acc978fc9915c7634fb70102a0edc1fb7b2b6f",
+    "score_sr5.py": "59af9228e5430df2c6564261d0c7f57f36b8e19b9e68b10893ba513ca0a5a871",
+    "test_score_sr5.py": "bff7c45c5e46a1c866b0139e91fa040367f2f8e1121ea0e457194b750c6ff12e",
+    "wire-runner.cjs": "29431dc7bf88b7bb48da2b1a725d0078cd4288fc6139d8bcbea1542aeb5271fa"
+  },
+  "publicDevOverlap": {
+    "developmentQuestions": 151,
+    "exactNormalizedMatches": 0,
+    "normalization": "NFKC, casefold, strip non-word and underscores"
+  },
+  "questions": 152,
+  "libraries": {
+    "36-dense": {
+      "size": 36,
+      "preferencesOrConventions": 12
+    },
+    "36-sparse": {
+      "size": 36,
+      "preferencesOrConventions": 2
+    },
+    "128-dense": {
+      "size": 128,
+      "preferencesOrConventions": 12
+    },
+    "128-sparse": {
+      "size": 128,
+      "preferencesOrConventions": 2
+    }
+  },
+  "orderSha256": "1a9c8b323f1dd61867a19a44f22f867799257b244d9b70c6077e8a14176a2cfd",
+  "host": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+    "python": "3.12.10"
+  }
+}

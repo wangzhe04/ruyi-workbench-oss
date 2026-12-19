@@ -1,0 +1,113 @@
+{
+  "scope": "Freshly extracted normal Windows Full. Authenticated, local synthetic provider and private data roots.",
+  "source": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "result": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+  "zipSha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+  "serverSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "archive": {
+    "files": 18670,
+    "entries": 21305,
+    "bytes": 2217338921,
+    "python": "3.12.10",
+    "reportSha256": "9a9da23bf800f4fbda1b8cc914fd157c8038140de2f78109d4a3eb559524b0d2",
+    "hostToolOnly": true,
+    "crcReadToEof": true
+  },
+  "checks": [
+    "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+    "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+    "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+    "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+    "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+    "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+    "Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact",
+    "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+    "stage and ZIP remain byte-identical after both normal EXE scenarios"
+  ],
+  "scenarios": [
+    {
+      "mode": "plain",
+      "embeddedNode": "v24.18.0",
+      "bundledNode": "v24.14.0",
+      "providerPosts": 3,
+      "writeCalls": 1
+    },
+    {
+      "mode": "encrypted",
+      "embeddedNode": "v24.18.0",
+      "bundledNode": "v24.14.0",
+      "providerPosts": 3,
+      "writeCalls": 1
+    }
+  ],
+  "providerLifecycle": [
+    {
+      "type": "c2-provider-startup-resolved",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": false,
+      "closeStatus": "not-requested",
+      "listenerCloseObserved": false,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-close-requested",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "pending",
+      "listenerCloseObserved": false,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-startup-retained-pending",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "pending",
+      "listenerCloseObserved": false,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-listener-close",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "pending",
+      "listenerCloseObserved": true,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-close-observed",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "closed",
+      "listenerCloseObserved": true,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    }
+  ],
+  "cleanup": {
+    "status": "KNOWN_ORIGINAL_ACTORS_CLOSED",
+    "allDescendantKernelExitCertified": false,
+    "errors": []
+  },
+  "rawReportSha256": "af4bba2e43eb5e7e10e0c7c35f4a121cd8d4495a6cf4cb2561f0f705142dcbce",
+  "started": "2026-12-04T09:45:01.931Z",
+  "finished": "2026-12-04T09:48:35.598Z",
+  "initialPreflight": {
+    "status": "REJECTED_BEFORE_TESTS",
+    "reason": "The Gemma missing-weight qualification created same-volume hard links to the original complete extraction. The media verifier correctly rejected files with link count 2. A separate physical unzip from the identical release ZIP was qualified using the unchanged media verifier.",
+    "rawReportSha256": "61995f4b841817ddff034b749ffa66c59b8bc66c2ae044d535d14ce323daff79"
+  }
+}

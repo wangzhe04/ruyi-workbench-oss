@@ -53,6 +53,20 @@ function summarizeEconomicsEvents(events) {
   const tools = rows.filter(r => r.kind === 'tool_call_completed');
   const phases = rows.filter(r => r.kind === 'tool_phase_completed');
   const totalsRows = rows.filter(r => r.kind === 'econ_call_totals');
+  // Compare token-weighted provider counters, including the unsampled tail of
+  // long turns. Old logs and estimates have no per-route cache observation.
+  const observed = new Map();
+  for (const { apiStyle, cacheUsage: c } of totalsRows) {
+    if (!['chat', 'responses', 'anthropic'].includes(apiStyle) || !['initial', 'same', 'return', 'switch'].includes(c?.route)) continue;
+    const keys = ['usageCalls', 'calls', 'input', 'read', 'writes', 'writeReports'];
+    if (!keys.every(k => Number.isSafeInteger(c[k]) && c[k] >= 0) || c.calls > c.usageCalls ||
+      c.writeReports > c.calls || c.read + c.writes > c.input) continue;
+    const key = apiStyle + '/' + c.route;
+    const group = observed.get(key) || { apiStyle, route: c.route, turns: 0 };
+    group.turns++;
+    for (const field of keys) group[field] = (group[field] || 0) + c[field];
+    observed.set(key, group);
+  }
   const hasTotals = totalsRows.length > 0;
 
   // ── 第0步计量校准:总量以 econ_call_totals(不抽样事实源)为准,明细条数只是采样宇宙 ─────────────────
@@ -308,9 +322,13 @@ function summarizeEconomicsEvents(events) {
       note: '孤立 meta 批 = 单工具批且属于控制面工具; 三跳链按事件出现顺序扫描 search→load→invoke。',
     },
     cacheStability: {
+      byProtocolAndRoute: [...observed.values()].map(group => ({
+        ...group, cachedInputShare: group.input ? round(group.read / group.input) : null,
+        writes: group.writeReports ? group.writes : null,
+      })),
       fingerprintFlipTurns: flipTurns.length, stableTurnCount: stableTurns.length,
       historyBytes: pstats(historyBytes),
-      note: 'stable prefix bytes/first changed segment 需逐段对比, 当前以 schema fingerprint 变化与 historyBytes 趋势作代理。',
+      note: '按协议和工具表线路分组。命中占比仅统计服务商报告缓存读取量的主回合请求，按输入 token 加权。未报告的读写量不推算。切回线路不代表远端缓存仍有效。',
     },
     note: '本报表只读脱敏账本事件, 不改 prompt/调度/history; 是 E2+ 主动实验的归因基线, 不授权任何运行时行为。总量口径以 econ_call_totals 为事实源; claude/kimi 桥接回合与 playbook 草拟等非摘要辅助调用当前不在账本内(缺失标 unknown)。',
   };

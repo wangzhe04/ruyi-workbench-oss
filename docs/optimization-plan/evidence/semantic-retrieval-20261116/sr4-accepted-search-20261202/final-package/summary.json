@@ -1,0 +1,170 @@
+{
+  "scope": "Final Slim SR4 provider recovery, one run after serial package consumer/search tests finished.",
+  "outcome": "Partial. Successive L2 compactions, exact source recovery and cross-session denial passed. None of the three fixed natural queries returned the target. Display coverage was partial for all three.",
+  "package": {
+    "archive": "Ruyi-slim.zip",
+    "bytes": 254718352,
+    "sha256": "1aabe5d0f808ff2c5e3de509c38587aac63239fde0e4b5b3eb4b7d9d249478af",
+    "verifiedMembersAlsoMatchedExtractedFiles": {
+      "Ruyi.exe": "e2a570db81298c055bd090e3c3ac93e01a38d1b38aa71cd40d84667f7d0b8cdb",
+      "app/server.js": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+      "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+    }
+  },
+  "runtime": "Packaged Ruyi.exe serve and bundled local EmbeddingGemma; synthetic sessions with scripted loopback chat and summary responses. Managed CLI bindings were exercised separately on the earlier package.",
+  "evidence": {
+    "rawCommand": {
+      "path": "run.json",
+      "sha256": "904dd197f3b6c3b658ee8df249396f5b7c66b75b02851eb5bca93edef3b7b350"
+    },
+    "rawLog": {
+      "path": "probe.log",
+      "sha256": "0fa953830ff8816b6b9d507ed0bbfb4d5ff60be33be8b6ee755699c15d90197a"
+    },
+    "rawObservations": {
+      "path": "observations.json",
+      "sha256": "877dd958c1cfb7c2e128abc3591ab07611506753a3f7e519d90de18d4a7157f2"
+    },
+    "pinnedProbe": {
+      "path": "../package-probe.cjs",
+      "sha256": "84f3ffbbe71e0339b9481939b930e1fe5fa62dc2f2017302500bd069a66a61d3"
+    },
+    "fixedQuestions": {
+      "path": "../meaning-fixtures.json",
+      "sha256": "591b11b595a7c614ef775e0119018a3497eb9c0f6c521d90e8d9bc1c0f1ee32a"
+    },
+    "priorSummary": {
+      "path": "../summary.json",
+      "sha256": "bc91e63b90cea1abac77367f0b60f76b7c059825846f5105acc753bb6aa9a9c4"
+    }
+  },
+  "probeExitCode": 0,
+  "probeExitScope": "The probe asserts execution of all three valid tool calls, source rereads and authorizations. Each natural query has a separate exact-recovery criterion in the immutable fixture.",
+  "successiveL2": {
+    "httpResponses": [
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3795,
+        "afterTokens": 435
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3571,
+        "afterTokens": 503
+      }
+    ],
+    "newCommittedToolOutputBetween": true,
+    "modelFacingSummaryOmitsBothFacts": true
+  },
+  "restore": {
+    "freshRecoveryIndex": {
+      "references": 3,
+      "pagesRead": 1,
+      "exact": true
+    },
+    "savedToolRef": {
+      "ok": true,
+      "exact": true,
+      "refKind": "history:v2"
+    },
+    "keywordLocatedUserMessageRef": {
+      "ok": true,
+      "exact": true,
+      "coordinate": "privacy-projected-utf16"
+    },
+    "locatorHit": {
+      "role": "user",
+      "kind": "message",
+      "rankScore": 103,
+      "lexicalScore": 3
+    },
+    "snapshotSearch": {
+      "status": "unavailable"
+    },
+    "otherProviderSession": {
+      "messageRef": {
+        "denied": true,
+        "error": "observation_recall.invalid_ref",
+        "returnedOriginal": false
+      },
+      "rawRef": {
+        "denied": true,
+        "error": "invalid rawRef",
+        "returnedOriginal": false
+      }
+    }
+  },
+  "warm": {
+    "attempts": 5,
+    "elapsedMs": 3649,
+    "status": "ready",
+    "coverage": "complete",
+    "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1"
+  },
+  "fixedNaturalQuestions": {
+    "runs": 1,
+    "callsPerQuery": 1,
+    "validToolResponses": 3,
+    "semanticOnlyWithExactReread": 0,
+    "reportedStatusesInOrder": [
+      "timeout",
+      "timeout",
+      "overloaded"
+    ],
+    "incompleteDisplayCoverage": 3,
+    "observations": [
+      {
+        "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+        "toolOk": true,
+        "toolError": null,
+        "displayStatus": "timeout",
+        "displayComplete": false,
+        "found": false,
+        "semanticScore": null,
+        "lexicalScore": null
+      },
+      {
+        "query": "What was the recorded price for the amber-coloured bag?",
+        "toolOk": true,
+        "toolError": null,
+        "displayStatus": "timeout",
+        "displayComplete": false,
+        "found": false,
+        "semanticScore": null,
+        "lexicalScore": null
+      },
+      {
+        "query": "How much was written down for that honey-coloured piece of luggage?",
+        "toolOk": true,
+        "toolError": null,
+        "displayStatus": "overloaded",
+        "displayComplete": false,
+        "found": false,
+        "semanticScore": null,
+        "lexicalScore": null
+      }
+    ]
+  },
+  "priorEvidence": {
+    "firstIncompleteHarness": {
+      "observedResponses": 1,
+      "semanticOnlyExact": 1,
+      "remaining": 2,
+      "reason": "the original fixture reused tool IDs; no second or third tool result was captured"
+    },
+    "firstCompleteBatch": {
+      "semanticOnlyExact": 0,
+      "partialTimeouts": 3,
+      "validToolResponses": 3
+    },
+    "threeByThreeDiagnostic": {
+      "semanticOnlyExact": 0,
+      "partialTimeouts": 9,
+      "validToolResponses": 9
+    }
+  },
+  "replay": "node ../package-probe.cjs <repository> <extracted-Slim> <new-output.json> ../meaning-fixtures.json (from this directory; supply a fresh isolated temp directory for each run)."
+}

@@ -19,9 +19,17 @@ const fs = require('fs');
 const os = require('os');
 const { getFreePort } = require('./free-port.js');
 
-const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
-const HOME = path.join(os.tmpdir(), 'ruyi-session-search-e2e');
-const HOME_OFF = path.join(os.tmpdir(), 'ruyi-session-search-e2e-off');
+const packageArg = process.argv.indexOf('--gemma2-package');
+if (packageArg >= 0 && !process.argv[packageArg + 1]) throw Error('--gemma2-package requires an extracted package directory');
+const packaged = packageArg >= 0;
+const WB = packaged ? fs.realpathSync(process.argv[packageArg + 1]) : path.resolve(__dirname, '..', 'ruyi-workbench');
+const packagedExe = packaged && process.argv.includes('--package-exe');
+const node = packagedExe ? path.join(WB, 'Ruyi.exe') : packaged ? path.join(WB, 'runtime', 'node', 'node.exe') : process.execPath;
+const serverArgs = packagedExe ? ['serve'] : [path.join(WB, 'app', 'server.js')];
+// Source and packaged checks may run concurrently. Each owns its own homes.
+const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-session-search-'));
+const HOME = path.join(runRoot, 'on');
+const HOME_OFF = path.join(runRoot, 'off');
 const PORT = await getFreePort();
 const PORT_OFF = await getFreePort();
 
@@ -29,6 +37,7 @@ let failed = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { failed += 1; console.error('FAIL ' + label); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function kill(child) { if (child && child.pid) { try { killOwnTree(child); } catch { /* already gone */ } } }
+function lifetime(child) { let exited = false, closed = false, finish; const done = new Promise(resolve => { finish = resolve; }); const check = () => { if (exited && closed) finish(true); }; child.once('exit', () => { exited = true; check(); }); child.once('close', () => { closed = true; check(); }); return done; }
 
 function get(port, route, headers = {}) {
   return new Promise(resolve => {
@@ -111,7 +120,6 @@ const SESSIONS = [
 ];
 
 function seed(home) {
-  fs.rmSync(home, { recursive: true, force: true });
   fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     configSchema: 6, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false,
@@ -136,12 +144,14 @@ fs.writeFileSync(path.join(HOME_OFF, 'config.json'), JSON.stringify({
   sessionSearchIndexV1: false,
 }, null, 2));
 
-const server = cp.spawn(process.execPath, [path.join(WB, 'app', 'server.js')],
+const server = cp.spawn(node, serverArgs,
   { env: { ...isolatedEnv(HOME), PORT: String(PORT), WCW_NO_BROWSER: '1' }, cwd: WB, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const serverDone = lifetime(server);
 server.stdout.on('data', () => {});
 server.stderr.on('data', () => {});
-const serverOff = cp.spawn(process.execPath, [path.join(WB, 'app', 'server.js')],
+const serverOff = cp.spawn(node, serverArgs,
   { env: { ...isolatedEnv(HOME_OFF), PORT: String(PORT_OFF), WCW_NO_BROWSER: '1' }, cwd: WB, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const serverOffDone = lifetime(serverOff);
 serverOff.stdout.on('data', () => {});
 serverOff.stderr.on('data', () => {});
 
@@ -152,6 +162,22 @@ try {
   const tokenOff = (await post(PORT_OFF, '/api/bootstrap', {}))?.token;
   ok(typeof token === 'string' && token.length > 0, 'S1 取到工作台 token');
   const auth = { 'x-wcw-token': token };
+  const sourceBound = process.env.RUYI_DISABLE_SEMANTIC !== '1';
+  const gemma2 = process.env.RUYI_DISABLE_SEMANTIC !== '1' && (packaged || Boolean(process.env.RUYI_SEMANTIC_GEMMA2_ROOT) || fs.existsSync(path.join(WB, 'resources/gemma2/portable-lock.json')));
+  // 用 --require-semantic 对照默认模型，确保 B4、B5 和 H2b 取得首个完整的语义响应。
+  const requireCompleteSemantic = gemma2 || process.argv.includes('--require-semantic');
+  const semanticComplete = response => response.json?.semantic?.status === 'ready' && response.json.semantic.coverage === 'complete';
+  async function scoredSearch(query) {
+    const route = '/api/sessions/search?q=' + encodeURIComponent(query);
+    const deadline = Date.now() + 20000;
+    let response = await get(PORT, route, auth);
+    // 模型在加载期间只返回强词法证据。召回断言应检查首个完整语义回包。
+    while (requireCompleteSemantic && response.status === 200 && response.json?.ok === true && !semanticComplete(response) && Date.now() < deadline) {
+      await sleep(200);
+      response = await get(PORT, route, auth);
+    }
+    return response;
+  }
 
   // ── A 鉴权与入参 ──────────────────────────────────────────────────────────────────────────
   const noToken = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('乱码'));
@@ -173,13 +199,27 @@ try {
   const hereString = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('here-string'), auth);
   ok((hereString.json?.results || [])[0]?.id === 'sess-beta', 'B3 ASCII 词命中正文');
 
-  const canary = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('流量 观察'), auth);
-  ok((canary.json?.results || []).some(r => r.id === 'sess-delta'), 'B4 多词查询命中');
+  const canary = await scoredSearch('流量 观察');
+  if (packaged) {
+    const policy = canary.json?.semantic?.admission?.policyId;
+    const constrained = await scoredSearch('等待多少分钟');
+    const natural = await scoredSearch('我之前聊过哪个话题？');
+    ok(semanticComplete(canary) && policy === 'embeddinggemma2-global-eligible-k1-cos070-window-v1'
+        && semanticComplete(constrained) && constrained.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v5-reference-v1'
+        && semanticComplete(natural) && natural.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v5-reference-v1',
+      `解压包使用 EmbeddingGemma 2 的完整索引和检索策略（${policy}）`);
+  }
+  const offline = sourceBound && !requireCompleteSemantic;
+  const lexicalFallback = response => response.json?.ok === true && response.json.semantic?.status === 'unavailable'
+    && response.json.semantic.coverage === 'partial' && response.json.results.length === 0;
+  const strong = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('灰度发布 流量'), auth);
+  ok(strong.json?.results?.some(r => r.id === 'sess-delta'), 'B4a 同条消息内的多词证据可召回');
+  ok(offline ? lexicalFallback(canary) : (!requireCompleteSemantic || semanticComplete(canary)) && (canary.json?.results || []).some(r => r.id === 'sess-delta'),
+    `B4 跨消息多词查询${offline ? '在缺少模型时不放行' : '命中'}(语义 ${canary.json?.semantic?.status}/${canary.json?.semantic?.coverage})`);
 
-  // 拼写漂移:词法子串必然落空,靠向量层的 3-gram 兜回来
-  const typo = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('powersell here string'), auth);
-  ok((typo.json?.results || []).some(r => r.id === 'sess-beta'),
-    `B5 拼写漂移(powersell)仍能命中(实得 ${JSON.stringify((typo.json?.results || []).map(r => r.id))})`);
+  const typo = await scoredSearch('powersell here string');
+  ok(offline ? lexicalFallback(typo) : (!requireCompleteSemantic || semanticComplete(typo)) && (typo.json?.results || []).some(r => r.id === 'sess-beta'),
+    `B5 拼写漂移(powersell)${offline ? '在缺少模型时不放行' : '仍能命中'}(语义 ${typo.json?.semantic?.status}/${typo.json?.semantic?.coverage}，实得 ${JSON.stringify((typo.json?.results || []).map(r => r.id))})`);
 
   // ── C 脱敏:正文里粘过的密钥不能因为"搜了一下"就漏出去 ─────────────────────────────────
   const secret = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('provider 超时'), auth);
@@ -188,17 +228,27 @@ try {
   ok(!secretBody.includes(FAKE_KEY), 'C2 响应里不含明文密钥(摘录过 redact,与 /api/audit 同一条脱敏路径)');
 
   // ── D 索引落盘与增量 ──────────────────────────────────────────────────────────────────────
-  const indexPath = path.join(HOME, 'sessions', '_search-index-v1.json');
-  ok(fs.existsSync(indexPath), 'D1 索引文件已落盘');
-  const index1 = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-  // 工作台首次启动会自己建一条空会话，所以不能硬碰夹具数量 ——
-  // 对账口径是“与 /api/sessions 列出的会话一一对应”。
+  const indexRoot = path.join(HOME, 'sessions', '_fulltext-index-v1');
+  function readTypedIndex() {
+    const entries = {};
+    for (const sid of fs.readdirSync(indexRoot)) {
+      if (sid === 'state.json') continue;
+      const manifest = path.join(indexRoot, sid, 'manifest.json');
+      if (fs.existsSync(manifest)) entries[sid] = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    }
+    return { state: JSON.parse(fs.readFileSync(path.join(indexRoot, 'state.json'), 'utf8')), entries };
+  }
+  ok(fs.existsSync(path.join(indexRoot, 'state.json')), 'D1 owned全文索引状态已落盘');
+  const index1 = readTypedIndex();
   const listed = (await get(PORT, '/api/sessions', auth)).json?.sessions || [];
-  ok(index1.version === 2 && Object.keys(index1.entries).length === listed.length,
-    `D2 索引版本 2 且与会话列表一一对应(索引 ${Object.keys(index1.entries || {}).length} 条 / 列表 ${listed.length} 条)`);
+  ok(index1.state.schema === 1 && Object.keys(index1.entries).length === listed.length && Object.entries(index1.entries).every(([sid, entry]) => entry.schema === 1 && entry.format === 3 && entry.sessionId === sid && /^[a-f0-9]{32}$/.test(entry.generation) && Array.isArray(entry.shards)),
+    `D2 typed manifest format3/schema1 且与会话列表一一对应(索引 ${Object.keys(index1.entries).length} 条 / 列表 ${listed.length} 条)`);
   ok(SESSIONS.every(fixture => fixture.id in index1.entries), 'D2b 夹具会话全在索引里');
-  ok(Object.values(index1.entries).every(entry => typeof entry.unit === 'string' && entry.unit.length <= 8192),
-    'D3 每条检索单元不超过 8K 字符上限');
+  ok(Object.entries(index1.entries).every(([sid, entry]) => entry.shards.every(ref => {
+    const bytes = fs.readFileSync(path.join(indexRoot, sid, entry.generation + '.' + ref.ordinal + '.json'));
+    const shard = JSON.parse(bytes.toString('utf8'));
+    return bytes.length <= 256 * 1024 && shard.schema === 1 && shard.sessionId === sid && shard.generation === entry.generation && shard.ordinal === ref.ordinal && shard.rows.length === ref.records && shard.rows.length <= 64 && shard.rows.every(row => typeof row.text === 'string' && row.text.length <= 4096 && Array.isArray(row.ranges) && row.ranges.length <= 4096);
+  })), 'D3 完整全文使用有界256KiB shards和4096 canonical units窗口,没有8K会话采样上限');
 
   // 改一条会话的正文与 updatedAt -> 只有它的 stamp 变
   const betaHead = JSON.parse(fs.readFileSync(path.join(HOME, 'sessions', 'sess-beta.json'), 'utf8'));
@@ -209,18 +259,22 @@ try {
     JSON.stringify({ role: 'user', content: '再加一条:顺便把编码统一成 UTF-8 无 BOM', createdAt: betaHead.updatedAt, turnSeq: 2 }) + '\n');
   fs.rmSync(path.join(HOME, 'sessions', 'index.json'), { force: true }); // 强制 listSessions 重扫,读到新的 head
   await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('编码统一'), auth);
-  const index2 = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-  const changedIds = Object.keys(index2.entries).filter(id => index2.entries[id].stamp !== index1.entries[id]?.stamp);
+  const index2 = readTypedIndex();
+  const changedIds = Object.keys(index2.entries).filter(id => index2.entries[id].generation !== index1.entries[id]?.generation);
   ok(changedIds.length === 1 && changedIds[0] === 'sess-beta',
-    `D4 只有被改动的会话重建了检索单元(实得 ${JSON.stringify(changedIds)})`);
+    `D4 只有被改动会话的generation改变(实得 ${JSON.stringify(changedIds)})`);
   const afterEdit = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('无 BOM 编码统一'), auth);
   ok((afterEdit.json?.results || []).some(r => r.id === 'sess-beta'), 'D5 新追加的正文立刻可搜到');
 
-  // 索引损坏 -> 全量重建,不影响本次搜索
-  fs.writeFileSync(indexPath, '{ this is not json');
+  // 只破坏已认证读取后的派生manifest JSON,保持原源/身份/AAD合同。
+  const betaManifest = path.join(indexRoot, 'sess-beta', 'manifest.json');
+  const betaBeforeRepair = index2.entries['sess-beta'];
+  const betaSourceBeforeRepair = ['sess-beta.json', 'sess-beta.messages.ndjson'].map(name => ({ file: path.join(HOME, 'sessions', name), bytes: fs.readFileSync(path.join(HOME, 'sessions', name)) }));
+  fs.writeFileSync(betaManifest, '{ this is not json');
   const afterCorrupt = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('here-string'), auth);
-  ok((afterCorrupt.json?.results || [])[0]?.id === 'sess-beta', 'D6 索引损坏时自动重建,搜索结果不受影响');
-  ok(JSON.parse(fs.readFileSync(indexPath, 'utf8')).version === 2, 'D7 损坏的索引已被重写为合法版本');
+  ok(afterCorrupt.status === 200 && (afterCorrupt.json?.results || [])[0]?.id === 'sess-beta', 'D6 派生manifest JSON损坏时自动重建,搜索结果不受影响');
+  const repaired = readTypedIndex().entries['sess-beta'];
+  ok(repaired.schema === 1 && repaired.format === 3 && repaired.sessionId === 'sess-beta' && repaired.generation !== betaBeforeRepair.generation && betaSourceBeforeRepair.every(row => fs.readFileSync(row.file).equals(row.bytes)) && betaBeforeRepair.shards.every(ref => !fs.existsSync(path.join(indexRoot, 'sess-beta', betaBeforeRepair.generation + '.' + ref.ordinal + '.json'))), 'D7 损坏manifest已按完整原源proof发布合法新generation,源字节不变且旧shards已退役');
 
   // ── E 上限与形状 ──────────────────────────────────────────────────────────────────────────
   const limited = await get(PORT, '/api/sessions/search?limit=1&q=' + encodeURIComponent('一下'), auth);
@@ -237,15 +291,15 @@ try {
   const offError = off.json && (typeof off.json.error === 'string' ? off.json.error : off.json.error?.code);
   ok(off.json && off.json.ok === false && offError === 'session_search.disabled',
     `F1 显式关闭时端点明确回「已关闭」(实得 ${JSON.stringify(off.json)})`);
-  ok(!fs.existsSync(path.join(HOME_OFF, 'sessions', '_search-index-v1.json')),
+  ok(!fs.existsSync(path.join(HOME_OFF, 'sessions', '_search-index-v1.json')) && !fs.existsSync(path.join(HOME_OFF, 'sessions', '_fulltext-index-v1')),
     'F2 关闭时不建索引(零新增持久化面)');
   // ── G 116-5b 线程摘要:结果带名字与概括,且它们也进检索单元 ────────────────────────────
   const alphaRow = (bom.json?.results || []).find(r => r.id === 'sess-alpha') || {};
-  ok(alphaRow.briefTitle === 'CSV 导出乱码' && alphaRow.briefGist === '给导出的表格补上字节序标记',
-    `G1 有摘要的会话在结果里带 briefTitle/briefGist(实得 ${JSON.stringify({ briefTitle: alphaRow.briefTitle, briefGist: alphaRow.briefGist })})`);
+  ok(alphaRow.briefTitle === 'CSV 导出乱码' && alphaRow.briefGist === (sourceBound ? '' : '给导出的表格补上字节序标记'),
+    `G1 摘要字段遵循当前模式的来源准入(实得 ${JSON.stringify({ briefTitle: alphaRow.briefTitle, briefGist: alphaRow.briefGist })})`);
   ok(alphaRow.title === '无关标题甲', 'G1b title 仍是原话(它是权威,也是 hover 全文与回退)');
   const byBrief = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('字节序标记'), auth);
-  ok((byBrief.json?.results || [])[0]?.id === 'sess-alpha',
+  ok(byBrief.json?.results?.[0]?.id === 'sess-alpha' && byBrief.json.results[0].briefGist === '给导出的表格补上字节序标记',
     `G2 只出现在摘要里的词也能搜到(摘要进了检索单元,顺带提召回;实得 ${JSON.stringify((byBrief.json?.results || []).map(r => r.id))})`);
   const betaRow = (hereString.json?.results || []).find(r => r.id === 'sess-beta') || {};
   ok(!('briefTitle' in betaRow) && !('briefGist' in betaRow),
@@ -255,17 +309,75 @@ try {
   const middle = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('断点续传'), auth);
   ok((middle.json?.results || [])[0]?.id === 'sess-epsilon', `H1 长对话中间问过的事能搜到(${JSON.stringify((middle.json?.results || []).map(r => r.id))})`);
   ok(/断点续传/.test((middle.json?.results || [])[0]?.snippet || ''), 'H1b 摘录落在命中处');
-  const noise = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('噪声回执独有词 ZXQJ'), auth);
-  ok((noise.json?.results || []).length === 0, `H2 后台回执 / 系统行不进索引(${JSON.stringify((noise.json?.results || []).map(r => r.id))})`);
+  const noiseQuery = '噪声回执独有词 ZXQJ';
+  const noisePreview = await get(PORT, '/api/sessions/search?preview=1&q=' + encodeURIComponent(noiseQuery), auth);
+  ok(noisePreview.status === 200 && noisePreview.json?.lexicalPreview === true && noisePreview.json.coverage?.complete === true && noisePreview.json.results?.length === 0,
+    `H2 后台回执 / 系统行不进词法索引(HTTP ${noisePreview.status}，索引完整 ${noisePreview.json?.coverage?.complete})`);
+  const noise = await scoredSearch(noiseQuery);
+  ok((!requireCompleteSemantic || semanticComplete(noise)) && noise.json?.results?.length === 0,
+    `H2b 无相关来源的查询不应召回(HTTP ${noise.status}，语义 ${noise.json?.semantic?.status}/${noise.json?.semantic?.coverage}，实得 ${JSON.stringify((noise.json?.results || []).map(r => ({ id: r.id, matchMode: r.matchMode, ordinal: r.reference?.messageOrdinal, score: r.semanticScore })))})`);
   // 只沾一个常见词的会话不算命中:「导出」只在 alpha 里出现,但查询另外两个词它都没有
   const weak = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('导出 季度报表 同比'), auth);
   ok(!(weak.json?.results || []).some(r => r.id === 'sess-alpha'), `H3 只沾一个词的会话不进结果(${JSON.stringify((weak.json?.results || []).map(r => r.id))})`);
   // 摘录取命中词最多的那一段
   const multi = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('Range 请求头'), auth);
   ok(/Range 请求头/.test((multi.json?.results || [])[0]?.snippet || ''), 'H4 摘录取命中查询词最多的那一段');
+
+  const needle = 'OriginalUploadTailCitation', prefix = 'earlier '.repeat(2000), attachmentText = prefix + needle;
+  const uploaded = await post(PORT, '/api/upload', { name: 'long-note.txt', data: Buffer.from(attachmentText).toString('base64') }, auth);
+  const attachment = uploaded?.file;
+  const ownedUpload = uploaded?.ok === true && /^file_[a-f0-9]{16}$/.test(attachment?.id || '') && attachment.name === 'long-note.txt';
+  ok(ownedUpload && !attachment.textPreview.includes(needle), 'I1 真实上传的正文尾部不在持久化预览里');
+  if (ownedUpload) {
+    const sessionFile = path.join(HOME, 'sessions', 'sess-alpha.json');
+    const head = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
+    fs.appendFileSync(path.join(HOME, 'sessions', 'sess-alpha.messages.ndjson'), JSON.stringify({
+      id: 'attachment_search_source', role: 'user', content: '资料附件', turnSeq: 2, attachments: [attachment],
+    }) + '\n');
+    fs.writeFileSync(sessionFile, JSON.stringify({ ...head, messageCount: head.messageCount + 1 }));
+    const attachmentQuery = '/api/sessions/search?q=' + encodeURIComponent(needle);
+    const found = await get(PORT, attachmentQuery, auth);
+    const hit = found.json?.results?.find(row => row.id === 'sess-alpha');
+    ok(found.status === 200 && hit?.reference?.messageId === 'attachment_search_source' && hit.reference.source === 'attachments.0.extractedText'
+      && hit.reference.matchStart === prefix.length && hit.reference.matchEnd === attachmentText.length
+      && found.json.coverage.attachments.unverifiedFullText === 0 && found.json.coverage.complete === true,
+    'I2 搜索返回附件完整正文坐标和已验证覆盖率');
+    const before = readTypedIndex().entries['sess-alpha'];
+    fs.unlinkSync(path.join(HOME, 'uploads', attachment.id, attachment.name));
+    const missing = await get(PORT, attachmentQuery, auth), after = readTypedIndex().entries['sess-alpha'];
+    ok(missing.status === 200 && missing.json.results.length === 0 && missing.json.coverage.attachments.unverifiedFullText === 1
+      && missing.json.coverage.complete === false && before.generation !== after.generation
+      && before.shards.every(ref => !fs.existsSync(path.join(indexRoot, 'sess-alpha', before.generation + '.' + ref.ordinal + '.json'))),
+    'I3 附件消失后拒绝旧命中并退役对应分片');
+  }
+  const pause = await post(PORT, '/api/config', { sessionSearchIndexPausedV1: true }, auth);
+  ok(pause?.ok === true && pause.config.sessionSearchIndexPausedV1 === true
+    && JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8')).sessionSearchIndexPausedV1 === true,
+  'J1 用户的暂停选择经配置入口持久化');
+  const pendingFile = path.join(HOME, 'sessions', 'sess-delta.json');
+  const pendingHead = JSON.parse(fs.readFileSync(pendingFile, 'utf8'));
+  fs.appendFileSync(path.join(HOME, 'sessions', 'sess-delta.messages.ndjson'), JSON.stringify({
+    id: 'session_pending_search_source', role: 'user', content: 'PendingIndexSourceNeedle', turnSeq: 2,
+  }) + '\n');
+  fs.writeFileSync(pendingFile, JSON.stringify({ ...pendingHead, messageCount: pendingHead.messageCount + 1 }));
+  const pausedReady = await get(PORT, '/api/sessions/search?q=here-string', auth);
+  const pausedNew = await get(PORT, '/api/sessions/search?q=PendingIndexSourceNeedle', auth);
+  ok(pausedReady.status === 200 && pausedReady.json?.results?.[0]?.id === 'sess-beta'
+    && pausedNew.status === 200 && pausedNew.json.coverage.phase === 'paused'
+    && pausedNew.json.coverage.pendingSessions >= 1 && pausedNew.json.results.length === 0,
+  'J2 暂停期间已有分片可查，变更后的源明确显示待构建 '+JSON.stringify({existing:pausedReady.json?.results?.map(r=>r.id),pending:pausedNew.json?.coverage?.pendingSessions,results:pausedNew.json?.results?.map(r=>r.id),status:[pausedReady.status,pausedNew.status]}));
+  const resume = await post(PORT, '/api/config', { sessionSearchIndexPausedV1: false }, auth);
+  const resumed = await get(PORT, '/api/sessions/search?q=PendingIndexSourceNeedle', auth);
+  ok(resume?.ok === true && resume.config.sessionSearchIndexPausedV1 === false
+    && resumed.status === 200 && resumed.json.coverage.phase === 'idle'
+    && resumed.json.results[0]?.reference?.messageId === 'session_pending_search_source',
+  'J3 恢复后下一次搜索会从已提交的新源构建分片');
 } finally {
   kill(server);
   kill(serverOff);
+  let terminalTimer; const terminal = await Promise.race([Promise.all([serverDone, serverOffDone]).then(() => true), new Promise(resolve => { terminalTimer = setTimeout(() => resolve(false), 5000); })]); clearTimeout(terminalTimer);
+  ok(terminal, 'L1 两个owned服务均实际exit+close后结束,有界5s且不将cleanup当成功');
+  if (terminal) fs.rmSync(runRoot, { recursive: true, force: true, maxRetries: 3 });
 }
 
 console.log(`SESSION SEARCH E2E: ${failed ? 'FAIL (' + failed + ')' : 'ALL PASS'}`);
