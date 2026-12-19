@@ -82389,7 +82389,7 @@ async function runAutoCompaction(ctx) {
   if(signal?.aborted||ctx.privacyHistoryOwner&&sessionObjectIsStale(ctx.privacyHistoryOwner))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
 
   let compacted = false;
-  let lowWaterEscalation = false, sufficient = 0, l1After = 0;
+  let lowWaterEscalation = false, sufficient = 0;
   // ── Level 1: evaporate ──────────────────────────────────────────────────────────────────────────
   const evaporated = evaporateHistory(history, {
     config, rawRefPrefix, rawRefLookup,
@@ -82422,12 +82422,22 @@ async function runAutoCompaction(ctx) {
     sufficient = Math.max(Math.floor(budget * ratio), Math.floor(overhead + Math.max(0, budget - overhead) * ratio));
     if (after1 <= sufficient) return { compacted, level: 1, before, watermark: after1 }; // level 1 was enough
     lowWaterEscalation = after1 <= budget;
-    l1After = after1;
   }
 
   // ── Level 2: summary reseed (still over budget) ─────────────────────────────────────────────────
   if (early) return { compacted: false, level: 0, before };
   const before2 = compacted ? estimate() : before;
+  // 越线的是系统提示和工具表、历史本身没多少时不付摘要:压不出余量,只会把刚拿到的工具结果换成一句话,模型看不到结果就会
+  // 把同一批调用再做一遍(32K 窗口配 70 个工具,固定开销占 27.4K,预算线 27.85K:实测 28070 → 28210,编辑也跟着重放)。
+  // 摘要连同任务原文、工具索引自己就要近一千 token,两千以内的历史压不出余量;小预算按十分之一算。
+  // summaryFailed 让调用方落水位,历史再涨过「水位 + 余量」(封顶窗口 95%)才重新判断。
+  // 大小都用估算比:before 可能是服务商的实测用量,与估算不是一把尺子。只有实测越线、估算没越线时,说明估算偏低、分不清
+  // 大头在哪,照旧压缩。门槛看预算不看窗口:管家会话的预算比窗口小得多。
+  const held = compacted ? before2 : estimate();
+  if (held >= budget && held - estimate([]) < Math.min(2000, budget * 0.1)) {
+    logEvent({ kind: 'auto_compact', mode: 'summary_skip', ...logFields, afterTokens: held, reason: 'history_too_small' });
+    return compacted ? { compacted, level: 1, before, watermark: before2 } : { compacted, level: 0, before, watermark: before2, summaryFailed: true };
+  }
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const summaryProvider = compactTarget.provider;
   const summaryKey = CompactionPlan.summaryKey(summaryProvider, compactTarget.model);
@@ -82489,12 +82499,12 @@ async function runAutoCompaction(ctx) {
   // 真修到了说明边界算错了,而修掉孤儿比让下一次请求 400 强。开关关时不调,老路逐字节不变。
   if (reseedTailUnitsEnabled(config)) { try { repairProviderHistoryPairing(reseeded); } catch { /* 安全网失手不该拖住压缩 */ } }
   const after2 = estimate(reseeded);
-  // 事后兜底(闸②是事前估算):低水位升级换来的重播种实际没比 L1 小 → 丢掉它,保留 L1 的结果(历史只被 L1 原地改过,
-  // 重播种还没装回去)。摘要已付费,但至少不再作废前缀缓存、不把更满的历史交出去。
-  if (lowWaterEscalation && after2 >= l1After) {
-    onEvent({ type: 'compact', mode: 'summary', phase: 'failed', trigger: 'auto', ...eventFields, error: 'reseed not smaller than level 1' });
-    logEvent({ kind: 'auto_compact', mode: 'low_water_skip', ...logFields, afterTokens: l1After, projected: after2, reason: 'reseed_larger' });
-    return { compacted, level: 1, before, watermark: l1After, sc, summaryProvider };
+  // 事后兜底(闸②是事前估算):重播种实际没比原来小 → 丢掉它,保留压之前的历史(只可能被 L1 原地改过,重播种还没装回去)。
+  // 摘要已付费,但至少不再作废前缀缓存、不拿工具原文换一份更大的历史。
+  if (after2 >= held) {
+    onEvent({ type: 'compact', mode: 'summary', phase: 'failed', trigger: 'auto', ...eventFields, error: 'reseed not smaller' });
+    logEvent({ kind: 'auto_compact', mode: lowWaterEscalation ? 'low_water_skip' : 'summary_skip', ...logFields, afterTokens: held, projected: after2, reason: 'reseed_larger' });
+    return { compacted, level: compacted ? 1 : 0, before, watermark: before2, sc, summaryProvider, ...(compacted ? {} : { summaryFailed: true }) };
   }
   onEvent({ type: 'compact', mode: 'summary', phase: 'completed', trigger: 'auto', ...eventFields, beforeTokens: before2, afterTokens: after2 });
   logEvent({ kind: 'auto_compact', mode: 'summary', ...logFields, ok: true, beforeTokens: before2, afterTokens: after2, summaryChars: sc.summary.length });

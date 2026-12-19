@@ -215,3 +215,57 @@ test('L2 与 L1 前后使用同一份主模型校准值，期间更新不改变�
     assert.equal(events.at(-1).afterTokens, expected);
   }
 });
+
+test('越线的是系统提示和工具表、历史很短时不付摘要，刚拿到的工具结果原样留着', async () => {
+  const { runAutoCompaction, __eval: set } = require('../lib/server-internals').loadServerInternals(['runAutoCompaction'], { withEval: true });
+  const logs = []; global.__skipLogs = logs;
+  set('logEvent = r => { global.__skipLogs.push(r); }; providerSummaryCall = async () => { throw Error("没有可压的内容，不应调用摘要服务"); };');
+  try {
+    const call = { id: 'call_1', type: 'function', function: { name: 'file_edit', arguments: '{"path":"f1.txt"}' } };
+    const history = [{ role: 'user', content: 'edit it' }, { role: 'assistant', content: '', tool_calls: [call] }, { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' }];
+    const kept = JSON.parse(JSON.stringify(history)), config = srv.defaultConfig(), long = 'word '.repeat(27800);
+    const tool = { type: 'function', function: { name: 'file_edit', description: long, parameters: { type: 'object', properties: {} } } };
+    // 固定开销一次全在系统提示里,一次全在工具表里:两样都要算进去。
+    for (const [scope, sys, tools] of [['main', long, []], ['subagent', 'system', [tool]]]) {
+      const budget = srv.estimateHistoryTokens([{ role: 'system', content: sys }], '', tools) - 100;
+      const events = [];
+      const result = await runAutoCompaction({ history, config, provider: { id: 'small' }, model: 'm', sys, tools, scope, window: Math.round(budget / 0.85), budget, onEvent: e => events.push(e) });
+      assert.equal(result.compacted, false);
+      assert.equal(result.level, 0);
+      assert.ok(result.summaryFailed && result.watermark >= budget, '要落水位，不能每个迭代边界都重来');
+      assert.deepEqual(history, kept);
+      assert.ok(!events.some(e => e.type === 'compact'), '没压就不显示压缩状态');
+    }
+    assert.deepEqual(logs.filter(r => r.kind === 'auto_compact').map(r => [r.mode, r.reason]), [['summary_skip', 'history_too_small'], ['summary_skip', 'history_too_small']]);
+  } finally { delete global.__skipLogs; }
+});
+
+test('只有实测用量越线时照旧压缩，摘要收益按估算比；管家的小预算不按大窗口的比例放过', async () => {
+  const { runAutoCompaction, __eval: set } = require('../lib/server-internals').loadServerInternals(['runAutoCompaction'], { withEval: true });
+  set('logEvent = () => {}; globalThis.__calls = 0; providerSummaryCall = async () => { globalThis.__calls++; return { ok: true, summary: "word ".repeat(globalThis.__words) }; };');
+  const run = async (words, summaryWords, extra) => {
+    set('globalThis.__calls = 0; globalThis.__words = ' + summaryWords + ';');
+    const history = [{ role: 'user', content: 'task' }, { role: 'assistant', content: 'word '.repeat(words) }, { role: 'user', content: 'more' }, { role: 'assistant', content: 'word '.repeat(words) }];
+    const result = await runAutoCompaction({ history, config: srv.defaultConfig(), provider: { id: 'measured' }, model: 'm', sys: 'system', tools: [], scope: 'main', onEvent() {}, ...extra });
+    return [result.level, set('globalThis.__calls')];
+  };
+  assert.deepEqual(await run(200, 50, { window: 128000, budget: 108800, observedTokens: 110000 }), [2, 1], '估算没越线而实测越线，估算不可信，不能凭它说历史很短');
+  assert.deepEqual(await run(20000, 60000, { window: 128000, budget: 108800, observedTokens: 120000 }), [0, 1], '摘要比原来还长，不能因为小于实测值就装上');
+  assert.deepEqual(await run(330, 20, { window: 1000000, budget: 4800, sys: 'word '.repeat(3000) }), [2, 1], '历史约一千：对 4800 的预算够多，要压');
+});
+
+test('摘要换来的历史没有变小就丢掉它，保留原来的历史，并落水位', async () => {
+  const { runAutoCompaction, __eval: set } = require('../lib/server-internals').loadServerInternals(['runAutoCompaction'], { withEval: true });
+  set('logEvent = () => {}; providerSummaryCall = async () => ({ ok: true, summary: "word ".repeat(6000) });');
+  const history = [{ role: 'user', content: 'task' }, { role: 'assistant', content: 'word '.repeat(1200) }, { role: 'user', content: 'more' }, { role: 'assistant', content: 'word '.repeat(1200) }];
+  const kept = JSON.parse(JSON.stringify(history)), events = [];
+  const result = await runAutoCompaction({ history, config: srv.defaultConfig(), provider: { id: 'wordy' }, model: 'm', sys: 'system', tools: [],
+    scope: 'main', window: 2400, budget: 2000, onEvent: e => events.push(e) });
+  assert.equal(result.level, 0);
+  assert.equal(result.reseeded, undefined);
+  assert.deepEqual(history, kept);
+  assert.ok(result.summaryFailed, '调用方凭它落水位');
+  assert.equal(result.watermark, result.before);
+  assert.ok(result.sc.ok, '摘要的费用照样记账');
+  assert.deepEqual([events.at(-1).phase, events.at(-1).error], ['failed', 'reseed not smaller']);
+});
