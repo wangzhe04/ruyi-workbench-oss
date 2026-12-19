@@ -236,10 +236,14 @@ const RuyiMotionAssessment=(()=>{
     return {activity,status:v.status,score:v.score,signals,reasons:v.reasons};
   }
   const phase=RuyiMotionPhases;
+  // Joint scores do not see a foot that skates. Where the engine measured it, ten centimetres cost ten points.
+  const glides=r=>[r,...(r.phases||[])].some(p=>p.intent?.activity==='slide');
+  const cost=r=>-(r.selectionScore??r.score??0)+(glides(r)?0:100*(r.metrics?.footSlideMetres||0));
+  const unscored=r=>Number((r.selectionScore??r.score??null)===null);
   const order=(x,y)=>tier[x.status]-tier[y.status] ||
     Math.max(0,intentOrder.indexOf(phase.cueStatus(x)))-Math.max(0,intentOrder.indexOf(phase.cueStatus(y))) ||
     Number(x.reference?.status==='inconclusive')-Number(y.reference?.status==='inconclusive') ||
-    (y.selectionScore??y.score??-1)-(x.selectionScore??x.score??-1) ||
+    unscored(x)-unscored(y) || cost(x)-cost(y) ||
     phase.strength(y)-phase.strength(x) ||
     (x.candidate??x.index)-(y.candidate??y.index);
   function ranking(list,masters) {
@@ -332,7 +336,7 @@ const RuyiMotionAssessment=(()=>{
     return clean(v,keys);
   }
   const auditionMetrics=[six,...pathMetrics,...boxMetrics,...Object.values(motionBounds),'maxContactDriftMetres','maxPenetrationMetres','maxRootAcceleration','peakAngularSpeedDegrees',
-    'displacementMetres','riseMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','averageSpeedMetresPerSecond','turnDegrees',
+    'displacementMetres','riseMetres','footSlideMetres','gripErrorMetres','gripPeakFrame','gripPeakFraction','averageSpeedMetresPerSecond','turnDegrees',
     'sceneMaxContactErrorMetres','sceneMaxPenetrationMetres','spaceMaxPenetrationMetres','spaceMaxReachErrorMetres'];
   const actions=['missing_evidence','sparse_evidence','review_angle','review_speed','review_change','review_grip',
     'review_root','review_acceleration','review_rotation','review_contact','review_support','review_ground',
@@ -486,6 +490,8 @@ const RuyiMotionAssessment=(()=>{
       if (!Object.values(values).every(n=>n===null || number(n)) || !validBoxMetrics(m,hi) ||
           !validPathMetrics(m,hi) || !validGripMetrics(m,hi) ||
           m.forwardFraction!=null && !finite(m.forwardFraction,-1,1) ||
+          // A negative slide would lift a take above better ones.
+          m.footSlideMetres!=null && !finite(m.footSlideMetres,0,1e6) ||
           !phase.steps(m,lo,hi,scoped?frames:null)) return;
       if (scoped && Object.entries(m).some(([key,n])=>n!==null &&
           (key.endsWith('PeakFrame') && n<lo || key.endsWith('MeasuredFrames') && n>hi-lo))) return;

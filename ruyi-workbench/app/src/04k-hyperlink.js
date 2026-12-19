@@ -336,6 +336,12 @@ Object.assign(RuyiHyperLink, (() => {
   // one submission at a time; it owns the job after the acknowledgement. Its
   // worker lock and ruyi.compute tickets, not a polling caller, guard the GPU.
   const activeCalls = new Map(), pendingGpu = new Map(), connections = new WeakMap();
+  // Sessions share one connection. A submission of another session is accepted
+  // within a moment, so wait for it here instead of sending the model away.
+  // 0 means no wait.
+  const admissionSetting = String(process.env.WCW_RLINK_ADMISSION_MS ?? '').trim();
+  const admissionMs = admissionSetting && Number(admissionSetting) >= 0 && Number.isFinite(Number(admissionSetting)) ? Number(admissionSetting) : 20000;
+  const slotWaiters = new Set();
   function computeSnapshot(value) {
     if (value?.schema !== 'ruyi.compute.v1' || !bounded(value.waiting, 63)) return null;
     if (value.state === 'idle' ? value.owner != null || value.waiting :
@@ -367,7 +373,27 @@ Object.assign(RuyiHyperLink, (() => {
     const owner = { group: actor ? kind + ':' + short(String(actor)).slice(0, 10) : kind,
       start: Date.now(), gpu, guarded: !!snapshot };
     activeCalls.set(kind, owner);
-    return { owner, release: () => { if (activeCalls.get(kind) === owner) activeCalls.delete(kind); } };
+    return { owner, release: () => {
+      if (activeCalls.get(kind) !== owner) return;
+      activeCalls.delete(kind);
+      for (const wake of [...slotWaiters]) wake();
+    } };
+  }
+  // Waiters try again in the order in which they came.
+  async function admitSubmission(ctx, gpu, connection, signal) {
+    const until = Date.now() + admissionMs;
+    for (let waited = false; ; waited = true) {
+      signal?.throwIfAborted();
+      const slot = admit('motion-submit', ctx, gpu, connection.snapshot), left = until - Date.now();
+      if (!slot.busy || !activeCalls.has('motion-submit') || left <= 0) return { ...slot, waited };
+      await new Promise(resolve => {
+        const wake = () => { clearTimeout(timer); slotWaiters.delete(wake); signal?.removeEventListener('abort', wake); resolve(); };
+        const timer = setTimeout(wake, left);
+        slotWaiters.add(wake);
+        signal?.addEventListener('abort', wake, { once: true });
+        if (signal?.aborted) wake();
+      });
+    }
   }
   function queueView(result) {
     const match = typeof result.stage === 'string' && /^queued for GPU \((\d{1,2}) ahead\)$/.exec(result.stage);
@@ -410,7 +436,7 @@ Object.assign(RuyiHyperLink, (() => {
       const options = client.tools.find(t => t.name === tool)?.inputSchema?.properties;
       const cpuOnly = value?.device === 'cpu' && Array.isArray(options?.device?.enum) && options.device.enum.includes('cpu');
       const gpu = (tool === 'kimodo_generate' || tool === 'kimodo_score') && !cpuOnly;
-      let slot = jobs.has(tool) ? admit('motion-submit', ctx, gpu, connection.snapshot) : null;
+      let slot = jobs.has(tool) ? await admitSubmission(ctx, gpu, connection, signal) : null;
       if (gpu && slot?.busy && recheckJob && ctx.canPoll() && !activeCalls.has('motion-submit')) {
         const stale = [...pendingGpu.values()].find(owner => owner.connection === connection &&
           owner.scope && owner.scope === scope && !owner.polls && (!owner.guarded || pendingGpu.size >= 64));
@@ -428,6 +454,12 @@ Object.assign(RuyiHyperLink, (() => {
       }
       // Do not write a 'submitting' receipt for work refused at admission.
       try {
+        // The grant was checked before the wait. It may be gone by now.
+        if (slot?.waited && !await authorize(false)) {
+          slot.release();
+          refused = problem('changed', 'Permission or connection changed while waiting. Nothing was sent.');
+          return refused;
+        }
         if (prepare) {
           const failure=await prepare();
           if (failure) { slot?.release(); refused=failure; return refused; }
@@ -515,9 +547,12 @@ Object.assign(RuyiHyperLink, (() => {
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the identity at every result boundary.
     const authorize = async polling => {
-      if (ctx.recheck) await ctx.recheck();
+      let denied;
+      try { if (ctx.recheck) await ctx.recheck(); } catch (error) { denied = { error }; }
       const current = await readConfig();
+      // Before any receipt of a refusal, too.
       if (current.workDataEncryptionV1) dir = null;
+      if (denied) throw denied.error;
       return active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current));
     };
     const revoked = () => problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
@@ -542,7 +577,11 @@ Object.assign(RuyiHyperLink, (() => {
       if (managed) {
         const failed=await managed.reserve();
         if (failed) return failed;
-        if (!await authorize(false)) return problem('changed','Access changed. The slot is reserved but nothing was sent.');
+        // The step is already paid for. Say that it never ran, or the brief would look for its job forever.
+        let allowed=false;
+        try { allowed=await authorize(false); }
+        finally { if (!allowed) await save({ ...base(anticipated), state: 'not_submitted' }); }
+        if (!allowed) return problem('changed','Access changed. Nothing was sent. This step of the brief is used up. Start a new brief.');
       }
       const opening=await save({ ...base(anticipated), state: 'submitting' });
       if (managed && (opening.recorded===false || opening.state!=='submitting'))
@@ -563,9 +602,18 @@ Object.assign(RuyiHyperLink, (() => {
       return stopped(id, { pending: true, rlink: { schema, profile: 'motion', run: runFor(id), jobId: id,
         ...(jobs.has(name) ? { state: 'submitting' } : {}), reason: 'interrupted', resume: { tool: 'kimodo_status', id, rlinkWait: 120 } } });
     }
-    if (!await authorize(false)) return revoked();
+    // The engine checked the request and created no job. There is nothing to look up, whatever happened to the grant.
+    const declined = jobs.has(name) && result?.ok === false && result.code === 'motion.refused' && result.executed === false && anticipated;
+    let allowed = false;
+    try { allowed = await authorize(false); }
+    finally { if (declined) await save({ ...base(anticipated), state: 'not_submitted' }); }
+    if (!allowed) return declined ? problem('changed', 'Permission or connection changed. Nothing was submitted.') : revoked();
     if (!result?.ok || !idPattern.test(result.id) || typeof result.id !== 'string' ||
         (anticipated && result.id !== anticipated)) {
+      if (declined) {
+        return { ...result, hint: managed ? 'Nothing was submitted. This step of the brief is used up. Start a new brief, or leave out rlinkBrief.'
+          : 'Nothing was submitted. Correct the request and send it again.' };
+      }
       if (jobs.has(name)) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
         const row = await save({ schema, identity, profile: 'motion', run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
@@ -574,7 +622,7 @@ Object.assign(RuyiHyperLink, (() => {
       return result?.ok ? problem('invalid_response', 'Wrong job identity.') : result;
     }
     const id = result.id;
-    const stop = Date.now() + budget * 1000;
+    const waitingSince = Date.now(), stop = waitingSince + budget * 1000;
     let lastStage, lastQueue, polled = false;
     let reason = 'wait_budget';
     while (result.state === 'running' || result.state === 'cancelling') {
@@ -594,24 +642,26 @@ Object.assign(RuyiHyperLink, (() => {
       if (signal?.aborted) { reason = 'interrupted'; break; }
       if (!client.tools.some(t => t.name === 'kimodo_status') || !mcpToolAllowed(client, 'kimodo_status') ||
           !ctx.canPoll || !ctx.canPoll()) { reason = 'status_unavailable'; break; }
-      const before = Date.now();
       try {
         const config = await readConfig();
         if (!active(config) || !mcpToolAllowed(entry, 'kimodo_status') || !ctx.canPoll(config)) { reason = 'access_changed'; break; }
         if (ctx.recheck) await ctx.recheck();
         if (signal?.aborted) { reason = 'interrupted'; break; }
         if (!active(config) || !ctx.canPoll(config)) { reason = 'access_changed'; break; }
-        const remaining = Math.max(0, Math.floor((stop - Date.now()) / 1000));
         // Stop waiting without turning a UI interrupt into a kill of the
-        // engine process tree. Polling RPCs have a bounded duration.
-        const next = await rpc('kimodo_status', { id, wait: Math.min(3, remaining), ...(mastersOnly?{scope:'masters'}:{}) });
+        // engine process tree. Wait here, never in the engine: it answers one
+        // call after the other, and other sessions use the same connection.
+        const next = await rpc('kimodo_status', { id, wait: 0, ...(mastersOnly?{scope:'masters'}:{}) });
         polled = true;
         if (next === INTERRUPTED || signal?.aborted) { reason = 'interrupted'; break; }
         if (!await authorize(true)) return revoked();
         if (!next?.ok || next.id !== id) { reason = 'status_unavailable'; break; }
         result = next;
       } catch { reason = 'status_unavailable'; break; }
-      if (result.state === 'running' && Date.now() - before < 250) await wait(Math.min(500, Math.max(0, stop-Date.now())), signal);
+      if (result.state === 'running' || result.state === 'cancelling') {
+        const pause = Math.min(2000, 500 + (Date.now() - waitingSince) / 20);
+        await wait(Math.min(pause, Math.max(0, stop-Date.now())), signal);
+      }
     }
     if (!await authorize(polled)) return revoked();
     const done = result.state === 'done' || result.state==='partial';
