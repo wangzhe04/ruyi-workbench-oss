@@ -80,4 +80,19 @@ function oemSpellable(names) {
   if (result.status !== 0 || !/^-?\d+$/.test(result.stdout.trim())) throw new Error('native fixture failed: ' + result.status + ' ' + result.stderr);
   return names[Number(result.stdout.trim())] ?? null;
 }
-module.exports = { oemSpellable, basicMetadata: (file, relatives) => invoke(file, 'metadata', relatives), addEa: file => invoke(file, 'ea'), setShortName: (file, alias) => invoke(file, 'alias', null, alias), setShortNames };
+// Windows may refuse every short name with letters beyond ASCII, whatever the code page (NtfsAllowExtendedCharacterIn8dot3Name = 0).
+// So the name is tried on the file itself. Returns the name that was set, or null when the system takes it neither by its
+// code page nor by that setting (its default is 0, so a missing value counts as 0).
+function setOemShortName(file, names) {
+  const name = oemSpellable(names);
+  if (!name) return null;
+  try { invoke(file, 'alias', null, name); } catch (error) {
+    invoke(file, 'alias', null, 'OEMPROBE.TXT');      // a plain name must work on this very file, else the failure has another cause
+    const probe = cp.spawnSync('reg.exe', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', '/v', 'NtfsAllowExtendedCharacterIn8dot3Name'], { windowsHide: true, encoding: 'utf8', timeout: 30000 });
+    if (probe.error) throw error;
+    if (/REG_DWORD\s+0x0*[1-9a-f]/i.test(probe.stdout || '')) throw error;      // allowed here, so the failure is a real one
+    return null;
+  }
+  return name;
+}
+module.exports = { setOemShortName, basicMetadata: (file, relatives) => invoke(file, 'metadata', relatives), addEa: file => invoke(file, 'ea'), setShortName: (file, alias) => invoke(file, 'alias', null, alias), setShortNames };
