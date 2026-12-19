@@ -1,14 +1,14 @@
 'use strict';
 // Vault component portability only. This does not replace13ak/01ab restore E2E.
 const{test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{spawnSync}=require('node:child_process');
-const{fixture,seed,sha,purpose,recordId,scopeId,payload,content,atomic,repo}=require('../lib/observation-ref-vault-fixture.cjs');
+const{fixture,seed,sha,purpose,recordId,scopeId,payload,content,atomic,repo,outsideTokens}=require('../lib/observation-ref-vault-fixture.cjs');
 async function directory(){const output=path.join(repo,'output');await fs.mkdir(output,{recursive:true});return fs.mkdtemp(path.join(output,'observation-ref-vault-'));}
 const code=suffix=>error=>error.code==='credential_vault.'+suffix;
 function restart(dir,protector){const child=spawnSync(process.execPath,[path.join(__dirname,'../lib/observation-ref-vault-fixture.cjs'),dir,protector],{encoding:'utf8',windowsHide:true,timeout:15000});assert.equal(child.status,0,child.stderr);const value=JSON.parse(child.stdout);assert.equal(value.opened,true);assert.equal(value.projectedProtected,true);assert.equal(value.workDataEncryption,false);assert.equal(value.writes,0);return value;}
 test('OFF work data + actual enhanced gateway uses existing durable vault; open never creates a key',async()=>{
  const dir=await directory(),f=await fixture(dir);try{
   await assert.rejects(f.api.openLocal({},purpose,recordId),code('key_missing'));assert.equal(f.stats.writes,0);await assert.rejects(fs.stat(f.file),{code:'ENOENT'});
-  const seeded=await seed(f);assert.equal(f.config.workDataEncryptionV1,false);assert.ok(seeded.projected.includes('RUYI_PVT'));assert.ok(!seeded.projected.includes('3141'));assert.ok((await f.read()).instanceId);assert.equal(await f.api.openLocal(seeded.sealed,purpose,recordId),payload);
+  const seeded=await seed(f);assert.equal(f.config.workDataEncryptionV1,false);assert.ok(seeded.projected.includes('RUYI_PVT'));assert.ok(!outsideTokens(seeded.projected).includes('3141'));assert.ok((await f.read()).instanceId);assert.equal(await f.api.openLocal(seeded.sealed,purpose,recordId),payload);
   assert.ok(!(await fs.readdir(dir)).includes('.work-data'));assert.ok((await fs.readdir(dir)).includes('privacy-scopes'));
   const second=await f.api.sealLocal(payload,purpose,recordId);assert.notEqual(JSON.stringify(seeded.sealed),JSON.stringify(second));
   const publicRef='message:v2:'+Buffer.from(JSON.stringify(seeded.sealed)).toString('base64url'),decoded=JSON.parse(Buffer.from(publicRef.slice(11),'base64url'));assert.equal(decoded.raw,undefined);

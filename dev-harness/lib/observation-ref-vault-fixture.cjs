@@ -4,6 +4,8 @@ const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),vm=require
 const repo=path.resolve(__dirname,'../..'),{constBlock}=require('./source-slice'),read=name=>fs.readFileSync(path.join(repo,'ruyi-workbench/app/src',name),'utf8');
 const primitives=vm.runInNewContext(read('01i-privacy-rules.js')+'\n'+read('01h-privacy-core.js')+'\n'+read('01m-privacy-regex.js')+'\n'+constBlock(read('01k-credential-vault.js'),'CredentialVault')+'\n({PrivacyCore,PrivacyRegex,CredentialVault});',{require,Buffer,URL,structuredClone,setTimeout,clearTimeout});
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex'),purpose='observation-message-ref-v2',scopeId='synthetic-session-A',recordId=sha(JSON.stringify(['main-message-ref-v2',scopeId,'synthetic-created-at',0]));
+// A token is random hex and may itself hold the digits, so they are looked for outside the tokens.
+const outsideTokens=text=>text.replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g,'');
 const content=value=>'publicneedle The protected PIN is '+value+'; End.';
 const payload=JSON.stringify({version:2,sessionId:scopeId,anchor:sha('synthetic-created-at'),rewindGen:0,epoch:sha('synthetic-body-stat'),revision:sha('synthetic-stream'),ordinal:0,identity:sha('known-row-metadata'),raw:sha(content('3141')),rawEnd:content('3141').length,projected:sha('synthetic-projected-body'),projectedStart:0,projectedEnd:94}).padEnd(1024,' ');
 async function atomic(file,value){await fsp.mkdir(path.dirname(file),{recursive:true});const temp=file+'.'+crypto.randomBytes(6).toString('hex')+'.tmp';await fsp.writeFile(temp,JSON.stringify(value),{flag:'wx',mode:0o600});await fsp.rename(temp,file);}
@@ -24,8 +26,8 @@ async function seed(f){
  await f.gateway.withPolicy(scopeId,async()=>{f.gateway.active().scope.protectValue('3141','INTERNAL');projected=await f.gateway.projectSource(content('3141'),true);await f.gateway.beforeRequest({messages:[{role:'user',content:projected.text}]});});
  const sealed=await f.api.sealLocal(payload,purpose,recordId);await atomic(path.join(f.directory,'public-reference.json'),sealed);return{sealed,projected:projected.text};
 }
-module.exports={fixture,seed,sha,purpose,recordId,scopeId,payload,content,atomic,repo};
+module.exports={outsideTokens,fixture,seed,sha,purpose,recordId,scopeId,payload,content,atomic,repo};
 if(require.main===module)(async()=>{
  const directory=path.resolve(process.argv[2]),protectorId=process.argv[3];if(!directory.startsWith(path.join(repo,'output')+path.sep))throw Error('child directory outside output');const f=await fixture(directory,protectorId);
- try{const sealed=JSON.parse(await fsp.readFile(path.join(directory,'public-reference.json'),'utf8')),opened=await f.api.openLocal(sealed,purpose,recordId);let projected;await f.gateway.withPolicy(scopeId,async()=>{projected=await f.gateway.projectSource(content('3141'),true);});if(opened!==payload||projected.text.includes('3141')||!projected.text.includes('RUYI_PVT'))throw Error('fresh-process verification failed');console.log(JSON.stringify({opened:true,projectedProtected:true,workDataEncryption:false,writes:f.stats.writes}));}finally{f.close();}
+ try{const sealed=JSON.parse(await fsp.readFile(path.join(directory,'public-reference.json'),'utf8')),opened=await f.api.openLocal(sealed,purpose,recordId);let projected;await f.gateway.withPolicy(scopeId,async()=>{projected=await f.gateway.projectSource(content('3141'),true);});if(opened!==payload||outsideTokens(projected.text).includes('3141')||!projected.text.includes('RUYI_PVT'))throw Error('fresh-process verification failed');console.log(JSON.stringify({opened:true,projectedProtected:true,workDataEncryption:false,writes:f.stats.writes}));}finally{f.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
