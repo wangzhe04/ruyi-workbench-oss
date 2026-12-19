@@ -6,10 +6,12 @@ const {createBackupOwnerFixture}=require('./migration-backup-owner-fixture');
 const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
 const id=file=>'00000001'+fs.statSync(file,{bigint:true}).ino.toString(16).padStart(16,'0');
 function createRepresentationFixture(root,overrides={}){
- const state={events:[],cut:null},metadata=new Map(),streams=new Map();
+ const state={events:[],cut:null},metadata=new Map(),streams=new Map(),born=new Map();
+ // Linux gives the number of a deleted file to the next new one at once. What was noted for the old object must not stick to it.
+ const known=(key,stat)=>{const birth=String(stat.birthtimeNs);if(born.has(key)&&born.get(key)!==birth){metadata.delete(key);streams.delete(key);}born.set(key,birth);return key;};
  const event=name=>{state.events.push(name);if(state.cut===name){state.cut=null;throw Object.assign(new Error('simulated '+name),{code:'simulated.'+name});}};
  const info=async root=>({id:id(root),volume:'simulated-native-volume'});
- function walk(root,rel='',out=[]){const file=path.join(root,rel),stat=fs.lstatSync(file);if(stat.isSymbolicLink()||stat.isFile()&&stat.nlink!==1)throw Error('simulated unsupported');out.push({file,rel:rel.split(path.sep).join('/'),id:id(file),dir:stat.isDirectory()});if(stat.isDirectory())for(const child of fs.readdirSync(file).sort())walk(root,path.join(rel,child),out);return out;}
+ function walk(root,rel='',out=[]){const file=path.join(root,rel),stat=fs.lstatSync(file,{bigint:true});if(stat.isSymbolicLink()||stat.isFile()&&stat.nlink!==1n)throw Error('simulated unsupported');out.push({file,rel:rel.split(path.sep).join('/'),id:known(id(file),stat),dir:stat.isDirectory()});if(stat.isDirectory())for(const child of fs.readdirSync(file).sort())walk(root,path.join(rel,child),out);return out;}
  const capture=async(root,revision)=>{event('capture');const entries=walk(root).map(row=>{
   if(!metadata.has(row.id))metadata.set(row.id,{attrs:row.dir?16:32,times:['1','2','3','4'],shortName:''});
   const data=row.dir?[]:[{name:'',data:fs.readFileSync(row.file)}];for(const [name,bytes]of streams.get(row.id)||[])data.push({name,data:bytes});
