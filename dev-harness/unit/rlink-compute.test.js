@@ -104,6 +104,8 @@ test('stopping an in-flight call keeps the submit slot until the RPC actually se
   const id = 'd'.repeat(32), entered = gate(), finish = gate(), controller = new AbortController();
   client.callTool = async name => {
     if (name==='kimodo_status') return cancelled(id);
+    // Only a slot given back too early lets this one through.
+    if (name==='kimodo_convert') return queued('e'.repeat(32));
     entered.open(); await finish.wait; return queued(id);
   };
   const rpc = call('kimodo_generate',{}, {...ctx,signal:controller.signal});
@@ -198,6 +200,27 @@ test('a request the engine turned down leaves no job to look for',async()=>{
   client.callTool = async () => ({ok:false,text:'no details'});
   assert.equal((await call('motion_compose',{clips:[1]})).rlink.state,'unknown');
   client.tools.splice(client.tools.indexOf(tool),1);
+});
+
+for (const how of ['revoked','throws']) test('a request the engine turned down stays closed when the grant goes at that moment: '+how,async()=>{
+  const tool = {name:'motion_compose',inputSchema:{properties:{idempotencyKey:{},expectedSources:{}}}};
+  const states = async () => (await link.inspect({action:'list',profile:'motion'},ctx,config)).items.map(i=>i.state);
+  const count = (list,state) => list.filter(s=>s===state).length;
+  const before = await states(), session = {...ctx.session};
+  let answered = false;
+  client.tools.push(tool);
+  client.callTool = async () => { answered = true; return {ok:false,code:'motion.refused',executed:false,error:'poses[1]: Unknown field role.'}; };
+  try {
+    const result = await call('motion_compose',{clips:[how]},{...ctx,session,recheck:async()=>{
+      if (!answered) return;
+      if (how==='throws') throw Error('grant gone');
+      session.mcpServers = [];
+    }}).catch(error=>({error:error.message}));
+    assert.match(result.error,how==='throws'?/grant gone/:/Nothing was submitted/);
+    const now = await states();
+    assert.equal(count(now,'submitting'),count(before,'submitting'));
+    assert.equal(count(now,'not_submitted'),count(before,'not_submitted')+1);
+  } finally { client.tools.splice(client.tools.indexOf(tool),1); }
 });
 
 test('a late capability report upgrades only this connection; a legacy recheck stays within its grant',async()=>{

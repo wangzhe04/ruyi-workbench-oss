@@ -338,7 +338,9 @@ Object.assign(RuyiHyperLink, (() => {
   const activeCalls = new Map(), pendingGpu = new Map(), connections = new WeakMap();
   // Sessions share one connection. A submission of another session is accepted
   // within a moment, so wait for it here instead of sending the model away.
-  const admissionMs = Number(process.env.WCW_RLINK_ADMISSION_MS) || 20000;
+  // 0 means no wait.
+  const admissionSetting = String(process.env.WCW_RLINK_ADMISSION_MS ?? '').trim();
+  const admissionMs = admissionSetting && Number(admissionSetting) >= 0 && Number.isFinite(Number(admissionSetting)) ? Number(admissionSetting) : 20000;
   const slotWaiters = new Set();
   function computeSnapshot(value) {
     if (value?.schema !== 'ruyi.compute.v1' || !bounded(value.waiting, 63)) return null;
@@ -545,9 +547,12 @@ Object.assign(RuyiHyperLink, (() => {
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the identity at every result boundary.
     const authorize = async polling => {
-      if (ctx.recheck) await ctx.recheck();
+      let denied;
+      try { if (ctx.recheck) await ctx.recheck(); } catch (error) { denied = { error }; }
       const current = await readConfig();
+      // Before any receipt of a refusal, too.
       if (current.workDataEncryptionV1) dir = null;
+      if (denied) throw denied.error;
       return active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current));
     };
     const revoked = () => problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
@@ -572,7 +577,11 @@ Object.assign(RuyiHyperLink, (() => {
       if (managed) {
         const failed=await managed.reserve();
         if (failed) return failed;
-        if (!await authorize(false)) return problem('changed','Access changed. The slot is reserved but nothing was sent.');
+        // The step is already paid for. Say that it never ran, or the brief would look for its job forever.
+        let allowed=false;
+        try { allowed=await authorize(false); }
+        finally { if (!allowed) await save({ ...base(anticipated), state: 'not_submitted' }); }
+        if (!allowed) return problem('changed','Access changed. Nothing was sent. This step of the brief is used up. Start a new brief.');
       }
       const opening=await save({ ...base(anticipated), state: 'submitting' });
       if (managed && (opening.recorded===false || opening.state!=='submitting'))
@@ -593,12 +602,15 @@ Object.assign(RuyiHyperLink, (() => {
       return stopped(id, { pending: true, rlink: { schema, profile: 'motion', run: runFor(id), jobId: id,
         ...(jobs.has(name) ? { state: 'submitting' } : {}), reason: 'interrupted', resume: { tool: 'kimodo_status', id, rlinkWait: 120 } } });
     }
-    if (!await authorize(false)) return revoked();
+    // The engine checked the request and created no job. There is nothing to look up, whatever happened to the grant.
+    const declined = jobs.has(name) && result?.ok === false && result.code === 'motion.refused' && result.executed === false && anticipated;
+    let allowed = false;
+    try { allowed = await authorize(false); }
+    finally { if (declined) await save({ ...base(anticipated), state: 'not_submitted' }); }
+    if (!allowed) return declined ? problem('changed', 'Permission or connection changed. Nothing was submitted.') : revoked();
     if (!result?.ok || !idPattern.test(result.id) || typeof result.id !== 'string' ||
         (anticipated && result.id !== anticipated)) {
-      if (jobs.has(name) && result?.ok === false && result.code === 'motion.refused' && result.executed === false && anticipated) {
-        // The engine checked the request and created no job. There is nothing to look up.
-        await save({ ...base(anticipated), state: 'not_submitted' });
+      if (declined) {
         return { ...result, hint: managed ? 'Nothing was submitted. This step of the brief is used up. Start a new brief, or leave out rlinkBrief.'
           : 'Nothing was submitted. Correct the request and send it again.' };
       }

@@ -4205,6 +4205,26 @@ test('a refused or interrupted submission leaves no phantom submitting job', asy
   } finally { delete tool.inputSchema; }
 });
 
+for (const how of ['revoked','throws']) test('a brief step paid for but never sent closes instead of waiting for its job: '+how,()=>controlled(async(c,sent)=>{
+  const plan=await getBrief({activity:'walk'},c);
+  assert.equal(plan.stage,'generate');
+  const claims=()=>{ try { return fs.readdirSync(storeOf(c.workingDir)).filter(n=>n.startsWith('brief-')).length; } catch { return 0; } };
+  const known=claims(), session={...c.session};
+  let lost=false;
+  const result=await runner(plan,{...c,session,recheck:async()=>{
+    if (claims()===known) return;
+    lost=true;
+    if (how==='throws') throw Error('grant gone');
+    session.mcpServers=[];
+  }}).catch(error=>({error:error.message}));
+  assert(lost,'the grant goes after the step was reserved');
+  assert.match(result.error,how==='throws'?/grant gone/:/Nothing was sent/);
+  assert.equal(sent.length,0);
+  const after=await getBrief({id:plan.briefId},c);
+  assert.equal(after.stage,'stop',JSON.stringify(after));
+  assert.equal(after.last.state,'not_submitted');
+}));
+
 test('one damaged receipt or head is skipped and kept for hygiene, never disabling the project', async()=>{
   const good = await status(complete('9'.repeat(32)));
   const store = storeOf(project);
