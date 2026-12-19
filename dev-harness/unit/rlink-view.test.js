@@ -93,16 +93,14 @@ test('local compute admission never adds a file, workspace or lifetime lease', (
   for (const toolName of ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_loop','motion_keyframe'])
     assert.deepEqual(specs(toolName,{rlinkWait:120}),[],toolName);
   const editor=specs('motion_editor_import',{project:'game_a',source:'jobs/'+id+'/motion.npz'});
-  assert.deepEqual(labels(editor),['write:toolbox-editor:game_a']);
-  assert.deepEqual(labels(specs('motion_editor_inspect',{project:'game_a'})),['read:toolbox-editor:game_a']);
+  // The component orders imports into one project. Two sessions may wait for it at once.
+  assert.deepEqual(editor,[]);
+  assert.deepEqual(specs('motion_editor_inspect',{project:'game_a'}),[]);
   assert.deepEqual(specs('motion_editor_inspect',{}),[]);
   const sibling=[...inferToolResources('file_read',{path:'notes.txt'},null,cwd,'read'),...inferToolResources('file_write',{path:'notes.txt'},null,cwd,'edit'),
     ...inferToolResources('powershell_run',{command:'dir'},null,cwd,'exec')];
   assert(sibling.length>=3);
   for (const held of [...editor,...specs('kimodo_generate',{})]) assert(!sibling.some(s=>agentResourcesConflict(held,s)),held.label);
-  assert(agentResourcesConflict(editor[0],specs('motion_editor_import',{project:'game_a'})[0]));
-  assert(agentResourcesConflict(editor[0],specs('motion_editor_inspect',{project:'game_a'})[0]));
-  assert(!agentResourcesConflict(editor[0],specs('motion_editor_import',{project:'game_b'})[0]));
   // Unknown Motion Engine tools, an unscoped import and other servers keep the fail-closed workspace lease.
   const workspace=list=>list.some(s=>s.type==='workspace' && s.mode==='write');
   assert(workspace(specs('kimodo_future',{})));

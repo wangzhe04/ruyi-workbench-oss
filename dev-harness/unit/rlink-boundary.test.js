@@ -2470,7 +2470,10 @@ test('continuous take binds the whole plan and pays for only the missing review 
   assert.deepEqual(second.coverage.pending,[{startFrame:240,endFrame:300}]);
   assert.equal(second.next.arguments.start,8);
   assert.equal(second.next.arguments.seconds,2);
-  assert.equal((await runner(second,c,{start:0})).ok,false);
+  const altered=await runner(second,c,{start:0});
+  assert.equal(altered.ok,false);
+  assert.match(altered.error,/Nothing was submitted.* Restore: start\.$/);
+  assert.match((await runner(second,c,{seed:987654})).error,/ Remove: seed\.$/);
   await runner(second,c);
   const ready=await resume();
   assert.equal(ready.stage,'ready',JSON.stringify(ready));
@@ -3604,8 +3607,10 @@ test('an independent set bills one load and two samples, resumes by identity, an
   for (const extras of [{segments:[...segments].reverse()},{promptBatch:{maxSeconds:3600}},{device:'cuda'},{samples:2}])
     assert.equal((await runner(plan,c,extras)).code,'rlink.brief');
   assert.equal(sent.length,0);
-  const first=await runner(plan,c,{rlinkWait:0});
-  assert.equal(first.pending,true);
+  // The brief names its model and seed next to the arguments. Sending them along is no change.
+  assert(plan.next.model && Number.isInteger(plan.next.seed));
+  const first=await runner(plan,c,{rlinkWait:0,model:plan.next.model,seed:plan.next.seed});
+  assert.equal(first.pending,true,JSON.stringify(first));
   assert.equal(sent[0].args.promptBatch.maxSeconds,900);
   assert.equal(sent[0].args.device,'cpu');
   assert.equal(sent[0].args.samples,1);
@@ -3967,6 +3972,21 @@ test('audition rejects invented style votes, invalid wrist timing and swapped or
   const partial=app.RuyiMotionBrief.compact({id:sha('x')},{state:'partial'}, {},false);
   assert.equal(partial.ok,false);
   assert.equal(partial.partial,true);
+});
+
+test('an audition ranks a skating take below a steadier one with a slightly lower score',()=>{
+  const names=[1,2].map(i=>'jobs/'+String(i).repeat(32)+'/motion.npz');
+  const sourceHashes=Object.fromEntries(names.map(n=>[n,sha(n)]));
+  const take=(index,score,footSlideMetres)=>({index,sha256:sha(names[index-1]),frames:60,fps:30,joints:77,score,
+    checks:{criteria:'passed'},status:'passed',eligible:true,issues:[],issueCount:0,metrics:{...(footSlideMetres===undefined?{}:{footSlideMetres})}});
+  const run=(...candidates)=>app.RuyiMotionAssessment.audition({audition:{schema:'ruyi.motion.audition.v1',status:'passed',count:2,
+    eligibleCount:2,recommendedIndex:candidates[0].index,reviewRequired:true,candidates},sources:names,sourceHashes},{},require('node:util').isDeepStrictEqual);
+  assert.equal(run(take(2,99.4,.27),take(1,99.5,.3)).candidates[0].metrics.footSlideMetres,.27);
+  assert.equal(run(take(1,99.5,.3),take(2,99.4,.27)),undefined);
+  assert.equal(run(take(2,10,-5),take(1,99.5,.3)),undefined);
+  // Engines without the measurement keep the order of their scores.
+  assert.equal(run(take(1,99.5),take(2,99.4)).recommendedIndex,1);
+  assert.equal(run(take(2,99.4),take(1,99.5)),undefined);
 });
 
 test('a technically valid run cannot impersonate a stop even when the style score is excellent',()=>controlled(async(c,sent)=>{

@@ -732,7 +732,16 @@ const RuyiMotionBrief=(()=>{
       if (!planned.expanded || !action || action.tool!==tool || !RuyiMotionEvidence.sameSettings(action.arguments.rlinkBrief,ticket))
         return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage});
       const {rlinkBrief,...required}=action.arguments;
-      if (!RuyiMotionEvidence.sameSettings(input,required)) return invalid('The controlled step accepts only its proposed arguments.');
+      // The brief also names settings it fills in by itself, such as model and seed. Repeating one of them changes nothing.
+      const equal=RuyiMotionEvidence.sameSettings, given=input||{};
+      const extra=Object.keys(given).filter(k=>!Object.hasOwn(required,k) && !equal(given[k],planned.expanded[k]));
+      const missing=Object.keys(required).filter(k=>!Object.hasOwn(given,k));
+      const changed=Object.keys(required).filter(k=>Object.hasOwn(given,k) && !equal(given[k],required[k]));
+      if (extra.length || missing.length || changed.length) {
+        const list=(label,keys)=>keys.length?' '+label+': '+keys.slice(0,12).map(k=>k.slice(0,40)).join(', ')+'.':'';
+        return invalid('The controlled step accepts only its proposed arguments. Nothing was submitted. Send next.arguments from the brief as they are, '+
+          'or leave out rlinkBrief to use your own settings.'+list('Remove',extra)+list('Restore',changed)+list('Add',missing));
+      }
       const fingerprint=hash({tool,args:planned.expanded});
       if (state.history.some(e=>e.claim.fingerprint===fingerprint)) return invalid('This operation was already attempted. Inspect the previous evidence.');
       const idempotencyKey=short([id,step,fingerprint].join('/'));

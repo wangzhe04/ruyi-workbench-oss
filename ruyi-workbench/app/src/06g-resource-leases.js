@@ -640,14 +640,15 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'hyperlink_select',
 ]);
 // Ruyi HyperLink (04k) Motion Engine tools keep engine-owned state, never workspace files. Queries take no
-// lease even while a resume waits up to 300 s (rlinkWait); submissions use the component's admission gate; an
-// editor import locks only its granted editor project. Other names keep the generic rules (null).
+// lease even while a resume waits up to 300 s (rlinkWait); submissions use the component's admission gate. The
+// component puts imports into one editor project in order and refuses a stale expectedRevision. A lease here
+// would turn other sessions away from that project for the whole wait. Other names keep the generic rules (null).
 const TOOLBOX_KIMODO_QUERY_TOOLS = new Set(['kimodo_status', 'kimodo_cancel', 'kimodo_info', 'motion_plan', 'motion_guide']);
 function toolboxKimodoResources(bare, input) {
   if (TOOLBOX_KIMODO_QUERY_TOOLS.has(bare)) return [];
   const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
-  if (bare === 'motion_editor_inspect') return project ? ['read:toolbox-editor:' + project] : [];
-  if (bare === 'motion_editor_import' || bare === 'motion_editor_playback') return project ? ['toolbox-editor:' + project] : null;
+  if (bare === 'motion_editor_inspect') return [];
+  if (bare === 'motion_editor_import' || bare === 'motion_editor_playback') return project ? [] : null;
   if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|audition|loop|keyframe))$/.test(bare)) return [];
   return null;
 }
