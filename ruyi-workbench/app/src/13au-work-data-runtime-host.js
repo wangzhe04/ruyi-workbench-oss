@@ -1008,14 +1008,22 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
   // Windows sets TEMP to the 8.3 spelling (C:\Users\RUNNER~1\...) for long account names. The claim
   // compares every directory with its real path, so it needs the long spelling. Only a chain
   // of real directories is respelled: a junction or symlink keeps its name and is still refused.
+  // realpath cannot do it: in the packed program pkg replaces every variant of it, also .native, by one that
+  // leaves 8.3 names as they are. So the parent folder is listed and the entry with the same file id is taken.
   function longTemp(temp,sync=require('node:fs')){
     if(!/~\d/.test(temp))return temp;
     try{
       let cursor=p.parse(temp).root;
       for(const part of temp.slice(cursor.length).split(p.sep).filter(Boolean)){
-        cursor=p.join(cursor,part);const stat=sync.lstatSync(cursor);if(!stat.isDirectory()||stat.isSymbolicLink())return temp;
+        let next=p.join(cursor,part);const stat=sync.lstatSync(next,{bigint:true});if(!stat.isDirectory()||stat.isSymbolicLink())return temp;
+        if(/~\d/.test(part)){
+          const same=stat.ino?sync.readdirSync(cursor).filter(name=>{try{const row=sync.lstatSync(p.join(cursor,name),{bigint:true});return row.ino===stat.ino&&row.dev===stat.dev;}catch{return false;}}):[];
+          if(same.length!==1)return temp;
+          next=p.join(cursor,same[0]);
+        }
+        cursor=next;
       }
-      return sync.realpathSync.native(temp);
+      return cursor;
     }catch{return temp;}
   }
   function create({ownership=ServerOwnership,hostApi=WorkDataRuntimeHost,proc=process,temp=osApi.tmpdir(),inspectNative=nativeHelperMayStillRun}={}){
@@ -1047,18 +1055,20 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         const canonicalBase=await ownership.canonicalRoot(base),originalRoots=[...new Set(await Promise.all(roots.map(x=>ownership.canonicalRoot(x))))];
         if(!originalRoots.some(x=>fold(x)===fold(canonicalBase)))throw fail('base_not_owned');
         const parent=await ownership.canonicalRoot(p.resolve(temp));
+        // Two spellings of one folder must not look like two folders, so the disjointness below compares long names.
+        const spelled=originalRoots.map(x=>longTemp(x)),plainParent=longTemp(parent);
         row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,rootChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
         // The current durable native flush adapter is Windows-only. An unusual
         // base containing the entire tool temp namespace cannot have disjoint
         // custody there. Both cases retain the existing unavailable capability.
         if(proc.platform!=='win32')row.reason='native_upload_adapter_unavailable';
-        else if(originalRoots.some(root=>inside(root,parent)||inside(parent,root)&&fold(root)===fold(parent)))row.reason='disjoint_upload_root_unavailable';
+        else if(spelled.some(root=>inside(root,plainParent)||inside(plainParent,root)&&fold(root)===fold(plainParent)))row.reason='disjoint_upload_root_unavailable';
         else{
           row.parentChain=await directory(parent);const root=await io.mkdtemp(p.join(parent,'ruyi-work-data-upload-'));
           if(JSON.stringify(await directory(parent))!==JSON.stringify(row.parentChain))throw fail('upload_parent_changed');
           row.uploadRoot=await ownership.canonicalRoot(root);row.rootChain=await directory(row.uploadRoot);
           if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith('ruyi-work-data-upload-')
-            ||originalRoots.some(value=>inside(value,row.uploadRoot)||inside(row.uploadRoot,value))||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_not_fresh');
+            ||spelled.some(value=>inside(value,longTemp(row.uploadRoot))||inside(longTemp(row.uploadRoot),value))||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_not_fresh');
         }
         row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
@@ -1109,7 +1119,11 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
 })(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'));
 
 if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
-  const serveUploads=WorkDataServeUploadBootstrap.create();
+  // Windows accepts either separator in TEMP. Keep the canonical path checks of the claim and the upload
+  // custody (including rejection of dot segments) at their boundary.
+  const osTemp=require('node:os').tmpdir();
+  const ownTemp=process.platform==='win32'?WorkDataServeUploadBootstrap.longTemp(osTemp.replaceAll('/','\\')):osTemp;
+  const serveUploads=WorkDataServeUploadBootstrap.create({temp:ownTemp});
   Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun});
   // One handoff claim instance for the whole process: the host, 13ai and 13am all
   // read and remove the same TEMP record, and the readonly boot gate classifies it
@@ -1119,11 +1133,7 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   try{
     if(!WorkDataMaintenanceRuntimeHooks.claim&&typeof WorkDataHandoffClaim!=='undefined'&&typeof WorkDataVerifierEntry!=='undefined'){
       const native=WorkDataVerifierEntry.createVerifier({proc:process});
-      const temp = require('node:os').tmpdir();
-      // Windows accepts either separator in TEMP. Keep the claim's canonical
-      // path checks (including rejection of dot segments) at the boundary.
-      const claimTemp = process.platform === 'win32' ? WorkDataServeUploadBootstrap.longTemp(temp.replaceAll('/', '\\')) : temp;
-      WorkDataMaintenanceRuntimeHooks.claim=WorkDataHandoffClaim.create({temp:claimTemp,flush:directories=>native.flush(directories)});
+      WorkDataMaintenanceRuntimeHooks.claim=WorkDataHandoffClaim.create({temp:ownTemp,flush:directories=>native.flush(directories)});
     }
   }catch{ /* No synthetic claim: a missing adapter leaves the worker unready. */ }
   // One fresh-root activation owner for the whole process. It is carried by that same

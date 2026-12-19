@@ -217,7 +217,8 @@ test('bound owned failure hook can wait while exact preexecute owner remains liv
 
 // --- Handoff claim lifecycle (warm armed -> cold committed -> owned -> removed) ---
 const tick=async()=>{await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));};
-const until=async predicate=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(r=>setImmediate(r));}throw Error('condition did not settle');};
+// By the clock: a hundred turns of the event loop pass in a millisecond, less than one write to a busy disk.
+const until=async predicate=>{for(const end=Date.now()+10000;Date.now()<end;){if(await predicate())return;await new Promise(r=>setImmediate(r));}throw Error('condition did not settle');};
 
 test('warm persists one armed claim bound to both PIDs before ready resolves and never before the child reports ready',async()=>{
  const f=fixture({claims:true});try{
