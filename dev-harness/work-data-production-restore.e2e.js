@@ -641,11 +641,17 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
  }
  function targetStableState(target,packagePaths){
   return {runtime:core.read(p.join(target,'runtime.json')).row,
-   package:packagePaths.map(relative=>({relative,row:core.read(p.join(target,...relative.split('/'))).row}))};
+   // Boot artifacts are left out for the reason given in assertStartedTarget: the running target still writes them
+   // after it reports ready (the projection index is persisted with a delay), so on a slow machine they change here.
+   // The user's own files keep being compared, also those in the folders a boot may add to.
+   package:packagePaths.filter(relative=>!isNormalStartupArtifact(relative)||/^(?:uploads|usage|checkpoints|agent-runs|memory)\//.test(relative.replace(generationPrefix,''))).map(relative=>({relative,row:core.read(p.join(target,...relative.split('/'))).row}))};
  }
  function assertStableStateUnchanged(before,after,label){
   a.equal(after.runtime.sha256,before.runtime.sha256,label+': target runtime bytes unchanged');
   a.equal(after.runtime.dev,before.runtime.dev);a.equal(after.runtime.ino,before.runtime.ino);
+  const pick=({row})=>[row.sha256,row.bytes,row.dev,row.ino].join(':');
+  const moved=before.package.filter((row,index)=>after.package[index]?.relative!==row.relative||pick(after.package[index])!==pick(row)).map(row=>row.relative);
+  if(moved.length)console.log('STARTED-TARGET-CHANGED '+JSON.stringify(moved)); // names of fixture files only
   a.deepEqual(after.package.map(row=>({relative:row.relative,sha256:row.row.sha256,bytes:row.row.bytes,dev:row.row.dev,ino:row.row.ino})),
    before.package.map(row=>({relative:row.relative,sha256:row.row.sha256,bytes:row.row.bytes,dev:row.row.dev,ino:row.row.ino})),label+': target package bytes unchanged');
  }
