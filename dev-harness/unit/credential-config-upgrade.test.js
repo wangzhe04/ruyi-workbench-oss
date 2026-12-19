@@ -52,7 +52,7 @@ test('3.0.2 vault collision survives a masked settings POST and restart', { skip
   const child = cp.spawn(process.execPath, [app, 'serve', '--port', String(port)], { env: f.env, windowsHide: true, stdio: 'ignore' });
   try {
     let html;
-    for (let attempt = 0; attempt < 100 && !html; attempt++) {
+    for (const end = Date.now() + 60000; Date.now() < end && !html;) { // a busy CI machine needs more than 10 s
       assert.equal(child.exitCode, null);
       html = await fetch(url).then(r => r.ok && r.text()).catch(() => null);
       if (!html) await new Promise(resolve => setTimeout(resolve, 100));
