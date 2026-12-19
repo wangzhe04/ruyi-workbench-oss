@@ -64,6 +64,20 @@ test('planning tools read only as part of the registered engine, never by their 
   for (const name of ['motion_plan','motion_guide','motion_keyframe'])
     assert.equal(bridgedToolTier(name,{},{}),bridgedToolTier('kimodo_info',{},{}),name);
 });
+test('every motion job that the workbench waits for leaves the workspace free',()=>{
+  const {buildBridgedCatalog,inferToolResources}=loadServerInternals(['buildBridgedCatalog','inferToolResources']);
+  const entry={id:'toolbox-kimodo',_toolbox:'kimodo'};
+  const jobs=['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_analyze','motion_audition',
+    'motion_loop','motion_keyframe','motion_editor_import','motion_editor_playback'];
+  const {tools,route}=buildBridgedCatalog([entry],[{entry,list:[...jobs,'kimodo_status','motion_new_tool'].map(name=>({name}))}]);
+  // A tool with rlinkWait is one that a caller may hold open for minutes.
+  const waited=tools.filter(t=>t.function.parameters.properties.rlinkWait).map(t=>route[t.function.name].toolName);
+  assert.deepEqual(waited.sort(),[...jobs,'kimodo_status'].sort());
+  for (const toolName of waited) {
+    const held=inferToolResources('toolbox_kimodo__'+toolName,{project:'game_a',rlinkWait:120},{toolName,serverId:entry.id},process.cwd(),'exec');
+    assert.deepEqual(held.filter(r=>r.type==='workspace').map(r=>r.label),[],toolName);
+  }
+});
 test('local compute admission never adds a file, workspace or lifetime lease', () => {
   const {inferToolResources,agentResourcesConflict,workflowNodeResourceSpecs}=loadServerInternals(['inferToolResources','agentResourcesConflict','workflowNodeResourceSpecs']);
   assert.deepEqual(workflowNodeResourceSpecs({resources:['toolbox-compute']},process.cwd()),[]);
