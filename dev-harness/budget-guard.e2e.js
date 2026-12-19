@@ -65,9 +65,12 @@ async function launchStack(tag, flags, fakeEnv, wbEnv) {
     windowsHide: true,
     env: { ...process.env, FAKE_CAPTURE_DIR: CAP, ...(fakeEnv || {}) },
   });
-  const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: EHOME, RUYI_HOME: EHOME, ...(wbEnv || {}) }, windowsHide: true });
+  const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: EHOME, RUYI_HOME: EHOME, WCW_TEST_NO_NET_ANCHORS: '1', WCW_TEST_LOCAL_PROVIDER_ANCHOR: '0', ...(wbEnv || {}) }, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!' + tag + '] ' + l.trim())));
   let h = null; for (let i = 0; i < 300 && !h; i++) { await sleep(250); h = await get(WB_PORT, '/health'); } // 117q:预算 80×250ms=20s 低于 30 号文 P1-31 建议的 300×同款间隔量级,为同批口径统一一并抬高(30 号文 P1-31)
+  // 首个回合只取已经探测完的那几格能力(联网 / git / rg),没探完就写「未知」「无」。两套服务的首个回合要逐字节比,
+  // 所以联网探测关掉(恒为未知),并等本机三项探完再开始 —— 否则慢机器上两边各取各的,E4 / E30 偶发红。
+  if (h) await getJson(WB_PORT, '/api/capabilities', { 'x-wcw-token': await tokenFor(WB_PORT) });
   const readCap = n => { try { return JSON.parse(fs.readFileSync(path.join(CAP, 'req-' + String(n).padStart(3, '0') + '.json'), 'utf8')); } catch { return null; } };
   const capCount = () => { try { return fs.readdirSync(CAP).filter(f => f.startsWith('req-')).length; } catch { return 0; } };
   // logEvent 是异步追加流 —— 轮询读当日 ndjson,容忍flush延迟。
