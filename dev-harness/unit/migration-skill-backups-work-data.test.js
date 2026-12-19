@@ -8,7 +8,7 @@ const os = require('node:os');
 const vm = require('node:vm');
 const { functionBlock, constBlock } = require('../lib/source-slice');
 const { createMigrationSkillBackupFixture, source } = require('../lib/migration-skill-backup-fixture');
-const { basicMetadata, addEa, setShortName } = require('../lib/skill-capsule-native-fixture');
+const { basicMetadata, addEa, setShortName, oemSpellable } = require('../lib/skill-capsule-native-fixture');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-skill-backup-unit-'));
 const fixtures = [];
 after(() => {
@@ -589,7 +589,7 @@ test('new capsule binding/native capability errors retain stable apiCode through
 });
 
 
-test('delayed restore retains custom, empty, OEM and reversed collision aliases on root/directories/files', { skip: !win }, async () => {
+test('delayed restore retains custom, empty, OEM and reversed collision aliases on root/directories/files', { skip: !win }, async t => {
   const f=fixture(),dest=f.skill('archive', {
     'SKILL.md':'# ORIGINAL\n', 'long-directory-private/long-private-first.txt':'FIRST',
     'long-directory-private/long-private-second.txt':'SECOND',
@@ -604,8 +604,13 @@ test('delayed restore retains custom, empty, OEM and reversed collision aliases 
   setShortName(path.join(dest,'long-directory-private','long-private-second.txt'),'LONG-P~1.TXT');
   setShortName(path.join(dest,'long-directory-empty'),'');
   setShortName(path.join(dest,'long-directory-empty','long-private-empty.txt'),'');
-  setShortName(path.join(dest,'long-private-oem.txt'),'文档.TXT');
-  const before=ids(dest),metadata=basicMetadata(dest),copy=await f.api.migrationCopyOneSkill(f.row('archive'),stamp);
+  // A non-ASCII alias must exist in the system's OEM code page: 936 has the first name, 437/850/852 the second, 866 the third.
+  const oemName=oemSpellable(['文档.TXT','ÄÖÜ.TXT','ДОК.TXT']);
+  if(oemName)setShortName(path.join(dest,'long-private-oem.txt'),oemName);
+  else t.diagnostic('the OEM alias is left out: none of the sample names exists in the OEM code page of this system');
+  const before=ids(dest),metadata=basicMetadata(dest);
+  if(oemName)assert.equal(metadata.find(row=>row.rel==='long-private-oem.txt').shortName,oemName);
+  const copy=await f.api.migrationCopyOneSkill(f.row('archive'),stamp);
   await new Promise(resolve=>setTimeout(resolve,22000));
   const undone=await f.api.migrationUndoSkillCopy({file:dest,backup:copy.backup,items:[{id:'archive',copyTreeHash:copy.copyTreeHash}]});
   assert.equal(undone.outcome,'restored-previous');assert.deepEqual(ids(dest),before);

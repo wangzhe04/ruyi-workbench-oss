@@ -3570,12 +3570,17 @@ async function migrationCreateCandidateBoundary({candidate,root,sourceProof,asse
   const powershell=path.join(system32,'WindowsPowerShell','v1.0','powershell.exe');
   const queryEnv={SystemRoot:windows,WINDIR:windows,ComSpec:path.join(system32,'cmd.exe'),PATH:system32,TEMP:observerRoot,TMP:observerRoot,USERPROFILE:observerRoot,APPDATA:observerRoot,LOCALAPPDATA:observerRoot,PSModuleAnalysisCachePath:path.join(observerRoot,'ModuleAnalysisCache')};
   let nativeChild,observation,creation,osIdentityChecked=false,sameIdentityAbsent=null,result,primary,failed=false;
+  // Bounds one read-only identity query. The first PowerShell + CIM load of a machine can take well over ten
+  // seconds (no module cache, antivirus, slow disk). The first query shares the broker's 120 s first-command
+  // window, so it stays below it and leaves time for that command. Running out of time still proves nothing
+  // about the helper: it stays uncertain and the owner is kept.
+  const IDENTITY_QUERY_MS=90000;
   async function processIdentity(pid,allowAbsent){
     if(!Number.isSafeInteger(pid)||pid<1)fail('process_identity');
     const script=`$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction Stop;if(!$p){'ABSENT'}else{$p.CreationDate.ToUniversalTime().ToFileTimeUtc()}`;
     const value=await new Promise((resolve,reject)=>{
       let child,out='',error=null,settled=false;try{child=require('node:child_process').spawn(powershell,['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,stdio:['ignore','pipe','ignore'],env:queryEnv});}catch(cause){reject(cause);return;}
-      const timer=setTimeout(()=>{if(settled)return;settled=true;migrationCandidateRetained.add(Object.freeze({nativeChild:child,ownership}));reject(Error('candidate_identity_timeout'));},10000);
+      const timer=setTimeout(()=>{if(settled)return;settled=true;migrationCandidateRetained.add(Object.freeze({nativeChild:child,ownership}));reject(Error('candidate_identity_timeout'));},IDENTITY_QUERY_MS);
       child.stdout.on('data',chunk=>{out+=String(chunk);if(out.length>4096)error=Error('candidate_identity_output');});
       child.stdout.on('error',cause=>{error=cause;});
       child.on('error',cause=>{error=cause;});

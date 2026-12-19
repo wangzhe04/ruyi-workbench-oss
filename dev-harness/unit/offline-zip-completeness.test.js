@@ -244,12 +244,22 @@ test('real Windows bsdtar with a non-ASCII staged name never passes unless the e
   const zip = path.join(scratch, 'bsdtar-non-ascii.zip');
   const archived = cp.spawnSync(SYSTEM_TAR, ['-a', '-c', '-f', zip, '-C', stage, ...fs.readdirSync(stage).sort()], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
   assert.ifError(archived.error);
-  const exactNamePresent = gate.readZipEntries(zip).entries.some(entry => entry.name === name);
+  t.diagnostic(`bsdtar exit ${archived.status}, ${fs.existsSync(zip) ? fs.statSync(zip).size : 'no'} bytes: ${String(archived.stderr).trim()}`);
+  let entries = null;
+  try { entries = gate.readZipEntries(zip).entries; } catch (error) { if (error.code !== 'ZIP_MALFORMED') throw error; }
+  // Some bsdtar builds give up on such a name and leave a file that is no ZIP at all. The gate must refuse that too.
+  if (!entries) {
+    const refused = runCli(stage, zip);
+    assert.equal(refused.status, 2, refused.output);
+    assert.match(refused.output, /ZIP completeness check could not run: /);
+    return;
+  }
+  const exactNamePresent = entries.some(entry => entry.name === name);
   const verdict = runCli(stage, zip);
   if (exactNamePresent) { assert.equal(verdict.status, 0, verdict.output); return; }
   assert.equal(verdict.status, 1, verdict.output);
   assert.ok(verdict.output.includes('missing from ZIP (1):\n    ' + name + ' (17 bytes)') || /undecodable entry names/.test(verdict.output), verdict.output);
-  if (gate.readZipEntries(zip).entries.some(entry => entry.name && entry.name.includes('?'))) assert.match(verdict.output, /Hint: a non-ASCII staged name reappears with '\?' characters/);
+  if (entries.some(entry => entry.name && entry.name.includes('?'))) assert.match(verdict.output, /Hint: a non-ASCII staged name reappears with '\?' characters/);
 });
 
 const POWERSHELL = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '';
