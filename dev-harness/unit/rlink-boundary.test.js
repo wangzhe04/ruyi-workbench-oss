@@ -3741,6 +3741,13 @@ test('planning is read-only, with feasibility before placement, audition and mod
     {rootPath:[{frame:30,x:1,z:1},{frame:30,x:2,z:3}]},{criteria:{speedMin:1,speedMax:.8}},
     {biomechanics:{limits:[{metric:'hip',kind:'hard',maxDegrees:121}]}},{query:42},{id:'../secret'},{apiKey:'fake'}])
     assert.equal((await getBrief(bad,c)).code,'rlink.brief');
+  const said=async(brief,prompt)=>(await getBrief(brief,c,prompt)).error;
+  assert.match(await said({activity:'walk',seconds:6,prompt:'A person paces.'}),/^Put prompt beside brief, not inside it/);
+  assert.match(await said({prompt:'x',phases:[{activity:'walk',seconds:2},{activity:'stop',seconds:2}]}),/^With phases there is no prompt for the whole take/);
+  assert.match(await said({prompt:'x',timeMap:{}}),/^A timing edit takes no prompt\./);
+  assert.match(await said({activity:'walk',guide:{},fps:30,'<b>':1}),/^brief has no field guide, fps\. Check the brief fields/);
+  for (const brief of [{activity:'walk',steps:0},{phases:[{activity:'walk',seconds:2}],transition:5},null])
+    assert.match(await said(brief),/^Check the brief fields/);
   const zero=await getBrief({activity:'walk',budget:{generations:0}},c);
   assert.equal(zero.stage,'stop');
   assert.equal(zero.estimate.frameSteps,0);

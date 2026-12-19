@@ -40310,7 +40310,7 @@ const RuyiMotionIntent=(()=>{
     if (plan.skeleton==='g1skel34' && (fix.lockFeet || fix.repairScene || fix.repairBiomechanics || fix.targets)) return;
     return {clips:[{source:master.path}],...fix,expectedSources:{[master.path]:master.sha256}};
   }
-  return Object.freeze({maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
+  return Object.freeze({optionKeys,maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
 })();
 
 // On-demand, bounded evidence for the agent. Selection, budgets and the
@@ -41230,6 +41230,17 @@ const RuyiMotionBrief=(()=>{
   function create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,resolveRef,delivered,problem,search,auditionFields,tools}) {
     const scope=sha(stable([dir,identity,ctx.session?.id||'']));
     const invalid=(message,extra)=>problem('brief',message,extra);
+    // Say which field was wrong. A list of rules alone makes a model try the same brief again and again.
+    const known=[...intent.optionKeys,'phases','transition','patch','timeMap','suggestTimeMap'];
+    const strange=brief=>{
+      if (!brief || typeof brief!=='object' || Array.isArray(brief)) return '';
+      if (brief.prompt!==undefined) return brief.patch===undefined && (brief.timeMap??brief.suggestTimeMap)!==undefined?
+        'A timing edit takes no prompt. ':brief.patch===undefined && brief.phases!==undefined?
+        'With phases there is no prompt for the whole take: each phase may have its own. ':
+        'Put prompt beside brief, not inside it: {action:"brief",prompt,brief}. ';
+      const names=Object.keys(brief).filter(k=>!known.includes(k) && /^[A-Za-z]{1,32}$/.test(k)).slice(0,5);
+      return names.length?'brief has no field '+names.join(', ')+'. ':'';
+    };
     const name=(id,step)=>'brief-'+id+'-'+String(step).padStart(2,'0')+'.json';
     const hash=v=>sha(stable(v));
     const identify=plan=>hash({scope,plan});
@@ -41805,7 +41816,7 @@ const RuyiMotionBrief=(()=>{
         initial={intent:body,...stock};
       } else {
         const body=revision.compile(brief,prompt,qualityLimits,sha);
-        if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. '+
+        if (!body || Buffer.byteLength(stable(body))>32768) return invalid(strange(brief)+'Check the brief fields, units and limits. '+
           (Array.isArray(brief?.phases) && brief.phases.some(p=>p?.prompt!==undefined)?
             'A phase prompt is one English line of at most '+sequence.promptMax+' characters, and edits take none. ':'')+
           (brief?.showAll!==undefined?'showAll is a boolean and does not combine with query. ':'')+'See hyperlink capabilities.');
@@ -90464,6 +90475,26 @@ const MediaInspection = (() => {
     video_limits_exceeded: 'The video exceeds the local frame decoding limits. Adaptive scans at most 6000 frames. Request a window or an overview instead.',
   });
   const videoFailure = code => ({ ok: false, code, error: VIDEO_FAILURES[code] });
+  // 先说这一次错在哪、该怎么写,再附完整规则:只念规则时,模型会把几种写法混着连试好几次。
+  function videoOptionsFailure(args, maxFrames) {
+    const given = keys => keys.filter(key => args[key] !== undefined && args[key] !== false).join(', ');
+    const whole = 'For stills over the whole clip use as:image, videoMode:overview and frameCount.';
+    let problem = '';
+    if (args.videoMode === 'frames') {
+      const extra = given(['startSeconds', 'intervalSeconds', 'frameCount', 'subtitleStream', 'priorityRanges', 'includeTrackInfo']);
+      const range = [args.endFrame, args.firstFrame, args.overviewCount ?? 0];
+      const asked = range.every(Number.isSafeInteger) ? range[0] - range[1] + range[2] : 0;
+      if (extra) problem = `videoMode:frames does not take ${extra}. ${whole}`;
+      else if (asked > maxFrames) problem = `videoMode:frames returns every frame of the range: ${asked} asked, at most ${maxFrames} here. ${whole}`;
+    } else {
+      const extra = given(['firstFrame', 'endFrame', 'overviewCount']);
+      if (extra) problem = `Only videoMode:frames takes ${extra}. ${whole}`;
+      else if (args.frameCount > maxFrames) problem = `frameCount is at most ${maxFrames} here.`;
+    }
+    const failure = videoFailure('video_options_invalid');
+    return problem ? { ...failure, error: `${problem} ${failure.error}` } : failure;
+  }
+
   const isVideoPath = file => VIDEO_FORMATS.has(nodePath.extname(file).toLowerCase());
 
   function videoTargets({ startSeconds = 0, frameCount = 3, intervalSeconds = 1 }) {
@@ -90598,20 +90629,20 @@ const MediaInspection = (() => {
   async function videoFrames(file, args = {}, signal, bytes) {
     const format = VIDEO_FORMATS.get(nodePath.extname(file).toLowerCase());
     if (!format) return videoFailure('video_format_unsupported');
+    const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
     const indexed = args.videoMode === 'frames', adaptive = args.videoMode === 'adaptive';
-    if (args.videoMode === 'native' || (!adaptive && args.priorityRanges !== undefined)) return videoFailure('video_options_invalid');
-    if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoFailure('video_options_invalid');
+    if (args.videoMode === 'native' || (!adaptive && args.priorityRanges !== undefined)) return videoOptionsFailure(args, maxFrames);
+    if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoOptionsFailure(args, maxFrames);
     const visual = args.as === 'image' || args.as === undefined;
     const useOverview = !visual || args.videoMode === 'overview' || (args.as === 'image' && !args.videoMode &&
       args.startSeconds === undefined && args.intervalSeconds === undefined && args.frameCount === undefined);
-    const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
     const count = args.frameCount ?? (args.protectedVideo ? 4 : 12);
     const encoding = (useOverview || indexed || adaptive) && visual && !args.protectedVideo ? 'jpeg' : 'png';
-    if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoFailure('video_options_invalid');
+    if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoOptionsFailure(args, maxFrames);
     const request = indexed ? indexedVideoRequest(args, maxFrames, encoding)
       : adaptive ? adaptiveVideoRequest(args, count, encoding)
       : useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
-    if (!request) return videoFailure('video_options_invalid');
+    if (!request) return videoOptionsFailure(args, maxFrames);
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) return videoFailure('video_source_invalid');
     signal?.throwIfAborted();
     if (args.subtitleStream !== undefined) return videoSubtitles(format, args, bytes, signal);

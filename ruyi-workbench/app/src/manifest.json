@@ -443,564 +443,564 @@
     {
       "file": "04jyz-hyperlink-brief.js",
       "startLine": 41175,
-      "endLine": 42011,
+      "endLine": 42022,
       "note": "Project-bound budget reservations and finite motion production steps"
     },
     {
       "file": "04jz-hyperlink-plans.js",
-      "startLine": 42012,
-      "endLine": 42263,
+      "startLine": 42023,
+      "endLine": 42274,
       "note": "Immutable HyperLink rebuild plans and receipt-based recovery. No tool execution."
     },
     {
       "file": "04k-hyperlink.js",
-      "startLine": 42264,
-      "endLine": 44121,
+      "startLine": 42275,
+      "endLine": 44132,
       "note": "Ruyi HyperLink 2 project task ledger, typed assets and controlled local adapters"
     },
     {
       "file": "05-claude-engine.js",
-      "startLine": 44122,
-      "endLine": 46719,
+      "startLine": 44133,
+      "endLine": 46730,
       "note": "runClaudeTurn/stream-json 解析/spawn 环境/权限桥接线"
     },
     {
       "file": "05b-kimi-bridge.js",
-      "startLine": 46720,
-      "endLine": 49715,
+      "startLine": 46731,
+      "endLine": 49726,
       "note": "Kimi Code ACP 驱动：会话/流式/工具/权限/提问/排队 steer；Server API 原生压缩与 wire 状态补强"
     },
     {
       "file": "05c-kimi-search-policy.js",
-      "startLine": 49716,
-      "endLine": 50366,
+      "startLine": 49727,
+      "endLine": 50377,
       "note": "Kimi ACP 原生只读 Grep/Glob 安全分类器"
     },
     {
       "file": "05d-kimi-prompt-parts.js",
-      "startLine": 50367,
-      "endLine": 50571,
+      "startLine": 50378,
+      "endLine": 50582,
       "note": "Kimi ACP 本回合提示词/图片 ContentBlock 安全降级"
     },
     {
       "file": "06-provider-engine.js",
-      "startLine": 50572,
-      "endLine": 53329,
+      "startLine": 50583,
+      "endLine": 53340,
       "note": "provider 引擎助手/能力探测/metrics/转录 GC/存储管家/playbooks"
     },
     {
       "file": "06b-prompt-registry.js",
-      "startLine": 53330,
-      "endLine": 54107,
+      "startLine": 53341,
+      "endLine": 54118,
       "note": "第51波51c-b(04 Phase B):提示词外置 i18n registry(PROMPT_PACK_VERSION + PROMPT_ZH 中文包,Phase1 中文版骨架)"
     },
     {
       "file": "06c-agent-loop-hooks.js",
-      "startLine": 54108,
-      "endLine": 54267,
+      "startLine": 54119,
+      "endLine": 54278,
       "note": "第75d波 Escapade Harness 小迭代:Agent Loop 只读生命周期钩子、故障隔离与 trace spine"
     },
     {
       "file": "06h-retrieval-index.js",
-      "startLine": 54268,
-      "endLine": 54538,
+      "startLine": 54279,
+      "endLine": 54549,
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用"
     },
     {
       "file": "06h9-semantic-policy.js",
-      "startLine": 54539,
-      "endLine": 54701,
+      "startLine": 54550,
+      "endLine": 54712,
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据"
     },
     {
       "file": "06hb-semantic-runtime.js",
-      "startLine": 54702,
-      "endLine": 55014,
+      "startLine": 54713,
+      "endLine": 55025,
       "note": "147: 本地语义检索与隔离模型运行时"
     },
     {
       "file": "06ha-semantic-retrieval.js",
-      "startLine": 55015,
-      "endLine": 56105,
+      "startLine": 55026,
+      "endLine": 56116,
       "note": "147: 本地语义检索与隔离模型运行时"
     },
     {
       "file": "06i-steward-core.js",
-      "startLine": 56106,
-      "endLine": 59526,
+      "startLine": 56117,
+      "endLine": 59537,
       "note": "第116波116a:管家(Steward)引擎侧纯函数与延迟绑定命名空间 StewardHooks(不实现,契约声明)"
     },
     {
       "file": "06d-memory-domain.js",
-      "startLine": 59527,
-      "endLine": 63014,
+      "startLine": 59538,
+      "endLine": 63025,
       "note": "第104波：跨会话记忆、提议、关系图与检索"
     },
     {
       "file": "06hc-memory-semantic.js",
-      "startLine": 63015,
-      "endLine": 63676,
+      "startLine": 63026,
+      "endLine": 63687,
       "note": "147: 已授权记忆候选的本地语义重排"
     },
     {
       "file": "06e-mission-domain.js",
-      "startLine": 63677,
-      "endLine": 63811,
+      "startLine": 63688,
+      "endLine": 63822,
       "note": "第104波：Mission 提示摘要与 until-done 驱动"
     },
     {
       "file": "06f-autonomy-grants.js",
-      "startLine": 63812,
-      "endLine": 64103,
+      "startLine": 63823,
+      "endLine": 64114,
       "note": "第104波：自治授权签发、消费、撤销与预检"
     },
     {
       "file": "06g-resource-leases.js",
-      "startLine": 64104,
-      "endLine": 64859,
+      "startLine": 64115,
+      "endLine": 64870,
       "note": "第104波：Agent 资源归一化、冲突检测与租约"
     },
     {
       "file": "06j-scheduler-core.js",
-      "startLine": 64860,
-      "endLine": 65586,
+      "startLine": 64871,
+      "endLine": 65597,
       "note": "第123波 M1(37 号文 §3.1;设计权威 29 号文 §3):定时任务纯函数内核 —— normalizeSchedulerTask / nextFireAt / parseCronExpr / describeSchedule / occurrenceKey / missedOccurrence(零 I/O、零全局状态、时间全由入参喂)"
     },
     {
       "file": "06k-config-patch.js",
-      "startLine": 65587,
-      "endLine": 65795,
+      "startLine": 65598,
+      "endLine": 65806,
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边"
     },
     {
       "file": "07-autonomy.js",
-      "startLine": 65796,
-      "endLine": 68891,
+      "startLine": 65807,
+      "endLine": 68902,
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑"
     },
     {
       "file": "08-agent-runs.js",
-      "startLine": 68892,
-      "endLine": 72287,
+      "startLine": 68903,
+      "endLine": 72298,
       "note": "run 事件日志/恢复分级/runSubAgentCore"
     },
     {
       "file": "09b-replan-ledger.js",
-      "startLine": 72288,
-      "endLine": 72477,
+      "startLine": 72299,
+      "endLine": 72488,
       "note": "110-4a: 节点续点与重规划补丁账本(自 09-workflow.js 纯搬家)"
     },
     {
       "file": "09d-token-estimation.js",
-      "startLine": 72478,
-      "endLine": 72802,
+      "startLine": 72489,
+      "endLine": 72813,
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)"
     },
     {
       "file": "09-workflow.js",
-      "startLine": 72803,
-      "endLine": 77706,
+      "startLine": 72814,
+      "endLine": 77717,
       "note": "调度器/launchPersistedAgentRun/runOpenAiTurn"
     },
     {
       "file": "09c-thread-relay.js",
-      "startLine": 77707,
-      "endLine": 78191,
+      "startLine": 77718,
+      "endLine": 78202,
       "note": "M5-W bounded existing-thread relay contract, M3 agent-run snapshots, stable admission and execution receipts; late-bound execution/HTTP hooks"
     },
     {
       "file": "10-context-governance.js",
-      "startLine": 78192,
-      "endLine": 83708,
+      "startLine": 78203,
+      "endLine": 83719,
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种"
     },
     {
       "file": "11-native-tools.js",
-      "startLine": 83709,
-      "endLine": 89643,
+      "startLine": 83720,
+      "endLine": 89654,
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },
     {
       "file": "11b-file-text-io.js",
-      "startLine": 89644,
-      "endLine": 90238,
+      "startLine": 89655,
+      "endLine": 90249,
       "note": "单文件工具的文本 I/O 内核:编码嗅探/GB18030 编码、有界流式读、原子写、file_edit 未命中诊断;零出边(冻结对象 FileTextIo),不进依赖环"
     },
     {
       "file": "11c-file-visual-io.js",
-      "startLine": 90239,
-      "endLine": 90437
+      "startLine": 90250,
+      "endLine": 90448
     },
     {
       "file": "11d-media-inspection.js",
-      "startLine": 90438,
-      "endLine": 91011,
+      "startLine": 90449,
+      "endLine": 91042,
       "note": "Local dependency discovery, bounded audio measurement and parse-only syntax validation; built-ins only"
     },
     {
       "file": "11e-media-generation.js",
-      "startLine": 91012,
-      "endLine": 91639,
+      "startLine": 91043,
+      "endLine": 91670,
       "note": "Bounded Wan video, speech and sound generation with resumable video polling"
     },
     {
       "file": "11f-motion-reference.js",
-      "startLine": 91640,
-      "endLine": 91777,
+      "startLine": 91671,
+      "endLine": 91808,
       "note": "Optional offline motion worker and local motion library search"
     },
     {
       "file": "12-tool-dispatch.js",
-      "startLine": 91778,
-      "endLine": 96341,
+      "startLine": 91809,
+      "endLine": 96372,
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall"
     },
     {
       "file": "13f-native-tool-schemas.js",
-      "startLine": 96342,
-      "endLine": 98090,
+      "startLine": 96373,
+      "endLine": 98121,
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)"
     },
     {
       "file": "13-http-router.js",
-      "startLine": 98091,
-      "endLine": 100810,
+      "startLine": 98122,
+      "endLine": 100841,
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)"
     },
     {
       "file": "13b-api-domain-routes.js",
-      "startLine": 100811,
-      "endLine": 101922,
+      "startLine": 100842,
+      "endLine": 101953,
       "note": "第49波49f(A1): handleApi 域分组拆分第一批 — MCP/checkpoint·storage/steer 三组域路由"
     },
     {
       "file": "13c-overlay-routes.js",
-      "startLine": 101923,
-      "endLine": 102123,
+      "startLine": 101954,
+      "endLine": 102154,
       "note": "第53波 EC-B(53b):overlay 离线更新 API 编排层(precheck/apply/rollback/status,编排 Manage-Overlay.ps1 受测核心)"
     },
     {
       "file": "13d-core-domain-routes.js",
-      "startLine": 102124,
-      "endLine": 104521,
+      "startLine": 102155,
+      "endLine": 104552,
       "note": "第65波 EC-D 收口:session CRUD、question/permission/plan 干预、Agent Run 查询/事件/控制三组后端域路由"
     },
     {
       "file": "13e-pretender-index.js",
-      "startLine": 104522,
-      "endLine": 105448,
+      "startLine": 104553,
+      "endLine": 105479,
       "note": "第75c波 Pretender Mission/Intervention 可重建物化索引、revision cursor、ETag 与规模门"
     },
     {
       "file": "13i-steward-inbox.js",
-      "startLine": 105449,
-      "endLine": 107031,
+      "startLine": 105480,
+      "endLine": 107062,
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)"
     },
     {
       "file": "13j-steward-tool-base.js",
-      "startLine": 107032,
-      "endLine": 107696,
+      "startLine": 107063,
+      "endLine": 107727,
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)"
     },
     {
       "file": "13aa-steward-delivery.js",
-      "startLine": 107697,
-      "endLine": 107894,
+      "startLine": 107728,
+      "endLine": 107925,
       "note": "Bounded per-turn delivery evidence, file freshness and revision source projection via StewardHooks"
     },
     {
       "file": "13k-steward-threads.js",
-      "startLine": 107895,
-      "endLine": 109872,
+      "startLine": 107926,
+      "endLine": 109903,
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)"
     },
     {
       "file": "13l-steward-ops.js",
-      "startLine": 109873,
-      "endLine": 111580,
+      "startLine": 109904,
+      "endLine": 111611,
       "note": "第117波 T1(32 号文 §2.1 拆分):管家观察/决策/记忆/设置/内容管理族工具(零行为搬家自 13g)"
     },
     {
       "file": "13g-steward.js",
-      "startLine": 111581,
-      "endLine": 112108,
+      "startLine": 111612,
+      "endLine": 112139,
       "note": "第116波116c(117波 T1 拆分):/api/steward/* 域路由、记忆面板、工具门控壳与 StewardHooks 注册表(工具实现已前移至 13j/13k/13l)"
     },
     {
       "file": "13m-steward-runner-base.js",
-      "startLine": 112109,
-      "endLine": 112435,
+      "startLine": 112140,
+      "endLine": 112466,
       "note": "第117波 T2(32 号文 §5 拆分):管家回合运行器共享底座 —— 落盘面与回合层常量/写工具白名单/运行时内存态/停机唤醒/管家会话单例(零行为搬家自 13h)"
     },
     {
       "file": "13n-steward-arbiter.js",
-      "startLine": 112436,
-      "endLine": 113085,
+      "startLine": 112467,
+      "endLine": 113116,
       "note": "第117波 T2(32 号文 §5 拆分):116h 线程间仲裁 —— 并发位/同 cwd 写锁/预算/可解释排队/饥饿提升(零行为搬家自 13h)"
     },
     {
       "file": "13o-steward-runner-prompt.js",
-      "startLine": 113086,
-      "endLine": 113854,
+      "startLine": 113117,
+      "endLine": 113885,
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/递话预判/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)"
     },
     {
       "file": "13p-steward-runner-actions.js",
-      "startLine": 113855,
-      "endLine": 114791,
+      "startLine": 113886,
+      "endLine": 114822,
       "note": "第117波 T2(32 号文 §5 拆分):actions 执行与降级/116-2b 自理动作/id 人话化/熔断/收件箱消息装配(零行为搬家自 13h)"
     },
     {
       "file": "13q-steward-runner-turn.js",
-      "startLine": 114792,
-      "endLine": 116121,
+      "startLine": 114823,
+      "endLine": 116152,
       "note": "第117波 T2(32 号文 §5 拆分):回合入口 runStewardTurn/收件箱去抖驱动/到访与归档/117l D2 递话通道/acts 落定(零行为搬家自 13h)"
     },
     {
       "file": "13h-steward-runner.js",
-      "startLine": 116122,
-      "endLine": 116621,
+      "startLine": 116153,
+      "endLine": 116652,
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)"
     },
     {
       "file": "13l1-steward-resource-scope.js",
-      "startLine": 116622,
-      "endLine": 117135,
+      "startLine": 116653,
+      "endLine": 117166,
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用"
     },
     {
       "file": "13r-event-stream.js",
-      "startLine": 117136,
-      "endLine": 117549,
+      "startLine": 117167,
+      "endLine": 117580,
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)"
     },
     {
       "file": "13s-scheduler.js",
-      "startLine": 117550,
-      "endLine": 119179,
+      "startLine": 117581,
+      "endLine": 119210,
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗"
     },
     {
       "file": "13t-steward-schedule.js",
-      "startLine": 119180,
-      "endLine": 119731,
+      "startLine": 119211,
+      "endLine": 119762,
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环"
     },
     {
       "file": "13u-migration-center.js",
-      "startLine": 119732,
-      "endLine": 127250,
+      "startLine": 119763,
+      "endLine": 127281,
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
     },
     {
       "file": "13v-external-channel-protocols.js",
-      "startLine": 127251,
-      "endLine": 127461,
+      "startLine": 127282,
+      "endLine": 127492,
       "note": "External QQ/Feishu signed protocol normalization; pure built-in crypto helpers"
     },
     {
       "file": "13x-external-channel-delivery.js",
-      "startLine": 127462,
-      "endLine": 127626,
+      "startLine": 127493,
+      "endLine": 127657,
       "note": "Single bounded official QQ/Feishu reply delivery, explicit sent/failed/unknown outcomes"
     },
     {
       "file": "13y-external-bot-credentials.js",
-      "startLine": 127627,
-      "endLine": 127926,
+      "startLine": 127658,
+      "endLine": 127957,
       "note": "Bounded Windows DPAPI bot credential vault with explicit env precedence and credential revision CAS"
     },
     {
       "file": "13z-external-bot-discovery.js",
-      "startLine": 127927,
-      "endLine": 128022,
+      "startLine": 127958,
+      "endLine": 128053,
       "note": "Owner-initiated fixed official-host Feishu identity probe, bounded and never persisted"
     },
     {
       "file": "13ab-privacy-api.js",
-      "startLine": 128023,
-      "endLine": 128524,
+      "startLine": 128054,
+      "endLine": 128555,
       "note": "81-P2: token-authenticated security settings and recovery API"
     },
     {
       "file": "13w-external-bots.js",
-      "startLine": 128525,
-      "endLine": 130177,
+      "startLine": 128556,
+      "endLine": 130208,
       "note": "Opt-in owner remote control with durable inbox, execution and reply delivery worker"
     },
     {
       "file": "13w1-external-remote-views.js",
-      "startLine": 130178,
-      "endLine": 130729,
+      "startLine": 130209,
+      "endLine": 130760,
       "note": "C1 private typed source/protected view and volatile offer preparation; no public ingress or decision authority"
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "startLine": 130730,
-      "endLine": 131338,
+      "startLine": 130761,
+      "endLine": 131369,
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants"
     },
     {
       "file": "13ad-memory-cli-relay.js",
-      "startLine": 131339,
-      "endLine": 131582,
+      "startLine": 131370,
+      "endLine": 131613,
       "note": "Per-execution read-only memory relay for native CLI consumers"
     },
     {
       "file": "13ae-cli-business-services.js",
-      "startLine": 131583,
-      "endLine": 132052,
+      "startLine": 131614,
+      "endLine": 132083,
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks"
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "startLine": 132053,
-      "endLine": 132418,
+      "startLine": 132084,
+      "endLine": 132449,
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer"
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "startLine": 132419,
-      "endLine": 132696,
+      "startLine": 132450,
+      "endLine": 132727,
       "note": "M3-3: work-data-maintenance"
     },
     {
       "file": "13at-work-data-restore-uploads.js",
-      "startLine": 132697,
-      "endLine": 132719,
+      "startLine": 132728,
+      "endLine": 132750,
       "note": "K3 production restore-upload custody: host-owned sealed upload store with exclusive ownership re-checks and one job-bound private job/nonce handoff consumed by the cold restore worker; HTTP upload custody and the warm runtime keeper are wired, and a restore recovers into an independent fresh target whose private successor is started on that target root under the TEMP activation receipt (B2). The receipt remains a single-handoff TEMP record — never a migration, ownership or long-lived serving-root authority; the persistent boot-root preference is a separate record (B3)."
     },
     {
       "file": "13av-work-data-handoff-claim.js",
-      "startLine": 132720,
-      "endLine": 133209,
+      "startLine": 132751,
+      "endLine": 133240,
       "note": "M3-3: durable warm/cold handoff claim with exact identity CAS and fail-closed cleanup, plus the separate activation-v1 TEMP namespace that binds one committed restore to its canonical fresh target, target identity/authority, successor nonce, cold parent and source result proof with create-only writes and sha/dev/ino CAS removal; never a migration or ownership authority"
     },
     {
       "file": "13ah-work-data-setup.js",
-      "startLine": 133210,
-      "endLine": 133738,
+      "startLine": 133241,
+      "endLine": 133769,
       "note": "K3 authenticated setup jobs plus HTTP maintenance admission for enable, export, disable, restore, status, jobs and upload; restore admission requires the real worker and upload broker, resolves exactly one job-bound grant after directory and authority checks, and recovers into a separate fresh target whose private successor is then started on that target root under the TEMP activation receipt; the persistent source result still expresses no serving-root preference (restored target metadata only, no restartRoot or activation preference)"
     },
     {
       "file": "13ai-work-data-worker.js",
-      "startLine": 133739,
-      "endLine": 134208,
+      "startLine": 133770,
+      "endLine": 134239,
       "note": "K3 cold maintenance worker: authenticated private IPC plus proof of parent death before it touches the base, restore-upload handoff validation and execute()-only mutation; the parent reads no config or store, releases no ownership and switches no warm root"
     },
     {
       "file": "13aj-work-data-control.js",
-      "startLine": 134209,
-      "endLine": 134677,
+      "startLine": 134240,
+      "endLine": 134708,
       "note": "K3 durable single pending maintenance intent with its per-write receipts: a private issued receipt gates every update/removal, an interrupted write never authorizes the next mutation, and boot refuses unfinished intent/result state before normal recovery"
     },
     {
       "file": "13al-work-data-maintenance-http.js",
-      "startLine": 134678,
-      "endLine": 134859,
+      "startLine": 134709,
+      "endLine": 134890,
       "note": "K3 bounded cold-worker progress HTTP: loopback-only status transport whose caller has already proved parent death and current exclusive OS ownership; it opens no data root and starts no maintenance"
     },
     {
       "file": "13an-work-data-disposable-tree.js",
-      "startLine": 134860,
-      "endLine": 134904,
+      "startLine": 134891,
+      "endLine": 134935,
       "note": "K3 disposal of the owned disposable native rehearsal tree: requires the real native namespace census plus WorkDataTree's private identity proof and refuses any capture above the existing 96 MB bound instead of omitting tail, stream or unknown objects"
     },
     {
       "file": "13ak-work-data-cold-operations.js",
-      "startLine": 134905,
-      "endLine": 135569,
+      "startLine": 134936,
+      "endLine": 135600,
       "note": "K3 cold operation bodies for the fresh maintenance worker: backup, restore and rehearsal run on host-supplied real owner lifetimes and the reviewed snapshot/codec/native owners; never starts a normal server or changes process-global paths"
     },
     {
       "file": "13am-work-data-maintenance-runtime.js",
-      "startLine": 135570,
-      "endLine": 136233,
+      "startLine": 135601,
+      "endLine": 136264,
       "note": "K3 warm/cold process composition: warm capture/activation, cold runCold and successor maintenance; in production the successor is WorkDataRuntimeHost startSuccessorMaintenance driving the prepare/complete two-phase handoff into a fresh serve that must re-prove the same listener and authority, while runSuccessor remains only the legacy harness path; only a reviewed production host may configure it"
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "startLine": 136234,
-      "endLine": 137699,
+      "startLine": 136265,
+      "endLine": 137730,
       "note": "M3-4 committed-message text index owner"
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "startLine": 137700,
-      "endLine": 137981,
+      "startLine": 137731,
+      "endLine": 138012,
       "note": "M3-4 authorized UI/model/MCP fulltext consumers"
     },
     {
       "file": "13ba-media-image-contract.js",
-      "startLine": 137982,
-      "endLine": 138363,
+      "startLine": 138013,
+      "endLine": 138394,
       "note": "M4 bounded in-memory image contract; production media owners unbound"
     },
     {
       "file": "13bb-media-derived-store.js",
-      "startLine": 138364,
-      "endLine": 138579,
+      "startLine": 138395,
+      "endLine": 138610,
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending"
     },
     {
       "file": "13bc-media-image-processor.js",
-      "startLine": 138580,
-      "endLine": 138893,
+      "startLine": 138611,
+      "endLine": 138924,
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending"
     },
     {
       "file": "13bd-media-image-service.js",
-      "startLine": 138894,
-      "endLine": 139198,
+      "startLine": 138925,
+      "endLine": 139229,
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending"
     },
     {
       "file": "13be-media-image-host.js",
-      "startLine": 139199,
-      "endLine": 139780,
+      "startLine": 139230,
+      "endLine": 139811,
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending"
     },
     {
       "file": "13aq-work-data-native-adapters.js",
-      "startLine": 139781,
-      "endLine": 140535,
+      "startLine": 139812,
+      "endLine": 140566,
       "note": "K1 reviewed production native/fullSnapshot adapter building blocks; operation caps false"
     },
     {
       "file": "13ar-work-data-verifier-entry.js",
-      "startLine": 140536,
-      "endLine": 140577,
+      "startLine": 140567,
+      "endLine": 140608,
       "note": "K2 private IPC verifier entry; no runtime configure or public worker capability"
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "startLine": 140578,
-      "endLine": 140855,
+      "startLine": 140609,
+      "endLine": 140886,
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted"
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "startLine": 140856,
-      "endLine": 141080,
+      "startLine": 140887,
+      "endLine": 141111,
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority"
     },
     {
       "file": "13ax-work-data-attachment-upload.js",
-      "startLine": 141081,
-      "endLine": 141152,
+      "startLine": 141112,
+      "endLine": 141183,
       "note": "M3 attachments: registers the sealed-upload hook through WorkDataAttachmentUploadHooks so 13-http-router keeps no static edge to the attachment runtime; derived media work is not wired"
     },
     {
       "file": "13au-work-data-runtime-host.js",
-      "startLine": 141153,
-      "endLine": 142312,
+      "startLine": 141184,
+      "endLine": 142343,
       "note": "K3 checked SourceKeeper production host: loading the module only installs the maintenance-runtime hooks and performs no acquisition, configure, IO, ready probe or process startup; startServer calls acquireServe/configureServe explicitly. installWarm installs the snapshot descriptor as upload-only (worker:false) and sets no worker capability; once activated, the warm runtime exposes the cold worker according to live readiness. One fresh-root activation owner is installed on those hooks from the claim owner's activation-v1 TEMP namespace (same TEMP root and native flush, never a parallel instance) and is role-scoped: the cold worker writes and inspects the receipt, the successor/warm inspects and removes it by CAS, so a private successor can serve the committed target root. download and crashClaim remain unavailable, and restore is not completed in this process. It also installs one idempotent boot-root preference owner from the already-loaded 13aw (created with the user home and the same native flush, never replaced; a missing module only turns the post-ready preference write into diagnosis)."
     },
     {
       "file": "14-main.js",
-      "startLine": 142313,
-      "endLine": 143662,
+      "startLine": 142344,
+      "endLine": 143693,
       "note": "main()/module.exports"
     }
   ]

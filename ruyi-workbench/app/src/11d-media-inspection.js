@@ -27,6 +27,26 @@ const MediaInspection = (() => {
     video_limits_exceeded: 'The video exceeds the local frame decoding limits. Adaptive scans at most 6000 frames. Request a window or an overview instead.',
   });
   const videoFailure = code => ({ ok: false, code, error: VIDEO_FAILURES[code] });
+  // 先说这一次错在哪、该怎么写,再附完整规则:只念规则时,模型会把几种写法混着连试好几次。
+  function videoOptionsFailure(args, maxFrames) {
+    const given = keys => keys.filter(key => args[key] !== undefined && args[key] !== false).join(', ');
+    const whole = 'For stills over the whole clip use as:image, videoMode:overview and frameCount.';
+    let problem = '';
+    if (args.videoMode === 'frames') {
+      const extra = given(['startSeconds', 'intervalSeconds', 'frameCount', 'subtitleStream', 'priorityRanges', 'includeTrackInfo']);
+      const range = [args.endFrame, args.firstFrame, args.overviewCount ?? 0];
+      const asked = range.every(Number.isSafeInteger) ? range[0] - range[1] + range[2] : 0;
+      if (extra) problem = `videoMode:frames does not take ${extra}. ${whole}`;
+      else if (asked > maxFrames) problem = `videoMode:frames returns every frame of the range: ${asked} asked, at most ${maxFrames} here. ${whole}`;
+    } else {
+      const extra = given(['firstFrame', 'endFrame', 'overviewCount']);
+      if (extra) problem = `Only videoMode:frames takes ${extra}. ${whole}`;
+      else if (args.frameCount > maxFrames) problem = `frameCount is at most ${maxFrames} here.`;
+    }
+    const failure = videoFailure('video_options_invalid');
+    return problem ? { ...failure, error: `${problem} ${failure.error}` } : failure;
+  }
+
   const isVideoPath = file => VIDEO_FORMATS.has(nodePath.extname(file).toLowerCase());
 
   function videoTargets({ startSeconds = 0, frameCount = 3, intervalSeconds = 1 }) {
@@ -161,20 +181,20 @@ const MediaInspection = (() => {
   async function videoFrames(file, args = {}, signal, bytes) {
     const format = VIDEO_FORMATS.get(nodePath.extname(file).toLowerCase());
     if (!format) return videoFailure('video_format_unsupported');
+    const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
     const indexed = args.videoMode === 'frames', adaptive = args.videoMode === 'adaptive';
-    if (args.videoMode === 'native' || (!adaptive && args.priorityRanges !== undefined)) return videoFailure('video_options_invalid');
-    if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoFailure('video_options_invalid');
+    if (args.videoMode === 'native' || (!adaptive && args.priorityRanges !== undefined)) return videoOptionsFailure(args, maxFrames);
+    if (!indexed && ['firstFrame', 'endFrame', 'overviewCount'].some(k => args[k] !== undefined)) return videoOptionsFailure(args, maxFrames);
     const visual = args.as === 'image' || args.as === undefined;
     const useOverview = !visual || args.videoMode === 'overview' || (args.as === 'image' && !args.videoMode &&
       args.startSeconds === undefined && args.intervalSeconds === undefined && args.frameCount === undefined);
-    const maxFrames = args.protectedVideo ? 4 : MAX_VIDEO_FRAMES;
     const count = args.frameCount ?? (args.protectedVideo ? 4 : 12);
     const encoding = (useOverview || indexed || adaptive) && visual && !args.protectedVideo ? 'jpeg' : 'png';
-    if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoFailure('video_options_invalid');
+    if (visual && (!Number.isInteger(count) || count < 1 || count > maxFrames)) return videoOptionsFailure(args, maxFrames);
     const request = indexed ? indexedVideoRequest(args, maxFrames, encoding)
       : adaptive ? adaptiveVideoRequest(args, count, encoding)
       : useOverview ? { count: visual ? count : 0, ...(encoding === 'jpeg' ? { encoding } : {}) } : videoTargets(args);
-    if (!request) return videoFailure('video_options_invalid');
+    if (!request) return videoOptionsFailure(args, maxFrames);
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) return videoFailure('video_source_invalid');
     signal?.throwIfAborted();
     if (args.subtitleStream !== undefined) return videoSubtitles(format, args, bytes, signal);

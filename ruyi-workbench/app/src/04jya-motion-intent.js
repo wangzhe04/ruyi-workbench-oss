@@ -310,5 +310,5 @@ const RuyiMotionIntent=(()=>{
     if (plan.skeleton==='g1skel34' && (fix.lockFeet || fix.repairScene || fix.repairBiomechanics || fix.targets)) return;
     return {clips:[{source:master.path}],...fix,expectedSources:{[master.path]:master.sha256}};
   }
-  return Object.freeze({maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
+  return Object.freeze({optionKeys,maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
 })();

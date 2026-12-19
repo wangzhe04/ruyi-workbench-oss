@@ -110,6 +110,20 @@ test('seek-based overview stills carry the source hash only outside privacy mode
   assert.equal(metadata.rlink, undefined);
 });
 
+test('a refused video request says what was wrong with it before it lists the rules', async () => {
+  const api = load(() => assert.fail('decoder must not run'));
+  const said = async args => (await api.videoFrames('clip.mp4', { as: 'image', ...args }, undefined, media)).error;
+  const range = { videoMode: 'frames', firstFrame: 0, endFrame: 60 };
+  assert.match(await said(range), /^videoMode:frames returns every frame of the range: 60 asked, at most 24 here\. .*videoMode:overview and frameCount/);
+  assert.match(await said({ ...range, endFrame: 4, overviewCount: 1, protectedVideo: true }), /: 5 asked, at most 4 here\./);
+  assert.match(await said({ ...range, frameCount: 8, includeTrackInfo: false }), /^videoMode:frames does not take frameCount\./);
+  assert.match(await said({ videoMode: 'frames', startSeconds: 0, frameCount: 6, intervalSeconds: 0.5 }), /^videoMode:frames does not take startSeconds, intervalSeconds, frameCount\./);
+  assert.match(await said({ videoMode: 'overview', overviewCount: 8 }), /^Only videoMode:frames takes overviewCount\./);
+  assert.match(await said({ videoMode: 'overview', frameCount: 25 }), /^frameCount is at most 24 here\./);
+  for (const odd of [{ endFrame: 3, firstFrame: 9 }, { endFrame: 4, overviewCount: '0' }, { endFrame: '60' }, { endFrame: undefined }])
+    assert.match(await said({ ...range, ...odd }), /^Use startSeconds/, JSON.stringify(odd));
+});
+
 test('video argument, source, and cancellation failures happen before starting the decoder', async () => {
   const api = load(() => assert.fail('decoder must not run'));
   assert.equal(api.isVideoPath('clip.WEBM'), true);

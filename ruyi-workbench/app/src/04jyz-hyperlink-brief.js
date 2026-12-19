@@ -56,6 +56,17 @@ const RuyiMotionBrief=(()=>{
   function create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,resolveRef,delivered,problem,search,auditionFields,tools}) {
     const scope=sha(stable([dir,identity,ctx.session?.id||'']));
     const invalid=(message,extra)=>problem('brief',message,extra);
+    // Say which field was wrong. A list of rules alone makes a model try the same brief again and again.
+    const known=[...intent.optionKeys,'phases','transition','patch','timeMap','suggestTimeMap'];
+    const strange=brief=>{
+      if (!brief || typeof brief!=='object' || Array.isArray(brief)) return '';
+      if (brief.prompt!==undefined) return brief.patch===undefined && (brief.timeMap??brief.suggestTimeMap)!==undefined?
+        'A timing edit takes no prompt. ':brief.patch===undefined && brief.phases!==undefined?
+        'With phases there is no prompt for the whole take: each phase may have its own. ':
+        'Put prompt beside brief, not inside it: {action:"brief",prompt,brief}. ';
+      const names=Object.keys(brief).filter(k=>!known.includes(k) && /^[A-Za-z]{1,32}$/.test(k)).slice(0,5);
+      return names.length?'brief has no field '+names.join(', ')+'. ':'';
+    };
     const name=(id,step)=>'brief-'+id+'-'+String(step).padStart(2,'0')+'.json';
     const hash=v=>sha(stable(v));
     const identify=plan=>hash({scope,plan});
@@ -631,7 +642,7 @@ const RuyiMotionBrief=(()=>{
         initial={intent:body,...stock};
       } else {
         const body=revision.compile(brief,prompt,qualityLimits,sha);
-        if (!body || Buffer.byteLength(stable(body))>32768) return invalid('Check the brief fields, units and limits. '+
+        if (!body || Buffer.byteLength(stable(body))>32768) return invalid(strange(brief)+'Check the brief fields, units and limits. '+
           (Array.isArray(brief?.phases) && brief.phases.some(p=>p?.prompt!==undefined)?
             'A phase prompt is one English line of at most '+sequence.promptMax+' characters, and edits take none. ':'')+
           (brief?.showAll!==undefined?'showAll is a boolean and does not combine with query. ':'')+'See hyperlink capabilities.');
