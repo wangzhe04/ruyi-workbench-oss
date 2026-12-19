@@ -135,7 +135,8 @@ async function waitFor(fn, tries = 60, gap = 150) {
           const runs = await Promise.all(ids.map((id,i)=>getRun(parents[i],id)));
           return runs.every(run=>run?.nodes?.length===6 && run.nodes.slice(0,2).every(n=>n.status==='waiting_resource')
             && run.nodes.slice(2).every(n=>n.status==='succeeded'));
-        }, 80, 100);
+          // 慢机器上十二次写入本身就要好几秒;真被读者挡住时,等多久都不会完成。
+        }, 300, 100);
         ok(!!parallel, 'W3 round '+round+' twelve independent writes done while six readers are still parked');
         ok(parents.every((_,t)=>[2,3,4,5].every(i=>{
           const name='CREW-'+round+'-'+t+'-'+i;
