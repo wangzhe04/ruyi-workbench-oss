@@ -142262,9 +142262,10 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
 
 if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   // Windows accepts either separator in TEMP. Keep the canonical path checks of the claim and the upload
-  // custody (including rejection of dot segments) at their boundary.
+  // custody (including rejection of dot segments) at their boundary. The separator decides, not the platform
+  // name: tests on Linux set that name to win32, and their paths keep the slash.
   const osTemp=require('node:os').tmpdir();
-  const ownTemp=process.platform==='win32'?WorkDataServeUploadBootstrap.longTemp(osTemp.replaceAll('/','\\')):osTemp;
+  const ownTemp=require('node:path').sep==='\\'?WorkDataServeUploadBootstrap.longTemp(osTemp.replaceAll('/','\\')):osTemp;
   const serveUploads=WorkDataServeUploadBootstrap.create({temp:ownTemp});
   Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun});
   // One handoff claim instance for the whole process: the host, 13ai and 13am all
