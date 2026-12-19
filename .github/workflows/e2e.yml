@@ -34,14 +34,24 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: node dev-harness/external-bot-credentials.e2e.js
       # 第46波46a: unit 快通道(node:test,秒级)—— run-all 内也会跑,此处单独一步求最早反馈。
+      # The runner's own TEMP is an 8.3 short name (RUNNER~1). Work data refuses directories whose name is
+      # not their real path, so tests that build fixtures under TEMP need the long one. release-dryrun keeps
+      # the short TEMP on purpose: there the packaged program itself has to start with it.
       - name: Unit tests (node --test)
         working-directory: ${{ github.workspace }}
+        timeout-minutes: 40
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: node --test "dev-harness/unit/*.test.js"
       # 第46波46b: run-all 自带失败重试一次 + [flaky] 标记。
       # 注:hosted Windows runner 仅 2 vCPU,串行是刻意选择(并行实测会被静默杀进程,见第38波);
       # 本地开发机可用 --parallel 4,全量反馈 ~25min -> 个位数分钟。
       - name: Run e2e suite
         working-directory: ${{ github.workspace }}
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: node dev-harness/run-all.js
       - name: Upload failure log on failure
         if: failure()

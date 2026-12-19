@@ -4,6 +4,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), fsp = require('node:fs/promises'),
   path = require('node:path'), os = require('node:os'), crypto = require('node:crypto'), vm = require('node:vm');
 const { constBlock, functionBlock } = require('../lib/source-slice');
+const { windowsOnly } = require('../lib/windows-only');
 const SRC = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 function load() {
@@ -119,7 +120,7 @@ test('owner replaceInto clears the candidate uploads and rewrites the plaintext 
   assert.deepEqual(await fsp.readFile(path.join(target, 'file_0123456789abcdef', 'a.bin')), original);
   assert.equal(await f.runtime('attachment').has('file_0123456789abcdef'), true);
 });
-test('owner unseals into another root without touching the sealed source', async t => {
+test('owner unseals into another root without touching the sealed source', windowsOnly, async t => {
   const f = await fixture(t), original = Buffer.from('candidate restore bytes');
   await f.put('file_0123456789abcdef/a.bin', original);
   await f.owner().sealAll();

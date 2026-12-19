@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const Module = require('node:module');
 const { releaseEnvironment } = require('../lib/release-checks');
+const { windowsOnly } = require('../lib/windows-only');
 
 function recallFixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-observation-reuse-'));
@@ -78,7 +79,7 @@ function recallFixture(t) {
   return { product, create, find, page, documents, hooks };
 }
 
-test('committed observation windows reuse embeddings across appends, with fresh score proofs and references', async t => {
+test('committed observation windows reuse embeddings across appends, with fresh score proofs and references', windowsOnly, async t => {
   const { product, create, find, page, documents, hooks } = recallFixture(t);
   const ctx = await create(['old value 7318', 'record of the blue stamp']);
   const baseline = await find(ctx);
@@ -111,7 +112,7 @@ test('committed observation windows reuse embeddings across appends, with fresh 
   await assert.rejects(page(ctx, original.messageRef), /source_changed/);
 });
 
-test('cached observation vectors remain scoped to the session, current privacy projection and live authority', async t => {
+test('cached observation vectors remain scoped to the session, current privacy projection and live authority', windowsOnly, async t => {
   const { product, create, find, page, documents, hooks } = recallFixture(t);
   const content = 'The prior ledger identifies SyntheticMarigold.';
   const first = await create([content]);

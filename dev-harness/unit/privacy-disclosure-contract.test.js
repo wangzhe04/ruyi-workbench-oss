@@ -7,6 +7,7 @@ const data = path.join(root, 'data'), work = path.join(root, 'work'); fs.mkdirSy
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), data));
 const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'PrivacyLocalDriveProbe', 'PrivacyRecipientHooks', 'toolCall', 'mutateConfig', 'readConfig', 'createSession', 'FileTextIo', 'privacyQueryDrives'], { withEval: true });
 const f = require('../lib/privacy-test-fixture').fixture();
+const { windowsOnly } = require('../lib/windows-only');
 app.PrivacyCore.configHooks.sealLocal = f.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = f.vault.openLocal;
 const api = app.PrivacyGateway;
 let serial = 0;
@@ -51,7 +52,7 @@ test('three modes deny registered scripts, HTTP, arbitrary MCP and native-name b
   }, mode);
 });
 
-test('UNC and mapped Network/Unknown drives are denied before target filesystem calls or full payload restoration', async () => {
+test('UNC and mapped Network/Unknown drives are denied before target filesystem calls or full payload restoration', windowsOnly, async () => {
   await scoped(async ctx => {
     const payload = api.active().scope.protectValue('synthetic-payload-not-released', 'INTERNAL');
     let probes = 0; const original = app.PrivacyRecipientHooks.queryDrives;

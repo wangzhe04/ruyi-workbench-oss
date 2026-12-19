@@ -6,6 +6,7 @@ const {test}=require('node:test');
 const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
 const {EventEmitter}=require('node:events');
 const {constBlock,functionBlock,sliceBlock}=require('../lib/source-slice');
+const { windowsOnly } = require('../lib/windows-only');
 const sourceDir=path.resolve(__dirname,'../../ruyi-workbench/app/src');
 const read=name=>fs.readFileSync(path.join(sourceDir,name),'utf8');
 const names=['01j-local-crypto.js','01i-privacy-rules.js','01h-privacy-core.js','13ba-media-image-contract.js','13bc-media-image-processor.js','13bd-media-image-service.js','13be-media-image-host.js','13ag-work-data-maintenance.js','13u-migration-center.js','13au-work-data-runtime-host.js'];
@@ -84,7 +85,7 @@ function fixture({verification}={}){
   return{api,ctx,children,keepers,prepare,abortActive,cleanOwner,desktopClose,stats:()=>({verifications,kills,opens,closes})};
 }
 
-test('uninitialized and pending verification create no helper; real admission covers the unresolved owner',async()=>{
+test('uninitialized and pending verification create no helper; real admission covers the unresolved owner', windowsOnly, async()=>{
   const verification=deferred(),f=fixture({verification}),hooks=f.api.WorkDataMaintenanceHooks;
   a.equal(f.api.MediaImageHooks.helperMayStillRun(),false);a.equal(hooks.helperMayStillRun(),false);a.equal(f.stats().verifications,0);
   const controller=new AbortController(),pending=f.prepare(controller.signal);void pending.catch(()=>{});
@@ -92,21 +93,21 @@ test('uninitialized and pending verification create no helper; real admission co
   controller.abort();verification.resolve();await a.rejects(pending,error=>error.code==='privacy.image_cancelled');a.equal(hooks.status().admitted,0);
 });
 
-test('resolved clean owner stays cached across environment changes without creating or granting another worker',async()=>{
+test('resolved clean owner stays cached across environment changes without creating or granting another worker', windowsOnly, async()=>{
   const f=fixture();await f.cleanOwner();
   a.equal(f.api.MediaImageHooks.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),false);
   f.ctx.process.env.RUYI_MEDIA_RUNTIME_ROOT=path.resolve('different-runtime');f.ctx.process.env.RUYI_MEDIA_OCR_LANGUAGE='en-US';
   await f.cleanOwner();a.equal(f.stats().verifications,1,'original cached owner is retained');a.equal(f.children.length,0);
 });
 
-test('cached initialization rejection is not unknown helper and does not retry under changed configuration',async()=>{
+test('cached initialization rejection is not unknown helper and does not retry under changed configuration', windowsOnly, async()=>{
   const verification=deferred(),f=fixture({verification});
   const pending=f.prepare();void pending.catch(()=>{});await until(()=>f.stats().verifications===1);verification.reject(Error('synthetic verification failure'));
   await a.rejects(pending);f.ctx.process.env.RUYI_MEDIA_RUNTIME_ROOT=path.resolve('different-runtime');await a.rejects(f.prepare());
   a.equal(f.stats().verifications,1);a.equal(f.children.length,0);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),false);
 });
 
-test('real cached processor abort permanently propagates unknown after source/token release and late child close',async()=>{
+test('real cached processor abort permanently propagates unknown after source/token release and late child close', windowsOnly, async()=>{
   const f=fixture();await f.abortActive();
   a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),true);
   a.equal(f.api.local(),false);a.equal(f.api.migration(),false);a.equal(f.keepers.length,2,'genuine media and serve unknown keepers');
@@ -131,7 +132,7 @@ test('resolved owner query missing, throwing or non-false is fail closed through
   }
 });
 
-test('malformed or throwing hook query fails closed and the original serve observer retains that uncertainty',async()=>{
+test('malformed or throwing hook query fails closed and the original serve observer retains that uncertainty', windowsOnly, async()=>{
   const f=fixture();await f.cleanOwner();const hooks=f.api.MediaImageHooks,maintenance=f.api.WorkDataMaintenanceHooks;
   const original=hooks.helperMayStillRun;hooks.helperMayStillRun=42;a.equal(maintenance.helperMayStillRun(),true);
   hooks.helperMayStillRun=()=>undefined;a.equal(maintenance.helperMayStillRun(),true);
@@ -141,13 +142,13 @@ test('malformed or throwing hook query fails closed and the original serve obser
   a.equal(maintenance.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),true,'serve owner never clears retained unknown');
 });
 
-test('maintenance waiting still rejects fresh admission after media uncertainty',async()=>{
+test('maintenance waiting still rejects fresh admission after media uncertainty', windowsOnly, async()=>{
   const f=fixture();await f.abortActive();const hooks=f.api.WorkDataMaintenanceHooks,lease=hooks.begin();
   a.equal(hooks.accepting(),false);await a.rejects(hooks.fresh('media-image',()=>a.fail('fresh callback must not run')),error=>error.code==='work_data.maintenance_busy');
   a.equal(hooks.status().admitted,0);lease.resume();a.equal(hooks.helperMayStillRun(),true,'resuming maintenance cannot erase media unknown');
 });
 
-test('Desktop transport refuses retire, finished and exit after genuine media unknown and late close',{skip:!hasDesktop},async()=>{
+test('Desktop transport refuses retire, finished and exit after genuine media unknown and late close',{skip:!hasDesktop||windowsOnly.skip},async()=>{
   const f=fixture();await f.abortActive();f.children[0].emit('exit',0);f.children[0].emit('close',0);await tick();
   const result=await f.desktopClose();
   a.equal(result.frames.some(row=>row.kind==='finished'),false,'permanent media unknown must not be announced finished');a.deepEqual(result.exits,[]);
@@ -156,7 +157,7 @@ test('Desktop transport refuses retire, finished and exit after genuine media un
   a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);
 });
 
-test('Desktop normal close still accepts an initialized clean owner',{skip:!hasDesktop},async()=>{
+test('Desktop normal close still accepts an initialized clean owner',{skip:!hasDesktop||windowsOnly.skip},async()=>{
   const f=fixture();await f.cleanOwner();const result=await f.desktopClose();
   a.equal(result.stopError,undefined);a.equal(result.stopResult,true);a.equal(result.frames.some(row=>row.kind==='finished'),true);a.deepEqual(result.exits,[0]);a.equal(result.status.phase,'retired');
   // The synthetic exit records a request; its later continuation is not native proof.

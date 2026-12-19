@@ -16,23 +16,23 @@ async function fixture(t,bindHost='127.0.0.1'){
  const workerHooks={},state={ready:true,helpers:false,retired:false,creates:[],starts:[],exits:[],reads:0,fresh:0};
  const host={process:{pid:12345,ppid:88,env:{}},workerHooks,claim:state.claim,legacyNoClaim:state.claim===undefined,workerApi:{create:args=>{state.creates.push(args);return {start:async value=>{state.starts.push(value);return {ready:Promise.resolve()};},runCold:async()=>({phase:'cancelled'})};},spawnCold:()=>{throw Error('unexpected spawn');},processChannel:()=>({parentConnected:()=>false}),waitForProcessExit:async()=>{}},
   httpApi:{create:()=>{throw Error('unexpected cold HTTP');}},resultApi:Result,controlApi:Control,
-  base:async()=>base,canonical:async value=>p.resolve(value).toLowerCase(),acquire:async()=>ownership,readAuthority:async()=>{state.reads++;return Manifest.create({base}).readActive();},operations:()=>({execute:async()=>{throw Error('unexpected execute');}}),
+  base:async()=>base,canonical:GenuineOwnership.canonicalRoot,acquire:async()=>ownership,readAuthority:async()=>{state.reads++;return Manifest.create({base}).readActive();},operations:()=>({execute:async()=>{throw Error('unexpected execute');}}),
   assertOwnership:(owner,requested)=>sourceKeeper.assertExclusive(owner)&&GenuineOwnership.owns(owner,requested),withColdSource:(context,work)=>scoped(context.ownership,work),withWarmSource:(_request,work)=>scoped(ownership,work),
   adaptersReady:()=>state.ready,helperMayStillRun:()=>state.helpers,isRetired:()=>state.retired===true,
   retiredReceipt:()=>state.retired===true?{phase:'retired',admitted:0,writers:0,dirty:0,busy:{}}:null,
   stopUncommitted:async()=>{},exit:async code=>state.exits.push(code),command:mode=>({command:process.execPath,args:['fixture',mode]}),startFreshServe:async()=>{state.fresh++;}};
  const runtime=Runtime.create(host),context={base,ownership,server,listener:{host:bindHost,port:server.address().port}};return {root,base,host,runtime,context,state,workerHooks,server,ownership};
 }
-test('missing real adapter capability captures actual owner/readResult but never advertises start',async t=>{
+test('missing real adapter capability captures actual owner/readResult but never advertises start', async t=>{
  const f=await fixture(t);f.state.ready=false;assert.equal(await f.runtime.captureServe(f.context),false);assert.equal(f.runtime.activateServe(),false);assert.equal(f.workerHooks.start,undefined);assert.equal(typeof f.workerHooks.readResult,'function');assert.equal(await f.workerHooks.readResult(),null);assert.equal(f.state.creates.length,0);
 });
-test('only exact true readiness and false helper status can advertise a worker',async t=>{
+test('only exact true readiness and false helper status can advertise a worker', async t=>{
  for(const mode of ['truthy','helper-unknown']){const f=await fixture(t);if(mode==='truthy')f.state.ready='yes';else f.state.helpers=undefined;assert.equal(await f.runtime.captureServe(f.context),false);assert.equal(f.workerHooks.start,undefined);}
 });
 test('actual listener port host and captured OS-owner root must agree',async t=>{
  for(const change of [f=>f.context.listener.port++,f=>f.context.listener.host='::1',f=>f.context.ownership={roots:[f.root]}]){const f=await fixture(t);change(f);await assert.rejects(()=>f.runtime.captureServe(f.context));assert.equal(f.workerHooks.start,undefined);}
 });
-test('ordinary non-loopback serve remains live without acquiring a loopback maintenance capability',async t=>{
+test('ordinary non-loopback serve remains live without acquiring a loopback maintenance capability', async t=>{
  const f=await fixture(t,'0.0.0.0');
  assert.equal(await f.runtime.captureServe(f.context),false);
  assert.equal(f.server.listening,true);assert.equal(f.server.address().address,'0.0.0.0');
@@ -49,7 +49,7 @@ test('ordinary non-loopback serve remains live without acquiring a loopback main
  await assert.rejects(()=>f.runtime.completeSuccessor(),{code:'work_data_setup.successor_not_prepared'});
  await assert.rejects(()=>f.runtime.captureServe(f.context),{code:'work_data_setup.runtime_already_bound'});
 });
-test('ordinary unsupported capture still requires its exact live port, complete shape and genuine OS owner',async t=>{
+test('ordinary unsupported capture still requires its exact live port, complete shape and genuine OS owner', async t=>{
  for(const mutate of [f=>f.context.listener.port++,f=>f.context.ownership={roots:[f.root]},
   f=>f.context.listener.extra=true,f=>f.context.listener.host=' 0.0.0.0']){
   const f=await fixture(t,'0.0.0.0');mutate(f);
@@ -64,31 +64,31 @@ test('ordinary unsupported capture still requires its exact live port, complete 
   assert.throws(()=>f.runtime.activateServe(),{code:'work_data_setup.runtime_not_captured'});
  }
 });
-test('handshake may start after drain but old process exits only on exactly retired admission',async t=>{
+test('handshake may start after drain but old process exits only on exactly retired admission', async t=>{
  const f=await fixture(t);assert.equal(await f.runtime.captureServe(f.context),true);assert.equal(f.workerHooks.start,undefined);f.runtime.activateServe();await f.workerHooks.start({id:'a'.repeat(48)});assert.equal(f.state.starts.length,1);
  const core=f.state.creates[0];for(const retired of [false,'retired',undefined]){f.state.retired=retired;await assert.rejects(()=>core.exitParent(),{code:'work_data_setup.handoff_not_retired'});}
  assert.equal(f.state.exits.length,0);f.state.retired=true;await core.exitParent();assert.deepEqual(f.state.exits,[0]);
 });
-test('readiness loss closed listener and duplicate capture cannot launch a new child',async t=>{
+test('readiness loss closed listener and duplicate capture cannot launch a new child', async t=>{
  const f=await fixture(t);await f.runtime.captureServe(f.context);f.runtime.activateServe();f.state.ready=false;await assert.rejects(()=>f.workerHooks.start({}),{code:'work_data_setup.worker_unavailable'});f.state.ready=true;
  await assert.rejects(()=>f.runtime.captureServe(f.context),{code:'work_data_setup.runtime_already_bound'});await new Promise(resolve=>f.server.close(resolve));await assert.rejects(()=>f.workerHooks.start({}),{code:'work_data_setup.listener_changed'});assert.equal(f.state.starts.length,0);
 });
-test('bounded nested native cause inspection permanently latches helper uncertainty before finally',async t=>{
+test('bounded nested native cause inspection permanently latches helper uncertainty before finally', async t=>{
  const f=await fixture(t),cause=Object.freeze({helperMayStillRun:true}),error=Object.freeze(Object.assign(Error('opaque native failure'),{cause:{cause}}));
  await assert.rejects(()=>f.runtime.guardNative(async()=>{throw error;}),value=>value===error);assert.equal(f.runtime.helperMayStillRun(),true);assert.equal(await f.runtime.captureServe(f.context),false);assert.equal(f.workerHooks.start,undefined);
 });
-test('ordinary startup refuses pending intent before any manifest/config read or startup write',async t=>{
+test('ordinary startup refuses pending intent before any manifest/config read or startup write', async t=>{
  const f=await fixture(t),control=p.join(f.base,'.work-data');await io.mkdir(control);const bytes=JSON.stringify({schema:1,id:'a'.repeat(48),operation:'enable',phase:'prepared',createdAt:new Date().toISOString(),expectedAuthority:{generation:0,id:null,mode:'plain',sha256:null},backup:{path:p.join(f.root,'backup'),sha256:'b'.repeat(64)},candidate:null});await io.writeFile(p.join(control,'maintenance-v1.json'),bytes);
  await assert.rejects(()=>f.runtime.inspectBoot({base:f.base,ownership:f.ownership}),{code:'work_data_setup.intent_pending'});assert.equal(f.state.reads,0);assert.equal(await io.readFile(p.join(control,'maintenance-v1.json'),'utf8'),bytes);assert.equal(fs.existsSync(p.join(f.base,'last-start-error.json')),false);
 });
-test('unknown stages and control entries block ordinary boot without mkdir repair or deletion',async t=>{
+test('unknown stages and control entries block ordinary boot without mkdir repair or deletion', async t=>{
  for(const name of ['.active-v1.stage-'+'a'.repeat(48)+'.json',Result.STAGE+'retained.json','UNKNOWN']){const f=await fixture(t),control=p.join(f.base,'.work-data');await io.mkdir(control);await io.writeFile(p.join(control,name),'PRESERVE');
   await assert.rejects(()=>f.runtime.inspectBoot({base:f.base,ownership:f.ownership}),{code:'work_data_setup.boot_control_pending'});assert.equal(f.state.reads,0);assert.deepEqual(await io.readdir(control),[name]);}
 });
-test('new absent ordinary base needs no directory creation to pass readonly pending gate',async t=>{
+test('new absent ordinary base needs no directory creation to pass readonly pending gate', async t=>{
  const f=await fixture(t);await io.rmdir(f.base);assert.equal(await f.runtime.inspectBoot({base:f.base,ownership:f.ownership}),true);assert.equal(fs.existsSync(f.base),false);assert.equal(f.state.reads,0);
 });
-test('cold and successor commands cannot fall into warm serve or trust user-forged strict-port options',async t=>{
+test('cold and successor commands cannot fall into warm serve or trust user-forged strict-port options', async t=>{
  const f=await fixture(t);await f.runtime.captureServe(f.context);await assert.rejects(()=>f.runtime.runCold(),{code:'work_data_setup.worker_unavailable'});assert.equal(f.runtime.strictSamePort({host:'127.0.0.1',port:1234}),false);assert.equal(f.state.fresh,0);
 });
 test('successor requires live parent IPC and exact bounded schema before normal serve entry',async t=>{
@@ -155,7 +155,7 @@ test('successor preparation registers exactly one strict-port options object and
  await assert.rejects(()=>f.runtime.prepareSuccessor(successorChannel(f,successorInput(f)),{base:f.base}),{code:'work_data_setup.successor_unavailable'});
  await assert.rejects(()=>f.runtime.completeSuccessor(),{code:'work_data_setup.successor_not_captured'});
 });
-test('successor completion never publishes serve-ready without a captured warm server and a readable matching result',async t=>{
+test('successor completion never publishes serve-ready without a captured warm server and a readable matching result', async t=>{
  const hole=await fixture(t),emptySent=[],emptyChannel=successorChannel(hole,successorInput(hole),{send:async message=>emptySent.push(message)});
  await assert.rejects(()=>hole.runtime.completeSuccessor(),{code:'work_data_setup.successor_not_prepared'});
  await hole.runtime.prepareSuccessor(emptyChannel,{base:hole.base});
@@ -184,7 +184,7 @@ test('successor preparation runs before the single production configure and keep
  await assert.rejects(()=>hooks.completeSuccessor(),{code:'work_data_setup.successor_not_captured'});
  await assert.rejects(()=>hooks.prepareSuccessor(successorChannel(f,successorInput(f)),{base:f.base}),{code:'work_data_setup.successor_unavailable'});
 });
-test('production warm and cold entries require a claim API and inject that exact capability',async t=>{
+test('production warm and cold entries require a claim API and inject that exact capability', async t=>{
  const f=await fixture(t);delete f.host.legacyNoClaim;
  await f.runtime.captureServe(f.context);
  assert.throws(()=>f.runtime.activateServe(),{code:'work_data_setup.claim_unavailable'});
@@ -226,7 +226,7 @@ test('cold operation body forwards the bounded claim capability from the worker 
  assert.equal(seen.claim,capability,'the worker-built finish/abandon capability must travel unchanged');
  assert.deepEqual(Object.keys(seen.claim).sort(),['abandon','finish']);
 });
-test('exitParent needs a real retired receipt and never a boolean promotion',async t=>{
+test('exitParent needs a real retired receipt and never a boolean promotion', async t=>{
  const f=await fixture(t);f.host.isRetired=()=>true;delete f.host.retiredReceipt;
  const runtime=Runtime.create(f.host);
  await runtime.captureServe(f.context);runtime.activateServe();
@@ -239,7 +239,7 @@ test('exitParent needs a real retired receipt and never a boolean promotion',asy
   assert.equal(g.state.exits.length,0);
  }
 });
-test('ordinary boot classifies the handoff claim only after the intent gate and cleans just inert or complete records',async t=>{
+test('ordinary boot classifies the handoff claim only after the intent gate and cleans just inert or complete records', async t=>{
  for(const [outcome,code] of [['absent',null],['inert',null],['complete','work_data_setup.handoff_completion_unverified'],['pending','work_data_setup.handoff_pending'],['armed','work_data_setup.boot_control_pending']]){
   const f=await fixture(t),removed=[],seen=[],receipt={base:f.base,name:'claim-v1.json',sha256:'a'.repeat(64),dev:'1',ino:'2'};
   f.host.claim={classify:async args=>{seen.push(args);return outcome;},inspect:async()=>({present:true,receipt}),
@@ -293,7 +293,7 @@ const claimHelpers=()=>{
  return {setup,record,own,writeResult};
 };
 const {setup:claimSetup,own:ownClaim,writeResult:writeClaimResult}=claimHelpers();
-test('real 13av keeps a claim when the stored result belongs to another job',async t=>{
+test('real 13av keeps a claim when the stored result belongs to another job', async t=>{
  const ctx=await claimSetup(t);
  await ownClaim(ctx,'a'.repeat(48));await writeClaimResult(ctx,{id:'d'.repeat(48)});
  const before=await ctx.claim.inspect({base:ctx.base});assert.equal(before.present,true);
@@ -312,7 +312,7 @@ test('real 13av keeps a claim when the stored result belongs to another job',asy
  assert.equal(after.receipt.sha256,before.receipt.sha256,'the stale result must leave the record byte-identical');
  assert.equal(after.receipt.dev,before.receipt.dev);assert.equal(after.receipt.ino,before.receipt.ino);
 });
-test('real 13av cleans the claim for the one matching owned result',async t=>{
+test('real 13av cleans the claim for the one matching owned result', async t=>{
  const ctx=await claimSetup(t);
  await ownClaim(ctx,'a'.repeat(48));await writeClaimResult(ctx,{id:'a'.repeat(48)});
  const before=await ctx.claim.inspect({base:ctx.base});assert.equal(before.present,true);
@@ -321,7 +321,7 @@ test('real 13av cleans the claim for the one matching owned result',async t=>{
  assert.equal((await ctx.claim.inspect({base:ctx.base})).present,false,'a matching owned result is the only completion proof');
 });
 
-test('a private normal successor retires a strictly verified completed claim while its cold parent is alive',async t=>{
+test('a private normal successor retires a strictly verified completed claim while its cold parent is alive', async t=>{
  const ctx=await claimSetup(t,{probe:()=>true});
  await ownClaim(ctx,'a'.repeat(48));await writeClaimResult(ctx);
  let reads=0;
@@ -333,7 +333,7 @@ test('a private normal successor retires a strictly verified completed claim whi
  assert.equal(reads,2,'the private successor verifies its expected result and rechecks it before retirement');
  assert.equal((await ctx.claim.inspect({base:ctx.base})).present,false);
 });
-test('ordinary boot never treats the same live cold process as an owned crash',async t=>{
+test('ordinary boot never treats the same live cold process as an owned crash', async t=>{
  const ctx=await claimSetup(t,{probe:()=>true});await ownClaim(ctx,'a'.repeat(48));await writeClaimResult(ctx);
  const before=await ctx.claim.inspect({base:ctx.base}),result=await io.readFile(p.join(ctx.base,'.work-data',Result.NAME));
  const runtime=Runtime.create(ctx.f.host);
@@ -341,7 +341,7 @@ test('ordinary boot never treats the same live cold process as an owned crash',a
  const after=await ctx.claim.inspect({base:ctx.base});assert.equal(after.receipt.sha256,before.receipt.sha256);
  assert.deepEqual(await io.readFile(p.join(ctx.base,'.work-data',Result.NAME)),result);
 });
-test('ordinary owned recovery rejects missing replaced tampered stale or predating result evidence',async t=>{
+test('ordinary owned recovery rejects missing replaced tampered stale or predating result evidence', async t=>{
  for(const mode of ['missing-backup','replaced-backup','tampered-backup','stale-authority','predating-result']){
   const ctx=await claimSetup(t);await ownClaim(ctx,'a'.repeat(48));const raw=await writeClaimResult(ctx),value=JSON.parse(raw);
   const resultFile=p.join(ctx.base,'.work-data',Result.NAME),backupBytes=await io.readFile(value.backup.path);
@@ -358,7 +358,7 @@ test('ordinary owned recovery rejects missing replaced tampered stale or predati
   if(mode.endsWith('backup')&&mode!=='tampered-backup')assert.deepEqual(await io.readFile(value.backup.path+'.retained'),backupBytes);
  }
 });
-test('owned recovery rechecks result proof intent control names ownership and native uncertainty during verification',async t=>{
+test('owned recovery rechecks result proof intent control names ownership and native uncertainty during verification', async t=>{
  for(const mode of ['result-replacement','intent','control-stage','ownership','helper']){
   const ctx=await claimSetup(t);await ownClaim(ctx,'a'.repeat(48));const raw=await writeClaimResult(ctx),value=JSON.parse(raw);
   const before=await ctx.claim.inspect({base:ctx.base});let reads=0;
@@ -378,14 +378,14 @@ test('owned recovery rechecks result proof intent control names ownership and na
   if(mode==='control-stage')assert.equal(await io.readFile(p.join(ctx.base,'.work-data','.active-v1.stage-preserve'),'utf8'),'PRESERVE');
  }
 });
-test('a completed owned claim without a recovery owner has no generic removal fallback',async t=>{
+test('a completed owned claim without a recovery owner has no generic removal fallback', async t=>{
  const ctx=await claimSetup(t);await ownClaim(ctx,'a'.repeat(48));await writeClaimResult(ctx);
  ctx.f.host.claim={...ctx.claim,recoverCompleted:undefined,remove:async()=>assert.fail('unverified generic removal is forbidden')};
  const before=await ctx.claim.inspect({base:ctx.base}),runtime=Runtime.create(ctx.f.host);
  await assert.rejects(runtime.inspectBoot({base:ctx.f.base,ownership:ctx.f.ownership}),{code:'work_data_setup.handoff_completion_unverified'});
  assert.equal((await ctx.claim.inspect({base:ctx.base})).receipt.sha256,before.receipt.sha256);
 });
-test('boot never replaces the first claim receipt with a later phase observed during classification',async t=>{
+test('boot never replaces the first claim receipt with a later phase observed during classification', async t=>{
  const ctx=await claimSetup(t),value={schema:1,base:ctx.base,baseIdentity:ctx.baseIdentity,id:'a'.repeat(48),nonce:'b'.repeat(64),parentPid:88,childPid:77777,operation:'export',serve:{host:'127.0.0.1',port:ctx.f.context.listener.port},phase:'armed',createdAt:'2026-10-01T00:00:00.000Z',updatedAt:'2026-10-01T00:00:00.000Z'};
  const first=await ctx.claim.write(value);let second;
  ctx.f.host.claim={...ctx.claim,classify:async observation=>{const outcome=await ctx.claim.classify(observation);second=await ctx.claim.write({...value,phase:'committed',updatedAt:'2026-10-01T00:00:01.000Z'},first);return outcome;}};
@@ -393,7 +393,7 @@ test('boot never replaces the first claim receipt with a later phase observed du
  await assert.rejects(runtime.inspectBoot({base:ctx.f.base,ownership:ctx.f.ownership}),{code:'work_data_claim.claim_changed'});
  const after=await ctx.claim.inspect({base:ctx.base});assert.equal(after.value.phase,'committed');assert.equal(after.receipt.sha256,second.sha256);
 });
-test('real 13av claim survives an unfinished intent and is never classified',async t=>{
+test('real 13av claim survives an unfinished intent and is never classified', async t=>{
  const ctx=await claimSetup(t),control=p.join(ctx.f.base,'.work-data');await io.mkdir(control,{recursive:true});
  const intent=Buffer.from(JSON.stringify({schema:1,id:'e'.repeat(48),operation:'enable',phase:'prepared',createdAt:'2026-10-01T00:00:00.000Z',
   expectedAuthority:{generation:0,id:null,mode:'plain',sha256:null},backup:{path:p.join(ctx.f.root,'backup'),sha256:'f'.repeat(64)},candidate:null}));
@@ -774,7 +774,7 @@ const countingResult=()=>{
 };
 const seenClaim=()=>{const seen=[];return {seen,api:{classify:async observation=>{seen.push(observation);return 'absent';},
   inspect:async()=>({present:false}),write:async()=>assert.fail('boot never writes a claim'),remove:async()=>true}};};
-test('activation successor boot never inspects or reads a result on the target and reports no digest',async t=>{
+test('activation successor boot never inspects or reads a result on the target and reports no digest', async t=>{
  // The target really carries a valid result record: the activation boot must ignore it.
  const f=await fixture(t),handed=await recordHandoff(f,{operation:'export'}),store=activationStore();
  const result=countingResult(),claim=seenClaim(),value=await activationValue(f);
@@ -797,7 +797,7 @@ test('activation successor boot never inspects or reads a result on the target a
  assert.equal(claim.seen.length,1,'a refused boot never classifies with an invented digest');
  assert.equal(handed.id,'a'.repeat(48));
 });
-test('non-activation boot keeps its exact result inspection and digest',async t=>{
+test('non-activation boot keeps its exact result inspection and digest', async t=>{
  // A successor without activation still inspects and reads the result record.
  const f=await fixture(t),handed=await recordHandoff(f,{operation:'export'});
  const result=countingResult(),claim=seenClaim(),store=activationStore();
@@ -819,7 +819,7 @@ test('non-activation boot keeps its exact result inspection and digest',async t=
  assert.deepEqual(second.calls,{create:1,inspect:1,read:1});
  assert.equal(other.id,'a'.repeat(48));
 });
-test('ordinary boot keeps its presence-only inspection and never touches activation',async t=>{
+test('ordinary boot keeps its presence-only inspection and never touches activation', async t=>{
  const f=await fixture(t),handed=await recordHandoff(f,{operation:'export'});
  const result=countingResult(),claim=seenClaim(),store=activationStore(),value=await activationValue(f);
  f.host.resultApi=result.api;f.host.claim=claim.api;
@@ -832,7 +832,7 @@ test('ordinary boot keeps its presence-only inspection and never touches activat
  assert.equal(store.calls.inspect.length,0,'ordinary serve must not inspect activation');
  assert.equal(store.calls.remove.length,0,'ordinary serve must not remove activation');
 });
-test('successor completion proves the receipt and target authority, then consumes it by CAS',async t=>{
+test('successor completion proves the receipt and target authority, then consumes it by CAS', async t=>{
  const run=async(f,{send,store,preference,sequence=[]}={})=>{
   const owner=store||activationStore({sequence}),sent=[],value=await activationValue(f);
   owner.rows.set(value.base,{value,receipt:sealRecord(value)});
@@ -880,7 +880,7 @@ test('successor completion proves the receipt and target authority, then consume
 // B3: the committed restore target becomes the boot preference only after
 // serve-ready, and only for an activation handoff.
 // ---------------------------------------------------------------------------
-test('activation completion writes one exact boot preference after serve-ready, then consumes the receipt',async t=>{
+test('activation completion writes one exact boot preference after serve-ready, then consumes the receipt', async t=>{
  const run=async(f,{send,store,preference,sequence=[]}={})=>{
   const owner=store||activationStore({sequence}),sent=[],value=await activationValue(f);
   owner.rows.set(value.base,{value,receipt:sealRecord(value)});
@@ -910,7 +910,7 @@ test('activation completion writes one exact boot preference after serve-ready, 
  assert.equal(r.owner.calls.remove[0].sha256,r.receipt.sha256,'the activation CAS still uses the prepare receipt');
  assert.equal(r.reads(),0,'no target result is read to build the preference');
 });
-test('an identical boot preference is never rewritten and the handoff still completes',async t=>{
+test('an identical boot preference is never rewritten and the handoff still completes', async t=>{
  const f=await fixture(t),sequence=[],preference=rootPreferenceStore({sequence}),existing=await preferenceValue(f);
  const seeded=Object.freeze({base:existing.base,sha256:'f'.repeat(64),dev:'33',ino:'44'});
  preference.rows.set(existing.base,{value:existing,receipt:seeded});
@@ -927,7 +927,7 @@ test('an identical boot preference is never rewritten and the handoff still comp
  assert.equal(sent.length,1);
  assert.equal(owner.calls.remove.length,1,'the activation receipt is still consumed');
 });
-test('a different boot preference is replaced by CAS with the inspected receipt',async t=>{
+test('a different boot preference is replaced by CAS with the inspected receipt', async t=>{
  const f=await fixture(t),sequence=[],preference=rootPreferenceStore({sequence}),existing=await preferenceValue(f);
  const stale={...existing,resultId:'d'.repeat(48)},seeded=Object.freeze({base:existing.base,sha256:'e'.repeat(64),dev:'33',ino:'44'});
  preference.rows.set(existing.base,{value:stale,receipt:seeded});
@@ -941,7 +941,7 @@ test('a different boot preference is replaced by CAS with the inspected receipt'
  assert.deepEqual(plain(preference.calls.write[0].value),await preferenceValue(f));
  assert.equal(preference.calls.write[0].previous,seeded,'the current receipt is the CAS precondition');
 });
-test('a failed or unreadable preference owner never withdraws ready or blocks the activation CAS',async t=>{
+test('a failed or unreadable preference owner never withdraws ready or blocks the activation CAS', async t=>{
  for(const failure of ['write','inspect']){
   const f=await fixture(t),sequence=[],preference=rootPreferenceStore({sequence}),value=await activationValue(f);
   preference[failure]=async()=>{throw Object.assign(Error('modeled preference failure'),{code:'work_data_root.write_failed'});};
@@ -956,7 +956,7 @@ test('a failed or unreadable preference owner never withdraws ready or blocks th
   assert.equal(owner.rows.size,0);
  }
 });
-test('a missing preference owner leaves the activation handoff unchanged',async t=>{
+test('a missing preference owner leaves the activation handoff unchanged', async t=>{
  const f=await fixture(t),owner=activationStore(),sent=[],value=await activationValue(f);
  owner.rows.set(value.base,{value,receipt:sealRecord(value)});
  const host={...f.host,activation:owner};
@@ -968,7 +968,7 @@ test('a missing preference owner leaves the activation handoff unchanged',async 
  assert.equal(sent.length,1);
  assert.equal(owner.calls.remove.length,1);
 });
-test('a non-activation completion never inspects or writes a boot preference',async t=>{
+test('a non-activation completion never inspects or writes a boot preference', async t=>{
  const f=await fixture(t),preference=rootPreferenceStore(),sent=[];
  const runtime=Runtime.create({...f.host,rootPreference:preference});
  await runtime.prepareSuccessor(successorChannel(f,successorInput(f),{send:async message=>sent.push(message)}),{base:f.base});
@@ -990,7 +990,7 @@ test('a restore handoff without an activation owner never starts a source succes
  assert.deepEqual(preference.calls,{inspect:[],write:[],order:[],validate:[]},'no preference is validated or written without a committed activation');
  assert.equal((await waitStatus(state)).job.error,'work_data_setup.activation_unavailable');
 });
-test("the store's own codec is the only preference judge",async t=>{
+test("the store's own codec is the only preference judge", async t=>{
  // (a) The store refuses the record: nothing is inspected or written, and the
  // handoff still completes with the activation receipt consumed.
  const f=await fixture(t),sequence=[],preference=rootPreferenceStore({sequence,verdict:false}),value=await activationValue(f);
@@ -1091,7 +1091,7 @@ test('3A: successor preparation admits only an exact recovered segment',async t=
   await assert.rejects(()=>f.runtime.prepareSuccessor(successorChannel(f,successorInput(f,{recovered})),{base:f.base}),{code:'work_data_setup.successor_input_invalid'},JSON.stringify(recovered));
  }
 });
-test('3A: a recovered successor boots without a result, refuses a live claim and a result for its own job',async t=>{
+test('3A: a recovered successor boots without a result, refuses a live claim and a result for its own job', async t=>{
  const f=await fixture(t),result=countingResult(),claim=seenClaim();f.host.resultApi=result.api;f.host.claim=claim.api;
  const runtime=Runtime.create(f.host);
  await runtime.prepareSuccessor(successorChannel(f,successorInput(f,{recovered:{operation:'enable',error:'work_data_setup.preparation_failed'}})),{base:f.base});
@@ -1107,7 +1107,7 @@ test('3A: a recovered successor boots without a result, refuses a live claim and
  await third.prepareSuccessor(successorChannel(own,successorInput(own,{id:handed.id,recovered:{operation:'export',error:'work_data_setup.preparation_failed'}})),{base:own.base});
  await assert.rejects(()=>third.inspectBoot({base:own.base,ownership:own.ownership}),{code:'work_data_setup.successor_result_changed'});
 });
-test('3A: recovered completion proves the unchanged source authority, publishes the failed job and then serve-ready',async t=>{
+test('3A: recovered completion proves the unchanged source authority, publishes the failed job and then serve-ready', async t=>{
  const f=await fixture(t),sent=[];f.host.readAuthority=async()=>({generation:0,id:null,mode:'plain',proof:{sha256:null}});
  const runtime=Runtime.create(f.host);
  await runtime.prepareSuccessor(successorChannel(f,successorInput(f,{recovered:{operation:'disable',error:'work_data_setup.preparation_failed',reason:'work_data_setup.backup_filesystem_unsupported'}}),

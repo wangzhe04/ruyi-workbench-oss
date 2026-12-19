@@ -2,6 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),vm=require('node:vm');
 const {fixture,password,hash,read}=require('../lib/work-data-full-snapshot-fixture');
 const {functionBlock}=require('../lib/source-slice');
+const { windowsOnly } = require('../lib/windows-only');
 test('a non-empty capsule tree reaches the snapshot only through its portable owner', async t => {
  const { createBackupOwnerFixture } = require('../lib/migration-backup-owner-fixture');
  const f = await fixture(t), capsuleRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-capsule-unit-'));
@@ -187,7 +188,7 @@ test('sealed attachment payloads are carried byte-exact instead of parsed as use
  await f.owner(f.b).restore({serialized:sealed.serialized,password,target});f.state.target=null;
  for(const [relative,text] of Object.entries(files))assert.equal(await fsp.readFile(path.join(target,...relative.split('/')),'utf8'),text);
 });
-test('actual direct-DPAPI auxiliary owner preserves historical source files and rewraps every record for a different simulated account',async t=>{
+test('actual direct-DPAPI auxiliary owner preserves historical source files and rewraps every record for a different simulated account', windowsOnly, async t=>{
  const f=await fixture(t),bot=f.api.ExternalBotCredentials.create({root:f.base}),connection={id:'bot_one',platform:'qq',appId:'app_one',tenantId:'tenant_one',botUserId:'',enabled:false};await bot.save(connection,{set:{botSecret:'BOT_PRIVATE'},remove:[],expectedRevision:(await bot.inspect(connection)).credentialRevision});
  const original=await fsp.readFile(path.join(f.base,'external-bot-credentials.json'));await f.write('external-bot-credentials.json.prev',original);const shot=await f.owner().seal({password,appVersion:'3.0.1',generation:0}),opened=await f.api.WorkDataRecovery.open(shot.serialized,password);try{assert.equal(opened.snapshot.auxiliaries.length,2);}finally{opened.release();}
  const target=path.join(f.root,'restored-bots');f.state.target=target;await f.owner(f.b).restore({serialized:shot.serialized,password,target});f.state.target=null;f.context.LocalSecretCrypto=f.b;const recovered=f.api.ExternalBotCredentials.create({root:target});assert.equal((await recovered.read(connection)).botSecret,'BOT_PRIVATE');assert.deepEqual(await fsp.readFile(path.join(f.base,'external-bot-credentials.json')),original);
@@ -227,7 +228,7 @@ test('a complete manifest-selected base restores its original namespace and cold
  const header=JSON.parse(await fsp.readFile(path.join(authority.root,'work-data-key-v1.json'),'utf8')),cold=f.api.WorkDataKeys.create({protector:f.b,enabled:()=>true,store:{read:async()=>header}}),descriptor=f.api.WorkDataMigrationCodecs.describe('sessions/sess_active.json');const store=f.fx.store.createText({...descriptor,file:()=>path.join(authority.root,'sessions','sess_active.json'),keys:cold,enabled:()=>true,writeJson:f.fx.atomicWriteJson});assert.equal(await store.read(),'{"id":"sess_active","private":"ACTIVE"}');
 });
 
-test('typed direct-DPAPI source coverage is mandatory even when a forged package remains cryptographically valid',async t=>{
+test('typed direct-DPAPI source coverage is mandatory even when a forged package remains cryptographically valid', windowsOnly, async t=>{
  const f=await fixture(t),bot=f.api.ExternalBotCredentials.create({root:f.base}),connection={id:'bot_one',platform:'qq',appId:'app',tenantId:'tenant',botUserId:'',enabled:false};await bot.save(connection,{set:{botSecret:'REQUIRED_AUX'},remove:[],expectedRevision:(await bot.inspect(connection)).credentialRevision});const shot=await f.owner().seal({password,appVersion:'3.0.1',generation:0}),opened=await f.api.WorkDataRecovery.open(shot.serialized,password);let forged;try{opened.snapshot.auxiliaries=[];forged=await f.api.WorkDataRecovery.seal(opened.snapshot,password);}finally{opened.release();}const target=path.join(f.root,'aux-absent'),before=f.state.native.length;await assert.rejects(()=>f.owner(f.b).restore({serialized:forged,password,target}),{code:'work_data_full.auxiliary_missing'});assert.equal(f.state.native.length,before);assert.equal(fs.existsSync(target),false);
 });
 
@@ -235,7 +236,7 @@ test('unknown mixed NDJSON and escaped/truncated work-data carriers cannot be si
  for(const text of ['{"w":2,"e":{"instanceId":"unknown"}}\n{"ok":true}\n','{"\\u0077orkData":2','{"workData":3}\n{"i":0,"e":{}}\n']){const f=await fixture(t);await f.write('unmapped.ndjson',text);await assert.rejects(()=>f.owner().seal({password,appVersion:'3.0.1',generation:0}),{code:'work_data_full.special_owner_required'});assert.equal(await fsp.readFile(path.join(f.base,'unmapped.ndjson'),'utf8'),text);}
 });
 
-test('captured external owner keeps its fixed file while the unchanged default follows rebased paths',async t=>{
+test('captured external owner keeps its fixed file while the unchanged default follows rebased paths', windowsOnly, async t=>{
  const f=await fixture(t),owner=f.api.ExternalBotCredentials.create({root:f.base}),connection={id:'bot_one',platform:'qq',appId:'app',tenantId:'tenant',botUserId:'',enabled:false};await owner.save(connection,{set:{botSecret:'FIXED'},remove:[],expectedRevision:(await owner.inspect(connection)).credentialRevision});
  const second=path.join(f.root,'second-root');await fsp.mkdir(second);f.paths.data=second;await f.api.ExternalBotCredentials.save(connection,{set:{botSecret:'DEFAULT'},remove:[],expectedRevision:(await f.api.ExternalBotCredentials.inspect(connection)).credentialRevision});assert.equal((await owner.read(connection)).botSecret,'FIXED');assert.equal((await f.api.ExternalBotCredentials.read(connection)).botSecret,'DEFAULT');
  for(const options of [{},null,{file:null},{root:''},{file:path.join(f.base,'x'),root:f.base},{unknown:1}])assert.throws(()=>f.api.ExternalBotCredentials.create(options),{code:'external_credentials.recovery_owner_invalid'});

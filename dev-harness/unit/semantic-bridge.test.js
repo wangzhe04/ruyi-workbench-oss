@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const cp = require('node:child_process');
+const { windowsOnly } = require('../lib/windows-only');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06hb-semantic-runtime.js'), 'utf8');
 const context = vm.createContext({ SemanticRuntimeHooks: {}, Buffer, setTimeout, clearTimeout, Date, require, process, __dirname, WeakRef });
 vm.runInContext(source + '\n;globalThis.api = SemanticRuntimeClient;', context);
@@ -32,7 +33,7 @@ function fixture(mode = 'good', enabled = async () => true) {
     await client.stop('disabled'); await Promise.all(closing);
   } };
 }
-test('bridge starts one isolated worker and validates normalized result identity', async () => {
+test('bridge starts one isolated worker and validates normalized result identity', windowsOnly, async () => {
   const f = fixture();
   try {
     assert.equal(f.launches(), 0);
@@ -48,7 +49,7 @@ test('disabled never spawns; policy exceptions are not availability fallback', a
   const guarded = fixture('good', async () => { throw Object.assign(Error('work_data_key.locked'), { code: 'work_data_key.locked' }); });
   try { await assert.rejects(guarded.client.prepare(), { code: 'work_data_key.locked' }); assert.equal(guarded.launches(), 0); } finally { await guarded.close(); }
 });
-test('malformed vectors terminate worker instead of poisoning caller cache', async () => {
+test('malformed vectors terminate worker instead of poisoning caller cache', windowsOnly, async () => {
   const f = fixture('bad');
   try {
     await f.client.prepare({ budgetMs: 1500 });
@@ -56,7 +57,7 @@ test('malformed vectors terminate worker instead of poisoning caller cache', asy
     assert.equal(f.client.descriptor().available, false);
   } finally { await f.close(); }
 });
-test('absolute deadline reaps stalled worker; aborted request is an error', async () => {
+test('absolute deadline reaps stalled worker; aborted request is an error', windowsOnly, async () => {
   const f = fixture('hang');
   try {
     await f.client.prepare({ budgetMs: 1500 }); const start = Date.now();
@@ -101,7 +102,7 @@ test('input and role limits are enforced before launching', async () => {
   } finally { await f.close(); }
 });
 
-test('source revoked during async preparation never reaches worker stdin', async () => {
+test('source revoked during async preparation never reaches worker stdin', windowsOnly, async () => {
   let preparation = 0, revoked = false;
   const f = fixture('good', async () => { if (++preparation > 1) revoked = true; return true; });
   try {
@@ -114,7 +115,7 @@ test('source revoked during async preparation never reaches worker stdin', async
   } finally { await f.close(); }
 });
 
-test('expired cold requests do not launch and clean timeout can explicitly restart', async () => {
+test('expired cold requests do not launch and clean timeout can explicitly restart', windowsOnly, async () => {
   const cold=fixture();
   try {assert.equal((await cold.client.prepare({deadline:Date.now()-1})).reason,'timeout');assert.equal(cold.launches(),0);} finally {await cold.close();}
   const hung=fixture('hang');

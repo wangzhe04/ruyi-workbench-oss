@@ -4,6 +4,7 @@ const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require
 const repoSource = path.join(process.cwd(), 'ruyi-workbench/app/src');
 const draft = process.env.RUYI_ROOT_CANDIDATE_DIR || (fs.existsSync(path.join(__dirname, '01z-work-data-root-authority.js')) ? __dirname : repoSource);
 const { functionBlock, constBlock, sliceBlock } = require(path.join(process.cwd(), 'dev-harness/lib/source-slice'));
+const { windowsOnly } = require('../lib/windows-only');
 function source(name) {
   let text = fs.readFileSync(fs.existsSync(path.join(draft, name)) ? path.join(draft, name) : path.join(repoSource, name), 'utf8');
   if (process.env.RUYI_ROOT_NEGATIVE === 'missing-bind' && name === '13-http-router.js') text = text.replace('    await WorkDataRootHooks.bind(ownership);', '');
@@ -224,7 +225,7 @@ test('one-shot config-reading CLI commands acquire/select first and keep ownersh
   }
 });
 
-test('independent challenge: case-equivalent physical generation names retain private hardlink identity protection', async () => {
+test('independent challenge: case-equivalent physical generation names retain private hardlink identity protection', windowsOnly, async () => {
   const f = await fixture();
   const upper = path.join(path.dirname(f.active), path.basename(f.active).toUpperCase());
   await fsp.rename(f.active, upper);
@@ -236,7 +237,7 @@ test('independent challenge: case-equivalent physical generation names retain pr
   assert.equal(await guards(f).isSensitiveHardlinkAlias(alias), true);
 });
 
-test('independent challenge: case-equivalent GENERATIONS container does not classify ordinary uploads hardlinks as private', async () => {
+test('independent challenge: case-equivalent GENERATIONS container does not classify ordinary uploads hardlinks as private', windowsOnly, async () => {
   const f = await fixture();
   const parent = path.dirname(f.active), upper = path.join(path.dirname(parent), 'GENERATIONS');
   await fsp.rename(parent, upper);

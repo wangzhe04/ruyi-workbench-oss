@@ -1005,6 +1005,19 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       return false;
     }catch{return true;}
   }
+  // Windows sets TEMP to the 8.3 spelling (C:\Users\RUNNER~1\...) for long account names. The claim
+  // compares every directory with its real path, so it needs the long spelling. Only a chain
+  // of real directories is respelled: a junction or symlink keeps its name and is still refused.
+  function longTemp(temp,sync=require('node:fs')){
+    if(!/~\d/.test(temp))return temp;
+    try{
+      let cursor=p.parse(temp).root;
+      for(const part of temp.slice(cursor.length).split(p.sep).filter(Boolean)){
+        cursor=p.join(cursor,part);const stat=sync.lstatSync(cursor);if(!stat.isDirectory()||stat.isSymbolicLink())return temp;
+      }
+      return sync.realpathSync.native(temp);
+    }catch{return temp;}
+  }
   function create({ownership=ServerOwnership,hostApi=WorkDataRuntimeHost,proc=process,temp=osApi.tmpdir(),inspectNative=nativeHelperMayStillRun}={}){
     if(!ownership||['acquire','canonicalRoot','isLease','owns','createSourceKeeper','isSourceKeeper'].some(k=>typeof ownership[k]!=='function')||typeof hostApi?.create!=='function'
       ||!proc||!Number.isSafeInteger(proc.pid)||proc.pid<1||typeof temp!=='string'||!p.isAbsolute(temp)||typeof inspectNative!=='function')throw fail('host_invalid');
@@ -1092,7 +1105,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
     function inspect(owner){const row=issued.get(owner);return row?Object.freeze({installed:row.installed,uploadRoot:row.uploadRoot,sourceHeld:ownership.owns(owner,row.base),uploadOwnerHeld:row.uploadRoot!==null&&ownership.owns(owner,row.uploadRoot),reason:row.reason,phase:row.phase,uncertain:unknown||row.uncertain,worker:false,crashClaim:false,activation:false}):null;}
     return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect});
   }
-  return Object.freeze({create});
+  return Object.freeze({create,longTemp});
 })(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'));
 
 if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
@@ -1100,7 +1113,7 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun});
   // One handoff claim instance for the whole process: the host, 13ai and 13am all
   // read and remove the same TEMP record, and the readonly boot gate classifies it
-  // before configure. Installing it performs no IO and starts no process; an existing
+  // before configure. Installing it only looks up a short TEMP name and starts no process; an existing
   // instance is never replaced, and an absent claim/verifier module leaves it unset
   // (the worker then stays unready instead of inventing a parallel owner).
   try{
@@ -1109,7 +1122,7 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
       const temp = require('node:os').tmpdir();
       // Windows accepts either separator in TEMP. Keep the claim's canonical
       // path checks (including rejection of dot segments) at the boundary.
-      const claimTemp = process.platform === 'win32' ? temp.replaceAll('/', '\\') : temp;
+      const claimTemp = process.platform === 'win32' ? WorkDataServeUploadBootstrap.longTemp(temp.replaceAll('/', '\\')) : temp;
       WorkDataMaintenanceRuntimeHooks.claim=WorkDataHandoffClaim.create({temp:claimTemp,flush:directories=>native.flush(directories)});
     }
   }catch{ /* No synthetic claim: a missing adapter leaves the worker unready. */ }

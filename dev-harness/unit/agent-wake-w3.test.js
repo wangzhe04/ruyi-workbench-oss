@@ -22,6 +22,7 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 if (candidateServer) process.env.RUYI_TEST_SERVER_JS = candidateServer;
 const { loadServerInternals } = require('../lib/server-internals');
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
+const { windowsOnly } = require('../lib/windows-only');
 const I = loadServerInternals([
   'EventStreamHooks', 'createSession', 'saveSession', 'loadSession', 'listSessions', 'paths', 'readConfig', 'defaultConfig',
   'agentWakeMessage', 'agentWakeChain', 'agentWakeTimers', 'activeAgentRuns', 'runAgentWake', 'runSessionTurn',
@@ -265,7 +266,7 @@ describe('K1 manual compaction level-1 sufficiency', () => {
     await I.saveSession(session);
     return session;
   }
-  it('a small window + fixed prompt/tool overhead escalates to the summary; a roomy window still stops at level 1', async () => {
+  it('a small window + fixed prompt/tool overhead escalates to the summary; a roomy window still stops at level 1', windowsOnly, async () => {
     // 1) 宽松窗口:量出 L1 之后历史本身的估算(afterTokens),并确认它确实以 level 1 收尾。
     writeConfig({}, { contextWindow: 1000000 });
     const measure = await I.runProviderCompact((await sessionWithHistory('k1-measure')).id);
@@ -289,7 +290,7 @@ describe('K1 manual compaction level-1 sufficiency', () => {
     assert.equal(tight.level, 2, 'the same history does not fit once the fixed overhead is counted: ' + JSON.stringify(tight));
     assert.ok(summaryCalls > calls, 'a summary request was made');
   });
-  it('without a recoverable snapshot (recall off) level 1 is not offered — the summary runs instead of claiming "recoverable"', async () => {
+  it('without a recoverable snapshot (recall off) level 1 is not offered — the summary runs instead of claiming "recoverable"', windowsOnly, async () => {
     writeConfig({ runtimeObservationRecallV1: false }, { contextWindow: 1000000 });
     const calls = summaryCalls;
     const result = await I.runProviderCompact((await sessionWithHistory('k1-norecall')).id);

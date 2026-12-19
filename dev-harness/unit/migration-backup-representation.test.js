@@ -2,6 +2,7 @@
 const fs=require('node:fs'),fsp=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {test,after}=require('node:test');const {createRepresentationFixture}=require('../lib/migration-backup-representation-fixture');
 const hash=value=>require('node:crypto').createHash('sha256').update(value).digest('hex');
+const { windowsOnly } = require('../lib/windows-only');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'ruyi-representation-unit-')),fixtures=[];
 const fixture=()=>{const f=createRepresentationFixture(root);fixtures.push(f);return f;};
 after(()=>{for(const f of fixtures)f.close();assert.equal(path.dirname(root),path.resolve(os.tmpdir()));fs.rmSync(root,{recursive:true,force:true});});
@@ -120,7 +121,7 @@ test('bound owner receipt is flushed before DATA conversion and can restore the 
  await assert.rejects(()=>f.owner.recoverPreparedTransition({state,disposition:'inverse',verifyOnly:true,assertUnchanged:async()=>true}),{code:'work_data_backup.representation_census'});
  assert.equal(await fsp.readFile(unknown,'utf8'),'preserve unknown native owner data');
 });
-test('exact prepared owner delta admits named transition changes and rejects extra data before commit',async()=>{
+test('exact prepared owner delta admits named transition changes and rejects extra data before commit', windowsOnly, async()=>{
  const f=fixture(),p=await f.plain(),{next,token,state,backup}=await preparedReverse(f,p);
  await f.owner.prepareRepresentation(token,{mode:'plain',assertPrepared:async()=>true,onPrepared:async transition=>{state.transition=transition;return true;}});
  await f.owner.prepareBindings(token);
@@ -136,7 +137,7 @@ test('exact prepared owner delta admits named transition changes and rejects ext
  const witnessed=await f.owner.recoverPreparedTransition({state,disposition:'forward',verifyOnly:true,includePublishedProof:true,assertUnchanged:async()=>true});
  assert.deepEqual(witnessed.publishedProof,await f.owner.verifyPublished({expected:f.selected}));
 });
-test('legacy nonempty owner binds relocation and conversion before the original directory moves',async()=>{
+test('legacy nonempty owner binds relocation and conversion before the original directory moves', windowsOnly, async()=>{
  for(const scenario of ['inverse','forward','retiring']){
   const disposition=scenario==='retiring'?'forward':scenario;
   const f=fixture(),p=await f.plain(),before=identities(p.backup),candidate={...f.candidate,mode:'encrypted'};

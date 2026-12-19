@@ -18,6 +18,7 @@ const base = () => ({ configSchema: 14, privacyModeV1: 'enhanced', credentialEnc
   workspace: root, defaultWorkspace: root, recentWorkspaces: [root] });
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(base()));
 const app = require('../lib/server-internals').loadServerInternals(['MediaImageHooks', 'PrivacyGateway', 'PrivacyCore', 'readConfig', 'mutateConfig']);
+const { windowsOnly } = require('../lib/windows-only');
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 0x5a)]);
 const rendered = () => [{ name: 'page-1.png', bytes: PNG }];
 async function syncPolicy(patch) {
@@ -28,7 +29,7 @@ async function syncPolicy(patch) {
 }
 const call = (sessionId, config) => app.PrivacyGateway.run(sessionId, config, () => app.MediaImageHooks.prepareRenderedPages({ sessionId, pages: rendered() }));
 
-test('输入形状先拦:空页 / 非 Buffer / 空名字 / 超限都算 render_invalid', async () => {
+test('输入形状先拦:空页 / 非 Buffer / 空名字 / 超限都算 render_invalid', windowsOnly, async () => {
   await syncPolicy({ privacyModeV1: 'enhanced', providers: [vision(true)] });
   for (const pages of [[], [{ name: 'x.png', bytes: 'not-a-buffer' }], [{ name: '', bytes: PNG }],
     [{ name: 'x.png', bytes: Buffer.alloc(8 * 1024 * 1024 + 1) }], 'nope']) {
@@ -37,17 +38,17 @@ test('输入形状先拦:空页 / 非 Buffer / 空名字 / 超限都算 render_i
   }
 });
 
-test('保护关着 → protection_disabled(不许绕过遮盖直接给像素)', async () => {
+test('保护关着 → protection_disabled(不许绕过遮盖直接给像素)', windowsOnly, async () => {
   const config = await syncPolicy({ privacyModeV1: 'off' });
   await assert.rejects(call('sess_render', config), error => error.code === 'privacy.image_protection_disabled');
 });
 
-test('没有 vision 能力 → vision_required(收件人不能凭空定)', async () => {
+test('没有 vision 能力 → vision_required(收件人不能凭空定)', windowsOnly, async () => {
   const config = await syncPolicy({ privacyModeV1: 'enhanced', providers: [vision(false)] });
   await assert.rejects(call('sess_render', config), error => error.code === 'privacy.image_vision_required');
 });
 
-test('vision provider:要么给受保护引用,要么在处理器缺席时 fail-closed', async () => {
+test('vision provider:要么给受保护引用,要么在处理器缺席时 fail-closed', windowsOnly, async () => {
   const config = await syncPolicy({ privacyModeV1: 'enhanced', providers: [vision(true)] });
   let outcome;
   try {

@@ -4,6 +4,7 @@
 // 每条命令可回若干 {"progress":n} 行(给停滞计时续期),最后回一行结果。带类型的拒绝先让助手正常退出再报。
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
 const {test}=require('node:test'),assert=require('node:assert/strict');
+const { windowsOnly } = require('../lib/windows-only');
 const source=fs.readFileSync(process.env.RUYI_NATIVE_PUBLISH_SOURCE||path.resolve(__dirname,'../../ruyi-workbench/app/src/01w-work-data-native-publish.js'),'utf8');
 const dirs=['C:\\owned\\nested','C:\\owned'];
 const success=values=>({ok:true,flushDirectories:[...values],directoryFlush:values.map(()=>0)});
@@ -45,7 +46,7 @@ test('flush validates 1..256 distinct canonical Windows directories before helpe
  const non=fixture({platform:'linux'});await assert.rejects(non.flush(dirs),/flush_unsupported/);assert.equal(non.calls.length,0);
 });
 
-test('bounded stdin carries only flushDirectories after ready; caller mutation cannot retarget and exact native zeros are required',async()=>{
+test('bounded stdin carries only flushDirectories after ready; caller mutation cannot retarget and exact native zeros are required', windowsOnly, async()=>{
  const f=fixture(),selected=[...dirs],promise=f.flush(selected);selected[0]='C:\\other';selected.push('C:\\extra');
  await tick();assert.equal(f.spawns(),1);assert.equal(f.packets().length,0,'no command before the helper reports ready');
  f.spawn();f.ready();await tick();
